@@ -16,7 +16,7 @@ FRONT_RADIUS_MM = 51.51  # LA1509-A: plano-convex, f = 100 mm, convex side first
 
 def singlet(beam_diameter_mm: float, field_angle_deg: float = 0.0) -> OpticalModel:
     """An LA1509-A with a collimated beam, and a second field at ``field_angle_deg``."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens("LA1509-A")
     model.state.selected_field.diameter_mm = beam_diameter_mm
     if field_angle_deg:
@@ -86,7 +86,7 @@ def test_rows_are_the_lens_surfaces_named():
 
 def two_singlets() -> OpticalModel:
     """An LA1509-A, then a second one 60 mm behind it, with a beam at 0 and 4 degrees."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens("LA1509-A")
     model.state.selected_field.diameter_mm = 8.0
     model.add_field().angle_deg = 4.0
@@ -97,7 +97,7 @@ def two_singlets() -> OpticalModel:
 
 
 def first_singlet_alone() -> OpticalModel:
-    alone = OpticalModel(add_default_lens=False)
+    alone = OpticalModel(empty=True)
     alone.add_lens("LA1509-A")
     alone.state.selected_field.diameter_mm = 8.0
     alone.add_field().angle_deg = 4.0
@@ -207,7 +207,7 @@ def test_a_black_box_in_front_of_the_plane_is_still_refused():
 def asphere_model(beam_diameter_mm: float, flipped: bool = False) -> OpticalModel:
     """A Thorlabs AL2550G-A (an even asphere, A4 = 3.04e-6 mm^-3) under a collimated beam at
     532 nm, with a second field at 1 degree: the setup of the evaluation's Zemax runs."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens("AL2550G-A")
     light = model.state.selected_field
     light.diameter_mm = beam_diameter_mm
@@ -308,7 +308,7 @@ def test_a_stop_behind_an_intermediate_image_keeps_zemaxs_signs_of_coma_and_dist
     """Optiland's paraxial marginal ray is positive at the stop, so through a stop that images
     the entrance pupil inverted it starts below the axis; Welford's (and Zemax's) starts above
     it. S2, S5 and CT are odd in the marginal ray and came out with the wrong sign."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens("AC254-200-A")
     model.move_element(0, 50.0)
     model.state.image_z = 575.0

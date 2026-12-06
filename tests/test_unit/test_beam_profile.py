@@ -35,6 +35,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.wavefront import PupilWave, pupil_grid
 from raycrafter.report import html_report
+from tests.act508 import act508_bench, act508_model
 
 LENS_Z = 200.0
 
@@ -47,7 +48,7 @@ def inside(radius_over_edge: float) -> float:
 
 def paraxial_model(beam_mm: float = 10.0, defocus_mm: float = 0.0) -> OpticalModel:
     """A Gaussian beam into an ideal 100 mm lens, the image plane near its focus."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(100.0, LENS_Z, 50.0))
     model.state.fields = [BeamField(diameter_mm=beam_mm)]
     model.state.image_z = LENS_Z + 100.0 + defocus_mm
@@ -106,7 +107,7 @@ def test_the_spot_of_a_gaussian_beam_is_its_weighted_rms():
 def test_best_focus_follows_the_light():
     # A plano-convex singlet focuses its rim short (spherical aberration). Under a Gaussian
     # beam the dim rim counts for less, so the best focus moves out towards the paraxial one.
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_lens("LA1131", front_z=100.0))
     model.state.fields[0].diameter_mm = 20.0
     model.autofocus()
@@ -172,7 +173,7 @@ def test_a_mirrors_rays_are_as_bright_as_the_laser_they_came_off():
 
 
 def test_switching_the_mirror_on_makes_the_beams_gaussian():
-    model = OpticalModel()
+    model = act508_model()
     assert model.state.beam_profile == BeamProfile.UNIFORM
     model.set_scan_mirror(True)
     assert model.state.beam_profile == BeamProfile.GAUSSIAN
@@ -186,7 +187,7 @@ def test_switching_the_mirror_on_makes_the_beams_gaussian():
 
 
 def test_the_profile_in_words():
-    model = OpticalModel()
+    model = act508_model()
     assert beam_profile_text(model.state) == ""
     model.set_beam_profile("gaussian")
     assert beam_profile_text(model.state) == "Gaussian, 1/e² diameter 1 × the beam's width"
@@ -343,7 +344,7 @@ def test_an_evenly_lit_pupil_has_the_same_rms_wavefront_by_any_weighting():
 def test_the_mtf_and_the_colour_mtf_agree_for_gaussian_light(angle_deg, iris_mm, mirror):
     # Both are RayCrafter's own (#174). The iris cuts the beam inside its edge; the profile
     # changes these curves by 0.04 to 0.08, far more than the agreement asked for.
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields[0].diameter_mm = 20.0
     model.state.fields[0].angle_deg = angle_deg
     if iris_mm is not None:
@@ -365,7 +366,7 @@ def test_the_mtf_and_the_colour_mtf_agree_for_gaussian_light(angle_deg, iris_mm,
 def test_a_gaussian_beam_changes_the_psf_and_a_perfect_one_stays_perfect():
     model = paraxial_model()
     assert model.compute_psf().strehl == pytest.approx(1.0, abs=1e-3)
-    real = OpticalModel()
+    real = act508_model()
     real.state.fields[0].diameter_mm = 30.0
     real.autofocus()
     uniform = real.compute_psf()
@@ -385,7 +386,7 @@ def test_a_scene_is_imaged_with_uniform_light():
 
 def test_an_unknown_profile_is_refused():
     with pytest.raises(ValueError, match="beam profile"):
-        OpticalModel().set_beam_profile("top hat")
+        act508_model().set_beam_profile("top hat")
 
 
 def test_the_profile_is_saved_and_sent_to_other_processes():
@@ -404,7 +405,7 @@ def test_the_profile_is_saved_and_sent_to_other_processes():
 
 @pytest.mark.parametrize("profile, note", [("uniform", ""), ("gaussian", "uniform pupil")])
 def test_with_a_gaussian_beam_the_airy_radius_is_said_to_be_that_of_a_uniform_pupil(profile, note):
-    model = OpticalModel()
+    model = act508_model()
     model.set_beam_profile(profile)
     state = model.state
     fast_trace = analysis.trace_fast(state)
@@ -480,7 +481,7 @@ def test_the_power_off_the_mirror_follows_the_fill_factor():
 @pytest.mark.parametrize("fill_factor", [0.0, 0.05, 11.0, -1.0])
 def test_a_fill_factor_out_of_range_is_refused(fill_factor):
     with pytest.raises(ValueError, match="fill factor"):
-        OpticalModel().set_gaussian_fill_factor(fill_factor)
+        act508_model().set_gaussian_fill_factor(fill_factor)
 
 
 def test_the_fill_factor_is_saved_and_old_files_get_1():
@@ -499,12 +500,11 @@ def test_the_fill_factor_is_saved_and_old_files_get_1():
 
 
 def test_scripts_and_agents_set_the_fill_factor():
-    from raycrafter.api import Bench
 
-    bench = Bench()
+    bench = act508_bench()
     bench.set_beam_profile("gaussian", fill_factor=1.5)
     assert (bench.beam_profile, bench.gaussian_fill_factor) == ("gaussian", 1.5)
     bench.set_beam_profile(fill_factor=2.0)  # the profile stays
     assert (bench.beam_profile, bench.gaussian_fill_factor) == ("gaussian", 2.0)
-    reply = DesignTools(OpticalModel()).set_beam_profile(fill_factor=0.5)
+    reply = DesignTools(act508_model()).set_beam_profile(fill_factor=0.5)
     assert (reply["beam_profile"], reply["gaussian_fill_factor"]) == ("uniform", 0.5)

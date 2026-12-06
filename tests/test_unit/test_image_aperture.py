@@ -3,7 +3,6 @@
 import numpy as np
 import pytest
 
-from raycrafter.api import Bench
 from raycrafter.core import OpticalModel
 from raycrafter.core.analysis import trace_spot
 from raycrafter.core.image_surface import (
@@ -16,11 +15,12 @@ from raycrafter.core.state import BeamField, state_from_dict, state_to_dict
 from raycrafter.core.vignetting import compute_vignetting
 from raycrafter.core.zmx_export import save_zmx
 from raycrafter.core.zmx_import import load_zmx
+from tests.act508 import act508_bench, act508_model
 
 
 def focused_bench() -> OpticalModel:
     """A lens that focuses a 10 mm beam; the image plane at its focus, off-axis fields blurred."""
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("AC254-100-A")
     model.state.fields = [BeamField(diameter_mm=10.0), BeamField(diameter_mm=10.0, angle_deg=5.0)]
     model.autofocus()
@@ -28,7 +28,7 @@ def focused_bench() -> OpticalModel:
 
 
 def test_no_opening_is_the_default_and_a_zero_removes_it():
-    model = OpticalModel()
+    model = act508_model()
     assert model.state.image_semi_aperture_mm is None
     model.set_image_semi_aperture(2.5)
     assert model.state.image_semi_aperture_mm == 2.5
@@ -41,7 +41,7 @@ def test_no_opening_is_the_default_and_a_zero_removes_it():
 
 @pytest.mark.parametrize("bad", [-1.0, float("nan"), float("inf")])
 def test_a_bad_radius_is_refused_and_changes_nothing(bad):
-    model = OpticalModel()
+    model = act508_model()
     model.set_image_semi_aperture(2.0)
     with pytest.raises(ValueError, match="semi-aperture"):
         model.set_image_semi_aperture(bad)
@@ -51,7 +51,7 @@ def test_a_bad_radius_is_refused_and_changes_nothing(bad):
 
 
 def test_the_opening_is_a_round_cut_about_the_axis():
-    state = OpticalModel().state
+    state = act508_model().state
     state.image_semi_aperture_mm = 2.0
     x, y = np.array([0.0, 1.9, 0.0, 2.1, np.nan]), np.array([0.0, 0.0, -2.0, 0.0, 0.0])
     assert inside_image_aperture(state, x, y).tolist() == [True, True, True, False, False]
@@ -82,7 +82,7 @@ def test_the_spot_shows_where_every_ray_lands_whatever_the_opening():
 
 
 def test_the_opening_is_saved_in_a_project_and_in_the_state_dict():
-    state = OpticalModel().state
+    state = act508_model().state
     state.image_semi_aperture_mm = 3.5
     assert project_from_dict(project_to_dict(state)).image_semi_aperture_mm == 3.5
     assert state_from_dict(state_to_dict(state)).image_semi_aperture_mm == 3.5
@@ -91,7 +91,7 @@ def test_the_opening_is_saved_in_a_project_and_in_the_state_dict():
 
 
 def test_a_file_with_a_bad_opening_is_refused():
-    data = project_to_dict(OpticalModel().state)
+    data = project_to_dict(act508_model().state)
     data["image_semi_aperture_mm"] = -2.0
     with pytest.raises(ValueError, match="image_semi_aperture_mm"):
         project_from_dict(data)
@@ -125,7 +125,7 @@ def test_an_opening_is_imported_with_the_image_still_where_the_file_puts_it(tmp_
 
 
 def test_the_marks_stand_at_the_edge_of_the_opening_and_move_with_the_image():
-    state = OpticalModel().state
+    state = act508_model().state
     z, y = image_aperture_marks(state)
     assert z.size == 0 and y.size == 0
     state.image_semi_aperture_mm = 2.0
@@ -137,7 +137,7 @@ def test_the_marks_stand_at_the_edge_of_the_opening_and_move_with_the_image():
 
 
 def test_the_bench_sets_and_reports_the_opening():
-    bench = Bench()
+    bench = act508_bench()
     assert bench.image_semi_aperture_mm is None
     bench.set_image_semi_aperture(2.5)
     assert bench.image_semi_aperture_mm == 2.5

@@ -25,7 +25,7 @@ BACK_APERTURE_Z_MM = 550.0
 
 def relay(back_aperture_z_mm: float = BACK_APERTURE_Z_MM, diameter_mm=None) -> OpticalModel:
     """A scanner, 50 and 200 mm paraxial lenses, and an aperture marked as back aperture."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(50.0, 100.0, 25.4))
     model.insert_element(model.make_paraxial_lens(200.0, 350.0, 25.4))
     model.insert_element(model.make_aperture(back_aperture_z_mm, diameter_mm))

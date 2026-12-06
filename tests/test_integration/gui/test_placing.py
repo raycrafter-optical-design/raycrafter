@@ -9,12 +9,13 @@ from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import launch_rays, trace_rays
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
+from tests.act508 import act508_model
 
 from .helpers import FakeClick, element_menu_action, scene_point_on_axis
 
 
 def test_window_adds_pairs_and_deletes_lenses(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
 
@@ -41,7 +42,7 @@ def test_window_adds_pairs_and_deletes_lenses(application):
 def test_add_catalogue_lens_tool_places_the_lens_chosen_in_the_browser(application):
     """#70: the browser takes the bottom-right corner. Once the chosen lens is placed, the
     tool goes back to Move with it selected: no second ghost appears beside it."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     side_view, browser = window.side_view, window.lens_browser
@@ -68,7 +69,7 @@ def test_add_catalogue_lens_tool_places_the_lens_chosen_in_the_browser(applicati
 
 
 def test_placing_a_lens_with_the_ghost(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     side_view = window.side_view
@@ -94,7 +95,7 @@ def test_placing_a_lens_with_the_ghost(application):
 
 
 def test_placing_hovering_and_dragging_a_paraxial_lens(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     side_view = window.side_view
@@ -131,7 +132,7 @@ def test_placing_hovering_and_dragging_a_paraxial_lens(application):
 
 def test_the_paraxial_lens_tool_stays_on_until_escape_or_another_tool(application):
     """#70: it places lens after lens; Escape or V goes back to Move."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     side_view, palette, tools = window.side_view, window.tool_palette, window.tools
@@ -173,7 +174,7 @@ def test_the_paraxial_lens_tool_stays_on_until_escape_or_another_tool(applicatio
 
 def test_a_selected_paraxial_lens_is_edited_from_the_context_bar(application):
     """#70: click a paraxial lens, then its focal length and diameter sliders change it."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     side_view, bar = window.side_view, window.context_bar
@@ -211,7 +212,7 @@ def test_a_selected_paraxial_lens_is_edited_from_the_context_bar(application):
 
 def test_a_drag_event_for_a_deleted_lens_is_ignored(application):
     """Pressing Del mid-drag rebuilt the graphics; the next drag event raised ValueError."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.add_lens("AC254-050-A")
     window.side_view.rebuild_element_graphics()
     dragged = window.side_view.element_graphics[1]
@@ -227,7 +228,7 @@ def test_a_whitebox_part_chosen_in_the_browser_is_placed_by_a_click(application)
     The part is known only from 750 to 1070 nm and the default beam is 555 nm: the refusal
     is shown, not lost; with a beam it covers the part is placed, and traces.
     """
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     side_view, browser = window.side_view, window.lens_browser

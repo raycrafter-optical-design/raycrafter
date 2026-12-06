@@ -4,17 +4,17 @@
 measured vertex to vertex along the axis: behind each lens, to the next lens or (behind the
 last) to the image plane, and in front of the first lens, from the source plane. The source
 plane is where every field's diameter, offset, angle and vergence are defined: a light
-source, a scan mirror or a stop. By default its gap is locked at 0 mm, so the fields are
-defined at the first lens and move with it.
+source, a scan mirror or a stop. On an empty bench its gap is locked at 0 mm, so the fields are
+defined at the first lens and move with it. The default design's source plane is at z = 0, 71 mm
+in front of its lens, with the gap unlocked.
 
 >>> from raycrafter import Bench
 >>> bench = Bench()
->>> bench.source_gap_mm
-0.0
->>> bench.lock_source_gap(False)
->>> bench.set_source_gap(50.0)  # the lens moves 50 mm away from the source plane
+>>> round(bench.source_gap_mm, 1), bench.source_gap_locked
+(71.0, False)
+>>> bench.set_source_gap(50.0)  # the lens moves to 50 mm from the source plane
 >>> bench.source_gap_mm, bench.elements[0].front_z_mm
-(50.0, 150.0)
+(50.0, 50.0)
 
 Any gap can be locked, so that it keeps its length while the rest of the design changes.
 ``optimise_gap`` finds the gap that collimates the light (leaving the system, or a chosen

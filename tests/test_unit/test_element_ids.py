@@ -10,7 +10,7 @@ from raycrafter.core.history import same_design
 
 
 def two_lenses() -> OpticalModel:
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens("AC254-100-A")
     model.add_lens("LA1509-A")
     return model

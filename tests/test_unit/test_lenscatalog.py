@@ -196,7 +196,7 @@ def test_bench_rebuilds_each_kind_of_lens_like_optiland_imports_it(vendor):
             imported = load_zemax_file(str(zmx_path))
         design_wavelength_um = imported.wavelengths.primary_wavelength.value
 
-        model = OpticalModel(catalog=lenses, add_default_lens=False)
+        model = OpticalModel(catalog=lenses, empty=True)
         model.add_lens(part_number)
         model.state.selected_field.wavelength_nm = design_wavelength_um * 1000.0
         rebuilt_efl = float(optic_builder.build_optic(model.state).paraxial.f2())
@@ -223,7 +223,7 @@ def two_vendors(lenses) -> LensCatalog:
 
 
 def test_a_zemax_file_of_an_edmund_lens_is_recognised(tmp_path):
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens("32886")
     model.save_zmx(str(tmp_path / "edmund.zmx"))
 
@@ -259,7 +259,7 @@ def test_unknown_lenses_are_refused_with_a_reason(two_vendors):
 
 
 def test_agents_choose_between_vendors(two_vendors):
-    tools = DesignTools(OpticalModel(two_vendors, add_default_lens=False))
+    tools = DesignTools(OpticalModel(two_vendors, empty=True))
 
     with pytest.raises(ValueError, match="say which vendor"):
         tools.add_lens(SHARED_PART)
@@ -272,7 +272,7 @@ def test_agents_choose_between_vendors(two_vendors):
 
 
 def test_transmission_uses_the_coating_of_the_lens_vendor(two_vendors):
-    model = OpticalModel(two_vendors, add_default_lens=False)
+    model = OpticalModel(two_vendors, empty=True)
     model.add_lens(SHARED_PART, "Thorlabs")
     coated = model.compute_transmission()
     model.delete_element(0)

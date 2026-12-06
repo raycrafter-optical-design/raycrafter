@@ -6,12 +6,13 @@ from PyQt6.QtTest import QTest
 
 from raycrafter.gui.gap_optimiser import Choice
 from raycrafter.gui.main_window import MainWindow
+from tests.act508 import act508_model
 
 from .helpers import click_gap_label, scene_point_on_axis
 
 
 def test_clicking_a_gap_and_typing_sets_it(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.model.add_lens("ACT508-200-A")
     window.side_view.rebuild_element_graphics()
@@ -39,7 +40,7 @@ def test_clicking_a_gap_and_typing_sets_it(application):
 
 
 def test_escape_abandons_a_typed_gap_and_backspace_edits_the_text(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.activateWindow()
     application.processEvents()
@@ -58,7 +59,7 @@ def test_escape_abandons_a_typed_gap_and_backspace_edits_the_text(application):
 
 
 def test_accepting_an_untouched_gap_moves_nothing(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     before = window.model.state.image_z  # from autofocus, so it has many decimals
@@ -70,7 +71,7 @@ def test_accepting_an_untouched_gap_moves_nothing(application):
 
 
 def test_fixed_and_impossible_gaps_say_why(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
 
@@ -86,7 +87,7 @@ def test_fixed_and_impossible_gaps_say_why(application):
 
 
 def test_real_mouse_clicks_open_a_gap_and_clicking_away_accepts_it(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.activateWindow()
     application.processEvents()
@@ -110,7 +111,7 @@ def test_real_mouse_clicks_open_a_gap_and_clicking_away_accepts_it(application):
 
 
 def test_a_gap_is_locked_from_its_menu_and_then_refuses_typing(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
 
@@ -139,7 +140,7 @@ def test_a_gap_is_locked_from_its_menu_and_then_refuses_typing(application):
 
 
 def test_the_image_gap_cannot_be_locked_while_lock_focus_is_on(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.lock_focus_button.setChecked(True)
     application.processEvents()
@@ -157,7 +158,7 @@ def test_the_image_gap_cannot_be_locked_while_lock_focus_is_on(application):
 def test_the_source_plane_is_unlocked_from_its_caption_then_dragged_and_typed(application):
     from raycrafter.core.gaps import SOURCE_GAP_INDEX
 
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     side_view = window.side_view
@@ -192,7 +193,7 @@ def test_the_source_plane_is_unlocked_from_its_caption_then_dragged_and_typed(ap
 
 def test_collimating_from_the_gap_menu(application, monkeypatch):
     """Issue #38: the gap menu finds the gap that collimates the output, and locks it."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     model = window.model
     model.delete_element(0)
     for focal_length_mm, front_z in ((100.0, 100.0), (50.0, 180.0)):
@@ -231,7 +232,7 @@ def test_collimating_from_the_gap_menu(application, monkeypatch):
 
 def test_collimating_after_an_element_from_the_gap_menu(application, monkeypatch):
     """Issue #66: with lenses behind it, the element behind the gap can be collimated alone."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     model = window.model
     model.delete_element(0)
     for focal_length_mm, front_z in ((100.0, 100.0), (50.0, 180.0), (80.0, 400.0)):
@@ -264,7 +265,7 @@ def test_collimating_after_an_element_from_the_gap_menu(application, monkeypatch
 
 def test_the_gap_dialog_suggests_flipping_a_lens(application, monkeypatch):
     """Issue #56: AC254-050-A the wrong way round is reported, and flipped only on request."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     model = window.model
     model.delete_element(0)
     for part_number, front_z in (("AC254-100-A", 100.0), ("AC254-050-A", 220.0)):
@@ -297,7 +298,7 @@ def two_paraxial_lenses(window: MainWindow) -> None:
 
 
 def test_lock_focus_moves_only_the_image_plane_of_a_beam_expander(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     two_paraxial_lenses(window)  # 250 mm apart: collimated light leaves them
     window.model.set_source_gap_locked(False)
@@ -319,7 +320,7 @@ def test_lock_focus_moves_only_the_image_plane_of_a_beam_expander(application):
 
 
 def test_autofocus_on_a_4f_system_says_where_the_image_plane_went(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     two_paraxial_lenses(window)
     window.model.set_source_gap_locked(False)

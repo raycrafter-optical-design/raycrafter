@@ -15,7 +15,7 @@ from raycrafter.report.report_header import BEYOND, NEAR, UNASSESSED, WITHIN
 def report_of_example(name: str) -> str:
     bench = Bench()
     bench.new_design(discard_unsaved=True, example=name)
-    model = OpticalModel(catalog=bench._catalog, add_default_lens=False)
+    model = OpticalModel(catalog=bench._catalog, empty=True)
     model.state = bench._state()
     return build_report_html(model)
 
@@ -130,7 +130,7 @@ def test_an_analysis_that_means_nothing_is_left_out_without_a_word():
     bench.add_paraxial_lens(50.0, 250.0)
     bench.set_field(0, diameter_mm=10.0)
     bench.set_image_z(300.0)
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = bench.state()
     page = build_report_html(model)
     assert "unavailable" not in page.split("</header>")[-1].split("<script")[0]

@@ -21,7 +21,7 @@ NEEDS_AN_IMAGE = (
 
 
 def page_of(state) -> str:
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = state
     return build_report_html(model)
 

@@ -25,7 +25,7 @@ def catalog():
 
 def make_bench(catalog, lenses, beam_diameter_mm=10.0, image_z=600.0) -> OpticalModel:
     """A bench of (part number or paraxial focal length, front z) pairs."""
-    model = OpticalModel(catalog, add_default_lens=False)
+    model = OpticalModel(catalog, empty=True)
     for part, front_z in lenses:
         if isinstance(part, float):
             model.insert_element(model.make_paraxial_lens(part, front_z))

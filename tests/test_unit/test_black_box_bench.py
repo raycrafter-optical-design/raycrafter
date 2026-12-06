@@ -16,7 +16,6 @@ import pytest
 from raycrafter.core import black_box, user_parts
 from raycrafter.core.dispersion import compute_dispersion
 from raycrafter.core.glass_path import BLACK_BOX_REASON, central_ray_path
-from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens
 from raycrafter.core.ray_launch import launch_rays, trace_rays
@@ -31,6 +30,7 @@ from raycrafter.core.tolerances import (
 )
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.lenscatalog import vendors, whitebox
+from tests.act508 import act508_model
 from tests.test_unit.test_black_box_part import PART, bench
 
 
@@ -42,7 +42,7 @@ def test_a_box_has_the_focal_length_of_its_surrogate():
 
 
 def test_a_lens_replaced_by_a_box_is_checked_and_not_turned_round():
-    model = OpticalModel()  # with one glass lens
+    model = act508_model()  # with one glass lens
     model.set_field_value(0, "wavelength_nm", 850.0)
     state = model.state
     state.elements[0].flipped = True
@@ -105,7 +105,7 @@ def test_a_box_cannot_be_given_tolerances_its_surrogate_cannot_have():
 
 
 def test_a_box_saved_as_a_user_part_keeps_its_name(tmp_path):
-    model = OpticalModel()
+    model = act508_model()
     model.set_field_value(0, "wavelength_nm", 850.0)
     model.add_lens(PART)
     index = next(number for number, lens in enumerate(model.state.lenses) if lens.is_black_box)
@@ -137,7 +137,7 @@ def test_element_info_says_whether_a_part_is_a_black_box():
     from raycrafter.control.tools import DesignTools
     from raycrafter.gui.bench_viewer import part_details
 
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
     model.state.elements.clear()
     model.insert_elements([model.make_lens(PART, front_z=30.0)])
@@ -156,7 +156,7 @@ def test_element_info_says_whether_a_part_is_a_black_box():
 
 def test_a_box_as_first_lens_allows_object_points_when_the_beams_are_in_range():
     """#273: the temporary state that finds the object's place used the default 555 nm beam."""
-    model = OpticalModel()
+    model = act508_model()
     model.set_field_value(0, "wavelength_nm", 850.0)
     model.insert_elements([model.make_lens(PART, front_z=200.0)])
     model.state.elements = model.state.elements[-1:]
@@ -169,7 +169,7 @@ def test_a_box_as_first_lens_allows_object_points_when_the_beams_are_in_range():
 
 
 def test_object_points_are_still_refused_for_a_beam_the_box_has_no_data_for():
-    model = OpticalModel()
+    model = act508_model()
     model.set_field_value(0, "wavelength_nm", 850.0)
     model.insert_elements([model.make_lens(PART, front_z=200.0)])
     model.state.elements = model.state.elements[-1:]

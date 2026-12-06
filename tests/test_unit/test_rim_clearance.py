@@ -14,7 +14,7 @@ CONVEX = "LA1509-A"  # plano-convex
 @pytest.fixture
 def facing_concaves() -> OpticalModel:
     """Two plano-concave lenses far apart, their concave faces towards each other."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens(CONCAVE)
     model.add_lens(CONCAVE)
     first, second = model.state.elements
@@ -97,7 +97,7 @@ def test_a_lens_dragged_past_a_standing_aperture_never_covers_it_with_its_face(f
 
 
 def test_swapping_widens_the_gap_that_comes_to_face_concave_surfaces():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens(CONCAVE)  # concave face first
     model.add_lens(CONCAVE)
     model.flip_lens(1)  # concave faces outwards: the two may touch
@@ -115,7 +115,7 @@ def test_swapping_widens_the_gap_that_comes_to_face_concave_surfaces():
 
 
 def test_a_swap_with_no_room_for_the_wider_gap_is_not_made():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens(CONCAVE)
     model.add_lens(CONCAVE)
     model.flip_lens(1)
@@ -132,7 +132,7 @@ def test_a_swap_with_no_room_for_the_wider_gap_is_not_made():
 
 
 def test_a_new_element_added_at_the_end_is_clear_of_a_concave_face():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens(CONCAVE)
     model.flip_lens(0)
     model.add_lens(CONCAVE)
@@ -163,7 +163,7 @@ def test_scripts_cannot_move_a_lens_into_a_concave_neighbour():
 
 
 def test_flipping_a_lens_into_a_neighbour_is_refused():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens(CONCAVE)
     model.add_lens(CONCAVE)
     first, second = model.state.elements
@@ -177,7 +177,7 @@ def test_flipping_a_lens_into_a_neighbour_is_refused():
 
 
 def test_flipping_an_assembly_into_a_neighbour_is_refused():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens(CONCAVE)  # as catalogued, the concave face is in front
     model.add_lens(CONCAVE)
     model.add_lens(CONVEX)

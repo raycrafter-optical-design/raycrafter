@@ -17,10 +17,11 @@ from raycrafter.gui.ray_curves import (
     THIN_RAY_WIDTH_PX,
 )
 from raycrafter.gui.tool_palette import Tool
+from tests.act508 import act508_model
 
 
 def test_side_view_shows_axis_glyph_instead_of_axis_titles(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
 
@@ -38,7 +39,7 @@ def test_side_view_shows_axis_glyph_instead_of_axis_titles(application):
 
 def test_window_redraws_when_the_beam_is_wider_than_the_lens(application):
     """A 10 mm beam on a Ø2 mm lens crashed the field curvature plot with NaN (issue #3)."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.delete_element(0)
     window.model.add_lens("AC020-004-A")
     window.side_view.rebuild_element_graphics()
@@ -52,7 +53,7 @@ def test_window_redraws_when_the_beam_is_wider_than_the_lens(application):
 
 def test_a_selected_lens_looks_different_from_a_hovered_one(application):
     """Both were drawn in the same darker blue (issue #72)."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.add_lens("AC254-050-A")
     side_view = window.side_view
     side_view.rebuild_element_graphics()
@@ -73,7 +74,7 @@ def test_a_selected_lens_looks_different_from_a_hovered_one(application):
 
 def test_the_f_number_and_output_wait_until_changes_settle(application, monkeypatch):
     """Holding a spin box's arrow redraws many times; neither is recomputed each time (#13)."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.recompute_and_redraw()
     window.update_slow_plots()
     calls = []
@@ -100,7 +101,7 @@ def test_the_f_number_and_output_wait_until_changes_settle(application, monkeypa
 def test_drags_defer_the_slow_work_until_release(application):
     """During a drag the f-number keeps its last value and the slower plots fade; on release
     both are recomputed and the plots return to normal."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.recompute_and_redraw()
     window.update_slow_plots()
     assert "f/20.0" in window.status_label.text()
@@ -123,7 +124,7 @@ def test_drags_defer_the_slow_work_until_release(application):
 
 
 def test_side_view_fits_a_long_design_but_not_during_a_drag(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     default_z_range = window.side_view.getPlotItem().vb.viewRange()[0]
@@ -195,13 +196,13 @@ def ray_styles(window) -> list[tuple[bool, float]]:
 
 def window_with_many_rays() -> MainWindow:
     """A window whose one field has too many rays to be antialiased during a change."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.set_rays_per_field(MAX_ALWAYS_SMOOTH_RAYS + 2)
     return window
 
 
 def test_a_few_rays_are_always_drawn_smoothly(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.set_rays_per_field(MAX_ALWAYS_SMOOTH_RAYS)
     window.recompute_and_redraw()  # a change, not yet settled
     assert ray_styles(window) == [(True, RAY_WIDTH_PX)]
@@ -241,7 +242,7 @@ def test_rays_are_drawn_quickly_while_a_lens_is_being_placed(application):
 
 
 def test_very_many_rays_settle_thin_so_that_the_window_does_not_stall(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.add_field()
     window.model.set_rays_per_field(27)
     assert 2 * 27 > MAX_SMOOTH_THICK_RAYS
@@ -262,7 +263,7 @@ def label_edges_mm(label) -> tuple[float, float]:
 
 
 def test_plane_labels_stop_at_the_plot_edges(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     side_view = window.side_view
@@ -283,7 +284,7 @@ def test_plane_labels_stop_at_the_plot_edges(application):
 
 
 def test_the_object_label_is_readable_with_the_object_plane_at_zero(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.resize(1450, 900)  # wider than the test screen, so that it can be narrowed below
     window.show()
     application.processEvents()
@@ -305,7 +306,7 @@ def test_the_object_label_is_readable_with_the_object_plane_at_zero(application)
 
 
 def test_the_timings_sit_bottom_right_clear_of_the_image_label(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     side_view = window.side_view
@@ -325,7 +326,7 @@ def test_the_timings_sit_bottom_right_clear_of_the_image_label(application):
 def test_option_key_changes_the_hovered_lens_label_at_once(application, monkeypatch):
     """Holding Option (Alt) shows supplier, diameter and focal length over the lens, and
     releasing it puts the part number back, even though the pointer has not moved."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.add_lens("ACT508-200-A")
     window.side_view.rebuild_element_graphics()
     window.recompute_and_redraw()
@@ -348,7 +349,7 @@ def test_option_key_changes_the_hovered_lens_label_at_once(application, monkeypa
 def test_clicking_a_paraxial_lens_after_placing_one_opens_its_editor(application):
     """After a placement the lens's edge lines were movable, so they showed a red hover line
     on either side of it and took the clicks; the lens itself did not open its editor (#287)."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     side_view = window.side_view

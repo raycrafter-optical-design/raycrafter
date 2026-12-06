@@ -29,6 +29,7 @@ from raycrafter.core.ray_launch import (
 )
 from raycrafter.core.state import BeamField, EvaluatedState, OpticalState
 from raycrafter.core.stop import aiming_design, filled_stop
+from tests.act508 import act508_model
 
 
 def rms_um(state: OpticalState) -> list[float]:
@@ -38,7 +39,7 @@ def rms_um(state: OpticalState) -> list[float]:
 
 def singlet() -> OpticalModel:
     """The default ACT508-200-A, in focus, with a beam on and one off the axis."""
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields = [BeamField(diameter_mm=10.0, angle_deg=angle) for angle in (0.0, 2.0)]
     model.autofocus()
     return model
@@ -48,7 +49,7 @@ def objective_like(stop_behind: bool) -> OpticalModel:
     """A lens, then an iris that is the stop and that the fields fill, then a second lens. The
     evaluation plane goes at 140 mm: the iris is behind it (at 160 mm, as an objective's back
     aperture) or in front of it (at 120 mm)."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(200.0, 50.0, 25.4))
     model.insert_element(model.make_aperture(160.0 if stop_behind else 120.0, 5.0))
     model.insert_element(model.make_paraxial_lens(80.0, 400.0, 25.4))
@@ -204,7 +205,7 @@ def test_collimated_light_at_the_plane_is_a_collimated_output():
     tube_back = state.elements[2].back_z
     set_evaluation_plane(state, 0.5 * (tube_back + state.elements[3].z))
     cut = evaluated_state(state)
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = state
     reasons = model.unavailable_analyses()
     assert reasons["mtf"] and reasons["psf"]
@@ -302,7 +303,7 @@ def test_a_new_plane_starts_half_way_to_the_image():
 def test_nearest_focus_moves_the_plane_not_the_image():
     state = examples.scan_relay()
     image_z = state.image_z
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = state
     model.set_evaluation_plane(state.elements[1].back_z + 120.0)
     z_mm = model.move_evaluation_plane_to_nearest_focus()

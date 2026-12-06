@@ -14,7 +14,7 @@ from raycrafter.report.html_report import element_html
 @pytest.fixture
 def model(tmp_path) -> OpticalModel:
     """Two lenses and an aperture between them; user parts go in tmp_path."""
-    bench_model = OpticalModel(add_default_lens=False)
+    bench_model = OpticalModel(empty=True)
     bench_model.parts_folder = tmp_path / "parts"
     bench_model.insert_element(bench_model.make_lens("AC254-050-A", 100.0))
     bench_model.insert_element(bench_model.make_lens("AC254-100-A", 200.0))

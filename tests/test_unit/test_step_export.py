@@ -16,10 +16,10 @@ from OCP.TopExp import TopExp_Explorer
 
 from raycrafter.core import fold_mirrors, step_export, step_kernel
 from raycrafter.core.analysis import trace_ray_bundles
-from raycrafter.core.model import OpticalModel
 from raycrafter.core.prescription import LensSurface, glass_elements, surface_sag
 from raycrafter.core.scene import ray_lines
 from raycrafter.core.state import BeamField, PlacedAperture
+from tests.act508 import act508_model
 
 
 def surface(radius, **shape):
@@ -86,7 +86,7 @@ def exact_volume_mm3(element, semi_aperture):
 
 @pytest.fixture
 def empty_model():
-    model = OpticalModel()
+    model = act508_model()
     model.state.elements.clear()
     return model
 
@@ -162,12 +162,12 @@ def test_a_design_without_glass_is_refused(empty_model, tmp_path):
 def test_without_the_library_the_message_says_how_to_install_it(monkeypatch, tmp_path):
     monkeypatch.setattr(step_export, "step_available", lambda: False)
     with pytest.raises(step_export.StepExportError, match=r"raycrafter\[cad\]"):
-        OpticalModel().save_step(tmp_path / "design.step")
+        act508_model().save_step(tmp_path / "design.step")
 
 
 def test_a_file_that_cannot_be_written_is_reported(tmp_path):
     with pytest.raises(step_export.StepExportError, match="Could not write"):
-        OpticalModel().save_step(tmp_path / "no such folder" / "design.step")
+        act508_model().save_step(tmp_path / "no such folder" / "design.step")
 
 
 def test_exporting_replaces_a_file_and_prints_nothing(tmp_path, capfd):
@@ -175,7 +175,7 @@ def test_exporting_replaces_a_file_and_prints_nothing(tmp_path, capfd):
     target = tmp_path / "lentille été.step"  # a name that is not plain ASCII
     target.write_text("old")
 
-    OpticalModel().save_step(target)
+    act508_model().save_step(target)
 
     assert target.read_text().startswith("ISO-10303-21;")
     assert list(tmp_path.iterdir()) == [target]  # no unfinished file is left behind
@@ -293,7 +293,7 @@ def exported_rods(model, tmp_path, rings):
 
 def test_each_stretch_of_each_ray_is_a_solid_rod_in_its_place(tmp_path):
     """Solids, because viewers drew nothing for the bare lines first exported (#116)."""
-    model = OpticalModel()
+    model = act508_model()
     model.add_field()
     model.state.fields[1].angle_deg = 2.0
 
@@ -317,7 +317,7 @@ def test_each_stretch_of_each_ray_is_a_solid_rod_in_its_place(tmp_path):
 
 
 def test_no_rays_are_exported_unless_asked_for(tmp_path):
-    model = OpticalModel()
+    model = act508_model()
     export = model.save_step(tmp_path / "lenses.step")
     assert export.ray_count == 0 and " rays'" not in export.file_path.read_text()
     export = model.save_step(tmp_path / "rays.step", ray_rings=2)
@@ -340,7 +340,7 @@ def test_a_blocked_ray_stops_where_it_is_blocked(empty_model, tmp_path):
 @pytest.mark.parametrize("rings", [-1, 7])
 def test_the_number_of_ray_rings_is_limited(tmp_path, rings):
     with pytest.raises(step_export.StepExportError, match="ray rings"):
-        OpticalModel().save_step(tmp_path / "design.step", ray_rings=rings)
+        act508_model().save_step(tmp_path / "design.step", ray_rings=rings)
 
 
 # ------------------------------------------------------------------ fold mirrors (#155)
@@ -448,7 +448,7 @@ def export_and_read(state_model, tmp_path, rings=0):
 def folded_model(mirrors, last_lens_z, rays=False):
     """Lens A at LENS_Z, the mirrors (z, incidence, turn) behind it, then a LA1509 at
     ``last_lens_z`` (the origin of the path's distances: along the last leg)."""
-    model = OpticalModel()
+    model = act508_model()
     model.state.elements = [model.make_lens("ACT508-200-A", LENS_Z)]
     model.state.elements += [
         fold_mirrors.make_mirror(z, incidence_deg=i, turn_deg=t) for z, i, t in mirrors

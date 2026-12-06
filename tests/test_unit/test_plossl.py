@@ -20,7 +20,7 @@ def optical_centre_z(lenses) -> float:
 
 def bench_with(*placements: tuple[str, float], image_z: float = 400.0) -> OpticalModel:
     """A bench with the given (part number, front z) lenses."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     for part_number, front_z in placements:
         model.insert_element(model.make_lens(part_number, front_z))
     model.state.image_z = image_z

@@ -5,12 +5,13 @@ import pytest
 
 from raycrafter.core.state import BeamField
 from raycrafter.gui.main_window import MainWindow
+from tests.act508 import act508_model
 from tests.test_integration.gui.helpers import element_menu_action
 
 
 @pytest.fixture
 def window(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.model.state.fields.append(BeamField(angle_deg=2.0))
     settle(window)
@@ -176,10 +177,9 @@ def test_with_many_fields_the_legend_sits_beside_the_plot_not_over_it(window):
 def test_the_legend_column_fits_its_text_and_its_height(application, fields, wavelengths_nm):
     """Review round 14: a fixed 150 px column cut off labels with wavelengths, and a long
     legend ran off the bottom of its view."""
-    from raycrafter.core.model import OpticalModel
     from raycrafter.gui.footprint_diagram_panel import FootprintDiagramPanel
 
-    model = OpticalModel()
+    model = act508_model()
     for index in range(fields - 1):
         model.state.fields.append(BeamField(angle_deg=0.4 * (index + 1)))
     for index, light in enumerate(model.state.fields):
@@ -201,7 +201,7 @@ def test_choosing_a_plot_tab_never_shrinks_the_side_view(application):
     """#288: the footprint diagram's wrapped summary made its panel ask for ~480 px of height,
     and the window gave the side view's rows up for it. At a laptop's window size, every
     tab of the middle group keeps the side view as tall as it was."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.resize(1436, 754)
     window.show()
     for index in range(2):

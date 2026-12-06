@@ -15,12 +15,13 @@ from raycrafter.core.field_colours import field_colours
 from raycrafter.core.ray_launch import beam_at_first_lens
 from raycrafter.core.state import ColourRule, VignettingFactors
 from raycrafter.core.zmx_import import ZmxImportError, load_zmx
+from tests.act508 import act508_model
 
 
 @pytest.fixture
 def mixed_bench() -> OpticalModel:
     """A catalogue doublet, a flipped one, a paraxial lens and a converging beam."""
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("AC254-050-A")
     model.flip_lens(1)
     model.insert_element(model.make_paraxial_lens(-80.0, z=300.0))
@@ -878,7 +879,7 @@ def test_a_gaussian_beam_filling_a_stop_in_front_of_the_lens_loads_back_gaussian
     and imported as the source plane with beams of the file's entrance pupil: their edge is the
     pupil's, so the file's Gaussian apodization is theirs (evaluation's
     apodization_gaussian_filled_stop)."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_aperture(diameter_mm=6.0)
     model.add_lens("AC254-100-A")
     model.set_stop(0)

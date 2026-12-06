@@ -36,7 +36,7 @@ the undo history, and saving and opening files.
 Example
 -------
 >>> from raycrafter.core.model import OpticalModel
->>> model = OpticalModel()  # starts with one ACT508-200-A on the axis
+>>> model = OpticalModel()  # starts with the packaged default design (an ACT508-200-A)
 >>> model.autofocus()  # doctest: +SKIP
 >>> model.trace_fast().spot.rms_radius  # doctest: +SKIP
 """
@@ -144,9 +144,10 @@ def _edits_fields(method: _Edit) -> _Edit:
     return edit_then_update_colours  # type: ignore[return-value]
 
 
-# The design a fresh start of the application opens (see ``OpticalModel.start_default_design``).
+# The design every new ``OpticalModel`` starts with (unless told to start empty).
 DEFAULT_DESIGN_FILE = Path(__file__).with_name("default_design.raycrafter")
-DEFAULT_LENS_PART = "ACT508-200-A"  # the lens placed when the model is created
+# Its lens. A model whose catalogue lacks it starts empty, as it has no such part to show.
+DEFAULT_LENS_PART = "ACT508-200-A"
 
 
 class OpticalModel:
@@ -156,8 +157,12 @@ class OpticalModel:
     ----------
     catalog : LensCatalog or dict, optional
         The lenses that can be placed. Defaults to the packaged lenses of every vendor.
-    add_default_lens : bool
-        If True (the default), start with one DEFAULT_LENS_PART on the axis.
+    empty : bool
+        If False (the default), start with the packaged default design
+        (``DEFAULT_DESIGN_FILE``): an untitled design that counts as saved, with an
+        ACT508-200-A, three Gaussian beams and the image plane at its focus. A catalogue that does
+        not hold that lens gives an empty bench too. If True, start with no lenses and one
+        default field, as File > New does.
 
     Attributes
     ----------
@@ -184,16 +189,21 @@ class OpticalModel:
     def __init__(
         self,
         catalog: LensCatalog | Mapping[str, CatalogEntry] | None = None,
-        add_default_lens: bool = True,
+        empty: bool = False,
     ) -> None:
         self.state = OpticalState()
+        self.named_designs: list[named_designs.NamedDesign] = []
+        self.chosen_design: str | None = None  # the named design last chosen or saved
         if catalog is None:
             catalog = vendors.load_catalog()
         elif not isinstance(catalog, LensCatalog):
             catalog = LensCatalog(catalog.values())
         self.catalog = catalog
-        if add_default_lens and self.catalog.get(DEFAULT_LENS_PART, thorlabs.VENDOR_NAME):
-            self.add_lens(DEFAULT_LENS_PART, thorlabs.VENDOR_NAME)
+        if not empty and self.catalog.get(DEFAULT_LENS_PART, thorlabs.VENDOR_NAME):
+            default_design = project_file.read_project(DEFAULT_DESIGN_FILE)  # about 1 ms
+            self.state = default_design.state
+            self.named_designs = default_design.named_designs
+            self.chosen_design = named_designs.matching_design(self.named_designs, self.state)
         self.saved_state: OpticalState = copy.deepcopy(
             self.state
         )  # the start-up bench counts as saved
@@ -204,10 +214,10 @@ class OpticalModel:
         self.focus_criterion: str = focusing.FOCUS_ON_SPOT
         self.aim_memory = AimMemory()  # starts each redraw's aiming from the last
         self.history = UndoHistory(self.state)
-        # Variants of the design kept with it (see ``named_designs``), and as last saved.
-        self.named_designs: list[named_designs.NamedDesign] = []
-        self.saved_named_designs: list[named_designs.NamedDesign] = []
-        self.chosen_design: str | None = None  # the named design last chosen or saved
+        # The variants of the design kept with it (``named_designs``), as last saved.
+        self.saved_named_designs: list[named_designs.NamedDesign] = copy.deepcopy(
+            self.named_designs
+        )
 
     # --------------------------------------------------------------- adding and removing
 
@@ -991,16 +1001,6 @@ class OpticalModel:
         self.chosen_design = None
         self.mark_saved()
         self.clear_undo_history()
-
-    def start_default_design(self) -> None:
-        """Replace the bench with the design a fresh start of the application opens.
-
-        That is the packaged ``DEFAULT_DESIGN_FILE``, read as any project file is (so format
-        upgrades apply). It is an untitled design: no project file, so saving asks for a
-        name. Counts as saved; clears undo.
-        """
-        self.load_project(DEFAULT_DESIGN_FILE)
-        self.project_path = None
 
     def new_design_from_example(self, name: str) -> None:
         """Start again from the example design ``name``, as ``new_design`` does.

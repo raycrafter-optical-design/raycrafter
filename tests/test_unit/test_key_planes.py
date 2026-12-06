@@ -5,18 +5,18 @@ import json
 import numpy as np
 import pytest
 
-from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import key_planes
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import PlacedAperture
+from tests.act508 import act508_bench, act508_model
 
 
 def relay(
     scan_f: float = 50.0, tube_f: float = 200.0, spacing: float | None = None
 ) -> OpticalModel:
     """Paraxial scan lens at z = 100 and tube lens behind it, by default 4f apart."""
-    model = OpticalModel()
+    model = act508_model()
     model.delete_element(0)
     model.insert_element(model.make_paraxial_lens(scan_f, 100.0, 20.0))
     spacing = scan_f + tube_f if spacing is None else spacing
@@ -44,14 +44,14 @@ def test_a_thin_lens_has_its_focal_points_a_focal_length_either_side():
 
 
 def test_a_catalogue_lens_matches_its_known_back_focal_length():
-    state = OpticalModel().state  # ACT508-200-A, back focal length 190.6 mm
+    state = act508_model().state  # ACT508-200-A, back focal length 190.6 mm
     _front, rear = key_planes.focal_planes(state, (0,))
     assert rear.distance_mm == pytest.approx(190.6, abs=0.2)
     assert rear.z_mm == pytest.approx(state.elements[0].back_z + 190.6, abs=0.2)
 
 
 def test_an_assembly_has_one_pair_of_focal_points_as_one_optic():
-    model = OpticalModel()
+    model = act508_model()
     model.delete_element(0)
     model.insert_element(model.make_lens("AC254-100-A", 100.0))
     model.make_plossl(0)
@@ -196,7 +196,7 @@ def test_an_afocal_relay_has_no_f_number_and_raises_no_warning():
 
 
 def test_scripts_and_agents_find_the_planes_and_move_onto_them():
-    bench = Bench()
+    bench = act508_bench()
     front, rear = [each for each in bench.key_planes() if each.kind != key_planes.FOCUS]
     assert rear.label == "F′ of ACT508-200-A" and rear.element_indices == (0,)
     assert rear.distance_mm == pytest.approx(190.6, abs=0.2)
@@ -254,7 +254,7 @@ def test_the_source_plane_is_a_target_only_where_it_stays_put():
 
 def angled_bench() -> OpticalModel:
     """An empty bench with beams at 0, 2 and 4 degrees."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_field()
     model.add_field()
     for index, angle in enumerate([0.0, 2.0, 4.0]):

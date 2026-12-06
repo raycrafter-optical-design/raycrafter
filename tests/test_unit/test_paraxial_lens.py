@@ -9,7 +9,7 @@ from raycrafter.core import OpticalModel
 @pytest.fixture
 def paraxial_model() -> OpticalModel:
     """A bench with one paraxial lens of f = 100 mm at z = 50 mm and a 10 mm collimated beam."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(100.0, z=50.0))
     return model
 
@@ -34,7 +34,7 @@ def test_off_axis_image_height_is_f_tan_theta(paraxial_model):
 
 def test_two_thin_lenses_combine_as_the_thin_lens_formula_says():
     # 1/f = 1/f1 + 1/f2 - d / (f1 f2), with f1 = 100, f2 = -50, d = 60 mm gives f = 500 mm.
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(100.0, z=50.0))
     model.insert_element(model.make_paraxial_lens(-50.0, z=110.0))
     model.state.image_z = 300.0
@@ -42,7 +42,7 @@ def test_two_thin_lenses_combine_as_the_thin_lens_formula_says():
 
 
 def test_paraxial_lens_is_thin_and_cannot_be_flipped_or_paired():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(100.0, z=50.0))
     model.insert_element(model.make_paraxial_lens(100.0, z=51.0))
     first = model.state.elements[0]
@@ -94,7 +94,7 @@ def test_a_paraxial_lens_takes_a_new_focal_length_and_diameter(paraxial_model):
 def test_a_paraxial_lens_keeps_its_diameter_in_a_project_file(paraxial_model, tmp_path):
     paraxial_model.set_paraxial_lens(0, 75.0, 8.0)
     project_path = paraxial_model.save_project(tmp_path / "thin.raycrafter")
-    reopened = OpticalModel(add_default_lens=False)
+    reopened = OpticalModel(empty=True)
     reopened.load_project(project_path)
     lens = reopened.state.elements[0]
     assert lens.paraxial_focal_length_mm == 75.0 and lens.semi_aperture == pytest.approx(4.0)

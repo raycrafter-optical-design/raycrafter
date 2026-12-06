@@ -5,20 +5,21 @@ from pathlib import Path
 
 import pytest
 
-from raycrafter import Bench, palette
+from raycrafter import palette
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.project_file import project_from_dict, project_to_dict
 from raycrafter.core.state import ColourRule
+from tests.act508 import act508_bench, act508_model
 
 TWINKLE_SCAN_LENS = Path(__file__).parents[1] / "data" / "zemax" / "twinkle_scan_lens.zmx"
 
 
 @pytest.fixture
 def model() -> OpticalModel:
-    return OpticalModel()
+    return act508_model()
 
 
 def add_beam(model: OpticalModel, **values: float) -> None:
@@ -92,7 +93,7 @@ def test_adding_an_angle_to_several_wavelengths_stays_by_wavelength(model):
     [{"angle_deg": 2.0, "wavelength_nm": 486.0}, {"wavelength_nm": 486.0, "angle_deg": 2.0}],
 )
 def test_a_new_field_with_both_values_colours_by_wavelength_whatever_their_order(values):
-    bench = Bench()
+    bench = act508_bench()
     bench.add_field(**values)
     assert (bench.colour_rule, bench.colour_rule_automatic) == ("wavelength", False)
 
@@ -162,7 +163,7 @@ def test_the_flag_is_saved_in_a_project(model, tmp_path):
     assert json.loads(path.read_text())["colour_rule_automatic"] is True
     model.set_colour_rule("angle")
     model.save_project(path)
-    other = OpticalModel()
+    other = act508_model()
     other.load_project(path)
     assert rule_and_automatic(other) == (ColourRule.ANGLE, False)
 
@@ -189,7 +190,7 @@ def test_an_older_project_keeps_its_rule_and_does_not_switch(model):
     ],
 )
 def test_an_imported_design_starts_automatic_and_is_evaluated(name, automatic):
-    model = OpticalModel()
+    model = act508_model()
     model.load_zmx(str(TWINKLE_SCAN_LENS.with_name(f"{name}.zmx")))
     state = model.state
     assert state.colour_rule_automatic == automatic
@@ -200,20 +201,20 @@ def test_an_imported_design_starts_automatic_and_is_evaluated(name, automatic):
 
 @pytest.mark.parametrize("name", list(EXAMPLES))
 def test_every_example_keeps_the_rule_it_was_made_with(name):
-    model = OpticalModel()
+    model = act508_model()
     model.new_design_from_example(name)
     assert model.state.colour_rule == EXAMPLES[name]().colour_rule
 
 
 def test_an_example_that_chooses_its_colours_keeps_them():
-    model = OpticalModel()
+    model = act508_model()
     model.new_design_from_example("Galilean telescope")
     assert model.state.colour_rule == ColourRule.CUSTOM
     assert not model.state.colour_rule_automatic
 
 
 def test_the_scripting_interface_and_agent_tools():
-    bench = Bench()
+    bench = act508_bench()
     assert bench.colour_rule_automatic and bench.colour_rule == "wavelength"
     bench.add_field(angle_deg=3.0)
     assert bench.colour_rule == "angle" and bench.colour_rule_automatic
@@ -222,7 +223,7 @@ def test_the_scripting_interface_and_agent_tools():
     bench.set_colour_rule("auto")
     assert bench.colour_rule == "angle" and bench.colour_rule_automatic
 
-    tools = DesignTools(OpticalModel())
+    tools = DesignTools(act508_model())
     assert tools.get_design()["colour_rule_automatic"] is True
     tools.add_field()
     design = tools.set_field(1, angle_deg=2.0)

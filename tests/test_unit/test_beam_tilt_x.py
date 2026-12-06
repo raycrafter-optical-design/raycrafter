@@ -6,8 +6,6 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from raycrafter.api import Bench
-from raycrafter.core import OpticalModel
 from raycrafter.core.fields import (
     chief_ray_angle_deg,
     set_finite_object,
@@ -20,6 +18,7 @@ from raycrafter.core.ray_launch import AXIS_START_Z, launch_beam, launch_rays
 from raycrafter.core.scan_mirror import fields_match_mirror, set_scan_mirror
 from raycrafter.core.state import BeamField, ObjectPoint, state_from_dict, state_to_dict
 from raycrafter.core.zmx_left_out import left_out_of_zmx
+from tests.act508 import act508_bench, act508_model
 
 ANGLE_X_DEG = -4.0
 ANGLE_Y_DEG = 9.0
@@ -38,7 +37,7 @@ def tilted() -> BeamField:
 
 def crossings(beam: BeamField, pupil_x, pupil_y):
     """Where each ray crosses the source plane, and the rays as launched."""
-    model = OpticalModel()
+    model = act508_model()
     state = model.state
     rays = launch_beam(state, beam, build_optic(state), pupil_x, pupil_y)
     distance_mm = state.beam_reference_z() - AXIS_START_Z
@@ -95,7 +94,7 @@ def test_a_tilt_in_x_and_y_makes_the_source_plane_section_an_ellipse(round_acros
 def test_a_converging_beam_tilted_in_x_still_aims_at_one_point():
     beam = replace(tilted(), round_across_beam=True, vergence_dioptres=10.0)  # a point 100 mm on
     angles = np.linspace(0.0, 2.0 * np.pi, 9)[:-1]
-    model = OpticalModel()
+    model = act508_model()
     state = model.state
     rays = launch_rays(state, beam, build_optic(state), np.cos(angles), np.sin(angles))
     distance_mm = state.beam_reference_z() - AXIS_START_Z + 100.0
@@ -113,7 +112,7 @@ def test_the_angle_to_the_axis_is_that_of_the_direction():
 
 
 def test_the_chief_ray_angle_is_signed_by_the_tilt_in_y_and_unchanged_without_x():
-    state = OpticalModel().state
+    state = act508_model().state
     assert chief_ray_angle_deg(state, BeamField(angle_deg=-3.0)) == -3.0
     assert chief_ray_angle_deg(state, tilted()) == pytest.approx(tilted().angle_to_axis_deg)
     assert chief_ray_angle_deg(state, replace(tilted(), angle_deg=-9.0)) == pytest.approx(
@@ -123,7 +122,7 @@ def test_the_chief_ray_angle_is_signed_by_the_tilt_in_y_and_unchanged_without_x(
 
 
 def test_swinging_a_beam_that_leans_in_x_keeps_the_way_it_leans():
-    state = OpticalModel().state
+    state = act508_model().state
     swung = swung_to_angle(state, tilted(), 5.0)
     assert chief_ray_angle_deg(state, swung) == pytest.approx(5.0)
     original = np.array([math.tan(math.radians(ANGLE_X_DEG)), math.tan(math.radians(ANGLE_Y_DEG))])
@@ -156,7 +155,7 @@ def test_a_beam_tilted_in_x_lands_where_the_lens_sends_it_with_or_without_aiming
     """A lens of f = 100 mm puts the chief ray at f tan(angle) in x and y, aimed or not."""
     from raycrafter.core.analysis import trace_spot
 
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("AC254-100-A")
     model.autofocus()
     beam = BeamField(diameter_mm=4.0, angle_deg=3.0, angle_x_deg=-5.0)
@@ -182,7 +181,7 @@ def test_a_beam_tilted_in_x_lands_where_the_lens_sends_it_with_or_without_aiming
 
 
 def test_the_tilt_and_offset_in_x_survive_the_project_file():
-    state = OpticalModel().state
+    state = act508_model().state
     state.fields = [tilted()]
     loaded = project_from_dict(project_to_dict(state))
     assert loaded.fields[0] == tilted()
@@ -190,7 +189,7 @@ def test_the_tilt_and_offset_in_x_survive_the_project_file():
 
 
 def test_a_version_23_project_loads_with_no_tilt_in_x():
-    data = project_to_dict(OpticalModel().state)
+    data = project_to_dict(act508_model().state)
     data["format_version"] = 23
     for field_data in data["fields"]:
         del field_data["angle_x_deg"], field_data["offset_x_mm"]
@@ -199,7 +198,7 @@ def test_a_version_23_project_loads_with_no_tilt_in_x():
 
 
 def test_a_zmx_file_keeps_the_fields_angles_in_x_and_y(tmp_path):
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("AC254-100-A")
     model.state.fields = [
         BeamField(angle_deg=0.0),
@@ -216,7 +215,7 @@ def test_a_zmx_file_keeps_the_fields_angles_in_x_and_y(tmp_path):
 
 
 def test_a_design_with_x_offsets_says_a_zmx_file_leaves_them_out():
-    state = OpticalModel().state
+    state = act508_model().state
     state.fields = [tilted(), BeamField()]
     assert any("offsets" in item for item in left_out_of_zmx(state))
 
@@ -225,7 +224,7 @@ def test_a_design_with_x_offsets_says_a_zmx_file_leaves_them_out():
 
 
 def test_a_scan_mirror_is_not_matched_by_beams_that_lean_in_x():
-    model = OpticalModel()
+    model = act508_model()
     set_scan_mirror(model.state, enabled=True)
     assert fields_match_mirror(model.state)
     model.state.fields[0] = replace(model.state.fields[0], angle_x_deg=1.0)
@@ -233,7 +232,7 @@ def test_a_scan_mirror_is_not_matched_by_beams_that_lean_in_x():
 
 
 def test_the_scan_mirror_makes_beams_without_x_tilts():
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields = [tilted()]
     set_scan_mirror(model.state, enabled=True)
     assert all(
@@ -245,20 +244,20 @@ def test_the_scan_mirror_makes_beams_without_x_tilts():
 
 
 def test_set_field_sets_the_x_tilt_and_reports_it():
-    bench = Bench()
+    bench = act508_bench()
     info = bench.set_field(0, angle_deg=2.0, angle_x_deg=-1.0, offset_x_mm=0.5)
     assert (info.angle_deg, info.angle_x_deg, info.offset_x_mm) == (2.0, -1.0, 0.5)
     assert bench.fields[0].offset_mm == 0.0
 
 
 def test_an_x_angle_of_90_degrees_is_refused():
-    bench = Bench()
+    bench = act508_bench()
     with pytest.raises(ValueError, match="not possible"):
         bench.set_field(0, angle_x_deg=90.0)
 
 
 def test_a_beam_becomes_an_object_point_off_the_axis_in_x_too():
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("AC254-100-A")
     model.state.fields = [replace(BeamField(), angle_deg=2.0, angle_x_deg=-3.0)]
     set_finite_object(model.state, True)

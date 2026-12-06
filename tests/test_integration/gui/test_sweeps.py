@@ -9,12 +9,13 @@ from raycrafter.core.plot_geometry import F_NUMBER_HELP
 from raycrafter.core.state import BeamField
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.sweep_panels import NO_BACK_APERTURE_TITLE
+from tests.act508 import act508_model
 from tests.test_integration.gui.helpers import element_menu_action
 
 
 @pytest.fixture
 def window(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.model.state.fields.append(BeamField(angle_deg=2.0))
     settle(window)

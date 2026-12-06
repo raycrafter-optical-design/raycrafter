@@ -7,6 +7,7 @@ import pytest
 from raycrafter.core.history import MAX_UNDO_STEPS, MERGE_WINDOW_S, UndoHistory
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import OpticalState
+from tests.act508 import act508_model
 
 
 class FakeClock:
@@ -22,7 +23,7 @@ class FakeClock:
 @pytest.fixture
 def model() -> OpticalModel:
     """Two identical doublets, with nothing to undo yet."""
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("ACT508-200-A")
     model.clear_undo_history()
     return model

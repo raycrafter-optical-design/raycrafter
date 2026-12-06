@@ -3,9 +3,9 @@ and vendor wording the bench viewer and that label share."""
 
 import numpy as np
 
-from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import focal_length_label, lens_label_text, short_number
 from raycrafter.lenscatalog import vendors
+from tests.act508 import act508_model
 
 
 def test_vendors_have_short_codes_and_unknown_names_have_none():
@@ -29,7 +29,7 @@ def test_focal_length_labels_with_and_without_units():
 
 
 def test_option_label_gives_supplier_diameter_and_focal_length():
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("ACT508-200-A")
     model.add_lens("32919")
     elements = model.state.elements
@@ -49,7 +49,7 @@ def test_option_label_gives_supplier_diameter_and_focal_length():
 
 def test_option_label_leaves_out_a_supplier_that_is_unknown():
     """A lens with no supplier (here a paraxial one) shows its diameter and focal length only."""
-    model = OpticalModel()
+    model = act508_model()
     model.insert_element(model.make_paraxial_lens(120.0, z=400.0))
     paraxial_lens = next(lens for lens in model.state.elements if lens.is_paraxial)
 

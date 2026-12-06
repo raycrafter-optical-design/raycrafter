@@ -56,7 +56,7 @@ class PlaneMethods:
         >>> bench = Bench()
         >>> rear = bench.key_planes()[2]
         >>> rear.label, round(rear.distance_mm, 1)
-        ('F\u2032 of ACT508-200-A', 190.6)
+        ('F\u2032 of ACT508-200-A', 190.8)
         """
         return [
             KeyPlane(
@@ -176,7 +176,7 @@ class PlaneMethods:
         >>> bench.evaluation_plane
         250.0
         >>> round(bench.spots()[0].rms_radius, 2)  # mm, well out of focus there
-        1.01
+        1.04
         >>> bench.evaluation_plane = None  # the image plane again
         """
         return self._call("get_design")["evaluation_plane"]["z_mm"]

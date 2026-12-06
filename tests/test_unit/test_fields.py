@@ -6,6 +6,7 @@ import pytest
 from raycrafter.core import OpticalModel
 from raycrafter.core.state import AXIS_START_Z, ColourRule
 from raycrafter.palette import wavelength_colour
+from tests.act508 import act508_model
 
 # Schott N-BK7 refractive indices at the F, d and C lines (486.13, 587.56, 656.27 nm).
 N_BK7_INDEX = {486.13: 1.52238, 587.56: 1.51680, 656.27: 1.51432}
@@ -15,7 +16,7 @@ LA1509_RADIUS_MM = 51.51  # the curved face of the LA1509 plano-convex lens (N-B
 @pytest.fixture
 def ideal_lens_bench() -> OpticalModel:
     """A paraxial lens of f = 100 mm with its front at z = 100 mm, and one 10 mm beam."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(100.0, z=100.0))
     return model
 
@@ -23,8 +24,8 @@ def ideal_lens_bench() -> OpticalModel:
 # ------------------------------------------------------------------ editing
 
 
-def test_a_bench_starts_with_one_collimated_on_axis_field():
-    beam = OpticalModel().state.selected_field
+def test_an_empty_bench_starts_with_one_collimated_on_axis_field():
+    beam = OpticalModel(empty=True).state.selected_field
     assert (beam.diameter_mm, beam.angle_deg, beam.vergence_dioptres, beam.offset_mm) == (
         10.0,
         0.0,
@@ -35,7 +36,7 @@ def test_a_bench_starts_with_one_collimated_on_axis_field():
 
 
 def test_a_new_field_copies_the_selected_one_and_is_selected():
-    model = OpticalModel()
+    model = act508_model()
     model.state.selected_field.angle_deg = 3.0
     model.state.selected_field.colour = "#123456"
     new_field = model.add_field()
@@ -46,7 +47,7 @@ def test_a_new_field_copies_the_selected_one_and_is_selected():
 
 
 def test_removing_fields_always_leaves_one():
-    model = OpticalModel()
+    model = act508_model()
     model.add_field()
     model.add_field()
     model.remove_fields([1, 2])
@@ -57,7 +58,7 @@ def test_removing_fields_always_leaves_one():
 
 
 def test_removing_a_field_that_does_not_exist_changes_nothing():
-    model = OpticalModel()
+    model = act508_model()
     model.add_field()
     with pytest.raises(IndexError, match="no field 5"):
         model.remove_fields([1, 5])
@@ -126,7 +127,7 @@ def test_each_field_is_traced_and_reported_separately(ideal_lens_bench):
 def test_focal_length_follows_the_glass_index_at_each_wavelength():
     # For a plano-convex lens, EFL = R / (n - 1) exactly, so N-BK7's dispersion moves the
     # focus about 1.5 mm between blue (F) and red (C) light.
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens("LA1509")
     for wavelength_nm, index in N_BK7_INDEX.items():
         model.state.selected_field.wavelength_nm = wavelength_nm
@@ -137,7 +138,7 @@ def test_focal_length_follows_the_glass_index_at_each_wavelength():
 
 
 def test_blue_and_red_fields_focus_apart_by_the_chromatic_shift():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens("LA1509")
     model.state.selected_field.diameter_mm = 2.0  # thin beam: spherical aberration is negligible
     model.state.selected_field.wavelength_nm = 486.13
@@ -163,7 +164,7 @@ def test_every_wavelength_is_exported_to_zemax(ideal_lens_bench, tmp_path):
 
 @pytest.mark.parametrize("ray_count", [3, 5, 31])
 def test_each_field_is_drawn_with_the_chosen_number_of_rays(ray_count):
-    model = OpticalModel()
+    model = act508_model()
     model.add_field()
     model.state.fields[1].angle_deg = 2.0
     model.set_rays_per_field(ray_count)
@@ -176,7 +177,7 @@ def test_each_field_is_drawn_with_the_chosen_number_of_rays(ray_count):
 
 
 def test_the_number_of_drawn_rays_does_not_change_the_spot():
-    model = OpticalModel()
+    model = act508_model()
     default_spot = model.trace_fast().spot
     model.set_rays_per_field(31)
     spot = model.trace_fast().spot
@@ -186,14 +187,14 @@ def test_the_number_of_drawn_rays_does_not_change_the_spot():
 
 @pytest.mark.parametrize("ray_count", [1, 4, 33, 0, -5, 7.0])
 def test_a_ray_count_that_is_not_allowed_is_refused(ray_count):
-    model = OpticalModel()
+    model = act508_model()
     with pytest.raises(ValueError, match="odd number from 3 to 31"):
         model.set_rays_per_field(ray_count)
     assert model.state.rays_per_field == 5
 
 
 def test_the_number_of_drawn_rays_is_undone():
-    model = OpticalModel()
+    model = act508_model()
     model.clear_undo_history()
     model.set_rays_per_field(11)
     model.record_undo_step()
@@ -206,7 +207,7 @@ def test_a_beam_angle_of_90_degrees_or_more_is_refused(angle_deg):
     from raycrafter.api import Bench
     from raycrafter.core.fields import set_field_value
 
-    model = OpticalModel()
+    model = act508_model()
     with pytest.raises(ValueError, match="less than 90 degrees"):
         set_field_value(model.state, 0, "angle_deg", angle_deg)
     assert model.state.fields[0].angle_deg == 0.0
@@ -217,7 +218,7 @@ def test_a_beam_angle_of_90_degrees_or_more_is_refused(angle_deg):
 def test_a_beam_angle_just_under_90_degrees_is_allowed():
     from raycrafter.core.fields import set_field_value
 
-    model = OpticalModel()
+    model = act508_model()
     set_field_value(model.state, 0, "angle_deg", -89.5)
     assert model.state.fields[0].angle_deg == -89.5
 
@@ -230,7 +231,7 @@ def _angle_and_wavelength(model: OpticalModel) -> list[tuple[float, float]]:
 
 
 def test_wavelengths_cross_every_angle_and_keep_what_stays():
-    model = OpticalModel()
+    model = act508_model()
     model.add_field().angle_deg = 4.0
     model.state.fields[1].wavelength_nm = 656.0
     model.state.fields[1].colour = "#123456"
@@ -245,7 +246,7 @@ def test_wavelengths_cross_every_angle_and_keep_what_stays():
 
 
 def test_wavelengths_of_object_points_and_the_automatic_colour_rule():
-    model = OpticalModel()
+    model = act508_model()
     model.set_finite_object(True)
     model.add_field()
     model.set_field_value(1, "height_y_mm", 1.0)
@@ -262,7 +263,7 @@ def test_wavelengths_of_object_points_and_the_automatic_colour_rule():
 
 
 def test_fewer_wavelengths_drop_fields_and_bad_ones_change_nothing():
-    model = OpticalModel()
+    model = act508_model()
     model.set_field_wavelengths([500.0, 600.0])
     model.set_field_wavelengths([600.0])
     assert _angle_and_wavelength(model) == [(0.0, 600.0)]
@@ -273,7 +274,7 @@ def test_fewer_wavelengths_drop_fields_and_bad_ones_change_nothing():
 
 
 def test_wavelengths_under_a_scan_mirror_are_made_for_every_scan_angle():
-    model = OpticalModel()
+    model = act508_model()
     model.set_scan_mirror(True, angle_count=3)
     model.set_field_wavelengths([486.0, 656.0])
     angles = sorted({light.angle_deg for light in model.state.fields})
@@ -282,7 +283,7 @@ def test_wavelengths_under_a_scan_mirror_are_made_for_every_scan_angle():
 
 
 def test_wavelengths_are_one_undo_step():
-    model = OpticalModel()
+    model = act508_model()
     model.add_field().angle_deg = 2.0
     model.record_undo_step()
     model.set_field_wavelengths([486.0, 656.0])

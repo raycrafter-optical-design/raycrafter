@@ -59,7 +59,7 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
     left out (an afocal system has no focal length, a design with no lens has nothing)."""
     if not state.lenses:
         return {}
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = state
     at_image = at_image_plane(model)
     fast_trace = at_image.trace_fast()

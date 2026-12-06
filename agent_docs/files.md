@@ -12,11 +12,13 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`; gui `test_files`.
 
 ## Map
-- `core/default_design.raycrafter` (package data): the design a fresh launch of the app
-  opens. `OM.start_default_design` (`DEFAULT_DESIGN_FILE`) reads it with `load_project` (format upgrades
-  apply) and drops `project_path`: untitled, counts as saved. Only `gui.app.main` calls it, with
-  `MW(model, focus_on_start=False)`: the start-up autofocus would move its image plane (~0.1 mm).
-  `OpticalModel()`, `Bench()`, MCP headless, File > New and `MainWindow()` keep the old bench / empty.
+- `core/default_design.raycrafter` (package data): the design every new `OpticalModel` starts with
+  (so `Bench()`, the MCP headless model and a fresh app launch too; one ACT508-200-A, three 25 mm beams,
+  image plane in focus). `OM.__init__` reads it with `read_project` (`DEFAULT_DESIGN_FILE`, ~1 ms; format
+  upgrades apply): untitled, counts as saved. `OpticalModel(empty=True)`, `Bench(empty=True)`, File > New
+  and New from Example are the empty bench / examples. A catalogue without `DEFAULT_LENS_PART` starts
+  empty. `MW()` with no model opens it as saved (no autofocus); `MW(model)` autofocuses unless
+  `focus_on_start=False`. Tests that need the old single lens at z = 100 use `tests/act508.py`.
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`; 26 adds the EP:
   `evaluation_plane_separate`, `evaluation_z_mm`, `_read_evaluation_plane`, #245; 28 adds
   element type `black_box`, by part number, rebuilt from `l.whitebox`, #266; 29 adds
@@ -636,3 +638,12 @@ window shows (no file argument yet exists, no session is restored). Untitled, un
 W: Rob 261206: "From now on that is the design that opens on a fresh start of the software." Those others are
 documented as "a new window starts with one ACT508-200-A" (Bench) but ~450 tests and scripts rely on the old
 bench; changing them is Rob's call.
+
+### 261206 The default design is the default bench everywhere
+D: `OpticalModel()` (so `Bench()`, MCP headless, `MainWindow()`) starts with `default_design.raycrafter`; the argument
+`add_default_lens` became `empty` (True = no lens, as File > New). `MainWindow()` without a model does not autofocus
+(opens as saved); with a model it does. `start_default_design` removed. Tests about the ACT508-200-A alone build it
+with `tests/act508.py` (`act508_model`, `act508_bench`).
+W: Rob 261206: "Let's be brave and change everything: tests and API to the new default bench." Parsing the file (~1 ms)
+is faster than the old `add_lens` start (~6 ms), so nothing is cached.
+X: 261206 A fresh launch opens `default_design.raycrafter` (which left `OpticalModel()` and `Bench()` unchanged).

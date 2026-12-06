@@ -72,7 +72,7 @@ def test_report_includes_a_paraxial_lens(focused_model):
 
 
 def test_a_finite_object_report_adds_the_two_distortion_plots():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = basic_microscope()
     page = build_report_html(model)
     assert plot_count(page) == 19  # its lenses are ideal, so no Seidel diagram

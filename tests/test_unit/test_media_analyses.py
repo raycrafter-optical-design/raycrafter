@@ -16,11 +16,12 @@ from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.wavefront import compute_psf
+from tests.act508 import act508_model
 
 
 def ideal_lens(medium_behind: str = "air", beam_diameter_mm: float = 20.0) -> OpticalModel:
     """A 100 mm ideal lens at z = 10 mm, focused, with a medium behind it."""
-    model = OpticalModel()
+    model = act508_model()
     model.state = OpticalState(
         elements=[model.make_paraxial_lens(100.0, z=10.0, diameter_mm=40.0)],
         fields=[BeamField(diameter_mm=beam_diameter_mm)],
@@ -118,7 +119,7 @@ def test_an_ideal_lens_focusing_into_water_is_diffraction_limited(angle_deg):
 def test_a_real_lens_focusing_into_water_is_as_good_as_in_air():
     """An ACT508-200-A with an 8 mm beam is diffraction limited; water behind its back face
     weakens it, but leaves it so."""
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields[0] = BeamField(diameter_mm=8.0)
     model.set_gap_medium(0, WATER)
     model.autofocus()
@@ -155,7 +156,7 @@ def test_the_focal_points_of_an_ideal_lens_lie_n_f_away_in_water():
 
 
 def test_the_rear_focal_point_of_a_real_lens_in_water_is_where_it_focuses():
-    model = OpticalModel()  # an ACT508-200-A
+    model = act508_model()  # an ACT508-200-A
     model.state.fields[0] = BeamField(diameter_mm=2.0)  # paraxial: no spherical aberration
     model.set_gap_medium(0, WATER)
     model.autofocus()

@@ -10,6 +10,7 @@ from raycrafter.control.tools import DesignTools
 from raycrafter.core import availability
 from raycrafter.core.model import OpticalModel
 from raycrafter.report import build_report_html, figures
+from tests.act508 import act508_bench, act508_model
 
 
 def issue_expander() -> Bench:
@@ -48,7 +49,7 @@ def test_a_later_lens_that_focuses_the_light_brings_the_curves_back():
 
 
 def test_a_focus_far_from_the_image_plane_is_still_where_it_is_marked():
-    bench = Bench()
+    bench = act508_bench()
     bench.autofocus()
     focus_z = bench.image_z_mm
     bench.set_image_z(focus_z + 150.0)
@@ -62,7 +63,7 @@ def test_a_focus_far_from_the_image_plane_is_still_where_it_is_marked():
 
 
 def test_field_curvature_needs_a_field_off_the_axis():
-    bench = Bench()
+    bench = act508_bench()
     bench.autofocus()
 
     assert "every field is on the axis" in bench.field_curvature().unavailable_reason
@@ -77,7 +78,7 @@ def test_a_diverging_output_and_a_blocked_one_say_so():
     bench.add_paraxial_lens(-100.0, 100.0)
     assert "comes to none" in bench.through_focus().unavailable_reason
 
-    bench = Bench()
+    bench = act508_bench()
     bench.set_field(0, offset_mm=100.0)
     assert bench.through_focus().unavailable_reason == "No light reaches the image plane"
     assert (
@@ -88,7 +89,7 @@ def test_a_diverging_output_and_a_blocked_one_say_so():
 
 
 def test_the_rules_the_window_uses_match_the_results():
-    for bench in (issue_expander(), Bench()):
+    for bench in (issue_expander(), act508_bench()):
         bench.autofocus()
         reasons = availability.unavailable_reasons(bench.state())
 
@@ -102,7 +103,7 @@ def test_the_rules_the_window_uses_match_the_results():
 
 def test_agents_plots_and_the_report_give_the_reason():
     state = issue_expander().state()
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = state
     tools = DesignTools(model)
 
@@ -132,7 +133,7 @@ def telescope(spacing_error_mm: float) -> Bench:
 @pytest.mark.parametrize("name", ["4f scan system", "Galilean beam expander"])
 def test_a_nearly_afocal_example_has_no_focal_length_or_f_number(name):
     """They are 219 m and -126 m long, through rounding and lens data (#130)."""
-    model = OpticalModel()
+    model = act508_model()
     model.new_design_from_example(name)
 
     summary = DesignTools(model).get_summary()
