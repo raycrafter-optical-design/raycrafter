@@ -566,3 +566,51 @@ def test_a_chief_ray_search_that_starts_where_the_slopes_mislead_restarts_from_a
     assert aim.aimable.all()
     assert place_on_stop(aim.chiefs, np.array([0]))[0, 1] == pytest.approx(0.0, abs=1e-5)
     assert aim.chiefs[0, 1] == pytest.approx(-10.04, abs=0.01)
+
+
+def _chief_search_with_a_blocked_sliver(through_range: tuple[float, float] | None) -> _Aim:
+    # US005899585 at 36.4 degrees (486 nm): the beam's own offset (y = 0) is blocked before
+    # the stop. The offsets that reach the stop are a wide range, crossing its centre at
+    # y = -19.2, and a one-mm sliver crossing it at y = -43.5; a surface behind the stop blocks
+    # every ray of the sliver, so only the wide range has a chief ray. ``through_range`` is
+    # the offsets that get through the whole system (None: none do).
+    model = bench(("iris", 100.0, 6.0), ("AC254-100-A", 110.0), ("iris", 190.0, 6.0))
+    model.state.fields = [BeamField(angle_deg=20.0)]
+    fill(model, 2)
+    aim = _Aim(model.state, model.state.fields, build_optic(model.state), filled_stop(model.state))
+
+    def place_on_stop(unknowns: np.ndarray, rows: np.ndarray) -> np.ndarray:
+        y = unknowns[:, 1]
+        wide = 2.0 * (y + 19.2)
+        sliver = 3.0 * (y + 43.5)
+        height = np.where((y > -28.0) & (y < -12.0), wide, np.nan)
+        height = np.where((y > -44.0) & (y < -43.0), sliver, height)
+        return np.column_stack([2.0 * unknowns[:, 0], height])
+
+    def gets_through(unknowns: np.ndarray, rows: np.ndarray) -> np.ndarray:
+        y = unknowns[:, 1]
+        if through_range is None:
+            return np.zeros(y.size, dtype=bool)
+        return (
+            (y > through_range[0])
+            & (y < through_range[1])
+            & np.isfinite(place_on_stop(unknowns, rows)[:, 1])
+        )
+
+    aim._positions = place_on_stop
+    aim._gets_through = gets_through
+    aim.find_chiefs()
+    return aim
+
+
+def test_a_chief_ray_blocked_behind_the_stop_is_searched_for_where_rays_get_through():
+    aim = _chief_search_with_a_blocked_sliver((-28.0, -12.0))
+    assert aim.aimable.all()
+    assert aim.chiefs[0, 1] == pytest.approx(-19.2, abs=0.01)
+
+
+def test_a_chief_ray_blocked_behind_the_stop_everywhere_keeps_the_first_result():
+    # No offset gets through: the field is aimed as before, at the sliver nearest the centre.
+    aim = _chief_search_with_a_blocked_sliver(None)
+    assert aim.aimable.all()
+    assert aim.chiefs[0, 1] == pytest.approx(-43.5, abs=0.01)
