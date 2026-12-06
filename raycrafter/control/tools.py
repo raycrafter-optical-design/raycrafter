@@ -119,6 +119,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_source_medium",
     "lock_source_gap",
     "set_source_z",
+    "put_source_on_focus",
     "flip_lens",
     "delete_element",
     "replace_lens",
@@ -989,6 +990,18 @@ class DesignTools(
         Refused while the gap from the source plane is locked.
         """
         self.model.set_source_z(source_z_mm)
+        return self.get_design()
+
+    def put_source_on_focus(self) -> dict:
+        """Put the source plane (the scanner with the scan mirror on, or the object plane) on
+        the front focal point (F) of the first lens or assembly: each beam then leaves it
+        collimated, as the start of a 4f scan relay needs, and autofocus can put the image
+        plane where the beams cross. Only the source plane moves.
+
+        Refused, changing nothing, while the gap from the source plane is locked or if F is in
+        front of the start of the axis.
+        """
+        self.model.put_source_on_focus()
         return self.get_design()
 
     def set_image_z(self, image_z_mm: float) -> dict:

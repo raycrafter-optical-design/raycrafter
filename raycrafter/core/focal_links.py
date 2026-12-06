@@ -10,6 +10,10 @@ they are an assembly. Two things help the user see this (#57):
 - ``FocusWatch`` notices when an edit that changes a lens (replacing or flipping it, making a
   Plossl pair) takes a plane off a focal point it was on; ``put_back_on_focus`` moves it back.
 
+With a scan mirror on the bench, the source plane is the scanner, and a scanner is normally on
+the front focal point of the scan lens: its gap label then says so however far off it is
+(``gap_notes``), and ``put_source_on_focus`` puts it there (#279).
+
 Focal points are paraxial, at the selected field's wavelength (as ``key_planes``). Relative to
 the glass they depend only on the lenses, so they are worked out once for each lens and then
 looked up: asking is cheap enough for every step of a drag.
@@ -24,7 +28,7 @@ from collections.abc import Iterable
 from dataclasses import astuple, dataclass, replace
 
 from raycrafter.core import key_planes, placement
-from raycrafter.core.focusing import has_one_beam_angle
+from raycrafter.core.fields import has_one_beam_angle
 from raycrafter.core.gaps import (
     MIN_IMAGE_GAP_MM,
     SOURCE_GAP_INDEX,
@@ -205,19 +209,87 @@ def planes_matter(state: OpticalState, output_is_collimated: bool) -> bool:
 def gap_notes(state: OpticalState, point_out_near: bool) -> dict[int, GapNote]:
     """The notes for the gap labels, by the gap's index (``gaps.SOURCE_GAP_INDEX`` for the
     source gap): where a plane is on a focal point and, if ``point_out_near`` (see
-    ``planes_matter``), where one is close to it."""
+    ``planes_matter``), where one is close to it.
+
+    With the scan mirror on (``state.scan_mirror.enabled``) the source plane is a scanner,
+    which normally sits at the scan lens's front focal point: off it, it is pointed out
+    however far off it is, and whatever ``point_out_near`` says (Rob, #279). Without a
+    scanner nothing is assumed about what the user intends.
+    """
     notes = {}
     for link in focal_links(state):
         if link.gap_index is None:
             continue
-        sentence = f"{link.plane_name} is {link.where_text}."
+        scanner = link.plane == SOURCE and state.scan_mirror.enabled
+        plane_name = "Scanner" if scanner else link.plane_name
+        sentence = f"{plane_name} is {link.where_text}."
         if link.is_on:
             notes[link.gap_index] = GapNote(f"= {link.side}", False, sentence)
-        elif point_out_near and link.is_near:
+            continue
+        if scanner:
+            sentence += " A scanner normally sits on the front focal point (F) of the scan lens."
+        if scanner or (point_out_near and link.is_near):
             offset = abs(link.offset_mm)
             shown = f"{offset:.1f}" if offset >= 1.0 else f"{offset:.2f}"
             notes[link.gap_index] = GapNote(f"{shown} off {link.side}", True, sentence)
     return notes
+
+
+def source_link(state: OpticalState) -> FocalLink | None:
+    """The source plane against the front focal point of the first lens or assembly; None if
+    there is no lens, or it has no front focal point in front of its glass (a diverging one)."""
+    return next((link for link in focal_links(state) if link.plane == SOURCE), None)
+
+
+def source_noun(state: OpticalState) -> str:
+    """What the source plane is called in a sentence: "scanner", "object plane" or "source
+    plane"."""
+    if state.scan_mirror.enabled:
+        return "scanner"
+    return "object plane" if state.has_finite_object else "source plane"
+
+
+def put_source_on_focus_text(state: OpticalState) -> str | None:
+    """The words of the action ``put_source_on_focus``, e.g. "Put scanner on F of Thorlabs
+    SL50-2P2"; None if there is nothing to do (no front focal point, or already on it)."""
+    link = source_link(state)
+    if link is None or link.is_on:
+        return None
+    return f"Put {source_noun(state)} on {FRONT} of {link.owner}"
+
+
+def put_source_on_focus(state: OpticalState) -> None:
+    """Move the source plane (the scanner or the object plane) onto the front focal point of
+    the first lens or assembly (F, in front of its glass), so that each beam leaves it
+    collimated: the start of a 4f relay (#279).
+
+    Only the source plane moves, and the gap from it is kept as it ends up. A locked source
+    gap holds the plane to the lens, so it is refused, as is a focal point in front of the
+    start of the axis (or, for an object plane, in front of what stands there).
+
+    Raises
+    ------
+    ValueError
+        If the first lens has no front focal point, or the plane cannot get there, saying why.
+        Nothing is changed then.
+    """
+    noun = source_noun(state)
+    link = source_link(state)
+    if link is None:
+        raise ValueError(f"The first lens has no front focal point to put the {noun} on")
+    if link.is_on:
+        return
+    if state.source_gap_locked:
+        raise ValueError(
+            f"The gap from the {noun} is locked, which holds it to the first lens: unlock it "
+            f"to put it on F of {link.owner}"
+        )
+    if link.focus_z_mm < AXIS_START_Z:
+        raise ValueError(
+            f"F of {link.owner} is {AXIS_START_Z - link.focus_z_mm:.1f} mm in front of the "
+            f"start of the axis, so the {noun} cannot go there: move the lenses back first"
+        )
+    placement.set_source_z(state, link.focus_z_mm)
 
 
 class FocusWatch:

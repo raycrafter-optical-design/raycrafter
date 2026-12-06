@@ -21,7 +21,9 @@ The image plane is moved only to somewhere that means something (#57):
      of the source plane, where the beams cross: the back focal plane of the tube lens when
      the source plane is at the front focal plane of the scan lens.
 3. **Otherwise there is nowhere to put it** and it stays where it is. This is so for light that
-   diverges, and for a collimated output whose source plane has no real image.
+   diverges, and for a collimated output whose source plane has no real image. The refusal
+   then says why where it can (``no_source_image_error``): a scanner or object plane off the
+   first lens's front focal point, which ``focal_links.put_source_on_focus`` cures (#279).
 
 A real focus counts only up to FURTHEST_FOCUS_MM behind the last lens, collimated or not
 (#167): far enough for a narrow beam through the longest catalogue lens (f = 2500 mm). It is
@@ -40,13 +42,14 @@ from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import analysis, gaps
+from raycrafter.core import analysis, focal_links, gaps
 from raycrafter.core.best_focus import best_offset_on_image
 from raycrafter.core.collimation import (
     COLLIMATED_DIVERGENCE_URAD,
     MIN_FOCUS_RAYS,
     rms_divergence_urad,
 )
+from raycrafter.core.fields import has_one_beam_angle
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
@@ -57,7 +60,6 @@ FOCUS_CRITERIA = (FOCUS_ON_SPOT, FOCUS_ON_WAVEFRONT)
 
 FOCUS_SHRINK = 0.5  # a focus narrows the light to less than this much of what leaves the lenses
 FURTHEST_FOCUS_MM = 3000.0  # a focus further than this behind the last lens is none
-SAME_ANGLE_DEG = 1e-6  # beams closer in angle than this come in at one angle
 WAVEFRONT_FOCUS_STEPS = 6  # most steps of the search for the smallest RMS wavefront error
 WAVEFRONT_FOCUS_TOLERANCE_MM = 1e-5  # it stops when a step is shorter than this
 FURTHEST_IMAGE_MM = 10000.0  # a focus or image further along the axis than this is none
@@ -100,11 +102,46 @@ def focus_z(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
         )
     image_z = collimated_image_z(state)
     if image_z is None:
-        raise ValueError(
-            "The output is collimated and the source plane has no real image behind the "
-            "lenses, so the image plane was left where it is"
-        )
+        raise no_source_image_error(state)
     return image_z
+
+
+class SourceOffFocusError(ValueError):
+    """Autofocus refused because the source plane is off the first lens's front focal point:
+    the front end may offer ``focal_links.put_source_on_focus``."""
+
+
+def no_source_image_error(state: OpticalState) -> ValueError:
+    """The refusal for a collimated output whose source plane has no real image behind the
+    lenses (the caller raises it).
+
+    It is a ``SourceOffFocusError`` naming the cause when the source plane is off the front
+    focal point of the first lens or assembly and putting it on F would give a real image
+    (for beams at two or more angles: where they cross; for object points: the image of the
+    points), else a plain ``ValueError``: the plane being off F is then no explanation.
+    """
+    plain = ValueError(
+        "The output is collimated and the source plane has no real image behind the "
+        "lenses, so the image plane was left where it is"
+    )
+    link = focal_links.source_link(state)
+    if link is None or link.is_on:
+        return plain
+    on_focus = replace(state, imported_from=None, source_z=link.focus_z_mm)
+    image_z = source_image_z(on_focus)
+    if image_z is None:
+        return plain
+    if state.has_finite_object:
+        head, they = "The object points have no real image behind the lenses", "they are imaged"
+    else:
+        scanned = "scanned " if state.scan_mirror.enabled else ""
+        head, they = f"The {scanned}beams cross nowhere behind the lenses", "they cross"
+    direction = "behind" if link.offset_mm > 0 else "in front of"
+    return SourceOffFocusError(
+        f"{head}: the {focal_links.source_noun(state)} is {abs(link.offset_mm):.1f} mm "
+        f"{direction} the front focal point (F) of {link.owner}. Put it on F "
+        f"({link.focal_distance_mm:.1f} mm from the glass) and {they} at z = {image_z:.1f} mm."
+    )
 
 
 def _wavefront_focus_z(state: OpticalState) -> float:
@@ -139,19 +176,6 @@ def _wavefront_focus_z(state: OpticalState) -> float:
             "plane was left where it is"
         )
     return best_z
-
-
-def has_one_beam_angle(state: OpticalState) -> bool:
-    """True if the fields are beams that all come in at the same angle."""
-    if state.has_finite_object:
-        return False
-    beams = [light for light in state.fields if isinstance(light, BeamField)]
-    angles = [light.angle_deg for light in beams]
-    angles_x = [light.angle_x_deg for light in beams]
-    return (
-        max(angles) - min(angles) <= SAME_ANGLE_DEG
-        and max(angles_x) - min(angles_x) <= SAME_ANGLE_DEG
-    )
 
 
 def behind_last_element_z(state: OpticalState) -> float:

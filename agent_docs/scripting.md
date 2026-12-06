@@ -51,6 +51,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `separate_evaluation_plane`, `move_evaluation_plane_to_nearest_focus`. Bench's follow analyses take
   `Bench._evaluated` (= `evaluated_state(_state)`); `summary`, teaching overlays, collimation, glass,
   back aperture and footprint diagram stay on `_state`. `plot` follows through `draw_named_plot`.
+- `ct.tools` `put_source_on_focus` (#279; `Bench.put_source_on_focus` in `gap_methods`, returns the SP's z): SP onto
+  the first lens's F (`c.focal_links.put_source_on_focus`). `autofocus`'s refusal may be a
+  `c.focusing.SourceOffFocusError` (still a `ValueError`; over the link it arrives as one).
 - `ct.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`,
   `set_image_radius` (0 = flat; one radius = bowl, or tangential + sagittal; `get_design` has
   `image_tangential_radius_mm` / `image_sagittal_radius_mm`, null when flat), `set_image_semi_aperture`

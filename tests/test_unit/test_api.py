@@ -259,6 +259,19 @@ def test_a_connected_bench_sees_changes_made_in_the_window(window):
     assert bench.elements[0].front_z_mm == 120.0
 
 
+def test_a_connected_bench_puts_the_source_plane_on_the_front_focal_point(window):
+    window_model, endpoint_path = window
+    bench = Bench.connect(endpoint_path)
+    bench.move_element(0, 400.0)
+    bench.lock_source_gap(False)
+    bench.set_source_z(0.0)
+
+    source_z = bench.put_source_on_focus()
+
+    assert source_z == pytest.approx(window_model.state.source_z, abs=0.01)
+    assert source_z > 0.0
+
+
 def test_connected_analyses_match_headless_ones(window):
     _, endpoint_path = window
     connected, headless = Bench.connect(endpoint_path), Bench()

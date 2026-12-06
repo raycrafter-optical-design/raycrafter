@@ -7,7 +7,7 @@
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
-`test_key_planes` `test_rim_clearance` `test_focusing` `test_focal_links` `test_examples` `test_labels`
+`test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_evaluation_plane_coupled` (+ `coupled_baseline`, data `tests/data/evaluation_plane_coupled.npz`); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`. Also unit `test_placing_beside_apertures` `test_tolerance_set`.
 
@@ -116,6 +116,10 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   those of `c.availability` (analyses.md), and `real_focus_z` also of rays through focus and the
   focal shift. A real focus: behind the last lens, within `FURTHEST_FOCUS_MM` (3000) of it,
   collimated or not, and narrower than `FOCUS_SHRINK` of the light at the lens (#167).
+  A collimated output whose SP has no real image refuses with `no_source_image_error`: a
+  `SourceOffFocusError` (a `ValueError`; the GUI offers the cure) naming the SP, its distance
+  from the first lens unit's F and where the beams cross with it on F, only when that is a real
+  image; else the plain message (#279).
   Criterion at a real focus: `FOCUS_ON_SPOT` (default) or `FOCUS_ON_WAVEFRONT`
   (`PupilWave.best_focus_offset_mm` over the RMS wavefront's own `nodes`, traced with `quadrature=True` as the window's RMS is, #275; closed form for plane waves; repeated from the new plane,
   at most `WAVEFRONT_FOCUS_STEPS`, because the exit pupil's sphere moves with it, #199). `OM.focus_criterion` = the window's choice
@@ -124,6 +128,10 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (SP, apertures, IP), `gap_notes` (what SV's gap labels add), `planes_matter` (when "close but
   off" is worth saying), `FocusWatch` (a lens change took a plane off), `put_back_on_focus`
   (makes room for an aperture off either end: shifts the whole design, or moves the IP back).
+  `put_source_on_focus` (#279; `source_link`, `source_noun`, `put_source_on_focus_text` = the
+  action's words, None when nothing to do): SP onto the first unit's F, SP only; refused for a
+  locked source gap or an F in front of the axis start. With the scan mirror on, `gap_notes`
+  warns of a source gap off F however far (Rob, 261206).
   Focal distances are cached per lens: cheap on every drag step.
 - `c.history`: `UndoHistory` of whole-OS deep copies, each with a tag (OM: the chosen named
   design, so undo gives it back); `same_design` ignores selected fld.
@@ -201,6 +209,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   it (one beam angle: just behind the last element; else the image of the SP). With neither
   (diverging light; several angles with the SP at the first lens) autofocus raises and "Lock
   focus" leaves it. Never clamp it to the last lens.
+- A scanner is presumed to belong on the scan lens's F; a bare source plane is not (#279):
+  only with `OS.scan_mirror.enabled` does the source gap label warn of "off F" at any distance.
 - Locked IP gap: IP moves with the last lens; refuses autofocus, "Lock focus", new lenses behind.
 - Edits are refused, never silently adjusted (typed gaps, Plossl overlap, replacement overlap).
 - `UndoHistory` does not watch: the front end calls `record` when nothing is held (MW does it in
@@ -504,3 +514,15 @@ D: no upper limit on the EP; the analyses cut the design there as if nothing wer
 draws faint ghost rays from the IP to it, and dragging it at the right edge grows the axis.
 W: Rob: stopping at the IP is unexpected for a user. Growth by timer, not per mouse move, so a
 resting pointer grows it steadily. X: the upper limit in "261204 Evaluation plane editing rules".
+
+### 261206 A scanner off F is flagged and fixable; autofocus says why it refused (#279)
+D: with the scan mirror on, the source gap label warns "x off F" however far the SP is from the first lens's F
+(tooltip: a scanner normally sits there); without it nothing changes (near-F rule only). Autofocus's refusal
+for a collimated output with no real SP image names the cause (SP off F of the first lens unit, and where the
+beams cross once on F; plain message if on F would not give a real image). `focal_links.put_source_on_focus`
+(gap menu "Put scanner on F of ..", a bar with that button after the refusal, `Bench`/MCP `put_source_on_focus`)
+moves the SP only, refused while the source gap is locked. Rob: "If there are scanners on the bench then we
+should assume something needs to be 1 f from the scanners. So it's ok to have the flag in this situation.
+Normally I would not presume what the user intends."
+W: the design of #279 had its scanner 32.3 mm off F (more than `NEAR_SHARE`), so autofocus failed silently.
+`has_one_beam_angle` moved to `c.fields` so `c.focusing` may import `c.focal_links`.

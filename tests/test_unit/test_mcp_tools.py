@@ -278,3 +278,23 @@ def test_an_agent_names_an_element_and_an_assembly(tools):
     tools.split_assembly(0)
     with pytest.raises(ValueError, match="no assembly"):
         tools.rename_assembly(0, "Nothing")
+
+
+def test_an_agent_puts_the_scanner_on_the_scan_lens_front_focal_point(tools):
+    """#279: the tool moves only the source plane; refused while its gap is locked."""
+    tools.move_element(0, 400.0)
+    lens_z = tools.get_design()["elements"][0]["front_z_mm"]
+    focal_distance = next(
+        plane["distance_mm"]
+        for plane in tools.get_key_planes()["planes"]
+        if plane["kind"] == "front focal point"
+    )
+    with pytest.raises(ValueError, match="locked"):
+        tools.put_source_on_focus()
+
+    tools.lock_source_gap(False)
+    tools.set_source_z(0.0)
+    design = tools.put_source_on_focus()
+
+    assert design["source"]["z_mm"] == pytest.approx(lens_z - focal_distance, abs=1e-3)
+    assert design["elements"][0]["front_z_mm"] == lens_z
