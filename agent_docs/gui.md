@@ -308,9 +308,6 @@ report_3d, black_box_stamp, window, apertures, fold_mirrors, windows_media, dete
   what belongs to the old design (side-view element selection, last placement, status text).
 
 ## Log
-### 261206 Field curvature axis in um, range follows the data (#290)
-The plot showed "(mm) (x0.001)" on a +-0.5 mm minimum range. `style_plot` now disables auto SI prefix for every plot (the per-panel copies are gone, except the footprint panel's). Field curvature plots um below 1 mm of shift, else mm (`plot_geometry.field_curvature_axis`): symmetric, 20% padding, at least +-5 um. The HTML report's field curvature figure and chart use the same helper (Rob, 261206).
-
 ### 261206 A black box is stamped with its short name
 D: the side view (straight and folded) and the report's ray diagram stamp each black box with its
 short name (`whitebox.short_name`: "SL50-2P2", "Cousa"), 25% opaque, across its middle, as big as
@@ -601,3 +598,9 @@ D: the panel's wrapped summary made it height-for-width, and its plot and legend
 window's bottom row took nearly all the height (SV 19 px at 1436x754). Both views now ignore their
 vertical size hint. Test: `test_footprint_diagram.py` (every middle tab keeps SV's height).
 D: Help > "Comparison with Zemax (web)" opens `about_dialog.EVALUATION_URL` (the evaluation page).
+
+### 261206 Field curvature axis in um, range follows the data (#290)
+D: `style_plot` switches off pyqtgraph's SI-prefix rescaling for every plot (the per-panel copies are gone). Field
+curvature plots um below 1 mm of shift, else mm (`plot_geometry.field_curvature_axis`): symmetric, 20% beyond the data,
+at least +-5 um. The HTML report's field curvature figure and chart use the same helper (Rob, 261206).
+W: the plot showed "(mm) (x0.001)" on a fixed +-0.5 mm minimum range, so a well corrected design's curves looked flat.

@@ -86,8 +86,6 @@ class FootprintDiagramPanel(QWidget):
         self.plot_widget = pg.PlotWidget()
         style_plot(self.plot_widget, "x (mm)", "y (mm)")
         plot = self.plot_widget.getPlotItem()
-        for axis_name in ("bottom", "left"):
-            plot.getAxis(axis_name).enableAutoSIPrefix(False)
         plot.setAspectLocked(True)
         # The legend sits beside the plot, not over it: with many fields it would hide the rays
         # and the aperture.
