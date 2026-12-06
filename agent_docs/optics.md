@@ -65,7 +65,9 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   `fields.vignetting_at_angle` gives a swung beam the factors interpolated from the design's beams
   (linear in angle^2): the beams on the query's side of the axis as they are (a beam gets its own at its
   own angle, of either sign, #234), the others mirrored (decentre along its lean, tilt) where the side
-  has none at that angle. `BeamField.pivot_z_mm` (#224): `fields.swung_to_angle` re-aims a pivoted beam
+  has none at that angle. `fields.swung_vignetting` (used by `swung_to_angle`) gives a beam leaning off
+  the axis the design's factors are for (the tolerance grid's x and diagonal points) the positive side's
+  factors with the window turned to its lean (`_turned`: decentre turned, VAN added). `BeamField.pivot_z_mm` (#224): `fields.swung_to_angle` re-aims a pivoted beam
   through that z (`fields.pivoted` gives the offset that keeps it, also for the exit pupil probe, #218);
   `set_field_value` of an offset clears it. Probes of the system itself put a beam
   on the axis with default factors.

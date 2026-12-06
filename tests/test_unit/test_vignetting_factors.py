@@ -277,3 +277,52 @@ def test_a_window_narrower_than_the_apertures_changes_what_gets_through():
         trace_rays(optic, launch_rays(model.state, narrow, optic, pupil_x, pupil_y))
     )
     assert not wide_through.all() and narrow_through.all()
+
+
+def test_a_beam_swung_off_the_designs_axis_has_the_window_turned_with_it():
+    """A design whose factors are for beams leaning in y, swung to lean in x (the tolerance
+    grid's points off the y axis): its window is the y window turned a quarter turn, so a round
+    lens vignettes it as it would the same beam in y."""
+    state = lens_bench().state
+    factors = VignettingFactors(decenter_x=0.05, decenter_y=-0.2, compress_x=0.25, compress_y=0.4)
+    state.fields = beams_at([0.0, 20.0], [VignettingFactors(), factors])
+    leaning_x = swung_to_angle(state, replace(state.fields[0], angle_x_deg=1.0), 20.0)
+    assert leaning_x.angle_x_deg == pytest.approx(20.0) and leaning_x.angle_deg == 0.0
+    centre = vignetted_pupil(leaning_x, np.array([0.0]), np.array([0.0]))
+    np.testing.assert_allclose(np.ravel(centre), [-0.2, -0.05], atol=1e-12)
+    # Along x (the way it leans) the window is 1 - 0.4 across in radius, along y 1 - 0.25.
+    x, y = vignetted_pupil(leaning_x, np.array([0.0, 1.0]), np.array([1.0, 0.0]))
+    np.testing.assert_allclose(x - centre[0], [0.6, 0.0], atol=1e-12)
+    np.testing.assert_allclose(y - centre[1], [0.0, -0.75], atol=1e-12)
+
+
+def test_a_round_lens_vignettes_a_window_swung_in_x_as_in_y():
+    state = lens_bench().state
+    factors = VignettingFactors(decenter_y=-0.3, compress_x=0.2, compress_y=0.35)
+    state.fields = [
+        BeamField(diameter_mm=10.0),
+        BeamField(diameter_mm=10.0, angle_deg=5.0, vignetting=factors),
+    ]
+    along_y = swung_to_angle(state, state.fields[0], 5.0)
+    along_x = swung_to_angle(state, replace(state.fields[0], angle_x_deg=1.0), 5.0)
+    along_diagonal = swung_to_angle(
+        state, replace(state.fields[0], angle_x_deg=1.0, angle_deg=-1.0), 5.0
+    )
+    pupil_x, pupil_y = np.meshgrid(np.linspace(-1, 1, 9), np.linspace(-1, 1, 9))
+    radii = []
+    for beam in (along_y, along_x, along_diagonal):
+        x, y = image_points(lens_bench_with(state), beam, pupil_x.ravel(), pupil_y.ravel())
+        lean = np.array(
+            [math.tan(math.radians(beam.angle_x_deg)), math.tan(math.radians(beam.angle_deg))]
+        )
+        lean /= np.hypot(*lean)
+        radial = x * lean[0] + y * lean[1]
+        radii.append(np.sort(radial))
+    np.testing.assert_allclose(radii[1], radii[0], atol=1e-9)
+    np.testing.assert_allclose(radii[2], radii[0], atol=1e-9)
+
+
+def lens_bench_with(state) -> OpticalModel:
+    model = lens_bench()
+    model.state.fields = state.fields
+    return model

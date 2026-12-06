@@ -247,12 +247,62 @@ def pivoted(state: OpticalState, beam: BeamField) -> BeamField:
 
 def _pivoted_and_vignetted(state: OpticalState, swung: BeamField, angle_deg: float) -> BeamField:
     """A swung beam with the offset that keeps its pivot (if it has one) and the vignetting
-    factors of its angle."""
+    factors of its angle (``swung_vignetting``)."""
     swung = pivoted(state, swung)
-    factors = vignetting_at_angle(state, angle_deg)
+    factors = swung_vignetting(state, swung, angle_deg)
     if factors != swung.vignetting:
         swung = replace(swung, vignetting=factors)
     return swung
+
+
+def swung_vignetting(state: OpticalState, beam: BeamField, angle_deg: float) -> VignettingFactors:
+    """The vignetting factors of a beam swung to ``angle_deg`` to the axis, leaning the way
+    ``beam`` leans.
+
+    A design's factors are for beams leaning along one axis (y, or x where its beams with
+    factors all lean mostly in x, as a galvo's may). A beam leaning along that axis gets
+    ``vignetting_at_angle`` on its own side. One leaning any other way (the tolerance grid's
+    points in x and on the diagonals) gets the factors of its angle on the positive side, with
+    the window turned about the pupil's centre from that side to the way it leans
+    (``_turned``): a round lens vignettes a beam alike whichever way it leans."""
+    lean_x = float(np.tan(np.radians(beam.angle_x_deg)))
+    lean_y = float(np.tan(np.radians(beam.angle_deg)))
+    design_in_x = _factors_lean_in_x(state)
+    along, across = (lean_x, lean_y) if design_in_x else (lean_y, lean_x)
+    if across == 0.0:
+        return vignetting_at_angle(state, float(np.copysign(abs(angle_deg), along)))
+    reference_deg = 0.0 if design_in_x else 90.0  # the way the positive side leans
+    turn_deg = float(np.degrees(np.arctan2(lean_y, lean_x))) - reference_deg
+    return _turned(vignetting_at_angle(state, abs(angle_deg)), turn_deg)
+
+
+def _factors_lean_in_x(state: OpticalState) -> bool:
+    """True if every beam of the design with vignetting factors, off the axis, leans more in x
+    than in y; False if any leans mostly in y, or none has factors."""
+    leaning = [
+        light
+        for light in state.fields
+        if isinstance(light, BeamField)
+        and not light.vignetting.is_default
+        and light.angle_to_axis_deg > 0.0
+    ]
+    return bool(leaning) and all(abs(b.angle_x_deg) > abs(b.angle_deg) for b in leaning)
+
+
+def _turned(factors: VignettingFactors, turn_deg: float) -> VignettingFactors:
+    """The window of ``factors`` turned by ``turn_deg`` about the pupil's centre, the way
+    ``ray_launch.vignetted_pupil`` turns it by the tilt (VAN): its decentre turned and the
+    tilt added, so every point of the window is turned. The compressions are kept."""
+    if turn_deg == 0.0 or factors.is_default:
+        return factors
+    turn = np.radians(turn_deg)
+    cosine, sine = float(np.cos(turn)), float(np.sin(turn))
+    return replace(
+        factors,
+        decenter_x=cosine * factors.decenter_x - sine * factors.decenter_y,
+        decenter_y=sine * factors.decenter_x + cosine * factors.decenter_y,
+        angle_deg=factors.angle_deg + turn_deg,
+    )
 
 
 def tilted_across(beam: BeamField, step_deg: float) -> BeamField:
