@@ -8,6 +8,7 @@ The window draws the same (``raycrafter.gui.footprint_panel``), with these helpe
 from __future__ import annotations
 
 import numpy as np
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
 from raycrafter import palette
@@ -27,6 +28,11 @@ DIAGRAM_MARGINS = dict(left=0.09, right=0.55, top=0.93, bottom=0.13)
 # One marker for each field, in turn, as Zemax gives each its own.
 FIELD_MARKERS = ("o", "s", "^", "D", "v", "P", "X")
 RAY_MARKER_SIZE = 7  # points squared
+SUMMARY_LEFT = 0.58  # figure fraction: where the right-hand column of text starts
+# Tried in turn, the first that fits being kept (the last is the fallback): the legend's
+# columns, its font size and the plot's right edge as a figure fraction.
+LEGEND_LAYOUTS = ((1, 8.5, 0.55), (2, 8.5, 0.48), (3, 7, 0.45), (4, 6, 0.42))
+LEGEND_SUMMARY_GAP = 0.02  # figure fraction kept clear between the legend and the summary
 
 
 def draw_footprint_diagram(
@@ -86,25 +92,43 @@ def draw_footprint_diagram(
     axes.set_xlim(-half_width, half_width)
     axes.set_ylim(-half_width, half_width)
 
-    axes.legend(
-        loc="upper left",
-        bbox_to_anchor=(1.04, 1.0),
-        frameon=False,
-        fontsize=8.5,
-        labelcolor=palette.TEXT,
-        markerscale=1.6,
-    )
-    legend_rows = len({each.field_index for each in result.footprints}) * (
-        len(result.wavelengths_nm) if several_wavelengths else 1
-    )
-    summary_top = max(0.3, 0.92 - 0.062 * legend_rows - 0.08)
-    figure.text(
-        0.58,
-        summary_top,
+    summary = figure.text(
+        SUMMARY_LEFT,
+        DIAGRAM_MARGINS["bottom"],
         "\n".join(lines),
         fontsize=8.5,
         color=palette.TEXT,
-        va="top",
+        va="bottom",
         family="monospace",
     )
+    place_legend(figure, axes, summary)
     return figure
+
+
+def place_legend(figure: Figure, axes, summary) -> None:
+    """Put the legend at the top right and the summary at the bottom right, the legend in as
+    many columns as it takes to stay clear of the summary (the plot narrows to make room): with
+    many fields they must not overlap."""
+    renderer = FigureCanvasAgg(figure).get_renderer()
+    summary_top = summary.get_window_extent(renderer).y1 / figure.bbox.height
+    for columns, font_size, plot_right in LEGEND_LAYOUTS:
+        figure.subplots_adjust(right=plot_right)
+        summary.set_x(plot_right + 0.03)
+        left = summary.get_position()[0]
+        legend = axes.legend(
+            loc="upper left",
+            bbox_to_anchor=(left, DIAGRAM_MARGINS["top"]),
+            bbox_transform=figure.transFigure,
+            frameon=False,
+            fontsize=font_size,
+            labelcolor=palette.TEXT,
+            markerscale=1.6,
+            ncols=columns,
+            columnspacing=0.8,
+            handlelength=1.0,
+            handletextpad=0.4,
+        )
+        extent = legend.get_window_extent(renderer)
+        fits_above = extent.y0 / figure.bbox.height > summary_top + LEGEND_SUMMARY_GAP
+        if fits_above and extent.x1 <= figure.bbox.width:
+            break

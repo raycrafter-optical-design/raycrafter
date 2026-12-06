@@ -34,12 +34,13 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import circle_outline
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
-from raycrafter.gui.style import colour_with_alpha, style_plot
+from raycrafter.gui.style import style_plot
 
 # One pyqtgraph symbol for each field, in turn, as Zemax gives each its own.
 FIELD_SYMBOLS = ("o", "s", "t", "d", "t1", "star", "x")
 RAY_SIZE_PX = 4
 SUMMARY_FONT_SCALE = 0.9
+LEGEND_WIDTH_PX = 150
 
 
 def surface_key(state: OpticalState, surface: FootprintSurface) -> str:
@@ -82,10 +83,13 @@ class FootprintDiagramPanel(QWidget):
         for axis_name in ("bottom", "left"):
             plot.getAxis(axis_name).enableAutoSIPrefix(False)
         plot.setAspectLocked(True)
-        # A pale backing keeps the legend readable over the rays.
-        self.legend = plot.addLegend(
-            offset=(5, 5), brush=colour_with_alpha(palette.PAPER, 220), labelTextSize="8pt"
-        )
+        # The legend sits beside the plot, not over it: with many fields it would hide the rays
+        # and the aperture.
+        self.legend_view = pg.GraphicsView()
+        self.legend_view.setBackground(palette.PAPER)
+        self.legend_view.setFixedWidth(LEGEND_WIDTH_PX)
+        self.legend = pg.LegendItem(offset=(0, 0), labelTextSize="8pt")
+        self.legend_view.setCentralItem(self.legend)
         self.plots = (self.plot_widget,)
         self.summary = QLabel()
         self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -106,7 +110,11 @@ class FootprintDiagramPanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
         layout.addLayout(controls)
-        layout.addWidget(self.plot_widget, stretch=1)
+        plot_row = QHBoxLayout()
+        plot_row.setSpacing(2)
+        plot_row.addWidget(self.plot_widget, stretch=1)
+        plot_row.addWidget(self.legend_view)
+        layout.addLayout(plot_row, stretch=1)
         layout.addWidget(self.summary)
 
     def refresh(self, model: OpticalModel) -> None:
@@ -148,17 +156,11 @@ class FootprintDiagramPanel(QWidget):
             colour = colours[footprint.field_index]
             symbol = FIELD_SYMBOLS[footprint.field_index % len(FIELD_SYMBOLS)]
             x, y, inside = rays_drawn(footprint, self.fill_beams_box.isChecked())
-            plot.addItem(
-                pg.ScatterPlotItem(
-                    x=x[inside],
-                    y=y[inside],
-                    symbol=symbol,
-                    size=RAY_SIZE_PX,
-                    pen=None,
-                    brush=colour,
-                    name=legend_label(state, footprint, several_wavelengths),
-                )
+            drawn = pg.ScatterPlotItem(
+                x=x[inside], y=y[inside], symbol=symbol, size=RAY_SIZE_PX, pen=None, brush=colour
             )
+            plot.addItem(drawn)
+            self.legend.addItem(drawn, legend_label(state, footprint, several_wavelengths))
             cut_off = ~inside
             if cut_off.any():  # hollow: the surface stops these
                 plot.addItem(

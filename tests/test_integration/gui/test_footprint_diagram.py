@@ -156,3 +156,17 @@ def test_fill_beams_is_off_by_default_and_adds_the_area_rays_when_ticked(window)
     panel.fill_beams_box.setChecked(True)  # recomputes as a surface choice does
     settle(window)
     assert drawn_ray_count(panel) > rim_only
+
+
+def test_with_many_fields_the_legend_sits_beside_the_plot_not_over_it(window):
+    for index in range(13):
+        window.model.state.fields.append(BeamField(angle_deg=0.4 * (index + 1)))
+    settle(window)
+    panel = window.footprint_diagram_panel
+    window.mtf_tabs.setCurrentWidget(panel)
+    settle(window)
+    assert len(legend_entries(panel)) == 15
+    plot_box = panel.plot_widget.geometry()
+    legend_box = panel.legend_view.geometry()
+    assert not plot_box.intersects(legend_box)
+    assert not panel.summary.geometry().intersects(legend_box)
