@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from raycrafter.core import image_simulation
 from raycrafter.core.examples import EXAMPLES
+from raycrafter.core.model import OpticalModel
 from raycrafter.gui import file_actions, recent_files
 from raycrafter.gui.main_window import EDIT_MENU_TITLE, MainWindow
 from raycrafter.gui.step_export_dialog import StepExportDialog
@@ -457,3 +458,13 @@ def test_the_render_button_stops_a_rendering_under_way(
     finally:
         simulation_window.stop()  # a thread left running would abort the whole test run
         window.close()
+
+
+def test_window_started_on_the_default_design_is_untitled_and_unmodified():
+    """What gui.app.main builds: the packaged default design, not marked as changed."""
+    model = OpticalModel()
+    model.start_default_design()
+    window = MainWindow(model)
+    assert window.windowTitle() == "Untitled[*] - RayCrafter"
+    assert not window.isWindowModified()
+    assert window.model.project_path is None
