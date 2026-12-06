@@ -106,6 +106,7 @@ from raycrafter.core.pupil_fit import (
     find_light_box,
     get_through,
 )
+from raycrafter.core.pupil_quadrature import polar_nodes
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.rim_quadrature import lit_triangles
 from raycrafter.core.state import AnyField, BeamField, OpticalState
@@ -119,6 +120,10 @@ FINE_PUPIL_SAMPLES = 129  # ... or this many where the wavefront is too steep fo
 CORNER_SHARE = 0.25
 # ``PupilWave.is_smooth_between_rays``: the largest step between neighbouring rays, in RMSs.
 EDGE_RAYS_LARGEST_STEP_RMS = 2.0
+# ``PupilWave.has_no_jumps``, for the quadrature points, which do not interpolate between rays:
+# a smooth wavefront of 33 rays across steps up to 2.7 RMSs at the edge of an asphere's pupil; one
+# that jumps (twinkle_collection, 4f_scan_system: rays missing the reference sphere) 5 or more.
+QUADRATURE_LARGEST_STEP_RMS = 4.0
 PSF_PIXELS = 128  # along each side of the PSF picture
 PSF_HALF_WIDTH_AIRY = 5.0  # the picture reaches at least this many Airy radii from its centre
 PSF_SPOT_MARGIN = 2.5  # ... and this many RMS radii of the geometric spot
@@ -225,6 +230,11 @@ class PupilWave:
     # the wavefront (``nodes``: RMS, map); the PSF and MTF use the grid alone. Empty / None:
     # every ray stands for one cell.
     rim: PupilWave | None = None
+    # For an uncut pupil, the same field traced at the points of ``pupil_quadrature`` and the
+    # share of the pupil's area each stands for: ``nodes`` integrates over them instead of the
+    # grid, for an RMS wavefront that does not depend on the grid's staircase (#271).
+    quadrature: PupilWave | None = None
+    quadrature_share: np.ndarray = field(default_factory=lambda: np.empty(0))
     # The box of the pupil the grid was laid over and the rays across it, where it was
     # (``with_edge_rays`` needs them).
     light_box: LightBox | None = None
@@ -273,6 +283,7 @@ class PupilWave:
             image_index=1.0,  # the perfect lens focuses in air
             tilt_in_pupil=True,
             rim=None if self.rim is None else self.rim.against_plane_wave(),
+            quadrature=None if self.quadrature is None else self.quadrature.against_plane_wave(),
         )
 
     @property
@@ -354,7 +365,21 @@ class PupilWave:
         piecewise linear over the triangles of the lit part, and integrated exactly: a triangle's
         area counts ``CORNER_SHARE`` (a quarter) at its corners, a third each, and the rest at
         its centre, at the mean of its corners' values. That is exact for the product of two
-        linear functions, so for the RMS and the plane fitted out of it."""
+        linear functions, so for the RMS and the plane fitted out of it.
+
+        Where the pupil is uncut and the wavefront smooth (``with_quadrature``) the samples are
+        instead the rays traced at the polar Gauss-Legendre points, each standing for its share of
+        the pupil's area."""
+        if self.quadrature is not None:
+            each = self.quadrature
+            return Nodes(
+                each.phase_mm,
+                each.cosine_l,
+                each.cosine_m,
+                each.pupil_x,
+                each.pupil_y,
+                each.amplitude * self.quadrature_share,
+            )
         weight = self.amplitude
         if self.rim is None or not self.triangles.size:
             return Nodes(
@@ -448,6 +473,14 @@ class PupilWave:
         ``EDGE_RAYS_LARGEST_STEP_RMS`` times the RMS. A wavefront that jumps from ray to ray
         (twinkle_collection, thousands of waves, however fine the grid) fails this."""
         return self.largest_phase_step_waves() <= EDGE_RAYS_LARGEST_STEP_RMS * self.rms_waves
+
+    @property
+    def has_no_jumps(self) -> bool:
+        """True if the wavefront is smooth enough to be integrated over the quadrature points
+        (``with_quadrature``): no step from one ray to the next of the grid is larger than
+        ``QUADRATURE_LARGEST_STEP_RMS`` times the RMS. A wavefront that jumps from ray to ray
+        would be sampled by so few points as noisily as by the grid, and keeps the grid."""
+        return self.largest_phase_step_waves() <= QUADRATURE_LARGEST_STEP_RMS * self.rms_waves
 
     @property
     def is_resolved(self) -> bool:
@@ -563,7 +596,11 @@ def pupil_grid(samples_across: int) -> tuple[np.ndarray, np.ndarray, np.ndarray,
 
 
 def trace_wavefronts(
-    state: OpticalState, lights: list[AnyField], samples_across: int, edge_rays: bool = False
+    state: OpticalState,
+    lights: list[AnyField],
+    samples_across: int,
+    edge_rays: bool = False,
+    quadrature: bool = False,
 ) -> list[PupilWave]:
     """The pupil waves of several fields of one kind, traced together (see the module
     docstring). They need not be fields of the bench.
@@ -585,6 +622,12 @@ def trace_wavefronts(
     without, #261). Only where the wavefront can be taken as linear between rays
     (``is_smooth_between_rays``).
     Leave it off where only the grid is used or fields are many (sweeps, tolerancing).
+
+    With ``quadrature`` a field whose pupil is not cut has its RMS wavefront integrated over
+    the polar Gauss-Legendre points instead (``with_quadrature``): within 0.02 %, where the
+    grid is 1 % short at 33 rays across (#271). It costs one more trace of a few hundred rays
+    for all the fields together. Not for a collimated output, whose waves are compared with a
+    plane wave first (``PupilWave.against_plane_wave``): call ``with_quadrature`` on those.
     """
     waves = [PupilWave(light.wavelength_nm) for light in lights]
     if not state.lenses:
@@ -615,6 +658,8 @@ def trace_wavefronts(
         waves[number] = fitted
     if edge_rays:
         waves = [with_edge_rays(state, light, wave) for light, wave in zip(lights, waves)]
+    if quadrature:
+        waves = with_quadrature(state, lights, waves)
     return waves
 
 
@@ -662,6 +707,51 @@ def with_edge_rays(state: OpticalState, light: AnyField, wave: PupilWave) -> Pup
     return wave
 
 
+def with_quadrature(
+    state: OpticalState, lights: list[AnyField], waves: list[PupilWave]
+) -> list[PupilWave]:
+    """``waves`` (of ``lights``), each of an uncut pupil whose wavefront has no jumps from ray to ray
+    (``PupilWave.has_no_jumps``), with the same field traced at the polar Gauss-Legendre points of
+    ``pupil_quadrature`` (all together, in one trace) for its RMS wavefront (``PupilWave.nodes``).
+    That is within 0.02 % of converged, where the grid is 1 % short at 33 rays across and 0.15 %
+    at 129 (#271), and the points are fewer than a grid of 33 across. The phases share the
+    waves' own reference, so nothing else changes. A wave with no light, a cut pupil, a wavefront
+    that jumps from ray to ray, or a quadrature ray that does not arrive is left on its grid. The
+    waves are changed and returned."""
+    chosen = [
+        number
+        for number, wave in enumerate(waves)
+        if not wave.unavailable_reason
+        and not wave.some_rays_cut
+        and wave.chief is not None
+        and wave.quadrature is None
+        and wave.has_no_jumps
+    ]
+    if not chosen:
+        return waves
+    x, y, share = polar_nodes()
+    number = np.arange(x.size)
+    traced = _trace_lights(
+        state,
+        build_optic(state),
+        [lights[each] for each in chosen],
+        x,
+        y,
+        number,
+        number,
+        _exit_pupil_to_image_mm(state),
+        chiefs=[waves[each].chief for each in chosen],
+    )
+    for each, quadrature in zip(chosen, traced):
+        if quadrature.unavailable_reason or quadrature.phase_mm.size != x.size:
+            continue
+        waves[each].quadrature_share = share
+        waves[each].quadrature = (
+            quadrature.against_plane_wave() if waves[each].tilt_in_pupil else quadrature
+        )
+    return waves
+
+
 def _add_rim(
     state: OpticalState,
     optic: Optic,
@@ -698,7 +788,7 @@ def _add_rim(
     edge_y = np.interp(edge_at[:, 0], steps, line_y)
     number = np.arange(len(edge_x))
     (rim,) = _trace_lights(
-        state, optic, [light], edge_x, edge_y, number, number, pupil_mm, chief=wave.chief
+        state, optic, [light], edge_x, edge_y, number, number, pupil_mm, chiefs=[wave.chief]
     )
     if rim.unavailable_reason:
         return
@@ -746,12 +836,12 @@ def _trace_lights(
     row: np.ndarray,
     column: np.ndarray,
     pupil_mm: float = float("inf"),
-    chief: ChiefRay | None = None,
+    chiefs: list[ChiefRay | None] | None = None,
 ) -> list[PupilWave]:
     """The pupil waves of fields, all traced with the same grid of pupil points (with their
     place ``row`` and ``column`` in it). ``pupil_mm`` is the distance from the exit pupil to
-    the image plane (``_exit_pupil_to_image_mm``). Given ``chief`` (for one field), the phases
-    are measured from that wave's reference and not from the chief ray traced here."""
+    the image plane (``_exit_pupil_to_image_mm``). Given ``chiefs`` (one for each field), the
+    phases are measured from that wave's reference and not from the chief ray traced here."""
     waves = [PupilWave(light.wavelength_nm) for light in lights]
     # The chief ray (0, 0) goes first, then the grid.
     pupil_x, pupil_y = np.append(0.0, grid_x), np.append(0.0, grid_y)
@@ -774,6 +864,7 @@ def _trace_lights(
     for number, light in enumerate(lights):
         wave = waves[number]
         own = groups[number]
+        chief = chiefs[number] if chiefs else None
         through = arrived[own][1:]
         wave.some_rays_cut = not bool(through.all())
         if number in unaimable:
@@ -1019,7 +1110,9 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
         return PsfResult(number, light.wavelength_nm, unavailable_reason=reason)
     if not wave.is_resolved:
         (wave,) = trace_wavefronts(state, [light], FINE_PUPIL_SAMPLES)
-    wave = with_edge_rays(state, light, wave)  # for the RMS only; the PSF is of the grid
+    # For the RMS only; the PSF is of the grid.
+    wave = with_edge_rays(state, light, wave)
+    (wave,) = with_quadrature(state, [light], [wave])
     if not wave.is_resolved:  # the sum over so few rays would be noise, not a picture
         return PsfResult(
             number,
@@ -1149,6 +1242,8 @@ def compute_wavefront_vs_field(
         finer = trace_wavefronts(state, [swept[n] for n in too_steep], FINE_PUPIL_SAMPLES)
         for number, wave in zip(too_steep, finer):
             waves[number] = _against_plane_wave(wave) if collimated else wave
+    # The RMS wavefront of an uncut pupil is integrated over its own points, not the grid's.
+    waves = with_quadrature(state, swept, waves)
     unresolved = False
     for number, wave in enumerate(waves):
         if wave.unavailable_reason:
