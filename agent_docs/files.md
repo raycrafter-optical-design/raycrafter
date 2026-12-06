@@ -14,7 +14,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 ## Map
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`; 26 adds the EP:
   `evaluation_plane_separate`, `evaluation_z_mm`, `_read_evaluation_plane`, #245; 28 adds
-  element type `black_box`, by part number, rebuilt from `l.whitebox`, #266);
+  element type `black_box`, by part number, rebuilt from `l.whitebox`, #266; 29 adds
+  `colour_rule_automatic`, #284: older files open with it False, their rule kept);
   `save_project`/`load_project`, `project_to_dict`/`project_from_dict` (`_design_to_dict`,
   `_design_from_dict`, `DESIGN_KEYS`), `element_to_dict`/`element_from_dict`; old versions
   upgraded step by step (`_upgraded`); `ProjectFileError`. Holds `imported_from` (the
@@ -617,3 +618,8 @@ out and says so (`c.zmx_left_out`); import never sets it.
 W: Rob's decision 2 (part of the design). A ZMX file has one image surface; the natural later home would be a
 dummy surface at the EP whose analyses Zemax runs with a "Surface" setting (the evaluation repo's
 `make_zemax_reference.py` must gain that step for stage 5), not part of the exported design.
+
+### 261206 Project format 29: the colour rule may be automatic (#284)
+D: `colour_rule_automatic` (bool) in every design (DESIGN_KEYS); `_upgrade_from_version_28` sets False. ZMX
+export leaves it out (not an optics setting); a ZMX import starts automatic, then `update_automatic_rule`.
+W: Rob (#284). Old files must look as they were saved, so they must not start switching rules.

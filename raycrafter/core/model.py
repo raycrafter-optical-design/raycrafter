@@ -44,10 +44,11 @@ Example
 from __future__ import annotations
 
 import copy
-from collections.abc import Hashable, Mapping, Sequence
+import functools
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import numpy as np
 
@@ -126,6 +127,23 @@ from raycrafter.core.user_parts import UserPart
 from raycrafter.lenscatalog import thorlabs, vendors
 from raycrafter.lenscatalog.catalog import UNCOATED, CatalogEntry, LensCatalog
 
+_Edit = TypeVar("_Edit", bound=Callable[..., Any])
+
+
+def _edits_fields(method: _Edit) -> _Edit:
+    """Mark a model method that changes the fields (their number, angles, positions or
+    wavelengths): the automatic colour rule is brought up to date after it (#284,
+    ``field_colours.update_automatic_rule``). The one place field edits are caught."""
+
+    @functools.wraps(method)
+    def edit_then_update_colours(self: OpticalModel, *args: Any, **kwargs: Any) -> Any:
+        result = method(self, *args, **kwargs)
+        field_colours.update_automatic_rule(self.state)
+        return result
+
+    return edit_then_update_colours  # type: ignore[return-value]
+
+
 DEFAULT_LENS_PART = "ACT508-200-A"  # the lens placed when the model is created
 
 
@@ -142,10 +160,10 @@ class OpticalModel:
     Attributes
     ----------
     state : OpticalState
-        The lenses, fields (beams) and image plane. Front ends may set a field's properties
-        and ``image_z`` directly; lenses, and which fields exist, should be changed through
-        the methods here. ``undo``, ``redo``, ``new_design``, ``load_project`` and
-        ``load_zmx`` replace this object, so do not keep a reference to it.
+        The lenses, fields (beams) and image plane. Front ends may set ``image_z`` directly;
+        lenses, and the fields and their values, should be changed through the methods here.
+        ``undo``, ``redo``, ``new_design``, ``load_project`` and ``load_zmx`` replace this
+        object, so do not keep a reference to it.
     catalog : dict
         Part number -> CatalogEntry.
     project_path : Path or None
@@ -499,6 +517,7 @@ class OpticalModel:
 
     # ---------------------------------------------------------------- fields
 
+    @_edits_fields
     def add_field(self) -> AnyField:
         """Add a field: a copy of the selected one, which then becomes the selected field.
 
@@ -517,6 +536,7 @@ class OpticalModel:
         self.state.selected_field_index = len(self.state.fields) - 1
         return new_field
 
+    @_edits_fields
     def remove_fields(self, field_indices: list[int]) -> None:
         """Remove the given fields, always keeping at least one.
 
@@ -548,6 +568,7 @@ class OpticalModel:
             raise IndexError(f"There is no field {field_index}")
         self.state.selected_field_index = field_index
 
+    @_edits_fields
     def set_field_value(self, field_index: int, attribute: str, value: float | bool) -> None:
         """Set one value of a field (see ``fields.set_field_value``)."""
         fields.set_field_value(self.state, field_index, attribute, value)
@@ -564,6 +585,7 @@ class OpticalModel:
         """Set how many rays are drawn per field (see ``fields.set_rays_per_field``)."""
         fields.set_rays_per_field(self.state, ray_count)
 
+    @_edits_fields
     def set_finite_object(self, finite: bool) -> None:
         """Make the fields object points or beams (see ``fields.set_finite_object``)."""
         fields.set_finite_object(self.state, finite)
@@ -597,6 +619,7 @@ class OpticalModel:
         """Set how much Gaussian beams overfill their edge (see ``beam_profile.set_fill_factor``)."""
         beam_profile.set_fill_factor(self.state, fill_factor)
 
+    @_edits_fields
     def set_scan_mirror(self, enabled: bool | None = None, **settings: Any) -> None:
         """Set the scan mirror on the source plane (see ``scan_mirror.set_scan_mirror``)."""
         scan_mirror.set_scan_mirror(self.state, enabled, **settings)
@@ -974,6 +997,7 @@ class OpticalModel:
         example = examples.EXAMPLES[name]()
         self.new_design()
         self.state = example
+        field_colours.start_automatic_rule(self.state)
         self.mark_saved()
         self.clear_undo_history()
 

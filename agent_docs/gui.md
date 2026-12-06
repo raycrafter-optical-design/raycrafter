@@ -177,7 +177,8 @@ report_3d, black_box_stamp, window, apertures, fold_mirrors, windows_media, dete
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`, whose
   `settings_changed` asks for a recompute: centroid box, and for beams the f-tan/f-theta box).
 - `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray
-  settings; emits `fields_changed` and `drag_finished`, and `refused` (to the status bar) for an
+  settings ("Colour by" has an "Automatic" entry, text "Automatic (by angle)" while on, #284);
+  emits `fields_changed` and `drag_finished`, and `refused` (to the status bar) for an
   edit the model refuses, e.g. a wavelength a black box has no data for (the form then shows the
   field again); `is_dragging` (part of `MW.is_dragging`). Scan mirror (#79): `show_mirror` swaps the width and angle rows for the
   mirror's (`MIRROR_CONTROLS`, `MIRROR_BOXES`), whose room is kept so nothing moves. The beam
