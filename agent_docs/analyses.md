@@ -117,14 +117,24 @@ choose, as Zemax's plot, else -1 to 1) and
   `formula_range_notes`). Absorption data are used only near their
   range (`transmission.ABSORPTION_MARGIN`); a material with no formula gives no GDD.
   `CentralRayPath.media`: the path in each filled gap (#188), SP gap from the SP crossing;
-  `absorption_data` (water's k from Hale, `m.absorption_source`).
+  `absorption_data` (water's k from Hale, `m.absorption_source`). `CentralRayPath.black_boxes`
+  (#289): each box as `BlackBoxCrossing` (name, `Surrogate`, the ray on its input plane, from
+  `BlackBoxInteraction.input_rays`); a box has no glass, so no pieces or surfaces.
 - `c.transmission`: `compute_transmission` -> `TransmissionResult` (per surface, per glass, per
   lens, `notes`), `compute_transmission_spectrum` (#88). Coating reflectance:
   `l.catalog.CatalogEntry.coating_reflectance`, looked up by vendor and part number. Plots:
   `r.glass_figures`; report cards: `r.glass_report`; window: `g.glass_readout`, `g.glass_dialog`.
   Filled gaps: `TransmissionResult.media` (total includes them); `DispersionResult.media` likewise.
+  A black box has no transmission data: any box on the path -> NaN and `black_box_reason` (the
+  whole design: a total without the box would mislead).
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
-  `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87).
+  `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87). A black
+  box adds `Surrogate.group_delay_dispersion_fs2` (`c.black_box`; `DispersionResult.black_boxes`,
+  also among `lenses`): lambda^3/(2 pi c^2) d2P/dlambda^2 of the surrogate's path `E` of the central
+  ray, exact second derivative of the interpolating sum of powers; only inside the file's
+  wavelengths, so the default spectrum is cut to them (`DispersionSpectrum.notes` says the range).
+  Each of the two refuses on its own reason (window: `g.glass_readout`, `g.glass_dialog`; report:
+  `r.glass_report`; `get_dispersion["black_boxes"]`).
 
 - `c.vignetting`: `compute_vignetting` -> `VignettingResult` (#50): the selected fld swept from 0;
   share transmitted (also cut by the image surface's clear opening, `image_surface.
@@ -1169,3 +1179,8 @@ N: review 16: a plane closer to the lens in front than a negative gap error stop
 D: `evaluate_build` repeats the parabola step while it is above `REFOCUS_TOLERANCE_MM` (1 um), up to `REFOCUS_MOST_STEPS` (12), not three. A build near focus makes one move and stops, as before. If it is still moving after the cap, or an EP cannot go where the step asks (it is kept between its neighbours), `BuildResult.refocus_converged` is False; `to_dict` then has `"refocus_converged": false` (the key is absent when it converged), `MonteCarloResult.unconverged_builds` counts them, and the result's notes say how many builds. Rob: do it (#281).
 W: a step is the vertex of a parabola, exact for a small move only: from 26 waves RMS (AC254-100-A, 8 mm beam at 2 deg, 40 mm short) three steps ended 0.34 mm off and worst Strehl 0.475 (151 waves, 80 mm short: 158 mm off). Now 10, 40 and 80 mm short all end within 5 um of the focus. JSON of the default bench and scan lens D (40 builds), with `evaluate_errors`, is identical to dev byte for byte; Monte Carlo of D, 40 builds: 78.8 s before, 76.5 s after (no change: near-focus builds stop after one move).
 N: holder-spec builds are not counted in the note.
+
+### 261206 A black box's GDD from its surrogate's path (#289)
+D: `central_ray_path` no longer refuses a design with a black box; it lists the box (`BlackBoxCrossing`) with the ray that entered it. `compute_dispersion` adds `Surrogate.group_delay_dispersion_fs2` for it (NaN outside the file's wavelengths, beyond the fitted beam, or with under `INTERPOLATION_FEWEST` wavelengths: each says so). `compute_transmission` and its spectrum say "no transmission data" for a design with a box and give no total. Surrogate files and `whitebox.json.gz` are unchanged.
+W: the surrogate's `path` is the phase optical path of the ray between two planes, and GDD = lambda^3/(2 pi c^2) d2P/dlambda^2 holds for any phase path (as for n L in glass): two catalogue lenses' glass sum 4616 fs^2 against 4630 from their Optiland path (`test_black_box_gdd`). On axis at 920 nm: Cousa 4908, LSM04-BB 960, LSM54-850 3049, SL50-2P2 1646 fs^2. Fit noise in the path (0.26 nm) is 3 to 6 fs^2 of GDD. Orchestrator 261206: go ahead after the phase 1 proposal.
+N: the central ray only (as for glass); transmission waits for what Zemax gives through a box (evaluation `probe_blackbox.py --transmission`).

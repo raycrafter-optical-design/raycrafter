@@ -92,7 +92,8 @@ class GlassMethods:
 
         The result has ``gdd_fs2`` (fs^2), ``lenses`` and ``pieces`` (each one's share),
         ``notes``, and ``pulse_duration_fs(input_fs)``: how long an unchirped Gaussian pulse
-        is afterwards.
+        is afterwards. A black box (Whitebox part) adds its GDD from its surrogate's optical
+        path, within its wavelengths (``black_boxes``); it has no transmission.
 
         Raises
         ------

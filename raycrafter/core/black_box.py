@@ -49,6 +49,7 @@ WAVELENGTH_TOLERANCE_UM = 1e-6  # closer than this is the file's own wavelength
 INTERPOLATION_POWERS = (-8, -6, -4, -2, 0, 2, 4, 6)
 INTERPOLATION_FEWEST = 12  # wavelengths a file needs before anything is interpolated
 DOMAIN_SLACK = 1e-9  # relative: a ray on the edge of the sampled domain is inside it
+SPEED_OF_LIGHT_UM_PER_FS = 0.299792458
 
 
 # ------------------------------------------------------------------ the polynomials
@@ -191,6 +192,7 @@ class Surrogate:
     _interpolated: dict[float, SurrogateWavelength] = field(
         default_factory=dict, compare=False, repr=False
     )
+    _path_fit: dict[str, np.ndarray] = field(default_factory=dict, compare=False, repr=False)
 
     @property
     def wavelength_range_um(self) -> tuple[float, float]:
@@ -226,6 +228,46 @@ class Surrogate:
         entry = interpolate(self.wavelengths, wavelength_um)
         self._interpolated[wavelength_um] = entry
         return entry
+
+    @property
+    def has_group_delay(self) -> bool:
+        """True if the file has enough wavelengths to give a GDD (as it needs to interpolate)."""
+        return len(self.wavelengths) >= INTERPOLATION_FEWEST
+
+    def group_delay_dispersion_fs2(self, ray: Iterable[float], wavelength_um) -> np.ndarray:
+        """The group delay dispersion (fs^2) the lens adds to a ray, at each wavelength (um).
+
+        ``ray`` is ``(x_mm, y_mm, l, m)`` on the input plane. The lens's optical path ``E`` is
+        the phase path ``P(wavelength)`` from the input plane to the output plane, as
+        ``n L`` is a glass's, so the GDD is that of glass:
+        ``wavelength^3 / (2 pi c^2) d2P/dwavelength^2``. The second derivative is that of the
+        same sum of powers of the wavelength that interpolates the file (``interpolate``),
+        taken exactly. Air, which does not disperse enough to matter, is in the path.
+
+        NaN where there is no answer: a ray outside the sampled domain, a wavelength outside
+        the file's, or a file with too few wavelengths (``has_group_delay``).
+        """
+        wavelengths = np.atleast_1d(np.asarray(wavelength_um, dtype=float))
+        gdd = np.full(wavelengths.shape, np.nan)
+        incoming = np.array([list(ray)], dtype=float)
+        low, high = self.wavelength_range_um
+        if not self.has_group_delay or not self.domain.inside(incoming)[0]:
+            return gdd
+        wanted = (wavelengths >= low - WAVELENGTH_TOLERANCE_UM) & (
+            wavelengths <= high + WAVELENGTH_TOLERANCE_UM
+        )
+        order = self.wavelengths[0].transfer.order
+        terms = basis(self.domain.scaled(incoming)[2], order)[0]
+        if "weights" not in self._path_fit:
+            sampled = np.array([entry.um for entry in self.wavelengths])
+            table = np.array([entry.transfer.coefficients["path"] for entry in self.wavelengths])
+            powers = np.column_stack([sampled**p for p in INTERPOLATION_POWERS])
+            self._path_fit["weights"] = np.linalg.lstsq(powers, table, rcond=None)[0]
+        um = wavelengths[wanted]
+        curvature = np.column_stack([p * (p - 1) * um ** (p - 2.0) for p in INTERPOLATION_POWERS])
+        d2_path_um = 1e3 * (curvature @ self._path_fit["weights"] @ terms)  # mm/um^2 -> um/um^2
+        gdd[wanted] = um**3 / (2.0 * np.pi * SPEED_OF_LIGHT_UM_PER_FS**2) * d2_path_um
+        return gdd
 
     def drawn_semi_aperture_mm(self, wavelength_um: float) -> float:
         """How wide (half, mm) to draw the box: the widest the fitted beam is, on the input
@@ -418,6 +460,9 @@ class BlackBoxInteraction(BaseInteractionModel):
         # Where the rays of the latest trace met this surface, in its own coordinates (x, y, z,
         # mm), before they were replaced by the emerging ones (``BlackBoxSurface``).
         self.arrival_local: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
+        # The rays of the latest trace on the surrogate's input plane (n, 4: x, y, l, m): what
+        # its path, and so its GDD, is worked out for (``glass_path``, #289).
+        self.input_rays: np.ndarray | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Optiland asks every interaction model for one (to copy a system); the surrogate is
@@ -449,6 +494,7 @@ class BlackBoxInteraction(BaseInteractionModel):
         back_y = np.asarray(rays.y, dtype=float) - offset * np.asarray(rays.M) / direction_z
         rays.opd = rays.opd - offset / direction_z
         incoming = np.column_stack([back_x, back_y, rays.L, rays.M]).astype(float)
+        self.input_rays = incoming.copy()
         wavelengths = np.broadcast_to(np.asarray(rays.w, dtype=float), len(incoming))
         out = np.full_like(incoming, np.nan)
         path = np.full(len(incoming), np.nan)

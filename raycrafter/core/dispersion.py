@@ -18,6 +18,11 @@ through it (``DispersionResult.media``, #188): water adds about 25 fs^2/mm at 80
 Paraxial lenses contain no glass, and air, coatings, third-order dispersion and the
 difference in delay across the pupil are left out.
 
+A black box has no glass list, but its surrogate holds the optical path P of the central ray
+against wavelength, and the same formula holds for any phase path: GDD = wavelength^3 /
+(2 pi c^2) x d2P / dwavelength^2 (``Surrogate.group_delay_dispersion_fs2``, #289). It counts
+over the surrogate's wavelengths only.
+
 It has no Qt code.
 """
 
@@ -29,6 +34,7 @@ import numpy as np
 
 from raycrafter.core.glass_path import (
     AIR,
+    BlackBoxCrossing,
     CentralRayPath,
     GlassPiece,
     central_ray_path,
@@ -88,6 +94,8 @@ class DispersionResult:
     notes: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
     media: list[GlassDispersion] = field(default_factory=list)  # the filled gaps (#188)
+    # Each black box's share: from its surrogate's optical path, not from glass (#289)
+    black_boxes: list[LensDispersion] = field(default_factory=list)
 
     def pulse_duration_fs(self, input_duration_fs: float) -> float:
         """The duration of an unchirped Gaussian pulse after the lenses (see
@@ -103,6 +111,7 @@ class DispersionSpectrum:
     wavelengths_nm: np.ndarray
     gdd_fs2: np.ndarray
     unavailable_reason: str = ""
+    notes: list[str] = field(default_factory=list)  # e.g. the range a black box limits it to
 
 
 def group_velocity_dispersion(material: str, wavelength_nm) -> np.ndarray:
@@ -156,6 +165,43 @@ def _no_formula_reason(path: CentralRayPath) -> str:
     )
 
 
+def _black_box_range_nm(boxes: list[BlackBoxCrossing]) -> tuple[float, float]:
+    """The wavelengths (nm) every black box on a path has data for."""
+    ranges = [box.surrogate.wavelength_range_um for box in boxes]
+    return 1e3 * max(low for low, _high in ranges), 1e3 * min(high for _low, high in ranges)
+
+
+def _black_box_range_note(boxes: list[BlackBoxCrossing]) -> str:
+    low, high = _black_box_range_nm(boxes)
+    names = ", ".join(dict.fromkeys(box.lens_name for box in boxes))
+    return (
+        f"{names}: GDD from its surrogate's fitted optical path along the central ray, "
+        f"known from {low:.0f} to {high:.0f} nm only"
+    )
+
+
+def _black_box_gdd(boxes: list[BlackBoxCrossing], wavelength_nm) -> tuple[list[float], str]:
+    """Each box's GDD (fs^2) at the wavelength, and why not if one has none ("" if all do)."""
+    values = []
+    for box in boxes:
+        gdd = float(
+            box.surrogate.group_delay_dispersion_fs2(box.ray, np.atleast_1d(wavelength_nm) * 1e-3)[
+                0
+            ]
+        )
+        values.append(gdd)
+        if np.isfinite(gdd):
+            continue
+        if not box.surrogate.has_group_delay:
+            why = "its surrogate has too few wavelengths to give a GDD"
+        elif not all(np.isfinite(box.ray)):
+            why = "the central ray is outside the beam it was fitted to"
+        else:
+            why = "the wavelength is outside its range"
+        return values, f"No GDD for black box {box.lens_name}: {why}"
+    return values, ""
+
+
 def compute_dispersion(state: OpticalState, field_index: int | None = None) -> DispersionResult:
     """The GDD of the lenses for one field (default: the selected one).
 
@@ -166,6 +212,9 @@ def compute_dispersion(state: OpticalState, field_index: int | None = None) -> D
     """
     path = central_ray_path(state, field_index)
     reason = path.unavailable_reason or _no_formula_reason(path)
+    box_gdds: list[float] = []
+    if not reason:
+        box_gdds, reason = _black_box_gdd(path.black_boxes, path.wavelength_nm)
     if reason:
         return DispersionResult(
             path.field_index, path.wavelength_nm, float("nan"), unavailable_reason=reason
@@ -181,6 +230,13 @@ def compute_dispersion(state: OpticalState, field_index: int | None = None) -> D
         )
         for index in dict.fromkeys(piece.element_index for piece in pieces)
     ]
+    boxes = [
+        LensDispersion(box.element_index, box.lens_name, gdd)
+        for box, gdd in zip(path.black_boxes, box_gdds)
+    ]
+    lenses = sorted(lenses + boxes, key=lambda lens: lens.element_index)
+    if path.black_boxes:
+        notes.append(_black_box_range_note(path.black_boxes))
     if path.paraxial_lenses:
         notes.append(
             f"Paraxial lenses contain no glass, so add nothing: {', '.join(path.paraxial_lenses)}"
@@ -191,11 +247,12 @@ def compute_dispersion(state: OpticalState, field_index: int | None = None) -> D
     return DispersionResult(
         path.field_index,
         path.wavelength_nm,
-        float(sum(piece.gdd_fs2 for piece in pieces + media)),
+        float(sum(piece.gdd_fs2 for piece in pieces + media) + sum(box_gdds)),
         lenses,
         pieces,
         list(dict.fromkeys(notes)),
         media=media,
+        black_boxes=boxes,
     )
 
 
@@ -225,18 +282,30 @@ def compute_dispersion_spectrum(
 ) -> DispersionSpectrum:
     """The total GDD against wavelength for one field's path through the glass.
 
-    By default over SPECTRUM_RANGE_NM, stretched to include the field's wavelength.
+    By default over SPECTRUM_RANGE_NM, stretched to include the field's wavelength. With a
+    black box on the path, only over the range of wavelengths its surrogate has (its GDD is
+    NaN outside it, in a spectrum asked for over wavelengths of one's own), which ``notes``
+    says (#289).
     """
     path = central_ray_path(state, field_index)
     if wavelengths_nm is None:
         wavelengths_nm = spectrum_wavelengths(
             SPECTRUM_RANGE_NM, SPECTRUM_STEP_NM, path.wavelength_nm
         )
+        if path.black_boxes:
+            low, high = _black_box_range_nm(path.black_boxes)
+            keep = (wavelengths_nm >= low) & (wavelengths_nm <= high)
+            wavelengths_nm = wavelengths_nm[keep]
     wavelengths_nm = np.asarray(wavelengths_nm, dtype=float)
     reason = path.unavailable_reason or _no_formula_reason(path)
+    if not reason and path.black_boxes:
+        reason = _black_box_gdd(path.black_boxes, path.wavelength_nm)[1]
     if reason:
         return DispersionSpectrum(np.empty(0), np.empty(0), reason)
     total = np.zeros_like(wavelengths_nm)
     for piece in path.pieces + path.media:
         total += group_velocity_dispersion(piece.glass, wavelengths_nm) * piece.length_mm
-    return DispersionSpectrum(wavelengths_nm, total)
+    for box in path.black_boxes:
+        total += box.surrogate.group_delay_dispersion_fs2(box.ray, wavelengths_nm * 1e-3)
+    notes = [_black_box_range_note(path.black_boxes)] if path.black_boxes else []
+    return DispersionSpectrum(wavelengths_nm, total, notes=notes)

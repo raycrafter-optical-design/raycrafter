@@ -113,7 +113,7 @@ report_3d, black_box_stamp, window, apertures, fold_mirrors, windows_media, dete
   fld through `MW.select_field`), zoomable plot (`style_plot(zoomable=True)`).
 - `status_readouts`: the status bar's line (`StatusReadouts.show_trace`).
 - `glass_readout`: `GlassReadout`, the button at the right of the status bar (transmission and
-  GDD of the selected fld; slow path only; hidden with no real glass). `glass_dialog`:
+  GDD of the selected fld; slow path only; hidden with no real glass; with a black box: "Transmission - (black box)   GDD ..." and the reason in the tooltip, #289). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).
 - `tolerance_actions` (#252): Analyse > Tolerance analysis: `ToleranceDialog` (mounting tolerances,
   compensator, Monte Carlo builds and seed; written to `OS.tolerances` via OM, so saved and
@@ -604,3 +604,7 @@ D: `style_plot` switches off pyqtgraph's SI-prefix rescaling for every plot (the
 curvature plots um below 1 mm of shift, else mm (`plot_geometry.field_curvature_axis`): symmetric, 20% beyond the data,
 at least +-5 um. The HTML report's field curvature figure and chart use the same helper (Rob, 261206).
 W: the plot showed "(mm) (x0.001)" on a fixed +-0.5 mm minimum range, so a well corrected design's curves looked flat.
+
+### 261206 The glass readout and dialog with a black box (#289)
+D: the button reads "Transmission - (black box)   GDD 4,908 fs²" (GDD from the surrogate, analyses.md), its tooltip the reasons of whichever number is "-". The dialog lists each lens's GDD with "-" for transmission and the reason under its heading; `glass_report` leaves out the card without numbers (and its tile; dev rule of 261206), lists the box in the GDD table and puts the wavelength range in the notes. Tests: `test_black_box_readouts`, `test_black_box_gdd`.
+W: the button gave "-" for both while the reason sat only in the dialog's heading, and the glass path refused the whole design.

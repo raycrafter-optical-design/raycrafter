@@ -20,27 +20,31 @@ EXAMPLE_PULSES_FS = (50.0, 100.0, 150.0)
 
 def glass_chips(result: TransmissionResult, dispersion: DispersionResult) -> list[tuple[str, str]]:
     """The (label, value) tiles for the top of the page; none with no glass to speak of."""
-    if not dispersion.pieces:
+    if not dispersion.pieces and not dispersion.black_boxes:
         return []
-    return [
-        ("Transmission", percent_text(result.total)),
-        ("Glass GDD", html.escape(gdd_text(dispersion.gdd_fs2))),
-    ]
+    chips = []
+    # A black box without measured data has a GDD (from its surrogate) but no transmission (#289).
+    if not result.unavailable_reason:
+        chips.append(("Transmission", percent_text(result.total)))
+    if not dispersion.unavailable_reason:
+        chips.append(("Glass GDD", html.escape(gdd_text(dispersion.gdd_fs2))))
+    return chips
 
 
 def glass_cards(model: OpticalModel) -> list[dict]:
     """The two cards, as keyword arguments of ``html_report.card_html``. A card whose numbers
-    were not calculated is left out, and so is its spectrum: none for a design with no real
-    glass, and none for a black box, whose glass is unknown (Rob 261206)."""
+    were not calculated is left out, and so is its spectrum (Rob 261206): none for a design
+    with no real glass, and no transmission card for a black box without measured data,
+    whose GDD still comes from its surrogate (#289)."""
     if all(lens.is_paraxial for lens in model.state.lenses):
         return []
     result = model.compute_transmission()
-    if result.unavailable_reason:
-        return []
-    cards = [_transmission_card(model, result)]
     dispersion = model.compute_dispersion()
+    cards = []
+    if not result.unavailable_reason:
+        cards.append(_transmission_card(model, result))
     if not dispersion.unavailable_reason:
-        cards.append(_dispersion_card(model, result, dispersion))
+        cards.append(_dispersion_card(model, dispersion))
     return cards
 
 
@@ -61,27 +65,25 @@ def _transmission_card(model: OpticalModel, result: TransmissionResult) -> dict:
     )
 
 
-def _dispersion_card(
-    model: OpticalModel, result: TransmissionResult, dispersion: DispersionResult
-) -> dict:
-    """The pulse dispersion card, with its spectrum; it follows the transmission's field and
-    wavelength."""
-    wavelength_nm = result.wavelength_nm
+def _dispersion_card(model: OpticalModel, dispersion: DispersionResult) -> dict:
+    """The pulse dispersion card, with its spectrum."""
+    wavelength_nm = dispersion.wavelength_nm
     spectrum = model.compute_dispersion_spectrum()
     body = chart_specs.plot_html(
         chart_specs.dispersion_chart(spectrum, wavelength_nm),
         lambda: glass_figures.draw_dispersion(spectrum, wavelength_nm),
     )
+    notes = list(dict.fromkeys(dispersion.notes + spectrum.notes))
     return dict(
         key="dispersion",
         title="Pulse dispersion",
-        subtitle_html=f"{_field_name(result)}: {html.escape(gdd_text(dispersion.gdd_fs2))}",
-        body=body + _dispersion_table(dispersion) + figures.notes_html(dispersion.notes),
+        subtitle_html=f"{_field_name(dispersion)}: {html.escape(gdd_text(dispersion.gdd_fs2))}",
+        body=body + _dispersion_table(dispersion) + figures.notes_html(notes),
         width_class="span-3",
     )
 
 
-def _field_name(result: TransmissionResult) -> str:
+def _field_name(result: TransmissionResult | DispersionResult) -> str:
     return f"Field {result.field_index} ({result.wavelength_nm:g} nm), along its central ray"
 
 
@@ -135,6 +137,10 @@ def _dispersion_table(result: DispersionResult) -> str:
             f"{piece.gdd_fs2:.0f}",
         ]
         for piece in result.pieces + result.media
+    ]
+    rows += [  # a black box: from its surrogate's optical path, no glass or path to list
+        [box.lens_name, "black box (surrogate)", "", "", f"{box.gdd_fs2:.0f}"]
+        for box in result.black_boxes
     ]
     total_name = "All lenses and media" if result.media else "All lenses"
     rows.append([total_name, "", "", "", f"{result.gdd_fs2:.0f}"])
