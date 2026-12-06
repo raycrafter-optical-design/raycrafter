@@ -7,9 +7,11 @@ import pytest
 
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import key_planes
+from raycrafter.core.fields import source_plane_is_placeless
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import PlacedAperture
 from tests.act508 import act508_bench, act508_model
+from tests.source_kinds import SOURCE_KINDS
 
 
 def relay(
@@ -310,3 +312,83 @@ def test_the_source_plane_is_no_target_for_beams_at_one_angle_or_held_on_the_len
     model.set_field_value(1, "angle_deg", 3.0)
     assert model.state.source_gap_locked and model.state.source_z == 100.0
     assert key_planes.source_planes(model.state, (1,)) == []  # held on the first lens, no gap
+
+
+# ------------------------------------------------------------------ any source (#300)
+
+
+@pytest.mark.parametrize("how", ["insert", "append"])
+@pytest.mark.parametrize("source_kind", SOURCE_KINDS)
+def test_a_first_lens_does_not_carry_a_source_that_has_a_place_of_its_own(source_kind, how):
+    """#300 (as #265, #286): the lock on the source gap held only where the source plane means
+    nothing, a collimated beam at one angle. Any other source stays where it is, the first lens
+    goes where it is put (by a drop or by ``add_lens``), and the two drag apart."""
+    model = OpticalModel(empty=True)
+    SOURCE_KINDS[source_kind](model)
+    source_z = model.state.source_z
+    if how == "insert":
+        lens = model.make_paraxial_lens(100.0, 200.0)
+        lens.z = model.free_front_z([lens], 200.0)
+        model.insert_element(lens)
+        assert lens.z == pytest.approx(200.0)
+    else:
+        lens = model.add_lens("ACT508-200-A")
+        assert lens.z >= source_z
+
+    placeless = source_plane_is_placeless(model.state)
+    expected_source_z = lens.z if placeless else source_z  # a placeless plane goes to the lens
+    assert model.state.source_gap_locked == placeless
+    assert model.state.source_z == expected_source_z
+    dragged_z = lens.z + 40.0
+    model.move_element(0, dragged_z)
+    assert model.state.elements[0].z == pytest.approx(dragged_z)
+    assert model.state.source_z == (dragged_z if placeless else source_z)
+
+
+def test_only_collimated_beams_at_one_angle_have_a_placeless_source_plane():
+    placeless = set()
+    for name, make in SOURCE_KINDS.items():
+        model = OpticalModel(empty=True)
+        make(model)
+        if source_plane_is_placeless(model.state):
+            placeless.add(name)
+    assert placeless == {"collimated beam", "tilted collimated beam", "Gaussian beam"}
+
+
+def test_the_point_diverging_beams_come_from_is_a_target_where_it_stays_put():
+    model = OpticalModel(empty=True)
+    model.set_field_value(0, "vergence_dioptres", -5.0)  # a point 200 mm in front of SP
+    state = model.state
+    (point,) = key_planes.source_planes(state)
+    assert (point.z_mm, point.label) == (state.source_z - 200.0, "the point source")
+    new_lens = model.make_paraxial_lens(300.0, 80.0)
+    found = key_planes.snap(
+        state.source_z + 100.5, key_planes.new_element_anchors(state, new_lens), [point], 1.0
+    )
+    assert found is not None
+    assert (found[0], found[1].name) == (pytest.approx(state.source_z + 100.0), "its F")
+
+    # Locked to the first lens, the point moves with it: not a target for that lens.
+    lens = model.make_paraxial_lens(300.0, 150.0)
+    model.insert_element(lens)
+    model.set_source_gap_locked(True)
+    assert key_planes.source_planes(model.state, (0,)) == []
+    assert key_planes.source_planes(model.state, (1,))[0].element_indices == (0,)
+
+    # Beams that do not all diverge alike, or that converge, have no point.
+    model.set_field_value(0, "vergence_dioptres", 5.0)
+    assert key_planes.source_planes(model.state) == []
+
+
+def test_move_to_puts_a_lens_with_its_f_on_the_point_source():
+    model = OpticalModel(empty=True)
+    model.set_field_value(0, "vergence_dioptres", -5.0)
+    source_z = model.state.source_z
+    lens = model.make_paraxial_lens(300.0, 250.0)
+    lens.z = model.free_front_z([lens], 250.0)
+    model.insert_element(lens)
+    (point,) = key_planes.source_planes(model.state, (0,))
+    anchor = next(a for a in key_planes.anchors(model.state, 0) if a.name == "its F")
+    model.move_to(0, point.z_mm - anchor.offset_mm)
+    assert model.state.elements[0].z == pytest.approx(source_z + 100.0)
+    assert model.state.source_z == source_z

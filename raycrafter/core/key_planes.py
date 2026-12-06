@@ -29,7 +29,7 @@ import numpy as np
 from raycrafter.core import evaluation_plane, gaps, moving, placement
 from raycrafter.core.beam_profile import weighted_mean
 from raycrafter.core.best_focus import best_focus_offset
-from raycrafter.core.fields import has_angled_beams
+from raycrafter.core.fields import diverging_point_distance_mm, has_angled_beams
 from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.ray_launch import launch_rays, trace_rays
@@ -355,29 +355,31 @@ def targets(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[K
 
 
 def source_planes(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[KeyPlane]:
-    """The source plane, as a plane to put a lens on: in a list of one if it is the scan
-    mirror, the object plane or the pivot of beams at several angles (#286) and stays put
-    while ``moving_indices`` move, else empty. Beams at several angles with the plane on the
-    first lens by a lock with no gap offer nothing."""
+    """The source, as a plane to put a lens's focal point on: in a list of one if it is the
+    scan mirror, the object plane, the pivot of beams at several angles (#286) or the point
+    that diverging beams come from (#300), and stays put while ``moving_indices`` move, else
+    empty. Beams at several angles with the plane on the first lens by a lock with no gap
+    offer nothing. Collimated beams at one angle have no place to build on, so offer nothing."""
+    source_z = state.source_z
     if state.scan_mirror.enabled:
         owner = "scanner"
     elif state.has_finite_object:
         owner = "object plane"
     elif has_angled_beams(state):
         owner = "source plane"
+    elif (distance_mm := diverging_point_distance_mm(state)) is not None:
+        owner, source_z = "point source", state.source_z - distance_mm
     else:
         return []
     tied_to: tuple[int, ...] = ()
-    if placement.source_gap_holds(state):
-        if not state.lenses:  # it will go wherever the first lens is put
-            return []
+    if placement.source_gap_holds(state):  # so there is a lens: this source has a place
         first_lens = state.elements.index(state.lenses[0])
         if first_lens in moving_indices:
             return []
         if owner == "source plane" and state.lenses[0].z - state.source_z <= NO_GAP_MM:
             return []  # held on the first lens: not a plane anyone built on
         tied_to = (first_lens,)
-    return [KeyPlane(state.source_z, SOURCE, tied_to, owner)]
+    return [KeyPlane(source_z, SOURCE, tied_to, owner)]
 
 
 def takes(plane: KeyPlane, anchor: Anchor) -> bool:

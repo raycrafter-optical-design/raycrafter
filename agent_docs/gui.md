@@ -588,6 +588,9 @@ spot panel and `Bench.summary()` agree. Tests: `test_status_at_evaluation_plane.
 ### 261206 Lenses snap onto the source plane of angled beams (#286)
 D: pointer only; the rule is logged in bench.md ("Beams at several angles: the source plane is built on like a scanner"). `PlaneGuide` needed no change: it takes `key_planes.targets`.
 
+### 261206 Lenses snap onto a point source (#300)
+D: pointer only; the rule is logged in bench.md ("The source gap's lock holds on an empty bench only where the source plane is placeless"). `PlaneGuide` needed no change: it takes `key_planes.targets`.
+
 ### 261206 Elements are made draggable only through `ElementGraphics.set_movable` (#287)
 D: never `region.setMovable`: pyqtgraph's `LinearRegionItem.setMovable` also makes its two edge lines movable, and
 those show a red hover line on either side of the element and take its clicks.

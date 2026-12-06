@@ -1,13 +1,18 @@
 """GUI tests: focal point marks, snapping to key planes and the "Move to" menu (#77, #107)."""
 
+from typing import get_args
+
 import pytest
 from PyQt6.QtCore import QPointF
 
 from raycrafter.core import key_planes
-from raycrafter.core.state import PlacedAperture
+from raycrafter.core.fields import source_plane_is_placeless
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.state import AnyField, BeamProfile, PlacedAperture
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
+from tests.source_kinds import SOURCE_KINDS
 
 from .helpers import FakeClick, element_menu_action, scene_point_on_axis
 
@@ -270,4 +275,77 @@ def test_a_new_lens_snaps_its_front_focal_point_to_the_source_plane_of_angled_be
         source_z,
         pytest.approx(source_z + 140.0),
     )
+    window.close()
+
+
+def empty_window_with(source_kind: str, application) -> MainWindow:
+    """A window on an empty bench with the kind of source in ``SOURCE_KINDS``."""
+    window = MainWindow(OpticalModel(empty=True))
+    window.show()
+    SOURCE_KINDS[source_kind](window.model)
+    window.side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
+    application.processEvents()
+    return window
+
+
+def test_the_source_kinds_cover_every_field_kind_profile_and_scanner(application):
+    models = []
+    for make in SOURCE_KINDS.values():
+        model = OpticalModel(empty=True)
+        make(model)
+        models.append(model)
+    field_kinds = {type(light) for model in models for light in model.state.fields}
+    assert field_kinds == set(get_args(AnyField))
+    assert {model.state.beam_profile for model in models} == set(BeamProfile)
+    assert any(model.state.scan_mirror.enabled for model in models)
+
+
+@pytest.mark.parametrize("source_kind", SOURCE_KINDS)
+def test_a_first_lens_stays_where_it_is_dropped_whatever_the_source(source_kind, application):
+    """#300 (after #265, #286): a lens put on an empty bench is not carried to the source, and
+    can be dragged away from it."""
+    window = empty_window_with(source_kind, application)
+    side_view, model = window.side_view, window.model
+    source_z = model.state.source_z
+    lens = model.make_paraxial_lens(100.0, 100.0, 20.0)
+    side_view.start_placement([lens])
+    dropped_z = source_z + 150.0  # far from any F or F′ snap
+    point = scene_point_on_axis(side_view, dropped_z)
+    side_view.move_ghost(side_view.placement, point)
+    assert side_view.guide.moving.snapped == ""
+    side_view.on_scene_clicked(FakeClick(point))
+    assert model.state.elements[0].z == pytest.approx(dropped_z)
+
+    drag(window, 0, dropped_z + 40.0)
+    side_view.on_element_drag_finished()
+    assert model.state.elements[0].z == pytest.approx(dropped_z + 40.0)
+    if source_plane_is_placeless(model.state):  # the lock carries a plane that means nothing
+        assert model.state.source_gap_locked
+    else:
+        assert model.state.source_z == source_z
+        assert not model.state.source_gap_locked
+    window.close()
+
+
+def test_a_new_lens_snaps_its_front_focal_point_to_a_point_source(application):
+    """#300, Rob: snapping to the point source should be possible; as a target, not a lock."""
+    window = empty_window_with("diverging beam (point source)", application)
+    side_view, model = window.side_view, window.model
+    model.set_field_value(0, "vergence_dioptres", -5.0)  # the point is 200 mm in front of SP
+    source_z = model.state.source_z
+    point_z = source_z - 200.0
+    lens = model.make_paraxial_lens(300.0, 100.0, 20.0)  # F in front of it: it must be behind SP
+    side_view.start_placement([lens])
+    near = scene_point_on_axis(side_view, point_z + 300.0 + pixels_mm(window, 3))
+    side_view.move_ghost(side_view.placement, near)
+    assert lens.z == pytest.approx(source_z + 100.0)
+    assert side_view.guide.moving.snapped == "its F on the point source"
+    side_view.on_scene_clicked(FakeClick(near))
+    assert model.state.elements[0].z == pytest.approx(source_z + 100.0)
+    assert model.state.source_z == source_z
+    # Dragged away, it stays where it is put: the point is a target, not a lock.
+    drag(window, 0, source_z + 140.0)
+    side_view.on_element_drag_finished()
+    assert model.state.elements[0].z == pytest.approx(source_z + 140.0)
     window.close()

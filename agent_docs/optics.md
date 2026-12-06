@@ -126,7 +126,9 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
   object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`, `swung_to_angle`
   (one fld at another angle, for analyses); `has_one_beam_angle` (every fld a beam at one angle:
-  what a collimated output does, `c.focusing`);
+  what a collimated output does, `c.focusing`); `source_plane_is_placeless` (collimated, one angle, no
+  scanner: the SP has no position, so the source gap's lock may tie it to a lens yet to come, #300),
+  `has_angled_beams`, `diverging_point_distance_mm` (the point source's distance in front of SP);
   `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`); `set_wavelengths` (#137: every position (flds equal but for wavelength and colour) at every wavelength, position-major; OM `set_field_wavelengths`, `_edits_fields`; under the scan mirror it hands to `scan_mirror.set_wavelengths`).
 - `c.black_box`: a vendor's black-box lens as a surrogate fitted to rays Zemax traced through
   it (#266; format and fits: evaluation repo, its #26-#34): `read_surrogate` / `Surrogate`
