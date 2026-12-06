@@ -16,7 +16,17 @@ import math
 from collections.abc import Callable
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
+from PyQt6.QtGui import (
+    QColor,
+    QFont,
+    QIcon,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+    QPolygonF,
+    QTransform,
+)
 
 from raycrafter import palette
 
@@ -27,6 +37,7 @@ MEDALLION_RADIUS = 22.5  # of the outer ring, in canvas units
 INK_WIDTH = 1.7  # the drawing inside a medallion
 WASH_ALPHA = 120  # how strongly a tool's colour is washed into its drawing
 ITALIC_F = "\U0001d453"  # MATHEMATICAL ITALIC SMALL F: the cursive f of optics formulas
+RETICLE_PALENESS = 0.5  # the nearest-focus reticle is this far blended towards white
 ITALIC_F_FONT_FAMILY = "Times New Roman"  # a serif italic gives the f its flowing tail
 
 # One colour per tool, so the palette can be read by colour as well as shape.
@@ -405,36 +416,64 @@ def focus_lock_icon(locked: bool) -> QIcon:
     return QIcon(_medallion_pixmap(draw, fill=palette.LOCK_TINT if locked else palette.MEDALLION))
 
 
-def nearest_focus_icon(size_px: int = 18) -> QIcon:
-    """A red riflescope reticle (a ring with a cross through it) with an italic f over it.
+def _paler(colour: str, fraction: float) -> QColor:
+    """The colour blended the given fraction of the way towards white."""
+    base = QColor(colour)
+    return QColor(
+        *(round(c + (255 - c) * fraction) for c in (base.red(), base.green(), base.blue()))
+    )
 
-    Plain, not on a medallion: it fills a small square button. Grey while disabled.
+
+def _centred_glyph_path(text: str, font: QFont, middle: float, max_radius: float) -> QPainterPath:
+    """The glyph outline, centred on its tight bounding box and scaled to fit inside a circle.
+
+    Italic glyphs look off-centre when placed by font metrics, so the box of the ink is used.
+    The circle of radius `max_radius` about (middle, middle) just contains the box's corners.
+    """
+    path = QPainterPath()
+    path.addText(0, 0, font, text)
+    box = path.boundingRect()
+    half_diagonal = math.hypot(box.width(), box.height()) / 2
+    scale = max_radius / half_diagonal
+    transform = QTransform()
+    transform.translate(middle, middle)
+    transform.scale(scale, scale)
+    transform.translate(-box.center().x(), -box.center().y())
+    return transform.map(path)
+
+
+def nearest_focus_icon(size_px: int = 18) -> QIcon:
+    """A pale red riflescope reticle (a ring with a cross through it) with a dark italic f in it.
+
+    Plain, not on a medallion: it fills a small square button. All grey while disabled.
     """
     icon = QIcon()
-    for mode, colour in (
-        (QIcon.Mode.Normal, FOCUS_LOCKED_COLOUR),
-        (QIcon.Mode.Disabled, palette.TEXT_DISABLED),
+    for mode, reticle, letter in (
+        (QIcon.Mode.Normal, _paler(FOCUS_LOCKED_COLOUR, RETICLE_PALENESS), QColor(palette.LENGTH)),
+        (QIcon.Mode.Disabled, QColor(palette.TEXT_DISABLED), QColor(palette.TEXT_DISABLED)),
     ):
         pixmap = QPixmap(size_px * MEDALLION_OVERSAMPLING, size_px * MEDALLION_OVERSAMPLING)
         pixmap.setDevicePixelRatio(MEDALLION_OVERSAMPLING)
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         middle = size_px / 2
         radius = 0.36 * size_px
-        painter.setPen(_pen(colour, 0.075 * size_px))
+        ring_width = 0.075 * size_px
+        painter.setPen(_pen(reticle, ring_width))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawEllipse(QPointF(middle, middle), radius, radius)
         reach = 0.48 * size_px  # the cross-hairs run a little past the ring
-        # The cross-hairs stop short of the centre, which is left clear for the f.
-        inner = 0.2 * size_px
         for sign in (-1, 1):
-            _line(painter, (middle + sign * inner, middle), (middle + sign * reach, middle))
-            _line(painter, (middle, middle + sign * inner), (middle, middle + sign * reach))
-        painter.setPen(_pen(colour))
-        painter.setFont(italic_f_font(round(0.5 * size_px)))
-        painter.drawText(QRectF(0, 0, size_px, size_px), Qt.AlignmentFlag.AlignCenter, ITALIC_F)
+            _line(painter, (middle + sign * radius, middle), (middle + sign * reach, middle))
+            _line(painter, (middle, middle + sign * radius), (middle, middle + sign * reach))
+        # The f is as big as fits inside the ring, leaving a hair's gap.
+        stroke = 0.03 * size_px  # a thin serif f is emboldened by outlining it
+        fit = radius - ring_width / 2 - 0.03 * size_px - stroke / 2
+        glyph = _centred_glyph_path(ITALIC_F, italic_f_font(100), middle, fit)
+        painter.setPen(_pen(letter, stroke))
+        painter.setBrush(letter)
+        painter.drawPath(glyph)
         painter.end()
         icon.addPixmap(pixmap, mode)
     return icon

@@ -1,0 +1,63 @@
+"""The nearest-focus icon: a pale red reticle with a dark grey italic f centred in it."""
+
+from __future__ import annotations
+
+import pytest
+from PyQt6.QtCore import QSize
+from PyQt6.QtGui import QColor, QIcon, QImage
+
+from raycrafter import palette
+from raycrafter.gui.tool_icons import FOCUS_LOCKED_COLOUR, nearest_focus_icon
+
+SIZE = 36  # a large icon, so the pixels are easy to probe
+
+
+def _image(mode: QIcon.Mode):  # needs the `application` fixture
+    pixmap = nearest_focus_icon(SIZE).pixmap(QSize(SIZE, SIZE), mode)
+    image = pixmap.toImage().scaled(SIZE, SIZE).convertToFormat(QImage.Format.Format_ARGB32)
+    return image
+
+
+def _ink_box(image, predicate):
+    """(left, top, right, bottom) of the pixels satisfying the predicate, inside the ring."""
+    inside = [
+        (x, y)
+        for x in range(SIZE)
+        for y in range(SIZE)
+        if (x - SIZE / 2) ** 2 + (y - SIZE / 2) ** 2 < (0.3 * SIZE) ** 2
+        and predicate(QColor.fromRgba(image.pixel(x, y)))
+    ]
+    xs, ys = [p[0] for p in inside], [p[1] for p in inside]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def test_reticle_is_paler_than_the_focus_red(application):
+    """The ring is the focus red blended towards white, and the cross-hairs match it."""
+    image = _image(QIcon.Mode.Normal)
+    red = QColor(FOCUS_LOCKED_COLOUR)
+    ring = QColor.fromRgba(image.pixel(SIZE // 2, round(SIZE / 2 - 0.36 * SIZE)))
+    assert ring.alpha() > 200
+    assert ring.red() > red.red() and ring.green() > red.green() and ring.blue() > red.blue()
+    assert ring.green() > 0.4 * 255  # about halfway to white, not nearly the full red
+
+
+def test_f_is_dark_grey_and_centred_both_ways(application):
+    image = _image(QIcon.Mode.Normal)
+    dark = lambda c: c.alpha() > 200 and c.red() < 140 and abs(c.red() - c.blue()) < 40  # noqa: E731
+    left, top, right, bottom = _ink_box(image, dark)
+    assert abs((left + right) / 2 - (SIZE - 1) / 2) <= 1
+    assert abs((top + bottom) / 2 - (SIZE - 1) / 2) <= 1
+    assert bottom - top > 0.4 * SIZE  # big: most of the ring's inner height
+    assert QColor(palette.LENGTH).red() < 140  # the colour used is that dark grey
+
+
+def test_disabled_icon_is_all_grey(application):
+    image = _image(QIcon.Mode.Disabled)
+    grey = QColor(palette.TEXT_DISABLED)
+    for x in range(SIZE):
+        for y in range(SIZE):
+            c = QColor.fromRgba(image.pixel(x, y))
+            if c.alpha() > 250:
+                assert (c.red(), c.green(), c.blue()) == pytest.approx(
+                    (grey.red(), grey.green(), grey.blue()), abs=2
+                )
