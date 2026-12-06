@@ -465,10 +465,10 @@ def nearest_focus_icon(size_px: int = 18) -> QIcon:
         painter.drawEllipse(QPointF(middle, middle), radius, radius)
         reach = 0.48 * size_px  # the cross-hairs run a little past the ring
         for sign in (-1, 1):
-            _line(painter, (middle + sign * radius, middle), (middle + sign * reach, middle))
-            _line(painter, (middle, middle + sign * radius), (middle, middle + sign * reach))
+            _line(painter, (middle, middle), (middle + sign * reach, middle))
+            _line(painter, (middle, middle), (middle, middle + sign * reach))
         # The f is as big as fits inside the ring, leaving a hair's gap.
-        stroke = 0.03 * size_px  # a thin serif f is emboldened by outlining it
+        stroke = 0.055 * size_px  # a thin serif f is emboldened by outlining it
         fit = radius - ring_width / 2 - 0.03 * size_px - stroke / 2
         glyph = _centred_glyph_path(ITALIC_F, italic_f_font(100), middle, fit)
         painter.setPen(_pen(letter, stroke))

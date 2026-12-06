@@ -61,3 +61,10 @@ def test_disabled_icon_is_all_grey(application):
                 assert (c.red(), c.green(), c.blue()) == pytest.approx(
                     (grey.red(), grey.green(), grey.blue()), abs=2
                 )
+
+
+def test_cross_hairs_are_pale_red_and_run_past_the_ring(application):
+    image = _image(QIcon.Mode.Normal)
+    for x, y in ((round(0.04 * SIZE), SIZE // 2), (SIZE // 2, round(0.04 * SIZE))):
+        c = QColor.fromRgba(image.pixel(x, y))
+        assert c.alpha() > 150 and c.red() > c.green() + 20 and c.green() > 100
