@@ -584,3 +584,9 @@ spot panel and `Bench.summary()` agree. Tests: `test_status_at_evaluation_plane.
 
 ### 261206 Lenses snap onto the source plane of angled beams (#286)
 D: pointer only; the rule is logged in bench.md ("Beams at several angles: the source plane is built on like a scanner"). `PlaneGuide` needed no change: it takes `key_planes.targets`.
+
+### 261206 Elements are made draggable only through `ElementGraphics.set_movable` (#287)
+D: never `region.setMovable`: pyqtgraph's `LinearRegionItem.setMovable` also makes its two edge lines movable, and
+those show a red hover line on either side of the element and take its clicks.
+W: after any placement ended, a paraxial lens showed two pale red lines on mouse-over and could not be clicked.
+Test: `test_side_view.py::test_clicking_a_paraxial_lens_after_placing_one_opens_its_editor`.

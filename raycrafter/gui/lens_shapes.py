@@ -423,12 +423,22 @@ class ElementGraphics:
         self.region.setHoverBrush(transparent)
         for edge_line in self.region.lines:
             edge_line.setPen(pg.mkPen(None))
-            edge_line.setMovable(False)
+            edge_line.setHoverPen(pg.mkPen(None))  # pyqtgraph's own is red (#287)
+        self.set_movable(True)
         if isinstance(element, (PlacedAperture, PlacedMirror)):
             # An aperture or mirror against a lens must still be grabbable: its region lies
             # on top.
             self.region.setZValue(self.region.zValue() + 1)
         plot_item.addItem(self.region)
+
+    def set_movable(self, movable: bool) -> None:
+        """Let the element be dragged (or not). The region's edge lines never move on their
+        own: ``setMovable`` on the region would make them movable too, and they would then
+        show pyqtgraph's red hover line on either side of the element and take its clicks
+        (#287)."""
+        self.region.setMovable(movable)
+        for edge_line in self.region.lines:
+            edge_line.setMovable(False)
 
     def update(self, element: AnyElement, colour: str, selected: bool = False) -> None:
         """Redraw the element, with a glow if it is selected, and move its drag region to

@@ -138,7 +138,7 @@ class SideDetector:
         self.pending = pending
         self.placing = True
         for graphics in view.element_graphics:
-            graphics.region.setMovable(False)
+            graphics.set_movable(False)
         view.update_image_line_movable()  # a click near it now places
         view.set_hovered_element(None)
         view.viewport().setCursor(Qt.CursorShape.CrossCursor)
@@ -158,7 +158,7 @@ class SideDetector:
         self.placing = False
         self.ghost.hide()
         for graphics in self.view.element_graphics:
-            graphics.region.setMovable(True)
+            graphics.set_movable(True)
         self.view.update_image_line_movable()
         self.view.viewport().unsetCursor()
 
