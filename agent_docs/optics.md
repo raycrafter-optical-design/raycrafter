@@ -60,7 +60,9 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   A chief-ray first guess that a surface blocks (pupil aberration of a wide-angle retrofocus lens)
   is replaced by a scan for one that reaches the stop (`_Aim._reaching_start`); else the field was
   "unaimable" and launched as typed, i.e. vignetted. A search that ends short of the stop's centre
-  is run again from that scan's start (`_Aim._aim_chiefs_again`, 261204).
+  is run again from that scan's start (`_Aim._aim_chiefs_again`, 261204); so is one started from the
+  scan that reaches the stop but that a surface behind it blocks (`_Aim._gets_through`; that second
+  scan prefers rays that reach the image, #242, 261206).
   `BeamField.vignetting` (#222, Zemax's VDX VDY VCX VCY VAN): `vignetted_pupil` maps a beam's pupil
   points to the window (compress, turn by VAN, shift), the first thing `launch_beam` does and what
   `_Aim._targets` aims at, so every analysis follows (fans: `RayFanResult.pupil` is then the window).
@@ -481,6 +483,18 @@ D: `_Aim.find_chiefs` runs the chief rays that the first search did not reach ag
 W: US005899585 gave "The field cannot fill the stop" (NaN spot and wavefront) at 21.0 to 21.45 deg of a sweep: the offset 0 got
 through, but a lens rim makes the stop position fall 27 mm per mm of offset there (the true slope is +2), so Newton walked
 into the blocked side and stopped at 0.1 mm; the chief ray is at -10.0 mm. Scan start found it first time.
+
+### 261206 A chief ray that reaches the stop but is blocked behind it is searched for again (#242)
+D: `find_chiefs` runs `_aim_chiefs_again` also for a chief ray that was searched for from the scan (first guess blocked) and is
+solved but does not reach the image (`_gets_through`); that run's scan prefers rays that reach the image. The retry's result
+replaces the first only if it is solved and gets through (or the first did not reach the stop). Fields aimed from their own
+offset are not checked and the first scan does not trace the whole system: on the fast path, checking every field's chief ray
+and every scan ray doubled `find_chiefs` (US005899585: 13 -> 27 ms; now 15 ms). Real-ray test: LA1951-A spherical aberration.
+W: US005899585 at 36.4 deg, 486 nm gave NaN spot and wavefront (neighbours finite): the first guess is blocked, the scan took the
+sample nearest the stop's centre, a one-sample sliver of offsets (-43.5 mm) that reaches the stop and is blocked behind it, and Newton
+solved there. The chief ray is at -19.3 mm, in the wide range that gets through (RMS 0.1158 mm, between 0.1114 and 0.1189 at 36.2, 36.6).
+N: a chief ray blocked behind the stop at every offset keeps its first result (test). The fix of 261204 (21 deg) was already in dev
+before #242 was worked: with it every angle but this one was aimable.
 
 ### 261204 A stop behind the evaluation plane aims the rays (#245)
 N: logged in bench.md ("A stop behind the evaluation plane still sets the pupil").
