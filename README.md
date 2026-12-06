@@ -15,11 +15,13 @@ tracing is done by [Optiland](https://github.com/optiland/optiland).
 
 - **Lenses:** the spherical lenses, achromats, air-spaced doublets, triplets, matched pairs
   and aspheres of Thorlabs and Edmund Optics, plus ideal (paraxial) lenses. Not every lens is
-  [offered](https://github.com/raycrafter-optical-design/raycrafter/issues/144). Thorlabs
-  scan lenses are black boxes: parts traced from a surrogate fitted to the vendor's data.
+  [offered](https://github.com/raycrafter-optical-design/raycrafter/issues/144). Some Thorlabs
+  scan lenses are offered as black boxes, traced from a surrogate fitted to the vendor's data
+  (they are not exported to ZMX or STEP).
 - **Layout:** type the gaps between lenses and lock them; group lenses into assemblies (such
   as Plossl pairs) and save them as your own parts.
-- **Beams:** any number, each with its own width, angle, vergence, offset and wavelength.
+- **Beams:** any number, each with its own width, angle, vergence, offset and wavelength; or
+  object points (a finite object), each with its own height, NA and wavelength.
 - **Analysis:** every analysis can be worked out at an evaluation plane placed anywhere in the
   system, not only at the image. Tolerancing gives sensitivities, a holder specification and
   Monte Carlo runs.
@@ -73,7 +75,7 @@ the rays (as thin rods), in mm with z along the optical axis. It needs an option
 pip install "raycrafter[cad]"
 ```
 
-Edge flats and chamfers are not modelled, and paraxial lenses,
+Edge flats and chamfers are not modelled, and paraxial lenses, black boxes,
 apertures and the detector are not exported. From a script, use
 `bench.save_step("my_design.step", ray_rings=2)`.
 
