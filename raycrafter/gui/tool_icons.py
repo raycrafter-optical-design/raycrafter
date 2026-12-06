@@ -405,6 +405,41 @@ def focus_lock_icon(locked: bool) -> QIcon:
     return QIcon(_medallion_pixmap(draw, fill=palette.LOCK_TINT if locked else palette.MEDALLION))
 
 
+def nearest_focus_icon(size_px: int = 18) -> QIcon:
+    """A red riflescope reticle (a ring with a cross through it) with an italic f over it.
+
+    Plain, not on a medallion: it fills a small square button. Grey while disabled.
+    """
+    icon = QIcon()
+    for mode, colour in (
+        (QIcon.Mode.Normal, FOCUS_LOCKED_COLOUR),
+        (QIcon.Mode.Disabled, palette.TEXT_DISABLED),
+    ):
+        pixmap = QPixmap(size_px * MEDALLION_OVERSAMPLING, size_px * MEDALLION_OVERSAMPLING)
+        pixmap.setDevicePixelRatio(MEDALLION_OVERSAMPLING)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        middle = size_px / 2
+        radius = 0.36 * size_px
+        painter.setPen(_pen(colour, 0.075 * size_px))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(QPointF(middle, middle), radius, radius)
+        reach = 0.48 * size_px  # the cross-hairs run a little past the ring
+        # The cross-hairs stop short of the centre, which is left clear for the f.
+        inner = 0.2 * size_px
+        for sign in (-1, 1):
+            _line(painter, (middle + sign * inner, middle), (middle + sign * reach, middle))
+            _line(painter, (middle, middle + sign * inner), (middle, middle + sign * reach))
+        painter.setPen(_pen(colour))
+        painter.setFont(italic_f_font(round(0.5 * size_px)))
+        painter.drawText(QRectF(0, 0, size_px, size_px), Qt.AlignmentFlag.AlignCenter, ITALIC_F)
+        painter.end()
+        icon.addPixmap(pixmap, mode)
+    return icon
+
+
 def focal_sign_icon() -> QIcon:
     """A plus over a minus: change the sign of a focal length."""
 

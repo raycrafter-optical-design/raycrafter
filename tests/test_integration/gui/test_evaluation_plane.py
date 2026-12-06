@@ -36,7 +36,7 @@ def scan_relay(window, application) -> None:
 
 def test_ticking_the_box_separates_the_plane_and_the_plots_say_so(window, application):
     bar = window.evaluation_bar
-    assert not bar.settings.isVisible()
+    assert not bar.settings.isEnabled() and bar.settings.isVisible()
     assert not window.side_view.evaluation_plane.line.isVisible()
     assert window.evaluation_captions.text_of(window.spot_panel) == ""
 
@@ -44,7 +44,7 @@ def test_ticking_the_box_separates_the_plane_and_the_plots_say_so(window, applic
     redraw(window, application)
     z_mm = window.model.evaluation_z()
     assert z_mm is not None
-    assert bar.settings.isVisible() and round(bar.z_box.value(), 1) == round(z_mm, 1)
+    assert bar.settings.isEnabled() and round(bar.z_box.value(), 1) == round(z_mm, 1)
     line = window.side_view.evaluation_plane.line
     assert line.isVisible() and line.value() == pytest.approx(z_mm)
     expected = f"at the evaluation plane, z = {z_mm:.1f} mm"
@@ -238,3 +238,48 @@ def test_the_plane_is_dragged_beyond_the_image_and_the_edge_of_the_view(window, 
     redraw(window, application)
     assert side_view.z_range[1] == first_edge
     assert plane.ghost_curves[0].getData()[0] is None or not len(plane.ghost_curves[0].getData()[0])
+
+
+def test_ticking_the_box_only_enables_the_controls_and_moves_nothing(window, application):
+    bar = window.evaluation_bar
+    widgets = [bar.separate_box, bar.settings, bar.z_box, bar.nearest_button]
+    neighbours = [window.side_view, window.spot_panel, window.mtf_panel]
+    before = [w.geometry() for w in widgets + neighbours]
+    assert not bar.z_box.isEnabled() and not bar.nearest_button.isEnabled()
+    assert bar.z_box.isVisible() and bar.nearest_button.isVisible()
+
+    bar.separate_box.setChecked(True)
+    application.processEvents()
+    assert bar.z_box.isEnabled() and bar.nearest_button.isEnabled()
+    assert [w.geometry() for w in widgets + neighbours] == before
+
+    bar.separate_box.setChecked(False)
+    application.processEvents()
+    assert not bar.z_box.isEnabled() and not bar.nearest_button.isEnabled()
+    assert [w.geometry() for w in widgets + neighbours] == before
+
+
+def test_nearest_focus_button_is_an_icon_with_a_tooltip(window):
+    button = window.evaluation_bar.nearest_button
+    assert button.text() == "" and not button.icon().isNull()
+    assert button.accessibleName() == "Nearest focus"
+    assert "nearest focus" in button.toolTip()
+    assert button.height() <= window.evaluation_bar.separate_box.height() + 4
+
+
+def test_the_greyed_z_box_shows_the_image_plane(window, application):
+    """While the box is unticked the evaluation is at the image plane, so the greyed z box says
+    where that is (not 0, nor where the separate plane last was)."""
+    bar = window.evaluation_bar
+    redraw(window, application)
+    assert round(bar.z_box.value(), 1) == round(window.model.state.image_z, 1)
+
+    bar.separate_box.setChecked(True)
+    redraw(window, application)
+    separate_z_mm = window.model.evaluation_z()
+    assert separate_z_mm is not None and round(bar.z_box.value(), 1) == round(separate_z_mm, 1)
+    assert round(separate_z_mm, 1) != round(window.model.state.image_z, 1)
+
+    bar.separate_box.setChecked(False)
+    redraw(window, application)
+    assert round(bar.z_box.value(), 1) == round(window.model.state.image_z, 1)

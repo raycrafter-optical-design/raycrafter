@@ -24,7 +24,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pyqtgraph as pg
-from PyQt6.QtCore import QEvent, QObject, QPointF, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, QPointF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QCursor
 from PyQt6.QtWidgets import QCheckBox, QLabel, QPushButton, QWidget
 
@@ -35,6 +35,7 @@ from raycrafter.core.plot_geometry import ray_extensions
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, group, number_box, page_row
 from raycrafter.gui.style import join_with_gaps
 from raycrafter.gui.tag_labels import PlaneLabel
+from raycrafter.gui.tool_icons import nearest_focus_icon
 
 if TYPE_CHECKING:
     from raycrafter.core.model import OpticalModel
@@ -59,9 +60,10 @@ SEPARATE_TIP = (
     "choice instead of the image plane (the detector, footprint diagram and back aperture stay "
     "where they are). Drag the dashed plane in the side view, or type its z."
 )
+NEAREST_FOCUS_ICON_PX = 18  # fits the 22 px row with a margin
 NEAREST_FOCUS_TIP = (
-    "Put the evaluation plane on the selected field's real focus nearest it; the image plane "
-    "does not move"
+    "Move the evaluation plane to the nearest focus: the selected field's real focus nearest it. "
+    "The image plane does not move"
 )
 
 
@@ -214,28 +216,36 @@ class EvaluationPlaneBar(QWidget):
         layout.addWidget(self.separate_box)
         self.z_box = number_box(Z_BOX_WIDTH_PX, Z_LIMITS_MM, 1, " mm")
         self.z_box.setToolTip("z of the evaluation plane along the axis")
-        self.nearest_button = QPushButton("Nearest focus")
+        self.nearest_button = QPushButton()
+        self.nearest_button.setIcon(nearest_focus_icon(NEAREST_FOCUS_ICON_PX))
+        self.nearest_button.setIconSize(QSize(NEAREST_FOCUS_ICON_PX, NEAREST_FOCUS_ICON_PX))
         self.nearest_button.setToolTip(NEAREST_FOCUS_TIP)
-        self.nearest_button.setFixedHeight(BOX_HEIGHT_PX)
+        self.nearest_button.setAccessibleName("Nearest focus")
+        self.nearest_button.setFixedSize(BOX_HEIGHT_PX + 6, BOX_HEIGHT_PX)
         self.settings = group(QLabel("z ="), self.z_box, self.nearest_button)
+        self.settings.setEnabled(False)  # always shown, so ticking the box moves nothing
         layout.addWidget(self.settings)
         layout.addStretch(1)
+        self.separate_box.toggled.connect(self.settings.setEnabled)
         self.separate_box.toggled.connect(self.separate_toggled.emit)
         self.z_box.valueChanged.connect(self.z_chosen.emit)
         self.nearest_button.clicked.connect(lambda _checked: self.nearest_focus_requested.emit())
 
     def show_model(self, model: OpticalModel) -> None:
-        """Show whether the plane is separate and where, without reporting it as a change."""
+        """Show whether the plane is separate and where, without reporting it as a change.
+        While it is not, the greyed z box shows the image plane's z: that is where the
+        evaluation is then."""
         z_mm = model.evaluation_z()
+        shown_mm = model.state.image_z if z_mm is None else z_mm
         for widget in (self.separate_box, self.z_box):
             widget.blockSignals(True)
         self.separate_box.setChecked(z_mm is not None)
         self.separate_box.setEnabled(bool(model.state.lenses))
-        if z_mm is not None and round(z_mm, 1) != round(self.z_box.value(), 1):
-            self.z_box.setValue(z_mm)
+        if round(shown_mm, 1) != round(self.z_box.value(), 1):
+            self.z_box.setValue(shown_mm)
         for widget in (self.separate_box, self.z_box):
             widget.blockSignals(False)
-        self.settings.setVisible(z_mm is not None)
+        self.settings.setEnabled(z_mm is not None)
 
 
 class EvaluationCaptions(QObject):

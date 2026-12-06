@@ -84,7 +84,7 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   on from the IP to an EP behind it (`c.plot_geometry.ray_extensions`); held at the right edge it
   grows the axis (`grow_towards`, `SideView.extend_z_range`: the one axis change during a drag);
   `start_plane_drag("evaluation")`; part of `SV.is_dragging`), `EvaluationPlaneBar` (`MW.evaluation_bar`,
-  the row above the bottom tabs: "Evaluation plane" box, z box, "Nearest focus"; refusals to the status
+  the row above the bottom tabs: "Evaluation plane" box, z box, a red reticle-with-italic-f icon button (`tool_icons.nearest_focus_icon`, tooltip "Move the evaluation plane to the nearest focus"); the z box and button are always shown and only greyed while the box is unticked, so nothing moves (the greyed z box then shows the IP's z); refusals to the status
   bar), `EvaluationCaptions` (`MW.evaluation_captions`: "at the evaluation plane, z = .." bottom left of
   every follow plot; none on detector, footprint diagram, back aperture).
 - `image_surface_view`: a curved IMG (#191): `SideImageSurface` (the curve on the SV; the
@@ -557,3 +557,9 @@ plot. Tests: `test_footprint_diagram.py` (bounding boxes, 1 to 20 fields) and th
 N: 261206 review: labels with wavelengths ran off the right of the figure (now smaller fonts are
 tried too) and off the fixed 150 px window column (now `fit_legend`); the report figure keeps its
 canvas (no `FigureCanvasAgg` swapped in). One colour for many fields is the colour rule, not a bug.
+
+### 261206 The evaluation-plane controls stay put, greyed (#280)
+D: the z box and "Nearest focus" button are always in the row and disabled unless "Evaluation plane" is ticked
+(was: hidden, so ticking moved the panels). "Nearest focus" text was clipped; it is now an icon-only button, a
+red riflescope ring and cross-hairs (open at the centre) with an italic f (`tool_icons.nearest_focus_icon`).
+W: Rob (#280).
