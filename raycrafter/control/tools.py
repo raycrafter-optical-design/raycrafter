@@ -236,6 +236,7 @@ def _element_properties(element: AnyElement) -> dict:
         "flipped": element.flipped,
         "paraxial_focal_length_mm": element.paraxial_focal_length_mm,
         "is_window": is_window(element),
+        "is_black_box": element.is_black_box,
         "window": window_properties(element),
     }
 

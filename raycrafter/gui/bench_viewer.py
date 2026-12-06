@@ -78,6 +78,8 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
             f"{element.incidence_deg:g}\u00b0, turns light {mirror_turn_text(element.turn_deg)}",
         ]
     details = [element.vendor, element.mount_type, f"Ø{2.0 * element.semi_aperture:g} mm"]
+    if element.is_black_box:
+        details.append("black box")
     if focal_length_mm is not None:
         details.append(focal_length_label(focal_length_mm, with_units=True))
     return [detail for detail in details if detail is not None]
