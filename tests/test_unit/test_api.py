@@ -334,3 +334,17 @@ def test_a_collimated_output_is_given_no_f_number_in_the_report():
 def test_a_missing_element_is_a_value_error_for_the_back_aperture():
     with pytest.raises(ValueError, match="no element"):
         Bench().back_aperture_footprint(9)
+
+
+def test_set_field_wavelengths_returns_every_combination():
+    from raycrafter import Bench
+
+    bench = Bench()
+    bench.add_field(angle_deg=2.0)
+    fields = bench.set_field_wavelengths([486, 656])
+    assert [(f.angle_deg, f.wavelength_nm) for f in fields] == [
+        (0.0, 486.0),
+        (0.0, 656.0),
+        (2.0, 486.0),
+        (2.0, 656.0),
+    ]

@@ -51,6 +51,7 @@ from PyQt6.QtWidgets import (
     QFormLayout,
     QGridLayout,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QListWidget,
     QListWidgetItem,
@@ -560,6 +561,13 @@ class FieldEditor(QWidget):
             button.setStyleSheet(STRIP_BUTTON_STYLE)
         self.add_button.setToolTip("Add a field: a copy of the selected one")
         self.remove_button.setToolTip("Remove the selected fields")
+        self.wavelengths_button = QPushButton("λ")
+        self.wavelengths_button.setFixedSize(*STRIP_BUTTON_SIZE_PX)
+        self.wavelengths_button.setStyleSheet(STRIP_BUTTON_STYLE)
+        self.wavelengths_button.setToolTip(
+            "Choose the wavelengths: every angle (or object point) is traced at each"
+        )
+        self.wavelengths_button.clicked.connect(self.ask_for_wavelengths)
         self.add_button.clicked.connect(self.add_field)
         self.remove_button.clicked.connect(self.remove_selected_fields)
         self.field_list.currentRowChanged.connect(self.on_current_row_changed)
@@ -571,6 +579,7 @@ class FieldEditor(QWidget):
         plus_minus_row.setSpacing(0)
         plus_minus_row.addWidget(self.add_button)
         plus_minus_row.addWidget(self.remove_button)
+        plus_minus_row.addWidget(self.wavelengths_button)
         plus_minus_row.addStretch(1)
         column = QVBoxLayout()
         column.setSpacing(0)
@@ -966,6 +975,30 @@ class FieldEditor(QWidget):
     def add_field(self) -> None:
         """Add a copy of the selected field and select it."""
         self.model.add_field()
+        self.refresh()
+        self.fields_changed.emit(None)
+
+    def ask_for_wavelengths(self) -> None:
+        """Ask for the wavelengths (nm, separated by commas) every angle is to have."""
+        current = list(dict.fromkeys(light.wavelength_nm for light in self.model.state.fields))
+        text, accepted = QInputDialog.getText(
+            self,
+            "Wavelengths",
+            "Wavelengths in nm, separated by commas.\nEvery angle (or object point) is traced at each:",
+            text=", ".join(f"{wavelength:g}" for wavelength in current),
+        )
+        if accepted:
+            self.set_wavelengths_from_text(text)
+
+    def set_wavelengths_from_text(self, text: str) -> None:
+        """Give every angle the wavelengths in this text (nm, separated by commas or spaces),
+        or say why not."""
+        try:
+            wavelengths = [float(word) for word in text.replace(",", " ").split()]
+            self.model.set_field_wavelengths(wavelengths)
+        except ValueError as error:
+            self.refused.emit(f"Wavelengths not set: {error}")
+            return
         self.refresh()
         self.fields_changed.emit(None)
 

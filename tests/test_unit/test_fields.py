@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from raycrafter.core import OpticalModel
-from raycrafter.core.state import AXIS_START_Z
+from raycrafter.core.state import AXIS_START_Z, ColourRule
 from raycrafter.palette import wavelength_colour
 
 # Schott N-BK7 refractive indices at the F, d and C lines (486.13, 587.56, 656.27 nm).
@@ -220,3 +220,72 @@ def test_a_beam_angle_just_under_90_degrees_is_allowed():
     model = OpticalModel()
     set_field_value(model.state, 0, "angle_deg", -89.5)
     assert model.state.fields[0].angle_deg == -89.5
+
+
+# ------------------------------------------------------------------ every angle, every wavelength (#137)
+
+
+def _angle_and_wavelength(model: OpticalModel) -> list[tuple[float, float]]:
+    return [(light.angle_deg, light.wavelength_nm) for light in model.state.fields]
+
+
+def test_wavelengths_cross_every_angle_and_keep_what_stays():
+    model = OpticalModel()
+    model.add_field().angle_deg = 4.0
+    model.state.fields[1].wavelength_nm = 656.0
+    model.state.fields[1].colour = "#123456"
+    model.state.fields[0].diameter_mm = 7.0
+    model.select_field(1)
+    model.set_field_wavelengths([656.0, 486.0])
+    assert _angle_and_wavelength(model) == [(0.0, 656.0), (0.0, 486.0), (4.0, 656.0), (4.0, 486.0)]
+    assert [light.diameter_mm for light in model.state.fields] == [7.0, 7.0, 10.0, 10.0]
+    assert model.state.fields[2].colour == "#123456"  # kept: that field stayed at 656
+    assert model.state.fields[3].colour is None
+    assert model.state.selected_field_index == 2  # the 4 degree beam, still at 656 nm
+
+
+def test_wavelengths_of_object_points_and_the_automatic_colour_rule():
+    model = OpticalModel()
+    model.set_finite_object(True)
+    model.add_field()
+    model.set_field_value(1, "height_y_mm", 1.0)
+    assert model.state.colour_rule == ColourRule.ANGLE
+    model.set_field_wavelengths([500.0, 600.0])
+    assert [(f.height_y_mm, f.wavelength_nm) for f in model.state.fields] == [
+        (0.0, 500.0),
+        (0.0, 600.0),
+        (1.0, 500.0),
+        (1.0, 600.0),
+    ]
+    assert model.state.colour_rule == ColourRule.WAVELENGTH
+    assert not model.state.colour_rule_automatic
+
+
+def test_fewer_wavelengths_drop_fields_and_bad_ones_change_nothing():
+    model = OpticalModel()
+    model.set_field_wavelengths([500.0, 600.0])
+    model.set_field_wavelengths([600.0])
+    assert _angle_and_wavelength(model) == [(0.0, 600.0)]
+    for bad in ([], [0.0], [500.0, 500.0]):
+        with pytest.raises(ValueError):
+            model.set_field_wavelengths(bad)
+    assert _angle_and_wavelength(model) == [(0.0, 600.0)]
+
+
+def test_wavelengths_under_a_scan_mirror_are_made_for_every_scan_angle():
+    model = OpticalModel()
+    model.set_scan_mirror(True, angle_count=3)
+    model.set_field_wavelengths([486.0, 656.0])
+    angles = sorted({light.angle_deg for light in model.state.fields})
+    assert len(model.state.fields) == 6 and len(angles) == 3
+    assert {light.wavelength_nm for light in model.state.fields} == {486.0, 656.0}
+
+
+def test_wavelengths_are_one_undo_step():
+    model = OpticalModel()
+    model.add_field().angle_deg = 2.0
+    model.record_undo_step()
+    model.set_field_wavelengths([486.0, 656.0])
+    model.record_undo_step()
+    model.undo()
+    assert _angle_and_wavelength(model) == [(0.0, 555.0), (2.0, 555.0)]

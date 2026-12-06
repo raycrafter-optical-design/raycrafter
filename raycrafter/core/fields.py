@@ -372,6 +372,80 @@ def set_field_value(
         raise
 
 
+def set_wavelengths(state: OpticalState, wavelengths_nm: list[float]) -> None:
+    """Give every angle (or object point) every one of these wavelengths (#137).
+
+    The design's fields are grouped by position: those that differ only in wavelength and
+    colour are one position, and the positions keep the order they first appear in. Each
+    becomes one field per wavelength, ordered by position and then by the wavelengths given
+    (as the scan mirror's fields are). A new field is a copy of its position's first field at
+    the new wavelength; a field of a wavelength that stays keeps its own values and colour. The
+    selected field stays at its position and, if its wavelength is kept, at it, else at the
+    first wavelength. A scan mirror keeps its angles and takes the wavelengths
+    (``scan_mirror.set_wavelengths``).
+
+    Raises
+    ------
+    ValueError
+        If no wavelength is given, one is not a positive number or is repeated, or a medium or
+        black box has no data at one (``media.check_numerical_apertures``,
+        ``check_black_box_wavelengths``). Nothing is changed then.
+    """
+    wavelengths = [float(wavelength) for wavelength in wavelengths_nm]
+    if not wavelengths:
+        raise ValueError("Give at least one wavelength")
+    if any(not wavelength > 0.0 for wavelength in wavelengths):
+        raise ValueError("A wavelength must be a positive number of nanometres")
+    if len(set(wavelengths)) != len(wavelengths):
+        raise ValueError("A wavelength is given more than once")
+    check_black_box_wavelengths(state.lenses, wavelengths)
+    old_fields, old_selected = state.fields, state.selected_field_index
+    try:
+        if state.scan_mirror.enabled:
+            scan_mirror.set_wavelengths(state, wavelengths)
+        else:
+            _cross_with_wavelengths(state, wavelengths)
+        media.check_numerical_apertures(state)
+    except ValueError:
+        state.fields, state.selected_field_index = old_fields, old_selected
+        raise
+
+
+def _cross_with_wavelengths(state: OpticalState, wavelengths: list[float]) -> None:
+    """Replace the fields by every position at every wavelength (see ``set_wavelengths``)."""
+    selected = state.selected_field
+
+    def position(light: AnyField) -> AnyField:
+        return replace(light, wavelength_nm=0.0, colour=None)
+
+    numbers: list[AnyField] = []  # each position, as a field with no wavelength or colour
+    firsts: list[AnyField] = []  # the first field at each position
+    for light in state.fields:
+        shape = position(light)
+        if shape not in numbers:
+            numbers.append(shape)
+            firsts.append(light)
+    existing = {
+        (numbers.index(position(light)), light.wavelength_nm): light for light in state.fields
+    }
+    crossed: list[AnyField] = []
+    for number in range(len(numbers)):
+        for wavelength in wavelengths:
+            kept = existing.get((number, wavelength))
+            crossed.append(
+                kept
+                if kept is not None
+                else replace(firsts[number], wavelength_nm=wavelength, colour=None)
+            )
+    selected_number = numbers.index(position(selected))
+    if selected.wavelength_nm in wavelengths:
+        within = wavelengths.index(selected.wavelength_nm)
+    else:
+        within = 0
+    state.fields = crossed
+    state.selected_field_index = selected_number * len(wavelengths) + within
+
+
 def set_finite_object(state: OpticalState, finite: bool) -> None:
     """Make every field an object point (``finite``) or a beam, keeping its chief ray.
 

@@ -45,7 +45,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `set_mirror`, `position_in_space`).
 - `ct.mirror_tools`: the scan mirror, not a fold mirror. `DesignTools` mixin: `set_scan_mirror`, `set_beam_profile` (also its `fill_factor`; Bench side:
   `field_methods`). The colour rule (#284, optics.md): `get_design` and `Bench.colour_rule_automatic` say if
-  it follows the fields; `set_colour_rule("auto")` turns that on.
+  it follows the fields; `set_colour_rule("auto")` turns that on. `set_field_wavelengths([nm, ...])` (Bench and MCP, #137) crosses every
+  angle with every wavelength (`ct.tools` `DesignTools`, `field_methods`).
 - EP (#245): `ct.plane_tools` `set_evaluation_plane` (z, or none: where it last was),
   `couple_evaluation_plane`, `move_evaluation_plane_to_nearest_focus`; `get_design`'s
   `evaluation_plane` (`separate`, `z_mm` in use, `chosen_z_mm`; `evaluation_plane_properties`). Bench:

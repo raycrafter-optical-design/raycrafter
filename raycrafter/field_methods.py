@@ -192,6 +192,32 @@ class FieldMethods:
         """
         self._call("remove_fields", field_indices=[int(index) for index in field_indices])
 
+    def set_field_wavelengths(self, wavelengths_nm: list[float]) -> list[FieldInfo]:
+        """Give every angle (or object point) every one of these wavelengths, in nm, and
+        return the fields.
+
+        Fields that differ only in wavelength are one position. Each position becomes one field
+        per wavelength given, ordered by position and then by wavelength, so every combination
+        is traced. A field at a wavelength that is kept keeps its values; a new field is a copy
+        of its position's first field. Under a scan mirror its angles take the wavelengths. With
+        several angles and several wavelengths the automatic colour rule colours by wavelength.
+
+        Raises
+        ------
+        ValueError
+            If none is given, one is not positive or is repeated, or a black box has no data at
+            one; nothing is changed then.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> _ = bench.add_field(angle_deg=2.0)
+        >>> [(f.angle_deg, f.wavelength_nm) for f in bench.set_field_wavelengths([486, 656])]
+        [(0.0, 486.0), (0.0, 656.0), (2.0, 486.0), (2.0, 656.0)]
+        """
+        self._call("set_field_wavelengths", wavelengths_nm=[float(w) for w in wavelengths_nm])
+        return self.fields
+
     def select_field(self, field_index: int) -> None:
         """Choose the field that autofocus and the single-field analyses use by default."""
         self._call("select_field", field_index=int(field_index))

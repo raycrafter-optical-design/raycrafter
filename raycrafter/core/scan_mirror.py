@@ -307,6 +307,11 @@ def _scan_of_fields(state: OpticalState) -> tuple[float, float, int]:
     return selected.diameter_mm, largest, min(len(angles), ANGLE_COUNT_RANGE[1])
 
 
+def set_wavelengths(state: OpticalState, wavelengths: list[float]) -> None:
+    """With the mirror on, make the scan's beams at these wavelengths (every angle at each)."""
+    _make_scan_fields(state, wavelengths)
+
+
 def _make_scan_fields(state: OpticalState, wavelengths: list[float]) -> None:
     """Replace the fields by the scan's beams: every angle at every wavelength.
 
