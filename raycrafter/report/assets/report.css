@@ -76,7 +76,10 @@ table.data.numbers td { white-space: nowrap; }
 p.warning { margin: 10px 0 24px; padding: 9px 14px; border-left: 4px solid var(--orange); background: var(--surface);
   border-radius: 6px; font-size: 14px; }
 p.warning a { color: var(--accent); }
-p.unavailable { margin: 32px 0; text-align: center; font-size: 14px; color: var(--muted); }
+p.unavailable { margin: 0; font-size: 14px; color: var(--muted); }
+.card.unavailable-card { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 10px 20px; background: transparent;
+  box-shadow: none; border: 1px dashed var(--line-strong); }
+.card.unavailable-card h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--text-2); }
 ul.notes { margin: 10px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); }
 p.pulses { margin: 8px 0 0; font-size: 13px; }
 /* The Tutorial switch and card (teaching overlays, #85). */
@@ -206,3 +209,32 @@ header .tutorial-switch { color: var(--page-text); }
   .print-picture { display: block; width: 100%; height: auto; }
   header, header .when, header .tutorial-switch, .part-toggle, .part-toggle .reading, footer { color: #000; }
 }
+
+/* The top of the design report (stage 3): key numbers, indicators, the specification. */
+header.hero { margin-bottom: 26px; }
+.hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 20px 28px; margin-top: 20px; align-items: start; }
+.kpi-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.kpi { background: var(--card); border: 1px solid var(--faint); border-radius: 12px; padding: 10px 14px; display: flex; flex-direction: column; color: var(--text); }
+.kpi .l { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.kpi .v { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.25; overflow-wrap: anywhere; }
+.kpi .n { font-size: 12px; color: var(--muted); }
+.health { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.indicator a { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 2px 10px; align-items: baseline; padding: 7px 12px;
+  background: var(--card); border: 1px solid var(--faint); border-radius: 10px; color: var(--text); text-decoration: none; }
+.indicator a:hover, .indicator a:focus-visible { border-color: var(--line-strong); outline: none; }
+.indicator .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); align-self: center; }
+.indicator[data-status="within"] .dot { background: var(--green); }
+.indicator[data-status="near"] .dot { background: var(--orange); }
+.indicator[data-status="beyond"] .dot { background: var(--red); }
+.indicator[data-status="unassessed"] .dot { background: transparent; border: 1.5px solid var(--muted); }
+.indicator .what { display: flex; gap: 8px; align-items: baseline; font-size: 13.5px; }
+.indicator .word { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.indicator .why { grid-column: 2; font-size: 12.5px; color: var(--text-2); line-height: 1.4; }
+.indicator[data-status="unassessed"] a { border-style: dashed; border-color: var(--line-strong); }
+.indicator[data-status="unassessed"] .what b, .indicator[data-status="unassessed"] .why { color: var(--muted); }
+details.spec { margin-top: 14px; }
+details.spec summary { cursor: pointer; font-size: 13px; color: var(--page-muted); }
+details.spec .chips { margin: 12px 0 0; }
+@media (max-width: 960px) { .hero-grid { grid-template-columns: minmax(0, 1fr); } }
+@media print { .indicator a, .kpi { break-inside: avoid; } details.spec:not([open]) .chips { display: flex; } }
+.kpi .v.long { font-size: 17px; line-height: 1.35; }

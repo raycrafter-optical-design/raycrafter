@@ -4,7 +4,7 @@
 `r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`,
 `c.folded_drawing`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_black_box_stamp` `test_live_report`
+Tests: unit `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_black_box_stamp` `test_live_report`
 `test_view_3d`;
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
@@ -62,6 +62,12 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   (kept in `sessionStorage`, so the live report keeps it), scroll-spy, print (every part open, the 3D canvas as an
   image). Title: `build_report_html(model, title)`, default the project file's name; `Bench.write_report` and the live
   report (`LiveReport.set_design(state, title)` -> `report_title` in the request) pass it.
+- Header (stage 3): `r.report_header` (`key_numbers` = the large numbers, `indicators` = 6 statements each with its
+  status (within / near / beyond / not assessed), one sentence giving the number and the rule, and a link to its card;
+  thresholds are named constants at the top of the module; no advice wording, a test checks). The chips are the
+  folded "Specification". The RMS/Airy numbers follow the evaluation plane as before (`plane_note`). Ideal-lens-only
+  designs grey the spot, focus, Strehl and transmission indicators. An analysis that means nothing
+  (`analysis_card_html` with a reason) is one dashed line: name + reason.
 - `r.charts` + `r.chart_specs` + `assets/charts.js` (report redesign stage 4): the report's curves. A
   `charts.Chart` (series, reference lines, ranges; `chart_html` writes it as JSON in `<div class="chart">`) is made
   by `chart_specs.*_chart` from the same core result, ranges and colours as the matplotlib `draw_*` it replaces on
@@ -207,3 +213,9 @@ sheets (figures keep their colours); print opens every part and shows the 3D vie
 longer overflows a phone (the Seidel table scrolls inside its card; grid tracks are `minmax(0, 1fr)`).
 W: Rob via the orchestrator: move to the app's look, dark theme from it, a clear message... A full-dark theme (figures
 redrawn) is a possible later step; the sheets stay light for now.
+
+### 261206 Report redesign, stage 3: at-a-glance header, indicators, one-line unavailable analyses
+D: top of the report = 3-6 key numbers + 6 indicators (spot vs Airy 1x/3x, focus offset vs depth of focus 1x/3x,
+worst Strehl vs 0.8/0.5, light through 99%/90%, stops, transmission 90%/70%); the chips fold under "Specification".
+Thresholds are mine, named in `report_header.py` and quoted in each sentence so Rob can change them.
+W: Rob (via orchestrator): informational, rule and threshold in the sentence, grey where meaningless, never advice.

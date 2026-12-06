@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import html
 
-import raycrafter
 from raycrafter.report import report_sections
 from raycrafter.report.theme import report_css
 from raycrafter.report.viewer_3d import read_asset
@@ -19,16 +18,15 @@ THEME_SCRIPT = (
 
 def page_html(
     title: str,
-    generated: str,
-    chips: str,
+    header: str,
     notes: str,
     sections: str,
     section_names: list[tuple[str, str]],
     explanation_json: str,
     scene_scripts: str,
 ) -> str:
-    """The whole page. ``chips``, ``notes``, ``sections`` and ``scene_scripts`` are HTML;
-    ``explanation_json`` is script-safe JSON."""
+    """The whole page. ``header`` (``report_header.header_html``), ``notes``, ``sections`` and
+    ``scene_scripts`` are HTML; ``explanation_json`` is script-safe JSON."""
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -41,13 +39,7 @@ def page_html(
 <body>
 {report_sections.nav_html(section_names)}
 <main>
-  <header>
-    <h1>{html.escape(title)}</h1>
-    <p class="when">Generated {generated} by RayCrafter {html.escape(raycrafter.__version__.split("+")[0])}
-      <label class="tutorial-switch"><input type="checkbox" id="tutorial-switch"> Tutorial</label>
-    </p>
-  </header>
-  <div class="chips">{chips}</div>
+  {header}
   {notes}
   {sections}
   <footer>Click the ? beside any plot to see what it shows. Esc closes the note.</footer>

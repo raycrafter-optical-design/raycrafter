@@ -31,6 +31,7 @@ from datetime import datetime
 import numpy as np
 from matplotlib.figure import Figure
 
+import raycrafter
 from raycrafter.core import availability
 from raycrafter.core.analysis import StopSetValues, airy_radius
 from raycrafter.core.back_aperture import back_aperture_index
@@ -82,6 +83,7 @@ from raycrafter.report import (
     chart_specs,
     figures,
     footprint_figures,
+    report_header,
     report_page,
     report_sections,
     viewer_3d,
@@ -139,10 +141,13 @@ def analysis_card_html(
     width_class: str,
 ) -> str:
     """The card of an analysis (see ``card_html``). Where it means nothing for the design,
-    the card has the reason in place of the subtitle and plot (``core.availability``)."""
+    the card shrinks to one line: its name and the reason (``core.availability``)."""
     if unavailable_reason:
-        reason = f'<p class="unavailable">{html.escape(unavailable_reason)}</p>'
-        return card_html(key, title, "Not available for this design", reason, width_class)
+        return (
+            f'<section class="card span-6 unavailable-card" data-card="{key}" id="card-{key}">'
+            f"<h2>{html.escape(title)}</h2>"
+            f'<p class="unavailable">{html.escape(unavailable_reason)}</p></section>'
+        )
     return card_html(key, title, subtitle_html, draw_body(), width_class)
 
 
@@ -457,6 +462,10 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
 
     spot = fast_trace.spot
     summary = fast_trace.summary
+    psf = model.compute_psf()
+    sweep = model.compute_wavefront_vs_field()
+    vignetting = model.compute_vignetting()
+    transmission = model.compute_transmission()
     selected = state.selected_field
 
     collimation = model.compute_collimation()
@@ -524,23 +533,22 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
 
     chips += [
         chip_html(label, value)
-        for label, value in glass_chips(model.compute_transmission(), model.compute_dispersion())
+        for label, value in glass_chips(transmission, model.compute_dispersion())
     ]
 
     element_names = ", ".join(element_html(element) for element in state.elements)
     colours = field_colours(state)
     stop_values = fast_trace.stop_values or [None] * len(state.fields)
+    warnings = stop_warnings(
+        state, fast_trace.stop_values, model.stop_clipped_by()
+    ) + black_box_warnings(state)
     ray_subtitle = " &middot; ".join(
         [element_names]
         + [
             field_html(index, beam, colours[index], stop_values[index])
             for index, beam in enumerate(state.fields)
         ]
-        + [
-            f"<b>{html.escape(warning)}</b>"
-            for warning in stop_warnings(state, fast_trace.stop_values, model.stop_clipped_by())
-            + black_box_warnings(state)
-        ]
+        + [f"<b>{html.escape(warning)}</b>" for warning in warnings]
     )
 
     # The spot shows every field; the RMS radius quoted is the selected field's.
@@ -669,13 +677,11 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         ),
     ]
 
-    psf = model.compute_psf()
-    cards += wavefront_cards(model, psf, model.compute_wavefront_vs_field())
+    cards += wavefront_cards(model, psf, sweep)
     cards += [card_html(**card) for card in wavefront_detail_cards(state)]
     cards += colour_cards(model)
     cards.append(card_html(**seidel_card(state)))
 
-    vignetting = model.compute_vignetting()
     cards.append(
         card_html(
             "vignetting",
@@ -829,11 +835,46 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     }
     if off_axis and not footprint.unavailable_reason:
         readings["field"] = field_of_view_text(footprint)
+    ideal_only = bool(state.lenses) and all(lens.is_paraxial for lens in state.lenses)
+    facts = report_header.HeaderFacts(
+        spot=chip_trace.spot,
+        plane_note=at_plane,
+        has_image=has_image,
+        through_focus=through_focus,
+        sweep=sweep,
+        vignetting=vignetting,
+        transmission=transmission,
+        stop_warnings=warnings,
+        has_stop=stop is not None,
+        ideal_only=ideal_only,
+    )
+    generated = datetime.now().strftime("%d %B %Y, %H:%M")
+    header = report_header.header_html(
+        page_title,
+        generated,
+        raycrafter.__version__.split("+")[0],
+        report_header.key_numbers(
+            spot=chip_trace.spot,
+            plane_note=at_plane,
+            has_image=has_image,
+            summary=summary,
+            f_number=f_number,
+            field_of_view=(
+                field_of_view_text(footprint)
+                if off_axis and not footprint.unavailable_reason
+                else ""
+            ),
+            sweep=sweep,
+            transmission=transmission,
+            ideal_only=ideal_only,
+        ),
+        report_header.indicators(facts),
+        "".join(chips),
+    )
     parts, part_names = report_sections.parts_html(cards, readings, evaluation_section)
     return report_page.page_html(
         title=page_title,
-        generated=datetime.now().strftime("%d %B %Y, %H:%M"),
-        chips="".join(chips),
+        header=header,
         notes=collimated_note + crossing_note,
         sections=parts,
         section_names=part_names,
