@@ -167,7 +167,8 @@ class Surrogate:
     provenance : str
         How it was made (what was sampled, by what).
     source : dict
-        Where the vendor's file came from (vendor, part, archive and its SHA-256).
+        Where the vendor's file came from: the packaged records hold the vendor archive's
+        name (``archive``) and the OpticStudio file in it (``opticstudio``), no hash.
     domain : Domain
         The rays it was fitted to, on the input plane.
     lens_front_z_mm, output_plane_z_mm, image_z_mm : float

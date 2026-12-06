@@ -130,3 +130,30 @@ def test_a_box_with_too_few_wavelengths_to_interpolate_refuses_others(monkeypatc
     between_nm = (few[0].um + few[1].um) * 500.0
     with pytest.raises(ValueError, match="known only at"):
         black_box.check_black_box_wavelengths([box], [between_nm])
+
+
+def test_a_box_as_first_lens_allows_object_points_when_the_beams_are_in_range():
+    """#273: the temporary state that finds the object's place used the default 555 nm beam."""
+    model = OpticalModel()
+    model.set_field_value(0, "wavelength_nm", 850.0)
+    model.insert_elements([model.make_lens(PART, front_z=200.0)])
+    model.state.elements = model.state.elements[-1:]
+    model.state.source_z = model.state.elements[0].z  # the default: the source on the first lens
+
+    model.set_finite_object(True)
+
+    assert model.state.has_finite_object
+    assert model.state.source_z < model.state.elements[0].z
+
+
+def test_object_points_are_still_refused_for_a_beam_the_box_has_no_data_for():
+    model = OpticalModel()
+    model.set_field_value(0, "wavelength_nm", 850.0)
+    model.insert_elements([model.make_lens(PART, front_z=200.0)])
+    model.state.elements = model.state.elements[-1:]
+    model.state.source_z = model.state.elements[0].z  # the default: the source on the first lens
+    model.state.fields[0].wavelength_nm = 1300.0  # as a design from before the check
+
+    with pytest.raises(ValueError, match="a beam is at 1300 nm"):
+        model.set_finite_object(True)
+    assert not model.state.has_finite_object

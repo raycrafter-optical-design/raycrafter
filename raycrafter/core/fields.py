@@ -432,7 +432,12 @@ def place_object_in_front(state: OpticalState) -> None:
     way the source plane stops at the start of the axis if there is not room.
     """
     first_lens = state.lenses[0]
-    alone = OpticalState(elements=[first_lens], image_z=first_lens.back_z + 10.0)
+    # The design's own wavelengths: a black box refuses the default 555 nm if it has no data there (#273)
+    alone = OpticalState(
+        elements=[first_lens],
+        fields=[BeamField(wavelength_nm=light.wavelength_nm) for light in state.fields],
+        image_z=first_lens.back_z + 10.0,
+    )
     # Optiland gives the front focal point relative to the lens's front vertex.
     with np.errstate(divide="ignore", invalid="ignore"):
         front_focal_distance_mm = -float(build_optic(alone).paraxial.F1())
