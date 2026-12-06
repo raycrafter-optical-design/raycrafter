@@ -20,7 +20,7 @@ EXAMPLE_PULSES_FS = (50.0, 100.0, 150.0)
 
 def glass_chips(result: TransmissionResult, dispersion: DispersionResult) -> list[tuple[str, str]]:
     """The (label, value) tiles for the top of the page; none with no glass to speak of."""
-    if not dispersion.pieces:
+    if not dispersion.pieces and not dispersion.black_boxes:
         return []
     return [
         ("Transmission", percent_text(result.total)),
@@ -47,13 +47,18 @@ def glass_cards(model: OpticalModel) -> list[dict]:
         chart_specs.dispersion_chart(dispersion_spectrum, wavelength_nm),
         lambda: glass_figures.draw_dispersion(dispersion_spectrum, wavelength_nm),
     )
+    # Each on its own: a black box (#289) has a GDD from its surrogate but no transmission.
     if result.unavailable_reason:
-        transmission_title = dispersion_title = html.escape(result.unavailable_reason)
-        transmission_table = dispersion_table = ""
+        transmission_title = html.escape(result.unavailable_reason)
+        transmission_table = ""
     else:
         transmission_title = f"{field_name}: {percent_text(result.total)} gets through"
-        dispersion_title = f"{field_name}: {html.escape(gdd_text(dispersion.gdd_fs2))}"
         transmission_table = _transmission_table(result)
+    if dispersion.unavailable_reason:
+        dispersion_title = html.escape(dispersion.unavailable_reason)
+        dispersion_table = ""
+    else:
+        dispersion_title = f"{field_name}: {html.escape(gdd_text(dispersion.gdd_fs2))}"
         dispersion_table = _dispersion_table(dispersion)
     return [
         dict(
@@ -67,7 +72,9 @@ def glass_cards(model: OpticalModel) -> list[dict]:
             key="dispersion",
             title="Pulse dispersion",
             subtitle_html=dispersion_title,
-            body=dispersion_body + dispersion_table + figures.notes_html(dispersion.notes),
+            body=dispersion_body
+            + dispersion_table
+            + figures.notes_html(list(dict.fromkeys(dispersion.notes + dispersion_spectrum.notes))),
             width_class="span-3",
         ),
     ]
@@ -123,6 +130,10 @@ def _dispersion_table(result: DispersionResult) -> str:
             f"{piece.gdd_fs2:.0f}",
         ]
         for piece in result.pieces + result.media
+    ]
+    rows += [  # a black box: from its surrogate's optical path, no glass or path to list
+        [box.lens_name, "black box (surrogate)", "", "", f"{box.gdd_fs2:.0f}"]
+        for box in result.black_boxes
     ]
     total_name = "All lenses and media" if result.media else "All lenses"
     rows.append([total_name, "", "", "", f"{result.gdd_fs2:.0f}"])

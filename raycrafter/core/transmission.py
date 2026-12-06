@@ -65,6 +65,16 @@ SPECTRUM_STEP_NM = 5.0
 ABSORPTION_MARGIN = 0.1
 
 
+def black_box_reason(names: list[str]) -> str:
+    """Why a design with black boxes has no transmission: their surrogates carry no loss data
+    (#289). The lenses' own would give a total that leaves the boxes out."""
+    listed = ", ".join(dict.fromkeys(names))
+    return (
+        f"Transmission not available for black box {listed}: its surrogate carries no "
+        "transmission data"
+    )
+
+
 @dataclass(frozen=True)
 class SurfaceLoss:
     """The reflection at one surface."""
@@ -166,6 +176,13 @@ def compute_transmission(
             path.wavelength_nm,
             float("nan"),
             unavailable_reason=path.unavailable_reason,
+        )
+    if path.black_boxes:
+        return TransmissionResult(
+            path.field_index,
+            path.wavelength_nm,
+            float("nan"),
+            unavailable_reason=black_box_reason([box.lens_name for box in path.black_boxes]),
         )
     catalog = vendors.load_catalog() if catalog is None else catalog
     wavelength = np.array([path.wavelength_nm])
@@ -287,9 +304,12 @@ def compute_transmission_spectrum(
             SPECTRUM_RANGE_NM, SPECTRUM_STEP_NM, path.wavelength_nm
         )
     wavelengths_nm = np.asarray(wavelengths_nm, dtype=float)
-    if path.unavailable_reason:
+    reason = path.unavailable_reason or (
+        black_box_reason([box.lens_name for box in path.black_boxes]) if path.black_boxes else ""
+    )
+    if reason:
         empty = np.empty(0)
-        return TransmissionSpectrum(empty, empty, empty, empty, path.unavailable_reason)
+        return TransmissionSpectrum(empty, empty, empty, empty, reason)
     catalog = vendors.load_catalog() if catalog is None else catalog
     surfaces = np.ones_like(wavelengths_nm)
     for crossing in path.surfaces:

@@ -15,7 +15,7 @@ import pytest
 
 from raycrafter.core import black_box, user_parts
 from raycrafter.core.dispersion import compute_dispersion
-from raycrafter.core.glass_path import BLACK_BOX_REASON, central_ray_path
+from raycrafter.core.glass_path import central_ray_path
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens
@@ -80,11 +80,13 @@ def test_the_box_front_records_where_rays_arrive():
     assert not leaving == pytest.approx(recorded_y, abs=1e-3)
 
 
-def test_glass_path_dispersion_and_transmission_refuse_a_box():
+def test_a_box_gives_a_gdd_from_its_surrogate_and_no_transmission():
+    """(#289: before, the glass path refused any design with a box, so every number went. The
+    GDD is tested in ``test_black_box_gdd``.)"""
     state = bench(0.0)
-    assert central_ray_path(state).unavailable_reason == BLACK_BOX_REASON
-    assert compute_dispersion(state).unavailable_reason == BLACK_BOX_REASON
-    assert compute_transmission(state).unavailable_reason == BLACK_BOX_REASON
+    assert not central_ray_path(state).unavailable_reason
+    assert np.isfinite(compute_dispersion(state).gdd_fs2)
+    assert "no transmission data" in compute_transmission(state).unavailable_reason
 
 
 def test_a_box_cannot_be_given_tolerances_its_surrogate_cannot_have():

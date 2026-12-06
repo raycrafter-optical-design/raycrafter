@@ -145,7 +145,8 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   (`c.replacement`), fields edited (`c.fields`, rolled back) and built:
   `c.black_box.check_black_box_wavelengths`. Any temporary `OS` built to measure a lens (e.g.
   `c.fields.place_object_in_front`, #273) must carry the design's own wavelengths, or a box refuses
-  the default 555 nm. `Surrogate.source`: the archive's name (no hash), the OpticStudio version and the fit's checks. Air both sides is refused the same way (#270,
+  the default 555 nm. `Surrogate.group_delay_dispersion_fs2` (#289, analyses.md: the
+  box's GDD from its path against wavelength; `BlackBoxInteraction.input_rays`: the rays of the latest trace on the input plane). `Surrogate.source`: the archive's name (no hash), the OpticStudio version and the fit's checks. Air both sides is refused the same way (#270,
   `c.black_box.check_black_box_media`): in `placement` (insert, append, delete: the gap in front
   takes both gaps' place), `media.set_gap_medium`,
   `replacement`, any move (`moving.move_element` tries it on a copy first: `moving.box_move_refusal`,
@@ -153,8 +154,8 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   lens, or past an iris that parts two media) and `project_file` (named designs too).
   Its focal length (`c.replacement.focal_length_mm`)
   is the surrogate's. Refused: turning round (`c.assemblies`; a replaced flipped lens's flip is
-  dropped), Plossl, Seidel (`BLACK_BOX_REASON`, only for a box in front of the EP, #276), glass path, dispersion and transmission
-  (`c.glass_path.BLACK_BOX_REASON`: its glass is unknown), ZMX export, STEP solids, a new
+  dropped), Plossl, Seidel (`BLACK_BOX_REASON`, only for a box in front of the EP, #276), transmission
+  (no data; `c.transmission.black_box_reason`, #289), ZMX export, STEP solids, a new
   vendor or part number as a user part (part file v10); tolerances only mounting
   (`BLACK_BOX_BASIS`; own values of `BLACK_BOX_FIXED` refused and ignored), `c.perturbation`
   leaves it as fitted. Project file v28: `{"type": "black_box", "front_z_mm", "part_number"}`.
