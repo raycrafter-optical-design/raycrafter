@@ -203,5 +203,9 @@ def test_a_refocus_that_does_not_converge_is_in_the_notes_and_the_numbers(monkey
     assert not result.nominal.refocus_converged
     assert result.monte_carlo.unconverged_builds == 2
     (note,) = [note for note in result.notes if "converge" in note]
-    assert note.startswith("The refocus did not converge for ")
+    # Each build once: the design, each error at + and -, and the Monte Carlo (no shimmed gap,
+    # so no second set refocused alone).
+    assert not result.compensator_gaps
+    judged = 1 + 2 * len(result.sensitivity) + 2  # all of them 60 mm out, none converged
+    assert note.startswith(f"The refocus did not converge for {judged} of the {judged} builds")
     assert result.to_dict()["nominal"]["refocus_converged"] is False

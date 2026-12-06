@@ -257,7 +257,8 @@ def _evaluation_plane_shift(
     negative gap error cannot push it into the lens), unless it is also on the front face of
     the element behind (touching lenses), where it goes with that one as a plane on its front
     face does. An element is in front when its back is at or before the plane
-    (``evaluation_plane.cut_off``).
+    (``evaluation_plane.cut_off``). A plane near a face, closer than a gap error, is kept out
+    of the lens in front too: inside it, that lens would count as behind it and be cut off.
     """
     behind = next(
         (i for i, e in enumerate(state.elements) if e.back_z > plane_z + ON_PLANE_TOLERANCE_MM),
@@ -271,7 +272,10 @@ def _evaluation_plane_shift(
     on_front_face = state.elements[behind].z - plane_z <= ON_PLANE_TOLERANCE_MM
     if on_back_face and not on_front_face:
         return back_shift_mm[behind - 1]
-    return front_shift_mm[behind]
+    if behind == 0:
+        return front_shift_mm[0]
+    back_of_lens_in_front_z = state.elements[behind - 1].back_z + back_shift_mm[behind - 1]
+    return max(plane_z + front_shift_mm[behind], back_of_lens_in_front_z) - plane_z
 
 
 def moved_light(light: AnyField, errors: ElementErrors) -> AnyField:

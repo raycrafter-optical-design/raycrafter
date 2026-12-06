@@ -328,3 +328,15 @@ def test_a_plane_on_a_lens_face_stays_out_of_the_lens():
     assert back_face.evaluation_z == back_z
     moved = perturbed(back_face, {0: ElementErrors(gap_mm=-0.4, centre_thickness_mm=0.1)})
     assert moved.evaluation_z == moved.elements[0].back_z == pytest.approx(back_z + 0.1)
+
+
+def test_a_plane_near_the_back_face_is_kept_out_of_the_lens_in_front():
+    """A plane a little behind a lens goes with the lens behind it; a gap error larger than its
+    distance from the lens in front leaves it on that lens's back face, not inside the lens
+    (where the lens would count as behind it and be cut off)."""
+    back_z = _two_lenses().elements[0].back_z
+    state = _planes_at(back_z + 0.1)
+    moved = perturbed(state, {0: ElementErrors(gap_mm=-0.4)})
+    assert moved.evaluation_z == pytest.approx(moved.elements[0].back_z) == pytest.approx(back_z)
+    small = perturbed(state, {0: ElementErrors(gap_mm=-0.05)})
+    assert small.evaluation_z == pytest.approx(back_z + 0.05)

@@ -525,12 +525,13 @@ def run_tolerance_analysis(
     if evaluation_z_mm is not None:
         notes.append(EVALUATION_PLANE_NOTE.format(z_mm=evaluation_z_mm))
 
+    # Without a shimmed gap the compensated builds are the refocus-only ones: count them once.
     judged = [
         r
         for r in (
             nominal,
-            nominal_compensated,
-            *(r for pair in (*compensated, *refocus_only) for r in pair),
+            *((nominal_compensated,) if gaps else ()),
+            *(r for pair in (*(compensated if gaps else ()), *refocus_only) for r in pair),
         )
         if r is not None
     ]
