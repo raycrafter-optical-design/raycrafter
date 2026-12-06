@@ -142,7 +142,7 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   (`c.replacement`), fields edited (`c.fields`, rolled back) and built:
   `c.black_box.check_black_box_wavelengths`. Any temporary `OS` built to measure a lens (e.g.
   `c.fields.place_object_in_front`, #273) must carry the design's own wavelengths, or a box refuses
-  the default 555 nm. `Surrogate.source` holds only `archive` and `opticstudio` (no hash). Air both sides is refused the same way (#270,
+  the default 555 nm. `Surrogate.source`: the archive's name (no hash), the OpticStudio version and the fit's checks. Air both sides is refused the same way (#270,
   `c.black_box.check_black_box_media`): in `placement` (insert, append, delete: the gap in front
   takes both gaps' place), `media.set_gap_medium`,
   `replacement`, any move (`moving.move_element` tries it on a copy first: `moving.box_move_refusal`,
