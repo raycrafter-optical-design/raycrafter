@@ -1,11 +1,12 @@
 """A design with a collimated output has no image: the report leaves out the cards of what needs
 one, with no word of them (Rob, 261206)."""
 
+import html
 import re
 
 import pytest
 
-from raycrafter.core import examples
+from raycrafter.core import availability, examples
 from raycrafter.core.model import OpticalModel
 from raycrafter.report import build_report_html, report_sections
 
@@ -42,7 +43,12 @@ def without_eye(make):
     ],
 )
 def test_afocal_designs_have_no_card_that_needs_an_image(state):
-    page = page_of(state())
+    design = state()
+    page = page_of(design)
+    reasons = [reason for reason in availability.unavailable_reasons(design).values() if reason]
+    assert reasons
+    for reason in reasons:  # nor any word of them, e.g. in a section's heading
+        assert html.escape(reason) not in page, reason
     for key in NEEDS_AN_IMAGE:
         assert f'data-card="{key}"' not in page, key
     assert "unavailable" not in page.split("<script")[0]

@@ -817,7 +817,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     if collimation.is_collimated:
         collimated_note = (
             '<p class="when">The output is collimated, so image-plane plots say little: see '
-            "the Output tile.</p>"
+            "Output in the Specification.</p>"
         )
 
     page_title = title or (
@@ -828,8 +828,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     readings = {
         "layout": f"{len(state.elements)} elements, {len(state.fields)} fields",
         "image": f"{field_name(state.selected_field_index)}: RMS radius {rms_radius_text(spot, 'µm')}",
-        "wavefront": html.unescape(psf_text(psf)).replace("   ", ", "),
     }
+    if not psf.unavailable_reason:  # no word of a PSF that does not apply (Rob 261206)
+        readings["wavefront"] = html.unescape(psf_text(psf)).replace("   ", ", ")
     if off_axis and not footprint.unavailable_reason:
         readings["field"] = field_of_view_text(footprint)
     ideal_only = report_header.ideal_lenses_only(state)
