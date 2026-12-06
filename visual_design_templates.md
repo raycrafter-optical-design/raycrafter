@@ -1,0 +1,92 @@
+# Visual design templates
+
+How RayCrafter's window should look, so that new controls and windows match the rest. Read
+this before you change the GUI or build a new element, panel or window. These are Rob's
+choices; ask him before departing from them, and add any new rule here once he agrees.
+
+The code is the reference: where a rule names a constant or function, use it rather than
+copying its value.
+
+
+## The overall look
+
+- Warm paper and sepia ink, a slightly vintage instrument. It must not look like a plain Qt
+  application or like other optical software.
+- Every colour has a name in `raycrafter/palette.py`, shared with the HTML report. A new
+  colour goes there, never as a literal in a widget. The Qt style sheet
+  (`raycrafter/gui/style.py`) fills its `$name`s from the palette.
+- Icons are drawn in code (`raycrafter/gui/tool_icons.py`). No image files are shipped.
+- Tools are round "medallion" icons with serif lettering. A round button in the context bar
+  is `MEDALLION_BUTTON_SIZE_PX` (32 px) across.
+- Fonts: the context bar and the tool palette are lettered in serif (`SERIF_FAMILIES`);
+  everything else, such as the field editor, is in the system's sans serif. The two differ on
+  purpose for now. Leave it alone until Rob decides.
+- The window must fit a small laptop screen, about 1150 px wide. Nothing may force it wider,
+  and no context bar page may push "Lock focus" off the bar (both are tested).
+
+
+## The context bar
+
+The strip across the top whose controls follow the tool or the selection. Build every page
+from `raycrafter/gui/bar_controls.py`, never from plain Qt widgets:
+
+| Building block | What it gives |
+|---|---|
+| `page_row(widget)` | The page's row: groups `GROUP_GAP_PX` (12 px) apart, no margins. |
+| `group(label, control, ...)` | A label and the controls it names, held together: the label `LABEL_GAP_PX` (3 px) from its control, controls `CONTROL_GAP_PX` (6 px) apart. A string becomes a label. |
+| `number_box(width, limits, decimals, suffix)` | A spin box `BOX_HEIGHT_PX` (22 px) high, text right-aligned, applied once typing is done. |
+| `drop_down(width)` | A `CurrentFirstComboBox` of the same height, its text right-aligned. |
+
+The rules behind them:
+
+- **Slim and even.** Every number box, drop-down and word button ("Remove", "Rename…") is
+  `BOX_HEIGHT_PX` high. The old 28 px boxes looked heavy.
+- **Text on the right.** Numbers and drop-down choices are right-aligned, in every box on
+  every page. A test (`tests/test_integration/gui/test_window.py`) checks every box on every
+  page.
+- **A label belongs to the control on its right.** It sits plainly closer to its own box
+  than to the control before it: that is what the label gap and the group gap are for. Write
+  labels as "width =", "⌀ =", "angle =".
+- **Show or hide whole groups**, never a label and its box separately, so the spacing stays
+  even when a shape or mode changes which boxes are shown.
+- **Neighbouring controls never touch.** The group gap keeps them apart.
+- **Spin box arrows sit inside the rounded border** (the style sheet's `subcontrol-origin:
+  padding`), so the corners never clip them. Corners are 6 px round.
+- **Wide enough for the values.** Size a box for the longest value it will usually show
+  with its unit, e.g. a mirror's size box (82 px) holds "100.0 mm".
+- Buttons with words are pills (style sheet). Buttons with a drawing are medallions.
+- Widths add up: before adding to a page, check it at 1150 px (the width tests above).
+
+
+## Lists and tables (the bench viewer as the model)
+
+- The table fills its window. No explanation text above it: put that in a tooltip, e.g. on a
+  column header.
+- Faint vertical rules between columns (`palette.TABLE_RULE`) and faint alternating rows
+  (`palette.ROW_ALTERNATE`). Both must stay subtle.
+- Rows are grouped in sections under bold headings: Elements, Fields, Other. "Other" holds
+  whatever is neither an element nor a field (for now, the image plane). Each section after
+  the first opens under a heavier rule (2 px, `palette.BORDER`), with a third of a row's
+  height of extra room above its heading (`BenchRowDelegate`).
+- Deleting is a small red cross (`tool_icons.delete_icon`) at the bottom right, not a large
+  "Delete" button, so the table keeps the room.
+- An element's name is edited in place by double-clicking it. A blank name shows the usual
+  one, greyed, as a hint.
+
+
+## Drop-downs everywhere
+
+- Every drop-down is a `CurrentFirstComboBox`, which opens with the current choice at the top
+  (CLAUDE.md, "GUI conventions"). In the context bar make it with `drop_down`.
+- A drop-down never offers "none" or "air" to remove something. Removing is done by
+  selecting the thing and pressing Delete.
+
+
+## Names
+
+- What the user names (elements, assemblies) is shown in place of the usual name everywhere,
+  with the usual name after it where there is room: "Scan lens · ACT508-200-A" in the hover
+  tag, "Scan lens (ACT508-200-A)" in the report.
+- For now, naming is done from the right-click menu ("Name…", "Name assembly…") and the
+  bench viewer. Naming in the context bar is deferred until the context bar's layout has been
+  planned.

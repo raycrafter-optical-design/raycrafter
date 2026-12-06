@@ -266,6 +266,7 @@ report_3d, black_box_stamp, window, apertures, fold_mirrors, windows_media, dete
 ## How to add
 - A `Bench` call from the iPython prompt arrives through the link like an agent's (scripting.md):
   it needs a `DesignTools` tool, nothing here.
+- Anything visible: first read `visual_design_templates.md` (Rob's look rules).
 - An analysis plot: panel class in `analysis_panels`; slow path unless the user watches it
   while dragging; compute only the visible tab; fade it during drags (`slow_plot_fades`).
 - A context bar page: `bar_controls` (`page_row`, `group`, `number_box`, `drop_down`); show
