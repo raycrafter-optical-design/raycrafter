@@ -2,9 +2,10 @@
 
 A black box is known only for the rays its surrogate was fitted to (``black_box.Domain``: a
 beam of a given radius on its input plane, up to a given angle). A ray outside that leaves the
-box as NaN, and so is not counted as reaching the image (``ray_launch.transmitted``). That
-loss is not the lens's doing, so it must never pass for vignetting: ``black_box_warnings``
-says, for each field that has such rays, how many of its rays they are.
+box as NaN, and so is not counted as reaching the image (``ray_launch.transmitted``); a box
+turned round stops it and marks it (``BlackBoxInteraction.outside_fit``). That loss is not the
+lens's doing, so it must never pass for vignetting: ``black_box_warnings`` says, for each field
+that has such rays, how many of its rays they are.
 """
 
 from __future__ import annotations
@@ -46,6 +47,10 @@ def black_box_warnings(state: OpticalState) -> list[str]:
             # The box records where rays arrive (``BlackBoxSurface``); one outside its fit
             # leaves it as NaN, so its direction there is NaN.
             lost = arriving & ~np.isfinite(np.asarray(optic.surfaces.L[index], dtype=float))
+            # A box turned round stops them instead, and marks them (``outside_fit``)
+            outside_fit = optic.surfaces.surfaces[index].interaction_model.outside_fit
+            if outside_fit is not None and len(outside_fit) == len(lost):
+                lost |= arriving & outside_fit
             if lost.any():
                 share = 100.0 * lost.sum() / arriving.sum()
                 warnings.append(

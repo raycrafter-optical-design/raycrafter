@@ -122,6 +122,45 @@ def test_an_aperture_behind_the_objective_cuts_the_off_axis_light_as_worked_out(
     assert abs(result.delivered - expected) < 5 * result.standard_error + 5e-4
 
 
+def test_each_sampling_is_independent_not_only_turned():
+    """Review of 0.0.11: the samplings whose spread gives the uncertainty were the same pattern
+    turned round the axis, so every one had the same radii on the object and the same angles to
+    the axis. For a round system that leaves only the azimuth to vary, and with the field on
+    the axis the uncertainty came out exactly 0 (the error was 3.5e-4). Each is now shifted
+    too: radii and angles differ from one sampling to the next."""
+    state = relay()
+    objective = collection.objective_only(state)
+    cap_deg = collection.acceptance_cap_deg(objective, collection.build_optic(objective), 0.555)
+    first, second = collection._sampled_objective(objective, 0.555, cap_deg, 2)
+    assert not np.allclose(
+        np.sort(np.hypot(first.point_x_mm, first.point_y_mm)),
+        np.sort(np.hypot(second.point_x_mm, second.point_y_mm)),
+    )
+    assert not np.allclose(np.sort(first.angle_deg), np.sort(second.angle_deg))
+    # still even: the same light from each point, the cap covered to its edge
+    assert first.angle_deg.max() < cap_deg and first.angle_deg.min() >= 0.0
+
+
+def test_a_box_in_the_objective_without_a_measured_transmission_leaves_the_rest_counted():
+    """Review of 0.0.11: the Cousa turned round as the objective, at 555 nm where it has no
+    measured transmission. Its own losses do not count, so the glass and coatings of the tube
+    lens behind it are still known and multiply in."""
+    bench = Bench(empty=True)
+    bench.set_field(0, wavelength_nm=555.0)
+    bench.add_lens("Pacific Optica Cousa")
+    bench.flip_lens(0)
+    bench.set_finite_object()
+    tube_lens = bench.add_lens("AC508-180-AB")
+    result = bench.light_delivered()
+    state = bench.state()
+    assert compute_transmission(state, 0).unavailable_reason  # the whole path: unknown
+    assert result.transmission_included
+    tube = compute_transmission(state, 0, behind_element=0).lenses
+    assert [lens.element_index for lens in tube] == [tube_lens.index]
+    assert result.wavelengths[0].transmission == pytest.approx(tube[0].total)
+    assert result.delivered < result.geometric
+
+
 def test_the_field_is_sampled_evenly_whatever_points_were_drawn():
     state = relay(PlacedAperture(z=2 * FOCAL_LENGTH_MM + 40.0, diameter_mm=18.0))
     crowded = relay(PlacedAperture(z=2 * FOCAL_LENGTH_MM + 40.0, diameter_mm=18.0))
@@ -193,6 +232,36 @@ def test_a_change_behind_the_objective_or_in_it_is_seen_though_its_rays_are_kept
     assert compute_collection(state).collected_of_all == pytest.approx(
         0.5 * (1 - math.cos(theta)), rel=3e-3
     )
+
+
+def test_light_outside_a_boxs_fit_is_named_as_such_not_as_the_boxs_loss():
+    """Review of 0.0.11: a Cousa (facing forwards) behind an ideal objective, the field wider
+    than the beam it was fitted to. Rays outside that fit are lost at the box, but are not
+    known to be stopped by it, and the losses say so."""
+    bench = Bench(empty=True)
+    bench.set_field(0, wavelength_nm=920.0)
+    bench.add_paraxial_lens(20.0, front_z_mm=40.0, diameter_mm=40.0)
+    bench.set_finite_object()
+    bench.add_field(height_y_mm=4.0)
+    bench.add_lens("Pacific Optica Cousa", front_z_mm=80.0)
+    losses = bench.light_delivered().wavelengths[0].losses
+    unknown = f"Pacific Optica Cousa ({collection.OUTSIDE_FIT})"
+    assert losses[unknown] > 0.05 and losses["Pacific Optica Cousa"] > 0.05
+
+
+def test_light_outside_the_fit_of_a_box_in_the_objective_is_noted():
+    """The Cousa turned round as the objective, the field 3 mm wide, beyond its 7 degrees."""
+    bench = Bench(empty=True)
+    bench.set_field(0, wavelength_nm=920.0)
+    bench.add_lens("Pacific Optica Cousa")
+    bench.flip_lens(0)
+    bench.set_finite_object()
+    bench.add_lens("AC508-180-AB")
+    assert not any("outside the beam" in note for note in bench.light_delivered().notes)
+    bench.add_field(height_y_mm=3.0)
+    result = bench.light_delivered()
+    assert result.wavelengths[0].outside_fit > 0.1
+    assert any("outside the beam a black box in the objective" in note for note in result.notes)
 
 
 # ---------------------------------------------------------------- front ends

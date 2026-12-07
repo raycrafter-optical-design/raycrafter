@@ -58,6 +58,10 @@ START_REACH = 1.02
 # mm over the domain's radius, cosines over its sine) has no solution: the fit was reaching beyond
 # the rays the box can send out. The rays it lets through start within 5e-4 of theirs.
 START_RESIDUAL = 0.1
+# ``beyond_fit``: the approximate inverse is trusted to say where a ray would start, outside the
+# domain too, only for a target within this of the images it was fitted to (1 on the edge of
+# those images; farther out its polynomials fold back and mean nothing).
+TARGET_REACH = 1.1
 
 
 @dataclass(frozen=True)
@@ -269,6 +273,41 @@ def solve_input_ray(
         rays[~found] = np.nan
         path_mm[~found] = np.nan
     return rays, path_mm, found
+
+
+def beyond_fit(
+    transfer: Any,
+    targets: np.ndarray,
+    clipping: Any = None,
+    stop_radius_mm: float | None = None,
+) -> np.ndarray:
+    """Which of ``targets`` (n, 4, rays on the output plane with no solution in the domain)
+    would be the images of rays outside the domain, where the surrogate says nothing: their
+    approximate start (``approximate_inverse``) lies outside the domain, but not beyond the
+    input stop (``stop_radius_mm``, the vendor file's stop, which would stop them whatever the
+    lens does).
+
+    A box turned round is met by light from any angle, and a ray it cannot send out is stopped.
+    Most such light is beyond what the lens accepts, and starts beyond the stop or far beyond
+    the images the inverse was fitted to (``TARGET_REACH``): it is truly stopped. A ray from a
+    point beyond the fitted field (the Cousa beyond 7 degrees), or one the fitted beam is too
+    narrow for, is not known to be stopped: the fit has no rays there (#299 review).
+    """
+    targets = np.asarray(targets, dtype=float)
+    if not len(targets):
+        return np.zeros(0, bool)
+    inverse = approximate_inverse(transfer, clipping)
+    domain = transfer.domain
+    with np.errstate(all="ignore"):
+        position, direction, _ = _scaled(targets, inverse.radius_mm, inverse.sine)
+        near_fitted = np.maximum(np.hypot(*position.T), np.hypot(*direction.T)) <= TARGET_REACH
+        result = np.zeros(len(targets), bool)
+        start = inverse.scaled_start(targets[near_fitted])
+        outside = (_reach(start) > 1.0 + 1e-9) & np.isfinite(start).all(1)
+        if stop_radius_mm is not None:
+            outside &= np.hypot(start[:, 0], start[:, 1]) * domain.radius_mm <= stop_radius_mm
+    result[near_fitted] = outside
+    return result
 
 
 class _Image:

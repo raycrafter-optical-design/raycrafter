@@ -178,7 +178,13 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   fallback; residual 1e-10 mm / 1e-12), emits it reversed with the forward optical path, and stops (`i` 0, carried straight on,
   never NaN) a ray with no solution, one the clipping blocks, or one beyond the input stop on the
   input plane. `input_rays` holds the solved forward rays (GDD). `paraxial_matrix` is `[[d, b],
-  [c, a]]` between the planes. A stopped ray is vignetting, not a `black_box_warnings` 'lost' ray.
+  [c, a]]` between the planes. A stopped ray is vignetting, not a `black_box_warnings` 'lost' ray,
+  unless `black_box_inverse.beyond_fit` marks it (`BlackBoxInteraction.outside_fit`): its approximate
+  start is outside the domain but not beyond the input stop, for a target near the images the inverse was
+  fitted to (`TARGET_REACH`), e.g. a point beyond the Cousa's 7 degrees; `black_box_warnings` counts it
+  (forwards `outside_fit` = the NaN rays). Brute force (review 0.0.11): every ray let through forwards is
+  let back through, but ~1e-5 on the clipping's very edge (the start falls on the blocked side and is
+  given up), far below the clipping fit's own error.
   Round trip forward -> reversed: 2e-11 mm, 5e-12 in direction, equal optical path.
 - Which way round a box is (#299): drawn as a body that narrows towards its output (focus, sample)
   end (`c.plot_geometry._box_body_outline`; `BOX_TAPER_START`, `BOX_TAPER_WIDTH`), and said in words by

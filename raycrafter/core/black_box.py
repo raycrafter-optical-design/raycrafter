@@ -692,7 +692,10 @@ class BlackBoxInteraction(BaseInteractionModel):
     path the forward ray had. A ray for which there is no such forward ray (outside the sampled
     domain), or which the box blocks, or beyond the input stop, is stopped (intensity 0) and
     carried straight on, never NaN: a reversed box takes light from any angle, as a point
-    source emits, and only some of it can get through.
+    source emits, and only some of it can get through. Those of them whose forward ray would
+    lie outside the sampled domain where the input stop would not stop it are marked in
+    ``outside_fit`` (``black_box_inverse.beyond_fit``): the surrogate cannot say whether the
+    lens passes them, so the loss is reported, not passed off as vignetting.
     """
 
     def __init__(
@@ -714,6 +717,10 @@ class BlackBoxInteraction(BaseInteractionModel):
         # of the one that went through): what its path, and so its GDD, is worked out for
         # (``glass_path``, #289).
         self.input_rays: np.ndarray | None = None
+        # Which rays of the latest trace the surrogate can say nothing about, as they are
+        # outside the beam it was fitted to (``black_box_notes``): NaN forwards; turned round,
+        # stopped like the rays the box cannot pass, but not the lens's doing either.
+        self.outside_fit: np.ndarray | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Optiland asks every interaction model for one (to copy a system); the surrogate is
@@ -792,6 +799,7 @@ class BlackBoxInteraction(BaseInteractionModel):
             stopped = np.hypot(incoming[:, 0], incoming[:, 1]) > stop
             blocked |= stopped
             self._carry_straight_on(stopped & ~inside, incoming, out, path)
+        self.outside_fit = np.isfinite(incoming).all(1) & ~np.isfinite(out[:, 2])
         return out, path, blocked
 
     def _reversed(
@@ -808,9 +816,11 @@ class BlackBoxInteraction(BaseInteractionModel):
         found = np.zeros(count, bool)
         blocked = np.zeros(count, bool)
         usable = np.isfinite(arriving).all(1)
+        self.outside_fit = np.zeros(count, bool)
         # Imported here: ``black_box_inverse`` evaluates this module's polynomials
-        from raycrafter.core.black_box_inverse import solve_input_ray
+        from raycrafter.core.black_box_inverse import beyond_fit, solve_input_ray
 
+        stop = self.surrogate.input_stop_radius_mm
         for um in np.unique(wavelengths[usable]):
             chosen = usable & (wavelengths == um)
             entry = self.surrogate.at(float(um))
@@ -818,7 +828,11 @@ class BlackBoxInteraction(BaseInteractionModel):
                 entry.transfer, reverse_of[chosen], entry.clipping
             )
             blocked[chosen] = found[chosen] & entry.clipping.blocked(forward[chosen])
-        stop = self.surrogate.input_stop_radius_mm
+            # Of the rays with no solution, those whose forward ray would be outside the fit
+            unsolved = np.flatnonzero(chosen & ~found)
+            self.outside_fit[unsolved] = beyond_fit(
+                entry.transfer, reverse_of[unsolved], entry.clipping, stop
+            )
         if stop is not None:
             with np.errstate(invalid="ignore"):
                 blocked |= found & (np.hypot(forward[:, 0], forward[:, 1]) > stop)

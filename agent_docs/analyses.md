@@ -129,7 +129,8 @@ choose, as Zemax's plot, else -1 to 1) and
   table + source; only the Cousa, 0.86, #289), as `TransmissionResult.black_boxes` (`BlackBoxLoss`,
   in the total) and `TransmissionSpectrum.black_box` (cut to its range, NaN outside it for given
   wavelengths, like the GDD); the source is in `notes`. Any box without one -> NaN and
-  `black_box_reason` (the whole design: a total without the box would mislead).
+  `black_box_reason` (the whole design: a total without the box would mislead). `behind_element=`:
+  boxes at or in front of it are not asked for (`c.collection`: a box in the objective need not have one).
 - `c.collection` (#301): `compute_collection` -> `CollectionResult` ("Light delivered"): of the light the
   objective collects from the object field, the share reaching the detector (else the IP, inside its clear opening).
   Object = disc of radius of the farthest `ObjectPoint`, sunflower by area (`disc_points`); isotropic emitter, rays even
@@ -138,8 +139,11 @@ choose, as Zemax's plot, else -1 to 1) and
   (`objective_element_index`), else the first element; collected = still going after its last surface. Rays leaving the
   objective are kept per objective (`_kept_result`, `KEPT_RESULTS`): a downstream edit traces only the rest
   (a reversed black box costs ~70 us/ray). Glass and coatings behind the objective multiply in from
-  `compute_transmission` (central ray of the fld nearest the axis); NaN -> geometric only, `transmission_included`.
-  `REPLICATES` turned samplings -> `standard_error`; per wavelength (`WavelengthCollection`, `losses` by element),
+  `compute_transmission` (central ray of the fld nearest the axis, `behind_element`); NaN -> geometric only,
+  `transmission_included`. `REPLICATES` samplings, each turned and shifted at random (randomised QMC: a turn alone
+  left a round system's on-axis field with an uncertainty of 0) -> `standard_error`; rays outside a black box's fit
+  (`BlackBoxInteraction.outside_fit`): behind the objective a loss "<box> (outside the beam it was fitted to)"
+  (`OUTSIDE_FIT`), in it `WavelengthCollection.outside_fit` and a note; per wavelength (`WavelengthCollection`, `losses` by element),
   headline = mean. `collected_of_all` (of 4 pi) is API-only. Front ends: `r.collection_report`, `g.collection_readout`,
   `r.comparison_metrics` row, `get_light_delivered`, `Bench.light_delivered`.
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),

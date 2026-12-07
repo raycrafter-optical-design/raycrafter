@@ -215,6 +215,7 @@ def compute_transmission(
     state: OpticalState,
     field_index: int | None = None,
     catalog: LensCatalog | None = None,
+    behind_element: int | None = None,
 ) -> TransmissionResult:
     """The transmission of the lenses for one field (default: the selected one).
 
@@ -227,6 +228,10 @@ def compute_transmission(
     catalog : mapping of str to CatalogEntry, optional
         Where each lens's coating is looked up, by part number; the packaged catalogue if
         left out.
+    behind_element : int, optional
+        Only the losses behind this element are wanted (``collection``: the objective's own do
+        not count), so a black box at or in front of it is neither asked for its transmission
+        nor counted. The lenses there are still listed and in ``total``.
 
     Raises
     ------
@@ -241,7 +246,12 @@ def compute_transmission(
             float("nan"),
             unavailable_reason=path.unavailable_reason,
         )
-    box_reason = _black_box_problem(path.black_boxes, path.wavelength_nm)
+    black_boxes = [
+        box
+        for box in path.black_boxes
+        if behind_element is None or box.element_index > behind_element
+    ]
+    box_reason = _black_box_problem(black_boxes, path.wavelength_nm)
     if box_reason:
         return TransmissionResult(
             path.field_index, path.wavelength_nm, float("nan"), unavailable_reason=box_reason
@@ -300,9 +310,9 @@ def compute_transmission(
             float(_box_transmission(box).at(path.wavelength_nm)[0]),
             _box_transmission(box).source,
         )
-        for box in path.black_boxes
+        for box in black_boxes
     ]
-    notes += [_black_box_note(box, path.wavelength_nm) for box in path.black_boxes]
+    notes += [_black_box_note(box, path.wavelength_nm) for box in black_boxes]
     total = (
         np.prod([lens.total for lens in lenses])
         * np.prod([medium.internal_transmission for medium in media])

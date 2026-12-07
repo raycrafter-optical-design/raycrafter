@@ -18,6 +18,7 @@ from raycrafter.core import project_file, project_upgrades
 from raycrafter.core.assemblies import flip_assembly, flip_lens
 from raycrafter.core.black_box import BlackBoxInteraction
 from raycrafter.core.black_box_inverse import solve_input_ray
+from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens, make_paraxial_lens
 from raycrafter.core.plot_geometry import black_box_facing, black_box_side_text, lens_outline
@@ -246,6 +247,51 @@ def test_a_ray_the_box_blocks_is_stopped_by_the_inverse_too(surrogate):
     box = BlackBoxInteraction(None, surrogate, surrogate.output_plane_z_mm, reverse=True)
     box.interact_real_rays(arriving)
     assert list(np.asarray(arriving.i)) == [0.0, 1.0]
+
+
+@pytest.mark.parametrize("wavelength_um", [0.405, 0.555, 0.92, 1.3])
+def test_every_ray_the_box_sends_out_is_let_back_through(surrogate, wavelength_um):
+    """Review of 0.0.11: brute force. Random rays across the domain that the box lets through
+    forwards, their images sent back, are found again and passed, whichever start the
+    inverse takes; at most a few in 10^4, exactly on the edge of the clipping, are lost
+    (the start is on the blocked side by 1e-4 of the domain: far below the clipping fit's
+    own 1e-3 of decisions wrong)."""
+    entry = surrogate.at(wavelength_um)
+    rng = np.random.default_rng(11)
+    count = 40000
+    radius = surrogate.domain.radius_mm * np.sqrt(rng.uniform(0.0, 1.0, count))
+    sine = surrogate.domain.sine * np.sqrt(rng.uniform(0.0, 1.0, count))
+    turn, tilt = rng.uniform(0.0, 2.0 * np.pi, (2, count))
+    rays = np.column_stack(
+        [radius * np.cos(turn), radius * np.sin(turn), sine * np.cos(tilt), sine * np.sin(tilt)]
+    )
+    rays = rays[~entry.clipping.blocked(rays) & (radius <= surrogate.input_stop_radius_mm)]
+    image, _ = entry.transfer(rays)
+    solved, _, found = solve_input_ray(entry.transfer, image, entry.clipping)
+    passed = found.copy()
+    passed[found] = ~entry.clipping.blocked(solved[found])
+    assert passed.mean() > 1.0 - 1e-4
+    assert np.abs(solved[passed] - rays[passed]).max() < 1e-9
+
+
+def test_a_point_beyond_the_fitted_field_is_said_to_be_outside_the_fit_not_vignetted():
+    """Review of 0.0.11: the Cousa was fitted to 7 degrees (about 2.4 mm at its focus). Light
+    from a point 3 mm off the axis is stopped by the reversed box, as the surrogate has no ray
+    for it, but that is not the lens's doing, and the bench says so, as it does forwards; the
+    points inside the fitted field are not named."""
+    bench = collection_bench(height_mm=1.5)
+    bench.add_field(height_y_mm=3.0)
+    warnings = black_box_warnings(bench.state())
+    assert len(warnings) == 1 and warnings[0].startswith("Field 2: 100 %")  # the third
+    assert "fitted to" in warnings[0]
+    rays = leaving_box(bench, 2)
+    assert np.isfinite(rays["x"]).all() and (rays["intensity"] == 0).all()  # stopped, finite
+    # A cone far wider than the objective takes in, from points inside the field: the light
+    # beyond its acceptance is truly stopped, and none of it is put down to the fit
+    bench = collection_bench(height_mm=2.0)
+    for index in (0, 1):
+        bench.set_field(index, numerical_aperture=0.9)
+    assert black_box_warnings(bench.state()) == []
 
 
 def test_a_ray_going_backwards_is_still_refused(surrogate):

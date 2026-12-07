@@ -9,7 +9,7 @@ funnel the collected light onto the detector."
 
 - **The object field** is a disc on the source plane whose radius is that of the design's
   farthest object point from the axis. It is sampled evenly by area (a sunflower,
-  ``detector.pupil_points``), not at the drawn points, which may be uneven.
+  ``disc_points``), not at the drawn points, which may be uneven.
 - **The light** of each point is that of an isotropic emitter (a fluorophore): equal power
   in equal solid angle. Each point's rays are spread evenly in solid angle (a Fibonacci
   pattern on a cap about the axis) over a cone wider than any ray the objective takes in
@@ -32,8 +32,9 @@ funnel the collected light onto the detector."
 The share is the light delivered over the light collected, both summed over the whole field
 (a point that collects more light counts for more, as it gives more). It is worked out at each
 wavelength of the fields; ``delivered`` is their mean (equal light at each). The sampling is
-repeated with ``REPLICATES`` independent turns of both patterns, so the spread of their
-results gives the sampling uncertainty (``standard_error``). ``collected_of_all`` (the
+repeated with ``REPLICATES`` independent turns and shifts of both patterns (randomised
+quasi-Monte Carlo), so the spread of their results gives the sampling uncertainty
+(``standard_error``). ``collected_of_all`` (the
 collected share of all the light the field emits, 4 pi) falls out on the way.
 
 The rays are traced through the objective alone first (``objective_only``) and then on through
@@ -85,6 +86,9 @@ GOLDEN_ANGLE = math.pi * (3.0 - math.sqrt(5.0))  # radians
 OUTSIDE_IMAGE_OPENING = "outside the image surface's clear opening"
 BESIDE_DETECTOR = "beside the detector"
 MISSED_IMAGE = "missed the image surface"
+# Beside a black box's name: rays outside the beam its surrogate was fitted to, which it can say
+# nothing about (``black_box_notes``), lost there but not known to be stopped by the lens
+OUTSIDE_FIT = "outside the beam it was fitted to"
 # The rays leaving the objective, and the probe's cone, are kept for this many objectives and
 # wavelengths (``_kept_result``). A black box turned round costs about 70 us a ray, so this
 # matters there.
@@ -108,6 +112,9 @@ class WavelengthCollection:
     # Of the light collected, the share lost at each place (an element's name, or one of
     # OUTSIDE_IMAGE_OPENING, BESIDE_DETECTOR, MISSED_IMAGE), largest first
     losses: dict[str, float] = field(default_factory=dict)
+    # The light outside the beam a black box in the objective was fitted to, over the light
+    # collected: counted as not collected, though the surrogate cannot say whether it would be
+    outside_fit: float = 0.0
 
     @property
     def delivered(self) -> float:
@@ -186,6 +193,8 @@ class _ObjectiveRays:
     rays: dict[str, np.ndarray]  # RAY_NAMES, every ray of every point, point by point
     collected: np.ndarray  # which rays the objective lets through
     angle_deg: np.ndarray  # each ray's angle to the axis as it left the object
+    # Rays outside the beam a black box in the objective was fitted to (``_outside_fit``)
+    outside_fit: np.ndarray = field(default_factory=lambda: np.zeros(0, bool))
 
 
 @dataclass
@@ -249,32 +258,43 @@ def object_radius_mm(state: OpticalState) -> float:
     )
 
 
-def disc_points(radius_mm: float, count: int, turn_rad: float) -> tuple[np.ndarray, np.ndarray]:
+def disc_points(
+    radius_mm: float, count: int, turn_rad: float, shift: float = 0.5
+) -> tuple[np.ndarray, np.ndarray]:
     """``count`` points spread evenly by area over a disc (a sunflower), turned by
-    ``turn_rad``; one point at the centre for a disc of no size."""
+    ``turn_rad``; one point at the centre for a disc of no size.
+
+    Point ``k`` is at the radius that holds ``(k + shift) / count`` of the area (``shift`` from
+    0 to 1; 0.5, the middle of its ring, as ``detector.pupil_points``). A random ``shift``, as
+    well as a random turn, makes each sampling an independent one, so that the spread of
+    several gives the sampling's uncertainty: a turn alone leaves every radius the same.
+    """
     if radius_mm == 0.0:
         return np.zeros(1), np.zeros(1)
-    x, y = detector_module.pupil_points(count)
-    cosine, sine = math.cos(turn_rad), math.sin(turn_rad)
-    return radius_mm * (cosine * x - sine * y), radius_mm * (sine * x + cosine * y)
+    index = np.arange(count)
+    radius = np.sqrt((index + shift) / count)
+    angle = index * GOLDEN_ANGLE + turn_rad
+    return radius_mm * radius * np.cos(angle), radius_mm * radius * np.sin(angle)
 
 
 def cap_directions(
-    cap_deg: float, count: int, turns_rad: np.ndarray
+    cap_deg: float, count: int, turns_rad: np.ndarray, shifts: np.ndarray | None = None
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Direction cosines, each (len(turns_rad), count), spread evenly in solid angle over a
     cap of half-angle ``cap_deg`` about +z: a Fibonacci pattern (even steps in cos(theta), the
-    golden angle round the axis), turned round the axis by each of ``turns_rad``."""
+    golden angle round the axis), turned round the axis by each of ``turns_rad``.
+
+    Direction ``k`` of row ``j`` is at ``(k + shifts[j]) / count`` of the cap's solid angle
+    (``shifts`` from 0 to 1; 0.5 each if left out): as for ``disc_points``, a random shift
+    makes the rows independent samplings, which a turn alone does not."""
+    turns_rad = np.asarray(turns_rad, dtype=float)
+    shifts = np.full(turns_rad.shape, 0.5) if shifts is None else np.asarray(shifts, dtype=float)
     index = np.arange(count)
     lowest_cosine = math.cos(math.radians(cap_deg))
-    cosine = 1.0 - (1.0 - lowest_cosine) * (index + 0.5) / count
+    cosine = 1.0 - (1.0 - lowest_cosine) * (index + shifts[:, None]) / count
     sine = np.sqrt(1.0 - cosine**2)
-    azimuth = index * GOLDEN_ANGLE + np.asarray(turns_rad, dtype=float)[:, None]
-    return (
-        sine * np.cos(azimuth),
-        sine * np.sin(azimuth),
-        np.broadcast_to(cosine, azimuth.shape).copy(),
-    )
+    azimuth = index * GOLDEN_ANGLE + turns_rad[:, None]
+    return sine * np.cos(azimuth), sine * np.sin(azimuth), cosine
 
 
 def _launched(
@@ -308,15 +328,29 @@ def _going(rays: RealRays) -> np.ndarray:
         return (np.asarray(rays.i, dtype=float) > 0) & np.isfinite(np.asarray(rays.x, dtype=float))
 
 
+def _outside_fit(surface: Any, count: int) -> np.ndarray:
+    """Which of the ``count`` rays the surface has just traced fell outside the beam a black box
+    on it was fitted to (``black_box.BlackBoxInteraction.outside_fit``); none for any other
+    surface. The surrogate cannot say what the lens does with them."""
+    marked = getattr(getattr(surface, "interaction_model", None), "outside_fit", None)
+    if marked is None or len(marked) != count:
+        return np.zeros(count, bool)
+    return np.asarray(marked, dtype=bool)
+
+
 def _through_objective(
     objective: OpticalState, optic: Optic, rays: RealRays
-) -> tuple[RealRays, np.ndarray]:
+) -> tuple[RealRays, np.ndarray, np.ndarray]:
     """Trace rays from the object through the objective's surfaces (``optic`` is
-    ``objective``'s system); return them and which it lets through."""
+    ``objective``'s system); return them, which it lets through, and which fell outside the
+    beam a black box in it was fitted to (``_outside_fit``)."""
     surfaces = optic.surfaces.surfaces[: objective_last_surface(objective) + 1]
+    outside_fit = np.zeros(np.size(rays.x), bool)
     for surface in surfaces:
+        going = _going(rays)
         surface.trace(rays, record=False)
-    return rays, _going(rays)
+        outside_fit |= going & _outside_fit(surface, outside_fit.size)
+    return rays, _going(rays), outside_fit
 
 
 def acceptance_cap_deg(objective: OpticalState, optic: Optic, wavelength_um: float) -> float:
@@ -339,7 +373,7 @@ def acceptance_cap_deg(objective: OpticalState, optic: Optic, wavelength_um: flo
     )
     directions = tuple(np.tile(each, x_mm.size) for each in one_point)
     launched = _launched(objective, optic, x_mm, y_mm, directions, wavelength_um)
-    _rays, collected = _through_objective(objective, optic, launched)
+    _rays, collected, _outside = _through_objective(objective, optic, launched)
     if not collected.any():
         return 0.0
     widest = float(np.degrees(np.tile(theta_grid, x_mm.size)[collected].max()))
@@ -356,12 +390,22 @@ def _sampled_objective(
     radius_mm = object_radius_mm(objective)
     sampled = []
     for _replicate in range(replicates):
-        x_mm, y_mm = disc_points(radius_mm, OBJECT_POINTS, generator.uniform(0.0, 2.0 * math.pi))
+        # Turned and shifted at random (``disc_points``, ``cap_directions``): independent
+        # samplings, whose spread is the uncertainty
+        x_mm, y_mm = disc_points(
+            radius_mm,
+            OBJECT_POINTS,
+            generator.uniform(0.0, 2.0 * math.pi),
+            generator.uniform(0.0, 1.0),
+        )
         directions = cap_directions(
-            cap_deg, DIRECTIONS, generator.uniform(0.0, 2.0 * math.pi, x_mm.size)
+            cap_deg,
+            DIRECTIONS,
+            generator.uniform(0.0, 2.0 * math.pi, x_mm.size),
+            generator.uniform(0.0, 1.0, x_mm.size),
         )
         launched = _launched(objective, optic, x_mm, y_mm, directions, wavelength_um)
-        rays, collected = _through_objective(objective, optic, launched)
+        rays, collected, outside_fit = _through_objective(objective, optic, launched)
         # In the frame of the whole design, whose first surfaces are the objective's
         rays.z = rays.z - local_z(objective, optic, 0.0)
         sampled.append(
@@ -371,6 +415,7 @@ def _sampled_objective(
                 {name: np.array(getattr(rays, name), dtype=float) for name in RAY_NAMES},
                 collected,
                 np.degrees(np.arccos(np.ravel(directions[2]))),
+                outside_fit,
             )
         )
     return sampled
@@ -443,7 +488,11 @@ def _behind_objective(state: OpticalState, optic: Optic, leaving: _ObjectiveRays
         surfaces[number].trace(rays, record=False)
         still = going & _going(rays)
         is_image = number == len(surfaces) - 1
-        lost_at[going & ~still] = MISSED_IMAGE if is_image else owners.get(number, "")
+        lost = going & ~still
+        lost_at[lost] = MISSED_IMAGE if is_image else owners.get(number, "")
+        # Not the lens's doing: the surrogate has no rays there (``black_box_notes``)
+        unknown = lost & _outside_fit(surfaces[number], lost.size)
+        lost_at[unknown] = f"{owners.get(number, '')} ({OUTSIDE_FIT})"
         going = still
     x, y = np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)
     reached = going & transmitted(rays)
@@ -468,7 +517,9 @@ def _downstream_transmission(
         for number, light in enumerate(state.fields)
         if isinstance(light, ObjectPoint) and light.wavelength_nm == wavelength_nm
     )
-    result = compute_transmission(state, nearest[1], catalog)
+    # A black box in the objective (a Cousa turned round, say) need not have a measured
+    # transmission: its losses do not count
+    result = compute_transmission(state, nearest[1], catalog, behind_element=objective_index)
     if result.unavailable_reason:
         return float("nan"), result.unavailable_reason
     behind = [lens.total for lens in result.lenses if lens.element_index > objective_index]
@@ -549,6 +600,7 @@ def _wavelength_collection(
         rays=rays,
         collected_rays=collected,
         losses=losses,
+        outside_fit=sum(int(each.outside_fit.sum()) for each in sampled) / collected,
     )
     return collection, sampled, traced
 
@@ -634,5 +686,12 @@ def _notes(result: CollectionResult) -> list[str]:
         )
     if len(result.wavelengths) > 1:
         notes.append("The mean over the fields' wavelengths, with equal light at each")
+    outside = max((each.outside_fit for each in result.wavelengths), default=0.0)
+    if outside > 0.0:
+        notes.append(
+            "Some of the object's light falls outside the beam a black box in the objective was "
+            f"fitted to ({100.0 * outside:.1f}% as much as is collected): it is counted as not "
+            "collected, as the fit cannot say what the lens does with it"
+        )
     notes.append("No scattering, and no light reflected back into the path")
     return notes
