@@ -223,10 +223,16 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
 
 def _gaps_nm(lens_record: dict) -> tuple[tuple[float, float], ...]:
     """The gaps (nm) between the wavelength bands a surrogate was fitted in, which it refuses
-    (``core.black_box.Band``; format version 2, #299); none for a file of one band."""
+    (``core.black_box.Band``; format version 2, #299); none for a file of one band, or of bands
+    that meet (Cousa's, at 780 nm)."""
     bands = lens_record["surrogate"].get("interpolation", {}).get("bands") or []
     edges = sorted((1000.0 * band["um"][0], 1000.0 * band["um"][1]) for band in bands)
-    return tuple((lower[1], upper[0]) for lower, upper in zip(edges, edges[1:]))
+    slack_nm = 1e-3  # as ``core.black_box.WAVELENGTH_TOLERANCE_UM``
+    return tuple(
+        (lower[1], upper[0])
+        for lower, upper in zip(edges, edges[1:])
+        if upper[0] - lower[1] > slack_nm
+    )
 
 
 def load_lenses() -> dict[str, CatalogEntry]:
@@ -279,7 +285,7 @@ def package(input_folder: Path) -> dict:
         low_um, high_um = fitted.wavelength_range_um
         middle_um = fitted.wavelengths[len(fitted.wavelengths) // 2].um
         source = data["source"]
-        # "800-1300", or with a gap between two bands of the fit "405-780 and 800-1300"
+        # "405-1300", or with a gap between two bands of the fit "405-780 and 800-1300"
         bands_text = " and ".join(
             f"{1000 * low:.0f}-{1000 * high:.0f}" for low, high in fitted.wavelength_bands_um
         )

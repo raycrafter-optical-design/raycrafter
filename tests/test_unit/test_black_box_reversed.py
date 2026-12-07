@@ -179,6 +179,27 @@ def test_point_sources_at_the_focus_of_the_reversed_cousa_make_collimated_beams(
         assert angles_deg.mean() == pytest.approx(expected_deg, abs=0.01 + 0.01 * abs(expected_deg))
 
 
+@pytest.mark.parametrize("wavelength_nm", [450.0, 510.0, 650.0, 790.0, 920.0])
+def test_the_reversed_cousa_collimates_points_at_0_and_2_mm_at_each_wavelength_with_no_gap(
+    wavelength_nm,
+):
+    """Rob's setup of #299 (points at 0 and 2 mm, NA 0.1), across 405 to 1300 nm. 790 nm was in
+    the gap between the visible and infrared bands, which are now one range: every ray passes
+    and each beam is collimated (the source plane is on the focus at that wavelength)."""
+    bench = collection_bench(height_mm=2.0, wavelength_nm=wavelength_nm)
+    for field_index in (0, 1):
+        bench.set_field(field_index, wavelength_nm=wavelength_nm, numerical_aperture=0.1)
+    assert bench.summary().warnings == []
+    for field_index, height_mm in enumerate((0.0, 2.0)):
+        rays = leaving_box(bench, field_index)
+        assert np.isfinite(rays["x"]).all() and (rays["intensity"] > 0).all()
+        assert wavefront_rms_waves(rays, wavelength_nm) < 0.05  # 0.029 at 450 nm, 0.001 at 790
+        angles_deg = np.degrees(np.arctan2(rays["M"], rays["N"]))
+        assert np.ptp(angles_deg) < 0.02
+        expected_deg = -math.degrees(math.atan(height_mm / 20.0))  # f is 20.0 to 20.9 mm
+        assert angles_deg.mean() == pytest.approx(expected_deg, abs=0.01 + 0.02 * abs(expected_deg))
+
+
 def test_the_beams_leaving_the_reversed_cousa_are_focused_by_a_lens_after_it():
     bench = collection_bench(height_mm=1.5)
     spots = bench.spots()

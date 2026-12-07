@@ -83,7 +83,8 @@ class CatalogEntry:
         None for an uncoated lens, or if the catalogue does not give a range.
     gaps_nm : tuple of (float, float)
         Wavelengths (nm) inside ``coating_range_nm`` that the lens does not suit: for a black
-        box fitted in separate bands, the gaps between them (the Cousa's 780 to 800 nm, #299).
+        box fitted in separate bands, the gaps between them (none for the packaged boxes: the
+        Cousa's two bands meet at 780 nm, #299).
     reflectance_bands : ReflectanceBands
         The reflectance assumed for one coated surface, band by band; empty for an uncoated
         lens, or if the vendor gives no value.

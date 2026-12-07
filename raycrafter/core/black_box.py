@@ -45,8 +45,8 @@ from optiland.surfaces import Surface
 
 FORMAT_NAME = "blackbox-ray-transfer"
 FORMAT_VERSION = 1
-# A file whose wavelengths are fitted in separate bands (``Band``, with a gap between them: Cousa's
-# visible and infrared runs). Version 1 readers refuse it rather than interpolate across the gap.
+# A file whose wavelengths are fitted in separate bands (``Band``: Cousa's visible and infrared
+# runs, which meet at 0.78 um). Version 1 readers refuse it rather than read one band.
 FORMAT_VERSION_BANDS = 2
 WAVELENGTH_TOLERANCE_UM = 1e-6  # closer than this is the file's own wavelength
 # Between the file's wavelengths each coefficient is a least-squares sum of these powers of the
@@ -273,8 +273,10 @@ class Clipping:
 @dataclass(frozen=True)
 class Band:
     """A run of the file's wavelengths, ``low_um`` to ``high_um`` (the ends included), that are
-    interpolated on their own with ``powers`` of the wavelength (``interpolate``). A wavelength
-    between two bands is in neither: the file says nothing about it."""
+    interpolated on their own with ``powers`` of the wavelength (``interpolate``). Bands may meet
+    at a wavelength they share (Cousa's two at 0.78 um): it is a wavelength of the file itself, and
+    the lower band is the one that holds it (``Surrogate.band_holding``). A wavelength between two
+    bands that leave a gap is in neither: the file says nothing about it."""
 
     low_um: float
     high_um: float
@@ -323,8 +325,9 @@ class Surrogate:
         does not hold it; ``lenscatalog.whitebox`` supplies it for the packaged boxes (#294).
     bands : tuple of Band or None
         The separate runs of wavelengths the file is interpolated in (format version 2: Cousa's
-        visible and infrared), each with its own powers. None: one band of every wavelength
-        (version 1). A wavelength in the gap between bands is refused, never interpolated.
+        visible and infrared, which meet at 0.78 um), each with its own powers. None: one band of
+        every wavelength (version 1). A wavelength in a gap between bands, if a file has one,
+        is refused, never interpolated.
     """
 
     name: str
@@ -362,18 +365,26 @@ class Surrogate:
 
     @property
     def wavelength_bands_um(self) -> tuple[tuple[float, float], ...]:
-        """The ``(low, high)`` wavelengths (um) of each band; more than one means a gap."""
-        return tuple((band.low_um, band.high_um) for band in self.fitted_bands)
+        """The ``(low, high)`` wavelengths (um) the file covers, with bands that meet joined into
+        one; more than one means a gap."""
+        covered: list[tuple[float, float]] = []
+        for band in self.fitted_bands:
+            if covered and band.low_um <= covered[-1][1] + WAVELENGTH_TOLERANCE_UM:
+                covered[-1] = (covered[-1][0], band.high_um)
+            else:
+                covered.append((band.low_um, band.high_um))
+        return tuple(covered)
 
     def range_text(self) -> str:
-        """The wavelengths it covers, as a user reads them: "from 800 to 1300 nm", or with a
-        gap "from 405 to 780 nm and from 800 to 1300 nm"."""
+        """The wavelengths it covers, as a user reads them: "from 405 to 1300 nm", or if the bands
+        leave a gap "from 405 to 780 nm and from 800 to 1300 nm"."""
         return " and ".join(
             f"from {1000 * low:g} to {1000 * high:g} nm" for low, high in self.wavelength_bands_um
         )
 
     def band_holding(self, wavelength_um: float) -> Band | None:
-        """The band that holds ``wavelength_um``; None in a gap or outside the file's range."""
+        """The band that holds ``wavelength_um`` (the lower one, at a wavelength two bands share);
+        None in a gap or outside the file's range."""
         for band in self.fitted_bands:
             if band.holds(wavelength_um):
                 return band
@@ -444,9 +455,11 @@ class Surrogate:
             return gdd
         order = self.wavelengths[0].transfer.order
         terms = basis(self.domain.scaled(incoming)[2], order)[0]
+        taken = np.zeros(wavelengths.shape, dtype=bool)  # by a lower band: the shared wavelength
         for number, band in enumerate(self.fitted_bands):
             in_band = self.band_wavelengths(band)
-            wanted = np.array([band.holds(um) for um in wavelengths], dtype=bool)
+            wanted = np.array([band.holds(um) for um in wavelengths], dtype=bool) & ~taken
+            taken |= wanted
             if len(in_band) < INTERPOLATION_FEWEST or not wanted.any():
                 continue
             if number not in self._path_fit:
@@ -637,7 +650,7 @@ def _bands_from_dict(content: dict[str, Any], version: int) -> tuple[Band, ...] 
     Raises
     ------
     ValueError
-        If a version 2 file has no bands, or its bands overlap.
+        If a version 2 file has no bands, or its bands overlap (they may meet at one wavelength).
     """
     if version == FORMAT_VERSION:
         return None
@@ -652,7 +665,7 @@ def _bands_from_dict(content: dict[str, Any], version: int) -> tuple[Band, ...] 
         key=lambda band: band.low_um,
     )
     for lower, upper in zip(bands, bands[1:]):
-        if upper.low_um <= lower.high_um:
+        if upper.low_um < lower.high_um - WAVELENGTH_TOLERANCE_UM:
             raise ValueError("the interpolation bands of the file overlap")
     return tuple(bands)
 

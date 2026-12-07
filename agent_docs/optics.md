@@ -140,8 +140,10 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   so ray paths and footprints are right; its recorded directions are those leaving.
   `check_black_box_wavelengths`: in a band, and one of the file's own if the band has too few to
   interpolate (`INTERPOLATION_FEWEST`). Format version 2 (#299): `Surrogate.bands`, each `Band` its
-  own wavelengths and powers (`interpolate(..., powers)`), none across the gap (`at`, `covers` and the
-  check refuse it, naming both ranges: `range_text`; GDD per band, NaN in the gap); version 1 is one band. `Surrogate.input_stop_radius_mm` (#294; `l.whitebox.
+  own wavelengths and powers (`interpolate(..., powers)`); bands may meet at one shared wavelength
+  (Cousa's at 780 nm: `band_holding` gives the lower band, `wavelength_bands_um`/`range_text` join them);
+  a gap between bands (none in the packaged boxes) is refused by `at`, `covers` and the check, naming
+  the ranges (GDD per band, NaN in the gap); version 1 is one band. `Surrogate.input_stop_radius_mm` (#294; `l.whitebox.
   BOX_INPUT_STOP_MM`, not in the fitted files): the vendor file's stop on the input plane, which the
   fit was made without; `BlackBoxInteraction` sets `i` 0 for a ray beyond it on that plane (a
   ray outside the fitted domain too: carried straight on, `_carry_straight_on`, not NaN, so not
@@ -593,3 +595,7 @@ N: the packaged file was made by `make_catalogs.py --vendor Whitebox` from the f
 ### 261207 A box turned round is traced from an approximate inverse (#302)
 D: `solve_input_ray` starts from `approximate_inverse` (fitted once per wavelength to the rays the box lets through) and polishes with its own correction, exact-Jacobian Newton only as a fallback; rays that start outside the domain, blocked, or far off are given up without iterating. Polynomials are evaluated in chunks (`polynomial_values`). The gap optimiser gives a lost-light gap a finite merit (`LOST_LIGHT_MERIT`), not inf, which made Brent warn.
 W: Rob (261207): "With the Cousa backwards the bench becomes insanely slow", "30 s to collimate". Points at the reversed Cousa (0 and 2 mm, 510 and 920 nm): window slow path 842 -> 109 ms, every tab 112 s -> 1.8 s (vignetting 102 s -> 0.5 s), collimate 51-64 s -> 0.7 s; the mirrored forward bench 90 -> 68 ms, 1.1 -> 0.9 s. Reversed is 1.5-1.8x forwards (panels, slow path); vignetting of points ~2x the same bench unflipped. Rejected: Newton from the paraxial start with central differences (#299: ~30 evaluations a ray, most for rays with no solution); exact Newton from the fitted start (7x the forward map); a fit including blocked rays (folds at 405-510 nm: error 1.3 of the domain, against 1e-8).
+### 261207 Cousa's bands meet at 0.78 um: 405-1300 nm with no gap (#299)
+D: the evaluation's fit now starts the infrared band at the visible run's 0.78 um (visible 0.405-0.78 with 11 powers, infrared 0.78-1.30 with 8; same samples, no new Zemax run), so `Surrogate.at` takes every wavelength from 405 to 1300 nm. `Band`s may meet at one wavelength (the reader refuses only a real overlap); `band_holding` gives the lower band at the shared one (a wavelength of the file itself, so `at` returns its entry), `group_delay_dispersion_fs2` gives it to the lower band only, `wavelength_bands_um`/`range_text` join bands that meet ("from 405 to 1300 nm"), `whitebox._gaps_nm` lists only real gaps. Generic gap refusal stays (tested on a synthetic file). Packaged: only Cousa's record changed, the Thorlabs ones are byte for byte as before.
+W: Rob would not release v0.0.11 with 780-800 nm refused. Evaluation numbers: 0.80 um left out and interpolated from 0.78 and 0.8155 um upwards 2.2e-7 mm and 0.0004 waves (limits 1e-4, 0.01); the two bands differ by 2e-9 mm and 1.3e-6 waves at 0.78 um; EFL and GDD are smooth through 780 nm (GDD kink under 1 fs^2 in 6300). Alternatives: more bridging samples (0.75, 0.71 um) gave no better fit; one band over everything still 0.15 waves.
+X: 261206 A surrogate fitted in separate wavelength bands (the gap 780-800 nm is no longer there).

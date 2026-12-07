@@ -1,10 +1,12 @@
 """A surrogate fitted in separate bands of wavelength (format version 2, #299): Cousa's visible
-and infrared runs. Each band is interpolated on its own with its own powers, a wavelength in the
-gap between them is refused, never interpolated across, and the GDD follows the band's fit."""
+and infrared runs, which meet at 0.78 um. Each band is interpolated on its own with its own
+powers and the GDD follows the band's fit. Bands that leave a gap (tested on a synthetic file; the
+Cousa has none) refuse a wavelength in it, never interpolating across."""
 
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import math
 from pathlib import Path
@@ -143,31 +145,98 @@ def test_a_version_2_file_without_bands_or_with_overlapping_bands_is_refused():
 # ------------------------------------------------------------------ the packaged Cousa
 
 
-def test_the_packaged_cousa_is_known_from_405_to_780_and_800_to_1300_nm():
+def test_the_packaged_cousa_is_known_from_405_to_1300_nm_with_no_gap():
     surrogate = whitebox.surrogate("Pacific Optica Cousa")
+    entry = whitebox.load_lenses()["Pacific Optica Cousa"]
 
-    assert surrogate.range_text() == "from 405 to 780 nm and from 800 to 1300 nm"
+    assert surrogate.range_text() == "from 405 to 1300 nm"  # two bands that meet at 780 nm
+    assert [(band.low_um, band.high_um) for band in surrogate.fitted_bands] == [
+        (pytest.approx(0.405), pytest.approx(0.78)),
+        (pytest.approx(0.78), pytest.approx(1.3)),
+    ]
+    assert surrogate.wavelength_bands_um == ((pytest.approx(0.405), pytest.approx(1.3)),)
     assert surrogate.source["transfer_order"]["order"] == 11
-    assert "405-780 and 800-1300 nm" in whitebox.load_lenses()["Pacific Optica Cousa"].description
+    assert "405-1300 nm" in entry.description
+    assert entry.gaps_nm == ()
     for visible_nm in (450, 510, 555, 650):  # Rob's wavelengths of #299
         surrogate.at(visible_nm / 1000.0)
     assert surrogate.at(0.5).transfer.order == 11
 
 
-def test_cousa_refuses_the_gap_between_its_bands_with_a_clear_message():
+def test_the_cousa_traces_every_wavelength_from_780_to_800_nm_in_one_band_or_the_other():
+    """#299: 780 to 800 nm was a gap between the visible and the infrared fit. The infrared band
+    now starts at the visible run's 0.78 um, so every wavelength is interpolated."""
+    surrogate = whitebox.surrogate("Pacific Optica Cousa")
     box = type("Box", (), {"black_box": "Pacific Optica Cousa", "name": "Cousa"})()
+    wavelengths_nm = [780.0, 785.0, 790.0, 795.0, 800.0]
 
-    check_black_box_wavelengths([box], [405.0, 555.0, 780.0, 800.0, 920.0, 1300.0])  # all known
+    check_black_box_wavelengths([box], wavelengths_nm)
+    assert list(surrogate.covers([0.78, 0.785, 0.79, 0.795, 0.8])) == [True] * 5
+    low, high = surrogate.fitted_bands
+    assert surrogate.band_holding(0.7799) is low
+    assert surrogate.band_holding(0.78) is low  # the shared wavelength: the lower band, one choice
+    assert surrogate.band_holding(0.7801) is high
+    rays = np.array([[0.0, 0.0, 0.0, 0.0], [5.0, -3.0, 0.02, 0.01], [-9.0, 4.0, 0.05, -0.03]])
+    for nm in wavelengths_nm:
+        out, path_mm = surrogate.at(nm / 1000.0).transfer(rays)
+        assert np.all(np.isfinite(out)) and np.all(np.isfinite(path_mm))
+    # No jump through 780 nm: the path and ray directions change from one nanometre to the next by
+    # an amount that itself changes slowly (a step at the join would be a second difference as
+    # large as the step; the two bands' own fits are 1e-6 waves apart at 0.78 um)
+    sweep_um = np.arange(0.770, 0.7901, 0.001)
+    traced = [surrogate.at(um).transfer(rays) for um in sweep_um]
+    for quantity in (np.stack([out for out, _ in traced]), np.stack([path for _, path in traced])):
+        first = np.diff(quantity, axis=0)
+        second = np.diff(quantity, 2, axis=0)
+        assert np.abs(second).max() < 0.02 * np.abs(first).max()
+    # The GDD (the second derivative of each band's own fit) has no step either: it changes by
+    # 12 fs^2 per nm of 6300 and its curvature is off by under 1 fs^2 at the join
+    gdd = surrogate.group_delay_dispersion_fs2(AXIS, sweep_um)
+    assert np.all(np.isfinite(gdd)) and np.all(np.diff(gdd) < -11.0)
+    assert np.abs(np.diff(gdd, 3)).max() < 1.0
+
+
+def test_a_surrogate_with_a_gap_between_its_bands_refuses_it_with_a_clear_message(monkeypatch):
+    """The generic path (the Cousa no longer has a gap): the synthetic file of the two bands that
+    leave 0.70 to 0.80 um."""
+    gapped = surrogate_from_dict(banded_content())
+    monkeypatch.setattr(whitebox, "surrogate", lambda part_number: gapped)
+    box = type("Box", (), {"black_box": "gapped", "name": "Gapped"})()
+
+    check_black_box_wavelengths([box], [450.0, 700.0, 800.0, 1000.0])  # all known
     with pytest.raises(ValueError) as refused:
-        check_black_box_wavelengths([box], [790.0])
+        check_black_box_wavelengths([box], [750.0])
     message = str(refused.value)
-    assert "known only from 405 to 780 nm and from 800 to 1300 nm" in message
-    assert "a beam is at 790 nm (in the gap between its bands)" in message
-    with pytest.raises(ValueError, match="a beam is at 400 nm$"):
-        check_black_box_wavelengths([box], [400.0])
+    assert "known only from 400 to 700 nm and from 800 to 1100 nm" in message
+    assert "a beam is at 750 nm (in the gap between its bands)" in message
+    with pytest.raises(ValueError, match="a beam is at 390 nm$"):
+        check_black_box_wavelengths([box], [390.0])
 
 
-def test_cousas_focal_length_is_smooth_in_each_band_and_continuous_across_the_gap():
+def test_bands_that_meet_are_read_as_one_range_and_hold_the_shared_wavelength_once():
+    content = banded_content()
+    content["interpolation"]["bands"][1]["um"][0] = LOW_BAND_UM[-1]  # meet at 0.70 um
+    content["wavelengths"] = [e for e in content["wavelengths"] if e["um"] != HIGH_BAND_UM[0]]
+    shared = copy.deepcopy(content["wavelengths"][len(LOW_BAND_UM) - 1])
+    assert shared["um"] == pytest.approx(0.70)
+
+    surrogate = surrogate_from_dict(content)
+
+    assert surrogate.range_text() == "from 400 to 1100 nm"
+    assert list(surrogate.covers([0.55, 0.7, 0.75, 1.1, 1.2])) == [True, True, True, True, False]
+    lower, upper = surrogate.fitted_bands
+    assert surrogate.band_holding(0.70) is lower and surrogate.band_holding(0.7001) is upper
+    # the GDD at the shared wavelength is the lower band's, not both
+    gdd = surrogate.group_delay_dispersion_fs2(AXIS, np.array([0.70]))
+    assert gdd[0] == pytest.approx(
+        0.70**3 / (2 * math.pi * SPEED_OF_LIGHT_UM_PER_FS**2) * 1e3 * 6 * 0.5 * 0.70**-4, rel=1e-6
+    )
+    content["interpolation"]["bands"][1]["um"][0] = 0.69  # overlapping by more than a point
+    with pytest.raises(ValueError, match="overlap"):
+        surrogate_from_dict(content)
+
+
+def test_cousas_focal_length_is_smooth_in_each_band_and_continuous_across_0_78_um():
     """The EFL falls through the visible to a minimum near 0.8 um and rises through the infrared
     (Zemax's, at the file's own wavelengths: 20.464 mm at 450 nm, 20.0041 at 800, 20.0097 at 920)."""
     surrogate = whitebox.surrogate("Pacific Optica Cousa")
@@ -180,11 +249,14 @@ def test_cousas_focal_length_is_smooth_in_each_band_and_continuous_across_the_ga
     assert focal([0.92])[0] == pytest.approx(20.0097, abs=1e-3)
     # Smooth, with no kink where a band's fit meets the file's own wavelengths (the EFL is
     # convex in wavelength throughout each band)
-    for um in (np.arange(0.405, 0.7801, 0.005), np.arange(0.8, 1.3001, 0.01)):
+    for um in (np.arange(0.405, 0.7801, 0.005), np.arange(0.78, 1.3001, 0.01)):
         values = focal(um)
         assert np.all(np.diff(values, 2) > 0)
-    # The visible band ends where the infrared begins (0.78 and 0.80 um, 20 nm apart)
-    assert abs(focal([0.78])[0] - focal([0.8])[0]) < 0.005
+    # Across the shared wavelength, a sweep in 1 nm steps is as smooth as either side
+    across = focal(np.arange(0.770, 0.7901, 0.001))
+    # the curvature (2e-6 mm per nm^2) moves smoothly: its change per nm, 1.5e-8 mm, is 4e-8 at
+    # the join, 2e-9 of the focal length
+    assert np.abs(np.diff(across, 3)).max() < 1e-7
     assert np.all(np.diff(focal([0.45, 0.51, 0.555, 0.65, 0.78])) < 0)
     assert np.all(np.diff(focal([0.8, 0.92, 1.1, 1.3])) > 0)
 
@@ -210,15 +282,30 @@ def test_cousa_forward_focuses_beams_of_450_510_555_and_650_nm_with_a_smooth_foc
     assert all(0.1 < each < 10.0 for each in spot_um)
 
 
-def test_the_lens_browser_does_not_offer_the_cousa_for_a_beam_in_its_gap():
-    """Review of 0.0.11: the catalogue's filter by the beams' wavelengths offered the Cousa for
-    a 790 nm beam (its range 405 to 1300 nm), which the bench then refused. It knows the gap."""
+def test_the_lens_browser_leaves_out_a_box_for_a_beam_in_the_gap_between_its_bands():
+    """Review of 0.0.11: the catalogue's filter by the beams' wavelengths offered a box for a
+    beam between its bands, which the bench then refused. The Cousa has no gap now, so the
+    entry is given one (``gaps_nm`` is set from the file's bands by ``whitebox``)."""
     from raycrafter.lenscatalog import vendors
     from raycrafter.lenscatalog.selection import LensFilter
 
-    entry = vendors.load_catalog()["Pacific Optica Cousa"]
-    assert entry.gaps_nm == ((780.0, 800.0),)
-    assert entry.suits_wavelengths([555.0, 920.0]) and entry.suits_wavelengths([780.0, 800.0])
-    assert not entry.suits_wavelengths([920.0, 790.0])
-    assert not LensFilter(wavelengths_nm=(790.0,)).matches(entry)
-    assert vendors.load_catalog()["Thorlabs LSM54-850"].gaps_nm == ()
+    catalog = vendors.load_catalog()
+    cousa = catalog["Pacific Optica Cousa"]
+    assert cousa.gaps_nm == ()
+    assert cousa.suits_wavelengths([555.0, 790.0, 920.0])
+    assert LensFilter(wavelengths_nm=(790.0,)).matches(cousa)
+    assert catalog["Thorlabs LSM54-850"].gaps_nm == ()
+
+    gapped = dataclasses.replace(cousa, gaps_nm=((780.0, 800.0),))
+    assert gapped.suits_wavelengths([555.0, 920.0]) and gapped.suits_wavelengths([780.0, 800.0])
+    assert not gapped.suits_wavelengths([920.0, 790.0])
+    assert not LensFilter(wavelengths_nm=(790.0,)).matches(gapped)
+
+
+def test_the_gaps_of_a_packaged_record_are_those_between_bands_that_do_not_meet():
+    record = {"surrogate": banded_content()}  # 0.40 to 0.70 and 0.80 to 1.10 um
+    assert whitebox._gaps_nm(record) == ((pytest.approx(700.0), pytest.approx(800.0)),)
+
+    record["surrogate"]["interpolation"]["bands"][1]["um"][0] = 0.70  # the bands meet
+    assert whitebox._gaps_nm(record) == ()
+    assert whitebox._gaps_nm({"surrogate": {}}) == ()  # one band

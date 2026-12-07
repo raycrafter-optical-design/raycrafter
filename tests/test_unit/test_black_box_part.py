@@ -93,19 +93,20 @@ def test_cousa_is_placed_on_a_bench_and_traces_a_beam_to_its_focus():
     assert np.abs(np.asarray(rays.y)).max() < 0.05
 
 
-def test_cousa_refuses_a_beam_outside_405_to_1300_nm_and_in_the_gap_from_780_to_800_nm():
+def test_cousa_refuses_a_beam_outside_405_to_1300_nm_and_accepts_every_one_between():
     part = "Pacific Optica Cousa"
     model = act508_model()
     model.state.fields[0].wavelength_nm = 555.0
     model.add_lens(part)  # the default beam is in the visible band (#299)
 
-    for outside_nm in (400.0, 790.0, 1350.0):
+    for outside_nm in (400.0, 1350.0):
         with pytest.raises(ValueError, match=f"a beam is at {outside_nm:g} nm"):
             model.set_field_value(0, "wavelength_nm", outside_nm)
-    with pytest.raises(ValueError, match="known only from 405 to 780 nm and from 800 to 1300 nm"):
-        model.set_field_value(0, "wavelength_nm", 790.0)
+    with pytest.raises(ValueError, match="known only from 405 to 1300 nm"):
+        model.set_field_value(0, "wavelength_nm", 1350.0)
     assert model.state.fields[0].wavelength_nm == 555.0  # put back
-    for inside_nm in (450.0, 510.0, 650.0, 780.0, 800.0, 920.0):
+    # Rob's wavelengths of #299, and the 780 to 800 nm that was once a gap between two bands
+    for inside_nm in (450.0, 510.0, 650.0, 780.0, 785.0, 790.0, 795.0, 800.0, 920.0):
         model.set_field_value(0, "wavelength_nm", inside_nm)
 
 
