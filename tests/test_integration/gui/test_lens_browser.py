@@ -217,7 +217,8 @@ def test_a_patent_objective_s_tooltip_says_what_its_patent_states(application):
     tooltip = browser.tree.selectedItems()[0].toolTip(0)
 
     assert "NA 0.94, working distance 2.05 mm" in tooltip
-    assert "Object side in water (n_d 1.333, V_d 55.79)" in tooltip and "Immersion tool" in tooltip
+    assert "Its front needs water (n_d 1.333, V_d 55.79)" in tooltip
+    assert "after it if" in tooltip and "Immersion tool" in tooltip
     assert DERIVED_APERTURES_NOTE in tooltip and "Source/licence: US 6,501,603 B2" in tooltip
     browser.close()
 

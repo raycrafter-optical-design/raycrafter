@@ -515,8 +515,9 @@ class DesignTools(
 
         ``warnings`` says which fields have rays outside the beam a black box was fitted to:
         those are not traced on, so they are missing from the spots, though the lens itself
-        may pass them. It also names any immersion objective whose object side holds another
-        medium than its design's (``immersion_warnings``).
+        may pass them. It also names any immersion objective whose front's gap (in front of
+        it, or after it if turned round) holds another medium than its design's
+        (``immersion_warnings``).
 
         The focal lengths and f-number are null for an afocal system, such as a beam expander,
         or one that is afocal but for a small error in its spacing.
@@ -591,8 +592,9 @@ class DesignTools(
         ``new_element_index``. A complete design (vendor "Other") put on a bench with no
         aperture stop becomes the stop, at its own iris, and the fields are set to fill it
         (``set_fields_fill_stop`` turns that off). An immersion objective (``get_lens`` gives
-        its ``immersion``) put first on the bench fills an empty source gap with its medium;
-        anywhere else, fill the gap on its object side yourself, or ``get_summary`` warns.
+        its ``immersion``) brings no medium: fill the gap on its front with it, the source gap
+        (``set_source_medium``) if it faces the source, the gap after it (``set_gap_medium``)
+        if turned round; ``get_summary`` warns until then.
         """
         entry = self._catalog_entry(part_number, vendor)
         self.model.add_lens(entry.part_number, entry.vendor)
@@ -603,9 +605,8 @@ class DesignTools(
 
         Lenses never overlap, so the lens goes into the nearest gap it fits in. ``vendor`` is
         needed only if two vendors use the part number. The result includes
-        ``new_element_index``. An immersion objective put first fills an empty source gap with
-        its medium, as with ``add_lens``; anywhere else ``get_summary`` warns until the gap on
-        its object side holds it.
+        ``new_element_index``. An immersion objective brings no medium: fill the gap on its
+        front, as for ``add_lens``; ``get_summary`` warns until then.
         """
         entry = self._catalog_entry(part_number, vendor)
         new_lens = self.model.make_lens(entry.part_number, vendor=entry.vendor)
@@ -1288,7 +1289,7 @@ class DesignTools(
 
         A design whose source states its object side (the patent objectives, #318) also has
         ``numerical_aperture``, ``working_distance_mm``, ``immersion`` (the medium for the gap
-        on its object side), ``apertures_derived`` and ``notes`` (only their first sentence
+        on its front), ``apertures_derived`` and ``notes`` (only their first sentence
         unless ``full_notes``); other lenses do not.
         """
         summary = {

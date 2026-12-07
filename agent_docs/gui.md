@@ -199,8 +199,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar:
   signs, |f|, diameter, vendor, the vendor's coatings). Emits `CatalogEntry` objects. A complete
   design's row shows its `short_name` and type; its part number is in the tooltip, with what
-  its source states (`stated_values_line`: NA, WD; `immersion_line`) and its `notes` (#318).
-  Placing an immersion objective that fills the SP gap shows a status message (`SideView`). A diameter
+  its source states (`stated_values_line`: NA, WD; `immersion_line`) and its `notes` (#318). A diameter
   group's rows are built when it is first opened (`_fill_group`; `shown_entries` is the list,
   `_lens_items` only the rows built). Make every group row before any lens row: with thousands of
   rows `setFirstColumnSpanned` costs ~10 ms a call. A slider's free end never limits the other's

@@ -106,8 +106,9 @@ class CatalogEntry:
         The working distance (mm, in the immersion medium) the source states; None if none.
     immersion : str
         What a design's object is meant to be in, e.g. "water (n_d 1.333, V_d 55.79)"; empty
-        for air. Not part of the lens on the bench: ``raycrafter.core.immersion`` puts it in the
-        gap on the design's object side, or warns.
+        for air. Not part of the lens on the bench: the gap on the design's front (in front of
+        it, or after it if turned round) must be filled with it; ``raycrafter.core.immersion``
+        warns until it is.
     apertures_derived : bool
         True if the surfaces' clear apertures were worked out by whoever modelled the design
         (from ray traces), not given by its source.

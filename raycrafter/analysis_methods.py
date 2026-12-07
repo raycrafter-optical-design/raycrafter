@@ -79,8 +79,8 @@ class DesignSummary:
     warnings : list of str
         For each field with rays outside the beam a black box (a Whitebox part) was fitted to,
         a sentence saying so: those rays are not traced on, so they are missing from the spot,
-        though the lens itself may pass them; and for each immersion objective whose object
-        side holds another medium than its design's, a sentence saying so (#318).
+        though the lens itself may pass them; and for each immersion objective whose front's
+        gap holds another medium than its design's, a sentence saying so (#318).
     evaluation_plane_z_mm : float or None
         z of the evaluation plane while it is separate from the image plane (``image_z_mm``),
         where the spot sizes and the chief ray are taken; None while it is the image plane.

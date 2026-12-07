@@ -30,7 +30,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `ElementInfo.is_black_box` / `get_design`'s `is_black_box` true (#278; the bench list says "black box" and, for a box with a vendor stop, "input stop Ø20 mm": `input_stop_diameter_mm`, #294; `reversed` and `facing`: which way round, #299); its refusals
   (beam wavelength, media beside it, Plossl) are the core's `ValueError`s. Rays outside its
   fit: `get_summary`'s and `DesignSummary`'s `warnings` (`c.black_box_notes.black_box_warnings`),
-  which also name an immersion objective whose object side lacks its medium (`c.immersion`).
+  which also name an immersion objective whose front's gap lacks its medium (`c.immersion`).
 - `ct.medium_tools`: `DesignTools` mixin: `set_gap_medium` (the gap behind an element; behind the
   last one the image gap), `set_source_medium`, `list_media` (#189). `get_design` gives each
   element's `medium_after`, `source.medium` and `image_medium` (`medium_properties`). Bench side:

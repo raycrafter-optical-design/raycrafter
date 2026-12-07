@@ -69,8 +69,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   wrong thickness or asphere term: after adding aspheres, trace their spots, on axis and off,
   with and without the asphere. `l.other` leaves out `WRONG_CONIC_PARTS`, found that way, and
   `NOT_YET_REVIEWED_PARTS`: 20 lens-designs.com designs that pass only since #216 (#319).
-- An immersion design's object medium (`SURF 0`) is not part of the lens on the bench:
-  `c.immersion` fills the SP gap with it when the design goes first, else warns (bench.md). A
+- An immersion design's object medium (`SURF 0`) is not part of the lens on the bench: the
+  user fills the gap on its front; `c.immersion` warns until then (bench.md). A
   design whose file has a medium there that its record does not state (`stated_immersion`)
   stops `make_catalogs.py`. Notes shown to users name no person and no private path.
 - Offer every lens that can be traced, but none likely to be odd (log 261201). Thorlabs'
@@ -179,3 +179,4 @@ D: immersion as bench.md 261207; tooltip in GUI terms ("Immersion tool", turned 
 "Source/licence:", no person or lens-vault path (fixed in lens-vault); the 20x is "0.94W", its
 patent's NA; `search_lenses` gives a note's first sentence; merged source values keep their order.
 W: the coordinator's decisions, under Rob's standing instruction, on the review of #320.
+N: immersion superseded by bench.md 261207 "An immersion objective fills nothing" (Rob's preference).
