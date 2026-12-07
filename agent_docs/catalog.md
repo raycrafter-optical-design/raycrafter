@@ -167,3 +167,7 @@ variants and other examples) are a second input of `l.other`, each with its own 
 and its stated NA/WD/immersion on `CatalogEntry`. The object's water stays off the bench part.
 W: Rob asked (#318) and confirmed publishing them (2026-12-07). Water as for the 20x user part
 of 2p_tissue_phantom, not a second way (a placed 20x collects the same light, 0.148287 of 4 pi).
+
+### 261207 Designs that pass only since #216 stay out until reviewed (#319)
+D: 20 lens-designs.com designs left out by name (`NOT_YET_REVIEWED_PARTS`); the coordinator agreed.
+W: unreviewed and mostly without short names; keeps the 74 shipped designs as they were.
