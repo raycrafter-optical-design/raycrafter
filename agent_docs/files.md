@@ -246,6 +246,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   #191); an aspheric or conic one, or one inside glass, is made flat with a note.
 - Project format 12 and user part format 2 added each surface's conic and coefficients
   (`add_missing_surface_keys` upgrades older ones).
+- User part format 12 keeps each element's role (`ROLE_KEYS`: `is_stop`, `is_back_aperture`,
+  written with `on_bench` False too, #308); older parts load with neither
+  (`user_parts._add_missing_roles`).
 - Formats 13 and 14 (user parts 3 and 4) added a surface's own aperture and stop (#146). The log's
   #146 entries number them 12 and 13, as on that branch: files from it open too, as every
   upgrade from 11, 12 and 13 adds all the missing keys.

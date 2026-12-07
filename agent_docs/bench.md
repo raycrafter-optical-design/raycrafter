@@ -51,7 +51,10 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`; where in
   the element it is (`stop_surface_number`, `stop_z_mm`, `stop_radius_mm`: a design's own
   stop, else the front). A design brings its stop (`take_up_own_stop`, called by
-  `c.placement` and `c.replacement` as lenses go on the bench). `OS.stop_fill_fraction` (#204,
+  `c.placement` and `c.replacement` as lenses go on the bench). A user part's saved marks (#308):
+  `placement._hand_on_roles` keeps `is_stop` / `is_back_aperture` only if the bench has none (first
+  of each); a kept own stop (`has_own_stop`) has the flds fill it, as `take_up_own_stop` would;
+  otherwise `fields_fill_stop` is untouched (`c.moving` re-inserts apertures this way). `OS.stop_fill_fraction` (#204,
   0.05 to 1, `set_stop_fill_fraction`): the flds' rays fill that part of the stop's radius;
   `FilledStop.filled_radius_mm` is what `ray_launch._Aim` aims at (and scales its tolerance and
   warm start by). `with_stop_filled` (overlays, vignetting, image simulation: "the whole stop lit")

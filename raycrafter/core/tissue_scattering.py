@@ -14,8 +14,10 @@ Conventions:
   interaction), not a weight decay, so the escaped photons can be counted as rays.
 - Top surface: analogue Fresnel (unpolarised, mean of s and p) against the medium above.
   Total internal reflection always applies: a photon past the critical angle goes back into the
-  tissue. ``TissuePhantom.fresnel = False`` drops only the partial Fresnel reflection (every
-  photon within the critical angle escapes). Mapping to Zemax NSC: ``fresnel=True`` is ray
+  tissue. Its index is the lowest of the flat layers above (``lowest_index_above``: flat layers
+  keep n sin(theta), so light beyond it is reflected in them and comes back).
+  ``TissuePhantom.fresnel = False`` drops only the partial Fresnel reflection (every photon
+  within the critical angle escapes). Mapping to Zemax NSC: ``fresnel=True`` is ray
   splitting ON with Use Polarization ON (reflected child rays are traced back into the tissue);
   ``fresnel=False`` is splitting OFF with Use Polarization OFF (full-weight transmission, TIR
   still applies). Splitting off with polarization on (transmitted weight T, reflection
@@ -394,6 +396,7 @@ def escaping_photons(
     photons: int,
     *,
     medium_above_index: float,
+    lowest_index_above: float | None = None,
     seed: int = 0,
     sampler: Literal["sobol", "random"] = "sobol",
     max_events: int = DEFAULT_MAX_EVENTS,
@@ -411,8 +414,13 @@ def escaping_photons(
         Number of photons to emit.
     medium_above_index : float
         Index directly above the tissue (coverslip glass, or the immersion if there is none),
-        for the reflection at the top surface (total internal reflection, and the partial Fresnel
-        reflection if ``phantom.fresnel``).
+        for the partial Fresnel reflection at the top surface (if ``phantom.fresnel``), and for
+        total internal reflection unless ``lowest_index_above`` is given.
+    lowest_index_above : float, optional
+        The lowest index of the flat layers above the tissue (a coverslip, then air, say). Flat
+        layers keep n sin(theta), so a photon beyond n sin(theta) = this index is totally
+        reflected in them and comes back into the tissue: it is reflected at the top surface
+        here. ``medium_above_index`` if left out.
     seed : int
         Seeds both the emission (Sobol scramble) and the transport streams.
     sampler : {"sobol", "random"}
@@ -440,6 +448,8 @@ def escaping_photons(
     absorption_probability = absorption_coefficient / total_coefficient if total_coefficient else 0
     g = phantom.anisotropy_g
     box_z = phantom.box_mm[2]
+    if lowest_index_above is None:
+        lowest_index_above = medium_above_index
 
     counts = np.zeros(photons, dtype=np.int64)
     escaped: dict[str, list[np.ndarray]] = {name: [] for name in ("x", "y", "L", "M", "N", "count")}
@@ -481,15 +491,15 @@ def escaping_photons(
             if top_rows.size:
                 top_x = x[top_rows] + reach[at_top] * L[top_rows]
                 top_y = y[top_rows] + reach[at_top] * M[top_rows]
-                if phantom.fresnel:
+                # Total internal reflection, in the layer of lowest index above
+                reflected = total_internal_reflection(
+                    N[top_rows], phantom.refractive_index, lowest_index_above
+                )
+                if phantom.fresnel:  # and the partial reflection at the face itself
                     reflectance = fresnel_reflectance(
                         N[top_rows], phantom.refractive_index, medium_above_index
                     )
-                    reflected = rng.random(top_rows.size) < reflectance
-                else:  # no partial reflection, but total internal reflection still applies
-                    reflected = total_internal_reflection(
-                        N[top_rows], phantom.refractive_index, medium_above_index
-                    )
+                    reflected |= rng.random(top_rows.size) < reflectance
                 leaving = top_rows[~reflected]
                 escaped["x"].append(top_x[~reflected])
                 escaped["y"].append(top_y[~reflected])
