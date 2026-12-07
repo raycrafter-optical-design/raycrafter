@@ -15,9 +15,12 @@ Conventions:
 - Top surface: analogue Fresnel (unpolarised, mean of s and p) against the medium above.
   Total internal reflection always applies: a photon past the critical angle goes back into the
   tissue. ``TissuePhantom.fresnel = False`` drops only the partial Fresnel reflection (every
-  photon within the critical angle escapes), as a Zemax run with ray splitting off and
-  polarisation unused (the reflected part is discarded there, not sent back in). The sides and
-  the bottom of the box lose photons (a matched, absorbing exit, as in the paper).
+  photon within the critical angle escapes). Mapping to Zemax NSC: ``fresnel=True`` is ray
+  splitting ON with Use Polarization ON (reflected child rays are traced back into the tissue);
+  ``fresnel=False`` is splitting OFF with Use Polarization OFF (full-weight transmission, TIR
+  still applies). Splitting off with polarization on (transmitted weight T, reflection
+  discarded) matches neither and is not used. The Z1 interface probe will confirm the mapping.
+  The sides and the bottom of the box lose photons (a matched, absorbing exit, as in the paper).
 - Random numbers: scrambled Sobol for the emission (position, direction), ``default_rng`` for
   the transport, both seeded from ``seed``, so equal seeds give identical output.
 

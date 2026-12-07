@@ -156,7 +156,7 @@ choose, as Zemax's plot, else -1 to 1) and
   Equal-weight photons: absorption is an event (`absorption_length_um`), so the escapers count as rays. Vectorised over
   photons with the active set compacted each event; `max_events` cap warns. Top surface: `fresnel_reflectance` (mean of s
   and p) as analogue MC, TIR always (`total_internal_reflection`); `TissuePhantom.fresnel` False drops only the partial
-  reflection (as Zemax with splitting off); sides and bottom lose photons
+  reflection (Zemax: `fresnel=True` = splitting ON + Use Polarization ON, `fresnel=False` = splitting OFF + polarization OFF; splitting off with polarization on is not used; the Z1 probe will confirm); sides and bottom lose photons
   (`box_mm` z = thickness gives a slab: `lost_bottom` is the transmittance). Sampling: `henyey_greenstein_cosine`
   (g = 0 limit), `scatter_direction` (MCML update, special case above `_NEAR_AXIS` = MCML's COSZERO), `free_path_mm`.
   Emission uses a scrambled Sobol (`Emitter` shape `box` / `disc`; `pencil` is the MCML test source, normal
