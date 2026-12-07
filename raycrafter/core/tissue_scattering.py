@@ -12,10 +12,12 @@ Conventions:
 - ``x``, ``y`` are in mm, measured from the box centre, which is also the emitter's centre.
 - Equal-weight photons. Absorption is an event (probability ``mu_a / (mu_a + mu_s)`` at each
   interaction), not a weight decay, so the escaped photons can be counted as rays.
-- Top surface: analogue Fresnel (unpolarised, mean of s and p, with total internal reflection)
-  against the medium above; ``TissuePhantom.fresnel = False`` transmits every photon that reaches
-  it, even past the critical angle, to match a Zemax run without ray splitting. The sides and the
-  bottom of the box lose photons (a matched, absorbing exit, as in the paper).
+- Top surface: analogue Fresnel (unpolarised, mean of s and p) against the medium above.
+  Total internal reflection always applies: a photon past the critical angle goes back into the
+  tissue. ``TissuePhantom.fresnel = False`` drops only the partial Fresnel reflection (every
+  photon within the critical angle escapes), as a Zemax run with ray splitting off and
+  polarisation unused (the reflected part is discarded there, not sent back in). The sides and
+  the bottom of the box lose photons (a matched, absorbing exit, as in the paper).
 - Random numbers: scrambled Sobol for the emission (position, direction), ``default_rng`` for
   the transport, both seeded from ``seed``, so equal seeds give identical output.
 
@@ -70,8 +72,8 @@ class TissuePhantom:
     wavelength_nm : float
         Wavelength the properties apply to (recorded, not used by the transport).
     fresnel : bool
-        Reflect photons at the top surface with the Fresnel probability (analogue); if False
-        every photon reaching the top escapes.
+        Reflect photons at the top surface with the Fresnel probability (analogue). If False
+        only total internal reflection reflects: every photon within the critical angle escapes.
     """
 
     name: str
@@ -127,6 +129,8 @@ class Emitter:
         Thickness of a box or disc, below ``depth_um``.
     depth_um : float
         Depth of the emitter's **top face** below the tissue surface (0 puts it on the surface).
+        A Zemax volume source is probably placed by its centre: for a 1 um thick emitter that
+        is 0.5 um deeper (negligible, but allow for it when setting up a comparison).
     """
 
     shape: Literal["box", "disc", "pencil"] = "box"
@@ -141,6 +145,10 @@ class Emitter:
             raise ValueError(f"unknown emitter shape {self.shape!r}")
         if self.depth_um < 0 or self.thickness_um < 0:
             raise ValueError("depth_um and thickness_um must not be negative")
+        if self.shape == "box" and not (self.size_x_um > 0 and self.size_y_um > 0):
+            raise ValueError("size_x_um and size_y_um must be positive")
+        if self.shape == "disc" and not self.radius_um > 0:
+            raise ValueError("radius_um must be positive")
 
     def lateral_half_extent_mm(self) -> tuple[float, float]:
         """Largest |x| and |y| the emitter reaches, in mm."""
@@ -212,13 +220,24 @@ class EscapedPhotons:
         return self.fates[fate] / self.emitted
 
     def standard_error(self, fate: str) -> float:
-        """Binomial standard error of ``fraction(fate)`` (independent photons)."""
+        """Binomial standard error of ``fraction(fate)``, as for independent photons.
+
+        With Sobol emission the true error is smaller, so this is roughly an upper bound; the
+        plan's uncertainty is the spread of replicate seeds.
+        """
         share = self.fraction(fate)
         return math.sqrt(share * (1.0 - share) / self.emitted)
 
 
-def fresnel_reflectance(cos_incident: np.ndarray, n_incident: float, n_transmitted: float):
-    """Unpolarised Fresnel reflectance (mean of s and p), 1 beyond the critical angle.
+def _sin_transmitted(cos_incident: np.ndarray, n_incident: float, n_transmitted: float):
+    """Sine of the refracted angle (>= 1 where there is none)."""
+    return n_incident / n_transmitted * np.sqrt(np.clip(1.0 - cos_incident**2, 0, 1))
+
+
+def total_internal_reflection(
+    cos_incident: np.ndarray, n_incident: float, n_transmitted: float
+) -> np.ndarray:
+    """True where the angle of incidence is at or beyond the critical angle (no refracted ray).
 
     Parameters
     ----------
@@ -227,8 +246,28 @@ def fresnel_reflectance(cos_incident: np.ndarray, n_incident: float, n_transmitt
     n_incident, n_transmitted : float
         Index on the side the light comes from and on the far side.
     """
+    return _sin_transmitted(np.asarray(cos_incident, dtype=float), n_incident, n_transmitted) >= 1.0
+
+
+def fresnel_reflectance(
+    cos_incident: np.ndarray, n_incident: float, n_transmitted: float
+) -> np.ndarray:
+    """Unpolarised Fresnel reflectance (mean of s and p), 1 beyond the critical angle.
+
+    Parameters
+    ----------
+    cos_incident : ndarray
+        Cosine of the angle of incidence, in [0, 1].
+    n_incident, n_transmitted : float
+        Index on the side the light comes from and on the far side.
+
+    Returns
+    -------
+    ndarray
+        Reflected share of the power, same shape as ``cos_incident``.
+    """
     cos_incident = np.asarray(cos_incident, dtype=float)
-    sin_transmitted = n_incident / n_transmitted * np.sqrt(np.clip(1.0 - cos_incident**2, 0, 1))
+    sin_transmitted = _sin_transmitted(cos_incident, n_incident, n_transmitted)
     total_internal = sin_transmitted >= 1.0
     cos_transmitted = np.sqrt(np.clip(1.0 - sin_transmitted**2, 0, 1))
     a = n_incident * cos_incident
@@ -299,15 +338,17 @@ def _check_emitter_fits(phantom: TissuePhantom, emitter: Emitter) -> None:
 
 def _emit(emitter: Emitter, photons: int, rng: np.random.Generator, sampler: str):
     """Start positions (x, y, depth in mm) and directions of the photons."""
+    if sampler not in ("sobol", "random"):
+        raise ValueError(f"sampler must be 'sobol' or 'random', not {sampler!r}")
     if emitter.shape == "pencil":
-        zeros = np.zeros(photons)
+        # Each field gets its own array: the transport updates them in place.
         return (
-            zeros,
-            zeros.copy(),
-            zeros + emitter.depth_um / UM_PER_MM,
-            zeros,
-            zeros.copy(),
-            (-np.ones(photons)),
+            np.zeros(photons),
+            np.zeros(photons),
+            np.full(photons, emitter.depth_um / UM_PER_MM),
+            np.zeros(photons),
+            np.zeros(photons),
+            -np.ones(photons),
         )
 
     # Five emission dimensions: two for position, one for depth, two for direction.
@@ -315,10 +356,8 @@ def _emit(emitter: Emitter, photons: int, rng: np.random.Generator, sampler: str
         generator = qmc.Sobol(d=5, scramble=True, seed=rng)
         power_of_two = max(1, math.ceil(math.log2(photons)))
         points = generator.random_base2(power_of_two)[:photons]
-    elif sampler == "random":
-        points = rng.random((photons, 5))
     else:
-        raise ValueError(f"sampler must be 'sobol' or 'random', not {sampler!r}")
+        points = rng.random((photons, 5))
 
     if emitter.shape == "box":
         x = (points[:, 0] - 0.5) * emitter.size_x_um / UM_PER_MM
@@ -369,7 +408,8 @@ def escaping_photons(
         Number of photons to emit.
     medium_above_index : float
         Index directly above the tissue (coverslip glass, or the immersion if there is none),
-        for the Fresnel reflection at the top surface. Not used when ``phantom.fresnel`` is False.
+        for the reflection at the top surface (total internal reflection, and the partial Fresnel
+        reflection if ``phantom.fresnel``).
     seed : int
         Seeds both the emission (Sobol scramble) and the transport streams.
     sampler : {"sobol", "random"}
@@ -443,8 +483,10 @@ def escaping_photons(
                         N[top_rows], phantom.refractive_index, medium_above_index
                     )
                     reflected = rng.random(top_rows.size) < reflectance
-                else:
-                    reflected = np.zeros(top_rows.size, dtype=bool)
+                else:  # no partial reflection, but total internal reflection still applies
+                    reflected = total_internal_reflection(
+                        N[top_rows], phantom.refractive_index, medium_above_index
+                    )
                 leaving = top_rows[~reflected]
                 escaped["x"].append(top_x[~reflected])
                 escaped["y"].append(top_y[~reflected])

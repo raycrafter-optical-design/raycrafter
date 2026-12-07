@@ -13,11 +13,13 @@ from raycrafter.core.tissue_scattering import (
     ZINTER_2011_LS100,
     Emitter,
     TissuePhantom,
+    _emit,
     escaping_photons,
     free_path_mm,
     fresnel_reflectance,
     henyey_greenstein_cosine,
     scatter_direction,
+    total_internal_reflection,
 )
 
 SIGMAS = 3.0
@@ -81,7 +83,7 @@ def test_unscattered_photons_follow_the_ballistic_angle_law():
         phantom,
         Emitter("box", depth_um=depth_um, thickness_um=0.0),
         photons,
-        medium_above_index=1.0,
+        medium_above_index=1.52,  # no TIR: every upward photon can leave
         seed=4,
         sampler="random",
     )
@@ -270,5 +272,84 @@ def test_presets_and_validation():
         escaping_photons(ZINTER_2011_LS50, Emitter(depth_um=20_000.0), 10, medium_above_index=1.52)
     with pytest.raises(ValueError, match="wider"):
         escaping_photons(ZINTER_2011_LS50, Emitter(size_x_um=20_000.0), 10, medium_above_index=1.52)
+    with pytest.raises(ValueError, match="positive"):
+        Emitter("box", size_x_um=0.0)
+    with pytest.raises(ValueError, match="sampler"):
+        escaping_photons(
+            ZINTER_2011_LS50, Emitter("pencil"), 10, medium_above_index=1.52, sampler="halton"
+        )
     with pytest.raises(ValueError, match="sampler"):
         escaping_photons(ZINTER_2011_LS50, Emitter(), 10, medium_above_index=1.52, sampler="halton")
+
+
+def test_pencil_arrays_do_not_share_memory():
+    """The transport updates the start arrays in place, so each must be its own array."""
+    arrays = _emit(Emitter("pencil"), 10, np.random.default_rng(0), "sobol")
+    for i, first in enumerate(arrays):
+        for second in arrays[i + 1 :]:
+            assert not np.shares_memory(first, second)
+
+
+def assert_x_y_symmetric(result, relative=0.05):
+    """Escape positions and directions are symmetric under x <-> y and mean zero."""
+    assert result.escaped_top > 5000
+    for first, second in ((result.x_mm, result.y_mm), (result.L, result.M)):
+        rms_x, rms_y = np.sqrt(np.mean(first**2)), np.sqrt(np.mean(second**2))
+        assert abs(rms_x / rms_y - 1) < relative
+        for values in (first, second):
+            assert abs(values.mean()) < 4 * values.std() / math.sqrt(values.size)
+
+
+def test_pencil_escape_positions_are_symmetric_in_x_and_y():
+    """MCML slab: the scattered light spreads the same way along x and y (it did not, once)."""
+    slab = TissuePhantom(
+        "slab", 1e4 / 90, 0.75, 1.0, absorption_length_um=1e3, box_mm=(20.0, 20.0, 0.2)
+    )
+    result = escaping_photons(slab, Emitter("pencil"), 100_000, medium_above_index=1.0, seed=13)
+    assert_x_y_symmetric(result)
+    assert np.sqrt(np.mean(result.x_mm**2)) > 0.01  # it did spread
+
+
+def test_box_emitter_escape_positions_are_symmetric_in_x_and_y():
+    """A square box emitter in the Zinter phantom gives x <-> y symmetric escapes."""
+    result = escaping_photons(
+        ZINTER_2011_LS50, Emitter("box", depth_um=300.0), 40_000, medium_above_index=1.52, seed=14
+    )
+    assert_x_y_symmetric(result)
+
+
+@pytest.mark.parametrize("fresnel", [False, True])
+def test_total_internal_reflection_with_air_above(fresnel):
+    """Non-scattering tissue under air: only photons inside the critical angle escape.
+
+    With fresnel off the escaped share is (1 - cos theta_c) / 2; with it on, the hemisphere
+    average of 1 - R over the cone. Photons beyond the critical angle reflect and leave by the
+    bottom: none is reported as escaped.
+    """
+    index = 1.335
+    phantom = TissuePhantom("plain", math.inf, 0.0, index, box_mm=WIDE_BOX_MM, fresnel=fresnel)
+    photons = 200_000
+    result = escaping_photons(
+        phantom, Emitter("box", depth_um=300.0), photons, medium_above_index=1.0, seed=15
+    )
+    cos_critical = math.sqrt(1 - (1 / index) ** 2)
+    assert np.all(result.N > cos_critical)
+    if fresnel:
+        expected = integrate.quad(
+            lambda mu: (1 - float(fresnel_reflectance(mu, index, 1.0))) / 2, cos_critical, 1.0
+        )[0]
+    else:
+        expected = (1 - cos_critical) / 2
+    sigma = math.sqrt(expected * (1 - expected) / photons)
+    assert abs(result.fraction("escaped_top") - expected) < SIGMAS * sigma
+    assert result.reflected_back > 0
+    # The rest (no absorption, no scattering) go down: out of the bottom, or a side if grazing.
+    assert result.lost_bottom + result.lost_side + result.escaped_top == photons
+
+
+def test_total_internal_reflection_helper():
+    """True at and beyond the critical angle, False inside it; never when going to higher index."""
+    critical = math.sqrt(1 - (1.0 / 1.335) ** 2)
+    assert total_internal_reflection(critical - 1e-6, 1.335, 1.0)
+    assert not total_internal_reflection(critical + 1e-6, 1.335, 1.0)
+    assert not total_internal_reflection(0.01, 1.0, 1.5)
