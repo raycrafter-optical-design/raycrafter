@@ -6,11 +6,11 @@
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.tolerancing` `c.tolerance_analyses`
-`c.tolerance_advice` `c.tissue_scattering` `c.ray_export` `c.scattered_collection`.
+`c.tolerance_advice` `c.tissue_scattering` `c.ray_export` `c.scattered_collection` `c.scattered_rays_at`.
 Tests: unit `test_collection` `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
-`test_availability` `test_tissue_scattering` `test_ray_export` `test_scattered_collection` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
+`test_availability` `test_tissue_scattering` `test_ray_export` `test_scattered_collection` `test_scattered_rays_at` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
 `test_wavefront_map` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_tolerancing` (+ `tests/scan_lenses.py`, #252's scan lenses D and original) `test_tolerance_analyses`, integration `test_tolerance_run` (Monte Carlo, report); gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -184,6 +184,17 @@ choose, as Zemax's plot, else -1 to 1) and
   (`_numbered`); `lost_at` -> cumulative `PlaceArrival`s (OFA, OBA, "<name> (element i)" behind, `IMAGE_PLANE`,
   `DETECTOR`), of emitted and of OBA, SE from replicates. Geometric only (no glass/coating/Fresnel in Stage B). Traced
   at `phantom.wavelength_nm`.
+- `c.scattered_rays_at` (WP3, 2p_tissue_phantom #19; core only, the tool and Bench wrapper wait for the WP2 state, #41):
+  `scattered_rays_at(state, phantom, emitter, depth_um, *, z_mm | element, aperture_diameters_mm, photons, replicates,
+  seed, oba_radius_mm_override, bins)` -> `RaysAtPlane` (Fig. 5b). Takes the rays at the OBA that
+  `c.scattered_collection.phantom_objective_rays` keeps (same `_kept`: a sweep of planes or apertures at one depth costs
+  no new Monte Carlo), carries them straight (nothing between the OBA and the plane is traced; a note names it) to a
+  plane (a bench z, or the front of an element by index or name; in front of the OBA -> `ValueError`). Gives per
+  diameter `ApertureFraction` (share of the rays at the OBA inside the centred circle, SE across replicates, and the
+  paper's `theta_f_deg` from `aperture_theta_f_deg`: tan = (D/2 - r_OBA)/distance, 2.89 and 10.14 deg for Ø23 and Ø38 at
+  58.45 mm with r_OBA 8.55 mm), and `Histogram`s of the angle to the axis and of the radius at the plane (shares of the
+  rays at the OBA). r_OBA = `oba_radius_mm` (clear radius of the objective's last surface; an open back aperture has
+  none -> theta_f NaN and a note, give the override). Pure helpers `plane_positions`, `plane_statistics` take any rays.
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87). A black
   box adds `Surrogate.group_delay_dispersion_fs2` (`c.black_box`; `DispersionResult.black_boxes`,
