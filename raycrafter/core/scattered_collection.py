@@ -49,7 +49,8 @@ and of the light leaving the objective:
 - the **objective front aperture** (OFA): still going after the first surface of the
   objective's first element that is not a window (inside its clear aperture);
 - the **objective back aperture** (OBA): still going after the objective's last surface
-  (``collection.objective_last_surface``; the light ``collection`` calls *collected*);
+  (``collection.objective_last_surface``; the light ``collection`` calls *collected*), placed at
+  that element's ``back_z``;
 - each element behind the objective, as "<name> (element <index>)": still going after its
   last surface;
 - the image plane, inside its clear opening; the detector, if there is one.
@@ -642,7 +643,7 @@ def _replicate_counts(
     last = objective_element_index(state)
     counts = [
         (OFA, elements[objective_front_element(state)].z, traced.at_front),
-        (OBA, elements[last].z, traced.at_back),
+        (OBA, elements[last].back_z, traced.at_back),
     ]
     going = traced.at_back
     for index in range(last + 1, len(elements)):

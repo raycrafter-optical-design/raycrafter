@@ -186,15 +186,18 @@ choose, as Zemax's plot, else -1 to 1) and
   at `phantom.wavelength_nm`.
 - `c.scattered_rays_at` (WP3, 2p_tissue_phantom #19; core only, the tool and Bench wrapper wait for the WP2 state, #41):
   `scattered_rays_at(state, phantom, emitter, depth_um, *, z_mm | element, aperture_diameters_mm, photons, replicates,
-  seed, oba_radius_mm_override, bins)` -> `RaysAtPlane` (Fig. 5b). Takes the rays at the OBA that
+  seed, oba_radius_mm_override, angle_edges_deg, radius_edges_mm)` -> `RaysAtPlane` (Fig. 5b). Takes the rays at the OBA that
   `c.scattered_collection.phantom_objective_rays` keeps (same `_kept`: a sweep of planes or apertures at one depth costs
   no new Monte Carlo), carries them straight (nothing between the OBA and the plane is traced; a note names it) to a
   plane (a bench z, or the front of an element by index or name; in front of the OBA -> `ValueError`). Gives per
   diameter `ApertureFraction` (share of the rays at the OBA inside the centred circle, SE across replicates, and the
   paper's `theta_f_deg` from `aperture_theta_f_deg`: tan = (D/2 - r_OBA)/distance, 2.89 and 10.14 deg for Ø23 and Ø38 at
   58.45 mm with r_OBA 8.55 mm), and `Histogram`s of the angle to the axis and of the radius at the plane (shares of the
-  rays at the OBA). r_OBA = `oba_radius_mm` (clear radius of the objective's last surface; an open back aperture has
-  none -> theta_f NaN and a note, give the override). Pure helpers `plane_positions`, `plane_statistics` take any rays.
+  rays at the OBA), on fixed bins (angle 0-90 deg in 1 deg steps; radius 0 to the larger of the largest aperture's and the
+  OBA's radius; `angle_edges_deg` / `radius_edges_mm` override) so depths overlay; a replicate with no rays -> NaN and a
+  note. r_OBA = `oba_radius_mm` (clear radius of the objective's last surface: an aperture's own; a lens's is not its
+  pupil's, noted, give the override; an open back aperture has none -> theta_f NaN and a note). The OBA is at the
+  objective's `back_z` here and in `c.scattered_collection` (`PlaceArrival`). `element=` plane = the element's `z`. Pure helpers `plane_positions`, `plane_statistics` take any rays.
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87). A black
   box adds `Surrogate.group_delay_dispersion_fs2` (`c.black_box`; `DispersionResult.black_boxes`,

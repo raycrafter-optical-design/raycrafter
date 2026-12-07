@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from raycrafter.core import scattered_collection, scattered_rays_at
+from raycrafter.core.scattered_collection import compute_scattered_collection
 from raycrafter.core.scattered_rays_at import (
     aperture_theta_f_deg,
     plane_positions,
@@ -36,7 +37,7 @@ def share_in_cone(half_angle_rad: float) -> float:
 
 def test_theta_f_reproduces_the_papers_angles():
     """Fig. 5b's axis: D = 23 and 38 mm at 58.45 mm from an OBA of radius 8.55 mm."""
-    angles = aperture_theta_f_deg([23.0, 38.0], oba_radius_mm=8.55, distance_mm=58.45)
+    angles = aperture_theta_f_deg([23.0, 38.0], back_aperture_radius_mm=8.55, distance_mm=58.45)
     assert angles == pytest.approx([2.89, 10.14], abs=0.005)
     # tan theta_f = (D/2 - r) / distance; a circle inside the OBA's has a negative angle
     assert aperture_theta_f_deg([17.1], 8.55, 58.45) == pytest.approx([0.0])
@@ -79,8 +80,9 @@ def test_a_cone_gives_its_analytic_radial_cumulative():
     assert apertures[-1].fraction_of_oba == 1.0
     # the histograms hold all the rays, and reach the cone's angle and radius
     assert angles.fraction_of_oba.sum() == pytest.approx(1.0)
-    assert angles.edges[-1] == pytest.approx(12.0, abs=0.01)
-    assert radii.edges[-1] == pytest.approx(distance * math.tan(half_angle), abs=0.01)
+    assert angles.edges[-1] == 90.0 and angles.fraction_of_oba[12:].sum() == 0.0  # 1 degree bins
+    assert radii.fraction_of_oba.sum() == pytest.approx(1.0)  # 0 to 30, the largest aperture's
+    assert radii.centres[radii.fraction_of_oba > 0][-1] < distance * math.tan(half_angle)
 
 
 def test_a_collimated_beam_from_the_relay_gives_the_fraction_for_each_diameter():
@@ -114,8 +116,9 @@ def test_a_collimated_beam_from_the_relay_gives_the_fraction_for_each_diameter()
     assert result.apertures[-1].theta_f_deg == pytest.approx(expected_angle)
     # collimated: every ray along the axis, and none farther from it than the back aperture
     assert result.angle_histogram.fraction_of_oba.sum() == pytest.approx(1.0)
-    assert result.radius_histogram.edges[-1] <= BACK_APERTURE_RADIUS_MM + 1e-6
-    assert result.angle_histogram.edges[-1] < 1e-3
+    inside_oba = result.radius_histogram.centres < BACK_APERTURE_RADIUS_MM
+    assert result.radius_histogram.fraction_of_oba[inside_oba].sum() == pytest.approx(1.0)
+    assert result.angle_histogram.fraction_of_oba[0] == pytest.approx(1.0)  # the 0 to 1 degree bin
     assert result.rays_at_oba == pytest.approx(
         0.5 * (1 - math.cos(theta_max)) * result.photons, rel=0.01
     )
@@ -230,3 +233,141 @@ def test_a_design_with_no_phantom_answer_says_why():
     state.elements.clear()
     result = rays_at(state, IN_AIR, POINT, 0.0, z_mm=100.0, aperture_diameters_mm=[5.0])
     assert result.unavailable_reason and not result.apertures
+
+
+def test_a_defocused_point_tests_the_distance_to_the_plane():
+    """A point 5 mm behind the front focal plane is imaged at z = 600 by the ideal objective
+    (55 mm object distance, f = 50): a ray at height h on the objective is at h (600 - z) / 550
+    at z. So a circle of radius R on the plane z = 158.45 takes the rays of cone angle up to
+    atan(h / 55) with h = 550 R / (600 - z), out of those up to the Ø20 back aperture's
+    (h = 11). A wrong distance, or a z offset between frames, changes this."""
+    plane_mm, image_mm, theta_max = OBA_Z_MM + 58.45, 600.0, math.atan(11.0 / 55.0)
+    diameters = [2.0, 5.0, 8.0, 11.0]
+    result = rays_at(
+        relay(),
+        IN_AIR,
+        POINT,
+        5000.0,
+        z_mm=plane_mm,
+        aperture_diameters_mm=diameters,
+        photons=400_000,
+    )
+    for aperture in result.apertures:
+        height = 550.0 * 0.5 * aperture.diameter_mm / (image_mm - plane_mm)
+        expected = (1.0 - math.cos(math.atan(height / 55.0))) / (1.0 - math.cos(theta_max))
+        assert abs(aperture.fraction_of_oba - expected) < 4 * aperture.standard_error + 1e-3
+    assert 0.005 < result.apertures[0].fraction_of_oba < result.apertures[-1].fraction_of_oba < 1.0
+
+
+def test_a_circle_here_gives_the_fraction_an_aperture_there_does():
+    """The same photons met by a real Ø8 or Ø14 aperture at z = 140 (``compute_scattered_
+    collection``) and by a circle of that diameter on that plane here: equal shares of the
+    light leaving the objective."""
+    emitter, phantom = Emitter("box", depth_um=300.0), ZINTER_2011_LS100
+    plane = rays_at(
+        relay(),
+        phantom,
+        emitter,
+        300.0,
+        z_mm=140.0,
+        aperture_diameters_mm=[8.0, 14.0],
+        photons=40_000,
+    )
+    for aperture in plane.apertures:
+        diameter = int(aperture.diameter_mm)
+        state = relay(PlacedAperture(z=140.0, diameter_mm=aperture.diameter_mm))
+        collected = compute_scattered_collection(state, phantom, emitter, photons=40_000)
+        there = collected.depths[0].place(f"Aperture Ø{diameter} mm (element 2)")
+        assert aperture.fraction_of_oba == pytest.approx(there.fraction_of_oba, abs=1e-12)
+        assert aperture.standard_error == pytest.approx(there.standard_error_of_oba, abs=1e-12)
+        assert 0.05 < aperture.fraction_of_oba < 0.95
+
+
+def test_the_histograms_have_the_same_bins_whatever_the_depth_and_can_be_given():
+    common = dict(z_mm=OBA_Z_MM + 40.0, aperture_diameters_mm=[10.0, 30.0], photons=20_000)
+    shallow = rays_at(relay(), ZINTER_2011_LS100, Emitter("box"), 100.0, **common)
+    deep = rays_at(relay(), ZINTER_2011_LS100, Emitter("box"), 400.0, **common)
+    for name in ("angle_histogram", "radius_histogram"):
+        assert np.array_equal(getattr(shallow, name).edges, getattr(deep, name).edges)
+    assert shallow.radius_histogram.edges[-1] == 15.0  # the largest aperture's radius
+    assert shallow.angle_histogram.edges[-1] == 90.0
+    given = rays_at(
+        relay(),
+        ZINTER_2011_LS100,
+        Emitter("box"),
+        100.0,
+        angle_edges_deg=[0.0, 1.0, 5.0, 90.0],
+        radius_edges_mm=[0.0, 5.0, 10.0],
+        **common,
+    )
+    assert list(given.angle_histogram.edges) == [0.0, 1.0, 5.0, 90.0]
+    assert given.radius_histogram.fraction_of_oba.shape == (2,)
+
+
+def test_a_ray_going_backwards_reaches_no_plane_and_is_in_no_histogram():
+    rays = {name: np.array([0.0, 0.0]) for name in "xyzLM"}
+    rays["N"] = np.array([1.0, -1.0])
+    radius, angle = plane_positions(rays, 10.0)
+    assert np.isnan(radius[1]) and np.isnan(angle[1]) and radius[0] == 0.0 and angle[0] == 0.0
+    apertures, angles, radii = plane_statistics([radius], [angle], [4.0])
+    assert apertures[0].fraction_of_oba == 0.5  # outside every circle, but in the total
+    assert angles.fraction_of_oba.sum() == radii.fraction_of_oba.sum() == 0.5
+
+
+def test_a_replicate_with_no_rays_makes_the_results_nan_and_a_note_says_which():
+    both = [np.array([0.0, 1.0]), np.array([])]
+    apertures, angles, radii = plane_statistics(both, both, [4.0])
+    assert math.isnan(apertures[0].fraction_of_oba)
+    assert np.isnan(angles.fraction_of_oba).all() and np.isnan(radii.fraction_of_oba).all()
+    result = rays_at(
+        relay(),
+        IN_AIR,
+        POINT,
+        0.0,
+        z_mm=OBA_Z_MM + 5.0,
+        aperture_diameters_mm=[4.0],
+        photons=4,
+        replicates=4,
+    )
+    assert result.rays_at_oba < 4  # the cone takes in about 2% of the light
+    assert any("No ray leaves the objective in replicate" in note for note in result.notes)
+    assert math.isnan(result.apertures[0].fraction_of_oba)
+
+
+@pytest.mark.parametrize(
+    "kwargs, message",
+    [
+        ({"aperture_diameters_mm": [-5.0]}, "positive numbers"),
+        ({"aperture_diameters_mm": [math.nan]}, "positive numbers"),
+        ({"aperture_diameters_mm": [0.0]}, "positive numbers"),
+        ({"photons": 0}, "at least 1"),
+        ({"replicates": 0}, "at least 1"),
+        ({"angle_edges_deg": [0.0]}, "angle_edges_deg must be"),
+        ({"radius_edges_mm": [0.0, 5.0, 5.0]}, "radius_edges_mm must be"),
+    ],
+)
+def test_nonsense_inputs_are_refused_with_a_reason(kwargs, message):
+    arguments = dict(z_mm=120.0, aperture_diameters_mm=[5.0], photons=4096) | kwargs
+    with pytest.raises(ValueError, match=message):
+        rays_at(relay(), IN_AIR, POINT, 0.0, **arguments)
+
+
+def test_a_lens_as_the_oba_notes_that_its_clear_radius_is_not_its_pupil():
+    state = relay()
+    state.elements[1] = state.elements[2]  # the tube lens, a lens, as the back aperture
+    state.elements[1].is_back_aperture = True
+    result = rays_at(
+        state, IN_AIR, POINT, 0.0, z_mm=210.0, aperture_diameters_mm=[5.0], photons=4096
+    )
+    assert any("not its pupil's radius" in note for note in result.notes)
+    given = rays_at(
+        state,
+        IN_AIR,
+        POINT,
+        0.0,
+        z_mm=210.0,
+        aperture_diameters_mm=[5.0],
+        photons=4096,
+        oba_radius_mm_override=8.55,
+    )
+    assert not any("not its pupil's radius" in note for note in given.notes)

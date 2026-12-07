@@ -401,3 +401,14 @@ def test_the_cousa_cannot_say_where_the_photons_are_beyond_its_fitted_field():
     assert np.mean(radius[outside] > 2.0) > 0.8  # beyond about 20 mm * tan 7 degrees
     assert not np.any(outside & collected)
     assert np.mean(radius[collected] < 2.7) > 0.99  # almost nothing is passed from beyond it
+
+
+def test_the_oba_place_is_at_the_back_of_the_objective():
+    """Review of #315: with a box or thick lens as the objective, the OBA is after its last
+    surface, as the rays are, not at its front."""
+    state = cousa_behind_a_coverslip()
+    box = state.elements[1]
+    assert box.back_z > box.z
+    phantom = replace(NON_SCATTERING, refractive_index=1.3345, wavelength_nm=555.0)
+    result = compute_scattered_collection(state, phantom, POINT, photons=4_000)
+    assert result.depths[0].place(OBA).z_mm == box.back_z
