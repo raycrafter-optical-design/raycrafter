@@ -37,3 +37,21 @@ def test_an_empty_bench_has_no_readout(application):
     window.update_slow_plots()
     assert not window.collection_readout.isVisible()
     window.close()
+
+
+def test_the_window_still_fits_a_small_laptop_with_both_readouts_shown(application):
+    """Review of 0.0.11: the new readout sits beside the glass one in the status bar; with both
+    shown, and a long status line, the window can still be made 1150 px wide."""
+    from raycrafter.gui.main_window import MainWindow
+    from tests.test_integration.gui.test_window import NARROW_SCREEN_PX
+
+    window = MainWindow(act508_model())
+    window.show()
+    window.model.set_finite_object(True)
+    window.model.set_detector(diameter_mm=0.5)
+    window.update_slow_plots()
+    assert window.collection_readout.isVisible() and window.glass_readout.isVisible()
+    window.agent_activity.show()
+    window.status_label.setText("a very long warning " * 100)
+    assert window.minimumSizeHint().width() <= NARROW_SCREEN_PX
+    window.close()

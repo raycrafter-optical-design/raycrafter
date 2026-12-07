@@ -383,8 +383,8 @@ def acceptance_cap_deg(objective: OpticalState, optic: Optic, wavelength_um: flo
 def _sampled_objective(
     objective: OpticalState, wavelength_um: float, cap_deg: float, replicates: int
 ) -> list[_ObjectiveRays]:
-    """Every replicate's rays leaving the objective, each sampling turned at random (from
-    SEED), for a cap of ``cap_deg``."""
+    """Every replicate's rays leaving the objective, each sampling turned and shifted at random
+    (from SEED), for a cap of ``cap_deg``."""
     optic = build_optic(objective)
     generator = np.random.default_rng(SEED)
     radius_mm = object_radius_mm(objective)
@@ -619,7 +619,7 @@ def compute_collection(
     catalog : LensCatalog, optional
         Where the lenses' coatings are looked up; the packaged catalogue if left out.
     replicates : int
-        How many independently turned samplings to trace (each OBJECT_POINTS x DIRECTIONS
+        How many independent samplings to trace (each OBJECT_POINTS x DIRECTIONS
         rays); with one there is no uncertainty (``standard_error`` NaN).
     """
     reason = unavailable_reason(state)

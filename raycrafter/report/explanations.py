@@ -202,8 +202,8 @@ EXPLANATIONS = {
             "where they are unknown (a black box without measured data) they are left out and "
             "the page says so.",
             "With several wavelengths the share is their mean. The rays are spread evenly and "
-            "traced four times, turned at random, to give the sampling uncertainty. Scattering "
-            "is not included.",
+            "traced four times, each sampling moved at random, to give the sampling "
+            "uncertainty. Scattering is not included.",
         ],
     ),
     "dispersion": (
