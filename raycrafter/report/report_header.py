@@ -36,6 +36,9 @@ LIGHT_THROUGH = (
     0.9,
 )  # the share of the light launched that reaches the image, at the worst angle
 TRANSMISSION = (0.9, 0.7)  # through the lenses along the central ray (glass and coatings)
+# The transmission indicator's and tile's name: it is the loss in the glass and at the surfaces
+# along one ray, not the light that gets through rims and apertures (#301, "Light delivered").
+TRANSMISSION_NAME = "Glass and coatings"
 STREHL = (DIFFRACTION_LIMIT_STREHL, 0.5)  # 0.8 is the usual "diffraction-limited" (Marechal)
 
 WITHIN, NEAR, BEYOND, UNASSESSED = "within", "near", "beyond", "unassessed"
@@ -329,21 +332,24 @@ def stop_indicator(facts: HeaderFacts) -> Indicator:
 
 
 def transmission_indicator(transmission) -> Indicator:
-    """The share of the light the glass and coatings pass along the central ray."""
+    """The share of the light the glass and coatings pass along the central ray (not what rims
+    and apertures stop: that is the light delivered, ``collection_report``)."""
     total = float(transmission.total)
     if transmission.unavailable_reason or math.isnan(total):
         return Indicator(
-            "Transmission",
+            TRANSMISSION_NAME,
             UNASSESSED,
-            "Transmission not assessed" + reason_text(transmission.unavailable_reason),
+            "Glass and coating transmission not assessed"
+            + reason_text(transmission.unavailable_reason),
             "transmission",
         )
     within, near = TRANSMISSION
     return Indicator(
-        "Transmission",
+        TRANSMISSION_NAME,
         grade(total, TRANSMISSION, True),
-        f"{total:.1%} gets through the lenses at {transmission.wavelength_nm:g} nm (glass and "
-        f"coatings, along the central ray); within at {within:.0%} or more, near at {near:.0%} or more.",
+        f"{total:.1%} of the light along the central ray gets past the reflections and "
+        f"absorption of the lenses at {transmission.wavelength_nm:g} nm (rims and apertures "
+        f"not counted); within at {within:.0%} or more, near at {near:.0%} or more.",
         "transmission",
     )
 
@@ -373,7 +379,7 @@ def indicators(facts: HeaderFacts) -> list[Indicator]:
             ideal("Wavefront", "Strehl ratio", "wavefront_vs_field"),
             vignetting_indicator(facts.vignetting, facts.field_angle_deg),
             stop_indicator(facts),
-            ideal("Transmission", "Transmission", "transmission"),
+            ideal(TRANSMISSION_NAME, "Glass and coating transmission", "transmission"),
         ]
     image_spot = facts.spot if facts.image_spot is None else facts.image_spot
     judged, judged_name = judged_spot(facts)
@@ -441,9 +447,12 @@ def key_numbers(
     ideal_only: bool = False,
     field_name: str = "",
     field_angle_deg: float = math.inf,
+    delivered: tuple[str, str] | None = None,
 ) -> list[str]:
     """The large numbers at the top: focal length, f-number, field of view, RMS radius (with its
-    ratio to the Airy radius), worst Strehl ratio and transmission, those the design has.
+    ratio to the Airy radius), worst Strehl ratio, the light delivered (``delivered``: its
+    value and note, ``collection_report.collection_tile``, None for none) and the glass and
+    coating transmission, those the design has.
 
     ``summary`` (first-order data) and ``f_number`` are None where the design has no focal
     length or f-number worth quoting (an afocal system); ``footprint`` is None for a design
@@ -481,6 +490,8 @@ def key_numbers(
         tiles.append(
             kpi_html("Worst Strehl ratio", f"{worst[0]:.2f}", f"{where}at {angle_text(worst[1])}")
         )
+    if delivered is not None:
+        tiles.append(kpi_html("Light delivered", html.escape(delivered[0]), delivered[1]))
     if (
         not ideal_only
         and not transmission.unavailable_reason
@@ -488,9 +499,9 @@ def key_numbers(
     ):
         tiles.append(
             kpi_html(
-                "Transmission",
+                TRANSMISSION_NAME,
                 f"{float(transmission.total):.1%}",
-                f"at {transmission.wavelength_nm:g} nm",
+                f"central ray, at {transmission.wavelength_nm:g} nm",
             )
         )
     return tiles

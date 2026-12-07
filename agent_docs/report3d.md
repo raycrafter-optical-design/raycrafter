@@ -94,8 +94,9 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   none in the core).
 - Comparison (stage 7): `comparison.py` uses `report_page.page_html` (sections Summary, Overlay, Side by side).
   `r.comparison_metrics` (`design_metrics` -> numbers from the core per design, `summary_table_html`: a row each, the
-  difference from the first design, `best` marked only where a direction is better: smaller spot, higher Strehl and
-  transmission, none for focal lengths and f-number). `r.comparison_charts` (`merge` / `overlay_charts`: each design's own
+  difference from the first design, `best` marked only where a direction is better: smaller spot, higher Strehl, light
+  delivered (`LIGHT_DELIVERED`, ideal lenses too, #301) and transmission (`TRANSMISSION`, central ray), none for focal
+  lengths and f-number). `r.comparison_charts` (`merge` / `overlay_charts`: each design's own
   `chart_specs` chart recoloured by `palette.design_colour`, sagittal dashed: MTF, through-focus, RMS against field
   angle). The side-by-side table keeps its matplotlib figures (shared limits, click to enlarge); its header row and row
   labels are sticky, columns share the width (`--n`) and it scrolls only below 330 px a column. Not done: a crosshair
@@ -120,7 +121,13 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
   scripts and agents).
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
-  `glass_cards`: the tiles and the two cards with their tables, only with real glass).
+  `glass_cards`: the tiles and the two cards with their tables, only with real glass; card titled "Glass and
+  coating transmission", the header's indicator and tile "Glass and coatings", #301).
+- `r.collection_report` (#301): `collection_tile` (the header's "Light delivered" tile, beside the glass one, via
+  `key_numbers(delivered=)`), `collection_card` (key `collection`, section "Pupils and detector": per wavelength
+  delivered, rims/apertures/detector only, glass and coatings behind, where the rest is lost; notes), text helpers
+  `headline_text` `losses_text` `uncertainty_text` (also used by `g.collection_readout` and `comparison.summary_rows`).
+  No indicator: there is no threshold to state. The share of 4 pi is not shown (Rob: only the light collected).
 - `r.wavefront_figures`: `draw_psf`, `draw_wavefront_vs_field`.
 - `r.footprint_figures`: `draw_footprint_diagram` (#238; `PLOT_KINDS` `footprint_diagram`, a
   card in `r.html_report`: legend, aperture circle and Zemax's numbers beside the plot). The

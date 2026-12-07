@@ -32,7 +32,14 @@ CARDS_OF_SECTION = {
         "seidel",
     ),
     "colour": ("colour_spot", "colour_mtf", "focal_shift"),
-    "pupils": ("footprint_diagram", "back_aperture", "pupil_walk", "pupil_power", "detector"),
+    "pupils": (
+        "footprint_diagram",
+        "back_aperture",
+        "pupil_walk",
+        "pupil_power",
+        "collection",
+        "detector",
+    ),
     "glass": ("transmission", "dispersion"),
 }
 OTHER = ("other", "More")  # a card nobody listed (a new analysis) is not lost

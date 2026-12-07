@@ -25,7 +25,7 @@ def glass_chips(result: TransmissionResult, dispersion: DispersionResult) -> lis
     chips = []
     # A black box without measured data has a GDD (from its surrogate) but no transmission (#289).
     if not result.unavailable_reason:
-        chips.append(("Transmission", percent_text(result.total)))
+        chips.append(("Glass and coating transmission", percent_text(result.total)))
     if not dispersion.unavailable_reason:
         chips.append(("Glass GDD", html.escape(gdd_text(dispersion.gdd_fs2))))
     return chips
@@ -58,7 +58,7 @@ def _transmission_card(model: OpticalModel, result: TransmissionResult) -> dict:
     )
     return dict(
         key="transmission",
-        title="Transmission",
+        title="Glass and coating transmission",
         subtitle_html=f"{_field_name(result)}: {percent_text(result.total)} gets through",
         body=body
         + _transmission_table(result)

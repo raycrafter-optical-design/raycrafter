@@ -111,8 +111,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 - `focal_rays_panel`: the "Focus rays" tab (`FocalRaysPanel`): entry drop-down (selects the
   fld through `MW.select_field`), zoomable plot (`style_plot(zoomable=True)`).
 - `status_readouts`: the status bar's line (`StatusReadouts.show_trace`).
-- `glass_readout`: `GlassReadout`, the button at the right of the status bar (transmission and
-  GDD of the selected fld; slow path only; hidden with no real glass; with a black box: "Transmission - (black box)   GDD ..." and the reason in the tooltip, #289). `glass_dialog`:
+- `glass_readout`: `GlassReadout`, the button at the right of the status bar (glass and coating transmission and
+  GDD of the selected fld; slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).
+- `collection_readout`: `CollectionReadout`, "Light delivered 92.0%" left of it (#301, `c.collection`; object points
+  only; slow path, `MW._update_slow_plots`; ~80 ms behind an ideal objective, the rays leaving the objective are kept so
+  a downstream edit is quicker; `window_replicates`: one sampling, not four, with a black box in the objective). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).
 - `tolerance_actions` (#252): Analyse > Tolerance analysis: `ToleranceDialog` (mounting tolerances,
   compensator, Monte Carlo builds and seed; written to `OS.tolerances` via OM, so saved and

@@ -73,6 +73,7 @@ READ_ONLY_TOOL_NAMES = [
     "get_summary",
     "get_collimation",
     "get_transmission",
+    "get_light_delivered",
     "get_dispersion",
     "get_mtf",
     "get_ray_fan",

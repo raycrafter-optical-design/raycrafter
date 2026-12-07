@@ -39,7 +39,7 @@ def test_the_metrics_of_a_design_are_the_cores_numbers(focused_model):
     assert values["Effective focal length"] == pytest.approx(200.0, rel=0.02)
     assert 0.0 < values["Worst Strehl ratio over the field"] <= 1.0
     assert values["RMS spot radius (worst field)"] > 0.0
-    assert 0.0 < values["Transmission"] <= 100.0
+    assert 0.0 < values[comparison_metrics.TRANSMISSION] <= 100.0
     assert comparison_metrics.design_metrics(OpticalModel(empty=True).state) == {}
 
 
