@@ -6,11 +6,11 @@
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.tolerancing` `c.tolerance_analyses`
-`c.tolerance_advice` `c.tissue_scattering`.
+`c.tolerance_advice` `c.tissue_scattering` `c.ray_export`.
 Tests: unit `test_collection` `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
-`test_availability` `test_tissue_scattering` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
+`test_availability` `test_tissue_scattering` `test_ray_export` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
 `test_wavefront_map` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_tolerancing` (+ `tests/scan_lenses.py`, #252's scan lenses D and original) `test_tolerance_analyses`, integration `test_tolerance_run` (Monte Carlo, report); gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -146,6 +146,8 @@ choose, as Zemax's plot, else -1 to 1) and
   (`OUTSIDE_FIT`), in it `WavelengthCollection.outside_fit` and a note; per wavelength (`WavelengthCollection`, `losses` by element),
   headline = mean. `collected_of_all` (of 4 pi) is API-only. Front ends: `r.collection_report`, `g.collection_readout`,
   `r.comparison_metrics` row, `get_light_delivered`, `Bench.light_delivered`.
+- `c.ray_export` (tissue-phantom plan WP2, #15 of 2p_tissue_phantom; Qt-free; core only, the `export_scattered_rays` tool/Bench wrapper waits for the WP2 state design, #41):
+  `write_escaped_photons(EscapedPhotons, path, format="npz"|"csv"|"zemax_dat", metadata, wavelength_nm)` writes the Stage A rays at the tissue top (x, y, z = 0 in mm, normalised L M N **in the tissue**, N > 0 up, nothing refracted); `read_escaped_photons(path)` -> `RayFile`. npz = arrays + `metadata_json`; csv = `# {json}` line + columns (`scatter_count` kept); `zemax_dat` = OpticStudio NSC Source File, binary little-endian: 208-byte `NSC_RAY_DATA_HEADER` (identifier 1010, NbrRays, 100-byte description, SourceFlux 1 W, RaySetFlux, wavelength in um, units MM = 4) then float32 x y z l m n flux (ray_format_type 0, flux 1/emitted W; no scatter_count). Byte order and the size of `long` (4) are not in the Help page (assumed x86 Windows): unverified until Rob loads a file in OpticStudio (WP6 Z2).
 - `c.tissue_scattering` (tissue-phantom plan WP1, issues #10 #11 of 2p_tissue_phantom; Qt-free, numpy + scipy Sobol,
   nothing calls it yet): Monte Carlo of photons in a scattering box (Stage A, before the collection optics).
   `escaping_photons(TissuePhantom, Emitter, photons, *, medium_above_index, seed, sampler, max_events)` ->
