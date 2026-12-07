@@ -12,14 +12,34 @@ Formats (``write_escaped_photons``, read back with ``read_escaped_photons``):
 - ``npz``: arrays ``x_mm y_mm z_mm L M N scatter_count`` plus ``metadata_json`` (a JSON string).
 - ``csv``: first line ``# {json metadata}``, then a column header and one row per ray.
 - ``zemax_dat``: OpticStudio's binary NSC Source File. It cannot hold ``scatter_count`` or
-  metadata beyond a 100-byte description; the flux is ``1 / emitted`` W per ray, so the file's
-  total is the escaped fraction of 1 W.
+  metadata beyond a 100-byte description. OpticStudio recommends the suffix ``.sdf`` (``.dat`` is
+  kept for old files); both are read here. Put the file in ``<data>\\Objects\\Sources\\Source Files``.
+
+Using a ``zemax_dat`` file as an NSC Source File object (Z2 of the plan):
+
+- **Power.** OpticStudio ignores the header's SourceFlux and RaySetFlux and normalises the per-ray
+  flux to its average; the source's *Power* parameter sets the total. The file therefore loses
+  the escaped fraction: set Power to ``source_power_w(escaped)`` (the escaped share of the emitted
+  photons, 1 W emitted). That value is in the description string and in ``metadata`` as
+  ``zemax_source_power_w`` for every format. The per-ray flux written is ``1 / emitted`` W.
+- **Wavelength.** The header wavelength is not used either: a flux-only source is traced at the
+  source's *Wavenumber* parameter. Set it to the phantom's wavelength.
+- **Directions** are in the tissue (n = the phantom index), normalised, N > 0 up. A source placed
+  in the tissue volume uses them as they are.
+- **Start plane.** npz and csv rays are at ``z = 0``, the tissue top. The ``zemax_dat`` rays are
+  stepped back by ``step_back_mm`` (default 1e-6 mm) along their own direction, into the tissue,
+  so they start inside the volume and cross the top surface in Zemax. The step is recorded in
+  ``metadata`` (``step_back_mm``).
+- **Fresnel.** Stage A has already applied Fresnel and total internal reflection at the top
+  (photons that reflected were never escaped). NSC runs that use these rays must have ray splitting
+  OFF and Use Polarization OFF, or the top surface is applied twice. With the phantom's
+  ``fresnel=True`` the rays are a Fresnel-weighted sample, so with splitting off each carries full weight.
 
 OpticStudio Source File layout, from the OpticStudio Help, "Source File"
 (https://ansyshelp.ansys.com/public/Views/Secured/Zemax/v251/en/OpticStudio_User_Guide/OpticStudio_Help/topics/Source_File.html).
 The header is the C struct ``NSC_RAY_DATA_HEADER`` followed by ``NbrRays`` ray records::
 
-    int Identifier;                  // 1010
+    int Identifier;                  // 1010 (OpticStudio's own files may use 8675309)
     unsigned int NbrRays;
     char Description[100];
     float SourceFlux;                // W
@@ -36,15 +56,14 @@ The header is the C struct ``NSC_RAY_DATA_HEADER`` followed by ``NbrRays`` ray r
 
 ``ray_format_type`` 0 (flux only) records are ``float x, y, z, l, m, n, flux`` (28 bytes);
 type 2 (spectral colour) adds ``float wavelength`` (32 bytes, flux in W). This module writes
-type 0 and puts the wavelength in the header, the most common variant.
-OpticStudio reads only NbrRays, DimensionUnits, ray_format_type and flux_type.
+type 0. OpticStudio reads only NbrRays, DimensionUnits, ray_format_type and flux_type.
 
-Not verifiable from the Help page: the byte order and the size of ``long`` (it gives only
-that float/int are 32-bit). Used here: little-endian (OpticStudio runs on x86 Windows) and a
-4-byte ``long`` (MSVC), so the header is 208 bytes with no padding. Whether the Description
-is NUL-terminated is not stated; it is written NUL-padded. The Ansys article "Converting a binary
-Source File into ASCII" (which has the reading code) could not be fetched, so these two points
-rest on the platform, not on a quoted source. The reader here accepts only these choices.
+Byte order (little-endian), the 4-byte ``long`` and the 208-byte header with no padding are
+not in the Help page; they are confirmed by three independent implementations:
+Ansys pyspeos ``ansys/speos/core/input_files/ray_file.py`` (``struct "<II100s7fI13f4I"``),
+Ansys optical-automation ``rayfile_converter.py`` and J. Muschaweck's TM25RaySetTools
+``ZemaxBinary.h`` (which checks ``sizeof == 208``). The Description is NUL-padded
+(OpticStudio ignores it). Last check, still to do: Rob loads a file in OpticStudio (WP6 Z2).
 """
 
 from __future__ import annotations
@@ -62,6 +81,8 @@ from raycrafter.core.tissue_scattering import EscapedPhotons
 RayFormat = Literal["npz", "csv", "zemax_dat"]
 
 DAT_IDENTIFIER = 1010
+DAT_IDENTIFIERS_READ = (1010, 8675309)
+DEFAULT_STEP_BACK_MM = 1e-6
 DAT_DESCRIPTION_BYTES = 100
 DAT_UNITS_MM = 4
 DAT_FORMAT_FLUX_ONLY = 0
@@ -69,6 +90,7 @@ DAT_FLUX_WATTS = 0
 # Identifier, NbrRays, Description, 3 flux/wavelength floats, 4 angles, long, 3+3+3+4 floats, 4 ints.
 DAT_HEADER_STRUCT = struct.Struct("<iI100s3f4fi13f4i")
 DAT_HEADER_BYTES = 208
+assert DAT_HEADER_STRUCT.size == DAT_HEADER_BYTES
 DAT_RAY_DTYPE = np.dtype("<f4")
 DAT_RAY_FIELDS = 7  # x y z l m n flux
 CSV_COLUMNS = ("x_mm", "y_mm", "z_mm", "L", "M", "N", "scatter_count")
@@ -97,11 +119,14 @@ def write_escaped_photons(
     format: RayFormat = "npz",  # noqa: A002 (the tool's argument name)
     metadata: dict[str, Any] | None = None,
     wavelength_nm: float = 0.0,
+    step_back_mm: float = DEFAULT_STEP_BACK_MM,
 ) -> Path:
     """Write the escaped photons' rays at the tissue top; return the path.
 
     ``metadata`` (seed, phantom, emitter, ...) must be JSON-serialisable; the emitted count and
-    the fates are added. ``zemax_dat`` keeps only a 100-character summary of it.
+    the fates, ``zemax_source_power_w`` (the Power to set on the NSC source) and, for
+    ``zemax_dat``, ``step_back_mm`` are added. ``zemax_dat`` keeps only a 100-character summary.
+    ``step_back_mm`` moves the ``zemax_dat`` rays back into the tissue; npz and csv stay at z = 0.
     """
     path = Path(path)
     meta = dict(metadata or {})
@@ -110,25 +135,46 @@ def write_escaped_photons(
             "wavelength_nm": float(wavelength_nm),
             "emitted": int(escaped.emitted),
             "fates": {k: int(v) for k, v in escaped.fates.items()},
+            "zemax_source_power_w": source_power_w(escaped),
             "units": "mm",
             "direction_medium": "tissue (n = phantom refractive index); N > 0 points up",
         }
     )
+    if format == "zemax_dat":
+        meta["step_back_mm"] = float(step_back_mm)
     if format == "npz":
         _write_npz(escaped, path, meta)
     elif format == "csv":
         _write_csv(escaped, path, meta)
     elif format == "zemax_dat":
-        _write_dat(escaped, path, meta, wavelength_nm)
+        _write_dat(escaped, path, meta, wavelength_nm, step_back_mm)
     else:
         raise ValueError(f"unknown format {format!r}; use 'npz', 'csv' or 'zemax_dat'")
     return path
 
 
+def source_power_w(escaped: EscapedPhotons) -> float:
+    """The Power (W) for an OpticStudio source made from these rays: the escaped share of 1 W."""
+    return len(escaped.x_mm) / escaped.emitted if escaped.emitted else 0.0
+
+
+def _json_default(value: Any) -> Any:
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    raise TypeError(f"{type(value).__name__} is not JSON serialisable")
+
+
 def read_escaped_photons(path: str | Path, format: RayFormat | None = None) -> RayFile:
     """Read a file written by ``write_escaped_photons`` (format from the suffix if not given)."""
     path = Path(path)
-    suffixes: dict[str, RayFormat] = {".npz": "npz", ".csv": "csv", ".dat": "zemax_dat"}
+    suffixes: dict[str, RayFormat] = {
+        ".npz": "npz",
+        ".csv": "csv",
+        ".dat": "zemax_dat",
+        ".sdf": "zemax_dat",
+    }
     format = format or suffixes.get(path.suffix.lower())
     if format == "npz":
         return _read_npz(path)
@@ -152,7 +198,9 @@ def _arrays(escaped: EscapedPhotons) -> dict[str, np.ndarray]:
 
 
 def _write_npz(escaped: EscapedPhotons, path: Path, meta: dict) -> None:
-    np.savez_compressed(path, metadata_json=np.array(json.dumps(meta)), **_arrays(escaped))
+    np.savez_compressed(
+        path, metadata_json=np.array(json.dumps(meta, default=_json_default)), **_arrays(escaped)
+    )
 
 
 def _read_npz(path: Path) -> RayFile:
@@ -168,13 +216,11 @@ def _read_npz(path: Path) -> RayFile:
 
 def _write_csv(escaped: EscapedPhotons, path: Path, meta: dict) -> None:
     arrays = _arrays(escaped)
+    table = np.column_stack([arrays[k] for k in CSV_COLUMNS])
     with path.open("w", encoding="utf-8", newline="") as handle:
-        handle.write("# " + json.dumps(meta) + "\n")
+        handle.write("# " + json.dumps(meta, default=_json_default) + "\n")
         handle.write(",".join(CSV_COLUMNS) + "\n")
-        rows = np.column_stack([arrays[k] for k in CSV_COLUMNS[:-1]])
-        counts = arrays["scatter_count"]
-        for row, count in zip(rows, counts, strict=True):
-            handle.write(",".join(f"{v:.9g}" for v in row) + f",{count}\n")
+        np.savetxt(handle, table, delimiter=",", fmt=["%.17g"] * 6 + ["%d"])
 
 
 def _read_csv(path: Path) -> RayFile:
@@ -194,12 +240,19 @@ def _read_csv(path: Path) -> RayFile:
 
 def dat_description(meta: dict) -> bytes:
     """A short description for the header: at most 99 ASCII bytes (the rest is NUL)."""
-    seed, index = meta.get("seed", "?"), meta.get("refractive_index", "?")
-    text = f"RayCrafter tissue phantom Stage A rays; seed {seed}; n {index}"
+    power, emitted = meta["zemax_source_power_w"], meta["emitted"]
+    seed = meta.get("seed", "?")
+    text = f"RayCrafter Stage A; escaped {power:.4f} of {emitted} emitted; set Power {power:.4f} W; seed {seed}"
     return text.encode("ascii", "replace")[: DAT_DESCRIPTION_BYTES - 1]
 
 
-def _write_dat(escaped: EscapedPhotons, path: Path, meta: dict, wavelength_nm: float) -> None:
+def _write_dat(
+    escaped: EscapedPhotons, path: Path, meta: dict, wavelength_nm: float, step_back_mm: float
+) -> None:
+    if escaped.emitted <= 0:
+        raise ValueError(
+            "no photons were emitted: OpticStudio cannot use a source file with no rays"
+        )
     count = len(escaped.x_mm)
     flux_each = 1.0 / escaped.emitted
     header = DAT_HEADER_STRUCT.pack(
@@ -220,11 +273,16 @@ def _write_dat(escaped: EscapedPhotons, path: Path, meta: dict, wavelength_nm: f
         0,
         0,
     )
-    assert len(header) == DAT_HEADER_BYTES
     rays = np.empty((count, DAT_RAY_FIELDS), dtype=DAT_RAY_DTYPE)
     arrays = _arrays(escaped)
-    for i, key in enumerate(("x_mm", "y_mm", "z_mm", "L", "M", "N")):
-        rays[:, i] = arrays[key]
+    directions = ("L", "M", "N")
+    # Start inside the tissue: back along each ray's own direction (in float64, then to float32).
+    for i, (position, direction) in enumerate(
+        zip(("x_mm", "y_mm", "z_mm"), directions, strict=True)
+    ):
+        rays[:, i] = arrays[position] - step_back_mm * arrays[direction]
+    for i, key in enumerate(directions):
+        rays[:, 3 + i] = arrays[key]
     rays[:, 6] = flux_each
     with path.open("wb") as handle:
         handle.write(header)
@@ -239,8 +297,10 @@ def _read_dat(path: Path) -> RayFile:
     identifier, count, description = fields[0], fields[1], fields[2]
     source_flux, _ray_set_flux, wavelength_um = fields[3:6]
     units, fmt, flux_type = fields[10], fields[-4], fields[-3]
-    if identifier != DAT_IDENTIFIER:
-        raise ValueError(f"{path.name}: identifier {identifier}, expected {DAT_IDENTIFIER}")
+    if identifier not in DAT_IDENTIFIERS_READ:
+        raise ValueError(
+            f"{path.name}: identifier {identifier}, expected one of {DAT_IDENTIFIERS_READ}"
+        )
     if (units, fmt, flux_type) != (DAT_UNITS_MM, DAT_FORMAT_FLUX_ONLY, DAT_FLUX_WATTS):
         raise ValueError(f"{path.name}: only mm, flux-only, watts files are read here")
     body = raw[DAT_HEADER_BYTES:]
