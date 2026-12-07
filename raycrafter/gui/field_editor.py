@@ -27,7 +27,8 @@ width across the beam itself. Its row is taken by the scan mirror's "Underfilled
 diameter (``ScanMirror.underfilled``) while there is a mirror, and by "Fill ... % of the stop"
 (``OpticalState.stop_fill_fraction``) while the fields fill the stop.
 
-"Colour by" chooses how the whole design is coloured (``raycrafter.core.field_colours``).
+"Colour by" chooses how the whole design is coloured (``raycrafter.core.field_colours``):
+"Automatic" lets the rule follow the fields, and says which rule it has in force.
 The hue strip and the colour-wheel button give the current field a colour of the user's
 own, which switches to "My choice".
 
@@ -50,6 +51,7 @@ from PyQt6.QtWidgets import (
     QFormLayout,
     QGridLayout,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QListWidget,
     QListWidgetItem,
@@ -62,7 +64,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter.core.analysis import StopSetValues
 from raycrafter.core.beam_profile import FILL_FACTOR_RANGE, is_gaussian
-from raycrafter.core.field_colours import available_rules, field_colours
+from raycrafter.core.field_colours import AUTOMATIC, available_rules, field_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_name
 from raycrafter.core.scan_mirror import (
@@ -80,6 +82,7 @@ from raycrafter.core.state import (
     BeamProfile,
     ColourRule,
     ObjectPoint,
+    OpticalState,
 )
 from raycrafter.core.stop import STOP_FILL_RANGE, stop_index
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
@@ -247,6 +250,15 @@ LIGHT_KINDS = [("Beams (object at infinity)", False), ("Object points (finite ob
 def controls_of(light: AnyField) -> list[ValueControl]:
     """The values that can be set for a field of this kind."""
     return OBJECT_POINT_CONTROLS if isinstance(light, ObjectPoint) else BEAM_CONTROLS
+
+
+def automatic_colour_text(state: OpticalState) -> str:
+    """What "Colour by" calls the automatic choice: "Automatic (by angle)" while it is on, with
+    the rule it has in force (#284), and "Automatic" while it is off."""
+    if not state.colour_rule_automatic:
+        return "Automatic"
+    rule = colour_rule_text(state.colour_rule, state.has_finite_object)
+    return f"Automatic (by {rule.lower()})"
 
 
 def colour_rule_text(rule: ColourRule, finite_object: bool) -> str:
@@ -549,6 +561,13 @@ class FieldEditor(QWidget):
             button.setStyleSheet(STRIP_BUTTON_STYLE)
         self.add_button.setToolTip("Add a field: a copy of the selected one")
         self.remove_button.setToolTip("Remove the selected fields")
+        self.wavelengths_button = QPushButton("λ")
+        self.wavelengths_button.setFixedSize(*STRIP_BUTTON_SIZE_PX)
+        self.wavelengths_button.setStyleSheet(STRIP_BUTTON_STYLE)
+        self.wavelengths_button.setToolTip(
+            "Choose the wavelengths: every angle (or object point) is traced at each"
+        )
+        self.wavelengths_button.clicked.connect(self.ask_for_wavelengths)
         self.add_button.clicked.connect(self.add_field)
         self.remove_button.clicked.connect(self.remove_selected_fields)
         self.field_list.currentRowChanged.connect(self.on_current_row_changed)
@@ -560,6 +579,7 @@ class FieldEditor(QWidget):
         plus_minus_row.setSpacing(0)
         plus_minus_row.addWidget(self.add_button)
         plus_minus_row.addWidget(self.remove_button)
+        plus_minus_row.addWidget(self.wavelengths_button)
         plus_minus_row.addStretch(1)
         column = QVBoxLayout()
         column.setSpacing(0)
@@ -605,8 +625,12 @@ class FieldEditor(QWidget):
         grid = QGridLayout()
         grid.setColumnStretch(1, 1)
         left = Qt.AlignmentFlag.AlignLeft
-        grid.addWidget(QLabel("Colour by"), 0, 0)
-        grid.addWidget(self.colour_rule_box, 0, 1, left)
+        # Across both columns: "Automatic (by wavelength)" is wider than the second column.
+        colour_row = QHBoxLayout()
+        colour_row.addWidget(QLabel("Colour by"))
+        colour_row.addWidget(self.colour_rule_box)
+        colour_row.addStretch(1)
+        grid.addLayout(colour_row, 0, 0, 1, 2)
         grid.addLayout(hue_row, 1, 0, 1, 2)
         grid.addWidget(QLabel("Rays per field"), 2, 0)
         grid.addWidget(self.rays_box, 2, 1, left)
@@ -636,6 +660,7 @@ class FieldEditor(QWidget):
 
         self.colour_rule_box.blockSignals(True)
         self.colour_rule_box.clear()
+        self.colour_rule_box.addItem(automatic_colour_text(state), AUTOMATIC)
         for rule in available_rules(state):
             self.colour_rule_box.addItem(colour_rule_text(rule, state.has_finite_object), rule)
         self.colour_rule_box.blockSignals(False)
@@ -688,7 +713,10 @@ class FieldEditor(QWidget):
                 item.setIcon(colour_swatch(colour))
         self.hue_strip.show_colour(colours[state.selected_field_index])
         self.colour_rule_box.blockSignals(True)
-        self.colour_rule_box.setCurrentIndex(self.colour_rule_box.findData(state.colour_rule))
+        automatic_row = self.colour_rule_box.findData(AUTOMATIC)
+        self.colour_rule_box.setItemText(automatic_row, automatic_colour_text(state))
+        shown = AUTOMATIC if state.colour_rule_automatic else state.colour_rule
+        self.colour_rule_box.setCurrentIndex(self.colour_rule_box.findData(shown))
         self.colour_rule_box.blockSignals(False)
 
     def update_remove_button(self) -> None:
@@ -947,6 +975,34 @@ class FieldEditor(QWidget):
     def add_field(self) -> None:
         """Add a copy of the selected field and select it."""
         self.model.add_field()
+        self.refresh()
+        self.fields_changed.emit(None)
+
+    def ask_for_wavelengths(self) -> None:
+        """Ask for the wavelengths (nm, separated by commas) every angle is to have."""
+        current = list(dict.fromkeys(light.wavelength_nm for light in self.model.state.fields))
+        text, accepted = QInputDialog.getText(
+            self,
+            "Wavelengths",
+            "Wavelengths in nm, separated by commas.\nEvery angle (or object point) is traced at each:",
+            # In full: a wavelength shown rounded would no longer match its fields.
+            text=", ".join(f"{wavelength:.10g}" for wavelength in current),
+        )
+        if accepted:
+            self.set_wavelengths_from_text(text)
+
+    def set_wavelengths_from_text(self, text: str) -> None:
+        """Give every angle the wavelengths in this text (nm, separated by commas or spaces),
+        or say why not."""
+        low, high = WAVELENGTH_CONTROL.box_range
+        try:
+            wavelengths = [float(word) for word in text.replace(",", " ").split()]
+            if any(not low <= wavelength <= high for wavelength in wavelengths):
+                raise ValueError(f"each must be from {low:g} to {high:g} nm, as in the form")
+            self.model.set_field_wavelengths(wavelengths)
+        except ValueError as error:
+            self.refused.emit(f"Wavelengths not set: {error}")
+            return
         self.refresh()
         self.fields_changed.emit(None)
 

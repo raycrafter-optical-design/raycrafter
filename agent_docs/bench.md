@@ -7,19 +7,21 @@
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
-`test_key_planes` `test_rim_clearance` `test_focusing` `test_focal_links` `test_examples` `test_labels`
-`test_evaluation_plane` `test_evaluation_plane_coupled` (+ `coupled_baseline`, data `tests/data/evaluation_plane_coupled.npz`); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
+`test_evaluation_plane` `test_summary_evaluation_plane` `test_evaluation_plane_coupled` (+ `coupled_baseline`, data `tests/data/evaluation_plane_coupled.npz`); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`. Also unit `test_placing_beside_apertures` `test_tolerance_set`.
 
 ## Map
 - `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
   `PlacedAperture` (z, `diameter_mm`, None = open), both with `locked_to_next`, `assembly_id`.
   `BeamField`/`ObjectPoint` (flds), `ImportedSource`, `ScanMirror` (optics.md), OS
-  (`elements`; `lenses` = lenses only; flds, `source_z`, `image_z`, locks, asm names, `detector`, `imported_from`).
+  (`elements`; `lenses` = lenses only; flds, `source_z`, `image_z`, locks, asm names, `detector`, `imported_from`,
+  `colour_rule` + `colour_rule_automatic`, #284).
   `state_to_dict`/`state_from_dict` = JSON form for other processes (report worker, agent
   link). HOT.
 - `c.model`: OM = OS + catalogue + user-parts folder + undo + saved marker + files. Edits are
-  one-line wrappers naming their `c.<topic>` function. HOT.
+  one-line wrappers naming their `c.<topic>` function. Field edits carry `_edits_fields`, which
+  runs `field_colours.update_automatic_rule` after them (#284: the one place). HOT.
 - `c.placement`: make lenses; add/insert/delete elements; SP position; front-of-bench rules
   (`source_plane_problem`, `front_limits`, `keep_source_gap`, `FIRST_ELEMENT_MIN_Z`).
 - `c.apertures`: `make_aperture`, `set_aperture_diameter`, `open_diameter_mm` (drawn size of
@@ -60,20 +62,24 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`. Analysed by `c.field_sweep`.
 - `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`), foci of the
   selected fld (`foci`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused). `source_planes`:
-  SP as a target when it is the scan mirror or object plane and stays put (#260); `takes`: only a
-  lens's focal points go on it. `placement.source_gap_holds`: no lock for a lone scanner (#265).
+  the source as a target when it has a place of its own: scan mirror, object plane, the pivot of beams
+  at several angles (`fields.has_angled_beams`, #286) or the point diverging beams come from
+  (`fields.diverging_point_distance_mm`, "point source", #300), and stays put (#260); `takes`: only a
+  lens's focal points go on it. `placement.source_gap_holds`: with no lens the lock holds only where
+  `fields.source_plane_is_placeless` (collimated beams at one angle, no scanner; #300).
 - `c.evaluation_plane`: the evaluation plane (EP, #245): where the image-plane analyses are worked
   out. `OS.evaluation_plane_separate` + `OS.evaluation_z` (the user's z, kept while coupled);
   `evaluation_z` (in use: `allowed_evaluation_z` moves it out of a lens or to the first lens's back
   while an edit leaves it there; behind the IP is allowed), `set_evaluation_plane` (refusals: `check_evaluation_z`),
   `separate_evaluation_plane`, `couple_evaluation_plane`; `evaluated_state` (the state itself while
   coupled) = `cut_off`: an `EvaluatedState` (`c.state`) with the elements in front, a flat IP at the
-  EP, no detector, and `whole_design`, whose stop still aims the rays when it is behind the EP
+  EP, no detector, and `whole_design` (a `PerturbedState` keeps its misalignments, #253), whose stop still aims the rays when it is behind the EP
   (`c.stop.aiming_design`, `aimed_stop`; `ray_launch` builds the whole optic once, `whole_optic`).
-  `evaluation_plane_text` = the plots' "at the evaluation plane, z = ..". Snapping and "Nearest
+  `evaluation_plane_text` = the report figures' and image simulation's "at the evaluation plane, z = .." (no longer on the GUI plots, #297). Snapping and "Nearest
   focus": `c.key_planes.evaluation_plane_targets` (snapped to by `g.plane_guide`), `nearest_focus_z`.
   OM: follow-analysis wrappers take `OM.evaluated_state()`; `OM.trace_at_evaluation_plane`;
-  `trace_fast` stays the whole design (SV). Follow / stay lists: the module docstring and #245;
+  `trace_fast` stays the whole design (SV). `Bench.summary` / `get_summary` take their spots and chief rays
+  from `evaluated_state` (#282), the first-order values from the whole design. Follow / stay lists: the module docstring and #245;
   image simulation and the Seidel plot follow too (#249, analyses.md log 261205).
 - `c.tolerance_set` (#252): the design's tolerance set, pure data (`OS.tolerances`, a
   `ToleranceSet`): mounting tolerances (decentre, tilt, gap), per-lens `ElementTolerances` by
@@ -107,7 +113,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.
 - `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; a heavily cut beam is
   measured with a fitted pattern (`c.pupil_fit`, #193); `apply_optimisation`;
-  `suggest_flip`. Slow path only.
+  `suggest_flip`. Slow path only. A gap that loses light has the finite `LOST_LIGHT_MERIT` (an
+  infinite one made Brent's refinement warn "invalid value", #302).
 - `c.focusing`: where the IP belongs. `focus_z` (the IP only, as "Lock focus" uses): a real
   focus; else for a collimated output `collimated_image_z` (one beam angle: just behind the
   last element; else `source_image_z`); else refused. `autofocus` also puts SP on the first
@@ -116,14 +123,22 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   those of `c.availability` (analyses.md), and `real_focus_z` also of rays through focus and the
   focal shift. A real focus: behind the last lens, within `FURTHEST_FOCUS_MM` (3000) of it,
   collimated or not, and narrower than `FOCUS_SHRINK` of the light at the lens (#167).
+  A collimated output whose SP has no real image refuses with `no_source_image_error`: a
+  `SourceOffFocusError` (a `ValueError`; the GUI offers the cure) naming the SP, its distance
+  from the first lens unit's F and where the beams cross with it on F, only when that is a real
+  image; else the plain message (#279).
   Criterion at a real focus: `FOCUS_ON_SPOT` (default) or `FOCUS_ON_WAVEFRONT`
-  (`PupilWave.best_focus_offset_mm`, closed form for plane waves; repeated from the new plane,
+  (`PupilWave.best_focus_offset_mm` over the RMS wavefront's own `nodes`, traced with `quadrature=True` as the window's RMS is, #275; closed form for plane waves; repeated from the new plane,
   at most `WAVEFRONT_FOCUS_STEPS`, because the exit pupil's sphere moves with it, #199). `OM.focus_criterion` = the window's choice
   (Focus button, "Lock focus"); not in OS, not saved. `Bench`/agents pass `criterion`, default spot.
 - `c.focal_links`: planes beside a lens or asm against its focal points (#57): `focal_links`
   (SP, apertures, IP), `gap_notes` (what SV's gap labels add), `planes_matter` (when "close but
   off" is worth saying), `FocusWatch` (a lens change took a plane off), `put_back_on_focus`
   (makes room for an aperture off either end: shifts the whole design, or moves the IP back).
+  `put_source_on_focus` (#279; `source_link`, `source_noun`, `put_source_on_focus_text` = the
+  action's words, None when nothing to do): SP onto the first unit's F, SP only; refused for a
+  locked source gap or an F in front of the axis start. With the scan mirror on, `gap_notes`
+  warns of a source gap off F however far (Rob, 261206).
   Focal distances are cached per lens: cheap on every drag step.
 - `c.history`: `UndoHistory` of whole-OS deep copies, each with a tag (OM: the chosen named
   design, so undo gives it back); `same_design` ignores selected fld.
@@ -201,6 +216,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   it (one beam angle: just behind the last element; else the image of the SP). With neither
   (diverging light; several angles with the SP at the first lens) autofocus raises and "Lock
   focus" leaves it. Never clamp it to the last lens.
+- A scanner is presumed to belong on the scan lens's F; a bare source plane is not (#279):
+  only with `OS.scan_mirror.enabled` does the source gap label warn of "off F" at any distance.
 - Locked IP gap: IP moves with the last lens; refuses autofocus, "Lock focus", new lenses behind.
 - Edits are refused, never silently adjusted (typed gaps, Plossl overlap, replacement overlap).
 - `UndoHistory` does not watch: the front end calls `record` when nothing is held (MW does it in
@@ -504,3 +521,43 @@ D: no upper limit on the EP; the analyses cut the design there as if nothing wer
 draws faint ghost rays from the IP to it, and dragging it at the right edge grows the axis.
 W: Rob: stopping at the IP is unexpected for a user. Growth by timer, not per mouse move, so a
 resting pointer grows it steadily. X: the upper limit in "261204 Evaluation plane editing rules".
+
+### 261206 Cutting a perturbed design off keeps its misalignments (#253)
+D: `evaluation_plane.cut_off` of a `PerturbedState` returns a `PerturbedEvaluatedState` (`c.perturbation`) with the misalignments of the lenses kept, not a plain `EvaluatedState`; no special case in tolerancing. Logged in analyses.md ("Tolerancing judges and refocuses at the evaluation plane").
+W: a cut build lost its decentres and tilts. Rob asked for the tolerance analysis at the EP (#253).
+
+### 261206 A scanner off F is flagged and fixable; autofocus says why it refused (#279)
+D: with the scan mirror on, the source gap label warns "x off F" however far the SP is from the first lens's F
+(tooltip: a scanner normally sits there); without it nothing changes (near-F rule only). Autofocus's refusal
+for a collimated output with no real SP image names the cause (SP off F of the first lens unit, and where the
+beams cross once on F; plain message if on F would not give a real image). `focal_links.put_source_on_focus`
+(gap menu "Put scanner on F of ..", a bar with that button after the refusal, `Bench`/MCP `put_source_on_focus`)
+moves the SP only, refused while the source gap is locked. Rob: "If there are scanners on the bench then we
+should assume something needs to be 1 f from the scanners. So it's ok to have the flag in this situation.
+Normally I would not presume what the user intends."
+W: the design of #279 had its scanner 32.3 mm off F (more than `NEAR_SHARE`), so autofocus failed silently.
+`has_one_beam_angle` moved to `c.fields` so `c.focusing` may import `c.focal_links`.
+
+### 261206 Beams at several angles: the source plane is built on like a scanner (#286)
+D: on an empty bench with beams at two or more angles the source gap's lock does not hold (as for a lone scanner, #265):
+the first lens leaves the source plane where it is and unlocks the gap. The plane is a snap and "Move to" target for a lens's
+F ("its F on the source plane"), unless a lock holds it on the first lens with no gap. One angle: unchanged. The off-F
+warning stays for scanners only (#279). Rob (#286): "The lens also does not snap its front focal plane to the source. That
+should happen, I feel."
+W: the default lock put the plane on the first lens (an object plane the lens could not leave), the same fault as #265.
+
+### 261206 The source gap's lock holds on an empty bench only where the source plane is placeless (#300)
+D: `placement.source_gap_holds` (empty bench) = locked and `fields.source_plane_is_placeless`: only collimated
+beams at one angle, no scan mirror, no pivot z. Every other source (scanner, beams at several angles, beams
+with vergence, a point source, object points, any future kind) has a place of its own, so the first lens goes
+where it is put, the SP stays, and the gap is unlocked (`append_element` too, not only `insert_elements`).
+Diverging beams of one vergence are a point source: their point (SP - 1000/|V| mm) is a target for a lens's F
+("its F on the point source"; 8 px, Alt bypasses, a target and not a lock). Tests iterate `tests/source_kinds.py`,
+which a test checks covers every field kind, beam profile and the scanner. Rob: "Snapping to the point source I
+think should be possible." (#300: "I can't put a lens on the rail with only a point source without having it
+snap to the rail.") Saved designs are not changed: a lens on the SP with the lock is a legal design.
+W: the same fault three times (#265 scanner, #286 angled beams, #300 point source and object points), each fixed
+by one more exception to "the default lock counts as 0 mm on an empty bench". The lock means "the beams are
+defined at the first lens", which is right only where the plane has no position, so the rule is now stated for
+that kind and everything else is placed by default. X: the exceptions in "261205 A scanner is not tied to a
+lens it never had a gap to" and "261206 Beams at several angles" (their targets and warnings stand).

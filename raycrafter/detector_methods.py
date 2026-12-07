@@ -11,7 +11,7 @@ True
 'rectangle'
 >>> _ = bench.autofocus()
 >>> bench.detector_fractions()  # per field, the share of its light that lands on it
-[1.0]
+[1.0, 1.0, 1.0]
 """
 
 from __future__ import annotations

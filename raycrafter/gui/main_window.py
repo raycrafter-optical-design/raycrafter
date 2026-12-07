@@ -102,20 +102,22 @@ from raycrafter.core.analysis import DetectorLight
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
-from raycrafter.core.evaluation_plane import evaluation_plane_text
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.focal_links import put_source_on_focus_text
+from raycrafter.core.focusing import SourceOffFocusError
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
 from raycrafter.core.image_surface import image_shape
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
+    black_box_side_text,
     distortion_current_value,
     field_position_text,
 )
 from raycrafter.core.state import AnyElement, PlacedLens
-from raycrafter.gui.about_dialog import DOCS_URL, AboutDialog
+from raycrafter.gui.about_dialog import DOCS_URL, EVALUATION_URL, AboutDialog
 from raycrafter.gui.agent_activity import AgentActivity
 from raycrafter.gui.analysis_panels import (
     DistortionPanel,
@@ -130,12 +132,12 @@ from raycrafter.gui.analysis_panels import (
 )
 from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.bench_viewer import BenchViewer
+from raycrafter.gui.collection_readout import CollectionReadout
 from raycrafter.gui.context_bar import ContextBar, hide_title_text, put_in_title_bar
 from raycrafter.gui.design_bar import DesignBar
 from raycrafter.gui.detector_panel import DetectorPanel
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.evaluation_plane_view import (
-    EvaluationCaptions,
     EvaluationPlaneBar,
     move_to_nearest_focus,
     set_separate,
@@ -144,7 +146,7 @@ from raycrafter.gui.evaluation_plane_view import (
 from raycrafter.gui.field_editor import FieldEditor
 from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.focal_rays_panel import FocalRaysPanel
-from raycrafter.gui.focus_notice import FocusNotice
+from raycrafter.gui.focus_notice import FocusNotice, SourceFocusOffer
 from raycrafter.gui.folded_view import FoldedViewSwitch
 from raycrafter.gui.footprint_diagram_panel import FootprintDiagramPanel
 from raycrafter.gui.gap_optimiser import GapOptimiser
@@ -158,6 +160,7 @@ from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
 from raycrafter.gui.polychromatic_panel import ColourPanel
 from raycrafter.gui.report_actions import ReportActions
+from raycrafter.gui.safety_net import run_guarded
 from raycrafter.gui.side_view import SideView
 from raycrafter.gui.status_readouts import StatusReadouts
 from raycrafter.gui.style import style_sheet
@@ -198,10 +201,21 @@ class MainWindow(QMainWindow):
     Parameters
     ----------
     model : OpticalModel, optional
-        The bench to show. A new one (with one default lens) is made if not given.
+        The bench to show. A new one is made if not given: the packaged default design, which
+        is shown exactly as saved (no autofocus), as the application's first window does.
+    focus_on_start : bool, optional
+        Autofocus the bench before showing it. By default (None) that is done for a ``model``
+        that is given, not for the default design, whose image plane was saved in focus (an
+        autofocus would move it by about 0.1 mm). True or False overrides this.
     """
 
-    def __init__(self, model: OpticalModel | None = None) -> None:
+    # Set by the GUI tests: the update path's safety net then re-raises after reporting, so a
+    # bug fails the test instead of only showing in the status bar (#277).
+    reraise_errors = False
+
+    def __init__(
+        self, model: OpticalModel | None = None, focus_on_start: bool | None = None
+    ) -> None:
         super().__init__()
         self.setWindowTitle("RayCrafter")
         put_in_title_bar(self)  # on macOS, the context bar goes in the title bar
@@ -212,6 +226,8 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(style_sheet())
         pg.setConfigOptions(background=palette.PAPER, foreground=palette.TEXT, antialias=True)
 
+        if focus_on_start is None:
+            focus_on_start = model is not None  # the default design opens as it was saved
         self.model = model if model is not None else OpticalModel()
         self.bench_viewer: BenchViewer | None = None  # made on first use, then kept
         self.view_3d: View3DWindow | None = None  # made on first use, then kept
@@ -245,8 +261,9 @@ class MainWindow(QMainWindow):
         self.slow_timer.timeout.connect(self.update_slow_plots)
         self.shown_plots_ms = 0.0  # how long ``update_shown_plots`` took the last time
 
-        with contextlib.suppress(ValueError):  # nowhere to focus: leave the image plane
-            self.model.autofocus(move_source=False)
+        if focus_on_start:
+            with contextlib.suppress(ValueError):  # nowhere to focus: leave the image plane
+                self.model.autofocus(move_source=False)
         self.side_view.rebuild_element_graphics()
         self.recompute_and_redraw()
 
@@ -373,30 +390,16 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.lessons.bar)  # hidden unless a lesson is being played
         self.focus_notice = FocusNotice(self)  # hidden unless a plane has left a focal point
         layout.addWidget(self.focus_notice)
+        self.source_focus_offer = SourceFocusOffer(self)  # hidden unless autofocus refused
+        layout.addWidget(self.source_focus_offer)
         layout.addWidget(self.ipython.row, stretch=2)
-        # The evaluation plane (#245): above the plots it moves, which then say so.
+        # The evaluation plane (#245): the row above the plots; the status bar says (#283) when
+        # readouts follow it.
         self.evaluation_bar = EvaluationPlaneBar()
         self.evaluation_bar.separate_toggled.connect(lambda on: set_separate(self, on))
         self.evaluation_bar.z_chosen.connect(lambda z_mm: set_z(self, z_mm))
         self.evaluation_bar.nearest_focus_requested.connect(lambda: move_to_nearest_focus(self))
         layout.addWidget(self.evaluation_bar)
-        self.evaluation_captions = EvaluationCaptions(
-            [
-                self.spot_panel,
-                self.through_focus_panel,
-                self.focal_rays_panel,
-                self.psf_panel,
-                self.mtf_panel,
-                self.ray_fan_panel,
-                self.footprint_panel,
-                self.rms_vs_field_panel,
-                self.vignetting_panel,
-                self.field_curvature_panel,
-                self.distortion_panel,
-                self.wavefront_panel,
-                self.colour_panel,
-            ]
-        )
         layout.addLayout(bottom_row, stretch=3)
         self.setCentralWidget(central)
 
@@ -405,6 +408,8 @@ class MainWindow(QMainWindow):
         self.statusBar().addWidget(self.status_label)
         self.agent_activity = AgentActivity()  # hidden unless an agent's analysis is running
         self.statusBar().addPermanentWidget(self.agent_activity)
+        self.collection_readout = CollectionReadout(lambda: self.model)
+        self.statusBar().addPermanentWidget(self.collection_readout)
         self.glass_readout = GlassReadout(lambda: self.model)
         self.statusBar().addPermanentWidget(self.glass_readout)
 
@@ -508,6 +513,8 @@ class MainWindow(QMainWindow):
             shortcut=QKeySequence.StandardKey.HelpContents,
         )
         help_menu.setToolTipsVisible(True)
+        comparison = add_action(help_menu, "Comparison with Zemax (web)", self.open_evaluation)
+        comparison.setToolTip("RayCrafter against Zemax on every test design, in your web browser")
         tutorials = add_action(help_menu, "Optics tutorials", self.lessons.open_lessons)
         tutorials.setToolTip("Lessons in your web browser that build designs step by step here")
         self.files.add_examples_menu(help_menu, "Examples")
@@ -708,6 +715,12 @@ class MainWindow(QMainWindow):
             return
         if in_assembly:
             self.side_view.rebuild_element_graphics()  # the elements inside it changed order
+        element = self.model.state.elements[element_index]
+        facing = None
+        if not in_assembly and isinstance(element, PlacedLens):
+            facing = black_box_side_text(element)
+        if facing is not None:  # a black box: say which way round it now is (#299)
+            self.statusBar().showMessage(f"{element.name}: {facing}", STATUS_MESSAGE_MS)
         self.request_update()
 
     def make_plossl(self, element_index: int) -> None:
@@ -821,10 +834,30 @@ class MainWindow(QMainWindow):
             action.setEnabled(not (gap.to_image and self.lock_focus_button.isChecked()))
         action.triggered.connect(lambda: self.set_gap_locked(element_index, not gap.locked))
         self.tools.add_medium_menu(menu, element_index)
+        state = self.model.state
+        if element_index == SOURCE_GAP_INDEX and (
+            state.scan_mirror.enabled or state.has_finite_object
+        ):
+            # A scanner or an object plane is a thing to put on F; a bare source plane is not
+            # offered unless autofocus refuses for it (``SourceFocusOffer``).
+            put_text = put_source_on_focus_text(state)
+            if put_text is not None:
+                menu.addSeparator()
+                action = menu.addAction(put_text)
+                action.triggered.connect(self.put_source_on_focus)
         if not gap.to_image:  # autofocus is what optimises the gap to the image plane
             menu.addSeparator()
             self.gap_optimiser.add_menu_entries(menu, element_index)
         return menu
+
+    def put_source_on_focus(self) -> None:
+        """Put the source plane on the first lens's front focal point, or say why not."""
+        try:
+            self.model.put_source_on_focus()
+        except ValueError as error:
+            self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            return
+        self.request_update()
 
     def set_gap_locked(self, element_index: int, locked: bool) -> None:
         """Lock or unlock the gap behind an element, or say why that is not allowed."""
@@ -844,7 +877,10 @@ class MainWindow(QMainWindow):
             focus_z = self.model.autofocus()
         except ValueError as error:
             self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            if isinstance(error, SourceOffFocusError):
+                self.source_focus_offer.offer(str(error))
             return
+        self.source_focus_offer.hide()
         message = self.gap_optimiser.describe_image_plane(focus_z)
         if message:
             self.statusBar().showMessage(message, STATUS_MESSAGE_MS)
@@ -978,6 +1014,10 @@ class MainWindow(QMainWindow):
         """Help > RayCrafter Documentation: open the online documentation in the web browser."""
         QDesktopServices.openUrl(QUrl(DOCS_URL))
 
+    def open_evaluation(self) -> None:
+        """Help > Comparison with Zemax (web): open the evaluation page in the web browser."""
+        QDesktopServices.openUrl(QUrl(EVALUATION_URL))
+
     def show_about(self) -> None:
         """RayCrafter > About: the icon, name, version and project link."""
         AboutDialog(self).exec()
@@ -1102,14 +1142,24 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ redraw
 
     def recompute_and_redraw(self) -> None:
-        """Re-trace the system; refresh the side view, spot, through-focus and readouts."""
+        """Re-trace the system; refresh the side view, spot, through-focus and readouts.
+
+        An error is logged and shown in the status bar, and the last drawing stays (#277).
+        """
+        run_guarded(self, self._recompute_and_redraw)
+
+    def _recompute_and_redraw(self) -> None:
         state = self.model.state
         start = time.perf_counter()
-        self.apply_image_gap_lock()
-        if self.lock_focus_button.isChecked():
-            self.refocus_if_focus_in_view()
-        if not self.is_dragging():
-            self.record_undo_step()  # after any refocus, which is part of the same step
+        try:
+            self.apply_image_gap_lock()
+            if self.lock_focus_button.isChecked():
+                self.refocus_if_focus_in_view()
+        finally:
+            # After any refocus, which is part of the same step; recorded even if the refocus
+            # failed, so that Edit > Undo goes back one step, not two (#277).
+            if not self.is_dragging():
+                self.record_undo_step()
         fast_trace = self.model.trace_fast(self.detector_ray_count())
         # The spot and through-focus are those of the evaluation plane (#245), the side view's
         # rays the whole design's: the same trace while the plane is the image plane.
@@ -1141,7 +1191,6 @@ class MainWindow(QMainWindow):
         self.spot_panel.show_result(evaluated_trace, field_colours(state), airy_note(state))
         self.through_focus_panel.show_result(through_focus)
         self.evaluation_bar.show_model(self.model)
-        self.evaluation_captions.show_text(evaluation_plane_text(state))
         # The plots in view follow the evaluation plane live while it is dragged, if they are
         # quick enough (#245).
         live_plots = (
@@ -1156,7 +1205,12 @@ class MainWindow(QMainWindow):
             self.tools.show_detector_settings()
         draw_ms = (time.perf_counter() - start) * 1000
 
-        self.status_label.show_trace(self.model, fast_trace, self.is_dragging())
+        self.status_label.show_trace(
+            self.model,
+            fast_trace,
+            self.is_dragging(),
+            None if evaluated_trace is fast_trace else evaluated_trace,
+        )
         self.side_view.set_timings(trace_ms, draw_ms)
 
         if live_plots:
@@ -1208,19 +1262,27 @@ class MainWindow(QMainWindow):
             fade.setEnabled(faded)
 
     def update_slow_plots(self) -> None:
-        """Recompute the slower plots (run once changes have settled) and un-fade them."""
+        """Recompute the slower plots (run once changes have settled) and un-fade them.
+
+        Guarded like ``recompute_and_redraw`` (#277).
+        """
+        run_guarded(self, self._update_slow_plots)
+
+    def _update_slow_plots(self) -> None:
         if self.is_dragging():
             return  # they are recomputed when the drag ends
         self.side_view.set_rays_settled(True)
         if not self.update_timer.isActive():  # else a redraw is due, and this runs again after
             self.status_label.show_settled(self.model)
             self.focus_notice.refresh(self.status_label.output_is_collimated)
+            self.source_focus_offer.refresh()
         self.reports.design_settled()
         if self.image_window is not None:
             self.image_window.design_changed()
         self.refresh_3d_view()
         self.design_bar.refresh()  # whether the bench is now an edited design
         self.glass_readout.refresh()
+        self.collection_readout.refresh()
         self.update_tab_availability()  # before the tabs: it may change which is in front
         self.update_shown_plots()
 

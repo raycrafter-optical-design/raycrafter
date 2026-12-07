@@ -804,6 +804,12 @@ class OpticalState:
         their own rays and are not affected.
     colour_rule : ColourRule
         How the fields are coloured (see ``raycrafter.core.field_colours``).
+    colour_rule_automatic : bool
+        True (the default for a new design) while the colour rule follows the fields: by angle
+        with one wavelength and several angles, by wavelength otherwise. It is switched off for
+        good once the bench has several wavelengths and several angles (by wavelength), and by the user's own
+        choice of a rule or a colour (#284, ``raycrafter.core.field_colours``). It changes no
+        optics.
     detector : Detector or None
         The sensor on the image plane, if there is one (see ``raycrafter.core.detector``).
     fields_fill_stop : bool
@@ -861,6 +867,7 @@ class OpticalState:
     imported_from: ImportedSource | None = None
     rays_per_field: int = DEFAULT_RAYS_PER_FIELD
     colour_rule: ColourRule = ColourRule.WAVELENGTH
+    colour_rule_automatic: bool = True
     detector: Detector | None = None
     fields_fill_stop: bool = False
     stop_fill_fraction: float = 1.0
@@ -967,9 +974,10 @@ class OpticalState:
     def modified_since_import(self) -> bool | None:
         """True if the bench differs from the one imported; None if it was not imported.
 
-        Which field is selected, how many rays are drawn, the detector, which element is
-        the back aperture, the evaluation plane, the tolerances and the names of elements and
-        assemblies do not count, as none of them changes the optics.
+        Which field is selected, how many rays are drawn, whether the colour rule is automatic,
+        the detector, which element is the back aperture, the evaluation plane, the tolerances
+        and the names of elements and assemblies do not count, as none of them changes the
+        optics.
         """
         if self.imported_from is None:
             return None
@@ -985,6 +993,7 @@ class OpticalState:
                 selected_field_index=0,
                 rays_per_field=DEFAULT_RAYS_PER_FIELD,
                 detector=None,
+                colour_rule_automatic=True,
                 evaluation_plane_separate=False,
                 evaluation_z=None,
                 tolerances=ToleranceSet(),
@@ -1020,6 +1029,11 @@ class OpticalState:
             if element.surface_count:
                 return element.z
         return AXIS_START_Z
+
+
+# An element whose back is this close in front of the evaluation plane, or a lens face this close
+# to it, counts as being on it (mm; ``raycrafter.core.evaluation_plane``).
+ON_PLANE_TOLERANCE_MM = 1e-9
 
 
 @dataclass

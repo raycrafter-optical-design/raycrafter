@@ -32,7 +32,7 @@ from raycrafter.core.tolerance_analyses import (
     TWIN_OF,
     ToleranceResult,
 )
-from raycrafter.report import tolerance_figures
+from raycrafter.report import chart_specs, tolerance_charts, tolerance_figures
 from raycrafter.report.figures import figure_to_inline_svg
 from raycrafter.report.html_report import card_html
 from raycrafter.report.tolerance_figures import tolerance_text
@@ -80,7 +80,11 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
     assumed = []
     if settings.get("decentre_mm") and "decentre_mm" in settings["included_tolerances"]:
         assumed.append(f"lenses held to ±{settings['decentre_mm'] * 1000:.0f} µm")
-    assumed.append("the detector refocused after assembly")
+    assumed.append(
+        "the detector refocused after assembly"
+        if result.evaluation_z_mm is None
+        else "the evaluation plane (where builds are judged) refocused after assembly"
+    )
     if result.compensator_gaps:
         gaps = " and ".join(result.gap_name(index) for index in result.compensator_gaps)
         assumed.append(f"the gap {gaps} shimmed")
@@ -217,7 +221,7 @@ def _verdict_html(result: ToleranceResult, advice: ToleranceAdvice) -> str:
         'aria-label="What does the verdict show?">?</button>'
     )
     return (
-        '<section class="card span-6 verdict-box">'
+        '<section class="card span-6 verdict-box" data-card="tol_verdict" id="card-tol_verdict">'
         f'<div class="card-head"><p class="plain"><b>In plain terms:</b> {quality}</p>'
         f"{help_button}</div>"
         f'<div class="tiers">{columns}</div>'
@@ -328,19 +332,22 @@ def _numbers_card(result: ToleranceResult, advice: ToleranceAdvice) -> str:
     if not advice.shims:
         kpis.append(_kpi("Refocus", "The only adjustment after assembly"))
     monte_carlo = result.monte_carlo
-    if monte_carlo is not None:
+    body = f'<div class="kpis wide">{"".join(kpis)}</div>'
+    if monte_carlo is None:
+        subtitle = "Estimated from each error alone: no builds were simulated"
+    else:
         subtitle = html.escape(
             f"{monte_carlo.builds} simulated builds"
             + ("" if monte_carlo.is_complete else f" of {monte_carlo.planned_builds}, so far")
             + "; each draws every error at random within its tolerance"
         )
-        plot = figure_to_inline_svg(tolerance_figures.draw_yield(result))
+    if monte_carlo is not None and monte_carlo.builds:  # no curve before the first build
+        plot = chart_specs.plot_html(
+            tolerance_charts.yield_chart(result), lambda: tolerance_figures.draw_yield(result)
+        )
         body = (
             f'<div class="top-band"><div class="kpis">{"".join(kpis)}</div><div>{plot}</div></div>'
         )
-    else:
-        subtitle = "Estimated from each error alone: no builds were simulated"
-        body = f'<div class="kpis wide">{"".join(kpis)}</div>'
     return card_html("tol_yield", "How good real builds are", subtitle, body, "span-6")
 
 

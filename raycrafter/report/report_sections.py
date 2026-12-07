@@ -1,0 +1,139 @@
+"""The design report in parts (stage 2 of the report redesign): the cards, in the order the page
+builds them, are sorted into named sections, each with a heading that folds it away, a line
+reading off its main number, and a place in the bar of section names at the top.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+
+# The sections, in page order: id, name. A card belongs to the section that lists its key.
+SECTIONS = (
+    ("layout", "Layout"),
+    ("image", "Image quality"),
+    ("field", "Field of view"),
+    ("wavefront", "Wavefront and aberrations"),
+    ("colour", "Colour"),
+    ("pupils", "Pupils and detector"),
+    ("glass", "Glass"),
+)
+CARDS_OF_SECTION = {
+    "layout": ("rays", "parts", "beam_crossing", "view_3d"),
+    "image": ("spot", "through_focus", "mtf", "ray_fan", "focal_rays"),
+    "field": ("field", "footprint", "rms_vs_field", "vignetting", "grid_distortion", "distortion"),
+    "wavefront": (
+        "psf",
+        "wavefront_vs_field",
+        "wavefront_map",
+        "opd_fan",
+        "encircled_energy",
+        "incident_angles",
+        "seidel",
+    ),
+    "colour": ("colour_spot", "colour_mtf", "focal_shift"),
+    "pupils": (
+        "footprint_diagram",
+        "back_aperture",
+        "pupil_walk",
+        "pupil_power",
+        "collection",
+        "detector",
+    ),
+    "glass": ("transmission", "dispersion"),
+}
+OTHER = ("other", "More")  # a card nobody listed (a new analysis) is not lost
+EVALUATION = ("evaluation", "At the evaluation plane")  # its own part, after the others
+
+# The tolerance report's sections (stage 6): the same machinery, other names.
+TOLERANCE_SECTIONS = (
+    ("verdict", "Verdict"),
+    ("errors", "Which errors matter"),
+    ("builds", "Real builds"),
+    ("method", "Method"),
+)
+TOLERANCE_CARDS_OF_SECTION = {
+    "verdict": ("tol_design", "tol_verdict", "tol_yield"),
+    "errors": ("tol_ranked", "tol_holder"),
+    "builds": ("tol_focal", "tol_shim", "tol_other"),
+    "method": ("tol_method",),
+}
+_CARD_KEY = re.compile(r'<section class="card [^"]*" data-card="([^"]+)"')
+
+
+_CARD_ID = re.compile(r'<section class="card [^"]*" data-card="[^"]+" id="([^"]+)"')
+
+
+def card_ids(page_html: str) -> set[str]:
+    """The ids of the cards in ``page_html`` ("card-spot", "card-ep-spot", ...): what a link
+    to ``#card-<key>`` may point at."""
+    return set(_CARD_ID.findall(page_html))
+
+
+def card_key(card: str) -> str:
+    """The key a card was made with (``html_report.card_html`` writes it as ``data-card``)."""
+    match = _CARD_KEY.match(card)
+    return "" if match is None else match.group(1)
+
+
+def group_cards(
+    cards: list[str],
+    sections: tuple[tuple[str, str], ...] = SECTIONS,
+    cards_of_section: dict[str, tuple[str, ...]] = CARDS_OF_SECTION,
+) -> dict[str, list[str]]:
+    """The non-empty cards by section id, in page order, keeping each section's cards in the
+    order they were given."""
+    section_of_card = {key: name for name, keys in cards_of_section.items() for key in keys}
+    grouped: dict[str, list[str]] = {}
+    for card in cards:
+        if card:
+            grouped.setdefault(section_of_card.get(card_key(card), OTHER[0]), []).append(card)
+    order = [name for name, _title in (*sections, OTHER)]
+    return {name: grouped[name] for name in order if name in grouped}
+
+
+def part_html(part_id: str, title: str, reading: str, body: str) -> str:
+    """One section: its heading (a button that folds it, with its reading beside it) and body."""
+    reading_html = f'<span class="reading">{html.escape(reading)}</span>' if reading else ""
+    return (
+        f'<section class="part" id="sec-{part_id}" data-part="{part_id}">'
+        f'<h2 class="part-head"><button type="button" class="part-toggle" aria-expanded="true">'
+        f'<span class="part-name">{html.escape(title)}</span>{reading_html}</button></h2>'
+        f'<div class="part-body">{body}</div></section>'
+    )
+
+
+def parts_html(
+    cards: list[str],
+    readings: dict[str, str],
+    evaluation_body: str = "",
+    sections: tuple[tuple[str, str], ...] = SECTIONS,
+    cards_of_section: dict[str, tuple[str, ...]] = CARDS_OF_SECTION,
+) -> tuple[str, list[tuple[str, str]]]:
+    """The page's sections as HTML, and the (id, title) of each for the bar of names. The
+    evaluation plane's cards (already a grid, ``evaluation_body``) come last."""
+    titles = dict((*sections, OTHER))
+    parts, names = [], []
+    for part_id, section_cards in group_cards(cards, sections, cards_of_section).items():
+        grid = f'<div class="grid">{"".join(section_cards)}</div>'
+        parts.append(part_html(part_id, titles[part_id], readings.get(part_id, ""), grid))
+        names.append((part_id, titles[part_id]))
+    if evaluation_body:
+        part_id, title = EVALUATION
+        parts.append(part_html(part_id, title, readings.get(part_id, ""), evaluation_body))
+        names.append((part_id, title))
+    return "".join(parts), names
+
+
+def nav_html(names: list[tuple[str, str]], legend: str = "") -> str:
+    """The bar of section names that stays at the top of the window; it also holds the
+    data and print buttons (``keys.js``, ``report.js``) and, under them, the row of fields (``legend``)."""
+    links = "".join(
+        f'<a href="#sec-{part_id}">{html.escape(title)}</a>' for part_id, title in names
+    )
+    return (
+        f'<nav class="sections" aria-label="Sections"><div class="links">{links}</div>'
+        '<div class="tools"><button type="button" id="download-data" title="Download every plotted curve as JSON">'
+        'Data</button><button type="button" id="print-button" title="Print or save as PDF">'
+        f"Print</button></div>{legend}</nav>"
+    )

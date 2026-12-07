@@ -15,7 +15,7 @@ from raycrafter.core.prescription import LensSurface
 @pytest.fixture
 def model(tmp_path) -> OpticalModel:
     """Three different lenses, the second flipped, with uneven gaps; parts go in tmp_path."""
-    bench_model = OpticalModel(add_default_lens=False)
+    bench_model = OpticalModel(empty=True)
     bench_model.parts_folder = tmp_path / "parts"
     for part_number, front_z in (("AC254-050-A", 100.0), ("LA1509-A", 120.0), ("LC1060-A", 150.0)):
         bench_model.insert_element(bench_model.make_lens(part_number, front_z))

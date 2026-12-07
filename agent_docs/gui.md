@@ -6,7 +6,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, availability, image_surface, tolerancing). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -17,7 +17,7 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   panel:
   `LensBrowser` or `FieldEditor`; switched by `MW.show_in_bottom_right`).
 - Status bar: `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
-  the output is collimated, the output's (`collimation_status_texts`), with a tooltip. SV bottom-right: trace and draw times in ms.
+  the output is collimated, the output's (`collimation_status_texts`), with a tooltip. While the EP is separate, RMS, image height and Airy radius are the EP's (the spot panel's trace, `show_trace(..., evaluated_trace)`; no extra trace) and end "at EP"; EFL, BFL, magnification, f/# stay the whole design's; coupled again they revert (#283). SV bottom-right: trace and draw times in ms.
 - MW delegates menus and tools to helper objects that "carry out X on the window's model":
   `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `ToleranceActions`, `AgentLink`.
 
@@ -33,6 +33,8 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   is "name · usual name" (#109); `MW.keyPressEvent`
   redraws the tag on Option press and release.
 - `lens_shapes`: shapes of lenses, apertures and fold mirrors (`shape_for`), drag handle and the
+  black box's stamp (`StampLabel`: its short name, 25% opaque, centred, sized each time the view
+  zooms or the box moves, hidden when too small; also in `g.folded_view`);
   selected element's glow (`ElementGraphics`); `Placement` ghost. A mirror (#154) is drawn
   straight: its tilted face at true angle and size, the path carrying on past it. Its drag
   region and picking are a band round z and the neighbourhood of the drawn face
@@ -84,9 +86,8 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   on from the IP to an EP behind it (`c.plot_geometry.ray_extensions`); held at the right edge it
   grows the axis (`grow_towards`, `SideView.extend_z_range`: the one axis change during a drag);
   `start_plane_drag("evaluation")`; part of `SV.is_dragging`), `EvaluationPlaneBar` (`MW.evaluation_bar`,
-  the row above the bottom tabs: "Evaluation plane" box, z box, "Nearest focus"; refusals to the status
-  bar), `EvaluationCaptions` (`MW.evaluation_captions`: "at the evaluation plane, z = .." bottom left of
-  every follow plot; none on detector, footprint diagram, back aperture).
+  the row above the bottom tabs: "Evaluation plane" box, z box, a pale-red reticle with a dark-grey italic f (centred by its ink box, as big as fits the ring) icon button (`tool_icons.nearest_focus_icon`, tooltip "Move the evaluation plane to the nearest focus"); the z box and button are always shown and only greyed while the box is unticked, so nothing moves (the greyed z box then shows the IP's z); refusals to the status
+  bar); no caption on the plots (#297; the HTML report still captions its figures).
 - `image_surface_view`: a curved IMG (#191): `SideImageSurface` (the curve on the SV; the
   draggable image line is thin then; selected with Move by clicking the line, curve or caption)
   and `ImageRadiusControl`, the context bar page of a selected image: "Tangential R",
@@ -110,8 +111,11 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
 - `focal_rays_panel`: the "Focus rays" tab (`FocalRaysPanel`): entry drop-down (selects the
   fld through `MW.select_field`), zoomable plot (`style_plot(zoomable=True)`).
 - `status_readouts`: the status bar's line (`StatusReadouts.show_trace`).
-- `glass_readout`: `GlassReadout`, the button at the right of the status bar (transmission and
-  GDD of the selected fld; slow path only; hidden with no real glass). `glass_dialog`:
+- `glass_readout`: `GlassReadout`, the button at the right of the status bar (glass and coating transmission and
+  GDD of the selected fld; slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).
+- `collection_readout`: `CollectionReadout`, "Light delivered 92.0%" left of it (#301, `c.collection`; object points
+  only; slow path, `MW._update_slow_plots`; ~80 ms behind an ideal objective, the rays leaving the objective are kept so
+  a downstream edit is quicker; `window_replicates`: one sampling, not four, with a black box in the objective). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).
 - `tolerance_actions` (#252): Analyse > Tolerance analysis: `ToleranceDialog` (mounting tolerances,
   compensator, Monte Carlo builds and seed; written to `OS.tolerances` via OM, so saved and
@@ -121,7 +125,9 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   saved), written by the worker as the Monte Carlo goes and opened in the browser at its first
   page; cancel leaves it marked stopped. Analyse > Saved tolerance reports: a submenu of the
   design's reports, newest first (`saved_reports`, `fill_saved_reports_menu` on the menu's
-  `aboutToShow`), greyed out while there are none.
+  `aboutToShow`), greyed out while there are none. The last finished run's numbers are kept
+  (`open_report`, `report_snapshot`) for the agents' `get_open_tolerance_report` (#295,
+  scripting.md); `AgentLink` wires it.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads
   Stop meanwhile); marked
@@ -155,17 +161,30 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
 - `footprint_diagram_panel`: `FootprintDiagramPanel`, the "Footprint diagram" tab (#238): a
   `CurrentFirstComboBox` of every surface (`c.footprint_diagram.footprint_surfaces`), the rays of
-  every fld, aperture circle, legend, two lines of Zemax's numbers. The user's choice is kept by
+  every fld, aperture circle, legend (`legend_view`, a `pg.LegendItem` in its own view beside the
+  plot, not over it; `fit_legend` sizes it to its text, in as many columns as its height needs,
+  at most `LEGEND_MAX_SHARE` of the panel), two lines of Zemax's numbers. The user's choice is kept by
   element id (`surface_key`) until the element goes; before that it follows `default_surface`.
-  `choice_changed` makes MW recompute.
+  `choice_changed` makes MW recompute. Rule (#288): its plot and legend views have vertical size
+  policy Ignored; the wrapped summary makes the panel height-for-width, so any child asking ~480 px
+  (a `PlotWidget`, a `GraphicsView`) pushes the window's bottom row up and squeezes SV to nothing.
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
   typed-gap box (`GapEditor`).
+- `safety_net`: `run_guarded` wraps `MW.recompute_and_redraw` and `update_slow_plots`: an error is logged
+  (`raycrafter.gui`), the last drawing stays, the status bar says the design cannot be traced (#277);
+  `install_excepthook` (only in `g.app.main`) logs any other slot's error and says only that
+  something went wrong (the design may be fine). The undo step is recorded even if the refocus fails.
 - `focus_notice`: `FocusNotice`, the bar above SV after a lens change moves a plane off a focal
-  point ("Move back", "Dismiss"); refreshed by MW on the slow path (#57).
+  point ("Move back", "Dismiss"); refreshed by MW on the slow path (#57). `SourceFocusOffer`
+  (`MW.source_focus_offer`): the bar after `MW.run_autofocus` is refused with a
+  `SourceOffFocusError`: the reason and "Put scanner on F of ..", kept until the SP is on F or
+  Dismiss (#279). The same action is in the source gap's menu while there is a scanner or
+  object plane (`MW.build_gap_menu`, `MW.put_source_on_focus`). The source gap label's off-F warning with a scanner is `c.focal_links.gap_notes`.
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`, whose
   `settings_changed` asks for a recompute: centroid box, and for beams the f-tan/f-theta box).
-- `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray
-  settings; emits `fields_changed` and `drag_finished`, and `refused` (to the status bar) for an
+- `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray
+  settings ("Colour by" has an "Automatic" entry, text "Automatic (by angle)" while on, #284);
+  emits `fields_changed` and `drag_finished`, and `refused` (to the status bar) for an
   edit the model refuses, e.g. a wavelength a black box has no data for (the form then shows the
   field again); `is_dragging` (part of `MW.is_dragging`). Scan mirror (#79): `show_mirror` swaps the width and angle rows for the
   mirror's (`MIRROR_CONTROLS`, `MIRROR_BOXES`), whose room is kept so nothing moves. The beam
@@ -213,7 +232,7 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   on top, the rest in their usual order; read and set it by data. Every drop-down is one
   (CLAUDE.md "GUI conventions"; `test_gui_conventions`).
 - `style`: style sheet (`$name` colours filled in from `raycrafter.palette`), `app_palette`,
-  app icon, `style_plot`, `force_light_colour_scheme`. A new colour goes in `palette`, not here.
+  app icon, `style_plot`, `force_light_colour_scheme`. `style_plot` also switches off pyqtgraph's SI-prefix rescaling (no "(x0.001)" in labels); put the unit in the label. A new colour goes in `palette`, not here.
   `app`: `main()`, `fit_to_screen`.
   `about_dialog`, `compile_notice` (tells the user numba is compiling).
 
@@ -241,6 +260,11 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
    the design bar, glass readout and the image window's "stale" mark. Footprint, RMS against
    field and back aperture take ~7-9 ms each on a small design (M-series Mac); Strehl against
    field about 200 ms on the telescope examples.
+
+5. Safety net (#277): both paths run through `g.safety_net.run_guarded`. A new slot that computes
+   should be called from them, or accept that only `install_excepthook` catches it. A specific
+   refusal (`ValueError` with a reason) must still be caught where the edit is made; the net is
+   the fallback for what no rule refuses yet.
 
 ## How to add
 - A `Bench` call from the iPython prompt arrives through the link like an agent's (scripting.md):
@@ -288,6 +312,14 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   what belongs to the old design (side-view element selection, last placement, status text).
 
 ## Log
+### 261206 A black box is stamped with its short name
+D: the side view (straight and folded) and the report's ray diagram stamp each black box with its
+short name (`whitebox.short_name`: "SL50-2P2", "Cousa"), 25% opaque, across its middle, as big as
+fits (`c.plot_geometry.stamp_font_px`), left out below 9 px. Rob asked for it, 2026-12-06. Folded:
+only a box square to the page (a 90 degree turn is square).
+W: `StampLabel` is made only for a black box, so other lenses pay nothing (30 drags: 0.41 s before,
+0.40 s after). Tests: `test_black_box_stamp.py` (unit and GUI).
+
 ### 261123 pyqtgraph, not matplotlib, for the GUI (pilot)
 D: GUI = PyQt6 + pyqtgraph; matplotlib only for the static report.
 W: pilot draw ~1 ms vs ~6 ms (full update ~26 vs ~65 ms); items can be dragged directly.
@@ -520,3 +552,73 @@ and the window silently stopped updating. Tests: `test_black_box_media.py` (unit
 D: `field_editor._keep_wide_enough` and the fill-factor box set their minimum width to the larger
 of the least width and the size hint: with `setMinimumWidth(least)` alone the layout squeezed a
 Fixed box 6 px below its hint on Linux when the scan mirror was on (#262 review).
+
+### 261206 A safety net around the update path (#277)
+D: `MW.recompute_and_redraw` and `update_slow_plots` catch `Exception` (`g.safety_net.run_guarded`): traceback to the log
+(`raycrafter.gui`), last drawing kept, status bar "This design cannot be traced or drawn (...). Undo
+(Ctrl+Z) to go back." for 15 s. `g.app.main` also installs a `sys.excepthook` that does the same for any slot.
+Specific refusals stay as they were. Tests: `MW.reraise_errors` is True in the GUI `conftest`
+(autouse), so the net reports and then re-raises and a bug still fails the test; the hook is never
+installed in tests. `test_safety_net.py` sets it False to check the app behaviour.
+W: #268 and #270 were silent freezes (Rob agreed the fallback).
+N: 261206 review: the excepthook's status text is generic ("Something went wrong (...)"), not the
+design wording, as a menu action's bug says nothing of the design; the text says "Edit > Undo" (Cmd+Z on
+the Mac, not Ctrl+Z); `_recompute_and_redraw` records the undo step in a `finally`, so a failing
+refocus does not make Undo skip a step.
+
+### 261206 Footprint diagram legend and summary never overlap (#238)
+D: with 15 fields the report figure's legend ran into the Zemax summary text, and the window's in-plot
+legend hid the rays and aperture. Report: summary at the bottom right, legend measured and widened into
+columns until clear (`footprint_figures.place_legend`). Window: legend in its own `legend_view` beside the
+plot. Tests: `test_footprint_diagram.py` (bounding boxes, 1 to 20 fields) and the GUI file.
+N: 261206 review: labels with wavelengths ran off the right of the figure (now smaller fonts are
+tried too) and off the fixed 150 px window column (now `fit_legend`); the report figure keeps its
+canvas (no `FigureCanvasAgg` swapped in). One colour for many fields is the colour rule, not a bug.
+
+### 261206 The evaluation-plane controls stay put, greyed (#280)
+D: the z box and "Nearest focus" button are always in the row and disabled unless "Evaluation plane" is ticked
+(was: hidden, so ticking moved the panels). "Nearest focus" text was clipped; it is now an icon-only button, a
+red riflescope ring and cross-hairs (open at the centre) with an italic f (`tool_icons.nearest_focus_icon`).
+W: Rob (#280).
+
+### 261206 Status bar and report chips follow the evaluation plane (#283)
+D: while the EP is separate, the status bar's and the report's RMS, image height and Airy radius are the EP's
+(status bar "at EP"; chips "(at the evaluation plane)"); coupled again they are the IP's. The status bar reuses
+`evaluated_trace` that `recompute_and_redraw` already makes for the spot panel. First-order readouts unchanged.
+W: Rob 261206 ("Yes. Follow. They should switch to image plane when eval closes."), so the numbers beside the
+spot panel and `Bench.summary()` agree. Tests: `test_status_at_evaluation_plane.py`.
+
+### 261206 Lenses snap onto the source plane of angled beams (#286)
+D: pointer only; the rule is logged in bench.md ("Beams at several angles: the source plane is built on like a scanner"). `PlaneGuide` needed no change: it takes `key_planes.targets`.
+
+### 261206 Lenses snap onto a point source (#300)
+D: pointer only; the rule is logged in bench.md ("The source gap's lock holds on an empty bench only where the source plane is placeless"). `PlaneGuide` needed no change: it takes `key_planes.targets`.
+
+### 261206 Elements are made draggable only through `ElementGraphics.set_movable` (#287)
+D: never `region.setMovable`: pyqtgraph's `LinearRegionItem.setMovable` also makes its two edge lines movable, and
+those show a red hover line on either side of the element and take its clicks.
+W: after any placement ended, a paraxial lens showed two pale red lines on mouse-over and could not be clicked.
+Test: `test_side_view.py::test_clicking_a_paraxial_lens_after_placing_one_opens_its_editor`.
+
+### 261206 Footprint diagram tab no longer squeezes the side view away (#288); Help link (#291)
+D: the panel's wrapped summary made it height-for-width, and its plot and legend asked ~480 px, so the
+window's bottom row took nearly all the height (SV 19 px at 1436x754). Both views now ignore their
+vertical size hint. Test: `test_footprint_diagram.py` (every middle tab keeps SV's height).
+D: Help > "Comparison with Zemax (web)" opens `about_dialog.EVALUATION_URL` (the evaluation page).
+
+### 261206 Field curvature axis in um, range follows the data (#290)
+D: `style_plot` switches off pyqtgraph's SI-prefix rescaling for every plot (the per-panel copies are gone). Field
+curvature plots um below 1 mm of shift, else mm (`plot_geometry.field_curvature_axis`): symmetric, 20% beyond the data,
+at least +-5 um. The HTML report's field curvature figure and chart use the same helper (Rob, 261206).
+W: the plot showed "(mm) (x0.001)" on a fixed +-0.5 mm minimum range, so a well corrected design's curves looked flat.
+
+### 261206 The glass readout and dialog with a black box (#289)
+D: the button reads "Transmission - (black box)   GDD 4,908 fs²" (GDD from the surrogate, analyses.md), its tooltip the reasons of whichever number is "-". The dialog lists each lens's GDD with "-" for transmission and the reason under its heading; `glass_report` leaves out the card without numbers (and its tile; dev rule of 261206), lists the box in the GDD table and puts the wavelength range in the notes. Tests: `test_black_box_readouts`, `test_black_box_gdd`.
+W: the button gave "-" for both while the reason sat only in the dialog's heading, and the glass path refused the whole design.
+
+### 261206 A black box with a measured transmission in the glass readout (#289)
+D: with the Cousa the button reads "Transmission 86 %   GDD ..." and its tooltip adds "Cousa: 86 % (measured at 910 nm, ..., flat over 800-1300 nm assumed)"; the dialog has a row for the box; the report card and `get_transmission` (`black_boxes`) carry the source. See analyses.md.
+
+### 261206 No evaluation-plane text on the plots; plots never clip (#297)
+D: the blue "at the evaluation plane, z = .." caption on the plots is gone (`EvaluationCaptions` removed). The ticked "Evaluation plane" row above them and "at EP" in the status bar (#283) say the readouts follow it. The MTF panel's unavailable reason is a tooltip with a short title ("No MTF (hover for why)"), as field curvature's. `style_plot` leaves `PLOT_RIGHT_GAP_PX` right of every plot (the last tick label, e.g. "8", was half cut) and `TitleWidthCap` stops a long title widening the plot past its panel. Tests: `test_plot_clipping`, `test_evaluation_plane`.
+W: Rob's call (#297). The long MTF title made the plot wider than the panel, so the legend text (at the right) was out of view.

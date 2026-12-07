@@ -16,10 +16,10 @@ from raycrafter.api import Bench
 from raycrafter.control.link import LinkServer
 from raycrafter.control.tools import LINK_ONLY_TOOL_NAMES, TOOL_NAMES, DesignTools
 from raycrafter.core.examples import scan_relay
-from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.lenscatalog import selection
 from raycrafter.report.html_report import build_report_from_data
+from tests.act508 import act508_bench, act508_model
 
 
 def test_the_examples_in_the_docstrings_are_right():
@@ -41,7 +41,7 @@ def test_bench_is_importable_from_the_package():
 
 
 def test_summary_gives_the_known_act508_200_a_focal_lengths():
-    bench = Bench()
+    bench = act508_bench()
     bench.autofocus()
     summary = bench.summary()
     assert summary.effective_focal_length_mm == pytest.approx(200.0, abs=0.1)
@@ -51,7 +51,7 @@ def test_summary_gives_the_known_act508_200_a_focal_lengths():
 
 
 def test_analyses_are_full_resolution_numpy_arrays():
-    bench = Bench()
+    bench = act508_bench()
     bench.autofocus()
     mtf = bench.mtf()
     assert isinstance(mtf.frequency, np.ndarray)
@@ -60,7 +60,7 @@ def test_analyses_are_full_resolution_numpy_arrays():
 
 
 def test_field_index_picks_the_field_analysed_without_changing_the_selection():
-    bench = Bench()
+    bench = act508_bench()
     bench.add_field(angle_deg=3.0)
     bench.select_field(0)
     on_axis, off_axis = bench.ray_fan(), bench.ray_fan(field_index=1)
@@ -83,14 +83,14 @@ def test_moving_a_lens_past_its_neighbour_returns_its_new_index():
 
 
 def test_adding_a_lens_where_there_is_no_room_puts_it_in_the_nearest_gap():
-    bench = Bench()  # ACT508-200-A from z = 100 mm
+    bench = act508_bench()  # ACT508-200-A from z = 100 mm
     bench.add_lens("LA1509-A", front_z_mm=105)
     first, second = bench.elements
     assert first.back_z_mm <= second.front_z_mm  # no overlap
 
 
 def test_bad_requests_raise_value_error_with_a_reason():
-    bench = Bench()
+    bench = act508_bench()
     with pytest.raises(ValueError, match="Unknown part number"):
         bench.add_lens("NOT-A-LENS")
     with pytest.raises(ValueError, match="no element 3"):
@@ -100,7 +100,7 @@ def test_bad_requests_raise_value_error_with_a_reason():
 
 
 def test_a_bad_change_in_add_field_leaves_no_half_made_field():
-    bench = Bench()
+    bench = act508_bench()
     with pytest.raises(ValueError):
         bench.add_field(diameter_mm=-1)
     with pytest.raises(TypeError):
@@ -110,7 +110,7 @@ def test_a_bad_change_in_add_field_leaves_no_half_made_field():
 
 
 def test_a_field_colour_can_be_set_and_reset_to_the_wavelengths():
-    bench = Bench()
+    bench = act508_bench()
     assert bench.set_field(0, colour="#ff8800").colour_follows_wavelength is False
     reset = bench.set_field(0, colour="wavelength")
     assert reset.colour_follows_wavelength is True
@@ -118,7 +118,7 @@ def test_a_field_colour_can_be_set_and_reset_to_the_wavelengths():
 
 
 def test_snapshots_do_not_change_when_the_design_does():
-    bench = Bench()
+    bench = act508_bench()
     before = bench.elements[0]
     bench.move_element(0, 150)
     assert before.front_z_mm == 100.0
@@ -126,7 +126,7 @@ def test_snapshots_do_not_change_when_the_design_does():
 
 
 def test_state_returns_a_copy():
-    bench = Bench()
+    bench = act508_bench()
     bench.state().elements.clear()
     assert len(bench.elements) == 1
 
@@ -136,18 +136,18 @@ def test_state_returns_a_copy():
 
 @pytest.mark.parametrize("kind", api.PLOT_KINDS)
 def test_every_plot_kind_gives_a_figure(kind):
-    bench = Bench()
+    bench = act508_bench()
     bench.set_detector()  # for the detector plot, which needs one
     assert isinstance(bench.plot(kind), Figure)
 
 
 def test_write_report(tmp_path):
-    report_path = Bench().write_report(tmp_path / "report.html")
+    report_path = act508_bench().write_report(tmp_path / "report.html")
     assert report_path.read_text().startswith("<!DOCTYPE html>")
 
 
 def test_save_and_load_zmx_round_trip(tmp_path):
-    bench = Bench()
+    bench = act508_bench()
     bench.add_lens("AC254-050-A")
     saved_path = bench.save_zmx(tmp_path / "design.zmx")
     assert saved_path.is_absolute()
@@ -158,7 +158,7 @@ def test_save_and_load_zmx_round_trip(tmp_path):
 
 
 def test_save_step_writes_a_file_for_cad(tmp_path):
-    export = Bench().save_step(tmp_path / "design")
+    export = act508_bench().save_step(tmp_path / "design")
     assert export.file_path == tmp_path / "design.step"
     assert export.solid_count == 2 and export.left_out == []  # the doublet's two glasses
     assert export.file_path.read_text().startswith("ISO-10303-21;")
@@ -166,7 +166,7 @@ def test_save_step_writes_a_file_for_cad(tmp_path):
 
 def test_save_and_open_project_round_trip(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    bench = Bench()
+    bench = act508_bench()
     bench.add_field()
     saved_path = bench.save_project("design")
     assert saved_path == tmp_path / "design.raycrafter" and bench.project_path == saved_path
@@ -177,7 +177,7 @@ def test_save_and_open_project_round_trip(tmp_path, monkeypatch):
 
 
 def test_an_imported_design_reports_its_source_until_forgotten(tmp_path):
-    zmx_path = Bench().save_zmx(tmp_path / "design.zmx")
+    zmx_path = act508_bench().save_zmx(tmp_path / "design.zmx")
     bench = Bench.from_zmx(zmx_path)
     assert (bench.imported_from, bench.modified_since_import) == ("design.zmx", False)
     bench.add_field()
@@ -188,7 +188,7 @@ def test_an_imported_design_reports_its_source_until_forgotten(tmp_path):
 
 
 def test_reimport_original_zmx_rebuilds_the_design_unless_it_was_changed(tmp_path):
-    bench = Bench.from_zmx(Bench().save_zmx(tmp_path / "design.zmx"))
+    bench = Bench.from_zmx(act508_bench().save_zmx(tmp_path / "design.zmx"))
     assert bench.reimport_original_zmx() == []
 
     bench.add_field()
@@ -198,11 +198,11 @@ def test_reimport_original_zmx_rebuilds_the_design_unless_it_was_changed(tmp_pat
     assert len(bench.fields) == 1 and bench.modified_since_import is False
 
     with pytest.raises(ValueError, match="not imported"):
-        Bench().reimport_original_zmx()
+        act508_bench().reimport_original_zmx()
 
 
 def test_unsaved_work_is_kept_unless_discarding_is_asked_for():
-    bench = Bench()
+    bench = act508_bench()
     bench.add_lens("AC254-050-A")
     with pytest.raises(ValueError, match="unsaved changes"):
         bench.new_design()
@@ -214,7 +214,7 @@ def test_unsaved_work_is_kept_unless_discarding_is_asked_for():
 
 
 def test_state_survives_a_trip_through_json():
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("LA1509-A")  # plano-convex: one flat surface, radius infinite
     model.flip_lens(1)
     model.add_field().colour = "#123456"
@@ -228,7 +228,7 @@ def test_state_survives_a_trip_through_json():
 @pytest.fixture
 def window(tmp_path):
     """A stand-in for a RayCrafter window: a link serving DesignTools on its own model."""
-    tools = DesignTools(OpticalModel())
+    tools = DesignTools(act508_model())
 
     def handler(tool_name, arguments):
         assert tool_name in TOOL_NAMES + LINK_ONLY_TOOL_NAMES
@@ -259,9 +259,22 @@ def test_a_connected_bench_sees_changes_made_in_the_window(window):
     assert bench.elements[0].front_z_mm == 120.0
 
 
+def test_a_connected_bench_puts_the_source_plane_on_the_front_focal_point(window):
+    window_model, endpoint_path = window
+    bench = Bench.connect(endpoint_path)
+    bench.move_element(0, 400.0)
+    bench.lock_source_gap(False)
+    bench.set_source_z(0.0)
+
+    source_z = bench.put_source_on_focus()
+
+    assert source_z == pytest.approx(window_model.state.source_z, abs=0.01)
+    assert source_z > 0.0
+
+
 def test_connected_analyses_match_headless_ones(window):
     _, endpoint_path = window
-    connected, headless = Bench.connect(endpoint_path), Bench()
+    connected, headless = Bench.connect(endpoint_path), act508_bench()
     connected.autofocus()
     headless.autofocus()
     assert connected.image_z_mm == pytest.approx(headless.image_z_mm)
@@ -290,14 +303,14 @@ def test_errors_in_the_window_reach_the_script_as_value_errors(window):
 
 
 def test_summary_values_are_plain_python_numbers():
-    summary = Bench().summary()
+    summary = act508_bench().summary()
     for value in (summary.effective_focal_length_mm, summary.image_z_mm):
         assert type(value) is float
     assert not math.isnan(summary.rms_spot_radius_um[0])
 
 
 def test_the_reports_from_a_script_and_from_the_window_agree_about_coatings():
-    bench = Bench()  # a coated achromat
+    bench = act508_bench()  # a coated achromat
 
     from_window = build_report_from_data(state_to_dict(bench.state()))
 
@@ -320,4 +333,17 @@ def test_a_collimated_output_is_given_no_f_number_in_the_report():
 
 def test_a_missing_element_is_a_value_error_for_the_back_aperture():
     with pytest.raises(ValueError, match="no element"):
-        Bench().back_aperture_footprint(9)
+        act508_bench().back_aperture_footprint(9)
+
+
+def test_set_field_wavelengths_returns_every_combination():
+
+    bench = act508_bench()
+    bench.add_field(angle_deg=2.0)
+    fields = bench.set_field_wavelengths([486, 656])
+    assert [(f.angle_deg, f.wavelength_nm) for f in fields] == [
+        (0.0, 486.0),
+        (0.0, 656.0),
+        (2.0, 486.0),
+        (2.0, 656.0),
+    ]

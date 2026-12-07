@@ -4,10 +4,12 @@ The Monte Carlo is slow and is checked in ``tests/test_integration/test_toleranc
 """
 
 import math
+from dataclasses import replace
 
 import pytest
 
 from raycrafter import Bench
+from raycrafter.core.evaluation_plane import set_evaluation_plane
 from raycrafter.core.perturbation import SOURCE_INDEX
 from raycrafter.core.tolerance_analyses import (
     error_terms,
@@ -16,6 +18,8 @@ from raycrafter.core.tolerance_analyses import (
 )
 from raycrafter.core.tolerances import set_tolerances
 from raycrafter.core.tolerancing import evaluate_build, field_grid
+from raycrafter.report.tolerance_figures import draw_ranked
+from raycrafter.report.tolerance_report import _method_html, build_tolerance_report
 
 
 def doublet_pair_state():
@@ -139,3 +143,69 @@ def test_progress_is_reported_from_start_to_end():
     run_tolerance_analysis(state, lambda fraction, text: seen.append((fraction, text)), False)
     fractions = [fraction for fraction, _text in seen]
     assert fractions[0] == 0.0 and fractions == sorted(fractions) and seen[-1][1] == "Done"
+
+
+def test_a_separate_evaluation_plane_is_where_the_analysis_judges_and_refocuses():
+    """The analysis of a design with an intermediate image as its evaluation plane (#253): the
+    lens behind the plane has no sensitivity, the lens in front of it has, the result and the
+    report name the plane, and a design without one says nothing of it."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", front_z_mm=100.0)
+    bench.add_lens("AC254-050-A", front_z_mm=300.0)
+    bench.set_field(0, diameter_mm=8.0, angle_deg=2.0, wavelength_nm=587.6)
+    bench.autofocus()
+    state = bench.state()
+    set_tolerances(state, included_tolerances=["decentre_mm", "tilt_deg"], tilt_deg=0.2)
+    plain = run_tolerance_analysis(state, monte_carlo=False)
+    assert "evaluation_z_mm" not in plain.to_dict() and plain.notes == []
+    set_evaluation_plane(state, 203.7)
+    result = run_tolerance_analysis(state, monte_carlo=False)
+    assert result.evaluation_z_mm == pytest.approx(203.7)
+    assert result.to_dict()["evaluation_z_mm"] == pytest.approx(203.7)
+    assert any("evaluation plane" in note for note in result.notes)
+    changes = {
+        (row.term.element_index, row.term.error): row.strehl_change for row in result.sensitivity
+    }
+    assert all(change == 0.0 for (index, _), change in changes.items() if index == 1)
+    assert changes[(0, "tilt_x_deg")] < -1e-3
+    assert 106.5 < result.nominal.image_z_mm < 300.0
+    page = build_tolerance_report(result)
+    assert "the evaluation plane (z = 203.7 mm" in page
+    assert "the evaluation plane (z = " not in _method_html(plain)
+
+
+def test_the_ranked_plot_has_an_axis_when_no_error_lowers_the_strehl_ratio(mounting_result):
+    """Every error raising the Strehl ratio (all drops negative) must not leave the plot's axis
+    from 0 to 0 (matplotlib warns of identical limits; the tests make warnings errors)."""
+    _state, result = mounting_result
+    rows = [
+        replace(row, strehl_change=0.01, refocus_only_change=0.01) for row in result.sensitivity
+    ]
+    figure = draw_ranked(replace(result, sensitivity=rows))
+    left, right = figure.axes[0].get_xlim()
+    assert left == 0.0 and right > 0.0
+
+
+def test_a_refocus_that_does_not_converge_is_in_the_notes_and_the_numbers(monkeypatch):
+    """A design 60 mm out of focus is refocused to its focus (nothing noted); with the most
+    steps cut to one, its builds are marked, counted in the Monte Carlo and noted (#281)."""
+    state = doublet_pair_state()
+    state = replace(state, image_z=state.image_z - 60.0, tolerances=state.tolerances)
+    set_tolerances(
+        state, included_tolerances=["decentre_mm"], decentre_mm=0.1, monte_carlo_builds=2
+    )
+    converged = run_tolerance_analysis(state)
+    assert converged.nominal.refocus_converged and converged.nominal.refocus_mm > 55.0
+    assert not any("converge" in note for note in converged.notes)
+    assert "refocus_not_converged_builds" not in converged.to_dict()["monte_carlo"]
+    monkeypatch.setattr("raycrafter.core.tolerancing.REFOCUS_MOST_STEPS", 1)
+    result = run_tolerance_analysis(state)
+    assert not result.nominal.refocus_converged
+    assert result.monte_carlo.unconverged_builds == 2
+    (note,) = [note for note in result.notes if "converge" in note]
+    # Each build once: the design, each error at + and -, and the Monte Carlo (no shimmed gap,
+    # so no second set refocused alone).
+    assert not result.compensator_gaps
+    judged = 1 + 2 * len(result.sensitivity) + 2  # all of them 60 mm out, none converged
+    assert note.startswith(f"The refocus did not converge for {judged} of the {judged} builds")
+    assert result.to_dict()["nominal"]["refocus_converged"] is False

@@ -30,7 +30,7 @@ def test_gaps_run_vertex_to_vertex_and_to_the_image(three_lenses):
     assert gaps[0].start_z == state.elements[0].back_z
     assert gaps[0].end_z == state.elements[1].z
     assert gaps[2].end_z == state.image_z
-    assert OpticalModel(add_default_lens=False).air_gaps() == []
+    assert OpticalModel(empty=True).air_gaps() == []
 
 
 @pytest.mark.parametrize("element_index", [0, 1, 2])
@@ -47,7 +47,7 @@ def test_setting_a_gap_leaves_every_other_gap_unchanged(three_lenses, element_in
 
 
 def test_a_paraxial_pair_set_to_the_sum_of_focal_lengths_is_afocal():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     for focal_length_mm in (100.0, 50.0):
         lens_count = len(model.state.elements)
         model.insert_element(model.make_paraxial_lens(focal_length_mm, z=100.0 + 20.0 * lens_count))
@@ -61,7 +61,7 @@ def test_a_paraxial_pair_set_to_the_sum_of_focal_lengths_is_afocal():
 
 
 def test_concave_facing_surfaces_have_a_minimum_gap_above_zero():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens("LC1715-A")  # plano-concave
     model.add_lens("LC1715-A")
     model.flip_lens(1)

@@ -2,21 +2,20 @@
 
 import pytest
 
-from raycrafter.api import Bench
 from raycrafter.core.examples import basic_microscope
-from raycrafter.core.model import OpticalModel
 from raycrafter.core.zmx_left_out import left_out_message, left_out_of_zmx
+from tests.act508 import act508_bench, act508_model
 
 
 def test_a_plain_design_loses_nothing():
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("AC254-050-A")
     assert left_out_of_zmx(model.state) == []
     assert left_out_message([]) == ""
 
 
 def test_more_fields_of_the_same_width_lose_nothing():
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("AC254-050-A")
     model.add_field()
     model.set_field_value(1, "angle_deg", 3.0)
@@ -24,7 +23,7 @@ def test_more_fields_of_the_same_width_lose_nothing():
 
 
 def test_fields_that_differ_in_width_vergence_offset_and_wavelength_are_listed():
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("AC254-050-A")
     model.add_field()
     model.set_field_value(1, "diameter_mm", 4.0)
@@ -37,7 +36,7 @@ def test_fields_that_differ_in_width_vergence_offset_and_wavelength_are_listed()
 
 
 def test_each_unstorable_feature_is_listed_only_when_used():
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("AC254-050-A")
     model.set_detector(shape="round", diameter_mm=8.0)
     model.set_back_aperture(0)
@@ -51,14 +50,14 @@ def test_each_unstorable_feature_is_listed_only_when_used():
 
 
 def test_a_plossl_pair_is_listed():
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("AC254-050-A")
     model.make_plossl(0)
     assert any("assembly" in item for item in left_out_of_zmx(model.state))
 
 
 def test_the_model_returns_the_list_when_it_saves(tmp_path):
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("AC254-050-A")
     model.set_detector(shape="round", diameter_mm=8.0)
     left_out = model.save_zmx(str(tmp_path / "design.zmx"))
@@ -69,7 +68,7 @@ def test_the_model_returns_the_list_when_it_saves(tmp_path):
 
 
 def test_the_bench_warns_and_the_tool_returns_the_list(tmp_path):
-    bench = Bench()
+    bench = act508_bench()
     bench.add_lens("AC254-050-A")
     bench.set_detector(shape="round", diameter_mm=8.0)
     with pytest.warns(UserWarning, match="detector"):
@@ -77,7 +76,7 @@ def test_the_bench_warns_and_the_tool_returns_the_list(tmp_path):
 
 
 def test_a_gaussian_profile_is_left_out_only_where_the_file_cannot_hold_it():
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("AC254-050-A")
     model.set_beam_profile("gaussian")
     assert not any("Gaussian" in item for item in left_out_of_zmx(model.state))  # written
@@ -87,7 +86,7 @@ def test_a_gaussian_profile_is_left_out_only_where_the_file_cannot_hold_it():
 
 
 def test_a_gaussian_profile_of_object_points_is_not_left_out():
-    model = OpticalModel()
+    model = act508_model()
     model.state = basic_microscope()
     model.set_beam_profile("gaussian")
     assert not any("Gaussian" in item for item in left_out_of_zmx(model.state))

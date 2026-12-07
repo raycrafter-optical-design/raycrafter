@@ -79,8 +79,5 @@ venv/
 # OS
 .DS_Store
 
-# written by setuptools-scm
-**/_version.py
-
 # uv virtual environment (normally kept outside Dropbox, see CLAUDE.md)
 .venv/

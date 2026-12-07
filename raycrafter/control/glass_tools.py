@@ -1,4 +1,5 @@
-"""The agent tools for what the glass does: transmission and pulse dispersion.
+"""The agent tools for what the glass does (transmission and pulse dispersion), and for how
+much of the light collected reaches the detector.
 
 ``DesignTools`` (``raycrafter.control.tools``) inherits them. They are kept apart from that
 module to keep it a manageable size.
@@ -6,6 +7,7 @@ module to keep it a manageable size.
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict
 
 from raycrafter.core.model import OpticalModel
@@ -30,9 +32,10 @@ class GlassTools:
 
         total is 0 to 1 (null if there is none, see note). Each lens's share, each surface's
         reflectance ("coated", "uncoated" or "cemented") and each glass's absorption are
-        listed, and each filled gap's absorption under media (water, oil, ...). notes holds
-        the assumptions: a coated surface is taken to reflect the vendor's published limit
-        for its coating.
+        listed, and each filled gap's absorption under media (water, oil, ...). A design with a
+        black box counts as one row (black_boxes) if it has a measured value (the Cousa's, with its
+        source), else total is null and note says why. notes holds the assumptions: a
+        coated surface is taken to reflect the vendor's published limit for its coating.
         """
         result = self.model.compute_transmission()
         return {
@@ -43,6 +46,57 @@ class GlassTools:
             "surfaces": [_rounded(asdict(surface)) for surface in result.surfaces],
             "glass": [_rounded(asdict(piece)) for piece in result.pieces],
             "media": [_rounded(asdict(piece)) for piece in result.media],
+            "black_boxes": [_rounded(asdict(box)) for box in result.black_boxes],
+            "notes": result.notes,
+            "note": result.unavailable_reason,
+        }
+
+    def get_light_delivered(self) -> dict:
+        """Of the light the objective collects from the object field, the share that reaches
+        the detector (or the image plane where there is none): how well the optics behind the
+        objective carry it (#301). Needs object points as the fields.
+
+        The object is a disc as wide as the farthest object point, sampled evenly by area
+        (not at the drawn points), each point emitting equally in all directions. The
+        objective is the elements up to the back aperture where one is marked, else the first
+        element; its own losses are not counted. delivered (0 to 1, mean over the fields'
+        wavelengths) counts every rim, aperture, black box and the detector's edges behind it,
+        and the glass and coating losses behind it where known (else it is geometric and
+        transmission_included is false). geometric leaves out glass and coatings;
+        standard_error is the sampling uncertainty; collected_of_all is the share of all the
+        light (4 pi) the objective collects. Each wavelength lists losses: where the rest is
+        lost (an element, or "beside the detector"), as shares of the light collected.
+        """
+        result = self.model.compute_collection()
+        available = not result.unavailable_reason
+
+        def number(value: float) -> float | None:
+            return round(value, 5) if available and math.isfinite(value) else None
+
+        return {
+            "delivered": number(result.delivered),
+            "geometric": number(result.geometric),
+            "standard_error": number(result.standard_error),
+            "collected_of_all": number(result.collected_of_all),
+            "transmission_included": result.transmission_included,
+            "object_radius_mm": result.object_radius_mm,
+            "objective": result.objective,
+            "target": result.target,
+            "wavelengths": [
+                {
+                    "wavelength_nm": each.wavelength_nm,
+                    "delivered": round(each.delivered, 5),
+                    "geometric": round(each.geometric, 5),
+                    "transmission": None
+                    if math.isnan(each.transmission)
+                    else round(each.transmission, 5),
+                    "transmission_note": each.transmission_reason,
+                    "cone_sampled_deg": round(each.cap_deg, 2),
+                    "rays": each.rays,
+                    "losses": {place: round(share, 5) for place, share in each.losses.items()},
+                }
+                for each in result.wavelengths
+            ],
             "notes": result.notes,
             "note": result.unavailable_reason,
         }
@@ -53,7 +107,9 @@ class GlassTools:
 
         Each lens's and glass's share are listed. With input_pulse_fs, output_pulse_fs is
         how long an unchirped Gaussian pulse of that duration (FWHM) is afterwards. The
-        lenses on the bench count, and any medium filling a gap (media).
+        lenses on the bench count, and any medium filling a gap (media). A black box adds its
+        GDD from its surrogate's optical path (black_boxes; it has no glass list), within the
+        wavelengths of its file.
         """
         result = self.model.compute_dispersion()
         available = not result.unavailable_reason
@@ -72,6 +128,7 @@ class GlassTools:
             "media": [
                 _rounded({**asdict(piece), "gdd_fs2": piece.gdd_fs2}) for piece in result.media
             ],
+            "black_boxes": [_rounded(asdict(box)) for box in result.black_boxes],
             "notes": result.notes,
             "note": result.unavailable_reason,
         }

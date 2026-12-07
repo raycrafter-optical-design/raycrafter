@@ -20,12 +20,14 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   `load_lenses`.
 - `l.other`: vendor "Other" (for testing): complete designs, in the categories
   `DESIGN_CATEGORIES`; the description stands in for the product family.
-- `l.whitebox`: vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
+- `l.whitebox` (`short_name`: the name without its maker, for the stamp on the drawings; `BOX_TRANSMISSION` / `transmission`: a box's measured whole-box transmission, #289; `BOX_INPUT_STOP_MM` / `input_stop` / `input_stop_diameter_mm`: the vendor file's stop on a box's input plane, put on `surrogate(...)`, #294, optics.md): vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
   black-box lenses as fitted surrogates (`c.black_box`), listed by maker and part number
-  ("Thorlabs LSM54-850"), category `SCAN_LENSES` so far. Rob agreed to ship the surrogates
-  (fitted from vendors' black-box files; the evaluation repo keeps them out of git).
+  ("Thorlabs LSM54-850"), category `SCAN_LENSES`, or `MICROSCOPE_OBJECTIVES` for "Pacific Optica
+  Cousa" (405-1300 nm in two fitted bands that meet at 780 nm, #299; EFL 20.01 mm at 920 nm).
+  Rob agreed to ship the surrogates (fitted from vendors' black-box files; the evaluation repo
+  keeps them out of git).
   `zmx_text` is empty: `c.placement.black_box_surfaces` makes the two flat surfaces from
-  `body`. `surrogate(part_number)` (cached); `coating_range_nm` = the fitted wavelengths.
+  `body`. `surrogate(part_number)` (cached); `coating_range_nm` = the fitted wavelengths, `CatalogEntry.gaps_nm` the gaps between a surrogate's bands that do not meet (none for the packaged boxes; the browser's wavelength filter leaves a box out for a beam in one).
   Built by `package(folder)` from the evaluation's `blackbox_files/surrogates_range/*.json`,
   each named in `KNOWN_BLACK_BOXES` (maker, category, family).
 - `l.selection`: filtering and grouping for the lens browser: `LensFilter`, `matches_search`,
@@ -137,3 +139,14 @@ D: a design whose file gives only a pupil inside the glass (stop a negative dist
 of it) is not offered (82 -> 67; 14 of the 15 are microscope objectives).
 W: Rob chose this over keeping them with a warning: their stop would sit at the front surface.
 X: in 261201 "An aperture for each surface of a design", the number offered.
+
+### 261206 Pacific Optica Cousa as a Whitebox part (evaluation #26)
+D: "Pacific Optica Cousa", a 10x air objective for two-photon microscopy, is a fourth packaged
+black box (`KNOWN_BLACK_BOXES["Cousa"]`, `MICROSCOPE_OBJECTIVES`), fitted from the vendor's loose
+`.zmx`/`.ZBB` over 0.80-1.30 um, 13 mm beam radius, fields to 5.5 deg, at polynomial order 9
+(the evaluation's `fit_blackbox` now picks the lowest order whose held-out path error is at most
+0.001 waves; Thorlabs' three stay at 7, Cousa at 7 had 0.010 waves). Same code path as the
+Thorlabs boxes; nothing about Cousa is in `core`. Cousa's record was added to the packaged file
+with the three older records left byte for byte as they were (Rob's instruction).
+W: Rob asked for it. The catalogue lists the focal length at the middle of the range
+(20.03 mm at 1.05 um); at 0.92 um the fit gives 20.0097 mm, Zemax's 20.0097.

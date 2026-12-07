@@ -14,9 +14,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from raycrafter.control.tolerance_report_view import (
+    ReportSnapshot,
+    ReportSource,
+    describe_open_report,
+    without_builds,
+)
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.perturbation import ERROR_KINDS, SOURCE_KEY, errors_from_plain
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import OpticalState, state_to_dict
 from raycrafter.core.tolerance_advice import advise, result_and_advice
 from raycrafter.core.tolerance_analyses import evaluate_errors, run_tolerance_analysis
 from raycrafter.core.tolerances import (
@@ -31,6 +37,9 @@ class ToleranceTools:
     """The tolerance set, analysis and report, for ``DesignTools`` to inherit."""
 
     model: OpticalModel
+    # Where the front end keeps its latest tolerance report (set by the window's ``AgentLink``
+    # and the MCP server); None: it keeps none.
+    report_source: ReportSource | None = None
 
     if TYPE_CHECKING:  # provided by DesignTools
 
@@ -164,7 +173,10 @@ class ToleranceTools:
         """The tolerance analysis of the design: how good a real build is, what drives the
         losses and what to do about it. Slow: about a second per error for the sensitivity
         and holder spec, and 0.1 to 0.4 s per Monte Carlo build (minutes for the default 500;
-        use fewer builds, or monte_carlo=false, for a quick look).
+        use fewer builds, or monte_carlo=false, for a quick look). This call waits for the
+        result, and an MCP client usually gives up after about a minute: keep it to runs under
+        about 30 s (monte_carlo=false, or about 50 builds), and for a longer one use
+        start_tolerance_analysis (same arguments), tolerance_status and tolerance_result.
 
         Runs with the design's saved tolerance set (get_tolerances), changed for this run
         only by any argument given (as set_tolerances; element_tolerances maps an element
@@ -181,7 +193,7 @@ class ToleranceTools:
         with include_builds), nominal (the design, per field), compensator_gaps, field_grid,
         tolerance_set (as used). Strehl ratios are the worst over 13 field points.
         """
-        state = self._changed_design(
+        state = self.changed_design(
             dict(
                 monte_carlo_builds=monte_carlo_builds,
                 seed=seed,
@@ -200,9 +212,29 @@ class ToleranceTools:
             element_tolerances,
         )
         data = result_and_advice(run_tolerance_analysis(state, monte_carlo=monte_carlo))
-        if not include_builds and data["monte_carlo"] is not None:
-            del data["monte_carlo"]["per_build"]
-        return data
+        return data if include_builds else without_builds(data)
+
+    def get_open_tolerance_report(self, include_builds: bool = False) -> dict:
+        """The tolerance report the user has in front of them, to discuss it and plan changes
+        with them. Nothing is run (instant). It is the last tolerance analysis that finished in
+        this session: in the window (Analyse > Tolerance analysis), or, with no window open, this
+        server's last finished start_tolerance_analysis job. A report from an earlier session,
+        or one the user reopened from Analyse > Saved tolerance reports, cannot be read:
+        made_at, title and report_file say which report this is.
+
+        report_open false: there is none (message says what to do, or that a run is under way).
+        Otherwise stale true means the design or its tolerance set has changed since the report
+        was made, so its numbers describe an earlier design: stale_reason says what changed;
+        say so to the user before relying on them, and offer a new run. running: a newer
+        analysis is under way. result is exactly what run_tolerance_analysis returns:
+        tolerance_set (every setting used: each lens's tolerances, compensators, builds, seed,
+        wavelengths, strehl_drop), advice (verdict, holders to tighten or relax, shims),
+        sensitivity (each error's cost, worst first), holder_spec, nominal and monte_carlo
+        (percentiles, yield, min, max). include_builds adds every build's values
+        (monte_carlo.per_build): long, only if you need them.
+        """
+        snapshot = self.report_source() if self.report_source is not None else ReportSnapshot()
+        return describe_open_report(snapshot, state_to_dict(self.model.state), include_builds)
 
     def evaluate_errors(
         self, errors: dict[str, dict[str, float]], compensator_gaps: list[int] | None = None
@@ -246,7 +278,7 @@ class ToleranceTools:
         target = Path(path).expanduser()
         if target.suffix.lower() not in (".html", ".htm"):
             raise ValueError("The report is an HTML page: give a path ending in .html")
-        state = self._changed_design(
+        state = self.changed_design(
             dict(
                 monte_carlo_builds=monte_carlo_builds,
                 seed=seed,
@@ -262,7 +294,7 @@ class ToleranceTools:
             raise ValueError(f"Could not write {target}: {error}") from error
         return {"path": str(target), "advice": advise(result).to_dict()}
 
-    def _changed_design(
+    def changed_design(
         self, settings: dict, element_tolerances: dict[str, dict] | None
     ) -> OpticalState:
         """The design with its tolerance set changed for one run (``with_tolerances``)."""

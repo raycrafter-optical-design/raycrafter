@@ -5,7 +5,7 @@ and wavefront error across the field.
 keep that file a manageable size.
 
 >>> from raycrafter import Bench
->>> bench = Bench()  # an ACT508-200-A achromat and a narrow 555 nm beam
+>>> bench = Bench()  # an ACT508-200-A achromat and three 25 mm beams
 >>> _ = bench.autofocus()
 >>> bench.psf().strehl > 0.8  # diffraction limited
 True
@@ -95,7 +95,7 @@ class WavefrontMethods:
         >>> bench = Bench()
         >>> _ = bench.autofocus()
         >>> result = bench.wavefront_vs_field(max_angle_deg=5, points=3)
-        >>> [bool(value > 0.8) for value in result.strehl[0]]
+        >>> [bool(value > 0.8) for value in result.strehl[-1]]  # at 647 nm
         [True, False, False]
         """
         return compute_wavefront_vs_field(self._evaluated(field_index), max_angle_deg, points)

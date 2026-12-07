@@ -181,7 +181,7 @@ def test_the_paraxial_focal_length_is_the_fitted_lens():
 def test_a_wavelength_the_box_has_no_data_for_is_refused():
     surrogate = read_surrogate(SYNTHETIC)
     assert surrogate.at(0.633).um == pytest.approx(0.633)  # inside: interpolated
-    with pytest.raises(ValueError, match="covers 400 to 1100 nm"):
+    with pytest.raises(ValueError, match="covers from 400 to 1100 nm"):
         surrogate.at(1.55)
 
 

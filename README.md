@@ -15,14 +15,21 @@ tracing is done by [Optiland](https://github.com/optiland/optiland).
 
 - **Lenses:** the spherical lenses, achromats, air-spaced doublets, triplets, matched pairs
   and aspheres of Thorlabs and Edmund Optics, plus ideal (paraxial) lenses. Not every lens is
-  [offered](https://github.com/raycrafter-optical-design/raycrafter/issues/144).
+  [offered](https://github.com/raycrafter-optical-design/raycrafter/issues/144). Some Thorlabs
+  scan lenses are offered as black boxes, traced from a surrogate fitted to the vendor's data
+  (they are not exported to ZMX or STEP).
 - **Layout:** type the gaps between lenses and lock them; group lenses into assemblies (such
   as Plossl pairs) and save them as your own parts.
-- **Beams:** any number, each with its own width, angle, vergence, offset and wavelength.
+- **Beams:** any number, each with its own width, angle, vergence, offset and wavelength; or
+  object points (a finite object), each with its own height, NA and wavelength.
+- **Analysis:** every analysis can be worked out at an evaluation plane placed anywhere in the
+  system, not only at the image. Tolerancing gives sensitivities, a holder specification and
+  Monte Carlo runs.
 - **3D view:** View > Show 3D View shows the lenses and rays in a window you can rotate.
 - **Files:** save designs as RayCrafter project files, import and export Zemax `.zmx` files,
-  and open a report with a 3D view in your browser, which updates as you change the design
-  and can be saved as one file to send to others.
+  and open the Web report (Analyse menu) with a 3D view in your browser, which updates as you
+  change the design and can be saved as one file to send to others. The ZMX import handles
+  fold mirrors, galvo scans and ray aiming.
 - **Scripting:** drive it from Python, or let an AI agent do so (see below).
 
 [Documentation](https://raycrafter-optical-design.github.io/raycrafter-docs/)
@@ -68,7 +75,7 @@ the rays (as thin rods), in mm with z along the optical axis. It needs an option
 pip install "raycrafter[cad]"
 ```
 
-Edge flats and chamfers are not modelled, and paraxial lenses,
+Edge flats and chamfers are not modelled, and paraxial lenses, black boxes,
 apertures and the detector are not exported. From a script, use
 `bench.save_step("my_design.step", ray_rings=2)`.
 

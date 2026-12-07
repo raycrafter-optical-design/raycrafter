@@ -57,6 +57,7 @@ from raycrafter.core.state import (
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.vignetting import VignettingResult
 from raycrafter.core.wavefront import PsfResult
+from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.vendors import vendor_code
 
 DEFAULT_AXIS_Z_RANGE = (AXIS_START_Z, 450.0)  # mm of optical axis shown for a design that fits
@@ -211,9 +212,22 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
         How many points each surface is drawn with.
     """
     if lens.is_black_box:
-        # What is inside is not known: the body is drawn as a box, from its front to its
-        # output plane, as wide as the beam it was fitted to gets
-        return _single_body_outline(lens, 2)
+        # What is inside is not known: the body is drawn as a box that narrows towards its
+        # output side (the focus or the sample, as an objective does), so that which way round
+        # it faces can be seen (#299); with the blades of the stop on its input plane where its
+        # vendor's file has one (#294)
+        box = _box_body_outline(lens)
+        stop = whitebox.input_stop(lens.black_box)
+        if stop is not None and stop.radius_mm < lens.semi_aperture:
+            # The input plane is behind the front of the body, or turned round (#299) behind
+            # its far end: the same distance from the end the light arrives at the other way
+            behind_mm = (
+                lens.thickness - stop.behind_front_mm if lens.flipped else stop.behind_front_mm
+            )
+            blade_z = np.full(2, lens.z + behind_mm)
+            for side in (1.0, -1.0):
+                box.lines.append((blade_z, side * np.array([stop.radius_mm, lens.semi_aperture])))
+        return box
     if all(surface.semi_aperture_mm is None for surface in lens.surfaces):
         return _single_body_outline(lens, point_count)
 
@@ -246,6 +260,85 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
     return LensOutline(bodies, lines)
 
 
+STAMP_ALPHA = 0.25  # a black box's name is stamped across it this opaque (75% transparent)
+STAMP_CHARACTER_WIDTH_EM = 0.65  # a character is about this wide (of the font size), capitals
+STAMP_FILL_OF_WIDTH = 0.85  # the name takes at most this fraction of the box's drawn width
+STAMP_FILL_OF_HEIGHT = 0.6  # ... and its letters this fraction of the box's drawn height
+STAMP_LARGEST_PX = 60.0  # however big the box is drawn
+STAMP_SMALLEST_PX = 9.0  # smaller than this the name is not legible, so it is left out
+
+
+@dataclass(frozen=True)
+class BoxStamp:
+    """The name stamped across a black box in the side view: its text, and the box it fills.
+
+    Attributes
+    ----------
+    text : str
+        The short name (``black_box_short_name``).
+    z_mm, y_mm : float
+        The centre of the box.
+    width_mm, height_mm : float
+        The box's drawn size along z and along y.
+    """
+
+    text: str
+    z_mm: float
+    y_mm: float
+    width_mm: float
+    height_mm: float
+
+
+def black_box_short_name(lens: PlacedLens) -> str:
+    """The short name stamped on a black box: the maker's part number or product name, without
+    the maker: "SL50-2P2", "LSM54-850", "LSM04-BB" or "Cousa" (``whitebox.short_name``). A box
+    that is not a packaged one keeps its part name. The user's own name for the lens
+    (``label``) is not used, so the stamp says what the part is.
+    """
+    return whitebox.short_name(lens.part_number)
+
+
+def black_box_facing(lens: PlacedLens) -> str | None:
+    """Which side of a black box faces the light, in words ("sample side faces the light"); None
+    for any other lens (#299)."""
+    if not lens.is_black_box:
+        return None
+    return whitebox.facing_text(lens.part_number, lens.flipped)
+
+
+def black_box_side_text(lens: PlacedLens) -> str | None:
+    """How a black box is placed, for a tag or a table: "back aperture side faces the light", or
+    turned round "reversed: sample side faces the light"; None for any other lens (#299)."""
+    facing = black_box_facing(lens)
+    return facing if facing is None or not lens.flipped else f"reversed: {facing}"
+
+
+def black_box_stamp(lens: PlacedLens) -> BoxStamp | None:
+    """The stamp for a lens, or None if it is not a black box.
+
+    The box is drawn from its front to its output plane, as wide as its aperture
+    (``lens_outline``), so the stamp is centred on that and as big as it.
+    """
+    if not lens.is_black_box:
+        return None
+    return BoxStamp(
+        black_box_short_name(lens),
+        lens.z + 0.5 * (lens.back_z - lens.z),
+        0.0,
+        lens.back_z - lens.z,
+        2.0 * lens.semi_aperture,
+    )
+
+
+def stamp_font_px(text: str, box_width_px: float, box_height_px: float) -> float | None:
+    """How tall (pixels, the font size) to stamp a name across a box drawn this size: as big
+    as fits within the box (``STAMP_FILL_OF_WIDTH``, ``STAMP_FILL_OF_HEIGHT``) up to
+    ``STAMP_LARGEST_PX``; None if that is too small to read (``STAMP_SMALLEST_PX``)."""
+    fitting_width = STAMP_FILL_OF_WIDTH * box_width_px / (STAMP_CHARACTER_WIDTH_EM * len(text))
+    size = min(fitting_width, STAMP_FILL_OF_HEIGHT * box_height_px, STAMP_LARGEST_PX)
+    return size if size >= STAMP_SMALLEST_PX else None
+
+
 def _single_body_outline(lens: PlacedLens, point_count: int) -> LensOutline:
     """One body from the first surface to the last, all of them as wide as the lens."""
     edge_y = np.linspace(-lens.semi_aperture, lens.semi_aperture, point_count)
@@ -256,6 +349,27 @@ def _single_body_outline(lens: PlacedLens, point_count: int) -> LensOutline:
         vertex_z += surface.thickness_after
     body, lines = _glass_body(edge_y, surface_arcs_z)
     return LensOutline([body], lines)
+
+
+BOX_TAPER_START = 0.7  # a black box narrows from this fraction of its length (from its input)
+BOX_TAPER_WIDTH = 0.6  # to this fraction of its width, at its output end
+
+
+def _box_body_outline(lens: PlacedLens) -> LensOutline:
+    """A black box's body: its full width from the input end to ``BOX_TAPER_START`` of its
+    length, then narrowing to ``BOX_TAPER_WIDTH`` of it at the output end, with a line across
+    where the narrowing starts. The input end is the front, or turned round the back (#299)."""
+    width, length = lens.semi_aperture, lens.thickness
+    along = np.array([0.0, BOX_TAPER_START, 1.0]) * length
+    half_widths = np.array([1.0, 1.0, BOX_TAPER_WIDTH]) * width
+    if lens.flipped:  # the output end is the front
+        along, half_widths = length - along[::-1], half_widths[::-1]
+    z = lens.z + along
+    outline_z = np.concatenate([z, z[::-1]])
+    outline_y = np.concatenate([half_widths, -half_widths[::-1]])
+    closed = (np.append(outline_z, outline_z[0]), np.append(outline_y, outline_y[0]))
+    lines = [closed, (np.full(2, z[1]), np.array([-width, width]))]  # z[1]: where it narrows
+    return LensOutline([closed], lines)
 
 
 def _glass_body(
@@ -964,6 +1078,25 @@ def ray_fan_limit_um(largest_error_mm: float) -> float:
     a zoomed-in plot of numerical noise.
     """
     return max(largest_error_mm * 1000.0 * 1.15, 1.0)
+
+
+FIELD_CURVATURE_PADDING = 1.2  # the axis reaches 20% beyond the largest shift
+FIELD_CURVATURE_MIN_HALF_SPAN_UM = 5.0  # so a perfect system is not zoomed into noise
+
+
+def field_curvature_axis(largest_shift_mm: float) -> tuple[float, str, float]:
+    """The unit and half-range for the field curvature plot's focus shift axis.
+
+    Returns ``(scale, unit, half_range)``: multiply the shifts in mm by ``scale`` to plot them in
+    ``unit``, and show ``-half_range`` to ``half_range``. Shifts below 1 mm are shown in um, so
+    that a well corrected design's curves are readable, and larger ones in mm. The range is
+    symmetric about zero, 20% beyond the data, and never narrower than +-5 um.
+    """
+    if largest_shift_mm < 1.0:
+        scale, unit, floor = 1000.0, "um", FIELD_CURVATURE_MIN_HALF_SPAN_UM
+    else:
+        scale, unit, floor = 1.0, "mm", 0.0  # the padded data is already wider than 5 um
+    return scale, unit, max(largest_shift_mm * scale * FIELD_CURVATURE_PADDING, floor)
 
 
 def percent_text(fraction: float) -> str:

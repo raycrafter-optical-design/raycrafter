@@ -35,6 +35,8 @@ DEFAULT_OBJECT_DISTANCE_MM = 50.0
 # tan(angle), which beyond 90 degrees wraps round to a beam going forward at angle - 180.
 MAX_FIELD_ANGLE_DEG = 90.0
 
+SAME_ANGLE_DEG = 1e-6  # beams closer in angle than this come in at one angle
+
 
 def check_field_angle(angle_deg: float) -> None:
     """Refuse a beam angle (degrees) of 90 or more either way: such a beam would travel away
@@ -370,6 +372,80 @@ def set_field_value(
         raise
 
 
+def set_wavelengths(state: OpticalState, wavelengths_nm: list[float]) -> None:
+    """Give every angle (or object point) every one of these wavelengths (#137).
+
+    The design's fields are grouped by position: those that differ only in wavelength and
+    colour are one position, and the positions keep the order they first appear in. Each
+    becomes one field per wavelength, ordered by position and then by the wavelengths given
+    (as the scan mirror's fields are). A new field is a copy of its position's first field at
+    the new wavelength; a field of a wavelength that stays keeps its own values and colour. The
+    selected field stays at its position and, if its wavelength is kept, at it, else at the
+    first wavelength. A scan mirror keeps its angles and takes the wavelengths
+    (``scan_mirror.set_wavelengths``).
+
+    Raises
+    ------
+    ValueError
+        If no wavelength is given, one is not a positive number or is repeated, or a medium or
+        black box has no data at one (``media.check_numerical_apertures``,
+        ``check_black_box_wavelengths``). Nothing is changed then.
+    """
+    wavelengths = [float(wavelength) for wavelength in wavelengths_nm]
+    if not wavelengths:
+        raise ValueError("Give at least one wavelength")
+    if any(not 0.0 < wavelength < np.inf for wavelength in wavelengths):
+        raise ValueError("A wavelength must be a positive number of nanometres")
+    if len(set(wavelengths)) != len(wavelengths):
+        raise ValueError("A wavelength is given more than once")
+    check_black_box_wavelengths(state.lenses, wavelengths)
+    old_fields, old_selected = state.fields, state.selected_field_index
+    try:
+        if state.scan_mirror.enabled:
+            scan_mirror.set_wavelengths(state, wavelengths)
+        else:
+            _cross_with_wavelengths(state, wavelengths)
+        media.check_numerical_apertures(state)
+    except ValueError:
+        state.fields, state.selected_field_index = old_fields, old_selected
+        raise
+
+
+def _cross_with_wavelengths(state: OpticalState, wavelengths: list[float]) -> None:
+    """Replace the fields by every position at every wavelength (see ``set_wavelengths``)."""
+    selected = state.selected_field
+
+    def position(light: AnyField) -> AnyField:
+        return replace(light, wavelength_nm=0.0, colour=None)
+
+    numbers: list[AnyField] = []  # each position, as a field with no wavelength or colour
+    firsts: list[AnyField] = []  # the first field at each position
+    for light in state.fields:
+        shape = position(light)
+        if shape not in numbers:
+            numbers.append(shape)
+            firsts.append(light)
+    existing = {
+        (numbers.index(position(light)), light.wavelength_nm): light for light in state.fields
+    }
+    crossed: list[AnyField] = []
+    for number in range(len(numbers)):
+        for wavelength in wavelengths:
+            kept = existing.get((number, wavelength))
+            crossed.append(
+                kept
+                if kept is not None
+                else replace(firsts[number], wavelength_nm=wavelength, colour=None)
+            )
+    selected_number = numbers.index(position(selected))
+    if selected.wavelength_nm in wavelengths:
+        within = wavelengths.index(selected.wavelength_nm)
+    else:
+        within = 0
+    state.fields = crossed
+    state.selected_field_index = selected_number * len(wavelengths) + within
+
+
 def set_finite_object(state: OpticalState, finite: bool) -> None:
     """Make every field an object point (``finite``) or a beam, keeping its chief ray.
 
@@ -432,7 +508,14 @@ def place_object_in_front(state: OpticalState) -> None:
     way the source plane stops at the start of the axis if there is not room.
     """
     first_lens = state.lenses[0]
-    alone = OpticalState(elements=[first_lens], image_z=first_lens.back_z + 10.0)
+    # The design's own wavelengths, as a black box refuses the default 555 nm if it has no
+    # data there (#273); the focal point is the selected field's, as everywhere.
+    alone = OpticalState(
+        elements=[first_lens],
+        fields=[BeamField(wavelength_nm=light.wavelength_nm) for light in state.fields],
+        selected_field_index=state.selected_field_index,
+        image_z=first_lens.back_z + 10.0,
+    )
     # Optiland gives the front focal point relative to the lens's front vertex.
     with np.errstate(divide="ignore", invalid="ignore"):
         front_focal_distance_mm = -float(build_optic(alone).paraxial.F1())
@@ -440,3 +523,56 @@ def place_object_in_front(state: OpticalState) -> None:
         front_focal_distance_mm = DEFAULT_OBJECT_DISTANCE_MM
     state.source_gap_locked = False
     state.source_z = max(first_lens.z - front_focal_distance_mm, AXIS_START_Z)
+
+
+def has_angled_beams(state: OpticalState) -> bool:
+    """True if the fields are beams at two or more different angles: they come from one point
+    of the source plane, which is then a plane to build on (#286)."""
+    return not state.has_finite_object and not has_one_beam_angle(state)
+
+
+def source_plane_is_placeless(state: OpticalState) -> bool:
+    """True if where the source plane stands means nothing optically (#300).
+
+    That is so only for collimated beams that all come in at one angle with no scan mirror:
+    such a beam is the same at every z, so "the beam is defined at the first lens" is as good
+    as anywhere, and a lock may tie the plane to a lens not yet placed. Everything else has a
+    place of its own: a scan mirror, the pivot of beams at several angles, an object plane, a
+    beam with vergence (its point is a set distance from the plane) or with a pivot z. A new
+    kind of source is placed by default, and has to say it is placeless to be anything else.
+    """
+    if state.has_finite_object or state.scan_mirror.enabled or not has_one_beam_angle(state):
+        return False
+    return all(
+        light.vergence_dioptres == 0.0 and light.pivot_z_mm is None
+        for light in state.fields
+        if isinstance(light, BeamField)
+    )
+
+
+def diverging_point_distance_mm(state: OpticalState) -> float | None:
+    """How far in front of the source plane the beams' common point source is (mm); None if
+    they do not all diverge by the same vergence from a point (beams, not object points).
+
+    A beam of vergence V (dioptres, negative diverges) at the source plane comes from a point
+    1000 / |V| mm in front of it (``optic_builder.object_distance_mm``).
+    """
+    if state.has_finite_object or not all(isinstance(light, BeamField) for light in state.fields):
+        return None
+    vergences = [light.vergence_dioptres for light in state.fields if isinstance(light, BeamField)]
+    if max(vergences) - min(vergences) > 1e-9 or max(vergences) >= 0.0:
+        return None
+    return -1000.0 / vergences[0]
+
+
+def has_one_beam_angle(state: OpticalState) -> bool:
+    """True if the fields are beams that all come in at the same angle."""
+    if state.has_finite_object:
+        return False
+    beams = [light for light in state.fields if isinstance(light, BeamField)]
+    angles = [light.angle_deg for light in beams]
+    angles_x = [light.angle_x_deg for light in beams]
+    return (
+        max(angles) - min(angles) <= SAME_ANGLE_DEG
+        and max(angles_x) - min(angles_x) <= SAME_ANGLE_DEG
+    )

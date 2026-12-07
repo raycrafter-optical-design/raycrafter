@@ -4,17 +4,17 @@
 measured vertex to vertex along the axis: behind each lens, to the next lens or (behind the
 last) to the image plane, and in front of the first lens, from the source plane. The source
 plane is where every field's diameter, offset, angle and vergence are defined: a light
-source, a scan mirror or a stop. By default its gap is locked at 0 mm, so the fields are
-defined at the first lens and move with it.
+source, a scan mirror or a stop. On an empty bench its gap is locked at 0 mm, so the fields are
+defined at the first lens and move with it. The default design's source plane is at z = 0, 71 mm
+in front of its lens, with the gap unlocked.
 
 >>> from raycrafter import Bench
 >>> bench = Bench()
->>> bench.source_gap_mm
-0.0
->>> bench.lock_source_gap(False)
->>> bench.set_source_gap(50.0)  # the lens moves 50 mm away from the source plane
+>>> round(bench.source_gap_mm, 1), bench.source_gap_locked
+(71.0, False)
+>>> bench.set_source_gap(50.0)  # the lens moves to 50 mm from the source plane
 >>> bench.source_gap_mm, bench.elements[0].front_z_mm
-(50.0, 150.0)
+(50.0, 50.0)
 
 Any gap can be locked, so that it keeps its length while the rest of the design changes.
 ``optimise_gap`` finds the gap that collimates the light (leaving the system, or a chosen
@@ -153,6 +153,32 @@ class GapMethods:
             start of the axis and the first lens.
         """
         self._call("set_source_z", source_z_mm=float(source_z_mm))
+
+    def put_source_on_focus(self) -> float:
+        """Put the source plane (the scanner, with the scan mirror on; else the object plane)
+        on the front focal point F of the first lens or assembly, and return its z (mm).
+
+        Each beam then leaves that lens collimated, as the start of a 4f scan relay needs,
+        and ``autofocus`` can put the image plane where the beams cross. Only the source
+        plane moves. If it is on F already, nothing changes.
+
+        Raises
+        ------
+        ValueError
+            If the gap from the source plane is locked (``lock_source_gap(locked=False)``), the
+            first lens has no front focal point, or F is in front of the start of the axis.
+            Nothing is changed then.
+
+        Example
+        -------
+        >>> bench = Bench(empty=True)
+        >>> _ = bench.add_paraxial_lens(100.0, front_z_mm=250.0)
+        >>> bench.lock_source_gap(False)
+        >>> round(bench.put_source_on_focus(), 1)
+        150.0
+        """
+        self._call("put_source_on_focus")
+        return self.source_z_mm
 
     def optimise_gap(
         self,

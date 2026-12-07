@@ -36,7 +36,7 @@ the undo history, and saving and opening files.
 Example
 -------
 >>> from raycrafter.core.model import OpticalModel
->>> model = OpticalModel()  # starts with one ACT508-200-A on the axis
+>>> model = OpticalModel()  # starts with the packaged default design (an ACT508-200-A)
 >>> model.autofocus()  # doctest: +SKIP
 >>> model.trace_fast().spot.rms_radius  # doctest: +SKIP
 """
@@ -44,10 +44,11 @@ Example
 from __future__ import annotations
 
 import copy
-from collections.abc import Hashable, Mapping, Sequence
+import functools
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import numpy as np
 
@@ -59,6 +60,7 @@ from raycrafter.core import (
     back_aperture,
     beam_crossing,
     beam_profile,
+    collection,
     collimation,
     detector,
     dispersion,
@@ -126,7 +128,27 @@ from raycrafter.core.user_parts import UserPart
 from raycrafter.lenscatalog import thorlabs, vendors
 from raycrafter.lenscatalog.catalog import UNCOATED, CatalogEntry, LensCatalog
 
-DEFAULT_LENS_PART = "ACT508-200-A"  # the lens placed when the model is created
+_Edit = TypeVar("_Edit", bound=Callable[..., Any])
+
+
+def _edits_fields(method: _Edit) -> _Edit:
+    """Mark a model method that changes the fields (their number, angles, positions or
+    wavelengths): the automatic colour rule is brought up to date after it (#284,
+    ``field_colours.update_automatic_rule``). The one place field edits are caught."""
+
+    @functools.wraps(method)
+    def edit_then_update_colours(self: OpticalModel, *args: Any, **kwargs: Any) -> Any:
+        result = method(self, *args, **kwargs)
+        field_colours.update_automatic_rule(self.state)
+        return result
+
+    return edit_then_update_colours  # type: ignore[return-value]
+
+
+# The design every new ``OpticalModel`` starts with (unless told to start empty).
+DEFAULT_DESIGN_FILE = Path(__file__).with_name("default_design.raycrafter")
+# Its lens. A model whose catalogue lacks it starts empty, as it has no such part to show.
+DEFAULT_LENS_PART = "ACT508-200-A"
 
 
 class OpticalModel:
@@ -136,16 +158,20 @@ class OpticalModel:
     ----------
     catalog : LensCatalog or dict, optional
         The lenses that can be placed. Defaults to the packaged lenses of every vendor.
-    add_default_lens : bool
-        If True (the default), start with one DEFAULT_LENS_PART on the axis.
+    empty : bool
+        If False (the default), start with the packaged default design
+        (``DEFAULT_DESIGN_FILE``): an untitled design that counts as saved, with an
+        ACT508-200-A, three Gaussian beams and the image plane at its focus. A catalogue that does
+        not hold that lens gives an empty bench too. If True, start with no lenses and one
+        default field, as File > New does.
 
     Attributes
     ----------
     state : OpticalState
-        The lenses, fields (beams) and image plane. Front ends may set a field's properties
-        and ``image_z`` directly; lenses, and which fields exist, should be changed through
-        the methods here. ``undo``, ``redo``, ``new_design``, ``load_project`` and
-        ``load_zmx`` replace this object, so do not keep a reference to it.
+        The lenses, fields (beams) and image plane. Front ends may set ``image_z`` directly;
+        lenses, and the fields and their values, should be changed through the methods here.
+        ``undo``, ``redo``, ``new_design``, ``load_project`` and ``load_zmx`` replace this
+        object, so do not keep a reference to it.
     catalog : dict
         Part number -> CatalogEntry.
     project_path : Path or None
@@ -164,16 +190,21 @@ class OpticalModel:
     def __init__(
         self,
         catalog: LensCatalog | Mapping[str, CatalogEntry] | None = None,
-        add_default_lens: bool = True,
+        empty: bool = False,
     ) -> None:
         self.state = OpticalState()
+        self.named_designs: list[named_designs.NamedDesign] = []
+        self.chosen_design: str | None = None  # the named design last chosen or saved
         if catalog is None:
             catalog = vendors.load_catalog()
         elif not isinstance(catalog, LensCatalog):
             catalog = LensCatalog(catalog.values())
         self.catalog = catalog
-        if add_default_lens and self.catalog.get(DEFAULT_LENS_PART, thorlabs.VENDOR_NAME):
-            self.add_lens(DEFAULT_LENS_PART, thorlabs.VENDOR_NAME)
+        if not empty and self.catalog.get(DEFAULT_LENS_PART, thorlabs.VENDOR_NAME):
+            default_design = project_file.read_project(DEFAULT_DESIGN_FILE)  # about 1 ms
+            self.state = default_design.state
+            self.named_designs = default_design.named_designs
+            self.chosen_design = named_designs.matching_design(self.named_designs, self.state)
         self.saved_state: OpticalState = copy.deepcopy(
             self.state
         )  # the start-up bench counts as saved
@@ -184,10 +215,10 @@ class OpticalModel:
         self.focus_criterion: str = focusing.FOCUS_ON_SPOT
         self.aim_memory = AimMemory()  # starts each redraw's aiming from the last
         self.history = UndoHistory(self.state)
-        # Variants of the design kept with it (see ``named_designs``), and as last saved.
-        self.named_designs: list[named_designs.NamedDesign] = []
-        self.saved_named_designs: list[named_designs.NamedDesign] = []
-        self.chosen_design: str | None = None  # the named design last chosen or saved
+        # The variants of the design kept with it (``named_designs``), as last saved.
+        self.saved_named_designs: list[named_designs.NamedDesign] = copy.deepcopy(
+            self.named_designs
+        )
 
     # --------------------------------------------------------------- adding and removing
 
@@ -388,6 +419,11 @@ class OpticalModel:
         """Move the source plane to ``source_z`` mm (see ``placement.set_source_z``)."""
         placement.set_source_z(self.state, source_z)
 
+    def put_source_on_focus(self) -> None:
+        """Put the source plane on the first lens's front focal point
+        (``focal_links.put_source_on_focus``)."""
+        focal_links.put_source_on_focus(self.state)
+
     def set_image_radius(
         self, radius_mm: float | None, sagittal_radius_mm: float | None = None
     ) -> None:
@@ -494,6 +530,7 @@ class OpticalModel:
 
     # ---------------------------------------------------------------- fields
 
+    @_edits_fields
     def add_field(self) -> AnyField:
         """Add a field: a copy of the selected one, which then becomes the selected field.
 
@@ -512,6 +549,7 @@ class OpticalModel:
         self.state.selected_field_index = len(self.state.fields) - 1
         return new_field
 
+    @_edits_fields
     def remove_fields(self, field_indices: list[int]) -> None:
         """Remove the given fields, always keeping at least one.
 
@@ -543,9 +581,16 @@ class OpticalModel:
             raise IndexError(f"There is no field {field_index}")
         self.state.selected_field_index = field_index
 
+    @_edits_fields
     def set_field_value(self, field_index: int, attribute: str, value: float | bool) -> None:
         """Set one value of a field (see ``fields.set_field_value``)."""
         fields.set_field_value(self.state, field_index, attribute, value)
+
+    @_edits_fields
+    def set_field_wavelengths(self, wavelengths_nm: list[float]) -> None:
+        """Give every angle (or object point) every one of these wavelengths (see
+        ``fields.set_wavelengths``)."""
+        fields.set_wavelengths(self.state, wavelengths_nm)
 
     def set_colour_rule(self, rule: str) -> None:
         """Colour the fields by a rule (see ``field_colours.set_colour_rule``)."""
@@ -559,6 +604,7 @@ class OpticalModel:
         """Set how many rays are drawn per field (see ``fields.set_rays_per_field``)."""
         fields.set_rays_per_field(self.state, ray_count)
 
+    @_edits_fields
     def set_finite_object(self, finite: bool) -> None:
         """Make the fields object points or beams (see ``fields.set_finite_object``)."""
         fields.set_finite_object(self.state, finite)
@@ -592,6 +638,7 @@ class OpticalModel:
         """Set how much Gaussian beams overfill their edge (see ``beam_profile.set_fill_factor``)."""
         beam_profile.set_fill_factor(self.state, fill_factor)
 
+    @_edits_fields
     def set_scan_mirror(self, enabled: bool | None = None, **settings: Any) -> None:
         """Set the scan mirror on the source plane (see ``scan_mirror.set_scan_mirror``)."""
         scan_mirror.set_scan_mirror(self.state, enabled, **settings)
@@ -751,6 +798,13 @@ class OpticalModel:
     def compute_transmission(self) -> transmission.TransmissionResult:
         """What the glass and surfaces pass (``transmission.compute_transmission``)."""
         return transmission.compute_transmission(self.state, catalog=self.catalog)
+
+    def compute_collection(
+        self, replicates: int = collection.REPLICATES
+    ) -> collection.CollectionResult:
+        """Of the light the objective collects, the share delivered to the detector
+        (``collection.compute_collection``)."""
+        return collection.compute_collection(self.state, self.catalog, replicates)
 
     def compute_transmission_spectrum(self) -> transmission.TransmissionSpectrum:
         """Transmission against wavelength (``transmission.compute_transmission_spectrum``)."""
@@ -969,6 +1023,7 @@ class OpticalModel:
         example = examples.EXAMPLES[name]()
         self.new_design()
         self.state = example
+        field_colours.start_automatic_rule(self.state)
         self.mark_saved()
         self.clear_undo_history()
 

@@ -1,0 +1,140 @@
+"""What links the parts of the design report to each other (stage 5 of the redesign): the table
+of parts beside the ray diagram, and the row of fields that hides or highlights a field in every
+plot and in the 3D view. ``assets/linked.js`` does the linking in the browser; the drawings carry
+``data-field`` and ``data-element`` (``report.linking``). Every number is the design's own.
+"""
+
+from __future__ import annotations
+
+import html
+import math
+
+from raycrafter.core.field_colours import field_colours
+from raycrafter.core.plot_geometry import (
+    black_box_side_text,
+    field_name,
+    field_position_text,
+    focal_length_text,
+)
+from raycrafter.core.replacement import focal_length_mm
+from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens, PlacedMirror
+
+AIR = "air"
+
+
+def element_kind(element) -> str:
+    """What an element is, in a word, for the table."""
+    if isinstance(element, PlacedAperture):
+        return "aperture"
+    if isinstance(element, PlacedMirror):
+        return "fold mirror"
+    if element.is_black_box:
+        return "black box"
+    if element.is_paraxial:
+        return "ideal lens"
+    return "window" if element.window is not None else "lens"
+
+
+def glass_names(element) -> str:
+    """The glasses of a real lens, in order and each once ("" for the rest)."""
+    if not isinstance(element, PlacedLens) or element.is_paraxial or element.is_black_box:
+        return ""
+    names = [surface.material_after for surface in element.surfaces_in_use()]
+    return ", ".join(dict.fromkeys(name for name in names if name.lower() != AIR))
+
+
+def clear_diameter_mm(element) -> float | None:
+    """The clear diameter of an element, or None where it has none to give (an open aperture)."""
+    if isinstance(element, PlacedAperture):
+        return element.diameter_mm
+    if isinstance(element, PlacedMirror):
+        return element.diameter_mm
+    return 2.0 * element.semi_aperture
+
+
+def row_values(element, wavelength_nm: float) -> dict[str, str]:
+    """The cells of one element's row: strings made from the state."""
+    focal = ""
+    if isinstance(element, PlacedLens):
+        length = focal_length_mm(element, wavelength_nm)
+        focal = "" if math.isinf(length) else focal_length_text(length)
+    diameter = clear_diameter_mm(element)
+    notes = []
+    if isinstance(element, PlacedLens):
+        if element.is_black_box:
+            notes.append(black_box_side_text(element) or "")
+        elif element.flipped:
+            notes.append("flipped")
+        if element.is_stop:
+            notes.append("aperture stop")
+    return {
+        "name": element.name,
+        "kind": element_kind(element),
+        "z": f"{element.z:.1f}",
+        "diameter": "open" if diameter is None else f"{diameter:.4g}",
+        "focal": focal,
+        "glass": glass_names(element),
+        "notes": ", ".join(notes),
+    }
+
+
+def tip_text(values: dict[str, str]) -> str:
+    """The line a part shows when the pointer rests on it in a plot."""
+    pieces = [values["name"], f"z = {values['z']} mm"]
+    if values["focal"]:
+        pieces.append(f"f = {values['focal']}")
+    pieces.append(
+        "clear Ø " + ("open" if values["diameter"] == "open" else values["diameter"] + " mm")
+    )
+    if values["glass"]:
+        pieces.append(values["glass"])
+    return " · ".join(pieces)
+
+
+def parts_table_html(state: OpticalState) -> str:
+    """The table of every element in order, a row for each, linked to its drawing in the plots
+    (``data-element``). The focal lengths are at the first field's wavelength."""
+    wavelength_nm = state.fields[0].wavelength_nm
+    rows = []
+    for index, element in enumerate(state.elements):
+        values = row_values(element, wavelength_nm)
+        cells = "".join(
+            f"<td>{html.escape(values[key])}</td>"
+            for key in ("name", "kind", "z", "diameter", "focal", "glass", "notes")
+        )
+        rows.append(
+            f'<tr class="part-row" tabindex="0" data-element="{index}" '
+            f'data-tip="{html.escape(tip_text(values), quote=True)}"><td class="num">{index + 1}</td>{cells}</tr>'
+        )
+    head = "".join(
+        f"<th>{label}</th>"
+        for label in (
+            "#",
+            "Part",
+            "Kind",
+            "z (mm)",
+            "Clear Ø (mm)",
+            "Focal length",
+            "Glass",
+            "Notes",
+        )
+    )
+    return (
+        '<div class="table-scroll"><table class="data parts"><thead><tr>'
+        f"{head}</tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
+    )
+
+
+def field_legend_html(state: OpticalState) -> str:
+    """One chip for each field, in its colour: click hides or shows the field in every plot and
+    in the 3D view, and resting on it highlights the field. Empty for a single field."""
+    if len(state.fields) < 2:
+        return ""
+    chips = "".join(
+        f'<button type="button" class="field-chip" data-field="{index}" aria-pressed="true" '
+        f'title="Click to hide or show {field_name(index)} in every plot">'
+        f'<span class="swatch" style="background:{colour}"></span>'
+        f"{html.escape(field_name(index))} <small>{html.escape(field_position_text(light))}</small></button>"
+        for index, (light, colour) in enumerate(zip(state.fields, field_colours(state)))
+    )
+    return f'<div class="field-legend" role="group" aria-label="Fields">{chips}</div>'

@@ -24,13 +24,16 @@ from __future__ import annotations
 import copy
 import functools
 import html
+import math
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
+from typing import Any
 
 import numpy as np
 from matplotlib.figure import Figure
 
+import raycrafter
 from raycrafter.core import availability
 from raycrafter.core.analysis import StopSetValues, airy_radius
 from raycrafter.core.back_aperture import back_aperture_index
@@ -40,6 +43,7 @@ from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text, evaluation_z
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.focal_rays import compute_focal_rays
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.footprint_diagram import headline_text
 from raycrafter.core.model import OpticalModel
@@ -47,6 +51,7 @@ from raycrafter.core.plot_geometry import (
     F_NUMBER_HELP,
     back_aperture_text,
     beam_profile_text,
+    black_box_side_text,
     collimation_text,
     colour_spot_text,
     detector_fraction_text,
@@ -78,13 +83,22 @@ from raycrafter.core.state import (
     state_from_dict,
 )
 from raycrafter.core.stop import stop_index
-from raycrafter.report import figures, footprint_figures, viewer_3d
+from raycrafter.report import (
+    chart_specs,
+    figures,
+    footprint_figures,
+    ray_diagram_figures,
+    report_header,
+    report_linked,
+    report_page,
+    report_sections,
+    viewer_3d,
+)
 from raycrafter.report.aberration_report import seidel_card, wavefront_detail_cards
+from raycrafter.report.collection_report import collection_card, collection_tile
 from raycrafter.report.crossing_report import crossing_body, top_note_html
 from raycrafter.report.explanations import (
     EXPLANATIONS,
-    TEACHING_EXPLANATION_OF,
-    TEACHING_EXPLANATIONS,
 )
 from raycrafter.report.glass_report import glass_cards, glass_chips
 from raycrafter.report.polychromatic_figures import (
@@ -92,7 +106,8 @@ from raycrafter.report.polychromatic_figures import (
     draw_colour_spot,
     draw_focal_shift,
 )
-from raycrafter.report.viewer_3d import json_for_script, read_asset
+from raycrafter.report.theme import report_css
+from raycrafter.report.viewer_3d import json_for_script
 from raycrafter.report.wavefront_figures import draw_psf, draw_wavefront_vs_field
 
 
@@ -115,7 +130,7 @@ def card_html(
             f'aria-label="What does the {html.escape(title)} show?">?</button>'
         )
     return (
-        f'<section class="card {width_class}">'
+        f'<section class="card {width_class}" data-card="{key}" id="card-{key}">'
         f'<div class="card-head"><div><h2>{html.escape(title)}</h2>'
         f'<p class="sub">{subtitle_html}</p></div>'
         f"{help_button}</div>{body}</section>"
@@ -130,18 +145,17 @@ def analysis_card_html(
     draw_body: Callable[[], str],
     width_class: str,
 ) -> str:
-    """The card of an analysis (see ``card_html``). Where it means nothing for the design,
-    the card has the reason in place of the subtitle and plot (``core.availability``)."""
+    """The card of an analysis (see ``card_html``). Where it means nothing for the design
+    (``unavailable_reason``, see ``core.availability``) there is no card, and no word of it:
+    "" (Rob, 261206)."""
     if unavailable_reason:
-        reason = f'<p class="unavailable">{html.escape(unavailable_reason)}</p>'
-        return card_html(key, title, "Not available for this design", reason, width_class)
+        return ""
     return card_html(key, title, subtitle_html, draw_body(), width_class)
 
 
-def wavefront_cards(model: OpticalModel) -> list[str]:
-    """The cards of the point spread function and of the Strehl ratio across the field."""
-    psf = model.compute_psf()
-    sweep = model.compute_wavefront_vs_field()
+def wavefront_cards(model: OpticalModel, psf, sweep) -> list[str]:
+    """The cards of the point spread function and of the Strehl ratio across the field (the
+    results, ``model.compute_psf()`` and ``model.compute_wavefront_vs_field()``)."""
     against = " &middot; against a plane wave" if sweep.collimated else ""
     return [
         analysis_card_html(
@@ -158,7 +172,7 @@ def wavefront_cards(model: OpticalModel) -> list[str]:
             sweep.unavailable_reason,
             f"Field {sweep.field_index} swung{against}",
             lambda: (
-                figures.figure_to_inline_svg(draw_wavefront_vs_field(sweep))
+                chart_specs.wavefront_vs_field_html(sweep, lambda: draw_wavefront_vs_field(sweep))
                 + figures.notes_html(sweep.notes)
             ),
             "span-3",
@@ -175,24 +189,22 @@ def colour_cards(model: OpticalModel) -> list[str]:
     mtf = model.compute_polychromatic_mtf()
     shift = model.compute_focal_shift()
     mtf_subtitle = f"Field {mtf.field_index} at every wavelength"
-    return [
-        _colour_card(
-            "colour_spot",
-            "Spot at all wavelengths",
-            colour_spot_text(spot),
-            draw_colour_spot(spot),
-            spot.notes,
-        ),
-        _colour_card(
-            "colour_mtf", "Polychromatic MTF", mtf_subtitle, draw_colour_mtf(mtf), mtf.notes
-        ),
-        _colour_card(
+    cards: list[tuple[str, str, Any, str, Callable[[Any], Figure]]] = [
+        ("colour_spot", "Spot at all wavelengths", spot, colour_spot_text(spot), draw_colour_spot),
+        ("colour_mtf", "Polychromatic MTF", mtf, mtf_subtitle, draw_colour_mtf),
+        (
             "focal_shift",
             "Focus shift with wavelength",
+            shift,
             focal_shift_text(shift),
-            draw_focal_shift(shift),
-            shift.notes,
+            draw_focal_shift,
         ),
+    ]
+    # An analysis with no data has no card (Rob 261206).
+    return [
+        _colour_card(key, title, subtitle, draw(result), result.notes)
+        for key, title, result, subtitle, draw in cards
+        if not result.unavailable_reason
     ]
 
 
@@ -212,7 +224,7 @@ def crossing_card(result: BeamCrossingResult) -> str:
         "beam_crossing", "Where the beams cross", subtitle, crossing_body(result), "span-6"
     )
     # The note at the top of the page links to this id.
-    return card.replace("<section ", '<section id="beam-crossing" ', 1)
+    return card.replace('id="card-beam_crossing"', 'id="beam-crossing"', 1)
 
 
 def chip_html(label: str, value: str, help_text: str = "") -> str:
@@ -238,7 +250,11 @@ def element_html(element: AnyElement) -> str:
     """
     flipped = isinstance(element, PlacedLens) and element.flipped
     notes = f" ({element.usual_name})" if element.label else ""
-    notes += " (flipped)" if flipped else ""
+    if isinstance(element, PlacedLens) and element.is_black_box:
+        # a box turned round says which side faces the light (#299)
+        notes += f" ({black_box_side_text(element)})" if flipped else ""
+    else:
+        notes += " (flipped)" if flipped else ""
     notes += " (stop)" if element.is_stop else ""
     notes += " (back aperture)" if element.is_back_aperture else ""
     return html.escape(element.name) + notes
@@ -283,25 +299,8 @@ def field_html(
     return f'<span style="color:{colour}">{html.escape(text)}</span>'
 
 
-def tutorial_card(state, fast_trace, annotations) -> str:
-    """The "Tutorial" card: the ray diagram with the teaching overlays, and a "?" for each
-    thing they show. Hidden until the page's Tutorial switch is on (``report.js``)."""
-    kinds = [item.kind for item in (*annotations.rays, *annotations.planes)]
-    kinds += [item.kind for item in (*annotations.points, *annotations.lengths)]
-    keys = list(dict.fromkeys(TEACHING_EXPLANATION_OF.get(kind, kind) for kind in kinds))
-    buttons = "".join(
-        f'<button class="help teach" data-key="teach_{key}">'
-        f"{html.escape(TEACHING_EXPLANATIONS[key][0])}</button>"
-        for key in keys
-    )
-    notes = " &middot; ".join(html.escape(note) for note in annotations.notes)
-    subtitle = f"{field_name(annotations.field_index)}. Click a name to see what it means."
-    if notes:
-        subtitle += f" <b>{notes}</b>"
-    figure = figures.draw_ray_diagram(state, fast_trace, annotations)
-    body = figures.figure_to_inline_svg(figure) + f'<div class="teach-items">{buttons}</div>'
-    card = card_html("tutorial", "Tutorial", subtitle, body, "span-6 tutorial", with_help=False)
-    return card
+DEFAULT_TITLE = "Lens system report"
+REPORT_TITLE_KEY = "report_title"  # in the request that asks another process for a report
 
 
 def message_html(message: str) -> str:
@@ -311,7 +310,7 @@ def message_html(message: str) -> str:
 <head>
 <meta charset="utf-8">
 <title>Lens system report</title>
-<style>{read_asset("report.css")}</style>
+<style>{report_css()}</style>
 </head>
 <body>
 <main>
@@ -332,6 +331,8 @@ EVALUATION_PLANE_CARDS = (
 )
 # The explanation each of those cards opens, where its key is not the plot's.
 EVALUATION_CARD_KEYS = {"spot_diagram": "spot", "field_curvature": "field"}
+# Before the id of each of those cards ("card-ep-spot"), as the image plane's have the same keys.
+EVALUATION_PREFIX = "ep-"
 
 
 def at_image_plane(model: OpticalModel) -> OpticalModel:
@@ -344,9 +345,24 @@ def at_image_plane(model: OpticalModel) -> OpticalModel:
     return at_image
 
 
-def evaluation_plane_section(state: OpticalState) -> str:
+def spot_readouts(state: OpticalState, trace, has_image: bool) -> dict[str, tuple[str, str]]:
+    """The readouts that follow the plane, as (label, value) by kind: "rms" (always),
+    "image height" (finite object) and "airy", from ``trace`` (the image plane's or the
+    evaluation plane's)."""
+    readouts = {"rms": ("RMS radius", rms_radius_text(trace.spot, "µm"))}
+    if state.has_finite_object:
+        image_x, image_y = trace.chief_ray_image_points[state.selected_field_index]
+        readouts["image height"] = ("Image height", image_point_text(image_x, image_y))
+    airy = airy_radius(trace.spot)
+    if airy is not None and has_image:
+        readouts["airy"] = (airy_name(airy_note(state)), f"{airy * 1000:.1f} µm")
+    return readouts
+
+
+def evaluation_plane_section(state: OpticalState, image_plane_readouts: str) -> str:
     """The section "At the evaluation plane" (#245): spot, PSF, MTF, ray fan and field
-    curvature there, each saying so; "" while the evaluation plane is the image plane."""
+    curvature there, each saying so; "" while the evaluation plane is the image plane.
+    ``image_plane_readouts`` says the image plane's values, for comparison (#283)."""
     z_mm = evaluation_z(state)
     if z_mm is None:
         return ""
@@ -355,48 +371,58 @@ def evaluation_plane_section(state: OpticalState) -> str:
         card_html(
             "evaluation_plane",
             f"At the evaluation plane, z = {z_mm:.1f} mm",
-            "The plots below are of the design cut off at this plane, not of the image plane",
+            "The plots below, and the RMS radius, image height and Airy radius at the top of "
+            "the page (with the spot size check), are of the design cut off at this plane. "
+            "At the image plane: "
+            f"{image_plane_readouts}",
             "",
             "span-6",
         )
     ]
     for kind, title, width in EVALUATION_PLANE_CARDS:
-        cards.append(
-            analysis_card_html(
-                EVALUATION_CARD_KEYS.get(kind, kind),
-                title,
-                reasons.get(kind, ""),
-                html.escape(evaluation_plane_text(state)),
-                functools.partial(_evaluation_plane_svg, state, kind),
-                width,
-            )
+        card = analysis_card_html(
+            EVALUATION_CARD_KEYS.get(kind, kind),
+            title,
+            reasons.get(kind, ""),
+            html.escape(evaluation_plane_text(state)),
+            functools.partial(_evaluation_plane_svg, state, kind),
+            width,
         )
+        # The image plane's card of the same plot has the plain id.
+        cards.append(card.replace('id="card-', f'id="card-{EVALUATION_PREFIX}', 1))
     return f'<div class="grid evaluation-plane">{"".join(cards)}</div>'
 
 
 def _evaluation_plane_svg(state: OpticalState, kind: str) -> str:
-    """Draw one plot of the evaluation-plane section as inline SVG."""
-    return figures.figure_to_inline_svg(figures.draw_named_plot(state, kind))
+    """One plot of the evaluation-plane section: a chart for the curves, else inline SVG."""
+    chart = chart_specs.evaluation_plane_chart(state, kind)
+    return chart_specs.plot_html(chart, lambda: figures.draw_named_plot(state, kind))
 
 
 def build_report_from_data(state_data: dict) -> str:
-    """The report of a design given as ``state_to_dict`` data, e.g. sent from another process.
+    """The report of a design given as ``state_to_dict`` data, e.g. sent from another process;
+    an entry ``report_title`` (not part of the state) is the page's title.
 
     With no lens on the bench, the page only says so.
     """
+    state_data = dict(state_data)
+    title = state_data.pop(REPORT_TITLE_KEY, "")
     # The catalogue tells the transmission which coating each lens has.
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = state_from_dict(state_data)
-    return build_report_html(model)
+    return build_report_html(model, title)
 
 
-def build_report_html(model: OpticalModel) -> str:
+def build_report_html(model: OpticalModel, title: str = "") -> str:
     """Trace the current system, draw every plot and return the whole report as HTML.
 
     Parameters
     ----------
     model : OpticalModel
         The bench to report on. It is not changed.
+    title : str
+        The page's title, the design's name. By default the name of the project file the model
+        was last saved to or opened from, if any, else "Lens system report".
 
     Returns
     -------
@@ -407,7 +433,8 @@ def build_report_html(model: OpticalModel) -> str:
         return message_html("There is no lens on the bench: add one to see its report.")
     # The report is of the image plane; a separate evaluation plane gets its own section (#245).
     evaluation_plane_z = evaluation_z(model.state)
-    evaluation_section = evaluation_plane_section(model.state)
+    evaluated_trace = None if evaluation_plane_z is None else model.trace_at_evaluation_plane()
+    model_with_plane = model
     model = at_image_plane(model)
     state = model.state
     fast_trace = model.trace_fast()
@@ -421,20 +448,38 @@ def build_report_html(model: OpticalModel) -> str:
 
     spot = fast_trace.spot
     summary = fast_trace.summary
-    airy = airy_radius(spot)
+    psf = model.compute_psf()
+    sweep = model.compute_wavefront_vs_field()
+    vignetting = model.compute_vignetting()
+    transmission = model.compute_transmission()
+    collection = model.compute_collection()
     selected = state.selected_field
 
-    chips = [
-        chip_html("Fields", str(len(state.fields))),
-        chip_html("Image plane", f"z = {state.image_z:.1f} mm"),
-        chip_html("RMS radius", rms_radius_text(spot, "µm")),
-    ]
-    if evaluation_plane_z is not None:
-        chips.insert(2, chip_html("Evaluation plane", f"z = {evaluation_plane_z:.1f} mm"))
     collimation = model.compute_collimation()
     # A collimated output has no image, so no Airy radius. A system that is afocal, or nearly,
     # has no focal length or f-number worth quoting.
     has_image = not collimation.is_collimated
+    # RMS radius, image height and Airy radius follow the evaluation plane while it is separate
+    # (#283), saying so; the image plane's are then in the section on that plane.
+    at_plane = " (at the evaluation plane)" if evaluated_trace is not None else ""
+    chip_trace = fast_trace if evaluated_trace is None else evaluated_trace
+    plane_chips = {
+        kind: chip_html(label + at_plane, value)
+        for kind, (label, value) in spot_readouts(state, chip_trace, has_image).items()
+    }
+    image_plane_readouts = spot_readouts(state, fast_trace, has_image).values()
+    evaluation_section = evaluation_plane_section(
+        model_with_plane.state,
+        ", ".join(f"{label} {value}" for label, value in image_plane_readouts),
+    )
+
+    chips = [
+        chip_html("Fields", str(len(state.fields))),
+        chip_html("Image plane", f"z = {state.image_z:.1f} mm"),
+    ]
+    if evaluation_plane_z is not None:
+        chips.append(chip_html("Evaluation plane", f"z = {evaluation_plane_z:.1f} mm"))
+    chips.append(plane_chips["rms"])
     summary, f_number = availability.first_order(state, summary, collimation)
     if summary is not None and (
         state.has_finite_object or has_image or np.isfinite(summary.effective_focal_length)
@@ -445,13 +490,12 @@ def build_report_html(model: OpticalModel) -> str:
         ]
     if summary is not None and summary.magnification is not None:
         chips.append(chip_html("Magnification", magnification_text(summary.magnification)))
-    if state.has_finite_object:
-        image_x, image_y = fast_trace.chief_ray_image_points[state.selected_field_index]
-        chips.append(chip_html("Image height", image_point_text(image_x, image_y)))
+    if "image height" in plane_chips:
+        chips.append(plane_chips["image height"])
     if f_number is not None:
         chips.append(chip_html("f-number", f_number_text(f_number), F_NUMBER_HELP))
-    if airy is not None and has_image:
-        chips.append(chip_html(airy_name(airy_note(state)), f"{airy * 1000:.1f} µm"))
+    if "airy" in plane_chips:
+        chips.append(plane_chips["airy"])
     stop = stop_index(state)
     if stop is not None:
         filled = "filled by the fields" if state.fields_fill_stop else "not filled"
@@ -476,23 +520,22 @@ def build_report_html(model: OpticalModel) -> str:
 
     chips += [
         chip_html(label, value)
-        for label, value in glass_chips(model.compute_transmission(), model.compute_dispersion())
+        for label, value in glass_chips(transmission, model.compute_dispersion())
     ]
 
     element_names = ", ".join(element_html(element) for element in state.elements)
     colours = field_colours(state)
     stop_values = fast_trace.stop_values or [None] * len(state.fields)
+    warnings = stop_warnings(
+        state, fast_trace.stop_values, model.stop_clipped_by()
+    ) + black_box_warnings(state)
     ray_subtitle = " &middot; ".join(
         [element_names]
         + [
             field_html(index, beam, colours[index], stop_values[index])
             for index, beam in enumerate(state.fields)
         ]
-        + [
-            f"<b>{html.escape(warning)}</b>"
-            for warning in stop_warnings(state, fast_trace.stop_values, model.stop_clipped_by())
-            + black_box_warnings(state)
-        ]
+        + [f"<b>{html.escape(warning)}</b>" for warning in warnings]
     )
 
     # The spot shows every field; the RMS radius quoted is the selected field's.
@@ -506,14 +549,20 @@ def build_report_html(model: OpticalModel) -> str:
     # "+ 0.0" turns a rounded -0.000 into 0.000.
     best_focus_text = f"{round(through_focus.best_offset, 3) + 0.0:+.3f}"
     angle_text = f"{field_name(state.selected_field_index)}, at {field_position_text(selected)}"
-    tutorial = tutorial_card(state, fast_trace, model.compute_annotations())
     cards = [
-        tutorial,
         card_html(
             "rays",
             "Ray diagram",
             ray_subtitle,
-            figures.figure_to_inline_svg(figures.draw_ray_diagram(state, fast_trace)),
+            figures.figure_to_inline_svg(ray_diagram_figures.draw_ray_diagram(state, fast_trace)),
+            "span-6",
+            with_help=False,
+        ),
+        card_html(
+            "parts",
+            "Parts",
+            "Rest on a lens in the ray diagram to read it here; click to pick it",
+            report_linked.parts_table_html(state),
             "span-6",
             with_help=False,
         ),
@@ -537,7 +586,10 @@ def build_report_html(model: OpticalModel) -> str:
             "Through-focus",
             through_focus.unavailable_reason,
             f"Best focus {best_focus_text} mm from the image plane",
-            lambda: figures.figure_to_inline_svg(figures.draw_through_focus(through_focus)),
+            lambda: chart_specs.plot_html(
+                chart_specs.through_focus_chart(through_focus),
+                lambda: figures.draw_through_focus(through_focus),
+            ),
             "span-2",
         ),
         analysis_card_html(
@@ -545,14 +597,18 @@ def build_report_html(model: OpticalModel) -> str:
             "MTF",
             mtf.unavailable_reason,
             angle_text,
-            lambda: figures.figure_to_inline_svg(figures.draw_mtf(mtf)),
+            lambda: chart_specs.plot_html(
+                chart_specs.mtf_chart(mtf), lambda: figures.draw_mtf(mtf)
+            ),
             "span-2",
         ),
         card_html(
             "ray_fan",
             "Ray fan",
             angle_text,
-            figures.figure_to_inline_svg(figures.draw_ray_fan(ray_fan)),
+            chart_specs.plot_html(
+                chart_specs.ray_fan_chart(ray_fan), lambda: figures.draw_ray_fan(ray_fan)
+            ),
             "span-3",
         ),
         analysis_card_html(
@@ -560,8 +616,11 @@ def build_report_html(model: OpticalModel) -> str:
             "Field curvature",
             curvature.unavailable_reason,
             "Best focus against field angle",
-            lambda: figures.figure_to_inline_svg(
-                figures.draw_field_curvature(curvature, chief_ray_angle_deg(state, selected))
+            lambda: chart_specs.plot_html(
+                chart_specs.field_curvature_chart(curvature, chief_ray_angle_deg(state, selected)),
+                lambda: figures.draw_field_curvature(
+                    curvature, chief_ray_angle_deg(state, selected)
+                ),
             ),
             "span-3",
         ),
@@ -571,7 +630,7 @@ def build_report_html(model: OpticalModel) -> str:
     crossing_note = ""
     if not crossing.unavailable_reason:
         # High up: what it shows is easy to miss in the ray diagram.
-        cards.insert(2, crossing_card(crossing))  # after the tutorial and ray diagram cards
+        cards.insert(1, crossing_card(crossing))  # after the ray diagram card
         crossing_note = top_note_html(crossing)
 
     swung_name = field_name(footprint.field_index)
@@ -591,60 +650,80 @@ def build_report_html(model: OpticalModel) -> str:
         warning = unaimable_sweep_text(result.unaimable_angles_deg)
         if warning:
             notes.append(f"<b>{html.escape(warning)}</b>")
-    cards += [
-        card_html(
-            "footprint",
-            "Field of view",
-            with_orientation(state, " &middot; ".join(footprint_notes)),
-            figures.figure_to_inline_svg(figures.draw_footprint(state, footprint)),
-            "span-3",
-        ),
-        card_html(
-            "rms_vs_field",
-            "RMS spot radius against field angle",
-            " &middot; ".join(rms_notes),
-            figures.figure_to_inline_svg(figures.draw_rms_vs_field(rms_vs_field)),
-            "span-3",
-        ),
-    ]
+    # A card whose analysis has no data is left out, not drawn empty (Rob 261206).
+    if not footprint.unavailable_reason:
+        cards.append(
+            card_html(
+                "footprint",
+                "Field of view",
+                with_orientation(state, " &middot; ".join(footprint_notes)),
+                figures.figure_to_inline_svg(figures.draw_footprint(state, footprint)),
+                "span-3",
+            )
+        )
+    if not rms_vs_field.unavailable_reason:
+        cards.append(
+            card_html(
+                "rms_vs_field",
+                "RMS spot radius against field angle",
+                " &middot; ".join(rms_notes),
+                chart_specs.plot_html(
+                    chart_specs.rms_vs_field_chart(rms_vs_field),
+                    lambda: figures.draw_rms_vs_field(rms_vs_field),
+                ),
+                "span-3",
+            )
+        )
 
-    cards += wavefront_cards(model)
+    cards += wavefront_cards(model, psf, sweep)
     cards += [card_html(**card) for card in wavefront_detail_cards(state)]
     cards += colour_cards(model)
-    cards.append(card_html(**seidel_card(state)))
+    seidel = seidel_card(state)
+    if seidel is not None:
+        cards.append(card_html(**seidel))
 
-    vignetting = model.compute_vignetting()
-    cards.append(
-        card_html(
-            "vignetting",
-            "Vignetting and relative illumination",
-            html.escape(vignetting_text(vignetting)),
-            figures.figure_to_inline_svg(figures.draw_vignetting(vignetting))
-            + figures.notes_html(vignetting_notes(vignetting)),
-            "span-6",
+    if not vignetting.unavailable_reason:
+        cards.append(
+            card_html(
+                "vignetting",
+                "Vignetting and relative illumination",
+                html.escape(vignetting_text(vignetting)),
+                chart_specs.plot_html(
+                    chart_specs.vignetting_chart(vignetting),
+                    lambda: figures.draw_vignetting(vignetting),
+                )
+                + figures.notes_html(vignetting_notes(vignetting)),
+                "span-6",
+            )
         )
-    )
 
-    cards.append(
-        card_html(
-            "focal_rays",
-            "Rays at focus",
-            "The selected field near the image plane, at every wavelength of the design",
-            figures.figure_to_inline_svg(figures.draw_selected_focal_rays(state)),
-            "span-6",
+    focal = compute_focal_rays(state, state.selected_field_index)
+    if not focal.unavailable_reason:
+        cards.append(
+            card_html(
+                "focal_rays",
+                "Rays at focus",
+                "The selected field near the image plane, at every wavelength of the design",
+                figures.figure_to_inline_svg(
+                    figures.draw_focal_rays(focal, figures.focus_label(state, focal))
+                ),
+                "span-6",
+            )
         )
-    )
 
     diagram = model.compute_footprint_diagram()
-    cards.append(
-        card_html(
-            "footprint_diagram",
-            "Footprint diagram",
-            with_orientation(state, html.escape(headline_text(diagram))),
-            figures.figure_to_inline_svg(footprint_figures.draw_footprint_diagram(state, diagram)),
-            "span-6",
+    if not diagram.unavailable_reason:
+        cards.append(
+            card_html(
+                "footprint_diagram",
+                "Footprint diagram",
+                with_orientation(state, html.escape(headline_text(diagram))),
+                figures.figure_to_inline_svg(
+                    footprint_figures.draw_footprint_diagram(state, diagram)
+                ),
+                "span-6",
+            )
         )
-    )
 
     back_aperture = model.compute_back_aperture()
     if back_aperture_index(state) is not None:
@@ -704,12 +783,19 @@ def build_report_html(model: OpticalModel) -> str:
                 "distortion",
                 "Distortion",
                 distortion_title(distortion),
-                figures.figure_to_inline_svg(
-                    figures.draw_distortion_curve(distortion, distortion_current_value(state))
+                chart_specs.plot_html(
+                    chart_specs.distortion_chart(distortion, distortion_current_value(state)),
+                    lambda: figures.draw_distortion_curve(
+                        distortion, distortion_current_value(state)
+                    ),
                 ),
                 "span-3",
             ),
         ]
+
+    collected = collection_card(collection)
+    if collected is not None:
+        cards.append(card_html(**collected))
 
     if state.detector is not None and detector_light is not None:
         shares = " &middot; ".join(
@@ -736,49 +822,82 @@ def build_report_html(model: OpticalModel) -> str:
         key: {"title": title, "paragraphs": paragraphs}
         for key, (title, paragraphs) in EXPLANATIONS.items()
     }
-    explanation_data |= {
-        f"teach_{key}": {"title": title, "paragraphs": paragraphs}
-        for key, (title, _tooltip, paragraphs) in TEACHING_EXPLANATIONS.items()
-    }
     explanation_json = json_for_script(explanation_data)
 
     collimated_note = ""
     if collimation.is_collimated:
         collimated_note = (
             '<p class="when">The output is collimated, so image-plane plots say little: see '
-            "the Output tile.</p>"
+            "Output in the Specification.</p>"
         )
 
+    page_title = title or (
+        model_with_plane.project_path.stem
+        if model_with_plane.project_path is not None
+        else DEFAULT_TITLE
+    )
+    readings = {
+        "layout": f"{len(state.elements)} elements, {len(state.fields)} fields",
+        "image": f"{field_name(state.selected_field_index)}: RMS radius {rms_radius_text(spot, 'µm')}",
+    }
+    if not psf.unavailable_reason:  # no word of a PSF that does not apply (Rob 261206)
+        readings["wavefront"] = html.unescape(psf_text(psf)).replace("   ", ", ")
+    if off_axis and not footprint.unavailable_reason:
+        readings["field"] = field_of_view_text(footprint)
+    ideal_only = report_header.ideal_lenses_only(state)
+    field_names = [
+        f"{field_name(index)} at {field_position_text(light)}"
+        for index, light in enumerate(state.fields)
+    ]
+    facts = report_header.HeaderFacts(
+        spot=chip_trace.spot,
+        plane_note=at_plane,
+        has_image=has_image,
+        through_focus=through_focus,
+        sweep=sweep,
+        vignetting=vignetting,
+        transmission=transmission,
+        stop_warnings=warnings,
+        has_stop=stop is not None,
+        ideal_only=ideal_only,
+        field_name=field_name(state.selected_field_index),
+        image_spot=spot,
+        field_angle_deg=math.inf if off_axis else 0.0,  # every field on the axis: judge the axis
+        spots=chip_trace.spots,
+        field_names=field_names,
+    )
+    judged_spot, judged_name = report_header.judged_spot(facts)
+    parts, part_names = report_sections.parts_html(cards, readings, evaluation_section)
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lens system report</title>
-<style>{read_asset("report.css")}</style>
-</head>
-<body>
-<main>
-  <header>
-    <h1>Lens system report</h1>
-    <p class="when">Generated {generated} by RayCrafter
-      <label class="tutorial-switch"><input type="checkbox" id="tutorial-switch"> Tutorial</label>
-    </p>
-  </header>
-  <div class="chips">{"".join(chips)}</div>
-  {collimated_note}
-  {crossing_note}
-  <div class="grid">{"".join(cards)}</div>
-  {evaluation_section}
-  <footer>Click the ? beside any plot to see what it shows. Esc closes the note.</footer>
-</main>
-
-<div id="explain" role="dialog" hidden><button class="close" aria-label="Close">&times;</button>
-  <h3></h3><div class="body"></div></div>
-<script id="explanation-data" type="application/json">{explanation_json}</script>
-<script>{read_asset("report.js")}</script>
-{viewer_3d.scripts_html(model.build_scene())}
-</body>
-</html>
-"""
+    header = report_header.header_html(
+        page_title,
+        generated,
+        raycrafter.__version__.split("+")[0],
+        report_header.key_numbers(
+            spot=judged_spot,
+            plane_note=at_plane,
+            has_image=has_image,
+            summary=summary,
+            f_number=f_number,
+            footprint=footprint if off_axis and not footprint.unavailable_reason else None,
+            sweep=sweep,
+            transmission=transmission,
+            ideal_only=ideal_only,
+            field_name=judged_name,
+            field_angle_deg=facts.field_angle_deg,
+            delivered=collection_tile(collection),
+        ),
+        report_header.indicators(facts),
+        "".join(chips),
+        report_sections.card_ids(parts),  # no link to a card left out (it does not apply)
+    )
+    return report_page.page_html(
+        title=page_title,
+        header=header,
+        notes=collimated_note + crossing_note,
+        sections=parts,
+        section_names=part_names,
+        legend=report_linked.field_legend_html(state),
+        explanation_json=explanation_json,
+        scene_scripts=viewer_3d.scripts_html(model.build_scene()),
+    )

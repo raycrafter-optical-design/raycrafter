@@ -11,6 +11,7 @@ from raycrafter.core.assemblies import PLOSSL_NAME
 from raycrafter.core.model import PLOSSL_GAP_MM, OpticalModel
 from raycrafter.lenscatalog import thorlabs
 from raycrafter.lenscatalog.selection import LensFilter
+from tests.act508 import act508_model
 
 WAVELENGTH_NM = 555.0
 
@@ -22,7 +23,7 @@ def catalog():
 
 def paraxial_bench(catalog, focal_lengths_mm=(200.0,), front_zs=(100.0,)) -> OpticalModel:
     """Paraxial lenses at the given z, image plane far behind."""
-    model = OpticalModel(catalog, add_default_lens=False)
+    model = OpticalModel(catalog, empty=True)
     for focal_length_mm, front_z in zip(focal_lengths_mm, front_zs):
         model.insert_element(model.make_paraxial_lens(focal_length_mm, front_z))
     model.state.image_z = 600.0
@@ -56,7 +57,7 @@ def test_swapping_a_paraxial_lens_for_a_real_one_keeps_the_focus(catalog):
 
 
 def test_replacing_with_paraxial_keeps_the_rear_principal_plane(catalog):
-    model = OpticalModel(catalog)  # one ACT508-200-A
+    model = act508_model(catalog)
     plane_z = rear_plane_z(model, 0)
     focal_length_mm = model.lens_focal_length_mm(0)
     assert focal_length_mm == pytest.approx(200.0, abs=0.2)
@@ -145,7 +146,7 @@ def test_a_lens_in_an_assembly_stays_in_it(catalog):
 
 @pytest.fixture
 def plossl_model(catalog) -> OpticalModel:
-    model = OpticalModel(catalog, add_default_lens=False)
+    model = OpticalModel(catalog, empty=True)
     model.insert_element(model.make_lens("AC254-050-A", 100.0))
     model.make_plossl(0)
     model.state.image_z = 300.0
@@ -237,7 +238,7 @@ def test_scripts_replace_both_lenses_of_a_plossl_pair():
 
 
 def test_a_focal_length_is_worked_out_once_wherever_the_lens_is(monkeypatch):
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     lens = model.add_lens("AC254-100-A")
     expected = replacement.focal_length_mm(lens, WAVELENGTH_NM)
     assert expected == pytest.approx(100.0, rel=0.01)

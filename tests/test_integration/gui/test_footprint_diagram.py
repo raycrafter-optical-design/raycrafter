@@ -5,12 +5,13 @@ import pytest
 
 from raycrafter.core.state import BeamField
 from raycrafter.gui.main_window import MainWindow
+from tests.act508 import act508_model
 from tests.test_integration.gui.helpers import element_menu_action
 
 
 @pytest.fixture
 def window(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.model.state.fields.append(BeamField(angle_deg=2.0))
     settle(window)
@@ -156,3 +157,64 @@ def test_fill_beams_is_off_by_default_and_adds_the_area_rays_when_ticked(window)
     panel.fill_beams_box.setChecked(True)  # recomputes as a surface choice does
     settle(window)
     assert drawn_ray_count(panel) > rim_only
+
+
+def test_with_many_fields_the_legend_sits_beside_the_plot_not_over_it(window):
+    for index in range(13):
+        window.model.state.fields.append(BeamField(angle_deg=0.4 * (index + 1)))
+    settle(window)
+    panel = window.footprint_diagram_panel
+    window.mtf_tabs.setCurrentWidget(panel)
+    settle(window)
+    assert len(legend_entries(panel)) == 15
+    plot_box = panel.plot_widget.geometry()
+    legend_box = panel.legend_view.geometry()
+    assert not plot_box.intersects(legend_box)
+    assert not panel.summary.geometry().intersects(legend_box)
+
+
+@pytest.mark.parametrize("fields, wavelengths_nm", [(15, (450.0, 550.0, 650.0)), (24, (555.0,))])
+def test_the_legend_column_fits_its_text_and_its_height(application, fields, wavelengths_nm):
+    """Review round 14: a fixed 150 px column cut off labels with wavelengths, and a long
+    legend ran off the bottom of its view."""
+    from raycrafter.gui.footprint_diagram_panel import FootprintDiagramPanel
+
+    model = act508_model()
+    for index in range(fields - 1):
+        model.state.fields.append(BeamField(angle_deg=0.4 * (index + 1)))
+    for index, light in enumerate(model.state.fields):
+        light.wavelength_nm = wavelengths_nm[index % len(wavelengths_nm)]
+    panel = FootprintDiagramPanel()
+    panel.resize(700, 420)
+    panel.show()
+    application.processEvents()
+    panel.refresh(model)
+    application.processEvents()
+    needed = panel.legend_text_size()
+    assert panel.legend_view.width() >= needed.width()
+    assert panel.legend_view.height() >= needed.height()
+    assert panel.plot_widget.width() > panel.legend_view.width()
+    panel.close()
+
+
+def test_choosing_a_plot_tab_never_shrinks_the_side_view(application):
+    """#288: the footprint diagram's wrapped summary made its panel ask for ~480 px of height,
+    and the window gave the side view's rows up for it. At a laptop's window size, every
+    tab of the middle group keeps the side view as tall as it was."""
+    window = MainWindow(act508_model())
+    window.resize(1436, 754)
+    window.show()
+    for index in range(2):
+        window.model.state.fields.append(BeamField(angle_deg=7.5 * (index + 1)))
+    settle(window)
+    side_row = window.ipython.row
+    height_before = side_row.height()
+    assert side_row.isVisible() and height_before > 150
+    tabs = window.mtf_tabs
+    for index in [*range(tabs.count()), 0]:
+        tabs.setCurrentIndex(index)
+        settle(window)
+        application.processEvents()
+        assert side_row.isVisible()
+        assert side_row.height() == height_before, tabs.tabText(index)
+    window.close()

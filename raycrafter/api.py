@@ -87,6 +87,7 @@ from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.materials import material_label
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.state import (
     BeamField,
     ColourRule,
@@ -105,7 +106,7 @@ from raycrafter.gap_methods import GapMethods
 from raycrafter.glass_methods import GlassMethods
 from raycrafter.image_methods import ImageMethods
 from raycrafter.label_methods import LabelMethods
-from raycrafter.lenscatalog import vendors
+from raycrafter.lenscatalog import vendors, whitebox
 from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.medium_methods import MediumMethods
@@ -210,6 +211,20 @@ class ElementInfo:
         a name such as ``"MODEL nd=1.45 Vd=60"``).
     window_coating : str or None
         Of a window: the coating on both faces, "Uncoated" if none.
+    is_black_box : bool
+        True for a vendor's black-box lens (a Whitebox part, #266), traced by a surrogate fitted
+        to the vendor's data rather than from a prescription. False for everything else.
+    reversed : bool
+        True for a black box turned round (``flip_lens``, #299): its output side (the sample, for
+        an objective; the focus, for a scan lens) faces the light, and rays are traced backwards
+        through it. False for everything else.
+    facing : str or None
+        Of a black box: which side faces the light, in words, e.g. "back aperture side faces
+        the light" or, reversed, "sample side faces the light". None for any other element.
+    input_stop_diameter_mm : float or None
+        Of a black box whose vendor file has a stop on its input plane (the Cousa's, #294): that
+        stop's diameter. Rays beyond it are stopped, whatever ``clear_diameter_mm`` (the drawn
+        size of the box) says. None for any other element.
     medium_after : str
         What fills the gap behind the element (#186): "air", or a medium's name (see
         ``Bench.available_media``). Behind the last element it is what the image is in.
@@ -247,6 +262,10 @@ class ElementInfo:
     is_window: bool = False
     window_material: str | None = None
     window_coating: str | None = None
+    is_black_box: bool = False
+    reversed: bool = False
+    facing: str | None = None
+    input_stop_diameter_mm: float | None = None
     medium_after: str = "air"
     medium_after_label: str = "Air"
 
@@ -363,9 +382,11 @@ class Bench(
     Parameters
     ----------
     empty : bool
-        If False (the default) the bench starts as a new RayCrafter window does: one
-        ACT508-200-A achromat at z = 100 mm and one 10 mm collimated field at 555 nm. If
-        True it starts with no lenses.
+        If False (the default) the bench starts with the packaged default design,
+        ``core/default_design.raycrafter`` (the design the app's first window opens): an
+        ACT508-200-A achromat at z = 71 mm, three 25 mm collimated Gaussian beams (488, 546 and
+        647 nm) and the image plane at its focus. If True it starts with no lenses and one
+        default field.
 
     Example
     -------
@@ -377,7 +398,7 @@ class Bench(
     """
 
     def __init__(self, empty: bool = False) -> None:
-        model = OpticalModel(add_default_lens=not empty)
+        model = OpticalModel(empty=empty)
         self._tools: DesignTools | None = DesignTools(model)
         self._link: LinkClient | None = None
         self._catalog = model.catalog
@@ -535,8 +556,8 @@ class Bench(
         Example
         -------
         >>> lens = Bench().elements[0]
-        >>> lens.part_number, lens.front_z_mm
-        ('ACT508-200-A', 100.0)
+        >>> lens.part_number, round(lens.front_z_mm, 1)
+        ('ACT508-200-A', 71.0)
         """
         state = self._state()
         return [self._element_info(state, index) for index in range(len(state.elements))]
@@ -549,7 +570,7 @@ class Bench(
         -------
         >>> field = Bench().fields[0]
         >>> field.diameter_mm, field.wavelength_nm, field.selected
-        (10.0, 555.0, True)
+        (25.0, 488.0, False)
         """
         state = self._state()
         return [self._field_info(state, index) for index in range(len(state.fields))]
@@ -717,7 +738,9 @@ class Bench(
         """Turn a lens round and return its snapshot.
 
         Paraxial lenses (the same both ways) and lenses in an assembly are left as they are
-        (see ``flip_assembly``). Raises ValueError if the turned lens would overlap a neighbour.
+        (see ``flip_assembly``). A black box turned round faces the light with its output side
+        (a Cousa objective collecting from a sample): rays are traced backwards through the
+        fitted surrogate. Raises ValueError if the turned lens would overlap a neighbour.
 
         Example
         -------
@@ -845,7 +868,7 @@ class Bench(
         -------
         >>> bench = Bench()
         >>> round(bench.autofocus())  # near the back focal plane of the ACT508-200-A
-        307
+        278
         """
         self._call("autofocus", criterion=criterion)
         return self.image_z_mm
@@ -859,10 +882,11 @@ class Bench(
         -------
         >>> Bench().write_report("design.html", open_in_browser=True)  # doctest: +SKIP
         """
-        model = OpticalModel(catalog=self._catalog, add_default_lens=False)
+        model = OpticalModel(catalog=self._catalog, empty=True)
         model.state = self._state()
         report_path = Path(file_path).expanduser().resolve()
-        report_path.write_text(build_report_html(model), encoding="utf-8")
+        title = "" if self.project_path is None else self.project_path.stem
+        report_path.write_text(build_report_html(model, title), encoding="utf-8")
         if open_in_browser:
             webbrowser.open(report_path.as_uri())
         return report_path
@@ -982,6 +1006,10 @@ class Bench(
             is_window=element.window is not None,
             window_material=None if element.window is None else element.window.material,
             window_coating=None if element.window is None else element.window.coating,
+            is_black_box=element.is_black_box,
+            reversed=element.is_black_box and element.flipped,
+            facing=black_box_facing(element),
+            input_stop_diameter_mm=whitebox.input_stop_diameter_mm(element.black_box),
             **common,
         )
 

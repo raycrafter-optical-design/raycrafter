@@ -440,7 +440,9 @@ def _add_black_box(
     is_stop: bool,
 ) -> None:
     """Add a black box (#266): the front of its body, where the surrogate bends the rays
-    (``black_box.BlackBoxInteraction``), and its output plane, from which they go on.
+    (``black_box.BlackBoxInteraction``), and its output plane, from which they go on. Turned
+    round (``flipped``, #299) the light meets the output plane first, and leaves at the body's
+    other end.
 
     Neither surface has a rim: what the lens blocks, the surrogate blocks. A surrogate was
     fitted in air, at its own wavelengths, so a box with another medium either side, or a
@@ -470,8 +472,12 @@ def _add_black_box(
     # A plain Optiland surface that records where rays arrive, not where they leave from
     assert type(box_surface) is Surface
     box_surface.__class__ = BlackBoxSurface
+    # Turned round, the first surface is the output plane, where the light arrives (#299)
     box_surface.interaction_model = BlackBoxInteraction(
-        box_surface, surrogate, surrogate.lens_front_z_mm
+        box_surface,
+        surrogate,
+        surrogate.output_plane_z_mm if box.flipped else surrogate.lens_front_z_mm,
+        reverse=box.flipped,
     )
     optic.surfaces.add(
         index=surface_index + 1, radius=np.inf, thickness=gap_after, **_material(materials.AIR)

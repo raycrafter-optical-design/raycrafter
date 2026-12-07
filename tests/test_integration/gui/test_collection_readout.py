@@ -1,0 +1,57 @@
+"""The status bar's "Light delivered" readout (#301): shown for an object, beside the glass
+readout, and worked out once changes settle."""
+
+from __future__ import annotations
+
+from raycrafter.core.model import OpticalModel
+from tests.act508 import act508_model
+
+
+def test_the_readout_shows_the_light_delivered_for_an_object_and_hides_for_beams(application):
+    from raycrafter.gui.main_window import MainWindow
+
+    window = MainWindow(act508_model())
+    window.show()
+    window.update_slow_plots()
+    readout = window.collection_readout
+    assert not readout.isVisible()  # beams: no emitter
+
+    window.model.set_finite_object(True)
+    window.update_slow_plots()
+    assert readout.isVisible()
+    assert readout.text() == "Light delivered 100.0%"  # no detector or stop behind the lens
+    assert "reaches the image plane" in readout.toolTip()
+
+    window.model.set_detector(diameter_mm=0.001)
+    window.update_slow_plots()
+    assert readout.text() == "Light delivered 0.0%"
+    assert "beside the detector" in readout.toolTip()
+    window.close()
+
+
+def test_an_empty_bench_has_no_readout(application):
+    from raycrafter.gui.main_window import MainWindow
+
+    window = MainWindow(OpticalModel(empty=True))
+    window.show()
+    window.update_slow_plots()
+    assert not window.collection_readout.isVisible()
+    window.close()
+
+
+def test_the_window_still_fits_a_small_laptop_with_both_readouts_shown(application):
+    """Review of 0.0.11: the new readout sits beside the glass one in the status bar; with both
+    shown, and a long status line, the window can still be made 1150 px wide."""
+    from raycrafter.gui.main_window import MainWindow
+    from tests.test_integration.gui.test_window import NARROW_SCREEN_PX
+
+    window = MainWindow(act508_model())
+    window.show()
+    window.model.set_finite_object(True)
+    window.model.set_detector(diameter_mm=0.5)
+    window.update_slow_plots()
+    assert window.collection_readout.isVisible() and window.glass_readout.isVisible()
+    window.agent_activity.show()
+    window.status_label.setText("a very long warning " * 100)
+    assert window.minimumSizeHint().width() <= NARROW_SCREEN_PX
+    window.close()

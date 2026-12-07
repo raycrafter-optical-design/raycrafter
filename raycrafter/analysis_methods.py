@@ -17,6 +17,7 @@ from raycrafter.core import analysis, availability, focus_curves
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.distortion import GRID_POINTS, DistortionResult, compute_distortion
+from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
 from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays
 from raycrafter.core.mtf import MtfResult, compute_mtf
 from raycrafter.core.overlays import Annotations, compute_annotations
@@ -33,6 +34,11 @@ class DesignSummary:
 
     A value is NaN when it cannot be computed because no light gets through, and the
     first-order values are None when there are no lenses.
+
+    The first-order properties and the f-number are those of the whole design. The spot sizes
+    and the chief ray are those of the evaluation plane while it is separate from the image
+    plane (``evaluation_plane_z_mm``), as for the spots and every other image-plane analysis
+    (#282); otherwise of the image plane.
 
     Attributes
     ----------
@@ -59,18 +65,23 @@ class DesignSummary:
     image_z_mm : float
         Where the image plane is.
     rms_spot_radius_um : list of float
-        RMS spot radius at the image plane, one per field.
+        RMS spot radius at the evaluation plane (the image plane unless
+        ``evaluation_plane_z_mm`` is given), one per field.
     airy_radius_um : list of float or None
         Airy disc radius, one per field, always that of an evenly lit (uniform) pupil, also
         with a Gaussian beam; None for a field that is not focused (parallel light reaching
-        the image plane).
+        the evaluation plane).
     chief_ray_image_mm : list of tuple of float
-        Where each field's chief ray meets the image plane, (x, y): the real image height.
-        NaN if the chief ray is blocked.
+        Where each field's chief ray meets the evaluation plane (the image plane unless
+        ``evaluation_plane_z_mm`` is given), (x, y): the real image height. NaN if the chief
+        ray is blocked.
     warnings : list of str
         For each field with rays outside the beam a black box (a Whitebox part) was fitted to,
         a sentence saying so: those rays are not traced on, so they are missing from the spot,
         though the lens itself may pass them. Empty without a black box.
+    evaluation_plane_z_mm : float or None
+        z of the evaluation plane while it is separate from the image plane (``image_z_mm``),
+        where the spot sizes and the chief ray are taken; None while it is the image plane.
     """
 
     effective_focal_length_mm: float | None
@@ -84,6 +95,7 @@ class DesignSummary:
     airy_radius_um: list[float | None]
     chief_ray_image_mm: list[tuple[float, float]]
     warnings: list[str] = field(default_factory=list)
+    evaluation_plane_z_mm: float | None = None
 
 
 # ----------------------------------------------------------------------------- the bench
@@ -101,20 +113,29 @@ class AnalysisMethods:
     def summary(self) -> DesignSummary:
         """First-order properties (focal lengths, f-number) and every field's spot size.
 
+        The first-order properties are those of the whole design. The spot sizes and the chief
+        ray follow the evaluation plane like every other image-plane analysis: they are those
+        of the design cut off there while it is separate (``evaluation_plane_z_mm`` then says
+        where), else of the image plane (#282).
+
         Example
         -------
         >>> bench = Bench()
         >>> _ = bench.autofocus()
         >>> summary = bench.summary()
         >>> round(summary.effective_focal_length_mm), round(summary.f_number)
-        (200, 20)
+        (200, 8)
         """
         state = self._state()
         fast_trace = analysis.trace_fast(state)
         first_order, f_number = availability.first_order(
             state, fast_trace.summary, compute_collimation(state)
         )
-        airy_radii_mm = [analysis.airy_radius(spot) for spot in fast_trace.spots]
+        # The spots and chief rays are those of the evaluation plane: the one trace above while
+        # it is the image plane, else that of the design cut off at it.
+        evaluated = evaluated_state(state)
+        evaluated_trace = fast_trace if evaluated is state else analysis.trace_fast(evaluated)
+        airy_radii_mm = [analysis.airy_radius(spot) for spot in evaluated_trace.spots]
 
         def plain(value) -> float | None:  # NumPy scalars print badly; None stays None
             return None if value is None else float(value)
@@ -127,10 +148,13 @@ class AnalysisMethods:
             transmitted_beam_diameter_mm=plain(f_number and f_number.transmitted_beam_diameter),
             beam_is_clipped=None if f_number is None else bool(f_number.beam_is_clipped),
             image_z_mm=float(state.image_z),
-            rms_spot_radius_um=[float(spot.rms_radius) * 1000.0 for spot in fast_trace.spots],
+            rms_spot_radius_um=[float(spot.rms_radius) * 1000.0 for spot in evaluated_trace.spots],
             airy_radius_um=[plain(radius and radius * 1000.0) for radius in airy_radii_mm],
-            chief_ray_image_mm=[(float(x), float(y)) for x, y in fast_trace.chief_ray_image_points],
-            warnings=black_box_warnings(state),
+            chief_ray_image_mm=[
+                (float(x), float(y)) for x, y in evaluated_trace.chief_ray_image_points
+            ],
+            warnings=black_box_warnings(evaluated),
+            evaluation_plane_z_mm=evaluation_z(state),
         )
 
     def spots(self, rings: int | None = None) -> list[analysis.SpotResult]:
@@ -185,7 +209,7 @@ class AnalysisMethods:
         >>> bench = Bench()
         >>> _ = bench.autofocus()
         >>> mtf = bench.mtf()
-        >>> float(mtf.tangential[0])  # 1 at zero frequency
+        >>> round(float(mtf.tangential[0]), 6)  # 1 at zero frequency
         1.0
         """
         return compute_mtf(self._evaluated(field_index))
@@ -274,7 +298,7 @@ class AnalysisMethods:
         >>> bench = Bench()
         >>> _ = bench.autofocus()
         >>> abs(round(bench.rays_through_focus().wavelengths[0].best_focus_mm, 1))
-        0.0
+        0.1
         """
         return compute_focal_rays(self._evaluated(field_index))
 
@@ -292,7 +316,7 @@ class AnalysisMethods:
         -------
         >>> bench = Bench()
         >>> round(bench.teaching_overlays().point("focal_rear").z_mm, 1)  # F′ of the lens
-        307.2
+        278.4
         """
         return compute_annotations(self._state(field_index))
 

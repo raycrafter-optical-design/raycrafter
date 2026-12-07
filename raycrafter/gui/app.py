@@ -45,7 +45,7 @@ def main() -> None:
     # Importing Optiland (via the core model) is by far the slowest import, typically several
     # seconds and much longer on a cold disk cache, so it gets its own message.
     print("Loading the optics library (Optiland)...", flush=True)
-    import raycrafter.core.model  # noqa: F401
+    import raycrafter.core.model  # noqa: F401  (the slow import, so that it gets its message)
 
     print("Loading the rest of the interface...", flush=True)
     from raycrafter.gui.main_window import MainWindow
@@ -60,8 +60,11 @@ def main() -> None:
     # only when the compiled code is not already cached on disk, so only then is the user told.
     print("Setting up the optical system...", flush=True)
     with announce_numba_compilation():
-        window = MainWindow()
+        window = MainWindow()  # a fresh start opens the packaged default design, as saved
     window.show()
+    from raycrafter.gui.safety_net import install_excepthook
+
+    install_excepthook(window)  # an error in any slot reaches the log and the status bar (#277)
 
     # An AI agent can drive this window through the MCP server (raycrafter-mcp), unless the
     # user opts out. Done last, so the endpoint file only appears once the window is ready.

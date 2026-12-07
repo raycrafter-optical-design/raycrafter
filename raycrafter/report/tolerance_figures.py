@@ -14,7 +14,8 @@ from raycrafter import palette
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.state import OpticalState, PlacedLens
 from raycrafter.core.tolerance_analyses import ToleranceResult
-from raycrafter.report.figures import draw_ray_diagram, new_axes, style_axes
+from raycrafter.report.figures import new_axes, style_axes
+from raycrafter.report.ray_diagram_figures import draw_ray_diagram
 
 HALF_WIDTH_SIZE = (6.6, 3.9)  # inches: a plot across half the page
 HALF_WIDTH_MARGINS = dict(left=0.12, right=0.97, top=0.95, bottom=0.16)
@@ -89,11 +90,16 @@ def draw_ranked(result: ToleranceResult, width_in: float = FULL_WIDTH_IN) -> Fig
             label="refocus only",
         )
     axes.set_yticks(
-        places, [_short(row.term.name, row.term.tolerance, row.term.error) for row in rows]
+        places, [short_name(row.term.name, row.term.tolerance, row.term.error) for row in rows]
     )
     axes.invert_yaxis()
     axes.set_xlabel("Drop of the worst Strehl ratio")
-    axes.set_xlim(left=0.0)
+    drops = [-row.strehl_change for row in rows]
+    if result.compensator_gaps:
+        drops += [-row.refocus_only_change for row in rows]
+    # Where no error lowers the Strehl ratio, the axis is given a width of its own: from 0 to
+    # the largest (negative) drop would be an empty range.
+    axes.set_xlim(left=0.0, right=None if max(drops, default=0.0) > 0.0 else 0.01)
     axes.tick_params(axis="y", labelsize=8.5)
     if result.compensator_gaps:
         axes.legend(frameon=False, fontsize=9, loc="lower right")
@@ -151,7 +157,7 @@ def _bins(values: np.ndarray) -> int:
     return int(np.clip(np.sqrt(values.size) * 1.5, 8, 40))
 
 
-def _short(name: str, tolerance: float, error: str) -> str:
+def short_name(name: str, tolerance: float, error: str) -> str:
     """An error's label with its tolerance, e.g. "AC300-100-B: decentre x ±50 µm"."""
     return f"{name} ±{tolerance_text(tolerance, error)}"
 

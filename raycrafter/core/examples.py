@@ -137,6 +137,7 @@ def galilean_telescope() -> OpticalState:
         image_z=eye.z + eye_focal_length_mm,
         rays_per_field=7,
         colour_rule=ColourRule.CUSTOM,
+        colour_rule_automatic=False,  # the colours are the example's own
     )
     _collimate_and_lock(state, 0, measure_after_element_index=1)  # between eyepiece and eye
     gaps.set_gap_locked(state, 1, True)  # the eye stays at the eyepiece

@@ -36,7 +36,7 @@ def bench(request, tmp_path):
     if request.param == "headless":
         yield Bench(empty=True)
         return
-    tools = DesignTools(OpticalModel(add_default_lens=False))
+    tools = DesignTools(OpticalModel(empty=True))
 
     def handler(tool_name, arguments):
         assert tool_name in TOOL_NAMES + LINK_ONLY_TOOL_NAMES
@@ -50,7 +50,7 @@ def bench(request, tmp_path):
 
 @pytest.fixture
 def tools():
-    return DesignTools(OpticalModel(add_default_lens=False))
+    return DesignTools(OpticalModel(empty=True))
 
 
 # --------------------------------------------------------------------------- windows

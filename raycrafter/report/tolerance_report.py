@@ -34,7 +34,7 @@ from raycrafter.core.tolerance_analyses import (
     ToleranceResult,
 )
 from raycrafter.core.tolerance_set import SOURCE_KIND, SOURCE_TOLERANCE_OF, TOLERANCE_NAMES
-from raycrafter.report import tolerance_figures
+from raycrafter.report import report_page, report_sections, tolerance_charts, tolerance_figures
 from raycrafter.report.figures import figure_to_inline_svg
 from raycrafter.report.html_report import card_html
 from raycrafter.report.tolerance_explanations import TOLERANCE_EXPLANATIONS
@@ -47,9 +47,11 @@ from raycrafter.report.tolerance_summary import (
     share_text,
     top_cards,
 )
-from raycrafter.report.viewer_3d import json_for_script, read_asset
+from raycrafter.report.viewer_3d import json_for_script
 
 STATUS_WORDS = {MUST: "must", CARE: "take care", RELAXED: "relaxed"}
+# A shape for each, so that the status does not rest on colour alone.
+STATUS_MARKS = {MUST: "■", CARE: "▲", RELAXED: "●"}
 TOLERANCE_WORDS = {
     "decentre_mm": "Decentre",
     "tilt_deg": "Tilt",
@@ -95,7 +97,7 @@ def build_tolerance_report(
             "Which errors cost most",
             "Each error alone at its tolerance; the costliest first"
             + (", with or without the shim" if result.compensator_gaps else ""),
-            figure_to_inline_svg(tolerance_figures.draw_ranked(result)),
+            tolerance_charts.ranked_html(result),
             "span-6",
         )
     )
@@ -161,35 +163,38 @@ def build_tolerance_report(
         }
     )
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tolerance report</title>
-<style>{read_asset("report.css")}</style>
-<script>{keep_place_script()}</script>
-</head>
-<body>
-<main>
-  <header>
+    header = f"""<header class="hero tolerance">
     <p class="when">Tolerance report &middot; {html.escape(design_name)} &middot; generated
       {generated} by RayCrafter in {result.seconds:.0f} s</p>
     <h1 class="finding">{html.escape(finding)}</h1>
     <p class="finding-context">{html.escape(finding_context)}</p>
-  </header>
-  {live_banner_html(result)}
-  <div class="grid">{"".join(cards)}</div>
-  <footer>Click the ? beside any card to see what it shows. Esc closes the note.</footer>
-</main>
-
-<div id="explain" role="dialog" hidden><button class="close" aria-label="Close">&times;</button>
-  <h3></h3><div class="body"></div></div>
-<script id="explanation-data" type="application/json">{explanation_json}</script>
-<script>{read_asset("report.js")}</script>
-</body>
-</html>
-"""
+  </header>"""
+    readings = {
+        "verdict": f"9 builds in 10 reach a worst Strehl ratio of {advice.nine_in_ten_strehl:.2f}",
+        "errors": f"{len(result.sensitivity)} errors tested, each alone at its tolerance",
+    }
+    if result.monte_carlo is not None:
+        readings["builds"] = f"{result.monte_carlo.builds} simulated builds"
+    parts, part_names = report_sections.parts_html(
+        cards,
+        readings,
+        sections=report_sections.TOLERANCE_SECTIONS,
+        cards_of_section=report_sections.TOLERANCE_CARDS_OF_SECTION,
+    )
+    return report_page.page_html(
+        title=f"Tolerance report: {design_name}",
+        header=header,
+        notes=live_banner_html(result),
+        sections=parts,
+        section_names=part_names,
+        legend="",
+        explanation_json=explanation_json,
+        scene_scripts="",
+        scripts=("charts.js", "tolerance.js"),
+        head_script=keep_place_script(),
+        footer="Click the ? beside any card to see what it shows. Esc closes the note. "
+        "Keys: j and k between sections, / to jump to a card.",
+    )
 
 
 def _placed_parts(settings: dict) -> list[dict]:
@@ -218,26 +223,33 @@ def _holder_table(result: ToleranceResult, advice: ToleranceAdvice) -> str:
         for name in TOLERANCE_NAMES
         if name in included or (SOURCE_KIND in included and name in SOURCE_TOLERANCE_OF)
     ]
-    head = "".join(f"<th>{TOLERANCE_WORDS[name]}</th>" for name in columns)
-    body = []
+    head = "".join(f'<th data-sort="number">{TOLERANCE_WORDS[name]}</th>' for name in columns)
+    body: list[str] = []
     for index, lens in lenses.items():
         cells = []
         for name in columns:
             found = by_lens.get(index, {}).get(ERROR_OF_COLUMN[name])
             if found is None:  # no such error: the gap shimmed, to the image, or no glass
                 shimmed = name == "gap_mm" and index in result.compensator_gaps
-                cells.append(f"<td>{'shimmed' if shimmed else 'n/a'}</td>")
+                cells.append(f'<td data-value="-1">{"shimmed" if shimmed else "n/a"}</td>')
                 continue
             holder = found
             limit_words = "–" if holder.limit is None else limit_text(holder)
             row = rows_by_error.get((index, holder.error))
             drop = "" if row is None else f"<br>drop {-row.strehl_change:.3f}"
+            lost = 0.0 if row is None else -row.strehl_change
             cells.append(
-                f'<td class="{holder.status}" title="{html.escape(lens["basis"][name])}">'
+                f'<td class="{holder.status}" data-element="{index}" '
+                f'data-error="{html.escape(holder.error)}" data-value="{lost:.6f}" '
+                f'title="{html.escape(lens["basis"][name])}">'
+                f'<span class="status-mark">{STATUS_MARKS[holder.status]} '
+                f"{STATUS_WORDS[holder.status]}</span><br>"
                 f"±{tolerance_text(holder.tolerance, holder.error)} → "
                 f"{html.escape(limit_words)}{drop}</td>"
             )
-        body.append(f"<tr><td>{html.escape(lens['name'])}</td>{''.join(cells)}</tr>")
+        body.append(
+            f'<tr data-value="{len(body)}"><td>{html.escape(lens["name"])}</td>{"".join(cells)}</tr>'
+        )
     note = (
         "<ul class='notes'><li>Each cell: the tolerance assumed → the limit, and the drop of the "
         "worst Strehl ratio at the tolerance (with compensators). Red: the limit is below the "
@@ -247,7 +259,9 @@ def _holder_table(result: ToleranceResult, advice: ToleranceAdvice) -> str:
         "</li><li>The source's gap behind is its distance to the first lens.</li></ul>"
     )
     return (
-        f'<table class="data numbers"><tr><th>Lens</th>{head}</tr>{"".join(body)}</table>'
+        f'<div class="table-scroll"><table class="data numbers sortable holder-table">'
+        f'<thead><tr><th data-sort="order">Lens</th>{head}</tr></thead>'
+        f"<tbody>{''.join(body)}</tbody></table></div>"
         f"{note}{_one_lens_note(result)}"
     )
 
@@ -299,8 +313,9 @@ def _other_effects_table(result: ToleranceResult) -> str:
             "aperture in some field.</li></ul>"
         )
     return (
-        '<table class="data numbers"><tr><th>Effect</th><th>Median build</th>'
-        f"<th>9 builds in 10 (10th to 90th percentile)</th></tr>{''.join(body)}</table>{note}"
+        '<div class="table-scroll"><table class="data numbers"><tr><th>Effect</th>'
+        "<th>Median build</th>"
+        f"<th>9 builds in 10 (10th to 90th percentile)</th></tr>{''.join(body)}</table></div>{note}"
     )
 
 
@@ -308,7 +323,13 @@ def _method_html(result: ToleranceResult) -> str:
     settings = result.tolerance_set
     grid = result.grid
     wavelengths = ", ".join(f"{value:g} nm" for value in grid.wavelengths_nm)
-    compensators = "the image plane, refocused for each build"
+    if result.evaluation_z_mm is None:
+        compensators = "the image plane, refocused for each build"
+    else:  # the plane every build is judged at (#253)
+        compensators = (
+            f"the evaluation plane (z = {result.evaluation_z_mm:.1f} mm, where every build is "
+            "judged; the image plane is not moved), refocused for each build"
+        )
     if result.compensator_gaps:
         how = "picked automatically" if result.gap_was_picked else "chosen for the design"
         gaps = ", ".join(result.gap_name(index) for index in result.compensator_gaps)
@@ -339,7 +360,7 @@ def _method_html(result: ToleranceResult) -> str:
         "function (RayCrafter's own wavefront, rays on a square grid over the pupil so each "
         "stands for the same area, as the window's Strehl ratio). A build scores its "
         "<b>worst</b> field.",
-        f"<b>Compensators</b>: {compensators}. The image plane is put where the worst field is "
+        f"<b>Compensators</b>: {compensators}. The plane is put where the worst field is "
         "best (one plane for all), searched around each build's own focus. A shimmed gap is set "
         "for the smallest mean wavefront error over the fields, within ±2 mm and at least 0.1 mm "
         "from touching.",
@@ -363,7 +384,7 @@ def _method_html(result: ToleranceResult) -> str:
         '<div class="method"><ul>'
         + "".join(f"<li>{item}</li>" for item in items)
         + "</ul></div>"
-        + f'<table class="data numbers"><tr><th>Lens</th>{head}</tr>{lens_rows}</table>'
+        + f'<div class="table-scroll"><table class="data numbers"><tr><th>Lens</th>{head}</tr>{lens_rows}</table></div>'
         + footnotes
     )
 

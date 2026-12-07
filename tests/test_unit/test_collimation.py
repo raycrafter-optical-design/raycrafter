@@ -9,18 +9,18 @@ import math
 
 import pytest
 
-from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import collimation_text
 from raycrafter.core.state import BeamField, ObjectPoint
 from raycrafter.report import build_report_html
+from tests.act508 import act508_bench, act508_model
 
 
 def telescope(second_focal_length_mm: float = 50.0) -> OpticalModel:
     """f = 100 mm then a second paraxial lens, at the sum of their focal lengths."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(100.0, 50.0, 25.4))
     second_z = 150.0 + second_focal_length_mm
     model.insert_element(model.make_paraxial_lens(second_focal_length_mm, second_z, 25.4))
@@ -51,7 +51,7 @@ def test_a_tilted_beam_is_not_counted_wider_than_it_is():
 
 
 def test_a_focused_beam_is_not_collimated():
-    result = compute_collimation(OpticalModel().state)  # one 200 mm lens, a 10 mm beam
+    result = compute_collimation(act508_model().state)  # one 200 mm lens, a 10 mm beam
     assert not result.is_collimated
     assert math.isnan(result.angular_magnification)
     # Rays of a uniform cone of half-angle 5 / 200: RMS angle about 1 / sqrt(2) of that.
@@ -60,7 +60,7 @@ def test_a_focused_beam_is_not_collimated():
 
 
 def test_it_agrees_with_the_gap_optimisation():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens("AC254-100-A")
     model.add_lens("AC254-050-A")
     found = model.optimise_gap(0, "collimate")
@@ -71,7 +71,7 @@ def test_it_agrees_with_the_gap_optimisation():
 
 
 def test_an_object_at_the_focus_gives_collimated_light_with_no_input_width():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(100.0, 200.0, 25.4))
     model.state.fields = [ObjectPoint(numerical_aperture=0.05)]
     model.state.source_gap_locked = False
@@ -83,7 +83,7 @@ def test_an_object_at_the_focus_gives_collimated_light_with_no_input_width():
 
 
 def test_with_no_lens_or_no_light_it_says_so():
-    empty = OpticalModel(add_default_lens=False)
+    empty = OpticalModel(empty=True)
     assert compute_collimation(empty.state).unavailable_reason == "No lens on the bench"
     model = telescope()
     model.insert_element(model.make_aperture(120.0, 0.0))
@@ -93,7 +93,7 @@ def test_with_no_lens_or_no_light_it_says_so():
 
 
 def test_scripts_agents_and_the_report():
-    assert not Bench().collimation().is_collimated
+    assert not act508_bench().collimation().is_collimated
     tools = DesignTools(telescope())
     output = tools.get_collimation()
     assert output["diameter_ratio"] == 0.5 and output["angular_magnification"] == -2.0
@@ -102,7 +102,7 @@ def test_scripts_agents_and_the_report():
     collimated = build_report_html(telescope())
     assert '<span class="label">Output</span>' in collimated
     assert "collimated" in collimated and "image-plane plots say little" in collimated
-    focused = build_report_html(OpticalModel())
+    focused = build_report_html(act508_model())
     assert '<span class="label">Output</span>' not in focused
 
 

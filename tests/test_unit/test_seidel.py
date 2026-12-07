@@ -7,7 +7,8 @@ import pytest
 
 from raycrafter.core import OpticalModel, examples
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.seidel import IDEAL_LENS_REASON, compute_seidel
+from raycrafter.core.placement import make_lens
+from raycrafter.core.seidel import BLACK_BOX_REASON, IDEAL_LENS_REASON, compute_seidel
 from raycrafter.core.wavefront_map import compute_opd_fan
 
 FRONT_RADIUS_MM = 51.51  # LA1509-A: plano-convex, f = 100 mm, convex side first
@@ -15,7 +16,7 @@ FRONT_RADIUS_MM = 51.51  # LA1509-A: plano-convex, f = 100 mm, convex side first
 
 def singlet(beam_diameter_mm: float, field_angle_deg: float = 0.0) -> OpticalModel:
     """An LA1509-A with a collimated beam, and a second field at ``field_angle_deg``."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens("LA1509-A")
     model.state.selected_field.diameter_mm = beam_diameter_mm
     if field_angle_deg:
@@ -85,7 +86,7 @@ def test_rows_are_the_lens_surfaces_named():
 
 def two_singlets() -> OpticalModel:
     """An LA1509-A, then a second one 60 mm behind it, with a beam at 0 and 4 degrees."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens("LA1509-A")
     model.state.selected_field.diameter_mm = 8.0
     model.add_field().angle_deg = 4.0
@@ -96,7 +97,7 @@ def two_singlets() -> OpticalModel:
 
 
 def first_singlet_alone() -> OpticalModel:
-    alone = OpticalModel(add_default_lens=False)
+    alone = OpticalModel(empty=True)
     alone.add_lens("LA1509-A")
     alone.state.selected_field.diameter_mm = 8.0
     alone.add_field().angle_deg = 4.0
@@ -159,13 +160,54 @@ def test_an_ideal_lens_behind_the_plane_does_not_matter_to_the_rows_in_front():
     )
 
 
+def with_box_behind(wavelength_nm: float = 850.0):
+    """``two_singlets`` at the box's wavelength, and the same with a black box (an LSM54-850)
+    30 mm behind the second lens, the image after it. Returns (without, with) models."""
+    from raycrafter.lenscatalog import vendors
+
+    def at_wavelength(model: OpticalModel) -> OpticalModel:
+        for light in model.state.fields:
+            light.wavelength_nm = wavelength_nm
+        return model
+
+    plain = at_wavelength(two_singlets())
+    boxed = at_wavelength(two_singlets())
+    box = make_lens(
+        vendors.load_catalog()["Thorlabs LSM54-850"], plain.state.lenses[1].back_z + 30.0
+    )
+    boxed.insert_element(box)
+    boxed.state.image_z = box.back_z + 40.0  # the light is no use to autofocus here
+    return plain, boxed
+
+
+def test_a_black_box_behind_the_plane_does_not_matter_to_the_rows_in_front():
+    plain, boxed = with_box_behind()
+    assert compute_seidel(boxed.state).unavailable_reason == BLACK_BOX_REASON  # in the path
+    boxed.set_evaluation_plane(boxed.state.lenses[1].back_z + 10.0)  # between lens and box
+    plain.set_evaluation_plane(plain.state.lenses[1].back_z + 10.0)
+    at_plane = compute_seidel(boxed.evaluated_state())
+    assert at_plane.unavailable_reason == ""
+    assert len(at_plane.surface_labels) == 4
+    assert at_plane.terms == pytest.approx(
+        compute_seidel(plain.evaluated_state()).terms, rel=1e-6, abs=1e-12
+    )
+
+
+def test_a_black_box_in_front_of_the_plane_is_still_refused():
+    _plain, boxed = with_box_behind()
+    boxed.set_evaluation_plane(boxed.state.lenses[2].back_z + 10.0)  # behind the box
+    result = compute_seidel(boxed.evaluated_state())
+    assert result.unavailable_reason == BLACK_BOX_REASON
+    assert result.terms.size == 0
+
+
 # ---------------------------------------------------------------- even asphere's r^4 term (#237)
 
 
 def asphere_model(beam_diameter_mm: float, flipped: bool = False) -> OpticalModel:
     """A Thorlabs AL2550G-A (an even asphere, A4 = 3.04e-6 mm^-3) under a collimated beam at
     532 nm, with a second field at 1 degree: the setup of the evaluation's Zemax runs."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens("AL2550G-A")
     light = model.state.selected_field
     light.diameter_mm = beam_diameter_mm
@@ -266,7 +308,7 @@ def test_a_stop_behind_an_intermediate_image_keeps_zemaxs_signs_of_coma_and_dist
     """Optiland's paraxial marginal ray is positive at the stop, so through a stop that images
     the entrance pupil inverted it starts below the axis; Welford's (and Zemax's) starts above
     it. S2, S5 and CT are odd in the marginal ray and came out with the wrong sign."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens("AC254-200-A")
     model.move_element(0, 50.0)
     model.state.image_z = 575.0
@@ -281,3 +323,19 @@ def test_a_stop_behind_an_intermediate_image_keeps_zemaxs_signs_of_coma_and_dist
     model.select_field(0)
     result = compute_seidel(model.state)
     assert result.sums[:5] == pytest.approx(ZEMAX_STOP_BEHIND_FOCUS, abs=1.5e-6)
+
+
+def test_the_report_card_shows_only_the_sums_until_the_full_report_button_is_pressed():
+    from raycrafter.report.aberration_report import seidel_card
+
+    body = seidel_card(two_singlets().state)["body"]
+    sums_part, full_part = body.split('<div class="seidel-full"')
+    assert "<b>Sum</b>" in sums_part
+    assert (
+        "Surface (mm)" not in sums_part and "Sum (mm)" in sums_part
+    )  # no per-surface rows by default
+    assert 'class="seidel-toggle" aria-expanded="false"' in sums_part
+    assert "Full report" in sums_part
+    # The per-surface table is in the page (saved and printed files work) but hidden.
+    assert " hidden>" in full_part.split("<svg")[0]
+    assert "Surface (mm)" in full_part

@@ -13,6 +13,9 @@ from raycrafter.core.focal_links import (
     focal_links,
     gap_notes,
     planes_matter,
+    put_source_on_focus,
+    put_source_on_focus_text,
+    source_noun,
 )
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 
@@ -25,7 +28,7 @@ IMAGE_KEY = (IMAGE, None, REAR)
 def relay(source_z: float = SCAN_Z - SCAN_F) -> OpticalModel:
     """A 4f relay of ideal lenses with the source plane (by default) on the scan lens's F, in
     a locked gap, and the image plane on the tube lens's F'."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(SCAN_F, z=SCAN_Z))
     model.insert_element(model.make_paraxial_lens(TUBE_F, z=TUBE_Z))
     model.state.source_z = source_z
@@ -61,6 +64,94 @@ def test_a_plane_far_from_a_focal_point_says_nothing():
     assert SOURCE_GAP_INDEX not in gap_notes(relay(SCAN_Z).state, point_out_near=True)
 
 
+@pytest.mark.parametrize("point_out_near", [True, False])
+def test_a_scanner_off_the_scan_lens_focal_point_is_flagged_however_far_off(point_out_near):
+    model = relay(source_z=0.0)  # 25 mm in front of F: not "near" (25% of 75 mm is 18.75)
+    model.state.scan_mirror.enabled = True
+    note = gap_notes(model.state, point_out_near)[SOURCE_GAP_INDEX]
+    assert (note.text, note.is_warning) == ("25.0 off F", True)
+    assert note.explanation.startswith("Scanner is 25.00 mm in front of F of Paraxial f=+75 mm.")
+    assert "scanner normally sits on the front focal point" in note.explanation
+
+
+def test_a_scanner_on_the_focal_point_is_noted_as_on_it():
+    model = relay()
+    model.state.scan_mirror.enabled = True
+    note = gap_notes(model.state, point_out_near=False)[SOURCE_GAP_INDEX]
+    assert (note.text, note.is_warning) == ("= F", False)
+
+
+def test_without_a_scanner_a_far_source_plane_is_not_flagged():
+    """Rob (#279): the source plane is not presumed to belong on F unless there is a scanner."""
+    model = relay(source_z=0.0)
+    assert not model.state.scan_mirror.enabled
+    assert SOURCE_GAP_INDEX not in gap_notes(model.state, point_out_near=True)
+    assert SOURCE_GAP_INDEX not in gap_notes(model.state, point_out_near=False)
+
+
+def test_the_scanner_flag_is_only_for_the_source_plane():
+    model = relay()
+    model.state.scan_mirror.enabled = True
+    model.state.image_z += 100.0  # the image plane far off F': still not flagged
+    notes = gap_notes(model.state, point_out_near=False)
+    assert 1 not in notes
+
+
+def unlocked_scanner_relay(source_z: float) -> OpticalModel:
+    model = relay(source_z)
+    model.state.scan_mirror.enabled = True
+    model.state.source_gap_locked = False
+    return model
+
+
+def test_the_scanner_is_put_on_the_front_focal_point_and_nothing_else_moves():
+    model = unlocked_scanner_relay(source_z=0.0)
+    lens_zs = [element.z for element in model.state.elements]
+    assert put_source_on_focus_text(model.state) == "Put scanner on F of Paraxial f=+75 mm"
+
+    model.put_source_on_focus()
+
+    assert model.state.source_z == pytest.approx(SCAN_Z - SCAN_F)
+    assert [element.z for element in model.state.elements] == lens_zs
+    assert put_source_on_focus_text(model.state) is None  # nothing left to do
+    model.put_source_on_focus()  # a second time changes nothing
+    assert model.state.source_z == pytest.approx(SCAN_Z - SCAN_F)
+
+
+def test_the_source_plane_and_object_plane_are_named_for_what_they_are():
+    model = unlocked_scanner_relay(source_z=0.0)
+    assert source_noun(model.state) == "scanner"
+    model.state.scan_mirror.enabled = False
+    assert source_noun(model.state) == "source plane"
+    assert put_source_on_focus_text(model.state) == "Put source plane on F of Paraxial f=+75 mm"
+    model.set_finite_object(True)
+    assert source_noun(model.state) == "object plane"
+
+
+def test_a_locked_source_gap_refuses_and_changes_nothing():
+    model = relay(source_z=0.0)  # locked, 100 mm in front of the lens
+    with pytest.raises(ValueError, match="locked.*unlock it to put it on F of Paraxial f=\\+75"):
+        put_source_on_focus(model.state)
+    assert model.state.source_z == 0.0
+
+
+def test_a_focal_point_in_front_of_the_axis_start_is_refused():
+    model = OpticalModel(empty=True)
+    model.insert_element(model.make_paraxial_lens(75.0, z=50.0))  # F at -25 mm
+    model.state.source_gap_locked = False
+    with pytest.raises(ValueError, match="25.0 mm in front of the start of the axis"):
+        put_source_on_focus(model.state)
+
+
+def test_a_diverging_first_lens_has_no_focal_point_to_put_it_on():
+    model = OpticalModel(empty=True)
+    model.insert_element(model.make_paraxial_lens(-50.0, z=100.0))
+    model.state.source_gap_locked = False
+    assert put_source_on_focus_text(model.state) is None
+    with pytest.raises(ValueError, match="no front focal point"):
+        put_source_on_focus(model.state)
+
+
 def test_nearness_matters_only_for_a_collimated_output_from_several_angles():
     model = relay()
     assert not planes_matter(model.state, True)  # one beam
@@ -80,7 +171,7 @@ def test_an_aperture_between_the_lenses_is_noted_on_the_gap_to_its_lens():
 
 
 def test_a_diverging_lens_offers_nothing_to_put_a_plane_on():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(-50.0, z=100.0))
     assert focal_links(model.state) == []
 
@@ -163,7 +254,7 @@ def test_an_aperture_is_put_back():
 
 def test_making_a_plossl_takes_the_source_off_focus_and_it_can_be_put_back():
     """The case that prompted this: the source stayed at the single achromat's focal point."""
-    model, watch = OpticalModel(add_default_lens=False), FocusWatch()
+    model, watch = OpticalModel(empty=True), FocusWatch()
     model.insert_element(model.make_lens("AC508-075-A", front_z=88.39))
     state = model.state
     state.source_gap_locked = False
@@ -182,7 +273,7 @@ def test_making_a_plossl_takes_the_source_off_focus_and_it_can_be_put_back():
 def lens_and_aperture(lens_z: float, aperture_z: float, new_focal_length_mm: float, lock: bool):
     """A 100 mm ideal lens with an aperture on a focal point, then given another focal
     length: the bench and the aperture's link."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(100.0, lens_z))
     model.insert_element(model.make_aperture(aperture_z, 10.0))
     model.set_gap_locked(0, lock)

@@ -3,10 +3,10 @@
 ## Scope
 `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.beam_profile` `c.fields`
 `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
-`c.perturbation` `c.black_box` `c.black_box_paraxial` `c.black_box_notes`.
+`c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`.
 Tests: unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
 workaround against an ideal lens, forwards and backwards), `test_black_box_part` (a packaged
-box on the bench: build, wavelength checks, warnings, refusals, project file), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
+box on the bench: build, wavelength checks, warnings, refusals, project file), `test_black_box_stop` (the Cousa's 10 mm input stop, #294), `test_black_box_reversed` (a box turned round: the inverse, the round trip, collection from point sources, #299), `test_black_box_reversed_speed` (its work counted: polynomial evaluations, no Jacobian, Rob's collimate without warnings, #302), `test_black_box_bands` (a surrogate in separate wavelength bands, the packaged Cousa's visible and infrared, #299), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
 `test_stop` `test_rim_inset` `test_fields` `test_vignetting_factors` `test_field_colours` `test_finite_object` `test_paraxial_lens`
 `test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
 (materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`
@@ -30,11 +30,13 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
 - `c.perturbation` (#252): build errors for tolerancing, never bench state. `ElementErrors` (per
   element: decentre, tilt, wedge in x/y, focal length %, centre thickness, gap; `ERROR_KINDS`);
   `perturbed(OS, errors by element index)` -> a copy: radii scaled by (1 + %), first glass
-  thickened, elements behind and IP (and EP z) moved by thickness + gap changes; misaligned
+  thickened, elements behind and IP moved by thickness + gap changes, the EP (when set) goes with the
+  element behind it, keeping its distance from it (from the element in front when none is behind), as the IP does from the last (#253); misaligned
   lenses -> `PerturbedState` (an OS subclass) with `misalignments` by element id, applied by
   `misalign` when `c.optic_builder` builds the `Optic` (each surface's OL `cs` x, y, z, rx, ry,
   rz). Tilt about mid-thickness on the axis; wedge = back surface turned about its vertex.
-  Zero errors -> a plain equal OS. Used by the tolerance analysis. The source's errors (#254)
+  `c.evaluation_plane.cut_off` of a `PerturbedState` gives a `PerturbedEvaluatedState` (both
+  subclasses) keeping the misalignments of the lenses kept (#253). Zero errors -> a plain equal OS. Used by the tolerance analysis. The source's errors (#254)
   go under `SOURCE_INDEX` (-1; "source" in plain errors, `errors_from_plain`): its `gap_mm`
   moves `OS.source_z` away from the first lens in `perturbed`; decentre and tilt change the
   fields traced (`moved_light`: a beam's offset/angle, an object point's position). With the
@@ -58,7 +60,9 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   A chief-ray first guess that a surface blocks (pupil aberration of a wide-angle retrofocus lens)
   is replaced by a scan for one that reaches the stop (`_Aim._reaching_start`); else the field was
   "unaimable" and launched as typed, i.e. vignetted. A search that ends short of the stop's centre
-  is run again from that scan's start (`_Aim._aim_chiefs_again`, 261204).
+  is run again from that scan's start (`_Aim._aim_chiefs_again`, 261204); so is one started from the
+  scan that reaches the stop but that a surface behind it blocks (`_Aim._gets_through`; that second
+  scan prefers rays that reach the image, #242, 261206).
   `BeamField.vignetting` (#222, Zemax's VDX VDY VCX VCY VAN): `vignetted_pupil` maps a beam's pupil
   points to the window (compress, turn by VAN, shift), the first thing `launch_beam` does and what
   `_Aim._targets` aims at, so every analysis follows (fans: `RayFanResult.pupil` is then the window).
@@ -121,18 +125,29 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   Definition in its docstring. ZMX writes it as `GFAC 1/F^2 1` (`zmx_export`).
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
   object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`, `swung_to_angle`
-  (one fld at another angle, for analyses);
-  `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`).
+  (one fld at another angle, for analyses); `has_one_beam_angle` (every fld a beam at one angle:
+  what a collimated output does, `c.focusing`); `source_plane_is_placeless` (collimated, one angle, no
+  scanner: the SP has no position, so the source gap's lock may tie it to a lens yet to come, #300),
+  `has_angled_beams`, `diverging_point_distance_mm` (the point source's distance in front of SP);
+  `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`); `set_wavelengths` (#137: every position (flds equal but for wavelength and colour) at every wavelength, position-major; OM `set_field_wavelengths`, `_edits_fields`; under the scan mirror it hands to `scan_mirror.set_wavelengths`).
 - `c.black_box`: a vendor's black-box lens as a surrogate fitted to rays Zemax traced through
   it (#266; format and fits: evaluation repo, its #26-#34): `read_surrogate` / `Surrogate`
   (`at(um)`: own wavelength or interpolated inside the range, else `ValueError`; `paraxial`);
   `BlackBoxInteraction`, the OL interaction model on a flat surface `input_offset_mm` behind
   the input plane, handing on rays referred back to its plane for the plain output-plane
-  surface behind; outside the fitted domain -> NaN, blocked -> `i` 0; forwards only.
+  surface behind; outside the fitted domain -> NaN, blocked -> `i` 0. `reverse=True` (a box turned round, #299): see below.
   `BlackBoxSurface`: the box front records where rays *arrive* (not the referred-back point),
   so ray paths and footprints are right; its recorded directions are those leaving.
-  `check_black_box_wavelengths`: in range, and one of the file's own if it has too few to
-  interpolate (`INTERPOLATION_FEWEST`).
+  `check_black_box_wavelengths`: in a band, and one of the file's own if the band has too few to
+  interpolate (`INTERPOLATION_FEWEST`). Format version 2 (#299): `Surrogate.bands`, each `Band` its
+  own wavelengths and powers (`interpolate(..., powers)`); bands may meet at one shared wavelength
+  (Cousa's at 780 nm: `band_holding` gives the lower band, `wavelength_bands_um`/`range_text` join them);
+  a gap between bands (none in the packaged boxes) is refused by `at`, `covers` and the check, naming
+  the ranges (GDD per band, NaN in the gap); version 1 is one band. `Surrogate.input_stop_radius_mm` (#294; `l.whitebox.
+  BOX_INPUT_STOP_MM`, not in the fitted files): the vendor file's stop on the input plane, which the
+  fit was made without; `BlackBoxInteraction` sets `i` 0 for a ray beyond it on that plane (a
+  ray outside the fitted domain too: carried straight on, `_carry_straight_on`, not NaN, so not
+  a 'lost' ray of `c.black_box_notes`). One `hypot` per trace, nothing without a stop.
 - A black box on the bench (#266): a `PlacedLens` with `black_box` = the part number
   (`is_black_box`), two flat air surfaces (body front, output plane: `c.placement.
   black_box_surfaces`). `c.optic_builder._add_black_box` puts `BlackBoxInteraction` on the
@@ -140,19 +155,55 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   both sides or `ValueError`; every build ends with `use_black_box_paraxial`. A beam the box has
   no data for is refused where boxes are placed (`c.placement`) or replace a lens
   (`c.replacement`), fields edited (`c.fields`, rolled back) and built:
-  `c.black_box.check_black_box_wavelengths`. Air both sides is refused the same way (#270,
+  `c.black_box.check_black_box_wavelengths`. Any temporary `OS` built to measure a lens (e.g.
+  `c.fields.place_object_in_front`, #273) must carry the design's own wavelengths, or a box refuses
+  the default 555 nm. `Surrogate.group_delay_dispersion_fs2` (#289, analyses.md: the
+  box's GDD from its path against wavelength; `BlackBoxInteraction.input_rays`: the rays of the latest trace on the input plane). `Surrogate.source`: the archive's name (no hash), the OpticStudio version and the fit's checks. Air both sides is refused the same way (#270,
   `c.black_box.check_black_box_media`): in `placement` (insert, append, delete: the gap in front
   takes both gaps' place), `media.set_gap_medium`,
   `replacement`, any move (`moving.move_element` tries it on a copy first: `moving.box_move_refusal`,
   whose reason `SideView.on_element_dragged` and `key_planes.move_to` show; a box carried past a
   lens, or past an iris that parts two media) and `project_file` (named designs too).
   Its focal length (`c.replacement.focal_length_mm`)
-  is the surrogate's. Refused: turning round (`c.assemblies`; a replaced flipped lens's flip is
-  dropped), Plossl, Seidel (`BLACK_BOX_REASON`), glass path, dispersion and transmission
-  (`c.glass_path.BLACK_BOX_REASON`: its glass is unknown), ZMX export, STEP solids, a new
+  is the surrogate's. Turned round (`PlacedLens.flipped`, #299: `c.assemblies.flip_lens`, Bench `flip_lens`, F key, saved in the project file, v30): see below. A replaced lens of the other kind (box <-> glass) comes unflipped. Refused: Plossl, Seidel (`BLACK_BOX_REASON`, only for a box in front of the EP, #276), transmission
+  (only the Cousa has a measured value, `l.whitebox.BOX_TRANSMISSION`; else `c.transmission.black_box_reason`, #289), ZMX export, STEP solids, a new
   vendor or part number as a user part (part file v10); tolerances only mounting
   (`BLACK_BOX_BASIS`; own values of `BLACK_BOX_FIXED` refused and ignored), `c.perturbation`
   leaves it as fitted. Project file v28: `{"type": "black_box", "front_z_mm", "part_number"}`.
+- A black box turned round (#299; `PlacedLens.flipped`): `optic_builder._add_black_box` puts
+  `BlackBoxInteraction(reverse=True)` on the first surface, which is then the surrogate's *output*
+  plane (light arrives there; the body, `black_box_surfaces`, is the same two flats, drawn
+  mirrored: `plot_geometry.lens_outline` puts the input stop 1 mm in front of the far end).
+  `_reversed` solves, per wavelength, for the input-plane ray whose forward image is the reverse of
+  the arriving one (`c.black_box_inverse.solve_input_ray`, #302: from an approximate inverse fitted
+  per wavelength to the rays let through, its own correction, Newton with the exact Jacobian as a
+  fallback; residual 1e-10 mm / 1e-12), emits it reversed with the forward optical path, and stops (`i` 0, carried straight on,
+  never NaN) a ray with no solution, one the clipping blocks, or one beyond the input stop on the
+  input plane. `input_rays` holds the solved forward rays (GDD). `paraxial_matrix` is `[[d, b],
+  [c, a]]` between the planes. A stopped ray is vignetting, not a `black_box_warnings` 'lost' ray,
+  unless `black_box_inverse.beyond_fit` marks it (`BlackBoxInteraction.outside_fit`): its approximate
+  start is outside the domain but not beyond the input stop, for a target near the images the inverse was
+  fitted to (`TARGET_REACH`), e.g. a point beyond the Cousa's 7 degrees; `black_box_warnings` counts it
+  (forwards `outside_fit` = the NaN rays). Brute force (review 0.0.11): every ray let through forwards is
+  let back through, but ~1e-5 on the clipping's very edge (the start falls on the blocked side and is
+  given up), far below the clipping fit's own error.
+  Round trip forward -> reversed: 2e-11 mm, 5e-12 in direction, equal optical path.
+- Which way round a box is (#299): drawn as a body that narrows towards its output (focus, sample)
+  end (`c.plot_geometry._box_body_outline`; `BOX_TAPER_START`, `BOX_TAPER_WIDTH`), and said in words by
+  `l.whitebox.facing_text` / `side_names` (objective: back aperture / sample; scan lens: scan mirror /
+  focus; else input / output) through `c.plot_geometry.black_box_facing` ("sample side faces the
+  light") and `black_box_side_text` ("reversed: ..." when turned round, else the facing). Used by the hover tag, status line
+  after a flip, flip menu tooltip, bench viewer, report names and table, `ElementInfo.reversed` /
+  `.facing`, MCP `get_design` elements (`reversed`, `facing`).
+- `c.black_box_inverse` (#302): `solve_input_ray(transfer, targets, clipping)` (the inverse of a
+  `RayTransfer` at one wavelength, vectorised); `approximate_inverse` (`InverseFit`: polynomials of
+  the forward form, order 7, least squares to the images of a grid of the rays the box lets through;
+  ~25 ms, kept in `RayTransfer.cache`). Start from G(target); give up at once a start beyond
+  `START_REACH` (1.02 of the domain), blocked, or with an image `START_RESIDUAL` off; correct by
+  q + G(target) - G(F(q)) (1-2 steps), Newton (`RayTransfer.with_jacobian`, exact) where that does
+  not halve the residual. About 2 evaluations of `F` per ray let through (was ~30); ~3x the forward
+  map's time (4x for tiny batches). `c.black_box` evaluates through `polynomial_values` (256 rays at
+  a time, terms as rows: 2-3x quicker than `basis @ coefficients`, forwards too).
 - `c.black_box_notes`: `black_box_warnings(state)`: per field, the share of rays outside the
   fitted beam (NaN, so not `transmitted`), lest the loss pass for vignetting. Shown in the
   status line (worked out at each change, kept through drags), HTML report and MCP
@@ -163,7 +214,11 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   `trace_generic` is a copy of OL 0.6.3's plus one branch.
 - `c.field_colours`: the colour each fld is drawn in (`field_colours(state)`; never read
   `field.colour` to draw): `OS.colour_rule` (`ColourRule` in `c.state`) by wavelength, angle,
-  offset or the user's choice. Palette and hue picking: `raycrafter.palette` (gui.md).
+  offset or the user's choice. `OS.colour_rule_automatic` (#284): `update_automatic_rule` follows the
+  flds (angle/position if one wavelength and several angles, else wavelength; both several: wavelength,
+  off for good; `start_automatic_rule` for imports/examples keeps their rule then);
+  `set_colour_rule(state, "auto")` (`AUTOMATIC`) turns it back on. Palette and hue
+  picking: `raycrafter.palette` (gui.md).
 
 ## Rules and pitfalls
 - A beam angle must be under 90 deg either way (`c.fields.check_field_angle`, #209): launch
@@ -473,6 +528,18 @@ W: US005899585 gave "The field cannot fill the stop" (NaN spot and wavefront) at
 through, but a lens rim makes the stop position fall 27 mm per mm of offset there (the true slope is +2), so Newton walked
 into the blocked side and stopped at 0.1 mm; the chief ray is at -10.0 mm. Scan start found it first time.
 
+### 261206 A chief ray that reaches the stop but is blocked behind it is searched for again (#242)
+D: `find_chiefs` runs `_aim_chiefs_again` also for a chief ray that was searched for from the scan (first guess blocked) and is
+solved but does not reach the image (`_gets_through`); that run's scan prefers rays that reach the image. The retry's result
+replaces the first only if it is solved and gets through (or the first did not reach the stop). Fields aimed from their own
+offset are not checked and the first scan does not trace the whole system: on the fast path, checking every field's chief ray
+and every scan ray doubled `find_chiefs` (US005899585: 13 -> 27 ms; now 15 ms). Real-ray test: LA1951-A spherical aberration.
+W: US005899585 at 36.4 deg, 486 nm gave NaN spot and wavefront (neighbours finite): the first guess is blocked, the scan took the
+sample nearest the stop's centre, a one-sample sliver of offsets (-43.5 mm) that reaches the stop and is blocked behind it, and Newton
+solved there. The chief ray is at -19.3 mm, in the wide range that gets through (RMS 0.1158 mm, between 0.1114 and 0.1189 at 36.2, 36.6).
+N: a chief ray blocked behind the stop at every offset keeps its first result (test). The fix of 261204 (21 deg) was already in dev
+before #242 was worked: with it every angle but this one was aimable.
+
 ### 261204 A stop behind the evaluation plane aims the rays (#245)
 N: logged in bench.md ("A stop behind the evaluation plane still sets the pupil").
 
@@ -489,7 +556,46 @@ Gap and centre-thickness errors move every element behind, and the IP, before re
 W: Rob delegated the choice (261204). A copy keeps the bench free of build errors and caches
 correct; mid-thickness is how a lens rocks in its seat; wedge = the vendor's centration figure.
 
+### 261206 A black box clips at its vendor file's stop (#294)
+D: a packaged box carries its vendor file's stop radius on its input plane in committed code, `l.whitebox.BOX_INPUT_STOP_MM` (Cousa 10 mm; LSM04-BB, LSM54-850 and SL50-2P2 have none: their stop is the entrance pupil of an EPD of 4, 6 and 4 mm, no clear aperture), put on `Surrogate.input_stop_radius_mm` by `whitebox.surrogate`; `BlackBoxInteraction` stops rays beyond it on the input plane (`i` = 0, as an aperture), so they count in vignetting, footprint, spot, wavefront and the box's transmission share. Drawn as two blades on the input plane (`plot_geometry.lens_outline`; the plane is 1 mm behind the Cousa's front), and in the part's details ("input stop Ø20 mm"), `ElementInfo.input_stop_diameter_mm` and `get_design`. No file format change (derived from the part number); the surrogates are not regenerated.
+W: Rob (2026-12-06, #294 option 1): "We must clip, yes." The Cousa's stop is also its pupil (Float By Stop Size); its surrogate was fitted with the stop widened to 13 mm, so only the box's own clipping from r about 10.4 mm was there, and Zemax stopped 19 of 331 rays (5.74 %) of the 7.5 deg beam of `cousa_with_achromat_scan_engine` that RayCrafter passed. Now 19 of 331, farthest ray 10.109 mm, as Zemax.
+N: the radius is 9.99999999996 mm in the file, held as 10. A ray between the stop and the box's own limit has no definition in a fit made without the stop: with the stop it is stopped either way. The evaluation's Cousa-alone design (beam 19.99999999993 mm, the stop's own diameter) loses nothing in its Zemax-run fields (0 stopped); only its own-field sweep stops the rim from 1.5 deg (a swung beam is not centred on the stop), and its rows stay Match. Held as 10, not 9.99999999996: the beam's edge rays sit 4e-11 mm inside the stop, so the exact value would put them on a knife edge.
+
 ### 261206 Vignetting factors in a sweep: a design's own beams at either sign get their own (#234)
 D: `vignetting_at_angle` builds its table per side of the axis (`_factors_by_angle`): beams on the query's side as they are, beams on the other side mirrored (`_mirrored`: the decentre along the axis the beam leans in most, and VAN, reversed), a side's own beam winning at the same angle; on-axis beams count for both.
 W: the table was keyed by the unsigned angle and held the factors as they are, but the query mirrored for a negative angle, so a design whose beams are at negative angles got VDY and VAN reversed at its own angles (and the first of two mirrored beams won). Now `vignetting_at_angle(state, chief_ray_angle_deg(state, f)) == f.vignetting` for every beam.
 N: US08964096-2 (beams at +16 and +23 deg) is unchanged. No Zemax run: a design with beams at negative y would show it (none in the evaluation yet). A beam leaning obliquely is mirrored along its larger axis only (approximation).
+
+### 261206 The colour rule follows the fields until both angle and wavelength vary (#284)
+D: `OS.colour_rule_automatic` (True for a new design, an import and an example that does not choose its
+colours): `c.field_colours.update_automatic_rule` is called after every field edit (one decorator on the
+OM wrappers `add_field` `remove_fields` `set_field_value` `set_field_wavelengths` `set_finite_object` `set_scan_mirror`, and on the
+ZMX import and example loading, `start_automatic_rule`). One wavelength + several angles/positions: angle;
+otherwise wavelength. Several of both: wavelength, and the flag goes off for good (Rob: "If the user starts to
+add wavelengths then it should switch to colour coding by wavelength"; also independent of the order a
+script sets values in); an import or example with several of both keeps its own rule, flag off. Choosing a rule or a field colour
+turns it off; `set_colour_rule("auto")` (window: "Automatic") turns it on and re-evaluates (re-latching if both
+vary). Project file v29 stores it; files before v29 open with it off, so nothing changes.
+W: Rob (#284, 261206): with both varying no rule is meaningful, so stop switching. Rejected: evaluating inside
+`field_colours()` (a getter must not edit); a new `ColourRule` member (auto is a mode, the rule in force
+is still needed for drawing).
+
+### 261206 Every angle at every chosen wavelength: one operation (#137)
+D: `OM.set_field_wavelengths(list)` (`c.fields.set_wavelengths`): positions = flds equal but for wavelength and colour, in first-seen order; each becomes one fld per wavelength (a kept wavelength keeps its fld and colour, a new one copies the position's first fld). Dropped wavelengths drop their flds. Window: "λ" button beside +/- (comma-separated nm), Bench `set_field_wavelengths`, MCP tool of the same name. One model call = one undo step. With the scan mirror on it re-makes the scan's beams at those wavelengths, so the mirror no longer needs switching off to add one.
+W: simplest consistent option: one list operation rather than a second list in the state (fields stay a flat list; files, ZMX and analyses unchanged). Rejected: separate angle and wavelength lists in OS (a state, file-format and ZMX change for no new capability).
+
+### 261206 A black box can be turned round: traced backwards by the inverse of its surrogate (#299)
+D: `PlacedLens.flipped` on a box means the light meets its output plane first. `BlackBoxInteraction(reverse=True)` finds the input-plane ray whose forward image is the arriving ray reversed (`c.black_box_inverse`, Newton on the fitted polynomials) and emits it reversed, with the forward optical path; stopped (intensity 0, carried on, never NaN) where there is no solution in the fitted domain, the clipping blocks it or it is beyond the input stop. Project file v30 adds `flipped` to a black box element (user part v11); upgrades give False. ZMX export, Seidel, transmission and STEP still refuse a box, turned or not.
+W: a lossless lens is reciprocal, so no new Zemax data is needed (the fit is not changed). Cousa reversed at 920 nm, points on axis and 1.5 mm off, NA 0.1: wavefront RMS 0.002 and 0.009 waves, off axis leaving at 4.309 deg against atan(h/f) 4.287 (the lens's own 0.5 % distortion: the forward trace of that beam focuses at 1.4994 mm), 100 mm lens spots 0.4 and 1.8 um. Rejected: fitting a second, backwards polynomial (more Zemax runs, the same information).
+X: the #266 rule "a box cannot be turned round" (`assemblies.BLACK_BOX_TURN_REASON`, now removed).
+### 261206 A surrogate fitted in separate wavelength bands: Cousa 405-780 and 800-1300 nm (#299)
+D: `c.black_box` reads format version 2 (`interpolation.bands`: per band `um` [low, high] and `powers`). `Surrogate.at` interpolates a wavelength from the file's wavelengths of the band that holds it, with that band's powers, and refuses one in the gap (or outside) with "known only from 405 to 780 nm and from 800 to 1300 nm"; `check_black_box_wavelengths` (placement, fields) says the same and "in the gap between its bands"; `group_delay_dispersion_fs2` fits each band's path with its own powers (NaN in the gap), the GDD spectrum leaves the gap out (`Surrogate.covers`) and its note lists both ranges. Cousa is repackaged from evaluation's fit: visible 405-780 (11 powers) and infrared 800-1300 (8), order 11, domain 13 mm and 7 deg (drawn 43.3 mm wide, was 40.7). The three Thorlabs records are those of before, byte for byte.
+W: eight powers follow Cousa's visible only to 0.15 waves (one band) or 0.035 (visible band, usual powers), 0.0009 with 11, so the fit chose two bands, and a version-1 reader would have interpolated across the gap, so the file is version 2. The catalogue's listed focal length is at the file's middle wavelength, now 0.80 um (20.004 mm, was 1.046 um, 20.028); the beam default of 555 nm is now accepted. Transmission (0.86, 800-1300 nm) is unchanged: in the visible it says "outside its range".
+N: the packaged file was made by `make_catalogs.py --vendor Whitebox` from the four fitted files, with the Thorlabs records then put back as before (their descriptions on dev say "Thorlabs's file", the script's wording is now "the Thorlabs file").
+### 261207 A box turned round is traced from an approximate inverse (#302)
+D: `solve_input_ray` starts from `approximate_inverse` (fitted once per wavelength to the rays the box lets through) and polishes with its own correction, exact-Jacobian Newton only as a fallback; rays that start outside the domain, blocked, or far off are given up without iterating. Polynomials are evaluated in chunks (`polynomial_values`). The gap optimiser gives a lost-light gap a finite merit (`LOST_LIGHT_MERIT`), not inf, which made Brent warn.
+W: Rob (261207): "With the Cousa backwards the bench becomes insanely slow", "30 s to collimate". Points at the reversed Cousa (0 and 2 mm, 510 and 920 nm): window slow path 842 -> 109 ms, every tab 112 s -> 1.8 s (vignetting 102 s -> 0.5 s), collimate 51-64 s -> 0.7 s; the mirrored forward bench 90 -> 68 ms, 1.1 -> 0.9 s. Reversed is 1.5-1.8x forwards (panels, slow path); vignetting of points ~2x the same bench unflipped. Rejected: Newton from the paraxial start with central differences (#299: ~30 evaluations a ray, most for rays with no solution); exact Newton from the fitted start (7x the forward map); a fit including blocked rays (folds at 405-510 nm: error 1.3 of the domain, against 1e-8).
+### 261207 Cousa's bands meet at 0.78 um: 405-1300 nm with no gap (#299)
+D: the evaluation's fit now starts the infrared band at the visible run's 0.78 um (visible 0.405-0.78 with 11 powers, infrared 0.78-1.30 with 8; same samples, no new Zemax run), so `Surrogate.at` takes every wavelength from 405 to 1300 nm. `Band`s may meet at one wavelength (the reader refuses only a real overlap); `band_holding` gives the lower band at the shared one (a wavelength of the file itself, so `at` returns its entry), `group_delay_dispersion_fs2` gives it to the lower band only, `wavelength_bands_um`/`range_text` join bands that meet ("from 405 to 1300 nm"), `whitebox._gaps_nm` lists only real gaps. Generic gap refusal stays (tested on a synthetic file). Packaged: only Cousa's record changed, the Thorlabs ones are byte for byte as before.
+W: Rob would not release v0.0.11 with 780-800 nm refused. Evaluation numbers: 0.80 um left out and interpolated from 0.78 and 0.8155 um upwards 2.2e-7 mm and 0.0004 waves (limits 1e-4, 0.01); the two bands differ by 2e-9 mm and 1.3e-6 waves at 0.78 um; EFL and GDD are smooth through 780 nm (GDD kink under 1 fs^2 in 6300). Alternatives: more bridging samples (0.75, 0.71 um) gave no better fit; one band over everything still 0.15 waves.
+X: 261206 A surrogate fitted in separate wavelength bands: Cousa 405-780 and 800-1300 nm (#299) (its gap only; bands kept).

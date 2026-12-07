@@ -7,11 +7,12 @@ import pytest
 from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
 from raycrafter.report.figures import PLOT_KINDS
+from tests.act508 import act508_model
 
 
 @pytest.fixture
 def tools() -> DesignTools:
-    return DesignTools(OpticalModel())
+    return DesignTools(act508_model())
 
 
 def test_summary_matches_the_known_act508_200_a_focal_lengths(tools):
@@ -71,7 +72,7 @@ def test_adding_moving_flipping_and_deleting_lenses(tools):
 
 
 def test_paraxial_lens_focuses_at_its_focal_length():
-    tools = DesignTools(OpticalModel(add_default_lens=False))
+    tools = DesignTools(OpticalModel(empty=True))
     tools.add_paraxial_lens(focal_length_mm=100.0, front_z_mm=100.0)
     summary = tools.get_summary()
     assert summary["effective_focal_length_mm"] == pytest.approx(100.0)
@@ -278,3 +279,39 @@ def test_an_agent_names_an_element_and_an_assembly(tools):
     tools.split_assembly(0)
     with pytest.raises(ValueError, match="no assembly"):
         tools.rename_assembly(0, "Nothing")
+
+
+def test_an_agent_puts_the_scanner_on_the_scan_lens_front_focal_point(tools):
+    """#279: the tool moves only the source plane; refused while its gap is locked."""
+    tools.move_element(0, 400.0)
+    lens_z = tools.get_design()["elements"][0]["front_z_mm"]
+    focal_distance = next(
+        plane["distance_mm"]
+        for plane in tools.get_key_planes()["planes"]
+        if plane["kind"] == "front focal point"
+    )
+    with pytest.raises(ValueError, match="locked"):
+        tools.put_source_on_focus()
+
+    tools.lock_source_gap(False)
+    tools.set_source_z(0.0)
+    design = tools.put_source_on_focus()
+
+    assert design["source"]["z_mm"] == pytest.approx(lens_z - focal_distance, abs=1e-3)
+    assert design["elements"][0]["front_z_mm"] == lens_z
+
+
+def test_set_field_wavelengths_crosses_every_angle_with_every_wavelength(tools):
+    tools.add_field()
+    tools.set_field(1, angle_deg=2.0)
+    design = tools.set_field_wavelengths([486.0, 656.0])
+    assert [(f["angle_deg"], f["wavelength_nm"]) for f in design["fields"]] == [
+        (0.0, 486.0),
+        (0.0, 656.0),
+        (2.0, 486.0),
+        (2.0, 656.0),
+    ]
+    assert design["colour_rule"] == "wavelength"
+    with pytest.raises(ValueError, match="at least one"):
+        tools.set_field_wavelengths([])
+    assert len(tools.get_design()["fields"]) == 4

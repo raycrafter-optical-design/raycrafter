@@ -14,6 +14,8 @@ Those analyses are given the design cut off at the plane (``evaluated_state``), 
   as in front of it;
 - its image plane is the evaluation plane: flat, in the medium of the gap it is in, with no
   detector and no clear opening (those stay with the real image plane);
+- a design with build errors (``perturbation.PerturbedState``, the tolerance analysis's builds)
+  keeps its misalignments, for the lenses kept;
 - it keeps a link to the whole design. Where the fields fill a stop behind the plane (an
   objective's back aperture, say), that stop still sets the pupil: the rays are aimed by the
   whole design and then traced through the cut-off one (``stop.aiming_design``,
@@ -41,11 +43,13 @@ from __future__ import annotations
 import math
 from dataclasses import fields
 
-from raycrafter.core.state import EvaluatedState, OpticalState, PlacedLens
-
-# An element whose back is this close in front of the plane, or a lens face this close to it,
-# counts as being on it (mm).
-ON_PLANE_TOLERANCE_MM = 1e-9
+from raycrafter.core.perturbation import PerturbedEvaluatedState
+from raycrafter.core.state import (
+    ON_PLANE_TOLERANCE_MM,
+    EvaluatedState,
+    OpticalState,
+    PlacedLens,
+)
 
 
 def evaluation_z(state: OpticalState) -> float | None:
@@ -164,7 +168,7 @@ def cut_off(whole: OpticalState, z_mm: float) -> EvaluatedState:
     """The design ``whole`` ends at a flat image plane at ``z_mm`` (see the module docstring).
 
     The elements are shared with ``whole``, not copied: the result is for analyses, which do not
-    change it.
+    change it. A ``PerturbedState`` keeps the misalignments of the lenses that are kept.
     """
     values = {each.name: getattr(whole, each.name) for each in fields(OpticalState) if each.init}
     values.update(
@@ -181,7 +185,15 @@ def cut_off(whole: OpticalState, z_mm: float) -> EvaluatedState:
         evaluation_plane_separate=False,
         evaluation_z=None,
     )
-    return EvaluatedState(**values, whole_design=whole)
+    misalignments = getattr(whole, "misalignments", None)
+    if misalignments is None:
+        return EvaluatedState(**values, whole_design=whole)
+    kept = {element.element_id for element in values["elements"]}
+    return PerturbedEvaluatedState(
+        **values,
+        whole_design=whole,
+        misalignments={id_: each for id_, each in misalignments.items() if id_ in kept},
+    )
 
 
 def evaluation_plane_text(state: OpticalState) -> str:

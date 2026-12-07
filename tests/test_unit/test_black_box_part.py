@@ -8,7 +8,6 @@ import pytest
 from raycrafter.core import project_file, zmx_export
 from raycrafter.core.assemblies import flip_lens
 from raycrafter.core.black_box_notes import black_box_warnings
-from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens
 from raycrafter.core.plot_geometry import lens_outline
@@ -18,7 +17,8 @@ from raycrafter.core.seidel import BLACK_BOX_REASON, compute_seidel
 from raycrafter.core.state import BeamField, OpticalState, state_from_dict, state_to_dict
 from raycrafter.core.tolerances import BLACK_BOX_BASIS, lens_tolerances
 from raycrafter.lenscatalog import vendors, whitebox
-from raycrafter.lenscatalog.catalog import SCAN_LENSES
+from raycrafter.lenscatalog.catalog import MICROSCOPE_OBJECTIVES, SCAN_LENSES
+from tests.act508 import act508_model
 
 PART = "Thorlabs LSM54-850"
 INPUT_PLANE_Z_MM = 0.0  # where the bench puts the box's input plane (the scan mirror)
@@ -40,7 +40,12 @@ def bench(*angles_deg: float, wavelength_nm: float = 850.0) -> OpticalState:
 
 def test_the_packaged_boxes_are_listed_under_whitebox_by_maker_and_part():
     entries = whitebox.load_lenses()
-    assert set(entries) == {"Thorlabs LSM04-BB", "Thorlabs LSM54-850", "Thorlabs SL50-2P2"}
+    assert set(entries) == {
+        "Pacific Optica Cousa",
+        "Thorlabs LSM04-BB",
+        "Thorlabs LSM54-850",
+        "Thorlabs SL50-2P2",
+    }
     entry = vendors.load_catalog()[PART]
     assert entry.vendor == "Whitebox"
     assert entry.category == SCAN_LENSES
@@ -48,6 +53,61 @@ def test_the_packaged_boxes_are_listed_under_whitebox_by_maker_and_part():
     assert entry.focal_length == pytest.approx(
         whitebox.surrogate(PART).paraxial(0.85)["effective_focal_length_mm"], rel=1e-3
     )
+
+
+def test_the_cousa_objective_is_a_microscope_objective_with_the_vendors_focal_length():
+    """Pacific Optica's Cousa (evaluation #26): its Zemax file gives EFL 20.0097 mm at 920 nm."""
+    part = "Pacific Optica Cousa"
+    entry = vendors.load_catalog()[part]
+    assert (entry.vendor, entry.category) == ("Whitebox", MICROSCOPE_OBJECTIVES)
+    assert entry.coating_range_nm == pytest.approx((405.0, 1300.0))
+    # The listed focal length is at the file's middle wavelength (its 17th of 32, 0.80 um, since
+    # the file now holds the visible too: 20.004 mm; before, 1.046 um of the infrared: 20.028)
+    assert entry.focal_length == pytest.approx(20.004, abs=1e-3)
+    surrogate = whitebox.surrogate(part)
+    assert surrogate.paraxial(0.92)["effective_focal_length_mm"] == pytest.approx(20.0097, abs=1e-3)
+    # Fitted at the lowest polynomial order whose held-out path error is within 0.001 waves: 11
+    # since the beam is 13 mm and 7 degrees over 405 to 1300 nm (9 gave 0.0029 waves)
+    choice = surrogate.source["transfer_order"]
+    assert choice["order"] == 11
+    assert choice["path_max_waves_by_order"]["11"] <= choice["target_waves"] == 1e-3
+
+
+def test_cousa_is_placed_on_a_bench_and_traces_a_beam_to_its_focus():
+    part = "Pacific Optica Cousa"
+    surrogate = whitebox.surrogate(part)
+    box = make_lens(vendors.load_catalog()[part], INPUT_PLANE_Z_MM + surrogate.lens_front_z_mm)
+    state = OpticalState(
+        elements=[box],
+        image_z=INPUT_PLANE_Z_MM + surrogate.image_z_mm,
+        fields=[BeamField(diameter_mm=20.0, angle_deg=0.0, wavelength_nm=920.0)],
+    )
+    optic = build_optic(state)
+    assert box.is_black_box
+    assert float(optic.paraxial.f2()) == pytest.approx(20.0097, abs=1e-3)
+    # A collimated beam of the file's own width reaches the image (about 20 mm behind the box)
+    rays = trace_rays(
+        optic, launch_rays(state, state.fields[0], optic, np.array([0.0, 0.9]), np.zeros(2))
+    )
+    assert np.all(np.isfinite(np.asarray(rays.y)))
+    assert np.abs(np.asarray(rays.y)).max() < 0.05
+
+
+def test_cousa_refuses_a_beam_outside_405_to_1300_nm_and_accepts_every_one_between():
+    part = "Pacific Optica Cousa"
+    model = act508_model()
+    model.state.fields[0].wavelength_nm = 555.0
+    model.add_lens(part)  # the default beam is in the visible band (#299)
+
+    for outside_nm in (400.0, 1350.0):
+        with pytest.raises(ValueError, match=f"a beam is at {outside_nm:g} nm"):
+            model.set_field_value(0, "wavelength_nm", outside_nm)
+    with pytest.raises(ValueError, match="known only from 405 to 1300 nm"):
+        model.set_field_value(0, "wavelength_nm", 1350.0)
+    assert model.state.fields[0].wavelength_nm == 555.0  # put back
+    # Rob's wavelengths of #299, and the 780 to 800 nm that was once a gap between two bands
+    for inside_nm in (450.0, 510.0, 650.0, 780.0, 785.0, 790.0, 795.0, 800.0, 920.0):
+        model.set_field_value(0, "wavelength_nm", inside_nm)
 
 
 def test_a_box_is_as_long_as_its_body():
@@ -78,7 +138,7 @@ def test_the_bench_gives_the_surrogates_focal_length_and_rays():
 
 
 def test_a_box_and_a_beam_it_has_no_data_for_are_never_together():
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields[0].wavelength_nm = 555.0
     with pytest.raises(ValueError, match="known only from 750 to 1070 nm"):
         model.add_lens(PART)
@@ -99,10 +159,9 @@ def test_rays_outside_the_fit_are_said_to_be_lost():
     ]
 
 
-def test_a_box_cannot_be_turned_round_exported_or_given_seidel_sums():
+def test_a_box_cannot_be_exported_or_given_seidel_sums():
     state = bench(0.0)
-    with pytest.raises(ValueError, match="black box"):
-        flip_lens(state, 0)
+    flip_lens(state, 0)  # turned round (#299): still no ZMX file, and no Seidel sums
     with pytest.raises(ValueError, match="cannot be written to a ZMX file"):
         zmx_export.save_zmx(state, "never_written.zmx")
     assert compute_seidel(state).unavailable_reason == BLACK_BOX_REASON
@@ -132,11 +191,16 @@ def test_a_file_with_a_box_this_raycrafter_lacks_is_refused(tmp_path):
         project_file.load_project(path)
 
 
-def test_a_box_is_drawn_as_a_box():
+def test_a_box_is_drawn_as_a_box_that_narrows_towards_its_output():
     box = bench(0.0).elements[0]
     ((body_z, body_y),) = lens_outline(box).bodies
-    assert set(np.round(body_z, 9)) == {round(box.z, 9), round(box.back_z, 9)}
-    assert set(np.round(np.abs(body_y), 9)) == {round(box.semi_aperture, 9)}
+    assert set(np.round(body_z, 9)) == {
+        round(box.z, 9),
+        round(box.z + 0.7 * box.thickness, 9),
+        round(box.back_z, 9),
+    }
+    assert body_y.max() == pytest.approx(box.semi_aperture)  # full width at the input end
+    assert body_y[body_z == body_z.max()].max() == pytest.approx(0.6 * box.semi_aperture)
 
 
 def test_a_scripts_summary_says_which_rays_a_box_does_not_trace_on():

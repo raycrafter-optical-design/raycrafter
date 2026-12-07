@@ -1,6 +1,5 @@
 """The HTML report builds from a model, without opening a browser."""
 
-import base64
 import json
 import re
 
@@ -13,14 +12,21 @@ from raycrafter.report import build_report_html, viewer_3d
 from raycrafter.report.report_process import ReportProcess
 
 
+def plot_count(page: str) -> int:
+    """The plots on the page: figures (<svg>) and interactive charts, the two of the Strehl
+    ratio and the RMS wavefront error counting as one."""
+    pairs = page.count('"name":"rms_wavefront"')
+    return page.count("<svg") + page.count('<div class="chart"><script') - pairs
+
+
 def test_report_contains_every_plot(focused_model):
     focused_model.state.selected_field.angle_deg = 3.0
     page = build_report_html(focused_model)
     assert page.startswith("<!DOCTYPE html>")
-    # Ray diagram, tutorial, the analysis plots, two of distortion, the footprint diagram (#238)
+    # Ray diagram, the analysis plots, two of distortion, the footprint diagram (#238)
     # and the five of #229 (wavefront map, OPD fan, encircled energy, angle of incidence,
-    # Seidel diagram).
-    assert page.count("<svg") == 23
+    # Seidel diagram, drawn twice: the sums and every surface).
+    assert plot_count(page) == 23
     for key in (
         "footprint_diagram",
         "wavefront_map",
@@ -50,7 +56,7 @@ def test_a_marked_back_aperture_adds_its_three_plots(focused_model):
     page = build_report_html(focused_model)
     assert 'data-key="back_aperture"' in page and 'data-key="pupil_walk"' in page
     assert 'data-key="pupil_power"' in page
-    assert page.count("<svg") == 23  # no field curvature: every field is on the axis
+    assert plot_count(page) == 23  # no field curvature: every field is on the axis
     assert "ACT508-200-A (back aperture)" in page
 
 
@@ -61,23 +67,24 @@ def test_report_includes_a_paraxial_lens(focused_model):
     focused_model.autofocus()
     page = build_report_html(focused_model)
     # No field curvature (every field is on the axis), and no Seidel diagram (an ideal lens).
-    assert page.count("<svg") == 19
+    assert plot_count(page) == 18
     assert "Paraxial f=-500 mm" in page
 
 
 def test_a_finite_object_report_adds_the_two_distortion_plots():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = basic_microscope()
     page = build_report_html(model)
-    assert page.count("<svg") == 20  # its lenses are ideal, so no Seidel diagram
+    assert plot_count(page) == 19  # its lenses are ideal, so no Seidel diagram
     assert 'data-key="grid_distortion"' in page and 'data-key="distortion"' in page
     assert "Max distortion +0.000%" in page
 
 
-def script_data(page: str, script_start: str) -> dict:
-    """The JSON held in the <script> element that begins with ``script_start``."""
-    after_start = page[page.index(script_start) + len(script_start) :]
-    return json.loads(after_start[: after_start.index("</script>")])
+def packed_text(page: str, name: str) -> str:
+    """The text of the <script data-packed=name> element, unpacked."""
+    start = f'<script type="text/plain" data-packed="{name}">'
+    after_start = page[page.index(start) + len(start) :]
+    return viewer_3d.unpack(after_start[: after_start.index("</script>")])
 
 
 def test_report_carries_the_3d_view_and_everything_it_needs(focused_model):
@@ -85,31 +92,36 @@ def test_report_carries_the_3d_view_and_everything_it_needs(focused_model):
     page = build_report_html(focused_model)
     assert 'id="viewer3d"' in page
 
-    scene = script_data(page, '<script id="scene-data" type="application/json">')
+    scene = json.loads(packed_text(page, "scene"))
     assert scene["format"] == "raycrafter-scene"
     assert "ACT508-200-A" in [item["name"] for item in scene["objects"]]
     assert set(scene["views"]) == {"3D", "Side", "Top", "End"}
 
-    # three.js travels inside the page, complete, under the names the viewer imports.
-    imports = script_data(page, '<script type="importmap">')["imports"]
-    assert set(imports) == {"three", "three-orbit-controls"}
+    # three.js and the viewer travel inside the page, complete and packed.
     for name, file_name in viewer_3d.THREE_MODULES.items():
-        prefix, content = imports[name].split(",", 1)
-        assert prefix == "data:text/javascript;base64"
-        assert base64.b64decode(content).decode() == viewer_3d.read_asset(file_name)
-        assert f"from '{name}'" in page
+        assert packed_text(page, name) == viewer_3d.read_asset(file_name)
+    assert packed_text(page, "viewer") == viewer_3d.read_asset("viewer3d.js")
+    assert "DecompressionStream" in page  # the boot script, which says when it is missing
 
     # Nothing is fetched from elsewhere.
     assert not re.search(r"""(src|href)\s*=\s*["']https?:""", page)
-    # The import map has to come before the script that uses it.
-    assert page.index('type="importmap"') < page.index('type="module"')
+
+
+def test_the_report_is_small(focused_model):
+    """Stage 1 of the redesign: packing took a one-lens report from 2.6 MB to 1.2 MB."""
+    assert len(build_report_html(focused_model).encode("utf-8")) < 1.5e6
+
+
+def test_the_figures_carry_no_metadata(focused_model):
+    assert "<metadata>" not in build_report_html(focused_model)
 
 
 def test_a_part_name_cannot_end_a_script_early(focused_model):
     focused_model.state.elements[0].part_number = "</script><b>lens"
     page = build_report_html(focused_model)
-    scene = script_data(page, '<script id="scene-data" type="application/json">')
+    scene = json.loads(packed_text(page, "scene"))
     assert "</script><b>lens" in [item["name"] for item in scene["objects"]]
+    assert "</script><b>lens" not in page  # not as text of the page, whatever the scripts say
 
 
 def test_the_report_process_builds_the_report_of_the_design_it_is_sent(focused_model):

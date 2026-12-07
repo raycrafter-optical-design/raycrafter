@@ -1,0 +1,158 @@
+"""The summary table at the top of the comparison page (stage 7 of the report redesign): the key
+numbers of each design in a row, each column's difference from the first design, and the best
+of each row marked. Every number is a core result for the design (the same ones the design
+report's header shows, left out where the header leaves them out: the spot of a collimated
+output, the spot, Strehl ratio and transmission of ideal lenses), and "best" is marked only where
+one direction is plainly better (a smaller spot, a higher Strehl ratio, light delivered or
+transmission); for a focal length or f-number there is none. As in the header, the spot follows a
+separate evaluation plane (#283) and the Strehl ratio is the image plane's. The light delivered
+(#301) is there for ideal lenses too: what rims and apertures stop is what it measures."""
+
+from __future__ import annotations
+
+import html
+import math
+from dataclasses import dataclass
+
+from raycrafter.core import analysis, availability
+from raycrafter.core.collimation import compute_collimation
+from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.state import OpticalState
+from raycrafter.report.html_report import at_image_plane
+from raycrafter.report.report_header import ideal_lenses_only, worst_spot, worst_strehl
+
+LOWER, HIGHER = "lower", "higher"  # which way is better; None for neither
+LIGHT_DELIVERED = "Light delivered (of that collected)"  # ``core.collection``, #301
+TRANSMISSION = "Glass and coating transmission (central ray)"
+
+
+@dataclass(frozen=True)
+class Metric:
+    """One number of one design: its value (NaN where the design has none) and how it reads."""
+
+    value: float
+    text: str
+
+
+@dataclass(frozen=True)
+class MetricRow:
+    """A row of the table: its name, unit, the way that is better (or None) and decimals."""
+
+    name: str
+    unit: str
+    better: str | None
+    decimals: int
+
+
+ROWS = (
+    MetricRow("Effective focal length", "mm", None, 2),
+    MetricRow("Back focal length", "mm", None, 2),
+    MetricRow("f-number", "", None, 2),
+    MetricRow("RMS spot radius (worst field)", "µm", LOWER, 2),
+    MetricRow("RMS radius over the Airy radius", "×", LOWER, 2),
+    MetricRow("Worst Strehl ratio over the field", "", HIGHER, 3),
+    MetricRow(LIGHT_DELIVERED, "%", HIGHER, 1),
+    MetricRow(TRANSMISSION, "%", HIGHER, 1),
+)
+NAMES = [row.name for row in ROWS]
+
+
+def design_metrics(state: OpticalState) -> dict[str, float]:
+    """The table's numbers for one design, by row name; a number the design has none of is
+    left out (an afocal system has no focal length, a design with no lens has nothing)."""
+    if not state.lenses:
+        return {}
+    model = OpticalModel(empty=True)
+    model.state = state
+    at_image = at_image_plane(model)
+    fast_trace = at_image.trace_fast()
+    collimation = compute_collimation(at_image.state)
+    summary, f_number = availability.first_order(at_image.state, fast_trace.summary, collimation)
+    values: dict[str, float] = {}
+    if summary is not None and math.isfinite(summary.effective_focal_length):
+        values["Effective focal length"] = summary.effective_focal_length
+        values["Back focal length"] = summary.back_focal_length
+    if f_number is not None and math.isfinite(f_number.f_number):
+        values["f-number"] = f_number.f_number
+    collection = model.compute_collection()
+    if not collection.unavailable_reason:
+        values[LIGHT_DELIVERED] = 100.0 * collection.delivered
+    if ideal_lenses_only(state):
+        return values
+    spots = model.trace_at_evaluation_plane().spots
+    spot = spots[worst_spot(spots)]  # as the header's spot indicator
+    if spot.has_light and not collimation.is_collimated:
+        values["RMS spot radius (worst field)"] = spot.rms_radius * 1000.0
+        airy = analysis.airy_radius(spot)
+        if airy is not None:
+            values["RMS radius over the Airy radius"] = spot.rms_radius / airy
+    # With every field on the axis the sweep goes to a default angle; only the axis counts then.
+    off_axis = any(chief_ray_angle_deg(state, light) != 0.0 for light in state.fields)
+    worst = worst_strehl(at_image.compute_wavefront_vs_field(), math.inf if off_axis else 0.0)
+    if worst is not None and math.isfinite(worst[0]):
+        values["Worst Strehl ratio over the field"] = worst[0]
+    transmission = at_image.compute_transmission()
+    if not transmission.unavailable_reason and math.isfinite(float(transmission.total)):
+        values[TRANSMISSION] = 100.0 * float(transmission.total)
+    return values
+
+
+def best_columns(row: MetricRow, values: list[float | None]) -> set[int]:
+    """The columns that hold the best value of a row (ties all count); none where no direction
+    is better, or fewer than two designs have a value."""
+    found = [(index, value) for index, value in enumerate(values) if value is not None]
+    if row.better is None or len(found) < 2:
+        return set()
+    pick = min if row.better == LOWER else max
+    best = pick(value for _index, value in found)
+    if all(value == best for _index, value in found):
+        return set()  # all alike: none is better
+    return {index for index, value in found if math.isclose(value, best, rel_tol=1e-9)}
+
+
+def delta_text(row: MetricRow, value: float, reference: float) -> str:
+    """The difference from the first design, e.g. "+3.20 (+4.1%)" (no percentage from zero)."""
+    difference = value - reference
+    text = f"{difference:+.{row.decimals}f}"
+    if reference != 0.0:
+        text += f" ({100.0 * difference / abs(reference):+.1f}%)"
+    return text
+
+
+def summary_table_html(names: list[str], metrics: list[dict[str, float]]) -> str:
+    """The summary: a row for each number some design has, a column for each design (the first
+    is the reference the others' differences are from), the best of a row marked."""
+    heads = "".join(f"<th>{html.escape(name)}</th>" for name in names)
+    rows = []
+    for row in ROWS:
+        values: list[float | None] = [each.get(row.name) for each in metrics]
+        if all(value is None for value in values):
+            continue
+        best = best_columns(row, values)
+        cells = []
+        for index, value in enumerate(values):
+            if value is None:
+                cells.append('<td class="none">–</td>')
+                continue
+            number = f"{value:.{row.decimals}f}" + (f" {row.unit}" if row.unit else "")
+            delta = ""
+            first = values[0]
+            if index > 0 and first is not None:
+                delta = f'<span class="delta">{html.escape(delta_text(row, value, first))}</span>'
+            mark = (
+                '<span class="best-mark" title="the best of this row">best</span>'
+                if index in best
+                else ""
+            )
+            cls = ' class="best"' if index in best else ""
+            cells.append(f"<td{cls}><b>{html.escape(number)}</b>{mark}{delta}</td>")
+        direction = {LOWER: "lower is better", HIGHER: "higher is better"}.get(row.better or "", "")
+        hint = f" <small>{direction}</small>" if direction else ""
+        rows.append(f"<tr><th>{html.escape(row.name)}{hint}</th>{''.join(cells)}</tr>")
+    return (
+        '<div class="table-scroll"><table class="data summary">'
+        f"<thead><tr><th></th>{heads}</tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
+        '<p class="summary-note">Differences are from the first design. Best is marked only where one '
+        "direction is better; the spot is for the selected field.</p>"
+    )

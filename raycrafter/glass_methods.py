@@ -1,10 +1,11 @@
-"""The ``Bench`` methods for what the glass does: transmission and pulse dispersion.
+"""The ``Bench`` methods for what the glass does (transmission and pulse dispersion), and for
+how much of the light collected reaches the detector.
 
 ``Bench`` (``raycrafter.api``) inherits them. They are kept apart from ``raycrafter.api`` to
 keep that file a manageable size.
 
 >>> from raycrafter import Bench
->>> bench = Bench()  # an ACT508-200-A achromat and a 555 nm beam
+>>> bench = Bench()  # an ACT508-200-A achromat and three 25 mm beams
 >>> result = bench.transmission()
 >>> 0.9 < result.total < 1.0, bench.dispersion().gdd_fs2 > 0
 (True, True)
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from raycrafter.core.collection import CollectionResult, compute_collection
 from raycrafter.core.dispersion import (
     DispersionResult,
     DispersionSpectrum,
@@ -69,6 +71,31 @@ class GlassMethods:
         """
         return compute_transmission(self._state(field_index), catalog=self.catalog)
 
+    def light_delivered(self) -> CollectionResult:
+        """Of the light the objective collects from the object field, the share that reaches
+        the detector (or the image plane where there is none), #301.
+
+        The object is a disc as wide as the farthest object point, sampled evenly by area,
+        each point emitting equally in all directions; the objective is the elements up to
+        the back aperture where one is marked, else the first element. Every rim, aperture
+        and black box behind it counts, and the glass and coating losses behind it where
+        they are known (see ``raycrafter.core.collection``). The result has ``delivered``
+        (0 to 1, the mean over the fields' wavelengths), ``geometric`` (without glass and
+        coating losses), ``standard_error`` (of the sampling), ``collected_of_all`` (the share
+        of all the light, 4 pi, the objective collects), ``wavelengths`` (each one's numbers,
+        with ``losses``: where the rest is lost) and ``notes``. With beams for fields it is
+        NaN and ``unavailable_reason`` says why.
+
+        Example
+        -------
+        >>> bench = Bench(empty=True)
+        >>> _ = bench.add_paraxial_lens(50.0, front_z_mm=100.0)
+        >>> _ = bench.set_finite_object()
+        >>> bench.light_delivered().delivered  # no detector or stop: all of it reaches the image
+        1.0
+        """
+        return compute_collection(self._state(), self.catalog)
+
     def transmission_spectrum(
         self, field_index: int | None = None, wavelengths_nm: np.ndarray | None = None
     ) -> TransmissionSpectrum:
@@ -92,7 +119,8 @@ class GlassMethods:
 
         The result has ``gdd_fs2`` (fs^2), ``lenses`` and ``pieces`` (each one's share),
         ``notes``, and ``pulse_duration_fs(input_fs)``: how long an unchirped Gaussian pulse
-        is afterwards.
+        is afterwards. A black box (Whitebox part) adds its GDD from its surrogate's optical
+        path, within its wavelengths (``black_boxes``); it has no transmission.
 
         Raises
         ------
@@ -103,7 +131,7 @@ class GlassMethods:
         -------
         >>> bench = Bench()
         >>> _ = bench.set_field(0, wavelength_nm=920)
-        >>> result = bench.dispersion()
+        >>> result = bench.dispersion(field_index=0)
         >>> round(result.gdd_fs2), round(result.pulse_duration_fs(30))
         (915, 90)
         """

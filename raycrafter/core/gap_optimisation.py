@@ -62,6 +62,7 @@ from raycrafter.core import (
 )
 from raycrafter.core.analysis import MIN_SPOT_RAYS, transmitted
 from raycrafter.core.beam_profile import weighted_mean
+from raycrafter.core.fields import has_one_beam_angle
 from raycrafter.core.pupil_fit import trace_fitted
 from raycrafter.core.ray_launch import launch_rays, trace_rays
 from raycrafter.core.spot_pupil import spot_pupil
@@ -77,6 +78,10 @@ COARSE_STEPS = 41  # trial gaps in the first scan across the allowed range
 GAP_TOLERANCE_MM = 1e-3  # the refined gap is found to about this precision
 # The share of light through a heavily cut beam is found by probing, which is only this exact.
 FITTED_LIGHT_TOLERANCE = 0.1
+# The merit of a gap that loses light, so that it is never chosen: far above any real merit, but
+# finite, as Brent's method (the refinement) works out parabolas through the merits it is given
+# and an infinite one makes them NaN ("invalid value encountered", #302).
+LOST_LIGHT_MERIT = 1e12
 AT_BOUND_TOLERANCE_MM = 0.01  # a best gap this close to a limit counts as at that limit
 MEASUREMENT_IMAGE_GAP_MM = 10.0  # "collimate" traces to a plane this far behind the lens
 
@@ -299,7 +304,7 @@ def _place_planes_for_collimated_output(
     image_z = focusing.collimated_image_z(state)
     if image_z is None or not collimation.compute_collimation(state).is_collimated:
         return None
-    if focusing.has_one_beam_angle(state) and result.element_index != gaps.SOURCE_GAP_INDEX:
+    if has_one_beam_angle(state) and result.element_index != gaps.SOURCE_GAP_INDEX:
         focusing.put_planes_for_collimated_output(state, image_z)
     else:
         state.image_z = image_z
@@ -500,8 +505,11 @@ def optimise_gap(
     least_light = _least_light_allowed(most_light)
 
     def penalised(trial: _Trial) -> float:
-        """The merit, infinite for a gap that loses light: such a gap is never chosen."""
-        return trial.merit if trial.light >= least_light > 0.0 else math.inf
+        """The merit, or ``LOST_LIGHT_MERIT`` for a gap that loses light: such a gap is never
+        chosen."""
+        if trial.light >= least_light > 0.0 and math.isfinite(trial.merit):
+            return trial.merit
+        return LOST_LIGHT_MERIT
 
     merits = np.array([penalised(trial) for trial in results], dtype=float)
     best = int(np.argmin(merits))
@@ -520,7 +528,7 @@ def optimise_gap(
             method="bounded",
             options={"xatol": GAP_TOLERANCE_MM},
         )
-        if np.isfinite(refined.fun) and refined.fun < best_merit:
+        if refined.fun < min(best_merit, LOST_LIGHT_MERIT):
             best_gap_mm, best_merit = float(refined.x), float(refined.fun)
             rays_through_best = trials.evaluate(best_gap_mm).rays_through
 

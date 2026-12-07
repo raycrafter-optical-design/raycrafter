@@ -7,7 +7,9 @@ it (dev at 0190880):
 
     PYTHONPATH=<a copy of that code> python tests/test_unit/coupled_baseline.py <npz file>
 
-Only ``OpticalModel`` methods that existed then are used here.
+Only ``OpticalModel`` methods that existed then are used here, apart from ``act508_model``, which
+stands for the one-lens bench ``OpticalModel()`` started with then (a copy of that code needs
+``OpticalModel()`` in its place).
 
 One array was written again afterwards: ``scan_relay.wavefront_vs_field.rms_waves`` (collimated
 output) moved by up to 0.08 % when the wavefront's plane was put across the chief ray and its tilt
@@ -30,17 +32,19 @@ import numpy as np
 from raycrafter.core import examples
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import BeamField
+from tests.act508 import act508_model
 
 
 def _model(state) -> OpticalModel:
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = state
     return model
 
 
 def single_lens() -> OpticalModel:
-    """The default bench (ACT508-200-A) in focus, with beams on and off the axis."""
-    model = OpticalModel()
+    """One ACT508-200-A (the bench ``OpticalModel()`` once started with) in focus, with beams on
+    and off the axis."""
+    model = act508_model()
     model.state.fields = [BeamField(diameter_mm=10.0, angle_deg=angle) for angle in (0.0, 2.0)]
     model.autofocus()
     return model
@@ -48,7 +52,7 @@ def single_lens() -> OpticalModel:
 
 def filled_stop() -> OpticalModel:
     """Two paraxial lenses with an iris between them that the fields fill."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(100.0, 50.0, 12.7))
     model.insert_element(model.make_aperture(120.0, 6.0))
     model.insert_element(model.make_paraxial_lens(80.0, 300.0, 25.4))

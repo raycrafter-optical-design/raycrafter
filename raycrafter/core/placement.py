@@ -11,9 +11,11 @@ At the front of the bench:
 - The source plane, where the fields are defined (``OpticalState.source_z``), is never
   behind the first *lens*. While the gap from the source plane is locked, the source plane
   keeps its distance in front of whichever lens is first (``keep_source_gap``).
-- A scan mirror stands on the source plane, so with one on an empty bench there is no gap to
-  keep (``source_gap_holds``): the first lens leaves the scanner where it is, and the gap is
-  then unlocked.
+- The lock on the gap from the source plane holds on an empty bench only where the source
+  plane has no place of its own (collimated beams at one angle). A scan mirror, the pivot of
+  beams at several angles, a point source or an object plane stand where they are, so there is
+  no gap to keep (``source_gap_holds``): the first lens leaves the source plane where it is,
+  and the gap is then unlocked (#265, #286, #300).
 - With beams, apertures may stand in front of the source plane. With object points the
   source plane is the object plane, and nothing may stand in front of it.
 
@@ -43,6 +45,7 @@ import numpy as np
 
 from raycrafter.core import assemblies, gaps
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
+from raycrafter.core.fields import source_plane_is_placeless
 from raycrafter.core.prescription import prescription_from_zmx_text
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -178,10 +181,14 @@ def keep_source_gap(state: OpticalState, gap_mm: float) -> None:
 
 def source_gap_holds(state: OpticalState) -> bool:
     """True if the source gap's lock ties the source plane to the first lens, also to one
-    yet to be placed: not on a bench with a scan mirror and no lens, whose scanner stays
-    where it is (#265)."""
-    lone_scanner = state.scan_mirror.enabled and not state.lenses
-    return state.source_gap_locked and not lone_scanner
+    yet to be placed.
+
+    With a lens on the bench the lock is the user's. With none it holds only where the source
+    plane has no place of its own (``fields.source_plane_is_placeless``: collimated beams at
+    one angle): any other source (scanner, beams at several angles, a point source, an object
+    plane) stays where it is and the first lens goes where it is put (#265, #286, #300).
+    """
+    return state.source_gap_locked and (bool(state.lenses) or source_plane_is_placeless(state))
 
 
 def source_plane_problem(state: OpticalState) -> str | None:
@@ -402,15 +409,17 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
         _split_locked_gap(state, len(elements) - 1)
         return
     first_lens = isinstance(new_element, PlacedLens) and not state.lenses
+    holds = source_gap_holds(state)
     if elements:
         new_element.z = elements[-1].back_z + spacing_mm
     else:
         lowest_z, _highest_z = front_limits(state, 0, lens_offset_mm([new_element]))
         new_element.z = max(INITIAL_LENS_Z, lowest_z)
-    if first_lens and not state.source_gap_locked:  # it goes behind the source plane
+    if first_lens and not holds:  # it goes behind the source plane, which stays
         new_element.z = max(new_element.z, state.source_z)
     elements.append(new_element)
     if first_lens:
+        state.source_gap_locked = holds
         keep_source_gap(state, 0.0)  # a locked source plane starts at the first lens
         if state.has_finite_object:  # but nothing goes in front of an object plane
             state.source_z = min(state.source_z, elements[0].z)

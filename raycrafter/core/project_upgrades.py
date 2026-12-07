@@ -194,14 +194,16 @@ def add_missing_surface_keys(elements: object) -> None:
 
 def add_missing_element_keys(elements: object) -> None:
     """Give these element dictionaries, and their surfaces, what older files may lack: the
-    surface keys (``add_missing_surface_keys``), air behind each element (#186) and no name
-    of the user's (#109). Also used for user parts."""
+    surface keys (``add_missing_surface_keys``), air behind each element (#186), no name
+    of the user's (#109) and a black box facing forwards (#299). Also used for user parts."""
     add_missing_surface_keys(elements)
     if isinstance(elements, list):
         for element in elements:
             if isinstance(element, dict):
                 element.setdefault("medium_after", "air")
                 element.setdefault("label", "")
+                if element.get("type") == "black_box":
+                    element.setdefault("flipped", False)  # not turned round (#299)
 
 
 def _upgrade_from_version_18(data: dict) -> dict:
@@ -305,6 +307,21 @@ def _upgrade_from_version_27(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_28(data: dict) -> dict:
+    """Version 28 had no automatic colour rule: older designs keep the rule they were saved
+    with, so that opening one changes nothing (#284)."""
+    for design in designs_in(data):
+        design.setdefault("colour_rule_automatic", False)
+    return data
+
+
+def _upgrade_from_version_29(data: dict) -> dict:
+    """Version 29 had no black box turned round: older ones face forwards (#299)."""
+    for design in designs_in(data):
+        add_missing_element_keys(design.get("elements"))
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -334,4 +351,6 @@ UPGRADES: dict[int, Callable[[dict], dict]] = {
     25: _upgrade_from_version_25,
     26: _upgrade_from_version_26,
     27: _upgrade_from_version_27,
+    28: _upgrade_from_version_28,
+    29: _upgrade_from_version_29,
 }

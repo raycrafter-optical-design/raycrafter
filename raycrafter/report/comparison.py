@@ -25,6 +25,7 @@ from matplotlib.figure import Figure
 
 from raycrafter.core import analysis, availability
 from raycrafter.core.beam_profile import airy_note
+from raycrafter.core.collection import compute_collection
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.fields import largest_angle_field_index
 from raycrafter.core.plot_geometry import (
@@ -33,8 +34,15 @@ from raycrafter.core.plot_geometry import (
     magnification_text,
 )
 from raycrafter.core.state import OpticalState, state_from_dict, state_to_dict
-from raycrafter.report import figures
-from raycrafter.report.viewer_3d import read_asset
+from raycrafter.report import (
+    comparison_charts,
+    comparison_metrics,
+    figures,
+    report_page,
+    report_sections,
+)
+from raycrafter.report.charts import chart_html
+from raycrafter.report.collection_report import headline_text
 
 # The plots compared, in order, with their row titles.
 COMPARED_PLOTS = (
@@ -51,16 +59,20 @@ COMPARED_PLOTS = (
 )
 
 PAGE_STYLE = """
-.compare { overflow-x: auto; margin-top: 24px; }
-.compare table { border-collapse: separate; border-spacing: 12px 0; }
-.compare th, .compare td { vertical-align: top; min-width: 360px; max-width: 520px; }
-.compare th.row { min-width: 120px; text-align: left; font-size: 13px; color: var(--muted);
-  font-weight: 600; padding-top: 14px; }
-.compare thead th { text-align: left; padding-bottom: 8px; }
-.compare thead h2 { margin: 0; font-size: 18px; }
-.compare thead p { margin: 2px 0 0; font-size: 13px; color: var(--muted); font-weight: 400; }
+.compare { overflow: auto; max-height: 92vh; margin-top: 8px; }
+.compare table { border-collapse: separate; border-spacing: 12px 0;
+  width: max(100%, calc(140px + var(--n) * 330px)); table-layout: fixed; }
+.compare col.label { width: 140px; }
+.compare th, .compare td { vertical-align: top; }
+.compare th.row { text-align: left; font-size: 13px; color: var(--page-muted);
+  font-weight: 600; padding-top: 14px; position: sticky; left: 0; z-index: 1; background: var(--page-bg); }
+.compare thead th { text-align: left; padding-bottom: 8px; position: sticky; top: 0; z-index: 2;
+  background: var(--page-bg); }
+.compare thead th:first-child { left: 0; z-index: 3; }
+.compare thead h2 { margin: 0; font-size: 18px; color: var(--page-text); }
+.compare thead p { margin: 2px 0 0; font-size: 13px; color: var(--page-muted); font-weight: 400; }
 .compare td { background: var(--card); border: 1px solid var(--faint); border-radius: 10px;
-  padding: 8px; }
+  padding: 8px; color: var(--text); overflow-wrap: anywhere; }
 .compare tr + tr td, .compare tr + tr th { padding-top: 8px; }
 .compare td.number { font-size: 15px; font-variant-numeric: tabular-nums; }
 .compare tbody tr { height: 1px; }
@@ -71,10 +83,22 @@ PAGE_STYLE = """
 .compare tr.folded .row-toggle::before { content: "▸ "; }
 .compare tr.folded td { display: none; }
 .compare td.missing { color: var(--muted); font-size: 13px; background: none; border-style: dashed; }
+table.summary { margin-top: 0; font-size: 14px; background: var(--card); border-radius: 12px; }
+table.summary th, table.summary td { padding: 8px 14px; border-bottom: 1px solid var(--faint); color: var(--text); }
+table.summary thead th { color: var(--text); font-size: 15px; }
+table.summary tbody th { font-weight: 500; color: var(--text-2); }
+table.summary td b { font-weight: 650; }
+table.summary td.best { background: var(--info-bg); }
+table.summary .best-mark { display: block; width: fit-content; margin: 2px 0 1px; padding: 0 6px;
+  border-radius: 999px; background: var(--green); color: #fff; font-size: 10.5px; text-transform: uppercase;
+  letter-spacing: 0.05em; }
+table.summary .delta { display: block; font-size: 12px; color: var(--muted); }
+table.summary small { color: var(--muted); font-weight: 400; }
+.summary-note { font-size: 12.5px; color: var(--page-muted); margin: 6px 2px 0; }
 #enlarged { position: fixed; inset: 0; background: rgba(33, 37, 41, 0.55); display: flex;
-  align-items: center; justify-content: center; z-index: 10; }
+  align-items: center; justify-content: center; z-index: 40; }
 #enlarged[hidden] { display: none; }
-#enlarged .enlarged-box { position: relative; background: var(--card); border-radius: 14px;
+#enlarged .enlarged-box { position: relative; background: var(--card); border-radius: 14px; color: var(--text);
   padding: 16px 20px 30px; width: 75vw; max-width: 75vw; max-height: 90vh;
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.25); }
 #enlarged .enlarged-title { margin: 0 0 8px; font-size: 18px; font-weight: 620; }
@@ -135,6 +159,9 @@ def summary_rows(state: OpticalState) -> dict[str, str]:
     if f_number is not None:
         rows["f-number"] = f_number_text(f_number)
     rows["Spot radius (selected field)"] = _spot_radius_text(state, fast_trace.spot)
+    collection = compute_collection(state)
+    if not collection.unavailable_reason:
+        rows["Light delivered"] = headline_text(collection)
     if collimation.is_collimated:
         rows["Output"] = collimation_text(collimation)
     return rows
@@ -257,33 +284,66 @@ def build_comparison_html(designs: list[ComparedDesign]) -> str:
         )
         rows.append(f"<tr>{_row_title(title)}{cells}</tr>")
 
+    names = [each.name for each in designs]
+    metrics = [comparison_metrics.design_metrics(each.state) for each in designs]
+    overlays = "".join(
+        f'<div class="card span-3"><div class="card-head"><div><h2>{html.escape(title)}</h2>'
+        f'<p class="sub">Every design on one pair of axes</p></div></div>'
+        f"{chart_html(chart)}</div>"
+        for title, chart in comparison_charts.overlay_charts(
+            names, [each.state for each in designs]
+        )
+    )
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Design comparison</title>
-<style>{read_asset("report.css")}{PAGE_STYLE}</style>
-</head>
-<body>
-<main style="max-width:none">
-  <header>
-    <h1>Design comparison</h1>
-    <p class="when">Generated {generated} by RayCrafter. Plots in a row share their scales.
-    Rays at focus show each design's largest field angle; the other single-field plots show
-    its selected field. Click a row's title to fold the row away.</p>
-  </header>
-  <div class="compare"><table>
-    <thead><tr><th></th>{heads}</tr></thead>
-    <tbody>{"".join(rows)}</tbody>
-  </table></div>
-</main>
-<div id="enlarged" hidden><div class="enlarged-box">
+    count = len(designs)
+    sections = (
+        report_sections.part_html(
+            "summary",
+            "Summary",
+            f"{count} designs",
+            comparison_metrics.summary_table_html(names, metrics),
+        )
+        + (
+            report_sections.part_html(
+                "overlay", "Overlay", "", f'<div class="grid">{overlays}</div>'
+            )
+            if overlays
+            else ""
+        )
+        + report_sections.part_html(
+            "plots",
+            "Side by side",
+            "plots in a row share their scales",
+            f'<div class="compare" style="--n:{count}"><table>'
+            f'<colgroup><col class="label"></colgroup><thead><tr><th></th>{heads}</tr></thead>'
+            f"<tbody>{''.join(rows)}</tbody></table></div>",
+        )
+        + """<div id="enlarged" hidden><div class="enlarged-box">
   <p class="enlarged-title"></p><div class="enlarged-plot"></div>
   <span class="enlarged-hint">← → other designs · Esc closes</span>
-</div></div>
-<script>{read_asset("compare.js")}</script>
-</body>
-</html>
-"""
+</div></div>"""
+    )
+    names_in_bar = (
+        [("summary", "Summary")]
+        + ([("overlay", "Overlay")] if overlays else [])
+        + [("plots", "Side by side")]
+    )
+    header = f"""<header>
+    <h1>Design comparison</h1>
+    <p class="when">Generated {generated} by RayCrafter. Rays at focus show each design's largest field
+    angle; the other single-field plots show its selected field. Click a row's title to fold the row
+    away, a plot to see it large.</p>
+  </header>"""
+    return report_page.page_html(
+        title="Design comparison",
+        header=header,
+        notes=f"<style>{PAGE_STYLE}</style>",
+        sections=sections,
+        section_names=names_in_bar,
+        legend="",
+        explanation_json="{}",
+        scene_scripts="",
+        scripts=("charts.js", "compare.js"),
+        footer="Plots in a row share their scales, so a sharper spot looks smaller. "
+        "Keys: j and k between sections, / to jump.",
+    )

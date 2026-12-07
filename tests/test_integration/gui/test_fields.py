@@ -4,18 +4,20 @@ import numpy as np
 import pytest
 from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QInputDialog
 
-from raycrafter.core.field_colours import field_colours
+from raycrafter.core.field_colours import AUTOMATIC, field_colours
 from raycrafter.core.state import BeamField, BeamProfile, ColourRule, VignettingFactors
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.report import build_report_html
+from tests.act508 import act508_model
 
 
 def test_add_field_tool_shows_the_field_editor_and_light_switch(application):
     """#70, #86: the field editor takes the bottom-right corner, with the Light switch at its
     top; the switch's list always opens with the current choice at the top."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
@@ -50,7 +52,7 @@ def test_add_field_tool_shows_the_field_editor_and_light_switch(application):
 
 
 def test_field_window_adds_edits_and_removes_fields_live(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     editor = window.field_editor
@@ -90,7 +92,7 @@ def test_field_window_adds_edits_and_removes_fields_live(application):
 
 
 def test_fields_are_numbered_from_zero_everywhere(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.add_field()  # added and selected: field 1
     window.show()
     window.recompute_and_redraw()
@@ -113,7 +115,7 @@ def test_fields_are_numbered_from_zero_everywhere(application):
 
 def test_field_window_shows_values_outside_its_usual_ranges(application):
     """A -20 D beam (an object 50 mm away, from a ZMX file) was shown, and edited, as -10 D."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.state.selected_field.vergence_dioptres = -20.0
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     vergence_box = window.field_editor.value_boxes["vergence_dioptres"]
@@ -125,7 +127,7 @@ def test_field_window_shows_values_outside_its_usual_ranges(application):
 
 def test_picking_another_field_is_not_an_unsaved_change(application):
     """Zemax files do not store which field is selected, so selecting one changes nothing."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.add_field()
     window.model.mark_saved()
     window.model.select_field(0)
@@ -135,7 +137,7 @@ def test_picking_another_field_is_not_an_unsaved_change(application):
 
 def test_the_field_editor_sets_the_number_of_rays_per_field(application):
     """#84: odd numbers only; the side view draws them, and undo takes them back."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     editor = window.field_editor
     assert editor.rays_box.value() == 5
@@ -157,7 +159,7 @@ def test_the_field_editor_sets_the_number_of_rays_per_field(application):
 
 
 def editor_of_a_new_window(application) -> tuple:
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     application.processEvents()
@@ -273,12 +275,44 @@ def test_object_points_are_coloured_by_position_and_have_no_offset_rule(applicat
     window, editor = editor_of_a_new_window(application)
     box = editor.colour_rule_box
     assert [box.itemText(row) for row in range(box.count())] == [
-        "Wavelength", "Angle", "Offset", "My choice",
+        "Automatic (by wavelength)", "Wavelength", "Angle", "Offset", "My choice",
     ]  # fmt: skip
     editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(True))
     assert sorted(box.itemText(row) for row in range(box.count())) == [
-        "My choice", "Position", "Wavelength",
+        "Automatic (by wavelength)", "My choice", "Position", "Wavelength",
     ]  # fmt: skip
+    window.close()
+
+
+def test_colour_by_shows_the_automatic_rule_in_force(application):
+    window, editor = editor_of_a_new_window(application)
+    box = editor.colour_rule_box
+    assert box.currentText() == "Automatic (by wavelength)"
+
+    editor.add_button.click()
+    editor.value_boxes["angle_deg"].setValue(3.0)  # a second angle: by angle
+    assert box.currentText() == "Automatic (by angle)"
+    assert box.currentData() == AUTOMATIC
+
+    editor.value_boxes["wavelength_nm"].setValue(650.0)  # several of both: wavelength, stops
+    assert box.currentText() == "Wavelength"
+    assert not window.model.state.colour_rule_automatic
+    editor.value_boxes["wavelength_nm"].setValue(555.0)  # one wavelength, two angles
+    assert window.model.state.colour_rule == ColourRule.WAVELENGTH  # no longer follows
+    assert [box.itemText(row) for row in range(box.count())][0] == "Automatic"
+
+    box.setCurrentIndex(box.findData(AUTOMATIC))
+    assert box.currentText() == "Automatic (by angle)"
+    assert window.model.state.colour_rule_automatic
+    window.close()
+
+
+def test_a_chosen_hue_turns_automatic_colouring_off(application):
+    window, editor = editor_of_a_new_window(application)
+    editor.set_colour("#ff00ff")
+    assert window.model.state.colour_rule == ColourRule.CUSTOM
+    assert editor.colour_rule_box.currentText() == "My choice"
+    assert not window.model.state.colour_rule_automatic
     window.close()
 
 
@@ -286,7 +320,7 @@ def test_object_points_are_coloured_by_position_and_have_no_offset_rule(applicat
 
 
 def test_the_field_window_switches_the_design_to_object_points(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     editor = window.field_editor
@@ -589,7 +623,7 @@ def test_the_fill_fraction_box_shows_while_the_fields_fill_the_stop(application)
 
 def test_the_field_editor_shows_a_beams_vignetting_factors_read_only(application):
     """#222: a beam imported with Zemax's vignetting factors says so; one without shows nothing."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     editor = window.field_editor
@@ -612,7 +646,7 @@ def test_a_wavelength_a_black_box_has_no_data_for_is_refused_with_its_reason(app
     """Release review: with a Whitebox part on the bench, typing a wavelength outside its fitted
     range was refused inside the Qt slot and lost: the box showed 555 nm, the beam stayed at
     850 nm and nothing said why. Now the reason is in the status bar and the box shows 850."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     model = window.model
     model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
@@ -631,7 +665,7 @@ def test_a_wavelength_a_black_box_has_no_data_for_is_refused_with_its_reason(app
 def test_a_refused_light_switch_says_why_and_shows_the_fields_kind(application, monkeypatch):
     """Release review: a refusal of the "Light" switch was lost in the Qt slot, and the switch
     then showed object points while the fields were still beams."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     editor = window.field_editor
 
@@ -644,4 +678,79 @@ def test_a_refused_light_switch_says_why_and_shows_the_fields_kind(application, 
     assert not window.model.state.has_finite_object
     assert editor.light_kind_box.currentData() is False
     assert window.statusBar().currentMessage() == "Not with this bench"
+    window.close()
+
+
+def test_the_light_switch_gives_object_points_with_a_black_box_first(application):
+    """#273: the switch was impossible with a Whitebox part as the first lens."""
+    window = MainWindow(act508_model())
+    window.show()
+    model = window.model
+    model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
+    model.state.elements = []
+    model.insert_elements([model.make_lens("Thorlabs LSM54-850", front_z=200.0)])
+    model.state.source_z = model.state.elements[0].z  # the default: the source on the first lens
+    window.field_editor.refresh()
+    editor = window.field_editor
+
+    editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(True))
+
+    assert model.state.has_finite_object
+    assert editor.light_kind_box.currentData() is True
+    window.close()
+
+
+def test_wavelengths_button_gives_every_angle_every_wavelength_as_one_undo_step(application):
+    """#137: the λ button's text becomes angles x wavelengths, the colour rule goes to
+    wavelength, a bad text is refused with a message, and one undo takes it all back."""
+    window, editor = editor_of_a_new_window(application)
+    editor.add_button.click()
+    window.model.set_field_value(1, "angle_deg", 3.0)
+    window.model.record_undo_step()
+    refusals = []
+    editor.refused.connect(refusals.append)
+
+    editor.set_wavelengths_from_text("486, 656 800")
+    state = window.model.state
+    assert [(f.angle_deg, f.wavelength_nm) for f in state.fields] == [
+        (0.0, 486.0),
+        (0.0, 656.0),
+        (0.0, 800.0),
+        (3.0, 486.0),
+        (3.0, 656.0),
+        (3.0, 800.0),
+    ]
+    assert editor.field_list.count() == 6
+    assert state.colour_rule == ColourRule.WAVELENGTH
+
+    editor.set_wavelengths_from_text("blue")
+    editor.set_wavelengths_from_text("500, 500")
+    editor.set_wavelengths_from_text("500, 100")  # outside the form's wavelength box
+    assert len(refusals) == 3 and len(state.fields) == 6
+
+    window.undo()
+    assert [(f.angle_deg, f.wavelength_nm) for f in window.model.state.fields] == [
+        (0.0, 555.0),
+        (3.0, 555.0),
+    ]
+    window.close()
+
+
+def test_the_wavelengths_dialog_offers_them_in_full(application, monkeypatch):
+    """Accepting the dialog's text unchanged keeps every field: a wavelength shown rounded
+    (1064.123 as 1064.12) would no longer match its fields, which would be made afresh."""
+    window, editor = editor_of_a_new_window(application)
+    window.model.set_field_value(0, "wavelength_nm", 1064.123)
+    window.model.state.fields[0].colour = "#123456"
+    offered = []
+
+    def accept_unchanged(*args, text: str = "", **kwargs):
+        offered.append(text)
+        return text, True
+
+    monkeypatch.setattr(QInputDialog, "getText", accept_unchanged)
+    editor.ask_for_wavelengths()
+    assert offered == ["1064.123"]
+    assert window.model.state.fields[0].wavelength_nm == 1064.123
+    assert window.model.state.fields[0].colour == "#123456"
     window.close()

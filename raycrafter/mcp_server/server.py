@@ -12,14 +12,17 @@ from __future__ import annotations
 import functools
 import inspect
 from collections.abc import Callable
+from typing import cast
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.utilities.types import Image
 
 from raycrafter.control.link import LinkClient, LinkUnavailable
+from raycrafter.control.tolerance_jobs import ToleranceJobs
 from raycrafter.control.tools import TOOL_NAMES, DesignTools
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.report import image_figures
 
 SERVER_INSTRUCTIONS = (
@@ -34,6 +37,14 @@ SERVER_INSTRUCTIONS = (
     "Every result says in connected_to whether it came from the user's open RayCrafter "
     "window (which shows your changes live) or from a headless design with no window."
 )
+
+
+TOLERANCE_JOB_TOOL_NAMES = [
+    "start_tolerance_analysis",
+    "tolerance_status",
+    "tolerance_result",
+    "cancel_tolerance_analysis",
+]
 
 
 def _report_value_errors(tool: Callable) -> Callable:
@@ -118,6 +129,91 @@ def _image_simulation_tool(get_png: Callable[..., bytes]) -> Callable:
     return get_image_simulation
 
 
+def _tolerance_job_tools(
+    tools: DesignTools, link_client: LinkClient, jobs: ToleranceJobs
+) -> list[Callable]:
+    """The tools that run a long tolerance analysis as a background job (#256): start, follow,
+    fetch and cancel it. They are the server's own, not ``DesignTools``'."""
+
+    def start_tolerance_analysis(
+        monte_carlo: bool = True,
+        monte_carlo_builds: int | None = None,
+        seed: int | None = None,
+        compensator_gaps: list[int] | None = None,
+        auto_pick_gap: bool | None = None,
+        included_tolerances: list[str] | None = None,
+        wavelengths_nm: list[float] | None = None,
+        decentre_mm: float | None = None,
+        tilt_deg: float | None = None,
+        gap_mm: float | None = None,
+        strehl_drop: float | None = None,
+        element_tolerances: dict[str, dict] | None = None,
+        include_builds: bool = False,
+        source_decentre_mm: float | None = None,
+        source_tilt_deg: float | None = None,
+        source_gap_mm: float | None = None,
+    ) -> dict:
+        """Start run_tolerance_analysis (same arguments) in the background and return at
+        once with a job_id: use this for any run longer than about 30 s, e.g. the default 500
+        Monte Carlo builds, which may take longer than your client waits for a reply. The
+        design is copied now, so editing it afterwards does not change the job. Then call
+        tolerance_status(job_id) now and then (progress, elapsed and a rough remaining time),
+        and tolerance_result(job_id) once it says done; cancel_tolerance_analysis(job_id)
+        stops it. At most two jobs run at once; they end with the server.
+        """
+        try:
+            state_data = link_client.call("get_state", {})
+            connected_to = "window"
+        except LinkUnavailable:
+            state_data = state_to_dict(tools.model.state)
+            connected_to = "headless"
+        scratch = DesignTools(OpticalModel(empty=True))
+        scratch.model.state = state_from_dict(cast(dict, state_data))
+        state = scratch.changed_design(
+            dict(
+                monte_carlo_builds=monte_carlo_builds,
+                seed=seed,
+                compensator_gaps=compensator_gaps,
+                auto_pick_gap=auto_pick_gap,
+                included_tolerances=included_tolerances,
+                wavelengths_nm=wavelengths_nm,
+                decentre_mm=decentre_mm,
+                tilt_deg=tilt_deg,
+                gap_mm=gap_mm,
+                strehl_drop=strehl_drop,
+                source_decentre_mm=source_decentre_mm,
+                source_tilt_deg=source_tilt_deg,
+                source_gap_mm=source_gap_mm,
+            ),
+            element_tolerances,
+        )
+        job_id = jobs.start(
+            state_to_dict(state),
+            monte_carlo,
+            include_builds,
+            design_before_changes=state_to_dict(scratch.model.state),
+        )
+        return {"connected_to": connected_to, **jobs.status(job_id)}
+
+    def tolerance_status(job_id: str) -> dict:
+        """How a background tolerance analysis stands: state (running, done, failed or
+        cancelled), progress_percent, what it is doing, elapsed_s and, while running,
+        estimated_remaining_s (a rough guess from the pace so far). Poll every 10 to 30 s."""
+        return jobs.status(job_id)
+
+    def tolerance_result(job_id: str) -> dict:
+        """The result of a finished background tolerance analysis, exactly what
+        run_tolerance_analysis returns. An error says so if the job is still running, failed
+        or was cancelled."""
+        return jobs.result(job_id)
+
+    def cancel_tolerance_analysis(job_id: str) -> dict:
+        """Stop a running background tolerance analysis; returns its status."""
+        return jobs.cancel(job_id)
+
+    return [start_tolerance_analysis, tolerance_status, tolerance_result, cancel_tolerance_analysis]
+
+
 def build_server(
     model: OpticalModel | None = None, link_client: LinkClient | None = None
 ) -> MCPServer:
@@ -126,7 +222,7 @@ def build_server(
     Parameters
     ----------
     model : OpticalModel, optional
-        The headless design used when no window is open (a fresh default bench if omitted).
+        The headless design used when no window is open (the packaged default design if omitted).
     link_client : LinkClient, optional
         How to reach the window; the usual endpoint file if omitted.
     """
@@ -140,12 +236,21 @@ def build_server(
         elif tool_name == "get_image_simulation":
             tool = _image_simulation_tool(tool)
         server.add_tool(_report_value_errors(tool), name=tool_name)
+    jobs = ToleranceJobs()
+    tools.report_source = jobs.report_snapshot  # with no window: the jobs' latest result (#295)
+    for job_tool in _tolerance_job_tools(tools, link_client, jobs):
+        server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
+    server.tolerance_jobs = jobs  # type: ignore[attr-defined]  # so that a test can look
     return server
 
 
 def main() -> None:
     """Entry point of ``raycrafter-mcp``: serve over stdio until the client disconnects."""
-    build_server().run("stdio")
+    server = build_server()
+    try:
+        server.run("stdio")
+    finally:
+        server.tolerance_jobs.close()  # type: ignore[attr-defined]  # no analysis left running
 
 
 if __name__ == "__main__":

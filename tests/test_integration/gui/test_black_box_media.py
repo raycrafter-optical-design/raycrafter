@@ -6,6 +6,7 @@ from __future__ import annotations
 from raycrafter.core.materials import WATER
 from raycrafter.core.state import BeamField
 from raycrafter.gui.main_window import MainWindow
+from tests.act508 import act508_model
 
 from .helpers import FakeClick, scene_point_on_axis
 
@@ -14,7 +15,7 @@ NEEDS_AIR = "needs air on both sides"
 
 
 def window_with_water_behind_the_lens(application) -> MainWindow:
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
     window.model.set_gap_medium(0, WATER)
@@ -36,7 +37,7 @@ def test_clicking_a_box_into_a_filled_gap_says_why_and_places_nothing(applicatio
 
 
 def test_filling_the_gap_beside_a_box_says_why_and_changes_nothing(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
     window.model.insert_elements([window.model.make_lens(PART, front_z=200.0)])
@@ -48,7 +49,7 @@ def test_filling_the_gap_beside_a_box_says_why_and_changes_nothing(application):
 
 
 def test_dragging_a_box_into_a_filled_gap_says_why_and_leaves_it_in_front(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     model = window.model
     model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
@@ -68,7 +69,7 @@ def test_dragging_a_box_into_a_filled_gap_says_why_and_leaves_it_in_front(applic
 
 
 def test_deleting_the_lens_between_water_and_a_box_says_why_and_keeps_it(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     model = window.model
     model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]

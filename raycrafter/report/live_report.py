@@ -28,7 +28,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 
 from raycrafter.core.state import OpticalState, state_to_dict
-from raycrafter.report.html_report import message_html
+from raycrafter.report.html_report import REPORT_TITLE_KEY, message_html
 
 MIN_INTERVAL_S = 10.0  # reports start at least this far apart
 
@@ -62,10 +62,13 @@ class LiveReport:
         self._thread = threading.Thread(target=self._build_when_wanted, daemon=True)
         self._thread.start()
 
-    def set_design(self, state: OpticalState) -> None:
-        """Say what the design now is. A copy is taken, so the caller may go on editing."""
+    def set_design(self, state: OpticalState, title: str = "") -> None:
+        """Say what the design now is (and its name, the page's title). A copy is taken, so the
+        caller may go on editing."""
         # The record of an imported file is large and not part of the report.
         design = state_to_dict(replace(state, imported_from=None))
+        if title:
+            design[REPORT_TITLE_KEY] = title
         with self._changed:
             if design != self._design:
                 self._design = design

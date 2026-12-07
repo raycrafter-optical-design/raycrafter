@@ -9,7 +9,9 @@ the path through each filled gap is listed too (``CentralRayPath.media``, #188),
 source plane to the image plane. The air between the lenses is left out: it neither absorbs
 nor disperses enough to matter here. Paraxial lenses
 are ideal, with no surfaces of glass, so they appear only by name. A black box's glass is not
-known, so with one on the bench there is no path (``BLACK_BOX_REASON``).
+known: it is listed by name with the ray the surrogate takes (``BlackBoxCrossing``), which gives
+its GDD (``dispersion``, #289) but no transmission, which has no data for a box
+(``transmission.black_box_reason``).
 
 The functions at the end answer questions about Optiland's data for a glass.
 
@@ -20,11 +22,13 @@ from __future__ import annotations
 
 import functools
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 from optiland.materials import Material
 from optiland.materials.base import BaseMaterial
 
+from raycrafter.core.black_box import Surrogate
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import absorption_source, material_label
 from raycrafter.core.optic_builder import build_optic, glass
@@ -59,11 +63,18 @@ class GlassPiece:
     length_mm: float
 
 
-# A black box is two flat surfaces in air (``placement.black_box_surfaces``): its glass is
-# not known, so the path, the dispersion and the transmission would leave it out (#266).
-BLACK_BOX_REASON = (
-    "Needs the glass of every lens: this design has a black box, whose glass is unknown"
-)
+@dataclass(frozen=True)
+class BlackBoxCrossing:
+    """A black box the central ray crosses (#266). It is two flat surfaces in air
+    (``placement.black_box_surfaces``): no glass is known, but the surrogate has the optical
+    path against wavelength of the ray that enters it, which is ``ray``: ``(x_mm, y_mm, cos_x, cos_y)``
+    on its input plane (NaN if the ray is outside the beam it was fitted to)."""
+
+    element_index: int
+    lens_name: str
+    surrogate: Surrogate
+    ray: tuple[float, float, float, float]
+    wavelength_um: float
 
 
 @dataclass
@@ -76,6 +87,7 @@ class CentralRayPath:
     surfaces: list[SurfaceCrossing] = field(default_factory=list)
     pieces: list[GlassPiece] = field(default_factory=list)
     media: list[GlassPiece] = field(default_factory=list)  # the filled gaps, front to back
+    black_boxes: list[BlackBoxCrossing] = field(default_factory=list)
     paraxial_lenses: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
 
@@ -97,15 +109,11 @@ def central_ray_path(state: OpticalState, field_index: int | None = None) -> Cen
     real_lenses = [
         (index, element)
         for index, element in enumerate(state.elements)
-        if isinstance(element, PlacedLens) and not element.is_paraxial
+        if isinstance(element, PlacedLens) and not element.is_paraxial and not element.is_black_box
     ]
     if not state.lenses:
         path.unavailable_reason = "No lens on the bench"
         return path
-    if any(lens.is_black_box for lens in state.lenses):
-        path.unavailable_reason = BLACK_BOX_REASON
-        return path
-
     optic = build_optic(state)
     centre = np.zeros(1)
     (rays,) = launch_fields(state, [light], optic, centre, centre)
@@ -140,7 +148,31 @@ def central_ray_path(state: OpticalState, field_index: int | None = None) -> Cen
                 path.pieces.append(GlassPiece(index, lens.name, after, length_mm))
             before = after
     path.media = _medium_pieces(state, points)
+    path.black_boxes = _black_box_crossings(state, optic, light.wavelength_nm)
     return path
+
+
+def _black_box_crossings(
+    state: OpticalState, optic: Any, wavelength_nm: float
+) -> list[BlackBoxCrossing]:
+    """Each black box on the bench, with the central ray as it entered it (from the trace of
+    ``optic`` just made)."""
+    crossings = []
+    for index, element in enumerate(state.elements):
+        if not (isinstance(element, PlacedLens) and element.is_black_box):
+            continue
+        interaction = optic.surfaces[state.surface_range(index)[0]].interaction_model
+        x_mm, y_mm, cos_x, cos_y = (float(value) for value in interaction.input_rays[0])
+        crossings.append(
+            BlackBoxCrossing(
+                index,
+                element.name,
+                interaction.surrogate,
+                (x_mm, y_mm, cos_x, cos_y),
+                wavelength_nm * 1e-3,
+            )
+        )
+    return crossings
 
 
 def _medium_pieces(state: OpticalState, points: np.ndarray) -> list[GlassPiece]:

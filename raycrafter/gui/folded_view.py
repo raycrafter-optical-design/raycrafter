@@ -32,6 +32,7 @@ from raycrafter.gui.lens_shapes import (
     MIRROR_LINE_WIDTH_PX,
     NO_SIZE_LINE_WIDTH_PX,
     PARAXIAL_LINE_WIDTH_PX,
+    StampLabel,
 )
 from raycrafter.gui.style import colour_with_alpha, join_with_gaps, style_plot
 
@@ -129,7 +130,10 @@ class FoldedSideView(pg.PlotWidget):
         """
         plot = self.getPlotItem()
         for item in self.element_items:
-            plot.removeItem(item)
+            if isinstance(item, StampLabel):
+                item.remove()
+            else:
+                plot.removeItem(item)
         self.element_items = []
         self.note.setVisible(not drawing.in_side_plane)
         if not drawing.in_side_plane:
@@ -148,6 +152,10 @@ class FoldedSideView(pg.PlotWidget):
             self._draw_element(
                 element.kind, element.bodies, element.lines, side_view, element.index
             )
+            if element.stamp is not None:
+                label = StampLabel(plot)
+                label.show_stamp(element.stamp, side_view.element_colour(element.index))
+                self.element_items.append(label)
         self._draw_rays(drawing.rays, side_view)
         _set_pieces(self.axis_curve, _present(drawing.axis))
         _set_pieces(self.source_curve, drawing.source)

@@ -6,13 +6,10 @@ To script it from Python, use ``Bench`` (see ``raycrafter.api``):
 >>> bench = Bench()
 """
 
-from importlib.metadata import PackageNotFoundError, version
+from raycrafter._version import get_version
 
-try:
-    __version__ = version("raycrafter")
-except PackageNotFoundError:
-    # package is not installed
-    pass
+# From git in a checkout (an editable install's stamped version goes stale), else from metadata.
+__version__ = get_version() or "unknown"
 
 
 def __getattr__(name: str):

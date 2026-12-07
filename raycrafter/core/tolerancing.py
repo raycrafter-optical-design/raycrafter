@@ -20,15 +20,28 @@ grid's light moved and turned with it (``perturbation.moved_light``).
 (``wavefront.trace_wavefronts``, the peak of the PSF, ``PupilWave.strehl``), as the window's
 "Strehl ratio against field angle" gives it, so the numbers agree. Its rays are a square grid
 over the pupil, so each stands for the same area (an equal-weight ring pattern over-weights the
-rim). The build's score is the worst Strehl ratio over the fields and wavelengths.
+rim; the RMS and the refocus are integrated over quadrature points instead, #275). The build's
+score is the worst Strehl ratio over the fields and wavelengths.
 
-**Compensators.** The image plane is always refocused, to one plane for every field and
+**Where it is judged.** At the image plane, or, where the design has a separate evaluation
+plane (#245), at that plane, as the window's image-plane analyses are (``evaluated_state``: each
+build is cut off at the plane, keeping its misalignments, and the pupil is still set by the
+whole build). Then the plane that is refocused below is the evaluation plane, not the image
+plane: it is moved along the axis, between the same two elements, for the best image there, and
+the rest of the bench is not judged (an error of a lens behind the plane changes nothing,
+unless a stop behind it sets the pupil).
+
+**Compensators.** The image plane (or the evaluation plane) is always refocused, to one plane for every field and
 wavelength: the one that maximises the worst Strehl ratio. It is found from each field's
 wavefront error as a function of the plane's position, which is exact for a plane moved along
-the axis (``PupilWave.best_focus_offset_mm``): an error e and the defocus term f give
+the axis (``PupilWave.focus_parabola``, over the same pupil points as the RMS wavefront, which
+for an uncut pupil are the quadrature's, #275): an error e and the defocus term f give
 var(t) = var(e + t f), a parabola for each field. So the search is centred on each build's
 own focus, however far a focal-length error has moved it. The plane is then traced again where
-it was put, and once more if that moved it by more than ``REFOCUS_TOLERANCE_MM``.
+it was put, and moved again while that step is more than ``REFOCUS_TOLERANCE_MM`` (a build near
+focus needs one move; one far from focus, where a step overshoots, several). After
+``REFOCUS_MOST_STEPS`` the build is marked ``refocus_converged`` False and the analysis says so
+in its notes, not leaving a wrong number silent (#281).
 
 Gaps chosen as compensators (shimmed at assembly) are set before that, each to the length that
 makes the mean wavefront variance over the fields smallest, with the image plane at the best
@@ -55,10 +68,17 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core import gaps
+from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, moved_light, perturbed
-from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
+from raycrafter.core.state import (
+    ON_PLANE_TOLERANCE_MM,
+    AnyField,
+    BeamField,
+    ObjectPoint,
+    OpticalState,
+)
 from raycrafter.core.wavefront import (
     FINE_PUPIL_SAMPLES,
     SWEEP_PUPIL_SAMPLES,
@@ -88,6 +108,10 @@ STREHL_PUPIL_SAMPLES = SWEEP_PUPIL_SAMPLES  # rays across the pupil, as the wind
 SEARCH_PUPIL_SAMPLES = 25  # fewer while a gap is searched for: 1 to 2 % on the RMS
 REFOCUS_POINTS = 2001  # planes tried between the fields' own best foci
 REFOCUS_TOLERANCE_MM = 0.001
+# A refocus step is the vertex of a parabola, exact only for a small move: from far out (tens of
+# waves) it overshoots, so the steps go on until one is below the tolerance (a build near focus
+# stops after the first move, as with a fixed three steps) or this many have been made (#281).
+REFOCUS_MOST_STEPS = 12
 GAP_SEARCH_SPAN_MM = 2.0  # a shimmed gap is set within this of its nominal length
 GAP_SEARCH_STEP_MM = 0.2  # the first steps either side of the gap's present length
 GAP_SEARCH_TOLERANCE_MM = 0.001
@@ -147,11 +171,17 @@ class BuildResult:
     vignetted : bool
         True if some field loses light to a rim or aperture.
     image_z_mm : float
-        Where the image plane was put (z, mm).
+        Where the plane judged (the image plane, or a separate evaluation plane) was put (z,
+        mm).
     refocus_mm : float
-        How far it was moved to get there, from where the build put it: a gap or thickness
-        error, and a shimmed gap, move the image plane with the elements behind (``perturbed``),
-        so this is the change of its distance from the last element: the focus travel.
+        How far it was moved to get there, from where the build put it: the gap and thickness
+        errors in front of the plane, and a shimmed gap there, carry the lens behind it and the
+        plane with it (``perturbed``), so this is the change of its distance from the lens
+        behind it (from the last lens, for the image plane): the focus travel.
+    refocus_converged : bool
+        False if the plane was still being moved by more than ``REFOCUS_TOLERANCE_MM`` after
+        ``REFOCUS_MOST_STEPS`` steps (a plane far from any focus, #281), or could not go where
+        the step asked: the build's numbers are then not at its best focus.
     gap_changes_mm : list of float
         How much each compensator gap was changed by (mm), in the order given.
     focal_tilt_mrad : float
@@ -173,6 +203,7 @@ class BuildResult:
     image_z_mm: float
     gap_changes_mm: list[float] = field(default_factory=list)
     refocus_mm: float = 0.0
+    refocus_converged: bool = True
     focal_tilt_mrad: float = float("nan")
     focal_pv_um: float = float("nan")
     focal_flatness_um: float = float("nan")
@@ -187,6 +218,7 @@ class BuildResult:
 
     def to_dict(self, grid: FieldGrid) -> dict:
         """The result in plain numbers, for scripts and agents."""
+        unconverged = {} if self.refocus_converged else {"refocus_converged": False}
         return {
             "worst_strehl": self.worst_strehl,
             "fields": [
@@ -202,6 +234,7 @@ class BuildResult:
             "vignetted": self.vignetted,
             "image_z_mm": self.image_z_mm,
             "refocus_mm": self.refocus_mm,
+            **unconverged,
             "gap_changes_mm": list(self.gap_changes_mm),
             "focal_tilt_mrad": self.focal_tilt_mrad,
             "focal_pv_um": self.focal_pv_um,
@@ -231,6 +264,7 @@ def field_grid(state: OpticalState, wavelengths_nm: list[float] | None = None) -
     reason = tolerancing_unavailable_reason(state)
     if reason:
         raise ValueError(reason)
+    state = evaluated_state(state)  # judged at the evaluation plane, if it is separate
     angles = [abs(chief_ray_angle_deg(state, light)) for light in state.fields]
     field_index = int(np.argmax(angles))
     largest = state.fields[field_index]
@@ -324,17 +358,51 @@ def evaluate_build(
                 )
                 gap_changes[number] += change
     build = perturbed(state, errors)
-    unfocused_z_mm = build.image_z  # where the build's image plane is before it is refocused
-    waves = trace_wavefronts(build, grid.lights, STREHL_PUPIL_SAMPLES)
-    for _step in range(3):
+    unfocused_z_mm = _plane_z_mm(build)  # where the build's plane is before it is refocused
+    waves = trace_wavefronts(
+        evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES, quadrature=True
+    )
+    converged = False
+    for _step in range(REFOCUS_MOST_STEPS + 1):
         shift_mm = _best_common_focus(waves)
         if not math.isfinite(shift_mm) or abs(shift_mm) < REFOCUS_TOLERANCE_MM:
+            converged = True  # (no light: nothing to refocus, as before)
             break
-        build = replace(build, image_z=build.image_z + shift_mm)
-        waves = trace_wavefronts(build, grid.lights, STREHL_PUPIL_SAMPLES)
-    result = _measured(build, grid, waves, gap_changes)
-    result.refocus_mm = build.image_z - unfocused_z_mm
+        if _step == REFOCUS_MOST_STEPS:
+            break  # still moving after the most steps
+        moved = _plane_moved(build, shift_mm)
+        if abs(_plane_z_mm(moved) - _plane_z_mm(build)) < REFOCUS_TOLERANCE_MM:
+            break  # the plane cannot go where the step asks (an evaluation plane at its limit)
+        build = moved
+        waves = trace_wavefronts(
+            evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES, quadrature=True
+        )
+    result = _measured(evaluated_state(build), grid, waves, gap_changes)
+    result.refocus_converged = converged
+    result.refocus_mm = _plane_z_mm(build) - unfocused_z_mm
     return result
+
+
+def _plane_z_mm(build: OpticalState) -> float:
+    """z (mm) of the plane a build is judged at: its separate evaluation plane, else its image
+    plane."""
+    z_mm = evaluation_z(build)
+    return build.image_z if z_mm is None else z_mm
+
+
+def _plane_moved(build: OpticalState, shift_mm: float) -> OpticalState:
+    """The build with the plane it is judged at moved ``shift_mm`` along the axis: its
+    evaluation plane, where that is separate (it stays in the gap it is in, between the same
+    two elements), else its image plane."""
+    z_mm = evaluation_z(build)
+    if z_mm is None:
+        return replace(build, image_z=build.image_z + shift_mm)
+    in_front = [e.back_z for e in build.elements if e.back_z <= z_mm + ON_PLANE_TOLERANCE_MM]
+    behind = [e.z for e in build.elements if e.back_z > z_mm + ON_PLANE_TOLERANCE_MM]
+    new_z_mm = min(
+        max(z_mm + shift_mm, max(in_front, default=-math.inf)), min(behind, default=math.inf)
+    )
+    return replace(build, evaluation_z=new_z_mm)
 
 
 def _set_gap(
@@ -358,7 +426,9 @@ def _set_gap(
             shimmed[gap_index] = shimmed.get(gap_index, ElementErrors()).plus(
                 ElementErrors(gap_mm=change_mm)
             )
-            waves = trace_wavefronts(perturbed(state, shimmed), grid.lights, SEARCH_PUPIL_SAMPLES)
+            waves = trace_wavefronts(
+                evaluated_state(perturbed(state, shimmed)), grid.lights, SEARCH_PUPIL_SAMPLES
+            )
             tried[change_mm] = _mean_variance_at_best_focus(waves)
         return tried[change_mm]
 
@@ -390,25 +460,6 @@ def _parabola_vertex(xs: list[float], ys: list[float]) -> float | None:
     return float(-b / (2.0 * a))
 
 
-def _focus_parabola(wave: PupilWave) -> tuple[float, float, float]:
-    """The wavefront variance (waves^2) of a field with the image plane moved by t (mm):
-    a + 2 b t + c t^2 (see the module docstring and ``PupilWave.best_focus_offset_mm``).
-
-    Each ray counts by its amplitude, as in ``PupilWave.rms_waves`` and ``without_tilt``
-    (#244), so a is the RMS on the grid squared and the lowest point is the wave's own best
-    focus. That is also the variance in Marechal's estimate of the Strehl ratio of an
-    apodised pupil, whose PSF sums the amplitudes."""
-    weight = wave.amplitude / wave.amplitude.sum()
-    cosine_n = np.sqrt(wave.image_index**2 - wave.cosine_l**2 - wave.cosine_m**2)
-    error = wave.error_waves
-    defocus = wave.without_tilt(cosine_n) / wave.wavelength_mm
-    return (
-        float(np.sum(weight * error**2)),
-        float(np.sum(weight * error * defocus)),
-        float(np.sum(weight * defocus**2)),
-    )
-
-
 def _lit(waves: list[PupilWave]) -> list[PupilWave]:
     """The waves with light (and enough rays for a fit)."""
     return [wave for wave in waves if not wave.unavailable_reason and wave.phase_mm.size > 3]
@@ -419,7 +470,7 @@ def _mean_variance_at_best_focus(waves: list[PupilWave]) -> float:
     smallest; infinite if a field has no light."""
     if len(_lit(waves)) < len(waves):
         return float("inf")
-    a, b, c = np.sum([_focus_parabola(wave) for wave in waves], axis=0)
+    a, b, c = np.sum([wave.focus_parabola() for wave in waves], axis=0)
     return float((a - b * b / c) / len(waves)) if c > 0.0 else float(a / len(waves))
 
 
@@ -427,7 +478,7 @@ def _best_common_focus(waves: list[PupilWave]) -> float:
     """How far to move the image plane (mm) for the best worst Strehl ratio of the fields,
     estimated from their wavefront errors as ``exp(-(2 pi rms)^2)`` (Marechal): the plane
     with the smallest largest variance. NaN if no field has light."""
-    parabolas = np.array([_focus_parabola(wave) for wave in _lit(waves)])
+    parabolas = np.array([wave.focus_parabola() for wave in _lit(waves)])
     if not parabolas.size:
         return float("nan")
     a, b, c = parabolas.T
@@ -453,7 +504,9 @@ def _measured(
         if not wave.unavailable_reason and not wave.is_resolved
     ]
     if too_steep:
-        finer = trace_wavefronts(build, [grid.lights[n] for n in too_steep], FINE_PUPIL_SAMPLES)
+        finer = trace_wavefronts(
+            build, [grid.lights[n] for n in too_steep], FINE_PUPIL_SAMPLES, quadrature=True
+        )
         for number, wave in zip(too_steep, finer, strict=True):
             waves[number] = wave
     for number, wave in enumerate(waves):
@@ -487,7 +540,7 @@ def _measure_focal_surface(
     """The tilt and peak-to-valley of the fields' best foci (see the module docstring)."""
     points = []
     for wave in _lit(waves):
-        a, b, c = _focus_parabola(wave)
+        a, b, c = wave.focus_parabola()
         if c > 0.0:
             x_mm, y_mm = wave.chief_point_mm
             points.append((x_mm, y_mm, build.image_z - b / c))

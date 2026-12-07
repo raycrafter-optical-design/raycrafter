@@ -8,6 +8,7 @@ from raycrafter.core.examples import basic_microscope
 from raycrafter.core.state import BeamField
 from raycrafter.gui import report_actions
 from raycrafter.gui.main_window import MainWindow
+from raycrafter.report.html_report import REPORT_TITLE_KEY
 
 
 def test_the_3d_view_follows_the_bench_once_changes_settle(application):
@@ -131,6 +132,30 @@ def test_generate_report_opens_one_page_that_follows_the_design(application, mon
     assert window.reports.server is None
     with pytest.raises(RuntimeError, match="not running"):
         server.url
+
+
+def test_the_live_report_is_titled_with_the_project_from_the_first_page(
+    application, monkeypatch, tmp_path
+):
+    """The first request already carries the design's name, not only those after a change."""
+    requests = []
+
+    class TitledReport(QuickReport):
+        def __call__(self, design: dict) -> str:
+            requests.append(design)
+            return super().__call__(design)
+
+    monkeypatch.setattr(report_actions, "ReportProcess", TitledReport)
+    monkeypatch.setattr(report_actions.webbrowser, "open", lambda url: None)
+    window = MainWindow()
+    window.model.project_path = tmp_path / "scan lens.raycrafter"
+    window.web_report_action.trigger()
+    for _ in range(500):
+        if requests:
+            break
+        QTest.qWait(10)
+    assert requests and requests[0][REPORT_TITLE_KEY] == "scan lens"
+    window.close()
 
 
 def test_the_distortion_tab_is_computed_when_shown_and_follows_the_design(application):

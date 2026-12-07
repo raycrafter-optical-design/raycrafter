@@ -1,32 +1,33 @@
 // The "?" notes of the RayCrafter HTML report (see raycrafter/report/html_report.py).
 const note = document.getElementById('explain');
 const explanations = JSON.parse(document.getElementById('explanation-data').textContent);
-const GAP = 14;                      // space between the card and the note
+const GAP = 8;                       // space between the "?" and the note
 let activeButton = null;
 
-// Place the note next to the card: to its right or left if there is room, otherwise below or above it,
-// so the plot itself stays uncovered and can be read alongside the text.
+// Place the note just below the "?" that opened it, its right edge under the icon's, so it appears
+// where the reader is looking (it may cover the plot beneath). Only if it does not fit between the
+// icon and the bottom of the window does it go above the icon, and if it fits neither way it stays
+// below with a scrollbar of its own, so it is never off the screen.
 function placeNote() {
   if (!activeButton) return;
-  const card = activeButton.closest('.card');
-  const cardBox = card.getBoundingClientRect();
+  const buttonBox = activeButton.getBoundingClientRect();
+  const margin = 8;
+  note.style.maxHeight = '';
   const noteWidth = note.offsetWidth, noteHeight = note.offsetHeight;
-  const roomRight = window.innerWidth - cardBox.right;
-  const roomLeft = cardBox.left;
-  const roomBelow = window.innerHeight - cardBox.bottom;
-  const roomAbove = cardBox.top;
+  const roomBelow = window.innerHeight - buttonBox.bottom - GAP - margin;
+  const roomAbove = buttonBox.top - GAP - margin;
 
-  let left, top;                                      // viewport coordinates
-  if (roomRight >= noteWidth + GAP) {
-    left = cardBox.right + GAP; top = cardBox.top;
-  } else if (roomLeft >= noteWidth + GAP) {
-    left = cardBox.left - GAP - noteWidth; top = cardBox.top;
-  } else if (roomBelow >= roomAbove) {
-    left = cardBox.right - noteWidth; top = cardBox.bottom + GAP;
+  let top;                                            // viewport coordinates
+  if (noteHeight <= roomBelow) {
+    top = buttonBox.bottom + GAP;
+  } else if (noteHeight <= roomAbove) {
+    top = buttonBox.top - GAP - noteHeight;
   } else {
-    left = cardBox.right - noteWidth; top = cardBox.top - GAP - noteHeight;
+    top = buttonBox.bottom + GAP;
+    note.style.maxHeight = Math.max(roomBelow, 120) + 'px';
   }
-  left = Math.max(8, Math.min(left, window.innerWidth - noteWidth - 8));
+  const left = Math.max(margin, Math.min(buttonBox.right - noteWidth,
+    window.innerWidth - noteWidth - margin));
   note.style.left = (left + window.scrollX) + 'px';
   note.style.top = (top + window.scrollY) + 'px';
 }
@@ -56,15 +57,90 @@ note.querySelector('.close').addEventListener('click', closeNote);
 document.addEventListener('keydown', event => { if (event.key === 'Escape') closeNote(); });
 window.addEventListener('resize', placeNote);
 
-// The Tutorial switch shows the card of teaching overlays. Its setting is kept in the
-// browser, so the live report, which reloads itself, keeps it.
-const tutorialSwitch = document.getElementById('tutorial-switch');
-if (tutorialSwitch) {
-  const showTutorial = on => document.body.classList.toggle('tutorial-on', on);
-  tutorialSwitch.checked = localStorage.getItem('raycrafter-tutorial') === 'on';
-  showTutorial(tutorialSwitch.checked);
-  tutorialSwitch.addEventListener('change', () => {
-    localStorage.setItem('raycrafter-tutorial', tutorialSwitch.checked ? 'on' : 'off');
-    showTutorial(tutorialSwitch.checked);
+// A section's heading folds it. Which are folded is kept for this tab, so that the live report,
+// which reloads itself, keeps them.
+const FOLDED_KEY = 'raycrafter-folded:' + location.pathname;
+const folded = new Set(JSON.parse(sessionStorage.getItem(FOLDED_KEY) || '[]'));
+document.querySelectorAll('.part').forEach(part => {
+  const toggle = part.querySelector('.part-toggle');
+  const show = open => {
+    part.classList.toggle('folded', !open);
+    toggle.setAttribute('aria-expanded', String(open));
+  };
+  show(!folded.has(part.dataset.part));
+  toggle.addEventListener('click', () => {
+    const open = part.classList.contains('folded');
+    show(open);
+    if (open) folded.delete(part.dataset.part); else folded.add(part.dataset.part);
+    sessionStorage.setItem(FOLDED_KEY, JSON.stringify([...folded]));
+    closeNote();
   });
+});
+
+// The Seidel card shows the sums; its button shows every surface's coefficients too. The choice
+// is kept for this tab, so that the live report, which reloads itself, keeps it.
+const SEIDEL_KEY = 'raycrafter-seidel-full:' + location.pathname;
+document.querySelectorAll('.seidel').forEach(card => {
+  const button = card.querySelector('.seidel-toggle');
+  const sums = card.querySelector('.seidel-sums');
+  const full = card.querySelector('.seidel-full');
+  const show = expanded => {
+    full.hidden = !expanded;
+    sums.hidden = expanded;
+    card.dataset.expanded = String(expanded);
+    button.setAttribute('aria-expanded', String(expanded));
+    button.textContent = expanded ? 'Sum only' : 'Full report';
+  };
+  let stored = null;
+  try { stored = sessionStorage.getItem(SEIDEL_KEY); } catch (error) { /* no storage */ }
+  show(stored === 'true');
+  button.addEventListener('click', () => {
+    const expanded = full.hidden;
+    show(expanded);
+    try { sessionStorage.setItem(SEIDEL_KEY, String(expanded)); } catch (error) { /* no storage */ }
+  });
+});
+
+// The bar of section names marks the section being read.
+const sectionLinks = [...document.querySelectorAll('nav.sections .links a')];
+if (sectionLinks.length && 'IntersectionObserver' in window) {
+  const visible = new Map();
+  const mark = () => {
+    const first = [...document.querySelectorAll('.part')].find(part => visible.get(part));
+    sectionLinks.forEach(link => link.classList.toggle('current', Boolean(first) && link.hash === '#' + first.id));
+  };
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(entry => visible.set(entry.target, entry.isIntersecting));
+    mark();
+  }, { rootMargin: '-60px 0px -55% 0px' });
+  document.querySelectorAll('.part').forEach(part => observer.observe(part));
 }
+// Following a link (in the bar, an indicator, a note) to a section that is folded, or to a card in
+// one, opens it.
+document.addEventListener('click', event => {
+  const link = event.target.closest && event.target.closest('a[href^="#"]');
+  if (!link || link.hash.length < 2) return;
+  const target = document.getElementById(decodeURIComponent(link.hash.slice(1)));
+  const part = target && target.closest('.part');
+  if (part && part.classList.contains('folded')) part.querySelector('.part-toggle').click();
+});
+
+// Print or save as PDF: every section open, the 3D view as the picture it shows now.
+const printButton = document.getElementById('print-button');
+if (printButton) printButton.addEventListener('click', () => window.print());
+let printedPicture = null;
+window.addEventListener('beforeprint', () => {
+  const canvas = document.querySelector('#viewer3d canvas');
+  if (canvas && !printedPicture) {
+    try {
+      printedPicture = new Image();
+      printedPicture.src = canvas.toDataURL('image/png');
+      printedPicture.className = 'print-picture';
+      canvas.after(printedPicture);
+    } catch (error) { printedPicture = null; }
+  }
+});
+window.addEventListener('afterprint', () => {
+  if (printedPicture) printedPicture.remove();
+  printedPicture = null;
+});

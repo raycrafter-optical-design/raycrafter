@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QPainterPath, QPainterPathStroker, QTransform
+from PyQt6.QtGui import QFontMetricsF, QPainterPath, QPainterPathStroker, QTransform
 from PyQt6.QtWidgets import QGraphicsPathItem
 
 from raycrafter import palette
@@ -25,11 +25,15 @@ from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
+    STAMP_ALPHA,
+    BoxStamp,
     aperture_blade_mm,
     aperture_radius_mm,
+    black_box_stamp,
     lens_outline,
     mirror_outline_mm,
     mirror_text,
+    stamp_font_px,
 )
 from raycrafter.core.state import AnyElement, PlacedAperture, PlacedLens, PlacedMirror
 from raycrafter.gui.style import colour_with_alpha, join_with_gaps
@@ -83,6 +87,62 @@ class ElementShape:
             item.setZValue(z_value)
 
 
+class StampLabel(pg.TextItem):
+    """A black box's name, stamped across its middle in faint, big letters (``BoxStamp``).
+
+    The text is in screen pixels, so it is scaled to the box's drawn size each time the box
+    moves or the view zooms (``fit``), and hidden while the box is too small to read it.
+    """
+
+    def __init__(self, plot_item: pg.PlotItem) -> None:
+        super().__init__("", anchor=(0.5, 0.5))
+        self.plot_item = plot_item
+        self.view_box = plot_item.vb
+        self.stamp: BoxStamp | None = None
+        self.allowed = True  # False while the lens is hidden
+        self.colour = palette.TEXT
+        self.setZValue(5)  # over the box's fill, under the tags
+        plot_item.addItem(self, ignoreBounds=True)
+        self.view_box.sigRangeChanged.connect(self.fit)
+        self.view_box.sigResized.connect(self.fit)
+        self.fit()
+
+    def show_stamp(self, stamp: BoxStamp | None, colour: str) -> None:
+        """Stamp this (None: nothing) in this colour, faint."""
+        self.stamp = stamp
+        self.colour = colour
+        self.fit()
+
+    def fit(self, *_args) -> None:
+        """Place the text at the box's centre and size it to fit the box as drawn."""
+        stamp = self.stamp
+        if stamp is None or not self.allowed:
+            self.setVisible(False)
+            return
+        pixel_z, pixel_y = self.view_box.viewPixelSize()
+        size = stamp_font_px(stamp.text, stamp.width_mm / pixel_z, stamp.height_mm / pixel_y)
+        self.setVisible(size is not None)
+        if size is None:
+            return
+        font = self.textItem.font()
+        font.setPixelSize(max(1, round(size)))
+        font.setBold(True)
+        # The estimate of the text's width is rough: shrink to what is measured.
+        measured = QFontMetricsF(font).horizontalAdvance(stamp.text)
+        allowed = stamp.width_mm / pixel_z * 0.95
+        if measured > allowed:
+            font.setPixelSize(max(1, int(font.pixelSize() * allowed / measured)))
+        self.setFont(font)
+        self.setText(stamp.text, color=colour_with_alpha(self.colour, round(255 * STAMP_ALPHA)))
+        self.setPos(stamp.z_mm, stamp.y_mm)
+
+    def remove(self) -> None:
+        """Stop following the view, and take the label off the plot."""
+        self.view_box.sigRangeChanged.disconnect(self.fit)
+        self.view_box.sigResized.disconnect(self.fit)
+        self.plot_item.removeItem(self)  # not only the view box's: the plot item lists it too
+
+
 class LensShape(ElementShape):
     """The pyqtgraph items that draw a lens.
 
@@ -110,6 +170,7 @@ class LensShape(ElementShape):
             self.items = [self.fill, self.outline]
         for item in self.items:
             plot_item.addItem(item)
+        self.stamp: StampLabel | None = None  # made when a black box is drawn
 
     def draw(self, element: AnyElement, colour: str, dashed: bool = False) -> None:
         """Draw the lens body and outline at its current position and orientation.
@@ -131,6 +192,25 @@ class LensShape(ElementShape):
         self.outline.setPen(pg.mkPen(colour, width=1.8, style=line_style))
         fill_alpha = GHOST_FILL_ALPHA if dashed else LENS_FILL_ALPHA
         self.fill.setBrush(pg.mkBrush(colour_with_alpha(colour, fill_alpha)))
+        stamp = black_box_stamp(element)
+        if stamp is not None and self.stamp is None:  # no cost to any other lens
+            self.stamp = StampLabel(self.plot_item)
+            self.stamp.allowed = self.is_visible()  # e.g. a ghost not yet shown
+        if self.stamp is not None:
+            self.stamp.show_stamp(stamp, colour)
+
+    def remove(self) -> None:
+        """Take the lens and its stamp off the plot."""
+        super().remove()
+        if self.stamp is not None:
+            self.stamp.remove()
+
+    def set_visible(self, visible: bool) -> None:
+        """Show or hide the lens (its stamp only if it has one to show)."""
+        super().set_visible(visible)
+        if self.stamp is not None:
+            self.stamp.allowed = visible
+            self.stamp.fit()
 
     def _draw_paraxial(self, lens: PlacedLens, colour: str, line_style: Qt.PenStyle) -> None:
         """A vertical line the height of the lens, with an arrowhead at the top and bottom."""
@@ -343,12 +423,22 @@ class ElementGraphics:
         self.region.setHoverBrush(transparent)
         for edge_line in self.region.lines:
             edge_line.setPen(pg.mkPen(None))
-            edge_line.setMovable(False)
+            edge_line.setHoverPen(pg.mkPen(None))  # pyqtgraph's own is red (#287)
+        self.set_movable(True)
         if isinstance(element, (PlacedAperture, PlacedMirror)):
             # An aperture or mirror against a lens must still be grabbable: its region lies
             # on top.
             self.region.setZValue(self.region.zValue() + 1)
         plot_item.addItem(self.region)
+
+    def set_movable(self, movable: bool) -> None:
+        """Let the element be dragged (or not). The region's edge lines never move on their
+        own: ``setMovable`` on the region would make them movable too, and they would then
+        show pyqtgraph's red hover line on either side of the element and take its clicks
+        (#287)."""
+        self.region.setMovable(movable)
+        for edge_line in self.region.lines:
+            edge_line.setMovable(False)
 
     def update(self, element: AnyElement, colour: str, selected: bool = False) -> None:
         """Redraw the element, with a glow if it is selected, and move its drag region to

@@ -548,7 +548,7 @@ def test_an_object_in_a_catalogue_glass_is_refused(tmp_path):
 
 def test_a_diamond_window_and_a_custom_medium_come_back_by_name(tmp_path):
     """Diamond is written as a model glass; it must come back as diamond, not a custom glass."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_lens("AC254-100-A", 20.0))
     model.insert_element(make_window(25.4, 3.0, "DIAMOND", UNCOATED, z=50.0))
     model.set_gap_medium(1, "MODEL nd=1.45 Vd=60")
@@ -576,7 +576,7 @@ def comment_lines(path: str) -> list[str]:
 
 def two_lenses_with(medium: str) -> OpticalState:
     """Two catalogue lenses with ``medium`` between them."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_lens("AC254-100-A", 20.0))
     model.insert_element(model.make_lens("AC254-100-A", 150.0))
     model.set_gap_medium(0, medium)
@@ -610,7 +610,7 @@ def test_a_marker_is_appended_to_a_comment_that_is_there():
 
 
 def test_a_diamond_window_in_a_custom_medium_and_the_rest_come_back_exactly(tmp_path):
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_lens("AC254-100-A", 20.0))
     model.insert_element(make_window(25.4, 3.0, "DIAMOND", UNCOATED, z=50.0))
     model.set_gap_medium(1, CUSTOM)

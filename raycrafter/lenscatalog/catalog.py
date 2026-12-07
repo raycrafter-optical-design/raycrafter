@@ -81,6 +81,10 @@ class CatalogEntry:
     coating_range_nm : (float, float) or None
         The wavelengths (nm) the anti-reflection coating is designed for, e.g. (350, 700);
         None for an uncoated lens, or if the catalogue does not give a range.
+    gaps_nm : tuple of (float, float)
+        Wavelengths (nm) inside ``coating_range_nm`` that the lens does not suit: for a black
+        box fitted in separate bands, the gaps between them (none for the packaged boxes: the
+        Cousa's two bands meet at 780 nm, #299).
     reflectance_bands : ReflectanceBands
         The reflectance assumed for one coated surface, band by band; empty for an uncoated
         lens, or if the vendor gives no value.
@@ -107,6 +111,7 @@ class CatalogEntry:
     vendor: str
     mount_type: str | None = None
     coating_range_nm: tuple[float, float] | None = None
+    gaps_nm: tuple[tuple[float, float], ...] = ()
     reflectance_bands: ReflectanceBands = ()
     description: str = ""
     mechanical_diameter_mm: float | None = None
@@ -147,7 +152,11 @@ class CatalogEntry:
         if self.coating_range_nm is None:
             return False
         shortest_nm, longest_nm = self.coating_range_nm
-        return all(shortest_nm <= wavelength <= longest_nm for wavelength in wavelengths_nm)
+        return all(
+            shortest_nm <= wavelength <= longest_nm
+            and not any(low < wavelength < high for low, high in self.gaps_nm)
+            for wavelength in wavelengths_nm
+        )
 
     def coating_reflectance(self, wavelength_nm: float) -> float | None:
         """The reflectance (0 to 1) assumed for one coated surface at this wavelength.

@@ -1,6 +1,7 @@
 """Where autofocus and "Collimate" put the image plane (#57)."""
 
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -9,7 +10,7 @@ from raycrafter.api import Bench
 from raycrafter.core import focusing, key_planes
 from raycrafter.core.analysis import trace_fast, trace_spot
 from raycrafter.core.overlays import compute_annotations
-from raycrafter.core.wavefront import trace_wavefronts
+from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
 
 SCAN_LENS_Z_MM = 100.0
 SCAN_F_MM = 50.0
@@ -19,15 +20,17 @@ TUBE_F_MM = 200.0
 def four_f(source_in_front_mm: float = SCAN_F_MM) -> Bench:
     """Three beams at infinity, a scan lens, and a tube lens 10 mm behind it, not yet collimated.
 
-    The source plane (a scan mirror) stands ``source_in_front_mm`` in front of the scan lens.
+    The source plane (a scan mirror) stands ``source_in_front_mm`` in front of the scan lens;
+    0 puts it on the lens, which a lens placed on the bench no longer does by itself (#286).
     """
     bench = Bench(empty=True)
     for angle_deg in (2.5, 5.0):
         bench.add_field(angle_deg=angle_deg)
     bench.add_paraxial_lens(SCAN_F_MM, SCAN_LENS_Z_MM, diameter_mm=40.0)
-    if source_in_front_mm > 0.0:
-        bench.lock_source_gap(False)
-        bench.set_source_z(SCAN_LENS_Z_MM - source_in_front_mm)
+    bench.lock_source_gap(False)
+    bench.set_source_z(SCAN_LENS_Z_MM - source_in_front_mm)
+    if source_in_front_mm == 0.0:
+        bench.lock_source_gap(True)
     bench.add_paraxial_lens(TUBE_F_MM, diameter_mm=120.0)  # wide enough to clip nothing
     bench.select_field(0)
     return bench
@@ -64,6 +67,99 @@ def test_a_collimated_output_images_the_source_plane(source_in_front_mm):
     expected_z = bench.elements[1].front_z_mm + behind_tube_mm
 
     assert bench.autofocus() == pytest.approx(expected_z, abs=0.01)
+
+
+def virtual_source_image() -> Bench:
+    """A collimated 4f system whose source plane is 80 mm in front of the scan lens, 30 mm
+    in front of its F: the source plane has only a virtual image (280 mm in front of the
+    tube lens's F')."""
+    bench = four_f(source_in_front_mm=80.0)
+    bench.optimise_gap(0, "collimate")
+    return bench
+
+
+def test_autofocus_names_a_source_plane_off_the_front_focal_point_as_the_cause():
+    bench = virtual_source_image()
+
+    with pytest.raises(focusing.SourceOffFocusError) as refusal:
+        bench.autofocus()
+
+    assert str(refusal.value) == (
+        "The beams cross nowhere behind the lenses: the source plane is 30.0 mm in front of the front "
+        "focal point (F) of Paraxial f=+50 mm. Put it on F (50.0 mm from the glass) and they "
+        f"cross at z = {bench.elements[1].front_z_mm + TUBE_F_MM:.1f} mm."
+    )
+
+
+def test_the_refusal_says_scanner_when_the_scan_mirror_is_on():
+    bench = virtual_source_image()
+    bench.set_scan_mirror(True, max_scan_angle_deg=5.0, angle_count=3)
+
+    with pytest.raises(
+        focusing.SourceOffFocusError, match="The scanned beams cross nowhere.*the scanner is"
+    ):
+        bench.autofocus()
+
+
+def test_putting_the_source_plane_on_the_focal_point_makes_autofocus_work():
+    bench = virtual_source_image()
+
+    bench.put_source_on_focus()
+
+    assert bench.source_z_mm == pytest.approx(SCAN_LENS_Z_MM - SCAN_F_MM)
+    assert bench.autofocus() == pytest.approx(tube_focal_plane_z(bench), abs=0.01)
+
+
+def test_the_refusal_for_object_points_says_object_plane():
+    """The first lens images the object 80 mm in front of it onto the second lens's F, so the
+    output is collimated (an infinity-corrected system) and the object has no real image."""
+    bench = Bench(empty=True)
+    bench.set_finite_object(True)
+    bench.add_paraxial_lens(50.0, SCAN_LENS_Z_MM, diameter_mm=40.0)
+    bench.lock_source_gap(False)
+    bench.set_source_z(SCAN_LENS_Z_MM - 80.0)
+    image_z = SCAN_LENS_Z_MM + 80.0 * 50.0 / 30.0  # of the first lens
+    bench.add_paraxial_lens(30.0, image_z + 30.0, diameter_mm=40.0)
+    bench.select_field(0)
+
+    with pytest.raises(focusing.SourceOffFocusError) as refusal:
+        bench.autofocus()
+    assert str(refusal.value).startswith(
+        "The object points have no real image behind the lenses: the object plane is 30.0 mm in "
+        "front of the front focal point (F) of Paraxial f=+50 mm. Put it on F (50.0 mm from the "
+        "glass) and they are imaged at z = "
+    )
+
+
+def test_a_source_plane_on_the_focal_point_gets_the_plain_refusal():
+    """With the plane on F the cause is not the plane, so nothing is said of it."""
+    error = focusing.no_source_image_error(four_f().state())
+
+    assert not isinstance(error, focusing.SourceOffFocusError)
+    assert str(error).startswith("The output is collimated and the source plane has no real image")
+
+
+SCANNER_OFF_FOCUS_DESIGN = Path(__file__).parent.parent / "data" / "scanner_off_focus.raycrafter"
+
+
+def test_the_scanner_off_focus_design_of_issue_279():
+    """A scanner 32.3 mm in front of F of a whitebox scan lens, a tube lens whose F is on its F':
+    autofocus refused without a reason; with the scanner on F it puts the image on the tube
+    lens's F'."""
+    bench = Bench.from_project(SCANNER_OFF_FOCUS_DESIGN)
+    tube_rear_focus_z = max(plane.z_mm for plane in key_planes.focal_planes(bench.state(), (1,)))
+
+    with pytest.raises(focusing.SourceOffFocusError) as refusal:
+        bench.autofocus()
+    assert str(refusal.value) == (
+        "The scanned beams cross nowhere behind the lenses: the scanner is 32.3 mm in front of "
+        "the front focal point (F) of Thorlabs SL50-2P2. Put it on F (37.4 mm from the glass) "
+        "and they cross at z = 652.7 mm."
+    )
+
+    assert bench.put_source_on_focus() == pytest.approx(32.31, abs=0.01)
+    assert bench.autofocus() == pytest.approx(tube_rear_focus_z, abs=0.05)
+    assert bench.image_z_mm == pytest.approx(652.7, abs=0.1)
 
 
 def beam_expander(source_in_front_mm: float = 0.0) -> Bench:
@@ -320,7 +416,9 @@ def test_no_plane_nearby_has_a_smaller_wavefront_error(angle_deg, profile):
     def rms_waves(image_z: float) -> float:
         bench.set_image_z(image_z)
         state = bench.state()
-        return trace_wavefronts(state, [state.selected_field], 33)[0].rms_waves
+        # The RMS as the window shows it (the quadrature, #271), as autofocus counts it (#275).
+        (wave,) = trace_wavefronts(state, [state.selected_field], 33, quadrature=True)
+        return wave.rms_waves
 
     at_best = rms_waves(best_z)
     assert at_best < rms_waves(best_z - 0.02)
@@ -348,3 +446,89 @@ def test_an_unknown_criterion_is_refused_and_moves_nothing():
     with pytest.raises(ValueError, match="wavefront"):
         bench.autofocus("sharpest")
     assert bench.image_z_mm == before
+
+
+def biconvex_at_two_degrees() -> Bench:
+    """The evaluation's 100mm_TL_biconvex_obj_at_infinity: a 40 mm beam through an f = 100 mm
+    biconvex lens, selected at 2 degrees. Its wavefront is steep enough that the grid's RMS
+    (33 across) and the quadrature's have their minima 30 um apart (#275)."""
+    bench = Bench(empty=True)
+    bench.add_lens("LB1630-A", 100.0)
+    bench.set_field(0, diameter_mm=40.0, angle_deg=2.0)
+    return bench
+
+
+def rms_waves_at(bench: Bench, image_z_mm: float, quadrature: bool) -> float:
+    """The selected field's RMS wavefront (waves) with the image plane at ``image_z_mm``."""
+    bench.set_image_z(image_z_mm)
+    state = bench.state()
+    (wave,) = trace_wavefronts(
+        state, [state.selected_field], SWEEP_PUPIL_SAMPLES, quadrature=quadrature
+    )
+    return wave.rms_waves
+
+
+def best_focus_offset_at(bench: Bench, quadrature: bool) -> float:
+    """How far behind the image plane the RMS wavefront is smallest, by the grid or by the
+    quadrature (``PupilWave.best_focus_offset_mm``)."""
+    state = bench.state()
+    (wave,) = trace_wavefronts(
+        state, [state.selected_field], SWEEP_PUPIL_SAMPLES, quadrature=quadrature
+    )
+    return wave.best_focus_offset_mm()
+
+
+def test_wavefront_autofocus_lands_at_the_best_focus_of_the_quadrature_rms():
+    """Autofocus counts the pupil as the RMS wavefront does (#271, #275): at the plane it
+    chooses the quadrature has nothing left to move (to a tenth of a micrometre), where the
+    grid's best focus is 28 um further on. (Moving the plane also moves the reference sphere,
+    which the offset ignores, so the RMS re-traced at planes near it has its lowest point 33 um on:
+    0.07 % lower, of 9.8 waves.)"""
+    bench = biconvex_at_two_degrees()
+    bench.set_image_z(230.0)
+
+    best_z = bench.autofocus("wavefront")
+
+    assert best_focus_offset_at(bench, quadrature=True) == pytest.approx(0.0, abs=1e-4)
+    assert abs(best_focus_offset_at(bench, quadrature=False)) > 0.02  # where the sampling matters
+    at_best = rms_waves_at(bench, best_z, quadrature=True)
+    for nearby_mm in (-0.1, -0.05, 0.05, 0.1):
+        assert rms_waves_at(bench, best_z + nearby_mm, quadrature=True) > at_best * 0.998
+
+
+def test_the_offset_of_best_focus_is_the_lowest_point_of_the_rms_over_the_same_nodes():
+    """``best_focus_offset_mm`` and ``focus_parabola`` use ``PupilWave.nodes``, the RMS's own
+    samples: with the quadrature the variance at no shift is its ``rms_waves`` squared, and the
+    parabola gives the variance at a shifted plane."""
+    bench = biconvex_at_two_degrees()
+    bench.autofocus("wavefront")
+    state = bench.state()
+    (wave,) = trace_wavefronts(state, [state.selected_field], SWEEP_PUPIL_SAMPLES, quadrature=True)
+    assert wave.quadrature is not None
+
+    variance, cross, curvature = wave.focus_parabola()
+
+    assert variance == pytest.approx(wave.rms_waves**2, rel=1e-9)
+    assert wave.best_focus_offset_mm() == pytest.approx(-cross / curvature, rel=1e-12)
+    # A plane moved along the axis: the parabola, less the reference sphere's move with it (0.5 %).
+    shifted_z = bench.image_z_mm + 0.05
+    expected = variance + 2.0 * cross * 0.05 + curvature * 0.05**2
+    assert rms_waves_at(bench, shifted_z, True) ** 2 == pytest.approx(expected, rel=1e-2)
+
+
+def test_a_cut_pupil_keeps_the_grid_for_its_best_focus():
+    """A rim that cuts the beam keeps the grid (``with_quadrature`` leaves it alone), so the
+    nodes are the rays and the best focus is what it was."""
+    bench = biconvex_at_two_degrees()
+    bench.set_field(0, diameter_mm=60.0)  # wider than the 50.8 mm lens
+    state = bench.state()
+    (wave,) = trace_wavefronts(state, [state.selected_field], SWEEP_PUPIL_SAMPLES, quadrature=True)
+
+    assert wave.some_rays_cut
+    assert wave.quadrature is None
+    weight = wave.amplitude
+    defocus = wave.without_tilt(np.sqrt(wave.image_index**2 - wave.cosine_l**2 - wave.cosine_m**2))
+    by_rays = -np.sum(weight * wave.without_tilt(wave.phase_mm) * defocus) / np.sum(
+        weight * defocus**2
+    )
+    assert wave.best_focus_offset_mm() == pytest.approx(by_rays, rel=1e-9)

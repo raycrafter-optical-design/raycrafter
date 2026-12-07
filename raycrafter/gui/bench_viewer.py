@@ -34,6 +34,7 @@ from raycrafter import palette
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
+    black_box_side_text,
     field_name,
     field_position_text,
     focal_length_label,
@@ -50,6 +51,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.gui.field_editor import colour_swatch
 from raycrafter.gui.tool_icons import delete_icon
+from raycrafter.lenscatalog import whitebox
 
 COLUMNS = ["Index", "Item", "z (mm)", "Details"]
 ELEMENT, FIELD, IMAGE = "element", "field", "image"  # the kinds of row
@@ -78,6 +80,11 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
             f"{element.incidence_deg:g}\u00b0, turns light {mirror_turn_text(element.turn_deg)}",
         ]
     details = [element.vendor, element.mount_type, f"Ø{2.0 * element.semi_aperture:g} mm"]
+    if element.is_black_box:
+        details.append("black box")
+        stop_mm = whitebox.input_stop_diameter_mm(element.black_box)
+        if stop_mm is not None:
+            details.append(f"input stop \u00d8{stop_mm:g} mm")
     if focal_length_mm is not None:
         details.append(focal_length_label(focal_length_mm, with_units=True))
     return [detail for detail in details if detail is not None]
@@ -97,7 +104,10 @@ def element_rows(
             details.append("aperture stop")
         if element.is_back_aperture:
             details.append("back aperture")
-        if isinstance(element, PlacedLens) and element.flipped:
+        if isinstance(element, PlacedLens) and element.is_black_box:
+            # which way round a box faces matters more than that it is "flipped" (#299)
+            details.append(black_box_side_text(element) or "")
+        elif isinstance(element, PlacedLens) and element.flipped:
             details.append("flipped")
         if element.assembly_id is not None:
             name = state.assembly_names[element.assembly_id]

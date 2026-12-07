@@ -257,7 +257,7 @@ def test_the_agent_tools_give_the_numbers():
 def test_the_report_lists_every_surface():
     page = build_report_html(OpticalModel())
 
-    assert "Transmission" in page and "Pulse dispersion" in page
+    assert "Glass and coating transmission" in page and "Pulse dispersion" in page
     assert "surface 3, coated" in page and "Glass GDD" in page
 
 

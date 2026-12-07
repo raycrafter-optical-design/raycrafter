@@ -22,7 +22,7 @@ from raycrafter.core.state import OpticalState
 from raycrafter.lessons.lesson import PICTURE_ADDRESS, Lesson, load_lesson, step_design
 from raycrafter.lessons.pictures import picture_html, step_diagram_html
 from raycrafter.lessons.rayman import RAYMAN_ADDRESS, diagram_html
-from raycrafter.report.viewer_3d import read_asset
+from raycrafter.report.theme import report_css
 
 PICTURE_PATTERN = re.compile(rf'<img alt="([^"]*)" src="{PICTURE_ADDRESS}"\s*/?>')
 RAYMAN_PATTERN = re.compile(rf'<img alt="([^"]*)" src="{RAYMAN_ADDRESS}"\s*/?>')
@@ -147,7 +147,7 @@ def _page(title: str, subtitle: str, body: str) -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(title)}</title>
-<style>{read_asset("report.css")}{_read_asset("lesson.css")}</style>
+<style>{report_css()}{_read_asset("lesson.css")}</style>
 </head>
 <body>
 <main class="lesson">

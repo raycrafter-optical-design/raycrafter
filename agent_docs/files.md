@@ -12,9 +12,18 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`; gui `test_files`.
 
 ## Map
+- `core/default_design.raycrafter` (package data): the design every new `OpticalModel` starts with
+  (so `Bench()`, the MCP headless model and a fresh app launch too; one ACT508-200-A, three 25 mm beams,
+  image plane in focus). `OM.__init__` reads it with `read_project` (`DEFAULT_DESIGN_FILE`, ~1 ms; format
+  upgrades apply): untitled, counts as saved. `OpticalModel(empty=True)`, `Bench(empty=True)`, File > New
+  and New from Example are the empty bench / examples. A catalogue without `DEFAULT_LENS_PART` starts
+  empty. `MW()` with no model opens it as saved (no autofocus); `MW(model)` autofocuses unless
+  `focus_on_start=False`. Tests that need the old single lens at z = 100 use `tests/act508.py`.
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`; 26 adds the EP:
   `evaluation_plane_separate`, `evaluation_z_mm`, `_read_evaluation_plane`, #245; 28 adds
-  element type `black_box`, by part number, rebuilt from `l.whitebox`, #266);
+  element type `black_box`, by part number, rebuilt from `l.whitebox`, #266; 29 adds
+  `colour_rule_automatic`, #284: older files open with it False, their rule kept; 30 adds `flipped` to a
+  `black_box` element, #299: older files open with it False; user parts v11 likewise);
   `save_project`/`load_project`, `project_to_dict`/`project_from_dict` (`_design_to_dict`,
   `_design_from_dict`, `DESIGN_KEYS`), `element_to_dict`/`element_from_dict`; old versions
   upgraded step by step (`_upgraded`); `ProjectFileError`. Holds `imported_from` (the
@@ -617,3 +626,25 @@ out and says so (`c.zmx_left_out`); import never sets it.
 W: Rob's decision 2 (part of the design). A ZMX file has one image surface; the natural later home would be a
 dummy surface at the EP whose analyses Zemax runs with a "Surface" setting (the evaluation repo's
 `make_zemax_reference.py` must gain that step for stage 5), not part of the exported design.
+
+### 261206 Project format 29: the colour rule may be automatic (#284)
+D: `colour_rule_automatic` (bool) in every design (DESIGN_KEYS); `_upgrade_from_version_28` sets False. ZMX
+export leaves it out (not an optics setting); a ZMX import starts automatic, then `update_automatic_rule`.
+W: Rob (#284). Old files must look as they were saved, so they must not start switching rules.
+
+### 261206 A fresh launch opens `default_design.raycrafter`
+D: the file Rob supplied (`new_default.raycrafter`, format 29, one ACT508-200-A and more) is the design the app's first
+window shows (no file argument yet exists, no session is restored). Untitled, unmodified. `OpticalModel()`,
+`Bench()`, the MCP headless model, File > New (empty), File > New from Example and `MainWindow()` are unchanged.
+W: Rob 261206: "From now on that is the design that opens on a fresh start of the software." Those others are
+documented as "a new window starts with one ACT508-200-A" (Bench) but ~450 tests and scripts rely on the old
+bench; changing them is Rob's call.
+
+### 261206 The default design is the default bench everywhere
+D: `OpticalModel()` (so `Bench()`, MCP headless, `MainWindow()`) starts with `default_design.raycrafter`; the argument
+`add_default_lens` became `empty` (True = no lens, as File > New). `MainWindow()` without a model does not autofocus
+(opens as saved); with a model it does. `start_default_design` removed. Tests about the ACT508-200-A alone build it
+with `tests/act508.py` (`act508_model`, `act508_bench`).
+W: Rob 261206: "Let's be brave and change everything: tests and API to the new default bench." Parsing the file (~1 ms)
+is faster than the old `add_lens` start (~6 ms), so nothing is cached.
+X: 261206 A fresh launch opens `default_design.raycrafter` (which left `OpticalModel()` and `Bench()` unchanged).

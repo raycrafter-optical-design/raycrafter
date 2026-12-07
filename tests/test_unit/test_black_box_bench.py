@@ -15,8 +15,7 @@ import pytest
 
 from raycrafter.core import black_box, user_parts
 from raycrafter.core.dispersion import compute_dispersion
-from raycrafter.core.glass_path import BLACK_BOX_REASON, central_ray_path
-from raycrafter.core.model import OpticalModel
+from raycrafter.core.glass_path import central_ray_path
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens
 from raycrafter.core.ray_launch import launch_rays, trace_rays
@@ -31,6 +30,7 @@ from raycrafter.core.tolerances import (
 )
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.lenscatalog import vendors, whitebox
+from tests.act508 import act508_model
 from tests.test_unit.test_black_box_part import PART, bench
 
 
@@ -42,7 +42,7 @@ def test_a_box_has_the_focal_length_of_its_surrogate():
 
 
 def test_a_lens_replaced_by_a_box_is_checked_and_not_turned_round():
-    model = OpticalModel()  # with one glass lens
+    model = act508_model()  # with one glass lens
     model.set_field_value(0, "wavelength_nm", 850.0)
     state = model.state
     state.elements[0].flipped = True
@@ -51,7 +51,7 @@ def test_a_lens_replaced_by_a_box_is_checked_and_not_turned_round():
 
     replace_lens(state, 0, box)
     assert state.elements[0].is_black_box
-    assert not state.elements[0].flipped  # a box cannot be turned round
+    assert not state.elements[0].flipped  # a box's own flip has no meaning for a glass lens
 
     # A beam the box has no data for, though it is not the selected one
     state.elements = [glass]
@@ -80,11 +80,13 @@ def test_the_box_front_records_where_rays_arrive():
     assert not leaving == pytest.approx(recorded_y, abs=1e-3)
 
 
-def test_glass_path_dispersion_and_transmission_refuse_a_box():
+def test_a_box_gives_a_gdd_from_its_surrogate_and_no_transmission():
+    """(#289: before, the glass path refused any design with a box, so every number went. The
+    GDD is tested in ``test_black_box_gdd``.)"""
     state = bench(0.0)
-    assert central_ray_path(state).unavailable_reason == BLACK_BOX_REASON
-    assert compute_dispersion(state).unavailable_reason == BLACK_BOX_REASON
-    assert compute_transmission(state).unavailable_reason == BLACK_BOX_REASON
+    assert not central_ray_path(state).unavailable_reason
+    assert np.isfinite(compute_dispersion(state).gdd_fs2)
+    assert "no transmission data" in compute_transmission(state).unavailable_reason
 
 
 def test_a_box_cannot_be_given_tolerances_its_surrogate_cannot_have():
@@ -105,7 +107,7 @@ def test_a_box_cannot_be_given_tolerances_its_surrogate_cannot_have():
 
 
 def test_a_box_saved_as_a_user_part_keeps_its_name(tmp_path):
-    model = OpticalModel()
+    model = act508_model()
     model.set_field_value(0, "wavelength_nm", 850.0)
     model.add_lens(PART)
     index = next(number for number, lens in enumerate(model.state.lenses) if lens.is_black_box)
@@ -130,3 +132,52 @@ def test_a_box_with_too_few_wavelengths_to_interpolate_refuses_others(monkeypatc
     between_nm = (few[0].um + few[1].um) * 500.0
     with pytest.raises(ValueError, match="known only at"):
         black_box.check_black_box_wavelengths([box], [between_nm])
+
+
+def test_element_info_says_whether_a_part_is_a_black_box():
+    from raycrafter.api import Bench
+    from raycrafter.control.tools import DesignTools
+    from raycrafter.gui.bench_viewer import part_details
+
+    model = act508_model()
+    model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
+    model.state.elements.clear()
+    model.insert_elements([model.make_lens(PART, front_z=30.0)])
+    model.insert_elements([model.make_lens("AC254-050-A", front_z=200.0)])
+    box, lens = model.state.elements
+    assert "black box" in part_details(box, None)
+    assert "black box" not in part_details(lens, None)
+    design = DesignTools(model).get_design()["elements"]
+    assert [element["is_black_box"] for element in design] == [True, False]
+    script_bench = Bench(empty=True)
+    script_bench.set_field(0, wavelength_nm=850.0, diameter_mm=4.0)
+    assert script_bench.add_lens(PART).is_black_box is True
+    assert script_bench.add_lens("AC254-050-A").is_black_box is False
+    assert [element.is_black_box for element in script_bench.elements] == [True, False]
+
+
+def test_a_box_as_first_lens_allows_object_points_when_the_beams_are_in_range():
+    """#273: the temporary state that finds the object's place used the default 555 nm beam."""
+    model = act508_model()
+    model.set_field_value(0, "wavelength_nm", 850.0)
+    model.insert_elements([model.make_lens(PART, front_z=200.0)])
+    model.state.elements = model.state.elements[-1:]
+    model.state.source_z = model.state.elements[0].z  # the default: the source on the first lens
+
+    model.set_finite_object(True)
+
+    assert model.state.has_finite_object
+    assert model.state.source_z < model.state.elements[0].z
+
+
+def test_object_points_are_still_refused_for_a_beam_the_box_has_no_data_for():
+    model = act508_model()
+    model.set_field_value(0, "wavelength_nm", 850.0)
+    model.insert_elements([model.make_lens(PART, front_z=200.0)])
+    model.state.elements = model.state.elements[-1:]
+    model.state.source_z = model.state.elements[0].z  # the default: the source on the first lens
+    model.state.fields[0].wavelength_nm = 1300.0  # as a design from before the check
+
+    with pytest.raises(ValueError, match="a beam is at 1300 nm"):
+        model.set_finite_object(True)
+    assert not model.state.has_finite_object

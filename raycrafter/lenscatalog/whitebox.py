@@ -23,11 +23,15 @@ from __future__ import annotations
 import dataclasses
 import functools
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 from raycrafter.lenscatalog.catalog import (
     COATING_NOT_STATED,
+    MICROSCOPE_OBJECTIVES,
     SCAN_LENSES,
     CatalogEntry,
     read_packaged_catalog,
@@ -45,10 +49,128 @@ BUILD_INPUT_PATH = "black_boxes"  # a folder of surrogate files, within the full
 # Each packaged surrogate: who makes the real lens, its part number, and what kind of lens it
 # is. A surrogate file names its source archive, not the part, so the build needs this.
 KNOWN_BLACK_BOXES = {
+    "Cousa": ("Pacific Optica", MICROSCOPE_OBJECTIVES, "Microscope objective"),
     "LSM04-BB": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "LSM54-850": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "SL50-2P2": ("Thorlabs", SCAN_LENSES, "Scan lens"),
 }
+
+
+@dataclass(frozen=True)
+class BoxTransmission:
+    """The share of the light a whole black box passes (0 to 1), as a table against wavelength
+    (nm), with where it comes from. It is read at a wavelength by linear interpolation, and is
+    unknown outside the table. A surrogate carries no loss data, so this is separate (#289)."""
+
+    wavelengths_nm: tuple[float, ...]
+    values: tuple[float, ...]
+    source: str
+
+    @property
+    def range_nm(self) -> tuple[float, float]:
+        """The wavelengths (nm) the table covers."""
+        return self.wavelengths_nm[0], self.wavelengths_nm[-1]
+
+    @property
+    def is_flat(self) -> bool:
+        """True if one value is taken for every wavelength."""
+        return len(set(self.values)) == 1
+
+    def at(self, wavelength_nm) -> np.ndarray:
+        """The transmission at each wavelength (nm); NaN outside the table."""
+        wavelengths = np.atleast_1d(np.asarray(wavelength_nm, dtype=float))
+        low, high = self.range_nm
+        passed = np.interp(wavelengths, self.wavelengths_nm, self.values)
+        return np.where((wavelengths >= low) & (wavelengths <= high), passed, np.nan)
+
+
+# The measured transmission of whole black boxes, by part number: only those with a published
+# or measured value are here. Kept apart from the surrogates (``data/whitebox.json.gz``), which
+# have none, and which are rebuilt from files that are not committed.
+BOX_TRANSMISSION = {
+    # 86 % of 910 nm light went through the whole objective (91 % at 532 nm, outside its range);
+    # taken as flat over the fitted range. Rob, 2026-12-06 (#289). Zemax's own figure for the
+    # vendor file, 47-48 %, looks like bare surfaces and is not used.
+    "Pacific Optica Cousa": BoxTransmission(
+        (800.0, 1300.0),
+        (0.86, 0.86),
+        "measured at 910 nm, Yu et al. 2024, Nature Methods (doi 10.1038/s41592-023-02098-1)",
+    ),
+}
+
+
+# The stop (semi-diameter, mm) a vendor's black-box file has on the box's input plane, by part
+# number. A surrogate was fitted with it widened to the beam sampled (the stop's own radius plus
+# a margin), so it holds the box's own clipping only; RayCrafter stops rays beyond this radius
+# on the input plane as an aperture does (``BlackBoxInteraction``). Committed here, not in the
+# packaged surrogates, which are rebuilt from files that are not committed. Rob, 2026-12-06:
+# "We must clip" (#294).
+# - Cousa: the vendor file's surface 1 ("Back Aperture plane", the stop, Float By Stop Size)
+#   has a 10 mm semi-diameter circular clear aperture (9.99999999996 mm in the file).
+# - LSM04-BB, LSM54-850, SL50-2P2: none. Their stop is the entrance pupil set by an Entrance
+#   Pupil Diameter (4, 6 and 4 mm, so the stop is 2, 3 and 2 mm in semi-diameter) with no
+#   clear aperture on it, and the fit was made at a wider pupil.
+BOX_INPUT_STOP_MM = {"Pacific Optica Cousa": 10.0}
+
+
+@dataclass(frozen=True)
+class InputStop:
+    """A black box's stop on its input plane: its semi-diameter (mm) and how far the plane is
+    behind the front of the box's body (mm, negative if in front of it)."""
+
+    radius_mm: float
+    behind_front_mm: float
+
+
+def input_stop(part_number: str | None) -> InputStop | None:
+    """The stop on a packaged black box's input plane, by its part number (a lens's
+    ``black_box``); None if its vendor file has none, or for None (not a black box)."""
+    if part_number is None or part_number not in BOX_INPUT_STOP_MM:
+        return None
+    radius_mm = BOX_INPUT_STOP_MM[part_number]
+    return InputStop(radius_mm, -_record(part_number)["lens_front_z_mm"])
+
+
+def input_stop_diameter_mm(part_number: str | None) -> float | None:
+    """The diameter (mm) of the stop on a packaged black box's input plane; None if it has none
+    (or is not a black box)."""
+    stop = input_stop(part_number)
+    return None if stop is None else 2.0 * stop.radius_mm
+
+
+def transmission(part_number: str) -> BoxTransmission | None:
+    """The measured transmission of a packaged black box; None if it has none (or is not one)."""
+    return BOX_TRANSMISSION.get(part_number)
+
+
+def short_name(part_number: str) -> str:
+    """A black box's name without its maker: "Thorlabs SL50-2P2" is "SL50-2P2" and "Pacific
+    Optica Cousa" is "Cousa". Any other name (a user's own box) is returned as it is."""
+    for name, (maker, _kind, _description) in KNOWN_BLACK_BOXES.items():
+        if part_number == f"{maker} {name}":
+            return name
+    return part_number
+
+
+def side_names(part_number: str) -> tuple[str, str]:
+    """What a black box's input and output sides are called: the side the light comes from when
+    the box is used the way it was fitted, and the side it focuses to (#299). An objective:
+    ("back aperture", "sample"); a scan lens: ("scan mirror", "focus"); any other box:
+    ("input", "output")."""
+    name = short_name(part_number)
+    kind = KNOWN_BLACK_BOXES[name][1] if name in KNOWN_BLACK_BOXES else None
+    if kind == MICROSCOPE_OBJECTIVES:
+        return "back aperture", "sample"
+    if kind == SCAN_LENSES:
+        return "scan mirror", "focus"
+    return "input", "output"
+
+
+def facing_text(part_number: str, reversed_round: bool) -> str:
+    """Which side of a black box faces the light, in words: "back aperture side faces the
+    light", or turned round (#299) "sample side faces the light"."""
+    input_side, output_side = side_names(part_number)
+    return f"{output_side if reversed_round else input_side} side faces the light"
 
 
 def exclusion_reason(part_number: str, lens_record: dict) -> str | None:
@@ -92,9 +214,24 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
         coating=COATING_NOT_STATED,
         vendor=VENDOR_NAME,
         coating_range_nm=(low_nm, high_nm),  # it is listed only for beams the fit covers
+        gaps_nm=_gaps_nm(lens_record),
         description=lens_record["description"],
         per_surface_apertures=PER_SURFACE_APERTURES,
         short_name=part_number,
+    )
+
+
+def _gaps_nm(lens_record: dict) -> tuple[tuple[float, float], ...]:
+    """The gaps (nm) between the wavelength bands a surrogate was fitted in, which it refuses
+    (``core.black_box.Band``; format version 2, #299); none for a file of one band, or of bands
+    that meet (Cousa's, at 780 nm)."""
+    bands = lens_record["surrogate"].get("interpolation", {}).get("bands") or []
+    edges = sorted((1000.0 * band["um"][0], 1000.0 * band["um"][1]) for band in bands)
+    slack_nm = 1e-3  # as ``core.black_box.WAVELENGTH_TOLERANCE_UM``
+    return tuple(
+        (lower[1], upper[0])
+        for lower, upper in zip(edges, edges[1:])
+        if upper[0] - lower[1] > slack_nm
     )
 
 
@@ -119,7 +256,9 @@ def surrogate(part_number: str) -> Surrogate:
     from raycrafter.core.black_box import surrogate_from_dict
 
     fitted = surrogate_from_dict(_record(part_number)["surrogate"])
-    return dataclasses.replace(fitted, name=part_number)
+    return dataclasses.replace(
+        fitted, name=part_number, input_stop_radius_mm=BOX_INPUT_STOP_MM.get(part_number)
+    )
 
 
 def package(input_folder: Path) -> dict:
@@ -146,6 +285,10 @@ def package(input_folder: Path) -> dict:
         low_um, high_um = fitted.wavelength_range_um
         middle_um = fitted.wavelengths[len(fitted.wavelengths) // 2].um
         source = data["source"]
+        # "405-1300", or with a gap between two bands of the fit "405-780 and 800-1300"
+        bands_text = " and ".join(
+            f"{1000 * low:.0f}-{1000 * high:.0f}" for low, high in fitted.wavelength_bands_um
+        )
         lenses[f"{maker} {path.stem}"] = {
             "surrogate": data,
             "category": category,
@@ -159,7 +302,7 @@ def package(input_folder: Path) -> dict:
                 f"{maker} {path.stem} as a black box: a fit to rays OpticStudio "
                 f"{source.get('opticstudio', '')} traced through the {maker} file "
                 f"{source.get('archive', '')}, within a {fitted.domain.radius_mm:g} mm beam "
-                f"radius and {1000 * low_um:.0f}-{1000 * high_um:.0f} nm."
+                f"radius and {bands_text} nm."
             ),
         }
     return {"source": {"vendor": VENDOR_NAME, "n_lenses": len(lenses)}, "lenses": lenses}

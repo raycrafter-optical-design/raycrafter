@@ -41,8 +41,10 @@ Welford and Zemax. h and hbar are the marginal and chief ray heights, so the sto
 the asphere's term as on any other; the r^6 and higher terms are beyond third order, and the
 r^2 term is a change of curvature that the paraxial rays do not see.
 
-Optiland's ideal (paraxial) lens is not given Seidel terms of its own, so a design with one is
-refused. A collimated output (an afocal design) has no image to measure the transverse terms in,
+Optiland's ideal (paraxial) lens is not given Seidel terms of its own, and a black box has no
+surfaces to give terms, so a design with either in front of the evaluation plane (or with no
+plane, where every lens is in front) is refused. Behind the plane they are not in the rows kept,
+and are allowed (#276). A collimated output (an afocal design) has no image to measure the transverse terms in,
 so it is refused too.
 
 It has no Qt code.
@@ -245,15 +247,15 @@ def surfaces_in_front(state: OpticalState, cut: OpticalState | None) -> list[boo
 
 def _unavailable_reason(state: OpticalState, cut: OpticalState | None = None) -> str:
     """Why the design has no Seidel coefficients ("" if it has). Only the lenses in front of
-    the evaluation plane (in ``cut``) must be real: an ideal lens behind it does not matter to
-    the rows kept."""
+    the evaluation plane (in ``cut``) must be real: an ideal lens or a black box behind it does
+    not matter to the rows kept (#276)."""
     if not state.lenses:
         return NO_LENS_REASON
     kept = None if cut is None else {id(element) for element in cut.elements}
     in_front = [lens for lens in state.lenses if kept is None or id(lens) in kept]
     if any(lens.is_paraxial for lens in in_front):
         return IDEAL_LENS_REASON
-    if any(lens.is_black_box for lens in state.lenses):
+    if any(lens.is_black_box for lens in in_front):
         return BLACK_BOX_REASON
     if has_afocal_output(state):
         return AFOCAL_REASON

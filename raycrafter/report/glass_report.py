@@ -12,7 +12,7 @@ from raycrafter.core.dispersion import DispersionResult
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import gdd_text, percent_text
 from raycrafter.core.transmission import TransmissionResult
-from raycrafter.report import figures, glass_figures
+from raycrafter.report import chart_specs, figures, glass_figures
 
 # The input pulse durations (fs) the report gives the output durations of.
 EXAMPLE_PULSES_FS = (50.0, 100.0, 150.0)
@@ -20,57 +20,73 @@ EXAMPLE_PULSES_FS = (50.0, 100.0, 150.0)
 
 def glass_chips(result: TransmissionResult, dispersion: DispersionResult) -> list[tuple[str, str]]:
     """The (label, value) tiles for the top of the page; none with no glass to speak of."""
-    if not dispersion.pieces:
+    if not dispersion.pieces and not dispersion.black_boxes:
         return []
-    return [
-        ("Transmission", percent_text(result.total)),
-        ("Glass GDD", html.escape(gdd_text(dispersion.gdd_fs2))),
-    ]
+    chips = []
+    # A black box without measured data has a GDD (from its surrogate) but no transmission (#289).
+    if not result.unavailable_reason:
+        chips.append(("Glass and coating transmission", percent_text(result.total)))
+    if not dispersion.unavailable_reason:
+        chips.append(("Glass GDD", html.escape(gdd_text(dispersion.gdd_fs2))))
+    return chips
 
 
 def glass_cards(model: OpticalModel) -> list[dict]:
-    """The two cards, as keyword arguments of ``html_report.card_html``; none for a design
-    with no real glass."""
+    """The two cards, as keyword arguments of ``html_report.card_html``. A card whose numbers
+    were not calculated is left out, and so is its spectrum (Rob 261206): none for a design
+    with no real glass, and no transmission card for a black box without measured data,
+    whose GDD still comes from its surrogate (#289)."""
     if all(lens.is_paraxial for lens in model.state.lenses):
         return []
     result = model.compute_transmission()
     dispersion = model.compute_dispersion()
+    cards = []
+    if not result.unavailable_reason:
+        cards.append(_transmission_card(model, result))
+    if not dispersion.unavailable_reason:
+        cards.append(_dispersion_card(model, dispersion))
+    return cards
+
+
+def _transmission_card(model: OpticalModel, result: TransmissionResult) -> dict:
+    """The transmission card, with its spectrum."""
     wavelength_nm = result.wavelength_nm
-    field_name = f"Field {result.field_index} ({wavelength_nm:g} nm), along its central ray"
-    transmission_figure = glass_figures.draw_transmission(
-        model.compute_transmission_spectrum(), wavelength_nm
+    spectrum = model.compute_transmission_spectrum()
+    body = chart_specs.plot_html(
+        chart_specs.transmission_chart(spectrum, wavelength_nm),
+        lambda: glass_figures.draw_transmission(spectrum, wavelength_nm),
     )
-    dispersion_figure = glass_figures.draw_dispersion(
-        model.compute_dispersion_spectrum(), wavelength_nm
+    return dict(
+        key="transmission",
+        title="Glass and coating transmission",
+        subtitle_html=f"{_field_name(result)}: {percent_text(result.total)} gets through",
+        body=body
+        + _transmission_table(result)
+        + figures.notes_html(list(dict.fromkeys(result.notes + spectrum.notes))),
+        width_class="span-3",
     )
-    if result.unavailable_reason:
-        transmission_title = dispersion_title = html.escape(result.unavailable_reason)
-        transmission_table = dispersion_table = ""
-    else:
-        transmission_title = f"{field_name}: {percent_text(result.total)} gets through"
-        dispersion_title = f"{field_name}: {html.escape(gdd_text(dispersion.gdd_fs2))}"
-        transmission_table = _transmission_table(result)
-        dispersion_table = _dispersion_table(dispersion)
-    return [
-        dict(
-            key="transmission",
-            title="Transmission",
-            subtitle_html=transmission_title,
-            body=figures.figure_to_inline_svg(transmission_figure)
-            + transmission_table
-            + figures.notes_html(result.notes),
-            width_class="span-3",
-        ),
-        dict(
-            key="dispersion",
-            title="Pulse dispersion",
-            subtitle_html=dispersion_title,
-            body=figures.figure_to_inline_svg(dispersion_figure)
-            + dispersion_table
-            + figures.notes_html(dispersion.notes),
-            width_class="span-3",
-        ),
-    ]
+
+
+def _dispersion_card(model: OpticalModel, dispersion: DispersionResult) -> dict:
+    """The pulse dispersion card, with its spectrum."""
+    wavelength_nm = dispersion.wavelength_nm
+    spectrum = model.compute_dispersion_spectrum()
+    body = chart_specs.plot_html(
+        chart_specs.dispersion_chart(spectrum, wavelength_nm),
+        lambda: glass_figures.draw_dispersion(spectrum, wavelength_nm),
+    )
+    notes = list(dict.fromkeys(dispersion.notes + spectrum.notes))
+    return dict(
+        key="dispersion",
+        title="Pulse dispersion",
+        subtitle_html=f"{_field_name(dispersion)}: {html.escape(gdd_text(dispersion.gdd_fs2))}",
+        body=body + _dispersion_table(dispersion) + figures.notes_html(notes),
+        width_class="span-3",
+    )
+
+
+def _field_name(result: TransmissionResult | DispersionResult) -> str:
+    return f"Field {result.field_index} ({result.wavelength_nm:g} nm), along its central ray"
 
 
 def _table(headings: list[str], rows: list[list[str]]) -> str:
@@ -105,6 +121,10 @@ def _transmission_table(result: TransmissionResult) -> str:
             steps.append((number, 1, f"{piece.glass}, {piece.length_mm:.2f} mm", lost))
         rows += [[lens.lens_name, what, loss] for _n, _o, what, loss in sorted(steps)]
         rows.append([lens.lens_name, "whole lens", f"{percent_text(lens.total)} passes"])
+    for box in result.black_boxes:  # measured for the whole box (#289)
+        rows.append(
+            [box.lens_name, "whole box, measured", f"{percent_text(box.transmission)} passes"]
+        )
     for medium in result.media:  # the filled gaps (#188)
         lost = f"{100 * (1 - medium.internal_transmission):.2f}% absorbed"
         if not medium.has_data:
@@ -123,6 +143,10 @@ def _dispersion_table(result: DispersionResult) -> str:
             f"{piece.gdd_fs2:.0f}",
         ]
         for piece in result.pieces + result.media
+    ]
+    rows += [  # a black box: from its surrogate's optical path, no glass or path to list
+        [box.lens_name, "black box (surrogate)", "", "", f"{box.gdd_fs2:.0f}"]
+        for box in result.black_boxes
     ]
     total_name = "All lenses and media" if result.media else "All lenses"
     rows.append([total_name, "", "", "", f"{result.gdd_fs2:.0f}"])

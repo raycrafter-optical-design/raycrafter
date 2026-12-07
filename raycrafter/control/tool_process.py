@@ -108,7 +108,7 @@ def run_tool(tools: DesignTools, request: dict) -> dict:
 
 def serve(requests: TextIO, replies: TextIO) -> None:
     """The worker's loop: answer each line of ``requests``, until they end."""
-    tools = DesignTools(OpticalModel(add_default_lens=False))
+    tools = DesignTools(OpticalModel(empty=True))
     answer_requests(requests, replies, lambda request: run_tool(tools, request))
 
 

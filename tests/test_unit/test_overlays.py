@@ -30,7 +30,7 @@ LENS_Z_MM = 100.0
 def bench(stop_z_mm: float | None = None, second_lens_gap_mm: float | None = None) -> OpticalModel:
     """f = 100 mm at z = 100 mm, maybe a second one behind, maybe an aperture stop; a 3 degree
     beam."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(100.0, LENS_Z_MM, 50.0))
     if second_lens_gap_mm is not None:
         model.insert_element(model.make_paraxial_lens(100.0, LENS_Z_MM + second_lens_gap_mm, 50.0))
@@ -111,7 +111,7 @@ def test_a_finite_object_works_too():
 
 
 def test_with_no_lens_there_is_nothing():
-    result = compute_annotations(OpticalModel(add_default_lens=False).state)
+    result = compute_annotations(OpticalModel(empty=True).state)
     assert result.rays == [] and result.planes == [] and result.notes == ["No lens on the bench"]
 
 
@@ -128,8 +128,7 @@ def test_the_design_is_not_changed():
 def test_report_scripts_and_agents():
     model = bench(stop_z_mm=150.0)
     page = build_report_html(model)
-    assert 'id="tutorial-switch"' in page and 'class="card span-6 tutorial"' in page
-    assert 'data-key="teach_entrance_pupil"' in page and '"teach_chief"' in page
+    assert "tutorial" not in page.lower() and "teach_" not in page  # no Tutorial card or switch
     assert figures.draw_named_plot(model.state, "teaching").axes
 
     output = DesignTools(model).get_teaching_overlays()

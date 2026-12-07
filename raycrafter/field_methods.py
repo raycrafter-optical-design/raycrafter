@@ -145,7 +145,7 @@ class FieldMethods:
         -------
         >>> bench = Bench()
         >>> [field.kind for field in bench.set_finite_object()]
-        ['object_point']
+        ['object_point', 'object_point', 'object_point']
         >>> bench.source_z_mm
         0.0
         """
@@ -164,7 +164,7 @@ class FieldMethods:
         >>> bench = Bench()
         >>> new_field = bench.add_field(angle_deg=1.5)
         >>> new_field.index, new_field.angle_deg, new_field.diameter_mm, new_field.selected
-        (1, 1.5, 10.0, True)
+        (3, 1.5, 25.0, True)
         """
         previously_selected = self.selected_field_index
         self._call("add_field")
@@ -186,11 +186,37 @@ class FieldMethods:
         -------
         >>> bench = Bench()
         >>> _ = bench.add_field(wavelength_nm=486)
-        >>> bench.remove_fields([0])
+        >>> bench.remove_fields([0, 1, 2])
         >>> [field.wavelength_nm for field in bench.fields]
         [486.0]
         """
         self._call("remove_fields", field_indices=[int(index) for index in field_indices])
+
+    def set_field_wavelengths(self, wavelengths_nm: list[float]) -> list[FieldInfo]:
+        """Give every angle (or object point) every one of these wavelengths, in nm, and
+        return the fields.
+
+        Fields that differ only in wavelength are one position. Each position becomes one field
+        per wavelength given, ordered by position and then by wavelength, so every combination
+        is traced. A field at a wavelength that is kept keeps its values; a new field is a copy
+        of its position's first field. Under a scan mirror its angles take the wavelengths. With
+        several angles and several wavelengths the automatic colour rule colours by wavelength.
+
+        Raises
+        ------
+        ValueError
+            If none is given, one is not positive or is repeated, or a black box has no data at
+            one; nothing is changed then.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> _ = bench.add_field(angle_deg=2.0)
+        >>> [(f.angle_deg, f.wavelength_nm) for f in bench.set_field_wavelengths([486, 656])]
+        [(0.0, 486.0), (0.0, 656.0), (2.0, 486.0), (2.0, 656.0)]
+        """
+        self._call("set_field_wavelengths", wavelengths_nm=[float(w) for w in wavelengths_nm])
+        return self.fields
 
     def select_field(self, field_index: int) -> None:
         """Choose the field that autofocus and the single-field analyses use by default."""
@@ -201,13 +227,23 @@ class FieldMethods:
         """How the fields are coloured (see ``set_colour_rule``)."""
         return str(self._state().colour_rule)
 
+    @property
+    def colour_rule_automatic(self) -> bool:
+        """True while the colour rule follows the fields (see ``set_colour_rule``)."""
+        return bool(self._state().colour_rule_automatic)
+
     def set_colour_rule(self, rule: str) -> list[FieldInfo]:
         """Choose how all the fields are coloured, and return them.
 
         Parameters
         ----------
         rule : str
-            "wavelength" (the default); "angle", by beam angle or object point position;
+            "auto" (the default of a new bench): by angle (or object point position) while
+            there is one wavelength and several angles, by wavelength otherwise, until the
+            bench has several of both: it then colours by wavelength and stops following
+            the fields for good. Choosing any other rule, or giving a field a colour, stops it
+            too; "auto" starts it again.
+            "wavelength"; "angle", by beam angle or object point position;
             "offset", by beam offset (beams only); or "custom", each field's own colour.
             Switching to "custom" keeps the colours shown; choosing another rule discards
             the fields' own colours.
@@ -217,7 +253,7 @@ class FieldMethods:
         >>> bench = Bench()
         >>> _ = bench.add_field(angle_deg=2.0)
         >>> [field.colour for field in bench.set_colour_rule("angle")]
-        ['#0b4e9e', '#288009']
+        ['#0b4e9e', '#0b4e9e', '#0b4e9e', '#288009']
         """
         self._call("set_colour_rule", rule=str(rule))
         return self.fields
@@ -253,11 +289,11 @@ class FieldMethods:
 
         Example
         -------
-        >>> bench = Bench()
-        >>> uniform = bench.spots()[0].rms_radius
-        >>> bench.set_beam_profile("gaussian")
-        >>> bench.beam_profile, bool(bench.spots()[0].rms_radius < uniform)
-        ('gaussian', True)
+        >>> bench = Bench()  # its beams are Gaussian
+        >>> gaussian = bench.spots()[0].rms_radius
+        >>> bench.set_beam_profile("uniform")
+        >>> bench.beam_profile, bool(bench.spots()[0].rms_radius > gaussian)
+        ('uniform', True)
         """
         self._call(
             "set_beam_profile",
@@ -322,11 +358,11 @@ class FieldMethods:
         -------
         >>> bench = Bench()
         >>> bench.set_scan_mirror(max_scan_angle_deg=6.0, angle_count=5)
-        >>> [field.angle_deg for field in bench.fields]
+        >>> sorted({field.angle_deg for field in bench.fields})  # at each of the 3 wavelengths
         [-6.0, -3.0, 0.0, 3.0, 6.0]
         >>> bench.set_scan_mirror(False)
         >>> len(bench.fields), bench.scan_mirror.enabled
-        (5, False)
+        (15, False)
         """
         settings = {
             "minor_diameter_mm": minor_diameter_mm,

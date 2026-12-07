@@ -10,7 +10,7 @@ from raycrafter.core.model import OpticalModel
 @pytest.fixture
 def three_lenses() -> OpticalModel:
     """Three paraxial lenses at z = 100, 150 and 200 mm, the image plane at 300 mm."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     for front_z in (100.0, 150.0, 200.0):
         model.insert_element(model.make_paraxial_lens(100.0, z=front_z))
     model.state.image_z = 300.0

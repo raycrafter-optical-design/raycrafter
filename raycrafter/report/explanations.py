@@ -167,21 +167,43 @@ EXPLANATIONS = {
             "there, compared with on the axis, with the aperture filled. It falls off even with "
             "nothing cut off: for a thin lens as cos⁴ of the angle. Distortion and the focus "
             "of the image plane change it, and it can rise above 100%.",
-            "Losses in the glass and at surfaces are not included (see Transmission). There is "
+            "Losses in the glass and at surfaces are not included (see Glass and coating "
+            "transmission). There is "
             "no relative illumination for a collimated output, which forms no image.",
         ],
     ),
     "transmission": (
-        "Transmission",
+        "Glass and coating transmission",
         [
             "The share of the light that gets through the lenses along the central ray of the "
             "selected field. Light is lost by <b>reflection</b> at each surface and by "
-            "<b>absorption</b> in the glass.",
+            "<b>absorption</b> in the glass. It is not the share of a field's light that reaches "
+            "the image: see Light delivered for that.",
             "Uncoated and cemented surfaces reflect as their refractive indices say, at normal "
             "incidence. A coated surface is taken to reflect the limit its vendor publishes for "
             "the coating, within the coating's range: an <b>assumption</b>, as a real coating "
             "varies with wavelength and angle. Outside the range it is treated as uncoated.",
             "Light cut off by lens rims and apertures is not counted here.",
+        ],
+    ),
+    "collection": (
+        "Light delivered",
+        [
+            "Of the light the <b>objective</b> collects from the object, the share that reaches "
+            "the detector (or the image plane where there is none): how well the optics behind "
+            "the objective carry the light, e.g. fluorescence, to it.",
+            "The object is a disc as wide as the farthest field point, sampled evenly over its "
+            "area, not at the drawn points. Each point emits equally in all directions, as a "
+            "fluorophore does. The objective is everything up to the back aperture where one is "
+            "marked, else the first element: the light it lets through is the light collected.",
+            "Every lens rim, aperture and black box behind it counts, and so do the edges of "
+            "the detector. The losses at the surfaces and in the glass behind the objective "
+            "multiply in, as worked out along the central ray (Glass and coating transmission); "
+            "where they are unknown (a black box without measured data) they are left out and "
+            "the page says so.",
+            "With several wavelengths the share is their mean. The rays are spread evenly and "
+            "traced four times, each sampling moved at random, to give the sampling "
+            "uncertainty. Scattering is not included.",
         ],
     ),
     "dispersion": (

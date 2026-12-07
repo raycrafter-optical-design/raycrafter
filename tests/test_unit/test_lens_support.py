@@ -136,7 +136,7 @@ def with_semi_diameter(zmx_text: str, surface_number: int, semi_diameter_mm: flo
 
 def test_a_design_on_the_bench_has_the_file_s_semi_diameter_on_every_surface():
     design = other.load_lenses()["Note60-Fig1"]
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
 
     model.add_lens(design.part_number)
 

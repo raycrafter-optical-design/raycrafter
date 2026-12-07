@@ -57,8 +57,6 @@ def _plain_plot(x_label: str, y_label: str) -> pg.PlotWidget:
     """A plot in the shared style, whose axes are never rescaled with "(x0.001)"."""
     widget = pg.PlotWidget()
     style_plot(widget, x_label, y_label)
-    for axis_name in ("bottom", "left"):
-        widget.getPlotItem().getAxis(axis_name).enableAutoSIPrefix(False)
     return widget
 
 
@@ -75,8 +73,6 @@ class FootprintPanel(pg.PlotWidget):
         super().__init__()
         style_plot(self, "x (mm)", "y (mm)")
         plot = self.getPlotItem()
-        for axis_name in ("bottom", "left"):
-            plot.getAxis(axis_name).enableAutoSIPrefix(False)
         plot.setAspectLocked(True)
 
     def refresh(self, model: OpticalModel) -> None:
@@ -141,8 +137,6 @@ class RmsVsFieldPanel(pg.PlotWidget):
         super().__init__()
         style_plot(self, "field angle (deg)", "RMS spot radius (um)")
         plot = self.getPlotItem()
-        for axis_name in ("bottom", "left"):
-            plot.getAxis(axis_name).enableAutoSIPrefix(False)
         self.legend = plot.addLegend(offset=(5, 5))
 
     def refresh(self, model: OpticalModel) -> None:
@@ -196,8 +190,6 @@ class VignettingPanel(pg.PlotWidget):
         super().__init__()
         style_plot(self, "field angle (deg)", "percent")
         plot = self.getPlotItem()
-        for axis_name in ("bottom", "left"):
-            plot.getAxis(axis_name).enableAutoSIPrefix(False)
         self.legend = plot.addLegend(offset=(10, -10))  # bottom left, under the curves' start
 
     def refresh(self, model: OpticalModel) -> None:

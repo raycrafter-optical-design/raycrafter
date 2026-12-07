@@ -13,6 +13,7 @@ from raycrafter.core.materials import WATER
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.state import BeamField
+from tests.act508 import act508_model
 
 PART = "Thorlabs LSM54-850"
 NEEDS_AIR = "needs air on both sides"
@@ -20,7 +21,7 @@ NEEDS_AIR = "needs air on both sides"
 
 def model_with_water_gap() -> OpticalModel:
     """A lens with water behind it, an 850 nm beam, and room for a box in that water."""
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
     model.set_gap_medium(0, WATER)
     return model
@@ -28,7 +29,7 @@ def model_with_water_gap() -> OpticalModel:
 
 def model_with_box() -> OpticalModel:
     """A box at 30 mm, then a lens, each in air."""
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
     model.state.elements.clear()
     model.insert_elements([model.make_lens(PART, front_z=30.0)])
@@ -119,7 +120,7 @@ def test_a_named_design_with_a_box_in_water_is_refused():
 
 def model_with_water_then_lens_then_box() -> OpticalModel:
     """Two lenses with water between them, then a box in air behind the second lens."""
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
     model.state.elements.clear()
     model.insert_elements([model.make_lens("AC254-050-A", front_z=30.0)])
@@ -162,7 +163,7 @@ def test_a_box_cannot_be_carried_past_an_iris_with_water_behind_it():
     moves: not only a swap with a lens does this)."""
     from raycrafter.core import moving
 
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
     model.state.elements.clear()
     model.insert_elements([model.make_lens(PART, front_z=30.0)])

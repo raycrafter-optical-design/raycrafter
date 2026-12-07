@@ -23,6 +23,7 @@ from raycrafter.core.state import (
     state_to_dict,
 )
 from raycrafter.core.vignetting import compute_vignetting
+from tests.act508 import act508_model
 
 LENS_Z = 150.0
 SOURCE_Z = 50.0
@@ -32,7 +33,7 @@ ROOT_2 = math.sqrt(2.0)
 
 def model_with_mirror(**settings) -> OpticalModel:
     """An ideal lens, with the source plane 100 mm in front of it and a mirror on it."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(100.0, LENS_Z, 50.0))
     model.state.source_gap_locked = False
     model.state.source_z = SOURCE_Z
@@ -146,7 +147,7 @@ def test_thickness_moves_the_middle_of_the_face_along_it(angle_deg):
 @pytest.mark.parametrize("angle_deg", [3.0, 6.0])
 def test_the_beams_on_the_back_aperture_of_an_ideal_relay(angle_deg):
     scan_mm, tube_mm = 50.0, 200.0
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     for focal_length_mm, z in ((scan_mm, 100.0), (tube_mm, 350.0)):
         model.insert_element(model.make_paraxial_lens(focal_length_mm, z, 50.8))
     pupil_z = 350.0 + tube_mm
@@ -276,7 +277,7 @@ def angles_of(model) -> list[float]:
 
 
 def test_switching_on_takes_the_scan_from_the_fields():
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields = [
         BeamField(diameter_mm=4.0, angle_deg=angle, offset_mm=1.0, vergence_dioptres=0.5)
         for angle in (0.0, 2.5, 5.0)
@@ -290,7 +291,7 @@ def test_switching_on_takes_the_scan_from_the_fields():
 
 
 def test_one_beam_on_the_axis_starts_a_default_scan():
-    model = OpticalModel()
+    model = act508_model()
     model.set_scan_mirror(True)
     assert angles_of(model) == [-5.0, 0.0, 5.0]
     assert model.state.scan_mirror.minor_diameter_mm == 10.0
@@ -298,7 +299,7 @@ def test_one_beam_on_the_axis_starts_a_default_scan():
 
 
 def test_every_angle_gets_every_wavelength():
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields = [
         BeamField(wavelength_nm=920.0),
         BeamField(angle_deg=3.0, wavelength_nm=1040.0),
@@ -321,7 +322,7 @@ def test_every_angle_gets_every_wavelength():
 
 
 def test_two_wavelengths_made_equal_stay_two():
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields = [BeamField(wavelength_nm=500.0), BeamField(wavelength_nm=600.0)]
     model.set_scan_mirror(True)
     model.set_field_value(0, "wavelength_nm", 600.0)  # a slider on its way past
@@ -363,7 +364,7 @@ def test_what_the_scan_sets_cannot_be_set_for_a_beam():
 
 
 def test_the_fields_cannot_fill_the_stop_under_a_mirror():
-    model = OpticalModel()
+    model = act508_model()
     model.set_stop(0)
     model.set_fields_fill_stop(True)
     model.set_scan_mirror(True)
@@ -393,7 +394,7 @@ def test_object_points_switch_the_mirror_off_and_cannot_have_one():
     ],
 )
 def test_a_setting_out_of_range_is_refused_and_nothing_changes(settings):
-    model = OpticalModel()
+    model = act508_model()
     fields = list(model.state.fields)
     with pytest.raises(ValueError, match="(?i)scan mirror|number of angles"):
         model.set_scan_mirror(True, **settings)
@@ -401,7 +402,7 @@ def test_a_setting_out_of_range_is_refused_and_nothing_changes(settings):
 
 
 def test_a_whole_number_of_angles_may_be_given_as_a_float():
-    model = OpticalModel()
+    model = act508_model()
     model.set_scan_mirror(True, angle_count=5.0)
     assert len(model.state.fields) == 5
     assert isinstance(model.state.scan_mirror.angle_count, int)
@@ -419,7 +420,7 @@ def test_the_mirror_is_saved_and_sent_to_other_processes():
 
 
 def test_an_older_project_opens_without_a_mirror():
-    data = project_to_dict(OpticalModel().state)
+    data = project_to_dict(act508_model().state)
     data["format_version"] = 9
     del data["scan_mirror"]
     assert project_from_dict(data).scan_mirror == ScanMirror()
@@ -440,7 +441,7 @@ def test_a_project_with_a_bad_mirror_is_refused(where, key, value):
 @pytest.mark.parametrize("lens_first", [False, True])
 def test_a_lens_and_the_scanner_do_not_stick_together(lens_first):
     """#265: the locked source gap of an empty bench put the scanner on the first lens."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     if not lens_first:
         model.set_scan_mirror(enabled=True)
     lens = model.make_paraxial_lens(100.0, 200.0)
@@ -457,7 +458,7 @@ def test_a_lens_and_the_scanner_do_not_stick_together(lens_first):
 
 
 def test_a_scanner_switched_on_in_front_of_a_lens_keeps_its_place_and_lock():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(100.0, 200.0))
     model.set_source_gap_locked(False)
     model.set_source_gap(120.0)
@@ -471,7 +472,7 @@ def test_a_scanner_switched_on_in_front_of_a_lens_keeps_its_place_and_lock():
 
 
 def test_a_lens_added_after_the_only_one_was_deleted_leaves_the_scanner_where_it_is():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(100.0, 200.0))
     model.set_source_gap_locked(False)
     model.set_source_gap(120.0)

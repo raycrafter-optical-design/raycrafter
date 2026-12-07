@@ -7,14 +7,14 @@ import numpy as np
 import pytest
 from optiland.fileio.zemax import save_zemax_file
 
-from raycrafter import Bench
 from raycrafter.core import OpticalModel, analysis
 from raycrafter.core.beam_crossing import compute_beam_crossing
 from raycrafter.core.image_surface import ImageShape, image_sag_mm, image_shape, set_image_radius
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import load_project, save_project
 from raycrafter.core.scene import build_scene
-from raycrafter.report.figures import draw_ray_diagram
+from raycrafter.report.ray_diagram_figures import draw_ray_diagram
+from tests.act508 import act508_bench, act508_model
 
 FOCAL_MM = 100.0
 BEAM_MM = 4.0
@@ -27,7 +27,7 @@ def bowl(radius_mm: float) -> ImageShape:
 
 def ideal_lens(angle_deg: float = ANGLE_DEG) -> OpticalModel:
     """An ideal 100 mm lens at the source plane, its image in the focal plane."""
-    model = OpticalModel()
+    model = act508_model()
     model.state.elements.clear()
     model.insert_element(model.make_paraxial_lens(FOCAL_MM, z=100.0))
     model.state.source_z = 100.0
@@ -82,7 +82,7 @@ def test_through_focus_moves_the_surface_with_its_shape():
 
 
 def test_where_beams_cross_is_about_planes_not_the_curved_image():
-    model = OpticalModel()
+    model = act508_model()
     model.state.elements.clear()
     model.insert_element(model.make_paraxial_lens(100.0, z=100.0))
     model.insert_element(model.make_paraxial_lens(100.0, z=300.0))
@@ -122,7 +122,7 @@ def test_the_radius_is_kept_in_the_project_file(tmp_path, radius_mm):
 
 @pytest.mark.parametrize("fold", [False, True])
 def test_zmx_export_and_import_keep_the_radius_also_behind_a_mirror(tmp_path, fold):
-    model = OpticalModel()
+    model = act508_model()
     model.state.elements.clear()
     model.add_lens("AC254-100-A")
     if fold:
@@ -132,7 +132,7 @@ def test_zmx_export_and_import_keep_the_radius_also_behind_a_mirror(tmp_path, fo
     path = tmp_path / "curved.zmx"
 
     model.save_zmx(str(path))
-    other = OpticalModel()
+    other = act508_model()
     other.load_zmx(str(path))
 
     assert other.state.image_tangential_radius_mm == pytest.approx(-80.0)
@@ -140,7 +140,7 @@ def test_zmx_export_and_import_keep_the_radius_also_behind_a_mirror(tmp_path, fo
 
 
 def test_scripts_set_and_read_the_radius():
-    bench = Bench()
+    bench = act508_bench()
     bench.set_image_radius(-120.0)
     assert bench.image_tangential_radius_mm == -120.0
     assert bench.state().image_tangential_radius_mm == -120.0
@@ -170,7 +170,7 @@ def test_the_drawings_follow_the_surface(radius_mm):
 
 
 def test_a_heavily_cut_beam_traced_again_stays_on_the_curved_image():
-    model = OpticalModel()
+    model = act508_model()
     model.state.elements.clear()
     model.insert_element(model.make_aperture(z=150.0, diameter_mm=0.3))
     model.insert_element(model.make_paraxial_lens(FOCAL_MM, z=200.0))
@@ -267,7 +267,7 @@ def test_a_toroid_is_kept_in_the_project_file(tmp_path, radii):
 @pytest.mark.parametrize("fold", [False, True])
 @pytest.mark.parametrize("radii", TOROIDS)
 def test_zmx_export_and_import_keep_a_toroid(tmp_path, radii, fold):
-    model = OpticalModel()
+    model = act508_model()
     model.state.elements.clear()
     model.add_lens("AC254-100-A")
     if fold:
@@ -277,7 +277,7 @@ def test_zmx_export_and_import_keep_a_toroid(tmp_path, radii, fold):
     path = tmp_path / "toroid.zmx"
 
     model.save_zmx(str(path))
-    other = OpticalModel()
+    other = act508_model()
     other.load_zmx(str(path))
 
     assert image_shape(other.state) == pytest.approx(radii)

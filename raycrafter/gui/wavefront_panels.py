@@ -35,8 +35,6 @@ class _SwitchedPanel(QWidget):
         super().__init__()
         self.plot_widget = pg.PlotWidget()
         style_plot(self.plot_widget, x_label, y_label)
-        for axis_name in ("bottom", "left"):
-            self.plot_widget.getPlotItem().getAxis(axis_name).enableAutoSIPrefix(False)
         self.first_button, self.second_button = (QRadioButton(choice) for choice in choices)
         self.first_button.setChecked(True)
         buttons = QButtonGroup(self)

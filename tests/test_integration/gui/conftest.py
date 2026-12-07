@@ -37,6 +37,12 @@ def release_held_modifiers():
 
 
 @pytest.fixture(autouse=True)
+def errors_fail_tests(monkeypatch):
+    """The window's safety net re-raises, so a bug in the update path fails the test (#277)."""
+    monkeypatch.setattr(MainWindow, "reraise_errors", True)
+
+
+@pytest.fixture(autouse=True)
 def private_recent_files(monkeypatch, tmp_path):
     """Keep each test's File > Open Recent list to itself, and out of the user's own."""
     list_path = tmp_path / "recent_files.json"
@@ -59,6 +65,26 @@ def discard_unsaved_changes(monkeypatch):
 
     monkeypatch.setattr(QMessageBox, "question", answer)
     return questions
+
+
+@pytest.fixture(autouse=True)
+def modal_messages(monkeypatch):
+    """Record the window's notices instead of showing them, as each would block a headless test.
+
+    ``QMessageBox.information``, ``warning`` and ``critical`` open a modal box and wait for a
+    click that never comes off screen, so the whole run would hang. Exporting the default design
+    to ZMX, for one, says "Exported with parts left out". A test that checks a notice patches it
+    itself, or reads this list of (title, text).
+    """
+    shown = []
+
+    def record(_parent, title, text, *_args, **_kwargs):
+        shown.append((title, text))
+        return QMessageBox.StandardButton.Ok
+
+    for name in ("information", "warning", "critical"):
+        monkeypatch.setattr(QMessageBox, name, record)
+    return shown
 
 
 # Every window a test opens, held until the test process ends.

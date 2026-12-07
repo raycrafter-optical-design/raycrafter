@@ -5,7 +5,7 @@
 `raycrafter.detector_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `ct.*` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
-Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_windows_media_api` `test_tolerance_tools`;
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane`;
 integration `test_tool_process`; gui `test_window` (agent edits the open window) and
 `test_agent_activity`. `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
 `design_files` and `l.selection`.
@@ -26,8 +26,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `list_window_options` (#189); `window_properties` gives `get_design` each lens's `is_window` /
   `window`. Bench side: `raycrafter.window_methods` (`ElementInfo.is_window`, `window_material`,
   `window_coating`; size is `clear_diameter_mm` / `thickness_mm`). A window stays `type` "lens".
-- Black box (#266): a Whitebox part is a lens (`type` "lens", vendor "Whitebox"); its refusals
-  (beam wavelength, media beside it, flip, Plossl) are the core's `ValueError`s. Rays outside its
+- Black box (#266): a Whitebox part is a lens (`type` "lens", vendor "Whitebox") with
+  `ElementInfo.is_black_box` / `get_design`'s `is_black_box` true (#278; the bench list says "black box" and, for a box with a vendor stop, "input stop Ø20 mm": `input_stop_diameter_mm`, #294; `reversed` and `facing`: which way round, #299); its refusals
+  (beam wavelength, media beside it, Plossl) are the core's `ValueError`s. Rays outside its
   fit: `get_summary`'s and `DesignSummary`'s `warnings` (`c.black_box_notes.black_box_warnings`).
 - `ct.medium_tools`: `DesignTools` mixin: `set_gap_medium` (the gap behind an element; behind the
   last one the image gap), `set_source_medium`, `list_media` (#189). `get_design` gives each
@@ -43,14 +44,21 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `raycrafter.fold_mirror_methods` (`add_mirror` also takes a `z_mm`, `insert_mirror`,
   `set_mirror`, `position_in_space`).
 - `ct.mirror_tools`: the scan mirror, not a fold mirror. `DesignTools` mixin: `set_scan_mirror`, `set_beam_profile` (also its `fill_factor`; Bench side:
-  `field_methods`).
+  `field_methods`). The colour rule (#284, optics.md): `get_design` and `Bench.colour_rule_automatic` say if
+  it follows the fields; `set_colour_rule("auto")` turns that on. `set_field_wavelengths([nm, ...])` (Bench and MCP, #137) crosses every
+  angle with every wavelength (`ct.tools` `DesignTools`, `field_methods`).
 - EP (#245): `ct.plane_tools` `set_evaluation_plane` (z, or none: where it last was),
   `couple_evaluation_plane`, `move_evaluation_plane_to_nearest_focus`; `get_design`'s
   `evaluation_plane` (`separate`, `z_mm` in use, `chosen_z_mm`; `evaluation_plane_properties`). Bench:
   `raycrafter.plane_methods` `evaluation_plane` (property: z or None; set None to couple),
   `separate_evaluation_plane`, `move_evaluation_plane_to_nearest_focus`. Bench's follow analyses take
-  `Bench._evaluated` (= `evaluated_state(_state)`); `summary`, teaching overlays, collimation, glass,
+  `Bench._evaluated` (= `evaluated_state(_state)`); `summary`'s spot sizes, Airy radii and chief rays follow
+  it too (`DesignSummary.evaluation_plane_z_mm` says so, None while coupled; `get_summary` likewise), its
+  first-order values and f-number stay on `_state`; teaching overlays, collimation, glass,
   back aperture and footprint diagram stay on `_state`. `plot` follows through `draw_named_plot`.
+- `ct.tools` `put_source_on_focus` (#279; `Bench.put_source_on_focus` in `gap_methods`, returns the SP's z): SP onto
+  the first lens's F (`c.focal_links.put_source_on_focus`). `autofocus`'s refusal may be a
+  `c.focusing.SourceOffFocusError` (still a `ValueError`; over the link it arrives as one).
 - `ct.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`,
   `set_image_radius` (0 = flat; one radius = bowl, or tangential + sagittal; `get_design` has
   `image_tangential_radius_mm` / `image_sagittal_radius_mm`, null when flat), `set_image_semi_aperture`
@@ -62,8 +70,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `edit_design`, `remove_design`, `compare_designs`; link-only `get_named_design_states` (for
   `Bench.write_comparison`).
 - `ct.collimation_tools`: `DesignTools` mixin: `get_collimation`.
-- `ct.glass_tools`: `DesignTools` mixin: `get_transmission`, `get_dispersion`. Bench side:
-  `raycrafter.glass_methods` (`transmission`, `dispersion` and their spectra; local, on a copy).
+- `ct.glass_tools`: `DesignTools` mixin: `get_transmission`, `get_light_delivered` (#301, `c.collection`),
+  `get_dispersion`. Bench side: `raycrafter.glass_methods` (`transmission`, `light_delivered`, `dispersion` and
+  their spectra; local, on a copy).
 - `ct.image_tools`: `DesignTools` mixin: `get_image_simulation` (returns a PNG; `m.server`
   wraps it as an image). Bench side: `raycrafter.image_methods`.
 - `ct.polychromatic_tools`: `DesignTools` mixin: `get_polychromatic_spot`,
@@ -79,6 +88,33 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `raycrafter.tolerance_methods` (`tolerances`, `set_tolerances`, `set_element_tolerances`,
   `tolerance_analysis` -> `ToleranceResult`, `tolerance_advice`, `what_if`,
   `write_tolerance_report`; analyses run locally on `_state()`).
+- Long tolerance runs over MCP (#256): `ct.tolerance_jobs` `ToleranceJobs` (no Qt, no MCP library)
+  and its worker `ct.tolerance_job_worker` (a `WorkerProcess` per job; it writes no report, so it
+  does not use `r.tolerance_process`). `m.server` publishes `start_tolerance_analysis` (the
+  analysis's arguments; copies the design at once, the window's by `get_state`, via
+  `ToleranceTools.changed_design`), `tolerance_status` (state, progress_percent, doing,
+  elapsed_s, estimated_remaining_s, a guess from the pace), `tolerance_result` (the same dict as
+  `run_tolerance_analysis`) and `cancel_tolerance_analysis` (kills the worker); they are the
+  server's own (`TOLERANCE_JOB_TOOL_NAMES`), not in `TOOL_NAMES`, and the jobs live in the MCP
+  server process, not the window. Two at a time, 20 finished ones kept; `close` (on exit,
+  `atexit`) kills every worker. `run_tolerance_analysis` stays synchronous for runs under
+  about 30 s (a client's timeout is often 60 s). Progress is a fraction, not builds done:
+  the core reports a fraction of all work. Not done: MCP progress notifications.
+- The open tolerance report (#295): `ct.tolerance_report_view` (`OpenToleranceReport`, `ReportSnapshot`,
+  `describe_open_report`, `without_builds`, `design_changes`) and `get_open_tolerance_report(include_builds)`
+  (`ToleranceTools`; read-only, instant, not background; `Bench.open_tolerance_report`). The answer is
+  `report_open`, `stale` / `stale_reason` / `changed` and `result`, which is exactly `run_tolerance_analysis`'s dict
+  (settings are `result["tolerance_set"]`; `without_builds` is the one place `per_build` is dropped, also for
+  `tolerance_result`). The tool asks `DesignTools.report_source` (a callable giving a `ReportSnapshot`) what the front end
+  holds, and compares that report's design with `state_to_dict(model.state)` now: stale if a key in `_CHANGE_WORDS`
+  differs (the tolerance set too; not the selected field, rays, labels, colours, element ids: the tolerance set's own entries
+  are compared by element position, so reopening the design is no change). Window: `g.tolerance_actions`
+  keeps the last finished run's numbers (kept while a newer run is under way, and after one is cancelled or fails; a run
+  under way adds `running`), wired in `g.agent_link.AgentLink`. No window: `m.server.build_server` points `report_source` at
+  `ToleranceJobs.report_snapshot` (newest done job, whose design is the one before its per-run settings; its per-build
+  values only if the job was started with `include_builds`). Headless `Bench`: none. Over the link the window is the one
+  that owns the endpoint file (the newest started); each window has its own report. Not done: the browser page itself may
+  have been closed, which RayCrafter cannot know.
 - `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`. Bench side:
   `raycrafter.wavefront_methods`.
 - `ct.sweep_tools`: `DesignTools` mixin: `get_footprint` (the field of view), `get_rms_vs_field`,
@@ -135,6 +171,21 @@ needs something on the bench must be set up in them.
 - `m.server` must print nothing to stdout (it is the MCP channel).
 
 ## Log
+### 261206 Agents can read the open tolerance report (#295)
+D: `get_open_tolerance_report` (MCP, link, `Bench.open_tolerance_report`): the last finished run's numbers in the format of
+`run_tolerance_analysis`, with `stale` and why if the design or its tolerance set changed since; "no report" otherwise. Window:
+the run's result is kept by `ToleranceActions`; no window: the latest background job's. Rob: "The AI tools should be able to read
+an open tolerance report so that they can discuss it and plan things interactively with the user."
+W: the report page is a browser file the window cannot read back, and the result was thrown away after writing it; keeping
+the dict (not recomputing) makes the tool instant and gives one format with `tolerance_result`. With several windows the
+link's (newest) one answers; only the newest run per window is kept.
+N: 261206 review: the window keeps the last finished report while a newer run is under way or after it is cancelled
+(its page stays open too); element ids and field colours are no change. A report reopened from a file cannot be read.
+### 261206 Long tolerance analyses are background jobs in the MCP server (#256)
+D: start/poll/result/cancel tools, jobs in the MCP server process with a worker each, design
+copied at the start. The synchronous tool stays for short runs.
+W: a longer link timeout cannot help, the client gives up first; progress notifications would need
+the client to reset its timer on them (not all do) and block the one tool call anyway.
 ### 261124 MCP server uses the official `mcp` SDK, in its own package (#26)
 D: `m` built on the official `mcp` SDK (`MCPServer`), pinned to a minor version, `mcp` extra.
 `DesignTools` holds tools as plain methods on an OM; `server.py` only publishes them. File load
@@ -175,3 +226,11 @@ D: `Bench.evaluation_plane` (z or None) and three tools; analyses follow it in o
 (OM wrappers for `ct`/MCP and the window, `Bench._evaluated`, `draw_named_plot`). The agent link and the
 worker processes need nothing: `state_to_dict` carries the two OS fields.
 W: Rob's decision 2; a property reads as in the issue (`Bench.evaluation_plane`, get / set / couple).
+
+### 261206 The summary's spot and chief ray follow the evaluation plane (#282)
+D: `Bench.summary` and `get_summary` take RMS, Airy radius and chief ray from `evaluated_state`, as `spots()` does;
+EFL, BFL, magnification (Optiland's, independent of the image plane: tested), f-number and `image_z_mm` stay the
+whole design's. New `DesignSummary.evaluation_plane_z_mm` (and `get_summary["evaluation_plane_z_mm"]`): None while
+coupled, when every value is the old trace's (one trace, as before). `MIN_IMAGE_GAP_MM` is unchanged (Rob).
+W: the chief ray read 0.65 mm behind the EP on the Cousa-like case (water 0.35 mm behind a coverslip), 1.9 um off
+Zemax. Rob approved. Not changed (own issue): the window's status bar and the HTML report's chips stay at the IP.

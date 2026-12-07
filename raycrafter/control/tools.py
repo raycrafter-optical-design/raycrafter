@@ -37,6 +37,7 @@ from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
+from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.project_file import ProjectFileError
 from raycrafter.core.state import (
     AnyElement,
@@ -49,6 +50,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.windows import is_window
 from raycrafter.core.zmx_import import ZmxImportError
+from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.palette import is_hex_colour
@@ -71,6 +73,7 @@ READ_ONLY_TOOL_NAMES = [
     "get_summary",
     "get_collimation",
     "get_transmission",
+    "get_light_delivered",
     "get_dispersion",
     "get_mtf",
     "get_ray_fan",
@@ -95,6 +98,7 @@ READ_ONLY_TOOL_NAMES = [
     "list_designs",
     "compare_designs",
     "get_tolerances",
+    "get_open_tolerance_report",
     "run_tolerance_analysis",
     "evaluate_errors",
     "write_tolerance_report",
@@ -119,6 +123,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_source_medium",
     "lock_source_gap",
     "set_source_z",
+    "put_source_on_focus",
     "flip_lens",
     "delete_element",
     "replace_lens",
@@ -136,6 +141,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_finite_object",
     "add_field",
     "remove_fields",
+    "set_field_wavelengths",
     "select_field",
     "set_rays_per_field",
     "set_colour_rule",
@@ -236,6 +242,10 @@ def _element_properties(element: AnyElement) -> dict:
         "flipped": element.flipped,
         "paraxial_focal_length_mm": element.paraxial_focal_length_mm,
         "is_window": is_window(element),
+        "is_black_box": element.is_black_box,
+        "reversed": element.is_black_box and element.flipped,
+        "facing": black_box_facing(element),
+        "input_stop_diameter_mm": whitebox.input_stop_diameter_mm(element.black_box),
         "window": window_properties(element),
     }
 
@@ -362,6 +372,10 @@ class DesignTools(
         medium the image is in, also given as ``image_medium``; ``source.medium`` fills the gap
         from the source plane (``set_source_medium``).
 
+        A black box (``is_black_box``) whose vendor file has a stop on its input plane gives
+        its diameter as ``input_stop_diameter_mm`` (null for any other element): rays beyond
+        it are stopped, though ``semi_aperture_mm`` is the box's drawn size.
+
         ``evaluation_plane`` is where the image-plane analyses are worked out (see
         ``set_evaluation_plane``): ``separate`` (false: at the image plane), ``z_mm`` (where it
         is in use; null while not separate) and ``chosen_z_mm`` (the z it was given, kept while
@@ -407,6 +421,7 @@ class DesignTools(
             "fields": fields,
             "rays_per_field": state.rays_per_field,
             "colour_rule": str(state.colour_rule),
+            "colour_rule_automatic": state.colour_rule_automatic,
             "source": {
                 "z_mm": json_number(state.source_z),
                 "gap_to_first_lens_mm": None
@@ -473,7 +488,11 @@ class DesignTools(
         return self._lens_summary(self._catalog_entry(part_number, vendor))
 
     def get_summary(self) -> dict:
-        """First-order properties and the spot of every field at the current image plane.
+        """First-order properties and the spot of every field at the evaluation plane.
+
+        The spots and chief rays are those of the evaluation plane while it is separate from the
+        image plane (``evaluation_plane_z_mm`` then gives its z), else of the image plane; the
+        first-order properties are those of the whole design (#282).
 
         ``warnings`` says which fields have rays outside the beam a black box was fitted to:
         those are not traced on, so they are missing from the spots, though the lens itself
@@ -487,10 +506,15 @@ class DesignTools(
         summary, f_number = availability.first_order(
             state, fast_trace.summary, self.model.compute_collimation()
         )
+        evaluated_trace = (
+            fast_trace
+            if self.model.evaluation_z() is None
+            else self.model.trace_at_evaluation_plane()
+        )
         spot_results = []
-        for index, spot in enumerate(fast_trace.spots):
+        for index, spot in enumerate(evaluated_trace.spots):
             airy = analysis.airy_radius(spot)
-            image_x, image_y = fast_trace.chief_ray_image_points[index]
+            image_x, image_y = evaluated_trace.chief_ray_image_points[index]
             spot_results.append(
                 {
                     "field_index": index,
@@ -516,8 +540,9 @@ class DesignTools(
             else json_number(f_number.transmitted_beam_diameter),
             "beam_is_clipped": None if f_number is None else f_number.beam_is_clipped,
             "image_z_mm": json_number(state.image_z),
+            "evaluation_plane_z_mm": self.model.evaluation_z(),
             "spots": spot_results,
-            "warnings": black_box_warnings(state),
+            "warnings": black_box_warnings(self.model.evaluated_state()),
         }
 
     def get_plot(self, kind: str) -> bytes:
@@ -936,6 +961,20 @@ class DesignTools(
         self.model.remove_fields(field_indices)
         return self.get_design()
 
+    def set_field_wavelengths(self, wavelengths_nm: list[float]) -> dict:
+        """Give every angle (or object point) every one of these wavelengths, in nm.
+
+        Fields that differ only in wavelength are one position: each position becomes one field
+        per wavelength given (ordered by position, then by wavelength), so every combination is
+        traced. A field at a kept wavelength keeps its values; a new one is a copy of its
+        position's first field. With several angles and several wavelengths the colour rule
+        becomes "wavelength". Under a scan mirror its angles take the wavelengths. Refused if
+        none is given, one is not positive or repeats, or a black box or medium has no data
+        there; nothing changes then. One undo step.
+        """
+        self.model.set_field_wavelengths(wavelengths_nm)
+        return self.get_design()
+
     def select_field(self, field_index: int) -> dict:
         """Choose the field that autofocus, MTF, ray fan and through-focus analyse."""
         self._check_field_index(field_index)
@@ -945,7 +984,12 @@ class DesignTools(
     def set_colour_rule(self, rule: str) -> dict:
         """Choose how all the fields are coloured.
 
-        "wavelength" (the default): by wavelength. "angle": by beam angle, or by position
+        "auto" (the default of a new design): the rule follows the fields, by angle (by
+        position for object points) while there is one wavelength and several angles, by
+        wavelength otherwise. It colours by wavelength and stops following for good once the
+        design has several wavelengths and several angles, and stops when you choose any other rule
+        or give a field a colour; ``get_design`` says if it is on (``colour_rule_automatic``).
+        "wavelength": by wavelength. "angle": by beam angle, or by position
         for object points; equal ones share a colour. "offset": by beam offset (beams
         only). "custom": each field's own colour (``set_field(colour=...)``); switching to
         it keeps the colours shown, and choosing another rule discards them.
@@ -989,6 +1033,18 @@ class DesignTools(
         Refused while the gap from the source plane is locked.
         """
         self.model.set_source_z(source_z_mm)
+        return self.get_design()
+
+    def put_source_on_focus(self) -> dict:
+        """Put the source plane (the scanner with the scan mirror on, or the object plane) on
+        the front focal point (F) of the first lens or assembly: each beam then leaves it
+        collimated, as the start of a 4f scan relay needs, and autofocus can put the image
+        plane where the beams cross. Only the source plane moves.
+
+        Refused, changing nothing, while the gap from the source plane is locked or if F is in
+        front of the start of the axis.
+        """
+        self.model.put_source_on_focus()
         return self.get_design()
 
     def set_image_z(self, image_z_mm: float) -> dict:

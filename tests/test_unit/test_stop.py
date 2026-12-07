@@ -5,7 +5,6 @@ import json
 import numpy as np
 import pytest
 
-from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import analysis
 from raycrafter.core.model import OpticalModel
@@ -26,12 +25,13 @@ from raycrafter.core.ray_launch import (
 from raycrafter.core.state import AXIS_START_Z, BeamField, ObjectPoint
 from raycrafter.core.stop import filled_stop, stop_index
 from raycrafter.report import build_report_html
+from tests.act508 import act508_bench, act508_model
 
 
 def bench(*elements, fields=None) -> OpticalModel:
     """A bench holding the given elements: ("lens", z, f, diameter), ("iris", z, diameter) or
     (part number, z)."""
-    model = OpticalModel()
+    model = act508_model()
     while model.state.elements:
         model.delete_element(0)
     for kind, z, *values in elements:
@@ -447,7 +447,7 @@ def test_a_design_with_a_filled_stop_exports_to_zmx(tmp_path, finite):
 
 
 def test_a_script_chooses_the_stop_and_reads_what_filling_it_sets():
-    script = Bench()
+    script = act508_bench()
     iris = script.add_aperture(diameter_mm=6.0)
     with pytest.raises(ValueError, match="stop first"):
         script.set_fields_fill_stop(True)
@@ -566,3 +566,69 @@ def test_a_chief_ray_search_that_starts_where_the_slopes_mislead_restarts_from_a
     assert aim.aimable.all()
     assert place_on_stop(aim.chiefs, np.array([0]))[0, 1] == pytest.approx(0.0, abs=1e-5)
     assert aim.chiefs[0, 1] == pytest.approx(-10.04, abs=0.01)
+
+
+def _chief_search_with_a_blocked_sliver(through_range: tuple[float, float] | None) -> _Aim:
+    # US005899585 at 36.4 degrees (486 nm): the beam's own offset (y = 0) is blocked before
+    # the stop. The offsets that reach the stop are a wide range, crossing its centre at
+    # y = -19.2, and a one-mm sliver crossing it at y = -43.5; a surface behind the stop blocks
+    # every ray of the sliver, so only the wide range has a chief ray. ``through_range`` is
+    # the offsets that get through the whole system (None: none do).
+    model = bench(("iris", 100.0, 6.0), ("AC254-100-A", 110.0), ("iris", 190.0, 6.0))
+    model.state.fields = [BeamField(angle_deg=20.0)]
+    fill(model, 2)
+    aim = _Aim(model.state, model.state.fields, build_optic(model.state), filled_stop(model.state))
+
+    def place_on_stop(unknowns: np.ndarray, rows: np.ndarray) -> np.ndarray:
+        y = unknowns[:, 1]
+        wide = 2.0 * (y + 19.2)
+        sliver = 3.0 * (y + 43.5)
+        height = np.where((y > -28.0) & (y < -12.0), wide, np.nan)
+        height = np.where((y > -44.0) & (y < -43.0), sliver, height)
+        return np.column_stack([2.0 * unknowns[:, 0], height])
+
+    def gets_through(unknowns: np.ndarray, rows: np.ndarray) -> np.ndarray:
+        y = unknowns[:, 1]
+        if through_range is None:
+            return np.zeros(y.size, dtype=bool)
+        return (
+            (y > through_range[0])
+            & (y < through_range[1])
+            & np.isfinite(place_on_stop(unknowns, rows)[:, 1])
+        )
+
+    aim._positions = place_on_stop
+    aim._gets_through = gets_through
+    aim.find_chiefs()
+    return aim
+
+
+def test_a_chief_ray_blocked_behind_the_stop_is_searched_for_where_rays_get_through():
+    aim = _chief_search_with_a_blocked_sliver((-28.0, -12.0))
+    assert aim.aimable.all()
+    assert aim.chiefs[0, 1] == pytest.approx(-19.2, abs=0.01)
+
+
+def test_a_chief_ray_blocked_behind_the_stop_everywhere_keeps_the_first_result():
+    # No offset gets through: the field is aimed as before, at the sliver nearest the centre.
+    aim = _chief_search_with_a_blocked_sliver(None)
+    assert aim.aimable.all()
+    assert aim.chiefs[0, 1] == pytest.approx(-43.5, abs=0.01)
+
+
+@pytest.mark.parametrize("angle_deg", [-0.38, 0.38])
+def test_a_chief_ray_solved_in_a_sliver_blocked_behind_the_stop_is_found_again(angle_deg):
+    # The case of #242 in real rays. A fast plano-convex singlet focuses the beam 13 mm in
+    # front of the stop. Its spherical aberration bends rays about 9.6 mm off its axis so
+    # steeply that they cross the stop's centre too, and the iris behind the stop blocks them.
+    # The beam's own offset misses the lens, so the search starts from the scan, whose sample
+    # nearest the stop's centre is among those steep rays: the chief ray was solved there and
+    # the spot was empty. The chief ray that gets through is near the axis.
+    back_z = bench(("LA1951-A", 50.0)).state.elements[0].back_z
+    model = bench(("LA1951-A", 50.0), ("iris", back_z + 13.0, 2.0), ("iris", back_z + 33.0, 10.0))
+    model.state.fields = [BeamField(angle_deg=angle_deg, offset_mm=60.0, diameter_mm=2.0)]
+    fill(model, 1)
+    x, y, launched, _pupil = at_stop(model)
+    assert np.hypot(x[0], y[0]) < 0.01  # the chief ray crosses the stop's centre
+    assert abs(launched["y"][0]) < 2.0  # near the axis, not one of the steep rays
+    assert np.isfinite(analysis.trace_spot(model.state).rms_radius)

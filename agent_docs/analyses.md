@@ -2,12 +2,12 @@
 
 ## Scope
 `c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
+`c.glass_path` `c.transmission` `c.collection` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.tolerancing` `c.tolerance_analyses`
 `c.tolerance_advice`.
-Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
+Tests: unit `test_collection` `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
@@ -87,7 +87,11 @@ choose, as Zemax's plot, else -1 to 1) and
   aperture); texts and view size for window and report: `summary_lines`, `compact_summary_lines`,
   `headline_text`, `legend_label`, `view_half_width_mm`. On SMOD4.5 the back aperture's ray Y
   min -11.5586 and the image's max radius 0.4736 are Zemax's. GUI `g.footprint_diagram_panel`;
-  report `r.footprint_figures`.
+  report `r.footprint_figures`: the summary is fixed at the bottom right and `place_legend`
+  measures the legend, trying each font size (largest first) with 1 to 4 columns and a narrower
+  plot (`LEGEND_LAYOUTS`) until it clears the summary and the right edge (tested with 1-30 fields,
+  one or three wavelengths). Fields are coloured by the design's rule (`c.field_colours`; default
+  by wavelength, so one wavelength draws all in one colour, told apart by `FIELD_MARKERS`).
 - `c.collimation`: `compute_collimation` -> `CollimationResult` for the selected fld: RMS
   divergence after the last lens (as `c.gap_optimisation`'s merit), diffraction angle, output
   and input diameter across the beam, angular magnification; `is_collimated` below 1 mrad (#39).
@@ -113,14 +117,43 @@ choose, as Zemax's plot, else -1 to 1) and
   `formula_range_notes`). Absorption data are used only near their
   range (`transmission.ABSORPTION_MARGIN`); a material with no formula gives no GDD.
   `CentralRayPath.media`: the path in each filled gap (#188), SP gap from the SP crossing;
-  `absorption_data` (water's k from Hale, `m.absorption_source`).
+  `absorption_data` (water's k from Hale, `m.absorption_source`). `CentralRayPath.black_boxes`
+  (#289): each box as `BlackBoxCrossing` (name, `Surrogate`, the ray on its input plane, from
+  `BlackBoxInteraction.input_rays`); a box has no glass, so no pieces or surfaces.
 - `c.transmission`: `compute_transmission` -> `TransmissionResult` (per surface, per glass, per
   lens, `notes`), `compute_transmission_spectrum` (#88). Coating reflectance:
   `l.catalog.CatalogEntry.coating_reflectance`, looked up by vendor and part number. Plots:
   `r.glass_figures`; report cards: `r.glass_report`; window: `g.glass_readout`, `g.glass_dialog`.
   Filled gaps: `TransmissionResult.media` (total includes them); `DispersionResult.media` likewise.
+  A black box passes its measured whole-box value (`l.whitebox.BOX_TRANSMISSION`, `BoxTransmission`:
+  table + source; only the Cousa, 0.86, #289), as `TransmissionResult.black_boxes` (`BlackBoxLoss`,
+  in the total) and `TransmissionSpectrum.black_box` (cut to its range, NaN outside it for given
+  wavelengths, like the GDD); the source is in `notes`. Any box without one -> NaN and
+  `black_box_reason` (the whole design: a total without the box would mislead). `behind_element=`:
+  boxes at or in front of it are not asked for (`c.collection`: a box in the objective need not have one).
+- `c.collection` (#301): `compute_collection` -> `CollectionResult` ("Light delivered"): of the light the
+  objective collects from the object field, the share reaching the detector (else the IP, inside its clear opening).
+  Object = disc of radius of the farthest `ObjectPoint`, sunflower by area (`disc_points`); isotropic emitter, rays even
+  in solid angle on a cap (`cap_directions`) a margin beyond the widest collected ray (`acceptance_cap_deg` probe;
+  widened if the sampling collects at the cap's edge). Objective = elements up to the back aperture
+  (`objective_element_index`), else the first element; collected = still going after its last surface. Rays leaving the
+  objective are kept per objective (`_kept_result`, `KEPT_RESULTS`): a downstream edit traces only the rest
+  (a reversed black box costs ~70 us/ray). Glass and coatings behind the objective multiply in from
+  `compute_transmission` (central ray of the fld nearest the axis, `behind_element`); NaN -> geometric only,
+  `transmission_included`. `REPLICATES` samplings, each turned and shifted at random (randomised QMC: a turn alone
+  left a round system's on-axis field with an uncertainty of 0) -> `standard_error`; rays outside a black box's fit
+  (`BlackBoxInteraction.outside_fit`): behind the objective a loss "<box> (outside the beam it was fitted to)"
+  (`OUTSIDE_FIT`), in it `WavelengthCollection.outside_fit` and a note; per wavelength (`WavelengthCollection`, `losses` by element),
+  headline = mean. `collected_of_all` (of 4 pi) is API-only. Front ends: `r.collection_report`, `g.collection_readout`,
+  `r.comparison_metrics` row, `get_light_delivered`, `Bench.light_delivered`.
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
-  `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87).
+  `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87). A black
+  box adds `Surrogate.group_delay_dispersion_fs2` (`c.black_box`; `DispersionResult.black_boxes`,
+  also among `lenses`): lambda^3/(2 pi c^2) d2P/dlambda^2 of the surrogate's path `E` of the central
+  ray, exact second derivative of the interpolating sum of powers; only inside the file's
+  wavelengths, so the default spectrum is cut to them (`DispersionSpectrum.notes` says the range).
+  Each of the two refuses on its own reason (window: `g.glass_readout`, `g.glass_dialog`; report:
+  `r.glass_report`; `get_dispersion["black_boxes"]`).
 
 - `c.vignetting`: `compute_vignetting` -> `VignettingResult` (#50): the selected fld swept from 0;
   share transmitted (also cut by the image surface's clear opening, `image_surface.
@@ -183,7 +216,7 @@ choose, as Zemax's plot, else -1 to 1) and
     term is not seen by OL's paraxial rays (the evaluation repo's upstream/repro_paraxial_ignores_asphere_r2.py). Stop: filled stop else first lens front (beam offsets, pivots ignored). Given a design
     cut at the EP (#249) the rows and sums are those of the surfaces in front of it, the rays, stop
     and pupil the whole design's (`SeidelResult.evaluation_plane`, `surfaces_in_front`). Refused:
-    any ideal lens (OL gives it no terms), afocal output. Rows: lens surfaces only (mirrors and
+    any ideal lens or black box in front of the EP, or anywhere with no EP (OL gives an ideal lens no terms; a box has no surfaces; one behind the EP is allowed, #276), afocal output. Rows: lens surfaces only (mirrors and
     apertures add nothing, so fold-mirror invariance holds).
   - `c.wavefront_map`: `compute_wavefront_map` (selected fld, 65-grid of `trace_wavefronts`,
     OPD from the chief ray, nothing removed, as Zemax; P-V, RMS, RMS without tilt) and
@@ -204,7 +237,8 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.tolerancing` (#252): one build and its criterion. `field_grid` -> `FieldGrid` (13 points:
   axis, +-x/+-y at half and full field, 4 diagonals at full, from the largest fld; criterion
   wavelengths); `tolerancing_unavailable_reason`; `evaluate_build(OS, grid, errors, gaps)` ->
-  `BuildResult`: the shimmed gaps set first (`_set_gap`: parabolic search of the fields' mean
+  `BuildResult` (judged at the EP when it is separate, #253; `image_z_mm` and `refocus_mm` are of
+  that plane; `_plane_moved` keeps the EP in its gap): the shimmed gaps set first (`_set_gap`: parabolic search of the fields' mean
   wavefront variance at their common focus, within +-`GAP_SEARCH_SPAN_MM` and
   `MIN_COMPENSATOR_GAP_MM` above touching), then the IP refocused on the build's own focus
   (`_best_common_focus`: minimax of the Marechal estimate over the fields, from each wave's
@@ -212,7 +246,9 @@ choose, as Zemax's plot, else -1 to 1) and
   (`STREHL_PUPIL_SAMPLES`, refined at `FINE_PUPIL_SAMPLES` where steep) and the focal surface
   (tilt, P-V, flatness), axis image shift and angle, field scale, and `refocus_mm` (focus
   travel: from where `perturbed` put the IP, which gap/thickness errors and the shim move with the
-  rear). Grid points off the y axis are beams leaning their way, swung by `swung_to_angle` to the
+  rear; the EP goes with the lens behind it). The refocus steps go on until one is under
+  `REFOCUS_TOLERANCE_MM` (cap `REFOCUS_MOST_STEPS`, then `BuildResult.refocus_converged` False, and a
+  note and `MonteCarloResult.unconverged_builds`, #281). Grid points off the y axis are beams leaning their way, swung by `swung_to_angle` to the
   whole angle (pivot and vignetting as in y). Source errors move the grid's light per build
   (`moved_light`).
 - `c.tolerance_analyses` (#252): `run_tolerance_analysis(OS, progress, monte_carlo)` ->
@@ -224,7 +260,9 @@ choose, as Zemax's plot, else -1 to 1) and
   +-tolerance, with a refocus-only twin when gaps are shimmed). `error_terms` (the source's
   first, element index `SOURCE_INDEX` = -1: name it with `ToleranceResult.name_of`, never
   `element_names[i]`);
-  `evaluate_errors` = what-if of one set of errors against the design.
+  `evaluate_errors` = what-if of one set of errors against the design. With a separate EP:
+  `ToleranceResult.evaluation_z_mm` (in `to_dict` only then), `EVALUATION_PLANE_NOTE` in `notes`,
+  and the report, GUI tooltip and summary name the EP as the refocused plane.
 - `c.tolerance_advice` (#252): `advise(ToleranceResult)` -> `ToleranceAdvice`, the verdict:
   quality of a build (Monte Carlo p10/p50, else estimated from the sensitivities), each
   error's `HolderAdvice` status (`MUST` limit < tolerance, `CARE` within `CARE_FACTOR`,
@@ -328,8 +366,9 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   Never move a rim or the aiming to close that gap: the same rays are stopped as in Zemax and the
   fan errors agree (`test_ray_fan_zemax_window`).
 - **Tolerancing (#252)** takes minutes: never on the fast or slow path, only on request, in a
-  worker (`r.tolerance_process`) or a background tool. It is of the whole design at the IP (the
-  EP is ignored). A new kind of build error goes in `c.perturbation.ERROR_KINDS` (applied in
+  worker (`r.tolerance_process`) or a background tool. It judges each build at the IP, or at a
+  separate EP (`evaluated_state` of the build, #253: the EP is the plane refocused, the IP stays
+  put, lenses behind the EP score 0 unless a stop behind it sets the pupil). A new kind of build error goes in `c.perturbation.ERROR_KINDS` (applied in
   `perturbed` or `misalign`), a tolerance for it in `c.tolerance_set.TOLERANCE_NAMES` and
   `ERRORS_OF_TOLERANCE`, its default in `c.tolerances.lens_tolerances`, its words in
   `c.tolerance_analyses.ERROR_WORDS` and the report's `TOLERANCE_WORDS` / `ERROR_OF_COLUMN`.
@@ -340,7 +379,7 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   vignetting, availability, and the report's wavefront map, OPD fan, encircled energy and angle of
   incidence are given `evaluated_state(state)` (the design cut off at the EP, whose `image_z` is
   the EP) by the front end; they need no code of their own for it. Detector, footprint diagram,
-  back aperture, f-number, summary and collimation readout stay on the whole design. Image
+  back aperture, f-number, the summary's first-order values (EFL, BFL, magnification) and collimation readout stay on the whole design; the summary's spot sizes, Airy radii and chief rays follow the EP (#282, `Bench.summary`). Image
   simulation takes `evaluated_state` itself (`prepare_image_simulation`; every front end follows,
   #249), and Seidel is given it by `draw_named_plot` ("seidel" is in `EVALUATION_PLANE_PLOTS`; the
   report's own card stays at the IP): see the log 261205. An analysis must not read the IP of a design except through its `image_z` (a
@@ -356,9 +395,8 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   grid (#271): the grid's RMS was 1.0 to 1.5 % short at 33 across, 0.15 % at 129, 0.02 % at 513 (the rim's staircase and
   trapezoid error, 1/N^2), where 12 x 36 points agree with 48 x 160 to 1e-5 (1e-8 on the default bench) and with Zemax's operand. A new consumer of the
   RMS gets it through `PupilWave.nodes` / `rms_waves` after `with_quadrature` (on a collimated output, after
-  `against_plane_wave`, which carries the quadrature along). It adds 1 to 10 % to the sweep (100mm_TL_asphere, 11 angles: 0.744 -> 0.751 s; `test_the_gui_path_stays_within_its_time_budget` asserts the one extra trace of 432 rays and prints the times); not wired in tolerancing
-  (`c.tolerancing` reports the grid's `rms_waves`, 1 % short at 33 across: a Monte Carlo has many traces) nor in
-  wavefront autofocus (`best_focus_offset_mm` is on the grid; its error is second order).
+  `against_plane_wave`, which carries the quadrature along). It adds 1 to 10 % to the sweep (100mm_TL_asphere, 11 angles: 0.744 -> 0.751 s; `test_the_gui_path_stays_within_its_time_budget` asserts the one extra trace of 432 rays and prints the times). Every wavefront best focus uses the same nodes (#275): `PupilWave.focus_parabola` (variance against the plane's shift, from `nodes`) is the one place; `best_focus_offset_mm`
+  (wavefront autofocus, `c.focusing`, traces with `quadrature=True`) and `c.tolerancing`'s refocus, `rms_waves` and focal surface all call it, so a cut or jumpy pupil keeps the grid there too. Not in the tolerancing's gap search (`SEARCH_PUPIL_SAMPLES`, 1 to 2 % is enough to find a minimum) and the Strehl ratio stays on the grid. Cost: wavefront autofocus 5 to 23 ms -> 8 to 35 ms; a tolerancing build 10 to 15 % more (see the log).
 - `c.wavefront` uses its own rays, so offsets, a filled stop and vignetting count (OL's wavefront
   ignores them, #10). Only the `opd` is OL's, corrected for paraxial lenses
   (`c.ideal_lens_path`). Checked against OL on axis, theory, and SMOD4.5 against Zemax.
@@ -400,8 +438,8 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   itself (the evaluation's own code), as Zemax's Zernike listing does: not the operand.
   Do not fit tilt anywhere else; call `without_tilt` (`psf_centre_mm` alone fits the wavelets' cosines).
 - Weights: the RMS wavefront (mean, tilt fit, spread: `without_tilt`, `rms_waves`, `nodes`, the map's statistics, and
-  `best_focus_offset_mm`, which minimises that RMS, and the tolerancing's refocus parabola
-  `c.tolerancing._focus_parabola`) counts each ray by its AMPLITUDE (`PupilWave.amplitude`, sqrt of
+  `best_focus_offset_mm`, which minimises that RMS, and the tolerancing's refocus parabola:
+  both are `PupilWave.focus_parabola`) counts each ray by its AMPLITUDE (`PupilWave.amplitude`, sqrt of
   brightness), as Zemax's RMS wavefront does (#244). The amplitude-weighted variance is also Marechal's for a PSF that
   sums amplitudes: by brightness, the refocus of an underfilled Gaussian beam on LA1050-A missed the Strehl peak by 55 um
   (0.821 against 0.862). The PSF, Strehl, MTF, encircled energy and the RMS spot count the light itself (brightness or
@@ -530,7 +568,7 @@ turning the side view into the close-up, or a separate window.
 
 ### 261129 Teaching overlays: one list, drawn by app and report (#85)
 D: `c.overlays` computes them; SV (`g.teaching_overlays`, View menu, four groups) and report
-(Tutorial switch, a card with a "?" per item) draw the same list. With no stop chosen the front
+(a Tutorial card in the report until 261206) draw the same list. With no stop chosen the front
 of the first lens stands in, and says so (Rob's choice). Pupils from near-axis rays through the
 stop, not OL's EPL/XPL, which need OL's own aperture set up.
 W: as in the issue. Cost when on: ~2x the fast trace (17 vs 8 ms, 6 lenses, M-series), paid
@@ -1136,3 +1174,41 @@ N: no Zemax number: the fix only names the stop and lets the relative illuminati
 D: `with_quadrature` traces an uncut, smooth field a second time at `c.pupil_quadrature.polar_nodes` (12 rings Gauss-Legendre in r^2, 36 spokes) and `PupilWave.nodes` integrates the RMS over them, in `compute_psf`, `compute_wavefront_vs_field` and the map's RMS without tilt. The grid stays for PSF, Strehl, MTF and cut or non-smooth pupils. Amplitude weighting (#244) unchanged. Chosen by the worker; Rob has not been asked.
 W: the grid RMS was 1.0 to 1.5 % short at 33 across (15 rows partial, evaluation #141 B). 48 x 160 points agree with 12 x 36 to 1e-8 on the default bench, to 1e-5 on aspheres up to 72 waves and US designs; 6 x 16 would do, 12 x 36 is the margin and adds 1 to 10 % to the sweep. Rejected: raising the grid (129 across costs 13 s in the sweep and is still 0.15 % short), edge rays on every field (only fix the rim).
 N: `wavefront.py` is about 1270 lines (soft limit ~1000; 1173 before this); the quadrature itself is a separate module. Not split before v0.0.10: when it next grows, move `compute_psf` and `compute_wavefront_vs_field` (the results, not the trace) to their own module.
+
+### 261206 Seidel allowed with a black box behind the evaluation plane (#276)
+D: `_unavailable_reason` refuses a black box only if it is in the cut at the EP (in front of it), as it does an ideal lens; with no EP every lens is in front, so a box still refuses. The rows kept are those in front, so they equal the design's without the box (`test_seidel`: box behind, rows equal; box in front, refused). Report and Bench use `unavailable_reason`, so they follow with no change of their own.
+W: Rob approved (2026-12-06, release review of v0.0.10): a box behind the plane is not in the light being summed, as an ideal lens is not.
+
+### 261206 Wavefront autofocus and the tolerancing refocus use the RMS's quadrature (#275)
+D: `PupilWave.focus_parabola` (variance a + 2 b t + c t^2 for a plane moved t along the axis, over `nodes`, amplitude-weighted) replaces the tolerancing's own `_focus_parabola` and the ray sum in `best_focus_offset_mm`. `focusing._wavefront_focus_z` traces with `quadrature=True`; `tolerancing.evaluate_build` does too for the refocus, the RMS and the focal surface. Spot-based focus (`FOCUS_ON_SPOT`, the default, through-focus, focal rays, key planes) is unchanged. Rob approved (#275) and confirmed 90daea8 (the tolerancing's refocus counts each ray by its amplitude; this replaces the old rule that the tolerancing and the autofocus stayed on the grid).
+W: the autofocus and the RMS the window shows then count the same points: on LB1630-A with a 40 mm beam at 2 degrees the plane moves by 30 um (230.877 -> 230.847), and the grid's offset at the new plane is 28 um where the quadrature's is under 0.1 um. Over the evaluation's 39 RayCrafter designs with a wavefront focus the move is under 3 um on 32, 4 to 11 um on three, and 30 to 67 um on the biconvex and three flipped aspheres (AL7560 flipped 67 um).
+N: the offset is exact for a plane wave; the exit pupil's reference sphere moves with the plane, so a RMS re-traced at nearby planes has its lowest point 33 um further on that lens (RMS 0.07 % lower, of 9.8 waves). That was true on the grid too and is not changed here.
+
+### 261206 Tolerancing judges and refocuses at the evaluation plane (#253)
+D: where the EP is separate, each build is cut off there (`evaluated_state`, misalignments kept) and scored there; the refocus moves the EP (kept between its neighbours), not the IP; in `perturbed` the EP keeps its distance from the back of the element in front of it, as the IP does from the last (so the error of the gap it is in moves only what is behind it, and gives no focus travel; reviewer's rule, the worker's had it go with that gap). `field_grid` and `_set_gap` use the cut-off design too. Without a separate EP nothing changes (checked bit for bit). Lenses behind the EP have 0 sensitivity (the result's notes say so). Rob asked for this (#253).
+W: the analysis perturbed `evaluation_z` but never judged there, so an intermediate-image design was scored at the wrong plane.
+
+### 261206 The tolerancing EP goes with the lens behind it again (#253)
+D: `perturbed` carries a separate EP with the element behind it (`_evaluation_plane_shift`): the thickness and gap errors in front of it, and the gap it is in, move it; the EP keeps its distance from the next lens, so a gap error between two lenses gives focus travel. With no element behind it (EP beyond the last lens) it keeps its distance from the back of the element in front, as the IP does from the last lens. On a face it keeps to that lens (front face of the lens behind: goes with it; back face of the lens in front: stays on that face), so no gap error of either sign puts it inside a lens; touching lenses: with the one behind. Without a separate EP nothing changes (byte for byte, as before).
+W: Rob decided (2026-12-06): "Moving with the lens behind makes sense". The tolerance-eval-plane worker had it so; round 15's review (6c50b2f) changed it to the lens in front, because a spacer error behind the EP showed as focus travel.
+X: supersedes the reviewer's rule in "261206 Tolerancing judges and refocuses at the evaluation plane (#253)" (EP keeps its distance from the element in front). `test_an_error_of_the_gap_the_plane_is_in_changes_nothing_there` is replaced by `test_an_error_of_the_gap_the_plane_is_in_moves_it_with_the_lens_behind`.
+N: review 16: a plane closer to the lens in front than a negative gap error stops on that lens's back face (inside it, the lens would be cut off as behind the plane).
+
+### 261206 The tolerancing refocus iterates until it converges (#281)
+D: `evaluate_build` repeats the parabola step while it is above `REFOCUS_TOLERANCE_MM` (1 um), up to `REFOCUS_MOST_STEPS` (12), not three. A build near focus makes one move and stops, as before. If it is still moving after the cap, or an EP cannot go where the step asks (it is kept between its neighbours), `BuildResult.refocus_converged` is False; `to_dict` then has `"refocus_converged": false` (the key is absent when it converged), `MonteCarloResult.unconverged_builds` counts them, and the result's notes say how many builds. Rob: do it (#281).
+W: a step is the vertex of a parabola, exact for a small move only: from 26 waves RMS (AC254-100-A, 8 mm beam at 2 deg, 40 mm short) three steps ended 0.34 mm off and worst Strehl 0.475 (151 waves, 80 mm short: 158 mm off). Now 10, 40 and 80 mm short all end within 5 um of the focus. JSON of the default bench and scan lens D (40 builds), with `evaluate_errors`, is identical to dev byte for byte; Monte Carlo of D, 40 builds: 78.8 s before, 76.5 s after (no change: near-focus builds stop after one move).
+N: holder-spec builds are not counted in the note.
+
+### 261206 A black box's GDD from its surrogate's path (#289)
+D: `central_ray_path` no longer refuses a design with a black box; it lists the box (`BlackBoxCrossing`) with the ray that entered it. `compute_dispersion` adds `Surrogate.group_delay_dispersion_fs2` for it (NaN outside the file's wavelengths, beyond the fitted beam, or with under `INTERPOLATION_FEWEST` wavelengths: each says so). `compute_transmission` and its spectrum say "no transmission data" for a design with a box and give no total. Surrogate files and `whitebox.json.gz` are unchanged.
+W: the surrogate's `path` is the phase optical path of the ray between two planes, and GDD = lambda^3/(2 pi c^2) d2P/dlambda^2 holds for any phase path (as for n L in glass): two catalogue lenses' glass sum 4616 fs^2 against 4630 from their Optiland path (`test_black_box_gdd`). On axis at 920 nm: Cousa 4908, LSM04-BB 960, LSM54-850 3049, SL50-2P2 1646 fs^2. Fit noise in the path (0.26 nm) is 3 to 6 fs^2 of GDD. Orchestrator 261206: go ahead after the phase 1 proposal.
+N: the central ray only (as for glass); transmission waits for what Zemax gives through a box (evaluation `probe_blackbox.py --transmission`).
+
+### 261206 A black box's transmission is a measured value kept beside its surrogate (#289)
+D: `l.whitebox.BOX_TRANSMISSION` holds a whole-box transmission table with its source; the Cousa has 0.86 flat over 800-1300 nm (measured at 910 nm, Yu et al. 2024, Nature Methods, doi 10.1038/s41592-023-02098-1: "86% of 910 nm light transmitted through the objective"; 91 % at 532 nm, outside the range). A design with it multiplies 0.86 into the total and spectrum, the box a row of its own like the GDD; boxes without a value keep "not available". Rob, 2026-12-06: "Use 86 percent it's fine."
+W: surrogates carry no loss data and are rebuilt from uncommitted vendor files, so the value sits in a small committed table. Zemax's polarised Transmission analysis of the vendor black box gives only ~47-48 %, about what 18 bare surfaces pass: a Zemax-side limit (the vendor file has no coatings), so it is not used.
+N: flat over the range is an assumption (one wavelength measured); the table form takes a measured curve later.
+
+### 261207 Light delivered: of the light the objective collects, the share on the detector (#301)
+D: `c.collection` gives, averaged over an evenly sampled object disc (radius of the farthest field point), of the light from isotropic points that the objective (up to the back aperture, else the first element) lets through, the share reaching the detector (else the IP), times the glass and coating losses behind the objective where known. Shown in the report (tile + card), the comparison row, the status bar, `Bench.light_delivered`, `get_light_delivered`; the old "Transmission" is renamed "Glass and coatings" (central ray). Rob, 2026-12-07: "I am only interested in counting rays that were within the collection angle of the objective ... The question is whether the optics downstream of the objective are able to funnel the collected light onto the detector."
+W: the old number was one beamlet's coating loss, and the drawn fields may sample the object unevenly; the share of all 4 pi light was the first idea and is kept only in the API (`collected_of_all`), as a bigger NA is known to give more light. The back aperture marks the objective because a first element alone (an ideal lens before its iris) would count the objective's own aperture as a downstream loss.

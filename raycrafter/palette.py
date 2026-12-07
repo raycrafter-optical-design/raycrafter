@@ -140,6 +140,16 @@ def hue_colour(hue: float) -> str:
         brightness -= 0.01
 
 
+# One colour for each design on a page that compares designs (up to six, then they repeat): slate
+# blue, burnt orange, green, purple, wine and teal, which the report's curves and the app share.
+DESIGN_COLOURS = ["#3f6f96", "#c4611f", "#4f7d35", "#7a5a8c", "#a83a5e", "#237a76"]
+
+
+def design_colour(design_number: int) -> str:
+    """The colour of the design with this (zero-based) number in a comparison."""
+    return DESIGN_COLOURS[design_number % len(DESIGN_COLOURS)]
+
+
 def field_colour(field_number: int) -> str:
     """The colour of the field with this (zero-based) number when fields are told apart."""
     return FIELD_COLOURS[field_number % len(FIELD_COLOURS)]

@@ -75,6 +75,7 @@ class AgentLink(QObject):
         self.window = window
         self.sender_name = sender
         self.tools = DesignTools(window.model)
+        self.tools.report_source = lambda: window.tolerancing.report_snapshot()  # #295
         self.tool_process = ToolProcess()  # starts its process when first used
         self.long_tool_process = ToolProcess()  # for OWN_WORKER_TOOL_NAMES alone
         self.server = LinkServer(self._handle_on_server_thread, endpoint_path)
