@@ -693,5 +693,8 @@ def _notes(result: CollectionResult) -> list[str]:
             f"fitted to ({100.0 * outside:.1f}% as much as is collected): it is counted as not "
             "collected, as the fit cannot say what the lens does with it"
         )
-    notes.append("No scattering, and no light reflected back into the path")
+    notes.append(
+        "No scattering (for light from a tissue phantom see ``scattered_collection``), and no "
+        "light reflected back into the path"
+    )
     return notes

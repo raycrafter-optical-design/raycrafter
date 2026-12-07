@@ -6,11 +6,11 @@
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.tolerancing` `c.tolerance_analyses`
-`c.tolerance_advice` `c.tissue_scattering`.
+`c.tolerance_advice` `c.tissue_scattering` `c.scattered_collection`.
 Tests: unit `test_collection` `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
-`test_availability` `test_tissue_scattering` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
+`test_availability` `test_tissue_scattering` `test_scattered_collection` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
 `test_wavefront_map` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_tolerancing` (+ `tests/scan_lenses.py`, #252's scan lenses D and original) `test_tolerance_analyses`, integration `test_tolerance_run` (Monte Carlo, report); gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -147,7 +147,7 @@ choose, as Zemax's plot, else -1 to 1) and
   headline = mean. `collected_of_all` (of 4 pi) is API-only. Front ends: `r.collection_report`, `g.collection_readout`,
   `r.comparison_metrics` row, `get_light_delivered`, `Bench.light_delivered`.
 - `c.tissue_scattering` (tissue-phantom plan WP1, issues #10 #11 of 2p_tissue_phantom; Qt-free, numpy + scipy Sobol,
-  nothing calls it yet): Monte Carlo of photons in a scattering box (Stage A, before the collection optics).
+  used by `c.scattered_collection`): Monte Carlo of photons in a scattering box (Stage A, before the collection optics).
   `escaping_photons(TissuePhantom, Emitter, photons, *, medium_above_index, seed, sampler, max_events)` ->
   `EscapedPhotons`: the photons that left by the top (`x_mm` `y_mm` from the box centre, `L` `M` `N` in the tissue,
   N > 0 up, `scatter_count`) and the fates (`fates`: `escaped_top` `lost_side` `lost_bottom` `absorbed` `event_cap`,
@@ -163,6 +163,18 @@ choose, as Zemax's plot, else -1 to 1) and
   incidence), transport `default_rng`, both spawned from `seed`. Timing (5e5 photons, l_s 48.95 um, 10 mm box,
   Mac): about 3, 8 and 11 s at depths 0, 600 and 1200 um. Checked against van de Hulst (1980) Table 35 slab
   values R 0.09739, T 0.66096 (`test_mcml_slab_benchmark`).
+- `c.scattered_collection` (WP3, 2p_tissue_phantom #17 #18; no tool or state yet, WP2 undecided): Stage B.
+  `compute_scattered_collection(state, phantom, emitter, depths_um, photons, replicates, seed)` -> `ScatteredCollection`
+  (phantom and emitter passed in, not read from OS). `tissue_top`: first element with a surface a window -> top = its
+  front, medium above = its glass; else top = SP, medium above = SP gap. Photons refracted (Snell) into the SP gap's
+  medium, stepped back to the SP (as `_rays_through_reference`); total reflection before the objective ->
+  `escape["trapped_above_tissue"]`. `phantom_objective_rays` (Stage A per replicate via `_stage_a`, kept by phantom,
+  emitter, photons, seed, medium above; then `collection._through_objective`, plus a pass to the OFA =
+  front surface of `objective_front_element`, the first non-window element) kept by `collection._kept_result` with
+  phantom/emitter in the key. Downstream `collection._behind_objective` unchanged on a copy with elements renamed by
+  index (`_numbered`: same-named elements told apart); `lost_at` -> cumulative `PlaceArrival`s (OFA, OBA, each element
+  behind, `IMAGE_PLANE`, `DETECTOR`), of emitted and of OBA, SE from replicates. Geometric only (no glass/coating/Fresnel
+  in Stage B). Traced at `phantom.wavelength_nm`.
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87). A black
   box adds `Surrogate.group_delay_dispersion_fs2` (`c.black_box`; `DispersionResult.black_boxes`,
