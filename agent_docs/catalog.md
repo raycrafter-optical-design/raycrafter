@@ -26,7 +26,7 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   Cousa" (405-780 and 800-1300 nm, #299; EFL 20.01 mm at 920 nm). Rob agreed to ship the surrogates
   (fitted from vendors' black-box files; the evaluation repo keeps them out of git).
   `zmx_text` is empty: `c.placement.black_box_surfaces` makes the two flat surfaces from
-  `body`. `surrogate(part_number)` (cached); `coating_range_nm` = the fitted wavelengths.
+  `body`. `surrogate(part_number)` (cached); `coating_range_nm` = the fitted wavelengths, `CatalogEntry.gaps_nm` the gaps between a surrogate's bands (the browser's wavelength filter leaves the box out for a beam there).
   Built by `package(folder)` from the evaluation's `blackbox_files/surrogates_range/*.json`,
   each named in `KNOWN_BLACK_BOXES` (maker, category, family).
 - `l.selection`: filtering and grouping for the lens browser: `LensFilter`, `matches_search`,

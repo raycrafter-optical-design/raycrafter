@@ -214,10 +214,19 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
         coating=COATING_NOT_STATED,
         vendor=VENDOR_NAME,
         coating_range_nm=(low_nm, high_nm),  # it is listed only for beams the fit covers
+        gaps_nm=_gaps_nm(lens_record),
         description=lens_record["description"],
         per_surface_apertures=PER_SURFACE_APERTURES,
         short_name=part_number,
     )
+
+
+def _gaps_nm(lens_record: dict) -> tuple[tuple[float, float], ...]:
+    """The gaps (nm) between the wavelength bands a surrogate was fitted in, which it refuses
+    (``core.black_box.Band``; format version 2, #299); none for a file of one band."""
+    bands = lens_record["surrogate"].get("interpolation", {}).get("bands") or []
+    edges = sorted((1000.0 * band["um"][0], 1000.0 * band["um"][1]) for band in bands)
+    return tuple((lower[1], upper[0]) for lower, upper in zip(edges, edges[1:]))
 
 
 def load_lenses() -> dict[str, CatalogEntry]:

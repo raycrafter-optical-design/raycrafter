@@ -208,3 +208,17 @@ def test_cousa_forward_focuses_beams_of_450_510_555_and_650_nm_with_a_smooth_foc
     assert np.all(np.diff(focus_mm) < 0)
     assert np.diff(focus_mm)[0] == pytest.approx(-0.4546, abs=0.05)  # from 450 to 510 nm
     assert all(0.1 < each < 10.0 for each in spot_um)
+
+
+def test_the_lens_browser_does_not_offer_the_cousa_for_a_beam_in_its_gap():
+    """Review of 0.0.11: the catalogue's filter by the beams' wavelengths offered the Cousa for
+    a 790 nm beam (its range 405 to 1300 nm), which the bench then refused. It knows the gap."""
+    from raycrafter.lenscatalog import vendors
+    from raycrafter.lenscatalog.selection import LensFilter
+
+    entry = vendors.load_catalog()["Pacific Optica Cousa"]
+    assert entry.gaps_nm == ((780.0, 800.0),)
+    assert entry.suits_wavelengths([555.0, 920.0]) and entry.suits_wavelengths([780.0, 800.0])
+    assert not entry.suits_wavelengths([920.0, 790.0])
+    assert not LensFilter(wavelengths_nm=(790.0,)).matches(entry)
+    assert vendors.load_catalog()["Thorlabs LSM54-850"].gaps_nm == ()
