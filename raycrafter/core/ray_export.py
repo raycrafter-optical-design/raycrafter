@@ -1,8 +1,10 @@
 """Write and read the Stage A rays (tissue top) as npz, csv or an OpticStudio NSC Source File.
 
 Qt-free. The rays are the photons that escaped through the top of the tissue
-(``EscapedPhotons``): ``x``, ``y`` in mm from the box centre, ``z = 0`` (the top surface),
-direction cosines ``L, M, N`` normalised, ``N > 0`` up. **The directions are in the tissue**
+(``EscapedPhotons``): ``x``, ``y`` in mm from the box centre, ``z = 0`` (the top surface; for
+a photon reflected back and forth in the flat layers above before it left, the point shifted by
+its extra runs there, so a straight path through the layers leaves where it did), direction
+cosines ``L, M, N`` normalised, ``N > 0`` up. **The directions are in the tissue**
 (``n`` = the phantom's refractive index): nothing is refracted on the way out. A Zemax Source
 File placed in a medium of that index (the tissue volume) uses them as they are; a source in air
 would need the rays refracted first (Snell), which this module does not do.
@@ -30,9 +32,10 @@ Using a ``zemax_dat`` file as an NSC Source File object (Z2 of the plan):
   stepped back by ``step_back_mm`` (default 1e-6 mm) along their own direction, into the tissue,
   so they start inside the volume and cross the top surface in Zemax. The step is recorded in
   ``metadata`` (``step_back_mm``).
-- **Fresnel.** Stage A has already applied Fresnel and total internal reflection at the top
-  (photons that reflected were never escaped). NSC runs that use these rays must have ray splitting
-  OFF and Use Polarization OFF, or the top surface is applied twice. With the phantom's
+- **Fresnel.** Stage A has already applied Fresnel and total internal reflection at the top and
+  at the faces of the flat layers above it (``layers_above``: photons sent back were never
+  escaped). NSC runs that use these rays must have ray splitting OFF and Use Polarization OFF, or
+  those faces are applied twice. With the phantom's
   ``fresnel=True`` the rays are a Fresnel-weighted sample, so with splitting off each carries full weight.
 
 OpticStudio Source File layout, from the OpticStudio Help, "Source File"
