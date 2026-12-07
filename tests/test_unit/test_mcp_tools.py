@@ -27,6 +27,27 @@ def test_lenses_report_their_part_metadata(tools):
     assert lens["vendor"] == "Thorlabs" and lens["mount_type"] is None
     assert lens["surface_range"] == [1, 3]
     assert tools.get_lens("TRH254-040-A")["mount_type"] == "Unmounted"
+    assert "numerical_aperture" not in tools.get_lens("TRH254-040-A")
+
+
+def test_a_patent_objective_reports_what_its_patent_states(tools):
+    lens = tools.get_lens("OLYMPUS-XLUMPLFLN20XW-US6501603-EMB4")
+
+    assert (lens["numerical_aperture"], lens["working_distance_mm"]) == (0.94, 2.05)
+    assert lens["immersion"] == "water (n_d 1.333, V_d 55.79)"
+    assert lens["apertures_derived"] and "Source/licence: US 6,501,603 B2" in lens["notes"]
+
+
+def test_a_search_gives_only_the_first_sentence_of_a_design_s_notes(tools):
+    found = next(
+        lens
+        for lens in tools.search_lenses("XLUMPLFLN20XW")["lenses"]
+        if lens["part_number"] == "OLYMPUS-XLUMPLFLN20XW-US6501603-EMB4"
+    )
+
+    assert found["immersion"] == "water (n_d 1.333, V_d 55.79)"
+    assert found["notes"].endswith("(get_lens has the rest)")
+    assert len(found["notes"]) < len(tools.get_lens(found["part_number"])["notes"])
 
 
 def test_every_result_is_valid_json(tools):

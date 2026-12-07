@@ -46,6 +46,7 @@ import numpy as np
 from raycrafter.core import assemblies, gaps
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
 from raycrafter.core.fields import source_plane_is_placeless
+from raycrafter.core.immersion import fill_object_medium
 from raycrafter.core.prescription import prescription_from_zmx_text
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -383,7 +384,8 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
     The element's own z is replaced: it goes LENS_GAP_MM behind the last element, or further
     if their concave surfaces need it. The image plane is pushed back if the new element would
     otherwise end up beyond it. An aperture put into a locked image gap goes in front of the
-    image plane, which stays where it is.
+    image plane, which stays where it is. As in ``insert_elements``, a design may become the
+    stop, and an immersion design put first fills an empty source gap with its medium.
 
     Raises
     ------
@@ -425,6 +427,7 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
             state.source_z = min(state.source_z, elements[0].z)
     state.image_z = max(state.image_z, new_element.back_z + IMAGE_CLEARANCE_MM)
     take_up_own_stop(state, [new_element])
+    fill_object_medium(state, [new_element])  # an immersion objective put first (#318)
 
 
 def free_front_z(
@@ -550,7 +553,9 @@ def insert_elements(
     position (see ``free_front_z``). Two or more become an assembly called
     ``assembly_name``. If they land behind the image plane, the image plane is pushed back to
     IMAGE_CLEARANCE_MM behind them, but not beyond ``max_image_z`` (unless even that is too
-    close, in which case it goes just behind them).
+    close, in which case it goes just behind them). A design with a stop of its own may become
+    the stop (``stop.take_up_own_stop``), and an immersion design put first, facing the source,
+    fills an empty source gap with its medium (``immersion.fill_object_medium``).
 
     Returns
     -------
@@ -620,6 +625,7 @@ def insert_elements(
         pushed_image_z = min(new_elements[-1].back_z + IMAGE_CLEARANCE_MM, max_image_z)
         state.image_z = max(pushed_image_z, minimum_image_z)
     take_up_own_stop(state, new_elements)
+    fill_object_medium(state, new_elements)  # an immersion objective put first (#318)
     return new_indices
 
 
