@@ -4,7 +4,7 @@ Each release also has a release message on
 [GitHub](https://github.com/raycrafter-optical-design/raycrafter/releases).
 
 
-## [0.0.11](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.11) (2026-12-06)
+## [0.0.11](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.11) (2026-12-07)
 
 - The packaged default design (an ACT508-200-A, three Gaussian beams) is what a fresh launch, `Bench()`, `OpticalModel()` and the MCP server start with; `OpticalModel(add_default_lens=...)` is now `empty`.
 - A redesigned web report: key numbers and indicators with stated thresholds, interactive charts, linked fields, a comparison table, the tolerance report on the same layout; cards that do not apply are left out ([#285](https://github.com/raycrafter-optical-design/raycrafter/issues/285), [#290](https://github.com/raycrafter-optical-design/raycrafter/issues/290)). The Seidel card shows the sums, with a "Full report" button; the Focus indicator allows a quarter wave of defocus (half the depth of focus), in line with the Strehl indicator.
