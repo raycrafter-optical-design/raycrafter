@@ -31,20 +31,17 @@ back through the inverse of the map (``black_box_inverse``), a lossless lens bei
 from __future__ import annotations
 
 import json
-import math
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import lru_cache
 from itertools import product
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-from numpy.polynomial import legendre
 from optiland.interactions.base import BaseInteractionModel
 from optiland.rays import RealRays
 from optiland.surfaces import Surface
-
-from raycrafter.core.black_box_inverse import solve_input_ray
 
 FORMAT_NAME = "blackbox-ray-transfer"
 FORMAT_VERSION = 1
@@ -58,6 +55,7 @@ INTERPOLATION_POWERS = (-8, -6, -4, -2, 0, 2, 4, 6)
 INTERPOLATION_FEWEST = (
     12  # wavelengths a file (or a band of it) needs before anything is interpolated
 )
+POLYNOMIAL_CHUNK = 256  # rays evaluated together (``polynomial_values``)
 DOMAIN_SLACK = 1e-9  # relative: a ray on the edge of the sampled domain is inside it
 SPEED_OF_LIGHT_UM_PER_FS = 0.299792458
 
@@ -70,13 +68,84 @@ def exponents(order: int) -> list[tuple[int, ...]]:
     return [e for e in product(range(order + 1), repeat=3) if sum(e) <= order]
 
 
+@lru_cache(maxsize=None)
+def _exponent_columns(order: int) -> np.ndarray:
+    """``exponents(order)`` as a (3, terms) array: the degree in ``u``, ``v``, ``w`` of each."""
+    return np.array(exponents(order), dtype=int).reshape(-1, 3).T
+
+
 def basis(points: np.ndarray, order: int) -> np.ndarray:
     """Products of Legendre polynomials at ``points`` (n, 3), in the order of ``exponents``."""
-    each = [legendre.legvander(points[:, i], order) for i in range(3)]
-    columns = [
-        math.prod(each[i][:, degree] for i, degree in enumerate(e)) for e in exponents(order)
-    ]
-    return np.column_stack(columns)
+    degree_u, degree_v, degree_w = _exponent_columns(order)
+    values = _legendre_values(points, order)
+    return values[:, 0, degree_u] * values[:, 1, degree_v] * values[:, 2, degree_w]
+
+
+def polynomial_values(points: np.ndarray, order: int, coefficients: np.ndarray) -> np.ndarray:
+    """``basis(points, order) @ coefficients``, without making the whole basis at once.
+
+    The same sums, worked out ``POLYNOMIAL_CHUNK`` rays at a time with the basis laid out one
+    row per term, so that the products stay in the processor's cache: two to three times quicker
+    for a few thousand rays, which a box turned round evaluates several times a trace (#302).
+    ``coefficients`` is (terms,) or (terms, m); the result is (n,) or (n, m).
+    """
+    degree_u, degree_v, degree_w = _exponent_columns(order)
+    # (degree, variable, ray): each term's row is gathered whole
+    values = _legendre_values(points, order).transpose(2, 1, 0).copy()
+    table = np.asarray(coefficients, dtype=float)
+    weights = table.reshape(len(table), -1).T  # (m, terms)
+    sums = np.empty((len(weights), len(points)))
+    for first in range(0, len(points), POLYNOMIAL_CHUNK):
+        rays = slice(first, first + POLYNOMIAL_CHUNK)
+        terms = values[degree_u, 0, rays] * values[degree_v, 1, rays] * values[degree_w, 2, rays]
+        sums[:, rays] = weights @ terms
+    return sums[0] if table.ndim == 1 else sums.T
+
+
+def basis_with_slopes(points: np.ndarray, order: int) -> tuple[np.ndarray, ...]:
+    """``basis`` at ``points`` (n, 3), and its derivatives along each of the three variables:
+    four (n, terms) arrays, so that one pass gives a polynomial's value and gradient."""
+    degree_u, degree_v, degree_w = _exponent_columns(order)
+    values = _legendre_values(points, order)
+    slopes = _legendre_slopes(values)
+    value_u, value_v, value_w = (
+        values[:, 0, degree_u],
+        values[:, 1, degree_v],
+        values[:, 2, degree_w],
+    )
+    return (
+        value_u * value_v * value_w,
+        slopes[:, 0, degree_u] * value_v * value_w,
+        value_u * slopes[:, 1, degree_v] * value_w,
+        value_u * value_v * slopes[:, 2, degree_w],
+    )
+
+
+def _legendre_values(points: np.ndarray, order: int) -> np.ndarray:
+    """The Legendre polynomials of degree 0 to ``order`` at each of ``points`` (n, 3): (n, 3,
+    order + 1). The recurrence of ``numpy.polynomial.legendre.legvander``, for all three
+    variables at once (a box turned round evaluates small batches often, #302)."""
+    values = np.empty((*points.shape, order + 1))
+    values[..., 0] = 1.0
+    if order > 0:
+        values[..., 1] = points
+    for degree in range(2, order + 1):
+        values[..., degree] = (
+            values[..., degree - 1] * points * (2 * degree - 1)
+            - values[..., degree - 2] * (degree - 1)
+        ) / degree
+    return values
+
+
+def _legendre_slopes(values: np.ndarray) -> np.ndarray:
+    """The derivatives of the Legendre polynomials whose values are ``values`` (..., degree + 1,
+    from ``_legendre_values``), by ``P'(k+1) = P'(k-1) + (2k + 1) P(k)``."""
+    slopes = np.zeros_like(values)
+    if values.shape[-1] > 1:
+        slopes[..., 1] = 1.0
+    for k in range(1, values.shape[-1] - 1):
+        slopes[..., k + 1] = slopes[..., k - 1] + (2 * k + 1) * values[..., k]
+    return slopes
 
 
 @dataclass(frozen=True)
@@ -116,25 +185,68 @@ class RayTransfer:
     domain: Domain
     order: int
     coefficients: dict[str, np.ndarray]
+    # What is worked out once from the coefficients and kept: the polynomials side by side
+    # (``polynomials``), and for a box turned round the approximate inverse
+    # (``black_box_inverse.approximate_inverse``).
+    cache: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
+
+    @property
+    def polynomials(self) -> np.ndarray:
+        """The coefficients as one (terms, 5) array, so that one product evaluates them all:
+        the columns are A, B (position), C, D (direction) and E (path)."""
+        if "polynomials" not in self.cache:
+            position, direction = self.coefficients["position"], self.coefficients["direction"]
+            self.cache["polynomials"] = np.column_stack(
+                [*np.split(position, 2), *np.split(direction, 2), self.coefficients["path"]]
+            )
+        return self.cache["polynomials"]
 
     def __call__(self, rays: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """The rays (n, 4) on the output plane, and the optical path to it (n,) in mm."""
         r, d, points = self.domain.scaled(rays)
-        terms = basis(points, self.order)
-        parts = []
-        for name in ("position", "direction"):
-            of_r, of_d = np.split(self.coefficients[name], 2)
-            parts.append((terms @ of_r)[:, None] * r + (terms @ of_d)[:, None] * d)
-        return np.hstack(parts), terms @ self.coefficients["path"]
+        a, b, c, d_of, path = polynomial_values(points, self.order, self.polynomials).T
+        position = a[:, None] * r + b[:, None] * d
+        direction = c[:, None] * r + d_of[:, None] * d
+        return np.hstack([position, direction]), path
+
+    def with_jacobian(self, rays: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """The rays (n, 4) on the output plane, as ``__call__`` gives them, and the (n, 4, 4)
+        Jacobian of that map: ``jacobian[k, i, j]`` is d(out_i) / d(ray_j) for ray k, in mm and
+        direction cosines. Exact, from the derivatives of the Legendre polynomials.
+
+        With ``s = (2 r.r - 1, 2 d.d - 1, r.d)`` (r, d scaled to the domain), the position
+        ``A(s) r + B(s) d`` has ``d/dr = A I + r (dA/dr)^T + d (dB/dr)^T``, where
+        ``dA/dr = 4 A_u r + A_w d`` and ``dA/dd = 4 A_v d + A_w r``; the same for d/dd and for
+        the direction (C, D).
+        """
+        r, d, points = self.domain.scaled(rays)
+        value, slope_u, slope_v, slope_w = (
+            terms @ self.polynomials[:, :4] for terms in basis_with_slopes(points, self.order)
+        )
+        # Gradients (n, polynomial, 2) of A, B, C, D with respect to r and to d
+        along_r = 4.0 * slope_u[:, :, None] * r[:, None, :] + slope_w[:, :, None] * d[:, None, :]
+        along_d = 4.0 * slope_v[:, :, None] * d[:, None, :] + slope_w[:, :, None] * r[:, None, :]
+        identity = np.eye(2)
+        out = np.empty((len(rays), 4))
+        jacobian = np.empty((len(rays), 4, 4))
+        for rows, (of_r, of_d) in ((slice(0, 2), (0, 1)), (slice(2, 4), (2, 3))):
+            out[:, rows] = value[:, of_r, None] * r + value[:, of_d, None] * d
+            for columns, along, own, scale in (
+                (slice(0, 2), along_r, of_r, self.domain.radius_mm),
+                (slice(2, 4), along_d, of_d, self.domain.sine),
+            ):
+                block = value[:, own, None, None] * identity
+                block = block + r[:, :, None] * along[:, of_r, None, :]
+                block = block + d[:, :, None] * along[:, of_d, None, :]
+                jacobian[:, rows, columns] = block / scale
+        return out, jacobian
 
     def paraxial_matrix(self) -> np.ndarray:
         """``[[A, B], [C, D]]`` on the axis: ``(r_out, d_out) = matrix (r, d)``, lengths in mm."""
         on_axis = basis(np.array([[-1.0, -1.0, 0.0]]), self.order)[0]  # u = v = w = 0
-        rows = []
-        for name in ("position", "direction"):
-            of_r, of_d = np.split(self.coefficients[name], 2)
-            rows.append([on_axis @ of_r / self.domain.radius_mm, on_axis @ of_d / self.domain.sine])
-        return np.array(rows)
+        a, b, c, d = on_axis @ self.polynomials[:, :4]
+        radius_mm, sine = self.domain.radius_mm, self.domain.sine
+        return np.array([[a / radius_mm, b / sine], [c / radius_mm, d / sine]])
 
 
 @dataclass(frozen=True)
@@ -152,7 +264,7 @@ class Clipping:
         """Which of ``rays`` (n, 4) the lens blocks."""
         points = self.domain.scaled(rays)[2]
         where_seen = (points >= self.floor).all(1)
-        return where_seen & (basis(points, self.order) @ self.coefficients > 0)
+        return where_seen & (polynomial_values(points, self.order, self.coefficients) > 0)
 
 
 # ------------------------------------------------------------------ the file
@@ -696,11 +808,14 @@ class BlackBoxInteraction(BaseInteractionModel):
         found = np.zeros(count, bool)
         blocked = np.zeros(count, bool)
         usable = np.isfinite(arriving).all(1)
+        # Imported here: ``black_box_inverse`` evaluates this module's polynomials
+        from raycrafter.core.black_box_inverse import solve_input_ray
+
         for um in np.unique(wavelengths[usable]):
             chosen = usable & (wavelengths == um)
             entry = self.surrogate.at(float(um))
             forward[chosen], path[chosen], found[chosen] = solve_input_ray(
-                entry.transfer, reverse_of[chosen]
+                entry.transfer, reverse_of[chosen], entry.clipping
             )
             blocked[chosen] = found[chosen] & entry.clipping.blocked(forward[chosen])
         stop = self.surrogate.input_stop_radius_mm

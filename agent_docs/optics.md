@@ -6,7 +6,7 @@
 `c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`.
 Tests: unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
 workaround against an ideal lens, forwards and backwards), `test_black_box_part` (a packaged
-box on the bench: build, wavelength checks, warnings, refusals, project file), `test_black_box_stop` (the Cousa's 10 mm input stop, #294), `test_black_box_reversed` (a box turned round: the inverse, the round trip, collection from point sources, #299), `test_black_box_bands` (a surrogate in separate wavelength bands, the packaged Cousa's visible and infrared, #299), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
+box on the bench: build, wavelength checks, warnings, refusals, project file), `test_black_box_stop` (the Cousa's 10 mm input stop, #294), `test_black_box_reversed` (a box turned round: the inverse, the round trip, collection from point sources, #299), `test_black_box_reversed_speed` (its work counted: polynomial evaluations, no Jacobian, Rob's collimate without warnings, #302), `test_black_box_bands` (a surrogate in separate wavelength bands, the packaged Cousa's visible and infrared, #299), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
 `test_stop` `test_rim_inset` `test_fields` `test_vignetting_factors` `test_field_colours` `test_finite_object` `test_paraxial_lens`
 `test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
 (materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`
@@ -173,9 +173,9 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   plane (light arrives there; the body, `black_box_surfaces`, is the same two flats, drawn
   mirrored: `plot_geometry.lens_outline` puts the input stop 1 mm in front of the far end).
   `_reversed` solves, per wavelength, for the input-plane ray whose forward image is the reverse of
-  the arriving one (`c.black_box_inverse.solve_input_ray`: Newton from the paraxial inverse, central-
-  difference Jacobian, step halving, iterates held within 1.05 of the domain; residual 1e-10 mm /
-  1e-12), emits it reversed with the forward optical path, and stops (`i` 0, carried straight on,
+  the arriving one (`c.black_box_inverse.solve_input_ray`, #302: from an approximate inverse fitted
+  per wavelength to the rays let through, its own correction, Newton with the exact Jacobian as a
+  fallback; residual 1e-10 mm / 1e-12), emits it reversed with the forward optical path, and stops (`i` 0, carried straight on,
   never NaN) a ray with no solution, one the clipping blocks, or one beyond the input stop on the
   input plane. `input_rays` holds the solved forward rays (GDD). `paraxial_matrix` is `[[d, b],
   [c, a]]` between the planes. A stopped ray is vignetting, not a `black_box_warnings` 'lost' ray.
@@ -187,8 +187,15 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   light") and `black_box_side_text` ("reversed: ..." when turned round, else the facing). Used by the hover tag, status line
   after a flip, flip menu tooltip, bench viewer, report names and table, `ElementInfo.reversed` /
   `.facing`, MCP `get_design` elements (`reversed`, `facing`).
-- `c.black_box_inverse`: `solve_input_ray(transfer, targets)` (the inverse of a `RayTransfer` at one
-  wavelength, vectorised), `paraxial_inverse`. 13.6k rays in 0.45 s.
+- `c.black_box_inverse` (#302): `solve_input_ray(transfer, targets, clipping)` (the inverse of a
+  `RayTransfer` at one wavelength, vectorised); `approximate_inverse` (`InverseFit`: polynomials of
+  the forward form, order 7, least squares to the images of a grid of the rays the box lets through;
+  ~25 ms, kept in `RayTransfer.cache`). Start from G(target); give up at once a start beyond
+  `START_REACH` (1.02 of the domain), blocked, or with an image `START_RESIDUAL` off; correct by
+  q + G(target) - G(F(q)) (1-2 steps), Newton (`RayTransfer.with_jacobian`, exact) where that does
+  not halve the residual. About 2 evaluations of `F` per ray let through (was ~30); ~3x the forward
+  map's time (4x for tiny batches). `c.black_box` evaluates through `polynomial_values` (256 rays at
+  a time, terms as rows: 2-3x quicker than `basis @ coefficients`, forwards too).
 - `c.black_box_notes`: `black_box_warnings(state)`: per field, the share of rays outside the
   fitted beam (NaN, so not `transmitted`), lest the loss pass for vignetting. Shown in the
   status line (worked out at each change, kept through drags), HTML report and MCP
@@ -577,3 +584,6 @@ X: the #266 rule "a box cannot be turned round" (`assemblies.BLACK_BOX_TURN_REAS
 D: `c.black_box` reads format version 2 (`interpolation.bands`: per band `um` [low, high] and `powers`). `Surrogate.at` interpolates a wavelength from the file's wavelengths of the band that holds it, with that band's powers, and refuses one in the gap (or outside) with "known only from 405 to 780 nm and from 800 to 1300 nm"; `check_black_box_wavelengths` (placement, fields) says the same and "in the gap between its bands"; `group_delay_dispersion_fs2` fits each band's path with its own powers (NaN in the gap), the GDD spectrum leaves the gap out (`Surrogate.covers`) and its note lists both ranges. Cousa is repackaged from evaluation's fit: visible 405-780 (11 powers) and infrared 800-1300 (8), order 11, domain 13 mm and 7 deg (drawn 43.3 mm wide, was 40.7). The three Thorlabs records are those of before, byte for byte.
 W: eight powers follow Cousa's visible only to 0.15 waves (one band) or 0.035 (visible band, usual powers), 0.0009 with 11, so the fit chose two bands, and a version-1 reader would have interpolated across the gap, so the file is version 2. The catalogue's listed focal length is at the file's middle wavelength, now 0.80 um (20.004 mm, was 1.046 um, 20.028); the beam default of 555 nm is now accepted. Transmission (0.86, 800-1300 nm) is unchanged: in the visible it says "outside its range".
 N: the packaged file was made by `make_catalogs.py --vendor Whitebox` from the four fitted files, with the Thorlabs records then put back as before (their descriptions on dev say "Thorlabs's file", the script's wording is now "the Thorlabs file").
+### 261207 A box turned round is traced from an approximate inverse (#302)
+D: `solve_input_ray` starts from `approximate_inverse` (fitted once per wavelength to the rays the box lets through) and polishes with its own correction, exact-Jacobian Newton only as a fallback; rays that start outside the domain, blocked, or far off are given up without iterating. Polynomials are evaluated in chunks (`polynomial_values`). The gap optimiser gives a lost-light gap a finite merit (`LOST_LIGHT_MERIT`), not inf, which made Brent warn.
+W: Rob (261207): "With the Cousa backwards the bench becomes insanely slow", "30 s to collimate". Points at the reversed Cousa (0 and 2 mm, 510 and 920 nm): window slow path 842 -> 109 ms, every tab 112 s -> 1.8 s (vignetting 102 s -> 0.5 s), collimate 51-64 s -> 0.7 s; the mirrored forward bench 90 -> 68 ms, 1.1 -> 0.9 s. Reversed is 1.5-1.8x forwards (panels, slow path); vignetting of points ~2x the same bench unflipped. Rejected: Newton from the paraxial start with central differences (#299: ~30 evaluations a ray, most for rays with no solution); exact Newton from the fitted start (7x the forward map); a fit including blocked rays (folds at 405-510 nm: error 1.3 of the domain, against 1e-8).
