@@ -103,7 +103,8 @@ def test_the_patent_objectives_are_listed_with_what_their_patents_state():
         assert design.numerical_aperture == numerical_aperture
         assert design.immersion.startswith("water (n_d 1.333")
         assert design.apertures_derived and design.working_distance_mm > 0
-        assert "Licence: " in design.notes and "No cover glass" in design.notes
+        assert "Source/licence: " in design.notes and "No cover glass" in design.notes
+        assert "Rob" not in design.notes
     assert designs["OLYMPUS-XLUMPLFLN20XW-US6501603-EMB4"].working_distance_mm == 2.05
 
 
@@ -121,26 +122,46 @@ def test_only_the_lens_designs_com_designs_carry_its_mit_notice():
     )
 
 
-def test_a_placed_patent_objective_collects_as_much_as_the_user_part():
-    # As 2p_tissue_phantom uses its user part of the same 20x (``design_with_part``): the object
-    # in the patent's water (which a placed lens leaves out, as the part does) at its working
-    # distance. The part collects 0.148287 of all the light on this bench (#318), the cone of
-    # NA 0.949 in that water at 520 nm (n 1.33549): the back aperture's, about 0.95.
+# The 2p_tissue_phantom user part of the Olympus 20x (objectives/olympus_xlumplfln20xw/user_part
+# at its commit 0c87d56), rewritten from part format 12 to 11 by leaving out the stop and back
+# aperture marks, which this RayCrafter does not read: the test marks the back aperture.
+USER_PARTS = Path(__file__).parents[1] / "data" / "user_parts"
+OLYMPUS_20X_PART = "Olympus XLUMPLFLN20XW (US6501603)"
+
+
+def collected_share(insert, height_mm: float) -> float:
+    """The share of all its light that an object point collects through the 20x put on the
+    bench by ``insert(tools)``, as 2p_tissue_phantom does (``design_with_part``): the first
+    vertex at 100 mm, the object in the patent's water at its working distance, 520 nm."""
     model = OpticalModel(empty=True)
+    model.parts_folder = USER_PARTS
     tools = DesignTools(model)
-    design = other.load_lenses()["OLYMPUS-XLUMPLFLN20XW-US6501603-EMB4"]
-    tools.insert_lens(design.part_number, 100.0)
+    insert(tools)
     tools.set_source_medium(refractive_index=1.333, abbe_number=55.79)
     model.set_source_gap_locked(False)
-    model.set_source_z(100.0 - design.working_distance_mm)
+    model.set_source_z(100.0 - 2.05)
     model.set_finite_object(True)
-    tools.set_field(0, numerical_aperture=0.94, wavelength_nm=520.0)
+    tools.set_field(0, height_y_mm=height_mm, numerical_aperture=0.94, wavelength_nm=520.0)
+    return compute_collection(model.state).wavelengths[0].collected_of_all
 
-    share = compute_collection(model.state).wavelengths[0].collected_of_all
 
-    assert share == pytest.approx(0.148287, rel=1e-3)
-    numerical_aperture = 1.33549 * math.sqrt(1.0 - (1.0 - 2.0 * share) ** 2)
-    assert numerical_aperture == pytest.approx(0.949, abs=0.001)
+def insert_user_part(tools: DesignTools) -> None:
+    tools.insert_user_part(OLYMPUS_20X_PART, 100.0)
+    tools.model.set_back_aperture(len(tools.model.state.elements) - 1)  # its rear aperture
+
+
+@pytest.mark.parametrize("height_mm", [0.0, 0.33])
+def test_a_placed_patent_objective_collects_as_much_as_the_user_part(height_mm):
+    from_catalogue = collected_share(
+        lambda tools: tools.insert_lens("OLYMPUS-XLUMPLFLN20XW-US6501603-EMB4", 100.0), height_mm
+    )
+    from_part = collected_share(insert_user_part, height_mm)
+
+    assert from_catalogue == pytest.approx(from_part, rel=1e-6)
+    # On axis, the cone of NA 0.949 in that water at 520 nm (n 1.33549): the back aperture's
+    if height_mm == 0.0:
+        numerical_aperture = 1.33549 * math.sqrt(1.0 - (1.0 - 2.0 * from_part) ** 2)
+        assert numerical_aperture == pytest.approx(0.949, abs=0.001)
 
 
 def test_a_design_with_a_wrong_conic_constant_is_left_out():

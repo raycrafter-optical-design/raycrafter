@@ -29,7 +29,9 @@ from collections import Counter
 from pathlib import Path
 from types import ModuleType
 
+from raycrafter.core.immersion import object_medium
 from raycrafter.core.lens_support import mechanical_diameter_mm, unsupported_reason
+from raycrafter.core.materials import AIR
 from raycrafter.core.prescription import prescription_from_zmx_text
 from raycrafter.lenscatalog.vendors import VENDORS
 
@@ -50,6 +52,7 @@ def make_packaged_catalog(full_catalog: dict, vendor: ModuleType) -> tuple[dict,
             vendor.PER_SURFACE_APERTURES,
         )
         if reason is None:
+            _check_immersion_stated(part_number, record, vendor)
             diameter_mm = mechanical_diameter_mm(record["zmx"])
             lenses[part_number] = {**record, "mechanical_diameter_mm": diameter_mm}
             if vendor.PER_SURFACE_APERTURES:
@@ -62,11 +65,29 @@ def make_packaged_catalog(full_catalog: dict, vendor: ModuleType) -> tuple[dict,
     return {"source": source, "lenses": lenses}, left_out
 
 
+def _check_immersion_stated(part_number: str, record: dict, vendor: ModuleType) -> None:
+    """Refuse to build a design whose file puts its object in a medium its record does not
+    state: the bench would place it with no word of the medium (``CatalogEntry.immersion``).
+
+    Raises
+    ------
+    ValueError
+        If so: say the medium in the vendor's ``stated_immersion``, or leave the design out.
+    """
+    stated = vendor.stated_immersion(record) if hasattr(vendor, "stated_immersion") else ""
+    if object_medium(record["zmx"]) != AIR and not stated:
+        raise ValueError(
+            f"{vendor.VENDOR_NAME} {part_number}: its object is in a medium (surface 0) that "
+            "its record does not state"
+        )
+
+
 def merged_catalogs(full_catalogs: list[dict]) -> dict:
     """One full catalogue holding the lenses of all of these, in order.
 
-    Each fact about the source (``SOURCE_KEYS``) is the catalogues' values, each once, joined
-    by "; " (e.g. the vendor "lens-designs.com; patent objectives").
+    Each fact about the source (``SOURCE_KEYS``) is the catalogues' values in the same order,
+    joined by "; " (e.g. the vendor "lens-designs.com; patent objectives"), so that the n-th
+    vendor goes with the n-th date.
 
     Raises
     ------
@@ -80,7 +101,7 @@ def merged_catalogs(full_catalogs: list[dict]) -> dict:
             raise ValueError(f"Part numbers in two full catalogues: {sorted(shared)}")
         lenses.update(full_catalog["lenses"])
     source = {
-        key: "; ".join(dict.fromkeys(str(catalog["source"][key]) for catalog in full_catalogs))
+        key: "; ".join(str(catalog["source"][key]) for catalog in full_catalogs)
         for key in SOURCE_KEYS
     }
     return {"source": source, "lenses": lenses}

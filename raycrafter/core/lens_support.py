@@ -20,11 +20,12 @@ import numpy as np
 from optiland.fileio import load_zemax_file
 
 from raycrafter.core.glass_path import refractive_index
+from raycrafter.core.immersion import object_medium
+from raycrafter.core.media import medium_index
 from raycrafter.core.prescription import (
     SAG_SAMPLE_COUNT,
     LensSurface,
     glass_elements,
-    model_glass_name,
     prescription_from_zmx_text,
     surface_sag,
     unsupported_asphere_reason,
@@ -52,7 +53,7 @@ def unsupported_feature(zmx_text: str) -> str | None:
 
     A model glass on the object surface (``SURF 0``) is allowed: it is the medium the object is
     in (the water of a water-immersion objective), not part of the lens. The bench drops the
-    object surface, as it does for a user part, and the user sets the source medium.
+    object surface and puts the medium in the gap on the design's object side (``immersion``).
 
     Example
     -------
@@ -159,9 +160,13 @@ def unsupported_reason(
     if surface_apertures and not any(surface.is_own_stop for surface in surfaces):
         return "no stop that is a part of the lens"
 
+    try:
+        medium = object_medium(zmx_text)
+    except ValueError as problem:
+        return f"object medium: {problem}"
     wavelength_nm = _primary_wavelength_nm(zmx_text)
     computed_mm = _paraxial_focal_length(
-        surfaces, wavelength_nm, _object_medium_index(zmx_text, wavelength_nm)
+        surfaces, wavelength_nm, medium_index(medium, wavelength_nm)
     )
     error = abs(computed_mm - focal_length_mm) / abs(focal_length_mm)
     if not error <= FOCAL_LENGTH_TOLERANCE:  # "not <=" also rejects NaN
@@ -237,29 +242,6 @@ def _paraxial_focal_length(
         if number < len(surfaces) - 1:
             height += angle * surface.thickness_after
     return -1.0 / angle if angle != 0.0 else np.inf
-
-
-def _object_medium_index(zmx_text: str, wavelength_nm: float) -> float:
-    """The index of the medium the object is in (the glass of ``SURF 0``) at this wavelength;
-    1 for air.
-
-    A model glass (``GLAS ___BLANK 1 0 nd Vd dPgF``) is given the index the bench gives a source
-    medium of those numbers (``model_glass_name``).
-    """
-    # The object surface's lines: from "SURF 0" to the next surface.
-    object_surface = re.search(r"^SURF 0\s*$(.*?)(?=^SURF )", zmx_text, re.MULTILINE | re.DOTALL)
-    glass_line = None
-    if object_surface is not None:
-        glass_line = re.search(r"^\s*GLAS\s+(.*)$", object_surface.group(1), re.MULTILINE)
-    if glass_line is None:
-        return 1.0
-    words = glass_line.group(1).split()
-    if words[0] == "___BLANK":
-        index_d, abbe_d, partial_offset = (float(word) for word in words[3:6])
-        material = model_glass_name(index_d, abbe_d, partial_offset=partial_offset)
-    else:
-        material = words[0]
-    return float(refractive_index(material, wavelength_nm)[0])
 
 
 def _primary_wavelength_nm(zmx_text: str) -> float:

@@ -1,0 +1,384 @@
+{
+  "format": "raycrafter-part",
+  "format_version": 11,
+  "written_by": "RayCrafter 0.0.11.dev139+g7bae49527",
+  "name": "Olympus XLUMPLFLN20XW (US6501603)",
+  "lenses": [
+    {
+      "type": "lens",
+      "part": {
+        "vendor": null,
+        "part_number": "Imported lens 1",
+        "mount_type": null,
+        "clear_diameter_mm": 12.8
+      },
+      "front_z_mm": 0.0,
+      "flipped": false,
+      "surfaces": [
+        {
+          "radius_mm": null,
+          "thickness_after_mm": 1.65,
+          "material_after": "LITHOSIL-Q",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 2.201,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": -2.339,
+          "thickness_after_mm": 5.6698,
+          "material_after": "S-YGH51",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 2.201,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": -6.4851,
+          "thickness_after_mm": 0.0,
+          "material_after": "air",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 6.4,
+          "is_own_stop": false
+        }
+      ],
+      "medium_after": "air",
+      "label": "Olympus L1"
+    },
+    {
+      "type": "lens",
+      "part": {
+        "vendor": null,
+        "part_number": "Imported lens 2",
+        "mount_type": null,
+        "clear_diameter_mm": 17.1
+      },
+      "front_z_mm": 7.469800000000006,
+      "flipped": false,
+      "surfaces": [
+        {
+          "radius_mm": -27.7022,
+          "thickness_after_mm": 3.0,
+          "material_after": "S-FPL51Y",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 8.35,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": -11.0264,
+          "thickness_after_mm": 0.0,
+          "material_after": "air",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 8.55,
+          "is_own_stop": false
+        }
+      ],
+      "medium_after": "air",
+      "label": "Olympus L2"
+    },
+    {
+      "type": "lens",
+      "part": {
+        "vendor": null,
+        "part_number": "Imported lens 3",
+        "mount_type": null,
+        "clear_diameter_mm": 19.8
+      },
+      "front_z_mm": 10.619800000000012,
+      "flipped": false,
+      "surfaces": [
+        {
+          "radius_mm": 45.4018,
+          "thickness_after_mm": 1.9,
+          "material_after": "SSL2",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 9.55,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": 16.3243,
+          "thickness_after_mm": 7.0,
+          "material_after": "FPL53",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 9.8,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": -18.5578,
+          "thickness_after_mm": 0.0,
+          "material_after": "air",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 9.9,
+          "is_own_stop": false
+        }
+      ],
+      "medium_after": "air",
+      "label": "Olympus L3"
+    },
+    {
+      "type": "lens",
+      "part": {
+        "vendor": null,
+        "part_number": "Imported lens 4",
+        "mount_type": null,
+        "clear_diameter_mm": 19.3
+      },
+      "front_z_mm": 19.669800000000023,
+      "flipped": false,
+      "surfaces": [
+        {
+          "radius_mm": 51.9571,
+          "thickness_after_mm": 1.9,
+          "material_after": "SSL2",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 9.65,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": 13.6959,
+          "thickness_after_mm": 8.8687,
+          "material_after": "FPL53",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 9.25,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": -13.040199999999999,
+          "thickness_after_mm": 1.9,
+          "material_after": "SSL2",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 9.15,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": -45.0735,
+          "thickness_after_mm": 0.0,
+          "material_after": "air",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 9.25,
+          "is_own_stop": false
+        }
+      ],
+      "medium_after": "air",
+      "label": "Olympus L4"
+    },
+    {
+      "type": "lens",
+      "part": {
+        "vendor": null,
+        "part_number": "Imported lens 5",
+        "mount_type": null,
+        "clear_diameter_mm": 17.5
+      },
+      "front_z_mm": 32.48850000000007,
+      "flipped": false,
+      "surfaces": [
+        {
+          "radius_mm": 10.3689,
+          "thickness_after_mm": 8.0809,
+          "material_after": "S-FPL51Y",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 8.75,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": null,
+          "thickness_after_mm": 1.5,
+          "material_after": "BPM4",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 7.15,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": 6.3851,
+          "thickness_after_mm": 0.0,
+          "material_after": "air",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 5.4,
+          "is_own_stop": false
+        }
+      ],
+      "medium_after": "air",
+      "label": "Olympus L5"
+    },
+    {
+      "type": "lens",
+      "part": {
+        "vendor": null,
+        "part_number": "Imported lens 6",
+        "mount_type": null,
+        "clear_diameter_mm": 15.8
+      },
+      "front_z_mm": 48.56940000000009,
+      "flipped": false,
+      "surfaces": [
+        {
+          "radius_mm": -6.6718,
+          "thickness_after_mm": 1.5,
+          "material_after": "SSL2",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 5.5,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": 96.0772,
+          "thickness_after_mm": 4.8455,
+          "material_after": "FPL53",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 7.45,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": -9.8547,
+          "thickness_after_mm": 0.0,
+          "material_after": "air",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 7.9,
+          "is_own_stop": false
+        }
+      ],
+      "medium_after": "air",
+      "label": "Olympus L6"
+    },
+    {
+      "type": "lens",
+      "part": {
+        "vendor": null,
+        "part_number": "Imported lens 7",
+        "mount_type": null,
+        "clear_diameter_mm": 17.5
+      },
+      "front_z_mm": 55.11490000000006,
+      "flipped": false,
+      "surfaces": [
+        {
+          "radius_mm": -26.396,
+          "thickness_after_mm": 3.0,
+          "material_after": "S-FPL51Y",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 8.45,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": -12.9282,
+          "thickness_after_mm": 0.0,
+          "material_after": "air",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 8.75,
+          "is_own_stop": false
+        }
+      ],
+      "medium_after": "air",
+      "label": "Olympus L7"
+    },
+    {
+      "type": "lens",
+      "part": {
+        "vendor": null,
+        "part_number": "Imported lens 8",
+        "mount_type": null,
+        "clear_diameter_mm": 17.2
+      },
+      "front_z_mm": 58.26490000000007,
+      "flipped": false,
+      "surfaces": [
+        {
+          "radius_mm": 11.4024,
+          "thickness_after_mm": 6.5186,
+          "material_after": "FPL53",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 8.6,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": -31.5209,
+          "thickness_after_mm": 1.5,
+          "material_after": "SSL2",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 8.05,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": 9.6596,
+          "thickness_after_mm": 0.0,
+          "material_after": "air",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 6.52,
+          "is_own_stop": false
+        }
+      ],
+      "medium_after": "air",
+      "label": "Olympus L8"
+    },
+    {
+      "type": "lens",
+      "part": {
+        "vendor": null,
+        "part_number": "Imported lens 9",
+        "mount_type": null,
+        "clear_diameter_mm": 17.5
+      },
+      "front_z_mm": 71.78350000000006,
+      "flipped": false,
+      "surfaces": [
+        {
+          "radius_mm": -8.7467,
+          "thickness_after_mm": 2.7692,
+          "material_after": "S-BSL7",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 6.52,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": -57.32800000000001,
+          "thickness_after_mm": 3.6452,
+          "material_after": "PBM2Y",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 8.5,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": -12.2264,
+          "thickness_after_mm": 0.0,
+          "material_after": "air",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 8.75,
+          "is_own_stop": false
+        }
+      ],
+      "medium_after": "air",
+      "label": "Olympus L9"
+    },
+    {
+      "type": "aperture",
+      "front_z_mm": 78.19790000000006,
+      "diameter_mm": 17.1,
+      "medium_after": "air",
+      "label": "Olympus back aperture"
+    }
+  ]
+}

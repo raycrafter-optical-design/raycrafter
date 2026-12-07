@@ -16,9 +16,10 @@ under the MIT License (see ``LICENCE_NOTICE``); each design's notes stay in its 
 The others are water-immersion microscope objectives modelled from patents (lens-vault's
 "patent objectives", #318). Each has a ``patent_objective`` record: the stated numerical
 aperture, working distance and immersion medium, the caveats and its own licence notice, which
-``licence_notice`` gives (Rob agreed to publish them, 2026-12-07). Their clear apertures are
+``licence_notice`` gives (cleared for publication, 2026-12-07). Their clear apertures are
 derived from ray traces, not from the patents. A design's object medium (the water) is not
-part of it on the bench: as for a user part, set the source medium to the immersion.
+part of the lens on the bench: put first, the design fills the gap in front with it
+(``raycrafter.core.immersion``).
 
 Example
 -------
@@ -168,21 +169,29 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
     )
 
 
+def stated_immersion(lens_record: dict) -> str:
+    """What a design's record says its object is in, e.g. "water (n_d 1.333, V_d 55.79)";
+    empty if it says nothing (``scripts/make_catalogs.py`` refuses a design whose file puts its
+    object in a medium its record does not state)."""
+    stated = lens_record.get("patent_objective")
+    if stated is None:
+        return ""
+    liquid = "water" if "water" in lens_record["tags"] else "immersion liquid"
+    return f"{liquid} (n_d {stated['immersion_n_d']:g}, V_d {stated['immersion_abbe_v_d']:g})"
+
+
 def _stated_values(lens_record: dict) -> dict:
     """The ``CatalogEntry`` fields of a patent objective's record: what its patent states, and
     notes with the caveats and licence; empty for any other design."""
     stated = lens_record.get("patent_objective")
     if stated is None:
         return {}
-    liquid = "water" if "water" in lens_record["tags"] else "immersion liquid"
     return {
         "numerical_aperture": stated["numerical_aperture"],
         "working_distance_mm": stated["working_distance_mm"],
-        "immersion": (
-            f"{liquid} (n_d {stated['immersion_n_d']:g}, V_d {stated['immersion_abbe_v_d']:g})"
-        ),
+        "immersion": stated_immersion(lens_record),
         "apertures_derived": stated["apertures_derived"],
-        "notes": f"{stated['caveats']}\nLicence: {licence_notice(lens_record)}",
+        "notes": f"{stated['caveats']}\nSource/licence: {licence_notice(lens_record)}",
     }
 
 

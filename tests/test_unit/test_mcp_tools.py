@@ -35,7 +35,19 @@ def test_a_patent_objective_reports_what_its_patent_states(tools):
 
     assert (lens["numerical_aperture"], lens["working_distance_mm"]) == (0.94, 2.05)
     assert lens["immersion"] == "water (n_d 1.333, V_d 55.79)"
-    assert lens["apertures_derived"] and "Licence: US 6,501,603 B2" in lens["notes"]
+    assert lens["apertures_derived"] and "Source/licence: US 6,501,603 B2" in lens["notes"]
+
+
+def test_a_search_gives_only_the_first_sentence_of_a_design_s_notes(tools):
+    found = next(
+        lens
+        for lens in tools.search_lenses("XLUMPLFLN20XW")["lenses"]
+        if lens["part_number"] == "OLYMPUS-XLUMPLFLN20XW-US6501603-EMB4"
+    )
+
+    assert found["immersion"] == "water (n_d 1.333, V_d 55.79)"
+    assert found["notes"].endswith("(get_lens has the rest)")
+    assert len(found["notes"]) < len(tools.get_lens(found["part_number"])["notes"])
 
 
 def test_every_result_is_valid_json(tools):

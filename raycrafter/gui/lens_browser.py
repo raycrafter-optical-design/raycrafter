@@ -83,18 +83,26 @@ LENS_COLUMN, FOCAL_LENGTH_COLUMN, VENDOR_COLUMN, TYPE_COLUMN = range(4)
 
 
 def stated_values_line(entry: CatalogEntry) -> str:
-    """What a design's source states about its object side, for the tooltip: e.g. "NA 0.94,
-    working distance 2.05 mm in water (n_d 1.333, V_d 55.79): set the source medium to it".
-    Empty if it states nothing."""
+    """What a design's source states about its object side, for the tooltip, e.g. "NA 0.94,
+    working distance 2.05 mm"; empty if it states nothing. An immersion design's medium follows
+    on its own line (``immersion_line``)."""
     parts = []
     if entry.numerical_aperture is not None:
         parts.append(f"NA {entry.numerical_aperture:g}")
     if entry.working_distance_mm is not None:
         parts.append(f"working distance {entry.working_distance_mm:g} mm")
-    text = ", ".join(parts)
-    if entry.immersion:
-        text += f" in {entry.immersion}: set the source medium to it"
-    return text.strip()
+    return ", ".join(parts)
+
+
+def immersion_line(entry: CatalogEntry) -> str:
+    """Where an immersion design's medium goes on the bench, for the tooltip; empty for a
+    design in air. Put first, facing the source, it fills the gap in front (``c.immersion``)."""
+    if not entry.immersion:
+        return ""
+    return (
+        f"Object side in {entry.immersion}: placed first it fills the gap in front with it; "
+        "otherwise (or turned round) fill the gap on its object side with the Immersion tool."
+    )
 
 
 # ---------------------------------------------------------------------- range sliders
@@ -693,6 +701,7 @@ class LensBrowser(QWidget):
         )
         lines = [f"{entry.vendor} {entry.part_number}", entry.description, entry.coating]
         lines.append(stated_values_line(entry))
+        lines.append(textwrap.fill(immersion_line(entry), TOOLTIP_NOTES_WIDTH))
         if entry.per_surface_apertures:
             lines.append(
                 DERIVED_APERTURES_NOTE if entry.apertures_derived else DESIGN_APERTURES_NOTE

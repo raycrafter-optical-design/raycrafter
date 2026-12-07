@@ -38,7 +38,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   `search_catalog` (scripts and agents), vendors, coatings, |f| and diameter spans, tree order.
 - `c.lens_support`: `unsupported_reason`: can RaCr model a lens file faithfully? In `c` as it
   needs the prescription reader and glass data. A model glass on `SURF 0` is the object's
-  medium, allowed; the focal length check starts in it (`_object_medium_index`, #318).
+  medium, allowed; the focal length check starts in it (`c.immersion.object_medium`, #318); one
+  it cannot hold is a reason, not a crash.
 - `c.user_parts`: single lenses, or asms (may hold apertures; all listed under "lenses"), saved by
   the user as JSON (`raycrafter-part`) in the platform data folder (`default_parts_folder`);
   `part_from_bench` (a lens alone may record vendor and part number, never a catalogue lens's:
@@ -68,9 +69,10 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   wrong thickness or asphere term: after adding aspheres, trace their spots, on axis and off,
   with and without the asphere. `l.other` leaves out `WRONG_CONIC_PARTS`, found that way, and
   `NOT_YET_REVIEWED_PARTS`: 20 lens-designs.com designs that pass only since #216 (#319).
-- An immersion design's object medium (`SURF 0`) is not part of the lens on the bench, as for a
-  user part: the user (or agent) sets the source medium to `CatalogEntry.immersion`. The
-  browser's tooltip and `get_lens` say so.
+- An immersion design's object medium (`SURF 0`) is not part of the lens on the bench:
+  `c.immersion` fills the SP gap with it when the design goes first, else warns (bench.md). A
+  design whose file has a medium there that its record does not state (`stated_immersion`)
+  stops `make_catalogs.py`. Notes shown to users name no person and no private path.
 - Offer every lens that can be traced, but none likely to be odd (log 261201). Thorlabs'
   fused silica lenses arrive from the full catalogue with their glass already named SILICA.
 - A part number may be used by two vendors: look up with the vendor (`LensCatalog.find`/`get`).
@@ -171,3 +173,9 @@ of 2p_tissue_phantom, not a second way (a placed 20x collects the same light, 0.
 ### 261207 Designs that pass only since #216 stay out until reviewed (#319)
 D: 20 lens-designs.com designs left out by name (`NOT_YET_REVIEWED_PARTS`); the coordinator agreed.
 W: unreviewed and mostly without short names; keeps the 74 shipped designs as they were.
+
+### 261207 Review of #320: immersion, wording, search notes
+D: immersion as bench.md 261207; tooltip in GUI terms ("Immersion tool", turned round). Notes say
+"Source/licence:", no person or lens-vault path (fixed in lens-vault); the 20x is "0.94W", its
+patent's NA; `search_lenses` gives a note's first sentence; merged source values keep their order.
+W: the coordinator's decisions, under Rob's standing instruction, on the review of #320.

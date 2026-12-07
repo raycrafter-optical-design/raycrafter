@@ -8,16 +8,18 @@ from pathlib import Path
 
 import pytest
 
+from raycrafter.core.immersion import object_medium
 from raycrafter.core.lens_support import (
-    _object_medium_index,
     _paraxial_focal_length,
     mechanical_diameter_mm,
     unsupported_feature,
     unsupported_reason,
 )
+from raycrafter.core.media import medium_index
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.prescription import prescription_from_zmx_text
 from raycrafter.lenscatalog import other, thorlabs
+from raycrafter.lenscatalog.catalog import read_packaged_catalog
 
 sys.path.append(str(Path(__file__).parents[2] / "scripts"))
 from make_catalogs import make_packaged_catalog, merged_catalogs  # noqa: E402
@@ -74,7 +76,7 @@ def test_an_immersion_objective_s_focal_length_starts_in_its_object_medium():
     design = other.load_lenses()[OLYMPUS_40X]
     surfaces = prescription_from_zmx_text(design.zmx_text, surface_apertures=True)
 
-    water_index = _object_medium_index(design.zmx_text, 520.0)
+    water_index = medium_index(object_medium(design.zmx_text), 520.0)
 
     assert water_index == pytest.approx(1.33553, abs=1e-5)  # n_d 1.33304, V_d 55.79 at 520 nm
     assert _paraxial_focal_length(surfaces, 520.0) == pytest.approx(4.5727, abs=1e-4)
@@ -82,8 +84,22 @@ def test_an_immersion_objective_s_focal_length_starts_in_its_object_medium():
     assert unsupported_reason(design.zmx_text, 4.5, design.semi_aperture, True) is None
 
 
-def test_an_object_in_air_has_index_one(entry):
-    assert _object_medium_index(entry.zmx_text, 587.6) == 1.0
+def test_an_object_in_air_is_in_air(entry):
+    assert object_medium(entry.zmx_text) == "air"
+
+
+@pytest.mark.parametrize(
+    "glass_line",
+    ["GLAS ___BLANK 1 0 1.333", "GLAS N-BK7 0 0 1.5168 64.17"],
+    ids=["short model glass line", "catalogue glass"],
+)
+def test_an_object_medium_the_bench_cannot_hold_is_a_reason_not_a_crash(glass_line):
+    design = other.load_lenses()[OLYMPUS_40X]
+    text = re.sub(r"GLAS ___BLANK .*", glass_line, design.zmx_text, count=1)
+
+    reason = unsupported_reason(text, design.focal_length, design.semi_aperture, True)
+
+    assert reason.startswith("object medium: ")
 
 
 def test_a_glass_name_that_means_another_glass_to_the_bench_is_not_supported(entry):
@@ -165,13 +181,26 @@ def test_full_catalogues_are_merged_with_their_sources_named_once():
     merged = merged_catalogs([first, second])
 
     assert list(merged["lenses"]) == ["X", "Y"]
+    # Each value in the order of the catalogues, so the n-th vendor goes with the n-th date
     assert merged["source"] == {
         "vendor": "A; B",
         "built_on": "2026-12-01; 2026-12-07",
-        "optiland_version": "0.6.3",
+        "optiland_version": "0.6.3; 0.6.3",
     }
     with pytest.raises(ValueError, match="X"):
         merged_catalogs([first, first])
+
+
+def test_a_design_in_a_medium_its_record_does_not_state_stops_the_build():
+    design = read_packaged_catalog(other.CATALOG_FILE_NAME)["lenses"][OLYMPUS_40X]
+    unstated = {key: value for key, value in design.items() if key != "patent_objective"}
+    full = {
+        "source": {"vendor": "A", "built_on": "2026-12-07", "optiland_version": "0.6.3"},
+        "lenses": {OLYMPUS_40X: unstated},
+    }
+
+    with pytest.raises(ValueError, match="does not state"):
+        make_packaged_catalog(full, other)
 
 
 # ------------------------------------------------- complete designs: an aperture per surface

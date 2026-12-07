@@ -53,6 +53,7 @@ from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.focal_links import gap_notes
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX, AirGap
+from raycrafter.core.materials import material_label
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     DEFAULT_AXIS_Y_RANGE,
@@ -943,6 +944,7 @@ class SideView(pg.PlotWidget):
         self.move_ghost(placement, event.scenePos())  # the ghost may lag a fast click
         if not (placement.fits and placement.is_visible()):
             return
+        source_medium = self.model.state.source_medium
         try:
             self.model.insert_elements(
                 placement.elements,
@@ -952,6 +954,12 @@ class SideView(pg.PlotWidget):
         except ValueError as error:  # e.g. a black box with no data for a beam (#268)
             self.message_requested.emit(str(error))
             return  # the ghost stays, so the user can change the beam or Escape
+        if self.model.state.source_medium != source_medium:  # an immersion objective (#318)
+            self.message_requested.emit(
+                f"The gap in front of {placement.elements[0].name} is now filled with "
+                f"{material_label(self.model.state.source_medium)}, the medium its design has "
+                "there (undo, or the Immersion tool, to change it)"
+            )
         self._end_placement(placement)
         self.last_placed_elements = placement.elements
         self.rebuild_element_graphics()

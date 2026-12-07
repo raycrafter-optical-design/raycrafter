@@ -2,11 +2,12 @@
 
 Each vendor has a module in this package with ``VENDOR_NAME``, ``CATALOG_FILE_NAME`` (its
 packaged data), ``BUILD_INPUT_PATH`` (where ``scripts/make_catalogs.py`` finds its full
-catalogue, or a tuple of several to merge), ``PER_SURFACE_APERTURES`` (as ``CatalogEntry.per_surface_apertures``),
-``exclusion_reason(part_number, lens_record)`` (records the build leaves out whatever their
-shape) and ``load_lenses()``; and optionally ``package(folder)``, if its input is not a full
-catalogue. To add a vendor, write its module and add it
-to ``VENDORS``.
+catalogue, or a tuple of several to merge), ``PER_SURFACE_APERTURES`` (as
+``CatalogEntry.per_surface_apertures``), ``exclusion_reason(part_number, lens_record)``
+(records the build leaves out whatever their shape) and ``load_lenses()``; optionally
+``package(folder)``, if its input is not a full catalogue, and ``stated_immersion(record)``,
+if its designs may put their object in a medium. To add a vendor, write its module and add
+it to ``VENDORS``.
 """
 
 from __future__ import annotations

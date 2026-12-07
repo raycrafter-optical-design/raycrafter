@@ -1,12 +1,12 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.windows` `c.media` `c.detector` `c.image_surface`
+`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
+`test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane` `test_evaluation_plane_coupled` (+ `coupled_baseline`, data `tests/data/evaluation_plane_coupled.npz`); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`. Also unit `test_placing_beside_apertures` `test_tolerance_set`.
@@ -36,6 +36,10 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   apertures), `open_aperture_problem`, `check_numerical_apertures`, `medium_index`. Kept as
   `medium_after` of the element in front (`OS.source_medium` for the SP gap); the reorder
   rules are in its docstring and in `c.placement`, `c.moving`, `c.assemblies`, `c.replacement`.
+- `c.immersion` (#318): a catalogue design's object medium (`object_medium`, its `SURF 0`, as the
+  ZMX import reads it). `fill_object_medium` (from `c.placement`'s insert and append): put first,
+  facing the source, it fills an empty SP gap. Else `immersion_warnings` (`get_summary`, status
+  line) while its object side holds another medium. Found by part number in `l.vendors`.
 - `c.detector`: the sensor on the IP (`OS.detector`, one at most): `set_detector`,
   `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
   `contains`. `c.analysis` traces them.
@@ -561,3 +565,9 @@ by one more exception to "the default lock counts as 0 mm on an empty bench". Th
 defined at the first lens", which is right only where the plane has no position, so the rule is now stated for
 that kind and everything else is placed by default. X: the exceptions in "261205 A scanner is not tied to a
 lens it never had a gap to" and "261206 Beams at several angles" (their targets and warnings stand).
+
+### 261207 An immersion objective brings its medium (#318)
+D: a catalogue design whose file has its object in a medium, put first facing the source, fills an
+empty SP gap with it (same undo step; the window says so); otherwise `immersion_warnings` warns.
+W: the coordinator's decision under Rob's standing instruction, after review of #320: as the ZMX
+import does with surface 0; a forgotten water over-states collection by up to 43 %.
