@@ -1,15 +1,13 @@
-"""The immersion of a catalogue design: the medium its object is in (#318).
+"""The immersion of a catalogue design: the medium its front (object side) is in (#318).
 
 A design file may put its object in a medium: a water-immersion objective's lens file has
 water on its object surface (``SURF 0``). The bench drops that surface, so the medium is not
-part of the placed lens. As the ZMX import does with surface 0 (``zmx_import._source_medium``):
-
-- an immersion design put on the bench as the first element, facing the source, fills the
-  source gap with its medium if that gap holds air (``fill_object_medium``, called by
-  ``placement.insert_elements``, so the same undo step);
-- in every other case (turned round, not first, the gap emptied or filled with something
-  else) ``immersion_warnings`` says that the gap on its object side holds another medium. It
-  is in ``get_summary``'s warnings and on the window's status line.
+part of the placed lens, and placing the lens changes no gap's medium (Rob, 2026-12-07: an
+automatic fill was confusing, as an objective is as often turned round, focusing a scanned
+beam into the sample on its right). Instead ``immersion_warnings`` says, while the gap on the
+design's front holds another medium, which gap that is and how to fill it: the gap in front
+of it when it faces the source, the gap after it when turned round. The warnings are in
+``get_summary``'s and ``Bench.summary``'s, the report and the window's status line.
 
 The design is found by its part number and vendor in the packaged catalogue. It has no Qt code.
 """
@@ -18,13 +16,12 @@ from __future__ import annotations
 
 import functools
 import re
-from collections.abc import Sequence
 
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import AIR, material_label
-from raycrafter.core.media import set_gap_medium
 from raycrafter.core.prescription import model_glass_name
 from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
+from raycrafter.core.zmx_media import medium_for_glass
 from raycrafter.lenscatalog import vendors
 
 # The object surface's lines: from "SURF 0" to the next surface.
@@ -46,10 +43,6 @@ def object_medium(zmx_text: str) -> str:
     >>> object_medium("SURF 0\\n  GLAS ___BLANK 1 0 1.333 55.79 0.0\\nSURF 1\\n")
     'MODEL nd=1.333 Vd=55.79'
     """
-    # zmx_media imports windows, which imports replacement and so placement: a cycle at
-    # import time, as placement uses this module.
-    from raycrafter.core.zmx_media import medium_for_glass
-
     object_surface = _OBJECT_SURFACE.search(zmx_text)
     glass_line = None if object_surface is None else _GLASS_LINE.search(object_surface.group(1))
     if glass_line is None:
@@ -88,48 +81,37 @@ def design_medium(element: AnyElement) -> str | None:
 
 
 def object_side_gap(state: OpticalState, element_index: int) -> int:
-    """The gap on a lens's object side: the one in front of it, or behind it if turned round."""
+    """The gap on a lens's front (object side): the one in front of it, or after it if it is
+    turned round (``SOURCE_GAP_INDEX`` for the gap from the source plane)."""
     element = state.elements[element_index]
     if isinstance(element, PlacedLens) and element.flipped:
         return element_index
     return element_index - 1 if element_index > 0 else SOURCE_GAP_INDEX
 
 
-def fill_object_medium(state: OpticalState, added: Sequence[AnyElement]) -> str | None:
-    """If the first of these elements, just put on the bench, is an immersion design that is
-    the first element and faces the source, and the source gap holds air, fill that gap with
-    the design's medium. Returns the medium filled, or None.
-
-    Nothing is changed if the medium cannot go there (an object point's NA above its index):
-    ``immersion_warnings`` then says so.
-    """
-    first = added[0] if added else None
-    if not isinstance(first, PlacedLens) or state.elements[0] is not first:
-        return None
-    medium = design_medium(first)
-    if medium is None or first.flipped or state.source_medium != AIR:
-        return None
-    try:
-        set_gap_medium(state, SOURCE_GAP_INDEX, medium)
-    except ValueError:
-        return None
-    return medium
-
-
 def immersion_warnings(state: OpticalState) -> list[str]:
-    """A sentence for each immersion design whose object side holds another medium than the
-    one its design has there."""
+    """A sentence for each immersion design whose front's gap holds another medium than its
+    design's: which gap, and how to fill it."""
     warnings = []
     for index, element in enumerate(state.elements):
         medium = design_medium(element)
         if medium is None or not isinstance(element, PlacedLens):
             continue
         held = state.medium_behind(object_side_gap(state, index))
-        if held != medium:
-            entry = vendors.load_catalog().find(element.part_number, element.vendor)
-            name = element.label or entry.list_name
-            warnings.append(
-                f"{name} is designed with its object in {entry.immersion}, but the gap on its "
-                f"object side holds {material_label(held)}"
-            )
+        if held == medium:
+            continue
+        entry = vendors.load_catalog().find(element.part_number, element.vendor)
+        name = element.label or entry.list_name
+        gap = "after it (it is turned round)" if element.flipped else "in front of it"
+        warnings.append(
+            f"{name} is designed for {entry.immersion} on its front, but the gap {gap} holds "
+            f"{material_label(held)}: fill it with the Immersion tool, Custom (n, V): "
+            f"n_d {_numbers(entry.immersion)}"
+        )
     return warnings
+
+
+def _numbers(immersion: str) -> str:
+    """The index and Abbe number of an immersion as the catalogue states it, e.g.
+    "1.333, V_d 55.79" from "water (n_d 1.333, V_d 55.79)"."""
+    return immersion.partition("n_d ")[2].rstrip(")")

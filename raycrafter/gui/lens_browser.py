@@ -96,12 +96,12 @@ def stated_values_line(entry: CatalogEntry) -> str:
 
 def immersion_line(entry: CatalogEntry) -> str:
     """Where an immersion design's medium goes on the bench, for the tooltip; empty for a
-    design in air. Put first, facing the source, it fills the gap in front (``c.immersion``)."""
+    design in air. Placing it fills nothing; the status line warns until it is (``c.immersion``)."""
     if not entry.immersion:
         return ""
     return (
-        f"Object side in {entry.immersion}: placed first it fills the gap in front with it; "
-        "otherwise (or turned round) fill the gap on its object side with the Immersion tool."
+        f"Its front needs {entry.immersion}: fill the gap in front of it, or after it if "
+        "turned round (focusing into a sample), with the Immersion tool."
     )
 
 

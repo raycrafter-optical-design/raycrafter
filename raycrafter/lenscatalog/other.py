@@ -18,8 +18,8 @@ The others are water-immersion microscope objectives modelled from patents (lens
 aperture, working distance and immersion medium, the caveats and its own licence notice, which
 ``licence_notice`` gives (cleared for publication, 2026-12-07). Their clear apertures are
 derived from ray traces, not from the patents. A design's object medium (the water) is not
-part of the lens on the bench: put first, the design fills the gap in front with it
-(``raycrafter.core.immersion``).
+part of the lens on the bench: fill the gap on its front with it (in front, or after it if
+turned round); ``raycrafter.core.immersion`` warns until then.
 
 Example
 -------

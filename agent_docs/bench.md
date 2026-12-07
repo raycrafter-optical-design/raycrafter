@@ -36,10 +36,11 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   apertures), `open_aperture_problem`, `check_numerical_apertures`, `medium_index`. Kept as
   `medium_after` of the element in front (`OS.source_medium` for the SP gap); the reorder
   rules are in its docstring and in `c.placement`, `c.moving`, `c.assemblies`, `c.replacement`.
-- `c.immersion` (#318): a catalogue design's object medium (`object_medium`, its `SURF 0`, as the
-  ZMX import reads it). `fill_object_medium` (from `c.placement`'s insert and append): put first,
-  facing the source, it fills an empty SP gap. Else `immersion_warnings` (`get_summary`, status
-  line) while its object side holds another medium. Found by part number in `l.vendors`.
+- `c.immersion` (#318): a catalogue design's front (object-side) medium (`object_medium`, its
+  `SURF 0`, as the ZMX import reads it). Placing it fills nothing; `immersion_warnings`
+  (`get_summary`, `Bench.summary`, report, status line) names the gap on its front
+  (`object_side_gap`: the SP gap or the one in front; after it if flipped) while it holds
+  another medium. Found by part number in `l.vendors`.
 - `c.detector`: the sensor on the IP (`OS.detector`, one at most): `set_detector`,
   `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
   `contains`. `c.analysis` traces them.
@@ -571,3 +572,9 @@ D: a catalogue design whose file has its object in a medium, put first facing th
 empty SP gap with it (same undo step; the window says so); otherwise `immersion_warnings` warns.
 W: the coordinator's decision under Rob's standing instruction, after review of #320: as the ZMX
 import does with surface 0; a forgotten water over-states collection by up to 43 %.
+
+### 261207 An immersion objective fills nothing; it warns by orientation (#318)
+D: placing a catalogue immersion design changes no medium. `immersion_warnings` names the gap on
+its front (in front, or after it if turned round) while it lacks the design's medium.
+W: Rob's preference (2026-12-07): the fill was confusing, and he turns the objective round to
+focus a scanned beam into water on its right. X: 261207 "An immersion objective brings its medium".
