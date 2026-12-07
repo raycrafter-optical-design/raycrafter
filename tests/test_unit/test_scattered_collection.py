@@ -222,7 +222,8 @@ def test_a_coverslip_then_an_immersion_are_the_layers_above():
     state = coverslip_relay(1.335)
     state.elements[0].medium_after = "WATER"
     optic = build_optic(collection.objective_only(state))
-    top = scattered_collection.tissue_top(state, optic, 520.0)
+    tissue_index = medium_index(state.source_medium, 520.0)
+    top = scattered_collection.tissue_top(state, optic, 520.0, tissue_index)
     assert np.array(top.layers_above) == pytest.approx(
         np.array(
             (
@@ -259,6 +260,41 @@ def test_the_coverslips_back_face_sends_light_back_into_the_tissue():
     assert any("Fresnel reflection at each face" in note for note in result.notes)
 
 
+def test_a_source_gap_of_another_medium_under_a_coverslip_is_a_layer_too():
+    """Review of #317: air in the source gap under a coverslip with water behind it. Stage B
+    refracts the light into the air before the coverslip, so Stage A totally reflects what the
+    air cannot take: none of it is then trapped between the tissue and the objective."""
+    state = coverslip_relay(1.335)
+    state.source_medium = AIR
+    state.elements[0].medium_after = "WATER"
+    phantom = replace(NON_SCATTERING, refractive_index=1.36, fresnel=False)
+    result = compute_scattered_collection(state, phantom, FIELD_DISC, photons=20_000)
+    assert result.tissue_top.layers_above[0] == (1.0, 0.0)
+    assert len(result.tissue_top.layers_above) == 3
+    escape = result.depths[0].escape
+    assert escape["trapped_tir_above_tissue"] == 0.0
+    assert escape["escaped_top"] == pytest.approx(cone_share(math.asin(1.0 / 1.36)), abs=0.01)
+
+
+def test_moving_the_objective_reuses_stage_a(monkeypatch):
+    """Review of #317: the working distance (the last layer's thickness) is not used by Stage
+    A, so moving everything behind the coverslip traces only the objective again."""
+    stage_a_runs = []
+    run_stage_a = scattered_collection.escaping_photons
+    monkeypatch.setattr(
+        scattered_collection,
+        "escaping_photons",
+        lambda *args, **kwargs: stage_a_runs.append(1) or run_stage_a(*args, **kwargs),
+    )
+    for shift_mm in (0.0, 0.5, 1.0):
+        state = coverslip_relay(1.335)
+        state.elements[0].medium_after = "WATER"
+        for element in state.elements[1:]:
+            element.z += shift_mm
+        compute_scattered_collection(state, ZINTER_2011_LS100, POINT, photons=8_000)
+    assert len(stage_a_runs) == 4  # one run per replicate, for the first position only
+
+
 def test_the_layers_are_taken_up_to_the_objective_one_per_medium():
     """No coverslip, water in the source gap, a filter window and an open aperture in front of
     the objective: water up to the window, its glass, then air, the aperture adding no face."""
@@ -268,7 +304,7 @@ def test_the_layers_are_taken_up_to_the_objective_one_per_medium():
     state.elements[0].medium_after = AIR
     state.elements.insert(1, PlacedAperture(z=40.0))  # open: no surface
     optic = build_optic(collection.objective_only(state))
-    top = scattered_collection.tissue_top(state, optic, 520.0)
+    top = scattered_collection.tissue_top(state, optic, 520.0, 1.335)
     assert top.z_mm == state.source_z and top.window == ""
     assert np.array(top.layers_above) == pytest.approx(
         np.array(
@@ -290,7 +326,7 @@ def test_the_coverslip_mapping_is_the_one_of_the_flat_layers():
     escaped = scattered_collection._stage_a(
         phantom, Emitter("disc", radius_um=500.0), 2000, 3, [(1.0, math.inf)]
     )
-    top = scattered_collection.tissue_top(objective, optic, 520.0)
+    top = scattered_collection.tissue_top(objective, optic, 520.0, phantom.refractive_index)
     rays = scattered_collection._launched(
         objective, optic, escaped, top, phantom.refractive_index, 0.52
     )

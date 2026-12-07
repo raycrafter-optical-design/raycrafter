@@ -1,8 +1,10 @@
 """Write and read the Stage A rays (tissue top) as npz, csv or an OpticStudio NSC Source File.
 
 Qt-free. The rays are the photons that escaped through the top of the tissue
-(``EscapedPhotons``): ``x``, ``y`` in mm from the box centre, ``z = 0`` (the top surface),
-direction cosines ``L, M, N`` normalised, ``N > 0`` up. **The directions are in the tissue**
+(``EscapedPhotons``): ``x``, ``y`` in mm from the box centre, ``z = 0`` (the top surface; for
+a photon reflected back and forth in the flat layers above before it left, the point shifted by
+its extra runs there, so a straight path through the layers leaves where it did), direction
+cosines ``L, M, N`` normalised, ``N > 0`` up. **The directions are in the tissue**
 (``n`` = the phantom's refractive index): nothing is refracted on the way out. A Zemax Source
 File placed in a medium of that index (the tissue volume) uses them as they are; a source in air
 would need the rays refracted first (Snell), which this module does not do.

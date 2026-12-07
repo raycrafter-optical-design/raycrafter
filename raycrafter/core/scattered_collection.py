@@ -23,7 +23,10 @@ reads the phantom from the design. Where the design puts the tissue (``tissue_to
 
 Stage A owns the flat layers between the tissue and the objective (``TissueTop.layers_above``,
 as (index, thickness) from the tissue up): the coverslip, else the source gap, then the leading
-windows and the gaps behind them, the last being the medium in front of the objective. It
+windows and the gaps behind them, the last being the medium in front of the objective. Under a
+coverslip, a source gap whose index is not the tissue's comes first, with no thickness, as Stage
+B refracts into it. Far windows are taken as infinitely wide and bare (their coatings are not
+used: raycrafter#316). It
 reflects at each of their faces (Fresnel, and total internal reflection where there is no
 refracted ray), and light the layers send back goes into the tissue, moved sideways by its runs
 through them, to scatter and escape later (2p_tissue_phantom #32: the coverslip's back face; #25:
@@ -365,6 +368,11 @@ def _flat_layers(
         position = max(position, element.back_z)
         medium = medium_index(state.medium_behind(index), wavelength_nm)
     layers.append((medium, max(front_z - position, 0.0)))
+    return _merged(layers)
+
+
+def _merged(layers: Sequence[tuple[float, float]]) -> tuple[tuple[float, float], ...]:
+    """The layers with neighbours of equal index joined into one (no face between them)."""
     merged: list[tuple[float, float]] = []
     for layer_index, thickness in layers:
         if merged and merged[-1][0] == layer_index:
@@ -374,7 +382,9 @@ def _flat_layers(
     return tuple(merged)
 
 
-def tissue_top(state: OpticalState, optic: Optic, wavelength_nm: float) -> TissueTop:
+def tissue_top(
+    state: OpticalState, optic: Optic, wavelength_nm: float, tissue_index: float
+) -> TissueTop:
     """Where the tissue's top is and what is above it (see the module's description).
 
     ``optic`` is the system of ``state`` or of its objective (``objective_only``)."""
@@ -384,6 +394,11 @@ def tissue_top(state: OpticalState, optic: Optic, wavelength_nm: float) -> Tissu
         # The tissue fills the source gap up to the coverslip, so the layers start with it.
         coverslip = state.elements[windows[0]]
         layers = _flat_layers(state, optic, wavelength_nm, windows[0], coverslip.z)
+        if abs(source_gap_index - tissue_index) > TISSUE_INDEX_TOLERANCE:
+            # Stage B refracts the light into the source gap's medium on its way to the
+            # coverslip (``_launched``), so Stage A has that face too. The layer has no
+            # thickness: the rays cross the coverslip's front where the photons escaped.
+            layers = _merged(((source_gap_index, 0.0), *layers))
         return TissueTop(coverslip.z, layers, source_gap_index, coverslip.name)
     # The elements behind the source plane, as for ``OpticalState.medium_at_source``
     first = next(
@@ -429,7 +444,9 @@ def _stage_a(
     seed: int,
     layers_above: Sequence[tuple[float, float]],
 ) -> EscapedPhotons:
-    """``escaping_photons``, kept (``_kept``): it needs no optics."""
+    """``escaping_photons``, kept (``_kept``): it needs no optics. The last layer's thickness
+    (the working distance) is not used, so it is not part of the key: moving the objective
+    reuses Stage A."""
     layers = tuple((float(index), float(thickness)) for index, thickness in layers_above)
     key = (
         "stage A",
@@ -437,7 +454,8 @@ def _stage_a(
         emitter,
         photons,
         seed,
-        tuple((round(index, 9), round(thickness, 9)) for index, thickness in layers),
+        tuple((round(index, 9), round(thickness, 9)) for index, thickness in layers[:-1]),
+        round(layers[-1][0], 9),
     )
     return _kept.get(
         key,
@@ -549,7 +567,7 @@ def objective_trace(
     state = _with_objective(state)
     objective = objective_only(state)
     optic = build_optic(objective)
-    top = tissue_top(objective, optic, phantom.wavelength_nm)
+    top = tissue_top(objective, optic, phantom.wavelength_nm, phantom.refractive_index)
     escaped = _stage_a(phantom, emitter, photons, seed, top.layers_above)
     return _trace_escaped(objective, optic, phantom, escaped, top)
 
@@ -621,7 +639,7 @@ def phantom_objective_rays(
     def work() -> list[PhantomObjectiveRays]:
         objective = objective_only(state)
         optic = build_optic(objective)
-        top = tissue_top(objective, optic, phantom.wavelength_nm)
+        top = tissue_top(objective, optic, phantom.wavelength_nm, phantom.refractive_index)
         runs = []
         for replicate in range(replicates):
             escaped = _stage_a(phantom, emitter, per_replicate, seed + replicate, top.layers_above)
@@ -794,7 +812,7 @@ def compute_scattered_collection(
     state = _with_objective(state)
     result.objective = state.elements[objective_element_index(state)].name
     optic = build_optic(state)
-    result.tissue_top = tissue_top(state, optic, phantom.wavelength_nm)
+    result.tissue_top = tissue_top(state, optic, phantom.wavelength_nm, phantom.refractive_index)
     for depth_um in [emitter.depth_um] if depths_um is None else list(depths_um):
         at_depth = replace(emitter, depth_um=float(depth_um))
         traced = phantom_objective_rays(state, phantom, at_depth, photons, replicates, seed)

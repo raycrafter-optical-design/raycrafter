@@ -153,7 +153,7 @@ choose, as Zemax's plot, else -1 to 1) and
   `escaping_photons(TissuePhantom, Emitter, photons, *, layers_above, seed, sampler, max_events)` ->
   `EscapedPhotons`: the photons that left by the top (`x_mm` `y_mm` from the box centre, `L` `M` `N` in the tissue,
   N > 0 up, `scatter_count`) and the fates (`fates`: `escaped_top` `lost_side` `lost_bottom` `absorbed` `event_cap`,
-  summing to `emitted`; `reflected_back` counts returns into the tissue from the top, an event not a fate). Depth runs down from the
+  summing to `emitted`; `reflected_back` counts returns from the top, including those then lost past the box edge, an event not a fate). Depth runs down from the
   top, `Emitter.depth_um` is the emitter's top face. Presets `ZINTER_2011_LS50`, `ZINTER_2011_LS75`, `ZINTER_2011_LS100`, `NON_SCATTERING`.
   Equal-weight photons: absorption is an event (`absorption_length_um`), so the escapers count as rays. Vectorised over
   photons with the active set compacted each event; `max_events` cap warns. Top surface: `through_layers` walks each
@@ -163,7 +163,7 @@ choose, as Zemax's plot, else -1 to 1) and
   runs (`LayersOutcome`; past the box edge -> `lost_side`), escaped `x_mm` `y_mm` shifted the same (a straight path then
   leaves where it did). TIR at the lowest index comes out of it (#32 of 2p_tissue_phantom: the coverslip's back face;
   one layer = the old single face, bit for bit). `TissuePhantom.fresnel` False drops only the partial
-  reflection (faces reflect only at TIR) (Zemax: `fresnel=True` = splitting ON + Use Polarization ON, `fresnel=False` = splitting OFF + polarization OFF; splitting off with polarization on is not used; the Z1 probe will confirm); sides and bottom lose photons
+  reflection (faces reflect only at TIR) (Zemax: `fresnel=True` = splitting ON + Use Polarization ON, `fresnel=False` = splitting OFF + polarization OFF; splitting off with polarization on is not used; confirmed by Z1, 2p_tissue_phantom #32); sides and bottom lose photons
   (`box_mm` z = thickness gives a slab: `lost_bottom` is the transmittance). Sampling: `henyey_greenstein_cosine`
   (g = 0 limit), `scatter_direction` (MCML update, special case above `_NEAR_AXIS` = MCML's COSZERO), `free_path_mm`.
   Emission uses a scrambled Sobol (`Emitter` shape `box` / `disc`; `pencil` is the MCML test source, normal
@@ -176,7 +176,9 @@ choose, as Zemax's plot, else -1 to 1) and
   of two, `photons_per_replicate`). `tissue_top`: first window within `COVERSLIP_GAP_MM` of the SP = coverslip (top =
   its front); else top = SP (a farther window is noted, not a coverslip). `TissueTop.layers_above` (`_flat_layers`):
   coverslip else SP gap, then the leading windows' glass and the gaps behind them up to the objective's front, equal
-  neighbours merged; Stage A reflects at all their faces (#25 air behind a Cousa coverslip, #32 the glass/water face);
+  neighbours merged; under a coverslip a SP gap of another index than the tissue's (`tissue_top`'s `tissue_index`, beyond
+  `TISSUE_INDEX_TOLERANCE`) comes first with no thickness, as `_launched` refracts into it; `_stage_a`'s key leaves out
+  the last layer's thickness (moving the objective reuses Stage A). Stage A reflects at all their faces (#25 air behind a Cousa coverslip, #32 the glass/water face);
   Stage B traces them geometrically, so nothing counts twice. SP gap = tissue
   (not air, within `TISSUE_INDEX_TOLERANCE`) with no coverslip -> refused (`phantom_unavailable_reason`). No back
   aperture marked -> `_with_objective` marks the first non-window element on a copy (never the coverslip), noted.
@@ -1269,3 +1271,7 @@ N: flat over the range is an assumption (one wavelength measured); the table for
 ### 261207 Light delivered: of the light the objective collects, the share on the detector (#301)
 D: `c.collection` gives, averaged over an evenly sampled object disc (radius of the farthest field point), of the light from isotropic points that the objective (up to the back aperture, else the first element) lets through, the share reaching the detector (else the IP), times the glass and coating losses behind the objective where known. Shown in the report (tile + card), the comparison row, the status bar, `Bench.light_delivered`, `get_light_delivered`; the old "Transmission" is renamed "Glass and coatings" (central ray). Rob, 2026-12-07: "I am only interested in counting rays that were within the collection angle of the objective ... The question is whether the optics downstream of the objective are able to funnel the collected light onto the detector."
 W: the old number was one beamlet's coating loss, and the drawn fields may sample the object unevenly; the share of all 4 pi light was the first idea and is kept only in the API (`collected_of_all`), as a bigger NA is known to give more light. The back aperture marks the objective because a first element alone (an ideal lens before its iris) would count the objective's own aperture as a downstream loss.
+
+### 261207 Stage A owns the flat layers above the tissue (2p_tissue_phantom #32)
+D: `c.tissue_scattering.escaping_photons` takes `layers_above` and walks each photon through them (`through_layers`: s/p-mean Fresnel at each face, incoherent, TIR where there is no ray); light sent back re-enters the tissue displaced by its runs in the layers and scatters on. `c.scattered_collection` passes the bench's layers up to the objective's front. Coordinator, 2026-12-07, under Rob's standing instruction for routine choices.
+W: one face missed the coverslip's back face: Z1 fresnel depth 0 failed (escape +7 sigma, radius D 0.035), and passes with the stack. A stack transmission weight alone overshoots (the reflected light mostly re-escapes, farther out). Stage B stays geometric, so nothing counts twice. Limitations: a far window reflects as if infinitely wide; windows are bare glass (their AR coatings are not used; see #316).

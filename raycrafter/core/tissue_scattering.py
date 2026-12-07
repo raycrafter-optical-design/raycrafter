@@ -202,9 +202,10 @@ class EscapedPhotons:
         The fates. They add up to ``emitted`` (``escaped_top == len(x_mm)``). ``event_cap`` is the
         photons still travelling when ``max_events`` ran out (zero in a sound run).
     reflected_back : int
-        Returns into the tissue from the top: reflected at its face, or sent back by the layers
-        above. Events, not photons: a photon can come back many times, so this is not part of
-        the fate sum.
+        Returns from the top: reflected at its face, or sent back by the layers above
+        (including those the layers move past the box edge, then counted in ``lost_side``).
+        Events, not photons: a photon can come back many times, so this is not part of the fate
+        sum.
     """
 
     x_mm: np.ndarray
