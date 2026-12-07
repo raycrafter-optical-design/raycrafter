@@ -56,7 +56,7 @@ from raycrafter.core.state import (
     is_thin_insert,
     new_element_id,
 )
-from raycrafter.core.stop import take_up_own_stop
+from raycrafter.core.stop import stop_index, take_up_own_stop
 from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.catalog import CatalogEntry
 
@@ -376,6 +376,22 @@ def _give_own_ids(state: OpticalState, new_elements: list[AnyElement]) -> None:
         taken.add(element.element_id)
 
 
+def _hand_on_roles(state: OpticalState, new_elements: list[AnyElement]) -> None:
+    """Keep the stop and back-aperture marks the new elements bring (a user part's, #308) only
+    where the bench has no such element yet, and only the first of each. Whether the fields
+    fill a stop so kept is left as it was (an aperture moved by ``moving`` is put back this
+    way, and keeps its setting)."""
+    bench_has = {
+        "is_stop": stop_index(state) is not None,
+        "is_back_aperture": any(element.is_back_aperture for element in state.elements),
+    }
+    for role, taken in bench_has.items():
+        for element in new_elements:
+            if getattr(element, role):
+                setattr(element, role, not taken)
+                taken = True
+
+
 def append_element(state: OpticalState, new_element: AnyElement) -> None:
     """Put an element just to the right of the rightmost one (at INITIAL_LENS_Z on an empty
     bench).
@@ -548,9 +564,10 @@ def insert_elements(
 
     The elements must follow each other without overlapping; the caller chooses a free
     position (see ``free_front_z``). Two or more become an assembly called
-    ``assembly_name``. If they land behind the image plane, the image plane is pushed back to
-    IMAGE_CLEARANCE_MM behind them, but not beyond ``max_image_z`` (unless even that is too
-    close, in which case it goes just behind them).
+    ``assembly_name``. Elements marked as the stop or the back aperture (a user part's) keep
+    the mark only if the bench has none (``_hand_on_roles``). If they land behind the image
+    plane, the image plane is pushed back to IMAGE_CLEARANCE_MM behind them, but not beyond
+    ``max_image_z`` (unless even that is too close, in which case it goes just behind them).
 
     Returns
     -------
@@ -606,6 +623,7 @@ def insert_elements(
         new_elements[-1].medium_after = medium_before
         raise
     _give_own_ids(state, new_elements)
+    _hand_on_roles(state, new_elements)
     elements[new_index:new_index] = new_elements
     state.source_z = widened.source_z
     state.source_gap_locked = widened.source_gap_locked

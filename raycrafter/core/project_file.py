@@ -165,7 +165,10 @@ MIRROR_SIZE_KEYS = [
     "laser_diameter_mm",
 ]
 MIRROR_KEYS = ["enabled", *MIRROR_SIZE_KEYS, "angle_count", "underfilled"]
-BENCH_KEYS = ["assembly", "locked_to_next", "is_stop", "is_back_aperture"]
+# What an element is for in its design (the stop, the back aperture): kept in a user part too,
+# which hands it on only to a design that has none (``placement.insert_elements``, #308)
+ROLE_KEYS = ["is_stop", "is_back_aperture"]
+BENCH_KEYS = ["assembly", "locked_to_next", *ROLE_KEYS]
 ASSEMBLY_KEYS = ["id", "name"]
 SURFACE_KEYS = [
     "radius_mm",
@@ -358,7 +361,7 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
     """One lens, aperture or fold mirror as a dictionary ready for JSON.
 
     With ``on_bench`` False, for an element of a user part, the keys that join it to its
-    neighbours (its assembly and lock) are left out.
+    neighbours (its assembly and lock) are left out; its role (``ROLE_KEYS``) is kept.
     """
     if isinstance(element, PlacedAperture):
         data: dict = {
@@ -403,8 +406,8 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
     if on_bench:
         data["assembly"] = element.assembly_id
         data["locked_to_next"] = element.locked_to_next
-        data["is_stop"] = element.is_stop
-        data["is_back_aperture"] = element.is_back_aperture
+    data["is_stop"] = element.is_stop
+    data["is_back_aperture"] = element.is_back_aperture
     return data
 
 
@@ -859,7 +862,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         expected = ", ".join(f'"{name}"' for name in keys_of_type)
         raise ProjectFileError(f"{where} has type {element_type!r}; expected one of {expected}.")
     expected_keys = keys_of_type[element_type] + ["medium_after", "label"]
-    _check_keys(data, expected_keys + (BENCH_KEYS if on_bench else []), where)
+    _check_keys(data, expected_keys + (BENCH_KEYS if on_bench else ROLE_KEYS), where)
     element: AnyElement
     if element_type == "aperture":
         element = _aperture_from_dict(data, where)
@@ -877,8 +880,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         assembly = data["assembly"]
         element.assembly_id = None if assembly is None else _integer(assembly, f"{where} assembly")
         element.locked_to_next = _boolean(data["locked_to_next"], f"{where} locked_to_next")
-        element.is_stop = _boolean(data["is_stop"], f"{where} is_stop")
-        element.is_back_aperture = _boolean(data["is_back_aperture"], f"{where} is_back_aperture")
+    element.is_stop = _boolean(data["is_stop"], f"{where} is_stop")
+    element.is_back_aperture = _boolean(data["is_back_aperture"], f"{where} is_back_aperture")
     return element
 
 

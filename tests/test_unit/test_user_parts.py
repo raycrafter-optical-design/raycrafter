@@ -1,8 +1,11 @@
 """A single lens saved as a user part (issue #90), including one imported from a ZMX file."""
 
+import json
+
 import pytest
 
 from raycrafter import Bench
+from raycrafter.core import user_parts
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.zmx_import import load_zmx
 from tests.act508 import act508_model
@@ -88,3 +91,56 @@ def test_a_script_saves_and_inserts_a_single_lens(tmp_path):
     (new_lens,) = bench.insert_user_part("ideal", front_z_mm=250.0)
     assert (new_lens.vendor, new_lens.part_number) == ("Acme", "P100")
     assert new_lens.assembly_name is None
+
+
+def objective_part(tmp_path) -> Bench:
+    """A bench holding a two-lens "objective" with a stop and a back aperture, saved as the
+    part "objective"."""
+    bench = Bench(empty=True)
+    bench._tools.model.parts_folder = tmp_path
+    bench.add_paraxial_lens(20.0, front_z_mm=50.0, diameter_mm=20.0)
+    bench.add_aperture(front_z_mm=55.0, diameter_mm=8.0)
+    bench.add_paraxial_lens(40.0, front_z_mm=60.0, diameter_mm=20.0)
+    bench.add_aperture(front_z_mm=65.0, diameter_mm=12.0)
+    bench.set_stop(1)
+    bench.set_back_aperture(3)
+    bench.make_assembly(0, 3, "objective")
+    bench.save_user_part(0, "objective")
+    return bench
+
+
+def test_a_part_keeps_its_stop_and_back_aperture_for_a_design_that_has_none(tmp_path):
+    """#308: an objective saved as a part lost its back aperture, so the light delivered took
+    its first lens as the objective."""
+    objective_part(tmp_path)
+    bench = Bench(empty=True)
+    bench._tools.model.parts_folder = tmp_path
+    inserted = bench.insert_user_part("objective", front_z_mm=100.0)
+    assert [each.is_stop for each in inserted] == [False, True, False, False]
+    assert [each.is_back_aperture for each in inserted] == [False, False, False, True]
+
+
+def test_a_part_does_not_take_a_role_the_design_has_given(tmp_path):
+    objective_part(tmp_path)
+    bench = Bench(empty=True)
+    bench._tools.model.parts_folder = tmp_path
+    bench.add_aperture(front_z_mm=300.0, diameter_mm=5.0)
+    bench.add_paraxial_lens(50.0, front_z_mm=320.0)
+    bench.set_stop(0)
+    bench.set_back_aperture(1)
+    inserted = bench.insert_user_part("objective", front_z_mm=100.0)
+    assert not any(each.is_stop or each.is_back_aperture for each in inserted)
+    marks = [(each.is_stop, each.is_back_aperture) for each in bench.elements]
+    assert marks.count((True, False)) == 1 and marks.count((False, True)) == 1
+
+
+def test_a_part_saved_before_roles_were_kept_still_loads(tmp_path):
+    objective_part(tmp_path)
+    (path,) = tmp_path.glob("*.raycrafter-part")
+    data = json.loads(path.read_text())
+    data["format_version"] = 11
+    for element in data["lenses"]:
+        del element["is_stop"], element["is_back_aperture"]
+    path.write_text(json.dumps(data))
+    part = user_parts.load_part(path)
+    assert not any(each.is_stop or each.is_back_aperture for each in part.elements)
