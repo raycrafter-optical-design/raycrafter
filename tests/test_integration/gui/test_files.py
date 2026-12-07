@@ -284,7 +284,7 @@ def test_the_status_bar_gives_the_glass_numbers_and_opens_them(
     window.show()
     window.update_slow_plots()
     readout = window.glass_readout
-    assert readout.isVisible() and "Transmission 9" in readout.text() and "fs²" in readout.text()
+    assert readout.isVisible() and "Glass/coatings 9" in readout.text() and "fs²" in readout.text()
 
     readout.click()
     dialog = readout.dialog

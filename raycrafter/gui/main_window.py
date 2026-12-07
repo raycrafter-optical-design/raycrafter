@@ -132,6 +132,7 @@ from raycrafter.gui.analysis_panels import (
 )
 from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.bench_viewer import BenchViewer
+from raycrafter.gui.collection_readout import CollectionReadout
 from raycrafter.gui.context_bar import ContextBar, hide_title_text, put_in_title_bar
 from raycrafter.gui.design_bar import DesignBar
 from raycrafter.gui.detector_panel import DetectorPanel
@@ -407,6 +408,8 @@ class MainWindow(QMainWindow):
         self.statusBar().addWidget(self.status_label)
         self.agent_activity = AgentActivity()  # hidden unless an agent's analysis is running
         self.statusBar().addPermanentWidget(self.agent_activity)
+        self.collection_readout = CollectionReadout(lambda: self.model)
+        self.statusBar().addPermanentWidget(self.collection_readout)
         self.glass_readout = GlassReadout(lambda: self.model)
         self.statusBar().addPermanentWidget(self.glass_readout)
 
@@ -1279,6 +1282,7 @@ class MainWindow(QMainWindow):
         self.refresh_3d_view()
         self.design_bar.refresh()  # whether the bench is now an edited design
         self.glass_readout.refresh()
+        self.collection_readout.refresh()
         self.update_tab_availability()  # before the tabs: it may change which is in front
         self.update_shown_plots()
 

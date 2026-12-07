@@ -110,7 +110,7 @@ def test_ideal_lenses_are_grey_where_there_is_nothing_to_compare():
         )
     }
     assert statuses.get("Spot size") == UNASSESSED and statuses.get("Focus") == UNASSESSED
-    assert statuses.get("Transmission") == UNASSESSED  # no card for it: not a link either
+    assert statuses.get("Glass and coatings") == UNASSESSED  # no card for it: not a link either
     assert 'href="#card-transmission"' not in state_page
     assert "no aberrations, glass or coatings" in state_page
     assert "Worst Strehl" not in state_page  # no big number where it means nothing

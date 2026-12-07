@@ -25,6 +25,7 @@ from matplotlib.figure import Figure
 
 from raycrafter.core import analysis, availability
 from raycrafter.core.beam_profile import airy_note
+from raycrafter.core.collection import compute_collection
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.fields import largest_angle_field_index
 from raycrafter.core.plot_geometry import (
@@ -41,6 +42,7 @@ from raycrafter.report import (
     report_sections,
 )
 from raycrafter.report.charts import chart_html
+from raycrafter.report.collection_report import headline_text
 
 # The plots compared, in order, with their row titles.
 COMPARED_PLOTS = (
@@ -157,6 +159,9 @@ def summary_rows(state: OpticalState) -> dict[str, str]:
     if f_number is not None:
         rows["f-number"] = f_number_text(f_number)
     rows["Spot radius (selected field)"] = _spot_radius_text(state, fast_trace.spot)
+    collection = compute_collection(state)
+    if not collection.unavailable_reason:
+        rows["Light delivered"] = headline_text(collection)
     if collimation.is_collimated:
         rows["Output"] = collimation_text(collimation)
     return rows

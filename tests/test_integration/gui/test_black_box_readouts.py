@@ -45,7 +45,7 @@ def test_the_glass_readout_gives_the_gdd_of_a_black_box_and_says_why_there_is_no
     window.update_slow_plots()
     readout = window.glass_readout
     assert readout.isVisible()
-    assert "Transmission - (black box)" in readout.text() and "fs²" in readout.text()
+    assert "Glass/coatings - (black box)" in readout.text() and "fs²" in readout.text()
     assert "no transmission data" in readout.toolTip()
 
     readout.click()

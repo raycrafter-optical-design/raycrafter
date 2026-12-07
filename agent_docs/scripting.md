@@ -70,8 +70,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `edit_design`, `remove_design`, `compare_designs`; link-only `get_named_design_states` (for
   `Bench.write_comparison`).
 - `ct.collimation_tools`: `DesignTools` mixin: `get_collimation`.
-- `ct.glass_tools`: `DesignTools` mixin: `get_transmission`, `get_dispersion`. Bench side:
-  `raycrafter.glass_methods` (`transmission`, `dispersion` and their spectra; local, on a copy).
+- `ct.glass_tools`: `DesignTools` mixin: `get_transmission`, `get_light_delivered` (#301, `c.collection`),
+  `get_dispersion`. Bench side: `raycrafter.glass_methods` (`transmission`, `light_delivered`, `dispersion` and
+  their spectra; local, on a copy).
 - `ct.image_tools`: `DesignTools` mixin: `get_image_simulation` (returns a PNG; `m.server`
   wraps it as an image). Bench side: `raycrafter.image_methods`.
 - `ct.polychromatic_tools`: `DesignTools` mixin: `get_polychromatic_spot`,

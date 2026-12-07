@@ -2,12 +2,12 @@
 
 ## Scope
 `c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
+`c.glass_path` `c.transmission` `c.collection` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.tolerancing` `c.tolerance_analyses`
 `c.tolerance_advice`.
-Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
+Tests: unit `test_collection` `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
@@ -130,6 +130,18 @@ choose, as Zemax's plot, else -1 to 1) and
   in the total) and `TransmissionSpectrum.black_box` (cut to its range, NaN outside it for given
   wavelengths, like the GDD); the source is in `notes`. Any box without one -> NaN and
   `black_box_reason` (the whole design: a total without the box would mislead).
+- `c.collection` (#301): `compute_collection` -> `CollectionResult` ("Light delivered"): of the light the
+  objective collects from the object field, the share reaching the detector (else the IP, inside its clear opening).
+  Object = disc of radius of the farthest `ObjectPoint`, sunflower by area (`disc_points`); isotropic emitter, rays even
+  in solid angle on a cap (`cap_directions`) a margin beyond the widest collected ray (`acceptance_cap_deg` probe;
+  widened if the sampling collects at the cap's edge). Objective = elements up to the back aperture
+  (`objective_element_index`), else the first element; collected = still going after its last surface. Rays leaving the
+  objective are kept per objective (`_kept_result`, `KEPT_RESULTS`): a downstream edit traces only the rest
+  (a reversed black box costs ~70 us/ray). Glass and coatings behind the objective multiply in from
+  `compute_transmission` (central ray of the fld nearest the axis); NaN -> geometric only, `transmission_included`.
+  `REPLICATES` turned samplings -> `standard_error`; per wavelength (`WavelengthCollection`, `losses` by element),
+  headline = mean. `collected_of_all` (of 4 pi) is API-only. Front ends: `r.collection_report`, `g.collection_readout`,
+  `r.comparison_metrics` row, `get_light_delivered`, `Bench.light_delivered`.
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87). A black
   box adds `Surrogate.group_delay_dispersion_fs2` (`c.black_box`; `DispersionResult.black_boxes`,
@@ -1192,3 +1204,7 @@ N: the central ray only (as for glass); transmission waits for what Zemax gives 
 D: `l.whitebox.BOX_TRANSMISSION` holds a whole-box transmission table with its source; the Cousa has 0.86 flat over 800-1300 nm (measured at 910 nm, Yu et al. 2024, Nature Methods, doi 10.1038/s41592-023-02098-1: "86% of 910 nm light transmitted through the objective"; 91 % at 532 nm, outside the range). A design with it multiplies 0.86 into the total and spectrum, the box a row of its own like the GDD; boxes without a value keep "not available". Rob, 2026-12-06: "Use 86 percent it's fine."
 W: surrogates carry no loss data and are rebuilt from uncommitted vendor files, so the value sits in a small committed table. Zemax's polarised Transmission analysis of the vendor black box gives only ~47-48 %, about what 18 bare surfaces pass: a Zemax-side limit (the vendor file has no coatings), so it is not used.
 N: flat over the range is an assumption (one wavelength measured); the table form takes a measured curve later.
+
+### 261207 Light delivered: of the light the objective collects, the share on the detector (#301)
+D: `c.collection` gives, averaged over an evenly sampled object disc (radius of the farthest field point), of the light from isotropic points that the objective (up to the back aperture, else the first element) lets through, the share reaching the detector (else the IP), times the glass and coating losses behind the objective where known. Shown in the report (tile + card), the comparison row, the status bar, `Bench.light_delivered`, `get_light_delivered`; the old "Transmission" is renamed "Glass and coatings" (central ray). Rob, 2026-12-07: "I am only interested in counting rays that were within the collection angle of the objective ... The question is whether the optics downstream of the objective are able to funnel the collected light onto the detector."
+W: the old number was one beamlet's coating loss, and the drawn fields may sample the object unevenly; the share of all 4 pi light was the first idea and is kept only in the API (`collected_of_all`), as a bigger NA is known to give more light. The back aperture marks the objective because a first element alone (an ideal lens before its iris) would count the objective's own aperture as a downstream loss.

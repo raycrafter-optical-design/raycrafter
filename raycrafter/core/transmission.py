@@ -429,7 +429,8 @@ def _catalog_entry(
     if lens.window is not None:
         coating = coating_of(lens.window)
         return WindowCoating(UNCOATED, UNCOATED, ()) if coating is None else coating
-    return catalog.get(crossing.lens_name, lens.vendor)
+    # By part number: ``lens_name`` is the user's label where the lens has one (#301).
+    return catalog.get(lens.part_number, lens.vendor)
 
 
 def _reflection(

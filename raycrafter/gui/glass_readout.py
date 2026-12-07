@@ -1,5 +1,6 @@
-"""The readout at the right of the status bar: what the glass transmits (#88) and the GDD it
-adds (#87), for the selected field. Pressing it opens the window of numbers."""
+"""The readout at the right of the status bar: what the glass and coatings transmit along the
+central ray (#88; not what rims and apertures stop, which ``collection_readout`` gives, #301) and
+the GDD the glass adds (#87), for the selected field. Pressing it opens the window of numbers."""
 
 from __future__ import annotations
 
@@ -31,8 +32,10 @@ class GlassReadout(QPushButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys stay with the bench
         self.normal_tooltip = (
-            "Transmission and group delay dispersion of the lenses' glass, for the selected "
-            "field. Press for each lens and for pulse durations."
+            "Transmission of the lenses' glass and coatings (reflection and absorption along "
+            "the selected field's central ray; light stopped by rims and apertures is not "
+            "counted) and their group delay dispersion. Press for each lens and for pulse "
+            "durations."
         )
         self.setToolTip(self.normal_tooltip)
         self._model_source = model_source
@@ -57,7 +60,7 @@ class GlassReadout(QPushButton):
         transmitted = percent_text(transmission.total)
         if transmission.unavailable_reason and any(lens.is_black_box for lens in lenses):
             transmitted += " (black box)"
-        self.setText(f"Transmission {transmitted}   GDD {gdd_text(dispersion.gdd_fs2)}")
+        self.setText(f"Glass/coatings {transmitted}   GDD {gdd_text(dispersion.gdd_fs2)}")
         if reasons:
             self.setToolTip("\n".join(dict.fromkeys(reasons)))
         elif transmission.black_boxes:  # what a box passes and where that comes from (#289)

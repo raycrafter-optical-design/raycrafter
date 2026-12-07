@@ -3,9 +3,10 @@ numbers of each design in a row, each column's difference from the first design,
 of each row marked. Every number is a core result for the design (the same ones the design
 report's header shows, left out where the header leaves them out: the spot of a collimated
 output, the spot, Strehl ratio and transmission of ideal lenses), and "best" is marked only where
-one direction is plainly better (a smaller spot, a higher Strehl ratio or transmission); for a
-focal length or f-number there is none. As in the header, the spot follows a separate evaluation
-plane (#283) and the Strehl ratio is the image plane's."""
+one direction is plainly better (a smaller spot, a higher Strehl ratio, light delivered or
+transmission); for a focal length or f-number there is none. As in the header, the spot follows a
+separate evaluation plane (#283) and the Strehl ratio is the image plane's. The light delivered
+(#301) is there for ideal lenses too: what rims and apertures stop is what it measures."""
 
 from __future__ import annotations
 
@@ -22,6 +23,8 @@ from raycrafter.report.html_report import at_image_plane
 from raycrafter.report.report_header import ideal_lenses_only, worst_spot, worst_strehl
 
 LOWER, HIGHER = "lower", "higher"  # which way is better; None for neither
+LIGHT_DELIVERED = "Light delivered (of that collected)"  # ``core.collection``, #301
+TRANSMISSION = "Glass and coating transmission (central ray)"
 
 
 @dataclass(frozen=True)
@@ -49,7 +52,8 @@ ROWS = (
     MetricRow("RMS spot radius (worst field)", "µm", LOWER, 2),
     MetricRow("RMS radius over the Airy radius", "×", LOWER, 2),
     MetricRow("Worst Strehl ratio over the field", "", HIGHER, 3),
-    MetricRow("Transmission", "%", HIGHER, 1),
+    MetricRow(LIGHT_DELIVERED, "%", HIGHER, 1),
+    MetricRow(TRANSMISSION, "%", HIGHER, 1),
 )
 NAMES = [row.name for row in ROWS]
 
@@ -71,6 +75,9 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
         values["Back focal length"] = summary.back_focal_length
     if f_number is not None and math.isfinite(f_number.f_number):
         values["f-number"] = f_number.f_number
+    collection = model.compute_collection()
+    if not collection.unavailable_reason:
+        values[LIGHT_DELIVERED] = 100.0 * collection.delivered
     if ideal_lenses_only(state):
         return values
     spots = model.trace_at_evaluation_plane().spots
@@ -87,7 +94,7 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
         values["Worst Strehl ratio over the field"] = worst[0]
     transmission = at_image.compute_transmission()
     if not transmission.unavailable_reason and math.isfinite(float(transmission.total)):
-        values["Transmission"] = 100.0 * float(transmission.total)
+        values[TRANSMISSION] = 100.0 * float(transmission.total)
     return values
 
 

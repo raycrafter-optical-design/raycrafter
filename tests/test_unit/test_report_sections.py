@@ -134,7 +134,7 @@ def test_no_header_indicator_links_to_a_card_left_out():
     not a link to a card that is not there."""
     page = build_report_html(_black_box_model())
     assert 'data-card="transmission"' not in page
-    assert "Transmission not assessed" in page
+    assert "Glass and coating transmission not assessed" in page
     assert _dangling_links(page) == set()
     assert 'href="#card-spot"' in page  # the indicators of cards present still link
 

@@ -95,6 +95,7 @@ from raycrafter.report import (
     viewer_3d,
 )
 from raycrafter.report.aberration_report import seidel_card, wavefront_detail_cards
+from raycrafter.report.collection_report import collection_card, collection_tile
 from raycrafter.report.crossing_report import crossing_body, top_note_html
 from raycrafter.report.explanations import (
     EXPLANATIONS,
@@ -451,6 +452,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     sweep = model.compute_wavefront_vs_field()
     vignetting = model.compute_vignetting()
     transmission = model.compute_transmission()
+    collection = model.compute_collection()
     selected = state.selected_field
 
     collimation = model.compute_collimation()
@@ -791,6 +793,10 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             ),
         ]
 
+    collected = collection_card(collection)
+    if collected is not None:
+        cards.append(card_html(**collected))
+
     if state.detector is not None and detector_light is not None:
         shares = " &middot; ".join(
             f'<span style="color:{colours[index]}">{field_name(index)}: '
@@ -879,6 +885,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             ideal_only=ideal_only,
             field_name=judged_name,
             field_angle_deg=facts.field_angle_deg,
+            delivered=collection_tile(collection),
         ),
         report_header.indicators(facts),
         "".join(chips),

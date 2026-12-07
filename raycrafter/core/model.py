@@ -60,6 +60,7 @@ from raycrafter.core import (
     back_aperture,
     beam_crossing,
     beam_profile,
+    collection,
     collimation,
     detector,
     dispersion,
@@ -797,6 +798,13 @@ class OpticalModel:
     def compute_transmission(self) -> transmission.TransmissionResult:
         """What the glass and surfaces pass (``transmission.compute_transmission``)."""
         return transmission.compute_transmission(self.state, catalog=self.catalog)
+
+    def compute_collection(
+        self, replicates: int = collection.REPLICATES
+    ) -> collection.CollectionResult:
+        """Of the light the objective collects, the share delivered to the detector
+        (``collection.compute_collection``)."""
+        return collection.compute_collection(self.state, self.catalog, replicates)
 
     def compute_transmission_spectrum(self) -> transmission.TransmissionSpectrum:
         """Transmission against wavelength (``transmission.compute_transmission_spectrum``)."""
