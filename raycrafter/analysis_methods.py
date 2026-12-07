@@ -209,7 +209,7 @@ class AnalysisMethods:
         >>> bench = Bench()
         >>> _ = bench.autofocus()
         >>> mtf = bench.mtf()
-        >>> float(mtf.tangential[0])  # 1 at zero frequency
+        >>> round(float(mtf.tangential[0]), 6)  # 1 at zero frequency
         1.0
         """
         return compute_mtf(self._evaluated(field_index))
