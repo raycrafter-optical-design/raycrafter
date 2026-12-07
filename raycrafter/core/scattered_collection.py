@@ -1,0 +1,852 @@
+"""Light from a scattering tissue phantom, followed through the objective and the collection path.
+
+The two stages of the tissue-phantom plan (2p_tissue_phantom WP3, issues #17 and #18 there):
+
+- **Stage A** (``tissue_scattering.escaping_photons``): photons from an emitter in the tissue
+  random-walk until they leave through its top surface, with their direction *in the tissue*.
+  It does not depend on the optics, so it is kept by what it does depend on (``_stage_a``).
+- **Stage B** (here): those photons become rays and are traced through what is above the
+  tissue (a coverslip window, the immersion), the objective and the rest of the design.
+
+**The tissue top.** The phantom, the emitter and the design are given separately: nothing here
+reads the phantom from the design. Where the design puts the tissue (``tissue_top``):
+
+- If the first element with a surface is a window whose front is within COVERSLIP_GAP_MM of
+  the source plane, it is the coverslip: the tissue fills the gap up to it, and its front face
+  is the tissue top.
+- Otherwise the tissue top is the source plane, under the source gap's medium (the immersion
+  when water dipping, air for a dry objective). A window farther away (a filter, an objective's
+  flat front) is not taken as a coverslip, and a note says so.
+- A source gap that holds the tissue itself (not air, and its index within
+  TISSUE_INDEX_TOLERANCE of the phantom's) with no coverslip on the source plane says nothing about what is above the
+  tissue: that design is refused (``phantom_unavailable_reason``).
+
+Stage A reflects at the top in two ways. The partial (Fresnel) reflection is against the layer
+in contact with the tissue: the coverslip's glass, else the source gap's medium. Total internal
+reflection is against the lowest index of the flat layers above, up to the objective: the
+source gap, the leading windows and the gaps behind them. Flat layers keep n sin(theta), so a
+photon beyond that index is reflected in them and comes back into the tissue to escape later
+(the air between a coverslip and an air objective such as the Cousa, 2p_tissue_phantom #25).
+
+Each escaping photon is refracted (Snell, a flat face) from the tissue into the source gap's
+medium (no change if that is the tissue's own index), then stepped back along its direction to
+the source plane, as ``ray_launch._rays_through_reference`` does, so that it crosses the tissue
+top where it escaped. The design's surfaces do the rest of the refraction; nothing is refracted
+twice. Light lost between the tissue and the objective is reported in two shares:
+
+- ``trapped_tir_above_tissue``: totally reflected on the way. Stage A allows for the flat
+  layers, so this is normally none; it is lost here, though really it would go back into the
+  tissue;
+- ``lost_at_coverslip_rim``: stopped by the rim of a window in front of the objective.
+
+**The objective** is the elements up to the marked back aperture (``collection``). With none
+marked, ``collection`` would take the first element, the coverslip here; this analysis takes
+the first element that is not a window instead, and says so in a note.
+
+**The places** (``PlaceArrival``), in z order, each as a share of all the light emitted (4 pi)
+and of the light leaving the objective:
+
+- the **objective front aperture** (OFA): still going after the first surface of the
+  objective's first element that is not a window (inside its clear aperture);
+- the **objective back aperture** (OBA): still going after the objective's last surface
+  (``collection.objective_last_surface``; the light ``collection`` calls *collected*);
+- each element behind the objective, as "<name> (element <index>)": still going after its
+  last surface;
+- the image plane, inside its clear opening; the detector, if there is one.
+
+The rays leaving the objective are traced on by ``collection._behind_objective``, unchanged.
+Its losses (``lost_at``) are turned into the arrivals above. The shares are geometric: no glass
+or coating loss and no Fresnel loss at the design's surfaces. The sampling uncertainty is the
+spread of ``replicates`` independent runs (each its own Stage A seed).
+
+**Kept results** (``_kept``, least recently used first out, within KEPT_BYTES): each Stage A
+run, and each depth's rays at the OBA (only those still going there, with the counts in front),
+keyed by the objective, phantom, emitter (with its depth) and sampling. A sweep of tens of
+depths at the paper's 5e5 photons fits, so a change behind the objective traces only the rest,
+and a change in the objective reuses Stage A. It is this module's own cache, so a sweep does
+not push out what ``collection`` keeps for the window. It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+import threading
+from collections import OrderedDict
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+import numpy as np
+from optiland.optic import Optic
+from optiland.rays import RealRays
+
+from raycrafter.core import collection
+from raycrafter.core.collection import (
+    BESIDE_DETECTOR,
+    MISSED_IMAGE,
+    OUTSIDE_FIT,
+    OUTSIDE_IMAGE_OPENING,
+    RAY_NAMES,
+    _behind_objective,
+    _objective_key,
+    _ObjectiveRays,
+    _through_objective,
+    objective_element_index,
+    objective_only,
+)
+from raycrafter.core.materials import AIR
+from raycrafter.core.media import medium_index
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.ray_launch import local_z, transmitted
+from raycrafter.core.state import OpticalState
+from raycrafter.core.tissue_scattering import (
+    Emitter,
+    EscapedPhotons,
+    TissuePhantom,
+    escaping_photons,
+)
+from raycrafter.core.windows import is_window
+
+# Emitted at each depth, all replicates together (as ``compute_collection``'s rays); each
+# replicate's share is rounded up to a power of two, which a Sobol sequence wants.
+PHOTONS = 131_072
+REPLICATES = 4  # independent runs: their spread is the uncertainty
+SEED = 17  # replicate r uses SEED + r
+# A first window whose front is this close behind the source plane is the coverslip (plan
+# decision 2 puts the source plane a hair in front of it)
+COVERSLIP_GAP_MM = 0.01
+# A source gap within this of the tissue's index holds the tissue itself
+TISSUE_INDEX_TOLERANCE = 1.0e-4
+# A source gap whose index differs from the tissue's by more than this, under a coverslip, is
+# noted: the light crosses a layer of it between the tissue and the coverslip.
+INDEX_NOTE_TOLERANCE = 1.0e-3
+# What the kept Stage A runs and rays may hold. At 5e5 photons per depth a Stage A run of a
+# replicate is about 5 MB and a depth's rays at the OBA about 6 MB: about 30 MB a depth.
+KEPT_BYTES = 1_000_000_000
+
+OFA = "objective front aperture (OFA)"
+OBA = "objective back aperture (OBA)"
+IMAGE_PLANE = "image plane (inside its clear opening)"
+DETECTOR = "detector"
+
+
+@dataclass(frozen=True)
+class TissueTop:
+    """Where the design puts the top of the tissue, and what is above it."""
+
+    z_mm: float  # on the bench
+    medium_above_index: float  # the layer in contact: Stage A's partial (Fresnel) reflection
+    lowest_index_above: float  # of the flat layers up to the objective: total reflection
+    source_gap_index: float  # the medium the rays are launched in
+    window: str  # the coverslip's name, "" for none
+    # A first window too far from the source plane to be the coverslip, "" for none
+    not_coverslip: str = ""
+
+
+@dataclass
+class PlaceArrival:
+    """The light still going at one place (shares from 0 to 1; NaN with none at the OBA)."""
+
+    place: str
+    z_mm: float
+    fraction_of_emitted: float  # of all the light emitted (4 pi)
+    fraction_of_oba: float  # of the light leaving the objective
+    standard_error_of_emitted: float  # from the spread of the replicates (NaN with one)
+    standard_error_of_oba: float
+
+
+@dataclass
+class DepthCollection:
+    """What arrives where, for the emitter at one depth."""
+
+    depth_um: float
+    photons: int  # emitted, all replicates together
+    places: list[PlaceArrival] = field(default_factory=list)
+    # Of the light leaving the objective, the share lost at each place behind it, largest first
+    losses: dict[str, float] = field(default_factory=dict)
+    # As shares of the light emitted: each fate of ``EscapedPhotons``, "reflected_back"
+    # (events per photon), "trapped_tir_above_tissue", "lost_at_coverslip_rim"; and
+    # "mean_scatter_count" of the escaped photons
+    escape: dict[str, float] = field(default_factory=dict)
+    # The light outside the beam a black box in the objective was fitted to, over the light
+    # leaving the objective (``collection.OUTSIDE_FIT``)
+    outside_fit: float = 0.0
+
+    def place(self, name: str) -> PlaceArrival:
+        """The arrival at the place of this name."""
+        return next(each for each in self.places if each.place == name)
+
+
+@dataclass
+class ScatteredCollection:
+    """Arrivals at each place for each depth; see the module's description.
+
+    With nothing to give, ``depths`` is empty and ``unavailable_reason`` says why.
+    """
+
+    phantom: TissuePhantom
+    emitter: Emitter
+    objective: str = ""  # the name of the objective's last element
+    tissue_top: TissueTop | None = None
+    depths: list[DepthCollection] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    unavailable_reason: str = ""
+
+
+@dataclass
+class ObjectiveTrace:
+    """Every escaped photon of one run, traced through the objective (masks in its order)."""
+
+    escaped: EscapedPhotons
+    rays: RealRays  # after the objective's last surface, in the objective's own frame
+    totally_reflected: np.ndarray  # between the tissue and the objective
+    stopped: np.ndarray  # by a window's rim in front of the objective
+    at_front: np.ndarray  # still going at the OFA
+    collected: np.ndarray  # still going at the OBA
+    outside_fit: np.ndarray  # outside the beam a black box in the objective was fitted to
+
+
+@dataclass
+class PhantomObjectiveRays:
+    """One replicate's photons: Stage A's tally, and the rays still going at the OBA."""
+
+    emitted: int
+    fates: dict[str, int]  # ``EscapedPhotons.fates``
+    reflected_back: int
+    scatter_events: int  # summed over the escaped photons
+    trapped_tir: int  # totally reflected between the tissue and the objective
+    lost_at_rim: int  # stopped by a window's rim in front of the objective
+    at_front: int  # still going at the OFA
+    outside_fit: int  # outside the beam a black box in the objective was fitted to
+    # Only the rays still going at the OBA (``collected`` all True), in the whole design's frame
+    leaving: _ObjectiveRays
+
+    @property
+    def at_back(self) -> int:
+        """Still going at the OBA."""
+        return int(self.leaving.collected.size)
+
+
+# ---------------------------------------------------------------- kept results
+
+
+def _size_bytes(value: Any) -> int:
+    """The memory held by the arrays in a kept result (dataclasses, dicts and lists searched)."""
+    if isinstance(value, np.ndarray):
+        return int(value.nbytes)
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return sum(_size_bytes(getattr(value, each.name)) for each in dataclasses.fields(value))
+    if isinstance(value, dict):
+        return sum(_size_bytes(each) for each in value.values())
+    if isinstance(value, list | tuple):
+        return sum(_size_bytes(each) for each in value)
+    return 0
+
+
+class _KeptByBytes:
+    """Results kept by key, the least recently used dropped first once they hold more than
+    ``budget_bytes`` (one larger than that is returned but not kept)."""
+
+    def __init__(self, budget_bytes: int) -> None:
+        self.budget_bytes = budget_bytes
+        self._entries: OrderedDict[tuple, tuple[Any, int]] = OrderedDict()
+        self._lock = threading.Lock()  # an agent's tool may run beside the window
+        self.held_bytes = 0
+
+    def get(self, key: tuple, work: Callable[[], Any]) -> Any:
+        """``work()``, kept by ``key``."""
+        with self._lock:
+            if key in self._entries:
+                self._entries.move_to_end(key)
+                return self._entries[key][0]
+        value = work()
+        size = _size_bytes(value)
+        with self._lock:
+            if size <= self.budget_bytes and key not in self._entries:
+                self._entries[key] = (value, size)
+                self.held_bytes += size
+                while self.held_bytes > self.budget_bytes:
+                    _old_key, (_old, old_size) = self._entries.popitem(last=False)
+                    self.held_bytes -= old_size
+        return value
+
+    def clear(self) -> None:
+        """Forget everything kept."""
+        with self._lock:
+            self._entries.clear()
+            self.held_bytes = 0
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+
+_kept = _KeptByBytes(KEPT_BYTES)
+
+
+# ---------------------------------------------------------------- the design and the tissue top
+
+
+def _first_non_window(state: OpticalState) -> int | None:
+    return next(
+        (
+            index
+            for index, element in enumerate(state.elements)
+            if element.surface_count and not is_window(element)
+        ),
+        None,
+    )
+
+
+def _with_objective(state: OpticalState) -> OpticalState:
+    """The design with its back aperture marked: as it is if one is, else (on a copy) the first
+    element with a surface that is not a window, so a coverslip is never the objective."""
+    if any(element.is_back_aperture for element in state.elements):
+        return state
+    index = _first_non_window(state)
+    if index is None:
+        return state
+    elements = list(state.elements)
+    elements[index] = replace(elements[index], is_back_aperture=True)
+    return replace(state, elements=elements)
+
+
+def objective_front_element(state: OpticalState) -> int:
+    """The objective's first element: the first with a surface that is not a window, up to
+    the objective's last (the first with a surface if all are windows)."""
+    last = objective_element_index(state)
+    with_surface = [index for index in range(last + 1) if state.elements[index].surface_count]
+    lenses = [index for index in with_surface if not is_window(state.elements[index])]
+    return (lenses or with_surface)[0]
+
+
+def _leading_windows(state: OpticalState) -> list[int]:
+    """The indices of the windows at the front of the design: those from its first element
+    with a surface, up to the first that is not a window."""
+    windows: list[int] = []
+    for index, element in enumerate(state.elements):
+        if not element.surface_count:
+            continue
+        if not is_window(element):
+            break
+        windows.append(index)
+    return windows
+
+
+def _is_coverslip(state: OpticalState, windows: list[int]) -> bool:
+    return bool(windows) and state.elements[windows[0]].z - state.source_z <= COVERSLIP_GAP_MM
+
+
+def tissue_top(state: OpticalState, optic: Optic, wavelength_nm: float) -> TissueTop:
+    """Where the tissue's top is and what is above it (see the module's description).
+
+    ``optic`` is the system of ``state`` or of its objective (``objective_only``)."""
+    source_gap_index = medium_index(state.medium_at_source(), wavelength_nm)
+    windows = _leading_windows(state)
+    # The flat layers keep n sin(theta): light is totally reflected in the lowest of them.
+    layers = [source_gap_index]
+    glass_indices = []
+    for index in windows:
+        glass = optic.surfaces.surfaces[state.surface_range(index)[0]].material_post
+        glass_indices.append(float(np.ravel(glass.n(wavelength_nm / 1000.0))[0]))
+        layers.append(medium_index(state.medium_behind(index), wavelength_nm))
+    lowest = min(layers + glass_indices)
+    if not _is_coverslip(state, windows):
+        far = state.elements[windows[0]].name if windows else ""
+        return TissueTop(state.source_z, source_gap_index, lowest, source_gap_index, "", far)
+    first = state.elements[windows[0]]
+    return TissueTop(first.z, glass_indices[0], lowest, source_gap_index, first.name)
+
+
+def phantom_unavailable_reason(state: OpticalState, phantom: TissuePhantom) -> str:
+    """Why the light from a phantom means nothing for this design ("" if it does)."""
+    reason = collection.unavailable_reason(state)
+    if reason:
+        return reason
+    if _first_non_window(state) is None:
+        return "No objective: every element is a window"
+    gap_medium = state.medium_at_source()
+    gap_index = medium_index(gap_medium, phantom.wavelength_nm)
+    if (
+        gap_medium != AIR
+        and not _is_coverslip(state, _leading_windows(state))
+        and abs(gap_index - phantom.refractive_index) < TISSUE_INDEX_TOLERANCE
+    ):
+        return (
+            "The source gap holds the tissue itself and there is no coverslip on the source "
+            "plane, so nothing says what is above the tissue: fill the source gap with that "
+            "(the immersion medium, or air for a dry objective), or put a coverslip window "
+            f"within {COVERSLIP_GAP_MM:g} mm of the source plane"
+        )
+    return ""
+
+
+def _stage_a(
+    phantom: TissuePhantom,
+    emitter: Emitter,
+    photons: int,
+    seed: int,
+    medium_above_index: float,
+    lowest_index_above: float | None = None,
+) -> EscapedPhotons:
+    """``escaping_photons``, kept (``_kept``): it needs no optics."""
+    lowest = medium_above_index if lowest_index_above is None else lowest_index_above
+    key = (
+        "stage A",
+        phantom,
+        emitter,
+        photons,
+        seed,
+        round(medium_above_index, 9),
+        round(lowest, 9),
+    )
+    return _kept.get(
+        key,
+        lambda: escaping_photons(
+            phantom,
+            emitter,
+            photons,
+            medium_above_index=medium_above_index,
+            lowest_index_above=lowest,
+            seed=seed,
+        ),
+    )
+
+
+# ---------------------------------------------------------------- Stage B: the objective
+
+
+def _launched(
+    state: OpticalState,
+    optic: Optic,
+    escaped: EscapedPhotons,
+    top: TissueTop,
+    tissue_index: float,
+    wavelength_um: float,
+) -> RealRays:
+    """Rays on the source plane that cross the tissue top where the photons escaped, refracted
+    into the source gap's medium. A photon with no refracted ray there has no intensity."""
+    ratio = tissue_index / top.source_gap_index
+    sine_squared = ratio**2 * (escaped.L**2 + escaped.M**2)
+    refracted = sine_squared < 1.0
+    L = np.where(refracted, ratio * escaped.L, 0.0)
+    M = np.where(refracted, ratio * escaped.M, 0.0)
+    N = np.sqrt(np.clip(1.0 - L**2 - M**2, 0.0, 1.0))
+    back_mm = top.z_mm - state.source_z  # 0 with no coverslip: the source plane is the top
+    return RealRays(
+        x=escaped.x_mm - back_mm * L / N,
+        y=escaped.y_mm - back_mm * M / N,
+        z=np.full(L.size, local_z(state, optic, state.source_z)),
+        L=L,
+        M=M,
+        N=N,
+        intensity=refracted.astype(float),
+        wavelength=np.full(L.size, wavelength_um),
+    )
+
+
+def _copy(rays: RealRays) -> RealRays:
+    """A second set of the same rays, to be traced on its own."""
+    values = {name: np.array(getattr(rays, name), dtype=float) for name in RAY_NAMES}
+    return RealRays(
+        x=values["x"],
+        y=values["y"],
+        z=values["z"],
+        L=values["L"],
+        M=values["M"],
+        N=values["N"],
+        intensity=values["i"],
+        wavelength=values["w"],
+    )
+
+
+def _finite_directions(rays: RealRays) -> np.ndarray:
+    return np.logical_and.reduce(
+        [np.isfinite(np.asarray(getattr(rays, name), dtype=float)) for name in "LMN"]
+    )
+
+
+def _through_front(
+    objective: OpticalState, optic: Optic, rays: RealRays
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Trace the rays to the objective's front surface; return which were totally reflected
+    on the way (no refracted ray: Optiland's direction becomes NaN, or none at the launch),
+    which were stopped by a rim in front of the objective, and which are still going after the
+    front surface (the OFA)."""
+    front_surface = objective.surface_range(objective_front_element(objective))[0]
+    surfaces = optic.surfaces.surfaces
+    totally_reflected = ~transmitted(rays)  # no refracted ray into the source gap
+    stopped = np.zeros_like(totally_reflected)
+    for surface in surfaces[:front_surface]:
+        going = transmitted(rays)
+        surface.trace(rays, record=False)
+        lost = going & ~transmitted(rays)
+        directions = _finite_directions(rays)
+        totally_reflected |= lost & ~directions
+        stopped |= lost & directions
+    surfaces[front_surface].trace(rays, record=False)
+    return totally_reflected, stopped, transmitted(rays)
+
+
+def _trace_escaped(
+    objective: OpticalState,
+    optic: Optic,
+    phantom: TissuePhantom,
+    escaped: EscapedPhotons,
+    top: TissueTop,
+) -> ObjectiveTrace:
+    """Escaped photons traced through the objective alone (``optic`` is its system)."""
+    wavelength_um = phantom.wavelength_nm / 1000.0
+    launched = _launched(objective, optic, escaped, top, phantom.refractive_index, wavelength_um)
+    totally_reflected, stopped, at_front = _through_front(objective, optic, _copy(launched))
+    rays, collected, outside_fit = _through_objective(objective, optic, launched)
+    return ObjectiveTrace(
+        escaped, rays, totally_reflected, stopped, at_front, collected & at_front, outside_fit
+    )
+
+
+def objective_trace(
+    state: OpticalState,
+    phantom: TissuePhantom,
+    emitter: Emitter,
+    photons: int,
+    seed: int = SEED,
+) -> ObjectiveTrace:
+    """One run of ``photons`` photons through the design's objective, every photon kept (not
+    cached; for looking at where the light goes, photon by photon)."""
+    state = _with_objective(state)
+    objective = objective_only(state)
+    optic = build_optic(objective)
+    top = tissue_top(objective, optic, phantom.wavelength_nm)
+    escaped = _stage_a(
+        phantom, emitter, photons, seed, top.medium_above_index, top.lowest_index_above
+    )
+    return _trace_escaped(objective, optic, phantom, escaped, top)
+
+
+def _traced_replicate(
+    objective: OpticalState,
+    optic: Optic,
+    phantom: TissuePhantom,
+    escaped: EscapedPhotons,
+    top: TissueTop,
+) -> PhantomObjectiveRays:
+    """One replicate traced through the objective, only the rays at the OBA kept."""
+    trace = _trace_escaped(objective, optic, phantom, escaped, top)
+    collected = trace.collected
+    # In the frame of the whole design, whose first surfaces are the objective's
+    z_shift_mm = local_z(objective, optic, 0.0)
+    leaving = _ObjectiveRays(
+        point_x_mm=np.empty(0),
+        point_y_mm=np.empty(0),
+        rays={
+            name: np.array(getattr(trace.rays, name), dtype=float)[collected]
+            - (z_shift_mm if name == "z" else 0.0)
+            for name in RAY_NAMES
+        },
+        collected=np.ones(int(collected.sum()), dtype=bool),
+        angle_deg=np.degrees(np.arccos(np.clip(escaped.N[collected], -1.0, 1.0))),  # in tissue
+    )
+    return PhantomObjectiveRays(
+        emitted=escaped.emitted,
+        fates=dict(escaped.fates),
+        reflected_back=escaped.reflected_back,
+        scatter_events=int(escaped.scatter_count.sum()),
+        trapped_tir=int(trace.totally_reflected.sum()),
+        lost_at_rim=int(trace.stopped.sum()),
+        at_front=int(trace.at_front.sum()),
+        outside_fit=int(trace.outside_fit.sum()),
+        leaving=leaving,
+    )
+
+
+def photons_per_replicate(photons: int, replicates: int) -> int:
+    """Each replicate's photons: ``photons / replicates`` rounded up to a power of two."""
+    if photons < 1 or replicates < 1:
+        raise ValueError("photons and replicates must be at least 1")
+    return 2 ** max(0, math.ceil(math.log2(photons / replicates)))
+
+
+def phantom_objective_rays(
+    state: OpticalState,
+    phantom: TissuePhantom,
+    emitter: Emitter,
+    photons: int = PHOTONS,
+    replicates: int = REPLICATES,
+    seed: int = SEED,
+) -> list[PhantomObjectiveRays]:
+    """Each replicate's phantom photons traced through the design's objective (issue #17).
+
+    Stage A runs once per replicate (seed ``seed + r``, ``photons_per_replicate`` photons),
+    reflecting as the layers above the tissue have it (``tissue_top``); its rays are launched on
+    the source plane and traced through the objective (``collection.objective_only``; with no
+    back aperture marked, up to the first element that is not a window), recording the OFA and
+    the OBA. Kept (``_kept``) by the objective, the phantom, the emitter (its depth included)
+    and the sampling.
+    """
+    state = _with_objective(state)
+    per_replicate = photons_per_replicate(photons, replicates)
+    key = ("objective", _objective_key(state), phantom, emitter, per_replicate, replicates, seed)
+
+    def work() -> list[PhantomObjectiveRays]:
+        objective = objective_only(state)
+        optic = build_optic(objective)
+        top = tissue_top(objective, optic, phantom.wavelength_nm)
+        runs = []
+        for replicate in range(replicates):
+            escaped = _stage_a(
+                phantom,
+                emitter,
+                per_replicate,
+                seed + replicate,
+                top.medium_above_index,
+                top.lowest_index_above,
+            )
+            runs.append(_traced_replicate(objective, optic, phantom, escaped, top))
+        return runs
+
+    return _kept.get(key, work)
+
+
+# ---------------------------------------------------------------- arrivals at each place
+
+_LABEL_PREFIX = "\x00element "  # a name no user gives, so each element is told apart
+
+
+def _numbered(state: OpticalState) -> OpticalState:
+    """The design with each element named by its index (``_LABEL_PREFIX``): the same optics,
+    but losses at two elements of the same name are told apart."""
+    return replace(
+        state,
+        elements=[
+            replace(element, label=f"{_LABEL_PREFIX}{index}")
+            for index, element in enumerate(state.elements)
+        ],
+    )
+
+
+def _element_place(state: OpticalState, index: int) -> str:
+    return f"{state.elements[index].name} (element {index})"
+
+
+def _lost_counts(lost_at: np.ndarray) -> dict[str, int]:
+    places, counts = np.unique(lost_at[lost_at != ""].astype(str), return_counts=True)
+    return dict(zip(places.tolist(), counts.tolist()))
+
+
+def _replicate_counts(
+    state: OpticalState, traced: PhantomObjectiveRays, lost: dict[str, int]
+) -> list[tuple[str, float, int]]:
+    """(place, z, rays still going there) for one replicate, in z order."""
+    elements = state.elements
+    last = objective_element_index(state)
+    counts = [
+        (OFA, elements[objective_front_element(state)].z, traced.at_front),
+        (OBA, elements[last].z, traced.at_back),
+    ]
+    going = traced.at_back
+    for index in range(last + 1, len(elements)):
+        name = f"{_LABEL_PREFIX}{index}"
+        going -= lost.get(name, 0) + lost.get(f"{name} ({OUTSIDE_FIT})", 0)
+        counts.append((_element_place(state, index), elements[index].z, going))
+    going -= lost.get(MISSED_IMAGE, 0) + lost.get(OUTSIDE_IMAGE_OPENING, 0)
+    counts.append((IMAGE_PLANE, state.image_z, going))
+    if state.detector is not None:
+        counts.append((DETECTOR, state.image_z, going - lost.get(BESIDE_DETECTOR, 0)))
+    return counts
+
+
+def _mean_and_error(values: list[float]) -> tuple[float, float]:
+    values_array = np.asarray(values, dtype=float)
+    if np.isnan(values_array).any():
+        return math.nan, math.nan
+    error = (
+        float(np.std(values_array, ddof=1) / math.sqrt(values_array.size))
+        if values_array.size > 1
+        else math.nan
+    )
+    return float(np.mean(values_array)), error
+
+
+def _named_loss(state: OpticalState, place: str) -> str:
+    """A loss's place with each element's own name and index back."""
+    if not place.startswith(_LABEL_PREFIX):
+        return place
+    number, _, rest = place[len(_LABEL_PREFIX) :].partition(" ")
+    named = _element_place(state, int(number))
+    return f"{named} {rest}" if rest else named
+
+
+def _escape_statistics(traced: list[PhantomObjectiveRays]) -> dict[str, float]:
+    emitted = sum(each.emitted for each in traced)
+    statistics = {
+        fate: sum(each.fates[fate] for each in traced) / emitted for fate in traced[0].fates
+    }
+    statistics["reflected_back"] = sum(each.reflected_back for each in traced) / emitted
+    statistics["trapped_tir_above_tissue"] = sum(each.trapped_tir for each in traced) / emitted
+    statistics["lost_at_coverslip_rim"] = sum(each.lost_at_rim for each in traced) / emitted
+    escaped = sum(each.fates["escaped_top"] for each in traced)
+    statistics["mean_scatter_count"] = (
+        sum(each.scatter_events for each in traced) / escaped if escaped else math.nan
+    )
+    return statistics
+
+
+def _depth_collection(
+    state: OpticalState,
+    optic: Optic,
+    depth_um: float,
+    traced: list[PhantomObjectiveRays],
+) -> DepthCollection:
+    """Turn each replicate's losses behind the objective into arrivals at each place."""
+    numbered = _numbered(state)
+    downstream = [_behind_objective(numbered, optic, each.leaving) for each in traced]
+    per_replicate = [
+        _replicate_counts(state, each, _lost_counts(behind.lost_at))
+        for each, behind in zip(traced, downstream)
+    ]
+    emitted = [each.emitted for each in traced]
+    oba = [each.at_back for each in traced]
+    result = DepthCollection(depth_um, photons=sum(emitted))
+    for position, (place, z_mm, _count) in enumerate(per_replicate[0]):
+        counts = [replicate[position][2] for replicate in per_replicate]
+        of_emitted = _mean_and_error([count / total for count, total in zip(counts, emitted)])
+        of_oba = _mean_and_error(
+            [count / total if total else math.nan for count, total in zip(counts, oba)]
+        )
+        result.places.append(
+            PlaceArrival(place, z_mm, of_emitted[0], of_oba[0], of_emitted[1], of_oba[1])
+        )
+
+    collected = sum(oba)
+    if collected:
+        lost = _lost_counts(np.concatenate([each.lost_at for each in downstream]))
+        result.losses = {
+            _named_loss(state, place): count / collected
+            for place, count in sorted(lost.items(), key=lambda item: -item[1])
+        }
+        result.outside_fit = sum(each.outside_fit for each in traced) / collected
+    result.escape = _escape_statistics(traced)
+    return result
+
+
+def compute_scattered_collection(
+    state: OpticalState,
+    phantom: TissuePhantom,
+    emitter: Emitter,
+    depths_um: Sequence[float] | None = None,
+    photons: int = PHOTONS,
+    replicates: int = REPLICATES,
+    seed: int = SEED,
+) -> ScatteredCollection:
+    """The light from a tissue phantom arriving at each place of the design, at each depth
+    (issue #18; see the module's description).
+
+    Parameters
+    ----------
+    state : OpticalState
+        The design: object points as its fields, the source plane at (or a hair in front of a
+        coverslip on) the tissue top, the objective's back aperture marked.
+    phantom, emitter : TissuePhantom, Emitter
+        The tissue, and where in it the light starts. The rays are traced at the phantom's
+        wavelength.
+    depths_um : sequence of float, optional
+        Depths of the emitter's top face; the emitter's own depth if left out.
+    photons : int
+        Emitted at each depth, all replicates together; each replicate's share is rounded up
+        to a power of two (``photons_per_replicate``), and ``DepthCollection.photons`` is the
+        number emitted.
+    replicates : int
+        Independent runs (seeds ``seed`` to ``seed + replicates - 1``); with one there is no
+        uncertainty.
+    seed : int
+        The first replicate's Stage A seed.
+    """
+    result = ScatteredCollection(phantom, emitter)
+    reason = phantom_unavailable_reason(state, phantom)
+    if reason:
+        result.unavailable_reason = reason
+        return result
+    marked = any(element.is_back_aperture for element in state.elements)
+    state = _with_objective(state)
+    result.objective = state.elements[objective_element_index(state)].name
+    optic = build_optic(state)
+    result.tissue_top = tissue_top(state, optic, phantom.wavelength_nm)
+    for depth_um in [emitter.depth_um] if depths_um is None else list(depths_um):
+        at_depth = replace(emitter, depth_um=float(depth_um))
+        traced = phantom_objective_rays(state, phantom, at_depth, photons, replicates, seed)
+        result.depths.append(_depth_collection(state, optic, float(depth_um), traced))
+    result.notes = _notes(state, result, marked)
+    return result
+
+
+def _notes(state: OpticalState, result: ScatteredCollection, marked: bool) -> list[str]:
+    """What the shares assume, for this design and phantom."""
+    phantom, emitter, top = result.phantom, result.emitter, result.tissue_top
+    assert top is not None
+    size = (
+        f"a disc of radius {emitter.radius_um:g} um"
+        if emitter.shape == "disc"
+        else f"a box {emitter.size_x_um:g} x {emitter.size_y_um:g} um"
+    )
+    photons = result.depths[0].photons if result.depths else 0
+    above = (
+        f"n {top.medium_above_index:.4f} in contact, total reflection at n "
+        f"{top.lowest_index_above:.4f}, the lowest of the flat layers up to the objective"
+    )
+    notes = [
+        f"Phantom {phantom.name}: l_s {phantom.scattering_length_um:g} um, g "
+        f"{phantom.anisotropy_g:g}, n {phantom.refractive_index:g}, traced at "
+        f"{phantom.wavelength_nm:g} nm; emitter {size}, {emitter.thickness_um:g} um thick, "
+        f"centred on the axis, emitting equally in all directions; {photons} photons at each "
+        "depth",
+        (
+            f"Tissue top: the front of {top.window}, the coverslip ({above})"
+            if top.window
+            else f"Tissue top: the source plane, no coverslip ({above})"
+        ),
+        f"OFA: still going after the front surface of "
+        f"{state.elements[objective_front_element(state)].name}; OBA: after {result.objective}"
+        + (
+            " (the back aperture)"
+            if marked
+            else " (no back aperture is marked: the first element that is not a window)"
+        ),
+        "Geometric shares: no glass, coating or Fresnel loss at the design's surfaces",
+    ]
+    if top.not_coverslip:
+        notes.append(
+            f"{top.not_coverslip} is more than {COVERSLIP_GAP_MM:g} mm from the source plane, "
+            "so it is not taken as a coverslip on the tissue"
+        )
+    if top.window and abs(top.source_gap_index - phantom.refractive_index) > INDEX_NOTE_TOLERANCE:
+        notes.append(
+            f"The source gap holds a medium of n {top.source_gap_index:.4f}, not the tissue's "
+            f"{phantom.refractive_index:g}: the light crosses it between the tissue and {top.window}"
+        )
+    if {light.wavelength_nm for light in state.fields} != {phantom.wavelength_nm}:
+        notes.append(
+            f"The fields' wavelengths differ from the phantom's {phantom.wavelength_nm:g} nm, "
+            "at which the rays are traced"
+        )
+    trapped = max((each.escape["trapped_tir_above_tissue"] for each in result.depths), default=0)
+    if trapped > 0.0:
+        notes.append(
+            f"Up to {100.0 * trapped:.1f}% of the light emitted is totally reflected between the "
+            "tissue and the objective: lost here, though it would go back into the tissue"
+        )
+    rim = max((each.escape["lost_at_coverslip_rim"] for each in result.depths), default=0.0)
+    if rim > 0.0:
+        notes.append(
+            f"Up to {100.0 * rim:.1f}% of the light emitted is stopped by the rim of a window in "
+            "front of the objective"
+        )
+    outside = max((each.outside_fit for each in result.depths), default=0.0)
+    if outside > 0.0:
+        notes.append(
+            "Some light falls outside the beam a black box in the objective was fitted to "
+            f"({100.0 * outside:.1f}% as much as leaves it): counted as not collected"
+        )
+    if any(each.escape.get("event_cap", 0.0) for each in result.depths):
+        notes.append("Some photons were still travelling when Stage A's event cap ran out")
+    return notes

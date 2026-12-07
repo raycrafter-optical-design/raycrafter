@@ -353,3 +353,27 @@ def test_total_internal_reflection_helper():
     assert total_internal_reflection(critical - 1e-6, 1.335, 1.0)
     assert not total_internal_reflection(critical + 1e-6, 1.335, 1.0)
     assert not total_internal_reflection(0.01, 1.0, 1.5)
+
+
+def test_a_coverslip_under_air_reflects_partly_at_the_glass_and_totally_at_the_air():
+    """Tissue, glass (1.52), air: the Fresnel share is the tissue/glass face's, and every photon
+    beyond n sin(theta) = 1 is totally reflected (by the air behind the glass) and comes back.
+    The escaped share is the hemisphere average of 1 - R(glass) inside the air's critical cone."""
+    index, glass = 1.335, 1.52
+    phantom = TissuePhantom("plain", math.inf, 0.0, index, box_mm=WIDE_BOX_MM, fresnel=True)
+    photons = 200_000
+    result = escaping_photons(
+        phantom,
+        Emitter("box", depth_um=300.0),
+        photons,
+        medium_above_index=glass,
+        lowest_index_above=1.0,
+        seed=15,
+    )
+    cos_critical = math.sqrt(1 - (1 / index) ** 2)
+    assert np.all(result.N > cos_critical)
+    expected = integrate.quad(
+        lambda mu: (1 - float(fresnel_reflectance(mu, index, glass))) / 2, cos_critical, 1.0
+    )[0]
+    sigma = math.sqrt(expected * (1 - expected) / photons)
+    assert abs(result.fraction("escaped_top") - expected) < SIGMAS * sigma
