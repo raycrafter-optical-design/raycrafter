@@ -1,5 +1,6 @@
 """Tests of the Stage A ray export (``raycrafter.core.ray_export``)."""
 
+import math
 import struct
 
 import numpy as np
@@ -77,7 +78,7 @@ def test_round_trip(tmp_path, fmt, suffix):
 
 def test_real_run_round_trip(tmp_path):
     escaped = escaping_photons(
-        ZINTER_2011_LS100, Emitter(depth_um=100.0), 2000, medium_above_index=1.335, seed=1
+        ZINTER_2011_LS100, Emitter(depth_um=100.0), 2000, layers_above=[(1.335, math.inf)], seed=1
     )
     for name in ("r.npz", "r.csv", "r.dat"):
         fmt = {"npz": "npz", "csv": "csv", "dat": "zemax_dat"}[name.split(".")[1]]

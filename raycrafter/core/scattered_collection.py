@@ -21,12 +21,14 @@ reads the phantom from the design. Where the design puts the tissue (``tissue_to
   TISSUE_INDEX_TOLERANCE of the phantom's) with no coverslip on the source plane says nothing about what is above the
   tissue: that design is refused (``phantom_unavailable_reason``).
 
-Stage A reflects at the top in two ways. The partial (Fresnel) reflection is against the layer
-in contact with the tissue: the coverslip's glass, else the source gap's medium. Total internal
-reflection is against the lowest index of the flat layers above, up to the objective: the
-source gap, the leading windows and the gaps behind them. Flat layers keep n sin(theta), so a
-photon beyond that index is reflected in them and comes back into the tissue to escape later
-(the air between a coverslip and an air objective such as the Cousa, 2p_tissue_phantom #25).
+Stage A owns the flat layers between the tissue and the objective (``TissueTop.layers_above``,
+as (index, thickness) from the tissue up): the coverslip, else the source gap, then the leading
+windows and the gaps behind them, the last being the medium in front of the objective. It
+reflects at each of their faces (Fresnel, and total internal reflection where there is no
+refracted ray), and light the layers send back goes into the tissue, moved sideways by its runs
+through them, to scatter and escape later (2p_tissue_phantom #32: the coverslip's back face; #25:
+the air between a coverslip and an air objective such as the Cousa). Stage B traces the same
+layers again, geometrically, so nothing is counted twice.
 
 Each escaping photon is refracted (Snell, a flat face) from the tissue into the source gap's
 medium (no change if that is the tissue's own index), then stepped back along its direction to
@@ -137,8 +139,9 @@ class TissueTop:
     """Where the design puts the top of the tissue, and what is above it."""
 
     z_mm: float  # on the bench
-    medium_above_index: float  # the layer in contact: Stage A's partial (Fresnel) reflection
-    lowest_index_above: float  # of the flat layers up to the objective: total reflection
+    # The flat layers up to the objective, (index, thickness in mm) from the tissue up; the
+    # last is the medium in front of the objective (Stage A's ``layers_above``)
+    layers_above: tuple[tuple[float, float], ...]
     source_gap_index: float  # the medium the rays are launched in
     window: str  # the coverslip's name, "" for none
     # A first window too far from the source plane to be the coverslip, "" for none
@@ -338,25 +341,62 @@ def _is_coverslip(state: OpticalState, windows: list[int]) -> bool:
     return bool(windows) and state.elements[windows[0]].z - state.source_z <= COVERSLIP_GAP_MM
 
 
+def _flat_layers(
+    state: OpticalState, optic: Optic, wavelength_nm: float, first: int, top_z: float
+) -> tuple[tuple[float, float], ...]:
+    """(index, thickness in mm) of each flat layer from the tissue top at ``top_z`` up to the
+    objective's front, from element ``first`` on: the gaps' media and the windows' glass (an
+    aperture changes only the medium behind it). Neighbours of equal index are one layer, as
+    there is no face between them. The last layer is the gap in front of the objective."""
+    front = _first_non_window(state)
+    front = len(state.elements) if front is None else front
+    front_z = state.elements[front].z if front < len(state.elements) else state.image_z
+    layers: list[tuple[float, float]] = []
+    medium = medium_index(state.medium_at_source(), wavelength_nm)
+    position = top_z
+    for index in range(first, front):
+        element = state.elements[index]
+        if element.z > position:
+            layers.append((medium, element.z - position))
+        if element.surface_count and is_window(element):
+            glass = optic.surfaces.surfaces[state.surface_range(index)[0]].material_post
+            glass_index = float(np.ravel(glass.n(wavelength_nm / 1000.0))[0])
+            layers.append((glass_index, element.back_z - element.z))
+        position = max(position, element.back_z)
+        medium = medium_index(state.medium_behind(index), wavelength_nm)
+    layers.append((medium, max(front_z - position, 0.0)))
+    merged: list[tuple[float, float]] = []
+    for layer_index, thickness in layers:
+        if merged and merged[-1][0] == layer_index:
+            merged[-1] = (layer_index, merged[-1][1] + thickness)
+        else:
+            merged.append((layer_index, thickness))
+    return tuple(merged)
+
+
 def tissue_top(state: OpticalState, optic: Optic, wavelength_nm: float) -> TissueTop:
     """Where the tissue's top is and what is above it (see the module's description).
 
     ``optic`` is the system of ``state`` or of its objective (``objective_only``)."""
     source_gap_index = medium_index(state.medium_at_source(), wavelength_nm)
     windows = _leading_windows(state)
-    # The flat layers keep n sin(theta): light is totally reflected in the lowest of them.
-    layers = [source_gap_index]
-    glass_indices = []
-    for index in windows:
-        glass = optic.surfaces.surfaces[state.surface_range(index)[0]].material_post
-        glass_indices.append(float(np.ravel(glass.n(wavelength_nm / 1000.0))[0]))
-        layers.append(medium_index(state.medium_behind(index), wavelength_nm))
-    lowest = min(layers + glass_indices)
-    if not _is_coverslip(state, windows):
-        far = state.elements[windows[0]].name if windows else ""
-        return TissueTop(state.source_z, source_gap_index, lowest, source_gap_index, "", far)
-    first = state.elements[windows[0]]
-    return TissueTop(first.z, glass_indices[0], lowest, source_gap_index, first.name)
+    if _is_coverslip(state, windows):
+        # The tissue fills the source gap up to the coverslip, so the layers start with it.
+        coverslip = state.elements[windows[0]]
+        layers = _flat_layers(state, optic, wavelength_nm, windows[0], coverslip.z)
+        return TissueTop(coverslip.z, layers, source_gap_index, coverslip.name)
+    # The elements behind the source plane, as for ``OpticalState.medium_at_source``
+    first = next(
+        (
+            index
+            for index, element in enumerate(state.elements)
+            if element.back_z > state.source_z + 1e-9
+        ),
+        len(state.elements),
+    )
+    layers = _flat_layers(state, optic, wavelength_nm, first, state.source_z)
+    far = state.elements[windows[0]].name if windows else ""
+    return TissueTop(state.source_z, layers, source_gap_index, "", far)
 
 
 def phantom_unavailable_reason(state: OpticalState, phantom: TissuePhantom) -> str:
@@ -387,30 +427,21 @@ def _stage_a(
     emitter: Emitter,
     photons: int,
     seed: int,
-    medium_above_index: float,
-    lowest_index_above: float | None = None,
+    layers_above: Sequence[tuple[float, float]],
 ) -> EscapedPhotons:
     """``escaping_photons``, kept (``_kept``): it needs no optics."""
-    lowest = medium_above_index if lowest_index_above is None else lowest_index_above
+    layers = tuple((float(index), float(thickness)) for index, thickness in layers_above)
     key = (
         "stage A",
         phantom,
         emitter,
         photons,
         seed,
-        round(medium_above_index, 9),
-        round(lowest, 9),
+        tuple((round(index, 9), round(thickness, 9)) for index, thickness in layers),
     )
     return _kept.get(
         key,
-        lambda: escaping_photons(
-            phantom,
-            emitter,
-            photons,
-            medium_above_index=medium_above_index,
-            lowest_index_above=lowest,
-            seed=seed,
-        ),
+        lambda: escaping_photons(phantom, emitter, photons, layers_above=layers, seed=seed),
     )
 
 
@@ -519,9 +550,7 @@ def objective_trace(
     objective = objective_only(state)
     optic = build_optic(objective)
     top = tissue_top(objective, optic, phantom.wavelength_nm)
-    escaped = _stage_a(
-        phantom, emitter, photons, seed, top.medium_above_index, top.lowest_index_above
-    )
+    escaped = _stage_a(phantom, emitter, photons, seed, top.layers_above)
     return _trace_escaped(objective, optic, phantom, escaped, top)
 
 
@@ -595,14 +624,7 @@ def phantom_objective_rays(
         top = tissue_top(objective, optic, phantom.wavelength_nm)
         runs = []
         for replicate in range(replicates):
-            escaped = _stage_a(
-                phantom,
-                emitter,
-                per_replicate,
-                seed + replicate,
-                top.medium_above_index,
-                top.lowest_index_above,
-            )
+            escaped = _stage_a(phantom, emitter, per_replicate, seed + replicate, top.layers_above)
             runs.append(_traced_replicate(objective, optic, phantom, escaped, top))
         return runs
 
@@ -791,9 +813,13 @@ def _notes(state: OpticalState, result: ScatteredCollection, marked: bool) -> li
         else f"a box {emitter.size_x_um:g} x {emitter.size_y_um:g} um"
     )
     photons = result.depths[0].photons if result.depths else 0
+    *between, (last_index, _last_thickness) = top.layers_above
+    reflection = "Fresnel reflection" if phantom.fresnel else "only total internal reflection"
     above = (
-        f"n {top.medium_above_index:.4f} in contact, total reflection at n "
-        f"{top.lowest_index_above:.4f}, the lowest of the flat layers up to the objective"
+        "flat layers up to the objective, n x thickness: "
+        + "".join(f"{index:.4f} x {thickness:g} mm, " for index, thickness in between)
+        + f"then {last_index:.4f}; {reflection} at each face, the light they reflect going "
+        "back into the tissue"
     )
     notes = [
         f"Phantom {phantom.name}: l_s {phantom.scattering_length_um:g} um, g "

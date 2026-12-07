@@ -12,16 +12,21 @@ Conventions:
 - ``x``, ``y`` are in mm, measured from the box centre, which is also the emitter's centre.
 - Equal-weight photons. Absorption is an event (probability ``mu_a / (mu_a + mu_s)`` at each
   interaction), not a weight decay, so the escaped photons can be counted as rays.
-- Top surface: analogue Fresnel (unpolarised, mean of s and p) against the medium above.
-  Total internal reflection always applies: a photon past the critical angle goes back into the
-  tissue. Its index is the lowest of the flat layers above (``lowest_index_above``: flat layers
-  keep n sin(theta), so light beyond it is reflected in them and comes back).
-  ``TissuePhantom.fresnel = False`` drops only the partial Fresnel reflection (every photon
-  within the critical angle escapes). Mapping to Zemax NSC: ``fresnel=True`` is ray
-  splitting ON with Use Polarization ON (reflected child rays are traced back into the tissue);
-  ``fresnel=False`` is splitting OFF with Use Polarization OFF (full-weight transmission, TIR
-  still applies). Splitting off with polarization on (transmitted weight T, reflection
-  discarded) matches neither and is not used. The Z1 interface probe will confirm the mapping.
+- Top surface: the flat layers above the tissue, up to the objective (a coverslip, the immersion
+  or air gap; ``layers_above``), as analogue Monte Carlo (``through_layers``). At each face the
+  photon reflects with the unpolarised Fresnel reflectance (mean of s and p), 1 where there is no
+  refracted ray (total internal reflection). The reflections add incoherently (no thin-film
+  interference: broadband fluorescence through layers far thicker than its coherence length, as
+  Zemax traces them). A photon that reaches the last layer has escaped; one that the layers send
+  back comes into the tissue again, displaced sideways by its runs through them, and goes on
+  scattering. Total internal reflection at the lowest index above comes out of the same walk.
+  ``TissuePhantom.fresnel = False`` drops only the partial reflection: every face transmits
+  fully unless there is no refracted ray, so light beyond n sin(theta) = the lowest index of the
+  layers is still sent back. Mapping to Zemax NSC: ``fresnel=True`` is ray splitting ON with Use
+  Polarization ON (reflected child rays are traced on); ``fresnel=False`` is splitting OFF with
+  Use Polarization OFF (full-weight transmission, total internal reflection still applies).
+  Splitting off with polarization on (transmitted weight T, reflection discarded) matches neither
+  and is not used. Checked against Zemax in 2p_tissue_phantom #32 (Z1).
   The sides and the bottom of the box lose photons (a matched, absorbing exit, as in the paper).
 - Random numbers: scrambled Sobol for the emission (position, direction), ``default_rng`` for
   the transport, both seeded from ``seed``, so equal seeds give identical output.
@@ -34,6 +39,7 @@ from __future__ import annotations
 
 import math
 import warnings
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -77,8 +83,9 @@ class TissuePhantom:
     wavelength_nm : float
         Wavelength the properties apply to (recorded, not used by the transport).
     fresnel : bool
-        Reflect photons at the top surface with the Fresnel probability (analogue). If False
-        only total internal reflection reflects: every photon within the critical angle escapes.
+        Reflect photons at each face of the layers above with the Fresnel probability
+        (analogue). If False only total internal reflection reflects: every photon within the
+        critical angle of the lowest index above escapes.
     """
 
     name: str
@@ -181,7 +188,10 @@ class EscapedPhotons:
     Attributes
     ----------
     x_mm, y_mm : ndarray
-        Where each escaped photon crossed the top surface (mm, from the box centre).
+        Where each escaped photon crossed the top surface (mm, from the box centre). For a
+        photon reflected back and forth between the layers above before it left, the point a
+        straight path through them would cross the top at to leave where it did: its last
+        crossing, moved by its extra runs in the layers.
     L, M, N : ndarray
         Its direction cosines in the tissue; ``N > 0`` points up, out of the tissue.
     scatter_count : ndarray
@@ -192,8 +202,9 @@ class EscapedPhotons:
         The fates. They add up to ``emitted`` (``escaped_top == len(x_mm)``). ``event_cap`` is the
         photons still travelling when ``max_events`` ran out (zero in a sound run).
     reflected_back : int
-        Fresnel/TIR reflections at the top surface. Events, not photons: a photon can reflect
-        many times, so this is not part of the fate sum.
+        Returns into the tissue from the top: reflected at its face, or sent back by the layers
+        above. Events, not photons: a photon can come back many times, so this is not part of
+        the fate sum.
     """
 
     x_mm: np.ndarray
@@ -284,6 +295,150 @@ def fresnel_reflectance(
         r_p = (c - d) / (c + d)
         reflectance = 0.5 * (r_s**2 + r_p**2)
     return np.where(total_internal, 1.0, reflectance)
+
+
+@dataclass
+class LayersOutcome:
+    """What the flat layers above the tissue did with photons arriving at the top surface.
+
+    Attributes
+    ----------
+    escaped : ndarray of bool
+        Reached the last layer (the medium in front of the objective).
+    returned : ndarray of bool
+        Came back into the tissue.
+    travelling : ndarray of bool
+        Still in the layers when ``max_passes`` ran out (none in a sound run).
+    shift_x_mm, shift_y_mm : ndarray
+        Sideways shift from the point where the photon reached the top. For a returned photon,
+        where it comes back into the tissue; for an escaped one, where a straight path up through
+        the layers would start to leave where it did. Both are twice its downward runs in the
+        layers (each run down is matched by one more run up).
+    """
+
+    escaped: np.ndarray
+    returned: np.ndarray
+    travelling: np.ndarray
+    shift_x_mm: np.ndarray
+    shift_y_mm: np.ndarray
+
+
+def _checked_layers(layers_above: Sequence[tuple[float, float]]) -> tuple[np.ndarray, np.ndarray]:
+    """Indices and thicknesses (mm) of the layers, after checking them."""
+    if len(layers_above) < 1:
+        raise ValueError("layers_above needs at least one layer (the medium above the tissue)")
+    indices = np.array([float(index) for index, _thickness in layers_above])
+    thicknesses = np.array([float(thickness) for _index, thickness in layers_above])
+    if not np.all(np.isfinite(indices) & (indices > 0)):
+        raise ValueError("every layer's index must be positive")
+    between = thicknesses[:-1]  # the last layer's thickness is not used
+    if not np.all(np.isfinite(between) & (between >= 0)):
+        raise ValueError("every layer but the last needs a thickness of 0 mm or more")
+    return indices, thicknesses
+
+
+def through_layers(
+    L: np.ndarray,
+    M: np.ndarray,
+    N: np.ndarray,
+    tissue_index: float,
+    layers_above: Sequence[tuple[float, float]],
+    *,
+    fresnel: bool,
+    rng: np.random.Generator,
+    max_passes: int = DEFAULT_MAX_EVENTS,
+) -> LayersOutcome:
+    """Follow photons that reach the tissue top through the flat layers above it (analogue).
+
+    A layer keeps n sin(theta), so each photon's angle in every layer is fixed by its direction
+    in the tissue. At each face it meets it reflects with ``fresnel_reflectance`` (the mean of
+    s and p; 1 where there is no refracted ray), else crosses; the reflections add incoherently.
+    It walks up and down between the faces until it crosses into the last layer (escaped) or
+    back into the tissue (returned). Each run through a layer of thickness t at angle theta
+    moves it t tan(theta) sideways, along its direction.
+
+    Parameters
+    ----------
+    L, M, N : ndarray
+        Directions in the tissue of the photons at the top, ``N > 0`` (up).
+    tissue_index : float
+        The tissue's index.
+    layers_above : sequence of (index, thickness_mm)
+        The flat layers from the tissue up. The photon has escaped once it enters the last
+        one, the medium in front of the objective (whose surfaces are Stage B's); its thickness
+        is not used.
+    fresnel : bool
+        Partial Fresnel reflection at each face. If False a face reflects only where there is
+        no refracted ray, and no random numbers are drawn.
+    rng : numpy.random.Generator
+        Draws one number per photon at each face it meets (with ``fresnel``).
+    max_passes : int
+        Most faces one photon may meet; those still in the layers then are ``travelling``.
+
+    Returns
+    -------
+    LayersOutcome
+    """
+    indices, thicknesses = _checked_layers(layers_above)
+    count = N.size
+    last_layer = indices.size  # layer 0 is the tissue; layers 1 .. last_layer above it
+    all_indices = np.concatenate([[tissue_index], indices])
+    invariant = tissue_index * np.sqrt(np.clip(1.0 - N**2, 0.0, 1.0))  # n sin(theta)
+
+    # The cosine in each layer (0 where there is no ray: such a layer is never reached), and
+    # each face's reflectance: face f lies between layers f and f + 1 and reflects the same
+    # share from either side.
+    cosines = [N] + [
+        np.sqrt(np.clip(1.0 - (invariant / index) ** 2, 0.0, 1.0)) for index in indices
+    ]
+    reflectances = np.empty((count, last_layer))
+    for face in range(last_layer):
+        before, after = all_indices[face], all_indices[face + 1]
+        if fresnel:
+            reflectances[:, face] = fresnel_reflectance(cosines[face], before, after)
+        else:
+            reflectances[:, face] = total_internal_reflection(cosines[face], before, after)
+    # Sideways shift per unit of (L, M) for one run down and the matching run up a layer:
+    # 2 t (L_layer / N_layer) / L = 2 t (n_tissue / n_layer) / cos(theta_layer). The tissue
+    # (column 0) and the last layer are never crossed.
+    round_trip = np.zeros((count, last_layer))
+    for layer in range(1, last_layer):
+        crossed = cosines[layer] > 0
+        round_trip[crossed, layer] = (
+            2.0 * thicknesses[layer - 1] * tissue_index / indices[layer - 1]
+        ) / cosines[layer][crossed]
+
+    escaped = np.zeros(count, dtype=bool)
+    returned = np.zeros(count, dtype=bool)
+    shift = np.zeros(count)
+    # The photons still in the layers: the face each meets next, and whether it is going up.
+    rows = np.arange(count)
+    face = np.zeros(count, dtype=np.int64)
+    going_up = np.ones(count, dtype=bool)
+    passes = 0
+    while rows.size and passes < max_passes:
+        passes += 1
+        reflectance = reflectances[rows, face]
+        if fresnel:
+            reflected = rng.random(rows.size) < reflectance
+        else:
+            reflected = reflectance >= 1.0
+        going_up = going_up != reflected  # a reflection turns it round
+        in_layer = np.where(going_up, face + 1, face)  # the layer it is now in
+        out = in_layer == last_layer
+        back = in_layer == 0
+        escaped[rows[out]] = True
+        returned[rows[back]] = True
+        # The others cross their layer to the next face; a run down adds a round trip.
+        on = ~(out | back)
+        rows, in_layer, going_up = rows[on], in_layer[on], going_up[on]
+        down = ~going_up
+        shift[rows[down]] += round_trip[rows[down], in_layer[down]]
+        face = np.where(going_up, in_layer, in_layer - 1)
+
+    travelling = np.zeros(count, dtype=bool)
+    travelling[rows] = True
+    return LayersOutcome(escaped, returned, travelling, shift * L, shift * M)
 
 
 def free_path_mm(uniform: np.ndarray, mean_free_path_mm: float) -> np.ndarray:
@@ -395,8 +550,7 @@ def escaping_photons(
     emitter: Emitter,
     photons: int,
     *,
-    medium_above_index: float,
-    lowest_index_above: float | None = None,
+    layers_above: Sequence[tuple[float, float]],
     seed: int = 0,
     sampler: Literal["sobol", "random"] = "sobol",
     max_events: int = DEFAULT_MAX_EVENTS,
@@ -412,22 +566,20 @@ def escaping_photons(
         photons.
     photons : int
         Number of photons to emit.
-    medium_above_index : float
-        Index directly above the tissue (coverslip glass, or the immersion if there is none),
-        for the partial Fresnel reflection at the top surface (if ``phantom.fresnel``), and for
-        total internal reflection unless ``lowest_index_above`` is given.
-    lowest_index_above : float, optional
-        The lowest index of the flat layers above the tissue (a coverslip, then air, say). Flat
-        layers keep n sin(theta), so a photon beyond n sin(theta) = this index is totally
-        reflected in them and comes back into the tissue: it is reflected at the top surface
-        here. ``medium_above_index`` if left out.
+    layers_above : sequence of (index, thickness_mm)
+        The flat layers above the tissue, from the tissue up to the objective: a coverslip
+        (``(1.52, 0.17)``, say), then the immersion or air in front of the objective. A photon
+        has escaped once it enters the last layer, whose thickness is not used (``math.inf``
+        will do). ``[(n, math.inf)]`` is a single face onto a medium of index n. See
+        ``through_layers``.
     seed : int
         Seeds both the emission (Sobol scramble) and the transport streams.
     sampler : {"sobol", "random"}
         Emission sampling; the transport is always pseudo-random.
     max_events : int
-        Most interactions (scatters, absorptions, boundary reflections) one photon may have.
-        Photons still travelling after that are counted in ``event_cap`` and a warning is raised.
+        Most interactions (scatters, absorptions, returns from the top) one photon may have, and
+        most faces it may meet in one visit to the layers above. Photons still travelling after
+        that are counted in ``event_cap`` and a warning is raised.
 
     Returns
     -------
@@ -436,6 +588,7 @@ def escaping_photons(
     if photons < 1:
         raise ValueError("photons must be at least 1")
     _check_emitter_fits(phantom, emitter)
+    _checked_layers(layers_above)
 
     emission_seed, transport_seed = np.random.SeedSequence(seed).spawn(2)
     x, y, depth, L, M, N = _emit(emitter, photons, np.random.default_rng(emission_seed), sampler)
@@ -448,13 +601,13 @@ def escaping_photons(
     absorption_probability = absorption_coefficient / total_coefficient if total_coefficient else 0
     g = phantom.anisotropy_g
     box_z = phantom.box_mm[2]
-    if lowest_index_above is None:
-        lowest_index_above = medium_above_index
+    half_box_x, half_box_y = phantom.box_mm[0] / 2, phantom.box_mm[1] / 2
 
     counts = np.zeros(photons, dtype=np.int64)
     escaped: dict[str, list[np.ndarray]] = {name: [] for name in ("x", "y", "L", "M", "N", "count")}
     fates = {"lost_side": 0, "lost_bottom": 0, "absorbed": 0}
     reflections = 0
+    stuck_in_layers = 0
 
     events = 0
     while x.size and events < max_events:
@@ -468,8 +621,8 @@ def escaping_photons(
         outside = (
             (new_depth < 0)
             | (new_depth > box_z)
-            | (np.abs(x + path * L) > phantom.box_mm[0] / 2)
-            | (np.abs(y + path * M) > phantom.box_mm[1] / 2)
+            | (np.abs(x + path * L) > half_box_x)
+            | (np.abs(y + path * M) > half_box_y)
         )
         keep = np.ones(x.size, dtype=bool)
 
@@ -491,30 +644,42 @@ def escaping_photons(
             if top_rows.size:
                 top_x = x[top_rows] + reach[at_top] * L[top_rows]
                 top_y = y[top_rows] + reach[at_top] * M[top_rows]
-                # Total internal reflection, in the layer of lowest index above
-                reflected = total_internal_reflection(
-                    N[top_rows], phantom.refractive_index, lowest_index_above
+                layers = through_layers(
+                    L[top_rows],
+                    M[top_rows],
+                    N[top_rows],
+                    phantom.refractive_index,
+                    layers_above,
+                    fresnel=phantom.fresnel,
+                    rng=rng,
+                    max_passes=max_events,
                 )
-                if phantom.fresnel:  # and the partial reflection at the face itself
-                    reflectance = fresnel_reflectance(
-                        N[top_rows], phantom.refractive_index, medium_above_index
-                    )
-                    reflected |= rng.random(top_rows.size) < reflectance
-                leaving = top_rows[~reflected]
-                escaped["x"].append(top_x[~reflected])
-                escaped["y"].append(top_y[~reflected])
+                top_x = top_x + layers.shift_x_mm
+                top_y = top_y + layers.shift_y_mm
+                escaping = layers.escaped
+                leaving = top_rows[escaping]
+                escaped["x"].append(top_x[escaping])
+                escaped["y"].append(top_y[escaping])
                 escaped["L"].append(L[leaving])
                 escaped["M"].append(M[leaving])
                 escaped["N"].append(N[leaving])
                 escaped["count"].append(counts[leaving])
                 keep[leaving] = False
+                stuck_in_layers += int(layers.travelling.sum())
+                keep[top_rows[layers.travelling]] = False
 
-                # Reflected photons sit on the surface heading down. A fresh free path is drawn
-                # next time round (exponential paths are memoryless).
-                bounced = top_rows[reflected]
-                reflections += bounced.size
-                x[bounced] = top_x[reflected]
-                y[bounced] = top_y[reflected]
+                # Returned photons sit on the surface heading down. A fresh free path is drawn
+                # next time round (exponential paths are memoryless). One the layers moved past
+                # the edge of the box has left the tissue there.
+                returned = layers.returned
+                reflections += int(returned.sum())
+                beyond = (np.abs(top_x) > half_box_x) | (np.abs(top_y) > half_box_y)
+                fates["lost_side"] += int(np.sum(returned & beyond))
+                keep[top_rows[returned & beyond]] = False
+                returned &= ~beyond
+                bounced = top_rows[returned]
+                x[bounced] = top_x[returned]
+                y[bounced] = top_y[returned]
                 depth[bounced] = 0.0
                 N[bounced] = -N[bounced]
 
@@ -538,7 +703,7 @@ def escaping_photons(
         if not keep.all():
             x, y, depth, L, M, N, counts = (array[keep] for array in (x, y, depth, L, M, N, counts))
 
-    event_cap = int(x.size)
+    event_cap = int(x.size) + stuck_in_layers
     if event_cap:
         warnings.warn(
             f"{event_cap} of {photons} photons were still travelling after {max_events} events; "

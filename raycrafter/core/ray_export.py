@@ -30,9 +30,10 @@ Using a ``zemax_dat`` file as an NSC Source File object (Z2 of the plan):
   stepped back by ``step_back_mm`` (default 1e-6 mm) along their own direction, into the tissue,
   so they start inside the volume and cross the top surface in Zemax. The step is recorded in
   ``metadata`` (``step_back_mm``).
-- **Fresnel.** Stage A has already applied Fresnel and total internal reflection at the top
-  (photons that reflected were never escaped). NSC runs that use these rays must have ray splitting
-  OFF and Use Polarization OFF, or the top surface is applied twice. With the phantom's
+- **Fresnel.** Stage A has already applied Fresnel and total internal reflection at the top and
+  at the faces of the flat layers above it (``layers_above``: photons sent back were never
+  escaped). NSC runs that use these rays must have ray splitting OFF and Use Polarization OFF, or
+  those faces are applied twice. With the phantom's
   ``fresnel=True`` the rays are a Fresnel-weighted sample, so with splitting off each carries full weight.
 
 OpticStudio Source File layout, from the OpticStudio Help, "Source File"
