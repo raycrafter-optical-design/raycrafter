@@ -31,7 +31,11 @@ def test_checkout_version_equals_setuptools_scm_command():
 def test_git_describe_equals_setuptools_scm():
     scm = pytest.importorskip("setuptools_scm")
     root = _version.checkout_root()
-    described = _version._git(root, *_version.DESCRIBE_ARGUMENTS)
+    try:
+        described = _version._git(root, *_version.DESCRIBE_ARGUMENTS)
+    except subprocess.CalledProcessError:
+        # CI's checkout is shallow and fetches no tags, so there is nothing to describe.
+        pytest.skip("no v* tag in this checkout (a shallow clone without tags)")
     assert _version.version_from_describe(described) == scm.get_version(root=str(root))
 
 
@@ -85,6 +89,21 @@ def test_no_git_directory_falls_back_to_metadata_without_running_git(tmp_path, m
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "RayCrafter"\n')  # but no .git
     monkeypatch.setattr(_version.subprocess, "run", pytest.fail)
     monkeypatch.setattr(_version, "version", lambda name: "9.9.9")
+    assert _version.get_version(package) == "9.9.9"
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_a_checkout_without_tags_falls_back_to_metadata(tmp_path, monkeypatch):
+    """A clone with no tags (CI's shallow checkout) has nothing for ``git describe``."""
+    package = tmp_path / "raycrafter"
+    package.mkdir()
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "RayCrafter"\n')
+    for args in (["init", "-q"], ["add", "pyproject.toml"]):
+        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
+    commit = ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one"]
+    subprocess.run(["git", "-C", str(tmp_path), *commit], check=True, capture_output=True)
+    monkeypatch.setattr(_version, "version", lambda name: "9.9.9")
+    assert _version._version_from_git(tmp_path) is None
     assert _version.get_version(package) == "9.9.9"
 
 

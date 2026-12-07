@@ -369,14 +369,26 @@ class TitleWidthCap(QObject):
         super().__init__(widget)
         self.widget = widget
         widget.installEventFilter(self)
+        # The y axis gets wider when its tick labels do (a result arrives after the panel is
+        # shown, and a wider font gives wider ticks), which leaves less room for the title.
+        widget.getPlotItem().getAxis("left").geometryChanged.connect(self.cap_title)
 
     def eventFilter(self, watched_object: QObject, event: QEvent) -> bool:
         """Cap the title at the panel's width when the panel is resized; never swallow events."""
         if event.type() == QEvent.Type.Resize:
-            plot = self.widget.getPlotItem()
-            beside_title = plot.getAxis("left").width() + PLOT_RIGHT_GAP_PX
-            plot.titleLabel.setMaximumWidth(max(1, self.widget.width() - beside_title))
+            self.cap_title()
         return False
+
+    def cap_title(self) -> None:
+        """Limit the title's width to the panel's inside width less the y axis and right gap."""
+        plot = self.widget.getPlotItem()
+        beside_title = plot.getAxis("left").width() + PLOT_RIGHT_GAP_PX
+        room = max(1, self.widget.contentsRect().width() - beside_title)
+        if plot.titleLabel.maximumWidth() != room:
+            plot.titleLabel.setMaximumWidth(room)
+            # The plot item shrinks only when told to fit the view again: a smaller minimum
+            # width does not shrink it by itself.
+            self.widget.centralWidget.setGeometry(self.widget.range)
 
 
 def style_plot(
