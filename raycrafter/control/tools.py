@@ -484,7 +484,8 @@ class DesignTools(
 
     def get_lens(self, part_number: str, vendor: str | None = None) -> dict:
         """The catalogue details of one lens. ``vendor`` is needed only if two vendors use
-        the part number."""
+        the part number. A design whose source states them also has its numerical aperture,
+        working distance, immersion medium (set the source medium to it) and notes."""
         return self._lens_summary(self._catalog_entry(part_number, vendor))
 
     def get_summary(self) -> dict:
@@ -1259,8 +1260,13 @@ class DesignTools(
 
     @staticmethod
     def _lens_summary(entry: CatalogEntry) -> dict:
-        """The catalogue facts about a lens that matter when choosing one."""
-        return {
+        """The catalogue facts about a lens that matter when choosing one.
+
+        A design whose source states its object side (the patent objectives, #318) also has
+        ``numerical_aperture``, ``working_distance_mm``, ``immersion`` (the bench leaves it out:
+        set the source medium to it), ``apertures_derived`` and ``notes``; other lenses do not.
+        """
+        summary = {
             "part_number": entry.part_number,
             "vendor": entry.vendor,
             "description": entry.description,
@@ -1271,6 +1277,15 @@ class DesignTools(
             "family": entry.family,
             "coating": entry.coating,
         }
+        stated = {
+            "numerical_aperture": entry.numerical_aperture,
+            "working_distance_mm": entry.working_distance_mm,
+            "immersion": entry.immersion,
+            "apertures_derived": entry.apertures_derived,
+            "notes": entry.notes,
+        }
+        summary.update({key: value for key, value in stated.items() if value})
+        return summary
 
     def _element_index(self, element: int | str) -> int:
         """The index of an element given as an index or an id (``OpticalState.element_index``)."""

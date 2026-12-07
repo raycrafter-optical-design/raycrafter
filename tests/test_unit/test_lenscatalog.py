@@ -5,6 +5,7 @@ package, not the source folder) these tests also check that the data file is in 
 """
 
 import dataclasses
+import math
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,7 @@ from optiland.fileio import load_zemax_file
 
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel, optic_builder
+from raycrafter.core.collection import compute_collection
 from raycrafter.core.lens_support import unsupported_feature
 from raycrafter.lenscatalog import edmund_optics, other, thorlabs, vendors, whitebox
 from raycrafter.lenscatalog.catalog import (
@@ -23,6 +25,7 @@ from raycrafter.lenscatalog.catalog import (
     CATEGORY_ORDER,
     COATING_NOT_STATED,
     DESIGN_CATEGORIES,
+    MICROSCOPE_OBJECTIVES,
     SCAN_LENSES,
     UNCOATED,
     LensCatalog,
@@ -60,7 +63,8 @@ def test_the_package_holds_the_edmund_lenses_offered(edmund):
 def test_the_package_holds_the_other_designs_that_can_be_modelled():
     designs = other.load_lenses()
 
-    assert len(designs) == 74
+    assert len(designs) == 82  # 74 from lens-designs.com, 8 patent objectives (#318)
+    assert not other.NOT_YET_REVIEWED_PARTS & designs.keys()  # #319
     # Scan lenses are so far only black boxes (``whitebox``)
     assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES - {SCAN_LENSES}
     assert {entry.vendor for entry in designs.values()} == {"Other"}
@@ -74,6 +78,69 @@ def test_designs_have_short_names_and_types():
     assert not any(name.startswith(("#", "Note")) for name in names)
     nikkors = [design for design in designs.values() if "Nikkor" in design.short_name]
     assert len(nikkors) == 23 and {design.family for design in nikkors} == {"SLR lens"}
+
+
+# The patent objectives (#318): stated focal length and NA, as in lens-vault's records
+PATENT_OBJECTIVES = {
+    "OLYMPUS-XLUMPLFLN20XW-US6501603-EMB4": (9.005, 0.94),
+    "OLYMPUS-XLUMPLFLN20XW-US6501603-EMB4-GAUSS-STOP": (9.005, 0.94),
+    "NIKON-CFI75-LWD16XW-JP2005189732-EX1": (12.5, 0.8),
+    "NIKON-CFI75-LWD16XW-JP2005189732-EX2": (12.5, 0.8),
+    "NIKON-CFI75-LWD16XW-JP2005189732-EX3": (12.5, 0.8),
+    "OLYMPUS-LUMPLFLN40XW-JPH08292374-EX1": (4.5, 0.8),
+    "OLYMPUS-LUMPLFLN40XW-JPH08292374-EX1-AIR-GAP-STOP": (4.5, 0.8),
+    "OLYMPUS-LUMPLFLN40XW-JPH08292374-EX2": (4.5, 0.8),
+}
+
+
+def test_the_patent_objectives_are_listed_with_what_their_patents_state():
+    designs = other.load_lenses()
+
+    for part_number, (focal_length_mm, numerical_aperture) in PATENT_OBJECTIVES.items():
+        design = designs[part_number]
+        assert design.category == MICROSCOPE_OBJECTIVES
+        assert design.focal_length == pytest.approx(focal_length_mm, rel=0.005)
+        assert design.numerical_aperture == numerical_aperture
+        assert design.immersion.startswith("water (n_d 1.333")
+        assert design.apertures_derived and design.working_distance_mm > 0
+        assert "Licence: " in design.notes and "No cover glass" in design.notes
+    assert designs["OLYMPUS-XLUMPLFLN20XW-US6501603-EMB4"].working_distance_mm == 2.05
+
+
+def test_only_the_lens_designs_com_designs_carry_its_mit_notice():
+    records = read_packaged_catalog(other.CATALOG_FILE_NAME)["lenses"]
+    patent = records["OLYMPUS-XLUMPLFLN20XW-US6501603-EMB4"]
+
+    assert other.licence_notice(records["Note60-Fig1"]) == other.LICENCE_NOTICE
+    assert other.licence_notice(patent).startswith("US 6,501,603 B2")
+    lens_designs = other.load_lenses()["Note60-Fig1"]
+    assert (lens_designs.numerical_aperture, lens_designs.immersion, lens_designs.notes) == (
+        None,
+        "",
+        "",
+    )
+
+
+def test_a_placed_patent_objective_collects_as_much_as_the_user_part():
+    # As 2p_tissue_phantom uses its user part of the same 20x (``design_with_part``): the object
+    # in the patent's water (which a placed lens leaves out, as the part does) at its working
+    # distance. The part collects 0.148287 of all the light on this bench (#318), the cone of
+    # NA 0.949 in that water at 520 nm (n 1.33549): the back aperture's, about 0.95.
+    model = OpticalModel(empty=True)
+    tools = DesignTools(model)
+    design = other.load_lenses()["OLYMPUS-XLUMPLFLN20XW-US6501603-EMB4"]
+    tools.insert_lens(design.part_number, 100.0)
+    tools.set_source_medium(refractive_index=1.333, abbe_number=55.79)
+    model.set_source_gap_locked(False)
+    model.set_source_z(100.0 - design.working_distance_mm)
+    model.set_finite_object(True)
+    tools.set_field(0, numerical_aperture=0.94, wavelength_nm=520.0)
+
+    share = compute_collection(model.state).wavelengths[0].collected_of_all
+
+    assert share == pytest.approx(0.148287, rel=1e-3)
+    numerical_aperture = 1.33549 * math.sqrt(1.0 - (1.0 - 2.0 * share) ** 2)
+    assert numerical_aperture == pytest.approx(0.949, abs=0.001)
 
 
 def test_a_design_with_a_wrong_conic_constant_is_left_out():

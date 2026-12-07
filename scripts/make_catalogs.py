@@ -11,7 +11,9 @@ catalogue changes, or RayCrafter learns to model more kinds of lens:
     uv run python scripts/make_catalogs.py path/to/folder/of/full/catalogues
 
 Add ``--vendor NAME`` (more than once if need be) to remake only those vendors' files.
-Where each vendor's file is within that folder is set by ``BUILD_INPUT_PATH`` in its module.
+Where each vendor's file is within that folder is set by ``BUILD_INPUT_PATH`` in its module;
+a tuple of paths names several full catalogues, which are merged (``other``: lens-designs.com
+and the patent objectives).
 A vendor module with a ``package`` function (black boxes: ``whitebox``) is given that path,
 a folder of its own files, instead.
 The script prints how many lenses it left out, and why.
@@ -60,6 +62,30 @@ def make_packaged_catalog(full_catalog: dict, vendor: ModuleType) -> tuple[dict,
     return {"source": source, "lenses": lenses}, left_out
 
 
+def merged_catalogs(full_catalogs: list[dict]) -> dict:
+    """One full catalogue holding the lenses of all of these, in order.
+
+    Each fact about the source (``SOURCE_KEYS``) is the catalogues' values, each once, joined
+    by "; " (e.g. the vendor "lens-designs.com; patent objectives").
+
+    Raises
+    ------
+    ValueError
+        If two of the catalogues have a lens with the same part number.
+    """
+    lenses: dict[str, dict] = {}
+    for full_catalog in full_catalogs:
+        shared = lenses.keys() & full_catalog["lenses"].keys()
+        if shared:
+            raise ValueError(f"Part numbers in two full catalogues: {sorted(shared)}")
+        lenses.update(full_catalog["lenses"])
+    source = {
+        key: "; ".join(dict.fromkeys(str(catalog["source"][key]) for catalog in full_catalogs))
+        for key in SOURCE_KEYS
+    }
+    return {"source": source, "lenses": lenses}
+
+
 def _widest_diameter_mm(zmx_text: str) -> float:
     """The clear diameter (mm) of a design's widest surface, which it is listed by."""
     surfaces = prescription_from_zmx_text(zmx_text, surface_apertures=True)
@@ -81,11 +107,19 @@ def main() -> None:
     for vendor in VENDORS:
         if arguments.vendor and vendor.VENDOR_NAME not in arguments.vendor:
             continue
-        input_path = arguments.full_catalogs / vendor.BUILD_INPUT_PATH
         if hasattr(vendor, "package"):  # its input is not a full catalogue (black boxes)
+            input_path = arguments.full_catalogs / vendor.BUILD_INPUT_PATH
             _write(vendor, vendor.package(input_path), Counter())
             continue
-        full_catalog = json.loads(input_path.read_text(encoding="utf-8"))
+        input_paths = vendor.BUILD_INPUT_PATH
+        if isinstance(input_paths, str):
+            input_paths = (input_paths,)
+        full_catalog = merged_catalogs(
+            [
+                json.loads((arguments.full_catalogs / path).read_text(encoding="utf-8"))
+                for path in input_paths
+            ]
+        )
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # Optiland warns about glass details
             packaged, left_out = make_packaged_catalog(full_catalog, vendor)

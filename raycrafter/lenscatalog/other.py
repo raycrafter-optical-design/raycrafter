@@ -11,8 +11,14 @@ the design's own fields, so wider beams or larger angles are clipped even where 
 glass may be larger. Every design has its stop, wherever the file puts it; one whose file
 gives only a pupil inside the glass, not a part, is left out (#146).
 
-The designs come from www.lens-designs.com. Unless a file's notes say otherwise, they are
+Most designs come from www.lens-designs.com. Unless a file's notes say otherwise, they are
 under the MIT License (see ``LICENCE_NOTICE``); each design's notes stay in its ``zmx`` text.
+The others are water-immersion microscope objectives modelled from patents (lens-vault's
+"patent objectives", #318). Each has a ``patent_objective`` record: the stated numerical
+aperture, working distance and immersion medium, the caveats and its own licence notice, which
+``licence_notice`` gives (Rob agreed to publish them, 2026-12-07). Their clear apertures are
+derived from ray traces, not from the patents. A design's object medium (the water) is not
+part of it on the bench: as for a user part, set the source medium to the immersion.
 
 Example
 -------
@@ -39,7 +45,11 @@ CATALOG_FILE_NAME = "other.json.gz"
 VENDOR_NAME = "Other"
 VENDOR_CODE = "Other"  # the short name shown on the bench, e.g. "Other, Ø30.1, f=50"
 PER_SURFACE_APERTURES = True  # these are complete designs
-BUILD_INPUT_PATH = "lens_designs/lens_designs_zmx.json"  # within the full catalogues
+# Within the full catalogues; ``scripts/make_catalogs.py`` merges them.
+BUILD_INPUT_PATH = (
+    "lens_designs/lens_designs_zmx.json",
+    "patent_objectives/patent_objectives_zmx.json",
+)
 
 VENDOR_CATEGORY_TO_CATEGORY = {
     "Microscope objectives": MICROSCOPE_OBJECTIVES,
@@ -51,6 +61,33 @@ VENDOR_CATEGORY_TO_CATEGORY = {
 # on the axis and worse than with no asphere at every angle. With 1 less, -0.0513, it is 6 um, so
 # the file is taken to hold the patent's number, which is 1 for a sphere, not Zemax's, 0.
 WRONG_CONIC_PARTS = frozenset({"US07777974-2"})
+
+# Designs that pass the checks only since the glass work of 2026-12-03 (#216, #213), not yet
+# reviewed or given short names (#319). Left out so that the designs shipped stay as they were.
+NOT_YET_REVIEWED_PARTS = frozenset(
+    {
+        "Imaging_Optics_Figure_7_59a",
+        "Imaging_Optics_Figure_7_59b",
+        "US01478704-2",
+        "US02338614-1",
+        "US02549158-3",
+        "US02600207-3",
+        "US02601367-1",
+        "US02731884-1",
+        "US02750839-1",
+        "US02771006-1",
+        "US04150871-1",
+        "US04592624-2",
+        "US05059004-1",
+        "US05638213-1",
+        "US05726808-1",
+        "US06104542-1",
+        "US06154324-1",
+        "US06476983-1",
+        "US08203795-1",
+        "US08503089-1",
+    }
+)
 
 # The type a design is listed as where the catalogue names none.
 USUAL_TYPE = {
@@ -85,6 +122,14 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN 
 """
 
 
+def licence_notice(lens_record: dict) -> str:
+    """The licence notice that goes with a design: its own if it is a patent objective, else
+    lens-designs.com's (``LICENCE_NOTICE``)."""
+    if "patent_objective" in lens_record:
+        return lens_record["patent_objective"]["licence"]
+    return LICENCE_NOTICE
+
+
 def exclusion_reason(part_number: str, lens_record: dict) -> str | None:
     """Why this design is not offered, whatever its shape; None if it may be.
 
@@ -92,6 +137,8 @@ def exclusion_reason(part_number: str, lens_record: dict) -> str | None:
     """
     if part_number in WRONG_CONIC_PARTS:
         return "wrong conic constant in the design file"
+    if part_number in NOT_YET_REVIEWED_PARTS:
+        return "not yet reviewed (#319)"
     return None
 
 
@@ -100,6 +147,7 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
 
     A design is listed by a short name (e.g. "Nikkor 80mm f/2.8"), as its part number says
     little, and the kind of lens it is (e.g. "SLR lens") takes the place of a product family.
+    A patent objective also has its stated NA, working distance and immersion, and notes.
     """
     category = VENDOR_CATEGORY_TO_CATEGORY[lens_record["category"]]
     return CatalogEntry(
@@ -116,7 +164,26 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
         mechanical_diameter_mm=lens_record["mechanical_diameter_mm"],
         per_surface_apertures=PER_SURFACE_APERTURES,
         short_name=lens_record["short_name"],
+        **_stated_values(lens_record),
     )
+
+
+def _stated_values(lens_record: dict) -> dict:
+    """The ``CatalogEntry`` fields of a patent objective's record: what its patent states, and
+    notes with the caveats and licence; empty for any other design."""
+    stated = lens_record.get("patent_objective")
+    if stated is None:
+        return {}
+    liquid = "water" if "water" in lens_record["tags"] else "immersion liquid"
+    return {
+        "numerical_aperture": stated["numerical_aperture"],
+        "working_distance_mm": stated["working_distance_mm"],
+        "immersion": (
+            f"{liquid} (n_d {stated['immersion_n_d']:g}, V_d {stated['immersion_abbe_v_d']:g})"
+        ),
+        "apertures_derived": stated["apertures_derived"],
+        "notes": f"{stated['caveats']}\nLicence: {licence_notice(lens_record)}",
+    }
 
 
 def load_lenses() -> dict[str, CatalogEntry]:

@@ -22,6 +22,7 @@ shows Replace and Cancel buttons, and puts the user's filters back afterwards.
 from __future__ import annotations
 
 import math
+import textwrap
 from dataclasses import dataclass
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
@@ -74,9 +75,26 @@ TREE_TO_COUNT_PX = 11
 DESIGN_APERTURES_NOTE = (
     "Surface sizes are the design file's; some may be only what its own fields need."
 )
+DERIVED_APERTURES_NOTE = "Surface sizes were derived from ray traces, not given by the source."
+TOOLTIP_NOTES_WIDTH = 90  # characters: a design's notes are a paragraph, wrapped in the tooltip
 LENS_ROLE = Qt.ItemDataRole.UserRole  # where a lens row keeps its CatalogEntry
 GROUP_KEY_ROLE = Qt.ItemDataRole.UserRole + 1  # where a group row keeps its key (see below)
 LENS_COLUMN, FOCAL_LENGTH_COLUMN, VENDOR_COLUMN, TYPE_COLUMN = range(4)
+
+
+def stated_values_line(entry: CatalogEntry) -> str:
+    """What a design's source states about its object side, for the tooltip: e.g. "NA 0.94,
+    working distance 2.05 mm in water (n_d 1.333, V_d 55.79): set the source medium to it".
+    Empty if it states nothing."""
+    parts = []
+    if entry.numerical_aperture is not None:
+        parts.append(f"NA {entry.numerical_aperture:g}")
+    if entry.working_distance_mm is not None:
+        parts.append(f"working distance {entry.working_distance_mm:g} mm")
+    text = ", ".join(parts)
+    if entry.immersion:
+        text += f" in {entry.immersion}: set the source medium to it"
+    return text.strip()
 
 
 # ---------------------------------------------------------------------- range sliders
@@ -674,8 +692,14 @@ class LensBrowser(QWidget):
             FOCAL_LENGTH_COLUMN, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
         lines = [f"{entry.vendor} {entry.part_number}", entry.description, entry.coating]
+        lines.append(stated_values_line(entry))
         if entry.per_surface_apertures:
-            lines.append(DESIGN_APERTURES_NOTE)
+            lines.append(
+                DERIVED_APERTURES_NOTE if entry.apertures_derived else DESIGN_APERTURES_NOTE
+            )
+        lines += [
+            textwrap.fill(paragraph, TOOLTIP_NOTES_WIDTH) for paragraph in entry.notes.split("\n")
+        ]
         tooltip = "\n".join(line for line in lines if line)
         for column in range(len(texts)):
             item.setToolTip(column, tooltip)

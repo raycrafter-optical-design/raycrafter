@@ -198,7 +198,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   (`fill_fraction_row`, `fill_fraction_box`, #204) while the flds fill the stop; `round_box` hides.
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar:
   signs, |f|, diameter, vendor, the vendor's coatings). Emits `CatalogEntry` objects. A complete
-  design's row shows its `short_name` and type; its part number is in the tooltip. A diameter
+  design's row shows its `short_name` and type; its part number is in the tooltip, with what
+  its source states (`stated_values_line`: NA, WD, immersion) and its `notes` (#318). A diameter
   group's rows are built when it is first opened (`_fill_group`; `shown_entries` is the list,
   `_lens_items` only the rows built). Make every group row before any lens row: with thousands of
   rows `setFirstColumnSpanned` costs ~10 ms a call. A slider's free end never limits the other's

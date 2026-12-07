@@ -9,6 +9,8 @@ from pathlib import Path
 import pytest
 
 from raycrafter.core.lens_support import (
+    _object_medium_index,
+    _paraxial_focal_length,
     mechanical_diameter_mm,
     unsupported_feature,
     unsupported_reason,
@@ -18,9 +20,10 @@ from raycrafter.core.prescription import prescription_from_zmx_text
 from raycrafter.lenscatalog import other, thorlabs
 
 sys.path.append(str(Path(__file__).parents[2] / "scripts"))
-from make_catalogs import make_packaged_catalog  # noqa: E402
+from make_catalogs import make_packaged_catalog, merged_catalogs  # noqa: E402
 
 PART = "ACT508-200-A"
+OLYMPUS_40X = "OLYMPUS-LUMPLFLN40XW-JPH08292374-EX1"  # water immersion; curved first surface
 
 
 @pytest.fixture(scope="module")
@@ -55,6 +58,32 @@ def test_a_model_glass_is_not_supported():
     # It would be read as air.
     reason = unsupported_feature("SURF 1\n  GLAS ___BLANK 1 0 1.5168 64.2\n")
     assert reason is not None and reason.startswith("model glass")
+
+
+def test_the_object_s_medium_is_allowed_to_be_a_model_glass():
+    # The water of an immersion objective (#318): the bench drops the object surface.
+    water = "GLAS ___BLANK 1 0 1.333 55.79 0.0 0 0 0 0 0"
+
+    assert unsupported_feature(f"SURF 0\n  {water}\nSURF 1\n  GLAS N-BK7 0 0\n") is None
+    assert unsupported_feature(f"SURF 0\nSURF 1\n  {water}\n").startswith("model glass")
+
+
+def test_an_immersion_objective_s_focal_length_starts_in_its_object_medium():
+    # lens-vault#8: started in air, the 40x's curved front gives 4.573 mm, not Optiland's 4.497
+    # (object in water) or the patent's 4.5.
+    design = other.load_lenses()[OLYMPUS_40X]
+    surfaces = prescription_from_zmx_text(design.zmx_text, surface_apertures=True)
+
+    water_index = _object_medium_index(design.zmx_text, 520.0)
+
+    assert water_index == pytest.approx(1.33553, abs=1e-5)  # n_d 1.33304, V_d 55.79 at 520 nm
+    assert _paraxial_focal_length(surfaces, 520.0) == pytest.approx(4.5727, abs=1e-4)
+    assert _paraxial_focal_length(surfaces, 520.0, water_index) == pytest.approx(4.4969, abs=1e-4)
+    assert unsupported_reason(design.zmx_text, 4.5, design.semi_aperture, True) is None
+
+
+def test_an_object_in_air_has_index_one(entry):
+    assert _object_medium_index(entry.zmx_text, 587.6) == 1.0
 
 
 def test_a_glass_name_that_means_another_glass_to_the_bench_is_not_supported(entry):
@@ -121,6 +150,28 @@ def test_the_packaged_catalogue_keeps_good_lenses_and_few_source_facts(entry):
     kept = {**record, "mechanical_diameter_mm": 50.8}
     assert packaged == {"source": {**source, "n_lenses": 1}, "lenses": {PART: kept}}
     assert left_out == {"TOROIDAL surface": 1}
+
+
+def test_full_catalogues_are_merged_with_their_sources_named_once():
+    first = {
+        "source": {"vendor": "A", "built_on": "2026-12-01", "optiland_version": "0.6.3"},
+        "lenses": {"X": {}},
+    }
+    second = {
+        "source": {"vendor": "B", "built_on": "2026-12-07", "optiland_version": "0.6.3"},
+        "lenses": {"Y": {}},
+    }
+
+    merged = merged_catalogs([first, second])
+
+    assert list(merged["lenses"]) == ["X", "Y"]
+    assert merged["source"] == {
+        "vendor": "A; B",
+        "built_on": "2026-12-01; 2026-12-07",
+        "optiland_version": "0.6.3",
+    }
+    with pytest.raises(ValueError, match="X"):
+        merged_catalogs([first, first])
 
 
 # ------------------------------------------------- complete designs: an aperture per surface

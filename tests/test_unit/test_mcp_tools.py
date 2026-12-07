@@ -27,6 +27,15 @@ def test_lenses_report_their_part_metadata(tools):
     assert lens["vendor"] == "Thorlabs" and lens["mount_type"] is None
     assert lens["surface_range"] == [1, 3]
     assert tools.get_lens("TRH254-040-A")["mount_type"] == "Unmounted"
+    assert "numerical_aperture" not in tools.get_lens("TRH254-040-A")
+
+
+def test_a_patent_objective_reports_what_its_patent_states(tools):
+    lens = tools.get_lens("OLYMPUS-XLUMPLFLN20XW-US6501603-EMB4")
+
+    assert (lens["numerical_aperture"], lens["working_distance_mm"]) == (0.94, 2.05)
+    assert lens["immersion"] == "water (n_d 1.333, V_d 55.79)"
+    assert lens["apertures_derived"] and "Licence: US 6,501,603 B2" in lens["notes"]
 
 
 def test_every_result_is_valid_json(tools):

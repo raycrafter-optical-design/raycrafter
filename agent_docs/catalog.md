@@ -10,16 +10,20 @@ Tests: unit `test_lenscatalog` `test_lens_support` `test_lens_selection` `test_p
 gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
 
 ## Map
-- `l.catalog`: `CatalogEntry` (incl. coating reflectances); `LensCatalog` (all vendors, looked
-  up by part number and optional vendor); `read_packaged_catalog`; category constants
-  (`ACHROMATS`, `SPHERICAL_LENSES`, `UNCOATED`, ...).
+- `l.catalog`: `CatalogEntry` (incl. coating reflectances; for a design whose source states
+  them, `numerical_aperture`, `working_distance_mm`, `immersion`, `apertures_derived`, `notes`,
+  #318); `LensCatalog` (all vendors, looked up by part number and optional vendor);
+  `read_packaged_catalog`; category constants (`ACHROMATS`, `SPHERICAL_LENSES`, `UNCOATED`, ...).
 - `l.vendors`: `VENDORS` (the vendor modules); `load_catalog`, what OM, `Bench` and
   transmission load: read once and shared, so never change an entry.
 - `l.thorlabs`, `l.edmund_optics`: the vendor modules: records -> `CatalogEntry` (coating,
   reflectance, category, mount), `exclusion_reason` (records left out whatever their shape),
   `load_lenses`.
 - `l.other`: vendor "Other" (for testing): complete designs, in the categories
-  `DESIGN_CATEGORIES`; the description stands in for the product family.
+  `DESIGN_CATEGORIES`; the description stands in for the product family. Two inputs, merged:
+  lens-designs.com (MIT, `LICENCE_NOTICE`) and lens-vault's patent water objectives (#318), whose
+  `patent_objective` record gives the stated NA/WD/immersion, caveats and licence
+  (`licence_notice`, per record) for `CatalogEntry` (`_stated_values`).
 - `l.whitebox` (`short_name`: the name without its maker, for the stamp on the drawings; `BOX_TRANSMISSION` / `transmission`: a box's measured whole-box transmission, #289; `BOX_INPUT_STOP_MM` / `input_stop` / `input_stop_diameter_mm`: the vendor file's stop on a box's input plane, put on `surrogate(...)`, #294, optics.md): vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
   black-box lenses as fitted surrogates (`c.black_box`), listed by maker and part number
   ("Thorlabs LSM54-850"), category `SCAN_LENSES`, or `MICROSCOPE_OBJECTIVES` for "Pacific Optica
@@ -33,7 +37,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
 - `l.selection`: filtering and grouping for the lens browser: `LensFilter`, `matches_search`,
   `search_catalog` (scripts and agents), vendors, coatings, |f| and diameter spans, tree order.
 - `c.lens_support`: `unsupported_reason`: can RaCr model a lens file faithfully? In `c` as it
-  needs the prescription reader and glass data.
+  needs the prescription reader and glass data. A model glass on `SURF 0` is the object's
+  medium, allowed; the focal length check starts in it (`_object_medium_index`, #318).
 - `c.user_parts`: single lenses, or asms (may hold apertures; all listed under "lenses"), saved by
   the user as JSON (`raycrafter-part`) in the platform data folder (`default_parts_folder`);
   `part_from_bench` (a lens alone may record vendor and part number, never a catalogue lens's:
@@ -41,8 +46,9 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   `delete_part`; inserted like a catalogue lens, two or more elements as an asm. GUI:
   `g.user_part_dialog`.
 - `scripts/make_catalogs.py`: builds each vendor's packaged file from its full catalogue (JSON),
-  keeping what `unsupported_reason` accepts. `--vendor` remakes only the named ones. A vendor
-  module with `package` (`l.whitebox`) is given its `BUILD_INPUT_PATH` folder instead.
+  keeping what `unsupported_reason` accepts. `--vendor` remakes only the named ones. A tuple
+  `BUILD_INPUT_PATH` names several full catalogues, merged (`merged_catalogs`; `l.other`). A
+  vendor module with `package` (`l.whitebox`) is given its `BUILD_INPUT_PATH` folder instead.
 
 ## How to add a vendor
 1. `l/<vendor>.py` with `VENDOR_NAME`, `VENDOR_CODE`, `CATALOG_FILE_NAME`, `BUILD_INPUT_PATH`,
@@ -60,7 +66,11 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
 - Edmund records left out by name (`exclusion_reason`): inked twins, and the aspheres whose
   file has a wrong thickness (`WRONG_THICKNESS_PARTS`). The focal length check cannot find a
   wrong thickness or asphere term: after adding aspheres, trace their spots, on axis and off,
-  with and without the asphere. `l.other` leaves out `WRONG_CONIC_PARTS`, found that way.
+  with and without the asphere. `l.other` leaves out `WRONG_CONIC_PARTS`, found that way, and
+  `NOT_YET_REVIEWED_PARTS`: 20 lens-designs.com designs that pass only since #216 (#319).
+- An immersion design's object medium (`SURF 0`) is not part of the lens on the bench, as for a
+  user part: the user (or agent) sets the source medium to `CatalogEntry.immersion`. The
+  browser's tooltip and `get_lens` say so.
 - Offer every lens that can be traced, but none likely to be odd (log 261201). Thorlabs'
   fused silica lenses arrive from the full catalogue with their glass already named SILICA.
 - A part number may be used by two vendors: look up with the vendor (`LensCatalog.find`/`get`).
@@ -150,3 +160,10 @@ Thorlabs boxes; nothing about Cousa is in `core`. Cousa's record was added to th
 with the three older records left byte for byte as they were (Rob's instruction).
 W: Rob asked for it. The catalogue lists the focal length at the middle of the range
 (20.03 mm at 1.05 um); at 0.92 um the fit gives 20.0097 mm, Zemax's 20.0097.
+
+### 261207 Patent water objectives in "Other" (#318)
+D: lens-vault's 8 patent objectives (Olympus 20x/0.95W, Nikon 16x/0.8W, Olympus 40x/0.8W, with
+variants and other examples) are a second input of `l.other`, each with its own licence notice
+and its stated NA/WD/immersion on `CatalogEntry`. The object's water stays off the bench part.
+W: Rob asked (#318) and confirmed publishing them (2026-12-07). Water as for the 20x user part
+of 2p_tissue_phantom, not a second way (a placed 20x collects the same light, 0.148287 of 4 pi).
