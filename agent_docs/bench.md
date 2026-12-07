@@ -40,7 +40,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `SURF 0`, as the ZMX import reads it). Placing it fills nothing; `immersion_warnings`
   (`get_summary`, `Bench.summary`, report, status line) names the gap on its front
   (`object_side_gap`: the SP gap or the one in front; after it if flipped) while it holds
-  another medium. Found by part number in `l.vendors`.
+  another medium; Water stands in for a design's model water (`WATER_TOLERANCE_N_D`). Found by
+  part number in `l.vendors`.
 - `c.detector`: the sensor on the IP (`OS.detector`, one at most): `set_detector`,
   `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
   `contains`. `c.analysis` traces them.
@@ -578,3 +579,8 @@ D: placing a catalogue immersion design changes no medium. `immersion_warnings` 
 its front (in front, or after it if turned round) while it lacks the design's medium.
 W: Rob's preference (2026-12-07): the fill was confusing, and he turns the objective round to
 focus a scanned beam into water on its right. X: 261207 "An immersion objective brings its medium".
+
+### 261207 The Immersion tool's Water satisfies a water objective (#318)
+D: Water in the front gap silences the warning (|Δn_d| ≤ 0.003); the warning says "Immersion tool
+→ Water". Water is 0.0004 above the patents' model water (n_d; 0.0003 to 0.0004 at 520 nm), so a
+focused beam lands about 1 µm further (40x 3.2996 → 3.3006 mm). W: Rob's preference (2026-12-07).

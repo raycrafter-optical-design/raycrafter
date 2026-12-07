@@ -101,7 +101,8 @@ def immersion_line(entry: CatalogEntry) -> str:
         return ""
     return (
         f"Its front needs {entry.immersion}: fill the gap in front of it, or after it if "
-        "turned round (focusing into a sample), with the Immersion tool."
+        "turned round (focusing into a sample), with the Immersion tool (its Water will do "
+        "for water)."
     )
 
 

@@ -46,7 +46,7 @@ def test_it_warns_while_its_front_is_in_air_and_not_once_it_is_filled(part_numbe
     assert (model.state.source_medium, model.state.image_medium()) == ("air", "air")
     (warning,) = immersion_warnings(model.state)
     assert ("after it" if turned_round else "in front of it") in warning
-    assert "holds Air: fill it with the Immersion tool" in warning
+    assert warning.endswith("holds Air: fill it with the Immersion tool → Water")
 
     model.set_gap_medium(front_gap(turned_round), medium)
 
@@ -60,12 +60,21 @@ def test_the_medium_on_its_back_does_not_count():
     assert len(immersion_warnings(model.state)) == 1
 
 
-def test_another_water_is_not_its_medium():
-    model = bench_with(OLYMPUS_20X)
-    model.set_gap_medium(SOURCE_GAP_INDEX, WATER)
+@pytest.mark.parametrize("turned_round", [False, True], ids=["facing the source", "turned round"])
+@pytest.mark.parametrize("part_number", IMMERSION_DESIGNS)
+def test_the_immersion_tools_water_will_do(part_number, turned_round):
+    # Rob, 2026-12-07: RayCrafter's Water (n_d 1.3334) for the patents' (n_d 1.333 to 1.33306)
+    model = bench_with(part_number, turned_round)
+    model.set_gap_medium(front_gap(turned_round), WATER)
 
-    (warning,) = immersion_warnings(model.state)
-    assert "n_d 1.333, V_d 55.79" in warning  # the numbers to type in
+    assert immersion_warnings(model.state) == []
+
+
+def test_a_medium_far_from_its_water_is_not_its_medium():
+    model = bench_with(OLYMPUS_20X)
+    model.set_gap_medium(SOURCE_GAP_INDEX, "MODEL nd=1.34 Vd=55.79")
+
+    assert len(immersion_warnings(model.state)) == 1
 
 
 def test_get_summary_gives_the_warning():

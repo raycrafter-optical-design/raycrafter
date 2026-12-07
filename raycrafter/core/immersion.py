@@ -9,6 +9,13 @@ design's front holds another medium, which gap that is and how to fill it: the g
 of it when it faces the source, the gap after it when turned round. The warnings are in
 ``get_summary``'s and ``Bench.summary``'s, the report and the window's status line.
 
+A water design is satisfied by the Immersion tool's Water (Rob, 2026-12-07) as well as by its
+own model water: the two differ by less than ``WATER_TOLERANCE_N_D`` in n_d. The patents' model
+water has n_d 1.333 to 1.33306 (V_d 55.79 or 55.8); RayCrafter's Water (Daimon and Masumura,
+20 °C) has n_d 1.33340, and at 520 nm 1.33588 against 1.33549 to 1.33555, 0.0003 to 0.0004
+more. Turned round, focusing a collimated beam at 520 nm, that moves the focus about 1 µm
+further (40x: 3.2996 to 3.3006 mm; 16x and 20x likewise) and leaves the NA as it is.
+
 The design is found by its part number and vendor in the packaged catalogue. It has no Qt code.
 """
 
@@ -18,7 +25,9 @@ import functools
 import re
 
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
-from raycrafter.core.materials import AIR, material_label
+from raycrafter.core.materials import AIR, WATER, material_label
+from raycrafter.core.media import medium_index
+from raycrafter.core.model_glass import D_LINE_UM
 from raycrafter.core.prescription import model_glass_name
 from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
 from raycrafter.core.zmx_media import medium_for_glass
@@ -27,6 +36,10 @@ from raycrafter.lenscatalog import vendors
 # The object surface's lines: from "SURF 0" to the next surface.
 _OBJECT_SURFACE = re.compile(r"^SURF 0\s*$(.*?)(?=^SURF )", re.MULTILINE | re.DOTALL)
 _GLASS_LINE = re.compile(r"^\s*GLAS\s+(.*)$", re.MULTILINE)
+
+# How far the Immersion tool's Water may differ in n_d from a design's model water to stand in
+# for it; RayCrafter's Water differs from the patents' by 0.0004.
+WATER_TOLERANCE_N_D = 0.003
 
 
 def object_medium(zmx_text: str) -> str:
@@ -98,20 +111,35 @@ def immersion_warnings(state: OpticalState) -> list[str]:
         if medium is None or not isinstance(element, PlacedLens):
             continue
         held = state.medium_behind(object_side_gap(state, index))
-        if held == medium:
-            continue
         entry = vendors.load_catalog().find(element.part_number, element.vendor)
+        if held == medium or (_is_water(entry.immersion) and _stands_in_for(held, medium)):
+            continue
         name = element.label or entry.list_name
         gap = "after it (it is turned round)" if element.flipped else "in front of it"
         warnings.append(
             f"{name} is designed for {entry.immersion} on its front, but the gap {gap} holds "
-            f"{material_label(held)}: fill it with the Immersion tool, Custom (n, V): "
-            f"n_d {_numbers(entry.immersion)}"
+            f"{material_label(held)}: fill it with the Immersion tool → {_how_to_fill(entry.immersion)}"
         )
     return warnings
 
 
-def _numbers(immersion: str) -> str:
-    """The index and Abbe number of an immersion as the catalogue states it, e.g.
-    "1.333, V_d 55.79" from "water (n_d 1.333, V_d 55.79)"."""
-    return immersion.partition("n_d ")[2].rstrip(")")
+def _is_water(immersion: str) -> bool:
+    """Whether a catalogue immersion, e.g. "water (n_d 1.333, V_d 55.79)", is a water."""
+    return immersion.startswith("water")
+
+
+def _stands_in_for(held: str, medium: str) -> bool:
+    """Whether a gap's medium is the Immersion tool's Water, close enough in n_d to a design's
+    model water."""
+    n_d_nm = D_LINE_UM * 1000
+    return held == WATER and abs(medium_index(WATER, n_d_nm) - medium_index(medium, n_d_nm)) <= (
+        WATER_TOLERANCE_N_D
+    )
+
+
+def _how_to_fill(immersion: str) -> str:
+    """The Immersion tool's choice for a catalogue immersion: Water, or else its numbers, e.g.
+    "Custom (n, V): n_d 1.47, V_d 42" from "immersion liquid (n_d 1.47, V_d 42)"."""
+    if _is_water(immersion):
+        return "Water"
+    return f"Custom (n, V): n_d {immersion.partition('n_d ')[2].rstrip(')')}"
