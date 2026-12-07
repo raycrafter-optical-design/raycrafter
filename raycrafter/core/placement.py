@@ -56,7 +56,7 @@ from raycrafter.core.state import (
     is_thin_insert,
     new_element_id,
 )
-from raycrafter.core.stop import stop_index, take_up_own_stop
+from raycrafter.core.stop import has_own_stop, stop_index, take_up_own_stop
 from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.catalog import CatalogEntry
 
@@ -378,9 +378,13 @@ def _give_own_ids(state: OpticalState, new_elements: list[AnyElement]) -> None:
 
 def _hand_on_roles(state: OpticalState, new_elements: list[AnyElement]) -> None:
     """Keep the stop and back-aperture marks the new elements bring (a user part's, #308) only
-    where the bench has no such element yet, and only the first of each. Whether the fields
-    fill a stop so kept is left as it was (an aperture moved by ``moving`` is put back this
-    way, and keeps its setting)."""
+    where the bench has no such element yet, and only the first of each.
+
+    A kept stop that is a lens's own (a complete design's, ``has_own_stop``) has the fields fill
+    it, as ``take_up_own_stop`` does for one with no mark. Otherwise whether the fields fill
+    the stop is left as it was (an aperture moved by ``moving`` is put back this way, and keeps
+    its setting).
+    """
     bench_has = {
         "is_stop": stop_index(state) is not None,
         "is_back_aperture": any(element.is_back_aperture for element in state.elements),
@@ -390,6 +394,8 @@ def _hand_on_roles(state: OpticalState, new_elements: list[AnyElement]) -> None:
             if getattr(element, role):
                 setattr(element, role, not taken)
                 taken = True
+    if any(element.is_stop and has_own_stop(element) for element in new_elements):
+        state.fields_fill_stop = not state.scan_mirror.enabled
 
 
 def append_element(state: OpticalState, new_element: AnyElement) -> None:

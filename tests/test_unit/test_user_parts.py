@@ -144,3 +144,28 @@ def test_a_part_saved_before_roles_were_kept_still_loads(tmp_path):
     path.write_text(json.dumps(data))
     part = user_parts.load_part(path)
     assert not any(each.is_stop or each.is_back_aperture for each in part.elements)
+
+
+def test_a_complete_design_saved_as_a_part_still_has_the_fields_fill_its_stop(tmp_path):
+    """Review of #308: a lens with a stop of its own was made the stop *and* filled by the
+    fields when inserted (``take_up_own_stop``); keeping its saved mark must not lose that."""
+    source = OpticalModel(empty=True)
+    source.parts_folder = tmp_path
+    source.insert_element(source.make_lens("Note60-Fig1", 100.0))
+    assert source.state.elements[0].is_stop and source.state.fields_fill_stop
+    source.save_user_part(0, "design")
+    model = OpticalModel(empty=True)
+    model.parts_folder = tmp_path
+    model.insert_elements(model.user_part("design").elements_at(100.0))
+    assert model.state.elements[0].is_stop and model.state.fields_fill_stop
+
+
+def test_a_bench_with_a_stop_but_no_back_aperture_takes_only_the_back_aperture(tmp_path):
+    objective_part(tmp_path)
+    bench = Bench(empty=True)
+    bench._tools.model.parts_folder = tmp_path
+    bench.add_aperture(front_z_mm=300.0, diameter_mm=5.0)
+    bench.set_stop(0)
+    inserted = bench.insert_user_part("objective", front_z_mm=100.0)
+    assert not any(each.is_stop for each in inserted)
+    assert [each.is_back_aperture for each in inserted] == [False, False, False, True]
