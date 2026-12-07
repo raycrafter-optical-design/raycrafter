@@ -13,7 +13,10 @@ reads the phantom from the design. Where the design puts the tissue:
 
 - If the first element with a surface is a window (a coverslip), the tissue fills the gap from
   the source plane to it, and its top is the window's front face. The medium above (for the
-  Fresnel and total internal reflection of Stage A) is the window's glass.
+  Fresnel and total internal reflection of Stage A) is the lowest index among the glass of the
+  windows at the front and the gaps behind them: flat layers keep n sin(theta), so a photon is
+  totally reflected where it meets the lowest of them (the air between a coverslip and an air
+  objective such as the Cousa, #25), and goes back into the tissue to escape later.
 - Otherwise (water dipping) the tissue top is the source plane and the medium above is the
   medium of the source gap.
 
@@ -22,7 +25,7 @@ medium (no change if that is the tissue's own index), then stepped back along it
 the source plane, as ``ray_launch._rays_through_reference`` does, so that it crosses the tissue
 top where it escaped. The design's surfaces do the rest of the refraction; nothing is refracted
 twice. A photon that would be totally reflected on the way (in a source gap of lower index than
-the tissue, or at the back of the coverslip: tissue 1.335, glass 1.52, water 1.333) is
+the tissue, or in a layer behind a coverslip that Stage A did not allow for) is
 **trapped above the tissue**: it is lost here, though really it would go back into the tissue
 and could escape again. Their share is reported (``escape["trapped_above_tissue"]``).
 
@@ -182,17 +185,35 @@ def objective_front_element(state: OpticalState) -> int:
     return (lenses or with_surface)[0]
 
 
+def _leading_windows(state: OpticalState) -> list[int]:
+    """The indices of the windows at the front of the design: those from its first element
+    with a surface, up to the first that is not a window."""
+    windows: list[int] = []
+    for index, element in enumerate(state.elements):
+        if not element.surface_count:
+            continue
+        if not is_window(element):
+            break
+        windows.append(index)
+    return windows
+
+
 def tissue_top(state: OpticalState, optic: Optic, wavelength_nm: float) -> TissueTop:
     """Where the tissue's top is and what is above it (see the module's description).
 
     ``optic`` is the system of ``state`` or of its objective (``objective_only``)."""
     source_gap_index = medium_index(state.medium_at_source(), wavelength_nm)
-    first = next(element for element in state.elements if element.surface_count)
-    if not is_window(first):
+    windows = _leading_windows(state)
+    if not windows:
         return TissueTop(state.source_z, source_gap_index, source_gap_index, "")
-    glass = optic.surfaces.surfaces[1].material_post
-    glass_index = float(np.ravel(glass.n(wavelength_nm / 1000.0))[0])
-    return TissueTop(first.z, glass_index, source_gap_index, first.name)
+    # The flat layers keep n sin(theta): a photon is totally reflected where it meets the
+    # lowest index of them, glass or gap (the air between a coverslip and an air objective).
+    indices = [medium_index(state.medium_behind(index), wavelength_nm) for index in windows]
+    for index in windows:
+        glass = optic.surfaces.surfaces[state.surface_range(index)[0]].material_post
+        indices.append(float(np.ravel(glass.n(wavelength_nm / 1000.0))[0]))
+    first = state.elements[windows[0]]
+    return TissueTop(first.z, min(indices), source_gap_index, first.name)
 
 
 _stage_a_kept: dict[tuple, EscapedPhotons] = {}

@@ -166,7 +166,10 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.scattered_collection` (WP3, 2p_tissue_phantom #17 #18; no tool or state yet, WP2 undecided): Stage B.
   `compute_scattered_collection(state, phantom, emitter, depths_um, photons, replicates, seed)` -> `ScatteredCollection`
   (phantom and emitter passed in, not read from OS). `tissue_top`: first element with a surface a window -> top = its
-  front, medium above = its glass; else top = SP, medium above = SP gap. Photons refracted (Snell) into the SP gap's
+  front, medium above = the lowest index of the leading windows' glass and the gaps behind them (n sin(theta) is
+  kept through flat layers; the air behind a coverslip in front of the Cousa, so no photon is trapped that would
+  return to the tissue); else top = SP, medium above = SP gap. A black box in the objective needs
+  `is_back_aperture` when a coverslip precedes it (else the coverslip is taken for the objective). Photons refracted (Snell) into the SP gap's
   medium, stepped back to the SP (as `_rays_through_reference`); total reflection before the objective ->
   `escape["trapped_above_tissue"]`. `phantom_objective_rays` (Stage A per replicate via `_stage_a`, kept by phantom,
   emitter, photons, seed, medium above; then `collection._through_objective`, plus a pass to the OFA =

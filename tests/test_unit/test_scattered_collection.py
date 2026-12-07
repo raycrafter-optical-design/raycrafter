@@ -4,11 +4,13 @@
 import math
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 from raycrafter.core import collection, scattered_collection
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.media import medium_index
+from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.prescription import model_glass_name
 from raycrafter.core.scattered_collection import (
     DETECTOR,
@@ -20,6 +22,7 @@ from raycrafter.core.scattered_collection import (
 from raycrafter.core.state import BeamField, Detector, DetectorShape, ObjectPoint, PlacedAperture
 from raycrafter.core.tissue_scattering import NON_SCATTERING, ZINTER_2011_LS100, Emitter
 from raycrafter.core.windows import make_window
+from tests.test_unit.test_black_box_reversed_speed import collecting_bench
 from tests.test_unit.test_collection import (
     BACK_APERTURE_RADIUS_MM,
     FIELD_RADIUS_MM,
@@ -146,10 +149,12 @@ def coverslip_relay(tissue_index: float):
     return state
 
 
-def test_a_coverslip_after_the_source_refracts_the_light_and_traps_what_it_reflects():
+def test_a_coverslip_after_the_source_refracts_the_light_and_reflects_it_against_the_air():
     """Tissue n -> glass -> air: n sin(theta) is kept through the flat layers, so the objective
     takes in sin(theta_tissue) <= sin(theta_air) / n, and light beyond n sin(theta) = 1 is
-    totally reflected at the back of the coverslip: (cos theta_c) / 2 of all the light."""
+    totally reflected at the back of the coverslip (the lowest index of the stack, the air), so
+    Stage A keeps it in the tissue to escape later: none is trapped, and the share that escapes
+    on its first arrival is (1 - cos theta_c) / 2."""
     state = coverslip_relay(1.335)
     index = medium_index(state.source_medium, 520.0)
     phantom = replace(NON_SCATTERING, refractive_index=index, fresnel=False)
@@ -157,19 +162,64 @@ def test_a_coverslip_after_the_source_refracts_the_light_and_traps_what_it_refle
     depth = result.depths[0]
     assert result.tissue_top.window == state.elements[0].name
     assert result.tissue_top.z_mm == pytest.approx(0.001)
-    assert result.tissue_top.medium_above_index == pytest.approx(
-        medium_index("N-BK7", 520.0), abs=1e-6
-    )
+    assert result.tissue_top.medium_above_index == pytest.approx(1.0)  # not the glass's 1.52
     inside = math.asin(math.sin(ACCEPTED_RAD) / index)
     assert depth.place(OBA).fraction_of_emitted == pytest.approx(
         0.5 * (1.0 - math.cos(inside)), rel=0.02
     )
     critical = math.asin(1.0 / index)
-    assert depth.escape["trapped_above_tissue"] == pytest.approx(
-        0.5 * math.cos(critical), abs=0.003
-    )
-    assert any("totally reflected" in note for note in result.notes)
+    assert depth.escape["escaped_top"] == pytest.approx(0.5 * (1.0 - math.cos(critical)), abs=0.003)
+    assert depth.escape["trapped_above_tissue"] == 0.0
+    assert not any("totally reflected" in note for note in result.notes)
     assert result.depths[0].place(OFA).place == OFA  # the window is not the objective's front
+
+
+def test_a_coverslip_then_an_immersion_is_reflected_against_the_lower_index_of_the_two():
+    """Water dipping through a coverslip (the Zinter objective): the water is the lowest index
+    of the stack, so it is what Stage A reflects against."""
+    state = coverslip_relay(1.335)
+    state.elements[0].medium_after = "WATER"
+    optic = build_optic(collection.objective_only(state))
+    top = scattered_collection.tissue_top(state, optic, 520.0)
+    assert top.medium_above_index == pytest.approx(medium_index("WATER", 520.0))
+    assert top.medium_above_index < medium_index("N-BK7", 520.0)
+
+
+def test_the_coverslip_mapping_is_the_one_of_the_flat_layers():
+    """The photons' rays, after the coverslip and a gap of air, are where the layers put them:
+    direction cosines n_t (L, M), position x + t p / sqrt(n_g^2 - s^2) + d p / sqrt(1 - s^2)
+    with p = n_t L, s^2 = p^2 + q^2 (the Cousa's coverslip and 20.006 mm of air, #25)."""
+    gap_mm, thickness_mm = 20.006, 0.17
+    state = relay()
+    state.elements.insert(0, make_window(diameter_mm=60.0, thickness_mm=thickness_mm, z=0.35))
+    state.source_z = 0.0  # 0.35 mm of tissue-index water between the source plane and the glass
+    state.source_medium = model_glass_name(1.335, 55.8)
+    objective = collection.objective_only(state)
+    optic = build_optic(objective)
+    phantom = replace(ZINTER_2011_LS100, refractive_index=medium_index(state.source_medium, 520.0))
+    escaped = scattered_collection._stage_a(phantom, Emitter("disc", radius_um=500.0), 2000, 3, 1.0)
+    top = scattered_collection.tissue_top(objective, optic, 520.0)
+    rays = scattered_collection._launched(
+        objective, optic, escaped, top, phantom.refractive_index, 0.52
+    )
+    for surface in optic.surfaces.surfaces[:3]:  # the object plane, the glass's two faces
+        surface.trace(rays, record=False)
+    n_t, n_g = phantom.refractive_index, medium_index("N-BK7", 520.0)
+    p, q = n_t * escaped.L, n_t * escaped.M
+    s_squared = p**2 + q**2
+    assert np.all(s_squared < 1.0)
+    for along, direction, expected_direction, start in (
+        (rays.x, rays.L, p, escaped.x_mm),
+        (rays.y, rays.M, q, escaped.y_mm),
+    ):
+        assert np.asarray(direction) == pytest.approx(expected_direction, abs=1e-9)
+        across = np.asarray(along) + gap_mm * np.asarray(direction) / np.asarray(rays.N)
+        expected = (
+            start
+            + thickness_mm * expected_direction / np.sqrt(n_g**2 - s_squared)
+            + gap_mm * expected_direction / np.sqrt(1.0 - s_squared)
+        )
+        assert across == pytest.approx(expected, abs=1e-6)
 
 
 def test_without_a_coverslip_the_source_gap_is_above_the_tissue():
@@ -189,3 +239,46 @@ def test_beams_have_no_light_to_collect():
     state.fields = [BeamField()]
     result = compute_scattered_collection(state, IN_AIR, FIELD_DISC)
     assert result.unavailable_reason and not result.depths
+
+
+COUSA_GAP_MM = 20.006  # from the box's sample-side face to the front of the coverslip
+
+
+def cousa_behind_a_coverslip():
+    """The reversed Cousa as the vendor file has it on its sample side (#25): a 0.17 mm N-BK7
+    coverslip 20.006 mm in front of it, 0.35 mm of water-index tissue under that, the Cousa
+    marked as the objective's back (so the coverslip is not taken for the objective)."""
+    state = collecting_bench(555.0)._tools.model.state
+    box = state.elements[0]
+    box.is_back_aperture = True
+    window_z = box.z - COUSA_GAP_MM
+    state.elements.insert(0, make_window(diameter_mm=25.0, thickness_mm=0.17, z=window_z))
+    state.source_medium = "WATER"
+    state.source_z = window_z - 0.35
+    return state
+
+
+def test_the_cousa_cannot_say_where_the_photons_are_beyond_its_fitted_field():
+    """The Cousa surrogate was fitted to fields of 7 degrees (a point 2.5 mm off the axis). Light
+    from a point on the axis, within the NA 0.5 the box takes, is all inside the fit; scattered
+    light that leaves the tissue farther out is marked ``outside_fit``, neither passed nor
+    blocked (#25)."""
+    state = cousa_behind_a_coverslip()
+    phantom = replace(ZINTER_2011_LS100, wavelength_nm=555.0, refractive_index=1.3345)
+    point = Emitter("box", size_x_um=0.001, size_y_um=0.001, thickness_um=0.001)
+    on_axis = replace(NON_SCATTERING, refractive_index=1.3345, wavelength_nm=555.0)
+    ballistic = scattered_collection.phantom_objective_rays(state, on_axis, point, 4_000, 1)[0]
+    sine_in_air = 1.3345 * np.hypot(ballistic.escaped.L, ballistic.escaped.M)
+    inside_the_na = sine_in_air < 0.5  # the box's stop: 10 mm = 20 mm * 0.5
+    assert inside_the_na.sum() > 100
+    assert not np.any(ballistic.leaving.outside_fit & inside_the_na)
+    assert ballistic.leaving.collected[inside_the_na].mean() > 0.95
+
+    deep = Emitter("disc", radius_um=2000.0, depth_um=1000.0)
+    traced = scattered_collection.phantom_objective_rays(state, phantom, deep, 20_000, 1)[0]
+    radius = np.hypot(traced.escaped.x_mm, traced.escaped.y_mm)
+    outside, collected = traced.leaving.outside_fit, traced.leaving.collected
+    assert outside.mean() > 0.1  # a large share
+    assert np.mean(radius[outside] > 2.0) > 0.8  # beyond about 20 mm * tan 7 degrees
+    assert not np.any(outside & collected)
+    assert np.mean(radius[collected] < 2.7) > 0.99  # almost nothing is passed from beyond it
