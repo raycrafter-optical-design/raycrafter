@@ -212,7 +212,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   "Aberrations…" button drops down `aberration_settings` (`AberrationSettings` in a `QWidgetAction`,
   #323: tick box = lens with aberrations, full field, five `CentredSlider`s in waves at the selected
   field's wavelength, Petzval beside W220, S I-V in mm; `ContextBar.paraxial_aberrations_changed`,
-  `aberrations_opening` -> `ToolActions.show_paraxial_aberrations`; one undo step per run of edits;
+  `aberrations_opening` -> `ToolActions.show_paraxial_aberrations` (also the scaled-terms note from `compute_seidel(...).lens_notes`, and enables "Fill this lens" -> `paraxial_fill_requested` -> `on_fill_lens_requested`; ticking the box or placing with it ticked calls `fit_beams_to_lens`); one undo step per run of edits;
   test `test_aberrated_lens_editor`). The user part
   page has Rename and Delete (`ToolActions.rename_chosen_user_part`,
   `delete_chosen_user_part`).

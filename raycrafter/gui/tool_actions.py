@@ -61,6 +61,7 @@ from raycrafter.core.fold_mirrors import mirror_settings
 from raycrafter.core.image_surface import image_shape
 from raycrafter.core.materials import AIR, material_label
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
+from raycrafter.core.seidel import compute_seidel
 from raycrafter.core.state import (
     AnyElement,
     Detector,
@@ -124,6 +125,7 @@ class ToolActions:
         self.bar.paraxial_changed.connect(self.on_paraxial_changed)
         self.bar.paraxial_aberrations_changed.connect(self.on_paraxial_aberrations_changed)
         self.bar.aberrations_opening.connect(self.show_paraxial_aberrations)
+        self.bar.paraxial_fill_requested.connect(self.on_fill_lens_requested)
         self.bar.user_part_activated.connect(lambda _name: self.start_user_part_placement())
         self.bar.user_part_rename_requested.connect(self.rename_chosen_user_part)
         self.bar.user_part_delete_requested.connect(self.delete_chosen_user_part)
@@ -263,13 +265,51 @@ class ToolActions:
         element_index = side_view.selected_index
         if element_index is None:
             return
+        was_plain = (
+            getattr(self.window.model.state.elements[element_index], "aberrations", 0) is None
+        )
         try:
             self.window.model.set_lens_aberrations(element_index, aberrations)
         except ValueError as error:
             self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             return
+        if was_plain and aberrations is not None:  # ticking the box fits the beams to the lens
+            self.fit_beams_to_lens(element_index)
+            self.show_paraxial_aberrations()
         # A run of small steps (a slider drag) is one undo step.
         self.window.request_update(undo_merge_key=("paraxial aberrations", element_index))
+
+    def fit_beams_to_lens(self, element_index: int) -> None:
+        """Make the paraxial lens with aberrations the stop that the beams fill, with the
+        design's largest field as its full field (``aberrated_lens_fit``); say so if the scan
+        mirror, which sets the beams, prevents it."""
+        if not self.window.model.fit_beams_to_lens(element_index):
+            self.window.statusBar().showMessage(
+                "The scan mirror sets the beams: switch it off to fill the lens", STATUS_MESSAGE_MS
+            )
+
+    def fit_beams_to_placed_lenses(self) -> None:
+        """Fit the beams to the paraxial lens with aberrations that a click just put on the
+        bench (see ``fit_beams_to_lens``)."""
+        elements = self.window.model.state.elements
+        for placed in self.window.side_view.last_placed_elements:
+            if getattr(placed, "aberrations", None) is not None:
+                index = next(n for n, element in enumerate(elements) if element is placed)
+                self.fit_beams_to_lens(index)
+                self.window.request_update()
+
+    def on_fill_lens_requested(self) -> None:
+        """ "Fill this lens" in the aberrations panel: fit the beams to the selected lens, as
+        ticking the box did. One undo step of its own."""
+        index = self.window.side_view.selected_index
+        state = self.window.model.state
+        if self.tool == Tool.ADD_PARAXIAL_LENS or index is None or index >= len(state.elements):
+            return
+        if getattr(state.elements[index], "aberrations", None) is None:
+            return
+        self.fit_beams_to_lens(index)
+        self.show_paraxial_aberrations()
+        self.window.request_update()
 
     def show_paraxial_aberrations(self) -> None:
         """Bring the aberrations panel up to date: the selected paraxial lens's, or the next
@@ -277,15 +317,22 @@ class ToolActions:
         state = self.window.model.state
         aberrations = self.next_paraxial_aberrations
         index = self.window.side_view.selected_index
+        note = ""
+        fillable = False  # a lens with aberrations is selected: the beams can be fitted to it
         if (
             self.tool != Tool.ADD_PARAXIAL_LENS
             and index is not None
             and index < len(state.elements)
         ):
             aberrations = getattr(state.elements[index], "aberrations", None)
+            if aberrations is not None:  # how the Seidel analysis reads its terms (#323)
+                fillable = True
+                note = compute_seidel(state).lens_notes.get(index, ("", ""))[1]
+        self.bar.aberration_settings.set_fill_enabled(fillable)
         self.bar.aberration_settings.show_aberrations(
             aberrations, state.selected_field.wavelength_nm
         )
+        self.bar.aberration_settings.show_scale_note(note)
 
     def on_element_selected(self, element_index: int | None) -> None:
         """With Move active, a selected paraxial lens, aperture or fold mirror shows its settings
@@ -729,6 +776,8 @@ class ToolActions:
         if self.restarting_placement:
             return
         self.window.statusBar().clearMessage()
+        if placed and self.tool == Tool.ADD_PARAXIAL_LENS:  # a new aberrated lens: fit the beams
+            self.fit_beams_to_placed_lenses()
         if placed and self.tool == Tool.ADD_PARAXIAL_LENS:
             self.start_paraxial_lens_placement()
         else:

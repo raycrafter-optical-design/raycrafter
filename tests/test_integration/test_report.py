@@ -25,8 +25,8 @@ def test_report_contains_every_plot(focused_model):
     assert page.startswith("<!DOCTYPE html>")
     # Ray diagram, the analysis plots, two of distortion, the footprint diagram (#238)
     # and the five of #229 (wavefront map, OPD fan, encircled energy, angle of incidence,
-    # Seidel diagram, drawn twice: the sums and every surface).
-    assert plot_count(page) == 23
+    # Seidel diagram, drawn three times: the sums in mm and in waves, and every surface).
+    assert plot_count(page) == 24
     for key in (
         "footprint_diagram",
         "wavefront_map",
@@ -56,7 +56,7 @@ def test_a_marked_back_aperture_adds_its_three_plots(focused_model):
     page = build_report_html(focused_model)
     assert 'data-key="back_aperture"' in page and 'data-key="pupil_walk"' in page
     assert 'data-key="pupil_power"' in page
-    assert plot_count(page) == 23  # no field curvature: every field is on the axis
+    assert plot_count(page) == 24  # no field curvature: every field is on the axis
     assert "ACT508-200-A (back aperture)" in page
 
 

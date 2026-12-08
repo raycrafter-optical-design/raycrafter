@@ -101,6 +101,24 @@ document.querySelectorAll('.seidel').forEach(card => {
   });
 });
 
+// The Seidel sums' chart is in mm (Zemax's) or in waves (the wavefront coefficients of the sums).
+const SEIDEL_UNITS_KEY = 'raycrafter-seidel-units:' + location.pathname;
+document.querySelectorAll('.seidel-units').forEach(group => {
+  const charts = [...group.parentElement.querySelectorAll('.seidel-chart')];
+  const buttons = [...group.querySelectorAll('button')];
+  const show = units => {
+    charts.forEach(chart => { chart.hidden = chart.dataset.units !== units; });
+    buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.units === units)));
+  };
+  let stored = null;
+  try { stored = sessionStorage.getItem(SEIDEL_UNITS_KEY); } catch (error) { /* no storage */ }
+  show(stored === 'waves' ? 'waves' : 'mm');
+  buttons.forEach(button => button.addEventListener('click', () => {
+    show(button.dataset.units);
+    try { sessionStorage.setItem(SEIDEL_UNITS_KEY, button.dataset.units); } catch (error) { /* no storage */ }
+  }));
+});
+
 // The bar of section names marks the section being read.
 const sectionLinks = [...document.querySelectorAll('nav.sections .links a')];
 if (sectionLinks.length && 'IntersectionObserver' in window) {

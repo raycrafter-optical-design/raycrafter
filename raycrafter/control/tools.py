@@ -88,6 +88,7 @@ READ_ONLY_TOOL_NAMES = [
     "get_rms_vs_field",
     "get_vignetting",
     "get_psf",
+    "get_seidel",
     "get_wavefront_vs_field",
     "get_polychromatic_spot",
     "get_polychromatic_mtf",

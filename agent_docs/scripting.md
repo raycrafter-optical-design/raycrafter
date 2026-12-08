@@ -23,6 +23,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.aberrated_lens_tools` (#323): `DesignTools` mixin: `add_aberrated_lens`, `set_lens_aberrations`
   (terms in waves at `wavelength_nm`, default the selected field's; null keeps; `remove`);
   `aberration_properties` gives `get_design` each element's `aberrations` (um, waves, Petzval, S1-S5).
+  `fill` (add: True; set: null = only a plain lens becoming aberrated) fits the beams to the lens
+  (`c.aberrated_lens_fit`, optics.md); the reply has `filled`.
   Bench side: `raycrafter.aberrated_lens_methods` (`ElementInfo.aberrations`: full field and um).
 - `ct.label_tools`: `DesignTools` mixin: `set_label`, `rename_assembly` (#109). Bench side:
   `raycrafter.label_methods`. `get_design` gives every element's `name` and `label`.
@@ -120,8 +122,10 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   values only if the job was started with `include_builds`). Headless `Bench`: none. Over the link the window is the one
   that owns the endpoint file (the newest started); each window has its own report. Not done: the browser page itself may
   have been closed, which RayCrafter cannot know.
-- `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`. Bench side:
-  `raycrafter.wavefront_methods`.
+- `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`, `get_seidel` (#323:
+  `compute_seidel(...).to_dict()`: per surface and sums, S1-S5 CL CT mm + W040..W311 waves, `lens_notes`, `note`
+  = why none; read-only, in `READ_ONLY_TOOL_NAMES`, which the MCP server publishes). Bench side:
+  `raycrafter.wavefront_methods` (`psf`, `wavefront_vs_field`, `seidel` -> `SeidelResult`).
 - `ct.sweep_tools`: `DesignTools` mixin: `get_footprint` (the field of view), `get_rms_vs_field`,
   `get_back_aperture`, `set_back_aperture`, `get_footprint_diagram` (any surface, #238). Bench:
   `footprint_diagram`, `footprint_surfaces`.

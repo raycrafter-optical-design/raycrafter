@@ -202,7 +202,7 @@ choose, as Zemax's plot, else -1 to 1) and
 - Report only for now (#229, Rob's choice), no panel, no OM wrapper (`r.aberration_report`
   calls them on the OS; `PLOT_KINDS` gives them to scripts and agents):
   - `c.seidel`: `compute_seidel` -> `SeidelResult` (per lens surface S1-S5, CL, CT in mm,
-    Welford/Zemax signs; `sums`, `wavefront_coefficients_waves` W040 = S1/8 ...). From OL's
+    Welford/Zemax signs; `sums`, `wavefront_coefficients_waves` W040 = S1/8 ..., `waves_by_surface`, `to_dict()` for agents (#323); `lens_notes` + `scale_note`: one line when a paraxial lens with aberrations is read scaled (beam fills < 98 % of it or largest field != its full field: W040 x rho^4, W131 x rho^3 H, ...); `chief_angle_at_element_deg` for `c.aberrated_lens_fit`). `Bench.seidel` / `get_seidel` (scripting.md). From OL's
     `optic.aberrations.third_order()` on `build_optic_for_beam` or `build_optic_for_object` with the largest
     fld as full field and every fld wavelength added; OL's sums are minus Welford's, so turned
     round (`test_seidel`: S4 = H^2 c dn/(n n'), CL = h^2 phi/V, W040 = -rim OPD at paraxial
@@ -1215,3 +1215,7 @@ W: the old number was one beamlet's coating loss, and the drawn fields may sampl
 
 ### 261208 Seidel reads a paraxial lens with aberrations (#323)
 N: one-line pointer; the decision is in optics.md (261208 Paraxial lens with aberrations). A plain ideal lens is still refused (#232).
+
+### 261208 Seidel getter, waves chart and the scaled-terms note (#323)
+D: `Bench.seidel(field_index)` returns the `SeidelResult` (per surface and summed S1-S5, CL, CT in mm; W040..W311 in waves at `wavelength_nm`; `unavailable_reason` instead of raising, as `psf`), `get_seidel` the same via `to_dict()`. A plain paraxial lens still refuses (#232). The report card has a mm / waves toggle for the sums' chart (report3d.md). `SeidelResult.lens_notes` carries the scaled-terms line for the card, the lens panel and `get_seidel`.
+W: Rob (#323): see the Seidel terms in the chart; scripts and agents need the numbers; sliders are at the lens rim and full field, the card at the beam's pupil. The window has no Seidel plot (report and `plot("seidel")` only), so nothing to add there; `plot("seidel")` stays in mm (Zemax's).

@@ -4,7 +4,7 @@
 `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.beam_profile` `c.fields`
 `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
-`c.aberrated_lens`.
+`c.aberrated_lens` `c.aberrated_lens_fit`.
 Tests: unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
 workaround against an ideal lens, forwards and backwards), `test_black_box_part` (a packaged
 box on the bench: build, wavelength checks, warnings, refusals, project file), `test_black_box_stop` (the Cousa's 10 mm input stop, #294), `test_black_box_reversed` (a box turned round: the inverse, the round trip, collection from point sources, #299), `test_black_box_reversed_speed` (its work counted: polynomial evaluations, no Jacobian, Rob's collimate without warnings, #302), `test_black_box_bands` (a surrogate in separate wavelength bands, the packaged Cousa's visible and infrared, #299), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
@@ -26,6 +26,11 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   rays (stop shift and finite object built in), used by `c.seidel`. `petzval_um` = W220 - W222/2,
   `seidel_sums_mm` (Zemax's S, mm), `waves`/`length_um`/`from_waves`, `check_aberrations`. Edits:
   `c.placement.make_paraxial_lens(..., aberrations)`, `set_lens_aberrations` (name "Aberrated f=").
+- `c.aberrated_lens_fit` (#323): `fit_beams_to_lens(state, i)` = `set_stop` + `set_fields_fill_stop` +
+  `stop_fill_fraction` 1 + full field := `seidel.chief_angle_at_element_deg` (the largest field's chief
+  ray angle at the lens, so after any optics in front; 10 deg if every field is on the axis, as Seidel
+  takes it; kept if the chief ray is straight); False with the scan mirror on. Not locked.
+  `OM.fit_beams_to_lens`. Used by the tick box, "Fill this lens", `fill` of the agent tools.
 - `c.prescription`: `LensSurface` (sphere, conic or even asphere; sag formula in the module
   docstring), model glass names (`model_glass_name`, `model_glass_numbers`, `model_glass_offset`), `lens_surface_from_geometry`, `unsupported_asphere_reason`; surfaces of one
   catalogue lens; `surface_sag`, `face_sag`,
@@ -616,3 +621,7 @@ X: 261206 A surrogate fitted in separate wavelength bands: Cousa 405-780 and 800
 ### 261208 Paraxial lens with aberrations: a thin lens plus five Seidel terms (#323)
 D: a paraxial lens may carry `LensAberrations` (W040..W311, um of OPD, + full field): OL's thin lens, then each ray turned by -grad W / n' in direction cosines and given -W of path (Welford/Zemax signs, as `c.seidel`). rho = r / semi-aperture, H = tan(angle) / tan(full field), both as vectors (theta from the ray's own field direction). Kept in um, shown in waves at the selected field's wavelength. Seidel gives it its dialled terms through the paraxial rays (`seidel_terms_mm`); its thin lens adds none (it images every plane perfectly in OL).
 W: Rob asked (#323) for sliders for the five Seidels on a paraxial lens, for teaching. Direction cosines, not slopes, so rays stay normal to the wavefront the OPD analyses see (transverse = -f grad W only to first order: 2 % at f/10, 4 deg). um rather than waves: a fixed element, like glass. Seidel analytic rather than refused: its read-back is the teaching point, and a fit of LA1509-A's own five terms traces LA1509-A's fans to 3 %. A plain paraxial lens is still refused (#232).
+
+### 261208 Fit the beams to the aberrated lens (#323)
+D: ticking "Aberrations" on a paraxial lens (window), placing one with the box ticked, `Bench.add_aberrated_lens(fill=True)` (default) and `set_lens_aberrations(fill=None)` (only when the lens was plain; True forces, False never) make the lens the stop, have the fields fill all of it and set its full field to the angle at which the largest field's chief ray arrives at it. "Fill this lens" in the panel does it again (its own undo step). Nothing is locked; `seidel.scale_note` says how the sums read the terms once the beams are changed. A given `full_field_deg` is kept.
+W: Rob: fit the beam to the lens, not the lens to the beam; reuse the stop machinery, which also handles optics in front. The full field is the arrival angle after that optics (a test puts a paraxial lens behind LA1509-A and reads its row back as 1.000). X: Rob wrote "full field = the design's largest field angle if not zero, else keep it": with every field on the axis that kept 5 deg, and the Seidel card (whose largest field is then 10 deg) read W131, W222 ... as 2x; so it is Seidel's own largest field here. One line in `fit_beams_to_lens` to change. N: `stop_fill_fraction` below 1 is not seen by Seidel's pupil (`optic_builder._set_pupil` uses the stop's whole radius), so the note does not report it.

@@ -9,6 +9,7 @@ raises the core's ``ValueError``.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from raycrafter.core.aberrated_lens import (
@@ -60,13 +61,14 @@ class AberratedLensTools:
         focal_length_mm: float,
         front_z_mm: float | None = None,
         diameter_mm: float | None = None,
-        full_field_deg: float = DEFAULT_FULL_FIELD_DEG,
+        full_field_deg: float | None = None,
         w040_waves: float = 0.0,
         w131_waves: float = 0.0,
         w222_waves: float = 0.0,
         w220_waves: float = 0.0,
         w311_waves: float = 0.0,
         wavelength_nm: float | None = None,
+        fill: bool = True,
     ) -> dict:
         """Place a paraxial lens with aberrations: an ideal thin lens plus the five Seidel
         wavefront terms, for teaching (#323).
@@ -83,11 +85,17 @@ class AberratedLensTools:
         The Seidel analysis reads the terms back exactly when this lens is the stop, the object
         is at infinity, the beam fills the lens and the largest field is ``full_field_deg``;
         otherwise they mix (the stop shift; with a finite object H comes from each ray's
-        direction). Clear diameter 2 inches unless ``diameter_mm`` is given; placed as
-        ``add_paraxial_lens``. The result includes ``new_element_index``.
+        direction). So with ``fill`` (the default) the lens is made the aperture stop and the
+        fields fill it (``set_stop``, ``set_fields_fill_stop``; any other stop is replaced),
+        and ``full_field_deg``, if not given, is the design's largest field angle (10 degrees
+        when every field is on the axis, as the Seidel analysis takes it). Nothing is locked: the
+        beams can be changed afterwards. ``fill`` is skipped while the scan mirror is on
+        (``filled`` is false). Without ``fill``, ``full_field_deg`` is 5 degrees if not given.
+        Clear diameter 2 inches unless ``diameter_mm`` is given; placed as
+        ``add_paraxial_lens``. The result includes ``new_element_index`` and ``filled``.
         """
         aberrations = self._aberrations(
-            full_field_deg,
+            DEFAULT_FULL_FIELD_DEG if full_field_deg is None else full_field_deg,
             [w040_waves, w131_waves, w222_waves, w220_waves, w311_waves],
             wavelength_nm,
         )
@@ -98,7 +106,15 @@ class AberratedLensTools:
         if front_z_mm is None:
             elements = self.model.state.elements
             front_z_mm = elements[-1].back_z + LENS_GAP_MM if elements else INITIAL_LENS_Z
-        return self._place(new_lens, front_z_mm, "A paraxial lens does not fit anywhere")
+        placed = self._place(new_lens, front_z_mm, "A paraxial lens does not fit anywhere")
+        filled = False
+        if fill:
+            filled = self._fit_beams(placed["new_element_index"], full_field_deg is None)
+        return {
+            **self.get_design(),
+            "new_element_index": placed["new_element_index"],
+            "filled": filled,
+        }
 
     def set_lens_aberrations(
         self,
@@ -111,6 +127,7 @@ class AberratedLensTools:
         w311_waves: float | None = None,
         wavelength_nm: float | None = None,
         remove: bool = False,
+        fill: bool | None = None,
     ) -> dict:
         """Set the aberrations of a paraxial lens; null keeps a setting (see
         ``add_aberrated_lens`` for their meaning).
@@ -119,12 +136,19 @@ class AberratedLensTools:
         full field 5 degrees unless given). ``remove`` makes it a plain paraxial lens again.
         Refused for any other element. ``get_design`` gives a lens's terms under
         ``aberrations`` (in um and in waves at the selected field's wavelength).
+
+        ``fill`` fits the beams to the lens as ``add_aberrated_lens`` does (the lens becomes the
+        stop, the fields fill it, and the full field, unless given, is the design's largest
+        field angle). Null: only when the lens was a plain one, as ticking "Aberrations" in the
+        window does; false never; true always (to fit the beams again after changing them).
+        The result includes ``filled``.
         """
         element_index = self._element_index(element)
         if remove:
             self.model.set_lens_aberrations(element_index, None)
-            return self.get_design()
+            return {**self.get_design(), "filled": False}
         lens = self.model.state.elements[element_index]
+        was_plain = getattr(lens, "aberrations", None) is None
         old = getattr(lens, "aberrations", None) or LensAberrations()
         wavelength_nm = self._wavelength_nm(wavelength_nm)
         given = [w040_waves, w131_waves, w222_waves, w220_waves, w311_waves]
@@ -138,7 +162,22 @@ class AberratedLensTools:
             wavelength_nm,
         )
         self.model.set_lens_aberrations(element_index, aberrations)
-        return self.get_design()
+        filled = False
+        if fill or (fill is None and was_plain):
+            filled = self._fit_beams(element_index, full_field_deg is None)
+        return {**self.get_design(), "filled": filled}
+
+    def _fit_beams(self, element_index: int, set_full_field: bool) -> bool:
+        """Make the lens the stop the fields fill (``aberrated_lens_fit.fit_beams_to_lens``),
+        keeping its full field unless ``set_full_field``; False while the scan mirror is on."""
+        lens = self.model.state.elements[element_index]
+        assert isinstance(lens, PlacedLens) and lens.aberrations is not None
+        full_field_deg = lens.aberrations.full_field_deg
+        if not self.model.fit_beams_to_lens(element_index):
+            return False
+        if not set_full_field:
+            lens.aberrations = replace(lens.aberrations, full_field_deg=full_field_deg)
+        return True
 
     def _wavelength_nm(self, wavelength_nm: float | None) -> float:
         """The wavelength the waves are counted in: the given one, else the selected field's."""

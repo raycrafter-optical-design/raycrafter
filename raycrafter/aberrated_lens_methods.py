@@ -56,6 +56,7 @@ class AberratedLensMethods:
         w220_waves: float = 0.0,
         w311_waves: float = 0.0,
         wavelength_nm: float | None = None,
+        fill: bool = True,
     ) -> ElementInfo:
         """Put a paraxial lens with aberrations on the bench and return its snapshot.
 
@@ -66,9 +67,16 @@ class AberratedLensMethods:
         ``full_field_deg`` (5 degrees unless given), theta the angle from the ray's own field
         direction. With every term 0 it is exactly a plain paraxial lens.
 
-        The Seidel analysis (``Bench.plot("seidel")``) reads the terms back exactly when the lens is the
-        stop, the object at infinity, the beam fills the lens and the largest field is the full
-        field. Elsewhere they mix: away from the stop spherical aberration brings coma,
+        The Seidel analysis (``Bench.seidel()``, ``Bench.plot("seidel")``) reads the terms back
+        exactly when the lens is the stop, the object at infinity, the beam fills the lens and the
+        largest field is the full field. So with ``fill`` (the default) the lens is made the
+        aperture stop and the fields fill it (``set_stop``, ``set_fields_fill_stop``; another
+        stop is replaced, also with optics in front of the lens), and the full field, if not
+        given, is the design's largest field angle (10 degrees if every field is on the axis, as
+        the Seidel analysis takes it). Nothing is locked: change the beams afterwards and
+        ``Bench.seidel().lens_notes`` says how the terms then read. ``fill`` does nothing while
+        the scan mirror is on. Without it the full field is 5 degrees unless given.
+        Elsewhere the terms mix: away from the stop spherical aberration brings coma,
         astigmatism and distortion (the stop shift), and with a finite object H comes from each
         ray's direction. The terms add, but spot sizes, RMS wavefront and Strehl ratios do not
         (spherical aberration is partly balanced by defocus, coma by tilt).
@@ -81,6 +89,8 @@ class AberratedLensMethods:
             As for ``add_paraxial_lens``.
         full_field_deg : float, optional
             The incoming angle at which H = 1 (above 0, below 90 degrees).
+        fill : bool
+            Fit the beams to the lens, as above.
         w040_waves, w131_waves, w222_waves, w220_waves, w311_waves : float
             Spherical aberration, coma, astigmatism, field curvature (sagittal; its Petzval
             part is W220 - W222 / 2) and distortion, in waves at rho = H = 1. Zemax's signs:
@@ -112,7 +122,10 @@ class AberratedLensMethods:
             )
         )
         result = self._call(
-            "add_aberrated_lens", focal_length_mm=float(focal_length_mm), **arguments
+            "add_aberrated_lens",
+            focal_length_mm=float(focal_length_mm),
+            fill=bool(fill),
+            **arguments,
         )
         return self.elements[result["new_element_index"]]
 
@@ -127,11 +140,17 @@ class AberratedLensMethods:
         w311_waves: float | None = None,
         wavelength_nm: float | None = None,
         remove: bool = False,
+        fill: bool | None = None,
     ) -> ElementInfo:
         """Set a paraxial lens's aberrations (None keeps a setting) and return its snapshot.
 
         The settings are those of ``add_aberrated_lens``. A plain paraxial lens becomes one with
         aberrations; ``remove=True`` makes it a plain paraxial lens again.
+
+        ``fill`` fits the beams to the lens (see ``add_aberrated_lens``). None: only when the
+        lens was a plain one, as ticking "Aberrations" in the window does; False: never; True:
+        always, to fit the beams again after changing them. A ``full_field_deg`` that is given
+        is kept.
 
         Raises
         ------
@@ -159,5 +178,7 @@ class AberratedLensMethods:
         )
         if remove:
             arguments["remove"] = True
+        if fill is not None:
+            arguments["fill"] = bool(fill)
         self._call("set_lens_aberrations", element=plain_reference(element), **arguments)
         return self.element(element)

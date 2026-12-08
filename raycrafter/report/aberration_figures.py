@@ -11,6 +11,7 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Circle
 
 from raycrafter import palette
+from raycrafter.core import aberrated_lens
 from raycrafter.core.encircled_energy import EncircledEnergyResult, compute_encircled_energy
 from raycrafter.core.seidel import TERM_NAMES, TERM_TITLES, SeidelResult, compute_seidel
 from raycrafter.core.state import OpticalState
@@ -317,5 +318,33 @@ def _draw_seidel_sums(figure: Figure, axes, result: SeidelResult) -> Figure:
     axes.set_xticks(places)
     axes.set_xticklabels([f"{name} {TERM_TITLES[name]}" for name in TERM_NAMES], fontsize=8.5)
     axes.set_ylabel("sum of the surfaces (mm)")
+    axes.grid(axis="x", visible=False)
+    return figure
+
+
+def draw_seidel_waves(result: SeidelResult) -> Figure:
+    """The wavefront coefficients of the sums (W040, W131, W222, W220, W311, in waves at the
+    selected field's wavelength), one bar each, in the colours of the S they come from. The
+    report offers it beside the sums in mm (Zemax's), which are the same numbers in other units."""
+    figure, axes = new_axes(
+        SEIDEL_SUM_FIGURE_SIZE,
+        dict(left=0.06, right=0.99, top=0.96, bottom=0.2),
+        "",
+        f"waves at {result.wavelength_nm:g} nm",
+    )
+    if result.unavailable_reason:
+        _say_why(axes, result.unavailable_reason)
+        return figure
+    names = aberrated_lens.TERM_NAMES
+    places = np.arange(len(names))
+    # W040 to W311 are in the colours of S1 to S5
+    waves_of_sums = list(result.wavefront_coefficients_waves.values())
+    axes.bar(places, waves_of_sums, width=0.6, color=SEIDEL_COLOURS[: len(names)])
+    axes.axhline(0, color=palette.AIRY, linewidth=0.8)
+    axes.set_xticks(places)
+    axes.set_xticklabels(
+        [f"{name} {aberrated_lens.TERM_TITLES[name]}" for name in names], fontsize=8.5
+    )
+    axes.set_ylabel("sum of the surfaces (waves)")
     axes.grid(axis="x", visible=False)
     return figure

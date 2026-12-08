@@ -1,5 +1,5 @@
-"""The ``Bench`` methods for the wavefront: the point spread function, and the Strehl ratio
-and wavefront error across the field.
+"""The ``Bench`` methods for the wavefront: the point spread function, the Strehl ratio
+and wavefront error across the field, and the Seidel coefficients.
 
 ``Bench`` (``raycrafter.api``) inherits them. They are kept apart from ``raycrafter.api`` to
 keep that file a manageable size.
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from raycrafter.core.seidel import SeidelResult, compute_seidel
 from raycrafter.core.wavefront import (
     WAVEFRONT_POINTS,
     PsfResult,
@@ -99,3 +100,35 @@ class WavefrontMethods:
         [True, False, False]
         """
         return compute_wavefront_vs_field(self._evaluated(field_index), max_angle_deg, points)
+
+    def seidel(self, field_index: int | None = None) -> SeidelResult:
+        """The Seidel (third-order) coefficients of every lens surface and their sums, for one
+        field's pupil and wavelength (default: selected) and the design's largest field.
+
+        The result has ``surface_labels``, ``terms`` (one row per surface; columns S1 spherical,
+        S2 coma, S3 astigmatism, S4 field curvature, S5 distortion, CL axial colour and CT
+        lateral colour, in mm, Welford's and Zemax's signs: ``seidel.TERM_NAMES``), ``sums``,
+        ``wavefront_coefficients_waves`` (W040, W131, W222, W220, W311 of the sums, in waves at
+        ``wavelength_nm``) and ``waves_by_surface`` (the same for each surface).
+        ``to_dict()`` gives all of it as plain numbers. At a separate evaluation plane the
+        rows are the surfaces in front of it.
+
+        With no coefficients to give (a plain paraxial lens or a black box in front of the
+        evaluation plane, a collimated output, no lens) ``unavailable_reason`` says why and
+        ``terms`` is empty. A paraxial lens with aberrations (``add_aberrated_lens``) has its
+        terms as the design's pupil and field read them; ``lens_notes`` says when that is not
+        the set value (the beam does not fill the lens, or the largest field is not its full
+        field).
+
+        Raises
+        ------
+        ValueError
+            If there is no such field.
+
+        Example
+        -------
+        >>> result = Bench().seidel()
+        >>> result.surface_labels[0], result.terms.shape
+        ('ACT508-200-A s1', (3, 7))
+        """
+        return compute_seidel(self._evaluated(field_index))

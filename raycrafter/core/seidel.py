@@ -55,11 +55,13 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
 from optiland.geometries import EvenAsphere, OddAsphere
 
+from raycrafter.core.aberrated_lens import TERM_NAMES as WAVE_TERM_NAMES
 from raycrafter.core.aberrated_lens import seidel_terms_mm
 from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.evaluation_plane import evaluation_plane_text
@@ -75,6 +77,9 @@ from raycrafter.core.state import (
     PlacedLens,
     PlacedMirror,
 )
+
+NOTE_TOLERANCE = 0.02  # ``scale_note`` is silent within this of the set rim and full field
+STOP_TOLERANCE = 0.05  # a chief ray this far (of the semi-aperture) off axis: not at the stop
 
 # The names of the seven terms, in the order of ``SeidelResult.terms``.
 TERM_NAMES = ("S1", "S2", "S3", "S4", "S5", "CL", "CT")
@@ -109,6 +114,10 @@ class SeidelResult:
     unavailable_reason: str = ""
     # "at the evaluation plane, z = .. mm" while the rows stop there, else "".
     evaluation_plane: str = ""
+    # For each paraxial lens with aberrations (by element index) whose set terms are not read as
+    # set (the beam does not fill it, or the largest field is not its full field): its name and
+    # a line saying how they read (``aberrated_lens.scale_note``).
+    lens_notes: dict[int, tuple[str, str]] = field(default_factory=dict)
 
     @property
     def sums(self) -> np.ndarray:
@@ -116,16 +125,47 @@ class SeidelResult:
         return self.terms.sum(axis=0)
 
     @property
+    def waves_by_surface(self) -> np.ndarray:
+        """The wavefront aberration coefficients of each surface (waves at ``wavelength_nm``):
+        one row per surface, one column per ``WAVE_TERM_NAMES`` (W040 ... W311). They are linear
+        in the S, so the rows add up to ``wavefront_coefficients_waves``."""
+        s1, s2, s3, s4, s5 = (self.terms[:, :5] / (self.wavelength_nm * 1e-6)).T
+        return np.column_stack([s1 / 8.0, s2 / 2.0, s3 / 2.0, (s3 + s4) / 4.0, s5 / 2.0])
+
+    @property
     def wavefront_coefficients_waves(self) -> dict[str, float]:
         """The wavefront aberration coefficients (waves at ``wavelength_nm``) of the sums."""
-        s1, s2, s3, s4, s5 = self.sums[:5] / (self.wavelength_nm * 1e-6)
+        sums = self.waves_by_surface.sum(axis=0)
+        return {name: float(value) for name, value in zip(WAVE_TERM_NAMES, sums)}
+
+    def lens_note_lines(self) -> list[str]:
+        """The ``lens_notes``, each as one line starting with its lens's name."""
+        return [f"{name}: {note}" for name, note in self.lens_notes.values()]
+
+    def to_dict(self) -> dict:
+        """The result as plain numbers and text, for agents: each surface's S1 to S5, CL and CT
+        (mm) and W040 to W311 (waves at ``wavelength_nm``), the same for the sums, and the notes."""
+        per_surface = [
+            {"surface": label, **self._row(row, waves_row)}
+            for label, row, waves_row in zip(self.surface_labels, self.terms, self.waves_by_surface)
+        ]
+        sums = self._row(self.sums, np.array(list(self.wavefront_coefficients_waves.values())))
         return {
-            "W040": s1 / 8.0,
-            "W131": s2 / 2.0,
-            "W222": s3 / 2.0,
-            "W220": (s3 + s4) / 4.0,
-            "W311": s5 / 2.0,
+            "wavelength_nm": self.wavelength_nm,
+            "colour_wavelengths_nm": list(self.colour_wavelengths_nm),
+            "full_field": self.full_field,
+            "evaluation_plane": self.evaluation_plane,
+            "surfaces": per_surface,
+            "sums": sums,
+            "lens_notes": self.lens_note_lines(),
+            "note": self.unavailable_reason,
         }
+
+    @staticmethod
+    def _row(terms_mm: np.ndarray, terms_waves: np.ndarray) -> dict[str, float]:
+        """One row of ``to_dict``: the seven terms in mm, then the five W in waves."""
+        values = [*zip(TERM_NAMES, terms_mm), *zip(WAVE_TERM_NAMES, terms_waves)]
+        return {name: float(value) for name, value in values}
 
 
 def compute_seidel(state: OpticalState) -> SeidelResult:
@@ -174,7 +214,7 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
     ] + [optical_slope * np.asarray(values, dtype=float).ravel() for values in (tachc, tchc)]
     terms = np.column_stack(columns)
     terms[:, [0, 1, 2, 4]] += _asphere_terms(optic)
-    _put_aberrated_lens_terms(terms, optic, state)
+    result.lens_notes = _put_aberrated_lens_terms(terms, optic, state)
     # Optiland's marginal ray is positive at the stop. Welford's (and Zemax's) is positive at
     # the entrance pupil: they differ in sign where the stop is an inverted image of it (a stop
     # behind an intermediate image). The terms odd in the marginal ray (S2, S5, CT) follow it.
@@ -190,6 +230,57 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
         label for label, keep in zip(labels, on_lens) if keep and label is not None
     ]
     return result
+
+
+def scale_note(
+    aberrations,
+    semi_aperture_mm: float,
+    marginal: tuple[float, float],
+    chief: tuple[float, float],
+) -> str:
+    """One line saying how the Seidel sums read this lens's terms ("" when they read them as set).
+
+    The terms are set at the lens's rim (rho = 1) and full field (H = 1). The Seidel analysis
+    sees the design's pupil and largest field instead, so with the lens as the stop and the
+    object at infinity it reads W040 x rho^4, W131 x rho^3 H, W222 and W220 x rho^2 H^2 and
+    W311 x rho H^3, where rho is the beam's marginal ray height over the semi-aperture and H the
+    chief ray's slope over the full field's (``marginal`` and ``chief`` are (height, slope
+    arriving) at the lens, as for ``seidel_terms_mm``). Within 2 % of the set
+    values there is nothing to say. The note starts in lower case, to follow the lens's name.
+    """
+    rho = abs(marginal[0]) / semi_aperture_mm
+    field = abs(chief[1]) / math.tan(math.radians(aberrations.full_field_deg))
+    if abs(rho - 1.0) < NOTE_TOLERANCE and abs(field - 1.0) < NOTE_TOLERANCE:
+        return ""
+    reasons = []
+    if rho < 1.0 - NOTE_TOLERANCE:
+        reasons.append(f"the beam fills {rho * 100:.0f} % of the lens")
+    elif rho > 1.0 + NOTE_TOLERANCE:
+        reasons.append(f"the beam is {rho * 100:.0f} % of the lens's radius")
+    if abs(field - 1.0) >= NOTE_TOLERANCE:
+        reasons.append(
+            f"the largest field is {field * 100:.0f} % of its full field "
+            f"({aberrations.full_field_deg:g}°)"
+        )
+    factors = (rho**4, rho**3 * field, rho**2 * field**2, rho**2 * field**2, rho * field**3)
+    reads = ", ".join(f"{name} × {factor:.2g}" for name, factor in zip(WAVE_TERM_NAMES, factors))
+    away = abs(chief[0]) > STOP_TOLERANCE * semi_aperture_mm
+    mixing = "; away from the stop they also mix" if away else ""
+    return (
+        f"the terms are set at the lens rim and full field, but {' and '.join(reasons)}, "
+        f"so the sums are {reads} of the set values{mixing}"
+    )
+
+
+def chief_angle_at_element_deg(state: OpticalState, element_index: int) -> float:
+    """The angle (degrees, from the axis) at which the chief ray of the design's largest field
+    arrives at a paraxial lens, in the system the Seidel analysis sets up (its stop, pupil and
+    largest field); 0 if it crosses straight. A lens's full field of this angle is read as H = 1.
+    """
+    optic, _ = _paraxial_system(state)
+    surface = state.surface_range(element_index)[0]  # the lens's one surface; the object is 0
+    slopes = np.asarray(optic.paraxial.chief_ray()[1], dtype=float).ravel()
+    return float(np.degrees(np.arctan(abs(slopes[surface - 1]))))
 
 
 def _marginal_ray_starts_below_axis(optic) -> bool:
@@ -225,13 +316,17 @@ def _asphere_terms(optic) -> np.ndarray:
     return extra
 
 
-def _put_aberrated_lens_terms(terms: np.ndarray, optic, state: OpticalState) -> None:
+def _put_aberrated_lens_terms(
+    terms: np.ndarray, optic, state: OpticalState
+) -> dict[int, tuple[str, str]]:
     """Make the row of each paraxial lens with aberrations (#323) its dialled terms, as the
     design's paraxial rays meet it (``aberrated_lens.seidel_terms_mm``), with no colour.
 
     Optiland would give the thin lens itself a distortion term (from the change of the chief
     ray's slope, as for a refracting surface), but the thin lens images every plane perfectly in
     the trace, so its own terms are 0 and only the dialled ones count.
+
+    Returns each lens's note on how its terms are read (``SeidelResult.lens_notes``).
     """
     marginal_heights, marginal_slopes = (
         np.asarray(each, dtype=float).ravel() for each in optic.paraxial.marginal_ray()
@@ -239,17 +334,21 @@ def _put_aberrated_lens_terms(terms: np.ndarray, optic, state: OpticalState) -> 
     chief_heights, chief_slopes = (
         np.asarray(each, dtype=float).ravel() for each in optic.paraxial.chief_ray()
     )
+    notes: dict[int, tuple[str, str]] = {}
     for index, element in enumerate(state.elements):
         if not (isinstance(element, PlacedLens) and element.aberrations is not None):
             continue
         surface = state.surface_range(index)[0]  # its one surface; the object is surface 0
+        marginal = (marginal_heights[surface], marginal_slopes[surface - 1])
+        chief = (chief_heights[surface], chief_slopes[surface - 1])
         terms[surface - 1, :] = 0.0
         terms[surface - 1, :5] = seidel_terms_mm(
-            element.aberrations,
-            element.semi_aperture,
-            (marginal_heights[surface], marginal_slopes[surface - 1]),
-            (chief_heights[surface], chief_slopes[surface - 1]),
+            element.aberrations, element.semi_aperture, marginal, chief
         )
+        note = scale_note(element.aberrations, element.semi_aperture, marginal, chief)
+        if note:
+            notes[index] = (element.name, note)
+    return notes
 
 
 def _quartic_coefficient(geometry) -> float:

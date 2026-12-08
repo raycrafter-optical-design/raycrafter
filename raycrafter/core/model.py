@@ -53,6 +53,7 @@ from typing import Any, TypeVar
 import numpy as np
 
 from raycrafter.core import (
+    aberrated_lens_fit,
     analysis,
     apertures,
     assemblies,
@@ -250,6 +251,11 @@ class OpticalModel:
     ) -> None:
         """Change a paraxial lens's focal length and diameter (``placement.set_paraxial_lens``)."""
         placement.set_paraxial_lens(self.state, element_index, focal_length_mm, diameter_mm)
+
+    def fit_beams_to_lens(self, element_index: int) -> bool:
+        """Make a paraxial lens with aberrations the stop the beams fill, with the design's
+        largest field as its full field (``aberrated_lens_fit.fit_beams_to_lens``)."""
+        return aberrated_lens_fit.fit_beams_to_lens(self.state, element_index)
 
     def set_lens_aberrations(self, element_index: int, aberrations: LensAberrations | None) -> None:
         """Give a paraxial lens aberrations, or none (``placement.set_lens_aberrations``)."""

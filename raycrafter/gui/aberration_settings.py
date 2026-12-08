@@ -4,14 +4,24 @@ The paraxial lens's page of the context bar has an "Aberrations" button. It open
 a check box that makes the lens a paraxial lens with aberrations, its full field, and a slider
 for each of the five Seidel terms, in waves at the selected field's wavelength. Beside field
 curvature (W220, sagittal) it shows the Petzval part, W220 - W222 / 2, and below the sliders
-the lens's own Seidel sums S1 to S5 in mm, as Zemax gives them. The physics is
+the lens's own Seidel sums S1 to S5 in mm, as Zemax gives them. When the design's beam does not
+fill the lens, or its largest field is not the lens's full field, one line says how the Seidel
+analysis then reads the terms (``show_scale_note``), and "Fill this lens" fits the beams to the
+lens again (``aberrated_lens_fit``). The physics is
 ``raycrafter.core.aberrated_lens``; the panel only shows and sets a ``LensAberrations``.
 """
 
 from __future__ import annotations
 
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QCheckBox, QGridLayout, QLabel, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import (
+    QCheckBox,
+    QGridLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from raycrafter.core.aberrated_lens import (
     TERM_NAMES,
@@ -29,6 +39,7 @@ SLIDER_MAXIMUM_WAVES = 5.0  # each slider's ends; the box takes more
 BOX_LIMIT_WAVES = 1000.0
 FULL_FIELD_LIMITS_DEG = (0.1, 89.9)
 PANEL_MARGIN_PX = 10
+SCALE_NOTE_WIDTH_PX = 470  # the note wraps, within the width of the sliders' rows
 
 TOOLTIP = (
     "A perfect thin lens plus the five Seidel terms, for teaching: W = W040 ρ⁴ + W131 H ρ³ cos θ "
@@ -36,10 +47,17 @@ TOOLTIP = (
     "full field (H = 1). H is the tangent of a ray's angle over the full field's; θ is measured "
     "from the ray's own field direction. Each ray is bent by the gradient of W.\n\n"
     "The Seidel analysis reads the terms back when this lens is the stop, the object is at "
-    "infinity, the beam fills the lens and the largest field is the full field. Otherwise they "
-    "mix (the stop shift; a finite object).\n\n"
+    "infinity, the beam fills the lens and the largest field is the full field. Ticking the box "
+    'arranges that (see "Fill this lens"). Otherwise they mix (the stop shift; a finite '
+    "object).\n\n"
     "The terms add; spot size, RMS wavefront and Strehl ratio do not. The terms are kept as "
     "lengths, so they are fewer waves at longer wavelengths."
+)
+FILL_TOOLTIP = (
+    "Fit the beams to this lens: make it the aperture stop, have the beams fill it, and set the "
+    "full field to the design's largest field angle (10° if every field is on the axis), so the "
+    "Seidel analysis reads the terms as set. Nothing is locked: change the beams afterwards "
+    "and the note says how much of the lens they fill. Undo restores the beams."
 )
 TERM_TOOLTIPS = {
     "W040": "Spherical aberration (waves at the rim). Positive: the rim focuses short, as for "
@@ -62,10 +80,13 @@ class AberrationSettings(QWidget):
         lens.
     drag_finished
         A slider's handle was released.
+    fill_requested
+        "Fill this lens" was pressed: fit the beams to the lens (see ``show_scale_note``).
     """
 
     aberrations_changed = pyqtSignal(object)
     drag_finished = pyqtSignal()
+    fill_requested = pyqtSignal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -104,6 +125,13 @@ class AberrationSettings(QWidget):
         grid.addWidget(self.petzval_label, TERM_NAMES.index("W220"), 2)
         self.sums_label = QLabel()
         self.sums_label.setToolTip("The lens's own Seidel sums, as Zemax gives them (mm)")
+        self.scale_label = QLabel()
+        self.scale_label.setWordWrap(True)
+        self.scale_label.setFixedWidth(SCALE_NOTE_WIDTH_PX)
+        self.scale_label.setVisible(False)
+        self.fill_button = QPushButton("Fill this lens")
+        self.fill_button.setToolTip(FILL_TOOLTIP)
+        self.fill_button.clicked.connect(lambda _checked: self.fill_requested.emit())
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(*[PANEL_MARGIN_PX] * 4)
@@ -111,10 +139,13 @@ class AberrationSettings(QWidget):
         layout.addWidget(group(group("full field =", self.full_field), self.wavelength_label))
         layout.addLayout(grid)
         layout.addWidget(self.sums_label)
+        layout.addWidget(self.scale_label)
+        layout.addWidget(self.fill_button)
 
         self.enabled_box.toggled.connect(lambda _checked: self._emit_change())
         self.full_field.valueChanged.connect(lambda _value: self._emit_change())
         self.show_aberrations(None, DEFAULT_WAVELENGTH_NM)
+        self.set_fill_enabled(False)  # until a lens with aberrations is selected
 
     def aberrations(self) -> LensAberrations | None:
         """What the panel shows: None while the box is not ticked."""
@@ -139,6 +170,17 @@ class AberrationSettings(QWidget):
             self.sliders[name].set_value(waves(length, wavelength_nm))
         self.wavelength_label.setText(f"terms in waves (λ) at {wavelength_nm:g} nm")
         self._show_derived(aberrations)
+
+    def set_fill_enabled(self, enabled: bool) -> None:
+        """Enable "Fill this lens": there must be a lens on the bench to fit the beams to."""
+        self.fill_button.setEnabled(enabled)
+
+    def show_scale_note(self, note: str) -> None:
+        """Show the line saying how the Seidel analysis reads this lens's terms (``""`` hides it)
+        (``aberrated_lens.scale_note``, from ``SeidelResult.lens_notes``)."""
+        self.scale_label.setText(note[:1].upper() + note[1:])
+        self.scale_label.setVisible(bool(note))
+        self.adjustSize()
 
     def is_dragging(self) -> bool:
         """True while the mouse holds one of the sliders."""

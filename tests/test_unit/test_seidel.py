@@ -1,10 +1,12 @@
 """The Seidel coefficients (#229) against paraxial formulas and the traced wavefront."""
 
+import json
 from dataclasses import replace
 
 import numpy as np
 import pytest
 
+from raycrafter.control.tools import READ_ONLY_TOOL_NAMES, DesignTools
 from raycrafter.core import OpticalModel, examples
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens
@@ -339,3 +341,61 @@ def test_the_report_card_shows_only_the_sums_until_the_full_report_button_is_pre
     # The per-surface table is in the page (saved and printed files work) but hidden.
     assert " hidden>" in full_part.split("<svg")[0]
     assert "Surface (mm)" in full_part
+
+
+def test_bench_seidel_gives_each_surface_and_the_sums_in_mm_and_waves():
+    from raycrafter import Bench
+
+    result = Bench().seidel()
+    assert result.surface_labels == ["ACT508-200-A s1", "ACT508-200-A s2", "ACT508-200-A s3"]
+    assert result.terms.shape == (3, 7)
+    # The waves of each surface add up to those of the sums, and are the sums' S over lambda.
+    assert result.waves_by_surface.sum(axis=0) == pytest.approx(
+        list(result.wavefront_coefficients_waves.values())
+    )
+    assert result.wavefront_coefficients_waves["W040"] == pytest.approx(
+        result.sums[0] / 8.0 / (result.wavelength_nm * 1e-6)
+    )
+    as_dict = result.to_dict()
+    assert as_dict["wavelength_nm"] == result.wavelength_nm
+    assert [row["surface"] for row in as_dict["surfaces"]] == result.surface_labels
+    assert as_dict["sums"]["S1"] == pytest.approx(result.sums[0])
+    assert as_dict["sums"]["W220"] == pytest.approx(
+        (result.sums[2] + result.sums[3]) / 4.0 / (result.wavelength_nm * 1e-6)
+    )
+    assert as_dict["note"] == "" and json.dumps(as_dict)
+
+
+def test_seidel_getter_refuses_a_plain_paraxial_lens_as_the_plot_does():
+    from raycrafter import Bench
+
+    bench = Bench()
+    bench.replace_lens(0, paraxial_focal_length_mm=100)
+    result = bench.seidel()
+    assert result.unavailable_reason == IDEAL_LENS_REASON and result.terms.shape == (0, 7)
+    tools = DesignTools(OpticalModel())
+    tools.replace_lens(0, paraxial_focal_length_mm=100.0)
+    assert tools.get_seidel()["note"] == IDEAL_LENS_REASON
+
+
+def test_get_seidel_tool_matches_the_bench_and_is_offered_to_agents():
+    tools = DesignTools(two_singlets())
+    result = compute_seidel(tools.model.state)
+    reply = tools.get_seidel()
+    assert "get_seidel" in READ_ONLY_TOOL_NAMES
+    assert reply["sums"]["S1"] == pytest.approx(result.sums[0])
+    assert reply["sums"]["W040"] == pytest.approx(result.wavefront_coefficients_waves["W040"])
+    assert len(reply["surfaces"]) == 4 and json.dumps(reply)
+
+
+def test_the_report_chart_can_be_shown_in_waves_beside_mm():
+    from raycrafter.report.aberration_report import seidel_card
+
+    body = seidel_card(two_singlets().state)["body"]
+    sums_part = body.split('<div class="seidel-full"')[0]
+    # Two charts of the sums, mm shown and waves hidden (report.js swaps them), and the buttons.
+    assert sums_part.count('class="seidel-chart"') == 2
+    assert 'data-units="mm">' in sums_part and 'data-units="waves" hidden>' in sums_part
+    assert 'class="seidel-units"' in sums_part
+    assert "W040 spherical" in sums_part and "W311 distortion" in sums_part
+    assert "waves at 550 nm" in sums_part or "waves at " in sums_part

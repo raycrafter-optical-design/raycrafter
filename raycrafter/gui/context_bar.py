@@ -181,6 +181,8 @@ class ContextBar(QToolBar):
         The paraxial focal length or diameter was changed by the user (mm; f may be 0).
     paraxial_aberrations_changed(object)
         The user changed the paraxial lens's aberrations (a ``LensAberrations``, or None).
+    paraxial_fill_requested
+        "Fill this lens" was pressed in the aberrations panel.
     aberrations_opening
         The aberrations panel is about to drop down (its values can be brought up to date).
     user_part_activated(str)
@@ -202,6 +204,7 @@ class ContextBar(QToolBar):
     paraxial_drag_finished = pyqtSignal()
     paraxial_aberrations_changed = pyqtSignal(object)
     aberrations_opening = pyqtSignal()
+    paraxial_fill_requested = pyqtSignal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__("Context", parent)
@@ -342,6 +345,7 @@ class ContextBar(QToolBar):
         layout.addWidget(self.aberrations_button)
         self.aberration_settings.aberrations_changed.connect(self.paraxial_aberrations_changed.emit)
         self.aberration_settings.drag_finished.connect(self.paraxial_drag_finished.emit)
+        self.aberration_settings.fill_requested.connect(self.paraxial_fill_requested.emit)
         return layout
 
     def _change_focal_length_sign(self) -> None:

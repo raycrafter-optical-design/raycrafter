@@ -1,5 +1,5 @@
 """The agent tools for the wavefront: the point spread function's numbers, and the Strehl
-ratio and wavefront error across the field.
+ratio and wavefront error across the field, and the Seidel coefficients.
 
 ``DesignTools`` (``raycrafter.control.tools``) inherits them. They are kept apart from that
 module to keep it a manageable size.
@@ -12,6 +12,7 @@ import numpy as np
 from raycrafter.control.analysis_tools import orientation_key
 from raycrafter.core import wavefront
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.seidel import compute_seidel
 
 
 def _number(value: float, digits: int = 4) -> float | None:
@@ -45,6 +46,21 @@ class WavefrontTools:
             "notes": result.notes,
             "note": result.unavailable_reason,
         }
+
+    def get_seidel(self) -> dict:
+        """The Seidel (third-order) aberration coefficients of each lens surface and their
+        sums, for the selected field's pupil and wavelength and the design's largest field.
+
+        Each surface (and the sums) gives S1 spherical, S2 coma, S3 astigmatism, S4 field
+        curvature, S5 distortion, CL axial colour and CT lateral colour in mm (Zemax's
+        signs), and W040, W131, W222, W220 and W311 in waves at wavelength_nm. With a
+        separate evaluation plane the surfaces are those in front of it. A paraxial lens
+        with aberrations (add_aberrated_lens) is included; lens_notes says when its set terms
+        are read differently here (the beam does not fill the lens, or the largest field is not
+        its full field). A plain paraxial lens or black box, a collimated output or no lens
+        gives no surfaces and a note saying why.
+        """
+        return compute_seidel(self.model.evaluated_state()).to_dict()
 
     def get_wavefront_vs_field(
         self,

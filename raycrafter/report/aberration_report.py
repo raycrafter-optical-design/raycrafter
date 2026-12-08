@@ -57,17 +57,41 @@ def seidel_card(state: OpticalState) -> dict | None:
 
 def _seidel_body(result: SeidelResult) -> str:
     """Only the sums, and a "Full report" button (``report.js``) that shows every surface's too.
-    Both are in the page, so the saved and printed file work without the server."""
+    The sums' chart is in mm (Zemax's) or, with the "waves" button beside it, as the five
+    wavefront coefficients in waves. All are in the page, so the saved and printed file work
+    without the server."""
     sums = figures.figure_to_inline_svg(aberration_figures.draw_seidel(result, sum_only=True))
+    in_waves = figures.figure_to_inline_svg(aberration_figures.draw_seidel_waves(result))
     full = figures.figure_to_inline_svg(aberration_figures.draw_seidel(result))
+    units = (
+        '<div class="seidel-units" role="group" aria-label="Units of the chart">'
+        '<button type="button" data-units="mm" aria-pressed="true" '
+        'title="Seidel sums S1 to S5, CL and CT in mm, as Zemax gives them">mm</button>'
+        '<button type="button" data-units="waves" aria-pressed="false" '
+        f'title="Wavefront coefficients W040 to W311 of the sums, in waves at '
+        f'{result.wavelength_nm:g} nm">waves</button></div>'
+    )
     return (
         '<div class="seidel" data-expanded="false">'
         '<button type="button" class="seidel-toggle" aria-expanded="false" '
         'aria-controls="seidel-full">Full report</button>'
-        f'<div class="seidel-sums">{sums}{_seidel_tables(result, per_surface=False)}</div>'
+        f'<div class="seidel-sums">{units}'
+        f'<div class="seidel-chart" data-units="mm">{sums}</div>'
+        f'<div class="seidel-chart" data-units="waves" hidden>{in_waves}</div>'
+        f"{_seidel_tables(result, per_surface=False)}</div>"
         f'<div class="seidel-full" id="seidel-full" hidden>{full}{_seidel_tables(result)}</div>'
-        "</div>"
+        f"{_lens_notes_html(result)}</div>"
     )
+
+
+def _lens_notes_html(result: SeidelResult) -> str:
+    """A line for each paraxial lens with aberrations whose set terms the card reads scaled
+    (the beam does not fill it, or the largest field is not its full field); nothing if none."""
+    lines = "".join(
+        f"<li><b>{html.escape(name)}</b>: {html.escape(note)}</li>"
+        for name, note in result.lens_notes.values()
+    )
+    return f'<ul class="notes seidel-lens-notes">{lines}</ul>' if lines else ""
 
 
 def _with_orientation(state: OpticalState, subtitle_html: str) -> str:
