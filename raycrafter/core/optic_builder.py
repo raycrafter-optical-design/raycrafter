@@ -47,6 +47,7 @@ from optiland.physical_apertures import (
 from optiland.surfaces import Surface
 
 from raycrafter.core import glass_catalogues, materials
+from raycrafter.core.aberrated_lens import give_aberrations
 from raycrafter.core.black_box import (
     BlackBoxInteraction,
     BlackBoxSurface,
@@ -391,6 +392,8 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
                 aperture=RadialAperture(r_max=element.semi_aperture),
                 **medium,
             )
+            if element.aberrations is not None:  # a paraxial lens with aberrations (#323)
+                give_aberrations(optic.surfaces.surfaces[surface_index], element)
             surface_index += 1
             continue
 

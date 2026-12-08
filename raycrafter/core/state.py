@@ -73,6 +73,37 @@ class WindowSpec:
 
 
 @dataclass
+class LensAberrations:
+    """What makes a paraxial lens a "paraxial lens with aberrations" (#323): the five Seidel
+    wavefront terms it adds to a perfect thin lens (see ``raycrafter.core.aberrated_lens``).
+
+    Each coefficient is the optical path difference (um) at the edge of the lens's clear
+    aperture (rho = 1) and at its full field (H = 1), in Welford's (and Zemax's) sign: a
+    positive W040 is the undercorrected spherical aberration of a simple positive lens. It is a
+    fixed length, so in waves it is smaller at longer wavelengths.
+
+    Attributes
+    ----------
+    full_field_deg : float
+        The angle of an incoming ray at which H = 1 (degrees, above 0 and below 90).
+    w040_um, w131_um, w222_um, w220_um, w311_um : float
+        Spherical aberration, coma, astigmatism, field curvature (sagittal, with the Petzval
+        part in it) and distortion, um.
+    """
+
+    full_field_deg: float = 5.0
+    w040_um: float = 0.0
+    w131_um: float = 0.0
+    w222_um: float = 0.0
+    w220_um: float = 0.0
+    w311_um: float = 0.0
+
+    def coefficients_um(self) -> tuple[float, float, float, float, float]:
+        """W040, W131, W222, W220 and W311 (um), in that order."""
+        return (self.w040_um, self.w131_um, self.w222_um, self.w220_um, self.w311_um)
+
+
+@dataclass
 class PlacedLens:
     """One lens on the optical axis: its prescription, position, orientation and size.
 
@@ -133,6 +164,9 @@ class PlacedLens:
     label : str
         The user's name for the lens, e.g. "Scan lens", or "" (#109). Shown in place of the
         part number (``name``); changes no optics.
+    aberrations : LensAberrations or None
+        Set only for a paraxial lens with aberrations (#323): the Seidel terms it adds to the
+        perfect thin lens. None for every other lens, a plain paraxial lens included.
     """
 
     part_number: str
@@ -153,10 +187,12 @@ class PlacedLens:
     black_box: str | None = None
     medium_after: str = "air"
     label: str = ""
+    aberrations: LensAberrations | None = None
 
     @property
     def is_paraxial(self) -> bool:
-        """True for an ideal thin (paraxial) lens rather than a catalogue lens."""
+        """True for an ideal thin (paraxial) lens rather than a catalogue lens, with or without
+        aberrations (``aberrations``)."""
         return self.paraxial_focal_length_mm is not None
 
     @property
@@ -1075,7 +1111,11 @@ def _element_from_dict(data: dict) -> AnyElement:
         return PlacedAperture(**data)
     surfaces = [LensSurface(**surface) for surface in data["surfaces"]]
     window = None if data.get("window") is None else WindowSpec(**data["window"])
-    return PlacedLens(**{**data, "surfaces": surfaces, "window": window})
+    aberrations = data.get("aberrations")
+    aberrations = None if aberrations is None else LensAberrations(**aberrations)
+    return PlacedLens(
+        **{**data, "surfaces": surfaces, "window": window, "aberrations": aberrations}
+    )
 
 
 def _beam_from_dict(data: dict) -> BeamField:

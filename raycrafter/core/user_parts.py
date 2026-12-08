@@ -40,8 +40,8 @@ FORMAT_NAME = "raycrafter-part"
 # 6: model glasses (#177). 7: windows (#185), model glasses at the e line.
 # 8: the medium behind each element (#186). 9: every element's label, the user's name (#109).
 # 10: an element may be a black box, by the part number of a packaged surrogate (#266).
-# 11: a black box has "flipped" (#299).
-FORMAT_VERSION = 11
+# 11: a black box has "flipped" (#299). 12: a paraxial lens with aberrations (#323).
+FORMAT_VERSION = 12
 # The elements are listed under "lenses", the name they had before apertures (#71).
 PART_FILE_KEYS = ["format", "format_version", "written_by", "name", "lenses"]
 

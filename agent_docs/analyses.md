@@ -216,7 +216,7 @@ choose, as Zemax's plot, else -1 to 1) and
     term is not seen by OL's paraxial rays (the evaluation repo's upstream/repro_paraxial_ignores_asphere_r2.py). Stop: filled stop else first lens front (beam offsets, pivots ignored). Given a design
     cut at the EP (#249) the rows and sums are those of the surfaces in front of it, the rays, stop
     and pupil the whole design's (`SeidelResult.evaluation_plane`, `surfaces_in_front`). Refused:
-    any ideal lens or black box in front of the EP, or anywhere with no EP (OL gives an ideal lens no terms; a box has no surfaces; one behind the EP is allowed, #276), afocal output. Rows: lens surfaces only (mirrors and
+    any ideal lens or black box in front of the EP, or anywhere with no EP (OL gives an ideal lens no terms; a box has no surfaces; one behind the EP is allowed, #276), afocal output. A paraxial lens with aberrations is not refused (#323): `_put_aberrated_lens_terms` makes its row its dialled terms through the paraxial rays (`c.aberrated_lens.seidel_terms_mm`, optics.md), no colour; its thin lens adds nothing (OL's would give it a stray S5). Rows: lens surfaces only (mirrors and
     apertures add nothing, so fold-mirror invariance holds).
   - `c.wavefront_map`: `compute_wavefront_map` (selected fld, 65-grid of `trace_wavefronts`,
     OPD from the chief ray, nothing removed, as Zemax; P-V, RMS, RMS without tilt) and
@@ -1212,3 +1212,6 @@ N: flat over the range is an assumption (one wavelength measured); the table for
 ### 261207 Light delivered: of the light the objective collects, the share on the detector (#301)
 D: `c.collection` gives, averaged over an evenly sampled object disc (radius of the farthest field point), of the light from isotropic points that the objective (up to the back aperture, else the first element) lets through, the share reaching the detector (else the IP), times the glass and coating losses behind the objective where known. Shown in the report (tile + card), the comparison row, the status bar, `Bench.light_delivered`, `get_light_delivered`; the old "Transmission" is renamed "Glass and coatings" (central ray). Rob, 2026-12-07: "I am only interested in counting rays that were within the collection angle of the objective ... The question is whether the optics downstream of the objective are able to funnel the collected light onto the detector."
 W: the old number was one beamlet's coating loss, and the drawn fields may sample the object unevenly; the share of all 4 pi light was the first idea and is kept only in the API (`collected_of_all`), as a bigger NA is known to give more light. The back aperture marks the objective because a first element alone (an ideal lens before its iris) would count the objective's own aperture as a downstream loss.
+
+### 261208 Seidel reads a paraxial lens with aberrations (#323)
+N: one-line pointer; the decision is in optics.md (261208 Paraxial lens with aberrations). A plain ideal lens is still refused (#232).

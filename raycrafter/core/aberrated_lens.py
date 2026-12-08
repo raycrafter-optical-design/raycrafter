@@ -1,0 +1,290 @@
+"""A paraxial lens with aberrations (#323): a perfect thin lens plus five Seidel terms, for teaching.
+
+The lens focuses as a paraxial lens does (Optiland's thin lens), then adds a wavefront error
+
+    W = W040 rho^4 + W131 H rho^3 cos(theta) + W222 H^2 rho^2 cos^2(theta)
+        + W220 H^2 rho^2 + W311 H^3 rho cos(theta)
+
+where the ray crosses it. rho is the ray's height on the lens over its semi-aperture, and H is
+the tangent of the ray's incoming angle over that of the lens's full field
+(``LensAberrations.full_field_deg``). Both are vectors across the lens, the pupil point p = r / a
+and the field point t = (L / N, M / N) / tan(full field), and theta is the angle between them, so
+a field in x, in y or in between works alike: rho^2 = p.p, H rho cos(theta) = t.p, H^2 = t.t,
+
+    W = W040 (p.p)^2 + W131 (t.p)(p.p) + W222 (t.p)^2 + W220 (t.t)(p.p) + W311 (t.t)(t.p).
+
+The coefficients are lengths (um, a fixed optical path difference); the editor shows them in
+waves at the selected field's wavelength, so a coefficient is fewer waves at a longer wavelength.
+
+Signs are Welford's and Zemax's, those of ``raycrafter.core.seidel``: a positive W040 is the
+undercorrected spherical aberration of a simple positive lens (the rim focuses short). The lens
+adds the optical path -W to a ray (Optiland's OPD, which ``seidel`` measures as -W040 at the rim
+of a real lens), and turns its optical direction cosines by the gradient of that path,
+n' (L, M) += -grad W, so the rays stay normal to the wavefront and the transverse aberration at
+the focus is -(f / n') grad W, the textbook relation. The five terms add: W is their sum, and so
+are the ray deviations. Spot sizes, RMS wavefront and Strehl ratios do not add: they are squares
+of W, with cross terms (spherical aberration is partly balanced by defocus, coma by tilt).
+
+The read-back is exact when the lens is the stop and the object is at infinity: then a field's
+rays all share one direction (H is the field) and cross the whole lens (rho is the pupil). With
+the stop elsewhere a field's rays cross the lens off centre, so the terms mix into one another (the
+stop-shift effect: spherical aberration away from the stop brings coma, astigmatism and
+distortion with it); with a finite object each ray's own direction sets H, so the terms mix too.
+``seidel_terms_mm`` works out that mixing to third order from the paraxial rays, for the Seidel
+analysis. The perfect lens under the terms adds no Seidel terms of its own: Optiland's thin lens
+images every object plane perfectly (its slopes change linearly with height), so its rays have
+none.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import numpy as np
+from optiland.interactions.thin_lens_interaction_model import ThinLensInteractionModel
+
+from raycrafter.core.state import LensAberrations, PlacedLens
+
+TERM_NAMES = ("W040", "W131", "W222", "W220", "W311")
+TERM_TITLES = {
+    "W040": "spherical",
+    "W131": "coma",
+    "W222": "astigmatism",
+    "W220": "field curvature",
+    "W311": "distortion",
+}
+UM_PER_MM = 1000.0
+
+
+def check_aberrations(aberrations: LensAberrations) -> None:
+    """Refuse a full field that is not between 0 and 90 degrees, or a coefficient that is not a
+    number.
+
+    Raises
+    ------
+    ValueError
+        Saying what is wrong.
+    """
+    full_field_deg = aberrations.full_field_deg
+    if not (math.isfinite(full_field_deg) and 0.0 < full_field_deg < 90.0):
+        raise ValueError(
+            f"The full field of a lens with aberrations must be above 0 and below 90 degrees, "
+            f"not {full_field_deg:g}"
+        )
+    for name, value in zip(TERM_NAMES, aberrations.coefficients_um()):
+        if not math.isfinite(value):
+            raise ValueError(f"{name} must be a number, not {value}")
+
+
+def waves(length_um: float, wavelength_nm: float) -> float:
+    """A length (um) in waves of ``wavelength_nm``."""
+    return length_um * UM_PER_MM / wavelength_nm
+
+
+def length_um(wave_count: float, wavelength_nm: float) -> float:
+    """``wave_count`` waves of ``wavelength_nm``, in um."""
+    return wave_count * wavelength_nm / UM_PER_MM
+
+
+def from_waves(
+    coefficients_waves: dict[str, float], full_field_deg: float, wavelength_nm: float
+) -> LensAberrations:
+    """The aberrations with these coefficients in waves of ``wavelength_nm`` (keyed by
+    ``TERM_NAMES``; a term left out is 0)."""
+    lengths = {
+        f"{name.lower()}_um": length_um(coefficients_waves.get(name, 0.0), wavelength_nm)
+        for name in TERM_NAMES
+    }
+    return LensAberrations(full_field_deg=full_field_deg, **lengths)
+
+
+def petzval_um(aberrations: LensAberrations) -> float:
+    """The Petzval part of the field curvature, W220P = W220 - W222 / 2 (um).
+
+    Welford's W220 (sagittal) = (S3 + S4) / 4 and W222 = S3 / 2, so S4 / 4 = W220 - W222 / 2:
+    the curvature of the image with the astigmatism taken out.
+    """
+    return aberrations.w220_um - aberrations.w222_um / 2.0
+
+
+def seidel_sums_mm(aberrations: LensAberrations) -> tuple[float, float, float, float, float]:
+    """The lens's own Seidel sums S1 to S5 (mm, as Zemax gives them), at its own aperture and
+    full field: S1 = 8 W040, S2 = 2 W131, S3 = 2 W222, S4 = 4 W220 - 2 W222, S5 = 2 W311."""
+    w040, w131, w222, w220, w311 = (value / UM_PER_MM for value in aberrations.coefficients_um())
+    return (8.0 * w040, 2.0 * w131, 2.0 * w222, 4.0 * w220 - 2.0 * w222, 2.0 * w311)
+
+
+def _scaled_coefficients_mm(aberrations: LensAberrations) -> np.ndarray:
+    return np.asarray(aberrations.coefficients_um(), dtype=float) / UM_PER_MM
+
+
+def wavefront_mm(
+    aberrations: LensAberrations,
+    semi_aperture_mm: float,
+    x_mm: Any,
+    y_mm: Any,
+    slope_x: Any,
+    slope_y: Any,
+) -> np.ndarray:
+    """W (mm) for rays crossing the lens at (x, y) with incoming slopes (L / N, M / N)."""
+    w040, w131, w222, w220, w311 = _scaled_coefficients_mm(aberrations)
+    pp, tp, tt = _products(aberrations, semi_aperture_mm, x_mm, y_mm, slope_x, slope_y)[:3]
+    return w040 * pp**2 + w131 * tp * pp + w222 * tp**2 + w220 * tt * pp + w311 * tt * tp
+
+
+def wavefront_gradient(
+    aberrations: LensAberrations,
+    semi_aperture_mm: float,
+    x_mm: Any,
+    y_mm: Any,
+    slope_x: Any,
+    slope_y: Any,
+) -> tuple[np.ndarray, np.ndarray]:
+    """dW/dx and dW/dy (mm per mm) at fixed incoming slopes (see ``wavefront_mm``)."""
+    w040, w131, w222, w220, w311 = _scaled_coefficients_mm(aberrations)
+    pp, tp, tt, (px, py), (tx, ty) = _products(
+        aberrations, semi_aperture_mm, x_mm, y_mm, slope_x, slope_y
+    )
+    # d/dp of each term: 4 (p.p) p; t (p.p) + 2 (t.p) p; 2 (t.p) t; 2 (t.t) p; (t.t) t
+    along_p = 4.0 * w040 * pp + 2.0 * w131 * tp + 2.0 * w220 * tt
+    along_t = w131 * pp + 2.0 * w222 * tp + w311 * tt
+    return (
+        (along_p * px + along_t * tx) / semi_aperture_mm,
+        (along_p * py + along_t * ty) / semi_aperture_mm,
+    )
+
+
+def _products(
+    aberrations: LensAberrations,
+    semi_aperture_mm: float,
+    x_mm: Any,
+    y_mm: Any,
+    slope_x: Any,
+    slope_y: Any,
+) -> tuple:
+    """p.p, t.p, t.t and the vectors p and t (see the module docstring)."""
+    tan_full_field = math.tan(math.radians(aberrations.full_field_deg))
+    px = np.asarray(x_mm, dtype=float) / semi_aperture_mm
+    py = np.asarray(y_mm, dtype=float) / semi_aperture_mm
+    tx = np.asarray(slope_x, dtype=float) / tan_full_field
+    ty = np.asarray(slope_y, dtype=float) / tan_full_field
+    return px * px + py * py, tx * px + ty * py, tx * tx + ty * ty, (px, py), (tx, ty)
+
+
+class AberratedThinLens(ThinLensInteractionModel):
+    """Optiland's thin lens, then the wavefront error of a ``LensAberrations`` (see the module
+    docstring). Paraxial rays see only the thin lens: the terms are third order.
+
+    The extra keyword arguments are what ``to_dict`` gives, so that Optiland can copy a system
+    holding one.
+    """
+
+    def __init__(
+        self,
+        parent_surface: Any,
+        focal_length: float,
+        is_reflective: bool = False,
+        coating: Any = None,
+        bsdf: Any = None,
+        semi_aperture_mm: float = 1.0,
+        aberrations: dict | None = None,
+    ) -> None:
+        super().__init__(parent_surface, focal_length, is_reflective, coating, bsdf)
+        self.semi_aperture_mm = float(semi_aperture_mm)
+        self.aberrations = LensAberrations(**(aberrations or {}))
+
+    def to_dict(self) -> dict:
+        data = super().to_dict()
+        data["semi_aperture_mm"] = self.semi_aperture_mm
+        data["aberrations"] = vars(self.aberrations).copy()
+        return data
+
+    def interact_real_rays(self, rays: Any) -> Any:
+        """Bend the rays as the thin lens does, then turn each by -grad W / n' and add -W to
+        its optical path. A ray the terms would turn beyond 90 degrees is stopped."""
+        x, y = np.array(rays.x, dtype=float), np.array(rays.y, dtype=float)
+        direction_z = np.asarray(rays.N, dtype=float)
+        slope_x = np.asarray(rays.L, dtype=float) / direction_z
+        slope_y = np.asarray(rays.M, dtype=float) / direction_z
+        rays = super().interact_real_rays(rays)
+        if not any(self.aberrations.coefficients_um()):
+            return rays  # exactly the plain paraxial lens
+        index_after = np.asarray(self.material_post.n(rays.w), dtype=float)
+        gradient_x, gradient_y = wavefront_gradient(
+            self.aberrations, self.semi_aperture_mm, x, y, slope_x, slope_y
+        )
+        cos_x = np.asarray(rays.L, dtype=float) - gradient_x / index_after
+        cos_y = np.asarray(rays.M, dtype=float) - gradient_y / index_after
+        cos_z_squared = 1.0 - cos_x**2 - cos_y**2
+        turned_back = ~(cos_z_squared > 0.0)
+        cos_z = np.sqrt(np.where(turned_back, 1.0, cos_z_squared))
+        rays.L = np.where(turned_back, 0.0, cos_x)
+        rays.M = np.where(turned_back, 0.0, cos_y)
+        rays.N = cos_z * np.sign(np.asarray(rays.N, dtype=float))
+        rays.i = np.where(turned_back, 0.0, rays.i)
+        rays.opd = rays.opd - wavefront_mm(
+            self.aberrations, self.semi_aperture_mm, x, y, slope_x, slope_y
+        )
+        return rays
+
+
+def give_aberrations(surface: Any, lens: PlacedLens) -> None:
+    """Make the Optiland paraxial surface of ``lens`` (built by ``optic_builder``) add its
+    aberrations: its thin lens becomes an ``AberratedThinLens``."""
+    assert lens.aberrations is not None and lens.paraxial_focal_length_mm is not None
+    plain = surface.interaction_model
+    surface.interaction_model = AberratedThinLens(
+        surface,
+        lens.paraxial_focal_length_mm,
+        plain.is_reflective,
+        plain.coating,
+        plain.bsdf,
+        semi_aperture_mm=lens.semi_aperture,
+        aberrations=vars(lens.aberrations).copy(),
+    )
+
+
+def seidel_terms_mm(
+    aberrations: LensAberrations,
+    semi_aperture_mm: float,
+    marginal: tuple[float, float],
+    chief: tuple[float, float],
+) -> np.ndarray:
+    """The lens's S1 to S5 (mm, Welford's) in a design, from its paraxial marginal and chief rays
+    there: (height mm, slope arriving).
+
+    A ray of the design's pupil point p and field point F crosses the lens at r = h p + hbar F
+    with slope u p + ubar F (to first order). Put into W, each product of the lens's p.p, t.p and
+    t.t is a quadratic in P = p.p, X = p.F and Q = F.F; the design's W040, W131, W222, W220 and
+    W311 are the coefficients of P^2, P X, X^2, P Q and X Q (Q^2 is a piston). With the lens as
+    the stop (hbar = 0) and the object at infinity (u = 0) they are the lens's own, scaled by
+    (h / a) and (ubar / tan full field) to the design's pupil and field.
+    """
+    height, slope = marginal
+    chief_height, chief_slope = chief
+    tan_full_field = math.tan(math.radians(aberrations.full_field_deg))
+    h, hbar = height / semi_aperture_mm, chief_height / semi_aperture_mm
+    u, ubar = slope / tan_full_field, chief_slope / tan_full_field
+    # Each product as its coefficients of (P, X, Q)
+    pp = np.array([h * h, 2.0 * h * hbar, hbar * hbar])
+    tp = np.array([h * u, h * ubar + hbar * u, hbar * ubar])
+    tt = np.array([u * u, 2.0 * u * ubar, ubar * ubar])
+
+    def times(first: np.ndarray, second: np.ndarray) -> np.ndarray:
+        """Coefficients of P^2, P X, X^2, P Q and X Q in the product of two."""
+        (a1, b1, c1), (a2, b2, c2) = first, second
+        return np.array([a1 * a2, a1 * b2 + b1 * a2, b1 * b2, a1 * c2 + c1 * a2, b1 * c2 + c1 * b2])
+
+    w040, w131, w222, w220, w311 = _scaled_coefficients_mm(aberrations)
+    design = (
+        w040 * times(pp, pp)
+        + w131 * times(tp, pp)
+        + w222 * times(tp, tp)
+        + w220 * times(tt, pp)
+        + w311 * times(tt, tp)
+    )
+    s1, s2, s3 = 8.0 * design[0], 2.0 * design[1], 2.0 * design[2]
+    return np.array([s1, s2, s3, 4.0 * design[3] - s3, 2.0 * design[4]])

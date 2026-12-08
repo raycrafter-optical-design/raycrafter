@@ -4,6 +4,11 @@ Each release also has a release message on
 [GitHub](https://github.com/raycrafter-optical-design/raycrafter/releases).
 
 
+## Unreleased
+
+- A paraxial lens with aberrations, for teaching: a perfect thin lens plus sliders for the five Seidel terms, read back by the Seidel analysis when the lens is the stop; project files are now format 31 ([#323](https://github.com/raycrafter-optical-design/raycrafter/issues/323)).
+
+
 ## [0.0.11](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.11) (2026-12-07)
 
 - The packaged default design (an ACT508-200-A, three Gaussian beams) is what a fresh launch, `Bench()`, `OpticalModel()` and the MCP server start with; `OpticalModel(add_default_lens=...)` is now `empty`.

@@ -43,7 +43,10 @@ r^2 term is a change of curvature that the paraxial rays do not see.
 
 Optiland's ideal (paraxial) lens is not given Seidel terms of its own, and a black box has no
 surfaces to give terms, so a design with either in front of the evaluation plane (or with no
-plane, where every lens is in front) is refused. Behind the plane they are not in the rows kept,
+plane, where every lens is in front) is refused. A paraxial lens with aberrations (#323) is not:
+its row is the terms dialled on it, as the design's paraxial rays meet it
+(``aberrated_lens.seidel_terms_mm``), so the stop shift and a finite object mix them as they
+would a real surface's. Behind the plane they are not in the rows kept,
 and are allowed (#276). A collimated output (an afocal design) has no image to measure the transverse terms in,
 so it is refused too.
 
@@ -57,6 +60,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from optiland.geometries import EvenAsphere, OddAsphere
 
+from raycrafter.core.aberrated_lens import seidel_terms_mm
 from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.evaluation_plane import evaluation_plane_text
 from raycrafter.core.field_sweep import default_max_angle_deg, why_no_sweep
@@ -170,6 +174,7 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
     ] + [optical_slope * np.asarray(values, dtype=float).ravel() for values in (tachc, tchc)]
     terms = np.column_stack(columns)
     terms[:, [0, 1, 2, 4]] += _asphere_terms(optic)
+    _put_aberrated_lens_terms(terms, optic, state)
     # Optiland's marginal ray is positive at the stop. Welford's (and Zemax's) is positive at
     # the entrance pupil: they differ in sign where the stop is an inverted image of it (a stop
     # behind an intermediate image). The terms odd in the marginal ray (S2, S5, CT) follow it.
@@ -220,6 +225,33 @@ def _asphere_terms(optic) -> np.ndarray:
     return extra
 
 
+def _put_aberrated_lens_terms(terms: np.ndarray, optic, state: OpticalState) -> None:
+    """Make the row of each paraxial lens with aberrations (#323) its dialled terms, as the
+    design's paraxial rays meet it (``aberrated_lens.seidel_terms_mm``), with no colour.
+
+    Optiland would give the thin lens itself a distortion term (from the change of the chief
+    ray's slope, as for a refracting surface), but the thin lens images every plane perfectly in
+    the trace, so its own terms are 0 and only the dialled ones count.
+    """
+    marginal_heights, marginal_slopes = (
+        np.asarray(each, dtype=float).ravel() for each in optic.paraxial.marginal_ray()
+    )
+    chief_heights, chief_slopes = (
+        np.asarray(each, dtype=float).ravel() for each in optic.paraxial.chief_ray()
+    )
+    for index, element in enumerate(state.elements):
+        if not (isinstance(element, PlacedLens) and element.aberrations is not None):
+            continue
+        surface = state.surface_range(index)[0]  # its one surface; the object is surface 0
+        terms[surface - 1, :] = 0.0
+        terms[surface - 1, :5] = seidel_terms_mm(
+            element.aberrations,
+            element.semi_aperture,
+            (marginal_heights[surface], marginal_slopes[surface - 1]),
+            (chief_heights[surface], chief_slopes[surface - 1]),
+        )
+
+
 def _quartic_coefficient(geometry) -> float:
     """The coefficient of r^4 in the sag of an even asphere, mm^-3 (0 for any other surface).
     Optiland's odd asphere is a kind of even asphere whose coefficients start at r^1, so it is
@@ -253,7 +285,8 @@ def _unavailable_reason(state: OpticalState, cut: OpticalState | None = None) ->
         return NO_LENS_REASON
     kept = None if cut is None else {id(element) for element in cut.elements}
     in_front = [lens for lens in state.lenses if kept is None or id(lens) in kept]
-    if any(lens.is_paraxial for lens in in_front):
+    # A paraxial lens with aberrations has its dialled terms (#323); a plain one is refused (#232)
+    if any(lens.is_paraxial and lens.aberrations is None for lens in in_front):
         return IDEAL_LENS_REASON
     if any(lens.is_black_box for lens in in_front):
         return BLACK_BOX_REASON

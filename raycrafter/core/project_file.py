@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from raycrafter.core import fold_mirrors, media, windows
+from raycrafter.core.aberrated_lens import check_aberrations
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import set_beam_profile, set_fill_factor
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
@@ -57,6 +58,7 @@ from raycrafter.core.state import (
     ColourRule,
     Detector,
     ImportedSource,
+    LensAberrations,
     ObjectPoint,
     OpticalState,
     PlacedAperture,
@@ -95,7 +97,8 @@ FORMAT_NAME = "raycrafter-project"
 # 28: an element may be a black box, by the part number of a packaged surrogate (#266).
 # 29: "colour_rule_automatic": whether the colour rule follows the fields (#284).
 # 30: a black box has "flipped": turned round, its output side facing the light (#299).
-FORMAT_VERSION = 30
+# 31: an element may be a paraxial lens with aberrations, "aberrated_paraxial" (#323).
+FORMAT_VERSION = 31
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -143,6 +146,8 @@ PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
 COMMON_LENS_KEYS = ["type", "part", "front_z_mm"]
 GLASS_LENS_KEYS = ["flipped", "surfaces"]
 PARAXIAL_LENS_KEYS = ["focal_length_mm"]
+# A paraxial lens with aberrations (#323) also has "aberrations", an object with these keys.
+ABERRATION_KEYS = ["full_field_deg", "w040_um", "w131_um", "w222_um", "w220_um", "w311_um"]
 APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
 WINDOW_KEYS = ["type", "front_z_mm", "diameter_mm", "thickness_mm", "material", "coating"]
 BLACK_BOX_KEYS = ["type", "front_z_mm", "part_number", "flipped"]
@@ -416,13 +421,21 @@ def _lens_to_dict(lens: PlacedLens) -> dict:
         "mount_type": lens.mount_type,
         "clear_diameter_mm": 2.0 * lens.semi_aperture,
     }
-    data: dict = {
-        "type": "lens" if lens.paraxial_focal_length_mm is None else "paraxial",
-        "part": part,
-        "front_z_mm": lens.z,
-    }
+    lens_type = "lens" if lens.paraxial_focal_length_mm is None else "paraxial"
+    if lens.aberrations is not None:
+        lens_type = "aberrated_paraxial"
+    data: dict = {"type": lens_type, "part": part, "front_z_mm": lens.z}
     if lens.paraxial_focal_length_mm is not None:
         data["focal_length_mm"] = lens.paraxial_focal_length_mm
+        if lens.aberrations is not None:
+            data["aberrations"] = {
+                "full_field_deg": lens.aberrations.full_field_deg,
+                "w040_um": lens.aberrations.w040_um,
+                "w131_um": lens.aberrations.w131_um,
+                "w222_um": lens.aberrations.w222_um,
+                "w220_um": lens.aberrations.w220_um,
+                "w311_um": lens.aberrations.w311_um,
+            }
         return data
     data["flipped"] = lens.flipped
     # The catalogue orientation; ``flipped`` is applied when the lens is used.
@@ -850,6 +863,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
     keys_of_type = {
         "lens": COMMON_LENS_KEYS + GLASS_LENS_KEYS,
         "paraxial": COMMON_LENS_KEYS + PARAXIAL_LENS_KEYS,
+        "aberrated_paraxial": COMMON_LENS_KEYS + PARAXIAL_LENS_KEYS + ["aberrations"],
         "aperture": APERTURE_KEYS,
         "fold_mirror": FOLD_MIRROR_KEYS,
         "window": WINDOW_KEYS,
@@ -934,7 +948,7 @@ def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
 
 
 def _lens_from_dict(data: dict, where: str) -> PlacedLens:
-    """A glass or paraxial lens whose keys are already checked."""
+    """A glass or paraxial lens (with aberrations or not) whose keys are already checked."""
     lens_type = data["type"]
     part = data["part"]
     if not isinstance(part, dict):
@@ -952,11 +966,13 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
         vendor=_optional_text(part["vendor"], f"{where} vendor"),
         mount_type=_optional_text(part["mount_type"], f"{where} mount_type"),
     )
-    if lens_type == "paraxial":
+    if lens_type in ("paraxial", "aberrated_paraxial"):
         focal_length_mm = _number(data["focal_length_mm"], f"{where} focal_length_mm")
         if focal_length_mm == 0:
             raise ProjectFileError(f"{where} is a paraxial lens with zero focal length.")
         lens.paraxial_focal_length_mm = focal_length_mm
+        if lens_type == "aberrated_paraxial":
+            lens.aberrations = _aberrations_from_dict(data["aberrations"], where)
     else:
         surfaces = [
             _surface_from_dict(surface, f"{where} surface {number}")
@@ -972,6 +988,21 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
     # Not stored, as it follows from the prescription.
     lens.is_negative = is_diverging(lens)
     return lens
+
+
+def _aberrations_from_dict(data: object, where: str) -> LensAberrations:
+    """The aberrations of a paraxial lens with aberrations (#323)."""
+    if not isinstance(data, dict):
+        raise ProjectFileError(f"The aberrations of {where} are not a JSON object.")
+    _check_keys(data, ABERRATION_KEYS, f"the aberrations of {where}")
+    aberrations = LensAberrations(
+        **{key: _number(data[key], f"{where} {key}") for key in ABERRATION_KEYS}
+    )
+    try:
+        check_aberrations(aberrations)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+    return aberrations
 
 
 def _surface_from_dict(data: object, where: str) -> LensSurface:

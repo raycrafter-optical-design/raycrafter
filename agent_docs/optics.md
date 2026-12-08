@@ -3,16 +3,29 @@
 ## Scope
 `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.beam_profile` `c.fields`
 `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
-`c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`.
+`c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
+`c.aberrated_lens`.
 Tests: unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
 workaround against an ideal lens, forwards and backwards), `test_black_box_part` (a packaged
 box on the bench: build, wavelength checks, warnings, refusals, project file), `test_black_box_stop` (the Cousa's 10 mm input stop, #294), `test_black_box_reversed` (a box turned round: the inverse, the round trip, collection from point sources, #299), `test_black_box_reversed_speed` (its work counted: polynomial evaluations, no Jacobian, Rob's collimate without warnings, #302), `test_black_box_bands` (a surrogate in separate wavelength bands, the packaged Cousa's visible and infrared, #299), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
 `test_stop` `test_rim_inset` `test_fields` `test_vignetting_factors` `test_field_colours` `test_finite_object` `test_paraxial_lens`
 `test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
 (materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`
-`test_overlapping_surfaces` `test_perturbation` (each build error against an exact result).
+`test_overlapping_surfaces` `test_perturbation` (each build error against an exact result)
+`test_aberrated_lens` (#323: each term read back by Seidel, alone and mixed; deviations add; traced
+transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans from its own terms; stop shift; file).
 
 ## Map
+- `c.aberrated_lens` (#323): the paraxial lens with aberrations, for teaching. A paraxial
+  `PlacedLens` with `aberrations` (`c.state.LensAberrations`: `full_field_deg`, W040 W131 W222
+  W220 W311 in um; None = plain). `AberratedThinLens` (OL's `ThinLensInteractionModel` subclass,
+  put on the paraxial surface by `optic_builder` via `give_aberrations`): thin lens, then
+  n'(L, M) -= grad W, OPD -= W; all zero returns before touching the rays. W in vectors p = r/a,
+  t = slopes/tan(full field) (`wavefront_mm`, `wavefront_gradient`; theta from the ray's own field
+  direction). `seidel_terms_mm`: the lens's S1-S5 from the design's paraxial marginal and chief
+  rays (stop shift and finite object built in), used by `c.seidel`. `petzval_um` = W220 - W222/2,
+  `seidel_sums_mm` (Zemax's S, mm), `waves`/`length_um`/`from_waves`, `check_aberrations`. Edits:
+  `c.placement.make_paraxial_lens(..., aberrations)`, `set_lens_aberrations` (name "Aberrated f=").
 - `c.prescription`: `LensSurface` (sphere, conic or even asphere; sag formula in the module
   docstring), model glass names (`model_glass_name`, `model_glass_numbers`, `model_glass_offset`), `lens_surface_from_geometry`, `unsupported_asphere_reason`; surfaces of one
   catalogue lens; `surface_sag`, `face_sag`,
@@ -599,3 +612,7 @@ W: Rob (261207): "With the Cousa backwards the bench becomes insanely slow", "30
 D: the evaluation's fit now starts the infrared band at the visible run's 0.78 um (visible 0.405-0.78 with 11 powers, infrared 0.78-1.30 with 8; same samples, no new Zemax run), so `Surrogate.at` takes every wavelength from 405 to 1300 nm. `Band`s may meet at one wavelength (the reader refuses only a real overlap); `band_holding` gives the lower band at the shared one (a wavelength of the file itself, so `at` returns its entry), `group_delay_dispersion_fs2` gives it to the lower band only, `wavelength_bands_um`/`range_text` join bands that meet ("from 405 to 1300 nm"), `whitebox._gaps_nm` lists only real gaps. Generic gap refusal stays (tested on a synthetic file). Packaged: only Cousa's record changed, the Thorlabs ones are byte for byte as before.
 W: Rob would not release v0.0.11 with 780-800 nm refused. Evaluation numbers: 0.80 um left out and interpolated from 0.78 and 0.8155 um upwards 2.2e-7 mm and 0.0004 waves (limits 1e-4, 0.01); the two bands differ by 2e-9 mm and 1.3e-6 waves at 0.78 um; EFL and GDD are smooth through 780 nm (GDD kink under 1 fs^2 in 6300). Alternatives: more bridging samples (0.75, 0.71 um) gave no better fit; one band over everything still 0.15 waves.
 X: 261206 A surrogate fitted in separate wavelength bands: Cousa 405-780 and 800-1300 nm (#299) (its gap only; bands kept).
+
+### 261208 Paraxial lens with aberrations: a thin lens plus five Seidel terms (#323)
+D: a paraxial lens may carry `LensAberrations` (W040..W311, um of OPD, + full field): OL's thin lens, then each ray turned by -grad W / n' in direction cosines and given -W of path (Welford/Zemax signs, as `c.seidel`). rho = r / semi-aperture, H = tan(angle) / tan(full field), both as vectors (theta from the ray's own field direction). Kept in um, shown in waves at the selected field's wavelength. Seidel gives it its dialled terms through the paraxial rays (`seidel_terms_mm`); its thin lens adds none (it images every plane perfectly in OL).
+W: Rob asked (#323) for sliders for the five Seidels on a paraxial lens, for teaching. Direction cosines, not slopes, so rays stay normal to the wavefront the OPD analyses see (transverse = -f grad W only to first order: 2 % at f/10, 4 deg). um rather than waves: a fixed element, like glass. Seidel analytic rather than refused: its read-back is the teaching point, and a fit of LA1509-A's own five terms traces LA1509-A's fans to 3 %. A plain paraxial lens is still refused (#232).

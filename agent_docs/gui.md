@@ -208,7 +208,12 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   lens, window, immersion, chosen by its right-click menu, one button shown at a time,
   shortcuts L W I as `QShortcut`s since a hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
-  icons; settings of a selected paraxial lens or aperture (`aperture_slider`). The user part
+  icons; settings of a selected paraxial lens or aperture (`aperture_slider`). The paraxial page's
+  "Aberrations…" button drops down `aberration_settings` (`AberrationSettings` in a `QWidgetAction`,
+  #323: tick box = lens with aberrations, full field, five `CentredSlider`s in waves at the selected
+  field's wavelength, Petzval beside W220, S I-V in mm; `ContextBar.paraxial_aberrations_changed`,
+  `aberrations_opening` -> `ToolActions.show_paraxial_aberrations`; one undo step per run of edits;
+  test `test_aberrated_lens_editor`). The user part
   page has Rename and Delete (`ToolActions.rename_chosen_user_part`,
   `delete_chosen_user_part`).
 - `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file

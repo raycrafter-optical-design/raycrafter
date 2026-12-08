@@ -72,10 +72,11 @@ from __future__ import annotations
 
 import copy
 import webbrowser
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
+from raycrafter.aberrated_lens_methods import AberratedLensMethods
 from raycrafter.analysis_methods import AnalysisMethods
 from raycrafter.aperture_methods import ApertureMethods
 from raycrafter.assembly_methods import AssemblyMethods
@@ -230,6 +231,11 @@ class ElementInfo:
         ``Bench.available_media``). Behind the last element it is what the image is in.
     medium_after_label : str
         That medium as a person reads it, e.g. "Water".
+    aberrations : dict or None
+        Of a paraxial lens with aberrations (#323, ``Bench.add_aberrated_lens``): its
+        ``full_field_deg`` and the terms ``w040_um``, ``w131_um``, ``w222_um``, ``w220_um`` and
+        ``w311_um`` (lengths; in waves they depend on the wavelength). None for every other
+        element, a plain paraxial lens included.
     """
 
     index: int
@@ -268,6 +274,7 @@ class ElementInfo:
     input_stop_diameter_mm: float | None = None
     medium_after: str = "air"
     medium_after_label: str = "Air"
+    aberrations: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -339,6 +346,7 @@ class FieldInfo:
 
 
 class Bench(
+    AberratedLensMethods,
     AnalysisMethods,
     NamedDesignMethods,
     DesignFileMethods,
@@ -374,7 +382,8 @@ class Bench(
     ``raycrafter.wavefront_methods``; the analyses at all wavelengths together in
     ``raycrafter.polychromatic_methods``; image simulation in ``raycrafter.image_methods``;
     fold mirrors, and where a point of the folded path is in space, in
-    ``raycrafter.fold_mirror_methods``; glass windows in ``raycrafter.window_methods``;
+    ``raycrafter.fold_mirror_methods``; the paraxial lens with aberrations, for teaching, in
+    ``raycrafter.aberrated_lens_methods``; glass windows in ``raycrafter.window_methods``;
     immersion media in the gaps in ``raycrafter.medium_methods``; the evaluation plane, where
     the spot, MTF, PSF and the other image-plane analyses are worked out when it is not the
     image plane, in ``raycrafter.plane_methods``.
@@ -1010,6 +1019,7 @@ class Bench(
             reversed=element.is_black_box and element.flipped,
             facing=black_box_facing(element),
             input_stop_diameter_mm=whitebox.input_stop_diameter_mm(element.black_box),
+            aberrations=None if element.aberrations is None else asdict(element.aberrations),
             **common,
         )
 

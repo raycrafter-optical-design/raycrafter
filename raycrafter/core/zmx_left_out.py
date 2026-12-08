@@ -69,6 +69,11 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         )
     if has_coated_window(state):
         left_out.append("the coatings of windows")
+    if any(getattr(element, "aberrations", None) is not None for element in state.elements):
+        left_out.append(
+            "the aberrations of paraxial lenses with aberrations (they are written as plain "
+            "paraxial lenses)"
+        )
     if named_designs:
         count = len(named_designs)
         left_out.append(f"the {count} named design{'s' if count != 1 else ''}")

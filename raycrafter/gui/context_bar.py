@@ -1,7 +1,8 @@
 """The context bar: the strip across the top of the main window whose controls follow the tool.
 
 As in a graphics editor, the bar shows the settings of the active tool (``show_page``), e.g.
-the focal length and diameter of the next paraxial lens, or of the selected paraxial lens.
+the focal length and diameter of the next paraxial lens, or of the selected paraxial lens, and
+its aberrations (#323, ``AberrationSettings``, in a panel that drops down from a button).
 Whatever the tool, the focus-lock button sits at the far right, after a separator.
 
 On macOS the bar is drawn in the window's title bar, as Affinity Photo does
@@ -29,14 +30,18 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenu,
     QPushButton,
     QSizePolicy,
     QStackedWidget,
     QToolBar,
     QToolButton,
     QWidget,
+    QWidgetAction,
 )
 
+from raycrafter.gui.aberration_settings import TOOLTIP as ABERRATIONS_TOOLTIP
+from raycrafter.gui.aberration_settings import AberrationSettings
 from raycrafter.gui.aperture_slider import ApertureSlider
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED, drop_down, group, page_row
 from raycrafter.gui.detector_settings import DetectorSettings
@@ -174,6 +179,10 @@ class ContextBar(QToolBar):
     -------
     paraxial_changed(float, float)
         The paraxial focal length or diameter was changed by the user (mm; f may be 0).
+    paraxial_aberrations_changed(object)
+        The user changed the paraxial lens's aberrations (a ``LensAberrations``, or None).
+    aberrations_opening
+        The aberrations panel is about to drop down (its values can be brought up to date).
     user_part_activated(str)
         A user part was chosen from the drop-down (even the one already shown).
     user_part_rename_requested, user_part_delete_requested
@@ -191,6 +200,8 @@ class ContextBar(QToolBar):
     aperture_changed = pyqtSignal(object)
     aperture_drag_finished = pyqtSignal()
     paraxial_drag_finished = pyqtSignal()
+    paraxial_aberrations_changed = pyqtSignal(object)
+    aberrations_opening = pyqtSignal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__("Context", parent)
@@ -314,6 +325,23 @@ class ContextBar(QToolBar):
         self.diameter.value_changed.connect(lambda _value: self._emit_paraxial_changed())
         self.focal_length.drag_finished.connect(self.paraxial_drag_finished.emit)
         self.diameter.drag_finished.connect(self.paraxial_drag_finished.emit)
+
+        # The aberrations (#323) drop down from a button: there is no room for them on the bar.
+        self.aberrations_button = QToolButton()
+        self.aberrations_button.setText("Aberrations…")
+        self.aberrations_button.setToolTip(ABERRATIONS_TOOLTIP)
+        self.aberrations_button.setFixedHeight(BOX_HEIGHT_PX)
+        self.aberrations_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(self.aberrations_button)
+        self.aberration_settings = AberrationSettings()
+        panel_action = QWidgetAction(menu)
+        panel_action.setDefaultWidget(self.aberration_settings)
+        menu.addAction(panel_action)
+        menu.aboutToShow.connect(self.aberrations_opening.emit)
+        self.aberrations_button.setMenu(menu)
+        layout.addWidget(self.aberrations_button)
+        self.aberration_settings.aberrations_changed.connect(self.paraxial_aberrations_changed.emit)
+        self.aberration_settings.drag_finished.connect(self.paraxial_drag_finished.emit)
         return layout
 
     def _change_focal_length_sign(self) -> None:
@@ -404,7 +432,9 @@ class ContextBar(QToolBar):
     def is_dragging(self) -> bool:
         """True while the mouse holds the aperture slider or one of the paraxial lens's."""
         sliders = (self.aperture_slider, self.focal_length, self.diameter)
-        return any(slider.is_dragging() for slider in sliders)
+        return any(slider.is_dragging() for slider in sliders) or (
+            self.aberration_settings.is_dragging()
+        )
 
     def add_page(self, tool: Tool, page: QWidget) -> None:
         """Use a page made elsewhere (e.g. the lens browser's filters) for a tool."""

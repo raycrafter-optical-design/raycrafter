@@ -1,0 +1,243 @@
+"""The paraxial lens with aberrations (#323): its traced rays, its Seidel read-back, its file."""
+
+import math
+
+import numpy as np
+import pytest
+from optiland.rays import RealRays
+
+from raycrafter.core import OpticalModel
+from raycrafter.core.aberrated_lens import (
+    TERM_NAMES,
+    from_waves,
+    petzval_um,
+    seidel_sums_mm,
+    seidel_terms_mm,
+    wavefront_gradient,
+)
+from raycrafter.core.optic_builder import build_optic, build_optic_for_beam
+from raycrafter.core.project_file import project_from_dict, project_to_dict
+from raycrafter.core.seidel import IDEAL_LENS_REASON, compute_seidel
+from raycrafter.core.state import LensAberrations
+
+WAVELENGTH_NM = 555.0
+FOCAL_LENGTH_MM = 100.0
+LENS_Z_MM = 50.0
+FULL_FIELD_DEG = 5.0
+
+
+def lens_bench(
+    coefficients_waves: dict[str, float] | None,
+    diameter_mm: float = 20.0,
+    field_deg: float = FULL_FIELD_DEG,
+) -> OpticalModel:
+    """A paraxial lens (with these aberrations, or None for a plain one) as the stop, a
+    collimated beam filling it on the axis and a second at ``field_deg``, the image at its
+    focus."""
+    model = OpticalModel(empty=True)
+    aberrations = (
+        None
+        if coefficients_waves is None
+        else from_waves(coefficients_waves, FULL_FIELD_DEG, WAVELENGTH_NM)
+    )
+    model.insert_element(
+        model.make_paraxial_lens(FOCAL_LENGTH_MM, LENS_Z_MM, diameter_mm, aberrations)
+    )
+    beam = model.state.selected_field
+    beam.diameter_mm, beam.wavelength_nm = diameter_mm, WAVELENGTH_NM
+    model.add_field().angle_deg = field_deg
+    model.select_field(0)
+    model.state.image_z = LENS_Z_MM + FOCAL_LENGTH_MM
+    return model
+
+
+def trace_through(model: OpticalModel, x_mm, y_mm, slope_x: float, slope_y: float) -> RealRays:
+    """Rays of one collimated beam with slopes (L / N, M / N) that cross the lens at (x, y),
+    traced to the image; the lens is at Optiland's z = 0."""
+    x_mm, y_mm = np.asarray(x_mm, dtype=float), np.asarray(y_mm, dtype=float)
+    norm = math.sqrt(1.0 + slope_x**2 + slope_y**2)
+    start_z = -1.0
+    rays = RealRays(
+        x_mm + start_z * slope_x,
+        y_mm + start_z * slope_y,
+        np.full(x_mm.shape, start_z),
+        np.full(x_mm.shape, slope_x / norm),
+        np.full(x_mm.shape, slope_y / norm),
+        np.full(x_mm.shape, 1.0 / norm),
+        np.ones(x_mm.shape),
+        np.full(x_mm.shape, WAVELENGTH_NM * 1e-3),
+    )
+    build_optic(model.state).surfaces.trace(rays)
+    return rays
+
+
+def pupil_grid(semi_aperture_mm: float) -> tuple[np.ndarray, np.ndarray]:
+    """Points across the lens, inside its rim."""
+    x, y = np.meshgrid(np.linspace(-1, 1, 9), np.linspace(-1, 1, 9))
+    inside = x**2 + y**2 <= 1.0
+    return x[inside] * semi_aperture_mm, y[inside] * semi_aperture_mm
+
+
+@pytest.mark.parametrize("term", TERM_NAMES)
+def test_each_term_alone_is_read_back_by_the_seidel_analysis(term):
+    # The exact case: the lens is the stop, the object at infinity, the beam fills the lens and
+    # the largest field is the lens's full field.
+    result = compute_seidel(lens_bench({term: 1.0}).state)
+    assert not result.unavailable_reason
+    for name, value in result.wavefront_coefficients_waves.items():
+        assert value == pytest.approx(1.0 if name == term else 0.0, abs=1e-9)
+    assert result.surface_labels == ["Aberrated f=+100 mm"]
+
+
+def test_terms_dialled_together_are_each_read_back_and_their_deviations_add():
+    mixed = {"W040": 0.7, "W131": -0.4, "W222": 0.3, "W220": 0.5, "W311": -0.2}
+    read = compute_seidel(lens_bench(mixed).state).wavefront_coefficients_waves
+    assert read == pytest.approx(mixed, abs=1e-9)
+
+    # A field out of the side view's plane too: (2, 3) degrees
+    slope_x, slope_y = math.tan(math.radians(2.0)), math.tan(math.radians(3.0))
+    x, y = pupil_grid(5.0)
+
+    def deviation(coefficients):
+        model = lens_bench(coefficients, diameter_mm=10.0)
+        plain = trace_through(lens_bench(None, diameter_mm=10.0), x, y, slope_x, slope_y)
+        rays = trace_through(model, x, y, slope_x, slope_y)
+        return np.column_stack([rays.x - plain.x, rays.y - plain.y])
+
+    together = deviation(mixed)
+    one_by_one = sum(deviation({name: value}) for name, value in mixed.items())
+    assert np.abs(together).max() > 1e-3  # a real deviation, mm
+    assert together == pytest.approx(one_by_one, rel=1e-4, abs=1e-8)
+
+
+@pytest.mark.parametrize("term", TERM_NAMES)
+def test_transverse_aberration_is_minus_f_times_the_gradient_of_w(term):
+    # epsilon = -(f / n') grad W at the focus, to first order in the ray angles: the lens turns
+    # direction cosines, not slopes, so a ray leaving at slope s moves about (1 + 1.5 s^2) times
+    # as far (an f/10 lens, 4 degrees off axis here: up to 2 %). A field in x and y, so theta
+    # is from its own direction.
+    model = lens_bench({term: 2.0}, diameter_mm=10.0)
+    aberrations = model.state.elements[0].aberrations
+    slope_x, slope_y = math.tan(math.radians(2.5)), math.tan(math.radians(-3.0))
+    x, y = pupil_grid(5.0)
+    rays = trace_through(model, x, y, slope_x, slope_y)
+    perfect_x, perfect_y = FOCAL_LENGTH_MM * slope_x, FOCAL_LENGTH_MM * slope_y
+    gradient_x, gradient_y = wavefront_gradient(aberrations, 5.0, x, y, slope_x, slope_y)
+    expected = -FOCAL_LENGTH_MM * np.column_stack([gradient_x, gradient_y])
+    traced = np.column_stack([rays.x - perfect_x, rays.y - perfect_y])
+    assert np.abs(expected).max() > 1e-3
+    assert np.abs(traced - expected).max() < 0.03 * np.abs(expected).max()
+
+
+def test_with_every_term_zero_it_is_the_plain_paraxial_lens():
+    zero = lens_bench(dict.fromkeys(TERM_NAMES, 0.0))
+    plain = lens_bench(None)
+    x, y = pupil_grid(10.0)
+    for slopes in ((0.0, 0.0), (0.03, -0.05)):
+        ours, theirs = trace_through(zero, x, y, *slopes), trace_through(plain, x, y, *slopes)
+        for name in ("x", "y", "z", "L", "M", "N", "opd", "i"):
+            assert np.array_equal(getattr(ours, name), getattr(theirs, name))
+    assert zero.state.elements[0].part_number == "Aberrated f=+100 mm"
+    assert plain.state.elements[0].part_number == "Paraxial f=+100 mm"
+    # Its Seidel row is zero, where a plain ideal lens is still refused (#232).
+    assert compute_seidel(zero.state).sums == pytest.approx(np.zeros(7), abs=1e-15)
+    assert compute_seidel(plain.state).unavailable_reason == IDEAL_LENS_REASON
+
+
+def test_positive_w040_focuses_the_rim_short_as_a_simple_positive_lens_does():
+    rays = trace_through(lens_bench({"W040": 1.0}), [0.0, 10.0], [0.0, 0.0], 0.0, 0.0)
+    assert rays.x[1] < 0.0  # crossed the axis before the paraxial focus
+
+
+def test_it_traces_like_the_real_singlet_whose_seidel_terms_it_is_given():
+    # LA1509-A (f = 100 mm) as the stop, an f/10 beam and a 3 degree field, at its paraxial
+    # focus: a paraxial lens of the same f and diameter, given LA1509-A's five Seidel terms,
+    # gives the same ray fans to within the higher orders. This ties the signs to a real lens.
+    real = OpticalModel(empty=True)
+    real.add_lens("LA1509-A")
+    real.state.selected_field.diameter_mm = 10.0
+    real.state.selected_field.wavelength_nm = WAVELENGTH_NM
+    real.add_field().angle_deg = 3.0
+    real.select_field(0)
+    heights, slopes = build_optic_for_beam(
+        real.state, real.state.selected_field
+    ).paraxial.marginal_ray()
+    real.state.image_z = real.state.last_back_z() - np.ravel(heights)[-2] / np.ravel(slopes)[-2]
+    terms = compute_seidel(real.state).wavefront_coefficients_waves
+    stand_in = OpticalModel(empty=True)
+    stand_in.insert_element(
+        stand_in.make_paraxial_lens(
+            FOCAL_LENGTH_MM, LENS_Z_MM, 10.0, from_waves(terms, 3.0, WAVELENGTH_NM)
+        )
+    )
+    stand_in.state.selected_field.diameter_mm = 10.0
+    stand_in.state.selected_field.wavelength_nm = WAVELENGTH_NM
+    stand_in.state.image_z = LENS_Z_MM + FOCAL_LENGTH_MM
+
+    def fans(model):
+        optic = build_optic_for_beam(model.state, model.state.selected_field, field_angles=[3.0])
+        pupil = np.linspace(-1.0, 1.0, 5)
+        optic.trace_generic(Hx=0.0, Hy=1.0, Px=np.zeros(5), Py=pupil, wavelength=0.555)
+        tangential = np.asarray(optic.surfaces.y[-1], dtype=float).copy()
+        optic.trace_generic(Hx=0.0, Hy=1.0, Px=pupil, Py=np.zeros(5), wavelength=0.555)
+        sagittal_x = np.asarray(optic.surfaces.x[-1], dtype=float)
+        sagittal_y = np.asarray(optic.surfaces.y[-1], dtype=float)
+        chief = tangential[2]
+        return np.concatenate([tangential - chief, sagittal_x, sagittal_y - chief])
+
+    real_fans, stand_in_fans = fans(real), fans(stand_in)
+    assert np.abs(real_fans).max() > 0.04  # mm
+    assert np.abs(stand_in_fans - real_fans).max() < 0.03 * np.abs(real_fans).max()
+
+
+def test_away_from_the_stop_spherical_aberration_brings_the_stop_shift_terms():
+    # Welford's stop shift with E = hbar / h and only S1: S2 = E S1, S3 = E^2 S1, S4 = 0,
+    # S5 = E^3 S1 (object at infinity, so the lens's own H is the field and adds nothing).
+    aberrations = LensAberrations(full_field_deg=FULL_FIELD_DEG, w040_um=0.5)
+    semi_aperture_mm, stop_shift = 10.0, 0.3
+    s1 = seidel_terms_mm(aberrations, semi_aperture_mm, (10.0, 0.0), (0.0, 0.1))[0]
+    shifted = seidel_terms_mm(aberrations, semi_aperture_mm, (10.0, 0.0), (stop_shift * 10.0, 0.1))
+    expected = [s1, stop_shift * s1, stop_shift**2 * s1, 0.0, stop_shift**3 * s1]
+    assert shifted == pytest.approx(expected, rel=1e-12, abs=1e-15)
+
+
+def test_the_petzval_and_zemax_sums_of_the_lens():
+    aberrations = from_waves({"W222": 1.0, "W220": 1.5}, FULL_FIELD_DEG, WAVELENGTH_NM)
+    wave_um = WAVELENGTH_NM * 1e-3
+    assert petzval_um(aberrations) == pytest.approx(1.0 * wave_um)  # W220 - W222 / 2
+    s1, s2, s3, s4, s5 = seidel_sums_mm(aberrations)
+    assert (s1, s2, s5) == (0.0, 0.0, 0.0)
+    assert s3 == pytest.approx(2.0 * wave_um * 1e-3)
+    assert s4 == pytest.approx(4.0 * wave_um * 1e-3)  # 4 x Petzval
+
+
+def test_the_project_file_keeps_it_and_refuses_a_bad_full_field():
+    model = lens_bench({"W040": 0.25, "W311": -1.5})
+    data = project_to_dict(model.state)
+    element = data["elements"][0]
+    assert element["type"] == "aberrated_paraxial"
+    assert set(element["aberrations"]) == {
+        "full_field_deg", "w040_um", "w131_um", "w222_um", "w220_um", "w311_um"
+    }  # fmt: skip
+    loaded = project_from_dict(data).elements[0]
+    assert loaded == model.state.elements[0]
+    assert loaded.aberrations.w311_um == pytest.approx(-1.5 * WAVELENGTH_NM * 1e-3)
+
+    plain = project_to_dict(lens_bench(None).state)["elements"][0]
+    assert plain["type"] == "paraxial" and "aberrations" not in plain
+
+    element["aberrations"]["full_field_deg"] = 0.0
+    with pytest.raises(ValueError, match="full field"):
+        project_from_dict(data)
+
+
+def test_a_plain_paraxial_lens_can_be_given_aberrations_and_lose_them():
+    model = lens_bench(None)
+    model.set_lens_aberrations(0, LensAberrations(w131_um=0.3))
+    assert model.state.elements[0].part_number == "Aberrated f=+100 mm"
+    model.set_paraxial_lens(0, 80.0, 20.0)
+    assert model.state.elements[0].part_number == "Aberrated f=+80 mm"
+    model.set_lens_aberrations(0, None)
+    assert model.state.elements[0].part_number == "Paraxial f=+80 mm"
+    with pytest.raises(ValueError, match="full field"):
+        model.set_lens_aberrations(0, LensAberrations(full_field_deg=90.0))

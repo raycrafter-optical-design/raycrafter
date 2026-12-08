@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict
 
+from raycrafter.control.aberrated_lens_tools import AberratedLensTools, aberration_properties
 from raycrafter.control.analysis_tools import AnalysisTools, json_number
 from raycrafter.control.collimation_tools import CollimationTools
 from raycrafter.control.detector_tools import DetectorTools, detector_properties
@@ -108,6 +109,8 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "add_lens",
     "insert_lens",
     "add_paraxial_lens",
+    "add_aberrated_lens",
+    "set_lens_aberrations",
     "add_window",
     "set_window",
     "add_aperture",
@@ -307,6 +310,7 @@ _FIELD_PROPERTY_NAMES = {
 
 
 class DesignTools(
+    AberratedLensTools,
     AnalysisTools,
     CollimationTools,
     DetectorTools,
@@ -386,6 +390,11 @@ class DesignTools(
         medium the image is in, also given as ``image_medium``; ``source.medium`` fills the gap
         from the source plane (``set_source_medium``).
 
+        A paraxial lens with aberrations (``add_aberrated_lens``, #323) gives them as
+        ``aberrations`` (``full_field_deg``, ``terms_um``, ``terms_waves`` at ``wavelength_nm``,
+        the selected field's, ``petzval_waves`` and the lens's own ``seidel_sums_mm``); null for
+        every other element, a plain paraxial lens included.
+
         A black box (``is_black_box``) whose vendor file has a stop on its input plane gives
         its diameter as ``input_stop_diameter_mm`` (null for any other element): rays beyond
         it are stopped, though ``semi_aperture_mm`` is the box's drawn size.
@@ -398,6 +407,7 @@ class DesignTools(
         """
         state = self.model.state
         gaps = self.model.air_gaps()
+        wavelength_nm = state.selected_field.wavelength_nm  # a lens's aberrations in waves
         elements = [
             {
                 "index": index,
@@ -405,6 +415,7 @@ class DesignTools(
                 "name": element.name,
                 "label": element.label,
                 **_element_properties(element),
+                "aberrations": aberration_properties(element, wavelength_nm),
                 "surface_range": list(state.surface_range(index))
                 if element.surface_count
                 else None,
