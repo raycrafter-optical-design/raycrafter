@@ -96,7 +96,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (`OS.tissue_phantom`, `OS.emitter`; `c.tissue_scattering` dataclasses; None = none / the default). `PRESETS`,
   `set_tissue_phantom` (preset or the design's own, values replace; with a coverslip on the SP,
   `scattered_collection.has_coverslip`, fills the SP gap with `phantom_medium`, a model glass at the phantom's n and
-  wavelength; without one the SP gap is what is above the tissue and is kept), `phantom_warnings`, `clear_tissue_phantom`,
+  wavelength, the medium before kept in `OS.source_medium_before_phantom`; without one the SP gap is what is above the
+  tissue and is kept), `phantom_warnings`, `clear_tissue_phantom` (puts that medium back if the SP gap still holds the tissue),
   `set_emitter` (from `emitter_in_use`; None = `default_emitter`, a disc of the object-field radius, 1 um, depth 0),
   `design_phantom` (for the analyses; refuses no phantom). File form `phantom_to_file` / `emitter_to_file` (inf = null).
   Changes no optics (`OS.modified_since_import` ignores both); ZMX leaves them out (`c.zmx_left_out`).

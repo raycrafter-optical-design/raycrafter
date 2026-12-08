@@ -854,6 +854,10 @@ class OpticalState:
     emitter : Emitter or None
         Where in the phantom the light starts; None (the default) for a disc as wide as the
         object field (``phantom_settings.default_emitter``). It changes no optics.
+    source_medium_before_phantom : str or None
+        The source gap's medium before ``phantom_settings.set_tissue_phantom`` filled it with
+        the tissue (under a coverslip), so that clearing the phantom puts it back; None if the
+        phantom did not change it.
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -888,6 +892,7 @@ class OpticalState:
     tolerances: ToleranceSet = field(default_factory=ToleranceSet)
     tissue_phantom: TissuePhantom | None = None
     emitter: Emitter | None = None
+    source_medium_before_phantom: str | None = None
 
     @property
     def selected_field(self) -> AnyField:
@@ -1009,6 +1014,7 @@ class OpticalState:
                 tolerances=ToleranceSet(),
                 tissue_phantom=None,
                 emitter=None,
+                source_medium_before_phantom=None,
                 # The size of a mirror that is switched off changes nothing.
                 scan_mirror=state.scan_mirror if state.scan_mirror.enabled else ScanMirror(),
                 # Nor does the fill factor of beams that are uniform.

@@ -27,7 +27,7 @@ from typing import Any
 
 from raycrafter.core import collection, media
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
-from raycrafter.core.materials import AIR
+from raycrafter.core.materials import AIR, material_label
 from raycrafter.core.prescription import D_LINE, model_glass_name
 from raycrafter.core.scattered_collection import has_coverslip, phantom_unavailable_reason
 from raycrafter.core.state import OpticalState
@@ -159,15 +159,31 @@ def set_tissue_phantom(
     phantom = replace(start, **changes)  # TissuePhantom checks its values
     _check_emitter_fits(phantom, state.emitter)
     if has_coverslip(state):
+        before = state.source_medium
         media.set_gap_medium(state, SOURCE_GAP_INDEX, phantom_medium(phantom))
+        if state.source_medium_before_phantom is None and before != state.source_medium:
+            state.source_medium_before_phantom = before  # for clear_tissue_phantom
     state.tissue_phantom = phantom
     return phantom_warnings(state)
 
 
-def clear_tissue_phantom(state: OpticalState) -> None:
-    """Take the phantom and the emitter off the design. The source gap's medium is kept."""
+def clear_tissue_phantom(state: OpticalState) -> str:
+    """Take the phantom and the emitter off the design, and put back the source gap's medium
+    if ``set_tissue_phantom`` filled it with the tissue and it still holds it. Returns what
+    became of that medium, in words ("" if the phantom never changed it)."""
+    phantom, before = state.tissue_phantom, state.source_medium_before_phantom
     state.tissue_phantom = None
     state.emitter = None
+    state.source_medium_before_phantom = None
+    if before is None:
+        return ""
+    if phantom is None or state.source_medium != phantom_medium(phantom):
+        return "The source gap's medium was changed after the phantom was set, so it is kept"
+    try:
+        media.set_gap_medium(state, SOURCE_GAP_INDEX, before)
+    except ValueError as error:
+        return f"The source gap keeps the tissue's medium: {before} cannot fill it again ({error})"
+    return f"The source gap holds {material_label(before)} again, as before the phantom"
 
 
 def phantom_warnings(state: OpticalState) -> list[str]:

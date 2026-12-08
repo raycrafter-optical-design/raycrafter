@@ -2,6 +2,7 @@
 
 import json
 
+import numpy as np
 import pytest
 
 from raycrafter.control.tools import DesignTools
@@ -407,5 +408,50 @@ def test_exported_rays_read_back(tmp_path, format, where, name):
     if format != "zemax_dat":
         assert read.metadata["seed"] == 3 and read.metadata["where"] == where
         assert read.metadata["emitter"]["depth_um"] == 10.0
-    if where == "oba":  # behind the objective's back aperture, on the bench
-        assert read.z_mm.min() > 99.0
+    if where == "oba":  # on the back aperture's plane, z measured from it
+        assert np.abs(read.z_mm).max() < 1e-5
+
+
+@pytest.mark.parametrize(
+    ("name", "format", "message"),
+    [
+        ("rays.dat", "npz", "must end in .npz"),
+        ("rays", "npz", "must end in .npz"),
+        ("rays.npz", "zemax_dat", "must end in .sdf or .dat"),
+        ("missing/rays.csv", "csv", "There is no folder"),
+        ("rays.npz", "hdf5", "unknown format"),
+    ],
+)
+def test_a_bad_export_path_is_refused_before_the_monte_carlo(tmp_path, name, format, message):
+    from raycrafter.core import scattered_collection
+
+    tools = phantom_tools()
+    scattered_collection._kept.clear()
+    with pytest.raises(ValueError, match=message):
+        tools.export_scattered_rays(str(tmp_path / name), format=format, photons=4000)
+    assert not scattered_collection._kept._entries  # nothing was run
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_an_export_path_may_start_at_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    result = phantom_tools().export_scattered_rays("~/rays.npz", photons=1000)
+    assert result["path"] == str(tmp_path / "rays.npz") and (tmp_path / "rays.npz").exists()
+
+
+def test_rays_at_the_oba_are_stepped_back_even_in_float32(tmp_path):
+    """Review of #326: in bench z (~100 mm here) float32 lost the 1e-6 mm step back. The OBA
+    rays are written from the OBA plane, so every one of them is moved back along itself."""
+    from raycrafter.core.ray_export import read_escaped_photons
+
+    tools = phantom_tools()
+    plain = tools.export_scattered_rays(str(tmp_path / "r.npz"), where="oba", photons=4000)
+    tools.export_scattered_rays(
+        str(tmp_path / "r.sdf"), format="zemax_dat", where="oba", photons=4000
+    )
+    exact, dat = read_escaped_photons(plain["path"]), read_escaped_photons(tmp_path / "r.sdf")
+    assert plain["metadata"]["oba_z_mm"] == 100.0  # the relay's back aperture
+    assert abs(exact.z_mm).max() < 1e-9  # on the aperture's plane
+    step = exact.z_mm - dat.z_mm
+    assert np.all(step > 0) and np.allclose(step, 1e-6 * exact.N, rtol=0.05)
+    assert "at OBA" in dat.metadata["description"]

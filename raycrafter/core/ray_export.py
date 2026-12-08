@@ -84,6 +84,7 @@ import numpy as np
 from raycrafter.core.scattered_collection import (
     PHOTONS,
     SEED,
+    oba_z_mm,
     objective_trace,
     phantom_objective_rays,
     phantom_unavailable_reason,
@@ -94,6 +95,8 @@ from raycrafter.core.tissue_scattering import Emitter, EscapedPhotons, TissuePha
 
 RayFormat = Literal["npz", "csv", "zemax_dat"]
 RayPlace = Literal["tissue_top", "oba"]
+# The suffixes each format may be written to (numpy would add .npz to any other name).
+FORMAT_SUFFIXES = {"npz": (".npz",), "csv": (".csv",), "zemax_dat": (".sdf", ".dat")}
 TISSUE_DIRECTIONS = "tissue (n = phantom refractive index); N > 0 points up"
 
 DAT_IDENTIFIER = 1010
@@ -204,17 +207,21 @@ def export_scattered_rays(
 
     ``where`` is ``"tissue_top"`` (the escaped photons, ``write_escaped_photons``) or
     ``"oba"``: the same run's rays still going after the objective's last surface
-    (``scattered_collection.phantom_objective_rays``), in bench coordinates (z along the axis
-    from its start) and in the medium behind the objective; their ``scatter_count`` is not
-    kept there and is written as -1 (npz, csv). ``photons`` is rounded up to a power of two
-    (``photons_per_replicate``). The emitter is at its own depth.
+    (``scattered_collection.phantom_objective_rays``), in the medium behind the objective; x
+    and y from the axis, z **from the OBA plane** (the objective's back, ``oba_z_mm``, which
+    the metadata gives): in bench coordinates float32 (``zemax_dat``) could not hold the
+    1e-6 mm step back. Their ``scatter_count`` is not kept there and is written as -1 (npz,
+    csv). ``photons`` is rounded up to a power of two (``photons_per_replicate``). The
+    emitter is at its own depth. The path and format are checked before the Monte Carlo runs.
 
     Raises
     ------
     ValueError
         If the phantom's light cannot be followed through the design
-        (``phantom_unavailable_reason``), or ``format`` or ``where`` is unknown.
+        (``phantom_unavailable_reason``), ``format`` or ``where`` is unknown, the path's suffix
+        is not the format's (``FORMAT_SUFFIXES``), or the file cannot be written.
     """
+    path = checked_path(path, format)
     if where not in ("tissue_top", "oba"):
         raise ValueError(f"unknown place {where!r}; use 'tissue_top' or 'oba'")
     reason = phantom_unavailable_reason(state, phantom)
@@ -243,10 +250,11 @@ def export_scattered_rays(
     else:
         run = phantom_objective_rays(state, phantom, emitter, per_replicate, 1, seed)[0]
         rays = run.leaving.rays
+        back_z_mm = oba_z_mm(state)
         arrays = {
             "x_mm": rays["x"],
             "y_mm": rays["y"],
-            "z_mm": rays["z"],
+            "z_mm": np.asarray(rays["z"], dtype=float) - back_z_mm,
             "L": rays["L"],
             "M": rays["M"],
             "N": rays["N"],
@@ -257,13 +265,33 @@ def export_scattered_rays(
             {
                 "fates": {key: int(value) for key, value in run.fates.items()},
                 "direction_medium": "the medium behind the objective; N > 0 along the axis",
-                "position": "after the objective's last surface, in bench coordinates",
+                "position": "after the objective's last surface; z from the OBA plane",
+                "oba_z_mm": back_z_mm,
             }
         )
-    path = _write_rays(
-        arrays, emitted, path, format, meta, phantom.wavelength_nm, DEFAULT_STEP_BACK_MM
-    )
+    try:
+        path = _write_rays(
+            arrays, emitted, path, format, meta, phantom.wavelength_nm, DEFAULT_STEP_BACK_MM
+        )
+    except OSError as error:
+        raise ValueError(f"Could not write {path}: {error}") from error
     return path, meta
+
+
+def checked_path(path: str | Path, format: str) -> Path:  # noqa: A002 (the tool's argument name)
+    """The path to write rays of this format to (``~`` expanded), refused before any work if
+    its suffix is not the format's or its folder does not exist."""
+    if format not in FORMAT_SUFFIXES:
+        raise ValueError(f"unknown format {format!r}; use 'npz', 'csv' or 'zemax_dat'")
+    target = Path(path).expanduser()
+    suffixes = FORMAT_SUFFIXES[format]
+    if target.suffix.lower() not in suffixes:
+        raise ValueError(
+            f"A {format} file must end in {' or '.join(suffixes)}, not {target.name!r}"
+        )
+    if not target.parent.is_dir():
+        raise ValueError(f"There is no folder {target.parent}")
+    return target
 
 
 def _finite_or_none(value: float) -> float | None:
@@ -359,7 +387,11 @@ def dat_description(meta: dict) -> bytes:
     """A short description for the header: at most 99 ASCII bytes (the rest is NUL)."""
     power, emitted = meta["zemax_source_power_w"], meta["emitted"]
     seed = meta.get("seed", "?")
-    text = f"RayCrafter Stage A; escaped {power:.4f} of {emitted} emitted; set Power {power:.4f} W; seed {seed}"
+    if meta.get("where") == "oba":
+        place = f"at OBA (z from {meta['oba_z_mm']:.6g} mm); passed {power:.4f}"
+    else:
+        place = f"Stage A; escaped {power:.4f}"
+    text = f"RayCrafter {place} of {emitted} emitted; set Power {power:.4f} W; seed {seed}"
     return text.encode("ascii", "replace")[: DAT_DESCRIPTION_BYTES - 1]
 
 

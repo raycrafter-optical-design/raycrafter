@@ -107,10 +107,12 @@ class PhantomTools:
         return {**self.get_design(), "warnings": warnings}
 
     def clear_tissue_phantom(self) -> dict:
-        """Take the tissue phantom and its emitter off the design (the source gap's medium
-        stays)."""
-        self.model.clear_tissue_phantom()
-        return self.get_design()
+        """Take the tissue phantom and its emitter off the design. If setting it filled the
+        source gap with the tissue (a coverslip on the source plane), the medium that was
+        there before comes back, unless the gap has been filled with another since; ``note``
+        says what happened to it."""
+        note = self.model.clear_tissue_phantom()
+        return {**self.get_design(), "note": note}
 
     def set_emitter(
         self,
@@ -220,7 +222,9 @@ class PhantomTools:
         id); it must not be in front of the objective's back aperture (OBA). The rays are
         carried straight from the OBA to it: nothing between is traced (a note names it).
         ``depth_um`` is the emitter's depth (its own if left out); ``photons`` and
-        ``replicates`` as for get_scattered_collection, whose runs are reused.
+        ``replicates`` as for get_scattered_collection. Its runs are reused only within one
+        process (a script's or the headless server's); over the window link each call may run
+        the Monte Carlo again.
 
         ``apertures`` gives, for each diameter in ``apertures_mm``, ``fraction_of_oba`` (share
         of the light leaving the objective inside the circle, with ``standard_error``) and the
@@ -278,11 +282,13 @@ class PhantomTools:
 
         ``where`` is "tissue_top" (the light leaving the tissue's top: x, y in mm from the
         axis, z = 0, directions L, M, N in the tissue with N > 0 up, nothing refracted) or
-        "oba" (the same run's light leaving the objective's last surface, in bench
-        coordinates). ``format`` is "npz" (arrays and a metadata_json string), "csv" (a
-        "# {json}" line, then x_mm, y_mm, z_mm, L, M, N, scatter_count) or "zemax_dat"
-        (OpticStudio's binary NSC Source File; use the suffix .sdf or .dat; rays stepped back
-        1e-6 mm along their directions). For OpticStudio set the source's Power to
+        "oba" (the same run's light leaving the objective's last surface; x, y from the axis,
+        z from the objective's back, whose bench z is ``metadata["oba_z_mm"]``). ``format`` is
+        "npz" (arrays and a metadata_json string; path ending .npz), "csv" (a "# {json}" line,
+        then x_mm, y_mm, z_mm, L, M, N, scatter_count; .csv) or "zemax_dat" (OpticStudio's
+        binary NSC Source File; .sdf or .dat; rays stepped back 1e-6 mm along their
+        directions); another suffix, or a folder that does not exist, is refused before any
+        work. For OpticStudio set the source's Power to
         ``zemax_source_power_w`` (the share of the light emitted in the file), its wavelength
         to the phantom's, and run with ray splitting and polarization off: the reflections
         above the tissue are already applied. ``photons`` is rounded up to a power of two.

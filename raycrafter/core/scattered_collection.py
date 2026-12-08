@@ -344,6 +344,13 @@ def _is_coverslip(state: OpticalState, windows: list[int]) -> bool:
     return bool(windows) and state.elements[windows[0]].z - state.source_z <= COVERSLIP_GAP_MM
 
 
+def oba_z_mm(state: OpticalState) -> float:
+    """Where the OBA is on the bench: the back of the objective's last element (with no back
+    aperture marked, of the first element that is not a window, as everywhere here)."""
+    marked = _with_objective(state)
+    return marked.elements[objective_element_index(marked)].back_z
+
+
 def has_coverslip(state: OpticalState) -> bool:
     """True if a window lies on the source plane (within COVERSLIP_GAP_MM): the coverslip on
     the tissue, which then fills the source gap (``tissue_top``)."""

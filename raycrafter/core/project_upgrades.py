@@ -328,6 +328,7 @@ def _upgrade_from_version_30(data: dict) -> dict:
     for design in designs_in(data):
         design.setdefault("tissue_phantom", None)
         design.setdefault("emitter", None)
+        design.setdefault("source_medium_before_phantom", None)
     return data
 
 

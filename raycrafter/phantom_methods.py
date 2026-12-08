@@ -17,7 +17,7 @@ The rules are those of ``raycrafter.core.phantom_settings``.
 97.9
 >>> bench.set_emitter(shape="box", size_x_um=100.0, size_y_um=100.0, depth_um=200.0).depth_um
 200.0
->>> bench.clear_tissue_phantom()
+>>> _ = bench.clear_tissue_phantom()
 >>> bench.tissue_phantom is None
 True
 """
@@ -99,9 +99,11 @@ class PhantomMethods:
         assert phantom is not None
         return phantom
 
-    def clear_tissue_phantom(self) -> None:
-        """Take the tissue phantom and its emitter off the design."""
-        self._call("clear_tissue_phantom")
+    def clear_tissue_phantom(self) -> str:
+        """Take the tissue phantom and its emitter off the design, putting back the source gap's
+        medium if setting the phantom filled it with the tissue; return what became of that
+        medium ("" if the phantom never changed it)."""
+        return self._call("clear_tissue_phantom")["note"]
 
     def set_emitter(
         self,

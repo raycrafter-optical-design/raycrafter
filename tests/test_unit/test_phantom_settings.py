@@ -7,7 +7,8 @@ import math
 
 import pytest
 
-from raycrafter.core import phantom_settings
+from raycrafter.core import media, phantom_settings
+from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import AIR
 from raycrafter.core.media import medium_index
 from raycrafter.core.model import OpticalModel
@@ -214,3 +215,60 @@ def test_a_bad_phantom_or_emitter_is_refused_with_a_reason(tmp_path, key, value,
 def test_a_zmx_file_leaves_the_phantom_out():
     assert not any("phantom" in each for each in left_out_of_zmx(relay()))
     assert any("tissue phantom" in each for each in left_out_of_zmx(phantom_state()))
+
+
+# ----------------------------------------------------------------------------- clearing
+
+
+def test_clearing_puts_back_the_medium_under_the_coverslip():
+    state = coverslip_relay()
+    state.source_medium = "WATER"
+    set_tissue_phantom(state, "ZINTER_2011_LS100")
+    set_tissue_phantom(state, refractive_index=1.36)  # a second change keeps the first medium
+    assert state.source_medium_before_phantom == "WATER"
+    note = phantom_settings.clear_tissue_phantom(state)
+    assert state.source_medium == "WATER" and "again" in note
+    assert state.source_medium_before_phantom is None
+
+
+def test_clearing_keeps_a_medium_chosen_since_and_changes_nothing_without_a_coverslip():
+    state = coverslip_relay()
+    set_tissue_phantom(state, "ZINTER_2011_LS100")
+    media.set_gap_medium(state, SOURCE_GAP_INDEX, "WATER")  # the user's choice since
+    assert "kept" in phantom_settings.clear_tissue_phantom(state)
+    assert state.source_medium == "WATER"
+    plain = relay(source_medium="WATER")
+    set_tissue_phantom(plain, "ZINTER_2011_LS100")
+    assert phantom_settings.clear_tissue_phantom(plain) == ""
+    assert plain.source_medium == "WATER"
+
+
+def test_the_medium_to_put_back_survives_a_save(tmp_path):
+    state = coverslip_relay()
+    set_tissue_phantom(state, "ZINTER_2011_LS100")
+    path = tmp_path / "coverslip.raycrafter"
+    save_project(state, path)
+    loaded = load_project(path)
+    assert loaded.source_medium_before_phantom == AIR
+    phantom_settings.clear_tissue_phantom(loaded)
+    assert loaded.source_medium == AIR
+
+
+def test_undo_takes_a_phantom_and_its_medium_away_and_redo_brings_them_back():
+    model = OpticalModel(empty=True)
+    model.state = coverslip_relay()
+    model.clear_undo_history()
+    model.set_tissue_phantom("ZINTER_2011_LS100")
+    model.set_emitter(depth_um=200.0)
+    model.record_undo_step()
+    tissue = model.state.source_medium
+    assert model.undo()
+    assert model.state.tissue_phantom is None and model.state.emitter is None
+    assert model.state.source_medium == AIR
+    assert model.redo()
+    assert model.state.tissue_phantom == ZINTER_2011_LS100
+    assert model.state.emitter.depth_um == 200.0 and model.state.source_medium == tissue
+    model.clear_tissue_phantom()
+    model.record_undo_step()
+    assert model.state.source_medium == AIR
+    assert model.undo() and model.state.source_medium == tissue

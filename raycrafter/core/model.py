@@ -689,9 +689,10 @@ class OpticalModel:
         (``phantom_settings.set_tissue_phantom``)."""
         return phantom_settings.set_tissue_phantom(self.state, preset, **values)
 
-    def clear_tissue_phantom(self) -> None:
-        """Take the phantom and emitter away (``phantom_settings.clear_tissue_phantom``)."""
-        phantom_settings.clear_tissue_phantom(self.state)
+    def clear_tissue_phantom(self) -> str:
+        """Take the phantom and emitter away, and say what became of the source gap's medium
+        (``phantom_settings.clear_tissue_phantom``)."""
+        return phantom_settings.clear_tissue_phantom(self.state)
 
     def set_emitter(self, shape: str | None = None, **values: Any) -> Emitter:
         """Set the emitter in the phantom (``phantom_settings.set_emitter``)."""

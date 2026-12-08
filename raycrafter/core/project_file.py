@@ -102,7 +102,8 @@ FORMAT_NAME = "raycrafter-project"
 # 29: "colour_rule_automatic": whether the colour rule follows the fields (#284).
 # 30: a black box has "flipped": turned round, its output side facing the light (#299).
 # 31: a tissue phantom and its emitter, "tissue_phantom" and "emitter", null for none and for
-# the default (2p_tissue_phantom #13).
+# the default, and "source_medium_before_phantom", null unless the phantom filled the source
+# gap (2p_tissue_phantom #13).
 FORMAT_VERSION = 31
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
@@ -136,6 +137,7 @@ DESIGN_KEYS = [
     "tolerances",
     "tissue_phantom",
     "emitter",
+    "source_medium_before_phantom",
 ]
 TOP_LEVEL_KEYS = [
     "format",
@@ -356,6 +358,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         ),
         "tissue_phantom": phantom_to_file(state.tissue_phantom),
         "emitter": emitter_to_file(state.emitter),
+        "source_medium_before_phantom": state.source_medium_before_phantom,
     }
 
 
@@ -697,6 +700,11 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
             setattr(state, key, read(data[key]))
         except ValueError as error:
             raise ProjectFileError(f"{prefix}{key}: {error}.") from error
+    before = data["source_medium_before_phantom"]
+    if before is not None:
+        state.source_medium_before_phantom = _medium(
+            before, f"{prefix}source_medium_before_phantom"
+        )
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
     problem = source_plane_problem(state)
