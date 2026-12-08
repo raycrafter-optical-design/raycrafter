@@ -42,7 +42,7 @@ def test_the_field_tool_has_a_tissue_phantom_tab_off_by_default(application):
     window, editor = phantom_window(application)
     assert window.bottom_right.currentWidget() is window.field_panel
     assert [window.field_panel.tabText(i) for i in range(2)] == ["Fields", TAB_NAME]
-    assert "(beta)" in TAB_NAME and "Zemax" in window.field_panel.tabToolTip(1)
+    assert "(beta)" in TAB_NAME and window.field_panel.tabToolTip(1) == ""
     assert not editor.use_box.isChecked() and window.model.state.tissue_phantom is None
     assert not editor.phantom_boxes["scattering_length_um"].isEnabled()
     assert not editor.shape_box.isEnabled()

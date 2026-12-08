@@ -53,16 +53,10 @@ SHAPES = [("Disc", "disc"), ("Box", "box")]
 PENCIL = ("Pencil (test)", "pencil")  # offered only while a script has set one
 NONE_TEXT = "none"  # a length of 0 in its box: infinite
 MAX_SHOWN_DECIMALS = 6  # a box shows up to this many to show a script's value as it is
-PRESET_TIP = (
-    "A phantom with published values (Zinter & Levene 2011: brain-like tissue at 520 nm),\n"
-    "or a clear one for checks. Changing a value below makes it a custom phantom."
-)
-# The tab's name and tooltip in the Field tool's panel (Rob, PR #328 review).
+PRESET_TIP = "Published phantom values"
+# The tab's name in the Field tool's panel (beta: Rob, 2026-12-08; where the beta text goes
+# is still to be decided).
 TAB_NAME = "Tissue phantom (beta)"
-TAB_TIP = (
-    "Validated against Zemax OpticStudio; reproduces Zinter & Levene 2011 only partly. "
-    "See the docs."
-)
 
 # The phantom's values: (attribute, label, (least, most), decimals, unit, tooltip). A length's
 # least value, 0, means none (infinite).
@@ -73,8 +67,7 @@ PHANTOM_VALUES = [
         (0.0, 100000.0),
         2,
         " µm",
-        "Scattering length l_s: the mean free path to a scattering event.\n"
-        "0 or none: no scattering",
+        "Scattering length l_s",
     ),
     (
         "anisotropy_g",
@@ -82,17 +75,16 @@ PHANTOM_VALUES = [
         (-0.9999, 0.9999),
         4,
         "",
-        "Henyey-Greenstein anisotropy g: 0 scatters equally every way, near 1 mostly forwards",
+        "Henyey-Greenstein g",
     ),
-    ("refractive_index", "Index", (1.0, 3.0), 4, "", "The tissue's refractive index n"),
+    ("refractive_index", "Index", (1.0, 3.0), 4, "", "Refractive index n"),
     (
         "absorption_length_um",
         "Absorption",
         (0.0, 1.0e7),
         1,
         " µm",
-        "Absorption length l_a: the mean free path to an absorption event.\n"
-        "0 or none: no absorption",
+        "Absorption length l_a",
     ),
     (
         "wavelength_nm",
@@ -100,7 +92,7 @@ PHANTOM_VALUES = [
         (100.0, 20000.0),
         0,
         " nm",
-        "The wavelength the phantom's light is traced at: best the fields' wavelength",
+        "Trace wavelength",
     ),
 ]
 INFINITE_WHEN_ZERO = ("scattering_length_um", "absorption_length_um")
@@ -208,11 +200,6 @@ class PhantomEditor(QWidget):
         self.model = model
 
         self.use_box = QCheckBox("Tissue phantom")
-        self.use_box.setToolTip(
-            "Use a scattering tissue phantom as the source: light from an emitter in it, for\n"
-            "the tissue-phantom analyses (scripts and agents: get_scattered_collection).\n"
-            "The other analyses still use the fields."
-        )
         self.use_box.toggled.connect(self.set_in_use)
 
         self.form = QFormLayout()
@@ -241,10 +228,7 @@ class PhantomEditor(QWidget):
         self.shape_box = drop_down(BOX_WIDTH_PX)
         for text, shape in SHAPES:
             self.shape_box.addItem(text, shape)
-        self.shape_box.setToolTip(
-            "Where the light starts: a fluorescent layer centred on the axis, emitting equally\n"
-            "every way. Until it is set it is a disc as wide as the object field, at the top."
-        )
+        self.shape_box.setToolTip("Emitter shape")
         self.shape_box.currentIndexChanged.connect(self.on_shape_chosen)
         self.form.addRow("Emitter", self.shape_box)
         self.size_label = QLabel("Radius")
