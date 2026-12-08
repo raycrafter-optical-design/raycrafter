@@ -69,6 +69,10 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         )
     if has_coated_window(state):
         left_out.append("the coatings of windows")
+    if state.tissue_phantom is not None:
+        left_out.append(
+            "the tissue phantom and its emitter (a sequential file has no scattering volume)"
+        )
     if named_designs:
         count = len(named_designs)
         left_out.append(f"the {count} named design{'s' if count != 1 else ''}")

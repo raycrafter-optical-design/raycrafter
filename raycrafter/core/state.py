@@ -19,6 +19,7 @@ from enum import StrEnum
 
 import raycrafter
 from raycrafter.core.prescription import LensSurface, flipped_prescription, lens_thickness
+from raycrafter.core.tissue_scattering import Emitter, TissuePhantom
 from raycrafter.core.tolerance_set import ToleranceSet, tolerance_set_from_dict
 
 AXIS_START_Z = 0.0  # mm, where the beams start
@@ -846,6 +847,13 @@ class OpticalState:
     tolerances : ToleranceSet
         How far a real build may be off, and how its tolerance analysis is run (#252,
         ``raycrafter.core.tolerance_set``). It changes no optics.
+    tissue_phantom : TissuePhantom or None
+        The scattering tissue whose top is the source plane (or a coverslip on it), for the
+        tissue-phantom analyses; None (the default) if there is none
+        (``raycrafter.core.phantom_settings``). It changes no optics.
+    emitter : Emitter or None
+        Where in the phantom the light starts; None (the default) for a disc as wide as the
+        object field (``phantom_settings.default_emitter``). It changes no optics.
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -878,6 +886,8 @@ class OpticalState:
     evaluation_plane_separate: bool = False
     evaluation_z: float | None = None
     tolerances: ToleranceSet = field(default_factory=ToleranceSet)
+    tissue_phantom: TissuePhantom | None = None
+    emitter: Emitter | None = None
 
     @property
     def selected_field(self) -> AnyField:
@@ -975,9 +985,9 @@ class OpticalState:
         """True if the bench differs from the one imported; None if it was not imported.
 
         Which field is selected, how many rays are drawn, whether the colour rule is automatic,
-        the detector, which element is the back aperture, the evaluation plane, the tolerances
-        and the names of elements and assemblies do not count, as none of them changes the
-        optics.
+        the detector, which element is the back aperture, the evaluation plane, the tolerances,
+        the tissue phantom and its emitter, and the names of elements and assemblies do not
+        count, as none of them changes the optics.
         """
         if self.imported_from is None:
             return None
@@ -997,6 +1007,8 @@ class OpticalState:
                 evaluation_plane_separate=False,
                 evaluation_z=None,
                 tolerances=ToleranceSet(),
+                tissue_phantom=None,
+                emitter=None,
                 # The size of a mirror that is switched off changes nothing.
                 scan_mirror=state.scan_mirror if state.scan_mirror.enabled else ScanMirror(),
                 # Nor does the fill factor of beams that are uniform.
@@ -1110,9 +1122,16 @@ def state_from_dict(data: dict) -> OpticalState:
     if detector_data is not None:
         shape = DetectorShape(detector_data["shape"])
         detector = Detector(**{**detector_data, "shape": shape})
+    phantom_data = data.get("tissue_phantom")
+    phantom = None
+    if phantom_data is not None:
+        phantom = TissuePhantom(**{**phantom_data, "box_mm": tuple(phantom_data["box_mm"])})
+    emitter_data = data.get("emitter")
     return OpticalState(
         **{
             **data,
+            "tissue_phantom": phantom,
+            "emitter": None if emitter_data is None else Emitter(**emitter_data),
             "detector": detector,
             "scan_mirror": ScanMirror(**data["scan_mirror"]),
             "beam_profile": BeamProfile(data["beam_profile"]),

@@ -41,6 +41,12 @@ from raycrafter.core.image_surface import checked_image_radius, checked_image_se
 from raycrafter.core.materials import check_medium
 from raycrafter.core.named_designs import NamedDesign, add_design
 from raycrafter.core.optic_builder import is_diverging
+from raycrafter.core.phantom_settings import (
+    emitter_from_file,
+    emitter_to_file,
+    phantom_from_file,
+    phantom_to_file,
+)
 from raycrafter.core.placement import make_lens, source_plane_problem
 from raycrafter.core.prescription import (
     LensSurface,
@@ -95,7 +101,9 @@ FORMAT_NAME = "raycrafter-project"
 # 28: an element may be a black box, by the part number of a packaged surrogate (#266).
 # 29: "colour_rule_automatic": whether the colour rule follows the fields (#284).
 # 30: a black box has "flipped": turned round, its output side facing the light (#299).
-FORMAT_VERSION = 30
+# 31: a tissue phantom and its emitter, "tissue_phantom" and "emitter", null for none and for
+# the default (2p_tissue_phantom #13).
+FORMAT_VERSION = 31
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -126,6 +134,8 @@ DESIGN_KEYS = [
     "evaluation_plane_separate",
     "evaluation_z_mm",
     "tolerances",
+    "tissue_phantom",
+    "emitter",
 ]
 TOP_LEVEL_KEYS = [
     "format",
@@ -344,6 +354,8 @@ def _design_to_dict(state: OpticalState) -> dict:
         "tolerances": tolerances_to_file(
             state.tolerances, [element.element_id for element in state.elements]
         ),
+        "tissue_phantom": phantom_to_file(state.tissue_phantom),
+        "emitter": emitter_to_file(state.emitter),
     }
 
 
@@ -680,6 +692,11 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
         )
     except ValueError as error:
         raise ProjectFileError(f"{error}.") from error
+    for key, read in (("tissue_phantom", phantom_from_file), ("emitter", emitter_from_file)):
+        try:
+            setattr(state, key, read(data[key]))
+        except ValueError as error:
+            raise ProjectFileError(f"{prefix}{key}: {error}.") from error
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
     problem = source_plane_problem(state)

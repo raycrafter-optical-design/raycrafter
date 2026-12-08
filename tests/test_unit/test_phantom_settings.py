@@ -1,0 +1,216 @@
+"""The design's tissue phantom and emitter: rules, state, project files (2p_tissue_phantom #13,
+#14), on the hand-worked relay of ``test_collection``."""
+
+import copy
+import json
+import math
+
+import pytest
+
+from raycrafter.core import phantom_settings
+from raycrafter.core.materials import AIR
+from raycrafter.core.media import medium_index
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.named_designs import NamedDesign
+from raycrafter.core.phantom_settings import (
+    CUSTOM_NAME,
+    default_emitter,
+    emitter_in_use,
+    phantom_medium,
+    set_emitter,
+    set_tissue_phantom,
+)
+from raycrafter.core.project_file import (
+    FORMAT_VERSION,
+    ProjectFileError,
+    load_project,
+    project_to_dict,
+    read_project,
+    save_project,
+)
+from raycrafter.core.state import ImportedSource, state_from_dict, state_to_dict
+from raycrafter.core.tissue_scattering import ZINTER_2011_LS100, Emitter
+from raycrafter.core.windows import make_window
+from raycrafter.core.zmx_left_out import left_out_of_zmx
+from tests.test_unit.test_collection import FIELD_RADIUS_MM, relay
+
+
+def coverslip_relay():
+    """The relay with a coverslip on the source plane (the source gap left as air)."""
+    state = relay()
+    state.elements.insert(0, make_window(diameter_mm=25.0, thickness_mm=0.17, z=0.001))
+    return state
+
+
+def phantom_state():
+    """The relay in water at 520 nm, with a phantom, a box emitter and an infinite length."""
+    state = relay(source_medium="WATER")
+    for light in state.fields:
+        light.wavelength_nm = 520.0
+    set_tissue_phantom(state, "ZINTER_2011_LS100", absorption_length_um=5000.0)
+    set_emitter(state, "box", size_x_um=100.0, size_y_um=50.0, depth_um=300.0)
+    return state
+
+
+# ----------------------------------------------------------------------------- rules
+
+
+def test_a_preset_is_set_and_changed_values_make_it_custom():
+    state = relay(source_medium="WATER")
+    set_tissue_phantom(state, "zinter_2011_ls100")  # any case
+    assert state.tissue_phantom == ZINTER_2011_LS100
+    set_tissue_phantom(state, scattering_length_um=50.0)  # the design's own, changed
+    assert state.tissue_phantom.scattering_length_um == 50.0
+    assert state.tissue_phantom.anisotropy_g == ZINTER_2011_LS100.anisotropy_g
+    assert state.tissue_phantom.name == CUSTOM_NAME
+    set_tissue_phantom(state, name="Brain")
+    assert state.tissue_phantom.name == "Brain"
+
+
+def test_a_custom_phantom_needs_its_three_numbers_and_bad_values_change_nothing():
+    state = relay()
+    with pytest.raises(ValueError, match="preset"):
+        set_tissue_phantom(state, scattering_length_um=50.0)
+    with pytest.raises(ValueError, match="There is no preset"):
+        set_tissue_phantom(state, "Brain")
+    set_tissue_phantom(state, scattering_length_um=80.0, anisotropy_g=0.9, refractive_index=1.36)
+    before = state.tissue_phantom
+    with pytest.raises(ValueError, match="anisotropy_g"):
+        set_tissue_phantom(state, anisotropy_g=1.5)
+    assert state.tissue_phantom == before
+
+
+def test_without_a_coverslip_the_source_gap_is_kept_and_air_above_is_warned():
+    state = relay()
+    warnings = set_tissue_phantom(state, "ZINTER_2011_LS100")
+    assert state.source_medium == AIR
+    assert any("under air" in each for each in warnings)
+    assert any("differs from the fields'" in each for each in warnings)  # 555 against 520 nm
+
+
+def test_with_a_coverslip_the_source_gap_holds_the_tissue_at_its_index():
+    state = coverslip_relay()
+    warnings = set_tissue_phantom(state, "ZINTER_2011_LS100")
+    assert medium_index(state.source_medium, 520.0) == pytest.approx(1.335, abs=1e-6)
+    assert state.source_medium == phantom_medium(ZINTER_2011_LS100)
+    assert not any("under air" in each for each in warnings)
+
+
+def test_a_design_the_light_cannot_be_followed_through_is_warned():
+    state = relay(source_medium=phantom_medium(ZINTER_2011_LS100))  # tissue, nothing above it
+    warnings = set_tissue_phantom(state, "ZINTER_2011_LS100")
+    assert any("cannot be followed" in each for each in warnings)
+
+
+def test_the_default_emitter_is_a_disc_as_wide_as_the_object_field():
+    state = relay()
+    assert state.emitter is None
+    assert default_emitter(state) == Emitter(
+        "disc", radius_um=1000.0 * FIELD_RADIUS_MM, thickness_um=1.0
+    )
+    assert emitter_in_use(OpticalModel().state).radius_um == 1.0  # beams: no object field
+    emitter = set_emitter(state, depth_um=200.0)  # from the default, one value changed
+    assert emitter.shape == "disc" and emitter.radius_um == 1000.0 * FIELD_RADIUS_MM
+    assert state.emitter.depth_um == 200.0
+
+
+def test_an_emitter_outside_the_phantom_is_refused():
+    state = phantom_state()
+    with pytest.raises(ValueError, match="does not fit"):
+        set_emitter(state, depth_um=20_000.0)
+    with pytest.raises(ValueError, match="unknown emitter shape"):
+        set_emitter(state, "cube")
+    assert state.emitter.depth_um == 300.0
+
+
+def test_clearing_takes_both_away():
+    state = phantom_state()
+    phantom_settings.clear_tissue_phantom(state)
+    assert state.tissue_phantom is None and state.emitter is None
+    with pytest.raises(ValueError, match="no tissue phantom"):
+        phantom_settings.design_phantom(state)
+
+
+def test_the_phantom_changes_no_optics_of_an_imported_design():
+    state = relay(source_medium="WATER")
+    state.imported_from = ImportedSource("zmx", "a.zmx", "", "", "test", copy.deepcopy(state))
+    assert state.modified_since_import() is False
+    set_tissue_phantom(state, "ZINTER_2011_LS100")
+    set_emitter(state, depth_um=100.0)
+    assert state.modified_since_import() is False
+
+
+# ----------------------------------------------------------------------------- state and files
+
+
+def test_the_state_crosses_to_another_process_with_the_phantom():
+    state = phantom_state()
+    phantom_settings.set_tissue_phantom(state, "NON_SCATTERING")  # an infinite length
+    again = state_from_dict(json.loads(json.dumps(state_to_dict(state))))
+    assert again == state
+    assert isinstance(again.tissue_phantom.box_mm, tuple)  # hashable, as the cache keys need
+
+
+def test_a_project_keeps_the_phantom_and_the_emitter(tmp_path):
+    state = phantom_state()
+    named = phantom_state()
+    named.tissue_phantom = None
+    named.emitter = None
+    path = tmp_path / "phantom.raycrafter"
+    save_project(state, path, [NamedDesign("without", "", named)])
+    project = read_project(path)
+    assert project.state.tissue_phantom == state.tissue_phantom
+    assert project.state.emitter == state.emitter
+    assert project.named_designs[0].state.tissue_phantom is None
+    data = json.loads(path.read_text())
+    assert data["format_version"] == FORMAT_VERSION == 31
+    assert data["tissue_phantom"]["absorption_length_um"] == 5000.0
+    assert data["tissue_phantom"]["box_mm"] == [10.0, 10.0, 10.0]
+
+
+def test_infinite_lengths_are_null_in_the_file(tmp_path):
+    state = relay()
+    set_tissue_phantom(state, "NON_SCATTERING")
+    data = project_to_dict(state)
+    assert data["tissue_phantom"]["scattering_length_um"] is None
+    assert data["tissue_phantom"]["absorption_length_um"] is None
+    assert data["emitter"] is None
+    path = tmp_path / "plain.raycrafter"
+    save_project(state, path)
+    assert math.isinf(load_project(path).tissue_phantom.scattering_length_um)
+
+
+def test_a_version_30_file_opens_with_no_phantom_in_any_design(tmp_path):
+    state = phantom_state()
+    data = project_to_dict(state, [NamedDesign("other", "", phantom_state())])
+    data["format_version"] = 30
+    for design in [data, data["named_designs"][0]["design"]]:
+        del design["tissue_phantom"], design["emitter"]
+    path = tmp_path / "old.raycrafter"
+    path.write_text(json.dumps(data))
+    project = read_project(path)
+    assert project.state.tissue_phantom is None and project.state.emitter is None
+    assert project.named_designs[0].state.tissue_phantom is None
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "message"),
+    [
+        ("tissue_phantom", {"name": "x"}, "tissue_phantom: it is missing"),
+        ("tissue_phantom", "Zinter", "tissue_phantom: it is not a JSON object"),
+        ("emitter", {**Emitter().__dict__, "shape": "cube"}, "emitter: unknown emitter shape"),
+        ("emitter", {**Emitter().__dict__, "depth_um": True}, "emitter: depth_um should be"),
+    ],
+)
+def test_a_bad_phantom_or_emitter_is_refused_with_a_reason(tmp_path, key, value, message):
+    data = project_to_dict(phantom_state())
+    data[key] = value
+    path = tmp_path / "bad.raycrafter"
+    path.write_text(json.dumps(data))
+    with pytest.raises(ProjectFileError, match=message):
+        load_project(path)
+
+
+def test_a_zmx_file_leaves_the_phantom_out():
+    assert not any("phantom" in each for each in left_out_of_zmx(relay()))
+    assert any("tissue phantom" in each for each in left_out_of_zmx(phantom_state()))

@@ -3,13 +3,13 @@
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.windows` `c.media` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
-`c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances`.
+`c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane` `test_evaluation_plane_coupled` (+ `coupled_baseline`, data `tests/data/evaluation_plane_coupled.npz`); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
-`test_apertures` `test_detector`. Also unit `test_placing_beside_apertures` `test_tolerance_set`.
+`test_apertures` `test_detector`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
 
 ## Map
 - `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
@@ -92,6 +92,14 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `source_tilt_deg`, `source_gap_mm`, #254; optional in the file, older files gain the kind).
   File form by element index: `tolerances_to_file`, `tolerances_from_file` (null = defaults).
   Changes no optics (`OS.modified_since_import` ignores it).
+- `c.phantom_settings` (2p_tissue_phantom #13 #14): the design's tissue phantom and emitter
+  (`OS.tissue_phantom`, `OS.emitter`; `c.tissue_scattering` dataclasses; None = none / the default). `PRESETS`,
+  `set_tissue_phantom` (preset or the design's own, values replace; with a coverslip on the SP,
+  `scattered_collection.has_coverslip`, fills the SP gap with `phantom_medium`, a model glass at the phantom's n and
+  wavelength; without one the SP gap is what is above the tissue and is kept), `phantom_warnings`, `clear_tissue_phantom`,
+  `set_emitter` (from `emitter_in_use`; None = `default_emitter`, a disc of the object-field radius, 1 um, depth 0),
+  `design_phantom` (for the analyses; refuses no phantom). File form `phantom_to_file` / `emitter_to_file` (inf = null).
+  Changes no optics (`OS.modified_since_import` ignores both); ZMX leaves them out (`c.zmx_left_out`).
 - `c.tolerances` (#252): the rules. `lens_tolerances` -> `LensTolerances` (value + basis of
   each: set for this lens, the mounting default, or the vendor's figure from `VENDOR_TOLERANCES`
   (one basis text per figure, so a singlet's names no doublet)
@@ -564,3 +572,10 @@ by one more exception to "the default lock counts as 0 mm on an empty bench". Th
 defined at the first lens", which is right only where the plane has no position, so the rule is now stated for
 that kind and everything else is placed by default. X: the exceptions in "261205 A scanner is not tied to a
 lens it never had a gap to" and "261206 Beams at several angles" (their targets and warnings stand).
+
+### 261208 The tissue phantom and its emitter are two design settings (2p_tissue_phantom #13 #14)
+D: `OS.tissue_phantom` and `OS.emitter` (`c.tissue_scattering` dataclasses; format 31); None emitter = a disc of the
+object-field radius. `set_tissue_phantom` fills the SP gap with the tissue only under a coverslip on the SP; without one
+the SP gap is what is above the tissue (the WP3 core refuses tissue there). No detector acceptance-angle field (H7422 is
+bore geometry). WP2 worker, under Rob's standing instruction for routine choices; #41 (one "sample" object) still open.
+W: the plan's "always set source_medium" would make every design without a coverslip unusable (`phantom_unavailable_reason`).
