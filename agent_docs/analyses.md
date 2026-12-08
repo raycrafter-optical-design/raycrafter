@@ -150,7 +150,8 @@ choose, as Zemax's plot, else -1 to 1) and
   `export_scattered_rays(state, phantom, emitter, path, format, where="tissue_top"|"oba", photons, seed)`: one Stage A run
   (one replicate, photons rounded up to a power of two) written with seed, phantom and emitter in the metadata; `oba` = the
   same run's rays after the objective's last surface (`phantom_objective_rays`), z from the OBA plane (`oba_z_mm` in the
-  metadata; bench z in float32 lost the step back), `scatter_count` -1. `checked_path`: suffix per `FORMAT_SUFFIXES`, folder
+  metadata; bench z in float32 lost the step back), `scatter_count` -1; `tissue_top` metadata adds `coverslip` (None
+  for none) and `layers_above` (`ObjectiveTrace.top`). `checked_path`: suffix per `FORMAT_SUFFIXES`, folder
   exists, both before the Monte Carlo; an `OSError` becomes a `ValueError`.
   `write_escaped_photons(EscapedPhotons, path, format="npz"|"csv"|"zemax_dat", metadata, wavelength_nm, step_back_mm=1e-6)` writes the Stage A rays at the tissue top (x, y, z = 0 in mm, normalised L M N **in the tissue**, N > 0 up, nothing refracted); `read_escaped_photons(path)` -> `RayFile` (`.sdf` and `.dat` both read; identifier 1010 or 8675309). npz = arrays + `metadata_json`; csv = `# {json}` line + columns (`scatter_count` kept); `zemax_dat` = OpticStudio NSC Source File (binary, little-endian, layout confirmed by pyspeos, optical-automation and TM25RaySetTools): 208-byte header (identifier 1010, NbrRays, 100-byte description with the escaped fraction and "set Power", wavelength um, units MM = 4) then float32 x y z l m n flux (flux-only, 1/emitted W; no scatter_count). `.dat` rays are stepped back `step_back_mm` along their directions into the tissue (z < 0), so they cross the top in Zemax. Zemax side (WP6 Z2): OpticStudio ignores the header fluxes and wavelength and normalises per-ray flux, so set the source's Power to `metadata["zemax_source_power_w"]` (= `source_power_w`, the escaped share of 1 W) and Wavenumber to the phantom's; run with ray splitting OFF and Use Polarization OFF (Stage A already applied Fresnel/TIR at the top and the flat layers above). Still to check: Rob loads a file in OpticStudio.
 - `c.tissue_scattering` (tissue-phantom plan WP1, issues #10 #11 of 2p_tissue_phantom; Qt-free, numpy + scipy Sobol,
@@ -185,8 +186,10 @@ choose, as Zemax's plot, else -1 to 1) and
   neighbours merged; under a coverslip a SP gap of another index than the tissue's (`tissue_top`'s `tissue_index`, beyond
   `TISSUE_INDEX_TOLERANCE`) comes first with no thickness, as `_launched` refracts into it; `_stage_a`'s key leaves out
   the last layer's thickness (moving the objective reuses Stage A). Stage A reflects at all their faces (#25 air behind a Cousa coverslip, #32 the glass/water face);
-  Stage B traces them geometrically, so nothing counts twice. SP gap = tissue
-  (not air, within `TISSUE_INDEX_TOLERANCE`) with no coverslip -> refused (`phantom_unavailable_reason`). No back
+  Stage B traces them geometrically, so nothing counts twice. No coverslip: the SP gap's medium is the single layer
+  (Rob 261208). SP gap = tissue (`source_gap_holds_tissue`: still `OS.source_gap_tissue`, the medium
+  `set_tissue_phantom` put there; with none recorded, exactly `phantom_medium(phantom)`; never by index or kind) with no coverslip -> refused
+  (`phantom_unavailable_reason`). `coverslip_element`. No back
   aperture marked -> `_with_objective` marks the first non-window element on a copy (never the coverslip), noted.
   Photons refracted (Snell) into the SP gap's medium, stepped back to the SP (as `_rays_through_reference`); lost before
   the objective -> `escape["trapped_tir_above_tissue"]` (NaN direction) or `["lost_at_coverslip_rim"]`. OFA = front
@@ -1281,3 +1284,11 @@ W: the old number was one beamlet's coating loss, and the drawn fields may sampl
 ### 261207 Stage A owns the flat layers above the tissue (2p_tissue_phantom #32)
 D: `c.tissue_scattering.escaping_photons` takes `layers_above` and walks each photon through them (`through_layers`: s/p-mean Fresnel at each face, incoherent, TIR where there is no ray); light sent back re-enters the tissue displaced by its runs in the layers and scatters on. `c.scattered_collection` passes the bench's layers up to the objective's front. Coordinator, 2026-12-07, under Rob's standing instruction for routine choices.
 W: one face missed the coverslip's back face: Z1 fresnel depth 0 failed (escape +7 sigma, radius D 0.035), and passes with the stack. A stack transmission weight alone overshoots (the reflected light mostly re-escapes, farther out). Stage B stays geometric, so nothing counts twice. Limitations: a far window reflects as if infinitely wide; windows are bare glass (their AR coatings are not used; see #316).
+
+### 261208 No coverslip: the tissue's own face onto the immersion or air
+D: Rob 261208: support phantoms without a coverslip. Agent's choices, open to change: traced as the coverslip stack with
+no glass (`layers_above` = ((n of the SP gap, WD),)); refused only when the SP gap still holds the medium the phantom put
+there (`OS.source_gap_tissue`; not its index or kind: an index-matched immersion runs, a leftover tissue medium of another index is refused); export
+metadata names the layers.
+W: tests: same arrivals as a 1 nm coverslip of the medium above, fates sum to 1 with escape = hemisphere Fresnel transmission
+(air, water), TIR at asin(1/n).

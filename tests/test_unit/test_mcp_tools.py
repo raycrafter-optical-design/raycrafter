@@ -355,8 +355,14 @@ def test_setting_a_phantom_and_an_emitter_shows_in_the_design(tools):
     assert any("object" in warning for warning in result["warnings"])  # beams: no emitter
     result = tools.set_emitter(shape="box", size_x_um=100.0, size_y_um=100.0, depth_um=500.0)
     assert result["emitter"]["depth_um"] == 500.0 and not result["emitter"]["is_default"]
+    assert result["tissue_top"] == {
+        "z_mm": tools.model.state.source_z,
+        "coverslip": None,
+        "medium": tools.model.state.medium_at_source(),
+    }
     json.dumps(result, allow_nan=False)
-    assert tools.clear_tissue_phantom()["tissue_phantom"] is None
+    cleared = tools.clear_tissue_phantom()
+    assert cleared["tissue_phantom"] is None and cleared["tissue_top"] is None
 
 
 def test_the_phantom_analyses_refuse_a_design_with_no_phantom(tools):
@@ -408,6 +414,8 @@ def test_exported_rays_read_back(tmp_path, format, where, name):
     if format != "zemax_dat":
         assert read.metadata["seed"] == 3 and read.metadata["where"] == where
         assert read.metadata["emitter"]["depth_um"] == 10.0
+    if where == "tissue_top":  # what the photons left the tissue into: no coverslip here
+        assert read.metadata["coverslip"] is None and len(read.metadata["layers_above"]) >= 1
     if where == "oba":  # on the back aperture's plane, z measured from it
         assert np.abs(read.z_mm).max() < 1e-5
 

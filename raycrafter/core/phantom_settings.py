@@ -8,9 +8,10 @@ leaves them out (``zmx_left_out``).
 
 Where the tissue is: its top is the source plane, or the front of a coverslip window on it
 (``scattered_collection.tissue_top``). With a coverslip the source gap holds the tissue, so
-setting a phantom fills it with the phantom's medium (``phantom_medium``); with none the
-source gap is what is above the tissue (the immersion, or air for a dry objective) and is
-left as it is.
+setting a phantom fills it with the phantom's medium (``phantom_medium``). With none (a phantom
+without a coverslip) the source gap is what is above the tissue, the immersion or air for a
+dry objective, and the light leaves the tissue straight into it; setting a phantom leaves it as
+it is, or puts back the medium it replaced if a coverslip has been taken away since.
 
 The emitter left unset (None) is ``default_emitter``: a disc as wide as the object field,
 1 um thick, at the top of the tissue, so it follows the fields as they change.
@@ -27,10 +28,14 @@ from typing import Any
 
 from raycrafter.core import collection, media
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
-from raycrafter.core.materials import AIR, material_label
-from raycrafter.core.prescription import D_LINE, model_glass_name
-from raycrafter.core.scattered_collection import has_coverslip, phantom_unavailable_reason
-from raycrafter.core.state import OpticalState
+from raycrafter.core.materials import material_label
+from raycrafter.core.scattered_collection import (
+    coverslip_element,
+    has_coverslip,
+    phantom_medium,
+    phantom_unavailable_reason,
+)
+from raycrafter.core.state import OpticalState, PlacedLens
 from raycrafter.core.tissue_scattering import (
     NON_SCATTERING,
     UM_PER_MM,
@@ -49,8 +54,6 @@ PRESETS: dict[str, TissuePhantom] = {
     "NON_SCATTERING": NON_SCATTERING,
 }
 CUSTOM_NAME = "Custom phantom"
-# The phantom's medium is a model glass with water's Abbe number (the plan's choice, §3 decision 2)
-TISSUE_ABBE_NUMBER = 55.8
 DEFAULT_EMITTER_THICKNESS_UM = 1.0
 # The default emitter's radius when the object field has none (one on-axis point, or beams)
 MIN_EMITTER_RADIUS_UM = 1.0
@@ -80,19 +83,6 @@ def preset_phantom(preset: str) -> TissuePhantom:
     raise ValueError(f"There is no preset phantom {preset!r}; there are {', '.join(PRESETS)}")
 
 
-def phantom_medium(phantom: TissuePhantom) -> str:
-    """The phantom's tissue as a medium: a model glass whose index at the phantom's
-    wavelength is the phantom's index, with water's Abbe number (``TISSUE_ABBE_NUMBER``)."""
-    target = phantom.refractive_index
-    index_d = target
-    for _step in range(3):  # n(wavelength) is nearly linear in n_d: this converges at once
-        found = media.medium_index(
-            model_glass_name(index_d, TISSUE_ABBE_NUMBER, D_LINE), phantom.wavelength_nm
-        )
-        index_d += target - found
-    return model_glass_name(round(index_d, 6), TISSUE_ABBE_NUMBER, D_LINE)
-
-
 def set_tissue_phantom(
     state: OpticalState,
     preset: str | None = None,
@@ -111,14 +101,16 @@ def set_tissue_phantom(
     ``scattering_length_um``, ``anisotropy_g`` and ``refractive_index`` must all be given.
     Each other value given replaces the one it started from (None keeps it). A changed preset
     is renamed ``CUSTOM_NAME`` unless ``name`` is given. With a coverslip on the source plane
-    the source gap (the tissue) is filled with ``phantom_medium``.
+    the source gap (the tissue) is filled with ``phantom_medium``. Without one the source gap
+    is what is above the tissue and is kept, except that the tissue's medium put there under a
+    coverslip since taken away is replaced by the medium it replaced (``_restore_source_gap``).
 
     Returns
     -------
     list of str
-        What the user should know: why the phantom cannot be used with this design as it is,
-        that nothing above the tissue is set (no coverslip and no immersion), or that the
-        fields' wavelengths differ from the phantom's.
+        What the user should know: the source gap's medium put back, why the phantom cannot
+        be used with this design as it is, or that the fields' wavelengths differ from the
+        phantom's.
 
     Raises
     ------
@@ -163,26 +155,46 @@ def set_tissue_phantom(
         media.set_gap_medium(state, SOURCE_GAP_INDEX, phantom_medium(phantom))
         if state.source_medium_before_phantom is None and before != state.source_medium:
             state.source_medium_before_phantom = before  # for clear_tissue_phantom
+        state.source_gap_tissue = state.source_medium  # the gap is the tissue while it holds this
+        restored = ""
+    else:
+        # A medium the user chose since is no news here: only a medium put back is said
+        restored = _restore_source_gap(state, say_kept=False)
     state.tissue_phantom = phantom
-    return phantom_warnings(state)
+    return ([restored] if restored else []) + phantom_warnings(state)
 
 
 def clear_tissue_phantom(state: OpticalState) -> str:
     """Take the phantom and the emitter off the design, and put back the source gap's medium
     if ``set_tissue_phantom`` filled it with the tissue and it still holds it. Returns what
     became of that medium, in words ("" if the phantom never changed it)."""
-    phantom, before = state.tissue_phantom, state.source_medium_before_phantom
+    note = _restore_source_gap(state)
     state.tissue_phantom = None
     state.emitter = None
+    state.source_gap_tissue = None  # no phantom, no tissue: whatever is left is a medium
+    return note
+
+
+def _restore_source_gap(state: OpticalState, *, say_kept: bool = True) -> str:
+    """Put back the source gap's medium that ``set_tissue_phantom`` replaced with the tissue
+    (under a coverslip), if the gap still holds the tissue; forget it either way. Returns what
+    became of it, in words ("" if there was none to put back, or, with ``say_kept`` False,
+    if the gap holds a medium chosen since)."""
+    phantom, before = state.tissue_phantom, state.source_medium_before_phantom
     state.source_medium_before_phantom = None
+    if state.source_gap_tissue is not None and state.source_medium != state.source_gap_tissue:
+        state.source_gap_tissue = None  # changed by hand since: no longer the tissue
     if before is None:
         return ""
     if phantom is None or state.source_medium != phantom_medium(phantom):
+        if not say_kept:
+            return ""
         return "The source gap's medium was changed after the phantom was set, so it is kept"
     try:
         media.set_gap_medium(state, SOURCE_GAP_INDEX, before)
     except ValueError as error:
         return f"The source gap keeps the tissue's medium: {before} cannot fill it again ({error})"
+    state.source_gap_tissue = None
     return f"The source gap holds {material_label(before)} again, as before the phantom"
 
 
@@ -195,11 +207,6 @@ def phantom_warnings(state: OpticalState) -> list[str]:
     reason = phantom_unavailable_reason(state, phantom)
     if reason:
         warnings.append(f"The phantom's light cannot be followed through this design yet: {reason}")
-    if not has_coverslip(state) and state.medium_at_source() == AIR:
-        warnings.append(
-            "There is no coverslip window on the source plane and no immersion medium in the "
-            "source gap: the tissue is taken to be under air (a dry objective)"
-        )
     wavelengths = {light.wavelength_nm for light in state.fields}
     if wavelengths != {phantom.wavelength_nm}:
         listed = ", ".join(f"{each:g}" for each in sorted(wavelengths))
@@ -250,7 +257,36 @@ def phantom_details(state: OpticalState) -> list[str]:
         + default,
         "Used only by the tissue-phantom analyses (scripts and agents: get_scattered_collection)",
     ]
-    return lines + phantom_warnings(state)
+    return [*lines[:2], tissue_top_summary(state), *lines[2:], *phantom_warnings(state)]
+
+
+def tissue_top_properties(state: OpticalState) -> dict[str, Any] | None:
+    """Where the design puts the tissue's top (None with no phantom): ``z_mm`` on the bench,
+    ``coverslip`` (its name, None for none) and ``medium``, what the light leaves the tissue
+    into: the coverslip's glass, or with none the source gap's medium."""
+    if state.tissue_phantom is None:
+        return None
+    index = coverslip_element(state)
+    if index is None:
+        return {"z_mm": state.source_z, "coverslip": None, "medium": state.medium_at_source()}
+    coverslip = state.elements[index]
+    material = (
+        coverslip.window.material
+        if isinstance(coverslip, PlacedLens) and coverslip.window is not None
+        else ""
+    )  # a coverslip is always a window
+    return {"z_mm": coverslip.z, "coverslip": coverslip.name, "medium": material}
+
+
+def tissue_top_summary(state: OpticalState) -> str:
+    """``tissue_top_properties`` in words ("" with no phantom)."""
+    top = tissue_top_properties(state)
+    if top is None:
+        return ""
+    if top["coverslip"]:
+        return f"Tissue top: the front of {top['coverslip']}, the coverslip on the source plane"
+    above = material_label(top["medium"])
+    return f"Tissue top: the source plane, no coverslip; the light leaves the tissue into {above}"
 
 
 # ---------------------------------------------------------------- the emitter

@@ -103,7 +103,8 @@ FORMAT_NAME = "raycrafter-project"
 # 30: a black box has "flipped": turned round, its output side facing the light (#299).
 # 31: a tissue phantom and its emitter, "tissue_phantom" and "emitter", null for none and for
 # the default, and "source_medium_before_phantom", null unless the phantom filled the source
-# gap (2p_tissue_phantom #13).
+# gap (2p_tissue_phantom #13); "source_gap_tissue", the medium the phantom put in the source
+# gap as the tissue, null for none (added within 31: a file without it reads as null).
 FORMAT_VERSION = 31
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
@@ -138,7 +139,10 @@ DESIGN_KEYS = [
     "tissue_phantom",
     "emitter",
     "source_medium_before_phantom",
+    "source_gap_tissue",
 ]
+# Keys added to the current format after files of it were written: missing means this value
+LATE_DESIGN_KEYS = {"source_gap_tissue": None}
 TOP_LEVEL_KEYS = [
     "format",
     "format_version",
@@ -359,6 +363,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         "tissue_phantom": phantom_to_file(state.tissue_phantom),
         "emitter": emitter_to_file(state.emitter),
         "source_medium_before_phantom": state.source_medium_before_phantom,
+        "source_gap_tissue": state.source_gap_tissue,
     }
 
 
@@ -566,7 +571,7 @@ def project_contents_from_dict(data: object) -> Project:
     if not isinstance(data, dict) or data.get("format") != FORMAT_NAME:
         raise ProjectFileError("This is not a RayCrafter project file.")
     data = _upgraded(data)
-    _check_keys(data, TOP_LEVEL_KEYS, "the project")
+    _check_keys(_with_late_keys(data), TOP_LEVEL_KEYS, "the project")
     state = _design_from_dict(data, prefix="")
     state.imported_from = _source_from_dict(data["imported_from"])
     return Project(state, _named_designs_from_list(data["named_designs"]))
@@ -584,7 +589,7 @@ def _named_designs_from_list(data: object) -> list[NamedDesign]:
         design_data = entry["design"]
         if not isinstance(design_data, dict):
             raise ProjectFileError(f"{where} design is not a JSON object.")
-        _check_keys(design_data, DESIGN_KEYS, f"{where} design")
+        _check_keys(_with_late_keys(design_data), DESIGN_KEYS, f"{where} design")
         state = _design_from_dict(design_data, prefix=f"named design {name!r}: ")
         try:
             add_design(designs, state, name, _text(entry["note"], f"{where} note"))
@@ -705,6 +710,9 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
         state.source_medium_before_phantom = _medium(
             before, f"{prefix}source_medium_before_phantom"
         )
+    tissue = data["source_gap_tissue"]
+    if tissue is not None:
+        state.source_gap_tissue = _medium(tissue, f"{prefix}source_gap_tissue")
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
     problem = source_plane_problem(state)
@@ -1098,7 +1106,7 @@ def _source_from_dict(data: object) -> ImportedSource | None:
     design_data = data["imported_design"]
     if not isinstance(design_data, dict):
         raise ProjectFileError(f"{where} imported_design is not a JSON object.")
-    _check_keys(design_data, DESIGN_KEYS, f"{where} imported_design")
+    _check_keys(_with_late_keys(design_data), DESIGN_KEYS, f"{where} imported_design")
     source = ImportedSource(
         file_format=_text(data["format"], f"{where} format"),
         file_name=_text(data["file_name"], f"{where} file_name"),
@@ -1123,6 +1131,13 @@ def _source_from_dict(data: object) -> ImportedSource | None:
 
 
 # -------------------------------------------------------------- checking each value
+
+
+def _with_late_keys(design_data: dict) -> dict:
+    """The design's data with each of ``LATE_DESIGN_KEYS`` it lacks set to its value."""
+    for key, value in LATE_DESIGN_KEYS.items():
+        design_data.setdefault(key, value)
+    return design_data
 
 
 def _check_keys(data: dict, expected: list[str], where: str) -> None:

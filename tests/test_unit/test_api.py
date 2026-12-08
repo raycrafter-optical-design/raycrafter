@@ -385,7 +385,7 @@ def test_bench_warns_of_what_the_phantom_cannot_use():
     with pytest.warns(UserWarning) as warned:
         bench.set_tissue_phantom("ZINTER_2011_LS50")
     messages = [str(each.message) for each in warned]
-    assert any("under air" in each for each in messages)  # no coverslip, no immersion
+    assert not any("coverslip" in each for each in messages)  # none is needed: air above
     assert any("555 nm" in each for each in messages)  # the fields' wavelength
 
 

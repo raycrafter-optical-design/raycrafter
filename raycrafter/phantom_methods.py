@@ -74,9 +74,10 @@ class PhantomMethods:
         "NON_SCATTERING"; without one the design's phantom is changed (a design with none
         needs ``scattering_length_um``, ``anisotropy_g`` and ``refractive_index``). Each value
         given replaces the preset's or the phantom's. With a coverslip window on the source
-        plane the source gap (the tissue) is filled with the phantom's medium. What the user
-        should know (no coverslip or immersion above the tissue, other wavelengths in the
-        fields, a design the phantom's light cannot be followed through) is issued as a
+        plane the source gap (the tissue) is filled with the phantom's medium; without one the
+        source gap (immersion, or air) is what the light leaves the tissue into. What the user
+        should know (a source gap's medium put back, other wavelengths in the fields, a
+        design the phantom's light cannot be followed through) is issued as a
         ``UserWarning``.
         """
         values = {

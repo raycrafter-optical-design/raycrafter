@@ -858,6 +858,10 @@ class OpticalState:
         The source gap's medium before ``phantom_settings.set_tissue_phantom`` filled it with
         the tissue (under a coverslip), so that clearing the phantom puts it back; None if the
         phantom did not change it.
+    source_gap_tissue : str or None
+        The medium ``phantom_settings.set_tissue_phantom`` put in the source gap as the tissue
+        (under a coverslip); the gap holds the tissue while its medium is still this one
+        (``scattered_collection.source_gap_holds_tissue``). None if it put none there.
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -893,6 +897,7 @@ class OpticalState:
     tissue_phantom: TissuePhantom | None = None
     emitter: Emitter | None = None
     source_medium_before_phantom: str | None = None
+    source_gap_tissue: str | None = None
 
     @property
     def selected_field(self) -> AnyField:
@@ -1015,6 +1020,7 @@ class OpticalState:
                 tissue_phantom=None,
                 emitter=None,
                 source_medium_before_phantom=None,
+                source_gap_tissue=None,
                 # The size of a mirror that is switched off changes nothing.
                 scan_mirror=state.scan_mirror if state.scan_mirror.enabled else ScanMirror(),
                 # Nor does the fill factor of beams that are uniform.

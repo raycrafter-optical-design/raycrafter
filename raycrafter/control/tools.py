@@ -398,8 +398,11 @@ class DesignTools(
         or in front of the first lens's back).
 
         ``tissue_phantom`` is the scattering tissue under the design (null if none; see
-        ``set_tissue_phantom``; a length of null is infinite) and ``emitter`` where in it the
-        light starts (``set_emitter``).
+        ``set_tissue_phantom``; a length of null is infinite), ``tissue_top`` where its top
+        is (null with no phantom): ``z_mm``, ``coverslip`` (its name, null for none) and
+        ``medium``, what the light leaves the tissue into (the coverslip's glass, or with
+        none the source gap's medium) and ``emitter`` where in it the light starts
+        (``set_emitter``).
         """
         state = self.model.state
         gaps = self.model.air_gaps()

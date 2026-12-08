@@ -284,9 +284,11 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
 - Tissue phantom (`OS.tissue_phantom`; analyses.md `c.scattered_collection`, bench.md
   `c.phantom_settings`): the tissue's exit plane (top) is the SP, or the front of a coverslip =
   the first window with its front within `COVERSLIP_GAP_MM` (0.01) of SP; a farther window is
-  not one. Coverslip: the SP gap is the tissue (`phantom_medium`). None: the SP gap is what is
-  above the tissue (immersion, or air when dry); an SP gap of the tissue's index with no
-  coverslip is refused. The flds stay the object points; the phantom adds no rays to them and
+  not one. Coverslip: the SP gap is the tissue (`phantom_medium`). None (supported, Rob 261208):
+  the SP gap is what is above the tissue (immersion, or air when dry) and the light leaves the
+  tissue straight into it (the same flat stack with no glass layer: Fresnel, TIR into air). An
+  SP gap holding the tissue (`source_gap_holds_tissue`: still the medium `set_tissue_phantom` put
+  there, `OS.source_gap_tissue`; never by index or kind) with no coverslip is refused. The flds stay the object points; the phantom adds no rays to them and
   no other analysis reads it. Its rays are launched by `c.scattered_collection` (refracted into
   the SP gap medium, stepped back to SP) at `phantom.wavelength_nm`, not the flds'.
 - An object point's NA is n sin(theta) in the SP medium: `launch_from_point` uses NA/n, as
@@ -612,3 +614,10 @@ D: the tissue's top is the SP, or the front of a window within `COVERSLIP_GAP_MM
 is then the tissue; without one the SP gap is the medium above the tissue. No new element kind: the coverslip is an
 ordinary window and the tissue an SP-gap medium, so the sequential optics are unchanged (rules above).
 W: plan §WP8; the convention was set in WP2/WP3 (bench.md 261208, analyses.md `c.scattered_collection`). Docs worker.
+
+### 261208 A phantom without a coverslip
+D: Rob 261208: support phantoms without a coverslip. Agent's choices, open to change: the tissue top is then the SP and
+the SP gap's medium (immersion or air) is the one flat layer the light leaves into (Fresnel, TIR into air in Stage A,
+Snell in Stage B, as under a coverslip with no glass); the SP gap is the tissue only while it holds the medium
+`set_tissue_phantom` put there (`OS.source_gap_tissue`), so index-matched or water-like immersions run.
+W: the stack code already covers zero glass layers (test: same arrivals as a 1 nm coverslip of the medium above).
