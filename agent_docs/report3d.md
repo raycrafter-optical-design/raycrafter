@@ -70,7 +70,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   the evaluation plane as the chips do (#283, `plane_note`; its link goes to `card-ep-spot`); focus and Strehl ratio are
   the image plane's, as the cards they link to, and say so while the plane is separate. A design with every field on
   the axis is judged on the axis only (`field_angle_deg` = 0; its sweeps run to a default 10° it does not use). A Strehl ratio the core cannot compute (NaN: `compute_wavefront_vs_field`'s grid cannot follow it) is graded beyond, and the sentence gives the RMS wavefront error at that angle (`rms_wavefront_text`, #285). No
-  spot tile for a collimated output (its RMS radius is the beam's size). `ideal_lenses_only` designs grey the spot,
+  spot tile for a collimated output (its RMS radius is the beam's size). `ideal_lenses_only` designs (plain ideal lenses; one with aberrations, #323, does not count) grey the spot,
   focus, Strehl and transmission indicators; `r.comparison_metrics` leaves out the same numbers. An analysis that means nothing
   for the design (`analysis_card_html` with a reason; the aberration cards, Seidel, and Rays at focus) has no card at all, and
   a section left empty has no heading or bar entry (261206, Rob).

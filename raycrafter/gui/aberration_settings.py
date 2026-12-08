@@ -31,19 +31,15 @@ FULL_FIELD_LIMITS_DEG = (0.1, 89.9)
 PANEL_MARGIN_PX = 10
 
 TOOLTIP = (
-    "A paraxial lens with aberrations, for teaching: a perfect thin lens plus the five Seidel "
-    "terms W = W040 ρ⁴ + W131 H ρ³ cos θ + W222 H² ρ² cos² θ + W220 H² ρ² + W311 H³ ρ cos θ, "
-    "in waves at the edge of the lens (ρ = 1) and at its full field (H = 1). ρ is a ray's "
-    "height on the lens over its radius, H the tangent of its angle over the full field's, θ "
-    "measured from the ray's own field direction. Each ray is bent by the gradient of W.\n\n"
-    "The Seidel analysis reads the terms back exactly when this lens is the stop and the "
-    "object is at infinity. Elsewhere they mix: away from the stop spherical aberration "
-    "brings coma, astigmatism and distortion (the stop shift), and with a finite object H "
-    "comes from each ray's direction.\n\n"
-    "The terms add, but spot size, RMS wavefront and Strehl ratio do not: they are squares of "
-    "W, so spherical aberration is partly balanced by defocus, coma by tilt, and one term by "
-    "another.\n\n"
-    "The terms are kept as lengths: at a longer wavelength they are fewer waves."
+    "A perfect thin lens plus the five Seidel terms, for teaching: W = W040 ρ⁴ + W131 H ρ³ cos θ "
+    "+ W222 H² ρ² cos² θ + W220 H² ρ² + W311 H³ ρ cos θ, in waves at the lens's rim (ρ = 1) and "
+    "full field (H = 1). H is the tangent of a ray's angle over the full field's; θ is measured "
+    "from the ray's own field direction. Each ray is bent by the gradient of W.\n\n"
+    "The Seidel analysis reads the terms back when this lens is the stop, the object is at "
+    "infinity, the beam fills the lens and the largest field is the full field. Otherwise they "
+    "mix (the stop shift; a finite object).\n\n"
+    "The terms add; spot size, RMS wavefront and Strehl ratio do not. The terms are kept as "
+    "lengths, so they are fewer waves at longer wavelengths."
 )
 TERM_TOOLTIPS = {
     "W040": "Spherical aberration (waves at the rim). Positive: the rim focuses short, as for "
@@ -141,7 +137,7 @@ class AberrationSettings(QWidget):
             widget.blockSignals(False)
         for name, length in zip(TERM_NAMES, shown.coefficients_um()):
             self.sliders[name].set_value(waves(length, wavelength_nm))
-        self.wavelength_label.setText(f"waves (λ) at {wavelength_nm:g} nm")
+        self.wavelength_label.setText(f"terms in waves (λ) at {wavelength_nm:g} nm")
         self._show_derived(aberrations)
 
     def is_dragging(self) -> bool:
@@ -163,8 +159,9 @@ class AberrationSettings(QWidget):
             return
         petzval = waves(petzval_um(aberrations), self.wavelength_nm)
         self.petzval_label.setText(f"Petzval {petzval:+.2f} λ")
-        sums = "  ".join(
+        sums = [
             f"S{numeral} {value:+.2e}"
             for numeral, value in zip(("I", "II", "III", "IV", "V"), seidel_sums_mm(aberrations))
-        )
-        self.sums_label.setText(f"Seidel sums (mm): {sums}")
+        ]
+        # Two lines: on one the label is wider than the sliders and the panel cuts it off.
+        self.sums_label.setText(f"Seidel sums (mm): {'  '.join(sums[:3])}\n{'  '.join(sums[3:])}")

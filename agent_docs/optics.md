@@ -13,7 +13,7 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
 (materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`
 `test_overlapping_surfaces` `test_perturbation` (each build error against an exact result)
 `test_aberrated_lens` (#323: each term read back by Seidel, alone and mixed; deviations add; traced
-transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans from its own terms; stop shift; file).
+transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans from its own terms; stop shift, algebra and its row behind a real lens against the traced W, beam and finite object; file; agent tools; report not ideal-only).
 
 ## Map
 - `c.aberrated_lens` (#323): the paraxial lens with aberrations, for teaching. A paraxial

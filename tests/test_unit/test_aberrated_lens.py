@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from optiland.rays import RealRays
 
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
 from raycrafter.core.aberrated_lens import (
     TERM_NAMES,
@@ -14,11 +15,13 @@ from raycrafter.core.aberrated_lens import (
     seidel_sums_mm,
     seidel_terms_mm,
     wavefront_gradient,
+    wavefront_mm,
 )
 from raycrafter.core.optic_builder import build_optic, build_optic_for_beam
 from raycrafter.core.project_file import project_from_dict, project_to_dict
-from raycrafter.core.seidel import IDEAL_LENS_REASON, compute_seidel
-from raycrafter.core.state import LensAberrations
+from raycrafter.core.seidel import IDEAL_LENS_REASON, _paraxial_system, compute_seidel
+from raycrafter.core.state import LensAberrations, ObjectPoint
+from raycrafter.report.report_header import ideal_lenses_only
 
 WAVELENGTH_NM = 555.0
 FOCAL_LENGTH_MM = 100.0
@@ -241,3 +244,79 @@ def test_a_plain_paraxial_lens_can_be_given_aberrations_and_lose_them():
     assert model.state.elements[0].part_number == "Paraxial f=+80 mm"
     with pytest.raises(ValueError, match="full field"):
         model.set_lens_aberrations(0, LensAberrations(full_field_deg=90.0))
+
+
+def test_the_agent_tools_keep_the_terms_not_given_and_refuse_a_glass_lens():
+    tools = DesignTools(OpticalModel(empty=True))
+    tools.add_aberrated_lens(100.0, w040_waves=1.0, w311_waves=-0.5, wavelength_nm=500.0)
+    # Only coma and the full field are given: spherical and distortion stay as they were.
+    design = tools.set_lens_aberrations(0, w131_waves=2.0, full_field_deg=8.0, wavelength_nm=500.0)
+    shown = design["elements"][0]["aberrations"]
+    assert shown["full_field_deg"] == 8.0
+    assert shown["terms_um"] == pytest.approx(
+        {"W040": 0.5, "W131": 1.0, "W222": 0.0, "W220": 0.0, "W311": -0.25}
+    )
+    assert shown["seidel_sums_mm"]["S1"] == pytest.approx(8 * 0.5e-3)
+    tools.add_lens("LA1509-A")
+    with pytest.raises(ValueError, match="not a paraxial lens"):
+        tools.set_lens_aberrations(1, w040_waves=1.0)
+    design = tools.set_lens_aberrations(0, remove=True)
+    assert design["elements"][0]["aberrations"] is None
+
+
+def test_the_report_judges_the_spot_of_a_design_of_paraxial_lenses_with_aberrations():
+    # Only plain ideal lenses have nothing for the report's spot and Strehl ratio to judge.
+    assert ideal_lenses_only(lens_bench(None).state)
+    assert not ideal_lenses_only(lens_bench({"W040": 1.0}).state)
+
+
+@pytest.mark.parametrize(
+    ("term", "finite_object"), [("W040", False), ("W131", False), ("W040", True)]
+)
+def test_away_from_the_stop_its_seidel_row_is_the_w_its_rays_are_given(term, finite_object):
+    # Behind LA1509-A (the stop), so the terms mix: the lens's Seidel row, put back into
+    # W(pupil, field) of the design, is the W the traced rays get at the lens, up to the
+    # higher orders the paraxial rays leave out (real rays converge through it).
+    model = OpticalModel(empty=True)
+    model.add_lens("LA1509-A")
+    lens_z = model.state.elements[0].back_z + 60.0
+    aberrations = from_waves({term: 1.0}, FULL_FIELD_DEG, WAVELENGTH_NM)
+    model.insert_element(model.make_paraxial_lens(150.0, lens_z, 25.4, aberrations))
+    if finite_object:
+        model.state.fields[0] = ObjectPoint(numerical_aperture=0.03, wavelength_nm=WAVELENGTH_NM)
+        model.state.fields.append(
+            ObjectPoint(height_y_mm=3.0, numerical_aperture=0.03, wavelength_nm=WAVELENGTH_NM)
+        )
+        model.state.source_z = model.state.elements[0].z - 150.0
+    else:
+        model.state.selected_field.diameter_mm = 10.0
+        model.state.selected_field.wavelength_nm = WAVELENGTH_NM
+        model.add_field().angle_deg = 3.0
+    model.select_field(0)
+    model.state.image_z = lens_z + 200.0
+
+    result = compute_seidel(model.state)
+    s1, s2, s3, s4, s5 = result.terms[result.surface_labels.index("Aberrated f=+150 mm")][:5]
+    assert abs(s2) > 0.0 if term == "W040" else abs(s1) > 0.0  # the terms did mix
+    optic, _ = _paraxial_system(model.state)
+    surface = model.state.surface_range(1)[0]
+    angles = np.linspace(0.0, 2.0 * np.pi, 13)[:-1]
+    pupil_x, pupil_y = np.r_[0.0, np.cos(angles)], np.r_[0.0, np.sin(angles)]
+    for field in (0.5, 1.0):
+        optic.trace_generic(Hx=0.0, Hy=field, Px=pupil_x, Py=pupil_y, wavelength=0.555)
+        rays = optic.surfaces
+        direction_z = np.asarray(rays.N[surface - 1])
+        traced = wavefront_mm(
+            aberrations,
+            12.7,
+            np.asarray(rays.x[surface]),
+            np.asarray(rays.y[surface]),
+            np.asarray(rays.L[surface - 1]) / direction_z,
+            np.asarray(rays.M[surface - 1]) / direction_z,
+        )
+        traced -= traced[0]  # piston, from the chief ray
+        p, x, q = pupil_x**2 + pupil_y**2, pupil_y * field, field**2
+        design = (
+            s1 / 8 * p**2 + s2 / 2 * p * x + s3 / 2 * x**2 + (s3 + s4) / 4 * p * q + s5 / 2 * x * q
+        )
+        assert np.abs(design - traced).max() < 0.06 * np.abs(traced).max()
