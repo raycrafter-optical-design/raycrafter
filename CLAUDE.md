@@ -83,6 +83,10 @@ raycrafter/
   `CurrentFirstComboBox` (`gui/current_first_combo.py`), never a plain `QComboBox` (a test
   checks this), and read or set its choice by data (`currentData`, `findData`), as its rows
   change order.
+- **Tooltips are brief labels**: a few words that name the control or what it does ("Close",
+  "Field angle at which H = 1"), never sentences or paragraphs of information. Explanation
+  (conditions, caveats, how something is worked out) goes in the user docs, with at most one
+  short line in the window itself.
 
 
 # Tests

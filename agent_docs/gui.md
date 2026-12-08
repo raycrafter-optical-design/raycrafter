@@ -209,11 +209,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   shortcuts L W I as `QShortcut`s since a hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
   icons; settings of a selected paraxial lens or aperture (`aperture_slider`). The paraxial page's
-  "Aberrations…" button drops down `aberration_settings` (`AberrationSettings` in a `QWidgetAction`,
-  #323: tick box = lens with aberrations, full field, five `CentredSlider`s in waves at the selected
-  field's wavelength, Petzval beside W220, S I-V in mm; `ContextBar.paraxial_aberrations_changed`,
-  `aberrations_opening` -> `ToolActions.show_paraxial_aberrations` (also the scaled-terms note from `compute_seidel(...).lens_notes`, and enables "Fill this lens" -> `paraxial_fill_requested` -> `on_fill_lens_requested`; ticking the box or placing with it ticked calls `fit_beams_to_lens`); one undo step per run of edits;
-  test `test_aberrated_lens_editor`). The user part
+  checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The user part
   page has Rename and Delete (`ToolActions.rename_chosen_user_part`,
   `delete_chosen_user_part`).
 - `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
@@ -229,6 +225,20 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   Bench calls on the window's OM, on the Qt thread, except slow analyses, which go to
   `ct.tool_process` (scripting.md). `agent_activity`: `AgentActivity`, the moving bar in the
   status bar while one of those runs.
+- `aberration_settings`: `AberrationPanel` (#323), framed, at the right of SV in the top row
+  (`IPythonMode.add_beside_view`; SV shrinks, its axes are not refitted): tick box (terms on/off),
+  lens name, close; full field, wavelength; per term name, `CentredSlider` (waves) and the lens's
+  own S I-V (mm); Petzval; "Fill this lens" + one short line (`SeidelResult.lens_brief_notes`).
+  Fixed rows: unticking only greys them (no show/hide), so nothing moves; long text is elided
+  (`ElidedLabel`); scrolls only below ~1150x750. Width from its contents (`sizeHint`).
+  `aberration_actions`: `AberrationActions` (`MW.aberrations`): which lens it shows (paraxial tool:
+  the next lens; else the selected paraxial lens, or the last shown while something else is
+  selected; `follow_selection` from `ToolActions`), opens on selecting a lens with aberrations, the
+  bar button or the element menu's "Aberrations…", closes only by its close button or the bar
+  button. Edits change only the lens's terms (one undo step per run); unticked terms are kept
+  greyed and given back on ticking (`switched_off`); `fill_lens` is the only path to
+  `OM.fit_beams_to_lens`. Refreshed on the slow path while open (note, wavelength; ~6 ms). Test
+  `test_aberrated_lens_editor` (toggle moves nothing, stays open, fits at 1150x750 and up).
 - `bar_controls`: the context bar's building blocks: `number_box`, `drop_down` (both
   `BOX_HEIGHT_PX`, text right-aligned), `group` (a label `LABEL_GAP_PX` from its controls),
   `page_row` (groups `GROUP_GAP_PX` apart). Every page is built from them (tested).
@@ -628,3 +638,12 @@ D: with the Cousa the button reads "Transmission 86 %   GDD ..." and its tooltip
 ### 261206 No evaluation-plane text on the plots; plots never clip (#297)
 D: the blue "at the evaluation plane, z = .." caption on the plots is gone (`EvaluationCaptions` removed). The ticked "Evaluation plane" row above them and "at EP" in the status bar (#283) say the readouts follow it. The MTF panel's unavailable reason is a tooltip with a short title ("No MTF (hover for why)"), as field curvature's. `style_plot` leaves `PLOT_RIGHT_GAP_PX` right of every plot (the last tick label, e.g. "8", was half cut) and `TitleWidthCap` stops a long title widening the plot past its panel. Tests: `test_plot_clipping`, `test_evaluation_plane`.
 W: Rob's call (#297). The long MTF title made the plot wider than the panel, so the legend text (at the right) was out of view.
+
+### 261208 The aberrations panel is docked beside the side view; ticking changes only the lens (#323)
+D: the paraxial lens's aberrations moved from a drop-down under the context bar to a panel at the
+right of SV, open until closed (`aberration_settings`, `aberration_actions`). Ticking the box, placing
+or editing changes only the lens's terms; only "Fill this lens" fits the beams (and `fill=True` in
+`Bench`/agent tools, now default False). Tooltips a few words; explanation in the docs.
+W: Rob (261208): the drop-down closed on every click outside it, ticking moved the bench (it made the
+lens the stop and refilled the beams), long tooltips, text cut off. X: 261208 Fit the beams to the
+aberrated lens (#323) (optics.md), for when the fit happens.

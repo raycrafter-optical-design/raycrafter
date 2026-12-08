@@ -56,7 +56,7 @@ class AberratedLensMethods:
         w220_waves: float = 0.0,
         w311_waves: float = 0.0,
         wavelength_nm: float | None = None,
-        fill: bool = True,
+        fill: bool = False,
     ) -> ElementInfo:
         """Put a paraxial lens with aberrations on the bench and return its snapshot.
 
@@ -72,13 +72,14 @@ class AberratedLensMethods:
 
         The Seidel analysis (``Bench.seidel()``, ``Bench.plot("seidel")``) reads the terms back
         exactly when the lens is the stop, the light fills the lens and the largest field is the
-        full field. So with ``fill`` (the default) the lens is made the aperture stop and the
-        fields fill it (``set_stop``, ``set_fields_fill_stop``; another stop is replaced, also
-        with optics in front of the lens), and the full field, if not given, is the largest
-        field's angle at the lens (10 degrees if every field is on the axis, as the Seidel
-        analysis takes it). Nothing is locked: change the beams afterwards and
-        ``Bench.seidel().lens_notes`` says how the terms then read. ``fill`` does nothing while
-        the scan mirror is on. Without it the full field is 5 degrees unless given.
+        full field. Placing the lens changes nothing else. With ``fill=True`` (as "Fill this
+        lens" in the window) the lens is also made the aperture stop and the fields fill it
+        (``set_stop``, ``set_fields_fill_stop``; another stop is replaced, also with optics in
+        front of the lens), and the full field, if not given, is the largest field's angle at the
+        lens (10 degrees if every field is on the axis, as the Seidel analysis takes it). Nothing
+        is locked: change the beams afterwards and ``Bench.seidel().lens_notes`` says how the
+        terms then read. ``fill`` does nothing while the scan mirror is on. Without it the full
+        field is 5 degrees unless given.
         Elsewhere the terms mix: away from the stop spherical aberration brings coma,
         astigmatism and distortion (the stop shift). The terms add, but spot sizes, RMS
         wavefront and Strehl ratios do not (spherical aberration is partly balanced by defocus,
@@ -93,7 +94,7 @@ class AberratedLensMethods:
         full_field_deg : float, optional
             The field angle at which H = 1 (above 0, below 90 degrees).
         fill : bool
-            Fit the beams to the lens, as above.
+            Also fit the beams to the lens, as above (default False: only the lens is added).
         w040_waves, w131_waves, w222_waves, w220_waves, w311_waves : float
             Spherical aberration, coma, astigmatism, field curvature (sagittal; its Petzval
             part is W220 - W222 / 2) and distortion, in waves at rho = H = 1. Zemax's signs:
@@ -143,17 +144,17 @@ class AberratedLensMethods:
         w311_waves: float | None = None,
         wavelength_nm: float | None = None,
         remove: bool = False,
-        fill: bool | None = None,
+        fill: bool = False,
     ) -> ElementInfo:
         """Set a paraxial lens's aberrations (None keeps a setting) and return its snapshot.
 
         The settings are those of ``add_aberrated_lens``. A plain paraxial lens becomes one with
         aberrations; ``remove=True`` makes it a plain paraxial lens again.
 
-        ``fill`` fits the beams to the lens (see ``add_aberrated_lens``). None: only when the
-        lens was a plain one, as ticking "Aberrations" in the window does; False: never; True:
-        always, to fit the beams again after changing them. A ``full_field_deg`` that is given
-        is kept.
+        Only the lens changes: the stop, beams and positions stay as they are (as ticking
+        aberrations on or off in the window). ``fill=True`` also fits the beams to the lens (see
+        ``add_aberrated_lens``), as "Fill this lens" does; a ``full_field_deg`` that is given is
+        kept.
 
         Raises
         ------
@@ -181,7 +182,7 @@ class AberratedLensMethods:
         )
         if remove:
             arguments["remove"] = True
-        if fill is not None:
-            arguments["fill"] = bool(fill)
+        if fill:
+            arguments["fill"] = True
         self._call("set_lens_aberrations", element=plain_reference(element), **arguments)
         return self.element(element)

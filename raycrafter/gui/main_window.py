@@ -117,6 +117,7 @@ from raycrafter.core.plot_geometry import (
     field_position_text,
 )
 from raycrafter.core.state import AnyElement, PlacedLens
+from raycrafter.gui.aberration_actions import AberrationActions
 from raycrafter.gui.about_dialog import DOCS_URL, EVALUATION_URL, AboutDialog
 from raycrafter.gui.agent_activity import AgentActivity
 from raycrafter.gui.analysis_panels import (
@@ -246,6 +247,7 @@ class MainWindow(QMainWindow):
         self.tolerancing = ToleranceActions(self)  # Analyse > Tolerance analysis
         self.image_window: ImageSimulationWindow | None = None  # made when first asked for
         self._build_widgets()
+        self.aberrations = AberrationActions(self)  # the aberrations panel beside the side view
         self.tools = ToolActions(self)  # what the palette's tools do
         self._build_menus()
         self._connect_signals()
@@ -1249,11 +1251,12 @@ class MainWindow(QMainWindow):
 
     def is_dragging(self) -> bool:
         """True while the mouse holds something that changes the design: an element, a plane,
-        a slider of the field editor or the aperture slider."""
+        a slider of the field editor, the context bar or the aberrations panel."""
         return (
             self.side_view.is_dragging()
             or self.field_editor.is_dragging()
             or self.context_bar.is_dragging()
+            or self.aberrations.panel.is_dragging()
         )
 
     def set_slow_plots_faded(self, faded: bool) -> None:
@@ -1283,6 +1286,8 @@ class MainWindow(QMainWindow):
         self.design_bar.refresh()  # whether the bench is now an edited design
         self.glass_readout.refresh()
         self.collection_readout.refresh()
+        if self.aberrations.is_open():
+            self.aberrations.refresh()  # the beams and the field's wavelength may have changed
         self.update_tab_availability()  # before the tabs: it may change which is in front
         self.update_shown_plots()
 

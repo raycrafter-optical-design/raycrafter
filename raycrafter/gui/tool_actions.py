@@ -3,8 +3,9 @@
 Choosing a tool shows its settings in the context bar and starts it:
 
 - Move: lenses can be dragged, hovered, right-clicked and selected (the default). While a
-  paraxial lens is selected, the context bar shows its focal length and diameter, and its
-  aberrations under "Aberrations…" (#323), and changing them changes the lens at once.
+  paraxial lens is selected, the context bar shows its focal length and diameter, and changing
+  them changes the lens at once. Its aberrations are in the aberrations panel (#323,
+  ``gui.aberration_actions``).
 - Add paraxial lens: a ghost of a paraxial lens of the focal length and diameter in the
   context bar follows the pointer; each click places one. Changing them changes the ghost.
   These values for the next lens are kept apart from those of a selected lens.
@@ -61,11 +62,9 @@ from raycrafter.core.fold_mirrors import mirror_settings
 from raycrafter.core.image_surface import image_shape
 from raycrafter.core.materials import AIR, material_label
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
-from raycrafter.core.seidel import compute_seidel
 from raycrafter.core.state import (
     AnyElement,
     Detector,
-    LensAberrations,
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
@@ -104,8 +103,6 @@ class ToolActions:
         self.restarting_placement = False
         # The focal length and diameter (mm) of the next paraxial lens to be placed.
         self.next_paraxial_mm = (DEFAULT_PARAXIAL_FOCAL_LENGTH_MM, DEFAULT_PARAXIAL_DIAMETER_MM)
-        # Its aberrations (#323): None for a plain paraxial lens.
-        self.next_paraxial_aberrations: LensAberrations | None = None
         # While the lens browser is choosing a replacement: the lens to replace, and what to
         # do with the chosen part number (see start_replacement).
         self.lens_to_replace: PlacedLens | None = None
@@ -123,9 +120,6 @@ class ToolActions:
         self.palette.autofocus_requested.connect(window.run_autofocus)
         self.palette.focus_criterion_chosen.connect(window.choose_focus_criterion)
         self.bar.paraxial_changed.connect(self.on_paraxial_changed)
-        self.bar.paraxial_aberrations_changed.connect(self.on_paraxial_aberrations_changed)
-        self.bar.aberrations_opening.connect(self.show_paraxial_aberrations)
-        self.bar.paraxial_fill_requested.connect(self.on_fill_lens_requested)
         self.bar.user_part_activated.connect(lambda _name: self.start_user_part_placement())
         self.bar.user_part_rename_requested.connect(self.rename_chosen_user_part)
         self.bar.user_part_delete_requested.connect(self.delete_chosen_user_part)
@@ -178,7 +172,6 @@ class ToolActions:
             self.select_element(just_placed[0])
         if tool == Tool.ADD_PARAXIAL_LENS:
             self.bar.set_paraxial_values_mm(*self.next_paraxial_mm)
-            self.show_paraxial_aberrations()
             self.start_paraxial_lens_placement()
         elif tool == Tool.ADD_USER_PART:
             self.bar.set_user_parts(self.user_part_labels())
@@ -200,6 +193,8 @@ class ToolActions:
             self.on_catalogue_lens_chosen(window.lens_browser.selected_lens())
         elif tool == Tool.ADD_FIELD:
             window.field_editor.refresh()  # the bench may have changed since it was last shown
+        # The aberrations panel shows the next paraxial lens, or keeps its lens (#323).
+        window.aberrations.follow_selection(side_view.selected_index)
 
     def select_element(self, element: AnyElement) -> None:
         """Select an element on the bench (if it is still there), as a click on it would."""
@@ -229,7 +224,7 @@ class ToolActions:
         if focal_length_mm == 0.0:
             return None
         return self.window.model.make_paraxial_lens(
-            focal_length_mm, z, diameter_mm, self.bar.aberration_settings.aberrations()
+            focal_length_mm, z, diameter_mm, self.window.aberrations.next_aberrations
         )
 
     def on_paraxial_changed(self, focal_length_mm: float, diameter_mm: float) -> None:
@@ -252,93 +247,19 @@ class ToolActions:
         # A run of small steps (a slider drag) is one undo step.
         self.window.request_update(undo_merge_key=("paraxial lens", element_index))
 
-    def on_paraxial_aberrations_changed(self, aberrations: LensAberrations | None) -> None:
-        """New aberrations (#323): for the ghost being placed, or for the selected lens."""
-        side_view = self.window.side_view
-        if self.tool == Tool.ADD_PARAXIAL_LENS:
-            self.next_paraxial_aberrations = aberrations
-            ghost = side_view.placement
-            new_lens = self.paraxial_lens_from_bar(ghost.elements[0].z if ghost else 0.0)
-            if ghost is not None and new_lens is not None:
-                side_view.update_ghost_elements([new_lens])
-            return
-        element_index = side_view.selected_index
-        if element_index is None:
-            return
-        was_plain = (
-            getattr(self.window.model.state.elements[element_index], "aberrations", 0) is None
-        )
-        try:
-            self.window.model.set_lens_aberrations(element_index, aberrations)
-        except ValueError as error:
-            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
-            return
-        if was_plain and aberrations is not None:  # ticking the box fits the beams to the lens
-            self.fit_beams_to_lens(element_index)
-            self.show_paraxial_aberrations()
-        # A run of small steps (a slider drag) is one undo step.
-        self.window.request_update(undo_merge_key=("paraxial aberrations", element_index))
-
-    def fit_beams_to_lens(self, element_index: int) -> None:
-        """Make the paraxial lens with aberrations the stop that the beams fill, with the
-        design's largest field as its full field (``aberrated_lens_fit``); say so if the scan
-        mirror, which sets the beams, prevents it."""
-        if not self.window.model.fit_beams_to_lens(element_index):
-            self.window.statusBar().showMessage(
-                "The scan mirror sets the beams: switch it off to fill the lens", STATUS_MESSAGE_MS
-            )
-
-    def fit_beams_to_placed_lenses(self) -> None:
-        """Fit the beams to the paraxial lens with aberrations that a click just put on the
-        bench (see ``fit_beams_to_lens``)."""
-        elements = self.window.model.state.elements
-        for placed in self.window.side_view.last_placed_elements:
-            if getattr(placed, "aberrations", None) is not None:
-                index = next(n for n, element in enumerate(elements) if element is placed)
-                self.fit_beams_to_lens(index)
-                self.window.request_update()
-
-    def on_fill_lens_requested(self) -> None:
-        """ "Fill this lens" in the aberrations panel: fit the beams to the selected lens, as
-        ticking the box did. One undo step of its own."""
-        index = self.window.side_view.selected_index
-        state = self.window.model.state
-        if self.tool == Tool.ADD_PARAXIAL_LENS or index is None or index >= len(state.elements):
-            return
-        if getattr(state.elements[index], "aberrations", None) is None:
-            return
-        self.fit_beams_to_lens(index)
-        self.show_paraxial_aberrations()
-        self.window.request_update()
-
-    def show_paraxial_aberrations(self) -> None:
-        """Bring the aberrations panel up to date: the selected paraxial lens's, or the next
-        one's, in waves at the selected field's wavelength."""
-        state = self.window.model.state
-        aberrations = self.next_paraxial_aberrations
-        index = self.window.side_view.selected_index
-        note = ""
-        fillable = False  # a lens with aberrations is selected: the beams can be fitted to it
-        if (
-            self.tool != Tool.ADD_PARAXIAL_LENS
-            and index is not None
-            and index < len(state.elements)
-        ):
-            aberrations = getattr(state.elements[index], "aberrations", None)
-            if aberrations is not None:  # how the Seidel analysis reads its terms (#323)
-                fillable = True
-                note = compute_seidel(state).lens_notes.get(index, ("", ""))[1]
-        self.bar.aberration_settings.set_fill_enabled(fillable)
-        self.bar.aberration_settings.show_aberrations(
-            aberrations, state.selected_field.wavelength_nm
-        )
-        self.bar.aberration_settings.show_scale_note(note)
+    def update_paraxial_ghost(self) -> None:
+        """Show the next paraxial lens's new settings (e.g. its aberrations) on its ghost."""
+        ghost = self.window.side_view.placement
+        new_lens = self.paraxial_lens_from_bar(ghost.elements[0].z if ghost else 0.0)
+        if ghost is not None and new_lens is not None:
+            self.window.side_view.update_ghost_elements([new_lens])
 
     def on_element_selected(self, element_index: int | None) -> None:
         """With Move active, a selected paraxial lens, aperture or fold mirror shows its settings
         in the context bar."""
         if self.tool != Tool.MOVE:
             return
+        self.window.aberrations.follow_selection(element_index)  # (#323)
         elements = self.window.model.state.elements
         element = None if element_index is None else elements[element_index]
         if element is not None:  # one thing is selected at a time
@@ -357,7 +278,6 @@ class ToolActions:
         elif isinstance(element, PlacedLens) and element.paraxial_focal_length_mm is not None:
             diameter_mm = 2.0 * element.semi_aperture
             self.bar.set_paraxial_values_mm(element.paraxial_focal_length_mm, diameter_mm)
-            self.show_paraxial_aberrations()
             self.bar.show_page(Tool.ADD_PARAXIAL_LENS)  # the same controls edit the selected lens
         else:
             self.bar.show_page(Tool.MOVE)
@@ -776,8 +696,6 @@ class ToolActions:
         if self.restarting_placement:
             return
         self.window.statusBar().clearMessage()
-        if placed and self.tool == Tool.ADD_PARAXIAL_LENS:  # a new aberrated lens: fit the beams
-            self.fit_beams_to_placed_lenses()
         if placed and self.tool == Tool.ADD_PARAXIAL_LENS:
             self.start_paraxial_lens_placement()
         else:

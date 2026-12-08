@@ -34,7 +34,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   angle at the lens, `aberrated_lens.paraxial_field_slope` = ubar - (u/h) hbar, the H of the trace and
   of `seidel_terms_mm`; so after any optics in front; 10 deg if every field is on the axis, as Seidel
   takes it; kept if 0); False with the scan mirror on. Not locked.
-  `OM.fit_beams_to_lens`. Used by the tick box, "Fill this lens", `fill` of the agent tools.
+  `OM.fit_beams_to_lens`. Used only by "Fill this lens" and `fill=True` of `Bench` and the agent tools
+  (ticking, placing and editing never fit, gui.md 261208).
 - `c.prescription`: `LensSurface` (sphere, conic or even asphere; sag formula in the module
   docstring), model glass names (`model_glass_name`, `model_glass_numbers`, `model_glass_offset`), `lens_surface_from_geometry`, `unsupported_asphere_reason`; surfaces of one
   catalogue lens; `surface_sag`, `face_sag`,
@@ -634,3 +635,5 @@ X: 261208 Paraxial lens with aberrations: a thin lens plus five Seidel terms (#3
 ### 261208 Fit the beams to the aberrated lens (#323)
 D: ticking "Aberrations" on a paraxial lens (window), placing one with the box ticked, `Bench.add_aberrated_lens(fill=True)` (default) and `set_lens_aberrations(fill=None)` (only when the lens was plain; True forces, False never) make the lens the stop, have the fields fill all of it and set its full field to the largest field's angle there (the light's field, `paraxial_field_slope`, as the trace's H; at the stop the chief ray's). "Fill this lens" in the panel does it again (its own undo step). Nothing is locked; `seidel.scale_note` says how the sums read the terms once the beams are changed. A given `full_field_deg` is kept.
 W: Rob: fit the beam to the lens, not the lens to the beam; reuse the stop machinery, which also handles optics in front. The full field is the arrival angle after that optics (a test puts a paraxial lens behind LA1509-A and reads its row back as 1.000). X: Rob wrote "full field = the design's largest field angle if not zero, else keep it": with every field on the axis that kept 5 deg, and the Seidel card (whose largest field is then 10 deg) read W131, W222 ... as 2x; so it is Seidel's own largest field here. One line in `fit_beams_to_lens` to change. N: `stop_fill_fraction` below 1 is not seen by Seidel's pupil (`optic_builder._set_pupil` uses the stop's whole radius), so the note does not report it.
+N: 261208: superseded for when it happens: only "Fill this lens" and `fill=True` (default False) fit
+the beams; ticking or placing changes only the lens (gui.md "The aberrations panel is docked ...").

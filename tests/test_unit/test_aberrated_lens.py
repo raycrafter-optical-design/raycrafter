@@ -24,7 +24,7 @@ from raycrafter.core.optic_builder import build_optic, build_optic_for_beam
 from raycrafter.core.perturbation import ElementErrors, perturbed
 from raycrafter.core.project_file import project_from_dict, project_to_dict
 from raycrafter.core.seidel import IDEAL_LENS_REASON, _paraxial_system, compute_seidel
-from raycrafter.core.state import LensAberrations, ObjectPoint
+from raycrafter.core.state import LensAberrations, ObjectPoint, state_to_dict
 from raycrafter.report.report_header import ideal_lenses_only
 
 WAVELENGTH_NM = 555.0
@@ -361,7 +361,8 @@ def test_a_small_beam_reads_each_term_scaled_by_rho_and_the_card_and_tools_say_s
     (name, note) = result.lens_notes[0]
     assert name == "Aberrated f=+100 mm"
     assert "fills 25 % of the lens" in note and "W040 × 0.0039" in note
-    assert "full field" in note and "largest field" not in note  # the field is the full field
+    assert "largest field" not in note  # the field is the full field
+    assert result.lens_brief_notes[0] == "Beam fills 25 % of the lens"  # the window's few words
     # The card and the agents' tool carry it.
     from raycrafter.report.aberration_report import seidel_card
 
@@ -374,6 +375,7 @@ def test_a_largest_field_short_of_the_full_field_is_said_too():
     note = result.lens_notes[0][1]
     assert "the largest field is 50 % of its full field (5°)" in note
     assert "beam fills" not in note
+    assert result.lens_brief_notes[0] == "Largest field is 50 % of the full field"
     # W222 H^2 (0.25 waves set): H is the field's tangent over the full field's.
     h = math.tan(math.radians(2.5)) / math.tan(math.radians(FULL_FIELD_DEG))
     assert result.wavefront_coefficients_waves["W222"] == pytest.approx(0.25 * h**2, rel=1e-6)
@@ -387,11 +389,21 @@ def default_bench_with_a_paraxial_lens() -> DesignTools:
     return tools
 
 
-def test_ticking_aberrations_on_the_default_bench_fits_the_beams_and_reads_back_the_terms():
+def test_setting_aberrations_changes_only_the_lens():
+    # Rob (#323): ticking aberrations on or off must not move anything or change the beams.
+    tools = default_bench_with_a_paraxial_lens()
+    before = state_to_dict(tools.model.state)
+    reply = tools.set_lens_aberrations(0, w040_waves=1.0, w131_waves=0.5)
+    assert reply["filled"] is False
+    tools.set_lens_aberrations(0, remove=True)
+    assert state_to_dict(tools.model.state) == before
+
+
+def test_fill_on_the_default_bench_fits_the_beams_and_reads_back_the_terms():
     # Rob (#323): fit the beam to the lens. A 25 mm beam in a 50.8 mm lens would read rho^4 ...
     tools = default_bench_with_a_paraxial_lens()
     dialled = {"w040_waves": 1.0, "w131_waves": 0.5, "w222_waves": 0.25, "w220_waves": 0.3}
-    reply = tools.set_lens_aberrations(0, **dialled, w311_waves=-0.2)
+    reply = tools.set_lens_aberrations(0, **dialled, w311_waves=-0.2, fill=True)
     assert reply["filled"] is True
     state = tools.model.state
     assert state.elements[0].is_stop and state.fields_fill_stop and state.stop_fill_fraction == 1.0
@@ -406,7 +418,7 @@ def test_the_full_field_becomes_the_largest_field_angle_of_the_design():
     tools = default_bench_with_a_paraxial_lens()
     tools.set_field(2, angle_deg=3.0)
     tools.set_field(1, angle_deg=1.5)
-    tools.set_lens_aberrations(0, w131_waves=1.0)
+    tools.set_lens_aberrations(0, w131_waves=1.0, fill=True)
     assert tools.model.state.elements[0].aberrations.full_field_deg == pytest.approx(3.0)
     # A full field that is given is kept.
     tools.set_lens_aberrations(0, full_field_deg=4.0, fill=True)
@@ -422,20 +434,20 @@ def test_fill_can_be_declined_asked_again_and_leaves_the_beams_free_afterwards()
     tools.set_field(0, diameter_mm=10.0)  # nothing is locked: unfilled by setting a size
     note = compute_seidel(tools.model.state).lens_notes
     assert note == {} or "fills" in note[0][1]
-    # Setting terms again does not refit (fill is for a plain lens becoming aberrated) ...
+    # Setting terms again does not refit ...
     assert tools.set_lens_aberrations(0, w040_waves=2.0)["filled"] is False
     # ... until asked for.
     assert tools.set_lens_aberrations(0, fill=True)["filled"] is True
 
 
-def test_adding_an_aberrated_lens_fits_the_beams_unless_asked_not_to():
+def test_adding_an_aberrated_lens_fits_the_beams_only_when_asked():
     tools = DesignTools(OpticalModel(empty=True))
-    reply = tools.add_aberrated_lens(100.0, w040_waves=1.0)
+    reply = tools.add_aberrated_lens(100.0, w040_waves=1.0, fill=True)
     index = reply["new_element_index"]
     assert reply["filled"] and tools.model.state.elements[index].is_stop
     assert tools.model.state.elements[index].aberrations.full_field_deg == 10.0
     other = DesignTools(OpticalModel(empty=True))
-    reply = other.add_aberrated_lens(100.0, w040_waves=1.0, fill=False)
+    reply = other.add_aberrated_lens(100.0, w040_waves=1.0)  # by default only the lens is added
     assert not reply["filled"] and not other.model.state.fields_fill_stop
     assert other.model.state.elements[reply["new_element_index"]].aberrations.full_field_deg == 5.0
 
@@ -443,7 +455,7 @@ def test_adding_an_aberrated_lens_fits_the_beams_unless_asked_not_to():
 def test_a_scan_mirror_that_sets_the_beams_stops_them_being_fitted():
     tools = default_bench_with_a_paraxial_lens()
     tools.model.state.scan_mirror.enabled = True
-    assert tools.set_lens_aberrations(0, w040_waves=1.0)["filled"] is False
+    assert tools.set_lens_aberrations(0, w040_waves=1.0, fill=True)["filled"] is False
     assert not tools.model.state.elements[0].is_stop
 
 

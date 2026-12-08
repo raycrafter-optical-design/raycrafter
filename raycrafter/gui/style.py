@@ -51,6 +51,13 @@ QMenu::separator { height: 1px; background: $border_soft; margin: 4px 6px; }
 QToolTip { background: $paper; color: $text; border: 1px solid $border; }
 QFrame#controls { background: $panel; border: 1px solid $border; border-radius: 8px; }
 QFrame#controls QLabel { border: none; background: transparent; }
+/* The aberrations panel beside the side view (#323): framed as the side view's plot is. */
+QFrame#aberrationPanel { background: $paper; border: 1px solid $border; border-radius: 6px; }
+QFrame#aberrationPanel QScrollArea, QWidget#aberrationContent { background: transparent; }
+QCheckBox#aberrationTitle { font-weight: 600; color: $text; }
+QToolButton#closeButton { border: none; border-radius: 4px; padding: 2px; }
+QToolButton#closeButton:hover { background: $accent_tint; }
+QPushButton#slimButton { padding: 0px 10px; border-radius: 6px; }
 QPushButton { background: $paper; border: 1px solid $border; border-radius: 4px; padding: 6px 10px; }
 QPushButton:hover { background: $accent_tint; }
 QPushButton:disabled { color: $text_disabled; background: $window; }
@@ -155,17 +162,21 @@ QToolBar QComboBox QAbstractItemView::item { padding: 0px 8px; height: 24px; }
    macOS style otherwise collapses a styled spin box's text field to 1 px. They sit inside the
    border (origin: padding), with corners 1 px tighter than the box's, so that the rounded
    corners do not clip them. */
-QToolBar QDoubleSpinBox { background: $paper; border: 1px solid $border; border-radius: 6px;
-                          padding-right: 18px; }
-QToolBar QDoubleSpinBox::up-button { subcontrol-origin: padding; subcontrol-position: top right;
+QToolBar QDoubleSpinBox, QFrame#aberrationPanel QDoubleSpinBox {
+    background: $paper; border: 1px solid $border; border-radius: 6px; padding-right: 18px; }
+QToolBar QDoubleSpinBox::up-button, QFrame#aberrationPanel QDoubleSpinBox::up-button {
+    subcontrol-origin: padding; subcontrol-position: top right;
     width: 15px; border: none; border-left: 1px solid $border_soft; border-top-right-radius: 5px; }
-QToolBar QDoubleSpinBox::down-button { subcontrol-origin: padding;
-    subcontrol-position: bottom right; width: 15px; border: none;
+QToolBar QDoubleSpinBox::down-button, QFrame#aberrationPanel QDoubleSpinBox::down-button {
+    subcontrol-origin: padding; subcontrol-position: bottom right; width: 15px; border: none;
     border-left: 1px solid $border_soft; border-bottom-right-radius: 5px; }
-QToolBar QDoubleSpinBox::up-button:hover, QToolBar QDoubleSpinBox::down-button:hover {
-    background: $accent_tint; }
-QToolBar QDoubleSpinBox::up-arrow { image: url($up_arrow); width: 7px; height: 7px; }
-QToolBar QDoubleSpinBox::down-arrow { image: url($down_arrow); width: 7px; height: 7px; }
+QToolBar QDoubleSpinBox::up-button:hover, QToolBar QDoubleSpinBox::down-button:hover,
+QFrame#aberrationPanel QDoubleSpinBox::up-button:hover,
+QFrame#aberrationPanel QDoubleSpinBox::down-button:hover { background: $accent_tint; }
+QToolBar QDoubleSpinBox::up-arrow, QFrame#aberrationPanel QDoubleSpinBox::up-arrow {
+    image: url($up_arrow); width: 7px; height: 7px; }
+QToolBar QDoubleSpinBox::down-arrow, QFrame#aberrationPanel QDoubleSpinBox::down-arrow {
+    image: url($down_arrow); width: 7px; height: 7px; }
 QSlider::groove:horizontal { height: 3px; background: $border; border-radius: 1px; }
 QSlider::sub-page:horizontal { background: $accent; border-radius: 1px; }
 QSlider::handle:horizontal { background: $medallion; border: 1px solid $medallion_ring;

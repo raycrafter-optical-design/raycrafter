@@ -23,8 +23,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.aberrated_lens_tools` (#323): `DesignTools` mixin: `add_aberrated_lens`, `set_lens_aberrations`
   (terms in waves at `wavelength_nm`, default the selected field's; null keeps; `remove`);
   `aberration_properties` gives `get_design` each element's `aberrations` (um, waves, Petzval, S1-S5).
-  `fill` (add: True; set: null = only a plain lens becoming aberrated) fits the beams to the lens
-  (`c.aberrated_lens_fit`, optics.md); the reply has `filled`.
+  `fill` (default False for both: only the lens changes) fits the beams to the lens
+  (`c.aberrated_lens_fit`, optics.md; "Fill this lens"); the reply has `filled`.
   Bench side: `raycrafter.aberrated_lens_methods` (`ElementInfo.aberrations`: full field and um).
 - `ct.label_tools`: `DesignTools` mixin: `set_label`, `rename_assembly` (#109). Bench side:
   `raycrafter.label_methods`. `get_design` gives every element's `name` and `label`.

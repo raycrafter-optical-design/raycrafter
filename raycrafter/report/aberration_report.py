@@ -66,10 +66,9 @@ def _seidel_body(result: SeidelResult) -> str:
     units = (
         '<div class="seidel-units" role="group" aria-label="Units of the chart">'
         '<button type="button" data-units="mm" aria-pressed="true" '
-        'title="Seidel sums S1 to S5, CL and CT in mm, as Zemax gives them">mm</button>'
+        'title="Seidel sums (mm)">mm</button>'
         '<button type="button" data-units="waves" aria-pressed="false" '
-        f'title="Wavefront coefficients W040 to W311 of the sums, in waves at '
-        f'{result.wavelength_nm:g} nm">waves</button></div>'
+        f'title="W040 to W311 (waves at {result.wavelength_nm:g} nm)">waves</button></div>'
     )
     return (
         '<div class="seidel" data-expanded="false">'
