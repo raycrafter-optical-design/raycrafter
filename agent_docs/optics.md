@@ -281,6 +281,14 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
 - Behind each element is its gap's medium; the object and image surfaces are in the media at
   SP and IP (`c.optic_builder._medium_behind`). An element in front of SP gets SP's medium
   (rays start at SP). The image surface must be in the IP medium, or slopes there are in air.
+- Tissue phantom (`OS.tissue_phantom`; analyses.md `c.scattered_collection`, bench.md
+  `c.phantom_settings`): the tissue's exit plane (top) is the SP, or the front of a coverslip =
+  the first window with its front within `COVERSLIP_GAP_MM` (0.01) of SP; a farther window is
+  not one. Coverslip: the SP gap is the tissue (`phantom_medium`). None: the SP gap is what is
+  above the tissue (immersion, or air when dry); an SP gap of the tissue's index with no
+  coverslip is refused. The flds stay the object points; the phantom adds no rays to them and
+  no other analysis reads it. Its rays are launched by `c.scattered_collection` (refracted into
+  the SP gap medium, stepped back to SP) at `phantom.wavelength_nm`, not the flds'.
 - An object point's NA is n sin(theta) in the SP medium: `launch_from_point` uses NA/n, as
   OL's `objectNA` does. NA means the on-axis marginal ray's sin(theta) (times n), as in Zemax's
   Object Space NA; the other rays are not even in sin(theta) (#220, see `launch_from_point`). OL's ideal lens in a medium focuses at n' f (its f is the power in
@@ -599,3 +607,8 @@ W: Rob (261207): "With the Cousa backwards the bench becomes insanely slow", "30
 D: the evaluation's fit now starts the infrared band at the visible run's 0.78 um (visible 0.405-0.78 with 11 powers, infrared 0.78-1.30 with 8; same samples, no new Zemax run), so `Surrogate.at` takes every wavelength from 405 to 1300 nm. `Band`s may meet at one wavelength (the reader refuses only a real overlap); `band_holding` gives the lower band at the shared one (a wavelength of the file itself, so `at` returns its entry), `group_delay_dispersion_fs2` gives it to the lower band only, `wavelength_bands_um`/`range_text` join bands that meet ("from 405 to 1300 nm"), `whitebox._gaps_nm` lists only real gaps. Generic gap refusal stays (tested on a synthetic file). Packaged: only Cousa's record changed, the Thorlabs ones are byte for byte as before.
 W: Rob would not release v0.0.11 with 780-800 nm refused. Evaluation numbers: 0.80 um left out and interpolated from 0.78 and 0.8155 um upwards 2.2e-7 mm and 0.0004 waves (limits 1e-4, 0.01); the two bands differ by 2e-9 mm and 1.3e-6 waves at 0.78 um; EFL and GDD are smooth through 780 nm (GDD kink under 1 fs^2 in 6300). Alternatives: more bridging samples (0.75, 0.71 um) gave no better fit; one band over everything still 0.15 waves.
 X: 261206 A surrogate fitted in separate wavelength bands: Cousa 405-780 and 800-1300 nm (#299) (its gap only; bands kept).
+### 261208 Tissue phantom: exit plane = SP, coverslip as a window (2p_tissue_phantom #38)
+D: the tissue's top is the SP, or the front of a window within `COVERSLIP_GAP_MM` of it (the coverslip), whose SP gap
+is then the tissue; without one the SP gap is the medium above the tissue. No new element kind: the coverslip is an
+ordinary window and the tissue an SP-gap medium, so the sequential optics are unchanged (rules above).
+W: plan §WP8; the convention was set in WP2/WP3 (bench.md 261208, analyses.md `c.scattered_collection`). Docs worker.
