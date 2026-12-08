@@ -25,6 +25,7 @@ from raycrafter.control.label_tools import LabelTools
 from raycrafter.control.medium_tools import MediumTools, medium_properties
 from raycrafter.control.mirror_tools import MirrorTools, mirror_properties
 from raycrafter.control.named_design_tools import NamedDesignTools
+from raycrafter.control.phantom_tools import PhantomTools, phantom_properties
 from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properties
 from raycrafter.control.polychromatic_tools import PolychromaticTools
 from raycrafter.control.stop_tools import StopTools, stop_properties
@@ -102,6 +103,9 @@ READ_ONLY_TOOL_NAMES = [
     "run_tolerance_analysis",
     "evaluate_errors",
     "write_tolerance_report",
+    "get_scattered_collection",
+    "get_scattered_rays_at",
+    "export_scattered_rays",
 ]
 EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after them
     "add_lens",
@@ -159,6 +163,9 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_stop_fill_fraction",
     "set_scan_mirror",
     "set_beam_profile",
+    "set_tissue_phantom",
+    "clear_tissue_phantom",
+    "set_emitter",
     "autofocus",
     "optimise_gap",
     "set_tolerances",
@@ -205,11 +212,18 @@ BACKGROUND_TOOL_NAMES = [
     "run_tolerance_analysis",
     "evaluate_errors",
     "write_tolerance_report",
+    "get_scattered_collection",
+    "get_scattered_rays_at",
+    "export_scattered_rays",
 ]
 
 # Background tools that take minutes: they get a worker process of their own (as does the
 # window's menu action, ``r.tolerance_process``), so that the others keep working meanwhile.
-OWN_WORKER_TOOL_NAMES = ["run_tolerance_analysis", "write_tolerance_report"]
+OWN_WORKER_TOOL_NAMES = [
+    "run_tolerance_analysis",
+    "write_tolerance_report",
+    "get_scattered_collection",
+]
 
 # Calls the window's link answers that are not offered to agents: the Python API
 # (``raycrafter.api.Bench``) uses them to run analyses on a copy of the window's design.
@@ -310,6 +324,7 @@ class DesignTools(
     PolychromaticTools,
     ImageTools,
     ToleranceTools,
+    PhantomTools,
 ):
     """What an agent can ask of one ``OpticalModel``.
 
@@ -381,6 +396,10 @@ class DesignTools(
         is in use; null while not separate) and ``chosen_z_mm`` (the z it was given, kept while
         not separate; it differs from ``z_mm`` only while an edit leaves it inside a lens
         or in front of the first lens's back).
+
+        ``tissue_phantom`` is the scattering tissue under the design (null if none; see
+        ``set_tissue_phantom``; a length of null is infinite) and ``emitter`` where in it the
+        light starts (``set_emitter``).
         """
         state = self.model.state
         gaps = self.model.air_gaps()
@@ -443,6 +462,7 @@ class DesignTools(
             "scan_mirror": mirror_properties(self.model),
             "beam_profile": str(state.beam_profile),
             "gaussian_fill_factor": state.gaussian_fill_factor,
+            **phantom_properties(state),
             "has_unsaved_changes": self.model.has_unsaved_changes(),
             "current_design": self.model.current_design(),
             "project_file": str(self.model.project_path) if self.model.project_path else None,

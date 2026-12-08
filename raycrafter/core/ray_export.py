@@ -71,7 +71,9 @@ Ansys optical-automation ``rayfile_converter.py`` and J. Muschaweck's TM25RaySet
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import math
 import struct
 from dataclasses import dataclass
 from pathlib import Path
@@ -79,9 +81,23 @@ from typing import Any, Literal
 
 import numpy as np
 
-from raycrafter.core.tissue_scattering import EscapedPhotons
+from raycrafter.core.scattered_collection import (
+    PHOTONS,
+    SEED,
+    oba_z_mm,
+    objective_trace,
+    phantom_objective_rays,
+    phantom_unavailable_reason,
+    photons_per_replicate,
+)
+from raycrafter.core.state import OpticalState
+from raycrafter.core.tissue_scattering import Emitter, EscapedPhotons, TissuePhantom
 
 RayFormat = Literal["npz", "csv", "zemax_dat"]
+RayPlace = Literal["tissue_top", "oba"]
+# The suffixes each format may be written to (numpy would add .npz to any other name).
+FORMAT_SUFFIXES = {"npz": (".npz",), "csv": (".csv",), "zemax_dat": (".sdf", ".dat")}
+TISSUE_DIRECTIONS = "tissue (n = phantom refractive index); N > 0 points up"
 
 DAT_IDENTIFIER = 1010
 DAT_IDENTIFIERS_READ = (1010, 8675309)
@@ -131,29 +147,156 @@ def write_escaped_photons(
     ``zemax_dat``, ``step_back_mm`` are added. ``zemax_dat`` keeps only a 100-character summary.
     ``step_back_mm`` moves the ``zemax_dat`` rays back into the tissue; npz and csv stay at z = 0.
     """
-    path = Path(path)
     meta = dict(metadata or {})
     meta.update(
         {
-            "wavelength_nm": float(wavelength_nm),
-            "emitted": int(escaped.emitted),
             "fates": {k: int(v) for k, v in escaped.fates.items()},
-            "zemax_source_power_w": source_power_w(escaped),
+            "direction_medium": TISSUE_DIRECTIONS,
+        }
+    )
+    return _write_rays(
+        _arrays(escaped), escaped.emitted, path, format, meta, wavelength_nm, step_back_mm
+    )
+
+
+def _write_rays(
+    arrays: dict[str, np.ndarray],
+    emitted: int,
+    path: str | Path,
+    format: RayFormat,  # noqa: A002 (the tool's argument name)
+    meta: dict[str, Any],
+    wavelength_nm: float,
+    step_back_mm: float,
+) -> Path:
+    """Write rays (``_arrays``'s keys) of ``emitted`` photons; ``meta`` gains the common keys."""
+    path = Path(path)
+    power_w = len(arrays["x_mm"]) / emitted if emitted else 0.0
+    meta.update(
+        {
+            "wavelength_nm": float(wavelength_nm),
+            "emitted": int(emitted),
+            "zemax_source_power_w": power_w,
             "units": "mm",
-            "direction_medium": "tissue (n = phantom refractive index); N > 0 points up",
         }
     )
     if format == "zemax_dat":
         meta["step_back_mm"] = float(step_back_mm)
     if format == "npz":
-        _write_npz(escaped, path, meta)
+        _write_npz(arrays, path, meta)
     elif format == "csv":
-        _write_csv(escaped, path, meta)
+        _write_csv(arrays, path, meta)
     elif format == "zemax_dat":
-        _write_dat(escaped, path, meta, wavelength_nm, step_back_mm)
+        _write_dat(arrays, emitted, path, meta, wavelength_nm, step_back_mm)
     else:
         raise ValueError(f"unknown format {format!r}; use 'npz', 'csv' or 'zemax_dat'")
     return path
+
+
+def export_scattered_rays(
+    state: OpticalState,
+    phantom: TissuePhantom,
+    emitter: Emitter,
+    path: str | Path,
+    format: RayFormat = "npz",  # noqa: A002 (the tool's argument name)
+    where: RayPlace = "tissue_top",
+    photons: int = PHOTONS,
+    seed: int = SEED,
+) -> tuple[Path, dict[str, Any]]:
+    """Run Stage A once for the design (one replicate, seed ``seed``) and write its rays;
+    return the path and the metadata written (2p_tissue_phantom #15).
+
+    ``where`` is ``"tissue_top"`` (the escaped photons, ``write_escaped_photons``) or
+    ``"oba"``: the same run's rays still going after the objective's last surface
+    (``scattered_collection.phantom_objective_rays``), in the medium behind the objective; x
+    and y from the axis, z **from the OBA plane** (the objective's back, ``oba_z_mm``, which
+    the metadata gives): in bench coordinates float32 (``zemax_dat``) could not hold the
+    1e-6 mm step back. Their ``scatter_count`` is not kept there and is written as -1 (npz,
+    csv). ``photons`` is rounded up to a power of two (``photons_per_replicate``). The
+    emitter is at its own depth. The path and format are checked before the Monte Carlo runs.
+
+    Raises
+    ------
+    ValueError
+        If the phantom's light cannot be followed through the design
+        (``phantom_unavailable_reason``), ``format`` or ``where`` is unknown, the path's suffix
+        is not the format's (``FORMAT_SUFFIXES``), or the file cannot be written.
+    """
+    path = checked_path(path, format)
+    if where not in ("tissue_top", "oba"):
+        raise ValueError(f"unknown place {where!r}; use 'tissue_top' or 'oba'")
+    reason = phantom_unavailable_reason(state, phantom)
+    if reason:
+        raise ValueError(reason)
+    per_replicate = photons_per_replicate(photons, 1)
+    meta: dict[str, Any] = {
+        "seed": int(seed),
+        "where": where,
+        "phantom": {
+            **dataclasses.asdict(phantom),
+            "scattering_length_um": _finite_or_none(phantom.scattering_length_um),
+            "absorption_length_um": _finite_or_none(phantom.absorption_length_um),
+        },
+        "emitter": dataclasses.asdict(emitter),
+    }
+    if where == "tissue_top":
+        escaped = objective_trace(state, phantom, emitter, per_replicate, seed).escaped
+        meta.update(
+            {
+                "fates": {key: int(value) for key, value in escaped.fates.items()},
+                "direction_medium": TISSUE_DIRECTIONS,
+            }
+        )
+        arrays, emitted = _arrays(escaped), escaped.emitted
+    else:
+        run = phantom_objective_rays(state, phantom, emitter, per_replicate, 1, seed)[0]
+        rays = run.leaving.rays
+        back_z_mm = oba_z_mm(state)
+        arrays = {
+            "x_mm": rays["x"],
+            "y_mm": rays["y"],
+            "z_mm": np.asarray(rays["z"], dtype=float) - back_z_mm,
+            "L": rays["L"],
+            "M": rays["M"],
+            "N": rays["N"],
+            "scatter_count": np.full(len(rays["x"]), -1, dtype=np.int64),
+        }
+        emitted = run.emitted
+        meta.update(
+            {
+                "fates": {key: int(value) for key, value in run.fates.items()},
+                "direction_medium": "the medium behind the objective; N > 0 along the axis",
+                "position": "after the objective's last surface; z from the OBA plane",
+                "oba_z_mm": back_z_mm,
+            }
+        )
+    try:
+        path = _write_rays(
+            arrays, emitted, path, format, meta, phantom.wavelength_nm, DEFAULT_STEP_BACK_MM
+        )
+    except OSError as error:
+        raise ValueError(f"Could not write {path}: {error}") from error
+    return path, meta
+
+
+def checked_path(path: str | Path, format: str) -> Path:  # noqa: A002 (the tool's argument name)
+    """The path to write rays of this format to (``~`` expanded), refused before any work if
+    its suffix is not the format's or its folder does not exist."""
+    if format not in FORMAT_SUFFIXES:
+        raise ValueError(f"unknown format {format!r}; use 'npz', 'csv' or 'zemax_dat'")
+    target = Path(path).expanduser()
+    suffixes = FORMAT_SUFFIXES[format]
+    if target.suffix.lower() not in suffixes:
+        raise ValueError(
+            f"A {format} file must end in {' or '.join(suffixes)}, not {target.name!r}"
+        )
+    if not target.parent.is_dir():
+        raise ValueError(f"There is no folder {target.parent}")
+    return target
+
+
+def _finite_or_none(value: float) -> float | None:
+    """JSON has no infinity: an infinite length is null."""
+    return None if math.isinf(value) else value
 
 
 def source_power_w(escaped: EscapedPhotons) -> float:
@@ -200,9 +343,9 @@ def _arrays(escaped: EscapedPhotons) -> dict[str, np.ndarray]:
     }
 
 
-def _write_npz(escaped: EscapedPhotons, path: Path, meta: dict) -> None:
+def _write_npz(arrays: dict[str, np.ndarray], path: Path, meta: dict) -> None:
     np.savez_compressed(
-        path, metadata_json=np.array(json.dumps(meta, default=_json_default)), **_arrays(escaped)
+        path, metadata_json=np.array(json.dumps(meta, default=_json_default)), **arrays
     )
 
 
@@ -217,8 +360,7 @@ def _read_npz(path: Path) -> RayFile:
         )
 
 
-def _write_csv(escaped: EscapedPhotons, path: Path, meta: dict) -> None:
-    arrays = _arrays(escaped)
+def _write_csv(arrays: dict[str, np.ndarray], path: Path, meta: dict) -> None:
     table = np.column_stack([arrays[k] for k in CSV_COLUMNS])
     with path.open("w", encoding="utf-8", newline="") as handle:
         handle.write("# " + json.dumps(meta, default=_json_default) + "\n")
@@ -245,19 +387,28 @@ def dat_description(meta: dict) -> bytes:
     """A short description for the header: at most 99 ASCII bytes (the rest is NUL)."""
     power, emitted = meta["zemax_source_power_w"], meta["emitted"]
     seed = meta.get("seed", "?")
-    text = f"RayCrafter Stage A; escaped {power:.4f} of {emitted} emitted; set Power {power:.4f} W; seed {seed}"
+    if meta.get("where") == "oba":
+        place = f"at OBA (z from {meta['oba_z_mm']:.6g} mm); passed {power:.4f}"
+    else:
+        place = f"Stage A; escaped {power:.4f}"
+    text = f"RayCrafter {place} of {emitted} emitted; set Power {power:.4f} W; seed {seed}"
     return text.encode("ascii", "replace")[: DAT_DESCRIPTION_BYTES - 1]
 
 
 def _write_dat(
-    escaped: EscapedPhotons, path: Path, meta: dict, wavelength_nm: float, step_back_mm: float
+    arrays: dict[str, np.ndarray],
+    emitted: int,
+    path: Path,
+    meta: dict,
+    wavelength_nm: float,
+    step_back_mm: float,
 ) -> None:
-    if escaped.emitted <= 0:
+    if emitted <= 0:
         raise ValueError(
             "no photons were emitted: OpticStudio cannot use a source file with no rays"
         )
-    count = len(escaped.x_mm)
-    flux_each = 1.0 / escaped.emitted
+    count = len(arrays["x_mm"])
+    flux_each = 1.0 / emitted
     header = DAT_HEADER_STRUCT.pack(
         DAT_IDENTIFIER,
         count,
@@ -277,7 +428,6 @@ def _write_dat(
         0,
     )
     rays = np.empty((count, DAT_RAY_FIELDS), dtype=DAT_RAY_DTYPE)
-    arrays = _arrays(escaped)
     directions = ("L", "M", "N")
     # Start inside the tissue: back along each ray's own direction (in float64, then to float32).
     for i, (position, direction) in enumerate(

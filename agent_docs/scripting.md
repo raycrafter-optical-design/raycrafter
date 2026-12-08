@@ -2,7 +2,7 @@
 
 ## Scope
 `raycrafter.api` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.material_info`
+`raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `ct.*` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
 Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane`;
@@ -115,6 +115,13 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   values only if the job was started with `include_builds`). Headless `Bench`: none. Over the link the window is the one
   that owns the endpoint file (the newest started); each window has its own report. Not done: the browser page itself may
   have been closed, which RayCrafter cannot know.
+- `ct.phantom_tools` (2p_tissue_phantom #14 #15 #18 #19): `DesignTools` mixin: `set_tissue_phantom` (returns
+  `warnings`), `clear_tissue_phantom`, `set_emitter` (editing; `c.phantom_settings`); `get_scattered_collection`,
+  `get_scattered_rays_at` (plane by z or element index/id), `export_scattered_rays` (read-only, background; the
+  first in `OWN_WORKER_TOOL_NAMES`; all three in `ct.link.EXTRA_TIMEOUTS_S`). `phantom_properties` gives `get_design`
+  `tissue_phantom` and `emitter` (`is_default`). Bench side: `raycrafter.phantom_methods` (`tissue_phantom`, `emitter`,
+  setters; `scattered_collection`, `scattered_rays_at` (also an element's name), `export_scattered_rays` run locally on
+  `_state()`; the setter's warnings are `UserWarning`s).
 - `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`. Bench side:
   `raycrafter.wavefront_methods`.
 - `ct.sweep_tools`: `DesignTools` mixin: `get_footprint` (the field of view), `get_rms_vs_field`,

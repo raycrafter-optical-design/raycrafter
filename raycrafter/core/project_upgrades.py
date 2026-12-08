@@ -322,6 +322,16 @@ def _upgrade_from_version_29(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_30(data: dict) -> dict:
+    """Version 30 had no tissue phantom: older designs have none, and the default emitter
+    (2p_tissue_phantom #13)."""
+    for design in designs_in(data):
+        design.setdefault("tissue_phantom", None)
+        design.setdefault("emitter", None)
+        design.setdefault("source_medium_before_phantom", None)
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -353,4 +363,5 @@ UPGRADES: dict[int, Callable[[dict], dict]] = {
     27: _upgrade_from_version_27,
     28: _upgrade_from_version_28,
     29: _upgrade_from_version_29,
+    30: _upgrade_from_version_30,
 }

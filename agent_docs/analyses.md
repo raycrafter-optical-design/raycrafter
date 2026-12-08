@@ -146,7 +146,12 @@ choose, as Zemax's plot, else -1 to 1) and
   (`OUTSIDE_FIT`), in it `WavelengthCollection.outside_fit` and a note; per wavelength (`WavelengthCollection`, `losses` by element),
   headline = mean. `collected_of_all` (of 4 pi) is API-only. Front ends: `r.collection_report`, `g.collection_readout`,
   `r.comparison_metrics` row, `get_light_delivered`, `Bench.light_delivered`.
-- `c.ray_export` (tissue-phantom plan WP2, #15 of 2p_tissue_phantom; Qt-free; core only, the tool and Bench wrapper for exporting scattered rays waits for the WP2 state design, #41):
+- `c.ray_export` (tissue-phantom plan WP2, #15 of 2p_tissue_phantom; Qt-free; tool `export_scattered_rays`, `Bench.export_scattered_rays`):
+  `export_scattered_rays(state, phantom, emitter, path, format, where="tissue_top"|"oba", photons, seed)`: one Stage A run
+  (one replicate, photons rounded up to a power of two) written with seed, phantom and emitter in the metadata; `oba` = the
+  same run's rays after the objective's last surface (`phantom_objective_rays`), z from the OBA plane (`oba_z_mm` in the
+  metadata; bench z in float32 lost the step back), `scatter_count` -1. `checked_path`: suffix per `FORMAT_SUFFIXES`, folder
+  exists, both before the Monte Carlo; an `OSError` becomes a `ValueError`.
   `write_escaped_photons(EscapedPhotons, path, format="npz"|"csv"|"zemax_dat", metadata, wavelength_nm, step_back_mm=1e-6)` writes the Stage A rays at the tissue top (x, y, z = 0 in mm, normalised L M N **in the tissue**, N > 0 up, nothing refracted); `read_escaped_photons(path)` -> `RayFile` (`.sdf` and `.dat` both read; identifier 1010 or 8675309). npz = arrays + `metadata_json`; csv = `# {json}` line + columns (`scatter_count` kept); `zemax_dat` = OpticStudio NSC Source File (binary, little-endian, layout confirmed by pyspeos, optical-automation and TM25RaySetTools): 208-byte header (identifier 1010, NbrRays, 100-byte description with the escaped fraction and "set Power", wavelength um, units MM = 4) then float32 x y z l m n flux (flux-only, 1/emitted W; no scatter_count). `.dat` rays are stepped back `step_back_mm` along their directions into the tissue (z < 0), so they cross the top in Zemax. Zemax side (WP6 Z2): OpticStudio ignores the header fluxes and wavelength and normalises per-ray flux, so set the source's Power to `metadata["zemax_source_power_w"]` (= `source_power_w`, the escaped share of 1 W) and Wavenumber to the phantom's; run with ray splitting OFF and Use Polarization OFF (Stage A already applied Fresnel/TIR at the top and the flat layers above). Still to check: Rob loads a file in OpticStudio.
 - `c.tissue_scattering` (tissue-phantom plan WP1, issues #10 #11 of 2p_tissue_phantom; Qt-free, numpy + scipy Sobol,
   used by `c.scattered_collection`): Monte Carlo of photons in a scattering box (Stage A, before the collection optics).
@@ -170,7 +175,8 @@ choose, as Zemax's plot, else -1 to 1) and
   incidence), transport `default_rng`, both spawned from `seed`. Timing (5e5 photons, l_s 48.95 um, 10 mm box,
   Mac): about 3, 8 and 11 s at depths 0, 600 and 1200 um. Checked against van de Hulst (1980) Table 35 slab
   values R 0.09739, T 0.66096 (`test_mcml_slab_benchmark`).
-- `c.scattered_collection` (WP3, 2p_tissue_phantom #17 #18; no tool or state yet, WP2 undecided): Stage B.
+- `c.scattered_collection` (WP3, 2p_tissue_phantom #17 #18; tool `get_scattered_collection`, `Bench.scattered_collection`, on the
+  design's phantom and emitter, `c.phantom_settings`): Stage B.
   `compute_scattered_collection(state, phantom, emitter, depths_um, photons, replicates, seed)` -> `ScatteredCollection`
   (phantom and emitter passed in, not read from OS; `photons` = total per depth, each replicate rounded up to a power
   of two, `photons_per_replicate`). `tissue_top`: first window within `COVERSLIP_GAP_MM` of the SP = coverslip (top =
@@ -191,7 +197,7 @@ choose, as Zemax's plot, else -1 to 1) and
   (`_numbered`); `lost_at` -> cumulative `PlaceArrival`s (OFA, OBA, "<name> (element i)" behind, `IMAGE_PLANE`,
   `DETECTOR`), of emitted and of OBA, SE from replicates. Geometric only (no glass/coating/Fresnel in Stage B). Traced
   at `phantom.wavelength_nm`.
-- `c.scattered_rays_at` (WP3, 2p_tissue_phantom #19; core only, the tool and Bench wrapper wait for the WP2 state, #41):
+- `c.scattered_rays_at` (WP3, 2p_tissue_phantom #19; tool `get_scattered_rays_at`, `Bench.scattered_rays_at`):
   `scattered_rays_at(state, phantom, emitter, depth_um, *, z_mm | element, aperture_diameters_mm, photons, replicates,
   seed, oba_radius_mm_override, angle_edges_deg, radius_edges_mm)` -> `RaysAtPlane` (Fig. 5b). Takes the rays at the OBA that
   `c.scattered_collection.phantom_objective_rays` keeps (same `_kept`: a sweep of planes or apertures at one depth costs
