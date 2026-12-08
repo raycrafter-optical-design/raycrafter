@@ -1,5 +1,9 @@
 """The side view's marks on the elements that have a role: a small "stop" tag over the
-aperture stop, and a "back aperture" tag over the back aperture."""
+aperture stop, and a "back aperture" tag over the back aperture.
+
+A tag over a tall element sits at the top of the plot, where the planes' captions ("source",
+"image", "evaluation") are; where it would cover one, it goes just below it instead.
+"""
 
 from __future__ import annotations
 
@@ -11,7 +15,7 @@ from raycrafter import palette
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.plot_geometry import back_aperture_tag_text
 from raycrafter.core.stop import stop_index
-from raycrafter.gui.tag_labels import TAG_TRIM_PX, TagLabel
+from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel, TagLabel
 
 if TYPE_CHECKING:
     from raycrafter.gui.side_view import SideView
@@ -56,6 +60,34 @@ class RoleMarkers:
             if text != self.back_aperture_tag.toPlainText():
                 self.back_aperture_tag.setText(text)
         self._place(self.back_aperture_tag, back_aperture, raise_px)
+        # Clear of the planes' captions; two stacked tags move together.
+        groups = (
+            [[self.stop_tag, self.back_aperture_tag]]
+            if above_stop
+            else [
+                [self.stop_tag],
+                [self.back_aperture_tag],
+            ]
+        )
+        for group in groups:
+            shown = [tag for tag in group if tag.isVisible()]
+            push_px = max((self._overlap_px(tag) for tag in shown), default=0.0)
+            for tag in shown:
+                tag.setPos(tag.pos().x(), tag.pos().y() + push_px)
+
+    def _overlap_px(self, tag: TagLabel) -> float:
+        """How far ``tag`` must go down to clear every plane's caption it covers (0 if none)."""
+        plot_item = self.view.getPlotItem()
+        box = tag.mapRectToParent(tag.boundingRect()).adjusted(0, TAG_TRIM_PX, 0, -TAG_TRIM_PX)
+        push_px = 0.0
+        for caption in plot_item.vb.childGroup.childItems():  # what the plot holds
+            if not (isinstance(caption, PlaneLabel) and caption.isVisible()):
+                continue
+            caption_box = plot_item.mapRectFromScene(caption.sceneBoundingRect())
+            caption_box.adjust(0, TAG_TRIM_PX, 0, -TAG_TRIM_PX)
+            if box.intersects(caption_box):
+                push_px = max(push_px, caption_box.bottom() - box.top() + TAG_GAP_PX)
+        return push_px
 
     def _place(self, tag: TagLabel, index: int | None, raise_px: float) -> None:
         """Show ``tag`` over element ``index``, ``raise_px`` higher than usual; else hide it."""

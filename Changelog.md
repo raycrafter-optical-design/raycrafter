@@ -6,7 +6,7 @@ Each release also has a release message on
 
 ## Unreleased
 
-- A paraxial lens with aberrations, for teaching: a perfect thin lens plus sliders for the five Seidel terms, read back by the Seidel analysis when the lens is the stop. Its field is that of the arriving light, so a second such lens with the opposite terms cancels them, also behind a lens with power. Its terms are set in a panel beside the side view that stays open until closed; ticking them on or off changes nothing else, and "Fill this lens" fits the beams to the lens. The Seidel card's chart can be in waves, a line says when the lens's terms are read scaled, and `Bench.seidel()` / `get_seidel` give the numbers; project files are now format 31 ([#323](https://github.com/raycrafter-optical-design/raycrafter/issues/323)).
+- A paraxial lens with aberrations, for teaching: a perfect thin lens plus sliders for the five Seidel terms, read back by the Seidel analysis when the lens is the stop. Its field is that of the arriving light, so a second such lens with the opposite terms cancels them, also behind a lens with power. Its terms are set in a panel beside the side view that stays open until closed; ticking them on or off changes nothing else, and "Fill this lens" fits the beams to the lens. The Seidel card is in mm or, with its switch, wholly in waves; a line says when the lens's terms are read scaled, and `Bench.seidel()` / `get_seidel` give the numbers; project files are now format 31 ([#323](https://github.com/raycrafter-optical-design/raycrafter/issues/323)).
 
 
 ## [0.0.11](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.11) (2026-12-07)

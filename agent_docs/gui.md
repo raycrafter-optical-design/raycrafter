@@ -227,8 +227,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   status bar while one of those runs.
 - `aberration_settings`: `AberrationPanel` (#323), framed, at the right of SV in the top row
   (`IPythonMode.add_beside_view`; SV shrinks, its axes are not refitted): tick box (terms on/off),
-  lens name, close; full field, wavelength; per term name, `CentredSlider` (waves) and the lens's
-  own S I-V (mm); Petzval; "Fill this lens" + one short line (`SeidelResult.lens_brief_notes`).
+  lens name, close; full field, wavelength; per term name and `CentredSlider` (waves only: the
+  report's card has the mm); Petzval; "Fill this lens" + one short line (`lens_brief_notes`).
   Fixed rows: unticking only greys them (no show/hide), so nothing moves; long text is elided
   (`ElidedLabel`); scrolls only below ~1150x750. Width from its contents (`sizeHint`).
   `aberration_actions`: `AberrationActions` (`MW.aberrations`): which lens it shows (paraxial tool:
@@ -647,3 +647,11 @@ or editing changes only the lens's terms; only "Fill this lens" fits the beams (
 W: Rob (261208): the drop-down closed on every click outside it, ticking moved the bench (it made the
 lens the stop and refilled the beams), long tooltips, text cut off. X: 261208 Fit the beams to the
 aberrated lens (#323) (optics.md), for when the fit happens.
+
+### 261208 The aberrations panel is in waves only; its line gives the field in degrees (#323)
+D: the panel's S I-V (mm) column is gone (it restated the five sliders in Zemax's units); the sliders
+take its width. `brief_scale_note`: "Beam fills N % of the lens", "Largest field X.X° (full field Y°)",
+or both in one line; no field while every field is on the axis (the analysis then takes its own 10°).
+The side view's role tags step below a plane's caption they would cover (`RoleMarkers._overlap_px`).
+W: Rob (261208) asked what "Sums (mm)" meant and said it took a lot of space; orchestrator review:
+"field 434 % of full" read badly, and "stop" sat on "source" when both were at one z.

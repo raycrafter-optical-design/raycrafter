@@ -135,7 +135,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 - `r.aberration_figures` (`draw_wavefront_map`, `draw_opd_fan`, `draw_encircled_energy`,
   `draw_incident_angles`, `draw_seidel`) and `r.aberration_report` (`wavefront_detail_cards`:
   two rows of two after the PSF cards; `seidel_card`: full width, after the colour
-  cards; sums only, with a "Full report" button for every surface, `report.js`, kept in sessionStorage; the sums' chart has a mm | waves toggle, `draw_seidel_waves`; a line under the card per aberrated lens read scaled, `_lens_notes_html`), #229, #323. `figures.ABERRATION_PLOTS`: their `PLOT_KINDS` names, drawn by
+  cards; sums only, with a "Full report" button for every surface, `report.js`, kept in sessionStorage; a mm | waves switch sets the whole card, chart and table, sums and full report (`.seidel-view`, `draw_seidel_waves`); a line under the card per aberrated lens read scaled, `_lens_notes_html`), #229, #323. `figures.ABERRATION_PLOTS`: their `PLOT_KINDS` names, drawn by
   `draw_aberration_plot`.
 - `r.crossing_report`: the "Where the beams cross" card (`crossing_body`: findings in words, two
   plots, tables) and the note at the top of the page that links to it (`top_note_html`).
@@ -354,3 +354,11 @@ D: Rob confirmed the entry above ("That's bad, yes. It should as you say.").
 ### 261208 Seidel card: chart in mm or waves, and a line when an aberrated lens is read scaled (#323)
 D: the sums' chart has a "mm | waves" segmented button (`.seidel-units`, `report.js`, sessionStorage): mm = S1-S5, CL, CT (Zemax's, default), waves = W040, W131, W222, W220, W311 of the sums at the selected field's wavelength, in the colours of the S they come from. Both SVGs are in the page (offline; the button is hidden in print). The full per-surface view stays in mm. Under the card, one line per paraxial lens with aberrations whose terms are read scaled (`SeidelResult.lens_notes`).
 W: Rob wanted the Seidel terms in the chart; a toggle keeps mm for the Zemax comparison and costs one SVG, not a second card.
+
+### 261208 The Seidel card's mm | waves switch sets the whole card (#323)
+D: in mm the chart and table are S1-S5, CL, CT; in waves W040-W311 at the stated wavelength, with no
+colour terms (they have no wave form here). The full report follows it too (per surface in waves,
+`waves_by_surface`; `draw_seidel_waves(sum_only=False)`). Default mm. Each view is in the page
+(`.seidel-view`, report.js); the page has four Seidel SVGs. Supersedes the "full view stays in mm" of
+the entry 261208 above.
+W: Rob (261208): "keep mm available ... but never show both units at once".

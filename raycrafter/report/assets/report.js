@@ -101,13 +101,14 @@ document.querySelectorAll('.seidel').forEach(card => {
   });
 });
 
-// The Seidel sums' chart is in mm (Zemax's) or in waves (the wavefront coefficients of the sums).
+// The whole Seidel card, chart and table, the sums and the full report, is in mm (Zemax's S) or
+// in waves (W040 to W311), never both.
 const SEIDEL_UNITS_KEY = 'raycrafter-seidel-units:' + location.pathname;
 document.querySelectorAll('.seidel-units').forEach(group => {
-  const charts = [...group.parentElement.querySelectorAll('.seidel-chart')];
+  const views = [...group.closest('.seidel').querySelectorAll('.seidel-view')];
   const buttons = [...group.querySelectorAll('button')];
   const show = units => {
-    charts.forEach(chart => { chart.hidden = chart.dataset.units !== units; });
+    views.forEach(view => { view.hidden = view.dataset.units !== units; });
     buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.units === units)));
   };
   let stored = null;

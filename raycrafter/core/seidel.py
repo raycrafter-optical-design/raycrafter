@@ -66,7 +66,7 @@ from raycrafter.core.aberrated_lens import paraxial_field_slope, seidel_terms_mm
 from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.evaluation_plane import evaluation_plane_text
 from raycrafter.core.field_sweep import default_max_angle_deg, why_no_sweep
-from raycrafter.core.fields import field_height_mm, source_to_lens_mm
+from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm, source_to_lens_mm
 from raycrafter.core.optic_builder import build_optic_for_beam, build_optic_for_object
 from raycrafter.core.state import (
     BeamField,
@@ -286,23 +286,32 @@ def brief_scale_note(
     semi_aperture_mm: float,
     marginal: tuple[float, float],
     chief: tuple[float, float],
+    fields_on_axis: bool = False,
 ) -> str:
     """A few words for the window's aberrations panel: how much of the lens and its full field
-    the design uses, e.g. "Beam fills 20 % of the lens" ("" when the sums read the terms as set).
+    the design uses, e.g. "Beam fills 20 % of the lens" or "Largest field 21.7° (full field
+    5°)" ("" when the sums read the terms as set). The field is left out when every field is
+    on the axis (``fields_on_axis``): the analysis then takes an angle of its own.
     """
     rho, field = fill_fractions(aberrations, semi_aperture_mm, marginal, chief)
     if _reads_as_set(rho, field):
         return ""
+    full_deg = aberrations.full_field_deg
+    field_deg = math.degrees(math.atan(field * math.tan(math.radians(full_deg))))
+    field_off = not fields_on_axis and abs(field - 1.0) >= NOTE_TOLERANCE
     if rho < 1.0 - NOTE_TOLERANCE:
-        beam = f"Beam fills {rho * 100:.0f} % of the lens"
+        beam = f"Beam fills {rho * 100:.0f} %"
     elif rho > 1.0 + NOTE_TOLERANCE:
-        beam = f"Beam is {rho * 100:.0f} % of the lens"
+        beam = f"Beam is {rho * 100:.0f} %"
     else:
         beam = ""
-    field_words = f"field {field * 100:.0f} % of full" if abs(field - 1.0) >= NOTE_TOLERANCE else ""
-    if beam and field_words:
-        return f"{beam}; {field_words}"
-    return beam or f"Largest field is {field * 100:.0f} % of the full field"
+    if beam and field_off:
+        return f"{beam}; largest field {field_deg:.1f}° (full {full_deg:g}°)"
+    if beam:
+        return f"{beam} of the lens"
+    if field_off:
+        return f"Largest field {field_deg:.1f}° (full field {full_deg:g}°)"
+    return ""
 
 
 def _fill_reasons(rho: float, field: float, aberrations) -> str:
@@ -313,9 +322,10 @@ def _fill_reasons(rho: float, field: float, aberrations) -> str:
     elif rho > 1.0 + NOTE_TOLERANCE:
         reasons.append(f"the beam is {rho * 100:.0f} % of the lens's radius")
     if abs(field - 1.0) >= NOTE_TOLERANCE:
+        full_deg = aberrations.full_field_deg
+        field_deg = math.degrees(math.atan(field * math.tan(math.radians(full_deg))))
         reasons.append(
-            f"the largest field is {field * 100:.0f} % of its full field "
-            f"({aberrations.full_field_deg:g}°)"
+            f"the largest field is {field_deg:.1f}° at the lens (full field {full_deg:g}°)"
         )
     return " and ".join(reasons)
 
@@ -392,6 +402,7 @@ def _put_aberrated_lens_terms(
     )
     notes: dict[int, tuple[str, str]] = {}
     brief_notes: dict[int, str] = {}
+    on_axis = all(chief_ray_angle_deg(state, light) == 0.0 for light in state.fields)
     for index, element in enumerate(state.elements):
         if not (isinstance(element, PlacedLens) and element.aberrations is not None):
             continue
@@ -407,7 +418,7 @@ def _put_aberrated_lens_terms(
         if note and has_terms:  # a lens with every term 0 reads as set however it is filled
             notes[index] = (element.name, note)
             brief_notes[index] = brief_scale_note(
-                element.aberrations, element.semi_aperture, marginal, chief
+                element.aberrations, element.semi_aperture, marginal, chief, on_axis
             )
     return notes, brief_notes
 

@@ -370,12 +370,23 @@ def test_a_small_beam_reads_each_term_scaled_by_rho_and_the_card_and_tools_say_s
     assert DesignTools(model).get_seidel()["lens_notes"] == result.lens_note_lines()
 
 
+def test_the_windows_line_leaves_the_field_out_when_every_field_is_on_the_axis():
+    model = beam_through_lens(5.0)
+    model.state.fields[1].angle_deg = 0.0
+    result = compute_seidel(model.state)
+    assert "largest field" in result.lens_notes[0][1]  # the analysis's own 10 degrees
+    assert result.lens_brief_notes[0] == "Beam fills 25 % of the lens"
+    model.state.fields[1].angle_deg = 2.5
+    brief = compute_seidel(model.state).lens_brief_notes[0]
+    assert brief == "Beam fills 25 %; largest field 2.5° (full 5°)"
+
+
 def test_a_largest_field_short_of_the_full_field_is_said_too():
     result = compute_seidel(beam_through_lens(20.0, largest_field_deg=2.5).state)
     note = result.lens_notes[0][1]
-    assert "the largest field is 50 % of its full field (5°)" in note
+    assert "the largest field is 2.5° at the lens (full field 5°)" in note
     assert "beam fills" not in note
-    assert result.lens_brief_notes[0] == "Largest field is 50 % of the full field"
+    assert result.lens_brief_notes[0] == "Largest field 2.5° (full field 5°)"
     # W222 H^2 (0.25 waves set): H is the field's tangent over the full field's.
     h = math.tan(math.radians(2.5)) / math.tan(math.radians(FULL_FIELD_DEG))
     assert result.wavefront_coefficients_waves["W222"] == pytest.approx(0.25 * h**2, rel=1e-6)
@@ -502,7 +513,8 @@ def test_behind_a_powered_lens_the_note_and_the_fit_use_the_light_s_field_not_th
     field = abs(ubar - u / h * hbar) / math.tan(math.radians(5.0))
     assert abs(ubar) / math.tan(math.radians(5.0)) != pytest.approx(field, rel=0.02)
     note = compute_seidel(state).lens_notes[1][1]
-    assert f"the largest field is {field * 100:.0f} % of its full field" in note
+    field_deg = math.degrees(math.atan(field * math.tan(math.radians(5.0))))
+    assert f"the largest field is {field_deg:.1f}° at the lens (full field 5°)" in note
     # Filling it makes it the stop and its full field the field there: the terms read back.
     assert model.fit_beams_to_lens(1)
     result = compute_seidel(model.state)

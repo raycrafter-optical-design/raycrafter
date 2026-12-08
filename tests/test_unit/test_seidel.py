@@ -388,14 +388,22 @@ def test_get_seidel_tool_matches_the_bench_and_is_offered_to_agents():
     assert len(reply["surfaces"]) == 4 and json.dumps(reply)
 
 
-def test_the_report_chart_can_be_shown_in_waves_beside_mm():
+def test_the_report_card_is_in_one_unit_at_a_time_chart_and_table():
     from raycrafter.report.aberration_report import seidel_card
 
     body = seidel_card(two_singlets().state)["body"]
-    sums_part = body.split('<div class="seidel-full"')[0]
-    # Two charts of the sums, mm shown and waves hidden (report.js swaps them), and the buttons.
-    assert sums_part.count('class="seidel-chart"') == 2
-    assert 'data-units="mm">' in sums_part and 'data-units="waves" hidden>' in sums_part
-    assert 'class="seidel-units"' in sums_part
+    assert body.count('class="seidel-units"') == 1  # one switch for the whole card
+    sums_part, full_part = body.split('<div class="seidel-full"')
+    for part in (sums_part, full_part):
+        # A view in mm, shown, and one in waves, hidden (report.js swaps them), each a chart
+        # and a table of its own unit only.
+        in_mm, in_waves = part.split('<div class="seidel-view" data-units="waves" hidden>')
+        in_mm = in_mm.split('<div class="seidel-view" data-units="mm">')[1]
+        assert in_mm.count("<svg") == 1 and in_waves.count("<svg") == 1
+        assert "(mm)</th>" in in_mm and "W040</th>" not in in_mm
+        assert ">CL</th>" in in_mm
+        assert "W040</th>" in in_waves and "S1</th>" not in in_waves and "(mm)" not in in_waves
+        assert ">CL</th>" not in in_waves
+    assert "waves at 550 nm" in sums_part or "(waves at " in sums_part
     assert "W040 spherical" in sums_part and "W311 distortion" in sums_part
-    assert "waves at 550 nm" in sums_part or "waves at " in sums_part
+    assert "Surface (waves at " in full_part

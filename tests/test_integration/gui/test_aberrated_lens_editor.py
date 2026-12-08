@@ -105,13 +105,12 @@ def test_the_panel_sets_the_next_lens_and_the_selected_one(application):
     assert lens.aberrations.w040_um > 0.0
     assert not lens.is_stop and not window.model.state.fields_fill_stop  # placing fills nothing
 
-    # Selected, the panel edits it: W222 and W220 give the Petzval term; the sums follow.
+    # Selected, the panel edits it: W222 and W220 give the Petzval term.
     assert panel.lens_label.full_text == lens.name and panel.fill_button.isEnabled()
     panel.sliders["W222"].box.setValue(2.0)
     panel.sliders["W220"].box.setValue(1.5)
     assert waves(lens.aberrations.w222_um, wavelength_nm) == pytest.approx(2.0)
     assert panel.petzval_label.text() == "0.50 λ"  # W220 - W222 / 2
-    assert panel.sum_labels[3].text() != "–"
     panel.full_field.setValue(10.0)
     assert lens.aberrations.full_field_deg == 10.0
     assert window.is_dragging() is False

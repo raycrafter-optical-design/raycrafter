@@ -4,9 +4,9 @@ The panel sits at the right of the side view until its close button is pressed; 
 from the paraxial lens's "Aberrations" button in the context bar or its right-click menu
 (``gui.aberration_actions`` decides which lens it shows). It holds a tick box that switches
 the lens's five Seidel terms on and off, its full field, a slider for each term in waves at
-the selected field's wavelength, the Petzval part of the field curvature, the lens's own
-Seidel sums S I to S V in mm (as Zemax gives them), "Fill this lens" and one short line saying
-how much of the lens the design uses.
+the selected field's wavelength, the Petzval part of the field curvature, "Fill this lens" and
+one short line saying how much of the lens the design uses. It is in waves only: the report's
+Seidel card gives the sums in mm too.
 
 Nothing in it is shown or hidden as the settings change: unticking the box only greys the
 rows, so no control moves. The physics is ``raycrafter.core.aberrated_lens``; the panel only
@@ -16,7 +16,7 @@ shows and sets a ``LensAberrations``.
 from __future__ import annotations
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QResizeEvent, QShowEvent
+from PyQt6.QtGui import QResizeEvent
 from PyQt6.QtWidgets import (
     QCheckBox,
     QFrame,
@@ -36,7 +36,6 @@ from raycrafter.core.aberrated_lens import (
     TERM_TITLES,
     from_waves,
     petzval_um,
-    seidel_sums_mm,
     waves,
 )
 from raycrafter.core.state import DEFAULT_WAVELENGTH_NM, LensAberrations
@@ -50,16 +49,12 @@ FULL_FIELD_LIMITS_DEG = (0.1, 89.9)
 TERM_BOX_WIDTH_PX = 84  # room for "-999.99 λ" and the arrows
 FULL_FIELD_BOX_WIDTH_PX = 72
 BOX_ARROWS_PX = 20  # a number box's arrows, right of its text
-SLIDER_ROOM_PX = 100  # the sliders' width as the panel opens (they give way to a scroll bar)
+SLIDER_ROOM_PX = 150  # the sliders' width as the panel opens (they give way to a scroll bar)
 ROW_GAP_PX = 2
 COLUMN_GAP_PX = 6
-SUMS_GAP_PX = 14  # between the terms' boxes and the sums
 CONTENT_MARGINS_PX = (10, 6, 8, 6)  # left, top, right, bottom
 CLOSE_ICON_PX = 14
-NUMERALS = ("I", "II", "III", "IV", "V")
-NO_VALUE = "–"  # a sum or the Petzval term while the box is not ticked
-WIDEST_SUM_TEXT = "-8.88e-03"  # the sums' column is this wide whatever they are
-NUMERAL_GAP_PX = 6  # extra room between "S IV" and its value
+NO_VALUE = "–"  # the Petzval term while the box is not ticked
 RIGHT_ALIGNED = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
 
 # Tooltips are a few words (CLAUDE.md); the explanation is in the user docs (seidel-lens.html).
@@ -68,7 +63,6 @@ FULL_FIELD_TOOLTIP = "Field angle at which H = 1"
 WAVELENGTH_TOOLTIP = "The selected field's wavelength"
 TERM_TOOLTIP = "Waves at the rim and full field"
 PETZVAL_TOOLTIP = "W220 − W222 / 2"
-SUMS_TOOLTIP = "This lens's own sums, as in Zemax"
 FILL_TOOLTIP = "Make this lens the stop the beams fill"
 CLOSE_TOOLTIP = "Close"
 NO_LENS_TEXT = "Select a paraxial lens"
@@ -102,7 +96,6 @@ class AberrationPanel(QFrame):
         self.has_lens = False  # False: nothing to show (see show_no_lens)
         self.fillable = False  # a lens on the bench, not the next one: "Fill this lens" works
         self.sliders: dict[str, CentredSlider] = {}
-        self.sum_labels: list[QLabel] = []
         self.term_rows: dict[str, list[QWidget]] = {}
 
         self.content = QWidget()
@@ -112,14 +105,13 @@ class AberrationPanel(QFrame):
         grid.setHorizontalSpacing(COLUMN_GAP_PX)
         grid.setVerticalSpacing(ROW_GAP_PX)
         grid.setColumnStretch(1, 1)  # the sliders take the spare width
-        grid.setColumnMinimumWidth(2, SUMS_GAP_PX - 2 * COLUMN_GAP_PX)
-        grid.addLayout(self._build_header(), 0, 0, 1, 5)
+        grid.addLayout(self._build_header(), 0, 0, 1, 2)
         self._build_field_row(grid, 1)
         for number, name in enumerate(TERM_NAMES):
-            self._build_term_row(grid, 2 + number, name, number)
+            self._build_term_row(grid, 2 + number, name)
         last_row = 2 + len(TERM_NAMES)
         self._build_petzval_row(grid, last_row)
-        grid.addLayout(self._build_footer(), last_row + 1, 0, 1, 5)
+        grid.addLayout(self._build_footer(), last_row + 1, 0, 1, 2)
         for row in range(last_row + 2):
             grid.setRowMinimumHeight(row, BOX_HEIGHT_PX)
         grid.setRowStretch(last_row + 2, 1)  # spare height goes below the rows
@@ -165,7 +157,7 @@ class AberrationPanel(QFrame):
         return header
 
     def _build_field_row(self, grid: QGridLayout, row: int) -> None:
-        """The full field, the wavelength of the waves, and the heading of the sums."""
+        """The full field and the wavelength of the waves."""
         self.full_field_label = QLabel("Full field")
         self.full_field = number_box(FULL_FIELD_BOX_WIDTH_PX, FULL_FIELD_LIMITS_DEG, 1, " °")
         self.full_field.setToolTip(FULL_FIELD_TOOLTIP)
@@ -179,14 +171,9 @@ class AberrationPanel(QFrame):
         field_row.addWidget(self.wavelength_label, stretch=1)
         grid.addWidget(self.full_field_label, row, 0)
         grid.addLayout(field_row, row, 1)
-        self.sums_heading = QLabel("Sums (mm)")
-        self.sums_heading.setObjectName("hintLabel")
-        self.sums_heading.setAlignment(RIGHT_ALIGNED)
-        self.sums_heading.setToolTip(SUMS_TOOLTIP)
-        grid.addWidget(self.sums_heading, row, 3, 1, 2)
 
-    def _build_term_row(self, grid: QGridLayout, row: int, name: str, number: int) -> None:
-        """One term: its name, slider and box (waves), and the matching Seidel sum (mm)."""
+    def _build_term_row(self, grid: QGridLayout, row: int, name: str) -> None:
+        """One term: its name, slider and box (waves)."""
         label = QLabel(f"{name} {TERM_TITLES[name]}")
         slider = CentredSlider(
             SLIDER_MAXIMUM_WAVES,
@@ -202,18 +189,10 @@ class AberrationPanel(QFrame):
         slider.setToolTip(TERM_TOOLTIP)
         slider.value_changed.connect(lambda _value: self._emit_change())
         slider.drag_finished.connect(self.drag_finished.emit)
-        numeral = QLabel(f"S {NUMERALS[number]}")
-        value = QLabel()
-        value.setAlignment(RIGHT_ALIGNED)
-        for widget in (numeral, value):
-            widget.setToolTip(SUMS_TOOLTIP)
         grid.addWidget(label, row, 0)
         grid.addWidget(slider, row, 1)
-        grid.addWidget(numeral, row, 3)
-        grid.addWidget(value, row, 4)
         self.sliders[name] = slider
-        self.sum_labels.append(value)
-        self.term_rows[name] = [label, slider, numeral, value]
+        self.term_rows[name] = [label, slider]
 
     def _build_petzval_row(self, grid: QGridLayout, row: int) -> None:
         """The Petzval part of the field curvature, read only, under the boxes' values."""
@@ -241,15 +220,6 @@ class AberrationPanel(QFrame):
         footer.addWidget(self.fill_button)
         footer.addWidget(self.note_label, stretch=1)
         return footer
-
-    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 (Qt's name)
-        """Size the sums' column in the font the panel is shown in (the window's style sheet
-        reaches the panel only once it is in the window)."""
-        super().showEvent(event)
-        for label in self.sum_labels:
-            widest_px = label.fontMetrics().horizontalAdvance(WIDEST_SUM_TEXT)
-            label.setMinimumWidth(widest_px + NUMERAL_GAP_PX)
-        self.updateGeometry()
 
     def sizeHint(self) -> QSize:  # noqa: N802 (Qt's name)
         """Every column at its least width, but the sliders ``SLIDER_ROOM_PX`` wide, so that
@@ -338,24 +308,20 @@ class AberrationPanel(QFrame):
         self.aberrations_changed.emit(aberrations)
 
     def _show_derived(self, aberrations: LensAberrations | None) -> None:
-        """Grey the rows while the box is not ticked; show the Petzval term and the sums."""
+        """Grey the rows while the box is not ticked; show the Petzval term."""
         on = aberrations is not None
         self.enabled_box.setEnabled(self.has_lens)
         rows = [widget for row in self.term_rows.values() for widget in row]
         for widget in (self.full_field_label, self.full_field, *rows):
             widget.setEnabled(on)
-        for widget in (self.petzval_name, self.petzval_label, self.sums_heading):
+        for widget in (self.petzval_name, self.petzval_label):
             widget.setEnabled(on)
         self.fill_button.setEnabled(on and self.fillable)
         if aberrations is None:
             self.petzval_label.setText(NO_VALUE)
-            for label in self.sum_labels:
-                label.setText(NO_VALUE)
             return
         petzval = waves(petzval_um(aberrations), self.wavelength_nm)
         self.petzval_label.setText(f"{petzval:.2f} λ")
-        for label, value in zip(self.sum_labels, seidel_sums_mm(aberrations)):
-            label.setText("0" if value == 0.0 else f"{value:.2e}")
 
 
 class ElidedLabel(QLabel):

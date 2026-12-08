@@ -74,7 +74,7 @@ table.data.numbers td { white-space: nowrap; }
 }
 .seidel-toggle:hover, .seidel-toggle:focus-visible { border-color: var(--accent); color: var(--accent); outline: none; }
 .seidel [hidden] { display: none; }
-/* The unit of the sums' chart: mm (Zemax's) or waves. */
+/* The unit of the whole card: mm (Zemax's) or waves. */
 .seidel-units { float: right; margin: 0 8px 6px 0; display: inline-flex; }
 .seidel-units button {
   border: 1px solid var(--line-strong); background: var(--surface); color: var(--text);
