@@ -122,13 +122,13 @@ def test_the_emitter_is_set_and_a_refused_value_is_reported(application):
 
 
 def test_warnings_show_one_line_each_with_the_whole_text_in_the_tooltip(application):
-    window, editor = phantom_window(application, state=relay())  # dry: air above the tissue
+    window, editor = phantom_window(application, state=relay())  # fields at 555 nm
     editor.use_box.setChecked(True)
     settle(window, application)
     warnings = phantom_warnings(window.model.state)
-    assert len(warnings) == 2  # air above the tissue, and the wavelength
+    assert len(warnings) == 1  # the wavelength (air above the tissue no longer warns, #327)
     assert editor.warnings_label.isVisible()
-    assert editor.warnings_label.text().count("\n") == 1
+    assert editor.warnings_label.text().count("\n") == 0
     assert all(warning in editor.warnings_label.toolTip() for warning in warnings)
     window.close()
 
