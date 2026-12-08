@@ -97,8 +97,13 @@ def set_gap_medium(state: OpticalState, gap_index: int, medium: str) -> None:
         _set_medium_behind(trial, index, medium)
     check_numerical_apertures(trial)
     check_black_box_media(trial)  # a box has air on both sides (#270)
+    at_source = state.medium_at_source()
     for index in joined_gaps(state, gap_index):
         _set_medium_behind(state, index, medium)
+    if state.medium_at_source() != at_source:
+        # A new medium at the source is no longer the tissue a phantom put there
+        # (``phantom_settings.set_tissue_phantom`` records it again after this)
+        state.source_gap_tissue = None
 
 
 def _set_medium_behind(state: OpticalState, gap_index: int, medium: str) -> None:

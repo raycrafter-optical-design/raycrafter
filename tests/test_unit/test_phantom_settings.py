@@ -282,6 +282,51 @@ def test_a_medium_chosen_since_is_not_warned_of_when_the_phantom_is_set_again():
     assert not any("source gap" in each for each in warnings)
 
 
+def test_the_tissue_in_the_source_gap_is_what_the_phantom_put_there():
+    """Re-review of #327: the gap is the tissue while it holds the medium set_tissue_phantom
+    put there; a change by hand, or clearing the phantom, forgets it. Saved with the design;
+    a file without the record reads as none."""
+    state = coverslip_relay()
+    set_tissue_phantom(state, "ZINTER_2011_LS100")
+    assert state.source_gap_tissue == state.source_medium == phantom_medium(ZINTER_2011_LS100)
+    media.set_gap_medium(state, SOURCE_GAP_INDEX, "WATER")
+    assert state.source_gap_tissue is None
+    media.set_gap_medium(state, SOURCE_GAP_INDEX, phantom_medium(ZINTER_2011_LS100))
+    del state.elements[0]  # the coverslip
+    # Put back by hand, not by the phantom: the fallback (no record) still knows the phantom's own
+    assert any(
+        "holds the tissue itself" in each for each in phantom_settings.phantom_warnings(state)
+    )
+    phantom_settings.clear_tissue_phantom(state)
+    assert state.source_gap_tissue is None
+
+
+def test_a_file_written_before_the_record_reads_as_none(tmp_path):
+    state = coverslip_relay()
+    set_tissue_phantom(state, "ZINTER_2011_LS100")
+    path = tmp_path / "phantom.raycrafter"
+    save_project(state, path)
+    data = json.loads(path.read_text())
+    assert data["source_gap_tissue"] == phantom_medium(ZINTER_2011_LS100)
+    _drop_key(data, "source_gap_tissue")
+    path.write_text(json.dumps(data))
+    loaded = load_project(path)
+    assert loaded.source_gap_tissue is None
+    save_project(state, path)
+    assert load_project(path).source_gap_tissue == phantom_medium(ZINTER_2011_LS100)
+
+
+def _drop_key(data: object, key: str) -> None:
+    """Remove ``key`` from every dict inside ``data``."""
+    if isinstance(data, dict):
+        data.pop(key, None)
+        for value in data.values():
+            _drop_key(value, key)
+    elif isinstance(data, list):
+        for value in data:
+            _drop_key(value, key)
+
+
 # ----------------------------------------------------------------------------- clearing
 
 

@@ -155,6 +155,7 @@ def set_tissue_phantom(
         media.set_gap_medium(state, SOURCE_GAP_INDEX, phantom_medium(phantom))
         if state.source_medium_before_phantom is None and before != state.source_medium:
             state.source_medium_before_phantom = before  # for clear_tissue_phantom
+        state.source_gap_tissue = state.source_medium  # the gap is the tissue while it holds this
         restored = ""
     else:
         # A medium the user chose since is no news here: only a medium put back is said
@@ -170,6 +171,7 @@ def clear_tissue_phantom(state: OpticalState) -> str:
     note = _restore_source_gap(state)
     state.tissue_phantom = None
     state.emitter = None
+    state.source_gap_tissue = None  # no phantom, no tissue: whatever is left is a medium
     return note
 
 
@@ -180,6 +182,8 @@ def _restore_source_gap(state: OpticalState, *, say_kept: bool = True) -> str:
     if the gap holds a medium chosen since)."""
     phantom, before = state.tissue_phantom, state.source_medium_before_phantom
     state.source_medium_before_phantom = None
+    if state.source_gap_tissue is not None and state.source_medium != state.source_gap_tissue:
+        state.source_gap_tissue = None  # changed by hand since: no longer the tissue
     if before is None:
         return ""
     if phantom is None or state.source_medium != phantom_medium(phantom):
@@ -190,6 +194,7 @@ def _restore_source_gap(state: OpticalState, *, say_kept: bool = True) -> str:
         media.set_gap_medium(state, SOURCE_GAP_INDEX, before)
     except ValueError as error:
         return f"The source gap keeps the tissue's medium: {before} cannot fill it again ({error})"
+    state.source_gap_tissue = None
     return f"The source gap holds {material_label(before)} again, as before the phantom"
 
 

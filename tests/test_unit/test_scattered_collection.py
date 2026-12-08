@@ -470,7 +470,7 @@ def test_no_coverslip_is_a_coverslip_of_the_medium_above_with_no_thickness():
     the tissue (one face onto M, so Stage A, run afresh for each, is the same computation),
     and Stage B, which traces the two designs' own surfaces, gives the same arrivals (the
     rays only move 1 nm along the axis). It does not check Stage A against anything else."""
-    medium = model_glass_name(1.45, 50.0)  # an immersion gel, say
+    medium = model_glass_name(1.45, 55.8)  # an immersion gel, say (water's Abbe number)
     phantom = replace(ZINTER_2011_LS100, wavelength_nm=520.0)
     without = relay(source_medium=medium)
     with_coverslip = relay()
@@ -487,7 +487,7 @@ def test_no_coverslip_is_a_coverslip_of_the_medium_above_with_no_thickness():
     assert results[0].tissue_top.window == "" and results[1].tissue_top.window
     assert results[0].tissue_top.layers_above[0][0] == results[1].tissue_top.layers_above[0][0]
     assert len(results[0].tissue_top.layers_above) == len(results[1].tissue_top.layers_above) == 1
-    assert not results[0].unavailable_reason  # an index-unrelated gel is not the tissue
+    assert not results[0].unavailable_reason  # a gel the phantom did not put there
     for alone, covered in zip(results[0].depths, results[1].depths, strict=True):
         assert alone.escape == pytest.approx(covered.escape, abs=1e-12)
         for place in (OFA, OBA, IMAGE_PLANE):
@@ -562,6 +562,17 @@ def test_an_index_matched_immersion_with_no_coverslip_is_not_the_tissue():
     result = compute_scattered_collection(
         relay(source_medium=matched), phantom, POINT, photons=4096
     )
+    assert not result.unavailable_reason and result.depths
+
+
+def test_a_water_like_gel_with_no_coverslip_is_not_the_tissue():
+    """Re-review of #327: a gel of nd 1.335 and water's Abbe number 55.8 (the tissue model
+    glass's kind, but not matched to the phantom, and not put there by the phantom) over the
+    tissue with no coverslip is what is above it."""
+    gel = model_glass_name(1.335, 55.8)
+    phantom = replace(NON_SCATTERING, wavelength_nm=520.0)
+    assert medium_index(gel, 520.0) != pytest.approx(phantom.refractive_index, abs=1e-4)
+    result = compute_scattered_collection(relay(source_medium=gel), phantom, POINT, photons=4096)
     assert not result.unavailable_reason and result.depths
 
 

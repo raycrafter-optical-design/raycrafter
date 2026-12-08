@@ -329,6 +329,7 @@ def _upgrade_from_version_30(data: dict) -> dict:
         design.setdefault("tissue_phantom", None)
         design.setdefault("emitter", None)
         design.setdefault("source_medium_before_phantom", None)
+        design.setdefault("source_gap_tissue", None)
     return data
 
 

@@ -96,7 +96,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (`OS.tissue_phantom`, `OS.emitter`; `c.tissue_scattering` dataclasses; None = none / the default). `PRESETS`,
   `set_tissue_phantom` (preset or the design's own, values replace; with a coverslip on the SP,
   `scattered_collection.has_coverslip`, fills the SP gap with `phantom_medium` (in `c.scattered_collection`), a model glass at the phantom's n and
-  wavelength, the medium before kept in `OS.source_medium_before_phantom`; without one the SP gap is what is above the
+  wavelength, the medium before kept in `OS.source_medium_before_phantom`, the medium put there in `OS.source_gap_tissue`
+  (cleared by `clear_tissue_phantom` and by `media.set_gap_medium` changing the medium at the SP; file key added within
+  format 31, `LATE_DESIGN_KEYS`: missing reads as null); without one the SP gap is what is above the
   tissue and is kept, but `_restore_source_gap` puts back the medium before if the tissue's is still there from a
   coverslip since removed), `phantom_warnings` (no warning for no coverslip or air above), `tissue_top_properties`
   (`get_design`'s `tissue_top`: z_mm, coverslip, medium) and `tissue_top_summary` (its line in `phantom_details`), `clear_tissue_phantom` (`_restore_source_gap`),
