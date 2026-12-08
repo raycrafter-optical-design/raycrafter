@@ -111,6 +111,7 @@ from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.medium_methods import MediumMethods
 from raycrafter.named_design_methods import NamedDesignMethods
+from raycrafter.phantom_methods import PhantomMethods
 from raycrafter.plane_methods import PlaneMethods
 from raycrafter.polychromatic_methods import PolychromaticMethods
 from raycrafter.report import build_report_html, figures
@@ -360,6 +361,7 @@ class Bench(
     WindowMethods,
     MediumMethods,
     ToleranceMethods,
+    PhantomMethods,
 ):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.
 

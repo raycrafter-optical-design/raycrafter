@@ -170,7 +170,8 @@ choose, as Zemax's plot, else -1 to 1) and
   incidence), transport `default_rng`, both spawned from `seed`. Timing (5e5 photons, l_s 48.95 um, 10 mm box,
   Mac): about 3, 8 and 11 s at depths 0, 600 and 1200 um. Checked against van de Hulst (1980) Table 35 slab
   values R 0.09739, T 0.66096 (`test_mcml_slab_benchmark`).
-- `c.scattered_collection` (WP3, 2p_tissue_phantom #17 #18; no tool or state yet, WP2 undecided): Stage B.
+- `c.scattered_collection` (WP3, 2p_tissue_phantom #17 #18; tool `get_scattered_collection`, `Bench.scattered_collection`, on the
+  design's phantom and emitter, `c.phantom_settings`): Stage B.
   `compute_scattered_collection(state, phantom, emitter, depths_um, photons, replicates, seed)` -> `ScatteredCollection`
   (phantom and emitter passed in, not read from OS; `photons` = total per depth, each replicate rounded up to a power
   of two, `photons_per_replicate`). `tissue_top`: first window within `COVERSLIP_GAP_MM` of the SP = coverslip (top =
@@ -191,7 +192,7 @@ choose, as Zemax's plot, else -1 to 1) and
   (`_numbered`); `lost_at` -> cumulative `PlaceArrival`s (OFA, OBA, "<name> (element i)" behind, `IMAGE_PLANE`,
   `DETECTOR`), of emitted and of OBA, SE from replicates. Geometric only (no glass/coating/Fresnel in Stage B). Traced
   at `phantom.wavelength_nm`.
-- `c.scattered_rays_at` (WP3, 2p_tissue_phantom #19; core only, the tool and Bench wrapper wait for the WP2 state, #41):
+- `c.scattered_rays_at` (WP3, 2p_tissue_phantom #19; tool `get_scattered_rays_at`, `Bench.scattered_rays_at`):
   `scattered_rays_at(state, phantom, emitter, depth_um, *, z_mm | element, aperture_diameters_mm, photons, replicates,
   seed, oba_radius_mm_override, angle_edges_deg, radius_edges_mm)` -> `RaysAtPlane` (Fig. 5b). Takes the rays at the OBA that
   `c.scattered_collection.phantom_objective_rays` keeps (same `_kept`: a sweep of planes or apertures at one depth costs

@@ -33,7 +33,12 @@ CONNECT_TIMEOUT_S = 2.0  # a window that is running answers a connection at once
 CALL_TIMEOUT_S = 120.0  # a slow analysis (e.g. MTF on a slow machine) may take a while
 # Tools that may run for many minutes (a tolerance analysis's Monte Carlo, #252) are allowed
 # this much longer, by the window and by its callers alike.
-EXTRA_TIMEOUTS_S = {"run_tolerance_analysis": 3600.0, "write_tolerance_report": 3600.0}
+EXTRA_TIMEOUTS_S = {
+    "run_tolerance_analysis": 3600.0,
+    "write_tolerance_report": 3600.0,
+    "get_scattered_collection": 3600.0,  # a depth sweep of the tissue phantom
+    "get_scattered_rays_at": 600.0,
+}
 
 
 class LinkUnavailable(Exception):

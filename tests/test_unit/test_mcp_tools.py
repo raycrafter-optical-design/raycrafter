@@ -315,3 +315,77 @@ def test_set_field_wavelengths_crosses_every_angle_with_every_wavelength(tools):
     with pytest.raises(ValueError, match="at least one"):
         tools.set_field_wavelengths([])
     assert len(tools.get_design()["fields"]) == 4
+
+
+# ----------------------------------------------------------------------------- tissue phantom
+
+
+def phantom_tools() -> DesignTools:
+    """The hand-worked relay of ``test_collection`` (object points, the objective's back
+    aperture marked), in air under a non-scattering phantom of index 1: the objective takes in
+    a known cone of all the light."""
+    from tests.test_unit.test_collection import relay
+
+    model = OpticalModel(empty=True)
+    model.state = relay()
+    tools = DesignTools(model)
+    tools.set_tissue_phantom("NON_SCATTERING", refractive_index=1.0, fresnel=False)
+    return tools
+
+
+def test_the_phantom_tools_are_listed_where_they_belong():
+    from raycrafter.control.tools import (
+        BACKGROUND_TOOL_NAMES,
+        EDITING_TOOL_NAMES,
+        READ_ONLY_TOOL_NAMES,
+    )
+
+    assert {"set_tissue_phantom", "clear_tissue_phantom", "set_emitter"} <= set(EDITING_TOOL_NAMES)
+    analyses = {"get_scattered_collection", "get_scattered_rays_at"}
+    assert analyses <= set(READ_ONLY_TOOL_NAMES) & set(BACKGROUND_TOOL_NAMES)
+
+
+def test_setting_a_phantom_and_an_emitter_shows_in_the_design(tools):
+    design = tools.get_design()
+    assert design["tissue_phantom"] is None and design["emitter"]["is_default"]
+    result = tools.set_tissue_phantom("ZINTER_2011_LS100", absorption_length_um=2000.0)
+    assert result["tissue_phantom"]["scattering_length_um"] == 97.9
+    assert result["tissue_phantom"]["name"] == "Custom phantom"
+    assert any("object" in warning for warning in result["warnings"])  # beams: no emitter
+    result = tools.set_emitter(shape="box", size_x_um=100.0, size_y_um=100.0, depth_um=500.0)
+    assert result["emitter"]["depth_um"] == 500.0 and not result["emitter"]["is_default"]
+    json.dumps(result, allow_nan=False)
+    assert tools.clear_tissue_phantom()["tissue_phantom"] is None
+
+
+def test_the_phantom_analyses_refuse_a_design_with_no_phantom(tools):
+    with pytest.raises(ValueError, match="no tissue phantom"):
+        tools.get_scattered_collection()
+
+
+def test_scattered_collection_takes_in_the_objectives_cone_without_scattering():
+    """(a) of 2p_tissue_phantom #18 through the tool: (1 - cos theta) / 2 of all the light."""
+    import math
+
+    from tests.test_unit.test_collection import BACK_APERTURE_RADIUS_MM, FOCAL_LENGTH_MM
+
+    result = phantom_tools().get_scattered_collection(photons=40_000)
+    json.dumps(result, allow_nan=False)
+    (depth,) = result["depths"]
+    places = {each["place"]: each for each in depth["places"]}
+    oba = places["objective back aperture (OBA)"]
+    expected = 0.5 * (1 - math.cos(math.atan(BACK_APERTURE_RADIUS_MM / FOCAL_LENGTH_MM)))
+    assert abs(oba["fraction_of_emitted"] - expected) < 4 * oba["standard_error_of_emitted"] + 2e-4
+    assert places["image plane (inside its clear opening)"]["fraction_of_oba"] == 1.0
+    assert result["objective"] == "Aperture Ø20 mm" and result["coverslip"] is None
+
+
+def test_scattered_rays_at_a_plane_by_z_or_by_element():
+    tools = phantom_tools()
+    by_z = tools.get_scattered_rays_at(z_mm=150.0, apertures_mm=[200.0], photons=20_000)
+    json.dumps(by_z, allow_nan=False)
+    assert by_z["apertures"][0]["fraction_of_oba"] == 1.0  # a wide circle takes in all of it
+    by_element = tools.get_scattered_rays_at(element=2, apertures_mm=[10.0], photons=20_000)
+    assert by_element["plane_z_mm"] == 150.0
+    with pytest.raises(ValueError, match="in front of the objective"):
+        tools.get_scattered_rays_at(z_mm=10.0, photons=20_000)

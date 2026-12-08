@@ -86,12 +86,15 @@ from raycrafter.core import (
     mtf,
     named_designs,
     overlays,
+    phantom_settings,
     placement,
     plossl,
     polychromatic,
     project_file,
     replacement,
     scan_mirror,
+    scattered_collection,
+    scattered_rays_at,
     scene,
     step_export,
     stop,
@@ -124,6 +127,7 @@ from raycrafter.core.state import (
     PlacedLens,
     PlacedMirror,
 )
+from raycrafter.core.tissue_scattering import Emitter
 from raycrafter.core.user_parts import UserPart
 from raycrafter.lenscatalog import thorlabs, vendors
 from raycrafter.lenscatalog.catalog import UNCOATED, CatalogEntry, LensCatalog
@@ -676,6 +680,41 @@ class OpticalModel:
     ) -> bool:
         """Move the image plane and give it a detector (see ``detector.place_detector``)."""
         return detector.place_detector(self.state, z_mm, max_z_mm, image_fixed, new_detector)
+
+    # ---------------------------------------------------------------- tissue phantom
+
+    def set_tissue_phantom(self, preset: str | None = None, **values: Any) -> list[str]:
+        """Give the design a tissue phantom or change it, and return warnings
+        (``phantom_settings.set_tissue_phantom``)."""
+        return phantom_settings.set_tissue_phantom(self.state, preset, **values)
+
+    def clear_tissue_phantom(self) -> None:
+        """Take the phantom and emitter away (``phantom_settings.clear_tissue_phantom``)."""
+        phantom_settings.clear_tissue_phantom(self.state)
+
+    def set_emitter(self, shape: str | None = None, **values: Any) -> Emitter:
+        """Set the emitter in the phantom (``phantom_settings.set_emitter``)."""
+        return phantom_settings.set_emitter(self.state, shape, **values)
+
+    def compute_scattered_collection(
+        self, depths_um: Sequence[float] | None = None, **sampling: Any
+    ) -> scattered_collection.ScatteredCollection:
+        """The phantom's light arriving at each place, at each depth
+        (``scattered_collection.compute_scattered_collection``, on the design's phantom and
+        emitter, ``phantom_settings.design_phantom``)."""
+        phantom, emitter = phantom_settings.design_phantom(self.state)
+        return scattered_collection.compute_scattered_collection(
+            self.state, phantom, emitter, depths_um, **sampling
+        )
+
+    def compute_scattered_rays_at(
+        self, depth_um: float | None = None, **settings: Any
+    ) -> scattered_rays_at.RaysAtPlane:
+        """The phantom's light at a plane behind the objective
+        (``scattered_rays_at.scattered_rays_at`` on the design's phantom and emitter)."""
+        phantom, emitter = phantom_settings.design_phantom(self.state)
+        depth = emitter.depth_um if depth_um is None else depth_um
+        return scattered_rays_at.scattered_rays_at(self.state, phantom, emitter, depth, **settings)
 
     # ---------------------------------------------------------------- optics
 

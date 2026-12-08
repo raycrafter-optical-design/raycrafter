@@ -1,0 +1,194 @@
+"""The ``Bench`` methods for a scattering tissue phantom (2p_tissue_phantom WP2/WP3).
+
+``Bench`` (``raycrafter.api``) inherits these, so a script calls them on a bench. The phantom
+is a box of scattering tissue whose top is the source plane (or the front of a coverslip
+window on it); the emitter is where in it the light starts. Setting them goes through
+``Bench._call``; the analyses run locally on a copy of the design and return the core's
+results (``raycrafter.core.scattered_collection``, ``scattered_rays_at``).
+The rules are those of ``raycrafter.core.phantom_settings``.
+
+>>> from raycrafter import Bench
+>>> bench = Bench(empty=True)  # a water-dipping objective over the tissue, at its wavelength
+>>> _ = bench.add_paraxial_lens(20.0, front_z_mm=20.0)
+>>> _ = bench.set_finite_object()
+>>> _ = bench.set_source_medium("water")
+>>> _ = bench.set_field_wavelengths([520.0])
+>>> bench.set_tissue_phantom("ZINTER_2011_LS100").scattering_length_um
+97.9
+>>> bench.set_emitter(shape="box", size_x_um=100.0, size_y_um=100.0, depth_um=200.0).depth_um
+200.0
+>>> bench.clear_tissue_phantom()
+>>> bench.tissue_phantom is None
+True
+"""
+
+from __future__ import annotations
+
+import warnings
+from typing import TYPE_CHECKING
+
+from raycrafter.core import scattered_collection, scattered_rays_at
+from raycrafter.core.phantom_settings import design_phantom, emitter_in_use
+from raycrafter.core.scattered_collection import PHOTONS, REPLICATES
+from raycrafter.core.state import OpticalState
+from raycrafter.core.tissue_scattering import Emitter, TissuePhantom
+
+
+class PhantomMethods:
+    """The tissue phantom, its emitter and its analyses, for ``Bench`` to inherit."""
+
+    if TYPE_CHECKING:  # provided by Bench
+
+        def _call(self, tool_name: str, **arguments) -> dict: ...
+
+        def _state(self, field_index: int | None = None) -> OpticalState: ...
+
+    @property
+    def tissue_phantom(self) -> TissuePhantom | None:
+        """The scattering tissue under the design, or None if there is none."""
+        return self._state().tissue_phantom
+
+    @property
+    def emitter(self) -> Emitter:
+        """Where in the phantom the light starts: the design's emitter, or by default a disc as
+        wide as the object field, 1 um thick, at the tissue top."""
+        return emitter_in_use(self._state())
+
+    def set_tissue_phantom(
+        self,
+        preset: str | None = None,
+        *,
+        name: str | None = None,
+        scattering_length_um: float | None = None,
+        anisotropy_g: float | None = None,
+        refractive_index: float | None = None,
+        absorption_length_um: float | None = None,
+        wavelength_nm: float | None = None,
+        fresnel: bool | None = None,
+    ) -> TissuePhantom:
+        """Put a scattering tissue phantom under the design, or change the one there; return it.
+
+        ``preset`` is "ZINTER_2011_LS50", "ZINTER_2011_LS75", "ZINTER_2011_LS100" or
+        "NON_SCATTERING"; without one the design's phantom is changed (a design with none
+        needs ``scattering_length_um``, ``anisotropy_g`` and ``refractive_index``). Each value
+        given replaces the preset's or the phantom's. With a coverslip window on the source
+        plane the source gap (the tissue) is filled with the phantom's medium. What the user
+        should know (no coverslip or immersion above the tissue, other wavelengths in the
+        fields, a design the phantom's light cannot be followed through) is issued as a
+        ``UserWarning``.
+        """
+        values = {
+            "preset": preset,
+            "name": name,
+            "scattering_length_um": scattering_length_um,
+            "anisotropy_g": anisotropy_g,
+            "refractive_index": refractive_index,
+            "absorption_length_um": absorption_length_um,
+            "wavelength_nm": wavelength_nm,
+            "fresnel": fresnel,
+        }
+        result = self._call(
+            "set_tissue_phantom",
+            **{key: value for key, value in values.items() if value is not None},
+        )
+        for warning in result["warnings"]:
+            warnings.warn(warning, UserWarning, stacklevel=2)
+        phantom = self.tissue_phantom
+        assert phantom is not None
+        return phantom
+
+    def clear_tissue_phantom(self) -> None:
+        """Take the tissue phantom and its emitter off the design."""
+        self._call("clear_tissue_phantom")
+
+    def set_emitter(
+        self,
+        shape: str | None = None,
+        *,
+        size_x_um: float | None = None,
+        size_y_um: float | None = None,
+        radius_um: float | None = None,
+        thickness_um: float | None = None,
+        depth_um: float | None = None,
+    ) -> Emitter:
+        """Set where in the phantom the light starts, and return the emitter.
+
+        ``shape`` is "disc" (``radius_um``) or "box" (``size_x_um`` by ``size_y_um``), both
+        ``thickness_um`` thick, their top face ``depth_um`` below the tissue top. What is not
+        given keeps its value (``emitter``).
+        """
+        values = {
+            "shape": shape,
+            "size_x_um": size_x_um,
+            "size_y_um": size_y_um,
+            "radius_um": radius_um,
+            "thickness_um": thickness_um,
+            "depth_um": depth_um,
+        }
+        self._call(
+            "set_emitter", **{key: value for key, value in values.items() if value is not None}
+        )
+        return self.emitter
+
+    def scattered_collection(
+        self,
+        depths_um: list[float] | None = None,
+        photons: int = PHOTONS,
+        replicates: int = REPLICATES,
+    ) -> scattered_collection.ScatteredCollection:
+        """The phantom's light arriving at each place of the design, at each depth of the
+        emitter (its own depth if ``depths_um`` is left out); see
+        ``raycrafter.core.scattered_collection.compute_scattered_collection``. Takes seconds
+        per depth.
+
+        Raises
+        ------
+        ValueError
+            If the design has no phantom.
+        """
+        state = self._state()
+        phantom, emitter = design_phantom(state)
+        return scattered_collection.compute_scattered_collection(
+            state, phantom, emitter, depths_um, photons, replicates
+        )
+
+    def scattered_rays_at(
+        self,
+        depth_um: float | None = None,
+        *,
+        z_mm: float | None = None,
+        element: int | str | None = None,
+        apertures_mm: list[float] | None = None,
+        photons: int = PHOTONS,
+        replicates: int = REPLICATES,
+        back_aperture_radius_mm: float | None = None,
+    ) -> scattered_rays_at.RaysAtPlane:
+        """The phantom's light leaving the objective, on a plane behind it (a z, or the front of
+        an element by index, id or name): the share through centred apertures of the given
+        diameters, and histograms of angle and radius (Zinter & Levene 2011, Fig. 5b); see
+        ``raycrafter.core.scattered_rays_at.scattered_rays_at``.
+
+        Raises
+        ------
+        ValueError
+            If the design has no phantom, or the plane is not given once or is in front of the
+            objective's back aperture.
+        """
+        state = self._state()
+        phantom, emitter = design_phantom(state)
+        if element is not None and not isinstance(element, int):
+            # An id is resolved here; any other text is taken as an element's name.
+            ids = [each.element_id for each in state.elements]
+            element = ids.index(element) if element in ids else element
+        return scattered_rays_at.scattered_rays_at(
+            state,
+            phantom,
+            emitter,
+            emitter.depth_um if depth_um is None else depth_um,
+            z_mm=z_mm,
+            element=element,
+            aperture_diameters_mm=list(apertures_mm or []),
+            photons=photons,
+            replicates=replicates,
+            oba_radius_mm_override=back_aperture_radius_mm,
+        )
