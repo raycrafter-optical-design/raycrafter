@@ -8,7 +8,9 @@ from PyQt6.QtWidgets import QDoubleSpinBox
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_settings import CUSTOM_NAME, phantom_warnings
 from raycrafter.core.tissue_scattering import ZINTER_2011_LS50, ZINTER_2011_LS100
+from raycrafter.gui import design_bar
 from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.phantom_editor import PRESET_TIP, TAB_NAME
 from raycrafter.gui.tool_palette import Tool
 from tests.test_integration.gui.test_window import NARROW_SCREEN_PX
 from tests.test_unit.test_collection import relay
@@ -39,7 +41,8 @@ def settle(window, application):
 def test_the_field_tool_has_a_tissue_phantom_tab_off_by_default(application):
     window, editor = phantom_window(application)
     assert window.bottom_right.currentWidget() is window.field_panel
-    assert [window.field_panel.tabText(i) for i in range(2)] == ["Fields", "Tissue phantom"]
+    assert [window.field_panel.tabText(i) for i in range(2)] == ["Fields", TAB_NAME]
+    assert "(beta)" in TAB_NAME and "Zemax" in window.field_panel.tabToolTip(1)
     assert not editor.use_box.isChecked() and window.model.state.tissue_phantom is None
     assert not editor.phantom_boxes["scattering_length_um"].isEnabled()
     assert not editor.shape_box.isEnabled()
@@ -89,6 +92,7 @@ def test_values_go_through_the_model_and_zero_length_is_none(application):
     settle(window, application)
     assert window.model.state.tissue_phantom == ZINTER_2011_LS50
     assert editor.preset_box.findData("") < 0
+    assert editor.preset_box.toolTip() == PRESET_TIP  # not the custom phantom's name
 
     window.undo()  # back to the custom phantom, one step
     application.processEvents()
@@ -193,4 +197,68 @@ def test_the_tab_fits_a_small_laptop_with_nothing_clipped(application):
     for first in range(len(shrunk)):
         for second in range(first + 1, len(shrunk)):
             assert not shrunk[first].intersects(shrunk[second])
+    window.close()
+
+
+def test_values_a_script_sets_outside_the_boxes_usual_range_are_shown_as_they_are(application):
+    window, editor = phantom_window(application)
+    window.model.set_tissue_phantom(
+        "ZINTER_2011_LS50", refractive_index=3.5, wavelength_nm=50.0, scattering_length_um=0.004
+    )
+    window.model.set_emitter(radius_um=0.05, depth_um=12.3456)
+    window.request_update()
+    settle(window, application)
+    boxes = editor.phantom_boxes
+    assert boxes["refractive_index"].value() == 3.5
+    assert boxes["wavelength_nm"].value() == 50.0
+    assert boxes["scattering_length_um"].value() == 0.004
+    assert boxes["scattering_length_um"].text() != "none"
+    assert editor.radius_box.value() == 0.05
+    assert editor.emitter_boxes["depth_um"].value() == 12.3456
+    assert window.model.state.tissue_phantom.refractive_index == 3.5  # showing changed nothing
+
+    # Back to usual values, the boxes are as before.
+    window.model.set_tissue_phantom("ZINTER_2011_LS100")
+    window.request_update()
+    settle(window, application)
+    assert boxes["refractive_index"].maximum() == 3.0 and boxes["refractive_index"].decimals() == 4
+    window.close()
+
+
+def test_switching_named_designs_shows_each_designs_phantom(application, monkeypatch):
+    window, editor = phantom_window(application)
+    bar = window.design_bar
+    monkeypatch.setattr(bar, "ask_before_leaving", lambda _current: design_bar.DISCARD)
+    monkeypatch.setattr(bar, "ask_name_and_note", lambda *_: ("Clear", ""))
+    bar.add_button.click()
+    editor.use_box.setChecked(True)
+    editor.emitter_boxes["depth_um"].setValue(300.0)
+    settle(window, application)
+    monkeypatch.setattr(bar, "ask_name_and_note", lambda *_: ("Phantom", ""))
+    bar.add_button.click()
+
+    bar.choose("Clear")
+    settle(window, application)
+    assert window.model.state.tissue_phantom is None and not editor.use_box.isChecked()
+    bar.choose("Phantom")
+    settle(window, application)
+    assert editor.use_box.isChecked() and editor.emitter_boxes["depth_um"].value() == 300.0
+    window.close()
+
+
+def test_a_project_file_opened_shows_its_phantom(application, tmp_path):
+    window, editor = phantom_window(application)
+    window.model.set_tissue_phantom("ZINTER_2011_LS75")
+    window.model.set_emitter(depth_um=77.0)
+    path = window.model.save_project(tmp_path / "phantom.raycrafter")
+    window.model.clear_tissue_phantom()
+    window.request_update()
+    settle(window, application)
+    assert not editor.use_box.isChecked()
+
+    window.files.open_recent(path)
+    settle(window, application)
+    assert editor.use_box.isChecked() and editor.preset_box.currentData() == "ZINTER_2011_LS75"
+    assert editor.emitter_boxes["depth_um"].value() == 77.0
+    assert not window.model.has_unsaved_changes()
     window.close()

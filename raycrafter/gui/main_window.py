@@ -159,7 +159,7 @@ from raycrafter.gui.ipython_mode import IPythonMode
 from raycrafter.gui.lens_browser import LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
-from raycrafter.gui.phantom_editor import PhantomEditor
+from raycrafter.gui.phantom_editor import TAB_NAME, TAB_TIP, PhantomEditor
 from raycrafter.gui.phantom_readout import PhantomReadout
 from raycrafter.gui.polychromatic_panel import ColourPanel
 from raycrafter.gui.report_actions import ReportActions
@@ -378,8 +378,9 @@ class MainWindow(QMainWindow):
             )
         # The Field tool's panel: the fields, and the tissue phantom (2p_tissue_phantom #71).
         self.field_panel = make_tabs(
-            [("Fields", self.field_editor), ("Tissue phantom", self.phantom_editor)]
+            [("Fields", self.field_editor), (TAB_NAME, self.phantom_editor)]
         )
+        self.field_panel.setTabToolTip(1, TAB_TIP)
         for panel in (self.field_editor, self.phantom_editor):
             panel.setMinimumSize(0, 0)  # their own least size, not a plot's (make_tabs)
         self.bottom_right = QStackedWidget()

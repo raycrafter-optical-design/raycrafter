@@ -47,8 +47,8 @@ OFF_TEXT = "Off: the fields are the source"
 
 
 def length_text(value_um: float) -> str:
-    """A length in um for a label: "97.9 µm", or "∞" for none."""
-    return "∞" if math.isinf(value_um) else f"{value_um:.4g} µm"
+    """A length in um for a label: "97.9 µm", or "none" for an infinite one, as the form."""
+    return "none" if math.isinf(value_um) else f"{value_um:.4g} µm"
 
 
 def emitter_lines(emitter: Emitter) -> list[str]:
@@ -112,6 +112,7 @@ class PhantomSketch(QWidget):
             painter.setOpacity(0.35)
         top = self._draw_objective(painter, area, ink, line_px)
         top = self._draw_gap(painter, area, top, ink, line_px)
+        top = self._draw_between(painter, area, top, ink, line_px)
         top = self._draw_coverslip(painter, area, top, ink, line_px)
         tissue = QRectF(area.left(), top, area.width(), caption_top - 2 - top)
         self._draw_tissue(painter, tissue, ink, line_px)
@@ -204,6 +205,34 @@ class PhantomSketch(QWidget):
             painter.setPen(self._muted(ink))
             self._text(painter, second, "no coverslip", Qt.AlignmentFlag.AlignLeft)
         return band.bottom()
+
+    def _draw_between(
+        self, painter: QPainter, area: QRectF, top: float, ink: QColor, line_px: int
+    ) -> float:
+        """Any other windows and gaps below the gap in front of the objective (a filter, say),
+        one slim band each; returns the bottom of the last."""
+        layout = self.layout_above
+        assert layout is not None
+        for layer in layout.between:
+            band = QRectF(area.left(), top, area.width(), line_px + 2)
+            if layer.is_window:
+                painter.setPen(QPen(ink, 1.0))
+                painter.setBrush(self._wash(palette.COVERSLIP, 90))
+                painter.drawRect(band)
+            elif layer.medium != AIR:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(self._wash(medium_colour(layer.medium)))
+                painter.drawRect(band)
+            painter.setPen(ink)
+            text = f"{layer.label}, {layer.thickness_mm:.3g} mm"
+            self._text(
+                painter,
+                band.adjusted(LABEL_PAD_PX, 0, -LABEL_PAD_PX, 0),
+                text,
+                Qt.AlignmentFlag.AlignLeft,
+            )
+            top = band.bottom()
+        return top
 
     def _draw_coverslip(
         self, painter: QPainter, area: QRectF, top: float, ink: QColor, line_px: int

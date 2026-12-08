@@ -20,7 +20,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   mirror with `ray_diagram_figures.draw_fold_mirror` (same look and the same tag as the window).
 - `c.phantom_layout`: what lies between a tissue phantom and the objective, for the field panel's sketch
   (`phantom_layout` -> `PhantomLayout`: coverslip by `scattered_collection.has_coverslip`, its glass and
-  thickness, the medium above, the gap to the objective's front; 2p_tissue_phantom #71). Drawn by `g.phantom_sketch`.
+  thickness, the gap in front of `objective_front_element` (as the analyses) and its medium, and `between`:
+  any other gaps and windows (`Layer`), walked as `_flat_layers` does; 2p_tissue_phantom #71). Drawn by `g.phantom_sketch`.
 - `c.fold_path`: where a folded (mirror) path is in space: `legs`, `to_space`, `to_path`,
   `directions_to_space`, `is_folded`, `is_in_side_plane`, `image_is_turned_over`,
   `mirror_face_point_z`, and the one sentence that says the real image is mirrored,

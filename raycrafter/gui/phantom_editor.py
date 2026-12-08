@@ -52,6 +52,17 @@ PRESET_BOX_WIDTH_PX = 150
 SHAPES = [("Disc", "disc"), ("Box", "box")]
 PENCIL = ("Pencil (test)", "pencil")  # offered only while a script has set one
 NONE_TEXT = "none"  # a length of 0 in its box: infinite
+MAX_SHOWN_DECIMALS = 6  # a box shows up to this many to show a script's value as it is
+PRESET_TIP = (
+    "A phantom with published values (Zinter & Levene 2011: brain-like tissue at 520 nm),\n"
+    "or a clear one for checks. Changing a value below makes it a custom phantom."
+)
+# The tab's name and tooltip in the Field tool's panel (Rob, PR #328 review).
+TAB_NAME = "Tissue phantom (beta)"
+TAB_TIP = (
+    "Validated against Zemax OpticStudio; reproduces Zinter & Levene 2011 only partly. "
+    "See the docs."
+)
 
 # The phantom's values: (attribute, label, (least, most), decimals, unit, tooltip). A length's
 # least value, 0, means none (infinite).
@@ -73,7 +84,7 @@ PHANTOM_VALUES = [
         "",
         "Henyey-Greenstein anisotropy g: 0 scatters equally every way, near 1 mostly forwards",
     ),
-    ("refractive_index", "Index", (1.0, 2.0), 4, "", "The tissue's refractive index n"),
+    ("refractive_index", "Index", (1.0, 3.0), 4, "", "The tissue's refractive index n"),
     (
         "absorption_length_um",
         "Absorption",
@@ -86,7 +97,7 @@ PHANTOM_VALUES = [
     (
         "wavelength_nm",
         "Wavelength",
-        (300.0, 2000.0),
+        (100.0, 20000.0),
         0,
         " nm",
         "The wavelength the phantom's light is traced at: best the fields' wavelength",
@@ -142,11 +153,27 @@ class ElidedLines(QLabel):
         )
 
 
+def show_value(box: QDoubleSpinBox, value: float) -> None:
+    """Show the model's value as it is: Qt would clamp one outside the box's range, or round
+    it to the box's decimals (a small length even to 0, "none"). A script may set any value
+    the core accepts, so the range widens to hold it and more decimals are shown if needed."""
+    low, high = box.property("usual_limits")
+    box.setRange(min(low, value), max(high, value))
+    decimals = box.property("usual_decimals")
+    while decimals < MAX_SHOWN_DECIMALS and round(value, decimals) != value:
+        decimals += 1
+    box.setDecimals(decimals)
+    box.setValue(value)
+
+
 def _value_box(
     width_px: int, limits: tuple[float, float], decimals: int, unit: str = ""
 ) -> QDoubleSpinBox:
-    """A slim number box (``bar_controls.number_box``) that leaves undo to the window."""
+    """A slim number box (``bar_controls.number_box``) that leaves undo to the window; its
+    usual limits and decimals are kept for ``show_value``."""
     box = number_box(width_px, limits, decimals, unit)
+    box.setProperty("usual_limits", limits)
+    box.setProperty("usual_decimals", decimals)
     leave_undo_keys_to_window(box)
     return box
 
@@ -196,10 +223,7 @@ class PhantomEditor(QWidget):
         self.preset_box = drop_down(PRESET_BOX_WIDTH_PX)
         for key, phantom in PRESETS.items():
             self.preset_box.addItem(phantom.name, key)
-        self.preset_box.setToolTip(
-            "A phantom with published values (Zinter & Levene 2011: brain-like tissue at 520 nm),\n"
-            "or a clear one for checks. Changing a value below makes it a custom phantom."
-        )
+        self.preset_box.setToolTip(PRESET_TIP)
         self.preset_box.currentIndexChanged.connect(self.on_preset_chosen)
 
         self.phantom_boxes: dict[str, QDoubleSpinBox] = {}
@@ -321,7 +345,7 @@ class PhantomEditor(QWidget):
         self._show_preset(shown)
         for attribute, box in self.phantom_boxes.items():
             value = getattr(shown, attribute)
-            box.setValue(0.0 if math.isinf(value) else value)
+            show_value(box, 0.0 if math.isinf(value) else value)
         self._show_emitter(emitter)
         for widget in widgets:
             widget.blockSignals(False)
@@ -350,6 +374,7 @@ class PhantomEditor(QWidget):
             self.preset_box.setCurrentIndex(custom_row)
             self.preset_box.setToolTip(phantom.name)
             return
+        self.preset_box.setToolTip(PRESET_TIP)
         if custom_row >= 0:
             self.preset_box.removeItem(custom_row)
         self.preset_box.setCurrentIndex(self.preset_box.findData(key))
@@ -368,11 +393,11 @@ class PhantomEditor(QWidget):
             shapes.index(emitter.shape) if emitter.shape in shapes else 2
         )
         self.size_label.setText("Size (µm)" if emitter.shape == "box" else "Radius")
-        self.radius_box.setValue(emitter.radius_um)
-        self.size_x_box.setValue(emitter.size_x_um)
-        self.size_y_box.setValue(emitter.size_y_um)
+        show_value(self.radius_box, emitter.radius_um)
+        show_value(self.size_x_box, emitter.size_x_um)
+        show_value(self.size_y_box, emitter.size_y_um)
         for attribute, box in self.emitter_boxes.items():
-            box.setValue(getattr(emitter, attribute))
+            show_value(box, getattr(emitter, attribute))
 
     # ------------------------------------------------------------------ user actions
 
