@@ -257,6 +257,31 @@ def test_a_zmx_file_leaves_the_phantom_out():
     assert any("tissue phantom" in each for each in left_out_of_zmx(phantom_state()))
 
 
+def test_a_tissue_medium_left_from_another_phantom_is_still_the_tissue():
+    """Review of #327 (a): the source gap already held the tissue when the coverslip was put
+    on (nothing to put back), the coverslip is then taken away and the phantom's index
+    changed. The gap's 1.335 tissue medium is not an immersion just because its index is no
+    longer the phantom's: the design is refused."""
+    state = coverslip_relay()
+    state.source_medium = phantom_medium(ZINTER_2011_LS100)
+    set_tissue_phantom(state, "ZINTER_2011_LS100")
+    assert state.source_medium_before_phantom is None
+    del state.elements[0]  # the coverslip
+    warnings = set_tissue_phantom(state, refractive_index=1.40)
+    assert state.source_medium == phantom_medium(ZINTER_2011_LS100)
+    assert any("holds the tissue itself" in each for each in warnings)
+
+
+def test_a_medium_chosen_since_is_not_warned_of_when_the_phantom_is_set_again():
+    state = coverslip_relay()
+    set_tissue_phantom(state, "ZINTER_2011_LS100")
+    del state.elements[0]  # the coverslip
+    media.set_gap_medium(state, SOURCE_GAP_INDEX, "WATER")  # the user's choice since
+    warnings = set_tissue_phantom(state, scattering_length_um=50.0)
+    assert state.source_medium == "WATER" and state.source_medium_before_phantom is None
+    assert not any("source gap" in each for each in warnings)
+
+
 # ----------------------------------------------------------------------------- clearing
 
 

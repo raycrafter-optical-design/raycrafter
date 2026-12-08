@@ -355,7 +355,11 @@ def test_setting_a_phantom_and_an_emitter_shows_in_the_design(tools):
     assert any("object" in warning for warning in result["warnings"])  # beams: no emitter
     result = tools.set_emitter(shape="box", size_x_um=100.0, size_y_um=100.0, depth_um=500.0)
     assert result["emitter"]["depth_um"] == 500.0 and not result["emitter"]["is_default"]
-    assert result["tissue_top"].startswith("Tissue top: the source plane, no coverslip")
+    assert result["tissue_top"] == {
+        "z_mm": tools.model.state.source_z,
+        "coverslip": None,
+        "medium": tools.model.state.medium_at_source(),
+    }
     json.dumps(result, allow_nan=False)
     cleared = tools.clear_tissue_phantom()
     assert cleared["tissue_phantom"] is None and cleared["tissue_top"] is None

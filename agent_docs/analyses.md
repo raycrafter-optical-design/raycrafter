@@ -187,8 +187,9 @@ choose, as Zemax's plot, else -1 to 1) and
   `TISSUE_INDEX_TOLERANCE`) comes first with no thickness, as `_launched` refracts into it; `_stage_a`'s key leaves out
   the last layer's thickness (moving the objective reuses Stage A). Stage A reflects at all their faces (#25 air behind a Cousa coverslip, #32 the glass/water face);
   Stage B traces them geometrically, so nothing counts twice. No coverslip: the SP gap's medium is the single layer
-  (Rob 261208). SP gap = tissue (`source_gap_holds_tissue`: not an `IMMERSION_MEDIA` medium, within
-  `TISSUE_INDEX_TOLERANCE`) with no coverslip -> refused (`phantom_unavailable_reason`). `coverslip_name`. No back
+  (Rob 261208). SP gap = tissue (`source_gap_holds_tissue`: `is_tissue_medium`, a model glass of
+  `TISSUE_ABBE_NUMBER` at d as `phantom_medium` makes, never by index alone) with no coverslip -> refused
+  (`phantom_unavailable_reason`). `coverslip_element`. No back
   aperture marked -> `_with_objective` marks the first non-window element on a copy (never the coverslip), noted.
   Photons refracted (Snell) into the SP gap's medium, stepped back to the SP (as `_rays_through_reference`); lost before
   the objective -> `escape["trapped_tir_above_tissue"]` (NaN direction) or `["lost_at_coverslip_rim"]`. OFA = front
@@ -1286,7 +1287,8 @@ W: one face missed the coverslip's back face: Z1 fresnel depth 0 failed (escape 
 
 ### 261208 No coverslip: the tissue's own face onto the immersion or air
 D: Rob 261208: support phantoms without a coverslip. Agent's choices, open to change: traced as the coverslip stack with
-no glass (`layers_above` = ((n of the SP gap, WD),)); refused only when the SP gap is the tissue itself, judged by medium
-(not an immersion medium) as well as index, so water over a water-index phantom runs; export metadata names the layers.
-W: tests: equals a 1 nm coverslip of the medium above, fates sum to 1 with escape = hemisphere Fresnel transmission
+no glass (`layers_above` = ((n of the SP gap, WD),)); refused only when the SP gap is a tissue medium (where it came
+from, not its index: an index-matched immersion runs, a leftover tissue medium of another index is refused); export
+metadata names the layers.
+W: tests: same arrivals as a 1 nm coverslip of the medium above, fates sum to 1 with escape = hemisphere Fresnel transmission
 (air, water), TIR at asin(1/n).

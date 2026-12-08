@@ -465,10 +465,12 @@ def test_a_source_gap_of_tissue_with_no_coverslip_is_refused():
 
 
 def test_no_coverslip_is_a_coverslip_of_the_medium_above_with_no_thickness():
-    """No coverslip under a medium M is the stack of a coverslip made of M, 1 nm thick on the
-    source plane, with M behind it: Stage A gets the same single face (so the same photons,
-    bit for bit) and Stage B the same rays, moved 1 nm along the axis."""
-    medium = model_glass_name(1.45, 55.8)  # an immersion gel, say
+    """No coverslip under a medium M against a coverslip made of M, 1 nm thick on the source
+    plane, with M behind it. What this checks: both designs reduce to the same stack above
+    the tissue (one face onto M, so Stage A, run afresh for each, is the same computation),
+    and Stage B, which traces the two designs' own surfaces, gives the same arrivals (the
+    rays only move 1 nm along the axis). It does not check Stage A against anything else."""
+    medium = model_glass_name(1.45, 50.0)  # an immersion gel, say
     phantom = replace(ZINTER_2011_LS100, wavelength_nm=520.0)
     without = relay(source_medium=medium)
     with_coverslip = relay()
@@ -476,13 +478,16 @@ def test_no_coverslip_is_a_coverslip_of_the_medium_above_with_no_thickness():
     coverslip.medium_after = medium
     with_coverslip.elements.insert(0, coverslip)
     with_coverslip.source_medium = phantom_settings.phantom_medium(phantom)  # the tissue
-    results = [
-        compute_scattered_collection(state, phantom, FIELD_DISC, [0.0, 100.0], photons=16_000)
-        for state in (without, with_coverslip)
-    ]
+    results = []
+    for state in (without, with_coverslip):
+        scattered_collection._kept.clear()  # Stage A runs again for the second design
+        results.append(
+            compute_scattered_collection(state, phantom, FIELD_DISC, [0.0, 100.0], photons=16_000)
+        )
     assert results[0].tissue_top.window == "" and results[1].tissue_top.window
     assert results[0].tissue_top.layers_above[0][0] == results[1].tissue_top.layers_above[0][0]
     assert len(results[0].tissue_top.layers_above) == len(results[1].tissue_top.layers_above) == 1
+    assert not results[0].unavailable_reason  # an index-unrelated gel is not the tissue
     for alone, covered in zip(results[0].depths, results[1].depths, strict=True):
         assert alone.escape == pytest.approx(covered.escape, abs=1e-12)
         for place in (OFA, OBA, IMAGE_PLANE):
@@ -505,7 +510,10 @@ def test_no_coverslip_conserves_the_light_at_the_tissues_face(above):
     assert sum(escape[fate] for fate in fates) == pytest.approx(1.0, abs=1e-12)
     n_above = medium_index(above, phantom.wavelength_nm)
     transmitted = integrate.quad(
-        lambda mu: (1 - float(fresnel_reflectance(mu, 1.335, n_above))) / 2, 0.0, 1.0, limit=200
+        lambda mu: (1 - float(fresnel_reflectance(mu, phantom.refractive_index, n_above))) / 2,
+        0.0,
+        1.0,
+        limit=200,
     )[0]
     assert escape["escaped_top"] == pytest.approx(transmitted, abs=4 * math.sqrt(0.25 / 100_000))
     assert escape["trapped_tir_above_tissue"] == 0.0
@@ -539,6 +547,22 @@ def test_an_immersion_of_the_tissues_own_index_is_not_the_tissue():
     )
     assert not result.unavailable_reason
     assert result.depths[0].escape["escaped_top"] == pytest.approx(0.5, abs=0.01)
+
+
+def test_an_index_matched_immersion_with_no_coverslip_is_not_the_tissue():
+    """Review of #327 (b): a custom immersion (a model glass of Abbe 50) matched to the
+    tissue's index at 520 nm, as for cleared tissue, is what is above the tissue: judged by
+    where the medium came from, not by its index."""
+    index_d = 1.335
+    for _step in range(4):
+        index_d += 1.335 - medium_index(model_glass_name(index_d, 50.0), 520.0)
+    matched = model_glass_name(round(index_d, 6), 50.0)
+    phantom = replace(NON_SCATTERING, refractive_index=1.335, wavelength_nm=520.0)
+    assert medium_index(matched, 520.0) == pytest.approx(1.335, abs=1e-5)
+    result = compute_scattered_collection(
+        relay(source_medium=matched), phantom, POINT, photons=4096
+    )
+    assert not result.unavailable_reason and result.depths
 
 
 def test_beams_have_no_light_to_collect():

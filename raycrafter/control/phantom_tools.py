@@ -18,7 +18,7 @@ from raycrafter.core.phantom_settings import (
     emitter_in_use,
     phantom_to_file,
     phantom_warnings,
-    tissue_top_summary,
+    tissue_top_properties,
 )
 from raycrafter.core.ray_export import RayFormat, RayPlace
 from raycrafter.core.scattered_collection import PHOTONS, REPLICATES, SEED
@@ -34,7 +34,7 @@ def phantom_properties(state: OpticalState) -> dict:
     emitter = emitter_in_use(state)
     return {
         "tissue_phantom": phantom_to_file(state.tissue_phantom),
-        "tissue_top": tissue_top_summary(state) or None,
+        "tissue_top": tissue_top_properties(state),
         "emitter": {**asdict(emitter), "is_default": state.emitter is None},
     }
 
