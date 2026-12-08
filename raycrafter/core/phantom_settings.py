@@ -54,6 +54,7 @@ TISSUE_ABBE_NUMBER = 55.8
 DEFAULT_EMITTER_THICKNESS_UM = 1.0
 # The default emitter's radius when the object field has none (one on-axis point, or beams)
 MIN_EMITTER_RADIUS_UM = 1.0
+SUMMARY_NAME_CHARS = 24  # of the phantom's name in the window's status bar
 
 PHANTOM_KEYS = [each.name for each in dataclass_fields(TissuePhantom)]
 EMITTER_KEYS = [each.name for each in dataclass_fields(Emitter)]
@@ -191,6 +192,49 @@ def phantom_warnings(state: OpticalState) -> list[str]:
             f"({listed} nm): the phantom's light is traced at {phantom.wavelength_nm:g} nm"
         )
     return warnings
+
+
+def phantom_summary(state: OpticalState) -> str:
+    """One short line naming the design's phantom, e.g. "Tissue phantom: Zinter 2011 l_s 100";
+    "" with none."""
+    phantom = state.tissue_phantom
+    if phantom is None:
+        return ""
+    name = (
+        phantom.name
+        if len(phantom.name) <= SUMMARY_NAME_CHARS
+        else (phantom.name[: SUMMARY_NAME_CHARS - 1] + "…")
+    )
+    return f"Tissue phantom: {name}"
+
+
+def phantom_details(state: OpticalState) -> list[str]:
+    """The design's phantom and emitter in words, then its warnings (empty with none)."""
+    phantom = state.tissue_phantom
+    if phantom is None:
+        return []
+    emitter = emitter_in_use(state)
+
+    def length(value_um: float) -> str:
+        return "none" if math.isinf(value_um) else f"{value_um:g} um"
+
+    shape = (
+        f"a disc of radius {emitter.radius_um:g} um"
+        if emitter.shape == "disc"
+        else f"a box {emitter.size_x_um:g} x {emitter.size_y_um:g} um"
+    )
+    default = " (the default: as wide as the object field)" if state.emitter is None else ""
+    lines = [
+        f"{phantom.name}: scattering length {length(phantom.scattering_length_um)}, g "
+        f"{phantom.anisotropy_g:g}, n {phantom.refractive_index:g}, absorption length "
+        f"{length(phantom.absorption_length_um)}, at {phantom.wavelength_nm:g} nm; "
+        + ("Fresnel reflection" if phantom.fresnel else "only total internal reflection")
+        + " above the tissue",
+        f"Emitter: {shape}, {emitter.thickness_um:g} um thick, {emitter.depth_um:g} um deep"
+        + default,
+        "Used only by the tissue-phantom analyses (scripts and agents: get_scattered_collection)",
+    ]
+    return lines + phantom_warnings(state)
 
 
 # ---------------------------------------------------------------- the emitter
