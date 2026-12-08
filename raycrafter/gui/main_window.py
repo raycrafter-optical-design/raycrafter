@@ -961,6 +961,7 @@ class MainWindow(QMainWindow):
             self.update_timer.stop()
             self.recompute_and_redraw()
         if step():
+            self.aberrations.follow_replaced_elements()
             self.show_replaced_design()
 
     def record_undo_step(self) -> None:

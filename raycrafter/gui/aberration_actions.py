@@ -7,11 +7,12 @@ controls leave it open. It shows:
 
 - with the paraxial lens tool active, the next lens to be placed;
 - else the selected paraxial lens, or, when something else is selected, the lens it last
-  showed (if it is still on the bench);
+  showed (if it is still on the bench: not after it is deleted or another design is opened);
 - else nothing ("Select a paraxial lens").
 
-It opens by itself when a lens with aberrations is selected, and from the paraxial lens's
-"Aberrations" button in the context bar or its right-click menu.
+It opens only from the paraxial lens's "Aberrations" button in the context bar or its
+right-click menu, never on a click on a lens: that would narrow the side view under the
+pointer as a drag starts.
 
 Ticking the box or moving a slider changes only the lens's terms: the stop, the beams and every
 position stay as they are. Unticking keeps the terms in the panel (greyed), so ticking again
@@ -113,33 +114,39 @@ class AberrationActions:
 
     def shown_lens(self) -> tuple[int, PlacedLens] | None:
         """The lens on the bench that the panel shows, and its index; None for the next lens
-        or none. After undo (new element objects) the same index is used if it is still a
-        paraxial lens."""
-        if self.placing() or self.lens_index is None:
+        or none (a lens no longer on the bench was deleted)."""
+        if self.placing() or self.lens is None:
             return None
-        elements = self.window.model.state.elements
-        for index, element in enumerate(elements):
+        for index, element in enumerate(self.window.model.state.elements):
             if element is self.lens:
                 self.lens_index = index
                 return index, self.lens
-        index = self.lens_index
-        same_place = elements[index] if index < len(elements) else None
-        if _is_paraxial_lens(same_place):
-            self.lens = same_place
-            return index, same_place
         self.lens = self.lens_index = None  # deleted
         return None
 
+    def follow_replaced_elements(self) -> None:
+        """Undo or redo replaced the bench's elements with copies: keep showing the lens at the
+        same place, if it is still a paraxial lens."""
+        elements = self.window.model.state.elements
+        index = self.lens_index
+        if index is not None and self.lens not in elements:
+            same_place = elements[index] if index < len(elements) else None
+            self.lens = same_place if _is_paraxial_lens(same_place) else None
+            self.lens_index = index if self.lens is not None else None
+
+    def forget_lens(self) -> None:
+        """Show no lens until one is selected (after File > New or Open)."""
+        self.lens = self.lens_index = None
+        if self.is_open():
+            self.refresh()
+
     def follow_selection(self, element_index: int | None) -> None:
-        """The selection or the tool changed: show the selected paraxial lens (opening the
-        panel for one with aberrations), or keep the lens shown."""
+        """The selection or the tool changed: show the selected paraxial lens, or keep the lens
+        shown. The panel stays open or closed as it was."""
         elements = self.window.model.state.elements
         selected = None if element_index is None else elements[element_index]
         if not self.placing() and element_index is not None and _is_paraxial_lens(selected):
             self._remember(element_index)
-            if selected.aberrations is not None:
-                self.open()
-                return
         if self.is_open():
             self.refresh()
 

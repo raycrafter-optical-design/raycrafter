@@ -299,16 +299,16 @@ def brief_scale_note(
     full_deg = aberrations.full_field_deg
     field_deg = math.degrees(math.atan(field * math.tan(math.radians(full_deg))))
     field_off = not fields_on_axis and abs(field - 1.0) >= NOTE_TOLERANCE
+    beam = beam_alone = ""
     if rho < 1.0 - NOTE_TOLERANCE:
         beam = f"Beam fills {rho * 100:.0f} %"
+        beam_alone = f"{beam} of the lens"
     elif rho > 1.0 + NOTE_TOLERANCE:
-        beam = f"Beam is {rho * 100:.0f} %"
-    else:
-        beam = ""
+        beam = beam_alone = f"Beam overfills the lens ({rho * 100:.0f} %)"
     if beam and field_off:
         return f"{beam}; largest field {field_deg:.1f}° (full {full_deg:g}°)"
     if beam:
-        return f"{beam} of the lens"
+        return beam_alone
     if field_off:
         return f"Largest field {field_deg:.1f}° (full field {full_deg:g}°)"
     return ""

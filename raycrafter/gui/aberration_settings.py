@@ -326,17 +326,23 @@ class AberrationPanel(QFrame):
 
 class ElidedLabel(QLabel):
     """A one-line label that shortens its text with "…" when it has too little room, so a long
-    name or note never widens the panel or runs past its edge."""
+    name or note never widens the panel or runs past its edge. Shortened, its tooltip is its
+    whole text."""
 
     def __init__(self) -> None:
         super().__init__()
         self.full_text = ""
+        self.label_tooltip = ""  # the tooltip while the text is whole
         self.setMinimumWidth(1)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
 
     def set_full_text(self, text: str) -> None:
         """Show ``text``, shortened to fit."""
         self.full_text = text
+        self._show_elided()
+
+    def setToolTip(self, text: str) -> None:  # noqa: N802 (Qt's name)
+        self.label_tooltip = text
         self._show_elided()
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt's name)
@@ -348,3 +354,4 @@ class ElidedLabel(QLabel):
         shown = metrics.elidedText(self.full_text, Qt.TextElideMode.ElideRight, self.width())
         if shown != self.text():
             self.setText(shown)
+        super().setToolTip(self.label_tooltip if shown == self.full_text else self.full_text)

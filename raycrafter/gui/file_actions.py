@@ -475,6 +475,7 @@ class FileActions:
 
     def _show_replaced_design(self) -> None:
         self.window.lock_focus_released = False  # that was for the design before
+        self.window.aberrations.forget_lens()  # its lens was in the design before
         self.window.show_replaced_design(counts_as_saved=True)
         self.update_title()
 

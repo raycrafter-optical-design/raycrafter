@@ -205,7 +205,7 @@ def _seidel_table_mm(result: SeidelResult, per_surface: bool = True) -> str:
     without ``per_surface`` only the sums."""
     head = "".join(f'<th title="{TERM_TITLES[name]}">{name}</th>' for name in TERM_NAMES)
     rows = zip(result.surface_labels, result.terms) if per_surface else []
-    corner = "Surface (mm)" if per_surface else "Sum (mm)"
+    corner = "Surface (mm)" if per_surface else "(mm)"
     return _number_table(corner, head, rows, result.sums, number_format="+.3e")
 
 
@@ -215,22 +215,33 @@ def _seidel_table_waves(result: SeidelResult, per_surface: bool = True) -> str:
     names = list(result.wavefront_coefficients_waves)
     head = "".join(f'<th title="{WAVE_TERM_TITLES[name]}">{name}</th>' for name in names)
     rows = zip(result.surface_labels, result.waves_by_surface) if per_surface else []
-    corner = f"{'Surface' if per_surface else 'Sum'} (waves at {result.wavelength_nm:g} nm)"
+    in_waves = f"waves at {result.wavelength_nm:g} nm"
+    corner = f"Surface ({in_waves})" if per_surface else f"({in_waves})"
     sums = list(result.wavefront_coefficients_waves.values())
-    return _number_table(corner, head, rows, sums, number_format="+.4g")
+    return _number_table(corner, head, rows, sums, number_format="+.4f")
 
 
 def _number_table(corner: str, head: str, rows, sums, number_format: str) -> str:
-    """A table of the terms: a row for each (label, values) in ``rows``, then the sums, bold."""
+    """A table of the terms: a row for each (label, values) in ``rows``, then the sums, bold.
+    Every number has the same format, in equal right-aligned columns (``seidel-table``)."""
     body = "".join(
         f"<tr><td>{html.escape(label)}</td>"
-        + "".join(f"<td>{value:{number_format}}</td>" for value in values)
+        + "".join(f"<td>{_number_text(value, number_format)}</td>" for value in values)
         + "</tr>"
         for label, values in rows
     )
     body += "<tr><td><b>Sum</b></td>"
-    body += "".join(f"<td><b>{value:{number_format}}</b></td>" for value in sums) + "</tr>"
+    body += "".join(f"<td><b>{_number_text(value, number_format)}</b></td>" for value in sums)
+    body += "</tr>"
     return (
-        f'<div class="tables"><table class="data numbers full-row"><tr><th>{corner}</th>{head}</tr>'
-        f"{body}</table></div>"
+        '<div class="tables"><table class="data numbers full-row seidel-table">'
+        f"<tr><th>{corner}</th>{head}</tr>{body}</table></div>"
     )
+
+
+def _number_text(value: float, number_format: str) -> str:
+    """``value`` in ``number_format``; one that rounds to zero reads +0, never -0."""
+    text = f"{value:{number_format}}"
+    if text.startswith("-") and float(text) == 0.0:
+        text = "+" + text[1:]
+    return text

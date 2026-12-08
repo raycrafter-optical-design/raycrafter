@@ -233,9 +233,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   (`ElidedLabel`); scrolls only below ~1150x750. Width from its contents (`sizeHint`).
   `aberration_actions`: `AberrationActions` (`MW.aberrations`): which lens it shows (paraxial tool:
   the next lens; else the selected paraxial lens, or the last shown while something else is
-  selected; `follow_selection` from `ToolActions`), opens on selecting a lens with aberrations, the
-  bar button or the element menu's "Aberrations…", closes only by its close button or the bar
-  button. Edits change only the lens's terms (one undo step per run); unticked terms are kept
+  selected; `follow_selection` from `ToolActions`; a deleted lens or New/Open shows none, undo/redo
+  keep the lens at the same index, `follow_replaced_elements`). Opens only by the bar button or the
+  element menu's "Aberrations…" (not on selecting a lens: that narrowed SV as a drag began), closes
+  only by its close button or the bar button. An elided line's tooltip is its whole text. Edits change only the lens's terms (one undo step per run); unticked terms are kept
   greyed and given back on ticking (`switched_off`); `fill_lens` is the only path to
   `OM.fit_beams_to_lens`. Refreshed on the slow path while open (note, wavelength; ~6 ms). Test
   `test_aberrated_lens_editor` (toggle moves nothing, stays open, fits at 1150x750 and up).
@@ -655,3 +656,10 @@ or both in one line; no field while every field is on the axis (the analysis the
 The side view's role tags step below a plane's caption they would cover (`RoleMarkers._overlap_px`).
 W: Rob (261208) asked what "Sums (mm)" meant and said it took a lot of space; orchestrator review:
 "field 434 % of full" read badly, and "stop" sat on "source" when both were at one z.
+
+### 261208 Review: the panel no longer opens on a click; tidy Seidel tables (#323)
+D: selecting a lens with aberrations no longer opens the panel; deleting the shown lens shows none
+(it used to show the lens that took its index); New/Open forget it. The report's Seidel tables are
+`seidel-table`: fixed layout, equal right-aligned term columns; waves with 4 decimals, never -0.
+W: review (261208): opening on the mouse press narrowed SV under the pointer as a drag started, and
+reopened a panel the user had closed; the waves table's columns sat at uneven x.

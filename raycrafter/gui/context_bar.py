@@ -64,7 +64,7 @@ DIAMETER_SLIDER_EXPONENT = 1.3
 USER_PART_BOX_WIDTH_PX = 200
 USER_PART_BUTTON_WIDTH_PX = 80
 NO_USER_PARTS = "No user parts saved yet"
-ABERRATIONS_TOOLTIP = "Show the Seidel aberrations panel"
+ABERRATIONS_TOOLTIP = "Show or hide the aberrations panel"
 MIN_TITLE_WIDTH_PX = 90  # a document's name shortened to less than this says nothing
 TITLE_MARGIN_PX = 20  # the title label's padding (see raycrafter.gui.style) and a little spare
 

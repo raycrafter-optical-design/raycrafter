@@ -381,6 +381,11 @@ def test_the_windows_line_leaves_the_field_out_when_every_field_is_on_the_axis()
     assert brief == "Beam fills 25 %; largest field 2.5° (full 5°)"
 
 
+def test_the_windows_line_says_when_the_beam_overfills_the_lens():
+    brief = compute_seidel(beam_through_lens(24.0).state).lens_brief_notes[0]
+    assert brief == "Beam overfills the lens (120 %)"
+
+
 def test_a_largest_field_short_of_the_full_field_is_said_too():
     result = compute_seidel(beam_through_lens(20.0, largest_field_deg=2.5).state)
     note = result.lens_notes[0][1]

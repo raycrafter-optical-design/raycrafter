@@ -1,6 +1,7 @@
 """The Seidel coefficients (#229) against paraxial formulas and the traced wavefront."""
 
 import json
+import re
 from dataclasses import replace
 
 import numpy as np
@@ -333,9 +334,8 @@ def test_the_report_card_shows_only_the_sums_until_the_full_report_button_is_pre
     body = seidel_card(two_singlets().state)["body"]
     sums_part, full_part = body.split('<div class="seidel-full"')
     assert "<b>Sum</b>" in sums_part
-    assert (
-        "Surface (mm)" not in sums_part and "Sum (mm)" in sums_part
-    )  # no per-surface rows by default
+    # No per-surface rows by default.
+    assert "Surface (mm)" not in sums_part and "<th>(mm)</th>" in sums_part
     assert 'class="seidel-toggle" aria-expanded="false"' in sums_part
     assert "Full report" in sums_part
     # The per-surface table is in the page (saved and printed files work) but hidden.
@@ -407,3 +407,17 @@ def test_the_report_card_is_in_one_unit_at_a_time_chart_and_table():
     assert "waves at 550 nm" in sums_part or "(waves at " in sums_part
     assert "W040 spherical" in sums_part and "W311 distortion" in sums_part
     assert "Surface (waves at " in full_part
+
+
+def test_the_report_cards_tables_are_in_even_columns_of_one_number_format():
+    from raycrafter.report.aberration_report import _number_text, seidel_card
+
+    body = seidel_card(two_singlets().state)["body"]
+    assert body.count('class="data numbers full-row seidel-table"') == 4  # mm, waves; sums, full
+    waves_table = body.split('data-units="waves" hidden>')[1].split("</table>")[0]
+    numbers = [cell for cell in re.findall(r"<td>(?:<b>)?([^<]*)", waves_table)[1:] if cell]
+    assert all(re.fullmatch(r"[+-]\d+\.\d{4}", number) for number in numbers), numbers
+    # A value that rounds to zero reads +0 in either unit, never -0.
+    assert _number_text(-1e-9, "+.4f") == "+0.0000"
+    assert _number_text(-0.0, "+.3e") == "+0.000e+00"
+    assert _number_text(-0.25, "+.4f") == "-0.2500"

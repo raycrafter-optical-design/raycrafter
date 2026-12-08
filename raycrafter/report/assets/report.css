@@ -67,6 +67,12 @@ table.data td { border-bottom: 1px solid var(--faint); padding: 3px 8px 3px 0; }
 /* The Seidel coefficients (#229): the surfaces' table takes a row of its own; no number breaks. */
 .tables table.data.full-row { flex-basis: 100%; }
 table.data.numbers td { white-space: nowrap; }
+/* The Seidel tables: the label column, then one equal column per term, numbers right-aligned
+   under their headings (a long surface name wraps; a narrow card scrolls the table). */
+.tables table.data.seidel-table { table-layout: fixed; width: 100%; min-width: 560px; }
+table.data.seidel-table th:first-child { width: 24%; }
+table.data.seidel-table td:first-child { white-space: normal; }
+table.data.seidel-table th + th, table.data.seidel-table td + td { text-align: right; }
 /* The Seidel card: the sums, and a button for every surface's coefficients. */
 .seidel-toggle {
   float: right; margin: 0 0 6px 8px; border: 1px solid var(--line-strong); border-radius: 7px;

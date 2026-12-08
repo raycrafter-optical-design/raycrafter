@@ -176,14 +176,59 @@ def test_the_panel_stays_open_until_closed(application):
     settle(window, application)
     assert panel.isHidden() and side_view.width() == view_width
 
-    # Selecting the lens with aberrations opens it again; so does its right-click menu.
+    # A click on the lens leaves it closed (it would narrow the view as a drag starts); the
+    # bar's button opens it, and closes it too, and so does its right-click menu.
     side_view.set_selected_element(index)
+    assert panel.isHidden() and not bar.aberrations_button.isChecked()
+    bar.aberrations_button.click()
     assert not panel.isHidden() and bar.aberrations_button.isChecked()
-    bar.aberrations_button.click()  # the bar's button closes it too
+    bar.aberrations_button.click()
     assert panel.isHidden()
     side_view.set_selected_element(None)
     element_menu_action(window, index, "Aberrations…").trigger()
     assert not panel.isHidden() and side_view.selected_index == index
+    window.close()
+
+
+def test_the_panel_shows_no_lens_after_its_lens_is_deleted_or_another_design_opened(
+    application, tmp_path
+):
+    window, first = window_with_paraxial_lens(application)
+    side_view, panel = window.side_view, window.aberrations.panel
+    window.tool_palette.tool_actions[Tool.ADD_PARAXIAL_LENS].trigger()
+    side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 450.0)))
+    window.tools.escape()
+    second = window.model.state.elements[side_view.selected_index]
+    side_view.set_selected_element(first)
+    window.aberrations.open()
+    panel.enabled_box.setChecked(True)
+    settle(window, application)
+    assert panel.lens_label.full_text == "Aberrated f=+100 mm"
+
+    # Undo gives the bench new elements: the panel finds its lens again by its place.
+    window.undo()
+    settle(window, application)
+    assert panel.lens_label.full_text == "Paraxial f=+100 mm" and panel.enabled_box.isEnabled()
+
+    # Deleted, it is not replaced by the lens that takes its place in the list.
+    window.redo()
+    settle(window, application)
+    window.delete_element(first)
+    settle(window, application)
+    assert window.model.state.elements[first].name == second.name
+    assert panel.lens_label.full_text == "Select a paraxial lens"
+    assert not panel.enabled_box.isEnabled()
+
+    # Opening a project (even this one, the lens at the same place) forgets it too.
+    window.undo()
+    side_view.set_selected_element(first)
+    settle(window, application)
+    assert panel.lens_label.full_text == "Aberrated f=+100 mm"
+    project = tmp_path / "two lenses.raycrafter"
+    window.model.save_project(project)
+    window.files._load_project(str(project))
+    settle(window, application)
+    assert panel.lens_label.full_text == "Select a paraxial lens"
     window.close()
 
 
