@@ -6,7 +6,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, tissue_phantom). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -15,7 +15,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   MTF/ray fan/footprint diagram/field of view/RMS against field/vignetting, and `MW.bottom_right` (a stack: field
   curvature/distortion/back aperture/Strehl against field/colour tabs, or the active tool's
   panel:
-  `LensBrowser` or `FieldEditor`; switched by `MW.show_in_bottom_right`).
+  `LensBrowser` or `MW.field_panel` (tabs `FieldEditor`, `PhantomEditor`); switched by `MW.show_in_bottom_right`).
 - Status bar: `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
   the output is collimated, the output's (`collimation_status_texts`), with a tooltip. While the EP is separate, RMS, image height and Airy radius are the EP's (the spot panel's trace, `show_trace(..., evaluated_trace)`; no extra trace) and end "at EP"; EFL, BFL, magnification, f/# stay the whole design's; coupled again they revert (#283). SV bottom-right: trace and draw times in ms.
 - MW delegates menus and tools to helper objects that "carry out X on the window's model":
@@ -115,7 +115,15 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   GDD of the selected fld; slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).
 - `phantom_readout`: `PhantomReadout`, "Tissue phantom: <name>" left of the light delivered, only while the design has
   one (2p_tissue_phantom #16; read only, text from `c.phantom_settings.phantom_summary`, tooltip `phantom_details` with
-  its warnings; slow path). No window controls for the phantom: scripts and agents set it (a full panel is out of scope).
+  its warnings; slow path). The phantom is edited in the field panel's "Tissue phantom" tab (`phantom_editor`).
+- `phantom_editor`: `PhantomEditor`, the "Tissue phantom" tab of `MW.field_panel` (the Field tool's tabs: "Fields" =
+  `field_editor`, then this; 2p_tissue_phantom #71). Box (off by default) + preset, the phantom's values, the emitter's
+  (one size row: radius or x × y); 0 in a length's box = none (inf). Edits only through OM `set_tissue_phantom`
+  `clear_tissue_phantom` `set_emitter` (the agent tools' calls); `changed(undo key)` -> `MW.request_update`;
+  `refused`/`note` -> status bar. `phantom_warnings` one elided line each (`ElidedLines`, whole text in the tooltip).
+  Refreshed on `showEvent` and `MW.update_slow_plots` (`refresh_if_shown`). `phantom_sketch`: `PhantomSketch`, the
+  drawing beside it (objective, gap and medium, coverslip or a dashed "no coverslip" line, tissue, emitter at its
+  depth; "not to scale"; ink from the widget palette, translucent washes; labels elided, `label_boxes` for tests).
 - `collection_readout`: `CollectionReadout`, "Light delivered 92.0%" left of it (#301, `c.collection`; object points
   only; slow path, `MW._update_slow_plots`; ~80 ms behind an ideal objective, the rays leaving the objective are kept so
   a downstream edit is quicker; `window_replicates`: one sampling, not four, with a black box in the objective). `glass_dialog`:
@@ -185,7 +193,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   object plane (`MW.build_gap_menu`, `MW.put_source_on_focus`). The source gap label's off-F warning with a scanner is `c.focal_links.gap_notes`.
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`, whose
   `settings_changed` asks for a recompute: centroid box, and for beams the f-tan/f-theta box).
-- `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray
+- `field_editor` (the "Fields" tab of `MW.field_panel`): "Light" switch, value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray
   settings ("Colour by" has an "Automatic" entry, text "Automatic (by angle)" while on, #284);
   emits `fields_changed` and `drag_finished`, and `refused` (to the status bar) for an
   edit the model refuses, e.g. a wavelength a black box has no data for (the form then shows the
@@ -625,3 +633,9 @@ D: with the Cousa the button reads "Transmission 86 %   GDD ..." and its tooltip
 ### 261206 No evaluation-plane text on the plots; plots never clip (#297)
 D: the blue "at the evaluation plane, z = .." caption on the plots is gone (`EvaluationCaptions` removed). The ticked "Evaluation plane" row above them and "at EP" in the status bar (#283) say the readouts follow it. The MTF panel's unavailable reason is a tooltip with a short title ("No MTF (hover for why)"), as field curvature's. `style_plot` leaves `PLOT_RIGHT_GAP_PX` right of every plot (the last tick label, e.g. "8", was half cut) and `TitleWidthCap` stops a long title widening the plot past its panel. Tests: `test_plot_clipping`, `test_evaluation_plane`.
 W: Rob's call (#297). The long MTF title made the plot wider than the panel, so the legend text (at the right) was out of view.
+
+### 261208 The tissue phantom is edited in a tab of the Field tool's panel (2p_tissue_phantom #71)
+D: Rob asked for it "as an option in the fields" with a drawing beside it. The panel became tabs, "Fields" (as before)
+and "Tissue phantom": the field editor has no room for ten more rows at 1150 px. A box turns it on (off by default);
+edits use the agent tools' OM calls, so undo, unsaved changes and named designs need nothing new. Warnings one line
+each (tooltip whole) so the panel never grows. W: a separate window or a context-bar page would hide it from "the fields".
