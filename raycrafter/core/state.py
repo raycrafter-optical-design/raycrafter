@@ -85,7 +85,8 @@ class LensAberrations:
     Attributes
     ----------
     full_field_deg : float
-        The angle of an incoming ray at which H = 1 (degrees, above 0 and below 90).
+        The field angle at which H = 1 (degrees, above 0 and below 90): the angle of the
+        arriving light seen from the lens's centre (``raycrafter.core.aberrated_lens``).
     w040_um, w131_um, w222_um, w220_um, w311_um : float
         Spherical aberration, coma, astigmatism, field curvature (sagittal, with the Petzval
         part in it) and distortion, um.

@@ -45,10 +45,10 @@ Optiland's ideal (paraxial) lens is not given Seidel terms of its own, and a bla
 surfaces to give terms, so a design with either in front of the evaluation plane (or with no
 plane, where every lens is in front) is refused. A paraxial lens with aberrations (#323) is not:
 its row is the terms dialled on it, as the design's paraxial rays meet it
-(``aberrated_lens.seidel_terms_mm``), so the stop shift and a finite object mix them as they
-would a real surface's. Behind the plane they are not in the rows kept,
-and are allowed (#276). A collimated output (an afocal design) has no image to measure the transverse terms in,
-so it is refused too.
+(``aberrated_lens.seidel_terms_mm``), so the stop shift mixes them as it would a real
+surface's; the field is that of the light arriving, so the object distance does not.
+Behind the plane they are not in the rows kept, and are allowed (#276). A collimated output (an
+afocal design) has no image to measure the transverse terms in, so it is refused too.
 
 It has no Qt code.
 """
@@ -62,7 +62,7 @@ import numpy as np
 from optiland.geometries import EvenAsphere, OddAsphere
 
 from raycrafter.core.aberrated_lens import TERM_NAMES as WAVE_TERM_NAMES
-from raycrafter.core.aberrated_lens import seidel_terms_mm
+from raycrafter.core.aberrated_lens import paraxial_field_slope, seidel_terms_mm
 from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.evaluation_plane import evaluation_plane_text
 from raycrafter.core.field_sweep import default_max_angle_deg, why_no_sweep
@@ -241,15 +241,17 @@ def scale_note(
     """One line saying how the Seidel sums read this lens's terms ("" when they read them as set).
 
     The terms are set at the lens's rim (rho = 1) and full field (H = 1). The Seidel analysis
-    sees the design's pupil and largest field instead, so with the lens as the stop and the
-    object at infinity it reads W040 x rho^4, W131 x rho^3 H, W222 and W220 x rho^2 H^2 and
-    W311 x rho H^3, where rho is the beam's marginal ray height over the semi-aperture and H the
-    chief ray's slope over the full field's (``marginal`` and ``chief`` are (height, slope
-    arriving) at the lens, as for ``seidel_terms_mm``). Within 2 % of the set
-    values there is nothing to say. The note starts in lower case, to follow the lens's name.
+    sees the design's pupil and largest field instead, so with the lens as the stop it reads
+    W040 x rho^4, W131 x rho^3 H, W222 and W220 x rho^2 H^2 and W311 x rho H^3, where rho is the
+    beam's marginal ray height over the semi-aperture and H the largest field's H at the lens
+    (``aberrated_lens.paraxial_field_slope`` over tan(full field); ``marginal`` and ``chief`` are
+    (height, slope arriving) at the lens, as for ``seidel_terms_mm``). Away from the stop these
+    are the unmixed parts. Within 2 % of the set values there is nothing to say. The note
+    starts in lower case, to follow the lens's name.
     """
     rho = abs(marginal[0]) / semi_aperture_mm
-    field = abs(chief[1]) / math.tan(math.radians(aberrations.full_field_deg))
+    tan_full_field = math.tan(math.radians(aberrations.full_field_deg))
+    field = abs(paraxial_field_slope(marginal, chief)) / tan_full_field
     if abs(rho - 1.0) < NOTE_TOLERANCE and abs(field - 1.0) < NOTE_TOLERANCE:
         return ""
     reasons = []
@@ -272,15 +274,22 @@ def scale_note(
     )
 
 
-def chief_angle_at_element_deg(state: OpticalState, element_index: int) -> float:
-    """The angle (degrees, from the axis) at which the chief ray of the design's largest field
-    arrives at a paraxial lens, in the system the Seidel analysis sets up (its stop, pupil and
-    largest field); 0 if it crosses straight. A lens's full field of this angle is read as H = 1.
+def field_angle_at_element_deg(state: OpticalState, element_index: int) -> float:
+    """The field angle (degrees, from the axis) of the design's largest field at a paraxial lens,
+    in the system the Seidel analysis sets up (its stop, pupil and largest field): the angle of
+    the light seen from the lens's centre (``aberrated_lens.paraxial_field_slope``), which is the
+    chief ray's at the stop; 0 if it has none. A lens's full field of this angle reads H = 1.
     """
     optic, _ = _paraxial_system(state)
     surface = state.surface_range(element_index)[0]  # the lens's one surface; the object is 0
-    slopes = np.asarray(optic.paraxial.chief_ray()[1], dtype=float).ravel()
-    return float(np.degrees(np.arctan(abs(slopes[surface - 1]))))
+    (heights, slopes), (chief_heights, chief_slopes) = (
+        (np.asarray(each, dtype=float).ravel() for each in ray)
+        for ray in (optic.paraxial.marginal_ray(), optic.paraxial.chief_ray())
+    )
+    field_slope = paraxial_field_slope(
+        (heights[surface], slopes[surface - 1]), (chief_heights[surface], chief_slopes[surface - 1])
+    )
+    return float(np.degrees(np.arctan(abs(field_slope))))
 
 
 def _marginal_ray_starts_below_axis(optic) -> bool:
@@ -345,8 +354,9 @@ def _put_aberrated_lens_terms(
         terms[surface - 1, :5] = seidel_terms_mm(
             element.aberrations, element.semi_aperture, marginal, chief
         )
+        has_terms = any(element.aberrations.coefficients_um())
         note = scale_note(element.aberrations, element.semi_aperture, marginal, chief)
-        if note:
+        if note and has_terms:  # a lens with every term 0 reads as set however it is filled
             notes[index] = (element.name, note)
     return notes
 

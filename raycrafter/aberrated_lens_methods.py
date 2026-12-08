@@ -63,23 +63,26 @@ class AberratedLensMethods:
         It focuses as a paraxial lens of ``focal_length_mm`` does, then adds the wavefront
         W = W040 rho^4 + W131 H rho^3 cos(theta) + W222 H^2 rho^2 cos^2(theta) + W220 H^2 rho^2
         + W311 H^3 rho cos(theta), bending each ray by its gradient. rho is the ray's height over
-        the lens's semi-aperture, H the tangent of its incoming angle over that of
-        ``full_field_deg`` (5 degrees unless given), theta the angle from the ray's own field
-        direction. With every term 0 it is exactly a plain paraxial lens.
+        the lens's semi-aperture, H the tangent of its field angle over that of
+        ``full_field_deg`` (5 degrees unless given), theta the angle from the field's direction.
+        The field angle is that of the light, seen from the lens's centre: a collimated beam's
+        own angle, or the angle of the point the light comes from or converges on (behind
+        another lens, say), so the axial beam has H = 0 however it converges. With every term
+        0 it is exactly a plain paraxial lens.
 
         The Seidel analysis (``Bench.seidel()``, ``Bench.plot("seidel")``) reads the terms back
-        exactly when the lens is the stop, the object at infinity, the beam fills the lens and the
-        largest field is the full field. So with ``fill`` (the default) the lens is made the
-        aperture stop and the fields fill it (``set_stop``, ``set_fields_fill_stop``; another
-        stop is replaced, also with optics in front of the lens), and the full field, if not
-        given, is the design's largest field angle (10 degrees if every field is on the axis, as
-        the Seidel analysis takes it). Nothing is locked: change the beams afterwards and
+        exactly when the lens is the stop, the light fills the lens and the largest field is the
+        full field. So with ``fill`` (the default) the lens is made the aperture stop and the
+        fields fill it (``set_stop``, ``set_fields_fill_stop``; another stop is replaced, also
+        with optics in front of the lens), and the full field, if not given, is the largest
+        field's angle at the lens (10 degrees if every field is on the axis, as the Seidel
+        analysis takes it). Nothing is locked: change the beams afterwards and
         ``Bench.seidel().lens_notes`` says how the terms then read. ``fill`` does nothing while
         the scan mirror is on. Without it the full field is 5 degrees unless given.
         Elsewhere the terms mix: away from the stop spherical aberration brings coma,
-        astigmatism and distortion (the stop shift), and with a finite object H comes from each
-        ray's direction. The terms add, but spot sizes, RMS wavefront and Strehl ratios do not
-        (spherical aberration is partly balanced by defocus, coma by tilt).
+        astigmatism and distortion (the stop shift). The terms add, but spot sizes, RMS
+        wavefront and Strehl ratios do not (spherical aberration is partly balanced by defocus,
+        coma by tilt). Two such lenses in contact with opposite terms cancel.
 
         Parameters
         ----------
@@ -88,7 +91,7 @@ class AberratedLensMethods:
         front_z_mm, diameter_mm : float, optional
             As for ``add_paraxial_lens``.
         full_field_deg : float, optional
-            The incoming angle at which H = 1 (above 0, below 90 degrees).
+            The field angle at which H = 1 (above 0, below 90 degrees).
         fill : bool
             Fit the beams to the lens, as above.
         w040_waves, w131_waves, w222_waves, w220_waves, w311_waves : float
