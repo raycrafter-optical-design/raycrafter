@@ -14,7 +14,12 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.phantom_settings import emitter_in_use, phantom_to_file, phantom_warnings
+from raycrafter.core.phantom_settings import (
+    emitter_in_use,
+    phantom_to_file,
+    phantom_warnings,
+    tissue_top_summary,
+)
 from raycrafter.core.ray_export import RayFormat, RayPlace
 from raycrafter.core.scattered_collection import PHOTONS, REPLICATES, SEED
 from raycrafter.core.scattered_rays_at import Histogram
@@ -24,10 +29,12 @@ DIGITS = 5  # shares are rounded to this many decimals
 
 
 def phantom_properties(state: OpticalState) -> dict:
-    """The design's phantom (null if none) and the emitter in use, as ``get_design`` gives them."""
+    """The design's phantom (null if none), where its top is (null if none) and the emitter
+    in use, as ``get_design`` gives them."""
     emitter = emitter_in_use(state)
     return {
         "tissue_phantom": phantom_to_file(state.tissue_phantom),
+        "tissue_top": tissue_top_summary(state) or None,
         "emitter": {**asdict(emitter), "is_default": state.emitter is None},
     }
 
@@ -73,8 +80,11 @@ class PhantomTools:
 
         The tissue's top is the source plane, or the front of a coverslip window placed on
         the source plane (within 0.01 mm); with a coverslip the source gap is the tissue, and
-        it is filled with the phantom's medium. Without one the source gap is what is above
-        the tissue (water for a dipping objective, air for a dry one) and is not changed.
+        it is filled with the phantom's medium. Without one (a phantom with no coverslip) the
+        source gap is what is above the tissue (water for a dipping objective, air for a dry
+        one): the light leaves the tissue straight into it, with Fresnel reflection and total
+        internal reflection at the tissue's face. It is not changed, except that the tissue's
+        medium left there by a coverslip since taken away is replaced by the medium before it.
         The object points stay the fields of the design; the phantom only adds the light
         scattered in the tissue, for get_scattered_collection, get_scattered_rays_at and
         export_scattered_rays. No other analysis uses it.
@@ -90,9 +100,9 @@ class PhantomTools:
         reflect at the faces above the tissue only by total internal reflection). A changed
         preset is renamed "Custom phantom" unless ``name`` is given.
 
-        Returns the design (``tissue_phantom`` and ``emitter``) and ``warnings``: why the
-        phantom's light cannot be followed through the design yet, no coverslip or immersion
-        above the tissue, or wavelengths that differ from the fields'.
+        Returns the design (``tissue_phantom``, ``tissue_top`` and ``emitter``) and
+        ``warnings``: a source gap's medium put back, why the phantom's light cannot be
+        followed through the design yet, or wavelengths that differ from the fields'.
         """
         warnings = self.model.set_tissue_phantom(
             preset,

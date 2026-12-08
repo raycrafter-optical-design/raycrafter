@@ -97,7 +97,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `set_tissue_phantom` (preset or the design's own, values replace; with a coverslip on the SP,
   `scattered_collection.has_coverslip`, fills the SP gap with `phantom_medium`, a model glass at the phantom's n and
   wavelength, the medium before kept in `OS.source_medium_before_phantom`; without one the SP gap is what is above the
-  tissue and is kept), `phantom_warnings`, `clear_tissue_phantom` (puts that medium back if the SP gap still holds the tissue),
+  tissue and is kept, but `_restore_source_gap` puts back the medium before if the tissue's is still there from a
+  coverslip since removed), `phantom_warnings` (no warning for no coverslip or air above), `tissue_top_summary` (one
+  line, in `phantom_details` and `get_design`'s `tissue_top`), `clear_tissue_phantom` (`_restore_source_gap`),
   `set_emitter` (from `emitter_in_use`; None = `default_emitter`, a disc of the object-field radius, 1 um, depth 0),
   `design_phantom` (for the analyses; refuses no phantom). File form `phantom_to_file` / `emitter_to_file` (inf = null).
   Changes no optics (`OS.modified_since_import` ignores both); ZMX leaves them out (`c.zmx_left_out`).
@@ -580,3 +582,9 @@ object-field radius. `set_tissue_phantom` fills the SP gap with the tissue only 
 the SP gap is what is above the tissue (the WP3 core refuses tissue there). No detector acceptance-angle field (H7422 is
 bore geometry). WP2 worker, under Rob's standing instruction for routine choices; #41 (one "sample" object) still open.
 W: the plan's "always set source_medium" would make every design without a coverslip unusable (`phantom_unavailable_reason`).
+
+### 261208 Phantoms without a coverslip are a supported design
+D: Rob 261208: support phantoms without a coverslip. Agent's choices, open to change: no warning for no coverslip or air
+above; a tissue medium left in the SP gap by a removed coverslip stays refused, and `set_tissue_phantom` without a
+coverslip puts back the medium it replaced (not done automatically when the window is removed).
+W: re-setting the phantom is an explicit repair; removing a window does not change media behind the user's back.

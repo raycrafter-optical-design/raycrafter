@@ -205,7 +205,9 @@ def export_scattered_rays(
     """Run Stage A once for the design (one replicate, seed ``seed``) and write its rays;
     return the path and the metadata written (2p_tissue_phantom #15).
 
-    ``where`` is ``"tissue_top"`` (the escaped photons, ``write_escaped_photons``) or
+    ``where`` is ``"tissue_top"`` (the escaped photons, ``write_escaped_photons``; the
+    metadata adds ``coverslip``, its name or None, and ``layers_above``, the flat layers Stage
+    A reflected at: with no coverslip the first is the immersion or air the tissue meets) or
     ``"oba"``: the same run's rays still going after the objective's last surface
     (``scattered_collection.phantom_objective_rays``), in the medium behind the objective; x
     and y from the axis, z **from the OBA plane** (the objective's back, ``oba_z_mm``, which
@@ -239,11 +241,16 @@ def export_scattered_rays(
         "emitter": dataclasses.asdict(emitter),
     }
     if where == "tissue_top":
-        escaped = objective_trace(state, phantom, emitter, per_replicate, seed).escaped
+        trace = objective_trace(state, phantom, emitter, per_replicate, seed)
+        escaped = trace.escaped
         meta.update(
             {
                 "fates": {key: int(value) for key, value in escaped.fates.items()},
                 "direction_medium": TISSUE_DIRECTIONS,
+                # What Stage A reflected at: (index, thickness mm) from the tissue up; with no
+                # coverslip the first is the immersion (or air) the tissue meets directly.
+                "coverslip": trace.top.window or None,
+                "layers_above": [list(layer) for layer in trace.top.layers_above],
             }
         )
         arrays, emitted = _arrays(escaped), escaped.emitted

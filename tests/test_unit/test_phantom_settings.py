@@ -81,12 +81,22 @@ def test_a_custom_phantom_needs_its_three_numbers_and_bad_values_change_nothing(
     assert state.tissue_phantom == before
 
 
-def test_without_a_coverslip_the_source_gap_is_kept_and_air_above_is_warned():
+def test_without_a_coverslip_the_source_gap_is_kept_as_what_is_above_the_tissue():
+    """Rob, 2026-12-08: phantoms may be built without a coverslip. Air above the tissue (a dry
+    objective) is then a design like any other, not something to warn of."""
     state = relay()
     warnings = set_tissue_phantom(state, "ZINTER_2011_LS100")
     assert state.source_medium == AIR
-    assert any("under air" in each for each in warnings)
+    assert not any("coverslip" in each for each in warnings)
     assert any("differs from the fields'" in each for each in warnings)  # 555 against 520 nm
+    assert phantom_settings.tissue_top_summary(state) == (
+        "Tissue top: the source plane, no coverslip; the light leaves the tissue into Air"
+    )
+    dipping = relay(source_medium="WATER")
+    set_tissue_phantom(dipping, "ZINTER_2011_LS100")
+    assert dipping.source_medium == "WATER"
+    assert phantom_settings.tissue_top_summary(dipping).endswith("into Water")
+    assert "into Water" in "\n".join(phantom_settings.phantom_details(dipping))
 
 
 def test_with_a_coverslip_the_source_gap_holds_the_tissue_at_its_index():
@@ -101,6 +111,36 @@ def test_a_design_the_light_cannot_be_followed_through_is_warned():
     state = relay(source_medium=phantom_medium(ZINTER_2011_LS100))  # tissue, nothing above it
     warnings = set_tissue_phantom(state, "ZINTER_2011_LS100")
     assert any("cannot be followed" in each for each in warnings)
+
+
+def test_an_immersion_of_the_tissues_index_is_above_it_not_the_tissue():
+    """A phantom of water's index under a water-dipping objective with no coverslip: the
+    water is what the light leaves into, so the design is not refused."""
+    state = relay(source_medium="WATER")
+    water_index = medium_index("WATER", 520.0)
+    warnings = set_tissue_phantom(
+        state, "ZINTER_2011_LS100", refractive_index=water_index, wavelength_nm=520.0
+    )
+    assert not any("cannot be followed" in each for each in warnings)
+
+
+def test_taking_the_coverslip_away_is_refused_until_the_phantom_is_set_again():
+    """The tissue's medium left in the source gap by a coverslip since taken away says nothing
+    about what is above the tissue; setting the phantom again puts back the medium before."""
+    state = coverslip_relay()
+    state.source_medium = "WATER"
+    set_tissue_phantom(state, "ZINTER_2011_LS100")
+    assert phantom_settings.tissue_top_summary(state).startswith("Tissue top: the front of")
+    del state.elements[0]  # the coverslip
+    warnings = phantom_settings.phantom_warnings(state)
+    assert any(
+        "holds the tissue itself" in each and "set_tissue_phantom again" in each
+        for each in warnings
+    )
+    warnings = set_tissue_phantom(state)
+    assert state.source_medium == "WATER" and state.source_medium_before_phantom is None
+    assert any("holds Water again" in each for each in warnings)
+    assert not any("cannot be followed" in each for each in warnings)
 
 
 def test_the_default_emitter_is_a_disc_as_wide_as_the_object_field():

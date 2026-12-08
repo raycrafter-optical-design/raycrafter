@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from scipy import integrate
 
-from raycrafter.core import collection, scattered_collection
+from raycrafter.core import collection, phantom_settings, scattered_collection
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.materials import AIR
 from raycrafter.core.media import medium_index
@@ -457,6 +457,88 @@ def test_a_source_gap_of_tissue_with_no_coverslip_is_refused():
     phantom = replace(NON_SCATTERING, refractive_index=medium_index(state.source_medium, 520.0))
     result = compute_scattered_collection(state, phantom, FIELD_DISC)
     assert "holds the tissue itself" in result.unavailable_reason and not result.depths
+
+
+# ----------------------------------------------------------------------------- no coverslip
+# Rob, 2026-12-08: "We may need to build phantoms without a coverslip." The tissue top is then
+# the source plane, and the light leaves it straight into the source gap's medium.
+
+
+def test_no_coverslip_is_a_coverslip_of_the_medium_above_with_no_thickness():
+    """No coverslip under a medium M is the stack of a coverslip made of M, 1 nm thick on the
+    source plane, with M behind it: Stage A gets the same single face (so the same photons,
+    bit for bit) and Stage B the same rays, moved 1 nm along the axis."""
+    medium = model_glass_name(1.45, 55.8)  # an immersion gel, say
+    phantom = replace(ZINTER_2011_LS100, wavelength_nm=520.0)
+    without = relay(source_medium=medium)
+    with_coverslip = relay()
+    coverslip = make_window(diameter_mm=40.0, thickness_mm=1e-6, material=medium, z=1e-6)
+    coverslip.medium_after = medium
+    with_coverslip.elements.insert(0, coverslip)
+    with_coverslip.source_medium = phantom_settings.phantom_medium(phantom)  # the tissue
+    results = [
+        compute_scattered_collection(state, phantom, FIELD_DISC, [0.0, 100.0], photons=16_000)
+        for state in (without, with_coverslip)
+    ]
+    assert results[0].tissue_top.window == "" and results[1].tissue_top.window
+    assert results[0].tissue_top.layers_above[0][0] == results[1].tissue_top.layers_above[0][0]
+    assert len(results[0].tissue_top.layers_above) == len(results[1].tissue_top.layers_above) == 1
+    for alone, covered in zip(results[0].depths, results[1].depths, strict=True):
+        assert alone.escape == pytest.approx(covered.escape, abs=1e-12)
+        for place in (OFA, OBA, IMAGE_PLANE):
+            assert alone.place(place).fraction_of_emitted == pytest.approx(
+                covered.place(place).fraction_of_emitted, abs=2e-4
+            )
+
+
+@pytest.mark.parametrize("above", [AIR, "WATER"])
+def test_no_coverslip_conserves_the_light_at_the_tissues_face(above):
+    """Non-scattering tissue in a slab, Fresnel on: every photon escapes, is absorbed or is
+    lost by the sides or bottom (the shares sum to 1), and the share escaping is the
+    hemisphere average of the face's Fresnel transmission, tissue into air or water (what the
+    face reflects goes down and out of the bottom)."""
+    phantom = replace(NON_SCATTERING, fresnel=True, box_mm=(10.0, 10.0, 1.0))
+    state = relay(source_medium=above)
+    result = compute_scattered_collection(state, phantom, POINT, photons=100_000, replicates=1)
+    escape = result.depths[0].escape
+    fates = ("escaped_top", "lost_side", "lost_bottom", "absorbed", "event_cap")
+    assert sum(escape[fate] for fate in fates) == pytest.approx(1.0, abs=1e-12)
+    n_above = medium_index(above, phantom.wavelength_nm)
+    transmitted = integrate.quad(
+        lambda mu: (1 - float(fresnel_reflectance(mu, 1.335, n_above))) / 2, 0.0, 1.0, limit=200
+    )[0]
+    assert escape["escaped_top"] == pytest.approx(transmitted, abs=4 * math.sqrt(0.25 / 100_000))
+    assert escape["trapped_tir_above_tissue"] == 0.0
+    depth = result.depths[0]
+    assert depth.place(OBA).fraction_of_emitted <= depth.place(OFA).fraction_of_emitted
+    assert depth.place(OFA).fraction_of_emitted <= escape["escaped_top"]
+
+
+def test_no_coverslip_under_air_totally_reflects_beyond_the_critical_angle():
+    """Tissue n 1.335 straight under air: the photons that leave are those inside the
+    critical angle asin(1 / 1.335) = 48.5 deg, and the rays launched into the air reach out
+    to grazing (sin -> 1) with none lost on the way."""
+    phantom = replace(NON_SCATTERING, fresnel=False)
+    critical = math.asin(1.0 / phantom.refractive_index)
+    trace = scattered_collection.objective_trace(relay(), phantom, FIELD_DISC, 65_536)
+    escaped = trace.escaped
+    angles = np.arccos(escaped.N)
+    assert angles.max() < critical and angles.max() > critical - 0.01
+    assert escaped.escaped_top / escaped.emitted == pytest.approx(cone_share(critical), abs=0.003)
+    assert not trace.totally_reflected.any()
+    assert trace.top.layers_above == ((1.0, FOCAL_LENGTH_MM),)
+
+
+def test_an_immersion_of_the_tissues_own_index_is_not_the_tissue():
+    """Water over a phantom of water's index, no coverslip: not refused (water is an immersion
+    medium, so it is what is above the tissue); the face between them reflects nothing."""
+    water = medium_index("WATER", 520.0)
+    phantom = replace(NON_SCATTERING, refractive_index=water, fresnel=True, box_mm=(10, 10, 1.0))
+    result = compute_scattered_collection(
+        relay(source_medium="WATER"), phantom, POINT, photons=8192
+    )
+    assert not result.unavailable_reason
+    assert result.depths[0].escape["escaped_top"] == pytest.approx(0.5, abs=0.01)
 
 
 def test_beams_have_no_light_to_collect():

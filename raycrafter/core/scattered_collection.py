@@ -14,12 +14,16 @@ reads the phantom from the design. Where the design puts the tissue (``tissue_to
 - If the first element with a surface is a window whose front is within COVERSLIP_GAP_MM of
   the source plane, it is the coverslip: the tissue fills the gap up to it, and its front face
   is the tissue top.
-- Otherwise the tissue top is the source plane, under the source gap's medium (the immersion
-  when water dipping, air for a dry objective). A window farther away (a filter, an objective's
-  flat front) is not taken as a coverslip, and a note says so.
-- A source gap that holds the tissue itself (not air, and its index within
-  TISSUE_INDEX_TOLERANCE of the phantom's) with no coverslip on the source plane says nothing about what is above the
-  tissue: that design is refused (``phantom_unavailable_reason``).
+- Otherwise (a phantom with no coverslip) the tissue top is the source plane, under the source
+  gap's medium (the immersion when water dipping, air for a dry objective): the light leaves
+  the tissue straight into it. This is the coverslip case with no glass layer: the same flat
+  stack, Fresnel and total internal reflection at the tissue's own face. A window farther away
+  (a filter, an objective's flat front) is not taken as a coverslip, and a note says so.
+- A source gap that holds the tissue itself (``source_gap_holds_tissue``: not an immersion
+  medium, and its index within TISSUE_INDEX_TOLERANCE of the phantom's) with no coverslip on
+  the source plane says nothing about what is above the tissue: that design is refused
+  (``phantom_unavailable_reason``). An immersion medium of the tissue's index is not the
+  tissue: water over a phantom of water's index is a face that reflects nothing.
 
 Stage A owns the flat layers between the tissue and the objective (``TissueTop.layers_above``,
 as (index, thickness) from the tissue up): the coverslip, else the source gap, then the leading
@@ -101,7 +105,7 @@ from raycrafter.core.collection import (
     objective_element_index,
     objective_only,
 )
-from raycrafter.core.materials import AIR
+from raycrafter.core.materials import IMMERSION_MEDIA
 from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import local_z, transmitted
@@ -122,8 +126,10 @@ SEED = 17  # replicate r uses SEED + r
 # A first window whose front is this close behind the source plane is the coverslip (plan
 # decision 2 puts the source plane a hair in front of it)
 COVERSLIP_GAP_MM = 0.01
-# A source gap within this of the tissue's index holds the tissue itself
+# A source gap within this of the tissue's index holds the tissue itself, unless it is an
+# immersion medium (``source_gap_holds_tissue``)
 TISSUE_INDEX_TOLERANCE = 1.0e-4
+IMMERSION_MEDIUM_NAMES = frozenset(medium.name for medium in IMMERSION_MEDIA)
 # A source gap whose index differs from the tissue's by more than this, under a coverslip, is
 # noted: the light crosses a layer of it between the tissue and the coverslip.
 INDEX_NOTE_TOLERANCE = 1.0e-3
@@ -212,6 +218,7 @@ class ObjectiveTrace:
     at_front: np.ndarray  # still going at the OFA
     collected: np.ndarray  # still going at the OBA
     outside_fit: np.ndarray  # outside the beam a black box in the objective was fitted to
+    top: TissueTop  # where the photons left the tissue, and the layers above it
 
 
 @dataclass
@@ -357,6 +364,12 @@ def has_coverslip(state: OpticalState) -> bool:
     return _is_coverslip(state, _leading_windows(state))
 
 
+def coverslip_name(state: OpticalState) -> str:
+    """The name of the coverslip on the source plane (``has_coverslip``), "" for none."""
+    windows = _leading_windows(state)
+    return state.elements[windows[0]].name if _is_coverslip(state, windows) else ""
+
+
 def _flat_layers(
     state: OpticalState, optic: Optic, wavelength_nm: float, first: int, top_z: float
 ) -> tuple[tuple[float, float], ...]:
@@ -434,20 +447,28 @@ def phantom_unavailable_reason(state: OpticalState, phantom: TissuePhantom) -> s
         return reason
     if _first_non_window(state) is None:
         return "No objective: every element is a window"
-    gap_medium = state.medium_at_source()
-    gap_index = medium_index(gap_medium, phantom.wavelength_nm)
-    if (
-        gap_medium != AIR
-        and not _is_coverslip(state, _leading_windows(state))
-        and abs(gap_index - phantom.refractive_index) < TISSUE_INDEX_TOLERANCE
-    ):
+    if source_gap_holds_tissue(state, phantom) and not has_coverslip(state):
         return (
-            "The source gap holds the tissue itself and there is no coverslip on the source "
-            "plane, so nothing says what is above the tissue: fill the source gap with that "
-            "(the immersion medium, or air for a dry objective), or put a coverslip window "
-            f"within {COVERSLIP_GAP_MM:g} mm of the source plane"
+            "The source gap holds the tissue itself (a medium of the tissue's index that is not "
+            "an immersion medium; set_tissue_phantom puts it there under a coverslip) and there "
+            "is no coverslip on the source plane, so nothing says what is above the tissue. "
+            "Fill the source gap with what is above it (the immersion medium, or air for a dry "
+            "objective; set_tissue_phantom again puts back the medium it replaced), or put a "
+            f"coverslip window within {COVERSLIP_GAP_MM:g} mm of the source plane"
         )
     return ""
+
+
+def source_gap_holds_tissue(state: OpticalState, phantom: TissuePhantom) -> bool:
+    """True if the medium of the source gap is the tissue: not one of the immersion media (air
+    included) and within TISSUE_INDEX_TOLERANCE of the phantom's index. An immersion medium is
+    always what is above the tissue, even one of the tissue's index (water over a phantom of
+    water's index)."""
+    gap_medium = state.medium_at_source()
+    if gap_medium in IMMERSION_MEDIUM_NAMES:
+        return False
+    gap_index = medium_index(gap_medium, phantom.wavelength_nm)
+    return abs(gap_index - phantom.refractive_index) < TISSUE_INDEX_TOLERANCE
 
 
 def _stage_a(
@@ -564,7 +585,7 @@ def _trace_escaped(
     totally_reflected, stopped, at_front = _through_front(objective, optic, _copy(launched))
     rays, collected, outside_fit = _through_objective(objective, optic, launched)
     return ObjectiveTrace(
-        escaped, rays, totally_reflected, stopped, at_front, collected & at_front, outside_fit
+        escaped, rays, totally_reflected, stopped, at_front, collected & at_front, outside_fit, top
     )
 
 
