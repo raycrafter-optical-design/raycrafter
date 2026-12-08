@@ -47,7 +47,7 @@ from optiland.physical_apertures import (
 from optiland.surfaces import Surface
 
 from raycrafter.core import glass_catalogues, materials
-from raycrafter.core.aberrated_lens import give_aberrations
+from raycrafter.core.aberrated_lens import give_aberrations, set_arriving_vergences
 from raycrafter.core.black_box import (
     BlackBoxInteraction,
     BlackBoxSurface,
@@ -428,10 +428,13 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
             surface_index += 1
     # The image is in the gap's medium too: a ray's slope there is its slope in that medium.
     _add_image_surface(optic, state, surface_index, state.image_medium())
-    # A build with misaligned lenses (a tolerance analysis, ``perturbation``) has them moved.
-    misalign(optic, state)
     # Optiland's paraxial calculations do not see a black box (``black_box_paraxial``).
     use_black_box_paraxial(optic)
+    # A paraxial lens with aberrations takes its field from the light arriving (#323), found by
+    # a paraxial trace of the centred system, before any lens is misaligned.
+    set_arriving_vergences(optic, state)
+    # A build with misaligned lenses (a tolerance analysis, ``perturbation``) has them moved.
+    misalign(optic, state)
 
 
 def _add_black_box(

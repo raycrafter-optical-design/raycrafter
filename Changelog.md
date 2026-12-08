@@ -6,7 +6,7 @@ Each release also has a release message on
 
 ## Unreleased
 
-- A paraxial lens with aberrations, for teaching: a perfect thin lens plus sliders for the five Seidel terms, read back by the Seidel analysis when the lens is the stop; project files are now format 31 ([#323](https://github.com/raycrafter-optical-design/raycrafter/issues/323)).
+- A paraxial lens with aberrations, for teaching: a perfect thin lens plus sliders for the five Seidel terms, read back by the Seidel analysis when the lens is the stop. Its field is that of the arriving light, so a second such lens with the opposite terms cancels them, also behind a lens with power; project files are now format 31 ([#323](https://github.com/raycrafter-optical-design/raycrafter/issues/323)).
 
 
 ## [0.0.11](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.11) (2026-12-07)

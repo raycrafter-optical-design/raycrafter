@@ -33,11 +33,13 @@ PANEL_MARGIN_PX = 10
 TOOLTIP = (
     "A perfect thin lens plus the five Seidel terms, for teaching: W = W040 ρ⁴ + W131 H ρ³ cos θ "
     "+ W222 H² ρ² cos² θ + W220 H² ρ² + W311 H³ ρ cos θ, in waves at the lens's rim (ρ = 1) and "
-    "full field (H = 1). H is the tangent of a ray's angle over the full field's; θ is measured "
-    "from the ray's own field direction. Each ray is bent by the gradient of W.\n\n"
-    "The Seidel analysis reads the terms back when this lens is the stop, the object is at "
-    "infinity, the beam fills the lens and the largest field is the full field. Otherwise they "
-    "mix (the stop shift; a finite object).\n\n"
+    "full field (H = 1). H is the tangent of the light's field angle over the full field's, "
+    "seen from the lens's centre: a collimated beam's own angle, or the angle of the point the "
+    "light comes from or converges on, so the axial beam has H = 0 even behind another lens. θ "
+    "is measured from the field's direction. Each ray is bent by the gradient of W.\n\n"
+    "The Seidel analysis reads the terms back when this lens is the stop, the light fills it "
+    "and the largest field is the full field. Otherwise they mix (the stop shift). Two such "
+    "lenses in contact with opposite terms cancel.\n\n"
     "The terms add; spot size, RMS wavefront and Strehl ratio do not. The terms are kept as "
     "lengths, so they are fewer waves at longer wavelengths."
 )
@@ -75,7 +77,7 @@ class AberrationSettings(QWidget):
         self.enabled_box = QCheckBox("Add Seidel aberrations")
         self.enabled_box.setToolTip(TOOLTIP)
         self.full_field = number_box(82, FULL_FIELD_LIMITS_DEG, 1, " °")
-        self.full_field.setToolTip("The incoming angle at which H = 1 (the full field)")
+        self.full_field.setToolTip("The field angle at which H = 1 (the full field)")
         self.wavelength_label = QLabel()
 
         self.sliders: dict[str, CentredSlider] = {}

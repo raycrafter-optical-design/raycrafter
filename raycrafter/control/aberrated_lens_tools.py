@@ -73,18 +73,20 @@ class AberratedLensTools:
 
         The lens adds W = W040 rho^4 + W131 H rho^3 cos(theta) + W222 H^2 rho^2 cos^2(theta) +
         W220 H^2 rho^2 + W311 H^3 rho cos(theta) and bends each ray by its gradient. rho is the
-        height on the lens over its semi-aperture; H the tangent of the ray's incoming angle over
-        that of ``full_field_deg``; theta is measured from the ray's own field direction. Each
+        height on the lens over its semi-aperture; H the tangent of the light's field angle over
+        that of ``full_field_deg`` (seen from the lens's centre: a collimated beam's angle, or
+        that of the point the light comes from or converges on, so the axial beam has H = 0);
+        theta is measured from the field's direction. Each
         term is in waves at ``wavelength_nm`` (the selected field's if null) at rho = H = 1, in
         Zemax's signs (W040 > 0: the rim focuses short); W220 is the sagittal field curvature
         (the Petzval part is W220 - W222 / 2). All 0 gives exactly the plain paraxial lens.
         The terms add (W is their sum); spot size, RMS wavefront and Strehl ratio do not.
 
-        The Seidel analysis reads the terms back exactly when this lens is the stop, the object
-        is at infinity, the beam fills the lens and the largest field is ``full_field_deg``;
-        otherwise they mix (the stop shift; with a finite object H comes from each ray's
-        direction). Clear diameter 2 inches unless ``diameter_mm`` is given; placed as
-        ``add_paraxial_lens``. The result includes ``new_element_index``.
+        The Seidel analysis reads the terms back exactly when this lens is the stop, the light
+        fills the lens and the largest field is ``full_field_deg``; otherwise they mix (the stop
+        shift). Two such lenses in contact with opposite terms cancel. Clear diameter 2 inches
+        unless ``diameter_mm`` is given; placed as ``add_paraxial_lens``. The result includes
+        ``new_element_index``.
         """
         aberrations = self._aberrations(
             full_field_deg,

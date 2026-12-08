@@ -6,10 +6,13 @@ import numpy as np
 import pytest
 from optiland.rays import RealRays
 
+from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
 from raycrafter.core.aberrated_lens import (
     TERM_NAMES,
+    AberratedThinLens,
+    field_slopes,
     from_waves,
     petzval_um,
     seidel_sums_mm,
@@ -18,6 +21,7 @@ from raycrafter.core.aberrated_lens import (
     wavefront_mm,
 )
 from raycrafter.core.optic_builder import build_optic, build_optic_for_beam
+from raycrafter.core.perturbation import ElementErrors, perturbed
 from raycrafter.core.project_file import project_from_dict, project_to_dict
 from raycrafter.core.seidel import IDEAL_LENS_REASON, _paraxial_system, compute_seidel
 from raycrafter.core.state import LensAberrations, ObjectPoint
@@ -271,10 +275,12 @@ def test_the_report_judges_the_spot_of_a_design_of_paraxial_lenses_with_aberrati
 
 
 @pytest.mark.parametrize(
-    ("term", "finite_object"), [("W040", False), ("W131", False), ("W040", True)]
+    ("term", "finite_object"),
+    [("W040", False), ("W131", False), ("W222", False), ("W040", True), ("W131", True)],
 )
 def test_away_from_the_stop_its_seidel_row_is_the_w_its_rays_are_given(term, finite_object):
-    # Behind LA1509-A (the stop), so the terms mix: the lens's Seidel row, put back into
+    # Behind LA1509-A (the stop), so the terms mix by the stop shift (spherical brings coma,
+    # coma brings astigmatism; not the other way): the lens's Seidel row, put back into
     # W(pupil, field) of the design, is the W the traced rays get at the lens, up to the
     # higher orders the paraxial rays leave out (real rays converge through it).
     model = OpticalModel(empty=True)
@@ -297,26 +303,238 @@ def test_away_from_the_stop_its_seidel_row_is_the_w_its_rays_are_given(term, fin
 
     result = compute_seidel(model.state)
     s1, s2, s3, s4, s5 = result.terms[result.surface_labels.index("Aberrated f=+150 mm")][:5]
-    assert abs(s2) > 0.0 if term == "W040" else abs(s1) > 0.0  # the terms did mix
+    if term == "W040":
+        assert abs(s2) > 0.0  # the terms did mix
+    else:
+        assert s1 == 0.0 and abs(s3) > 0.0
     optic, _ = _paraxial_system(model.state)
     surface = model.state.surface_range(1)[0]
+    heights, slopes = (np.ravel(each) for each in optic.paraxial.marginal_ray())
+    vergence = slopes[surface - 1] / heights[surface]
     angles = np.linspace(0.0, 2.0 * np.pi, 13)[:-1]
     pupil_x, pupil_y = np.r_[0.0, np.cos(angles)], np.r_[0.0, np.sin(angles)]
     for field in (0.5, 1.0):
         optic.trace_generic(Hx=0.0, Hy=field, Px=pupil_x, Py=pupil_y, wavelength=0.555)
         rays = optic.surfaces
         direction_z = np.asarray(rays.N[surface - 1])
-        traced = wavefront_mm(
-            aberrations,
-            12.7,
-            np.asarray(rays.x[surface]),
-            np.asarray(rays.y[surface]),
+        x, y = np.asarray(rays.x[surface]), np.asarray(rays.y[surface])
+        slope_x, slope_y = field_slopes(
+            x,
+            y,
             np.asarray(rays.L[surface - 1]) / direction_z,
             np.asarray(rays.M[surface - 1]) / direction_z,
+            vergence,
         )
+        traced = wavefront_mm(aberrations, 12.7, x, y, slope_x, slope_y)
         traced -= traced[0]  # piston, from the chief ray
         p, x, q = pupil_x**2 + pupil_y**2, pupil_y * field, field**2
         design = (
             s1 / 8 * p**2 + s2 / 2 * p * x + s3 / 2 * x**2 + (s3 + s4) / 4 * p * q + s5 / 2 * x * q
         )
         assert np.abs(design - traced).max() < 0.06 * np.abs(traced).max()
+
+
+# --- H from the light's field, not the ray's raw angle (#323) ---
+
+CANCEL_FOCAL_LENGTH_MM = 200.0
+CANCEL_DIAMETER_MM = 50.8
+CANCEL_FIELD_DEG = 3.0
+CANCEL_WAVELENGTH_NM = 550.0
+
+
+def give_fields(bench: Bench, settings: list[dict]) -> None:
+    """Make the bench's fields these (``Bench.set_field`` settings), the first selected."""
+    bench.set_field(0, **settings[0])
+    for each in settings[1:]:
+        bench.add_field(**each)
+    bench.select_field(0)
+
+
+def opposite_pair(term: str, corrector_first: bool, gap_mm: float) -> Bench:
+    """An f = 200 mm lens with ``term`` = 1 wave and, ``gap_mm`` behind it, an f = 1e6 mm
+    corrector with ``term`` = -1 wave (``corrector_first``: the corrector first and the lens
+    behind), both 50.8 mm and 3 degrees full field; three beams filling the first, at 0, 1.5
+    and 3 degrees, focused for the least RMS wavefront."""
+    bench = Bench(empty=True)
+    common = dict(
+        diameter_mm=CANCEL_DIAMETER_MM,
+        full_field_deg=CANCEL_FIELD_DEG,
+        wavelength_nm=CANCEL_WAVELENGTH_NM,
+    )
+    first, second = (-1.0, 1.0) if corrector_first else (1.0, -1.0)
+    focal_lengths = (
+        (1e6, CANCEL_FOCAL_LENGTH_MM) if corrector_first else (CANCEL_FOCAL_LENGTH_MM, 1e6)
+    )
+    lens = bench.add_aberrated_lens(focal_lengths[0], **common, **{f"{term}_waves": first})
+    bench.add_aberrated_lens(
+        focal_lengths[1],
+        front_z_mm=lens.front_z_mm + gap_mm,
+        **common,
+        **{f"{term}_waves": second},
+    )
+    beam = dict(diameter_mm=CANCEL_DIAMETER_MM, wavelength_nm=CANCEL_WAVELENGTH_NM)
+    give_fields(bench, [dict(beam, angle_deg=angle) for angle in (0.0, 1.5, CANCEL_FIELD_DEG)])
+    bench.autofocus("wavefront")
+    return bench
+
+
+def rms_waves_over_field(bench: Bench) -> np.ndarray:
+    """RMS wavefront (waves) at 0, 1.5 and 3 degrees."""
+    result = bench.wavefront_vs_field(field_index=0, max_angle_deg=CANCEL_FIELD_DEG, points=3)
+    return np.asarray(result.rms_waves)[0]
+
+
+@pytest.mark.parametrize("corrector_first", [False, True])
+@pytest.mark.parametrize("term", [name.lower() for name in TERM_NAMES])
+def test_a_lens_with_the_opposite_terms_in_contact_cancels_them(term, corrector_first):
+    # Behind the f = 200 mm lens the light converges; H is its field, not each ray's angle, so
+    # the corrector sees the same H and rho as the lens and W cancels whichever comes first.
+    # (Before, H took in the convergence y / 200: 0.18 waves RMS left of W131, 0.5 of W222.)
+    # In front, the left-over is the direction-cosine kick passed through the thin lens's
+    # slope bending (~0.002 waves).
+    rms = rms_waves_over_field(opposite_pair(term, corrector_first, gap_mm=0.001))
+    assert np.all(rms < 0.01), rms
+
+
+@pytest.mark.parametrize("term", ["w222", "w220", "w311"])
+def test_ten_mm_behind_the_field_terms_still_cancel(term):
+    # 10 mm behind the f = 200 mm lens the beam is 190 / 200 as wide, and its field 200 / 190
+    # as large (the Lagrange invariant): H^2 rho^2 terms are the same. Distortion grows by
+    # (200 / 190)^2 but is only tilt, which the RMS leaves out.
+    rms = rms_waves_over_field(opposite_pair(term, corrector_first=False, gap_mm=10.0))
+    assert np.all(rms < 0.01), rms
+
+
+def test_ten_mm_behind_spherical_aberration_is_left_by_the_narrower_beam():
+    # rho^4 at the corrector is 0.95^4 of that at the lens, so 1 - 0.95^4 = 0.185 of W040 is
+    # left: the Seidel sums say so exactly, and the traced RMS is about 0.185 W040 / (6 sqrt 5),
+    # spherical aberration's RMS at its best focus.
+    bench = opposite_pair("w040", corrector_first=False, gap_mm=10.0)
+    s1_left = compute_seidel(bench._state()).sums[0]
+    s1_lens = seidel_sums_mm(bench._state().elements[0].aberrations)[0]
+    left = 1.0 - (1.0 - 10.0 / CANCEL_FOCAL_LENGTH_MM) ** 4
+    assert s1_left == pytest.approx(left * s1_lens, rel=1e-9)
+    assert rms_waves_over_field(bench)[0] == pytest.approx(left / (6.0 * math.sqrt(5.0)), rel=0.15)
+
+
+@pytest.mark.parametrize("term", [name.lower() for name in TERM_NAMES])
+def test_with_a_finite_object_opposite_terms_in_contact_cancel(term):
+    # Object points 300 mm in front of an f = 100 mm lens, at 0, 1.5 and 3 degrees from its
+    # centre, the cone filling it: H at the corrector behind is the angle of the point the
+    # light converges on, the same field.
+    bench = Bench(empty=True)
+    common = dict(diameter_mm=25.4, full_field_deg=3.0, wavelength_nm=CANCEL_WAVELENGTH_NM)
+    lens = bench.add_aberrated_lens(100.0, **common, **{f"{term}_waves": 1.0})
+    bench.add_aberrated_lens(
+        1e6, front_z_mm=lens.front_z_mm + 0.001, **common, **{f"{term}_waves": -1.0}
+    )
+    bench.set_finite_object()
+    bench.set_source_gap(300.0)
+    numerical_aperture = math.sin(math.atan(12.7 / 300.0))
+    point = dict(numerical_aperture=numerical_aperture, wavelength_nm=CANCEL_WAVELENGTH_NM)
+    heights = [-300.0 * math.tan(math.radians(angle)) for angle in (0.0, 1.5, 3.0)]
+    give_fields(bench, [dict(point, height_y_mm=height) for height in heights])
+    bench.autofocus("wavefront")
+    rms = [bench.psf(index).rms_wavefront_waves for index in range(3)]
+    assert np.all(np.asarray(rms) < 0.01), rms
+
+
+def arriving_vergences(state) -> list[float]:
+    """The arriving vergence (per mm) the build gives each paraxial lens with aberrations."""
+    return [
+        surface.interaction_model.arriving_vergence_per_mm
+        for surface in build_optic(state).surfaces.surfaces
+        if isinstance(surface.interaction_model, AberratedThinLens)
+    ]
+
+
+def test_the_arriving_vergence_follows_what_is_in_front():
+    # 50 mm behind an f = 100 mm lens, past a fold mirror, the light converges on a point
+    # 50 mm on: c = -1 / 50. Every build traces it again, so each change in front is seen.
+    bench = Bench(empty=True)
+    lens = bench.add_paraxial_lens(100.0)
+    bench.add_mirror(z_mm=lens.front_z_mm + 30.0)
+    bench.add_aberrated_lens(1e6, front_z_mm=lens.front_z_mm + 50.0, w131_waves=1.0)
+    assert arriving_vergences(bench._state()) == pytest.approx([-1.0 / 50.0])
+    bench.replace_lens(0, paraxial_focal_length_mm=80.0)
+    assert arriving_vergences(bench._state()) == pytest.approx([-1.0 / 30.0])
+    bench.move_element(0, lens.front_z_mm - 10.0)
+    assert arriving_vergences(bench._state()) == pytest.approx([-1.0 / 20.0])
+    bench.set_field(0, vergence_dioptres=2.0)  # converging on 500 mm past the source plane
+    height = 1.0 - 60.0 * (2.0 / 1000.0 + 1.0 / 80.0)
+    assert arriving_vergences(bench._state()) == pytest.approx([(-2e-3 - 1 / 80.0) / height])
+    # A tolerance's focal-length error is seen; a tilt is not (the trace is centred).
+    bench.set_field(0, vergence_dioptres=0.0)
+    errors = {0: ElementErrors(focal_length_percent=25.0, tilt_x_deg=0.5)}
+    assert arriving_vergences(perturbed(bench._state(), errors)) == pytest.approx([-1.0 / 40.0])
+    # Behind a real lens, from its paraxial trace (AC254-100-A: f = 100 mm, back focus 97.1).
+    real = Bench(empty=True)
+    real.add_lens("AC254-100-A")
+    real.add_aberrated_lens(1e6, front_z_mm=real.elements[0].back_z_mm + 10.0, w040_waves=1.0)
+    optic = build_optic_for_beam(real._state(), real._state().selected_field)
+    heights, slopes = (np.ravel(each) for each in optic.paraxial.marginal_ray())
+    surface = real._state().surface_range(1)[0]
+    expected = slopes[surface - 1] / heights[surface]
+    assert arriving_vergences(real._state()) == pytest.approx([expected], rel=1e-9)
+
+
+def test_with_a_finite_object_the_lens_as_the_stop_reads_back_its_terms_unmixed():
+    # The object 300 mm away: its field at the lens is the angle of the line from the object
+    # point to the lens's centre, the same for all its rays, so each term reads back alone
+    # (before, each ray's own direction set H, and spherical aberration brought the others).
+    for term in TERM_NAMES:
+        model = lens_bench({term: 1.0})
+        model.state.fields[:] = [
+            ObjectPoint(height_y_mm=height, numerical_aperture=0.02, wavelength_nm=WAVELENGTH_NM)
+            for height in (0.0, -300.0 * math.tan(math.radians(FULL_FIELD_DEG)))
+        ]
+        model.state.source_z = LENS_Z_MM - 300.0
+        model.state.image_z = LENS_Z_MM + 150.0
+        read = compute_seidel(model.state).wavefront_coefficients_waves
+        assert read[term] != pytest.approx(0.0, abs=1e-3)
+        others = [value for name, value in read.items() if name != term]
+        assert others == pytest.approx([0.0] * 4, abs=1e-12), (term, read)
+
+
+def test_a_paraxial_lens_given_minus_a_real_lens_s_seidel_terms_corrects_it():
+    # LA1509-A, the beam filling it, fields to 1 degree. A paraxial lens of no power 1 mm
+    # behind, given minus the design's Seidel W (from the analysis), each scaled to its own rim
+    # (by (a / h)^power of rho) and to its full field (the field of the light at it), takes the
+    # RMS wavefront from about 1 wave to under 0.02: what is left is the singlet's higher orders.
+    # (Before H was the light's field, the same correction made it 2.8 to 3.1 waves.)
+    bench = Bench(empty=True)
+    bench.add_lens("LA1509-A")
+    beam = dict(diameter_mm=25.4, wavelength_nm=WAVELENGTH_NM)
+    give_fields(bench, [dict(beam, angle_deg=angle) for angle in (0.0, 0.5, 1.0)])
+    bench.autofocus("wavefront")
+    before = np.asarray(
+        bench.wavefront_vs_field(field_index=0, max_angle_deg=1.0, points=3).rms_waves
+    )[0]
+    s1, s2, s3, s4, s5 = compute_seidel(bench._state()).sums[:5]
+    design_waves = np.array([s1 / 8, s2 / 2, s3 / 2, (s3 + s4) / 4, s5 / 2]) * 1e6 / WAVELENGTH_NM
+    corrector = bench.add_aberrated_lens(
+        1e6, front_z_mm=bench.elements[0].back_z_mm + 1.0, diameter_mm=25.4
+    )
+    state = bench._state()
+    optic, _ = _paraxial_system(state)
+    surface = state.surface_range(corrector.index)[0]
+    (height, slope), (chief_height, chief_slope) = (
+        (np.ravel(heights)[surface], np.ravel(slopes)[surface - 1])
+        for heights, slopes in (optic.paraxial.marginal_ray(), optic.paraxial.chief_ray())
+    )
+    field_slope = chief_slope - slope / height * chief_height
+    odd_sign = math.copysign(1.0, field_slope * height)  # rho^3 H and rho H^3 change sign
+    rho_powers, odd = np.array([4, 3, 2, 2, 1]), np.array([1.0, odd_sign, 1.0, 1.0, odd_sign])
+    corrector_waves = -design_waves * (12.7 / abs(height)) ** rho_powers * odd
+    bench.set_lens_aberrations(
+        corrector.index,
+        full_field_deg=math.degrees(math.atan(abs(field_slope))),
+        wavelength_nm=WAVELENGTH_NM,
+        **{f"{name.lower()}_waves": value for name, value in zip(TERM_NAMES, corrector_waves)},
+    )
+    bench.autofocus("wavefront")
+    after = np.asarray(
+        bench.wavefront_vs_field(field_index=0, max_angle_deg=1.0, points=3).rms_waves
+    )[0]
+    assert np.all(before > 1.0)
+    assert np.all(after < 0.02), (before, after)

@@ -45,10 +45,10 @@ Optiland's ideal (paraxial) lens is not given Seidel terms of its own, and a bla
 surfaces to give terms, so a design with either in front of the evaluation plane (or with no
 plane, where every lens is in front) is refused. A paraxial lens with aberrations (#323) is not:
 its row is the terms dialled on it, as the design's paraxial rays meet it
-(``aberrated_lens.seidel_terms_mm``), so the stop shift and a finite object mix them as they
-would a real surface's. Behind the plane they are not in the rows kept,
-and are allowed (#276). A collimated output (an afocal design) has no image to measure the transverse terms in,
-so it is refused too.
+(``aberrated_lens.seidel_terms_mm``), so the stop shift mixes them as it would a real
+surface's; the field is that of the light arriving, so the object distance does not.
+Behind the plane they are not in the rows kept, and are allowed (#276). A collimated output (an
+afocal design) has no image to measure the transverse terms in, so it is refused too.
 
 It has no Qt code.
 """

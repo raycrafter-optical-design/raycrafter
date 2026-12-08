@@ -5,11 +5,29 @@ The lens focuses as a paraxial lens does (Optiland's thin lens), then adds a wav
     W = W040 rho^4 + W131 H rho^3 cos(theta) + W222 H^2 rho^2 cos^2(theta)
         + W220 H^2 rho^2 + W311 H^3 rho cos(theta)
 
-where the ray crosses it. rho is the ray's height on the lens over its semi-aperture, and H is
-the tangent of the ray's incoming angle over that of the lens's full field
-(``LensAberrations.full_field_deg``). Both are vectors across the lens, the pupil point p = r / a
-and the field point t = (L / N, M / N) / tan(full field), and theta is the angle between them, so
-a field in x, in y or in between works alike: rho^2 = p.p, H rho cos(theta) = t.p, H^2 = t.t,
+where the ray crosses it. rho is the ray's height on the lens over its semi-aperture. H is the
+ray's field: the tangent of its field angle over that of the lens's full field
+(``LensAberrations.full_field_deg``). The field angle is the ray's slope less the slope that the
+light from the axis has at the same point, c (x, y), where c is the vergence of the axial beam
+arriving at the lens (``AberratedThinLens.arriving_vergence_per_mm``: its marginal ray's slope
+over its height there, set by ``set_arriving_vergences`` from the paraxial trace of the
+selected field). So it is the angle of the beam itself, as seen from the lens's centre:
+
+- light from infinity (c = 0): the ray's own angle, the angle of its collimated beam;
+- light from a point at a finite distance in front (an object, or an earlier image): the angle
+  of the line from that point to the lens's centre;
+- light converging on a point behind (behind another lens): the angle of the line from the
+  lens's centre to that point.
+
+The axial beam has H = 0 whether it is collimated, converging or diverging, and all the rays of
+one field share one H (to first order), as they do at a lens with collimated light. Without this,
+H would pick up the beam's own convergence (c times the height), so a lens behind a powered lens
+would give even its axial beam field terms, and two lenses with opposite terms in contact behind
+one with power would not cancel (#323).
+
+Both are vectors across the lens, the pupil point p = r / a and the field point
+t = (field slope in x, in y) / tan(full field), and theta is the angle between them, so a field in
+x, in y or in between works alike: rho^2 = p.p, H rho cos(theta) = t.p, H^2 = t.t,
 
     W = W040 (p.p)^2 + W131 (t.p)(p.p) + W222 (t.p)^2 + W220 (t.t)(p.p) + W311 (t.t)(t.p).
 
@@ -20,20 +38,24 @@ Signs are Welford's and Zemax's, those of ``raycrafter.core.seidel``: a positive
 undercorrected spherical aberration of a simple positive lens (the rim focuses short). The lens
 adds the optical path -W to a ray (Optiland's OPD, which ``seidel`` measures as -W040 at the rim
 of a real lens), and turns its optical direction cosines by the gradient of that path,
-n' (L, M) += -grad W, so the rays stay normal to the wavefront and the transverse aberration at
-the focus is -(f / n') grad W, the textbook relation. The five terms add: W is their sum, and so
-are the ray deviations. Spot sizes, RMS wavefront and Strehl ratios do not add: they are squares
-of W, with cross terms (spherical aberration is partly balanced by defocus, coma by tilt).
+n' (L, M) += -grad W (at the ray's field), so the rays stay normal to the wavefront and the
+transverse aberration at the focus is -(f / n') grad W, the textbook relation. The five terms
+add: W is their sum, and so are the ray deviations. Spot sizes, RMS wavefront and Strehl ratios
+do not add: they are squares of W, with cross terms (spherical aberration is partly balanced by
+defocus, coma by tilt).
 
 The read-back is exact when the lens is the stop and the object is at infinity: then a field's
 rays all share one direction (H is the field) and cross the whole lens (rho is the pupil). With
 the stop elsewhere a field's rays cross the lens off centre, so the terms mix into one another (the
 stop-shift effect: spherical aberration away from the stop brings coma, astigmatism and
-distortion with it); with a finite object each ray's own direction sets H, so the terms mix too.
-``seidel_terms_mm`` works out that mixing to third order from the paraxial rays, for the Seidel
-analysis. The perfect lens under the terms adds no Seidel terms of its own: Optiland's thin lens
-images every object plane perfectly (its slopes change linearly with height), so its rays have
-none.
+distortion with it). ``seidel_terms_mm`` works out that mixing to third order from the paraxial
+rays, for the Seidel analysis. The perfect lens under the terms adds no Seidel terms of its own:
+Optiland's thin lens images every object plane perfectly (its slopes change linearly with
+height), so its rays have none.
+
+With fields of different vergences (beams converging differently) only the selected field's
+axial beam sets c, as only it sets Optiland's paraxial system (``optic_builder.build_optic``);
+the other fields' axial beams then have a small H.
 
 It has no Qt code.
 """
@@ -46,7 +68,7 @@ from typing import Any
 import numpy as np
 from optiland.interactions.thin_lens_interaction_model import ThinLensInteractionModel
 
-from raycrafter.core.state import LensAberrations, PlacedLens
+from raycrafter.core.state import LensAberrations, ObjectPoint, OpticalState, PlacedLens
 
 TERM_NAMES = ("W040", "W131", "W222", "W220", "W311")
 TERM_TITLES = {
@@ -57,6 +79,9 @@ TERM_TITLES = {
     "W311": "distortion",
 }
 UM_PER_MM = 1000.0
+# The axial beam's height on a lens, relative to its largest, below which it is taken to be
+# focused on the lens (``set_arriving_vergences``)
+FOCUSED_ON_LENS = 1e-9
 
 
 def check_aberrations(aberrations: LensAberrations) -> None:
@@ -121,17 +146,31 @@ def _scaled_coefficients_mm(aberrations: LensAberrations) -> np.ndarray:
     return np.asarray(aberrations.coefficients_um(), dtype=float) / UM_PER_MM
 
 
+def field_slopes(
+    x_mm: Any, y_mm: Any, slope_x: Any, slope_y: Any, vergence_per_mm: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """The field slopes of rays crossing the lens at (x, y) with slopes (L / N, M / N): their
+    slopes less those of the axial beam's rays through the same points, which arrive with
+    ``vergence_per_mm`` (its marginal ray's slope over its height; see the module docstring)."""
+    return (
+        np.asarray(slope_x, dtype=float) - vergence_per_mm * np.asarray(x_mm, dtype=float),
+        np.asarray(slope_y, dtype=float) - vergence_per_mm * np.asarray(y_mm, dtype=float),
+    )
+
+
 def wavefront_mm(
     aberrations: LensAberrations,
     semi_aperture_mm: float,
     x_mm: Any,
     y_mm: Any,
-    slope_x: Any,
-    slope_y: Any,
+    field_slope_x: Any,
+    field_slope_y: Any,
 ) -> np.ndarray:
-    """W (mm) for rays crossing the lens at (x, y) with incoming slopes (L / N, M / N)."""
+    """W (mm) for rays crossing the lens at (x, y) with field slopes ``field_slopes`` gives."""
     w040, w131, w222, w220, w311 = _scaled_coefficients_mm(aberrations)
-    pp, tp, tt = _products(aberrations, semi_aperture_mm, x_mm, y_mm, slope_x, slope_y)[:3]
+    pp, tp, tt = _products(aberrations, semi_aperture_mm, x_mm, y_mm, field_slope_x, field_slope_y)[
+        :3
+    ]
     return w040 * pp**2 + w131 * tp * pp + w222 * tp**2 + w220 * tt * pp + w311 * tt * tp
 
 
@@ -140,13 +179,14 @@ def wavefront_gradient(
     semi_aperture_mm: float,
     x_mm: Any,
     y_mm: Any,
-    slope_x: Any,
-    slope_y: Any,
+    field_slope_x: Any,
+    field_slope_y: Any,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """dW/dx and dW/dy (mm per mm) at fixed incoming slopes (see ``wavefront_mm``)."""
+    """dW/dx and dW/dy (mm per mm) at fixed field slopes (see ``wavefront_mm``): the rays of one
+    field share them."""
     w040, w131, w222, w220, w311 = _scaled_coefficients_mm(aberrations)
     pp, tp, tt, (px, py), (tx, ty) = _products(
-        aberrations, semi_aperture_mm, x_mm, y_mm, slope_x, slope_y
+        aberrations, semi_aperture_mm, x_mm, y_mm, field_slope_x, field_slope_y
     )
     # d/dp of each term: 4 (p.p) p; t (p.p) + 2 (t.p) p; 2 (t.p) t; 2 (t.t) p; (t.t) t
     along_p = 4.0 * w040 * pp + 2.0 * w131 * tp + 2.0 * w220 * tt
@@ -162,15 +202,15 @@ def _products(
     semi_aperture_mm: float,
     x_mm: Any,
     y_mm: Any,
-    slope_x: Any,
-    slope_y: Any,
+    field_slope_x: Any,
+    field_slope_y: Any,
 ) -> tuple:
     """p.p, t.p, t.t and the vectors p and t (see the module docstring)."""
     tan_full_field = math.tan(math.radians(aberrations.full_field_deg))
     px = np.asarray(x_mm, dtype=float) / semi_aperture_mm
     py = np.asarray(y_mm, dtype=float) / semi_aperture_mm
-    tx = np.asarray(slope_x, dtype=float) / tan_full_field
-    ty = np.asarray(slope_y, dtype=float) / tan_full_field
+    tx = np.asarray(field_slope_x, dtype=float) / tan_full_field
+    ty = np.asarray(field_slope_y, dtype=float) / tan_full_field
     return px * px + py * py, tx * px + ty * py, tx * tx + ty * ty, (px, py), (tx, ty)
 
 
@@ -178,8 +218,10 @@ class AberratedThinLens(ThinLensInteractionModel):
     """Optiland's thin lens, then the wavefront error of a ``LensAberrations`` (see the module
     docstring). Paraxial rays see only the thin lens: the terms are third order.
 
-    The extra keyword arguments are what ``to_dict`` gives, so that Optiland can copy a system
-    holding one.
+    ``arriving_vergence_per_mm`` is the vergence c of the axial beam arriving at the lens (its
+    marginal ray's slope over its height there; 0 for collimated light), which
+    ``set_arriving_vergences`` sets once the system is built. The extra keyword arguments are
+    what ``to_dict`` gives, so that Optiland can copy a system holding one.
     """
 
     def __init__(
@@ -191,15 +233,18 @@ class AberratedThinLens(ThinLensInteractionModel):
         bsdf: Any = None,
         semi_aperture_mm: float = 1.0,
         aberrations: dict | None = None,
+        arriving_vergence_per_mm: float = 0.0,
     ) -> None:
         super().__init__(parent_surface, focal_length, is_reflective, coating, bsdf)
         self.semi_aperture_mm = float(semi_aperture_mm)
         self.aberrations = LensAberrations(**(aberrations or {}))
+        self.arriving_vergence_per_mm = float(arriving_vergence_per_mm)
 
     def to_dict(self) -> dict:
         data = super().to_dict()
         data["semi_aperture_mm"] = self.semi_aperture_mm
         data["aberrations"] = vars(self.aberrations).copy()
+        data["arriving_vergence_per_mm"] = self.arriving_vergence_per_mm
         return data
 
     def interact_real_rays(self, rays: Any) -> Any:
@@ -207,8 +252,13 @@ class AberratedThinLens(ThinLensInteractionModel):
         its optical path. A ray the terms would turn beyond 90 degrees is stopped."""
         x, y = np.array(rays.x, dtype=float), np.array(rays.y, dtype=float)
         direction_z = np.asarray(rays.N, dtype=float)
-        slope_x = np.asarray(rays.L, dtype=float) / direction_z
-        slope_y = np.asarray(rays.M, dtype=float) / direction_z
+        slope_x, slope_y = field_slopes(
+            x,
+            y,
+            np.asarray(rays.L, dtype=float) / direction_z,
+            np.asarray(rays.M, dtype=float) / direction_z,
+            self.arriving_vergence_per_mm,
+        )
         rays = super().interact_real_rays(rays)
         if not any(self.aberrations.coefficients_um()):
             return rays  # exactly the plain paraxial lens
@@ -247,6 +297,45 @@ def give_aberrations(surface: Any, lens: PlacedLens) -> None:
     )
 
 
+def set_arriving_vergences(optic: Any, state: OpticalState) -> None:
+    """Give each paraxial lens with aberrations in ``optic`` (built from ``state`` by
+    ``optic_builder``) the vergence of the axial beam arriving at it, from a paraxial trace of
+    the selected field's axial beam through what is in front: a beam's own vergence about its
+    centre, or the rays of an object point on the axis at the source plane.
+
+    Every build calls it, so a change in front of the lens (a lens moved or changed, a field
+    changed, a tolerance's errors of lens and spacing) is seen. Misalignments are not: the
+    paraxial trace knows only centred surfaces. Where the axial beam crosses the lens at a
+    point (an image on the lens), its vergence is left at 0, so H is the ray's own angle.
+    """
+    lenses = [
+        number
+        for number, surface in enumerate(optic.surfaces.surfaces)
+        if isinstance(surface.interaction_model, AberratedThinLens)
+    ]
+    if not lenses:
+        return
+    light = state.selected_field
+    if isinstance(light, ObjectPoint):  # a ray from the axial object point
+        start_height, start_slope = 0.0, 1.0
+    else:  # a ray of the beam 1 mm from its centre
+        start_height, start_slope = 1.0, -light.vergence_dioptres / 1000.0
+    first_surface_z = float(optic.surfaces.surfaces[1].geometry.cs.z)
+    start_z = first_surface_z - (state.first_surface_z() - state.source_z)
+    heights, slopes = (
+        np.asarray(values, dtype=float).ravel()
+        for values in optic.paraxial.trace_generic(
+            start_height, start_slope, start_z, light.wavelength_nm / 1000.0
+        )
+    )
+    largest_height = float(np.abs(heights).max())
+    for number in lenses:
+        height = heights[number]
+        model = optic.surfaces.surfaces[number].interaction_model
+        on_the_lens = abs(height) <= FOCUSED_ON_LENS * largest_height
+        model.arriving_vergence_per_mm = 0.0 if on_the_lens else slopes[number - 1] / height
+
+
 def seidel_terms_mm(
     aberrations: LensAberrations,
     semi_aperture_mm: float,
@@ -257,21 +346,25 @@ def seidel_terms_mm(
     there: (height mm, slope arriving).
 
     A ray of the design's pupil point p and field point F crosses the lens at r = h p + hbar F
-    with slope u p + ubar F (to first order). Put into W, each product of the lens's p.p, t.p and
-    t.t is a quadratic in P = p.p, X = p.F and Q = F.F; the design's W040, W131, W222, W220 and
-    W311 are the coefficients of P^2, P X, X^2, P Q and X Q (Q^2 is a piston). With the lens as
-    the stop (hbar = 0) and the object at infinity (u = 0) they are the lens's own, scaled by
-    (h / a) and (ubar / tan full field) to the design's pupil and field.
+    with slope u p + ubar F (to first order). Its field slope (``field_slopes``, with the
+    arriving vergence c = u / h) is (ubar - c hbar) F: the pupil drops out, so the lens's t is
+    the design's field scaled by L / (h tan full field), L = ubar h - u hbar being the Lagrange
+    invariant over n. Put into W, each product of the lens's p.p, t.p and t.t is a quadratic in
+    P = p.p, X = p.F and Q = F.F; the design's W040, W131, W222, W220 and W311 are the
+    coefficients of P^2, P X, X^2, P Q and X Q (Q^2 is a piston). With the lens as the stop
+    (hbar = 0) they are the lens's own, scaled by (h / a) and (ubar / tan full field) to the
+    design's pupil and field, whatever the object distance.
     """
     height, slope = marginal
     chief_height, chief_slope = chief
     tan_full_field = math.tan(math.radians(aberrations.full_field_deg))
+    vergence = 0.0 if height == 0.0 else slope / height  # 0 focused on the lens, as in the trace
     h, hbar = height / semi_aperture_mm, chief_height / semi_aperture_mm
-    u, ubar = slope / tan_full_field, chief_slope / tan_full_field
+    field = (chief_slope - vergence * chief_height) / tan_full_field  # t = field F
     # Each product as its coefficients of (P, X, Q)
     pp = np.array([h * h, 2.0 * h * hbar, hbar * hbar])
-    tp = np.array([h * u, h * ubar + hbar * u, hbar * ubar])
-    tt = np.array([u * u, 2.0 * u * ubar, ubar * ubar])
+    tp = np.array([0.0, h * field, hbar * field])
+    tt = np.array([0.0, 0.0, field * field])
 
     def times(first: np.ndarray, second: np.ndarray) -> np.ndarray:
         """Coefficients of P^2, P X, X^2, P Q and X Q in the product of two."""
