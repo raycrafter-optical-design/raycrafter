@@ -341,7 +341,7 @@ def test_the_phantom_tools_are_listed_where_they_belong():
     )
 
     assert {"set_tissue_phantom", "clear_tissue_phantom", "set_emitter"} <= set(EDITING_TOOL_NAMES)
-    analyses = {"get_scattered_collection", "get_scattered_rays_at"}
+    analyses = {"get_scattered_collection", "get_scattered_rays_at", "export_scattered_rays"}
     assert analyses <= set(READ_ONLY_TOOL_NAMES) & set(BACKGROUND_TOOL_NAMES)
 
 
@@ -389,3 +389,23 @@ def test_scattered_rays_at_a_plane_by_z_or_by_element():
     assert by_element["plane_z_mm"] == 150.0
     with pytest.raises(ValueError, match="in front of the objective"):
         tools.get_scattered_rays_at(z_mm=10.0, photons=20_000)
+
+
+@pytest.mark.parametrize(
+    ("format", "where", "name"),
+    [("npz", "tissue_top", "rays.npz"), ("csv", "oba", "rays.csv"), ("zemax_dat", "oba", "r.sdf")],
+)
+def test_exported_rays_read_back(tmp_path, format, where, name):
+    from raycrafter.core.ray_export import read_escaped_photons
+
+    result = phantom_tools().export_scattered_rays(
+        str(tmp_path / name), depth_um=10.0, format=format, where=where, photons=4000, seed=3
+    )
+    json.dumps(result, allow_nan=False)
+    read = read_escaped_photons(result["path"])
+    assert len(read.x_mm) == result["rays"] > 0 and result["emitted"] == 4096
+    if format != "zemax_dat":
+        assert read.metadata["seed"] == 3 and read.metadata["where"] == where
+        assert read.metadata["emitter"]["depth_um"] == 10.0
+    if where == "oba":  # behind the objective's back aperture, on the bench
+        assert read.z_mm.min() > 99.0

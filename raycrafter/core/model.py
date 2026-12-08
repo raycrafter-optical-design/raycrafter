@@ -91,6 +91,7 @@ from raycrafter.core import (
     plossl,
     polychromatic,
     project_file,
+    ray_export,
     replacement,
     scan_mirror,
     scattered_collection,
@@ -715,6 +716,16 @@ class OpticalModel:
         phantom, emitter = phantom_settings.design_phantom(self.state)
         depth = emitter.depth_um if depth_um is None else depth_um
         return scattered_rays_at.scattered_rays_at(self.state, phantom, emitter, depth, **settings)
+
+    def export_scattered_rays(
+        self, path: str | Path, depth_um: float | None = None, **settings: Any
+    ) -> tuple[Path, dict]:
+        """Write one Stage A run's rays to a file (``ray_export.export_scattered_rays`` on the
+        design's phantom, and its emitter at ``depth_um`` if given)."""
+        phantom, emitter = phantom_settings.design_phantom(self.state)
+        if depth_um is not None:
+            emitter = replace(emitter, depth_um=float(depth_um))
+        return ray_export.export_scattered_rays(self.state, phantom, emitter, path, **settings)
 
     # ---------------------------------------------------------------- optics
 

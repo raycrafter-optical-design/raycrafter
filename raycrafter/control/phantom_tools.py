@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING
 
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_settings import emitter_in_use, phantom_to_file, phantom_warnings
-from raycrafter.core.scattered_collection import PHOTONS, REPLICATES
+from raycrafter.core.ray_export import RayFormat, RayPlace
+from raycrafter.core.scattered_collection import PHOTONS, REPLICATES, SEED
 from raycrafter.core.scattered_rays_at import Histogram
 from raycrafter.core.state import OpticalState
 
@@ -261,4 +262,42 @@ class PhantomTools:
             "radius_histogram": _histogram(result.radius_histogram),
             "notes": result.notes,
             "note": result.unavailable_reason,
+        }
+
+    def export_scattered_rays(
+        self,
+        path: str,
+        depth_um: float | None = None,
+        format: RayFormat = "npz",  # noqa: A002 (the name agents see)
+        where: RayPlace = "tissue_top",
+        photons: int = PHOTONS,
+        seed: int = SEED,
+    ) -> dict:
+        """Write the rays of one Monte Carlo run of the tissue phantom to a file, with the seed,
+        phantom and emitter. Takes seconds.
+
+        ``where`` is "tissue_top" (the light leaving the tissue's top: x, y in mm from the
+        axis, z = 0, directions L, M, N in the tissue with N > 0 up, nothing refracted) or
+        "oba" (the same run's light leaving the objective's last surface, in bench
+        coordinates). ``format`` is "npz" (arrays and a metadata_json string), "csv" (a
+        "# {json}" line, then x_mm, y_mm, z_mm, L, M, N, scatter_count) or "zemax_dat"
+        (OpticStudio's binary NSC Source File; use the suffix .sdf or .dat; rays stepped back
+        1e-6 mm along their directions). For OpticStudio set the source's Power to
+        ``zemax_source_power_w`` (the share of the light emitted in the file), its wavelength
+        to the phantom's, and run with ray splitting and polarization off: the reflections
+        above the tissue are already applied. ``photons`` is rounded up to a power of two.
+
+        Returns ``path``, ``rays`` (in the file), ``emitted``, ``zemax_source_power_w`` and
+        the ``metadata`` written.
+        """
+        written, metadata = self.model.export_scattered_rays(
+            path, depth_um, format=format, where=where, photons=photons, seed=seed
+        )
+        emitted = metadata["emitted"]
+        return {
+            "path": str(written),
+            "rays": int(round(metadata["zemax_source_power_w"] * emitted)),
+            "emitted": emitted,
+            "zemax_source_power_w": metadata["zemax_source_power_w"],
+            "metadata": metadata,
         }

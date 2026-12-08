@@ -38,6 +38,7 @@ EXTRA_TIMEOUTS_S = {
     "write_tolerance_report": 3600.0,
     "get_scattered_collection": 3600.0,  # a depth sweep of the tissue phantom
     "get_scattered_rays_at": 600.0,
+    "export_scattered_rays": 600.0,
 }
 
 

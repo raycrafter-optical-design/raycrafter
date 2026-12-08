@@ -4,7 +4,7 @@
 is a box of scattering tissue whose top is the source plane (or the front of a coverslip
 window on it); the emitter is where in it the light starts. Setting them goes through
 ``Bench._call``; the analyses run locally on a copy of the design and return the core's
-results (``raycrafter.core.scattered_collection``, ``scattered_rays_at``).
+results (``raycrafter.core.scattered_collection``, ``scattered_rays_at``, ``ray_export``).
 The rules are those of ``raycrafter.core.phantom_settings``.
 
 >>> from raycrafter import Bench
@@ -25,11 +25,13 @@ True
 from __future__ import annotations
 
 import warnings
+from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from raycrafter.core import scattered_collection, scattered_rays_at
+from raycrafter.core import ray_export, scattered_collection, scattered_rays_at
 from raycrafter.core.phantom_settings import design_phantom, emitter_in_use
-from raycrafter.core.scattered_collection import PHOTONS, REPLICATES
+from raycrafter.core.scattered_collection import PHOTONS, REPLICATES, SEED
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tissue_scattering import Emitter, TissuePhantom
 
@@ -192,3 +194,31 @@ class PhantomMethods:
             replicates=replicates,
             oba_radius_mm_override=back_aperture_radius_mm,
         )
+
+    def export_scattered_rays(
+        self,
+        path: str | Path,
+        depth_um: float | None = None,
+        format: ray_export.RayFormat = "npz",  # noqa: A002 (as the agent tool calls it)
+        where: ray_export.RayPlace = "tissue_top",
+        photons: int = PHOTONS,
+        seed: int = SEED,
+    ) -> Path:
+        """Write one Monte Carlo run's rays, at the tissue top or leaving the objective, as npz,
+        csv or an OpticStudio NSC Source File, and return the path; see
+        ``raycrafter.core.ray_export.export_scattered_rays`` (and ``read_escaped_photons`` to
+        read it back).
+
+        Raises
+        ------
+        ValueError
+            If the design has no phantom, or the phantom's light cannot be followed through it.
+        """
+        state = self._state()
+        phantom, emitter = design_phantom(state)
+        if depth_um is not None:
+            emitter = replace(emitter, depth_um=float(depth_um))
+        written, _metadata = ray_export.export_scattered_rays(
+            state, phantom, emitter, Path(path).expanduser().resolve(), format, where, photons, seed
+        )
+        return written

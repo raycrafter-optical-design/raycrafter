@@ -115,12 +115,12 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   values only if the job was started with `include_builds`). Headless `Bench`: none. Over the link the window is the one
   that owns the endpoint file (the newest started); each window has its own report. Not done: the browser page itself may
   have been closed, which RayCrafter cannot know.
-- `ct.phantom_tools` (2p_tissue_phantom #14 #18 #19): `DesignTools` mixin: `set_tissue_phantom` (returns
+- `ct.phantom_tools` (2p_tissue_phantom #14 #15 #18 #19): `DesignTools` mixin: `set_tissue_phantom` (returns
   `warnings`), `clear_tissue_phantom`, `set_emitter` (editing; `c.phantom_settings`); `get_scattered_collection`,
-  `get_scattered_rays_at` (plane by z or element index/id) (read-only, background; the
-  first in `OWN_WORKER_TOOL_NAMES`; both in `ct.link.EXTRA_TIMEOUTS_S`). `phantom_properties` gives `get_design`
+  `get_scattered_rays_at` (plane by z or element index/id), `export_scattered_rays` (read-only, background; the
+  first in `OWN_WORKER_TOOL_NAMES`; all three in `ct.link.EXTRA_TIMEOUTS_S`). `phantom_properties` gives `get_design`
   `tissue_phantom` and `emitter` (`is_default`). Bench side: `raycrafter.phantom_methods` (`tissue_phantom`, `emitter`,
-  setters; `scattered_collection`, `scattered_rays_at` (also an element's name) run locally on
+  setters; `scattered_collection`, `scattered_rays_at` (also an element's name), `export_scattered_rays` run locally on
   `_state()`; the setter's warnings are `UserWarning`s).
 - `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`. Bench side:
   `raycrafter.wavefront_methods`.

@@ -105,6 +105,7 @@ READ_ONLY_TOOL_NAMES = [
     "write_tolerance_report",
     "get_scattered_collection",
     "get_scattered_rays_at",
+    "export_scattered_rays",
 ]
 EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after them
     "add_lens",
@@ -213,6 +214,7 @@ BACKGROUND_TOOL_NAMES = [
     "write_tolerance_report",
     "get_scattered_collection",
     "get_scattered_rays_at",
+    "export_scattered_rays",
 ]
 
 # Background tools that take minutes: they get a worker process of their own (as does the

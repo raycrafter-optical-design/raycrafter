@@ -363,7 +363,7 @@ def phantom_bench() -> Bench:
     return bench
 
 
-def test_bench_sets_a_phantom_and_follows_its_light():
+def test_bench_sets_a_phantom_and_follows_its_light(tmp_path):
     bench = phantom_bench()
     phantom = bench.set_tissue_phantom("ZINTER_2011_LS100")
     assert phantom.anisotropy_g == 0.9254 and bench.tissue_phantom == phantom
@@ -374,6 +374,8 @@ def test_bench_sets_a_phantom_and_follows_its_light():
     assert [each.depth_um for each in result.depths] == [0.0, 100.0]
     at = bench.scattered_rays_at(z_mm=60.0, apertures_mm=[5.0, 50.0], photons=4000)
     assert at.apertures[1].fraction_of_oba >= at.apertures[0].fraction_of_oba
+    path = bench.export_scattered_rays(tmp_path / "rays.csv", format="csv", photons=1000)
+    assert path.exists()
 
 
 def test_bench_warns_of_what_the_phantom_cannot_use():
