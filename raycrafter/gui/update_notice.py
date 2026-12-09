@@ -67,10 +67,15 @@ class UpdateNotice(QFrame):
         layout.addWidget(dismiss_button)
         self.hide()
 
-    def show_release(self, version: str, kind: updates.InstallKind, can_update: bool) -> None:
+    def show_release(
+        self, version: str, installed: str, kind: updates.InstallKind, can_update: bool
+    ) -> None:
         """Announce ``version``; offer the button if ``can_update``, else the command to type."""
         notes = updates.release_notes_url(version)
-        text = f'RayCrafter {version} is available. <a href="{notes}">Release notes</a>'
+        text = (
+            f"RayCrafter {version} is available (you have {updates.short_version(installed)}). "
+            f'<a href="{notes}">Release notes</a>'
+        )
         if not can_update:
             text += (
                 f". To update, close RayCrafter and run: <b>{updates.manual_update_text(kind)}</b>"
@@ -194,5 +199,5 @@ class UpdateChecker(QObject):
         """Show the notice if ``latest`` is newer than the running version; say whether it is."""
         if not updates.is_newer(latest, self.installed):
             return False
-        self.notice.show_release(latest, self.kind, self.can_update)
+        self.notice.show_release(latest, self.installed, self.kind, self.can_update)
         return True

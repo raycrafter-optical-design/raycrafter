@@ -98,3 +98,8 @@ def test_posix_script_stops_when_the_upgrade_fails(tmp_path):
     assert result.returncode == 1
     assert not (tmp_path / "relaunched").exists()
     assert os.path.exists(script)
+
+
+def test_short_version_drops_the_hash_and_keeps_a_release():
+    assert updates.short_version("0.0.11.dev148+g507bfcf11.d20261209") == "0.0.11.dev148"
+    assert updates.short_version("0.0.11") == "0.0.11"

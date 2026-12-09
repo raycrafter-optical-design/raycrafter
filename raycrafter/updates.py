@@ -51,6 +51,12 @@ def is_release_build(version: str | None = None) -> bool:
     return bool(_RELEASE_VERSION.match(version)) and checkout_root() is None
 
 
+def short_version(version: str) -> str:
+    """``version`` without the git hash and date a development build carries after the ``+``:
+    ``0.0.11.dev148+g507bfcf11.d20261209`` is shown as ``0.0.11.dev148``. A release is unchanged."""
+    return version.split("+")[0]
+
+
 def release_tuple(version: str) -> tuple[int, ...] | None:
     """``"0.0.12"`` as ``(0, 0, 12)``; None for anything that is not a plain release number."""
     if not _RELEASE_VERSION.match(version):

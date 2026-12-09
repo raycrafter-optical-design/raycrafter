@@ -41,6 +41,7 @@ def test_newer_release_shows_notes_link_and_button(window, settings):
     checker._on_fetched("0.0.12")
     assert not checker.notice.isHidden()
     assert "/releases/tag/v0.0.12" in checker.notice.label.text()
+    assert "you have 0.0.11)" in checker.notice.label.text()
     assert not checker.notice.update_button.isHidden()
 
 
