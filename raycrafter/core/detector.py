@@ -4,6 +4,12 @@ A design has at most one detector (``OpticalState.detector``). It lies in the im
 centred on the axis, so it moves with that plane and has no position of its own. It is round
 or rectangular, and blocks nothing.
 
+It may take light only up to an acceptance NA (``Detector.acceptance_na``), as a fibre whose
+face is at the image does: a ray counts as on it if it lands on the active area and n sin(theta)
+is no more than that NA, theta being its angle to the axis and n the image medium's index
+(``accepted``). The angle is to the axis even on a curved image surface, and the NA is a
+sharp cut (a step-index fibre's), with no fall-off and no Fresnel loss at the face.
+
 The light on it is counted with rays spread evenly over the area of each field's pupil
 (``pupil_points``): the fraction is that of the light *launched*, so rays cut off by a lens
 rim or an aperture count as lost, as do those that arrive beside the active area. The light
@@ -27,6 +33,7 @@ from raycrafter.core.state import Detector, DetectorShape, OpticalState
 DETECTOR_RAYS = 1000  # per field, for the fraction of the light on the detector
 DRAG_DETECTOR_RAYS = 300  # while something is dragged: good to about a percentage point
 MAX_DETECTOR_SIZE_MM = 9999.9
+MAX_ACCEPTANCE_NA = 2.0  # above any medium's index: no cut at all
 GOLDEN_ANGLE = math.pi * (3.0 - math.sqrt(5.0))  # radians
 
 
@@ -45,6 +52,7 @@ def changed_detector(
     diameter_mm: float | None = None,
     width_mm: float | None = None,
     height_mm: float | None = None,
+    acceptance_na: float | None = None,
 ) -> Detector:
     """A copy of ``detector`` with the given settings; what is not given keeps its value.
 
@@ -59,12 +67,15 @@ def changed_detector(
         Of a round detector.
     width_mm, height_mm : float, optional
         Of a rectangular detector: along x and along y.
+    acceptance_na : float, optional
+        The largest NA it takes light at (``Detector.acceptance_na``); 0 for none (light at any
+        angle).
 
     Raises
     ------
     ValueError
-        If the shape is unknown, a size is not positive, or sizes of both shapes are given
-        without saying which.
+        If the shape is unknown, a size is not positive, sizes of both shapes are given
+        without saying which, or the NA is negative or above MAX_ACCEPTANCE_NA.
     """
     has_sides = width_mm is not None or height_mm is not None
     if shape is None:
@@ -87,6 +98,13 @@ def changed_detector(
 
     if shape is not None:
         changes["shape"] = DetectorShape(shape)
+    if acceptance_na is not None:
+        if not 0.0 <= acceptance_na <= MAX_ACCEPTANCE_NA:
+            raise ValueError(
+                f"A detector's acceptance NA is 0 (none) to {MAX_ACCEPTANCE_NA:g}, "
+                f"not {acceptance_na!r}"
+            )
+        changes["acceptance_na"] = float(acceptance_na) if acceptance_na > 0.0 else None
     return replace(detector, **changes)
 
 
@@ -96,6 +114,7 @@ def set_detector(
     diameter_mm: float | None = None,
     width_mm: float | None = None,
     height_mm: float | None = None,
+    acceptance_na: float | None = None,
 ) -> Detector:
     """Put a detector on the image plane, or change the one there; return it.
 
@@ -103,7 +122,7 @@ def set_detector(
     ``Detector``'s defaults. Nothing is changed if they are refused (ValueError).
     """
     state.detector = changed_detector(
-        state.detector or Detector(), shape, diameter_mm, width_mm, height_mm
+        state.detector or Detector(), shape, diameter_mm, width_mm, height_mm, acceptance_na
     )
     return state.detector
 
@@ -167,3 +186,29 @@ def contains(detector: Detector, x_mm: np.ndarray, y_mm: np.ndarray) -> np.ndarr
     if detector.shape == DetectorShape.ROUND:
         return np.hypot(x_mm, y_mm) <= detector.half_width_mm
     return (np.abs(x_mm) <= detector.half_width_mm) & (np.abs(y_mm) <= detector.half_height_mm)
+
+
+def within_acceptance(
+    detector: Detector, direction_z: np.ndarray, index: float | np.ndarray
+) -> np.ndarray:
+    """Boolean mask of the rays the detector takes by their angle: all of them without an
+    acceptance NA; otherwise those with n sin(theta) no more than it, from the z direction
+    cosine (cos theta) of each ray arriving and ``index``, the image medium's (n)."""
+    direction_z = np.asarray(direction_z, dtype=float)
+    if detector.acceptance_na is None:
+        return np.ones(direction_z.shape, dtype=bool)
+    sine = np.sqrt(np.clip(1.0 - direction_z**2, 0.0, 1.0))
+    with np.errstate(invalid="ignore"):
+        return (direction_z > 0.0) & (index * sine <= detector.acceptance_na + 1e-12)
+
+
+def accepted(
+    detector: Detector,
+    x_mm: np.ndarray,
+    y_mm: np.ndarray,
+    direction_z: np.ndarray,
+    index: float | np.ndarray,
+) -> np.ndarray:
+    """Boolean mask of the rays the detector takes: on its active area (``contains``) and
+    within its acceptance NA (``within_acceptance``)."""
+    return contains(detector, x_mm, y_mm) & within_acceptance(detector, direction_z, index)

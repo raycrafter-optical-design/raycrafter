@@ -345,6 +345,14 @@ def _upgrade_from_version_32(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_33(data: dict) -> dict:
+    """Version 33's detectors took light at any angle: no acceptance NA."""
+    for design in designs_in(data):
+        if design.get("detector") is not None:
+            design["detector"].setdefault("acceptance_na", None)
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -379,4 +387,5 @@ UPGRADES: dict[int, Callable[[dict], dict]] = {
     30: _upgrade_from_version_30,
     31: _upgrade_from_version_31,
     32: _upgrade_from_version_32,
+    33: _upgrade_from_version_33,
 }

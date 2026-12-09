@@ -112,7 +112,8 @@ FORMAT_NAME = "raycrafter-project"
 # gap (2p_tissue_phantom #13); "source_gap_tissue", the medium the phantom put in the source
 # gap as the tissue, null for none (added within 32: a file without it reads as null).
 # 33: "light_guide", the end of a light guide that makes the fields, null for none (#330).
-FORMAT_VERSION = 33
+# 34: the detector's "acceptance_na", null for light at any angle.
+FORMAT_VERSION = 34
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -183,7 +184,7 @@ FOLD_MIRROR_KEYS = [
     "length_mm",
 ]
 DETECTOR_SIZE_KEYS = ["diameter_mm", "width_mm", "height_mm"]
-DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS]
+DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS, "acceptance_na"]
 MIRROR_SIZE_KEYS = [
     "minor_diameter_mm",
     "thickness_mm",
@@ -411,6 +412,7 @@ def _detector_to_dict(detector: Detector | None) -> dict | None:
     return {
         "shape": str(detector.shape),
         **{key: getattr(detector, key) for key in DETECTOR_SIZE_KEYS},
+        "acceptance_na": detector.acceptance_na,
     }
 
 
@@ -801,9 +803,16 @@ def _detector_from_dict(data: object, where: str) -> Detector | None:
         raise ProjectFileError(f"{where} is not a JSON object.")
     _check_keys(data, DETECTOR_KEYS, where)
     sizes = {key: _number(data[key], f"{where}: {key}") for key in DETECTOR_SIZE_KEYS}
+    na = data["acceptance_na"]
+    acceptance_na = None if na is None else _number(na, f"{where}: acceptance_na")
     state = OpticalState()
     try:
-        return set_detector(state, shape=_text(data["shape"], f"{where}: shape"), **sizes)
+        return set_detector(
+            state,
+            shape=_text(data["shape"], f"{where}: shape"),
+            acceptance_na=acceptance_na,
+            **sizes,
+        )
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
 

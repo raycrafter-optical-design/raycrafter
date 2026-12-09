@@ -23,7 +23,8 @@ funnel the collected light onto the detector."
   aperture, or a black box's clipping or input stop) after the objective's last surface.
 - **Delivered**: a collected ray that reaches the image plane inside its clear opening
   (``image_surface.inside_image_aperture``) and lands on the detector's active area, if there
-  is a detector. Every rim, aperture, fold mirror and black box on the way counts.
+  is a detector, within its acceptance NA if it has one (``detector.accepted``: a fibre's
+  face at the image). Every rim, aperture, fold mirror and black box on the way counts.
 - **Glass and coatings** behind the objective multiply in their loss, as ``transmission``
   works it out along the central ray of the field nearest the axis at that wavelength (with
   reflection taken at normal incidence there, the rays differ only in their path through the
@@ -64,6 +65,7 @@ from raycrafter.core import light_guide
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_profile import is_gaussian
 from raycrafter.core.image_surface import inside_image_aperture
+from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import local_z, transmitted
 from raycrafter.core.state import ObjectPoint, OpticalState, state_to_dict
@@ -89,6 +91,7 @@ GOLDEN_ANGLE = math.pi * (3.0 - math.sqrt(5.0))  # radians
 # Where a collected ray that is not delivered is lost, besides a surface of an element
 OUTSIDE_IMAGE_OPENING = "outside the image surface's clear opening"
 BESIDE_DETECTOR = "beside the detector"
+OUTSIDE_DETECTOR_NA = "outside the detector's acceptance NA"
 MISSED_IMAGE = "missed the image surface"
 # Beside a black box's name: rays outside the beam its surrogate was fitted to, which it can say
 # nothing about (``black_box_notes``), lost there but not known to be stopped by the lens
@@ -501,14 +504,18 @@ def _behind_objective(state: OpticalState, optic: Optic, leaving: _ObjectiveRays
     x, y = np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)
     reached = going & transmitted(rays)
     inside_opening = inside_image_aperture(state, x, y)
-    on_detector = (
-        np.ones(x.shape, dtype=bool)
-        if state.detector is None
-        else detector_module.contains(state.detector, x, y)
-    )
+    on_detector = np.ones(x.shape, dtype=bool)
+    within_na = np.ones(x.shape, dtype=bool)
+    if state.detector is not None:
+        on_detector = detector_module.contains(state.detector, x, y)
+        wavelength_nm = 1000.0 * float(values["w"][0]) if values["w"].size else 0.0
+        within_na = detector_module.within_acceptance(
+            state.detector, np.asarray(rays.N, dtype=float), image_index(state, wavelength_nm)
+        )
     lost_at[reached & ~inside_opening] = OUTSIDE_IMAGE_OPENING
     lost_at[reached & inside_opening & ~on_detector] = BESIDE_DETECTOR
-    return _Traced(reached & inside_opening & on_detector, lost_at)
+    lost_at[reached & inside_opening & on_detector & ~within_na] = OUTSIDE_DETECTOR_NA
+    return _Traced(reached & inside_opening & on_detector & within_na, lost_at)
 
 
 def _downstream_transmission(

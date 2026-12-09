@@ -1,22 +1,26 @@
-"""The context bar's controls for a detector, selected or being placed: its shape and size."""
+"""The context bar's controls for a detector, selected or being placed: its shape, size and
+acceptance NA."""
 
 from __future__ import annotations
 
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QDoubleSpinBox, QPushButton, QWidget
 
-from raycrafter.core.detector import MAX_DETECTOR_SIZE_MM
+from raycrafter.core.detector import MAX_ACCEPTANCE_NA, MAX_DETECTOR_SIZE_MM
 from raycrafter.core.state import Detector, DetectorShape
 from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
 
 SMALLEST_SIZE_MM = 0.01  # the smallest size the boxes take
 SHAPE_BOX_WIDTH_PX = 110
 SIZE_BOX_WIDTH_PX = 100
+NA_BOX_WIDTH_PX = 80
+ANY_ANGLE_TEXT = "any"  # the NA box at 0: light at any angle
 SHAPE_LABELS = {DetectorShape.ROUND: "Round", DetectorShape.RECTANGLE: "Rectangle"}
 
 
 class DetectorSettings(QWidget):
-    """A shape drop-down, the boxes of that shape's sizes, and a Remove button.
+    """A shape drop-down, the boxes of that shape's sizes, the acceptance NA ("any" at 0), and
+    a Remove button.
 
     Signals
     -------
@@ -64,6 +68,15 @@ class DetectorSettings(QWidget):
             self.size_boxes[key] = box
             self.size_groups.append((size_group, shape))
 
+        self.na_box = number_box(NA_BOX_WIDTH_PX, (0.0, MAX_ACCEPTANCE_NA), 3, "")
+        self.na_box.setSingleStep(0.01)
+        self.na_box.setSpecialValueText(ANY_ANGLE_TEXT)
+        self.na_box.setToolTip("Acceptance NA (a fibre's); any: every angle")
+        self.na_box.valueChanged.connect(
+            lambda value: self.settings_changed.emit({"acceptance_na": value})
+        )
+        layout.addWidget(group("NA =", self.na_box))
+
         self.remove_button = QPushButton("Remove")
         self.remove_button.setToolTip("Take the detector off the image plane")
         self.remove_button.clicked.connect(self.remove_requested.emit)
@@ -83,3 +96,8 @@ class DetectorSettings(QWidget):
                 box.blockSignals(False)
         for size_group, shape in self.size_groups:
             size_group.setVisible(shape == detector.shape)
+        na = detector.acceptance_na or 0.0
+        if self.na_box.value() != round(na, self.na_box.decimals()):
+            self.na_box.blockSignals(True)
+            self.na_box.setValue(na)
+            self.na_box.blockSignals(False)

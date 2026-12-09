@@ -96,6 +96,7 @@ from raycrafter.core import collection
 from raycrafter.core.collection import (
     BESIDE_DETECTOR,
     MISSED_IMAGE,
+    OUTSIDE_DETECTOR_NA,
     OUTSIDE_FIT,
     OUTSIDE_IMAGE_OPENING,
     RAY_NAMES,
@@ -749,7 +750,8 @@ def _replicate_counts(
     going -= lost.get(MISSED_IMAGE, 0) + lost.get(OUTSIDE_IMAGE_OPENING, 0)
     counts.append((IMAGE_PLANE, state.image_z, going))
     if state.detector is not None:
-        counts.append((DETECTOR, state.image_z, going - lost.get(BESIDE_DETECTOR, 0)))
+        missed = lost.get(BESIDE_DETECTOR, 0) + lost.get(OUTSIDE_DETECTOR_NA, 0)
+        counts.append((DETECTOR, state.image_z, going - missed))
     return counts
 
 

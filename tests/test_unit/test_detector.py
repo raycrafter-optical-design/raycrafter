@@ -256,7 +256,12 @@ def test_agent_tools_report_the_detector():
     assert tools.get_design()["detector"] is None
     assert tools.get_detector()["fields"] == []
     design = tools.set_detector(width_mm=13.3, height_mm=8.0)
-    assert design["detector"] == {"shape": "rectangle", "width_mm": 13.3, "height_mm": 8.0}
+    assert design["detector"] == {
+        "shape": "rectangle",
+        "width_mm": 13.3,
+        "height_mm": 8.0,
+        "acceptance_na": None,  # light at any angle
+    }
     result = tools.get_detector()
     assert result["fields"][0]["fraction_on_detector"] == 1.0
     json.dumps(result, allow_nan=False)

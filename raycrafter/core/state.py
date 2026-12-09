@@ -758,12 +758,17 @@ class Detector:
     width_mm, height_mm : float
         Of a rectangular one: along x and along y. The sizes of the other shape are kept,
         so that changing back restores them.
+    acceptance_na : float or None
+        The largest NA it takes light at, n sin(theta) with theta the ray's angle to the axis
+        in the image medium, as a fibre's face at the image does; None (the default): light
+        at any angle (``detector.accepted``).
     """
 
     shape: DetectorShape = DetectorShape.ROUND
     diameter_mm: float = 10.0
     width_mm: float = 10.0
     height_mm: float = 10.0
+    acceptance_na: float | None = None
 
     @property
     def half_width_mm(self) -> float:
@@ -777,10 +782,14 @@ class Detector:
 
     @property
     def size_text(self) -> str:
-        """The size for display, e.g. "\u2300 10 mm" or "13.3 x 8 mm" (width by height)."""
-        if self.shape == DetectorShape.ROUND:
-            return f"\u2300 {self.diameter_mm:g} mm"
-        return f"{self.width_mm:g} \u00d7 {self.height_mm:g} mm"
+        """The size for display, e.g. "\u2300 10 mm" or "13.3 x 8 mm" (width by height), with
+        ", NA 0.22" after it where it has an acceptance NA."""
+        size = (
+            f"\u2300 {self.diameter_mm:g} mm"
+            if self.shape == DetectorShape.ROUND
+            else f"{self.width_mm:g} \u00d7 {self.height_mm:g} mm"
+        )
+        return size if self.acceptance_na is None else f"{size}, NA {self.acceptance_na:g}"
 
 
 @dataclass

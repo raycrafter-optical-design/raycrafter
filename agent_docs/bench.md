@@ -45,7 +45,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (`object_side_gap`: the SP gap or the one in front; after it if flipped) while it holds
   another medium; Water stands in for a design's model water (`WATER_TOLERANCE_N_D`). Found by
   part number in `l.vendors`.
-- `c.detector`: the sensor on the IP (`OS.detector`, one at most): `set_detector`,
+- `c.detector`: the sensor on the IP (`OS.detector`, one at most; `Detector.acceptance_na`, a fibre's face: `accepted` / `within_acceptance`, used by the detector fraction and `c.collection`, loss `OUTSIDE_DETECTOR_NA`): `set_detector`,
   `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
   `contains`. `c.analysis` traces them.
 - `c.image_surface`: the IMG shape (#191): `ImageShape` (`image_shape(state)`) of
@@ -616,3 +616,7 @@ focus a scanned beam into water on its right. X: 261207 "An immersion objective 
 D: Water in the front gap silences the warning (|Δn_d| ≤ 0.003); the warning says "Immersion tool
 → Water". Water is 0.0004 above the patents' model water (n_d; 0.0003 to 0.0004 at 520 nm), so a
 focused beam lands about 1 µm further (40x 3.2996 → 3.3006 mm). W: Rob's preference (2026-12-07).
+
+### 261209 A detector can have an acceptance NA (a fibre at the image)
+D: `Detector.acceptance_na` (None: any angle). A ray counts as on the detector if it lands on the active area and n sin(theta) <= NA, theta its angle to the axis, n the image medium's index at its wavelength. Used by `compute_detector`, the light delivered (`OUTSIDE_DETECTOR_NA` loss) and the phantom's detector count. Sharp cut (step-index), no Fresnel at the face, axis even on a curved image surface. Project format 34. GUI: "NA =" box in the detector's context bar ("any" at 0).
+W: Rob (261209): for modelling fibre collection, with #330's light guide. Distinct from the H7422 PMT's collection half-angle in 2p_tissue_phantom (a recessed cathode behind a bore, modelled there by apertures).

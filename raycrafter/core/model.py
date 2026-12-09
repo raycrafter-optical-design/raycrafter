@@ -691,9 +691,12 @@ class OpticalModel:
         diameter_mm: float | None = None,
         width_mm: float | None = None,
         height_mm: float | None = None,
+        acceptance_na: float | None = None,
     ) -> Detector:
         """Add or change the image plane's detector (see ``detector.set_detector``)."""
-        return detector.set_detector(self.state, shape, diameter_mm, width_mm, height_mm)
+        return detector.set_detector(
+            self.state, shape, diameter_mm, width_mm, height_mm, acceptance_na
+        )
 
     def remove_detector(self) -> None:
         """Take the detector away (see ``detector.remove_detector``)."""

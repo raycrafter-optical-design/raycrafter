@@ -744,7 +744,10 @@ def _detector_light(
     arrived = getting_through[which]
     x = np.asarray(rays.x, dtype=float)[which][arrived]
     y = np.asarray(rays.y, dtype=float)[which][arrived]
-    on_it = detector.contains(state.detector, x, y)
+    direction_z = np.asarray(rays.N, dtype=float)[which][arrived]
+    wavelength_nm = 1000.0 * float(np.asarray(rays.w, dtype=float)[which][0])  # one field's
+    index = image_index(state, wavelength_nm)
+    on_it = detector.accepted(state.detector, x, y, direction_z, index)
     fraction = float(np.sum(weights[arrived][on_it]) / np.sum(weights))
     return DetectorLight(x=x, y=y, fraction=fraction)
 
