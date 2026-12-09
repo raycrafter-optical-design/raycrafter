@@ -313,6 +313,13 @@ def colour_swatch(colour: str) -> QIcon:
     return QIcon(pixmap)
 
 
+def _size_box(box: QSpinBox | QDoubleSpinBox) -> None:
+    """Give a number box its height (``SPIN_BOX_HEIGHT_PX``), with its text in the middle of it
+    from top to bottom; its horizontal alignment is kept."""
+    box.setFixedHeight(SPIN_BOX_HEIGHT_PX)
+    box.setAlignment(box.alignment() | Qt.AlignmentFlag.AlignVCenter)
+
+
 def _keep_room(widget: QWidget) -> None:
     """Keep the widget's room in its layout while it is hidden, so that showing and hiding it
     moves and resizes nothing else (CLAUDE.md, "GUI conventions")."""
@@ -431,7 +438,7 @@ class FieldEditor(QWidget):
                 lambda value, attribute=control.attribute: self.set_field_value(attribute, value)
             )
             slider.drag_finished.connect(self.drag_finished.emit)
-            slider.box.setFixedHeight(SPIN_BOX_HEIGHT_PX)
+            _size_box(slider.box)
             self.value_sliders[control.attribute] = slider
             self.form.addRow(control.label, slider)
             if control.attribute in MIRROR_CONTROLS:
@@ -482,7 +489,7 @@ class FieldEditor(QWidget):
         self.fill_fraction_box.setRange(round(low * 100), round(high * 100))
         self.fill_fraction_box.setSingleStep(5)
         self.fill_fraction_box.setSuffix(" %")
-        self.fill_fraction_box.setFixedHeight(SPIN_BOX_HEIGHT_PX)
+        _size_box(self.fill_fraction_box)
         self.fill_fraction_box.setKeyboardTracking(False)  # wait for the whole number
         self.fill_fraction_box.setToolTip(
             "How much of the stop's radius the rays fill: less than 100 % underfills it, as a\n"
@@ -512,7 +519,7 @@ class FieldEditor(QWidget):
         laser_box.setRange(*LASER_DIAMETER_RANGE_MM)
         laser_box.setSingleStep(0.5)
         laser_box.setPrefix("Laser ")
-        laser_box.setFixedHeight(SPIN_BOX_HEIGHT_PX)
+        _size_box(laser_box)
         laser_box.setSuffix(" mm")
         laser_box.setKeyboardTracking(False)  # wait for the whole number
         laser_box.setToolTip(LASER_TIP)
@@ -536,7 +543,7 @@ class FieldEditor(QWidget):
             lambda value, attribute=control.attribute: self.set_mirror_value(attribute, value)
         )
         slider.drag_finished.connect(self.drag_finished.emit)
-        slider.box.setFixedHeight(SPIN_BOX_HEIGHT_PX)
+        _size_box(slider.box)
         self.mirror_sliders[control.attribute] = slider
         label = QLabel(control.label)
         for widget in (label, slider):  # a ScaledSlider passes it to its parts
@@ -550,7 +557,7 @@ class FieldEditor(QWidget):
         self.fill_box.setRange(*FILL_FACTOR_RANGE)
         self.fill_box.setSingleStep(0.1)
         self.fill_box.setSuffix("×")
-        self.fill_box.setFixedHeight(SPIN_BOX_HEIGHT_PX)
+        _size_box(self.fill_box)
         self.fill_box.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.fill_box.setKeyboardTracking(False)  # wait for the whole number
         # Wider if the font needs it, and never squeezed below its size hint by the layout
@@ -587,7 +594,7 @@ class FieldEditor(QWidget):
                 box.setSingleStep(0.5)
             box.setKeyboardTracking(False)  # wait for the whole number
             box.setFixedWidth(VALUE_BOX_WIDTH_PX)
-            box.setFixedHeight(SPIN_BOX_HEIGHT_PX)
+            _size_box(box)
             box.setToolTip(tip)
             leave_undo_keys_to_window(box)
             box.valueChanged.connect(
@@ -666,7 +673,7 @@ class FieldEditor(QWidget):
         # Wait for the whole number: typing "21" would otherwise apply "2" on the way.
         self.rays_box.setKeyboardTracking(False)
         self.rays_box.setFixedWidth(RAYS_BOX_WIDTH_PX)
-        self.rays_box.setFixedHeight(SPIN_BOX_HEIGHT_PX)
+        _size_box(self.rays_box)
         self.rays_box.setToolTip(
             "Rays drawn for each field, here and in the report (an odd number).\n"
             "The spot diagram and other analyses are not affected."

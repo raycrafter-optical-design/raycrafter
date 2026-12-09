@@ -446,6 +446,7 @@ def test_the_light_drop_downs_and_the_number_boxes_have_room_for_their_text(appl
     for box in boxes:
         assert box.height() >= SPIN_BOX_HEIGHT_PX
         assert box.height() >= box.fontMetrics().height() + 8  # not tight around the text
+        assert box.alignment() & Qt.AlignmentFlag.AlignVCenter  # the text is mid-height
     window.close()
 
 
