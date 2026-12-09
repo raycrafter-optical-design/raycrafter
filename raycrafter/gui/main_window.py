@@ -381,9 +381,7 @@ class MainWindow(QMainWindow):
         self.phantom_editor = self.field_editor.phantom_editor  # shown while Light is a phantom
         self.phantom_editor.changed.connect(self.request_update)
         # The phantom's scattered light in the side view, and its angles in the phantom panel
-        self.scattered_light = ScatteredLight(
-            self.model, self.side_view.getPlotItem(), self.phantom_editor.angle_plot
-        )
+        self.scattered_light = ScatteredLight(self.model, self.side_view.getPlotItem())
         for reason_signal in (self.phantom_editor.refused, self.phantom_editor.note):
             reason_signal.connect(
                 lambda reason: self.statusBar().showMessage(reason, STATUS_MESSAGE_MS)

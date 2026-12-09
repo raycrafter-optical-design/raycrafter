@@ -1,5 +1,4 @@
-"""GUI tests: a tissue phantom's scattered light in the side view and its angles in the phantom
-panel (``gui.scattered_light``, ``gui.scatter_angle_plot``)."""
+"""GUI tests: a tissue phantom's scattered light in the side view (``gui.scattered_light``)."""
 
 import time
 
@@ -35,8 +34,6 @@ def test_the_band_follows_the_phantom_and_goes_with_it(application):
     assert window.scattered_light.is_drawn()
     first = band_top(window)
     assert first.size and np.all(np.isfinite(first))
-    assert editor.angle_plot.acceptance_line.isVisible()
-    assert "out of the objective: 90% within" in editor.angle_plot.caption.text()
 
     editor.phantom_boxes["scattering_length_um"].setValue(1000.0)
     settle(window, application)

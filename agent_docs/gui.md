@@ -148,9 +148,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   `threading.Thread` on a deepcopy of the OS once changes settle (`refresh` in `_update_slow_plots`, keyed by
   `repr(state_to_dict)`; one run at a time, a result for an older generation dropped and the latest started), drawn in SV as
   a rose `FillBetweenItem` (`palette.SCATTERED_LIGHT`, z -20, under lenses and rays) plus 100 faint sample photons; faded
-  while running or while `set_slow_plots_faded`. None without a phantom; not in the folded view. `scatter_angle_plot`:
-  `ScatterAnglePlot` under `PhantomSketch` in `PhantomEditor` (`angle_plot`): tissue-top and out-of-objective angle
-  histograms each relative to its peak, dashed acceptance line, a two-line caption (fixed height).
+  while running or while `set_slow_plots_faded`. None without a phantom; not in the folded view. Angle histograms (`c.scattered_paths`) not shown in the window
+  (Rob 261209: for the web report).
 - `collection_readout`: `CollectionReadout`, "Light delivered 92.0%" left of it (#301, `c.collection`; object points
   only; slow path, `MW._update_slow_plots`; ~80 ms behind an ideal objective, the rays leaving the objective are kept so
   a downstream edit is quicker; `window_replicates`: one sampling, not four, with a black box in the objective). `glass_dialog`:
@@ -765,3 +764,8 @@ hides the halo. Bins ~sqrt(n)/2: a few photons each where the light is.
 ### 261209 Scattered light worked out in a thread, not a worker process (demo)
 D: `g.scattered_light` runs `c.scattered_paths` in a `threading.Thread` on a copy of the OS, newest result only; drawn under the ballistic rays.
 W: 0.1-4 s (l_s 1000 to 30 um) is too slow for the slow path; a worker process (`agent_link`) would not share `c.scattered_collection._kept` (Stage A) with the light delivered. Risk: Optiland run in two threads at once (main thread traces meanwhile); not seen in tests. Agent's choice, open to change.
+
+### 261209 Phantom panel: numbers under the sketch, angle histogram out (Rob)
+D: the merged demo branches put both the results table and the angle histogram under the sketch; at 1150x750 they did not fit
+(overlap). The histogram is removed from the window (`g.scatter_angle_plot` deleted); its data stays in `c.scattered_paths`.
+W: Rob: "The histogram can go on the web report potentially."

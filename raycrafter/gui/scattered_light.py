@@ -1,11 +1,11 @@
-"""A tissue phantom's scattered light in the side view, and its angles in the phantom's panel.
+"""A tissue phantom's scattered light in the side view.
 
 With a phantom under the design, the side view's rays are only its ballistic light (the
 fields). ``ScatteredLight`` adds where the scattered photons go (``core.scattered_paths``): a
 translucent rose band, the radius that holds 90 % of the photons still going at each place
 (in front of the objective's back aperture, of those it collects), and a few faint sample
-photons, all under the fields' rays. It also gives the angles to the phantom panel's
-``ScatterAnglePlot``.
+photons, all under the fields' rays. (Its angle histograms, ``ScatteredPaths.leaving_tissue``
+and ``leaving_objective``, are not shown in the window: Rob, 261209, they belong in the web report.)
 
 The Monte Carlo takes from a tenth of a second to a few seconds, so it runs in a background
 thread on a copy of the design, once changes settle (``refresh``, on the window's slow path).
@@ -28,7 +28,6 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_settings import design_phantom
 from raycrafter.core.scattered_paths import ScatteredPaths, compute_scattered_paths
 from raycrafter.core.state import OpticalState, state_to_dict
-from raycrafter.gui.scatter_angle_plot import ScatterAnglePlot
 from raycrafter.gui.style import colour_with_alpha, join_with_gaps
 
 BAND_Z = -20  # under the lenses' fill and the fields' rays
@@ -53,19 +52,14 @@ class ScatteredLight(QObject):
         The design.
     side_plot : pg.PlotItem
         The side view's plot, where the band and the sample photons are drawn.
-    angle_plot : ScatterAnglePlot
-        The phantom panel's histogram of angles.
     """
 
     # (generation, ScatteredPaths or the error's text), from the background thread
     computed = pyqtSignal(int, object)
 
-    def __init__(
-        self, model: OpticalModel, side_plot: pg.PlotItem, angle_plot: ScatterAnglePlot
-    ) -> None:
+    def __init__(self, model: OpticalModel, side_plot: pg.PlotItem) -> None:
         super().__init__()
         self.model = model
-        self.angle_plot = angle_plot
         self.generation = 0  # of the latest design asked for
         self.design_key: str | None = None  # of the design last asked for
         self.running = False
@@ -102,7 +96,6 @@ class ScatteredLight(QObject):
             self.generation += 1
             self.design_key = None
             self._draw(None)
-            self.angle_plot.clear()
             return
         key = repr(state_to_dict(state))
         if key == self.design_key:
@@ -110,7 +103,6 @@ class ScatteredLight(QObject):
         self.design_key = key
         self.generation += 1
         self._set_opacity()
-        self.angle_plot.show_waiting()
         if not self.running:
             self._start(copy.deepcopy(state), self.generation)
 
@@ -142,7 +134,6 @@ class ScatteredLight(QObject):
             else ScatteredPaths(unavailable_reason=str(result))
         )
         self._draw(paths)
-        self.angle_plot.show_paths(paths)
 
     def is_busy(self) -> bool:
         """True while a result is being worked out."""
