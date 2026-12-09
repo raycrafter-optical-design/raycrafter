@@ -47,7 +47,7 @@ from raycrafter.core.focal_rays import compute_focal_rays
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.footprint_diagram import headline_text
 from raycrafter.core.immersion import immersion_warnings
-from raycrafter.core.light_guide_image import compute_core_image
+from raycrafter.core.light_guide_image import CoreImage, compute_core_image
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     F_NUMBER_HELP,
@@ -238,12 +238,14 @@ def cards_for_light_guide(state: OpticalState, cards: list[str]) -> list[str]:
     ]
 
 
-def spot_card(state: OpticalState, fast_trace, spot_subtitle: str) -> str:
-    """The spot diagram's card: every field's spot, or a light guide's image of its core."""
-    if state.light_guide is None:
+def spot_card(
+    state: OpticalState, fast_trace, spot_subtitle: str, image: CoreImage | None = None
+) -> str:
+    """The spot diagram's card: every field's spot, or a light guide's image of its core
+    (``image``, at the image plane)."""
+    if image is None:
         figure = figures.draw_spot_diagram(state, fast_trace)
     else:
-        image = compute_core_image(state)
         spot_subtitle = f"Image of the core: RMS radius {image.rms_radius_um:.4g} µm"
         if not image.has_light:
             spot_subtitle = "No light reaches the image plane"
@@ -511,10 +513,16 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         for kind, (label, value) in spot_readouts(state, chip_trace, has_image).items()
     }
     image_plane_readouts = spot_readouts(state, fast_trace, has_image).values()
-    # A light guide's points are no fields of their own: the image of its core stands in (#331).
-    core_rms_um = None if state.light_guide is None else compute_core_image(state).rms_radius_um
-    if core_rms_um is not None:
-        plane_chips = {"rms": chip_html("Core image RMS radius", f"{core_rms_um:.4g} µm")}
+    # A light guide's points are no fields of their own: the image of its core stands in (#331),
+    # its RMS radius at the evaluation plane while that is separate, as the other chips'.
+    core_image = None if state.light_guide is None else compute_core_image(state)
+    core_rms_um = None
+    if core_image is not None:
+        core_rms_um = core_image.rms_radius_um
+        if evaluated_trace is not None:
+            core_rms_um = model_with_plane.compute_core_image().rms_radius_um
+        label = "Core image RMS radius" + at_plane
+        plane_chips = {"rms": chip_html(label, f"{core_rms_um:.4g} µm")}
     evaluation_section = evaluation_plane_section(
         model_with_plane.state,
         ", ".join(f"{label} {value}" for label, value in image_plane_readouts),
@@ -623,7 +631,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             "span-6",
             with_help=False,
         ),
-        spot_card(state, fast_trace, spot_subtitle),
+        spot_card(state, fast_trace, spot_subtitle, core_image),
         analysis_card_html(
             "through_focus",
             "Through-focus",

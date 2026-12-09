@@ -454,11 +454,7 @@ class FieldEditor(QWidget):
         for text, finite_object in LIGHT_KINDS:
             self.light_kind_box.addItem(text, finite_object)
         _keep_wide_enough(self.light_kind_box, LIGHT_BOX_WIDTH_PX)
-        self.light_kind_box.setToolTip(
-            "Beams: light from an object at infinity, each field an angle and a width.\n"
-            "Object points: a finite object on the source plane, each field a height and an NA.\n"
-            "Tissue phantom: object points, lit by the tissue under the design (beta)."
-        )
+        self.light_kind_box.setToolTip("Kind of light")
         self.light_kind_box.currentIndexChanged.connect(self.on_light_kind_changed)
         self.light_kind_box.setMinimumHeight(COMBO_HEIGHT_PX)
 
@@ -1158,18 +1154,28 @@ class FieldEditor(QWidget):
     def on_light_kind_changed(self, _index: int) -> None:
         """The "Light" switch changed: make every field a beam or an object point and take any
         phantom away, or put a phantom under the design and make the fields object points. Say
-        why if that is refused."""
+        why if that is refused. A light guide switched off stays off even then (its user's own
+        light is back), so the window is told of the change either way."""
         kind = self.light_kind_box.currentData()
         state = self.model.state
-        had_phantom = state.tissue_phantom is not None
-        if state.light_guide is not None and kind != GUIDE_LIGHT:
+        guide = state.light_guide
+        guide_cleared = guide is not None and kind != GUIDE_LIGHT
+        if guide is not None and guide_cleared:
             # Kept for when it is chosen again (Rob, 261209: switching away lost his settings)
-            self.guide_set_aside = (state.light_guide, state.beam_profile)
+            self.guide_set_aside = (guide, state.beam_profile)
             self.model.clear_light_guide()  # the user's fields come back
+        applied = self._apply_light_kind(kind)
+        self.refresh()  # on a refusal, the switch shows the light as it is
+        if applied or guide_cleared:
+            self.fields_changed.emit(None)
+
+    def _apply_light_kind(self, kind: object) -> bool:
+        """Make the light of this kind (``on_light_kind_changed``); False, having said why
+        where there is something to say, if that is refused."""
+        had_phantom = self.model.state.tissue_phantom is not None
         if kind == GUIDE_LIGHT:
             if had_phantom and not self.phantom_editor.switch_off():
-                self.refresh()
-                return
+                return False
             try:
                 if self.guide_set_aside is None:
                     self.model.set_light_guide()
@@ -1178,32 +1184,25 @@ class FieldEditor(QWidget):
                     self.model.set_light_guide(guide.diameter_mm, guide.numerical_aperture)
                     self.model.set_beam_profile(profile)
             except ValueError as error:
-                self.refresh()
                 self.refused.emit(str(error))
-                return
-            self.refresh()
-            self.fields_changed.emit(None)
-            return
+                return False
+            return True
         if kind == PHANTOM_LIGHT:
             if not had_phantom and not self.phantom_editor.switch_on():
-                self.refresh()  # the switch shows the light as it was
-                return
+                return False
             finite_object = True
         else:
             if had_phantom and not self.phantom_editor.switch_off():
-                self.refresh()
-                return
+                return False
             finite_object = bool(kind)
         try:
             self.model.set_finite_object(finite_object)
         except ValueError as error:
             if kind == PHANTOM_LIGHT and not had_phantom:
                 self.phantom_editor.switch_off()  # so that the design is as it was
-            self.refresh()  # the switch shows the fields' kind again
             self.refused.emit(str(error))
-            return
-        self.refresh()
-        self.fields_changed.emit(None)
+            return False
+        return True
 
     def on_colour_rule_changed(self, _index: int) -> None:
         """Another "Colour by" was chosen."""

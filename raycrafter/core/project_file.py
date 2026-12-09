@@ -115,7 +115,8 @@ FORMAT_NAME = "raycrafter-project"
 # gap as the tissue, null for none (added within 32: a file without it reads as null).
 # 33: "light_guide", the end of a light guide that makes the fields, null for none (#330).
 # 34: the detector's "acceptance_na", null for light at any angle.
-# 35: the light guide's "light_before", the user's light it stands in for, null for none.
+# 35: the light guide's "light_before", the user's light it stands in for, null for none,
+# with its "fields_fill_stop" (added within 35: a light_before without it reads as false).
 FORMAT_VERSION = 35
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
@@ -203,6 +204,7 @@ LIGHT_BEFORE_KEYS = [
     "scan_mirror_enabled",
     "source_z_mm",
     "source_gap_locked",
+    "fields_fill_stop",
 ]
 # What an element is for in its design (the stop, the back aperture): kept in a user part too,
 # which hands it on only to a design that has none (``placement.insert_elements``, #308)
@@ -408,6 +410,7 @@ def _light_guide_to_dict(guide: LightGuide | None) -> dict | None:
             "scan_mirror_enabled": before.scan_mirror_enabled,
             "source_z_mm": before.source_z,
             "source_gap_locked": before.source_gap_locked,
+            "fields_fill_stop": before.fields_fill_stop,
         },
     }
 
@@ -437,6 +440,7 @@ def _read_light_before(data: object, where: str) -> LightBeforeGuide | None:
         return None
     if not isinstance(data, dict):
         raise ProjectFileError(f"{where} is not a JSON object.")
+    data = {"fields_fill_stop": False, **data}  # added within format 35
     _check_keys(data, LIGHT_BEFORE_KEYS, where)
     fields_data = data["fields"]
     if not isinstance(fields_data, list) or not fields_data:
@@ -460,6 +464,7 @@ def _read_light_before(data: object, where: str) -> LightBeforeGuide | None:
         scan_mirror_enabled=_boolean(data["scan_mirror_enabled"], f"{where} scan_mirror_enabled"),
         source_z=_number(data["source_z_mm"], f"{where} source_z_mm"),
         source_gap_locked=_boolean(data["source_gap_locked"], f"{where} source_gap_locked"),
+        fields_fill_stop=_boolean(data["fields_fill_stop"], f"{where} fields_fill_stop"),
     )
 
 

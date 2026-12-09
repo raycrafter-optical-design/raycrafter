@@ -122,8 +122,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   one (2p_tissue_phantom #16; read only, text from `c.phantom_settings.phantom_summary`, tooltip `phantom_details` with
   its warnings; slow path). The phantom is chosen in the field editor's "Light" drop-down (`phantom_editor`).
 - `phantom_editor`: `PhantomEditor`, the phantom's controls (2p_tissue_phantom #71), a page of `FieldEditor.values_stack`
-  shown while "Light" is "Tissue phantom (beta)" (`PHANTOM_LIGHT`; no tooltips on the values, CLAUDE.md "No long
-  tooltips"). `FieldEditor.on_light_kind_changed` calls `switch_on` (preset shown, default `DEFAULT_PRESET`) + object
+  shown while "Light" is "Tissue phantom (beta)" (`PHANTOM_LIGHT`; brief tooltips on the values, CLAUDE.md "Tooltips are
+  brief labels"). `FieldEditor.on_light_kind_changed` calls `switch_on` (preset shown, default `DEFAULT_PRESET`) + object
   points, or `switch_off` (clear) + beams/points; the list and settings below are hidden meanwhile (`bottom_part`; the
   controls need the panel's height). `FieldEditor.follow_phantom` (slow path) follows a script's change. Preset, the
   phantom's values, the emitter's

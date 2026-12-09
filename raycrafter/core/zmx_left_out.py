@@ -62,7 +62,11 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
     if state.scan_mirror.enabled:
         left_out.append("the scan mirror")
     if state.light_guide is not None:
-        left_out.append("the light guide (its points are written as object fields)")
+        left_out.append(
+            "the light guide (its points are written as object fields, but RayCrafter launches "
+            "each point's cone about the axis, object-space telecentric, which Zemax's object "
+            "fields, aimed at the stop, do not reproduce)"
+        )
     if uses_named_medium(state):
         left_out.append(
             "the exact dispersion of a medium or window material that Zemax does not hold under "

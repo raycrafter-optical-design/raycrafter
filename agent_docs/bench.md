@@ -57,7 +57,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (0 or None removes it), `inside_image_aperture` (what the share of light uses; the trace does not),
   `image_aperture_marks` (the bars the side view and report draw). It moves with the image.
 - `c.stop`: which element is the aperture stop (`is_stop`, one at most) and whether the flds
-  fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`; where in
+  fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`; never while the scan mirror
+  or a light guide sets the light (`fill_refusal`, `light_set_elsewhere`: the setter raises, automatic triggers skip,
+  `filled_stop` is None under a guide; `with_stop_filled` drops the guide from its copy); where in
   the element it is (`stop_surface_number`, `stop_z_mm`, `stop_radius_mm`: a design's own
   stop, else the front). A design brings its stop (`take_up_own_stop`, called by
   `c.placement` and `c.replacement` as lenses go on the bench). A user part's saved marks (#308):
@@ -107,7 +109,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `scattered_collection.has_coverslip`, fills the SP gap with `phantom_medium` (in `c.scattered_collection`), a model glass at the phantom's n and
   wavelength, the medium before kept in `OS.source_medium_before_phantom`, the medium put there in `OS.source_gap_tissue`
   (cleared by `clear_tissue_phantom` and by `media.set_gap_medium` changing the medium at the SP; file key added within
-  format 31, `LATE_DESIGN_KEYS`: missing reads as null); without one the SP gap is what is above the
+  format 32, `LATE_DESIGN_KEYS`: missing reads as null); without one the SP gap is what is above the
   tissue and is kept, but `_restore_source_gap` puts back the medium before if the tissue's is still there from a
   coverslip since removed), `phantom_warnings` (no warning for no coverslip or air above; none for the wavelength: `set_tissue_phantom` gives every fld the phantom's, `fields.set_wavelengths`), `tissue_top_properties`
   (`get_design`'s `tissue_top`: z_mm, coverslip, medium) and `tissue_top_summary` (its line in `phantom_details`), `clear_tissue_phantom` (`_restore_source_gap`),
@@ -589,7 +591,7 @@ that kind and everything else is placed by default. X: the exceptions in "261205
 lens it never had a gap to" and "261206 Beams at several angles" (their targets and warnings stand).
 
 ### 261208 The tissue phantom and its emitter are two design settings (2p_tissue_phantom #13 #14)
-D: `OS.tissue_phantom` and `OS.emitter` (`c.tissue_scattering` dataclasses; format 31); None emitter = a disc of the
+D: `OS.tissue_phantom` and `OS.emitter` (`c.tissue_scattering` dataclasses; format 32); None emitter = a disc of the
 object-field radius. `set_tissue_phantom` fills the SP gap with the tissue only under a coverslip on the SP; without one
 the SP gap is what is above the tissue (the WP3 core refuses tissue there). No detector acceptance-angle field (H7422 is
 bore geometry). WP2 worker, under Rob's standing instruction for routine choices; #41 (one "sample" object) still open.

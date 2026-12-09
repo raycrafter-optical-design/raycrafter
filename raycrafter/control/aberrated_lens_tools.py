@@ -92,8 +92,8 @@ class AberratedLensTools:
         stop is replaced), and ``full_field_deg``, if not given, is the largest field's angle at
         the lens (10 degrees when every field is on the axis, as the Seidel analysis takes it).
         Nothing is locked: the beams can be changed afterwards. ``fill`` is skipped while the
-        scan mirror is on (``filled`` is false). Without it ``full_field_deg`` is 5 degrees if not
-        given. Clear diameter 2 inches unless ``diameter_mm`` is given; placed as
+        scan mirror or a light guide is on (``filled`` is false). Without it ``full_field_deg``
+        is 5 degrees if not given. Clear diameter 2 inches unless ``diameter_mm`` is given; placed as
         ``add_paraxial_lens``. The result includes ``new_element_index`` and ``filled``.
         """
         aberrations = self._aberrations(
@@ -169,7 +169,8 @@ class AberratedLensTools:
 
     def _fit_beams(self, element_index: int, set_full_field: bool) -> bool:
         """Make the lens the stop the fields fill (``aberrated_lens_fit.fit_beams_to_lens``),
-        keeping its full field unless ``set_full_field``; False while the scan mirror is on."""
+        keeping its full field unless ``set_full_field``; False while the scan mirror or a light
+        guide is on."""
         lens = self.model.state.elements[element_index]
         assert isinstance(lens, PlacedLens) and lens.aberrations is not None
         full_field_deg = lens.aberrations.full_field_deg

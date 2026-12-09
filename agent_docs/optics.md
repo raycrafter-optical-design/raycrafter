@@ -33,7 +33,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `stop_fill_fraction` 1 + full field := `seidel.field_angle_at_element_deg` (the largest field's
   angle at the lens, `aberrated_lens.paraxial_field_slope` = ubar - (u/h) hbar, the H of the trace and
   of `seidel_terms_mm`; so after any optics in front; 10 deg if every field is on the axis, as Seidel
-  takes it; kept if 0); False with the scan mirror on. Not locked.
+  takes it; kept if 0); False with the scan mirror or a light guide on (`stop.light_set_elsewhere`). Not locked.
   `OM.fit_beams_to_lens`. Used only by "Fill this lens" and `fill=True` of `Bench` and the agent tools
   (ticking, placing and editing never fit, gui.md 261208).
 - `c.prescription`: `LensSurface` (sphere, conic or even asphere; sag formula in the module
@@ -145,7 +145,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   at its centre and rim, `POINT_HEIGHTS`, x every wavelength; guards `check_may_set`,
   `check_may_add_or_remove`, `fields_sharing`; file check `fields_match_guide`; list names
   `point_place` names them in legends; the user's light is kept aside, `LightGuide.light_before`
-  (`LightBeforeGuide`), and `clear_light_guide` puts it back). Its points are
+  (`LightBeforeGuide`, with its `fields_fill_stop`), and `clear_light_guide` puts it back, fitted to the design
+  now: a scan mirror's beams made afresh, fill-the-stop only with a stop and no mirror, object points whose NA the
+  SP medium no longer allows replaced by the guide's centre points). Its points are
   Gaussian under `OS.beam_profile` (`beam_profile.is_gaussian`); `emission_weights` for the light
   delivered (`c.collection`). Simplifications in its docstring.
 - `c.beam_profile`: uniform or Gaussian beams (#133; `OS.beam_profile`): `ray_weights` (the
@@ -684,3 +686,7 @@ X: 261209 "Leaving the light guide keeps only its centre points (Rob)".
 ### 261209 A light guide's cones run along the axis, not towards the first lens (Rob)
 D: `ray_launch.launch_from_point` centres a guide point's pupil disc straight in front of the point, so its chief ray is parallel to the axis (object-space telecentric); other object points are still aimed at the first lens's centre, as Zemax aims them.
 W: Rob asked why the rim beams pivot towards the lens centre: a fibre's face sends each point's light about its normal. Drops the first simplification of "A light guide is a disc of object points ..." (261209); the light delivered already took the cones about the axis.
+
+### 261209 Switching a guide off fits the light put back to the design now; the guide's NA stands (review)
+D: `clear_light_guide` regenerates a returning scan mirror's beams from its current settings (fill off), restores the user's `fields_fill_stop` only with a stop, and if the kept object points' NA is not below the SP medium's index now, leaves the guide's centre points (picked over clamping the NA: the same fallback as a guide with nothing kept). Fill-the-stop is treated as for the scan mirror: refused, never switched on automatically, `filled_stop` None under a guide.
+W: pre-release review: each case saved a design that would not reopen, or filling the stop overrode the guide's NA. Logged, not asked (routine choice).

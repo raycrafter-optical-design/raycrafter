@@ -5,12 +5,17 @@ sending out a cone of its NA. Its spot diagram is therefore the image of the who
 rays of points spread evenly over the core, at every wavelength, in their places on the image
 plane rather than each about its own centroid (Rob, 261209).
 
-``compute_core_image`` samples the core on a hexagonal grid (``core_sample_points``: 19 points,
-equal areas, so equal weights), every point with its cone weighted by the beam profile as any
-of the guide's points is (``beam_profile.ray_weights``). It traces 19 spots per wavelength:
-for the slow path. ``core_image_from_spots`` makes the same picture from spots already traced,
-such as those of the guide's own points (the centre and the rim above and below) on the fast
-path, which is what the spot diagram shows while something is dragged.
+``compute_core_image`` samples the core evenly by area (``core_sample_points``: 19 points of
+a sunflower, as ``collection`` samples a disc, each holding the same area, so equal weights),
+every point with its cone weighted by the beam profile as any of the guide's points is
+(``beam_profile.ray_weights``). (A hexagonal grid with equal weights, used first, gave its rim
+points too much: their share of the core is about a third of the centre's, and a uniform
+0.2 mm core imaged 1:1 had an RMS radius 12% too large; log 261209.) It traces 19 spots per
+wavelength: for the slow path. ``core_image_from_spots`` makes the same picture from spots
+already traced, such as those of the guide's own points (the centre and the rim above and
+below) on the fast path, which is what the spot diagram shows while something is dragged;
+there each point weighs by the share of the core it stands for (``guide_point_shares``: the
+centre the inner half of its area, each rim point half of the rest).
 
 ``compute_core_on_detector`` is the detector's view of the same points: where their light
 lands and how much of it the detector takes, at each wavelength (``core_light_by_wavelength``
@@ -27,11 +32,15 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.analysis import DetectorLight, SpotResult, compute_detector, trace_spot
+from raycrafter.core.collection import disc_points
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.state import ObjectPoint, OpticalState
+from raycrafter.core.state import AnyField, ObjectPoint, OpticalState
 
-# The hexagonal grid's spacing, in core radii: 1, 6, 6 and 6 points at 0, 0.5, 0.87 and 1 radius.
-GRID_SPACING = 0.5
+# How many points of the core ``compute_core_image`` traces, at each wavelength
+CORE_POINT_COUNT = 19
+# The share of the core a guide's own point stands for: its centre the inner half of the area
+# (out to 1/sqrt(2) of the radius), each rim point (above, below) half of the outer half.
+CENTRE_SHARE, RIM_SHARE = 0.5, 0.25
 
 
 @dataclass
@@ -67,19 +76,18 @@ class CoreImage:
 
 
 def core_sample_points(radius_mm: float) -> list[tuple[float, float]]:
-    """Points (x, y in mm) spread evenly over a core of this radius: those of a hexagonal grid
-    ``GRID_SPACING`` radii apart that lie in the core, the centre first."""
-    spacing = GRID_SPACING
-    steps = math.ceil(1.0 / spacing) + 1
-    points = []
-    for row in range(-steps, steps + 1):
-        for column in range(-steps, steps + 1):
-            x = (column + 0.5 * row) * spacing
-            y = row * spacing * math.sqrt(3.0) / 2.0
-            if math.hypot(x, y) <= 1.0 + 1e-9:
-                points.append((x * radius_mm + 0.0, y * radius_mm + 0.0))
-    points.sort(key=lambda point: math.hypot(*point))
-    return points
+    """``CORE_POINT_COUNT`` points (x, y in mm) spread evenly by area over a core of this
+    radius (``collection.disc_points``), each standing for the same share of it."""
+    x_mm, y_mm = disc_points(radius_mm, CORE_POINT_COUNT, 0.0)
+    return [(float(x) + 0.0, float(y) + 0.0) for x, y in zip(x_mm, y_mm, strict=True)]
+
+
+def guide_point_shares(fields: list[AnyField]) -> list[float]:
+    """The share of the core each of a guide's own points stands for (``CENTRE_SHARE``,
+    ``RIM_SHARE``), for its fields; they add up to 1 at each wavelength."""
+    return [
+        CENTRE_SHARE if getattr(light, "height_y_mm", 0.0) == 0.0 else RIM_SHARE for light in fields
+    ]
 
 
 def core_points(state: OpticalState) -> list[ObjectPoint]:
@@ -118,19 +126,28 @@ def compute_core_on_detector(state: OpticalState) -> list[DetectorLight]:
 
 
 def core_light_by_wavelength(
-    light: list[DetectorLight], wavelengths_nm: list[float]
+    light: list[DetectorLight], wavelengths_nm: list[float], shares: list[float] | None = None
 ) -> list[DetectorLight]:
     """The light of points of a guide (each at the wavelength given), one ``DetectorLight`` per
-    wavelength: their rays together, and the mean of their shares (each point sends out as
-    much light: the core is sampled by equal areas)."""
+    wavelength: their rays together, and the mean of their fractions, each weighed by the share
+    of the core its point stands for (``shares``; equal if left out, as for points sampled by
+    equal areas; ``guide_point_shares`` for the guide's own points)."""
+    if shares is None:
+        shares = [1.0] * len(light)
     grouped = []
     for wavelength in dict.fromkeys(wavelengths_nm):
-        mine = [each for each, nm in zip(light, wavelengths_nm, strict=True) if nm == wavelength]
+        mine = [
+            (each, share)
+            for each, nm, share in zip(light, wavelengths_nm, shares, strict=True)
+            if nm == wavelength
+        ]
         grouped.append(
             DetectorLight(
-                x=np.concatenate([each.x for each in mine]),
-                y=np.concatenate([each.y for each in mine]),
-                fraction=float(np.mean([each.fraction for each in mine])),
+                x=np.concatenate([each.x for each, _ in mine]),
+                y=np.concatenate([each.y for each, _ in mine]),
+                fraction=float(
+                    np.average([each.fraction for each, _ in mine], weights=[s for _, s in mine])
+                ),
             )
         )
     return grouped
@@ -138,7 +155,8 @@ def core_light_by_wavelength(
 
 def compute_core_image(state: OpticalState) -> CoreImage:
     """The image of the design's light guide's core (``core_sample_points``, at every
-    wavelength of its points). Traces 19 spots per wavelength: not for the fast path."""
+    wavelength of its points). Traces ``CORE_POINT_COUNT`` spots per wavelength: not for the
+    fast path."""
     optic = build_optic(state)
     points = core_points(state)
     spots = [trace_spot(state, point, optic) for point in points]
@@ -146,12 +164,20 @@ def compute_core_image(state: OpticalState) -> CoreImage:
     return core_image_from_spots(spots, per_wavelength)
 
 
-def core_image_from_spots(spots: list[SpotResult], point_count: int) -> CoreImage:
+def core_image_from_spots(
+    spots: list[SpotResult], point_count: int, shares: list[float] | None = None
+) -> CoreImage:
     """The image the rays of these spots make together, each ray in its place; the spots are
-    of ``point_count`` points of the core (at each wavelength)."""
+    of ``point_count`` points of the core (at each wavelength), each weighed by the share of
+    the core it stands for (``shares``; equal if left out, as for ``core_sample_points``;
+    ``guide_point_shares`` for the guide's own points)."""
+    if shares is None:
+        shares = [1.0] * len(spots)
     position_x = np.concatenate([spot.position_x for spot in spots])
     position_y = np.concatenate([spot.position_y for spot in spots])
-    weight = np.concatenate([spot.weight for spot in spots])
+    weight = np.concatenate(
+        [spot.weight * share for spot, share in zip(spots, shares, strict=True)]
+    )
     drawn = np.concatenate([spot.drawn for spot in spots])
     wavelength_nm = np.concatenate(
         [np.full(spot.position_x.size, spot.wavelength_um * 1000.0) for spot in spots]

@@ -58,7 +58,7 @@ from raycrafter.core.state import (
     is_thin_insert,
     new_element_id,
 )
-from raycrafter.core.stop import has_own_stop, stop_index, take_up_own_stop
+from raycrafter.core.stop import has_own_stop, light_set_elsewhere, stop_index, take_up_own_stop
 from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.catalog import CatalogEntry
 
@@ -428,7 +428,7 @@ def _hand_on_roles(state: OpticalState, new_elements: list[AnyElement]) -> None:
                 setattr(element, role, not taken)
                 taken = True
     if any(element.is_stop and has_own_stop(element) for element in new_elements):
-        state.fields_fill_stop = not state.scan_mirror.enabled
+        state.fields_fill_stop = not light_set_elsewhere(state)
 
 
 def append_element(state: OpticalState, new_element: AnyElement) -> None:

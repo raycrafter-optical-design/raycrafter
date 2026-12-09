@@ -143,3 +143,23 @@ def test_switching_away_and_back_keeps_the_guides_settings(application):
     assert (guide.diameter_mm, guide.numerical_aperture) == (2.0, 0.3)
     assert window.model.state.beam_profile == BeamProfile.UNIFORM
     window.close()
+
+
+def test_a_refused_light_still_tells_the_window_the_guide_has_gone(application, monkeypatch):
+    """Review of #330: the guide was switched off before a phantom was refused, and the window
+    was not told, so it went on showing the guide."""
+    window, editor = editor_of_a_new_window(application)
+    choose_light(window, GUIDE_LIGHT)
+    settle(window, application)
+    told = []
+    editor.fields_changed.connect(told.append)
+
+    def refuse(*_arguments, **_keywords):
+        raise ValueError("refused for the test")
+
+    monkeypatch.setattr(window.model, "set_tissue_phantom", refuse)
+    choose_light(window, PHANTOM_LIGHT)
+    settle(window, application)
+    assert window.model.state.light_guide is None and window.model.state.tissue_phantom is None
+    assert told and editor.light_kind_box.currentData() != GUIDE_LIGHT
+    window.close()

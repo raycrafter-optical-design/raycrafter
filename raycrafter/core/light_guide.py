@@ -51,6 +51,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from raycrafter.core import scan_mirror
 from raycrafter.core.beam_profile import gaussian_intensity, is_gaussian
 from raycrafter.core.media import check_numerical_apertures, medium_index
 from raycrafter.core.state import (
@@ -61,6 +62,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
 )
+from raycrafter.core.stop import stop_index
 
 # The guide's points, in core radii above the axis: its centre, then its rim above and below.
 POINT_HEIGHTS = (0.0, 1.0, -1.0)
@@ -108,7 +110,8 @@ def set_light_guide(
     Values left out are the guide's own (a new guide's are ``LightGuide``'s defaults). Switching
     one on keeps the user's light aside (``LightBeforeGuide``), makes the fields object points
     (``fields.set_finite_object``: the scan mirror goes off and the source plane moves in front
-    of the first lens) and the profile Gaussian. The guide takes the fields' wavelengths.
+    of the first lens), the profile Gaussian and "Fields fill the stop" off (the guide's NA
+    stands). The guide takes the fields' wavelengths.
 
     Raises
     ------
@@ -139,6 +142,7 @@ def set_light_guide(
         state.light_guide = guide
         if switching_on:
             state.beam_profile = BeamProfile.GAUSSIAN
+            state.fields_fill_stop = False  # the guide's NA stands (``stop.fill_refusal``)
         check_numerical_apertures(state)
     except ValueError:
         state.__dict__.update(before.__dict__)
@@ -154,12 +158,24 @@ def _light_before(state: OpticalState) -> LightBeforeGuide:
         scan_mirror_enabled=state.scan_mirror.enabled,
         source_z=state.source_z,
         source_gap_locked=state.source_gap_locked,
+        fields_fill_stop=state.fields_fill_stop,
     )
 
 
 def clear_light_guide(state: OpticalState) -> None:
     """Switch the light guide off and put back the user's light as it was before it
     (``LightGuide.light_before``). Nothing changes without a guide.
+
+    What comes back is made to fit the design as it is now, so that it can be saved and opened
+    again (log 261209):
+
+    - A scan mirror that comes back makes its beams afresh from its settings now (they may have
+      been changed meanwhile), at the kept fields' wavelengths, and the fields do not fill the
+      stop.
+    - "Fields fill the stop" comes back only if there is still a stop.
+    - Object points whose NA is no longer below the index of the medium they are in (the
+      source gap's medium changed meanwhile) are not put back: the guide's centre points stay
+      instead, as for a guide with no light kept aside.
 
     The source plane goes back too, unless an element now stands in front of where it was.
     A guide with no light kept aside (one from a version 33 or 34 file) leaves its centre
@@ -170,18 +186,29 @@ def clear_light_guide(state: OpticalState) -> None:
         return
     state.light_guide = None
     before = guide.light_before
+    if before is not None:
+        guide_fields, guide_selected = state.fields, state.selected_field_index
+        state.fields = list(copy.deepcopy(before.fields))
+        state.selected_field_index = before.selected_field_index
+        try:
+            check_numerical_apertures(state)
+        except ValueError:
+            state.fields, state.selected_field_index = guide_fields, guide_selected
+            before = None
     if before is None:
         count = len(state.fields) // len(POINT_HEIGHTS)  # wavelengths
         state.selected_field_index %= count
         state.fields = state.fields[:count]
         return
-    state.fields = list(copy.deepcopy(before.fields))
-    state.selected_field_index = before.selected_field_index
     state.beam_profile = before.beam_profile
     state.scan_mirror.enabled = before.scan_mirror_enabled
     if not state.elements or before.source_z <= state.elements[0].z:
         state.source_z = before.source_z
         state.source_gap_locked = before.source_gap_locked
+    state.fields_fill_stop = before.fields_fill_stop and stop_index(state) is not None
+    if state.scan_mirror.enabled:
+        state.fields_fill_stop = False
+        scan_mirror.set_wavelengths(state, _wavelengths(state))
 
 
 def point_place(light: AnyField) -> str:

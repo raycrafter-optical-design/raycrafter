@@ -12,7 +12,7 @@ from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.light_guide import POINT_HEIGHTS
-from raycrafter.core.light_guide_image import core_image_from_spots
+from raycrafter.core.light_guide_image import core_image_from_spots, guide_point_shares
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     F_NUMBER_HELP,
@@ -24,6 +24,7 @@ from raycrafter.core.plot_geometry import (
     rms_radius_text,
     stop_warnings,
 )
+from raycrafter.core.state import AnyField
 
 EP_MARK = " at EP"  # after the readouts worked out at a separate evaluation plane
 
@@ -150,7 +151,7 @@ class StatusReadouts(QLabel):
         at_ep = "" if evaluated is None else EP_MARK
         guide = state.light_guide is not None
         if guide:
-            readouts = [f"core image RMS={self._core_rms_text(spot_trace)}{at_ep}"]
+            readouts = [f"core image RMS={self._core_rms_text(spot_trace, state.fields)}{at_ep}"]
         else:
             readouts = [f"RMS={rms_radius_text(spot_trace.spot)}{at_ep}"]
 
@@ -173,10 +174,12 @@ class StatusReadouts(QLabel):
             readouts.append(f"{airy_name(airy_note(state))}={airy * 1000:.1f} um{at_ep}")
         return readouts
 
-    def _core_rms_text(self, spot_trace: FastTrace) -> str:
+    def _core_rms_text(self, spot_trace: FastTrace, fields: list[AnyField]) -> str:
         """A light guide's core image's RMS radius: of the whole core once settled, else of its
         own points in ``spot_trace`` (as the spot diagram shows meanwhile)."""
         rms_um = self._core_rms_um
         if rms_um is None:
-            rms_um = core_image_from_spots(spot_trace.spots, len(POINT_HEIGHTS)).rms_radius_um
+            rms_um = core_image_from_spots(
+                spot_trace.spots, len(POINT_HEIGHTS), guide_point_shares(fields)
+            ).rms_radius_um
         return "no light" if math.isnan(rms_um) else f"{rms_um:.2f} um"

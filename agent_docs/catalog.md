@@ -45,7 +45,7 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   `part_from_bench` (a lens alone may record vendor and part number, never a catalogue lens's:
   lookups by them would give it that lens's coating and f); save/load, `rename_part`,
   `delete_part`; inserted like a catalogue lens, two or more elements as an asm. A part keeps
-  each element's stop and back-aperture marks (part format 12, #308); insertion hands them on
+  each element's stop and back-aperture marks (part format 13, #308); insertion hands them on
   only to a bench without one (`c.placement.insert_elements`). GUI: `g.user_part_dialog`.
 - `scripts/make_catalogs.py`: builds each vendor's packaged file from its full catalogue (JSON),
   keeping what `unsupported_reason` accepts. `--vendor` remakes only the named ones. A tuple

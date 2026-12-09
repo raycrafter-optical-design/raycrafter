@@ -55,9 +55,10 @@ choose, as Zemax's plot, else -1 to 1) and
   focus of four rays 0.001 of the beam radius beside each swung chief ray, Coddington, not a
   fan's best focus; see the log). Empty, with `unavailable_reason`, where there is no focus.
 - `c.light_guide_image` (#330): the spot diagram of a light guide, the image of its whole core:
-  `compute_core_image` (`OM.compute_core_image`, at the EP; 19 points on a hexagonal grid,
-  `core_sample_points`, x every wavelength; slow path, ~0.15 s) and `core_image_from_spots` (the
-  fast path's, from the guide's own 3 points). `CoreImage`: drawn rays about the centroid, RMS
+  `compute_core_image` (`OM.compute_core_image`, at the EP; 19 points evenly by area, a
+  sunflower, `core_sample_points` via `collection.disc_points`, x every wavelength; slow path,
+  ~0.15 s) and `core_image_from_spots` (the fast path's, from the guide's own 3 points, weighed by
+  `guide_point_shares`: centre 1/2, each rim 1/4; also `core_light_by_wavelength`). `CoreImage`: drawn rays about the centroid, RMS
   radius. `g.analysis_panels.SpotPanel.show_core_image` draws it (no Airy disk).
   `compute_core_on_detector` (`OM.compute_core_on_detector`): the same points' light at the
   detector, per wavelength (`core_light_by_wavelength`, also the fast path's of the guide's own
@@ -1342,3 +1343,7 @@ W: Rob: the side view showed only the ballistic light. All escaped photons in fr
 ### 261209 The report, agent tools and status bar follow the light-guide rule (#331)
 D: every front end applies `NOT_FOR_LIGHT_GUIDE` as the window does: the report leaves those cards out (one note says why; header indicators of one fld grey), the `get_*` tools answer `{"note": LIGHT_GUIDE_REASON}` (`ct.analysis_tools.not_for_light_guide`), `draw_named_plot` draws only the reason; the spot card, RMS chip and tile, `get_summary["core_image"]` and the status bar give the core image's RMS (no Airy radius or image height).
 W: the issue suggested the rule in every `compute_` function; done at the front ends instead (one decorator, one card filter), the night before Rob's demo, with less to break. `Bench`'s analysis methods still return numbers (they call `c` directly). Agent's choice, not yet put to Rob.
+
+### 261209 A light guide's core is sampled evenly by area (review)
+D: `core_sample_points` is a 19-point sunflower (equal areas, equal weights) in place of a hexagonal grid; the fast path's 3 points weigh centre 1/2, rims 1/4 each.
+W: the hex grid's rim points hold ~0.61/19 of the area, the centre and inner ring ~1.31/19: equal weights made a uniform 0.2 mm core image 79.5 um RMS, not 70.7 (r/sqrt 2). The sunflower gives the disc's mean r^2 exactly; area weights on the hex grid were rejected as needing a numerical clipped-Voronoi area.

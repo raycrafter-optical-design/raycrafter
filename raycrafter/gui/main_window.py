@@ -113,7 +113,11 @@ from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
 from raycrafter.core.image_surface import image_shape
 from raycrafter.core.light_guide import POINT_HEIGHTS
-from raycrafter.core.light_guide_image import core_image_from_spots, core_light_by_wavelength
+from raycrafter.core.light_guide_image import (
+    core_image_from_spots,
+    core_light_by_wavelength,
+    guide_point_shares,
+)
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     black_box_side_text,
@@ -1229,7 +1233,9 @@ class MainWindow(QMainWindow):
             self.spot_panel.show_result(evaluated_trace, field_colours(state), airy_note(state))
         else:  # the image of its core: of its centre and rim now, of all of it once settled
             self.spot_panel.show_core_image(
-                core_image_from_spots(evaluated_trace.spots, len(POINT_HEIGHTS)),
+                core_image_from_spots(
+                    evaluated_trace.spots, len(POINT_HEIGHTS), guide_point_shares(state.fields)
+                ),
                 wavelength_colours(state),
                 QUICK_CORE_IMAGE_NOTE,
             )
@@ -1289,7 +1295,11 @@ class MainWindow(QMainWindow):
             )
             return
         if not whole_core:
-            light = core_light_by_wavelength(light, [each.wavelength_nm for each in state.fields])
+            light = core_light_by_wavelength(
+                light,
+                [each.wavelength_nm for each in state.fields],
+                guide_point_shares(state.fields),
+            )
         colour_of = wavelength_colours(state)
         self.detector_panel.show_result(
             state.detector,
