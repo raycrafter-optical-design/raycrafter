@@ -57,6 +57,7 @@ class PhantomJob(QObject):
         self.running_key: str | None = None
         self.latest_key: str | None = None  # of the last request
         self.shown_key: str | None = None  # of the result last handed back
+        self.shown_result: object = None  # the result last handed back
         self._waiting: tuple[str, Callable[[], Any]] | None = None
 
     @property
@@ -69,7 +70,13 @@ class PhantomJob(QObject):
         (the caller then says it is computing). ``work`` must not touch the window's state:
         give it a copy (``copy.deepcopy``)."""
         self.latest_key = key
-        if key in (self.shown_key, self.running_key):
+        if key == self.shown_key:
+            if self.running_key is not None:  # back to what is shown while another runs:
+                self._waiting = None  # its result will be dropped, so hand back the shown
+                self.finished.emit(self.shown_result)  # one again (the caption is restored)
+            return False
+        if key == self.running_key:
+            self._waiting = None
             return False
         if self.running_key is not None:
             self._waiting = (key, work)
@@ -80,6 +87,7 @@ class PhantomJob(QObject):
     def forget(self) -> None:
         """Drop what is shown and any result still to come (the panel shows something else)."""
         self.latest_key = self.shown_key = None
+        self.shown_result = None
         self._waiting = None
 
     def _start(self, key: str, work: Callable[[], Any]) -> None:
@@ -105,7 +113,7 @@ class PhantomJob(QObject):
                 self._start(*waiting)
                 return
         if key == self.latest_key:
-            self.shown_key = key
+            self.shown_key, self.shown_result = key, result
             self.finished.emit(result)
 
 

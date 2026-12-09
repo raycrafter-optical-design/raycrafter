@@ -76,9 +76,9 @@ class PhantomMethods:
         given replaces the preset's or the phantom's. With a coverslip window on the source
         plane the source gap (the tissue) is filled with the phantom's medium; without one the
         source gap (immersion, or air) is what the light leaves the tissue into. What the user
-        should know (a source gap's medium put back, other wavelengths in the fields, a
-        design the phantom's light cannot be followed through) is issued as a
-        ``UserWarning``.
+        should know (a source gap's medium put back, a design the phantom's light cannot be
+        followed through) is issued as a ``UserWarning``. Every field takes the phantom's
+        wavelength (one wavelength).
         """
         values = {
             "preset": preset,

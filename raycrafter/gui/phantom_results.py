@@ -47,7 +47,7 @@ COMPUTING = "computing…"
 UNAVAILABLE = "Phantom light -"  # the status bar's line when it cannot be followed
 # The rows of the phantom page's table: (label, tooltip)
 ROWS = [
-    ("Leave the tissue", "Escape through the tissue top"),
+    ("Leave the tissue", "Pass the tissue top and any layers above it"),
     ("Objective front", "Reach the objective front aperture (OFA)"),
     ("Objective back", "Reach the objective back aperture (OBA)"),
     ("Image plane", "Reach the image plane or detector"),
@@ -183,6 +183,8 @@ class PhantomResults(QObject):
                 self.generation += 1  # drop any result still on its way
                 self.requested = None
                 self.is_computing = False
+                with self._lock:
+                    self._wanted = None  # and any run not yet started
             return
         if self.requested is not None and state == self.requested:
             return

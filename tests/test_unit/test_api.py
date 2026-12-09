@@ -4,6 +4,7 @@ import doctest
 import importlib
 import json
 import math
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -378,15 +379,18 @@ def test_bench_sets_a_phantom_and_follows_its_light(tmp_path):
     assert path.exists()
 
 
-def test_bench_warns_of_what_the_phantom_cannot_use():
+def test_the_phantom_gives_the_fields_its_wavelength_without_warning():
     bench = Bench(empty=True)
     bench.add_paraxial_lens(20.0, front_z_mm=20.0)
     bench.set_finite_object()
-    with pytest.warns(UserWarning) as warned:
+    with warnings.catch_warnings(record=True) as warned:
+        warnings.simplefilter("always")
         bench.set_tissue_phantom("ZINTER_2011_LS50")
     messages = [str(each.message) for each in warned]
     assert not any("coverslip" in each for each in messages)  # none is needed: air above
-    assert any("555 nm" in each for each in messages)  # the fields' wavelength
+    assert not any("555 nm" in each for each in messages)  # the fields take its wavelength
+    phantom_nm = bench.tissue_phantom.wavelength_nm
+    assert all(field.wavelength_nm == pytest.approx(phantom_nm) for field in bench.fields)
 
 
 def test_a_connected_bench_sets_the_windows_phantom(window):

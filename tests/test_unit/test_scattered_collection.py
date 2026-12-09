@@ -2,6 +2,8 @@
 #17, #18), on the hand-worked 4f relays of ``test_collection``."""
 
 import math
+import threading
+import time
 from dataclasses import replace
 
 import numpy as np
@@ -179,6 +181,39 @@ def test_the_kept_results_drop_the_oldest_beyond_their_budget():
     assert len(kept) == 3 and kept.held_bytes == 2_400
     assert kept.get((0,), lambda: "made again") is not None  # (0,) was kept, (1,) was dropped
     assert kept.get((1,), lambda: "made again") == "made again"
+
+
+def test_threads_asking_for_the_same_key_together_work_it_out_once():
+    kept = scattered_collection._KeptByBytes(budget_bytes=10_000)
+    calls = []
+    started = threading.Event()
+
+    def slow_work():
+        calls.append(1)
+        started.set()
+        time.sleep(0.2)
+        return np.zeros(10)
+
+    first = threading.Thread(target=kept.get, args=(("key",), slow_work))
+    first.start()
+    started.wait(5)
+    others = [threading.Thread(target=kept.get, args=(("key",), slow_work)) for _ in range(2)]
+    for each in others:
+        each.start()
+    for each in [first, *others]:
+        each.join(5)
+    assert len(calls) == 1
+
+
+def test_a_failed_work_lets_the_next_caller_try_again():
+    kept = scattered_collection._KeptByBytes(budget_bytes=10_000)
+
+    def failing():
+        raise RuntimeError("no")
+
+    with pytest.raises(RuntimeError):
+        kept.get(("key",), failing)
+    assert kept.get(("key",), lambda: "made") == "made"
 
 
 def coverslip_relay(tissue_index: float, gap_mm: float = 0.001, diameter_mm: float = 25.0):

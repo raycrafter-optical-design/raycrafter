@@ -272,23 +272,36 @@ class _KeptByBytes:
         self.budget_bytes = budget_bytes
         self._entries: OrderedDict[tuple, tuple[Any, int]] = OrderedDict()
         self._lock = threading.Lock()  # an agent's tool may run beside the window
+        self._under_way: dict[tuple, threading.Event] = {}  # keys being worked out now
         self.held_bytes = 0
 
     def get(self, key: tuple, work: Callable[[], Any]) -> Any:
-        """``work()``, kept by ``key``."""
-        with self._lock:
-            if key in self._entries:
-                self._entries.move_to_end(key)
-                return self._entries[key][0]
-        value = work()
-        size = _size_bytes(value)
-        with self._lock:
-            if size <= self.budget_bytes and key not in self._entries:
-                self._entries[key] = (value, size)
-                self.held_bytes += size
-                while self.held_bytes > self.budget_bytes:
-                    _old_key, (_old, old_size) = self._entries.popitem(last=False)
-                    self.held_bytes -= old_size
+        """``work()``, kept by ``key``. A caller asking for a key another thread is working out
+        waits for that result rather than repeating the work (the window's phantom views ask
+        for the same runs together)."""
+        while True:
+            with self._lock:
+                if key in self._entries:
+                    self._entries.move_to_end(key)
+                    return self._entries[key][0]
+                under_way = self._under_way.get(key)
+                if under_way is None:
+                    self._under_way[key] = threading.Event()
+                    break
+            under_way.wait()  # then look again: kept, or (failed or too large) work it out
+        try:
+            value = work()
+            size = _size_bytes(value)
+            with self._lock:
+                if size <= self.budget_bytes and key not in self._entries:
+                    self._entries[key] = (value, size)
+                    self.held_bytes += size
+                    while self.held_bytes > self.budget_bytes:
+                        _old_key, (_old, old_size) = self._entries.popitem(last=False)
+                        self.held_bytes -= old_size
+        finally:
+            with self._lock:
+                self._under_way.pop(key).set()
         return value
 
     def clear(self) -> None:

@@ -1342,3 +1342,10 @@ W: Rob: the side view showed only the ballistic light. All escaped photons in fr
 ### 261209 The report, agent tools and status bar follow the light-guide rule (#331)
 D: every front end applies `NOT_FOR_LIGHT_GUIDE` as the window does: the report leaves those cards out (one note says why; header indicators of one fld grey), the `get_*` tools answer `{"note": LIGHT_GUIDE_REASON}` (`ct.analysis_tools.not_for_light_guide`), `draw_named_plot` draws only the reason; the spot card, RMS chip and tile, `get_summary["core_image"]` and the status bar give the core image's RMS (no Airy radius or image height).
 W: the issue suggested the rule in every `compute_` function; done at the front ends instead (one decorator, one card filter), the night before Rob's demo, with less to break. `Bench`'s analysis methods still return numbers (they call `c` directly). Agent's choice, not yet put to Rob.
+
+### 261209 Release review (0.0.12): one run per key across threads; phantom views
+D: `scattered_collection._KeptByBytes.get` keeps a per-key in-flight `threading.Event`: threads asking for a key being worked
+out wait for it (a failure lets the next caller try again). `g.phantom_density.PhantomJob` hands the shown result back again when
+asked for it while another run is under way (undo mid-run left "tracing…" up). `g.phantom_results` drops a queued run when
+the phantom is removed. Docstrings of `set_tissue_phantom` (tool, Bench) say the fields take its wavelength.
+W: review: the band, the table and the density views asked for the same Stage A together and ran it up to 3x.

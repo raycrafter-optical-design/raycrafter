@@ -499,3 +499,27 @@ def test_a_phantom_job_hands_back_only_the_latest_result(application):
     application.processEvents()
     assert shown == ["third"]
     assert not job.request("third", lambda: "again")  # already shown: nothing runs
+
+
+def test_going_back_to_the_shown_design_mid_run_hands_it_back_again(application):
+    """Undo to what is shown while another run is under way: that run's result is dropped, so
+    the shown one is handed back again and the panel's "computing" caption does not stick."""
+    job = PhantomJob()
+    shown = []
+    job.finished.connect(shown.append)
+    job.request("A", lambda: "A")
+    start = time.monotonic()
+    while job.busy and time.monotonic() - start < 10:
+        application.processEvents()
+        time.sleep(0.01)
+    application.processEvents()
+    release = threading.Event()
+    assert job.request("B", lambda: release.wait(10) and "B")
+    assert not job.request("A", lambda: "A again")  # shown already: nothing runs
+    release.set()
+    start = time.monotonic()
+    while job.busy and time.monotonic() - start < 10:
+        application.processEvents()
+        time.sleep(0.01)
+    application.processEvents()
+    assert shown == ["A", "A"]

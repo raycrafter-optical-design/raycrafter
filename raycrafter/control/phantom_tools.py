@@ -101,8 +101,9 @@ class PhantomTools:
         preset is renamed "Custom phantom" unless ``name`` is given.
 
         Returns the design (``tissue_phantom``, ``tissue_top`` and ``emitter``) and
-        ``warnings``: a source gap's medium put back, why the phantom's light cannot be
-        followed through the design yet, or wavelengths that differ from the fields'.
+        ``warnings``: a source gap's medium put back, or why the phantom's light cannot be
+        followed through the design yet. Every field takes the phantom's wavelength (one
+        wavelength).
         """
         warnings = self.model.set_tissue_phantom(
             preset,
