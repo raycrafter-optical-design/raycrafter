@@ -177,6 +177,7 @@ from raycrafter.gui.tool_actions import ToolActions
 from raycrafter.gui.tool_palette import Tool, ToolPalette
 from raycrafter.gui.user_part_dialog import UserPartDialog
 from raycrafter.gui.wavefront_panels import PsfPanel, WavefrontVsFieldPanel
+from raycrafter.gui.windows_shortcuts import create_shortcuts
 
 if TYPE_CHECKING:
     from raycrafter.gui.view_3d import View3DWindow
@@ -520,6 +521,10 @@ class MainWindow(QMainWindow):
         tutorials = add_action(help_menu, "Optics tutorials", self.lessons.open_lessons)
         tutorials.setToolTip("Lessons in your web browser that build designs step by step here")
         self.files.add_examples_menu(help_menu, "Examples")
+        if sys.platform == "win32":  # .lnk files: desktop icon and Start menu entry
+            help_menu.addAction(
+                "Create desktop and Start menu shortcuts", lambda: create_shortcuts(self)
+            )
 
     def _build_analyse_menu(self, menu: QMenu) -> None:
         """Analyse: the web report, the tolerance analysis and its saved reports (a submenu,

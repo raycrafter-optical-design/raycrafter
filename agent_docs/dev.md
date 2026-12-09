@@ -1,7 +1,7 @@
 # dev: tooling, tests, CI, branches, releases, OL upgrades, Zemax checks
 
 ## Scope
-`raycrafter._version` `raycrafter.updates` `pyproject.toml` `uv.lock` `.pre-commit-config.yaml` `.github/workflows/test_and_deploy.yml`
+`raycrafter._version` `raycrafter.updates` `raycrafter.shortcuts` `pyproject.toml` `uv.lock` `.pre-commit-config.yaml` `.github/workflows/test_and_deploy.yml`
 `tests/` layout and `tests/conftest.py`, `optiland_fix.md` `Changelog.md`. Workflow rules:
 CLAUDE.md (authoritative).
 
@@ -139,3 +139,10 @@ script is untested on Windows (POSIX one is run by `test_updates`).
 ### 261209 MCP is a default dependency (#329)
 D: `mcp` moved from the `mcp` extra into `dependencies` (~25 MB); `raycrafter[mcp]` stays as an empty alias.
 W: Rob: the agent link is a core feature and the cost is 2% of the install; old instructions keep working.
+
+### 261209 Windows shortcuts from Help (#329)
+D: Help > "Create desktop and Start menu shortcuts" (Windows only) makes two `.lnk` files via PowerShell's
+`WScript.Shell`, target `pythonw -m raycrafter` of the running environment, icon `~/.raycrafter/raycrafter.ico`
+(drawn from `make_app_icon` with Pillow). `app.log_without_console` sends output to `~/.raycrafter/raycrafter.log`.
+W: no console window for novices; no new dependency; works for uv tool and pip. Not run on Windows; the
+folders come from `GetFolderPath` because the desktop is often OneDrive-redirected. Rejected: a `gui-scripts` entry.

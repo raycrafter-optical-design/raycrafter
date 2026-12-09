@@ -56,7 +56,8 @@ uv tool install raycrafter
 raycrafter
 ```
 
-From then on, only `raycrafter` is needed. On macOS or Linux, install uv with
+From then on, only `raycrafter` is needed. On Windows, Help > "Create desktop and Start menu shortcuts"
+adds an icon to the desktop and the Start menu, which opens RayCrafter without a terminal window. On macOS or Linux, install uv with
 `curl -LsSf https://astral.sh/uv/install.sh | sh` and carry on as above.
 
 RayCrafter checks PyPI for a newer release at start-up (at most once a day), and says so in the
