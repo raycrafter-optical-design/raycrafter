@@ -705,3 +705,14 @@ while it is chosen. X: 261208 The tissue phantom is edited in a tab of the Field
 W: it is another kind of light. Open (Rob decides): the tool is still called "Fields"; object heights and NAs
 cannot be edited while the phantom is chosen (choosing object points clears it; undo brings it back); no
 memory of the last phantom's values.
+
+### 261209 Field editor: room kept for what comes and goes; taller drop-downs and boxes (Rob)
+D: the profile drop-down and the fill factor keep their room while hidden (`_keep_room`: `setRetainSizeWhenHidden`),
+so a Gaussian profile or object points move and resize nothing. "Fill N % of the stop" moved from the values to the
+settings, under "Fields fill the stop", in the row the scan mirror's first box has (the two are never both on).
+The "Light"/profile drop-downs are `COMBO_HEIGHT_PX` (32) high, every number box `SPIN_BOX_HEIGHT_PX` (26). The phantom
+page's vertical policy is Ignored, so its height is not in the stack's least. Least height of the editor 398 px
+(412 before). CLAUDE.md: "A control appearing or disappearing moves nothing else". Test: `test_fields`
+(`test_a_gaussian_profile_brings_its_fill_in_and_moves_nothing`).
+W: Rob (261209): text cut at the bottom of the drop-downs, boxes tight around their digits, and the panel
+reconfigured whenever "fill =" came or went (its width was only reserved while it showed).

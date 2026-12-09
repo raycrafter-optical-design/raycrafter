@@ -2,12 +2,13 @@
 
 import numpy as np
 import pytest
-from PyQt6.QtCore import QPointF, Qt
+from PyQt6.QtCore import QPoint, QPointF, Qt
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QInputDialog
 
 from raycrafter.core.field_colours import AUTOMATIC, field_colours
 from raycrafter.core.state import BeamField, BeamProfile, ColourRule, VignettingFactors
+from raycrafter.gui.field_editor import COMBO_HEIGHT_PX, SPIN_BOX_HEIGHT_PX
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.report import build_report_html
@@ -379,12 +380,90 @@ def shows_a_line_of_text(widget) -> bool:
 
 
 def test_the_light_drop_downs_fit_their_text_in_a_wider_font(application):
-    _window, editor = editor_of_a_new_window(application)
+    window, editor = editor_of_a_new_window(application)
+    window.resize(1920, 1000)  # the fill factor keeps its room, so a wider font needs the width
     for box in (editor.light_kind_box, editor.profile_box):
         box.setStyleSheet("font-size: 15px")  # wider than Linux's, with room to spare
     application.processEvents()
     for box in (editor.light_kind_box, editor.profile_box):  # #133: they grow with the font
         assert box.width() >= box.sizeHint().width()
+
+
+def geometries(editor) -> dict[str, tuple]:
+    """Where each control of the editor is, and how big: (x, y, width, height) in the editor."""
+    controls = {
+        "light": editor.light_kind_box,
+        "profile": editor.profile_box,
+        "fill group": editor.fill_group,
+        "list": editor.field_list,
+        "colour": editor.colour_rule_box,
+        "rays": editor.rays_box,
+        "fill stop": editor.fill_stop_box,
+        "mirror": editor.mirror_box,
+        **{name: slider for name, slider in editor.value_sliders.items()},
+    }
+    found = {}
+    for name, widget in controls.items():
+        corner = widget.mapTo(editor, widget.rect().topLeft())
+        found[name] = (corner.x(), corner.y(), widget.width(), widget.height())
+    found["editor"] = (0, 0, editor.width(), editor.height())
+    return found
+
+
+def test_a_gaussian_profile_brings_its_fill_in_and_moves_nothing(application):
+    """The fill factor has its room from the start: it pops in and out, and no control of the
+    panel moves or changes size (CLAUDE.md, "GUI conventions")."""
+    window, editor = editor_of_a_new_window(application)
+    window.resize(1280, 800)
+    application.processEvents()
+    editor.profile_box.setCurrentIndex(editor.profile_box.findData(BeamProfile.UNIFORM))
+    application.processEvents()
+    assert not editor.fill_group.isVisibleTo(editor)
+    before = geometries(editor)
+
+    editor.profile_box.setCurrentIndex(editor.profile_box.findData(BeamProfile.GAUSSIAN))
+    application.processEvents()
+    assert editor.fill_group.isVisibleTo(editor)
+    assert geometries(editor) == before
+
+    # Object points have no profile at all: that does not move anything either.
+    editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(True))
+    application.processEvents()
+    assert not editor.profile_box.isVisibleTo(editor)
+    after = geometries(editor)
+    for name in ("light", "profile", "fill group", "list", "colour", "rays", "fill stop"):
+        assert after[name] == before[name], name
+    window.close()
+
+
+def test_the_light_drop_downs_and_the_number_boxes_have_room_for_their_text(application):
+    window, editor = editor_of_a_new_window(application)
+    for box in (editor.light_kind_box, editor.profile_box):
+        assert box.height() >= COMBO_HEIGHT_PX
+    boxes = [slider.box for slider in editor.value_sliders.values()]
+    boxes += [editor.rays_box, editor.fill_box, editor.fill_fraction_box]
+    for box in boxes:
+        assert box.height() >= SPIN_BOX_HEIGHT_PX
+        assert box.height() >= box.fontMetrics().height() + 8  # not tight around the text
+    window.close()
+
+
+def test_the_fill_fraction_is_under_the_fields_fill_the_stop_box_and_moves_nothing(application):
+    window, editor = editor_of_a_new_window(application)
+    window.resize(1280, 800)
+    application.processEvents()
+    before = geometries(editor)
+    row, checkbox = editor.fill_fraction_row, editor.fill_stop_box
+    below = row.mapTo(editor, row.rect().topLeft()).y()
+    assert below >= checkbox.mapTo(editor, checkbox.rect().bottomLeft()).y()
+    assert row.mapTo(editor, row.rect().topLeft()).x() == checkbox.mapTo(editor, QPoint(0, 0)).x()
+
+    window.model.set_stop(0)
+    editor.fill_stop_box.setChecked(True)
+    application.processEvents()
+    assert editor.fill_fraction_row.isVisibleTo(editor)
+    assert geometries(editor) == before
+    window.close()
 
 
 # ------------------------------------------------------------------ the scan mirror (#79)

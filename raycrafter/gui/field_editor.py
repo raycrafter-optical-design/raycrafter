@@ -102,6 +102,8 @@ SWATCH_SIZE_PX = 12  # the colour square beside each field in the list
 LIST_WIDTH_PX = 143
 VALUE_BOX_WIDTH_PX = 82
 RAYS_BOX_WIDTH_PX = 70
+COMBO_HEIGHT_PX = 32  # the "Light" and profile drop-downs: their text was cut at the bottom
+SPIN_BOX_HEIGHT_PX = 26  # every number box here: a little room above and below the text
 LIGHT_BOX_WIDTH_PX = 215  # these two are the least: wider if the font needs it
 PROFILE_BOX_WIDTH_PX = 105
 FILL_BOX_WIDTH_PX = 74  # holds "10.00×" with its arrows
@@ -311,6 +313,14 @@ def colour_swatch(colour: str) -> QIcon:
     return QIcon(pixmap)
 
 
+def _keep_room(widget: QWidget) -> None:
+    """Keep the widget's room in its layout while it is hidden, so that showing and hiding it
+    moves and resizes nothing else (CLAUDE.md, "GUI conventions")."""
+    policy = widget.sizePolicy()
+    policy.setRetainSizeWhenHidden(True)
+    widget.setSizePolicy(policy)
+
+
 def _keep_wide_enough(box: CurrentFirstComboBox, least_width_px: int) -> None:
     """Give a drop-down a width that does not stretch, but that its text always fits in:
     fonts are wider on some systems (Linux).
@@ -381,6 +391,7 @@ class FieldEditor(QWidget):
             "Tissue phantom: object points, lit by the tissue under the design (beta)."
         )
         self.light_kind_box.currentIndexChanged.connect(self.on_light_kind_changed)
+        self.light_kind_box.setMinimumHeight(COMBO_HEIGHT_PX)
 
         self.form = QFormLayout()
         self.form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
@@ -395,7 +406,12 @@ class FieldEditor(QWidget):
             "fills, or a scan mirror at rest), as the fill factor beside it says."
         )
         self.profile_box.currentIndexChanged.connect(self.on_profile_changed)
+        self.profile_box.setMinimumHeight(COMBO_HEIGHT_PX)
         self.fill_group = self._build_fill_group()
+        # Both come and go (object points have no profile, only a Gaussian has a fill factor):
+        # their room stays, so that nothing else moves or changes size as they do.
+        _keep_room(self.profile_box)
+        _keep_room(self.fill_group)
         # One row across both columns of the form: beside the long labels of the other rows,
         # the two drop-downs would have no room for their text.
         light_row = QHBoxLayout()
@@ -415,6 +431,7 @@ class FieldEditor(QWidget):
                 lambda value, attribute=control.attribute: self.set_field_value(attribute, value)
             )
             slider.drag_finished.connect(self.drag_finished.emit)
+            slider.box.setFixedHeight(SPIN_BOX_HEIGHT_PX)
             self.value_sliders[control.attribute] = slider
             self.form.addRow(control.label, slider)
             if control.attribute in MIRROR_CONTROLS:
@@ -437,15 +454,17 @@ class FieldEditor(QWidget):
         self.form.addRow(self.vignetting_label)
         self.underfilled_row = self._build_underfilled_row()
         self.form.addRow(self.underfilled_row)
+        # "Fill ... % of the stop" is in the settings, under the "Fields fill the stop" box.
         self.fill_fraction_row = self._build_fill_fraction_row()
-        self.form.addRow(self.fill_fraction_row)
 
         values_page = QWidget()
         page_layout = QVBoxLayout(values_page)
         page_layout.setContentsMargins(0, 0, 0, 0)
         page_layout.addLayout(self.form)
         page_layout.addStretch(1)
-        self.phantom_editor.setMinimumSize(0, 0)  # its own least size, not the stack's
+        # Its height does not count towards the stack's least: the fields' values, which show
+        # far more often, would then be squeezed by room the phantom's page needs.
+        self.phantom_editor.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
         self.values_stack = QStackedWidget()
         self.values_stack.addWidget(values_page)
         self.values_stack.addWidget(self.phantom_editor)
@@ -456,13 +475,14 @@ class FieldEditor(QWidget):
         return column
 
     def _build_fill_fraction_row(self) -> QWidget:
-        """ "Fill [ 100 ] % of the stop", for while the fields fill the stop. It shares its row
-        with the boxes that do nothing then (round across the beam, the mirror's)."""
+        """ "Fill [ 100 ] % of the stop", for while the fields fill the stop. It is in the
+        settings, under the "Fields fill the stop" box, in the row the mirror's boxes share."""
         self.fill_fraction_box = QSpinBox()
         low, high = STOP_FILL_RANGE
         self.fill_fraction_box.setRange(round(low * 100), round(high * 100))
         self.fill_fraction_box.setSingleStep(5)
         self.fill_fraction_box.setSuffix(" %")
+        self.fill_fraction_box.setFixedHeight(SPIN_BOX_HEIGHT_PX)
         self.fill_fraction_box.setKeyboardTracking(False)  # wait for the whole number
         self.fill_fraction_box.setToolTip(
             "How much of the stop's radius the rays fill: less than 100 % underfills it, as a\n"
@@ -492,6 +512,7 @@ class FieldEditor(QWidget):
         laser_box.setRange(*LASER_DIAMETER_RANGE_MM)
         laser_box.setSingleStep(0.5)
         laser_box.setPrefix("Laser ")
+        laser_box.setFixedHeight(SPIN_BOX_HEIGHT_PX)
         laser_box.setSuffix(" mm")
         laser_box.setKeyboardTracking(False)  # wait for the whole number
         laser_box.setToolTip(LASER_TIP)
@@ -515,6 +536,7 @@ class FieldEditor(QWidget):
             lambda value, attribute=control.attribute: self.set_mirror_value(attribute, value)
         )
         slider.drag_finished.connect(self.drag_finished.emit)
+        slider.box.setFixedHeight(SPIN_BOX_HEIGHT_PX)
         self.mirror_sliders[control.attribute] = slider
         label = QLabel(control.label)
         for widget in (label, slider):  # a ScaledSlider passes it to its parts
@@ -528,6 +550,7 @@ class FieldEditor(QWidget):
         self.fill_box.setRange(*FILL_FACTOR_RANGE)
         self.fill_box.setSingleStep(0.1)
         self.fill_box.setSuffix("×")
+        self.fill_box.setFixedHeight(SPIN_BOX_HEIGHT_PX)
         self.fill_box.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.fill_box.setKeyboardTracking(False)  # wait for the whole number
         # Wider if the font needs it, and never squeezed below its size hint by the layout
@@ -564,6 +587,7 @@ class FieldEditor(QWidget):
                 box.setSingleStep(0.5)
             box.setKeyboardTracking(False)  # wait for the whole number
             box.setFixedWidth(VALUE_BOX_WIDTH_PX)
+            box.setFixedHeight(SPIN_BOX_HEIGHT_PX)
             box.setToolTip(tip)
             leave_undo_keys_to_window(box)
             box.valueChanged.connect(
@@ -642,6 +666,7 @@ class FieldEditor(QWidget):
         # Wait for the whole number: typing "21" would otherwise apply "2" on the way.
         self.rays_box.setKeyboardTracking(False)
         self.rays_box.setFixedWidth(RAYS_BOX_WIDTH_PX)
+        self.rays_box.setFixedHeight(SPIN_BOX_HEIGHT_PX)
         self.rays_box.setToolTip(
             "Rays drawn for each field, here and in the report (an odd number).\n"
             "The spot diagram and other analyses are not affected."
@@ -670,6 +695,10 @@ class FieldEditor(QWidget):
         self.mirror_box.toggled.connect(self.set_mirror_enabled)
         grid.addWidget(self.fill_stop_box, 3, 0, left)
         grid.addWidget(self.mirror_box, 3, 1, left)
+        # Under "Fields fill the stop", in the row of the scan mirror's first box: the mirror and
+        # the stop do not both set the beams, so one of them is always hidden.
+        grid.addWidget(self.fill_fraction_row, 4, 0, 1, 2)
+        _keep_room(self.fill_fraction_row)
         self._add_mirror_boxes(grid, first_row=4)
         column = QVBoxLayout()
         column.addLayout(grid)
@@ -893,7 +922,7 @@ class FieldEditor(QWidget):
         light = state.selected_field
         # Another row takes its place while the mirror or the stop sets the beams.
         filling = state.fields_fill_stop
-        self.form.setRowVisible(self.fill_fraction_row, filling)
+        self.fill_fraction_row.setVisible(filling)
         self.fill_fraction_box.blockSignals(True)
         self.fill_fraction_box.setValue(round(state.stop_fill_fraction * 100))
         self.fill_fraction_box.blockSignals(False)
