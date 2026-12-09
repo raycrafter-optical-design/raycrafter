@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, TypeGuard
 
 from raycrafter.core.seidel import compute_seidel
 from raycrafter.core.state import AnyElement, LensAberrations, PlacedLens
+from raycrafter.core.stop import fill_refusal
 from raycrafter.gui.aberration_settings import AberrationPanel
 from raycrafter.gui.tool_palette import Tool
 
@@ -34,7 +35,6 @@ if TYPE_CHECKING:
 
 NEXT_LENS_TITLE = "next lens"
 STATUS_MESSAGE_MS = 5000
-SCAN_MIRROR_MESSAGE = "The scan mirror sets the beams: switch it off to fill the lens"
 
 
 class AberrationActions:
@@ -225,7 +225,8 @@ class AberrationActions:
         if shown is None or shown[1].aberrations is None:
             return
         if not self.window.model.fit_beams_to_lens(shown[0]):
-            self.window.statusBar().showMessage(SCAN_MIRROR_MESSAGE, STATUS_MESSAGE_MS)
+            refusal = fill_refusal(self.window.model.state).replace("the stop", "the lens")
+            self.window.statusBar().showMessage(refusal, STATUS_MESSAGE_MS)
             return
         self.window.field_editor.refresh()  # "Fields fill the stop" is now ticked
         self.refresh()

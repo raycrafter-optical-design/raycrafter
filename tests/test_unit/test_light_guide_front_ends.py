@@ -58,6 +58,18 @@ def test_the_report_leaves_out_one_field_cards_and_says_why(guide_model):
     assert "Strehl ratio not assessed: it does not apply to a light guide" in page
 
 
+def test_the_reports_core_image_chip_follows_the_evaluation_plane():
+    """Review of #330: the chip was the image plane's while the other chips followed the
+    evaluation plane."""
+    model = OpticalModel()
+    model.set_light_guide(0.2, 0.22)
+    model.set_evaluation_plane(model.state.image_z - 5.0)  # out of focus
+    rms_um = model.compute_core_image().rms_radius_um
+    page = build_report_html(model)
+    assert "Core image RMS radius (at the evaluation plane)" in page
+    assert f"{rms_um:.4g} µm" in page
+
+
 def test_the_report_without_a_guide_keeps_its_cards():
     keys = card_keys(build_report_html(OpticalModel()))
     assert {"mtf", "ray_fan", "psf", "through_focus"} <= keys

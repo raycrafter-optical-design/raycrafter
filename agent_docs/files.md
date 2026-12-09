@@ -20,7 +20,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   empty. `MW()` with no model opens it as saved (no autofocus); `MW(model)` autofocuses unless
   `focus_on_start=False`. Tests that need the old single lens at z = 100 use `tests/act508.py`.
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`; 33 adds `light_guide`, checked by
-  `fields_match_guide`, #330; 35 its `light_before`, the user's light it keeps aside (`_read_light_before`); 26 adds the EP:
+  `fields_match_guide`, #330; 34 the detector's `acceptance_na`, null for any angle; 35 its `light_before`, the user's light it keeps aside
+  (`_read_light_before`; its `fields_fill_stop` added within 35, missing reads as false); 26 adds the EP:
   `evaluation_plane_separate`, `evaluation_z_mm`, `_read_evaluation_plane`, #245; 28 adds
   element type `black_box`, by part number, rebuilt from `l.whitebox`, #266; 29 adds
   `colour_rule_automatic`, #284: older files open with it False, their rule kept; 30 adds `flipped` to a
@@ -251,7 +252,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   #191); an aspheric or conic one, or one inside glass, is made flat with a note.
 - Project format 12 and user part format 2 added each surface's conic and coefficients
   (`add_missing_surface_keys` upgrades older ones).
-- User part format 12 keeps each element's role (`ROLE_KEYS`: `is_stop`, `is_back_aperture`,
+- User part format 13 keeps each element's role (`ROLE_KEYS`: `is_stop`, `is_back_aperture`,
   written with `on_bench` False too, #308); older parts load with neither
   (`user_parts._add_missing_roles`).
 - Formats 13 and 14 (user parts 3 and 4) added a surface's own aperture and stop (#146). The log's

@@ -19,7 +19,7 @@ from dataclasses import replace
 
 from raycrafter.core.seidel import field_angle_at_element_deg
 from raycrafter.core.state import OpticalState, PlacedLens
-from raycrafter.core.stop import set_fields_fill_stop, set_stop
+from raycrafter.core.stop import light_set_elsewhere, set_fields_fill_stop, set_stop
 
 MAXIMUM_FULL_FIELD_DEG = 89.9
 
@@ -45,8 +45,8 @@ def fit_beams_to_lens(state: OpticalState, element_index: int) -> bool:
     Returns
     -------
     bool
-        False, and nothing changed, while the scan mirror is on: it sets the beams, so they
-        cannot be made to fill the lens.
+        False, and nothing changed, while the scan mirror or a light guide is on: it sets the
+        light, so the fields cannot be made to fill the lens (``stop.fill_refusal``).
 
     Raises
     ------
@@ -56,7 +56,7 @@ def fit_beams_to_lens(state: OpticalState, element_index: int) -> bool:
     lens = state.elements[element_index]
     if not (isinstance(lens, PlacedLens) and lens.aberrations is not None):
         raise ValueError("Only a paraxial lens with aberrations has beams to fit to it")
-    if state.scan_mirror.enabled:
+    if light_set_elsewhere(state):
         return False
     set_stop(state, element_index)
     set_fields_fill_stop(state, True)

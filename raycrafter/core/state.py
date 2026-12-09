@@ -660,6 +660,8 @@ class LightBeforeGuide:
         Where the source plane was (z, mm): a guide may move it forward, as object points do.
     source_gap_locked : bool
         Whether the source gap was locked (moving the source plane unlocks it).
+    fields_fill_stop : bool
+        Whether the fields filled the stop (never with a guide on, ``stop.fill_refusal``).
     """
 
     fields: tuple[AnyField, ...]
@@ -668,6 +670,7 @@ class LightBeforeGuide:
     scan_mirror_enabled: bool
     source_z: float
     source_gap_locked: bool
+    fields_fill_stop: bool = False
 
 
 @dataclass(frozen=True)
