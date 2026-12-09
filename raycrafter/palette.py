@@ -87,6 +87,10 @@ MEDIUM_CUSTOM = "#9c84ad"  # lavender: a medium given by its index and Abbe numb
 MEDIUM_ALPHA = 60
 # The sketch of a tissue phantom in the field panel (raycrafter.gui.phantom_sketch).
 TISSUE = "#c9787a"  # dusty rose: the scattering tissue, drawn as a wash
+# A phantom's scattered light in the side view and its angles (raycrafter.gui.scattered_light)
+SCATTERED_LIGHT = "#c0506a"  # a deeper rose than the tissue, so the band reads on the paper
+SCATTERED_ALPHA = 85  # of the band's wash (0 to 255)
+LEAVING_OBJECTIVE = "#3c3f9a"  # indigo: the angles behind the objective
 EMITTER = "#2f8f3a"  # fluorescent green: the emitting layer in it
 COVERSLIP = "#47718f"  # the slate blue of glass (LENS), as a wash
 WARNING_TEXT = "#a8365a"  # what the user should know about a setting, beside it

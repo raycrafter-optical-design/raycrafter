@@ -8,7 +8,8 @@ points. The field editor puts the phantom under the design (``switch_on``) or ta
 scattering length, anisotropy, index, absorption length and wavelength) and the emitter's
 (shape, size, thickness and depth). A length of 0 is shown as "none": no scattering, or no
 absorption. Beside them a sketch (``raycrafter.gui.phantom_sketch``) shows the tissue under the
-coverslip, if there is one, and the objective, with the values, as they change. Under them are the warnings
+coverslip, if there is one, and the objective, with the values, as they change; under it the
+angles of the scattered light (``scatter_angle_plot``). Under them are the warnings
 ``phantom_warnings`` gives for the design.
 
 Every edit goes through the model's calls that the agent tools use (``set_tissue_phantom``,
@@ -43,6 +44,7 @@ from raycrafter.core.tissue_scattering import Emitter, TissuePhantom
 from raycrafter.gui.bar_controls import drop_down, number_box
 from raycrafter.gui.phantom_results import PhantomResultsTable
 from raycrafter.gui.phantom_sketch import PhantomSketch
+from raycrafter.gui.scatter_angle_plot import ScatterAnglePlot
 from raycrafter.gui.undo_keys import leave_undo_keys_to_window
 
 DEFAULT_PRESET = "ZINTER_2011_LS100"  # what choosing "Tissue phantom" puts under the design
@@ -251,14 +253,19 @@ class PhantomEditor(QWidget):
         form_column.addLayout(self.form)
         form_column.addStretch(1)
         middle.addLayout(form_column)
-        # Under the sketch, which gives up the height (beside the form there is none to spare
-        # on a small laptop): the phantom's light through the design, filled in by the window
+        # Under the sketch, which gives up the height: the phantom's light through the design
+        # (numbers) beside the angles of its scattered light, both filled in by the window
         self.results = PhantomResultsTable()
-        sketch_column = QVBoxLayout()
-        sketch_column.setSpacing(0)
-        sketch_column.addWidget(self.sketch, stretch=1)
-        sketch_column.addWidget(self.results)
-        middle.addLayout(sketch_column, stretch=1)
+        self.angle_plot = ScatterAnglePlot()
+        under_sketch = QHBoxLayout()
+        under_sketch.setSpacing(6)
+        under_sketch.addWidget(self.results)
+        under_sketch.addWidget(self.angle_plot, stretch=1)
+        picture_column = QVBoxLayout()
+        picture_column.setSpacing(4)
+        picture_column.addWidget(self.sketch, stretch=1)
+        picture_column.addLayout(under_sketch)
+        middle.addLayout(picture_column, stretch=1)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 0)
         layout.setSpacing(4)

@@ -6,7 +6,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -144,6 +144,13 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   `CollectionReadout` (`show_phantom`; its `refresh` leaves it alone while there is a phantom), "Phantom light
   computing…" meanwhile; `PhantomResultsTable` (`PhantomEditor.results`, under the sketch): left the tissue, OFA,
   OBA, image plane/detector, greyed while stale.
+- `scattered_light`: `ScatteredLight` (MW `scattered_light`, demo 261209): with a phantom, `c.scattered_paths` worked out in a
+  `threading.Thread` on a deepcopy of the OS once changes settle (`refresh` in `_update_slow_plots`, keyed by
+  `repr(state_to_dict)`; one run at a time, a result for an older generation dropped and the latest started), drawn in SV as
+  a rose `FillBetweenItem` (`palette.SCATTERED_LIGHT`, z -20, under lenses and rays) plus 100 faint sample photons; faded
+  while running or while `set_slow_plots_faded`. None without a phantom; not in the folded view. `scatter_angle_plot`:
+  `ScatterAnglePlot` under `PhantomSketch` in `PhantomEditor` (`angle_plot`): tissue-top and out-of-objective angle
+  histograms each relative to its peak, dashed acceptance line, a two-line caption (fixed height).
 - `collection_readout`: `CollectionReadout`, "Light delivered 92.0%" left of it (#301, `c.collection`; object points
   only; slow path, `MW._update_slow_plots`; ~80 ms behind an ideal objective, the rays leaving the objective are kept so
   a downstream edit is quicker; `window_replicates`: one sampling, not four, with a black box in the objective). `glass_dialog`:
@@ -754,3 +761,7 @@ D: the phantom's photons in the Footprint diagram and Detector tabs (`g.phantom_
 a log-scale density over 3 decades with inferno reversed (faint = pale on PAPER, densest dark), aperture/detector outline
 over a pale band. W: 0.1-4 s per run (l_s 1000-30 um); a ballistic core and the scattered halo differ by decades, so linear
 hides the halo. Bins ~sqrt(n)/2: a few photons each where the light is.
+
+### 261209 Scattered light worked out in a thread, not a worker process (demo)
+D: `g.scattered_light` runs `c.scattered_paths` in a `threading.Thread` on a copy of the OS, newest result only; drawn under the ballistic rays.
+W: 0.1-4 s (l_s 1000 to 30 um) is too slow for the slow path; a worker process (`agent_link`) would not share `c.scattered_collection._kept` (Stage A) with the light delivered. Risk: Optiland run in two threads at once (main thread traces meanwhile); not seen in tests. Agent's choice, open to change.
