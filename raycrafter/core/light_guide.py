@@ -21,8 +21,9 @@ cannot be set on its own, and points cannot be added or removed (``check_may_set
 (``fields_sharing``).
 
 **Its light.** Each point's rays are launched as any object point's (``ray_launch``): filling
-the entrance pupil's plane evenly, the cone of the NA being its edge, with the chief ray aimed
-at the first lens's centre. The beam profile weighs them (``beam_profile.ray_weights``):
+the entrance pupil's plane evenly, the cone of the NA being its edge, but about the axis (the
+normal to the guide's face), not aimed at the first lens's centre as Zemax aims an object
+point's (Rob, 261209: the rim's cones leaned in). The beam profile weighs them (``beam_profile.ray_weights``):
 uniform, or Gaussian with the cone's edge at fill factor times the 1/e^2 radius, as a beam's
 width is. A new guide is Gaussian (Rob, #330: it looks like a diverging laser beam with a
 Gaussian cross-section). The light delivered (``collection``) samples the core evenly by area
@@ -33,10 +34,6 @@ direction sine over the NA.
 
 Simplifications (agent_docs/optics.md, log 261209):
 
-- The cones of the points off the axis are aimed at the first lens's centre, as Zemax aims an
-  object point's, where a real guide sends each point's light about the normal to its face
-  (the axis). It matters only for a guide that is wide for its distance from the first lens;
-  the light delivered takes each cone about the axis.
 - The drawn rays and the image-plane analyses weigh the rays across the plane of the entrance
   pupil (in tan(theta)), as for any object point in RayCrafter and Zemax; the light delivered
   in the direction sine. The two differ by cos^4(theta), which is small at a fibre's NA (2% at

@@ -14,8 +14,10 @@ from raycrafter.core.beam_profile import is_gaussian, ray_weights, set_beam_prof
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.light_guide import emission_weights, fields_match_guide, set_light_guide
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.project_upgrades import UPGRADES
+from raycrafter.core.ray_launch import launch_from_point
 from raycrafter.core.state import BeamProfile, LightGuide, ObjectPoint
 from raycrafter.core.zmx_export import writes_gaussian_apodization
 from raycrafter.core.zmx_left_out import left_out_of_zmx
@@ -240,3 +242,24 @@ def test_a_zmx_file_says_it_leaves_the_guide_out_but_keeps_its_gaussian():
         model.state
     )
     assert writes_gaussian_apodization(model.state)  # the pupil is the cone's edge
+
+
+def test_each_point_sends_its_cone_along_the_axis_not_towards_the_lens():
+    """Rob, 261209: the rim's beams leaned towards the lens's centre, as an object point's
+    are aimed in Zemax; a fibre's face sends every point's light about its normal."""
+    model = guide_model(4.0, 0.2)
+    state = model.state
+    optic = build_optic(state)
+    rim = state.fields[1]  # 2 mm above the axis
+    pupil = np.array([0.0, 1.0, -1.0])
+    rays = launch_from_point(state, rim, optic, np.zeros(3), pupil)
+    assert rays.M[0] == pytest.approx(0.0, abs=1e-12)  # the chief ray: along the axis
+    assert rays.M[1] == pytest.approx(-rays.M[2]) == pytest.approx(0.2)  # a round cone
+    model.clear_light_guide()
+    model.set_finite_object(True)
+    model.set_field_value(0, "height_y_mm", 2.0)
+    point = model.state.fields[0]
+    plain = launch_from_point(
+        model.state, point, build_optic(model.state), np.zeros(1), np.zeros(1)
+    )
+    assert plain.M[0] < 0.0  # an ordinary object point is still aimed at the lens
