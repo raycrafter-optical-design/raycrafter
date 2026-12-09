@@ -70,6 +70,7 @@ from __future__ import annotations
 import contextlib
 import sys
 import time
+import webbrowser
 from collections.abc import Callable, Hashable
 from typing import TYPE_CHECKING
 
@@ -98,7 +99,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from raycrafter import palette
+from raycrafter import claude_connect, palette
 from raycrafter.core.analysis import DetectorLight
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.black_box import check_black_box_wavelengths
@@ -543,6 +544,8 @@ class MainWindow(QMainWindow):
         tutorials = add_action(help_menu, "Optics tutorials", self.lessons.open_lessons)
         tutorials.setToolTip("Lessons in your web browser that build designs step by step here")
         self.files.add_examples_menu(help_menu, "Examples")
+        connect_claude = add_action(help_menu, "Connect to Claude...", self.open_connect_to_claude)
+        connect_claude.setToolTip("Lines to paste to let Claude control RayCrafter")
         if sys.platform == "win32":  # .lnk files: desktop icon and Start menu entry
             help_menu.addAction(
                 "Create desktop and Start menu shortcuts", lambda: create_shortcuts(self)
@@ -1043,6 +1046,10 @@ class MainWindow(QMainWindow):
     def open_documentation(self) -> None:
         """Help > RayCrafter Documentation: open the online documentation in the web browser."""
         QDesktopServices.openUrl(QUrl(DOCS_URL))
+
+    def open_connect_to_claude(self) -> None:
+        """Help > Connect to Claude: open a page with the lines to paste, made for this install."""
+        webbrowser.open(claude_connect.write_page().as_uri())
 
     def open_evaluation(self) -> None:
         """Help > Comparison with Zemax (web): open the evaluation page in the web browser."""

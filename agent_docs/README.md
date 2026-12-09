@@ -36,7 +36,7 @@ Dates: YYMMDD. `(?)` marks a statement not checked against the code.
 | `cad.md` | `c.step_export` `c.step_kernel` | STEP files for CAD tools, the optional CAD library |
 | `gui.md` | `g.*` `raycrafter.palette` `raycrafter.__main__` | anything in the window |
 | `report3d.md` | `r.*` `c.scene` `c.plot_geometry` `c.fold_path` `c.folded_drawing` `c.phantom_layout` | HTML report, live report, 3D scene, drawing geometry shared by GUI and report, the side view drawn folded |
-| `scripting.md` | `raycrafter.api` `raycrafter.*_methods` `raycrafter.design_files` `raycrafter.material_info` `raycrafter.__init__` `raycrafter.worker_process` `ct.*` `m.*` | Python `Bench`, MCP tools, agent link to the open window |
+| `scripting.md` | `raycrafter.api` `raycrafter.*_methods` `raycrafter.design_files` `raycrafter.material_info` `raycrafter.__init__` `raycrafter.worker_process` `raycrafter.claude_connect` `ct.*` `m.*` | Python `Bench`, MCP tools, agent link to the open window |
 | `lessons.md` | `raycrafter.lessons.*` `scripts/make_lesson_pages.py` `scripts/make_rayman_pictures.py` | guided lessons: their format, checks, pictures, pages and the player |
 | `dev.md` | `raycrafter._version` `raycrafter.updates` `raycrafter.shortcuts` `pyproject.toml` CI `tests/` layout, `scripts/` (other) | tooling, tests, CI, releases, OL upgrades, "Test in Zemax" checks |
 

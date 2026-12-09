@@ -438,3 +438,12 @@ def test_an_element_is_named_by_double_clicking_its_name_in_the_bench_viewer(app
     application.processEvents()
     assert not isinstance(viewer.tree.focusWidget(), QLineEdit)
     window.close()
+
+
+def test_help_menu_always_offers_connect_to_claude(application):
+    """The entry stays even when Claude is connected: the page says what state each client is in."""
+    window = MainWindow(act508_model())
+    help_menu = window.menuBar().actions()[-1].menu()
+    entry = next(a for a in help_menu.actions() if a.text() == "Connect to Claude...")
+    assert entry.isVisible()
+    window.close()
