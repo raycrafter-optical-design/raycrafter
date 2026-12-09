@@ -83,6 +83,9 @@ raycrafter/
   `CurrentFirstComboBox` (`gui/current_first_combo.py`), never a plain `QComboBox` (a test
   checks this), and read or set its choice by data (`currentData`, `findData`), as its rows
   change order.
+- **No long tooltips** (Rob, 2026-12-08). A tooltip is at most a short phrase on one line
+  (a few words, e.g. "Scattering length l_s"), or none. Never put explanations, paragraphs,
+  lists or warnings in a tooltip: if the user needs the text, show it in the panel or the docs.
 
 
 # Tests
