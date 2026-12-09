@@ -245,6 +245,7 @@ def _relay_4f(source_medium: str = "air") -> OpticalState:
         source_z=0.0,
         image_z=4 * focal_length_mm,
         source_medium=source_medium,
+        colour_rule=ColourRule.ANGLE,  # tells the two points apart, as the automatic rule does
     )
     set_back_aperture(state, 1)
     return state
