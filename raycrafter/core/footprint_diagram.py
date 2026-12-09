@@ -32,6 +32,7 @@ import numpy as np
 
 from raycrafter.core.back_aperture import back_aperture_index, clear_radius_mm
 from raycrafter.core.field_sweep import PlaneFootprint, trace_to_surface
+from raycrafter.core.light_guide import point_place
 from raycrafter.core.plot_geometry import detector_fraction_text, field_name, field_position_text
 from raycrafter.core.state import AnyField, ElementRef, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.stop import stop_index, stop_surface_number
@@ -467,6 +468,10 @@ def headline_text(result: FootprintDiagramResult) -> str:
 
 def legend_label(state: OpticalState, footprint: FieldFootprint, with_wavelength: bool) -> str:
     """A field's entry in the legend: "Field 1: +5.0 deg", and its wavelength if the diagram
-    has more than one."""
-    label = f"{field_name(footprint.field_index)}: {field_position_text(state.fields[footprint.field_index])}"
+    has more than one. A light guide's points are named by their place ("Core rim: ...")."""
+    light = state.fields[footprint.field_index]
+    name = (
+        point_place(light) if state.light_guide is not None else field_name(footprint.field_index)
+    )
+    label = f"{name}: {field_position_text(light)}"
     return f"{label}, {footprint.wavelength_nm:g} nm" if with_wavelength else label

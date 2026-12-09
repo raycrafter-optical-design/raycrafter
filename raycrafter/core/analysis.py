@@ -797,10 +797,13 @@ def trace_ray_bundles(state: OpticalState, rings: int) -> list[RayPaths]:
     return paths
 
 
-def trace_spot(state: OpticalState, light: AnyField | None = None) -> SpotResult:
+def trace_spot(
+    state: OpticalState, light: AnyField | None = None, optic: Optic | None = None
+) -> SpotResult:
     """Trace the spot of one field (default: the selected one), which need not be a field of
-    the bench."""
-    return _trace_spot(state, build_optic(state), light or state.selected_field)
+    the bench. ``optic`` is the system of ``build_optic``, if the caller has it (for many
+    spots of one system)."""
+    return _trace_spot(state, optic or build_optic(state), light or state.selected_field)
 
 
 def compute_ray_fan(state: OpticalState) -> RayFanResult:

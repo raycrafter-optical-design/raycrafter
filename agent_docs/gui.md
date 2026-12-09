@@ -129,6 +129,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   Refreshed on `showEvent` and `MW.update_slow_plots` (`refresh_if_shown`). `phantom_sketch`: `PhantomSketch`, the
   drawing beside it (objective, gap and medium, coverslip or a dashed "no coverslip" line, tissue, emitter at its
   depth; "not to scale"; ink from the widget palette, translucent washes; labels elided, `label_boxes` for tests).
+  `fibre_sketch`: `FibreSketch`, the light guide's end from the side in the field editor (fibre, core band not to
+  scale, cone at the true half-angle in the SP medium, edges per wavelength colour; labels: NA and angle, core,
+  wavelengths; tooltip `description`).
 - `collection_readout`: `CollectionReadout`, "Light delivered 92.0%" left of it (#301, `c.collection`; object points
   only; slow path, `MW._update_slow_plots`; ~80 ms behind an ideal objective, the rays leaving the objective are kept so
   a downstream edit is quicker; `window_replicates`: one sampling, not four, with a black box in the objective). `glass_dialog`:
@@ -198,7 +201,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   object plane (`MW.build_gap_menu`, `MW.put_source_on_focus`). The source gap label's off-F warning with a scanner is `c.focal_links.gap_notes`.
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`, whose
   `settings_changed` asks for a recompute: centroid box, and for beams the f-tan/f-theta box).
-- `field_editor` (the Field tool's panel, `MW.field_editor`): "Light" switch (beams, object points, light guide `GUIDE_LIGHT` with its own sliders `GUIDE_CONTROLS` -> `set_guide_value`, #330; tissue phantom), value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray
+- `field_editor` (the Field tool's panel, `MW.field_editor`): "Light" switch (beams, object points, light guide `GUIDE_LIGHT` with its own sliders `GUIDE_CONTROLS` -> `set_guide_value`, #330, and under them `fibre_sketch.FibreSketch`, its wavelengths in `guide_wavelength_list` in the list's place (`list_stack`, `show_guide`); tissue phantom), value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray
   settings ("Colour by" has an "Automatic" entry, text "Automatic (by angle)" while on, #284);
   emits `fields_changed` and `drag_finished`, and `refused` (to the status bar) for an
   edit the model refuses, e.g. a wavelength a black box has no data for (the form then shows the

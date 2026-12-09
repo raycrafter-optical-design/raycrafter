@@ -83,6 +83,7 @@ from raycrafter.core import (
     key_planes,
     labels,
     light_guide,
+    light_guide_image,
     media,
     moving,
     mtf,
@@ -673,7 +674,7 @@ class OpticalModel:
 
     @_edits_fields
     def clear_light_guide(self) -> None:
-        """Switch the light guide off, keeping its centre points
+        """Switch the light guide off, putting back the user's fields
         (``light_guide.clear_light_guide``)."""
         light_guide.clear_light_guide(self.state)
 
@@ -838,6 +839,11 @@ class OpticalModel:
     def build_scene(self) -> scene.Scene:
         """The bench as 3D geometry, for the 3D views (``scene.build_scene``)."""
         return scene.build_scene(self.state)
+
+    def compute_core_image(self) -> light_guide_image.CoreImage:
+        """The image of the light guide's core at the evaluation plane
+        (``light_guide_image.compute_core_image``)."""
+        return light_guide_image.compute_core_image(self.evaluated_state())
 
     def unavailable_analyses(self) -> dict[str, str]:
         """Why analyses mean nothing for this design (``availability.unavailable_reasons``)."""

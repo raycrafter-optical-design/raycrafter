@@ -110,7 +110,7 @@ class MirrorTools:
         their heights and NA cannot be set on their own, and points cannot be added or removed
         (``set_field_wavelengths`` adds wavelengths). Switching it on makes the fields object
         points (moving the source plane in front of the first lens if needed) and the profile
-        Gaussian; switching it off keeps its centre point at each wavelength. The light
+        Gaussian; switching it off puts back the fields it stood in for. The light
         delivered (``get_light_delivered``) then samples the core and the guide's cone. What is
         left out is kept (a new guide: 0.2 mm, NA 0.22).
         """
@@ -122,9 +122,12 @@ class MirrorTools:
 
 
 def light_guide_properties(model: OpticalModel) -> dict | None:
-    """The light guide as ``get_design`` gives it (None for none)."""
+    """The light guide as ``get_design`` gives it (None for none): its core and NA, not the
+    fields it keeps aside."""
     guide = model.state.light_guide
-    return None if guide is None else asdict(guide)
+    if guide is None:
+        return None
+    return {"diameter_mm": guide.diameter_mm, "numerical_aperture": guide.numerical_aperture}
 
 
 def mirror_properties(model: OpticalModel) -> dict:

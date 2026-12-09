@@ -1,5 +1,8 @@
 """The light guide in the window (#330): an entry of the field editor's "Light" drop-down, with
-its core diameter and NA, and the profile and fill factor of a beam."""
+its core diameter and NA, the profile and fill factor of a beam, and a drawing of the fibre in
+place of the list of fields (Rob, 261209: a source of its own, not a set of fields)."""
+
+import copy
 
 from raycrafter.core.state import BeamProfile, LightGuide
 from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT
@@ -18,10 +21,15 @@ def test_choosing_a_light_guide_shows_its_values_and_its_profile(application):
     choose_light(window, GUIDE_LIGHT)
     settle(window, application)
     state = window.model.state
-    assert state.light_guide == LightGuide() and len(state.fields) == 3
+    assert state.light_guide.diameter_mm == LightGuide().diameter_mm and len(state.fields) == 3
     assert state.beam_profile == BeamProfile.GAUSSIAN
     assert shown(editor, "guide_diameter_mm") and shown(editor, "guide_numerical_aperture")
-    assert shown(editor, "wavelength_nm")
+    assert not shown(editor, "wavelength_nm")  # several: set with "λ", shown in the drawing
+    assert editor.list_stack.currentWidget() is editor.guide_wavelength_list  # no fields
+    assert editor.guide_wavelength_list.count() == 1  # one wavelength, one row
+    assert editor.fibre_sketch.isVisibleTo(editor)
+    assert "core 0.2 mm, NA 0.22" in editor.fibre_sketch.toolTip()
+    assert editor.wavelengths_button.isEnabled() and not editor.hue_strip.isEnabled()
     assert not shown(editor, "height_y_mm") and not shown(editor, "numerical_aperture")
     assert not shown(editor, "diameter_mm")
     assert editor.profile_box.isVisibleTo(editor) and editor.fill_group.isVisibleTo(editor)
@@ -44,7 +52,7 @@ def test_its_sliders_move_its_points_and_undo_takes_them_back(application):
     assert editor.value_sliders["guide_numerical_aperture"].box.value() == 0.22
     window.undo()
     settle(window, application)
-    assert window.model.state.light_guide == LightGuide()
+    assert window.model.state.light_guide.diameter_mm == LightGuide().diameter_mm
     window.undo()  # choosing the guide was one step
     settle(window, application)
     assert window.model.state.light_guide is None and not window.model.state.has_finite_object
@@ -56,10 +64,11 @@ def test_other_light_takes_the_guide_away(application):
     window, editor = editor_of_a_new_window(application)
     choose_light(window, GUIDE_LIGHT)
     settle(window, application)
-    choose_light(window, True)  # object points: the guide's centre point stays, as the user's
+    choose_light(window, True)  # object points: the user's own field, made a point
     settle(window, application)
     assert window.model.state.light_guide is None and len(window.model.state.fields) == 1
     assert shown(editor, "height_y_mm") and editor.add_button.isEnabled()
+    assert editor.list_stack.currentWidget() is editor.field_list
     assert not editor.profile_box.isVisibleTo(editor)
     choose_light(window, GUIDE_LIGHT)
     choose_light(window, PHANTOM_LIGHT)
@@ -83,28 +92,31 @@ def test_a_script_setting_the_guide_shows_in_the_editor(application):
     assert editor.light_kind_box.currentData() == GUIDE_LIGHT
     assert shown(editor, "guide_diameter_mm")
     assert editor.value_sliders["guide_diameter_mm"].box.value() == 0.5
-    window.model.clear_light_guide()
+    window.model.clear_light_guide()  # the beams come back
     settle(window, application)
-    assert editor.light_kind_box.currentData() is True and shown(editor, "height_y_mm")
+    assert editor.light_kind_box.currentData() is False and shown(editor, "diameter_mm")
     window.close()
 
 
 def test_the_default_design_goes_to_a_guide_and_back_to_its_three_beams(application):
     """Rob, 261209: the default design has three beams on the axis, one per wavelength. The
-    guide names its nine points; going back to beams leaves the three beams, not nine."""
+    guide shows no list of them; going back to beams brings back those three, as they were."""
     window = MainWindow()
     window.show()
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     application.processEvents()
     editor = window.field_editor
-    before = [(light.wavelength_nm, light.angle_deg) for light in window.model.state.fields]
+    before = copy.deepcopy(window.model.state.fields)
     choose_light(window, GUIDE_LIGHT)
     settle(window, application)
-    names = [editor.field_list.item(row).text() for row in range(editor.field_list.count())]
-    assert len(names) == 3 * len(before) and names[0].startswith("Centre ")
-    assert any(name.startswith("Rim below ") for name in names)
+    assert not editor.field_list.isVisible() and editor.fibre_sketch.isVisible()
+    assert window.spot_panel.getPlotItem().titleLabel.text.startswith("Image of the core")
+    reasons = window.model.unavailable_analyses()
+    assert not window.mtf_tabs.isTabEnabled(window.mtf_tabs.indexOf(window.mtf_panel))
+    assert reasons["mtf"]
+    assert len(editor.fibre_sketch.wavelengths) == len(before)  # one colour each
     choose_light(window, False)
     settle(window, application)
-    after = [(light.wavelength_nm, light.angle_deg) for light in window.model.state.fields]
-    assert after == before
+    assert window.model.state.fields == before
+    assert editor.field_list.count() == len(before)
     window.close()

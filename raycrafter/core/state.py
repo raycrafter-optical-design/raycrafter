@@ -642,12 +642,42 @@ AnyField = BeamField | ObjectPoint
 
 
 @dataclass(frozen=True)
+class LightBeforeGuide:
+    """The user's own light, kept while a light guide stands in for it, so that switching the
+    guide off puts it back as it was (Rob, 261209; ``light_guide.clear_light_guide``).
+
+    Attributes
+    ----------
+    fields : tuple of BeamField or ObjectPoint
+        The user's fields.
+    selected_field_index : int
+        Which of them was selected.
+    beam_profile : BeamProfile
+        Their profile (a guide starts Gaussian).
+    scan_mirror_enabled : bool
+        Whether the scan mirror made them (a guide switches it off).
+    source_z : float
+        Where the source plane was (z, mm): a guide may move it forward, as object points do.
+    source_gap_locked : bool
+        Whether the source gap was locked (moving the source plane unlocks it).
+    """
+
+    fields: tuple[AnyField, ...]
+    selected_field_index: int
+    beam_profile: BeamProfile
+    scan_mirror_enabled: bool
+    source_z: float
+    source_gap_locked: bool
+
+
+@dataclass(frozen=True)
 class LightGuide:
     """The end of a light guide (an optical fibre, a fibre bundle or a liquid light guide) on
     the source plane, as the design's light (#330; see ``raycrafter.core.light_guide``).
 
     While a design has one, it makes the fields: object points across its core, each sending
-    out a cone of NA ``numerical_aperture``, Gaussian or uniform as the beam profile says.
+    out a cone of NA ``numerical_aperture``, Gaussian or uniform as the beam profile says. They
+    are its emitters, not the user's fields, which it keeps aside (``light_before``).
 
     Attributes
     ----------
@@ -656,10 +686,14 @@ class LightGuide:
     numerical_aperture : float
         NA of the light leaving it, n sin(theta) in the medium it is in; where the profile is
         Gaussian, the edge the fill factor is taken against.
+    light_before : LightBeforeGuide or None
+        The user's light, put back when the guide is switched off; None if there is none to put
+        back (then its centre points stay, one at each wavelength).
     """
 
     diameter_mm: float = 0.2
     numerical_aperture: float = 0.22
+    light_before: LightBeforeGuide | None = None
 
 
 def raycrafter_version() -> str:
@@ -1183,16 +1217,30 @@ def _beam_from_dict(data: dict) -> BeamField:
     return BeamField(**{**data, "vignetting": VignettingFactors(**data["vignetting"])})
 
 
+def _field_from_dict(data: dict) -> AnyField:
+    """A field from ``asdict`` output: it does not record the class, but only an object point
+    has an NA."""
+    return ObjectPoint(**data) if "numerical_aperture" in data else _beam_from_dict(data)
+
+
+def _light_guide_from_dict(data: dict) -> LightGuide:
+    """A ``LightGuide`` from ``asdict`` output, with the light it keeps aside."""
+    before = data.get("light_before")
+    if before is not None:
+        before = LightBeforeGuide(
+            **{
+                **before,
+                "fields": tuple(_field_from_dict(each) for each in before["fields"]),
+                "beam_profile": BeamProfile(before["beam_profile"]),
+            }
+        )
+    return LightGuide(**{**data, "light_before": before})
+
+
 def state_from_dict(data: dict) -> OpticalState:
     """Rebuild an ``OpticalState`` from ``state_to_dict`` output."""
     elements = [_element_from_dict(element_data) for element_data in data["elements"]]
-    # ``asdict`` does not record a field's class, but only an object point has an NA.
-    fields = [
-        ObjectPoint(**field_data)
-        if "numerical_aperture" in field_data
-        else _beam_from_dict(field_data)
-        for field_data in data["fields"]
-    ]
+    fields = [_field_from_dict(field_data) for field_data in data["fields"]]
     # JSON turns the assembly ids, which are dictionary keys, into text.
     assembly_names = {int(key): name for key, name in data["assembly_names"].items()}
     source_data = data.get("imported_from")
@@ -1219,7 +1267,7 @@ def state_from_dict(data: dict) -> OpticalState:
     return OpticalState(
         **{
             **data,
-            "light_guide": None if guide_data is None else LightGuide(**guide_data),
+            "light_guide": None if guide_data is None else _light_guide_from_dict(guide_data),
             "tissue_phantom": phantom,
             "emitter": None if emitter_data is None else Emitter(**emitter_data),
             "detector": detector,

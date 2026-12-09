@@ -5,17 +5,20 @@ core, a disc ``LightGuide.diameter_mm`` across on the source plane, into a cone 
 from the side it looks like a diverging laser beam, but every point of the core sends out its
 own cone, so lenses image the core as a disc, not as a point.
 
-**The fields.** While a design has a guide (``OpticalState.light_guide``), the guide makes the
-fields, as the scan mirror makes its beams: object points at the core's centre and on its rim
-above and below the axis (``POINT_HEIGHTS``), each with the guide's NA, at every wavelength of
-the design, ordered by point and then by wavelength (as ``fields.set_wavelengths`` orders
-them, so adding a wavelength needs nothing here). The user changes the guide, not its points:
-a point's height or NA cannot be set on its own, and points cannot be added or removed
-(``check_may_set``, ``check_may_add_or_remove``); the three points of one wavelength change
-wavelength together (``fields_sharing``). In the window's list they are named by where they
-are (``point_names``). Switching the guide off, or the fields to beams, keeps only its centre
-point at each wavelength (``clear_light_guide``; Rob, 261209: its rim points, copies of the
-centre's at other heights, were left behind as a muddle of fields).
+**Its own light, not the user's fields** (Rob, 261209). A guide is a source of its own, not
+a set of beams or object points: the window shows the guide (its diameter, NA and
+wavelengths), not a list of fields, and the analyses that follow one field (aberrations,
+MTF, ...) do not apply to it (``availability``). While a design has a guide
+(``OpticalState.light_guide``), the fields are its emitters, so that the tracing, drawing and
+the analyses that do apply need nothing new: object points at the core's centre and on its rim
+above and below the axis (``POINT_HEIGHTS``), each with the guide's NA, at every wavelength,
+ordered by point and then by wavelength (as ``fields.set_wavelengths`` orders them, so adding
+a wavelength needs nothing here). The user's own fields are kept aside meanwhile
+(``LightGuide.light_before``) and put back as they were when the guide is switched off
+(``clear_light_guide``). The user changes the guide, not its points: a point's height or NA
+cannot be set on its own, and points cannot be added or removed (``check_may_set``,
+``check_may_add_or_remove``); the points of one wavelength change wavelength together
+(``fields_sharing``).
 
 **Its light.** Each point's rays are launched as any object point's (``ray_launch``): filling
 the entrance pupil's plane evenly, the cone of the NA being its edge, with the chief ray aimed
@@ -47,6 +50,7 @@ from __future__ import annotations
 
 import copy
 import math
+from dataclasses import replace
 
 import numpy as np
 
@@ -55,6 +59,7 @@ from raycrafter.core.media import check_numerical_apertures, medium_index
 from raycrafter.core.state import (
     AnyField,
     BeamProfile,
+    LightBeforeGuide,
     LightGuide,
     ObjectPoint,
     OpticalState,
@@ -62,7 +67,6 @@ from raycrafter.core.state import (
 
 # The guide's points, in core radii above the axis: its centre, then its rim above and below.
 POINT_HEIGHTS = (0.0, 1.0, -1.0)
-POINT_PLACES = ("Centre", "Rim above", "Rim below")  # what the window calls them
 DIAMETER_RANGE_MM = (0.001, 50.0)  # from a single-mode core to a wide liquid light guide
 # The values of an object point that the guide sets
 GUIDE_SET_ATTRIBUTES = ("height_x_mm", "height_y_mm", "numerical_aperture")
@@ -105,9 +109,9 @@ def set_light_guide(
     """Give the design a light guide, or change its own: it then makes the fields.
 
     Values left out are the guide's own (a new guide's are ``LightGuide``'s defaults). Switching
-    one on makes the fields object points first (``fields.set_finite_object``: the scan mirror
-    goes off and the source plane moves in front of the first lens) and the profile Gaussian.
-    The fields keep their wavelengths, and the selected one its wavelength, at the core's centre.
+    one on keeps the user's light aside (``LightBeforeGuide``), makes the fields object points
+    (``fields.set_finite_object``: the scan mirror goes off and the source plane moves in front
+    of the first lens) and the profile Gaussian. The guide takes the fields' wavelengths.
 
     Raises
     ------
@@ -118,8 +122,10 @@ def set_light_guide(
     # The field rules check this module's guards, so they are imported here, not at the top.
     from raycrafter.core.fields import set_finite_object
 
-    old = state.light_guide or LightGuide()
-    guide = LightGuide(
+    switching_on = state.light_guide is None
+    old = state.light_guide or LightGuide(light_before=_light_before(state))
+    guide = replace(
+        old,
         diameter_mm=old.diameter_mm if diameter_mm is None else float(diameter_mm),
         numerical_aperture=(
             old.numerical_aperture if numerical_aperture is None else float(numerical_aperture)
@@ -127,7 +133,6 @@ def set_light_guide(
     )
     check_settings(guide.diameter_mm, guide.numerical_aperture)
     before = copy.deepcopy(state)
-    switching_on = state.light_guide is None
     try:
         set_finite_object(state, True)
         selected_wavelength = state.selected_field.wavelength_nm
@@ -143,27 +148,50 @@ def set_light_guide(
         raise
 
 
+def _light_before(state: OpticalState) -> LightBeforeGuide:
+    """The user's light, as a guide keeps it aside."""
+    return LightBeforeGuide(
+        fields=tuple(copy.deepcopy(state.fields)),
+        selected_field_index=state.selected_field_index,
+        beam_profile=state.beam_profile,
+        scan_mirror_enabled=state.scan_mirror.enabled,
+        source_z=state.source_z,
+        source_gap_locked=state.source_gap_locked,
+    )
+
+
 def clear_light_guide(state: OpticalState) -> None:
-    """Switch the light guide off, keeping only its centre point at each wavelength, as the
-    user's own object points (the selected field: the centre at its wavelength). Nothing
-    changes without a guide."""
-    if state.light_guide is None:
+    """Switch the light guide off and put back the user's light as it was before it
+    (``LightGuide.light_before``). Nothing changes without a guide.
+
+    The source plane goes back too, unless an element now stands in front of where it was.
+    A guide with no light kept aside (one from a version 33 or 34 file) leaves its centre
+    point at each wavelength, as object points.
+    """
+    guide = state.light_guide
+    if guide is None:
         return
-    count = len(state.fields) // len(POINT_HEIGHTS)  # wavelengths
-    state.selected_field_index %= count
-    state.fields = state.fields[:count]
     state.light_guide = None
+    before = guide.light_before
+    if before is None:
+        count = len(state.fields) // len(POINT_HEIGHTS)  # wavelengths
+        state.selected_field_index %= count
+        state.fields = state.fields[:count]
+        return
+    state.fields = list(copy.deepcopy(before.fields))
+    state.selected_field_index = before.selected_field_index
+    state.beam_profile = before.beam_profile
+    state.scan_mirror.enabled = before.scan_mirror_enabled
+    if not state.elements or before.source_z <= state.elements[0].z:
+        state.source_z = before.source_z
+        state.source_gap_locked = before.source_gap_locked
 
 
-def point_names(state: OpticalState) -> list[str]:
-    """What the window calls each field of a guide, e.g. "Rim above" (with its wavelength,
-    "Rim above 488 nm", where there are several)."""
-    count = len(state.fields) // len(POINT_HEIGHTS)
-    names = []
-    for number, light in enumerate(state.fields):
-        place = POINT_PLACES[number // count]
-        names.append(place if count == 1 else f"{place} {light.wavelength_nm:g} nm")
-    return names
+def point_place(light: AnyField) -> str:
+    """Where one of a guide's points is on its core, for a legend: "Core centre" or "Core
+    rim"."""
+    on_axis = getattr(light, "height_y_mm", 0.0) == 0.0
+    return "Core centre" if on_axis else "Core rim"
 
 
 def fields_match_guide(state: OpticalState) -> bool:

@@ -18,7 +18,7 @@ points takes the phantom away again.
 #330): its core diameter and NA replace the points' heights and NA, and the profile drop-down
 beside the switch weighs its cones. It makes the fields, so "+" and "-" are greyed; "λ" still
 adds wavelengths, and the list names its points (centre, rim above, rim below). Choosing
-anything else takes it away, keeping its centre point at each wavelength.
+anything else takes it away and puts back the fields it stood in for.
 
 Beside it, for beams, is the beam profile (``raycrafter.core.beam_profile``). Below the
 switch are the values of the current field, each a slider for the common values
@@ -77,8 +77,14 @@ from PyQt6.QtWidgets import (
 
 from raycrafter.core.analysis import StopSetValues
 from raycrafter.core.beam_profile import FILL_FACTOR_RANGE, is_gaussian
-from raycrafter.core.field_colours import AUTOMATIC, available_rules, field_colours
-from raycrafter.core.light_guide import DIAMETER_RANGE_MM, point_names
+from raycrafter.core.field_colours import (
+    AUTOMATIC,
+    available_rules,
+    field_colours,
+    wavelength_colours,
+)
+from raycrafter.core.light_guide import DIAMETER_RANGE_MM, cone_half_angle_deg
+from raycrafter.core.materials import material_label
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_name
 from raycrafter.core.scan_mirror import (
@@ -100,6 +106,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.stop import STOP_FILL_RANGE, stop_index
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.fibre_sketch import FibreSketch
 from raycrafter.gui.hue_strip import HueStrip
 from raycrafter.gui.phantom_editor import PhantomEditor
 from raycrafter.gui.scaled_slider import CentredSlider, ScaledSlider
@@ -220,7 +227,7 @@ OBJECT_POINT_CONTROLS = [
     WAVELENGTH_CONTROL,
 ]
 # A light guide's own values (#330), named "guide_" + the attribute of ``LightGuide``: its
-# points take them, and the wavelength
+# points take them. Its wavelengths are set with "λ" (several, so no slider: Rob, 261209).
 GUIDE_PREFIX = "guide_"
 GUIDE_CONTROLS = [
     ValueControl(
@@ -233,12 +240,13 @@ GUIDE_CONTROLS = [
         exponent=2.0,
     ),
     ValueControl("guide_numerical_aperture", "NA", (0.01, 0.8), (0.001, 0.95), 0.01, 3),
-    WAVELENGTH_CONTROL,
 ]
 # The values the aperture stop sets for a field that fills it.
 STOP_SET_ATTRIBUTES = ("diameter_mm", "offset_mm", "numerical_aperture")
 # Every value once, in the order of the form (the wavelength is shared).
-VALUE_CONTROLS = BEAM_CONTROLS[:-1] + OBJECT_POINT_CONTROLS[:-1] + GUIDE_CONTROLS
+VALUE_CONTROLS = (
+    BEAM_CONTROLS[:-1] + OBJECT_POINT_CONTROLS[:-1] + GUIDE_CONTROLS + [WAVELENGTH_CONTROL]
+)
 
 # The scan mirror's values with a slider: (the field's value whose row each takes, control).
 MIRROR_CONTROLS = {
@@ -518,6 +526,9 @@ class FieldEditor(QWidget):
         self.form.addRow(self.vignetting_label)
         self.underfilled_row = self._build_underfilled_row()
         self.form.addRow(self.underfilled_row)
+        # A light guide's drawing, under its sliders (#330)
+        self.fibre_sketch = FibreSketch()
+        self.form.addRow(self.fibre_sketch)
         # "Fill ... % of the stop" is in the settings, under the "Fields fill the stop" box.
         self.fill_fraction_row = self._build_fill_fraction_row()
 
@@ -700,9 +711,18 @@ class FieldEditor(QWidget):
         plus_minus_row.addWidget(self.remove_button)
         plus_minus_row.addWidget(self.wavelengths_button)
         plus_minus_row.addStretch(1)
+        # A light guide is not a list of fields (Rob, 261209): its wavelengths take the list's
+        # place, and "λ" sets them.
+        self.guide_wavelength_list = QListWidget()
+        self.guide_wavelength_list.setFixedWidth(LIST_WIDTH_PX)
+        self.guide_wavelength_list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.guide_wavelength_list.setToolTip("The light guide's wavelengths (set them with λ)")
+        self.list_stack = QStackedWidget()
+        self.list_stack.addWidget(self.field_list)
+        self.list_stack.addWidget(self.guide_wavelength_list)
         column = QVBoxLayout()
         column.setSpacing(0)
-        column.addWidget(self.field_list)
+        column.addWidget(self.list_stack)
         column.addLayout(plus_minus_row)
         return column
 
@@ -778,10 +798,8 @@ class FieldEditor(QWidget):
         state = self.model.state
         self.field_list.blockSignals(True)
         self.field_list.clear()
-        guide_names = point_names(state) if state.light_guide is not None else []
         for index in range(len(state.fields)):
-            name = guide_names[index] if guide_names else field_name(index)
-            self.field_list.addItem(QListWidgetItem(name))
+            self.field_list.addItem(QListWidgetItem(field_name(index)))
         self.field_list.setCurrentRow(state.selected_field_index)
         self.field_list.blockSignals(False)
 
@@ -818,6 +836,34 @@ class FieldEditor(QWidget):
         self.show_colours()
         self.show_profile()
         self.show_mirror()
+        self.show_guide()
+
+    def show_guide(self) -> None:
+        """With a light guide, its drawing under its sliders, its wavelengths in place of the
+        list of fields, and no colour to pick for one field (its colours are its
+        wavelengths'); otherwise the list."""
+        state = self.model.state
+        guide = state.light_guide
+        self.list_stack.setCurrentIndex(0 if guide is None else 1)
+        self.form.setRowVisible(self.fibre_sketch, guide is not None)
+        for widget in (self.hue_strip, self.wheel_button):
+            widget.setEnabled(guide is None)
+        if guide is None:
+            return
+        wavelengths = list(wavelength_colours(state).items())
+        self.guide_wavelength_list.clear()
+        for nm, colour in wavelengths:
+            item = QListWidgetItem(f"{nm:g} nm")
+            item.setIcon(colour_swatch(colour))
+            self.guide_wavelength_list.addItem(item)
+        first_nm = wavelengths[0][0]
+        self.fibre_sketch.show_guide(
+            guide.diameter_mm,
+            guide.numerical_aperture,
+            cone_half_angle_deg(state, first_nm),
+            material_label(state.medium_at_source()),
+            wavelengths,
+        )
 
     def show_light_kind(self, finite_object: bool) -> None:
         """Show the "Light" switch on beams, object points or the design's tissue phantom, and
@@ -1111,7 +1157,7 @@ class FieldEditor(QWidget):
         kind = self.light_kind_box.currentData()
         had_phantom = self.model.state.tissue_phantom is not None
         if self.model.state.light_guide is not None and kind != GUIDE_LIGHT:
-            self.model.clear_light_guide()  # its centre points stay, as object points
+            self.model.clear_light_guide()  # the user's fields come back
         if kind == GUIDE_LIGHT:
             if had_phantom and not self.phantom_editor.switch_off():
                 self.refresh()

@@ -3,7 +3,7 @@
 ## Scope
 `c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.collection` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
-`c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`
+`c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.tolerancing` `c.tolerance_analyses`
 `c.tolerance_advice` `c.tissue_scattering` `c.ray_export` `c.scattered_collection` `c.scattered_rays_at`.
@@ -53,10 +53,16 @@ choose, as Zemax's plot, else -1 to 1) and
   the focus), `compute_field_curvature` -> `FieldCurvatureResult` (Zemax's definition, #215: the
   focus of four rays 0.001 of the beam radius beside each swung chief ray, Coddington, not a
   fan's best focus; see the log). Empty, with `unavailable_reason`, where there is no focus.
+- `c.light_guide_image` (#330): the spot diagram of a light guide, the image of its whole core:
+  `compute_core_image` (`OM.compute_core_image`, at the EP; 19 points on a hexagonal grid,
+  `core_sample_points`, x every wavelength; slow path, ~0.15 s) and `core_image_from_spots` (the
+  fast path's, from the guide's own 3 points). `CoreImage`: drawn rays about the centroid, RMS
+  radius. `g.analysis_panels.SpotPanel.show_core_image` draws it (no Airy disk).
 - `c.availability`: the rules for when an analysis means nothing (#114), "" or a one-line
   reason: `focus_reason` (`focusing.real_focus_z`), `through_focus_reason`,
   `field_curvature_reason` (also needs a fld off axis), `psf_reason`, `mtf_reason` (collimated output only);
-  `unavailable_reasons` greys out MW's tabs. `first_order`: focal lengths and f-number worth
+  `unavailable_reasons` greys out MW's tabs; with a light guide, every analysis of one fld
+  (`NOT_FOR_LIGHT_GUIDE`, `light_guide_reason`, #330). `first_order`: focal lengths and f-number worth
   quoting (none if `is_nearly_afocal`), for the summary and the reports (#130).
   `has_afocal_output`: beams by `is_nearly_afocal`, object points by `images_at_infinity`
   (collimated, image > 10x the longest lens f from the last lens, #166); EFL still quoted.

@@ -144,7 +144,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `set_light_guide` / `clear_light_guide`; it makes the flds as the scan mirror does (object points
   at its centre and rim, `POINT_HEIGHTS`, x every wavelength; guards `check_may_set`,
   `check_may_add_or_remove`, `fields_sharing`; file check `fields_match_guide`; list names
-  `point_names`; switching off keeps the centre point per wavelength). Its points are
+  `point_place` names them in legends; the user's light is kept aside, `LightGuide.light_before`
+  (`LightBeforeGuide`), and `clear_light_guide` puts it back). Its points are
   Gaussian under `OS.beam_profile` (`beam_profile.is_gaussian`); `emission_weights` for the light
   delivered (`c.collection`). Simplifications in its docstring.
 - `c.beam_profile`: uniform or Gaussian beams (#133; `OS.beam_profile`): `ray_weights` (the
@@ -674,3 +675,8 @@ W: Rob (#330): an extended source, so the core images as a disc (he chose it ove
 ### 261209 Leaving the light guide keeps only its centre points (Rob)
 D: `clear_light_guide` (and beams, via `set_finite_object(False)`) keeps the centre point at each wavelength and drops the rim points; the field list names the guide's points ("Centre 488 nm", "Rim above ...").
 W: Rob found the default design's three beams became nine fields, left behind as unexplained copies when going back to beams. Keeping all points as the user's own (the first version) was rejected for that reason.
+
+### 261209 A light guide is a source of its own, not a set of fields (Rob)
+D: switching a guide on keeps the user's light aside (`LightGuide.light_before`: fields, selection, profile, scan mirror, SP z and lock; format 35) and switching it off puts it back as it was. The window shows the guide (sliders, `FibreSketch`, its wavelengths in the list's place), never its points as fields. The analyses of one fld do not apply (`availability.NOT_FOR_LIGHT_GUIDE`, Rob: "does not apply for now"); the spot is the image of the whole core (`c.light_guide_image`). Several wavelengths, set with "λ" (Rob wrote "wavelength(s)"; assumed, not asked).
+W: Rob: "The user has selected a fibre ... It is its own thing", independent of beams and object points. The guide's points stay as `OS.fields` internally (tracing, drawing, light delivered and ZMX export need nothing new) rather than being made at trace time: every analysis reads `OS.fields`, so that would have touched ~40 modules. Rejected: reporting field analyses at the core's centre and edge (Rob chose "does not apply").
+X: 261209 "Leaving the light guide keeps only its centre points (Rob)".

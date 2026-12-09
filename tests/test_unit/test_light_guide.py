@@ -1,6 +1,7 @@
 """The end of a light guide as the design's light (#330): the points it makes, the rules that
 keep them its own, its file, and the light it sends through an objective."""
 
+import copy
 import json
 import math
 
@@ -22,6 +23,14 @@ from tests.act508 import act508_model
 from tests.test_unit.test_collection import BACK_APERTURE_RADIUS_MM, FOCAL_LENGTH_MM, relay
 
 
+def core_and_na(guide: LightGuide | dict | None) -> tuple[float, float]:
+    """A guide's core diameter and NA, whether a ``LightGuide`` or as a file or agent has it."""
+    assert guide is not None
+    if isinstance(guide, dict):
+        return guide["diameter_mm"], guide["numerical_aperture"]
+    return guide.diameter_mm, guide.numerical_aperture
+
+
 def guide_model(diameter_mm: float = 0.4, numerical_aperture: float = 0.22) -> OpticalModel:
     model = act508_model()
     model.set_light_guide(diameter_mm, numerical_aperture)
@@ -32,7 +41,7 @@ def test_a_guide_makes_object_points_at_its_centre_and_rim_with_gaussian_light()
     model = act508_model()  # beams on the first lens
     model.set_light_guide(0.4, 0.22)
     state = model.state
-    assert state.light_guide == LightGuide(0.4, 0.22)
+    assert core_and_na(state.light_guide) == (0.4, 0.22)
     assert [light.height_y_mm for light in state.fields] == [0.0, 0.2, -0.2]
     assert all(isinstance(light, ObjectPoint) for light in state.fields)
     assert {light.numerical_aperture for light in state.fields} == {0.22}
@@ -73,7 +82,7 @@ def test_changing_it_moves_its_points_and_a_refused_change_changes_nothing():
     model = guide_model()
     model.set_light_guide(diameter_mm=2.0)
     assert [light.height_y_mm for light in model.state.fields] == [0.0, 1.0, -1.0]
-    assert model.state.light_guide == LightGuide(2.0, 0.22)  # the NA is kept
+    assert core_and_na(model.state.light_guide) == (2.0, 0.22)  # the NA is kept
     before = json.dumps(project_to_dict(model.state))
     for bad in ({"numerical_aperture": 1.2}, {"diameter_mm": 0.0}, {"numerical_aperture": 0.0}):
         with pytest.raises(ValueError):
@@ -81,25 +90,49 @@ def test_changing_it_moves_its_points_and_a_refused_change_changes_nothing():
         assert json.dumps(project_to_dict(model.state)) == before
 
 
-def test_switching_it_off_keeps_its_centre_points_and_beams_take_it_away():
-    """Rob, 261209: the default design's three wavelengths became nine fields, which were left
-    behind; now only the centre point at each wavelength stays."""
-    model = guide_model()
-    model.set_field_wavelengths([500.0, 600.0])
-    model.select_field(3)  # the rim above at 600 nm
-    model.clear_light_guide()
+def test_switching_it_off_puts_back_the_users_own_light_as_it_was():
+    """Rob, 261209: a guide is a source of its own. The default design's three beams became
+    nine fields, left behind when he went back to beams; now his own beams come back."""
+    model = act508_model()
+    model.set_field_wavelengths([488.0, 546.0, 647.0])
+    model.set_field_value(0, "diameter_mm", 7.0)
+    model.select_field(2)
+    before = copy.deepcopy(model.state)
+    model.set_light_guide(0.4, 0.22)
+    model.set_field_wavelengths([500.0])  # the guide's, not the beams'
+    model.set_finite_object(False)  # beams: the guide goes, and the beams come back
     state = model.state
     assert state.light_guide is None
-    assert [(light.height_y_mm, light.wavelength_nm) for light in state.fields] == [
+    assert state.fields == before.fields and state.selected_field_index == 2
+    assert state.beam_profile == before.beam_profile  # not the guide's Gaussian
+    assert state.source_z == before.source_z
+    assert state.source_gap_locked == before.source_gap_locked
+
+
+def test_object_points_come_back_as_object_points_and_beams_as_beams():
+    model = act508_model()
+    model.set_light_guide()
+    model.clear_light_guide()  # as "Object points" does first, before making them points
+    assert not model.state.has_finite_object
+    model.set_finite_object(True)
+    model.set_field_value(0, "height_y_mm", 1.5)
+    points = copy.deepcopy(model.state.fields)
+    model.set_light_guide()
+    model.clear_light_guide()
+    assert model.state.fields == points
+
+
+def test_a_guide_from_a_version_34_file_leaves_its_centre_points():
+    model = guide_model()
+    model.set_field_wavelengths([500.0, 600.0])
+    model.state.light_guide = LightGuide(0.4, 0.22)  # as read from a file: nothing kept aside
+    model.select_field(3)  # the rim above at 600 nm
+    model.clear_light_guide()
+    assert [(light.height_y_mm, light.wavelength_nm) for light in model.state.fields] == [
         (0.0, 500.0),
         (0.0, 600.0),
     ]
-    assert state.selected_field_index == 1  # the centre, at the same wavelength
-    model.add_field()  # they are the user's own now
-    model.set_light_guide()
-    assert model.state.light_guide == LightGuide()  # a new guide: nothing is remembered
-    model.set_finite_object(False)
-    assert model.state.light_guide is None and not model.state.has_finite_object
+    assert model.state.selected_field_index == 1
 
 
 def test_its_points_are_gaussian_across_the_pupil_other_object_points_uniform():
@@ -120,9 +153,21 @@ def test_its_points_are_gaussian_across_the_pupil_other_object_points_uniform():
 def test_a_project_keeps_the_guide_and_refuses_points_that_are_not_its_own():
     model = guide_model(1.0, 0.39)
     data = json.loads(json.dumps(project_to_dict(model.state)))
-    assert data["light_guide"] == {"diameter_mm": 1.0, "numerical_aperture": 0.39}
+    assert core_and_na(data["light_guide"]) == (1.0, 0.39)
+    kept = data["light_guide"]["light_before"]
+    assert kept["fields"][0]["kind"] == "beam" and kept["beam_profile"] == "uniform"
     loaded = project_from_dict(data)
-    assert loaded.light_guide == LightGuide(1.0, 0.39) and loaded.fields == model.state.fields
+    assert loaded.light_guide == model.state.light_guide and loaded.fields == model.state.fields
+    assert (
+        UPGRADES[34]({"light_guide": {"diameter_mm": 1.0, "numerical_aperture": 0.2}})[
+            "light_guide"
+        ]["light_before"]
+        is None
+    )
+    data["light_guide"]["light_before"]["selected_field_index"] = 5
+    with pytest.raises(ProjectFileError, match="selected_field_index"):
+        project_from_dict(data)
+    data["light_guide"]["light_before"]["selected_field_index"] = 0
     data["fields"][1]["height_y_mm"] = 0.3
     with pytest.raises(ProjectFileError, match="not the points it makes"):
         project_from_dict(data)
@@ -179,7 +224,7 @@ def test_a_script_and_an_agent_set_the_guide():
     bench = Bench()
     bench.add_lens("ACT508-200-A")
     bench.set_light_guide(diameter_mm=0.4, numerical_aperture=0.39)
-    assert bench.light_guide == LightGuide(0.4, 0.39)
+    assert core_and_na(bench.light_guide) == (0.4, 0.39)
     assert bench._call("get_design")["light_guide"] == {
         "diameter_mm": 0.4,
         "numerical_aperture": 0.39,

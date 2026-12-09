@@ -103,7 +103,7 @@ from raycrafter.core.analysis import DetectorLight
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
-from raycrafter.core.field_colours import field_colours
+from raycrafter.core.field_colours import field_colours, wavelength_colours
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focal_links import put_source_on_focus_text
 from raycrafter.core.focusing import SourceOffFocusError
@@ -111,6 +111,8 @@ from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
 from raycrafter.core.image_surface import image_shape
+from raycrafter.core.light_guide import POINT_HEIGHTS
+from raycrafter.core.light_guide_image import core_image_from_spots
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     black_box_side_text,
@@ -194,6 +196,8 @@ STALE_PLOT_OPACITY = 0.4  # the slower plots are this faded while a drag makes t
 # longer than this the last time (#245): the Strehl ratio against field takes 0.1 to 1 s, which
 # would make the drag stutter. Slower ones are faded and wait for the release, as in other drags.
 LIVE_PLOTS_BUDGET_MS = 40.0
+# After the title of a light guide's core image while it is of its centre and rim only (#330)
+QUICK_CORE_IMAGE_NOTE = " (centre and rim)"
 STATUS_MESSAGE_MS = 5000
 PREVIOUS_DESIGN_KEY, NEXT_DESIGN_KEY = "Alt+Left", "Alt+Right"  # Option on a Mac
 STATUS_EDGE_GAP_PX = 5  # room between the status text and the window's edge
@@ -1206,7 +1210,14 @@ class MainWindow(QMainWindow):
         self.tools.show_selected_aperture(fast_trace.aperture_open_diameters_mm)
         self.tools.show_selected_mirror()
         self.refresh_bench_viewer()
-        self.spot_panel.show_result(evaluated_trace, field_colours(state), airy_note(state))
+        if state.light_guide is None:
+            self.spot_panel.show_result(evaluated_trace, field_colours(state), airy_note(state))
+        else:  # the image of its core: of its centre and rim now, of all of it once settled
+            self.spot_panel.show_core_image(
+                core_image_from_spots(evaluated_trace.spots, len(POINT_HEIGHTS)),
+                wavelength_colours(state),
+                QUICK_CORE_IMAGE_NOTE,
+            )
         self.through_focus_panel.show_result(through_focus)
         self.evaluation_bar.show_model(self.model)
         # The plots in view follow the evaluation plane live while it is dragged, if they are
@@ -1313,6 +1324,7 @@ class MainWindow(QMainWindow):
         """Recompute the slower plots in view (the others wait until selected) and un-fade
         them. How long they took is kept in ``shown_plots_ms``."""
         start = time.perf_counter()
+        self.update_core_image()
         self.update_focus_tab()
         self.update_mtf_tab()
         self.update_field_tab()
@@ -1322,15 +1334,33 @@ class MainWindow(QMainWindow):
     def update_tab_availability(self) -> None:
         """Grey out the plots that mean nothing for this design (``core.availability``)."""
         reasons = self.model.unavailable_analyses()
+        why = reasons.get  # a light guide greys out more than the usual few (#330)
         grey_out_tabs(
             self.spot_tabs,
             {
-                self.through_focus_panel: reasons["through_focus"],
-                self.psf_panel: reasons["psf"],
+                self.through_focus_panel: why("through_focus", ""),
+                self.focal_rays_panel: why("focal_rays", ""),
+                self.psf_panel: why("psf", ""),
             },
         )
-        grey_out_tabs(self.mtf_tabs, {self.mtf_panel: reasons["mtf"]})
-        grey_out_tabs(self.field_tabs, {self.field_curvature_panel: reasons["field_curvature"]})
+        grey_out_tabs(
+            self.mtf_tabs,
+            {
+                self.mtf_panel: why("mtf", ""),
+                self.ray_fan_panel: why("ray_fan", ""),
+                self.rms_vs_field_panel: why("rms_vs_field", ""),
+                self.vignetting_panel: why("vignetting", ""),
+            },
+        )
+        grey_out_tabs(
+            self.field_tabs,
+            {
+                self.field_curvature_panel: why("field_curvature", ""),
+                self.distortion_panel: why("distortion", ""),
+                self.wavefront_panel: why("wavefront_vs_field", ""),
+                self.colour_panel: why("colour_spot", ""),
+            },
+        )
         # Said on the tabs of the pictures of the image if folds mirror it (hover over a tab).
         note = image_orientation_text(self.model.state)
         note_on_tabs(
@@ -1367,6 +1397,16 @@ class MainWindow(QMainWindow):
             overlays.show(self.model.state, self.model.compute_annotations())
         else:
             overlays.clear()
+
+    def update_core_image(self) -> None:
+        """With a light guide, draw the image of its whole core in the spot diagram, if it is
+        showing (#330; the fast path draws that of its centre and rim)."""
+        state = self.model.state
+        if state.light_guide is None or self.spot_tabs.currentWidget() is not self.spot_panel:
+            return
+        self.spot_panel.show_core_image(
+            self.model.compute_core_image(), wavelength_colours(state), ""
+        )
 
     def update_focus_tab(self) -> None:
         """Compute the rays through focus or the PSF, if either tab is showing."""

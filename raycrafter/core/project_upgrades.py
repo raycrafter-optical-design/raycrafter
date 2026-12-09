@@ -353,6 +353,15 @@ def _upgrade_from_version_33(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_34(data: dict) -> dict:
+    """Version 34's light guides kept none of the user's light aside: switched off, they leave
+    their centre points (``light_guide.clear_light_guide``)."""
+    for design in designs_in(data):
+        if design.get("light_guide") is not None:
+            design["light_guide"].setdefault("light_before", None)
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -388,4 +397,5 @@ UPGRADES: dict[int, Callable[[dict], dict]] = {
     31: _upgrade_from_version_31,
     32: _upgrade_from_version_32,
     33: _upgrade_from_version_33,
+    34: _upgrade_from_version_34,
 }

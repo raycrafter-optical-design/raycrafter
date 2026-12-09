@@ -63,10 +63,12 @@ from raycrafter.core.state import (
     AnyElement,
     AnyField,
     BeamField,
+    BeamProfile,
     ColourRule,
     Detector,
     ImportedSource,
     LensAberrations,
+    LightBeforeGuide,
     LightGuide,
     ObjectPoint,
     OpticalState,
@@ -113,7 +115,8 @@ FORMAT_NAME = "raycrafter-project"
 # gap as the tissue, null for none (added within 32: a file without it reads as null).
 # 33: "light_guide", the end of a light guide that makes the fields, null for none (#330).
 # 34: the detector's "acceptance_na", null for light at any angle.
-FORMAT_VERSION = 34
+# 35: the light guide's "light_before", the user's light it stands in for, null for none.
+FORMAT_VERSION = 35
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -192,7 +195,15 @@ MIRROR_SIZE_KEYS = [
     "laser_diameter_mm",
 ]
 MIRROR_KEYS = ["enabled", *MIRROR_SIZE_KEYS, "angle_count", "underfilled"]
-LIGHT_GUIDE_KEYS = ["diameter_mm", "numerical_aperture"]
+LIGHT_GUIDE_KEYS = ["diameter_mm", "numerical_aperture", "light_before"]
+LIGHT_BEFORE_KEYS = [
+    "fields",
+    "selected_field_index",
+    "beam_profile",
+    "scan_mirror_enabled",
+    "source_z_mm",
+    "source_gap_locked",
+]
 # What an element is for in its design (the stop, the back aperture): kept in a user part too,
 # which hands it on only to a design that has none (``placement.insert_elements``, #308)
 ROLE_KEYS = ["is_stop", "is_back_aperture"]
@@ -384,7 +395,21 @@ def _light_guide_to_dict(guide: LightGuide | None) -> dict | None:
     """The light guide as the file has it (null for none)."""
     if guide is None:
         return None
-    return {"diameter_mm": guide.diameter_mm, "numerical_aperture": guide.numerical_aperture}
+    before = guide.light_before
+    return {
+        "diameter_mm": guide.diameter_mm,
+        "numerical_aperture": guide.numerical_aperture,
+        "light_before": None
+        if before is None
+        else {
+            "fields": [_field_to_dict(light) for light in before.fields],
+            "selected_field_index": before.selected_field_index,
+            "beam_profile": str(before.beam_profile),
+            "scan_mirror_enabled": before.scan_mirror_enabled,
+            "source_z_mm": before.source_z,
+            "source_gap_locked": before.source_gap_locked,
+        },
+    }
 
 
 def _read_light_guide(state: OpticalState, data: object, where: str) -> None:
@@ -395,14 +420,47 @@ def _read_light_guide(state: OpticalState, data: object, where: str) -> None:
     if not isinstance(data, dict):
         raise ProjectFileError(f"{where} is not a JSON object.")
     _check_keys(data, LIGHT_GUIDE_KEYS, where)
-    values = {key: _number(data[key], f"{where}: {key}") for key in LIGHT_GUIDE_KEYS}
+    values = {key: _number(data[key], f"{where}: {key}") for key in LIGHT_GUIDE_KEYS[:2]}
     try:
         check_light_guide(**values)
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
-    state.light_guide = LightGuide(**values)
+    before = _read_light_before(data["light_before"], f"{where} light_before")
+    state.light_guide = LightGuide(**values, light_before=before)
     if not fields_match_guide(state):
         raise ProjectFileError(f"{where} is set, but the fields are not the points it makes.")
+
+
+def _read_light_before(data: object, where: str) -> LightBeforeGuide | None:
+    """The user's light a guide stands in for, from the file (None for null)."""
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        raise ProjectFileError(f"{where} is not a JSON object.")
+    _check_keys(data, LIGHT_BEFORE_KEYS, where)
+    fields_data = data["fields"]
+    if not isinstance(fields_data, list) or not fields_data:
+        raise ProjectFileError(f"{where}: fields is not a list of fields.")
+    fields = tuple(
+        _field_from_dict(each, f"{where} field {index}") for index, each in enumerate(fields_data)
+    )
+    if len({type(light) for light in fields}) != 1:
+        raise ProjectFileError(f"{where}: its fields are not all of one kind.")
+    selected = data["selected_field_index"]
+    if not isinstance(selected, int) or not 0 <= selected < len(fields):
+        raise ProjectFileError(f"{where}: selected_field_index is not one of its fields.")
+    try:
+        profile = BeamProfile(_text(data["beam_profile"], f"{where} beam_profile"))
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: beam_profile {data['beam_profile']!r}.") from error
+    return LightBeforeGuide(
+        fields=fields,
+        selected_field_index=selected,
+        beam_profile=profile,
+        scan_mirror_enabled=_boolean(data["scan_mirror_enabled"], f"{where} scan_mirror_enabled"),
+        source_z=_number(data["source_z_mm"], f"{where} source_z_mm"),
+        source_gap_locked=_boolean(data["source_gap_locked"], f"{where} source_gap_locked"),
+    )
 
 
 def _detector_to_dict(detector: Detector | None) -> dict | None:

@@ -20,7 +20,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   empty. `MW()` with no model opens it as saved (no autofocus); `MW(model)` autofocuses unless
   `focus_on_start=False`. Tests that need the old single lens at z = 100 use `tests/act508.py`.
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`; 33 adds `light_guide`, checked by
-  `fields_match_guide`, #330; 26 adds the EP:
+  `fields_match_guide`, #330; 35 its `light_before`, the user's light it keeps aside (`_read_light_before`); 26 adds the EP:
   `evaluation_plane_separate`, `evaluation_z_mm`, `_read_evaluation_plane`, #245; 28 adds
   element type `black_box`, by part number, rebuilt from `l.whitebox`, #266; 29 adds
   `colour_rule_automatic`, #284: older files open with it False, their rule kept; 30 adds `flipped` to a
