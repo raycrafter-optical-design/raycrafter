@@ -1,0 +1,136 @@
+"""Where a tissue phantom's light goes through the design (``core.scattered_paths``), on the
+hand-worked 4f relay of ``test_collection``."""
+
+import math
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from raycrafter.core import scattered_collection
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.phantom_settings import design_phantom
+from raycrafter.core.scattered_collection import compute_scattered_collection
+from raycrafter.core.scattered_paths import compute_scattered_paths
+from raycrafter.core.scattered_rays_at import scattered_rays_at
+from raycrafter.core.tissue_scattering import ZINTER_2011_LS100
+from tests.test_unit.test_collection import BACK_APERTURE_RADIUS_MM, FOCAL_LENGTH_MM, relay
+from tests.test_unit.test_scattered_collection import IN_AIR, POINT
+
+OBA_Z_MM = 2 * FOCAL_LENGTH_MM
+
+
+@pytest.fixture(autouse=True)
+def nothing_kept():
+    scattered_collection._kept.clear()
+
+
+def radius_at(paths, z_mm: float) -> float:
+    return float(np.interp(z_mm, paths.z_mm, paths.radius_mm))
+
+
+def water_relay_model(depth_um: float = 300.0, radius_um: float = 25.0) -> OpticalModel:
+    """The relay in water with the Zinter phantom, a small emitter 300 um deep."""
+    model = OpticalModel(empty=True)
+    model.state = relay(source_medium="WATER")
+    model.set_tissue_phantom("ZINTER_2011_LS100")
+    model.set_emitter(depth_um=depth_um, radius_um=radius_um)
+    return model
+
+
+def test_a_point_without_scattering_fills_the_cone_its_objective_takes():
+    """An isotropic point on the front focal plane, in air: the objective takes the cone tan
+    theta <= 10 / 50 and makes it parallel, a ray of angle theta at the height f tan(theta).
+    The share inside R is (1 - cos atan(R/f)) / (1 - cos theta_max), so the radius holding 90 %
+    is f tan(acos(1 - 0.9 (1 - cos theta_max))), the same up to the tube lens; half of it
+    halfway to the objective."""
+    paths = compute_scattered_paths(relay(), IN_AIR, POINT)
+    theta_max = math.atan(BACK_APERTURE_RADIUS_MM / FOCAL_LENGTH_MM)
+    expected = FOCAL_LENGTH_MM * math.tan(math.acos(1.0 - 0.9 * (1.0 - math.cos(theta_max))))
+    assert radius_at(paths, FOCAL_LENGTH_MM) == pytest.approx(expected, rel=5e-3)
+    assert radius_at(paths, OBA_Z_MM) == pytest.approx(expected, rel=5e-3)
+    assert radius_at(paths, 0.5 * FOCAL_LENGTH_MM) == pytest.approx(0.5 * expected, rel=5e-3)
+    assert radius_at(paths, 0.0) == pytest.approx(0.0, abs=1e-6)
+    assert paths.acceptance_deg == pytest.approx(math.degrees(theta_max), abs=0.1)
+    # parallel behind the objective: every collected photon in the first bin
+    assert paths.leaving_objective.share[0] == pytest.approx(1.0)
+    assert paths.collected == pytest.approx(
+        0.5 * (1.0 - math.cos(theta_max)) * paths.photons, rel=0.02
+    )
+    assert paths.z_mm[0] == pytest.approx(0.0) and paths.z_mm[-1] == pytest.approx(
+        4 * FOCAL_LENGTH_MM
+    )
+    # the sample rays start on the tissue top and come from the collected photons
+    assert paths.ray_y_mm.shape[1] == 100
+    assert paths.ray_z_mm[0] == pytest.approx(np.zeros(100), abs=1e-9)
+
+
+def test_more_scattering_widens_the_envelope_and_the_angles():
+    """The light leaving the tissue top spreads with scattering, so does the envelope there,
+    and the collected light leaves the objective at larger angles."""
+    model = water_relay_model()
+    phantom, emitter = design_phantom(model.state)
+    clear = compute_scattered_paths(
+        model.state, replace(phantom, scattering_length_um=1000.0), emitter
+    )
+    turbid = compute_scattered_paths(
+        model.state, replace(phantom, scattering_length_um=30.0), emitter
+    )
+    assert radius_at(turbid, 0.0) > 2.0 * radius_at(clear, 0.0)
+    assert radius_at(turbid, model.state.image_z) > radius_at(clear, model.state.image_z)
+    assert turbid.leaving_objective.angle_holding(0.9) > clear.leaving_objective.angle_holding(0.9)
+    # the shares add up, and the acceptance is the design's, whatever the scattering
+    for paths in (clear, turbid):
+        assert paths.leaving_tissue.share.sum() == pytest.approx(1.0)
+        assert paths.leaving_objective.share.sum() == pytest.approx(1.0)
+    assert turbid.acceptance_deg == clear.acceptance_deg
+
+
+def test_the_envelope_holds_the_ballistic_rays():
+    """The on-axis field's rays (NA 0.1, inside the objective's acceptance) lie within the
+    envelope at every surface behind the tissue top."""
+    model = water_relay_model(radius_um=1.0)
+    phantom, emitter = design_phantom(model.state)
+    paths = compute_scattered_paths(model.state, phantom, emitter)
+    rays = model.trace_fast().paths[0]
+    for z_row, y_row in zip(rays.z, rays.y):
+        inside = np.isfinite(z_row) & (z_row > 0.0)
+        for z_mm, y_mm in zip(z_row[inside], y_row[inside]):
+            assert abs(y_mm) <= radius_at(paths, z_mm) + 0.05
+
+
+def test_the_angles_out_of_the_objective_are_fig_5bs():
+    """The same rays and angle as ``scattered_rays_at``'s histogram (Fig. 5b's angle): the
+    shares in its 1 degree bins agree, four of ours to one of its."""
+    model = water_relay_model()
+    phantom, emitter = design_phantom(model.state)
+    paths = compute_scattered_paths(model.state, phantom, emitter)
+    fig_5b = scattered_rays_at(
+        model.state, phantom, emitter, emitter.depth_um, z_mm=OBA_Z_MM
+    ).angle_histogram
+    ours = paths.leaving_objective.share.reshape(-1, 4).sum(axis=1)
+    assert ours == pytest.approx(fig_5b.fraction_of_oba, abs=0.01)
+
+
+def test_it_shares_the_monte_carlo_with_the_light_delivered(monkeypatch):
+    """The default sampling's Stage A runs are kept: the light delivered then runs none."""
+    runs = []
+    run_stage_a = scattered_collection.escaping_photons
+    monkeypatch.setattr(
+        scattered_collection,
+        "escaping_photons",
+        lambda *args, **kwargs: runs.append(1) or run_stage_a(*args, **kwargs),
+    )
+    model = water_relay_model()
+    phantom, emitter = design_phantom(model.state)
+    compute_scattered_paths(model.state, phantom, emitter)
+    assert len(runs) == 4
+    compute_scattered_collection(model.state, phantom, emitter)
+    assert len(runs) == 4
+
+
+def test_a_design_the_phantom_cannot_go_under_gives_why():
+    state = relay(source_medium="WATER")
+    state.source_medium = scattered_collection.phantom_medium(ZINTER_2011_LS100)
+    paths = compute_scattered_paths(state, ZINTER_2011_LS100, POINT)
+    assert paths.unavailable_reason and paths.z_mm.size == 0

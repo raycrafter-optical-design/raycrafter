@@ -6,11 +6,11 @@
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.tolerancing` `c.tolerance_analyses`
-`c.tolerance_advice` `c.tissue_scattering` `c.ray_export` `c.scattered_collection` `c.scattered_rays_at`.
+`c.tolerance_advice` `c.tissue_scattering` `c.ray_export` `c.scattered_collection` `c.scattered_rays_at` `c.scattered_paths`.
 Tests: unit `test_collection` `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
-`test_availability` `test_tissue_scattering` `test_ray_export` `test_scattered_collection` `test_scattered_rays_at` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
+`test_availability` `test_tissue_scattering` `test_ray_export` `test_scattered_collection` `test_scattered_rays_at` `test_scattered_paths` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
 `test_wavefront_map` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_tolerancing` (+ `tests/scan_lenses.py`, #252's scan lenses D and original) `test_tolerance_analyses`, integration `test_tolerance_run` (Monte Carlo, report); gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -223,6 +223,14 @@ choose, as Zemax's plot, else -1 to 1) and
   note. r_OBA = `oba_radius_mm` (clear radius of the objective's last surface: an aperture's own; a lens's is not its
   pupil's, noted, give the override; an open back aperture has none -> theta_f NaN and a note). The OBA is at the
   objective's `back_z` here and in `c.scattered_collection` (`PlaceArrival`). `element=` plane = the element's `z`. Pure helpers `plane_positions`, `plane_statistics` take any rays.
+- `c.scattered_paths` (demo 261209; no OM wrapper: only `g.scattered_light` uses it, on a copy of the OS in a thread):
+  `compute_scattered_paths(state, phantom, emitter, fraction=0.9, sample_rays=100)` -> `ScatteredPaths`: the default
+  sampling's Stage A runs (`_stage_a`, shared with `phantom_objective_rays`), launched (`_launched`) and traced through
+  the whole design surface by surface keeping positions. Envelope `z_mm`/`radius_mm`/`going`: radius holding `fraction`
+  of the photons going, up to the OBA only the collected ones; `STEPS_PER_GAP` points a gap (straight lines, z = median).
+  `ray_z_mm`/`ray_y_mm` (surfaces x rays, NaN after a stop); `AngleHistogram`s `leaving_tissue` (in the tissue, 1 deg)
+  and `leaving_objective` (after the objective's last surface, 0.25 deg; 4 bins = `scattered_rays_at`'s 1 deg, Fig. 5b);
+  `acceptance_deg` (axis fan from the tissue top, 0.1 deg steps). Fold mirrors -> `unavailable_reason`.
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87). A black
   box adds `Surrogate.group_delay_dispersion_fs2` (`c.black_box`; `DispersionResult.black_boxes`,
@@ -1308,3 +1316,7 @@ N: one-line pointer; the decision is in optics.md (261208 Paraxial lens with abe
 ### 261208 Seidel getter, waves chart and the scaled-terms note (#323)
 D: `Bench.seidel(field_index)` returns the `SeidelResult` (per surface and summed S1-S5, CL, CT in mm; W040..W311 in waves at `wavelength_nm`; `unavailable_reason` instead of raising, as `psf`), `get_seidel` the same via `to_dict()`. A plain paraxial lens still refuses (#232). The report card has a mm / waves toggle for the sums' chart (report3d.md). `SeidelResult.lens_notes` carries the scaled-terms line for the card, the lens panel and `get_seidel`.
 W: Rob (#323): see the Seidel terms in the chart; scripts and agents need the numbers; sliders are at the lens rim and full field, the card at the beam's pupil. The window has no Seidel plot (report and `plot("seidel")` only), so nothing to add there; `plot("seidel")` stays in mm (Zemax's).
+
+### 261209 The phantom's scattered light drawn as a 90 % envelope (demo)
+D: `c.scattered_paths`: radius holding 90 % of the photons going, up to the OBA of those collected only, behind it of those still going; symmetric about the axis (radius, not y); geometric; no fold mirrors. Agent's choice, open to change.
+W: Rob: the side view showed only the ballistic light. All escaped photons in front of the objective would fill the view (most leave at angles it does not take); y percentiles would put the band inside the ballistic marginal rays at a filled pupil.

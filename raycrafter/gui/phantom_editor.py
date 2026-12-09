@@ -8,7 +8,8 @@ points. The field editor puts the phantom under the design (``switch_on``) or ta
 scattering length, anisotropy, index, absorption length and wavelength) and the emitter's
 (shape, size, thickness and depth). A length of 0 is shown as "none": no scattering, or no
 absorption. Beside them a sketch (``raycrafter.gui.phantom_sketch``) shows the tissue under the
-coverslip, if there is one, and the objective, with the values, as they change. Under them are the warnings
+coverslip, if there is one, and the objective, with the values, as they change; under it the
+angles of the scattered light (``scatter_angle_plot``). Under them are the warnings
 ``phantom_warnings`` gives for the design.
 
 Every edit goes through the model's calls that the agent tools use (``set_tissue_phantom``,
@@ -42,6 +43,7 @@ from raycrafter.core.phantom_settings import PRESETS, emitter_in_use, phantom_wa
 from raycrafter.core.tissue_scattering import Emitter, TissuePhantom
 from raycrafter.gui.bar_controls import drop_down, number_box
 from raycrafter.gui.phantom_sketch import PhantomSketch
+from raycrafter.gui.scatter_angle_plot import ScatterAnglePlot
 from raycrafter.gui.undo_keys import leave_undo_keys_to_window
 
 DEFAULT_PRESET = "ZINTER_2011_LS100"  # what choosing "Tissue phantom" puts under the design
@@ -250,7 +252,14 @@ class PhantomEditor(QWidget):
         form_column.addLayout(self.form)
         form_column.addStretch(1)
         middle.addLayout(form_column)
-        middle.addWidget(self.sketch, stretch=1)
+        # The sketch over the angles of the scattered light, which the window's
+        # ``ScatteredLight`` draws once worked out
+        self.angle_plot = ScatterAnglePlot()
+        picture_column = QVBoxLayout()
+        picture_column.setSpacing(4)
+        picture_column.addWidget(self.sketch, stretch=1)
+        picture_column.addWidget(self.angle_plot)
+        middle.addLayout(picture_column, stretch=1)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 0)
         layout.setSpacing(4)

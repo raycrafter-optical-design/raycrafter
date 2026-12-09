@@ -166,6 +166,7 @@ from raycrafter.gui.phantom_readout import PhantomReadout
 from raycrafter.gui.polychromatic_panel import ColourPanel
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.safety_net import run_guarded
+from raycrafter.gui.scattered_light import ScatteredLight
 from raycrafter.gui.side_view import SideView
 from raycrafter.gui.status_readouts import StatusReadouts
 from raycrafter.gui.style import style_sheet
@@ -378,6 +379,10 @@ class MainWindow(QMainWindow):
         )
         self.phantom_editor = self.field_editor.phantom_editor  # shown while Light is a phantom
         self.phantom_editor.changed.connect(self.request_update)
+        # The phantom's scattered light in the side view, and its angles in the phantom panel
+        self.scattered_light = ScatteredLight(
+            self.model, self.side_view.getPlotItem(), self.phantom_editor.angle_plot
+        )
         for reason_signal in (self.phantom_editor.refused, self.phantom_editor.note):
             reason_signal.connect(
                 lambda reason: self.statusBar().showMessage(reason, STATUS_MESSAGE_MS)
@@ -1311,6 +1316,7 @@ class MainWindow(QMainWindow):
         """Fade the slower plots (out of date), or show them normally."""
         for fade in self.slow_plot_fades:
             fade.setEnabled(faded)
+        self.scattered_light.set_faded(faded)
 
     def update_slow_plots(self) -> None:
         """Recompute the slower plots (run once changes have settled) and un-fade them.
@@ -1336,6 +1342,7 @@ class MainWindow(QMainWindow):
         self.collection_readout.refresh()
         self.phantom_readout.refresh()
         self.field_editor.follow_phantom()
+        self.scattered_light.refresh()
         if self.aberrations.is_open():
             self.aberrations.refresh()  # the beams and the field's wavelength may have changed
         self.update_tab_availability()  # before the tabs: it may change which is in front
