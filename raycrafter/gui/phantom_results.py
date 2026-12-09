@@ -82,7 +82,7 @@ def headline_text(result: ScatteredCollection, full: bool = True) -> str:
     depth = result.depths[0]
     last = depth.places[-1]
     share = share_text(last.fraction_of_emitted, last.standard_error_of_emitted)
-    share = share_text(last.fraction_of_oba, last.standard_error_of_oba)
+    share = share_text(last.fraction_of_oba)  # no error bar: too much detail for the footer
     text = f"{last_place_name(depth).capitalize()}: {share} of collected light"
     return text if full else f"{text} (refining…)"
 

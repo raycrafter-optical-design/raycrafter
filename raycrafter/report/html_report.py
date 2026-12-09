@@ -849,6 +849,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     collected = collection_card(collection)
     if phantom_light is not None:
         cards.append(card_html(**phantom_report.phantom_card(phantom_light)))
+        cards += [card_html(**card) for card in phantom_report.comparison_cards(phantom_light)]
     elif collected is not None:
         cards.append(card_html(**collected))
 
