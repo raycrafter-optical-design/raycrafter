@@ -98,7 +98,12 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   (`FieldEditor.show_vignetting`, #222).
 - `detector_graphics`: the detector on the SV (`SideDetector`: bar on the image surface, hover, select,
   `start_placement`).
-- `detector_panel`: the Detector tab: light over the active area, fraction per fld.
+- `detector_panel`: the Detector tab: light over the active area, fraction per fld. With a phantom: its photons on
+  the image plane (`request_phantom` from `MW.update_detector_tab`, slow path; `MW.show_detector_light` then draws nothing),
+  share of emitted delivered in the title.
+- `phantom_density`: `PhantomJob` (one `c.phantom_footprint` run at a time on a `threading.Thread` on a deep copy of OS;
+  `finished` only for the latest request, a newer one waits, an older result is dropped; `busy`), `DensityLayer`
+  (log scale over `DECADES` below the densest bin, inferno reversed, empty bins transparent; `shown`).
 - `detector_settings`: the context bar's shape, size and Remove for a selected detector.
 - `plane_guide`: the SV's focal point marks and the snapping during drags and placing
   (`PlaneGuide`; Alt drags freely; the moving lens's own F/F′ are marked too, redrawn by
@@ -189,7 +194,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   `CurrentFirstComboBox` of every surface (`c.footprint_diagram.footprint_surfaces`), the rays of
   every fld, aperture circle, legend (`legend_view`, a `pg.LegendItem` in its own view beside the
   plot, not over it; `fit_legend` sizes it to its text, in as many columns as its height needs,
-  at most `LEGEND_MAX_SHARE` of the panel), two lines of Zemax's numbers. The user's choice is kept by
+  at most `LEGEND_MAX_SHARE` of the panel), two lines of Zemax's numbers. With a phantom: its photons as a density image
+  (`request_phantom`/`show_phantom`, on a thread), aperture circle over a pale band, caption with the shares; "Fill beams" greyed. The user's choice is kept by
   element id (`surface_key`) until the element goes; before that it follows `default_surface`.
   `choice_changed` makes MW recompute. Rule (#288): its plot and legend views have vertical size
   policy Ignored; the wrapped summary makes the panel height-for-width, so any child asking ~480 px
@@ -742,3 +748,9 @@ D: `g.phantom_results` runs the phantom Monte Carlo on every settled change in a
 is a phantom; the table sits under the sketch, which gives up the height.
 W: Rob changed l_s and nothing changed. A thread, not `ct.tool_process`, so the core's kept Stage A is shared.
 Beside the form the table squeezed the boxes at 1150x750. The GIL costs the UI pauses of up to ~0.1-0.3 s at l_s 30.
+### 261209 Phantom density images computed on a thread, log scale
+D: the phantom's photons in the Footprint diagram and Detector tabs (`g.phantom_density`) are traced on a plain thread
+(`PhantomJob`, latest request only, "tracing its photons…" meanwhile, the old picture kept), on the slow path only; drawn as
+a log-scale density over 3 decades with inferno reversed (faint = pale on PAPER, densest dark), aperture/detector outline
+over a pale band. W: 0.1-4 s per run (l_s 1000-30 um); a ballistic core and the scattered halo differ by decades, so linear
+hides the halo. Bins ~sqrt(n)/2: a few photons each where the light is.

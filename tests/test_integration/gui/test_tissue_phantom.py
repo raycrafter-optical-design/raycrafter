@@ -4,6 +4,7 @@ import math
 import threading
 import time
 
+import numpy as np
 import pytest
 from PyQt6.QtCore import QRectF
 from PyQt6.QtWidgets import QDoubleSpinBox
@@ -14,6 +15,7 @@ from raycrafter.core.tissue_scattering import ZINTER_2011_LS50, ZINTER_2011_LS10
 from raycrafter.gui import design_bar, phantom_editor, phantom_results
 from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT
 from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.phantom_density import PhantomJob
 from raycrafter.gui.phantom_editor import PRESET_TIP
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
@@ -414,3 +416,86 @@ def test_no_phantom_no_phantom_light(application):
     assert window.phantom_results.requested is None
     assert not editor.results.isVisible()
     window.close()
+
+
+# ---------------------------------------------------------------- the phantom's photons drawn
+
+
+def finish_phantom_jobs(window, application, timeout_s=60.0):
+    """Let the footprint diagram's and the Detector tab's phantom traces finish and be drawn."""
+    jobs = [window.footprint_diagram_panel.phantom_job, window.detector_panel.phantom_job]
+    start = time.monotonic()
+    while any(job.busy for job in jobs) and time.monotonic() - start < timeout_s:
+        application.processEvents()
+        time.sleep(0.01)
+    application.processEvents()
+    assert not any(job.busy for job in jobs)
+
+
+def phantom_tabs_window(application):
+    """The relay in water with the Footprint diagram and Detector tabs in front."""
+    window, _editor = phantom_window(application)
+    window.mtf_tabs.setCurrentWidget(window.footprint_diagram_panel)
+    window.spot_tabs.setCurrentWidget(window.detector_panel)
+    return window
+
+
+def test_the_footprint_and_detector_show_the_phantoms_photons_and_follow_its_scattering(
+    application,
+):
+    window = phantom_tabs_window(application)
+    footprint, detector = window.footprint_diagram_panel, window.detector_panel
+    choose_light(window, PHANTOM_LIGHT)
+    window.model.set_emitter(depth_um=300.0)
+    settle(window, application)
+    finish_phantom_jobs(window, application)
+    assert "Tissue phantom photons" in footprint.summary.text()
+    assert "inside the \u00d820 mm aperture" in footprint.summary.text()
+    assert not footprint.fill_beams_box.isEnabled()  # the fields' rays are not drawn
+    assert detector.density.item.isVisible()
+    assert "emitted photons reach the image plane" in detector.getPlotItem().titleLabel.text
+    before = (footprint.density.shown, detector.density.shown, footprint.summary.text())
+    assert before[0].shares.sum() > 0 and before[1].shares.sum() > 0
+
+    window.model.set_tissue_phantom(scattering_length_um=1000.0)  # far less scattering
+    settle(window, application)
+    finish_phantom_jobs(window, application)
+    after = (footprint.density.shown, detector.density.shown, footprint.summary.text())
+    assert after[2] != before[2]  # the shares
+    assert after[0].shares.sum() < before[0].shares.sum()  # less light escapes the tissue
+    assert not np.array_equal(after[1].shares, before[1].shares)
+
+    choose_light(window, True)  # object points: the rays again, as before
+    settle(window, application)
+    assert "Tissue phantom" not in footprint.summary.text()
+    assert footprint.fill_beams_box.isEnabled()
+    assert not detector.density.item.isVisible()
+    window.close()
+
+
+def test_without_a_phantom_nothing_is_traced_on_a_thread(application):
+    window = phantom_tabs_window(application)
+    settle(window, application)
+    assert not window.footprint_diagram_panel.phantom_job.busy
+    assert not window.detector_panel.phantom_job.busy
+    assert window.footprint_diagram_panel.density.shown is None
+    assert "Ray X" in window.footprint_diagram_panel.summary.text()
+    window.close()
+
+
+def test_a_phantom_job_hands_back_only_the_latest_result(application):
+    job = PhantomJob()
+    shown = []
+    job.finished.connect(shown.append)
+    release = threading.Event()
+    job.request("first", lambda: release.wait(10) and "first")
+    job.request("second", lambda: "second")  # waits for the first, which is then dropped
+    job.request("third", lambda: "third")  # replaces the second before it starts
+    release.set()
+    start = time.monotonic()
+    while job.busy and time.monotonic() - start < 10:
+        application.processEvents()
+        time.sleep(0.01)
+    application.processEvents()
+    assert shown == ["third"]
+    assert not job.request("third", lambda: "again")  # already shown: nothing runs
