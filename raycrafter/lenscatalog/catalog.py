@@ -99,6 +99,21 @@ class CatalogEntry:
         every surface has the lens's.
     short_name : str
         A short name to list the lens by; empty for one known by its part number.
+    numerical_aperture : float or None
+        The object-side numerical aperture (n sin theta, in the immersion medium) the source of
+        a design states; None if it states none.
+    working_distance_mm : float or None
+        The working distance (mm, in the immersion medium) the source states; None if none.
+    immersion : str
+        What a design's object is meant to be in, e.g. "water (n_d 1.333, V_d 55.79)"; empty
+        for air. Not part of the lens on the bench: the gap on the design's front (in front of
+        it, or after it if turned round) must be filled with it; ``raycrafter.core.immersion``
+        warns until it is.
+    apertures_derived : bool
+        True if the surfaces' clear apertures were worked out by whoever modelled the design
+        (from ray traces), not given by its source.
+    notes : str
+        What else to know about a design: what was assumed, caveats, its licence; may be empty.
     """
 
     part_number: str
@@ -117,6 +132,11 @@ class CatalogEntry:
     mechanical_diameter_mm: float | None = None
     per_surface_apertures: bool = False
     short_name: str = ""
+    numerical_aperture: float | None = None
+    working_distance_mm: float | None = None
+    immersion: str = ""
+    apertures_derived: bool = False
+    notes: str = ""
 
     @property
     def list_name(self) -> str:

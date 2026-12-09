@@ -270,7 +270,7 @@ choose, as Zemax's plot, else -1 to 1) and
 - Report only for now (#229, Rob's choice), no panel, no OM wrapper (`r.aberration_report`
   calls them on the OS; `PLOT_KINDS` gives them to scripts and agents):
   - `c.seidel`: `compute_seidel` -> `SeidelResult` (per lens surface S1-S5, CL, CT in mm,
-    Welford/Zemax signs; `sums`, `wavefront_coefficients_waves` W040 = S1/8 ...). From OL's
+    Welford/Zemax signs; `sums`, `wavefront_coefficients_waves` W040 = S1/8 ..., `waves_by_surface`, `to_dict()` for agents (#323); `lens_notes` + `scale_note` (and `lens_brief_notes` + `brief_scale_note`, a few words for the GUI panel): one line when a paraxial lens with aberrations is read scaled (beam fills < 98 % of it or largest field != its full field: W040 x rho^4, W131 x rho^3 H, ...); its H = `aberrated_lens.paraxial_field_slope` / tan(full field), as the trace; `field_angle_at_element_deg` for `c.aberrated_lens_fit`; no note for a lens with every term 0). `Bench.seidel` / `get_seidel` (scripting.md). From OL's
     `optic.aberrations.third_order()` on `build_optic_for_beam` or `build_optic_for_object` with the largest
     fld as full field and every fld wavelength added; OL's sums are minus Welford's, so turned
     round (`test_seidel`: S4 = H^2 c dn/(n n'), CL = h^2 phi/V, W040 = -rim OPD at paraxial
@@ -284,7 +284,7 @@ choose, as Zemax's plot, else -1 to 1) and
     term is not seen by OL's paraxial rays (the evaluation repo's upstream/repro_paraxial_ignores_asphere_r2.py). Stop: filled stop else first lens front (beam offsets, pivots ignored). Given a design
     cut at the EP (#249) the rows and sums are those of the surfaces in front of it, the rays, stop
     and pupil the whole design's (`SeidelResult.evaluation_plane`, `surfaces_in_front`). Refused:
-    any ideal lens or black box in front of the EP, or anywhere with no EP (OL gives an ideal lens no terms; a box has no surfaces; one behind the EP is allowed, #276), afocal output. Rows: lens surfaces only (mirrors and
+    any ideal lens or black box in front of the EP, or anywhere with no EP (OL gives an ideal lens no terms; a box has no surfaces; one behind the EP is allowed, #276), afocal output. A paraxial lens with aberrations is not refused (#323): `_put_aberrated_lens_terms` makes its row its dialled terms through the paraxial rays (`c.aberrated_lens.seidel_terms_mm`, optics.md), no colour; its thin lens adds nothing (OL's would give it a stray S5). Rows: lens surfaces only (mirrors and
     apertures add nothing, so fold-mirror invariance holds).
   - `c.wavefront_map`: `compute_wavefront_map` (selected fld, 65-grid of `trace_wavefronts`,
     OPD from the chief ray, nothing removed, as Zemax; P-V, RMS, RMS without tilt) and
@@ -1292,3 +1292,10 @@ there (`OS.source_gap_tissue`; not its index or kind: an index-matched immersion
 metadata names the layers.
 W: tests: same arrivals as a 1 nm coverslip of the medium above, fates sum to 1 with escape = hemisphere Fresnel transmission
 (air, water), TIR at asin(1/n).
+
+### 261208 Seidel reads a paraxial lens with aberrations (#323)
+N: one-line pointer; the decision is in optics.md (261208 Paraxial lens with aberrations). A plain ideal lens is still refused (#232).
+
+### 261208 Seidel getter, waves chart and the scaled-terms note (#323)
+D: `Bench.seidel(field_index)` returns the `SeidelResult` (per surface and summed S1-S5, CL, CT in mm; W040..W311 in waves at `wavelength_nm`; `unavailable_reason` instead of raising, as `psf`), `get_seidel` the same via `to_dict()`. A plain paraxial lens still refuses (#232). The report card has a mm / waves toggle for the sums' chart (report3d.md). `SeidelResult.lens_notes` carries the scaled-terms line for the card, the lens panel and `get_seidel`.
+W: Rob (#323): see the Seidel terms in the chart; scripts and agents need the numbers; sliders are at the lens rim and full field, the card at the beam's pupil. The window has no Seidel plot (report and `plot("seidel")` only), so nothing to add there; `plot("seidel")` stays in mm (Zemax's).

@@ -46,6 +46,7 @@ from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focal_rays import compute_focal_rays
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.footprint_diagram import headline_text
+from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     F_NUMBER_HELP,
@@ -526,9 +527,11 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     element_names = ", ".join(element_html(element) for element in state.elements)
     colours = field_colours(state)
     stop_values = fast_trace.stop_values or [None] * len(state.fields)
-    warnings = stop_warnings(
-        state, fast_trace.stop_values, model.stop_clipped_by()
-    ) + black_box_warnings(state)
+    warnings = (
+        stop_warnings(state, fast_trace.stop_values, model.stop_clipped_by())
+        + black_box_warnings(state)
+        + immersion_warnings(state)
+    )
     ray_subtitle = " &middot; ".join(
         [element_names]
         + [

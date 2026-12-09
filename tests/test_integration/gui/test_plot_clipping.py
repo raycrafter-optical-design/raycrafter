@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+from PyQt6.QtGui import QFont
 
 from raycrafter.core.focus_curves import FieldCurvatureResult
 from raycrafter.core.mtf import MtfResult
@@ -63,3 +64,21 @@ def test_a_long_title_does_not_make_the_plot_wider_than_its_panel(application, s
     panel.resize(size[0] + 1, size[1])  # as when the window is resized
     application.processEvents()
     assert scene_right_edge(plot.vb) <= panel.viewport().width()
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_wide_lettering_does_not_push_the_plot_past_its_panel(application, size):
+    """The title plus the y axis, whose width follows the tick labels, must fit the panel:
+    Linux's default font is wider than macOS's, and at the smallest size they did not (#304)."""
+    normal_font = application.font()
+    wide_font = QFont(normal_font)
+    wide_font.setPointSizeF(normal_font.pointSizeF() * 1.4)
+    application.setFont(wide_font)
+    try:
+        panel = shown(FieldCurvaturePanel(), size, application)
+        angles = np.linspace(0.0, 10.0, 11)
+        panel.show_result(FieldCurvatureResult(angles, 0.008 * angles, -0.008 * angles), 5.0)
+        application.processEvents()
+        assert scene_right_edge(panel.getPlotItem().vb) <= panel.viewport().width() - 10
+    finally:
+        application.setFont(normal_font)

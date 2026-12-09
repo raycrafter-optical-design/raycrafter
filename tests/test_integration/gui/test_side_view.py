@@ -361,6 +361,9 @@ def test_clicking_a_paraxial_lens_after_placing_one_opens_its_editor(application
     window.recompute_and_redraw()
     window.tools.choose_tool(Tool.ADD_PARAXIAL_LENS)
     window.tools.choose_tool(Tool.MOVE)
+    # Let the layout settle before the click points are worked out: on Linux the plot's axis
+    # width changes after the redraw and moves the lens by a few pixels.
+    application.processEvents()
     for graphics in side_view.element_graphics:
         for edge_line in graphics.region.lines:
             assert not edge_line.movable

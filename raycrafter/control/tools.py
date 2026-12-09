@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict
 
+from raycrafter.control.aberrated_lens_tools import AberratedLensTools, aberration_properties
 from raycrafter.control.analysis_tools import AnalysisTools, json_number
 from raycrafter.control.collimation_tools import CollimationTools
 from raycrafter.control.detector_tools import DetectorTools, detector_properties
@@ -37,6 +38,7 @@ from raycrafter.core import analysis, availability, media, scan_mirror
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
+from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
 from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.project_file import ProjectFileError
@@ -87,6 +89,7 @@ READ_ONLY_TOOL_NAMES = [
     "get_rms_vs_field",
     "get_vignetting",
     "get_psf",
+    "get_seidel",
     "get_wavefront_vs_field",
     "get_polychromatic_spot",
     "get_polychromatic_mtf",
@@ -111,6 +114,8 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "add_lens",
     "insert_lens",
     "add_paraxial_lens",
+    "add_aberrated_lens",
+    "set_lens_aberrations",
     "add_window",
     "set_window",
     "add_aperture",
@@ -230,6 +235,19 @@ OWN_WORKER_TOOL_NAMES = [
 LINK_ONLY_TOOL_NAMES = ["get_state", "get_named_design_states"]
 
 
+def first_sentence(text: str) -> str:
+    """The first sentence of a text (all of it if it has one), e.g. a design's notes in a
+    search result.
+
+    Example
+    -------
+    >>> first_sentence("Match not established. Apertures derived.")
+    'Match not established. (get_lens has the rest)'
+    """
+    sentence, separator, rest = text.partition(". ")
+    return f"{sentence}. (get_lens has the rest)" if separator and rest else text
+
+
 def _element_properties(element: AnyElement) -> dict:
     """An element's type ("lens", "aperture" or "fold_mirror") and the properties of that type."""
     if isinstance(element, PlacedAperture):
@@ -307,6 +325,7 @@ _FIELD_PROPERTY_NAMES = {
 
 
 class DesignTools(
+    AberratedLensTools,
     AnalysisTools,
     CollimationTools,
     DetectorTools,
@@ -387,6 +406,11 @@ class DesignTools(
         medium the image is in, also given as ``image_medium``; ``source.medium`` fills the gap
         from the source plane (``set_source_medium``).
 
+        A paraxial lens with aberrations (``add_aberrated_lens``, #323) gives them as
+        ``aberrations`` (``full_field_deg``, ``terms_um``, ``terms_waves`` at ``wavelength_nm``,
+        the selected field's, ``petzval_waves`` and the lens's own ``seidel_sums_mm``); null for
+        every other element, a plain paraxial lens included.
+
         A black box (``is_black_box``) whose vendor file has a stop on its input plane gives
         its diameter as ``input_stop_diameter_mm`` (null for any other element): rays beyond
         it are stopped, though ``semi_aperture_mm`` is the box's drawn size.
@@ -406,6 +430,7 @@ class DesignTools(
         """
         state = self.model.state
         gaps = self.model.air_gaps()
+        wavelength_nm = state.selected_field.wavelength_nm  # a lens's aberrations in waves
         elements = [
             {
                 "index": index,
@@ -413,6 +438,7 @@ class DesignTools(
                 "name": element.name,
                 "label": element.label,
                 **_element_properties(element),
+                "aberrations": aberration_properties(element, wavelength_nm),
                 "surface_range": list(state.surface_range(index))
                 if element.surface_count
                 else None,
@@ -490,7 +516,9 @@ class DesignTools(
 
         ``query`` is matched (case-insensitively) against the part number, family, coating,
         vendor and description.
-        Focal lengths are signed: a diverging lens has a negative one.
+        Focal lengths are signed: a diverging lens has a negative one. A design whose source
+        states its object side also has ``numerical_aperture``, ``working_distance_mm``,
+        ``immersion`` and the first sentence of its ``notes`` (``get_lens`` has them all).
         """
         matches = search_catalog(
             self.model.catalog.values(),
@@ -502,12 +530,15 @@ class DesignTools(
         )
         return {
             "total_matches": len(matches),
-            "lenses": [self._lens_summary(entry) for entry in matches[: max(limit, 0)]],
+            "lenses": [
+                self._lens_summary(entry, full_notes=False) for entry in matches[: max(limit, 0)]
+            ],
         }
 
     def get_lens(self, part_number: str, vendor: str | None = None) -> dict:
         """The catalogue details of one lens. ``vendor`` is needed only if two vendors use
-        the part number."""
+        the part number. A design whose source states them also has its numerical aperture,
+        working distance, immersion medium (set the source medium to it) and notes."""
         return self._lens_summary(self._catalog_entry(part_number, vendor))
 
     def get_summary(self) -> dict:
@@ -519,7 +550,9 @@ class DesignTools(
 
         ``warnings`` says which fields have rays outside the beam a black box was fitted to:
         those are not traced on, so they are missing from the spots, though the lens itself
-        may pass them.
+        may pass them. It also names any immersion objective whose front's gap (in front of
+        it, or after it if turned round) holds another medium than its design's
+        (``immersion_warnings``).
 
         The focal lengths and f-number are null for an afocal system, such as a beam expander,
         or one that is afocal but for a small error in its spacing.
@@ -565,7 +598,8 @@ class DesignTools(
             "image_z_mm": json_number(state.image_z),
             "evaluation_plane_z_mm": self.model.evaluation_z(),
             "spots": spot_results,
-            "warnings": black_box_warnings(self.model.evaluated_state()),
+            "warnings": black_box_warnings(self.model.evaluated_state())
+            + immersion_warnings(state),
         }
 
     def get_plot(self, kind: str) -> bytes:
@@ -592,7 +626,10 @@ class DesignTools(
         ``vendor`` is needed only if two vendors use the part number. The result includes
         ``new_element_index``. A complete design (vendor "Other") put on a bench with no
         aperture stop becomes the stop, at its own iris, and the fields are set to fill it
-        (``set_fields_fill_stop`` turns that off).
+        (``set_fields_fill_stop`` turns that off). An immersion objective (``get_lens`` gives
+        its ``immersion``) brings no medium: fill the gap on its front with it, the source gap
+        (``set_source_medium``) if it faces the source, the gap after it (``set_gap_medium``)
+        if turned round; ``get_summary`` warns until then.
         """
         entry = self._catalog_entry(part_number, vendor)
         self.model.add_lens(entry.part_number, entry.vendor)
@@ -603,7 +640,8 @@ class DesignTools(
 
         Lenses never overlap, so the lens goes into the nearest gap it fits in. ``vendor`` is
         needed only if two vendors use the part number. The result includes
-        ``new_element_index``.
+        ``new_element_index``. An immersion objective brings no medium: fill the gap on its
+        front, as for ``add_lens``; ``get_summary`` warns until then.
         """
         entry = self._catalog_entry(part_number, vendor)
         new_lens = self.model.make_lens(entry.part_number, vendor=entry.vendor)
@@ -1281,9 +1319,15 @@ class DesignTools(
             raise ValueError(f"{error}; use search_lenses to find one") from error
 
     @staticmethod
-    def _lens_summary(entry: CatalogEntry) -> dict:
-        """The catalogue facts about a lens that matter when choosing one."""
-        return {
+    def _lens_summary(entry: CatalogEntry, full_notes: bool = True) -> dict:
+        """The catalogue facts about a lens that matter when choosing one.
+
+        A design whose source states its object side (the patent objectives, #318) also has
+        ``numerical_aperture``, ``working_distance_mm``, ``immersion`` (the medium for the gap
+        on its front), ``apertures_derived`` and ``notes`` (only their first sentence
+        unless ``full_notes``); other lenses do not.
+        """
+        summary = {
             "part_number": entry.part_number,
             "vendor": entry.vendor,
             "description": entry.description,
@@ -1294,6 +1338,15 @@ class DesignTools(
             "family": entry.family,
             "coating": entry.coating,
         }
+        stated = {
+            "numerical_aperture": entry.numerical_aperture,
+            "working_distance_mm": entry.working_distance_mm,
+            "immersion": entry.immersion,
+            "apertures_derived": entry.apertures_derived,
+            "notes": entry.notes if full_notes else first_sentence(entry.notes),
+        }
+        summary.update({key: value for key, value in stated.items() if value})
+        return summary
 
     def _element_index(self, element: int | str) -> int:
         """The index of an element given as an index or an id (``OpticalState.element_index``)."""

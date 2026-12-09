@@ -42,9 +42,9 @@ FORMAT_NAME = "raycrafter-part"
 # 6: model glasses (#177). 7: windows (#185), model glasses at the e line.
 # 8: the medium behind each element (#186). 9: every element's label, the user's name (#109).
 # 10: an element may be a black box, by the part number of a packaged surrogate (#266).
-# 11: a black box has "flipped" (#299). 12: each element's role, the stop and the back aperture
-# (#308).
-FORMAT_VERSION = 12
+# 11: a black box has "flipped" (#299). 12: a paraxial lens with aberrations (#323). 13: each
+# element's role, the stop and the back aperture (#308).
+FORMAT_VERSION = 13
 # The elements are listed under "lenses", the name they had before apertures (#71).
 PART_FILE_KEYS = ["format", "format_version", "written_by", "name", "lenses"]
 
@@ -267,7 +267,7 @@ def load_part(file_path: Path) -> UserPart:
 
 
 def _add_missing_roles(element_list: list) -> None:
-    """A part older than version 12 kept no element's role: it is neither stop nor back
+    """A part older than version 13 kept no element's role: it is neither stop nor back
     aperture."""
     for element_data in element_list:
         if isinstance(element_data, dict):

@@ -323,7 +323,12 @@ def _upgrade_from_version_29(data: dict) -> dict:
 
 
 def _upgrade_from_version_30(data: dict) -> dict:
-    """Version 30 had no tissue phantom: older designs have none, and the default emitter
+    """Version 31 added an element type, "aberrated_paraxial" (#323): older files have none."""
+    return data
+
+
+def _upgrade_from_version_31(data: dict) -> dict:
+    """Version 31 had no tissue phantom: older designs have none, and the default emitter
     (2p_tissue_phantom #13)."""
     for design in designs_in(data):
         design.setdefault("tissue_phantom", None)
@@ -365,4 +370,5 @@ UPGRADES: dict[int, Callable[[dict], dict]] = {
     28: _upgrade_from_version_28,
     29: _upgrade_from_version_29,
     30: _upgrade_from_version_30,
+    31: _upgrade_from_version_31,
 }

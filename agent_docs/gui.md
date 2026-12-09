@@ -6,7 +6,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, tissue_phantom). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -210,7 +210,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   (`fill_fraction_row`, `fill_fraction_box`, #204) while the flds fill the stop; `round_box` hides.
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar:
   signs, |f|, diameter, vendor, the vendor's coatings). Emits `CatalogEntry` objects. A complete
-  design's row shows its `short_name` and type; its part number is in the tooltip. A diameter
+  design's row shows its `short_name` and type; its part number is in the tooltip, with what
+  its source states (`stated_values_line`: NA, WD; `immersion_line`) and its `notes` (#318). A diameter
   group's rows are built when it is first opened (`_fill_group`; `shown_entries` is the list,
   `_lens_items` only the rows built). Make every group row before any lens row: with thousands of
   rows `setFirstColumnSpanned` costs ~10 ms a call. A slider's free end never limits the other's
@@ -219,7 +220,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   lens, window, immersion, chosen by its right-click menu, one button shown at a time,
   shortcuts L W I as `QShortcut`s since a hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
-  icons; settings of a selected paraxial lens or aperture (`aperture_slider`). The user part
+  icons; settings of a selected paraxial lens or aperture (`aperture_slider`). The paraxial page's
+  checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The user part
   page has Rename and Delete (`ToolActions.rename_chosen_user_part`,
   `delete_chosen_user_part`).
 - `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
@@ -235,6 +237,22 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   Bench calls on the window's OM, on the Qt thread, except slow analyses, which go to
   `ct.tool_process` (scripting.md). `agent_activity`: `AgentActivity`, the moving bar in the
   status bar while one of those runs.
+- `aberration_settings`: `AberrationPanel` (#323), framed, at the right of SV in the top row
+  (`IPythonMode.add_beside_view`; SV shrinks, its axes are not refitted): header row: tick box (terms on/off),
+  full field, wavelength, close (the lens name is the panel's tooltip); per term name and
+  `CentredSlider` (waves only: the report's card has the mm); "Fill this lens" + Petzval and its value;
+  one short line below (`lens_brief_notes`; "Select a paraxial lens" when none).
+  Fixed rows: unticking only greys them (no show/hide), so nothing moves; long text is elided
+  (`ElidedLabel`); scrolls only in a window shorter than ~680 px. Width from its contents (`sizeHint`).
+  `aberration_actions`: `AberrationActions` (`MW.aberrations`): which lens it shows (paraxial tool:
+  the next lens; else the selected paraxial lens, or the last shown while something else is
+  selected; `follow_selection` from `ToolActions`; a deleted lens or New/Open shows none, undo/redo
+  keep the lens at the same index, `follow_replaced_elements`). Opens only by the bar button or the
+  element menu's "Aberrations…" (not on selecting a lens: that narrowed SV as a drag began), closes
+  only by its close button or the bar button. An elided line's tooltip is its whole text. Edits change only the lens's terms (one undo step per run); unticked terms are kept
+  greyed and given back on ticking (`switched_off`); `fill_lens` is the only path to
+  `OM.fit_beams_to_lens`. Refreshed on the slow path while open (note, wavelength; ~6 ms). Test
+  `test_aberrated_lens_editor` (toggle moves nothing, stays open, fits at 1150x750 and up).
 - `bar_controls`: the context bar's building blocks: `number_box`, `drop_down` (both
   `BOX_HEIGHT_PX`, text right-aligned), `group` (a label `LABEL_GAP_PX` from its controls),
   `page_row` (groups `GROUP_GAP_PX` apart). Every page is built from them (tested).
@@ -246,7 +264,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 - `style`: style sheet (`$name` colours filled in from `raycrafter.palette`), `app_palette`,
   app icon, `style_plot`, `force_light_colour_scheme`. `style_plot` also switches off pyqtgraph's SI-prefix rescaling (no "(x0.001)" in labels); put the unit in the label. A new colour goes in `palette`, not here.
   `app`: `main()`, `fit_to_screen`.
-  `about_dialog`, `compile_notice` (tells the user numba is compiling).
+  `about_dialog`, `compile_notice` (tells the user numba is compiling), `update_notice` (`UpdateChecker`,
+  `UpdateNotice`, `close_and_run`: new-release line in the status bar and Help entries, #329; logic in `raycrafter.updates`),
+  `cad_install` (`offer_cad_install`: File > Export STEP without the CAD library offers install + restart, #329),
+  `windows_shortcuts` (Help > Create desktop and Start menu shortcuts, Windows only; `.ico` drawn from `make_app_icon`;
+  logic in `raycrafter.shortcuts`; `app.log_without_console` since a shortcut runs pythonw).
 
 ## The update path (read before adding anything that computes)
 1. Any change -> `MW.request_update(undo_merge_key=None)`: a 0 ms single-shot timer, so a burst
@@ -640,3 +662,33 @@ D: Rob asked for it "as an option in the fields" with a drawing beside it. The p
 and "Tissue phantom": the field editor has no room for ten more rows at 1150 px. A box turns it on (off by default);
 edits use the agent tools' OM calls, so undo, unsaved changes and named designs need nothing new. Warnings one line
 each (tooltip whole) so the panel never grows. W: a separate window or a context-bar page would hide it from "the fields".
+
+### 261208 The aberrations panel is docked beside the side view; ticking changes only the lens (#323)
+D: the paraxial lens's aberrations moved from a drop-down under the context bar to a panel at the
+right of SV, open until closed (`aberration_settings`, `aberration_actions`). Ticking the box, placing
+or editing changes only the lens's terms; only "Fill this lens" fits the beams (and `fill=True` in
+`Bench`/agent tools, now default False). Tooltips a few words; explanation in the docs.
+W: Rob (261208): the drop-down closed on every click outside it, ticking moved the bench (it made the
+lens the stop and refilled the beams), long tooltips, text cut off. X: 261208 Fit the beams to the
+aberrated lens (#323) (optics.md), for when the fit happens.
+
+### 261208 The aberrations panel is in waves only; its line gives the field in degrees (#323)
+D: the panel's S I-V (mm) column is gone (it restated the five sliders in Zemax's units); the sliders
+take its width. `brief_scale_note`: "Beam fills N % of the lens", "Largest field X.X° (full field Y°)",
+or both in one line; no field while every field is on the axis (the analysis then takes its own 10°).
+The side view's role tags step below a plane's caption they would cover (`RoleMarkers._overlap_px`).
+W: Rob (261208) asked what "Sums (mm)" meant and said it took a lot of space; orchestrator review:
+"field 434 % of full" read badly, and "stop" sat on "source" when both were at one z.
+
+### 261208 Review: the panel no longer opens on a click; tidy Seidel tables (#323)
+D: selecting a lens with aberrations no longer opens the panel; deleting the shown lens shows none
+(it used to show the lens that took its index); New/Open forget it. The report's Seidel tables are
+`seidel-table`: fixed layout, equal right-aligned term columns; waves with 4 decimals, never -0.
+W: review (261208): opening on the mouse press narrowed SV under the pointer as a drag started, and
+reopened a panel the user had closed; the waves table's columns sat at uneven x.
+
+### 261209 Aberrations panel one row shorter for a 13-inch screen (#323)
+D: the lens-name line is gone (the box says aberrated or paraxial; the name is the panel's tooltip). Full field and
+wavelength moved into the header row; "Fill this lens" sits in the Petzval row, "Petzval" beside its value. The panel
+needs 202 px, was 226: it stops scrolling at a window height of ~680 px, was ~740.
+W: Rob's call: the panel scrolled on a 13-inch MacBook. The note line keeps its own row, as it can be ~280 px long.

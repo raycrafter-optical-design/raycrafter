@@ -204,7 +204,7 @@ def test_a_project_keeps_the_phantom_and_the_emitter(tmp_path):
     assert project.state.emitter == state.emitter
     assert project.named_designs[0].state.tissue_phantom is None
     data = json.loads(path.read_text())
-    assert data["format_version"] == FORMAT_VERSION == 31
+    assert data["format_version"] == FORMAT_VERSION == 32
     assert data["tissue_phantom"]["absorption_length_um"] == 5000.0
     assert data["tissue_phantom"]["box_mm"] == [10.0, 10.0, 10.0]
 
@@ -221,10 +221,10 @@ def test_infinite_lengths_are_null_in_the_file(tmp_path):
     assert math.isinf(load_project(path).tissue_phantom.scattering_length_um)
 
 
-def test_a_version_30_file_opens_with_no_phantom_in_any_design(tmp_path):
+def test_a_version_31_file_opens_with_no_phantom_in_any_design(tmp_path):
     state = phantom_state()
     data = project_to_dict(state, [NamedDesign("other", "", phantom_state())])
-    data["format_version"] = 30
+    data["format_version"] = 31
     for design in [data, data["named_designs"][0]["design"]]:
         del design["tissue_phantom"], design["emitter"]
     path = tmp_path / "old.raycrafter"

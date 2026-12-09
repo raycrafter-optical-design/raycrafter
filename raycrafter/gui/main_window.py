@@ -118,6 +118,7 @@ from raycrafter.core.plot_geometry import (
     field_position_text,
 )
 from raycrafter.core.state import AnyElement, PlacedLens
+from raycrafter.gui.aberration_actions import AberrationActions
 from raycrafter.gui.about_dialog import DOCS_URL, EVALUATION_URL, AboutDialog
 from raycrafter.gui.agent_activity import AgentActivity
 from raycrafter.gui.analysis_panels import (
@@ -179,6 +180,7 @@ from raycrafter.gui.tool_actions import ToolActions
 from raycrafter.gui.tool_palette import Tool, ToolPalette
 from raycrafter.gui.user_part_dialog import UserPartDialog
 from raycrafter.gui.wavefront_panels import PsfPanel, WavefrontVsFieldPanel
+from raycrafter.gui.windows_shortcuts import create_shortcuts
 
 if TYPE_CHECKING:
     from raycrafter.gui.view_3d import View3DWindow
@@ -249,6 +251,7 @@ class MainWindow(QMainWindow):
         self.tolerancing = ToleranceActions(self)  # Analyse > Tolerance analysis
         self.image_window: ImageSimulationWindow | None = None  # made when first asked for
         self._build_widgets()
+        self.aberrations = AberrationActions(self)  # the aberrations panel beside the side view
         self.tools = ToolActions(self)  # what the palette's tools do
         self._build_menus()
         self._connect_signals()
@@ -522,7 +525,7 @@ class MainWindow(QMainWindow):
 
         self._build_analyse_menu(menu_bar.addMenu("Analyse"))
 
-        help_menu = menu_bar.addMenu("Help")
+        help_menu = self.help_menu = menu_bar.addMenu("Help")  # the update entries join it (app.py)
         add_action(
             help_menu,
             "RayCrafter Documentation",
@@ -535,6 +538,10 @@ class MainWindow(QMainWindow):
         tutorials = add_action(help_menu, "Optics tutorials", self.lessons.open_lessons)
         tutorials.setToolTip("Lessons in your web browser that build designs step by step here")
         self.files.add_examples_menu(help_menu, "Examples")
+        if sys.platform == "win32":  # .lnk files: desktop icon and Start menu entry
+            help_menu.addAction(
+                "Create desktop and Start menu shortcuts", lambda: create_shortcuts(self)
+            )
 
     def _build_analyse_menu(self, menu: QMenu) -> None:
         """Analyse: the web report, the tolerance analysis and its saved reports (a submenu,
@@ -976,6 +983,7 @@ class MainWindow(QMainWindow):
             self.update_timer.stop()
             self.recompute_and_redraw()
         if step():
+            self.aberrations.follow_replaced_elements()
             self.show_replaced_design()
 
     def record_undo_step(self) -> None:
@@ -1266,11 +1274,12 @@ class MainWindow(QMainWindow):
 
     def is_dragging(self) -> bool:
         """True while the mouse holds something that changes the design: an element, a plane,
-        a slider of the field editor or the aperture slider."""
+        a slider of the field editor, the context bar or the aberrations panel."""
         return (
             self.side_view.is_dragging()
             or self.field_editor.is_dragging()
             or self.context_bar.is_dragging()
+            or self.aberrations.panel.is_dragging()
         )
 
     def set_slow_plots_faded(self, faded: bool) -> None:
@@ -1302,6 +1311,8 @@ class MainWindow(QMainWindow):
         self.collection_readout.refresh()
         self.phantom_readout.refresh()
         self.phantom_editor.refresh_if_shown()
+        if self.aberrations.is_open():
+            self.aberrations.refresh()  # the beams and the field's wavelength may have changed
         self.update_tab_availability()  # before the tabs: it may change which is in front
         self.update_shown_plots()
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # Qt is imported only once the user has been told it is being loaded
@@ -29,6 +30,22 @@ def fit_to_screen(window: QWidget, available: QRect) -> None:
     )
 
 
+def log_without_console(log_file: Path | None = None) -> None:
+    """Send what would be printed to a log file when there is no console to print to.
+
+    Started from a shortcut (``pythonw``, ``raycrafter.shortcuts``) Python has no ``sys.stdout``
+    or ``sys.stderr``, and a library that writes to either would fail. The log is in
+    ``~/.raycrafter``, which is also where the agent link's file is.
+    """
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    log_file = log_file or Path.home() / ".raycrafter" / "raycrafter.log"
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    stream = open(log_file, "a", buffering=1, encoding="utf-8")  # noqa: SIM115  (kept open)
+    sys.stdout = sys.stdout or stream
+    sys.stderr = sys.stderr or stream
+
+
 def main() -> None:
     """Create the Qt application, show the main window and run until it is closed.
 
@@ -36,6 +53,7 @@ def main() -> None:
     inside this function, each after a message, so the user sees what is being waited for
     instead of a silent pause.
     """
+    log_without_console()
     print("Starting RayCrafter: loading the GUI toolkit (Qt)...", flush=True)
     from PyQt6.QtWidgets import QApplication
 
@@ -74,6 +92,15 @@ def main() -> None:
         agent_link = AgentLink(window)
         agent_link.start()
         app.aboutToQuit.connect(agent_link.stop)
+    # Tell the user of a newer release (not in a development build; see raycrafter.updates).
+    from raycrafter import updates
+
+    if updates.is_release_build():
+        from raycrafter.gui.update_notice import UpdateChecker
+
+        update_checker = UpdateChecker(window)
+        update_checker.add_menu_entries(window.help_menu)
+        update_checker.start()
     print("Ready.", flush=True)
     sys.exit(app.exec())
 

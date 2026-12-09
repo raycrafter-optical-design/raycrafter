@@ -101,6 +101,25 @@ document.querySelectorAll('.seidel').forEach(card => {
   });
 });
 
+// The whole Seidel card, chart and table, the sums and the full report, is in mm (Zemax's S) or
+// in waves (W040 to W311), never both.
+const SEIDEL_UNITS_KEY = 'raycrafter-seidel-units:' + location.pathname;
+document.querySelectorAll('.seidel-units').forEach(group => {
+  const views = [...group.closest('.seidel').querySelectorAll('.seidel-view')];
+  const buttons = [...group.querySelectorAll('button')];
+  const show = units => {
+    views.forEach(view => { view.hidden = view.dataset.units !== units; });
+    buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.units === units)));
+  };
+  let stored = null;
+  try { stored = sessionStorage.getItem(SEIDEL_UNITS_KEY); } catch (error) { /* no storage */ }
+  show(stored === 'waves' ? 'waves' : 'mm');
+  buttons.forEach(button => button.addEventListener('click', () => {
+    show(button.dataset.units);
+    try { sessionStorage.setItem(SEIDEL_UNITS_KEY, button.dataset.units); } catch (error) { /* no storage */ }
+  }));
+});
+
 // The bar of section names marks the section being read.
 const sectionLinks = [...document.querySelectorAll('nav.sections .links a')];
 if (sectionLinks.length && 'IntersectionObserver' in window) {

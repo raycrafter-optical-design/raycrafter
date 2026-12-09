@@ -44,12 +44,14 @@ from dataclasses import replace
 import numpy as np
 
 from raycrafter.core import assemblies, gaps
+from raycrafter.core.aberrated_lens import check_aberrations
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
 from raycrafter.core.fields import source_plane_is_placeless
 from raycrafter.core.prescription import prescription_from_zmx_text
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
+    LensAberrations,
     LensSurface,
     OpticalState,
     PlacedLens,
@@ -109,23 +111,29 @@ def make_paraxial_lens(
     focal_length_mm: float,
     z: float = INITIAL_LENS_Z,
     diameter_mm: float = 2.0 * PARAXIAL_SEMI_APERTURE_MM,
+    aberrations: LensAberrations | None = None,
 ) -> PlacedLens:
     """An ideal thin lens of the given focal length and clear diameter at ``z``.
 
     The lens is not yet on the bench. A paraxial lens focuses perfectly (no aberrations) and
-    has zero thickness. By default it is as wide as a 2-inch optic.
+    has zero thickness. By default it is as wide as a 2-inch optic. With ``aberrations`` it is
+    a paraxial lens with aberrations (#323, ``raycrafter.core.aberrated_lens``).
 
     Raises
     ------
     ValueError
-        If the focal length is zero or the diameter is not positive.
+        If the focal length is zero, the diameter is not positive or the aberrations are not
+        valid (``aberrated_lens.check_aberrations``).
     """
+    if aberrations is not None:
+        check_aberrations(aberrations)
     lens = PlacedLens(
         part_number="",
         surfaces=[],
         semi_aperture=PARAXIAL_SEMI_APERTURE_MM,
         z=z,
         is_negative=False,
+        aberrations=aberrations,
     )
     _set_paraxial_properties(lens, focal_length_mm, diameter_mm)
     return lens
@@ -150,13 +158,38 @@ def set_paraxial_lens(
     _set_paraxial_properties(lens, focal_length_mm, diameter_mm)
 
 
+def set_lens_aberrations(
+    state: OpticalState, element_index: int, aberrations: LensAberrations | None
+) -> None:
+    """Give a paraxial lens on the bench aberrations (it becomes a paraxial lens with
+    aberrations, #323), new ones, or none (None: a plain paraxial lens again). Its name
+    follows; nothing moves.
+
+    Raises
+    ------
+    ValueError
+        If the element is not a paraxial lens, or the aberrations are not valid
+        (``aberrated_lens.check_aberrations``).
+    """
+    lens = state.elements[element_index]
+    if not isinstance(lens, PlacedLens) or not lens.is_paraxial:
+        raise ValueError(f"{lens.name} is not a paraxial lens")
+    if aberrations is not None:
+        check_aberrations(aberrations)
+    lens.aberrations = aberrations
+    assert lens.paraxial_focal_length_mm is not None  # a paraxial lens has one
+    _set_paraxial_properties(lens, lens.paraxial_focal_length_mm, 2.0 * lens.semi_aperture)
+
+
 def _set_paraxial_properties(lens: PlacedLens, focal_length_mm: float, diameter_mm: float) -> None:
-    """Set a paraxial lens's focal length and diameter, and the name that shows them."""
+    """Set a paraxial lens's focal length and diameter, and the name that shows them (and
+    whether it has aberrations, #323)."""
     if focal_length_mm == 0.0:
         raise ValueError("A paraxial lens needs a non-zero focal length")
     if diameter_mm <= 0.0:
         raise ValueError("A paraxial lens needs a diameter greater than 0 mm")
-    lens.part_number = f"Paraxial f={focal_length_mm:+g} mm"
+    kind = "Paraxial" if lens.aberrations is None else "Aberrated"
+    lens.part_number = f"{kind} f={focal_length_mm:+g} mm"
     lens.paraxial_focal_length_mm = focal_length_mm
     lens.is_negative = focal_length_mm < 0
     lens.semi_aperture = diameter_mm / 2.0
@@ -405,7 +438,8 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
     The element's own z is replaced: it goes LENS_GAP_MM behind the last element, or further
     if their concave surfaces need it. The image plane is pushed back if the new element would
     otherwise end up beyond it. An aperture put into a locked image gap goes in front of the
-    image plane, which stays where it is.
+    image plane, which stays where it is. As in ``insert_elements``, a design may become the
+    stop.
 
     Raises
     ------
@@ -573,7 +607,8 @@ def insert_elements(
     ``assembly_name``. Elements marked as the stop or the back aperture (a user part's) keep
     the mark only if the bench has none (``_hand_on_roles``). If they land behind the image
     plane, the image plane is pushed back to IMAGE_CLEARANCE_MM behind them, but not beyond
-    ``max_image_z`` (unless even that is too close, in which case it goes just behind them).
+    ``max_image_z`` (unless even that is too close, in which case it goes just behind them). A
+    design with a stop of its own may become the stop (``stop.take_up_own_stop``).
 
     Returns
     -------

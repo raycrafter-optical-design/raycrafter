@@ -1,12 +1,12 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.windows` `c.media` `c.detector` `c.image_surface`
+`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
+`test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane` `test_evaluation_plane_coupled` (+ `coupled_baseline`, data `tests/data/evaluation_plane_coupled.npz`); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
@@ -32,10 +32,19 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.windows`: flat plates (#185): `make_window`, `set_window` (placed as a replaced lens:
   locked gaps first, else centred; None keeps a setting), `named_coating`, `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
   is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set.
+- A paraxial lens with aberrations (#323) is a paraxial `PlacedLens` with `aberrations`
+  (`LensAberrations`) set: `c.placement.make_paraxial_lens(..., aberrations)`, `set_lens_aberrations`
+  (None makes it plain again; OM wrappers). Physics and the decision: optics.md, `c.aberrated_lens`.
 - `c.media`: a medium in a gap (#186): `set_gap_medium` (with `joined_gaps` across open
   apertures), `open_aperture_problem`, `check_numerical_apertures`, `medium_index`. Kept as
   `medium_after` of the element in front (`OS.source_medium` for the SP gap); the reorder
   rules are in its docstring and in `c.placement`, `c.moving`, `c.assemblies`, `c.replacement`.
+- `c.immersion` (#318): a catalogue design's front (object-side) medium (`object_medium`, its
+  `SURF 0`, as the ZMX import reads it). Placing it fills nothing; `immersion_warnings`
+  (`get_summary`, `Bench.summary`, report, status line) names the gap on its front
+  (`object_side_gap`: the SP gap or the one in front; after it if flipped) while it holds
+  another medium; Water stands in for a design's model water (`WATER_TOLERANCE_N_D`). Found by
+  part number in `l.vendors`.
 - `c.detector`: the sensor on the IP (`OS.detector`, one at most): `set_detector`,
   `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
   `contains`. `c.analysis` traces them.
@@ -590,3 +599,20 @@ D: Rob 261208: support phantoms without a coverslip. Agent's choices, open to ch
 above; a tissue medium left in the SP gap by a removed coverslip stays refused, and `set_tissue_phantom` without a
 coverslip puts back the medium it replaced (not done automatically when the window is removed).
 W: re-setting the phantom is an explicit repair; removing a window does not change media behind the user's back.
+
+### 261207 An immersion objective brings its medium (#318)
+D: a catalogue design whose file has its object in a medium, put first facing the source, fills an
+empty SP gap with it (same undo step; the window says so); otherwise `immersion_warnings` warns.
+W: the coordinator's decision under Rob's standing instruction, after review of #320: as the ZMX
+import does with surface 0; a forgotten water over-states collection by up to 43 %.
+
+### 261207 An immersion objective fills nothing; it warns by orientation (#318)
+D: placing a catalogue immersion design changes no medium. `immersion_warnings` names the gap on
+its front (in front, or after it if turned round) while it lacks the design's medium.
+W: Rob's preference (2026-12-07): the fill was confusing, and he turns the objective round to
+focus a scanned beam into water on its right. X: 261207 "An immersion objective brings its medium".
+
+### 261207 The Immersion tool's Water satisfies a water objective (#318)
+D: Water in the front gap silences the warning (|Δn_d| ≤ 0.003); the warning says "Immersion tool
+→ Water". Water is 0.0004 above the patents' model water (n_d; 0.0003 to 0.0004 at 520 nm), so a
+focused beam lands about 1 µm further (40x 3.2996 → 3.3006 mm). W: Rob's preference (2026-12-07).

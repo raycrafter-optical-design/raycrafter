@@ -3,8 +3,9 @@
 Choosing a tool shows its settings in the context bar and starts it:
 
 - Move: lenses can be dragged, hovered, right-clicked and selected (the default). While a
-  paraxial lens is selected, the context bar shows its focal length and diameter, and
-  changing them changes the lens at once.
+  paraxial lens is selected, the context bar shows its focal length and diameter, and changing
+  them changes the lens at once. Its aberrations are in the aberrations panel (#323,
+  ``gui.aberration_actions``).
 - Add paraxial lens: a ghost of a paraxial lens of the focal length and diameter in the
   context bar follows the pointer; each click places one. Changing them changes the ghost.
   These values for the next lens are kept apart from those of a selected lens.
@@ -61,7 +62,13 @@ from raycrafter.core.fold_mirrors import mirror_settings
 from raycrafter.core.image_surface import image_shape
 from raycrafter.core.materials import AIR, material_label
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
-from raycrafter.core.state import AnyElement, Detector, PlacedAperture, PlacedLens, PlacedMirror
+from raycrafter.core.state import (
+    AnyElement,
+    Detector,
+    PlacedAperture,
+    PlacedLens,
+    PlacedMirror,
+)
 from raycrafter.core.windows import is_window
 from raycrafter.gui.medium_settings import FILLING_MEDIA
 from raycrafter.gui.tool_palette import Tool
@@ -186,6 +193,8 @@ class ToolActions:
             self.on_catalogue_lens_chosen(window.lens_browser.selected_lens())
         elif tool == Tool.ADD_FIELD:
             window.field_editor.refresh()  # the bench may have changed since it was last shown
+        # The aberrations panel shows the next paraxial lens, or keeps its lens (#323).
+        window.aberrations.follow_selection(side_view.selected_index)
 
     def select_element(self, element: AnyElement) -> None:
         """Select an element on the bench (if it is still there), as a click on it would."""
@@ -209,11 +218,14 @@ class ToolActions:
         self._replace_placement([new_lens])
 
     def paraxial_lens_from_bar(self, z: float = 0.0) -> PlacedLens | None:
-        """A paraxial lens with the context bar's focal length and diameter; None if f is 0."""
+        """A paraxial lens with the context bar's focal length, diameter and aberrations; None
+        if f is 0."""
         focal_length_mm, diameter_mm = self.bar.paraxial_values_mm()
         if focal_length_mm == 0.0:
             return None
-        return self.window.model.make_paraxial_lens(focal_length_mm, z, diameter_mm)
+        return self.window.model.make_paraxial_lens(
+            focal_length_mm, z, diameter_mm, self.window.aberrations.next_aberrations
+        )
 
     def on_paraxial_changed(self, focal_length_mm: float, diameter_mm: float) -> None:
         """New paraxial values: for the ghost being placed, or for the selected lens."""
@@ -235,11 +247,19 @@ class ToolActions:
         # A run of small steps (a slider drag) is one undo step.
         self.window.request_update(undo_merge_key=("paraxial lens", element_index))
 
+    def update_paraxial_ghost(self) -> None:
+        """Show the next paraxial lens's new settings (e.g. its aberrations) on its ghost."""
+        ghost = self.window.side_view.placement
+        new_lens = self.paraxial_lens_from_bar(ghost.elements[0].z if ghost else 0.0)
+        if ghost is not None and new_lens is not None:
+            self.window.side_view.update_ghost_elements([new_lens])
+
     def on_element_selected(self, element_index: int | None) -> None:
         """With Move active, a selected paraxial lens, aperture or fold mirror shows its settings
         in the context bar."""
         if self.tool != Tool.MOVE:
             return
+        self.window.aberrations.follow_selection(element_index)  # (#323)
         elements = self.window.model.state.elements
         element = None if element_index is None else elements[element_index]
         if element is not None:  # one thing is selected at a time

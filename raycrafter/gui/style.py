@@ -51,6 +51,13 @@ QMenu::separator { height: 1px; background: $border_soft; margin: 4px 6px; }
 QToolTip { background: $paper; color: $text; border: 1px solid $border; }
 QFrame#controls { background: $panel; border: 1px solid $border; border-radius: 8px; }
 QFrame#controls QLabel { border: none; background: transparent; }
+/* The aberrations panel beside the side view (#323): framed as the side view's plot is. */
+QFrame#aberrationPanel { background: $paper; border: 1px solid $border; border-radius: 6px; }
+QFrame#aberrationPanel QScrollArea, QWidget#aberrationContent { background: transparent; }
+QCheckBox#aberrationTitle { font-weight: 600; color: $text; }
+QToolButton#closeButton { border: none; border-radius: 4px; padding: 2px; }
+QToolButton#closeButton:hover { background: $accent_tint; }
+QPushButton#slimButton { padding: 0px 10px; border-radius: 6px; }
 QPushButton { background: $paper; border: 1px solid $border; border-radius: 4px; padding: 6px 10px; }
 QPushButton:hover { background: $accent_tint; }
 QPushButton:disabled { color: $text_disabled; background: $window; }
@@ -155,17 +162,21 @@ QToolBar QComboBox QAbstractItemView::item { padding: 0px 8px; height: 24px; }
    macOS style otherwise collapses a styled spin box's text field to 1 px. They sit inside the
    border (origin: padding), with corners 1 px tighter than the box's, so that the rounded
    corners do not clip them. */
-QToolBar QDoubleSpinBox { background: $paper; border: 1px solid $border; border-radius: 6px;
-                          padding-right: 18px; }
-QToolBar QDoubleSpinBox::up-button { subcontrol-origin: padding; subcontrol-position: top right;
+QToolBar QDoubleSpinBox, QFrame#aberrationPanel QDoubleSpinBox {
+    background: $paper; border: 1px solid $border; border-radius: 6px; padding-right: 18px; }
+QToolBar QDoubleSpinBox::up-button, QFrame#aberrationPanel QDoubleSpinBox::up-button {
+    subcontrol-origin: padding; subcontrol-position: top right;
     width: 15px; border: none; border-left: 1px solid $border_soft; border-top-right-radius: 5px; }
-QToolBar QDoubleSpinBox::down-button { subcontrol-origin: padding;
-    subcontrol-position: bottom right; width: 15px; border: none;
+QToolBar QDoubleSpinBox::down-button, QFrame#aberrationPanel QDoubleSpinBox::down-button {
+    subcontrol-origin: padding; subcontrol-position: bottom right; width: 15px; border: none;
     border-left: 1px solid $border_soft; border-bottom-right-radius: 5px; }
-QToolBar QDoubleSpinBox::up-button:hover, QToolBar QDoubleSpinBox::down-button:hover {
-    background: $accent_tint; }
-QToolBar QDoubleSpinBox::up-arrow { image: url($up_arrow); width: 7px; height: 7px; }
-QToolBar QDoubleSpinBox::down-arrow { image: url($down_arrow); width: 7px; height: 7px; }
+QToolBar QDoubleSpinBox::up-button:hover, QToolBar QDoubleSpinBox::down-button:hover,
+QFrame#aberrationPanel QDoubleSpinBox::up-button:hover,
+QFrame#aberrationPanel QDoubleSpinBox::down-button:hover { background: $accent_tint; }
+QToolBar QDoubleSpinBox::up-arrow, QFrame#aberrationPanel QDoubleSpinBox::up-arrow {
+    image: url($up_arrow); width: 7px; height: 7px; }
+QToolBar QDoubleSpinBox::down-arrow, QFrame#aberrationPanel QDoubleSpinBox::down-arrow {
+    image: url($down_arrow); width: 7px; height: 7px; }
 QSlider::groove:horizontal { height: 3px; background: $border; border-radius: 1px; }
 QSlider::sub-page:horizontal { background: $accent; border-radius: 1px; }
 QSlider::handle:horizontal { background: $medallion; border: 1px solid $medallion_ring;
@@ -369,14 +380,26 @@ class TitleWidthCap(QObject):
         super().__init__(widget)
         self.widget = widget
         widget.installEventFilter(self)
+        # The y axis gets wider when its tick labels do (a result arrives after the panel is
+        # shown, and a wider font gives wider ticks), which leaves less room for the title.
+        widget.getPlotItem().getAxis("left").geometryChanged.connect(self.cap_title)
 
     def eventFilter(self, watched_object: QObject, event: QEvent) -> bool:
         """Cap the title at the panel's width when the panel is resized; never swallow events."""
         if event.type() == QEvent.Type.Resize:
-            plot = self.widget.getPlotItem()
-            beside_title = plot.getAxis("left").width() + PLOT_RIGHT_GAP_PX
-            plot.titleLabel.setMaximumWidth(max(1, self.widget.width() - beside_title))
+            self.cap_title()
         return False
+
+    def cap_title(self) -> None:
+        """Limit the title's width to the panel's inside width less the y axis and right gap."""
+        plot = self.widget.getPlotItem()
+        beside_title = plot.getAxis("left").width() + PLOT_RIGHT_GAP_PX
+        room = max(1, self.widget.contentsRect().width() - beside_title)
+        if plot.titleLabel.maximumWidth() != room:
+            plot.titleLabel.setMaximumWidth(room)
+            # The plot item shrinks only when told to fit the view again: a smaller minimum
+            # width does not shrink it by itself.
+            self.widget.centralWidget.setGeometry(self.widget.range)
 
 
 def style_plot(

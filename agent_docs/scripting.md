@@ -1,7 +1,7 @@
 # scripting: the Python Bench, the MCP server and the agent link
 
 ## Scope
-`raycrafter.api` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
+`raycrafter.api` `raycrafter.aberrated_lens_methods` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
 `raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `ct.*` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
@@ -20,6 +20,12 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.tools`: `DesignTools`: every agent operation as plain methods on an OM; no MCP library.
   HOT.
 - `ct.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
+- `ct.aberrated_lens_tools` (#323): `DesignTools` mixin: `add_aberrated_lens`, `set_lens_aberrations`
+  (terms in waves at `wavelength_nm`, default the selected field's; null keeps; `remove`);
+  `aberration_properties` gives `get_design` each element's `aberrations` (um, waves, Petzval, S1-S5).
+  `fill` (default False for both: only the lens changes) fits the beams to the lens
+  (`c.aberrated_lens_fit`, optics.md; "Fill this lens"); the reply has `filled`.
+  Bench side: `raycrafter.aberrated_lens_methods` (`ElementInfo.aberrations`: full field and um).
 - `ct.label_tools`: `DesignTools` mixin: `set_label`, `rename_assembly` (#109). Bench side:
   `raycrafter.label_methods`. `get_design` gives every element's `name` and `label`.
 - `ct.window_tools`: `DesignTools` mixin: `add_window`, `set_window` (None keeps a setting),
@@ -29,7 +35,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - Black box (#266): a Whitebox part is a lens (`type` "lens", vendor "Whitebox") with
   `ElementInfo.is_black_box` / `get_design`'s `is_black_box` true (#278; the bench list says "black box" and, for a box with a vendor stop, "input stop Ø20 mm": `input_stop_diameter_mm`, #294; `reversed` and `facing`: which way round, #299); its refusals
   (beam wavelength, media beside it, Plossl) are the core's `ValueError`s. Rays outside its
-  fit: `get_summary`'s and `DesignSummary`'s `warnings` (`c.black_box_notes.black_box_warnings`).
+  fit: `get_summary`'s and `DesignSummary`'s `warnings` (`c.black_box_notes.black_box_warnings`),
+  which also name an immersion objective whose front's gap lacks its medium (`c.immersion`).
 - `ct.medium_tools`: `DesignTools` mixin: `set_gap_medium` (the gap behind an element; behind the
   last one the image gap), `set_source_medium`, `list_media` (#189). `get_design` gives each
   element's `medium_after`, `source.medium` and `image_medium` (`medium_properties`). Bench side:
@@ -122,8 +129,10 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `tissue_phantom` and `emitter` (`is_default`). Bench side: `raycrafter.phantom_methods` (`tissue_phantom`, `emitter`,
   setters; `scattered_collection`, `scattered_rays_at` (also an element's name), `export_scattered_rays` run locally on
   `_state()`; the setter's warnings are `UserWarning`s).
-- `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`. Bench side:
-  `raycrafter.wavefront_methods`.
+- `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`, `get_seidel` (#323:
+  `compute_seidel(...).to_dict()`: per surface and sums, S1-S5 CL CT mm + W040..W311 waves, `lens_notes`, `note`
+  = why none; read-only, in `READ_ONLY_TOOL_NAMES`, which the MCP server publishes). Bench side:
+  `raycrafter.wavefront_methods` (`psf`, `wavefront_vs_field`, `seidel` -> `SeidelResult`).
 - `ct.sweep_tools`: `DesignTools` mixin: `get_footprint` (the field of view), `get_rms_vs_field`,
   `get_back_aperture`, `set_back_aperture`, `get_footprint_diagram` (any surface, #238). Bench:
   `footprint_diagram`, `footprint_surfaces`.

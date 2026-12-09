@@ -11,6 +11,7 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Circle
 
 from raycrafter import palette
+from raycrafter.core import aberrated_lens
 from raycrafter.core.encircled_energy import EncircledEnergyResult, compute_encircled_energy
 from raycrafter.core.seidel import TERM_NAMES, TERM_TITLES, SeidelResult, compute_seidel
 from raycrafter.core.state import OpticalState
@@ -259,7 +260,7 @@ def draw_incident_angles(result: IncidentAngleResult) -> Figure:
 
 
 def draw_seidel(result: SeidelResult, sum_only: bool = False) -> Figure:
-    """Each surface's Seidel coefficients as a group of bars, and their sums at the right.
+    """Each surface's Seidel coefficients (mm) as a group of bars, and their sums at the right.
     With ``sum_only`` just the sums, one bar for each term (the report's default, Rob 261206)."""
     # The full chart keeps room at the top for its legend; the sums have none, so little gap.
     figure, axes = new_axes(
@@ -273,21 +274,22 @@ def draw_seidel(result: SeidelResult, sum_only: bool = False) -> Figure:
         return figure
     if sum_only:
         return _draw_seidel_sums(figure, axes, result)
+    legend = [f"{name} {TERM_TITLES[name]}" for name in TERM_NAMES]
+    _draw_surface_groups(axes, result, np.vstack([result.terms, result.sums]), legend)
+    return figure
+
+
+def _draw_surface_groups(axes, result: SeidelResult, rows: np.ndarray, legend: list[str]) -> None:
+    """One group of bars for each surface and one for the sums at the right (``rows``, the last
+    of them the sums), a bar for each term, named in a legend above."""
     # At the evaluation plane the sums are over the surfaces in front of it only (#249).
     labels = [*result.surface_labels, "Sum to the plane" if result.evaluation_plane else "Sum"]
-    rows = np.vstack([result.terms, result.sums])
-    width = 0.8 / len(TERM_NAMES)
+    width = 0.8 / len(legend)
     places = np.arange(len(labels), dtype=float)
     places[-1] += 0.5  # a gap before the sums
-    for column, (name, colour) in enumerate(zip(TERM_NAMES, SEIDEL_COLOURS)):
-        offset = (column - (len(TERM_NAMES) - 1) / 2) * width
-        axes.bar(
-            places + offset,
-            rows[:, column],
-            width=width,
-            color=colour,
-            label=f"{name} {TERM_TITLES[name]}",
-        )
+    for column, (label, colour) in enumerate(zip(legend, SEIDEL_COLOURS)):
+        offset = (column - (len(legend) - 1) / 2) * width
+        axes.bar(places + offset, rows[:, column], width=width, color=colour, label=label)
     axes.axhline(0, color=palette.AIRY, linewidth=0.8)
     axes.axvline(places[-1] - 0.75, color=palette.FAINT, linewidth=1.0)
     axes.set_xticks(places)
@@ -301,12 +303,11 @@ def draw_seidel(result: SeidelResult, sum_only: bool = False) -> Figure:
     axes.legend(
         loc="lower center",
         bbox_to_anchor=(0.5, 1.0),
-        ncols=len(TERM_NAMES),
+        ncols=len(legend),
         frameon=False,
         fontsize=8.5,
         labelcolor=palette.TEXT,
     )
-    return figure
 
 
 def _draw_seidel_sums(figure: Figure, axes, result: SeidelResult) -> Figure:
@@ -317,5 +318,37 @@ def _draw_seidel_sums(figure: Figure, axes, result: SeidelResult) -> Figure:
     axes.set_xticks(places)
     axes.set_xticklabels([f"{name} {TERM_TITLES[name]}" for name in TERM_NAMES], fontsize=8.5)
     axes.set_ylabel("sum of the surfaces (mm)")
+    axes.grid(axis="x", visible=False)
+    return figure
+
+
+def draw_seidel_waves(result: SeidelResult, sum_only: bool = True) -> Figure:
+    """The wavefront coefficients of the sums (W040, W131, W222, W220, W311, in waves at the
+    selected field's wavelength), one bar each, in the colours of the S they come from: the same
+    numbers as ``draw_seidel``'s in other units. Without ``sum_only``, each surface's too."""
+    figure, axes = new_axes(
+        SEIDEL_SUM_FIGURE_SIZE if sum_only else SEIDEL_FIGURE_SIZE,
+        dict(left=0.06, right=0.99, top=0.96 if sum_only else 0.86, bottom=0.2),
+        "",
+        f"waves at {result.wavelength_nm:g} nm",
+    )
+    if result.unavailable_reason:
+        _say_why(axes, result.unavailable_reason)
+        return figure
+    names = aberrated_lens.TERM_NAMES
+    legend = [f"{name} {aberrated_lens.TERM_TITLES[name]}" for name in names]
+    waves_of_sums = list(result.wavefront_coefficients_waves.values())
+    if not sum_only:
+        _draw_surface_groups(
+            axes, result, np.vstack([result.waves_by_surface, waves_of_sums]), legend
+        )
+        return figure
+    places = np.arange(len(names))
+    # W040 to W311 are in the colours of S1 to S5
+    axes.bar(places, waves_of_sums, width=0.6, color=SEIDEL_COLOURS[: len(names)])
+    axes.axhline(0, color=palette.AIRY, linewidth=0.8)
+    axes.set_xticks(places)
+    axes.set_xticklabels(legend, fontsize=8.5)
+    axes.set_ylabel("sum of the surfaces (waves)")
     axes.grid(axis="x", visible=False)
     return figure

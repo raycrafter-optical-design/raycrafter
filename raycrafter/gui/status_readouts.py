@@ -8,6 +8,7 @@ from raycrafter.core.analysis import FastTrace, airy_radius
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.collimation import CollimationResult
+from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     F_NUMBER_HELP,
@@ -39,7 +40,8 @@ class StatusReadouts(QLabel):
     holding a spin box's arrow does not recompute them at each step (#13). What clips before
     the stop does not: it names an element, which the change may have removed. Nor do the
     black-box warnings, which name a box: they take a build and a trace of every field, so are
-    worked out at each change but not during a drag, which moves elements but removes none.
+    worked out at each change but not during a drag, which moves elements but removes none. So
+    are the immersion warnings (``immersion_warnings``): a drag changes no gap's medium.
     """
 
     def __init__(self) -> None:
@@ -55,6 +57,7 @@ class StatusReadouts(QLabel):
         self._output: CollimationResult | None = None
         self._stop_clipped_by: int | None = None
         self._black_box_warnings: list[str] = []
+        self._immersion_warnings: list[str] = []  # objectives whose water is missing (#318)
         self._measured = False  # whether the f-number and output have been computed
         self._fast_trace: FastTrace | None = None  # as last shown
         self._evaluated_trace: FastTrace | None = None  # the same, at the evaluation plane
@@ -82,6 +85,7 @@ class StatusReadouts(QLabel):
                 self._measure(model)
             self._stop_clipped_by = model.stop_clipped_by()
             self._black_box_warnings = black_box_warnings(model.state)
+            self._immersion_warnings = immersion_warnings(model.state)
         elif not fast_trace.stop_values:
             self._stop_clipped_by = None
         self._fast_trace = fast_trace
@@ -116,7 +120,7 @@ class StatusReadouts(QLabel):
         else:
             readouts += self._image_readouts(model, fast_trace)
         readouts += stop_warnings(state, fast_trace.stop_values, self._stop_clipped_by)
-        readouts += self._black_box_warnings
+        readouts += self._black_box_warnings + self._immersion_warnings
         self.setText("   ".join(readouts))
         if collimated:
             self.setToolTip(COLLIMATED_TOOLTIP)

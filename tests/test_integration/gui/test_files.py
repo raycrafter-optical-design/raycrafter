@@ -239,7 +239,7 @@ def test_open_recent_lists_files_opens_them_and_drops_missing_ones(
     assert recent_files.read_recent_files() == [zmx_path, first]
 
 
-def test_export_step_writes_a_file_or_says_how_to_install_the_library(
+def test_export_step_writes_a_file_or_offers_to_install_the_library(
     application, monkeypatch, tmp_path
 ):
     window = MainWindow(act508_model())
@@ -263,11 +263,13 @@ def test_export_step_writes_a_file_or_says_how_to_install_the_library(
     assert window.files.export_step()
     assert "Paraxial" in messages.pop()
 
-    # Without the library, nothing is asked and nothing written.
+    # Without the library, nothing is asked and nothing written; the install is offered.
+    offers = []
     monkeypatch.setattr(file_actions, "step_available", lambda: False)
+    monkeypatch.setattr(file_actions, "offer_cad_install", offers.append)
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_args: pytest.fail("asked"))
     assert not window.files.export_step()
-    assert "raycrafter[cad]" in messages.pop()
+    assert offers == [window]
 
 
 def test_step_dialog_offers_rays_with_the_last_choice_selected(application):

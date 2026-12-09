@@ -53,6 +53,7 @@ from typing import Any, TypeVar
 import numpy as np
 
 from raycrafter.core import (
+    aberrated_lens_fit,
     analysis,
     apertures,
     assemblies,
@@ -123,6 +124,7 @@ from raycrafter.core.state import (
     AnyField,
     Detector,
     ElementRef,
+    LensAberrations,
     OpticalState,
     PlacedAperture,
     PlacedLens,
@@ -243,15 +245,26 @@ class OpticalModel:
         focal_length_mm: float,
         z: float = INITIAL_LENS_Z,
         diameter_mm: float = 2.0 * placement.PARAXIAL_SEMI_APERTURE_MM,
+        aberrations: LensAberrations | None = None,
     ) -> PlacedLens:
-        """An ideal thin lens at ``z`` (see ``placement.make_paraxial_lens``)."""
-        return placement.make_paraxial_lens(focal_length_mm, z, diameter_mm)
+        """An ideal thin lens at ``z``, with aberrations if given
+        (see ``placement.make_paraxial_lens``)."""
+        return placement.make_paraxial_lens(focal_length_mm, z, diameter_mm, aberrations)
 
     def set_paraxial_lens(
         self, element_index: int, focal_length_mm: float, diameter_mm: float
     ) -> None:
         """Change a paraxial lens's focal length and diameter (``placement.set_paraxial_lens``)."""
         placement.set_paraxial_lens(self.state, element_index, focal_length_mm, diameter_mm)
+
+    def fit_beams_to_lens(self, element_index: int) -> bool:
+        """Make a paraxial lens with aberrations the stop the beams fill, with the design's
+        largest field as its full field (``aberrated_lens_fit.fit_beams_to_lens``)."""
+        return aberrated_lens_fit.fit_beams_to_lens(self.state, element_index)
+
+    def set_lens_aberrations(self, element_index: int, aberrations: LensAberrations | None) -> None:
+        """Give a paraxial lens aberrations, or none (``placement.set_lens_aberrations``)."""
+        placement.set_lens_aberrations(self.state, element_index, aberrations)
 
     @staticmethod
     def make_window(

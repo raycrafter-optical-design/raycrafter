@@ -11,6 +11,7 @@ import html
 
 import numpy as np
 
+from raycrafter.core.aberrated_lens import TERM_TITLES as WAVE_TERM_TITLES
 from raycrafter.core.encircled_energy import compute_encircled_energy
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.plot_geometry import field_name, unaimable_sweep_text
@@ -57,17 +58,54 @@ def seidel_card(state: OpticalState) -> dict | None:
 
 def _seidel_body(result: SeidelResult) -> str:
     """Only the sums, and a "Full report" button (``report.js``) that shows every surface's too.
-    Both are in the page, so the saved and printed file work without the server."""
-    sums = figures.figure_to_inline_svg(aberration_figures.draw_seidel(result, sum_only=True))
-    full = figures.figure_to_inline_svg(aberration_figures.draw_seidel(result))
+    The "mm | waves" switch sets the unit of the whole card, chart and table, never both: in mm
+    (Zemax's, the default) S1 to S5, CL and CT; in waves W040 to W311 at the stated wavelength,
+    with no colour terms (they have no wave form here). Every view is in the page, so the saved
+    and printed file work without the server."""
+    svg = figures.figure_to_inline_svg
+    wavelength = f"{result.wavelength_nm:g} nm"
+    units = (
+        '<div class="seidel-units" role="group" aria-label="Units of the card">'
+        '<button type="button" data-units="mm" aria-pressed="true" '
+        'title="Seidel sums S1 to S5, CL and CT (mm)">mm</button>'
+        '<button type="button" data-units="waves" aria-pressed="false" '
+        f'title="W040 to W311 (waves at {wavelength})">waves</button></div>'
+    )
+    sums_mm = svg(aberration_figures.draw_seidel(result, sum_only=True)) + _seidel_table_mm(
+        result, per_surface=False
+    )
+    sums_waves = svg(aberration_figures.draw_seidel_waves(result)) + _seidel_table_waves(
+        result, per_surface=False
+    )
+    full_mm = svg(aberration_figures.draw_seidel(result)) + _seidel_table_mm(result)
+    full_waves = svg(aberration_figures.draw_seidel_waves(result, sum_only=False))
+    full_waves += _seidel_table_waves(result)
     return (
         '<div class="seidel" data-expanded="false">'
         '<button type="button" class="seidel-toggle" aria-expanded="false" '
-        'aria-controls="seidel-full">Full report</button>'
-        f'<div class="seidel-sums">{sums}{_seidel_tables(result, per_surface=False)}</div>'
-        f'<div class="seidel-full" id="seidel-full" hidden>{full}{_seidel_tables(result)}</div>'
-        "</div>"
+        f'aria-controls="seidel-full">Full report</button>{units}'
+        f'<div class="seidel-sums">{_in_units(sums_mm, sums_waves)}</div>'
+        f'<div class="seidel-full" id="seidel-full" hidden>{_in_units(full_mm, full_waves)}</div>'
+        f"{_lens_notes_html(result)}</div>"
     )
+
+
+def _in_units(in_mm: str, in_waves: str) -> str:
+    """One view in mm, shown, and the same in waves, hidden (``report.js`` swaps them)."""
+    return (
+        f'<div class="seidel-view" data-units="mm">{in_mm}</div>'
+        f'<div class="seidel-view" data-units="waves" hidden>{in_waves}</div>'
+    )
+
+
+def _lens_notes_html(result: SeidelResult) -> str:
+    """A line for each paraxial lens with aberrations whose set terms the card reads scaled
+    (the beam does not fill it, or the largest field is not its full field); nothing if none."""
+    lines = "".join(
+        f"<li><b>{html.escape(name)}</b>: {html.escape(note)}</li>"
+        for name, note in result.lens_notes.values()
+    )
+    return f'<ul class="notes seidel-lens-notes">{lines}</ul>' if lines else ""
 
 
 def _with_orientation(state: OpticalState, subtitle_html: str) -> str:
@@ -162,30 +200,48 @@ def _incident_angle_card(state: OpticalState) -> dict | None:
     )
 
 
-def _seidel_tables(result: SeidelResult, per_surface: bool = True) -> str:
-    """The coefficients of every surface and their sums (mm), and the wavefront coefficients
-    of the sums (waves). Without ``per_surface`` only the sums."""
+def _seidel_table_mm(result: SeidelResult, per_surface: bool = True) -> str:
+    """The Seidel coefficients S1 to S5, CL and CT (mm) of every surface and their sums;
+    without ``per_surface`` only the sums."""
     head = "".join(f'<th title="{TERM_TITLES[name]}">{name}</th>' for name in TERM_NAMES)
-    rows = [
+    rows = zip(result.surface_labels, result.terms) if per_surface else []
+    corner = "Surface (mm)" if per_surface else "(mm)"
+    return _number_table(corner, head, rows, result.sums, number_format="+.3e")
+
+
+def _seidel_table_waves(result: SeidelResult, per_surface: bool = True) -> str:
+    """The wavefront coefficients W040 to W311 (waves at the stated wavelength) of every surface
+    and of the sums; without ``per_surface`` only the sums."""
+    names = list(result.wavefront_coefficients_waves)
+    head = "".join(f'<th title="{WAVE_TERM_TITLES[name]}">{name}</th>' for name in names)
+    rows = zip(result.surface_labels, result.waves_by_surface) if per_surface else []
+    in_waves = f"waves at {result.wavelength_nm:g} nm"
+    corner = f"Surface ({in_waves})" if per_surface else f"({in_waves})"
+    sums = list(result.wavefront_coefficients_waves.values())
+    return _number_table(corner, head, rows, sums, number_format="+.4f")
+
+
+def _number_table(corner: str, head: str, rows, sums, number_format: str) -> str:
+    """A table of the terms: a row for each (label, values) in ``rows``, then the sums, bold.
+    Every number has the same format, in equal right-aligned columns (``seidel-table``)."""
+    body = "".join(
         f"<tr><td>{html.escape(label)}</td>"
-        + "".join(f"<td>{value:+.3e}</td>" for value in values)
+        + "".join(f"<td>{_number_text(value, number_format)}</td>" for value in values)
         + "</tr>"
-        for label, values in zip(result.surface_labels, result.terms)
-        if per_surface
-    ]
-    rows.append(
-        "<tr><td><b>Sum</b></td>"
-        + "".join(f"<td><b>{value:+.3e}</b></td>" for value in result.sums)
-        + "</tr>"
+        for label, values in rows
     )
-    coefficients = result.wavefront_coefficients_waves
-    wave_head = "".join(f"<th>{name}</th>" for name in coefficients)
-    wave_row = "".join(f"<td>{value:+.4g}</td>" for value in coefficients.values())
+    body += "<tr><td><b>Sum</b></td>"
+    body += "".join(f"<td><b>{_number_text(value, number_format)}</b></td>" for value in sums)
+    body += "</tr>"
     return (
-        '<div class="tables">'
-        f'<table class="data numbers full-row"><tr><th>{"Surface (mm)" if per_surface else "Sum (mm)"}</th>{head}</tr>'
-        f"{''.join(rows)}</table>"
-        f'<table class="data numbers"><tr><th>Waves at {result.wavelength_nm:g} nm</th>{wave_head}</tr>'
-        f"<tr><td>of the sums</td>{wave_row}</tr></table>"
-        "</div>"
+        '<div class="tables"><table class="data numbers full-row seidel-table">'
+        f"<tr><th>{corner}</th>{head}</tr>{body}</table></div>"
     )
+
+
+def _number_text(value: float, number_format: str) -> str:
+    """``value`` in ``number_format``; one that rounds to zero reads +0, never -0."""
+    text = f"{value:{number_format}}"
+    if text.startswith("-") and float(text) == 0.0:
+        text = "+" + text[1:]
+    return text

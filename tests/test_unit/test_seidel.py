@@ -1,10 +1,13 @@
 """The Seidel coefficients (#229) against paraxial formulas and the traced wavefront."""
 
+import json
+import re
 from dataclasses import replace
 
 import numpy as np
 import pytest
 
+from raycrafter.control.tools import READ_ONLY_TOOL_NAMES, DesignTools
 from raycrafter.core import OpticalModel, examples
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens
@@ -331,11 +334,90 @@ def test_the_report_card_shows_only_the_sums_until_the_full_report_button_is_pre
     body = seidel_card(two_singlets().state)["body"]
     sums_part, full_part = body.split('<div class="seidel-full"')
     assert "<b>Sum</b>" in sums_part
-    assert (
-        "Surface (mm)" not in sums_part and "Sum (mm)" in sums_part
-    )  # no per-surface rows by default
+    # No per-surface rows by default.
+    assert "Surface (mm)" not in sums_part and "<th>(mm)</th>" in sums_part
     assert 'class="seidel-toggle" aria-expanded="false"' in sums_part
     assert "Full report" in sums_part
     # The per-surface table is in the page (saved and printed files work) but hidden.
     assert " hidden>" in full_part.split("<svg")[0]
     assert "Surface (mm)" in full_part
+
+
+def test_bench_seidel_gives_each_surface_and_the_sums_in_mm_and_waves():
+    from raycrafter import Bench
+
+    result = Bench().seidel()
+    assert result.surface_labels == ["ACT508-200-A s1", "ACT508-200-A s2", "ACT508-200-A s3"]
+    assert result.terms.shape == (3, 7)
+    # The waves of each surface add up to those of the sums, and are the sums' S over lambda.
+    assert result.waves_by_surface.sum(axis=0) == pytest.approx(
+        list(result.wavefront_coefficients_waves.values())
+    )
+    assert result.wavefront_coefficients_waves["W040"] == pytest.approx(
+        result.sums[0] / 8.0 / (result.wavelength_nm * 1e-6)
+    )
+    as_dict = result.to_dict()
+    assert as_dict["wavelength_nm"] == result.wavelength_nm
+    assert [row["surface"] for row in as_dict["surfaces"]] == result.surface_labels
+    assert as_dict["sums"]["S1"] == pytest.approx(result.sums[0])
+    assert as_dict["sums"]["W220"] == pytest.approx(
+        (result.sums[2] + result.sums[3]) / 4.0 / (result.wavelength_nm * 1e-6)
+    )
+    assert as_dict["note"] == "" and json.dumps(as_dict)
+
+
+def test_seidel_getter_refuses_a_plain_paraxial_lens_as_the_plot_does():
+    from raycrafter import Bench
+
+    bench = Bench()
+    bench.replace_lens(0, paraxial_focal_length_mm=100)
+    result = bench.seidel()
+    assert result.unavailable_reason == IDEAL_LENS_REASON and result.terms.shape == (0, 7)
+    tools = DesignTools(OpticalModel())
+    tools.replace_lens(0, paraxial_focal_length_mm=100.0)
+    assert tools.get_seidel()["note"] == IDEAL_LENS_REASON
+
+
+def test_get_seidel_tool_matches_the_bench_and_is_offered_to_agents():
+    tools = DesignTools(two_singlets())
+    result = compute_seidel(tools.model.state)
+    reply = tools.get_seidel()
+    assert "get_seidel" in READ_ONLY_TOOL_NAMES
+    assert reply["sums"]["S1"] == pytest.approx(result.sums[0])
+    assert reply["sums"]["W040"] == pytest.approx(result.wavefront_coefficients_waves["W040"])
+    assert len(reply["surfaces"]) == 4 and json.dumps(reply)
+
+
+def test_the_report_card_is_in_one_unit_at_a_time_chart_and_table():
+    from raycrafter.report.aberration_report import seidel_card
+
+    body = seidel_card(two_singlets().state)["body"]
+    assert body.count('class="seidel-units"') == 1  # one switch for the whole card
+    sums_part, full_part = body.split('<div class="seidel-full"')
+    for part in (sums_part, full_part):
+        # A view in mm, shown, and one in waves, hidden (report.js swaps them), each a chart
+        # and a table of its own unit only.
+        in_mm, in_waves = part.split('<div class="seidel-view" data-units="waves" hidden>')
+        in_mm = in_mm.split('<div class="seidel-view" data-units="mm">')[1]
+        assert in_mm.count("<svg") == 1 and in_waves.count("<svg") == 1
+        assert "(mm)</th>" in in_mm and "W040</th>" not in in_mm
+        assert ">CL</th>" in in_mm
+        assert "W040</th>" in in_waves and "S1</th>" not in in_waves and "(mm)" not in in_waves
+        assert ">CL</th>" not in in_waves
+    assert "waves at 550 nm" in sums_part or "(waves at " in sums_part
+    assert "W040 spherical" in sums_part and "W311 distortion" in sums_part
+    assert "Surface (waves at " in full_part
+
+
+def test_the_report_cards_tables_are_in_even_columns_of_one_number_format():
+    from raycrafter.report.aberration_report import _number_text, seidel_card
+
+    body = seidel_card(two_singlets().state)["body"]
+    assert body.count('class="data numbers full-row seidel-table"') == 4  # mm, waves; sums, full
+    waves_table = body.split('data-units="waves" hidden>')[1].split("</table>")[0]
+    numbers = [cell for cell in re.findall(r"<td>(?:<b>)?([^<]*)", waves_table)[1:] if cell]
+    assert all(re.fullmatch(r"[+-]\d+\.\d{4}", number) for number in numbers), numbers
+    # A value that rounds to zero reads +0 in either unit, never -0.
+    assert _number_text(-1e-9, "+.4f") == "+0.0000"
+    assert _number_text(-0.0, "+.3e") == "+0.000e+00"
+    assert _number_text(-0.25, "+.4f") == "-0.2500"

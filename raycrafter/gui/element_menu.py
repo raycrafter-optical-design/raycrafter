@@ -98,6 +98,12 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     delete_action = menu.addAction("Delete\tDel")
     delete_action.triggered.connect(lambda: window.delete_element(element_index))
 
+    if isinstance(element, PlacedLens) and element.paraxial_focal_length_mm is not None:
+        aberrations_action = menu.addAction("Aberrations\u2026")  # the panel beside the view
+        aberrations_action.triggered.connect(
+            lambda: window.aberrations.open_for_element(element_index)
+        )
+
     if isinstance(element, PlacedLens):
         menu.addSeparator()
         window.replacer.add_menu_entries(menu, element_index)

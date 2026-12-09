@@ -5,6 +5,7 @@ import pytest
 from raycrafter.core.state import PlacedAperture
 from raycrafter.core.stop import stop_index
 from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.tag_labels import TAG_TRIM_PX
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 
@@ -54,6 +55,26 @@ def test_the_menu_makes_an_element_the_stop_and_tags_it(window):
     choose_stop(window, 0)  # choosing it again clears it
     assert stop_index(window.model.state) is None
     assert not tag.isVisible()
+
+
+def test_the_stop_tag_never_covers_a_planes_caption(application):
+    # A 2-inch lens fills the plot's height, so its tag is at the top of the plot, where the
+    # "source" caption is when the source plane is at the lens (the default bench).
+    window = MainWindow(act508_model())
+    window.show()
+    application.processEvents()
+    window.model.state.source_z = window.model.state.elements[0].z
+    choose_stop(window, 0)
+    application.processEvents()
+    side_view = window.side_view
+    tag, caption = side_view.role_markers.stop_tag, side_view.source_label
+    assert tag.isVisible() and caption.isVisible()
+    boxes = [  # the drawn boxes, inside their text items' margins
+        label.sceneBoundingRect().adjusted(0, TAG_TRIM_PX, 0, -TAG_TRIM_PX)
+        for label in (tag, caption)
+    ]
+    assert not boxes[0].intersects(boxes[1])
+    window.close()
 
 
 def test_hovering_the_stop_names_it_in_place_of_its_tag(window):

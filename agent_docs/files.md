@@ -23,8 +23,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `evaluation_plane_separate`, `evaluation_z_mm`, `_read_evaluation_plane`, #245; 28 adds
   element type `black_box`, by part number, rebuilt from `l.whitebox`, #266; 29 adds
   `colour_rule_automatic`, #284: older files open with it False, their rule kept; 30 adds `flipped` to a
-  `black_box` element, #299: older files open with it False; user parts v11 likewise; 31 adds `tissue_phantom` and
-  `emitter`, null for none / the default, and `source_medium_before_phantom`, `c.phantom_settings`, 2p_tissue_phantom #13);
+  `black_box` element, #299: older files open with it False; user parts v11 likewise; 31 adds
+  element type `aberrated_paraxial`, a paraxial lens with `aberrations` {`ABERRATION_KEYS`: full field,
+  W terms in um}, #323; user parts v12; 32 adds `tissue_phantom` and `emitter`, null for none / the default, and
+  `source_medium_before_phantom`, `c.phantom_settings`, 2p_tissue_phantom #13 (user parts v13: each element's role); a plain paraxial lens is still `paraxial`; ZMX export writes
+  it as a plain paraxial lens and `c.zmx_left_out` says so);
   `save_project`/`load_project`, `project_to_dict`/`project_from_dict` (`_design_to_dict`,
   `_design_from_dict`, `DESIGN_KEYS`), `element_to_dict`/`element_from_dict`; old versions
   upgraded step by step (`_upgraded`); `ProjectFileError`. Holds `imported_from` (the
