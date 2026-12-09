@@ -1,11 +1,11 @@
 # scripting: the Python Bench, the MCP server and the agent link
 
 ## Scope
-`raycrafter.api` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.material_info`
-`raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `ct.*` `m.*`. Window end of the link: `g.agent_link`
+`raycrafter.api` `raycrafter.aberrated_lens_methods` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
+`raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.material_info`
+`raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `raycrafter.claude_connect` `ct.*` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
-Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane`;
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect`;
 integration `test_tool_process`; gui `test_window` (agent edits the open window) and
 `test_agent_activity`. `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
 `design_files` and `l.selection`.
@@ -20,6 +20,12 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.tools`: `DesignTools`: every agent operation as plain methods on an OM; no MCP library.
   HOT.
 - `ct.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
+- `ct.aberrated_lens_tools` (#323): `DesignTools` mixin: `add_aberrated_lens`, `set_lens_aberrations`
+  (terms in waves at `wavelength_nm`, default the selected field's; null keeps; `remove`);
+  `aberration_properties` gives `get_design` each element's `aberrations` (um, waves, Petzval, S1-S5).
+  `fill` (default False for both: only the lens changes) fits the beams to the lens
+  (`c.aberrated_lens_fit`, optics.md; "Fill this lens"); the reply has `filled`.
+  Bench side: `raycrafter.aberrated_lens_methods` (`ElementInfo.aberrations`: full field and um).
 - `ct.label_tools`: `DesignTools` mixin: `set_label`, `rename_assembly` (#109). Bench side:
   `raycrafter.label_methods`. `get_design` gives every element's `name` and `label`.
 - `ct.window_tools`: `DesignTools` mixin: `add_window`, `set_window` (None keeps a setting),
@@ -29,7 +35,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - Black box (#266): a Whitebox part is a lens (`type` "lens", vendor "Whitebox") with
   `ElementInfo.is_black_box` / `get_design`'s `is_black_box` true (#278; the bench list says "black box" and, for a box with a vendor stop, "input stop Ø20 mm": `input_stop_diameter_mm`, #294; `reversed` and `facing`: which way round, #299); its refusals
   (beam wavelength, media beside it, Plossl) are the core's `ValueError`s. Rays outside its
-  fit: `get_summary`'s and `DesignSummary`'s `warnings` (`c.black_box_notes.black_box_warnings`).
+  fit: `get_summary`'s and `DesignSummary`'s `warnings` (`c.black_box_notes.black_box_warnings`),
+  which also name an immersion objective whose front's gap lacks its medium (`c.immersion`).
 - `ct.medium_tools`: `DesignTools` mixin: `set_gap_medium` (the gap behind an element; behind the
   last one the image gap), `set_source_medium`, `list_media` (#189). `get_design` gives each
   element's `medium_after`, `source.medium` and `image_medium` (`medium_properties`). Bench side:
@@ -43,7 +50,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   mirrors, `c.fold_mirrors`), `get_position_in_space` (`c.fold_path`). Bench side:
   `raycrafter.fold_mirror_methods` (`add_mirror` also takes a `z_mm`, `insert_mirror`,
   `set_mirror`, `position_in_space`).
-- `ct.mirror_tools`: the scan mirror, not a fold mirror. `DesignTools` mixin: `set_scan_mirror`, `set_beam_profile` (also its `fill_factor`; Bench side:
+- `ct.mirror_tools`: the scan mirror, not a fold mirror. `DesignTools` mixin: `set_scan_mirror`, `set_light_guide` (#330; `get_design["light_guide"]`, `Bench.light_guide`), `set_beam_profile` (also its `fill_factor`; Bench side:
   `field_methods`). The colour rule (#284, optics.md): `get_design` and `Bench.colour_rule_automatic` say if
   it follows the fields; `set_colour_rule("auto")` turns that on. `set_field_wavelengths([nm, ...])` (Bench and MCP, #137) crosses every
   angle with every wavelength (`ct.tools` `DesignTools`, `field_methods`).
@@ -65,7 +72,10 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   (0 = none; `get_design` has `image_semi_aperture_mm`; `Bench.set_image_semi_aperture`). A beam's
   vignetting factors are in `get_design`'s fields and `get_ray_fan` has `sagittal_pupil_position`.
 - `ct.analysis_tools`: `DesignTools` mixin: the curve getters (MTF, ray fan, through-focus,
-  field curvature, distortion); `json_number`.
+  field curvature, distortion); `json_number`; `not_for_light_guide(kind)`, the decorator by
+  which every getter of an analysis of one fld answers only `{"note": LIGHT_GUIDE_REASON}`
+  with a light guide (#331). `get_summary` then gives `core_image` and no `spots`. `Bench`'s
+  own analysis methods (`*_methods`, which call `c` directly) do not follow it yet.
 - `ct.named_design_tools`: `DesignTools` mixin: `list_designs`, `save_design`, `choose_design`,
   `edit_design`, `remove_design`, `compare_designs`; link-only `get_named_design_states` (for
   `Bench.write_comparison`).
@@ -115,8 +125,17 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   values only if the job was started with `include_builds`). Headless `Bench`: none. Over the link the window is the one
   that owns the endpoint file (the newest started); each window has its own report. Not done: the browser page itself may
   have been closed, which RayCrafter cannot know.
-- `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`. Bench side:
-  `raycrafter.wavefront_methods`.
+- `ct.phantom_tools` (2p_tissue_phantom #14 #15 #18 #19): `DesignTools` mixin: `set_tissue_phantom` (returns
+  `warnings`), `clear_tissue_phantom`, `set_emitter` (editing; `c.phantom_settings`); `get_scattered_collection`,
+  `get_scattered_rays_at` (plane by z or element index/id), `export_scattered_rays` (read-only, background; the
+  first in `OWN_WORKER_TOOL_NAMES`; all three in `ct.link.EXTRA_TIMEOUTS_S`). `phantom_properties` gives `get_design`
+  `tissue_phantom` and `emitter` (`is_default`). Bench side: `raycrafter.phantom_methods` (`tissue_phantom`, `emitter`,
+  setters; `scattered_collection`, `scattered_rays_at` (also an element's name), `export_scattered_rays` run locally on
+  `_state()`; the setter's warnings are `UserWarning`s).
+- `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`, `get_seidel` (#323:
+  `compute_seidel(...).to_dict()`: per surface and sums, S1-S5 CL CT mm + W040..W311 waves, `lens_notes`, `note`
+  = why none; read-only, in `READ_ONLY_TOOL_NAMES`, which the MCP server publishes). Bench side:
+  `raycrafter.wavefront_methods` (`psf`, `wavefront_vs_field`, `seidel` -> `SeidelResult`).
 - `ct.sweep_tools`: `DesignTools` mixin: `get_footprint` (the field of view), `get_rms_vs_field`,
   `get_back_aperture`, `set_back_aperture`, `get_footprint_diagram` (any surface, #238). Bench:
   `footprint_diagram`, `footprint_surfaces`.
@@ -234,3 +253,7 @@ whole design's. New `DesignSummary.evaluation_plane_z_mm` (and `get_summary["eva
 coupled, when every value is the old trace's (one trace, as before). `MIN_IMAGE_GAP_MM` is unchanged (Rob).
 W: the chief ray read 0.65 mm behind the EP on the Cousa-like case (water 0.35 mm behind a coverslip), 1.9 um off
 Zemax. Rob approved. Not changed (own issue): the window's status bar and the HTML report's chips stay at the IP.
+
+### 261209 Help > Connect to Claude
+D: `raycrafter.claude_connect` (Qt-free) builds the lines to paste for this install (`raycrafter-mcp` beside `sys.executable`, or `uvx` for a uvx run) and a local HTML page with copy buttons; Help always offers it. It only reads Claude desktop's and Claude Code's config files, to say on the page whether each is connected or points at a dead path; the user pastes.
+W: the web docs' paste instructions were too hard. Not written to the configs: editing another app's settings unasked. Not hidden once connected (Rob: hiding is dangerous, e.g. connected to one client only).

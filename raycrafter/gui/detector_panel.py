@@ -1,4 +1,9 @@
-"""The Detector tab: where each field's light meets the image plane, over the active area."""
+"""The Detector tab: where each field's light meets the image plane, over the active area.
+
+With a tissue phantom in the design it shows the phantom's photons on the image plane instead,
+as a density image (``gui.phantom_density``), worked out on a thread, with the detector's
+outline (or the image's clear opening) and the share of the photons emitted delivered.
+"""
 
 from __future__ import annotations
 
@@ -6,19 +11,38 @@ import pyqtgraph as pg
 
 from raycrafter import palette
 from raycrafter.core.analysis import DetectorLight
+from raycrafter.core.footprint_diagram import IMAGE_PLANE_LABEL, FootprintSurface
+from raycrafter.core.phantom_footprint import (
+    PhantomOnSurface,
+    density_image,
+    design_phantom_on_surface,
+    view_half_width_mm,
+)
 from raycrafter.core.plot_geometry import (
+    circle_outline,
     detector_fraction_text,
     detector_outline,
     detector_view_half_width_mm,
     field_name,
 )
-from raycrafter.core.state import Detector
+from raycrafter.core.state import Detector, OpticalState
 from raycrafter.gui.analysis_panels import TITLE_SIZE
+from raycrafter.gui.phantom_density import (
+    COMPUTING_TEXT,
+    OUTLINE_UNDERLAY_PX,
+    SCALE_TEXT,
+    DensityLayer,
+    PhantomJob,
+    design_key,
+    run_on_copy,
+    share_text,
+)
 from raycrafter.gui.style import style_plot
 
 NO_DETECTOR_TITLE = "No detector: add one with the Detector tool (D)"
 POINT_SIZE_PX = 2
 LEGEND_GAP_PX = 4  # from the top-left corner of the plot area to the list of fractions
+IMAGE_PLANE = FootprintSurface(IMAGE_PLANE_LABEL, None, 0)
 
 
 class DetectorPanel(pg.PlotWidget):
@@ -36,10 +60,21 @@ class DetectorPanel(pg.PlotWidget):
         self.outline = pg.PlotCurveItem(pen=pg.mkPen(palette.DETECTOR, width=2))
         self.outline.setZValue(20)  # on top of the light
         plot.addItem(self.outline)
+        # A pale band under the outline, so it shows over a phantom's dark density image
+        self.outline_underlay = pg.PlotCurveItem(
+            pen=pg.mkPen(palette.PAPER, width=OUTLINE_UNDERLAY_PX)
+        )
+        self.outline_underlay.setZValue(19)
+        plot.addItem(self.outline_underlay)
         self.field_scatters: list[pg.ScatterPlotItem] = []  # one per field
         self.legend = pg.TextItem(anchor=(0, 0))
         self.legend.setParentItem(plot.vb)  # placed in screen pixels, not in mm
         self.legend.setPos(LEGEND_GAP_PX, LEGEND_GAP_PX)
+        self.phantom_job = PhantomJob(self)
+        self.phantom_job.finished.connect(self.show_phantom)
+        self.density = DensityLayer()
+        self.density.item.setVisible(False)
+        plot.addItem(self.density.item)
 
     def show_result(
         self,
@@ -47,6 +82,7 @@ class DetectorPanel(pg.PlotWidget):
         light: list[DetectorLight] | None,
         colours: list[str],
         selected_index: int,
+        names: list[str] | None = None,
     ) -> None:
         """Draw the detector and the light on it.
 
@@ -60,8 +96,14 @@ class DetectorPanel(pg.PlotWidget):
             Each field's hex colour.
         selected_index : int
             The selected field, drawn on top and named in the title.
+        names : list of str, optional
+            What to call each part of the light instead of its field, e.g. a light guide's
+            wavelengths (#330); the title then gives the share of all of it.
         """
         plot = self.getPlotItem()
+        self.phantom_job.forget()
+        self.density.item.setVisible(False)
+        self.outline_underlay.setData([], [])
         if detector is None or light is None:
             self._match_scatter_count(0)
             self.outline.setData([], [])
@@ -82,7 +124,16 @@ class DetectorPanel(pg.PlotWidget):
 
         title = f"{detector_fraction_text(light[selected_index].fraction)} on the detector"
         lines = []
-        if len(light) > 1:
+        if names is not None:
+            overall = sum(each.fraction for each in light) / len(light)
+            title = f"The core's light: {detector_fraction_text(overall)} on the detector"
+            if len(light) > 1:
+                lines = [
+                    f'<span style="color:{colour}">{name}: '
+                    f"{detector_fraction_text(each.fraction)}</span>"
+                    for name, each, colour in zip(names, light, colours, strict=True)
+                ]
+        elif len(light) > 1:
             colour = colours[selected_index]
             title = f'<span style="color:{colour}">{field_name(selected_index)}: {title}</span>'
             lines = [
@@ -92,6 +143,54 @@ class DetectorPanel(pg.PlotWidget):
             ]
         self.legend.setHtml("<br>".join(lines))
         plot.setTitle(title, size=TITLE_SIZE)
+
+    def request_phantom(self, state: OpticalState) -> None:
+        """Start tracing the phantom's photons to the image plane, unless they are shown
+        already; the picture shown stays until they come."""
+        work = run_on_copy(
+            state, lambda copied: (copied, design_phantom_on_surface(copied, IMAGE_PLANE))
+        )
+        if self.phantom_job.request(design_key(state), work):
+            self.getPlotItem().setTitle(COMPUTING_TEXT, size=TITLE_SIZE)
+
+    def show_phantom(self, answer: tuple[OpticalState, PhantomOnSurface] | Exception) -> None:
+        """Draw the phantom's photons on the image plane, the detector (or the image's clear
+        opening) over them, and the share delivered in the title."""
+        plot = self.getPlotItem()
+        self._match_scatter_count(0)
+        self.legend.setHtml("")
+        self.outline.setData([], [])
+        self.outline_underlay.setData([], [])
+        if isinstance(answer, Exception):
+            self.density.item.setVisible(False)
+            plot.setTitle(f"Tissue phantom: {answer}", size=TITLE_SIZE)
+            return
+        state, result = answer
+        if result.unavailable_reason:
+            self.density.item.setVisible(False)
+            plot.setTitle(f"Tissue phantom: {result.unavailable_reason}", size=TITLE_SIZE)
+            return
+        detector = state.detector
+        reach: float | None
+        if detector is not None:
+            self.outline.setData(*detector_outline(detector))
+            reach = max(detector.half_width_mm, detector.half_height_mm)
+            where = "on the detector"
+        else:
+            reach = result.radius_mm
+            if reach is not None:
+                self.outline.setData(*circle_outline(reach))
+            where = "reach the image plane"
+        self.outline_underlay.setData(*self.outline.getData())
+        half_width = view_half_width_mm(reach, result.x_mm, result.y_mm)
+        self.density.show(density_image(result.x_mm, result.y_mm, result.photons, half_width))
+        self.density.item.setVisible(True)
+        plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
+        plot.setTitle(
+            f"Phantom: {share_text(result.fraction_delivered)} of emitted photons {where} "
+            f"({SCALE_TEXT})",
+            size=TITLE_SIZE,
+        )
 
     def _match_scatter_count(self, field_count: int) -> None:
         """Add or remove scatter items so there is one per field."""

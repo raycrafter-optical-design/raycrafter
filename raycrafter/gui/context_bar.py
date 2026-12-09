@@ -1,7 +1,9 @@
 """The context bar: the strip across the top of the main window whose controls follow the tool.
 
 As in a graphics editor, the bar shows the settings of the active tool (``show_page``), e.g.
-the focal length and diameter of the next paraxial lens, or of the selected paraxial lens.
+the focal length and diameter of the next paraxial lens, or of the selected paraxial lens, and
+the "Aberrations" button that shows its aberrations beside the side view (#323,
+``gui.aberration_actions``).
 Whatever the tool, the focus-lock button sits at the far right, after a separator.
 
 On macOS the bar is drawn in the window's title bar, as Affinity Photo does
@@ -62,6 +64,7 @@ DIAMETER_SLIDER_EXPONENT = 1.3
 USER_PART_BOX_WIDTH_PX = 200
 USER_PART_BUTTON_WIDTH_PX = 80
 NO_USER_PARTS = "No user parts saved yet"
+ABERRATIONS_TOOLTIP = "Show or hide the aberrations panel"
 MIN_TITLE_WIDTH_PX = 90  # a document's name shortened to less than this says nothing
 TITLE_MARGIN_PX = 20  # the title label's padding (see raycrafter.gui.style) and a little spare
 
@@ -314,6 +317,14 @@ class ContextBar(QToolBar):
         self.diameter.value_changed.connect(lambda _value: self._emit_paraxial_changed())
         self.focal_length.drag_finished.connect(self.paraxial_drag_finished.emit)
         self.diameter.drag_finished.connect(self.paraxial_drag_finished.emit)
+
+        # The aberrations (#323) are in a panel beside the side view: this shows or hides it.
+        self.aberrations_button = QToolButton()
+        self.aberrations_button.setText("Aberrations")
+        self.aberrations_button.setToolTip(ABERRATIONS_TOOLTIP)
+        self.aberrations_button.setFixedHeight(BOX_HEIGHT_PX)
+        self.aberrations_button.setCheckable(True)
+        layout.addWidget(self.aberrations_button)
         return layout
 
     def _change_focal_length_sign(self) -> None:

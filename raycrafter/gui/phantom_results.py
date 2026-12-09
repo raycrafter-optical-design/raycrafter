@@ -1,0 +1,306 @@
+"""The tissue phantom's light, followed through the design, shown live in the window.
+
+While the design has a tissue phantom, its Monte Carlo (``core.scattered_collection``) is run
+in a background thread each time the design settles, and the window shows the share of the
+emitted photons that leave the tissue top and reach the objective's front aperture (OFA), its
+back aperture (OBA) and the detector, or the image plane with none. The headline (the share
+at the detector or image plane) is in the status bar, in the place of "Light delivered"
+(``CollectionReadout.show_phantom``); all four are in the phantom page of the field editor
+(``PhantomResultsTable``).
+
+Each run is two passes: a quick one with ``1 / QUICK_SHARE`` of the photons, then the full
+one (``scattered_collection.PHOTONS``, the default sampling, so the core's kept Stage A runs
+and rays at the OBA are shared with the other phantom analyses: an optics-only change is
+quick). A result for a design that has changed since is dropped. The thread computes on a copy
+of the design, so the window is never held up and never sees half an edit.
+"""
+
+from __future__ import annotations
+
+import copy
+import logging
+import math
+import threading
+from collections.abc import Callable
+
+from PyQt6.QtCore import QObject, Qt, pyqtSignal
+from PyQt6.QtWidgets import QGridLayout, QLabel, QSizePolicy, QWidget
+
+from raycrafter import palette
+from raycrafter.core import scattered_collection
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.phantom_settings import design_phantom
+from raycrafter.core.scattered_collection import (
+    DETECTOR,
+    OBA,
+    OFA,
+    PHOTONS,
+    DepthCollection,
+    ScatteredCollection,
+)
+from raycrafter.core.state import OpticalState
+
+logger = logging.getLogger("raycrafter.gui")
+
+QUICK_SHARE = 8  # the quick pass follows this fraction of the photons
+COMPUTING = "computing…"
+UNAVAILABLE = "Phantom light -"  # the status bar's line when it cannot be followed
+# The rows of the phantom page's table: (label, tooltip)
+ROWS = [
+    ("Leave the tissue", "Pass the tissue top and any layers above it"),
+    ("Objective front", "Reach the objective front aperture (OFA)"),
+    ("Objective back", "Reach the objective back aperture (OBA)"),
+    ("Image plane", "Reach the image plane or detector"),
+]
+
+
+# ---------------------------------------------------------------- words (no Qt)
+
+
+def share_text(fraction: float, standard_error: float = math.nan) -> str:
+    """A share of the emitted light in percent, with its standard error if known, to as many
+    decimals as the error justifies, e.g. "1.54 ± 0.02%"; "-" for none."""
+    if not math.isfinite(fraction):
+        return "-"
+    percent = 100.0 * fraction
+    if math.isfinite(standard_error) and standard_error > 0.0:
+        error = 100.0 * standard_error
+        decimals = min(3, max(0, -math.floor(math.log10(error))))  # one figure of error
+        return f"{percent:.{decimals}f} ± {error:.{decimals}f}%"
+    return f"{percent:.{2 if percent < 10.0 else 1}f}%"
+
+
+def last_place_name(depth: DepthCollection) -> str:
+    """ "detector" or "image plane": where the last of the design's places is."""
+    return "detector" if depth.places[-1].place == DETECTOR else "image plane"
+
+
+def headline_text(result: ScatteredCollection, full: bool = True) -> str:
+    """The status bar's line, right of the phantom's name (``PhantomReadout``), e.g. "Image
+    plane: 1.54 ± 0.02% of emitted"; a quick pass's line ends "(refining…)"."""
+    if result.unavailable_reason or not result.depths:
+        return UNAVAILABLE
+    depth = result.depths[0]
+    last = depth.places[-1]
+    share = share_text(last.fraction_of_emitted, last.standard_error_of_emitted)
+    text = f"{last_place_name(depth).capitalize()}: {share} of emitted"
+    return text if full else f"{text} (refining…)"
+
+
+def table_values(result: ScatteredCollection) -> list[str]:
+    """The values of the table's ``ROWS``, all "-" if the light cannot be followed."""
+    if result.unavailable_reason or not result.depths:
+        return ["-"] * len(ROWS)
+    depth = result.depths[0]
+    last = depth.places[-1]
+    values = [share_text(depth.escape["escaped_top"])]
+    for name in (OFA, OBA):
+        place = depth.place(name)
+        values.append(share_text(place.fraction_of_emitted, place.standard_error_of_emitted))
+    values.append(share_text(last.fraction_of_emitted, last.standard_error_of_emitted))
+    return values
+
+
+def details_lines(result: ScatteredCollection, full: bool = True) -> list[str]:
+    """The headline's tooltip: the share at every place."""
+    if result.unavailable_reason:
+        return [f"The phantom's light cannot be followed: {result.unavailable_reason}"]
+    depth = result.depths[0]
+    lines = [
+        f"Of the photons emitted at {depth.depth_um:g} um ({depth.photons:,}"
+        + ("" if full else ", a quick estimate; the full run is under way")
+        + "):"
+    ]
+    lines.append(f"leave the tissue top: {share_text(depth.escape['escaped_top'])}")
+    for place in depth.places:
+        share = share_text(place.fraction_of_emitted, place.standard_error_of_emitted)
+        lines.append(f"reach the {place.place}: {share}")
+    return lines
+
+
+# ---------------------------------------------------------------- the background runs
+
+
+def run_passes(state: OpticalState, photons: int) -> ScatteredCollection:
+    """The phantom's light through ``state`` with ``photons`` emitted (no Qt; any thread)."""
+    phantom, emitter = design_phantom(state)
+    return scattered_collection.compute_scattered_collection(
+        state, phantom, emitter, photons=photons
+    )
+
+
+class _Signals(QObject):
+    """Carries a pass's result from the worker thread to the window's thread."""
+
+    # generation, the result (a ScatteredCollection, or the exception raised), full pass
+    finished = pyqtSignal(int, object, bool)
+
+
+class PhantomResults(QObject):
+    """Runs the phantom's Monte Carlo in a background thread and shows its results.
+
+    Parameters
+    ----------
+    model_source : callable
+        Returns the window's model when asked.
+    headline : CollectionReadout
+        The status bar's "Light delivered" label, which shows the headline while the design
+        has a phantom.
+    table : PhantomResultsTable
+        The phantom page's table.
+    compute : callable, optional
+        ``run_passes`` by default; tests may slow it down.
+    """
+
+    def __init__(
+        self,
+        model_source: Callable[[], OpticalModel],
+        headline,
+        table: PhantomResultsTable,
+        compute: Callable[[OpticalState, int], ScatteredCollection] = run_passes,
+    ) -> None:
+        super().__init__()
+        self._model_source = model_source
+        self.headline = headline
+        self.table = table
+        self.compute = compute
+        self.generation = 0  # bumped by each new request; older results are dropped
+        self.requested: OpticalState | None = None  # the design last sent to the thread
+        self.is_computing = False
+        self._signals = _Signals()
+        self._signals.finished.connect(self._on_finished)
+        self._lock = threading.Lock()
+        self._wanted: tuple[int, OpticalState] | None = None  # the next job for the thread
+        self._wake = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def refresh(self) -> None:
+        """Start a run if the design has a phantom and has changed since the last one (the
+        window calls this once changes settle)."""
+        state = self._model_source().state
+        if state.tissue_phantom is None:
+            if self.requested is not None:
+                self.generation += 1  # drop any result still on its way
+                self.requested = None
+                self.is_computing = False
+                with self._lock:
+                    self._wanted = None  # and any run not yet started
+            return
+        if self.requested is not None and state == self.requested:
+            return
+        self.requested = copy.deepcopy(state)
+        self.generation += 1
+        self.is_computing = True
+        self.headline.show_phantom(f"Phantom light {COMPUTING}", "")
+        self.table.show_computing()
+        with self._lock:
+            self._wanted = (self.generation, self.requested)
+        self._wake.set()
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._work, name="phantom light", daemon=True)
+            self._thread.start()
+
+    def _newer_waiting(self) -> bool:
+        with self._lock:
+            return self._wanted is not None
+
+    def _work(self) -> None:
+        """The thread: run the latest job's quick then full pass, giving up on a job as soon
+        as a newer one waits."""
+        while True:
+            self._wake.wait()
+            with self._lock:
+                job, self._wanted = self._wanted, None
+                self._wake.clear()
+            if job is None:
+                continue
+            generation, state = job
+            for photons, full in ((PHOTONS // QUICK_SHARE, False), (PHOTONS, True)):
+                if self._newer_waiting():
+                    break
+                try:
+                    result: object = self.compute(state, photons)
+                except Exception as error:  # noqa: BLE001 (any failure is shown, not raised)
+                    logger.exception("The tissue phantom's light could not be followed")
+                    result = error
+                try:
+                    self._signals.finished.emit(generation, result, full)
+                except RuntimeError:  # the window has closed and Qt deleted the signal's object
+                    return
+                if not isinstance(result, ScatteredCollection) or result.unavailable_reason:
+                    break  # the full pass would say the same
+
+    def _on_finished(self, generation: int, result: object, full: bool) -> None:
+        """Show a pass's result, unless the design has changed since it was asked for."""
+        if generation != self.generation:
+            return
+        if not isinstance(result, ScatteredCollection):
+            self.is_computing = False
+            self.headline.show_phantom(UNAVAILABLE, f"Could not be worked out: {result}")
+            self.table.show_values(["-"] * len(ROWS), "failed", "")
+            return
+        finished = full or bool(result.unavailable_reason)
+        self.is_computing = not finished
+        self.headline.show_phantom(
+            headline_text(result, finished), "\n".join(details_lines(result, finished))
+        )
+        if result.unavailable_reason:
+            status = "not available"
+        elif finished:
+            status = ""
+        else:
+            status = "refining…"
+        last = last_place_name(result.depths[0]).capitalize() if result.depths else ""
+        self.table.show_values(table_values(result), status, last)
+
+
+class PhantomResultsTable(QWidget):
+    """The phantom page's shares of the emitted photons: four rows, always the same size, so
+    nothing moves as the numbers come and go. Values are greyed while a run is under way."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        grid = QGridLayout(self)
+        grid.setContentsMargins(0, 6, 0, 0)
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(1)
+        heading = QLabel("% of emitted")
+        heading.setStyleSheet("font-weight: bold;")
+        heading.setToolTip("Share of the photons emitted")
+        self.status = QLabel("")
+        self.status.setStyleSheet(f"color: {palette.TEXT_MUTED};")
+        self.status.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        grid.addWidget(heading, 0, 0)
+        grid.addWidget(self.status, 0, 1)
+        self.row_labels: list[QLabel] = []
+        self.values: list[QLabel] = []
+        for row, (label, tip) in enumerate(ROWS, start=1):
+            name = QLabel(label)
+            name.setToolTip(tip)
+            name.setStyleSheet(f"color: {palette.TEXT_SECONDARY};")
+            value = QLabel("-")
+            value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            grid.addWidget(name, row, 0)
+            grid.addWidget(value, row, 1)
+            self.row_labels.append(name)
+            self.values.append(value)
+        grid.setColumnStretch(1, 1)
+        # As wide as the sketch above, never wider, so that nothing beside it moves
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.setMinimumWidth(1)
+
+    def show_computing(self) -> None:
+        """Grey the last values and say a run is under way."""
+        self.status.setText(COMPUTING)
+        for value in self.values:
+            value.setStyleSheet(f"color: {palette.TEXT_MUTED};")
+
+    def show_values(self, values: list[str], status: str, last_place: str) -> None:
+        """Show a pass's values (greyed while it is only the quick pass) and its status."""
+        stale = status == "refining…"
+        for label, text in zip(self.values, values):
+            label.setText(text)
+            label.setStyleSheet(f"color: {palette.TEXT_MUTED};" if stale else "")
+        if last_place:
+            self.row_labels[-1].setText(last_place)
+        self.status.setText(status)

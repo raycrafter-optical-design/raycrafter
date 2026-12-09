@@ -1,4 +1,5 @@
-"""The agent tools for the scan mirror on the source plane and the beam profile.
+"""The agent tools for the scan mirror on the source plane, the light guide and the beam
+profile.
 
 ``DesignTools`` (``raycrafter.control.tools``) inherits it. It is kept apart from that
 module to keep it a manageable size.
@@ -13,7 +14,7 @@ from raycrafter.core.model import OpticalModel
 
 
 class MirrorTools:
-    """Setting the scan mirror and beam profile, for ``DesignTools`` to inherit."""
+    """Setting the scan mirror, light guide and beam profile, for ``DesignTools`` to inherit."""
 
     model: OpticalModel
 
@@ -36,8 +37,9 @@ class MirrorTools:
         Each ray then counts by its brightness in spot sizes, best focus and the shares of
         light on the detector, back aperture and through the system, and the MTF, PSF, Strehl
         ratio and wavefront error take it as the brightness across the pupil. Object points
-        stay uniform, and the Airy radius is that of an evenly lit pupil. Switching a scan
-        mirror on chooses "gaussian".
+        stay uniform, unless they are a light guide's (``set_light_guide``: its cone is the
+        edge). The Airy radius is that of an evenly lit pupil. Switching a scan mirror on
+        chooses "gaussian".
         """
         if profile is not None:
             self.model.set_beam_profile(profile)
@@ -90,6 +92,42 @@ class MirrorTools:
             laser_diameter_mm=laser_diameter_mm,
         )
         return self.get_design()
+
+    def set_light_guide(
+        self,
+        enabled: bool = True,
+        diameter_mm: float | None = None,
+        numerical_aperture: float | None = None,
+    ) -> dict:
+        """Put the end of a light guide (an optical fibre, a fibre bundle, a liquid light
+        guide) on the source plane, change it, or take it away (``enabled`` false).
+
+        Its core is a disc ``diameter_mm`` across, centred on the axis, and every point of it
+        sends out a cone of NA ``numerical_aperture`` (n sin(theta) in the medium there):
+        Gaussian across the cone by default, its edge at the fill factor times the 1/e^2
+        radius, or uniform (``set_beam_profile``). While it is on, the fields are object points
+        at the core's centre and on its rim above and below the axis, at every wavelength;
+        their heights and NA cannot be set on their own, and points cannot be added or removed
+        (``set_field_wavelengths`` adds wavelengths). Switching it on makes the fields object
+        points (moving the source plane in front of the first lens if needed) and the profile
+        Gaussian; switching it off puts back the fields it stood in for. The light
+        delivered (``get_light_delivered``) then samples the core and the guide's cone. What is
+        left out is kept (a new guide: 0.2 mm, NA 0.22).
+        """
+        if enabled:
+            self.model.set_light_guide(diameter_mm, numerical_aperture)
+        else:
+            self.model.clear_light_guide()
+        return self.get_design()
+
+
+def light_guide_properties(model: OpticalModel) -> dict | None:
+    """The light guide as ``get_design`` gives it (None for none): its core and NA, not the
+    fields it keeps aside."""
+    guide = model.state.light_guide
+    if guide is None:
+        return None
+    return {"diameter_mm": guide.diameter_mm, "numerical_aperture": guide.numerical_aperture}
 
 
 def mirror_properties(model: OpticalModel) -> dict:

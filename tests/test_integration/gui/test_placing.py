@@ -100,13 +100,12 @@ def test_placing_hovering_and_dragging_a_paraxial_lens(application):
     application.processEvents()
     side_view = window.side_view
 
-    # The context bar's focal length sets the new lens; a click on the axis places it.
+    # A click on the axis places the lens, then Move is active with the new lens selected.
     window.tool_palette.tool_actions[Tool.ADD_PARAXIAL_LENS].trigger()
-    window.context_bar.focal_length.box.setValue(-80)
-    assert side_view.placement.elements[0].paraxial_focal_length_mm == -80.0
+    assert side_view.placement.elements[0].is_paraxial
     side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 40.0)))
     paraxial_lens = window.model.state.elements[0]
-    window.tools.escape()  # back to Move, so the lens can be hovered and dragged
+    assert window.tool_palette.current_tool() == Tool.MOVE
     assert paraxial_lens.is_paraxial and paraxial_lens.z == pytest.approx(40.0, abs=1.0)
 
     # A zero-thickness lens can still be hovered a couple of pixels off its line ...
@@ -123,46 +122,30 @@ def test_placing_hovering_and_dragging_a_paraxial_lens(application):
     graphics.region.setRegion((region_start + 10.0, region_end + 10.0))
     assert paraxial_lens.z == pytest.approx(region_start + 10.0 + graphics.grab_margin_mm)
 
-    # A focal length of zero is not a lens, so nothing follows the pointer.
-    window.tool_palette.tool_actions[Tool.ADD_PARAXIAL_LENS].trigger()
-    window.context_bar.focal_length.box.setValue(0)
-    assert side_view.placement is None
     window.close()
 
 
-def test_the_paraxial_lens_tool_stays_on_until_escape_or_another_tool(application):
-    """#70: it places lens after lens; Escape or V goes back to Move."""
+def test_the_paraxial_lens_tool_places_one_lens_then_selects_it(application):
+    """The bar is empty while the ghost follows; a click places it, selects it, and goes to Move."""
     window = MainWindow(act508_model())
     window.show()
     application.processEvents()
-    side_view, palette, tools = window.side_view, window.tool_palette, window.tools
+    side_view, palette, bar = window.side_view, window.tool_palette, window.context_bar
     assert palette.current_tool() == Tool.MOVE
-    assert window.context_bar.pages.currentWidget() is window.context_bar.empty_page.parentWidget()
 
     palette.tool_actions[Tool.ADD_PARAXIAL_LENS].trigger()
-    assert window.context_bar.pages.currentWidget() is (
-        window.context_bar.paraxial_page.parentWidget()
-    )
-    for z_mm in (30.0, 400.0):
-        side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, z_mm)))
-        assert side_view.placement is not None  # a new ghost follows after each click
-    assert sum(lens.is_paraxial for lens in window.model.state.elements) == 2
+    assert bar.pages.currentWidget() is bar.empty_page.parentWidget()
+    assert side_view.placement is not None
+    side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 400.0)))
 
-    # The ghost takes a new focal length at once, and the tool stays on.
-    window.context_bar.focal_length.box.setValue(-50)
-    assert side_view.placement.elements[0].paraxial_focal_length_mm == -50.0
-    assert palette.current_tool() == Tool.ADD_PARAXIAL_LENS
-
-    # Escape goes back to Move with the lens just placed selected, ready to be adjusted.
-    tools.escape()
     assert palette.current_tool() == Tool.MOVE and side_view.placement is None
-    last_placed = side_view.selected_index
-    assert window.model.state.elements[last_placed].z == pytest.approx(400.0, abs=1.0)
-    bar = window.context_bar
+    assert sum(lens.is_paraxial for lens in window.model.state.elements) == 1
+    placed = window.model.state.elements[side_view.selected_index]
+    assert placed.is_paraxial and placed.z == pytest.approx(400.0, abs=1.0)
     assert bar.pages.currentWidget() is bar.paraxial_page.parentWidget()
     assert bar.paraxial_values_mm() == (100.0, pytest.approx(50.8))
 
-    # A right click (a cancelled placement) ends the tool too; V chooses Move.
+    # Another lens needs the tool chosen again. A cancelled placement and V end it too.
     palette.tool_actions[Tool.ADD_PARAXIAL_LENS].trigger()
     side_view.cancel_placement()
     assert palette.current_tool() == Tool.MOVE
@@ -198,11 +181,11 @@ def test_a_selected_paraxial_lens_is_edited_from_the_context_bar(application):
     bar.sign_button.click()
     assert lens.paraxial_focal_length_mm == pytest.approx(-1000.0) and lens.is_negative
 
-    # The next lens to be placed keeps its own values; a click on empty space deselects.
+    # The next lens to be placed has the default values and an empty bar; a click on empty
+    # space deselects.
     window.tool_palette.tool_actions[Tool.ADD_PARAXIAL_LENS].trigger()
-    assert bar.paraxial_values_mm() == (100.0, pytest.approx(50.8))
-    bar.diameter.box.setValue(12.0)
-    assert side_view.placement.elements[0].semi_aperture == pytest.approx(6.0)
+    assert bar.pages.currentWidget() is bar.empty_page.parentWidget()
+    assert side_view.placement.elements[0].paraxial_focal_length_mm == pytest.approx(100.0)
     window.tools.escape()
     side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 30.0)))
     assert side_view.selected_index is None

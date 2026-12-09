@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from raycrafter.core import fold_mirrors, media, windows
+from raycrafter.core.aberrated_lens import check_aberrations
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import set_beam_profile, set_fill_factor
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
@@ -38,9 +39,17 @@ from raycrafter.core.detector import set_detector
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
 from raycrafter.core.image_surface import checked_image_radius, checked_image_semi_aperture
+from raycrafter.core.light_guide import check_settings as check_light_guide
+from raycrafter.core.light_guide import fields_match_guide
 from raycrafter.core.materials import check_medium
 from raycrafter.core.named_designs import NamedDesign, add_design
 from raycrafter.core.optic_builder import is_diverging
+from raycrafter.core.phantom_settings import (
+    emitter_from_file,
+    emitter_to_file,
+    phantom_from_file,
+    phantom_to_file,
+)
 from raycrafter.core.placement import make_lens, source_plane_problem
 from raycrafter.core.prescription import (
     LensSurface,
@@ -54,9 +63,13 @@ from raycrafter.core.state import (
     AnyElement,
     AnyField,
     BeamField,
+    BeamProfile,
     ColourRule,
     Detector,
     ImportedSource,
+    LensAberrations,
+    LightBeforeGuide,
+    LightGuide,
     ObjectPoint,
     OpticalState,
     PlacedAperture,
@@ -95,7 +108,16 @@ FORMAT_NAME = "raycrafter-project"
 # 28: an element may be a black box, by the part number of a packaged surrogate (#266).
 # 29: "colour_rule_automatic": whether the colour rule follows the fields (#284).
 # 30: a black box has "flipped": turned round, its output side facing the light (#299).
-FORMAT_VERSION = 30
+# 31: an element may be a paraxial lens with aberrations, "aberrated_paraxial" (#323).
+# 32: a tissue phantom and its emitter, "tissue_phantom" and "emitter", null for none and for
+# the default, and "source_medium_before_phantom", null unless the phantom filled the source
+# gap (2p_tissue_phantom #13); "source_gap_tissue", the medium the phantom put in the source
+# gap as the tissue, null for none (added within 32: a file without it reads as null).
+# 33: "light_guide", the end of a light guide that makes the fields, null for none (#330).
+# 34: the detector's "acceptance_na", null for light at any angle.
+# 35: the light guide's "light_before", the user's light it stands in for, null for none,
+# with its "fields_fill_stop" (added within 35: a light_before without it reads as false).
+FORMAT_VERSION = 35
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -126,7 +148,14 @@ DESIGN_KEYS = [
     "evaluation_plane_separate",
     "evaluation_z_mm",
     "tolerances",
+    "tissue_phantom",
+    "emitter",
+    "source_medium_before_phantom",
+    "source_gap_tissue",
+    "light_guide",
 ]
+# Keys added to the current format after files of it were written: missing means this value
+LATE_DESIGN_KEYS = {"source_gap_tissue": None}
 TOP_LEVEL_KEYS = [
     "format",
     "format_version",
@@ -143,6 +172,8 @@ PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
 COMMON_LENS_KEYS = ["type", "part", "front_z_mm"]
 GLASS_LENS_KEYS = ["flipped", "surfaces"]
 PARAXIAL_LENS_KEYS = ["focal_length_mm"]
+# A paraxial lens with aberrations (#323) also has "aberrations", an object with these keys.
+ABERRATION_KEYS = ["full_field_deg", "w040_um", "w131_um", "w222_um", "w220_um", "w311_um"]
 APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
 WINDOW_KEYS = ["type", "front_z_mm", "diameter_mm", "thickness_mm", "material", "coating"]
 BLACK_BOX_KEYS = ["type", "front_z_mm", "part_number", "flipped"]
@@ -157,7 +188,7 @@ FOLD_MIRROR_KEYS = [
     "length_mm",
 ]
 DETECTOR_SIZE_KEYS = ["diameter_mm", "width_mm", "height_mm"]
-DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS]
+DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS, "acceptance_na"]
 MIRROR_SIZE_KEYS = [
     "minor_diameter_mm",
     "thickness_mm",
@@ -165,7 +196,20 @@ MIRROR_SIZE_KEYS = [
     "laser_diameter_mm",
 ]
 MIRROR_KEYS = ["enabled", *MIRROR_SIZE_KEYS, "angle_count", "underfilled"]
-BENCH_KEYS = ["assembly", "locked_to_next", "is_stop", "is_back_aperture"]
+LIGHT_GUIDE_KEYS = ["diameter_mm", "numerical_aperture", "light_before"]
+LIGHT_BEFORE_KEYS = [
+    "fields",
+    "selected_field_index",
+    "beam_profile",
+    "scan_mirror_enabled",
+    "source_z_mm",
+    "source_gap_locked",
+    "fields_fill_stop",
+]
+# What an element is for in its design (the stop, the back aperture): kept in a user part too,
+# which hands it on only to a design that has none (``placement.insert_elements``, #308)
+ROLE_KEYS = ["is_stop", "is_back_aperture"]
+BENCH_KEYS = ["assembly", "locked_to_next", *ROLE_KEYS]
 ASSEMBLY_KEYS = ["id", "name"]
 SURFACE_KEYS = [
     "radius_mm",
@@ -341,7 +385,87 @@ def _design_to_dict(state: OpticalState) -> dict:
         "tolerances": tolerances_to_file(
             state.tolerances, [element.element_id for element in state.elements]
         ),
+        "tissue_phantom": phantom_to_file(state.tissue_phantom),
+        "emitter": emitter_to_file(state.emitter),
+        "source_medium_before_phantom": state.source_medium_before_phantom,
+        "source_gap_tissue": state.source_gap_tissue,
+        "light_guide": _light_guide_to_dict(state.light_guide),
     }
+
+
+def _light_guide_to_dict(guide: LightGuide | None) -> dict | None:
+    """The light guide as the file has it (null for none)."""
+    if guide is None:
+        return None
+    before = guide.light_before
+    return {
+        "diameter_mm": guide.diameter_mm,
+        "numerical_aperture": guide.numerical_aperture,
+        "light_before": None
+        if before is None
+        else {
+            "fields": [_field_to_dict(light) for light in before.fields],
+            "selected_field_index": before.selected_field_index,
+            "beam_profile": str(before.beam_profile),
+            "scan_mirror_enabled": before.scan_mirror_enabled,
+            "source_z_mm": before.source_z,
+            "source_gap_locked": before.source_gap_locked,
+            "fields_fill_stop": before.fields_fill_stop,
+        },
+    }
+
+
+def _read_light_guide(state: OpticalState, data: object, where: str) -> None:
+    """Set the design's light guide from the file's ``light_guide``: its points must be the
+    fields."""
+    if data is None:
+        return
+    if not isinstance(data, dict):
+        raise ProjectFileError(f"{where} is not a JSON object.")
+    _check_keys(data, LIGHT_GUIDE_KEYS, where)
+    values = {key: _number(data[key], f"{where}: {key}") for key in LIGHT_GUIDE_KEYS[:2]}
+    try:
+        check_light_guide(**values)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+    before = _read_light_before(data["light_before"], f"{where} light_before")
+    state.light_guide = LightGuide(**values, light_before=before)
+    if not fields_match_guide(state):
+        raise ProjectFileError(f"{where} is set, but the fields are not the points it makes.")
+
+
+def _read_light_before(data: object, where: str) -> LightBeforeGuide | None:
+    """The user's light a guide stands in for, from the file (None for null)."""
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        raise ProjectFileError(f"{where} is not a JSON object.")
+    data = {"fields_fill_stop": False, **data}  # added within format 35
+    _check_keys(data, LIGHT_BEFORE_KEYS, where)
+    fields_data = data["fields"]
+    if not isinstance(fields_data, list) or not fields_data:
+        raise ProjectFileError(f"{where}: fields is not a list of fields.")
+    fields = tuple(
+        _field_from_dict(each, f"{where} field {index}") for index, each in enumerate(fields_data)
+    )
+    if len({type(light) for light in fields}) != 1:
+        raise ProjectFileError(f"{where}: its fields are not all of one kind.")
+    selected = data["selected_field_index"]
+    if not isinstance(selected, int) or not 0 <= selected < len(fields):
+        raise ProjectFileError(f"{where}: selected_field_index is not one of its fields.")
+    try:
+        profile = BeamProfile(_text(data["beam_profile"], f"{where} beam_profile"))
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: beam_profile {data['beam_profile']!r}.") from error
+    return LightBeforeGuide(
+        fields=fields,
+        selected_field_index=selected,
+        beam_profile=profile,
+        scan_mirror_enabled=_boolean(data["scan_mirror_enabled"], f"{where} scan_mirror_enabled"),
+        source_z=_number(data["source_z_mm"], f"{where} source_z_mm"),
+        source_gap_locked=_boolean(data["source_gap_locked"], f"{where} source_gap_locked"),
+        fields_fill_stop=_boolean(data["fields_fill_stop"], f"{where} fields_fill_stop"),
+    )
 
 
 def _detector_to_dict(detector: Detector | None) -> dict | None:
@@ -351,6 +475,7 @@ def _detector_to_dict(detector: Detector | None) -> dict | None:
     return {
         "shape": str(detector.shape),
         **{key: getattr(detector, key) for key in DETECTOR_SIZE_KEYS},
+        "acceptance_na": detector.acceptance_na,
     }
 
 
@@ -358,7 +483,7 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
     """One lens, aperture or fold mirror as a dictionary ready for JSON.
 
     With ``on_bench`` False, for an element of a user part, the keys that join it to its
-    neighbours (its assembly and lock) are left out.
+    neighbours (its assembly and lock) are left out; its role (``ROLE_KEYS``) is kept.
     """
     if isinstance(element, PlacedAperture):
         data: dict = {
@@ -403,8 +528,8 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
     if on_bench:
         data["assembly"] = element.assembly_id
         data["locked_to_next"] = element.locked_to_next
-        data["is_stop"] = element.is_stop
-        data["is_back_aperture"] = element.is_back_aperture
+    data["is_stop"] = element.is_stop
+    data["is_back_aperture"] = element.is_back_aperture
     return data
 
 
@@ -416,13 +541,21 @@ def _lens_to_dict(lens: PlacedLens) -> dict:
         "mount_type": lens.mount_type,
         "clear_diameter_mm": 2.0 * lens.semi_aperture,
     }
-    data: dict = {
-        "type": "lens" if lens.paraxial_focal_length_mm is None else "paraxial",
-        "part": part,
-        "front_z_mm": lens.z,
-    }
+    lens_type = "lens" if lens.paraxial_focal_length_mm is None else "paraxial"
+    if lens.aberrations is not None:
+        lens_type = "aberrated_paraxial"
+    data: dict = {"type": lens_type, "part": part, "front_z_mm": lens.z}
     if lens.paraxial_focal_length_mm is not None:
         data["focal_length_mm"] = lens.paraxial_focal_length_mm
+        if lens.aberrations is not None:
+            data["aberrations"] = {
+                "full_field_deg": lens.aberrations.full_field_deg,
+                "w040_um": lens.aberrations.w040_um,
+                "w131_um": lens.aberrations.w131_um,
+                "w222_um": lens.aberrations.w222_um,
+                "w220_um": lens.aberrations.w220_um,
+                "w311_um": lens.aberrations.w311_um,
+            }
         return data
     data["flipped"] = lens.flipped
     # The catalogue orientation; ``flipped`` is applied when the lens is used.
@@ -548,7 +681,7 @@ def project_contents_from_dict(data: object) -> Project:
     if not isinstance(data, dict) or data.get("format") != FORMAT_NAME:
         raise ProjectFileError("This is not a RayCrafter project file.")
     data = _upgraded(data)
-    _check_keys(data, TOP_LEVEL_KEYS, "the project")
+    _check_keys(_with_late_keys(data), TOP_LEVEL_KEYS, "the project")
     state = _design_from_dict(data, prefix="")
     state.imported_from = _source_from_dict(data["imported_from"])
     return Project(state, _named_designs_from_list(data["named_designs"]))
@@ -566,7 +699,7 @@ def _named_designs_from_list(data: object) -> list[NamedDesign]:
         design_data = entry["design"]
         if not isinstance(design_data, dict):
             raise ProjectFileError(f"{where} design is not a JSON object.")
-        _check_keys(design_data, DESIGN_KEYS, f"{where} design")
+        _check_keys(_with_late_keys(design_data), DESIGN_KEYS, f"{where} design")
         state = _design_from_dict(design_data, prefix=f"named design {name!r}: ")
         try:
             add_design(designs, state, name, _text(entry["note"], f"{where} note"))
@@ -677,6 +810,20 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
         )
     except ValueError as error:
         raise ProjectFileError(f"{error}.") from error
+    for key, read in (("tissue_phantom", phantom_from_file), ("emitter", emitter_from_file)):
+        try:
+            setattr(state, key, read(data[key]))
+        except ValueError as error:
+            raise ProjectFileError(f"{prefix}{key}: {error}.") from error
+    before = data["source_medium_before_phantom"]
+    if before is not None:
+        state.source_medium_before_phantom = _medium(
+            before, f"{prefix}source_medium_before_phantom"
+        )
+    tissue = data["source_gap_tissue"]
+    if tissue is not None:
+        state.source_gap_tissue = _medium(tissue, f"{prefix}source_gap_tissue")
+    _read_light_guide(state, data["light_guide"], f"{prefix}light_guide")
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
     problem = source_plane_problem(state)
@@ -719,9 +866,16 @@ def _detector_from_dict(data: object, where: str) -> Detector | None:
         raise ProjectFileError(f"{where} is not a JSON object.")
     _check_keys(data, DETECTOR_KEYS, where)
     sizes = {key: _number(data[key], f"{where}: {key}") for key in DETECTOR_SIZE_KEYS}
+    na = data["acceptance_na"]
+    acceptance_na = None if na is None else _number(na, f"{where}: acceptance_na")
     state = OpticalState()
     try:
-        return set_detector(state, shape=_text(data["shape"], f"{where}: shape"), **sizes)
+        return set_detector(
+            state,
+            shape=_text(data["shape"], f"{where}: shape"),
+            acceptance_na=acceptance_na,
+            **sizes,
+        )
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
 
@@ -850,6 +1004,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
     keys_of_type = {
         "lens": COMMON_LENS_KEYS + GLASS_LENS_KEYS,
         "paraxial": COMMON_LENS_KEYS + PARAXIAL_LENS_KEYS,
+        "aberrated_paraxial": COMMON_LENS_KEYS + PARAXIAL_LENS_KEYS + ["aberrations"],
         "aperture": APERTURE_KEYS,
         "fold_mirror": FOLD_MIRROR_KEYS,
         "window": WINDOW_KEYS,
@@ -859,7 +1014,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         expected = ", ".join(f'"{name}"' for name in keys_of_type)
         raise ProjectFileError(f"{where} has type {element_type!r}; expected one of {expected}.")
     expected_keys = keys_of_type[element_type] + ["medium_after", "label"]
-    _check_keys(data, expected_keys + (BENCH_KEYS if on_bench else []), where)
+    _check_keys(data, expected_keys + (BENCH_KEYS if on_bench else ROLE_KEYS), where)
     element: AnyElement
     if element_type == "aperture":
         element = _aperture_from_dict(data, where)
@@ -877,8 +1032,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         assembly = data["assembly"]
         element.assembly_id = None if assembly is None else _integer(assembly, f"{where} assembly")
         element.locked_to_next = _boolean(data["locked_to_next"], f"{where} locked_to_next")
-        element.is_stop = _boolean(data["is_stop"], f"{where} is_stop")
-        element.is_back_aperture = _boolean(data["is_back_aperture"], f"{where} is_back_aperture")
+    element.is_stop = _boolean(data["is_stop"], f"{where} is_stop")
+    element.is_back_aperture = _boolean(data["is_back_aperture"], f"{where} is_back_aperture")
     return element
 
 
@@ -934,7 +1089,7 @@ def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
 
 
 def _lens_from_dict(data: dict, where: str) -> PlacedLens:
-    """A glass or paraxial lens whose keys are already checked."""
+    """A glass or paraxial lens (with aberrations or not) whose keys are already checked."""
     lens_type = data["type"]
     part = data["part"]
     if not isinstance(part, dict):
@@ -952,11 +1107,13 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
         vendor=_optional_text(part["vendor"], f"{where} vendor"),
         mount_type=_optional_text(part["mount_type"], f"{where} mount_type"),
     )
-    if lens_type == "paraxial":
+    if lens_type in ("paraxial", "aberrated_paraxial"):
         focal_length_mm = _number(data["focal_length_mm"], f"{where} focal_length_mm")
         if focal_length_mm == 0:
             raise ProjectFileError(f"{where} is a paraxial lens with zero focal length.")
         lens.paraxial_focal_length_mm = focal_length_mm
+        if lens_type == "aberrated_paraxial":
+            lens.aberrations = _aberrations_from_dict(data["aberrations"], where)
     else:
         surfaces = [
             _surface_from_dict(surface, f"{where} surface {number}")
@@ -972,6 +1129,21 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
     # Not stored, as it follows from the prescription.
     lens.is_negative = is_diverging(lens)
     return lens
+
+
+def _aberrations_from_dict(data: object, where: str) -> LensAberrations:
+    """The aberrations of a paraxial lens with aberrations (#323)."""
+    if not isinstance(data, dict):
+        raise ProjectFileError(f"The aberrations of {where} are not a JSON object.")
+    _check_keys(data, ABERRATION_KEYS, f"the aberrations of {where}")
+    aberrations = LensAberrations(
+        **{key: _number(data[key], f"{where} {key}") for key in ABERRATION_KEYS}
+    )
+    try:
+        check_aberrations(aberrations)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+    return aberrations
 
 
 def _surface_from_dict(data: object, where: str) -> LensSurface:
@@ -1070,7 +1242,7 @@ def _source_from_dict(data: object) -> ImportedSource | None:
     design_data = data["imported_design"]
     if not isinstance(design_data, dict):
         raise ProjectFileError(f"{where} imported_design is not a JSON object.")
-    _check_keys(design_data, DESIGN_KEYS, f"{where} imported_design")
+    _check_keys(_with_late_keys(design_data), DESIGN_KEYS, f"{where} imported_design")
     source = ImportedSource(
         file_format=_text(data["format"], f"{where} format"),
         file_name=_text(data["file_name"], f"{where} file_name"),
@@ -1095,6 +1267,13 @@ def _source_from_dict(data: object) -> ImportedSource | None:
 
 
 # -------------------------------------------------------------- checking each value
+
+
+def _with_late_keys(design_data: dict) -> dict:
+    """The design's data with each of ``LATE_DESIGN_KEYS`` it lacks set to its value."""
+    for key, value in LATE_DESIGN_KEYS.items():
+        design_data.setdefault(key, value)
+    return design_data
 
 
 def _check_keys(data: dict, expected: list[str], where: str) -> None:

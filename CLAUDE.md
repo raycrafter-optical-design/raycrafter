@@ -83,6 +83,16 @@ raycrafter/
   `CurrentFirstComboBox` (`gui/current_first_combo.py`), never a plain `QComboBox` (a test
   checks this), and read or set its choice by data (`currentData`, `findData`), as its rows
   change order.
+- **A control appearing or disappearing moves nothing else.** Showing or hiding a control (a
+  box that applies to only one setting, a note, a button) must not shift or resize the controls
+  that stay. Give the control its room from the start, so that it just pops in and out: the
+  layout keeps its space while it is hidden (`setRetainSizeWhenHidden`, as `_keep_room` in
+  `gui/field_editor.py`), or the room is a row or column of its own. A test that shows and hides
+  it and compares the other widgets' geometry is welcome.
+- **Tooltips are brief labels**: a few words that name the control or what it does ("Close",
+  "Field angle at which H = 1"), never sentences or paragraphs of information. Explanation
+  (conditions, caveats, how something is worked out) goes in the user docs, with at most one
+  short line in the window itself.
 
 
 # Tests

@@ -10,6 +10,11 @@ reason in their result, and the window greys out the analysis's tab with it
 The wavefront error and Strehl ratio are given for a collimated output too, against a plane
 wave (``wavefront.compute_wavefront_vs_field``).
 
+A light guide is an extended source, not one field: the analyses that follow a field (its
+aberrations, MTF, PSF, ...) do not apply to it (``light_guide_reason``; Rob, 261209). Those
+that take all its light together do: the rays drawn, the image of the core (spot), the
+detector, the footprints, the back aperture and the transmission.
+
 It has no Qt code.
 """
 
@@ -33,6 +38,35 @@ from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
 # the lenses' own is what is left of their powers cancelling, not a focal length.
 NEARLY_AFOCAL_RATIO = 10.0
 COLLIMATED_MTF_REASON = "No MTF: the output is collimated"
+LIGHT_GUIDE_REASON = "Not for a light guide: it is an extended source, not one field"
+# The analyses (plot names, ``report.figures.PLOT_KINDS``) that follow one field, so do not
+# apply to a light guide.
+NOT_FOR_LIGHT_GUIDE = (
+    "through_focus",
+    "focal_rays",
+    "psf",
+    "mtf",
+    "ray_fan",
+    "rms_vs_field",
+    "vignetting",
+    "field_curvature",
+    "grid_distortion",
+    "distortion",
+    "wavefront_vs_field",
+    "colour_spot",
+    "colour_mtf",
+    "focal_shift",
+    "image_simulation",
+    "pupil_walk",
+    "pupil_power",
+    "teaching",
+    "dispersion",
+    "wavefront_map",
+    "opd_fan",
+    "encircled_energy",
+    "incident_angles",
+    "seidel",
+)
 
 
 def focus_reason(state: OpticalState, spot: analysis.SpotResult) -> str:
@@ -182,10 +216,20 @@ def mtf_reason(state: OpticalState) -> str:
     return ""
 
 
+def light_guide_reason(state: OpticalState, kind: str) -> str:
+    """Why an analysis (by its plot name) does not apply to the design's light guide; "" if it
+    does, or there is none."""
+    if state.light_guide is not None and kind in NOT_FOR_LIGHT_GUIDE:
+        return LIGHT_GUIDE_REASON
+    return ""
+
+
 def unavailable_reasons(state: OpticalState) -> dict[str, str]:
     """For each analysis that is not available for every design, why it is not now ("" if it
     is), by its plot name (see ``report.figures.PLOT_KINDS``). Traces rays: not for the fast
-    path."""
+    path. With a light guide, every analysis of ``NOT_FOR_LIGHT_GUIDE``, and nothing traced."""
+    if state.light_guide is not None:
+        return {kind: LIGHT_GUIDE_REASON for kind in NOT_FOR_LIGHT_GUIDE}
     return {
         "through_focus": through_focus_reason(state, analysis.trace_spot(state)),
         "field_curvature": field_curvature_reason(state),

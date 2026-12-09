@@ -19,6 +19,7 @@ from enum import StrEnum
 
 import raycrafter
 from raycrafter.core.prescription import LensSurface, flipped_prescription, lens_thickness
+from raycrafter.core.tissue_scattering import Emitter, TissuePhantom
 from raycrafter.core.tolerance_set import ToleranceSet, tolerance_set_from_dict
 
 AXIS_START_Z = 0.0  # mm, where the beams start
@@ -70,6 +71,38 @@ class WindowSpec:
     material: str
     thickness_mm: float
     coating: str
+
+
+@dataclass
+class LensAberrations:
+    """What makes a paraxial lens a "paraxial lens with aberrations" (#323): the five Seidel
+    wavefront terms it adds to a perfect thin lens (see ``raycrafter.core.aberrated_lens``).
+
+    Each coefficient is the optical path difference (um) at the edge of the lens's clear
+    aperture (rho = 1) and at its full field (H = 1), in Welford's (and Zemax's) sign: a
+    positive W040 is the undercorrected spherical aberration of a simple positive lens. It is a
+    fixed length, so in waves it is smaller at longer wavelengths.
+
+    Attributes
+    ----------
+    full_field_deg : float
+        The field angle at which H = 1 (degrees, above 0 and below 90): the angle of the
+        arriving light seen from the lens's centre (``raycrafter.core.aberrated_lens``).
+    w040_um, w131_um, w222_um, w220_um, w311_um : float
+        Spherical aberration, coma, astigmatism, field curvature (sagittal, with the Petzval
+        part in it) and distortion, um.
+    """
+
+    full_field_deg: float = 5.0
+    w040_um: float = 0.0
+    w131_um: float = 0.0
+    w222_um: float = 0.0
+    w220_um: float = 0.0
+    w311_um: float = 0.0
+
+    def coefficients_um(self) -> tuple[float, float, float, float, float]:
+        """W040, W131, W222, W220 and W311 (um), in that order."""
+        return (self.w040_um, self.w131_um, self.w222_um, self.w220_um, self.w311_um)
 
 
 @dataclass
@@ -133,6 +166,9 @@ class PlacedLens:
     label : str
         The user's name for the lens, e.g. "Scan lens", or "" (#109). Shown in place of the
         part number (``name``); changes no optics.
+    aberrations : LensAberrations or None
+        Set only for a paraxial lens with aberrations (#323): the Seidel terms it adds to the
+        perfect thin lens. None for every other lens, a plain paraxial lens included.
     """
 
     part_number: str
@@ -153,10 +189,12 @@ class PlacedLens:
     black_box: str | None = None
     medium_after: str = "air"
     label: str = ""
+    aberrations: LensAberrations | None = None
 
     @property
     def is_paraxial(self) -> bool:
-        """True for an ideal thin (paraxial) lens rather than a catalogue lens."""
+        """True for an ideal thin (paraxial) lens rather than a catalogue lens, with or without
+        aberrations (``aberrations``)."""
         return self.paraxial_focal_length_mm is not None
 
     @property
@@ -603,6 +641,64 @@ class ObjectPoint(_FieldWavelength):
 AnyField = BeamField | ObjectPoint
 
 
+@dataclass(frozen=True)
+class LightBeforeGuide:
+    """The user's own light, kept while a light guide stands in for it, so that switching the
+    guide off puts it back as it was (Rob, 261209; ``light_guide.clear_light_guide``).
+
+    Attributes
+    ----------
+    fields : tuple of BeamField or ObjectPoint
+        The user's fields.
+    selected_field_index : int
+        Which of them was selected.
+    beam_profile : BeamProfile
+        Their profile (a guide starts Gaussian).
+    scan_mirror_enabled : bool
+        Whether the scan mirror made them (a guide switches it off).
+    source_z : float
+        Where the source plane was (z, mm): a guide may move it forward, as object points do.
+    source_gap_locked : bool
+        Whether the source gap was locked (moving the source plane unlocks it).
+    fields_fill_stop : bool
+        Whether the fields filled the stop (never with a guide on, ``stop.fill_refusal``).
+    """
+
+    fields: tuple[AnyField, ...]
+    selected_field_index: int
+    beam_profile: BeamProfile
+    scan_mirror_enabled: bool
+    source_z: float
+    source_gap_locked: bool
+    fields_fill_stop: bool = False
+
+
+@dataclass(frozen=True)
+class LightGuide:
+    """The end of a light guide (an optical fibre, a fibre bundle or a liquid light guide) on
+    the source plane, as the design's light (#330; see ``raycrafter.core.light_guide``).
+
+    While a design has one, it makes the fields: object points across its core, each sending
+    out a cone of NA ``numerical_aperture``, Gaussian or uniform as the beam profile says. They
+    are its emitters, not the user's fields, which it keeps aside (``light_before``).
+
+    Attributes
+    ----------
+    diameter_mm : float
+        Diameter of the core (the light-emitting face), centred on the axis.
+    numerical_aperture : float
+        NA of the light leaving it, n sin(theta) in the medium it is in; where the profile is
+        Gaussian, the edge the fill factor is taken against.
+    light_before : LightBeforeGuide or None
+        The user's light, put back when the guide is switched off; None if there is none to put
+        back (then its centre points stay, one at each wavelength).
+    """
+
+    diameter_mm: float = 0.2
+    numerical_aperture: float = 0.22
+    light_before: LightBeforeGuide | None = None
+
+
 def raycrafter_version() -> str:
     """This program and its version, e.g. ``"RayCrafter 0.0.3"``, as recorded in files."""
     return f"RayCrafter {getattr(raycrafter, '__version__', 'unknown')}"
@@ -699,12 +795,17 @@ class Detector:
     width_mm, height_mm : float
         Of a rectangular one: along x and along y. The sizes of the other shape are kept,
         so that changing back restores them.
+    acceptance_na : float or None
+        The largest NA it takes light at, n sin(theta) with theta the ray's angle to the axis
+        in the image medium, as a fibre's face at the image does; None (the default): light
+        at any angle (``detector.accepted``).
     """
 
     shape: DetectorShape = DetectorShape.ROUND
     diameter_mm: float = 10.0
     width_mm: float = 10.0
     height_mm: float = 10.0
+    acceptance_na: float | None = None
 
     @property
     def half_width_mm(self) -> float:
@@ -718,10 +819,14 @@ class Detector:
 
     @property
     def size_text(self) -> str:
-        """The size for display, e.g. "\u2300 10 mm" or "13.3 x 8 mm" (width by height)."""
-        if self.shape == DetectorShape.ROUND:
-            return f"\u2300 {self.diameter_mm:g} mm"
-        return f"{self.width_mm:g} \u00d7 {self.height_mm:g} mm"
+        """The size for display, e.g. "\u2300 10 mm" or "13.3 x 8 mm" (width by height), with
+        ", NA 0.22" after it where it has an acceptance NA."""
+        size = (
+            f"\u2300 {self.diameter_mm:g} mm"
+            if self.shape == DetectorShape.ROUND
+            else f"{self.width_mm:g} \u00d7 {self.height_mm:g} mm"
+        )
+        return size if self.acceptance_na is None else f"{size}, NA {self.acceptance_na:g}"
 
 
 @dataclass
@@ -846,6 +951,25 @@ class OpticalState:
     tolerances : ToleranceSet
         How far a real build may be off, and how its tolerance analysis is run (#252,
         ``raycrafter.core.tolerance_set``). It changes no optics.
+    tissue_phantom : TissuePhantom or None
+        The scattering tissue whose top is the source plane (or a coverslip on it), for the
+        tissue-phantom analyses; None (the default) if there is none
+        (``raycrafter.core.phantom_settings``). It changes no optics.
+    emitter : Emitter or None
+        Where in the phantom the light starts; None (the default) for a disc as wide as the
+        object field (``phantom_settings.default_emitter``). It changes no optics.
+    source_medium_before_phantom : str or None
+        The source gap's medium before ``phantom_settings.set_tissue_phantom`` filled it with
+        the tissue (under a coverslip), so that clearing the phantom puts it back; None if the
+        phantom did not change it.
+    source_gap_tissue : str or None
+        The medium ``phantom_settings.set_tissue_phantom`` put in the source gap as the tissue
+        (under a coverslip); the gap holds the tissue while its medium is still this one
+        (``scattered_collection.source_gap_holds_tissue``). None if it put none there.
+    light_guide : LightGuide or None
+        The end of a light guide on the source plane, which then makes the fields (object
+        points across its core, ``raycrafter.core.light_guide``); None (the default) if the
+        fields are the user's own.
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -878,6 +1002,11 @@ class OpticalState:
     evaluation_plane_separate: bool = False
     evaluation_z: float | None = None
     tolerances: ToleranceSet = field(default_factory=ToleranceSet)
+    tissue_phantom: TissuePhantom | None = None
+    emitter: Emitter | None = None
+    source_medium_before_phantom: str | None = None
+    source_gap_tissue: str | None = None
+    light_guide: LightGuide | None = None
 
     @property
     def selected_field(self) -> AnyField:
@@ -975,9 +1104,9 @@ class OpticalState:
         """True if the bench differs from the one imported; None if it was not imported.
 
         Which field is selected, how many rays are drawn, whether the colour rule is automatic,
-        the detector, which element is the back aperture, the evaluation plane, the tolerances
-        and the names of elements and assemblies do not count, as none of them changes the
-        optics.
+        the detector, which element is the back aperture, the evaluation plane, the tolerances,
+        the tissue phantom and its emitter, and the names of elements and assemblies do not
+        count, as none of them changes the optics.
         """
         if self.imported_from is None:
             return None
@@ -997,6 +1126,10 @@ class OpticalState:
                 evaluation_plane_separate=False,
                 evaluation_z=None,
                 tolerances=ToleranceSet(),
+                tissue_phantom=None,
+                emitter=None,
+                source_medium_before_phantom=None,
+                source_gap_tissue=None,
                 # The size of a mirror that is switched off changes nothing.
                 scan_mirror=state.scan_mirror if state.scan_mirror.enabled else ScanMirror(),
                 # Nor does the fill factor of beams that are uniform.
@@ -1075,7 +1208,11 @@ def _element_from_dict(data: dict) -> AnyElement:
         return PlacedAperture(**data)
     surfaces = [LensSurface(**surface) for surface in data["surfaces"]]
     window = None if data.get("window") is None else WindowSpec(**data["window"])
-    return PlacedLens(**{**data, "surfaces": surfaces, "window": window})
+    aberrations = data.get("aberrations")
+    aberrations = None if aberrations is None else LensAberrations(**aberrations)
+    return PlacedLens(
+        **{**data, "surfaces": surfaces, "window": window, "aberrations": aberrations}
+    )
 
 
 def _beam_from_dict(data: dict) -> BeamField:
@@ -1083,16 +1220,30 @@ def _beam_from_dict(data: dict) -> BeamField:
     return BeamField(**{**data, "vignetting": VignettingFactors(**data["vignetting"])})
 
 
+def _field_from_dict(data: dict) -> AnyField:
+    """A field from ``asdict`` output: it does not record the class, but only an object point
+    has an NA."""
+    return ObjectPoint(**data) if "numerical_aperture" in data else _beam_from_dict(data)
+
+
+def _light_guide_from_dict(data: dict) -> LightGuide:
+    """A ``LightGuide`` from ``asdict`` output, with the light it keeps aside."""
+    before = data.get("light_before")
+    if before is not None:
+        before = LightBeforeGuide(
+            **{
+                **before,
+                "fields": tuple(_field_from_dict(each) for each in before["fields"]),
+                "beam_profile": BeamProfile(before["beam_profile"]),
+            }
+        )
+    return LightGuide(**{**data, "light_before": before})
+
+
 def state_from_dict(data: dict) -> OpticalState:
     """Rebuild an ``OpticalState`` from ``state_to_dict`` output."""
     elements = [_element_from_dict(element_data) for element_data in data["elements"]]
-    # ``asdict`` does not record a field's class, but only an object point has an NA.
-    fields = [
-        ObjectPoint(**field_data)
-        if "numerical_aperture" in field_data
-        else _beam_from_dict(field_data)
-        for field_data in data["fields"]
-    ]
+    fields = [_field_from_dict(field_data) for field_data in data["fields"]]
     # JSON turns the assembly ids, which are dictionary keys, into text.
     assembly_names = {int(key): name for key, name in data["assembly_names"].items()}
     source_data = data.get("imported_from")
@@ -1110,9 +1261,18 @@ def state_from_dict(data: dict) -> OpticalState:
     if detector_data is not None:
         shape = DetectorShape(detector_data["shape"])
         detector = Detector(**{**detector_data, "shape": shape})
+    phantom_data = data.get("tissue_phantom")
+    phantom = None
+    if phantom_data is not None:
+        phantom = TissuePhantom(**{**phantom_data, "box_mm": tuple(phantom_data["box_mm"])})
+    emitter_data = data.get("emitter")
+    guide_data = data.get("light_guide")
     return OpticalState(
         **{
             **data,
+            "light_guide": None if guide_data is None else _light_guide_from_dict(guide_data),
+            "tissue_phantom": phantom,
+            "emitter": None if emitter_data is None else Emitter(**emitter_data),
             "detector": detector,
             "scan_mirror": ScanMirror(**data["scan_mirror"]),
             "beam_profile": BeamProfile(data["beam_profile"]),

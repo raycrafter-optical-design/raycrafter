@@ -16,8 +16,9 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
+from raycrafter.core import footprint_diagram as footprint_diagram_module
 from raycrafter.core.examples import EXAMPLES
-from raycrafter.core.field_sweep import compute_back_aperture
+from raycrafter.core.field_sweep import BACK_APERTURE_RAYS, compute_back_aperture
 from raycrafter.core.footprint_diagram import (
     IMAGE_PLANE,
     compute_footprint_diagram,
@@ -91,7 +92,9 @@ def test_a_beam_wider_than_the_lens_has_the_ratio_of_the_areas_inside():
     assert footprint.inside.tolist() == (np.hypot(footprint.x, footprint.y) <= 5.0).tolist()
 
 
-def test_it_is_the_back_apertures_trace_on_the_same_surface():
+def test_it_is_the_back_apertures_trace_on_the_same_surface(monkeypatch):
+    # With as many rays: the diagram has three times as many, to fill its footprints.
+    monkeypatch.setattr(footprint_diagram_module, "FOOTPRINT_RAYS", BACK_APERTURE_RAYS)
     bench = lens_bench()
     bench.set_back_aperture(0)
     diagram = bench.footprint_diagram()

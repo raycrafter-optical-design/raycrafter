@@ -4,6 +4,20 @@ Each release also has a release message on
 [GitHub](https://github.com/raycrafter-optical-design/raycrafter/releases).
 
 
+## Unreleased
+
+
+## [0.0.12](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.12) (2026-12-10)
+
+- Tissue phantom (beta): fluorescence from an emitter in scattering tissue (the Monte Carlo of Zinter & Levene, 2011) traced through the design; the share of emitted light reaching each aperture and the detector, live in the window, with the scattered light in the side view, footprint diagram and Detector tab; tools, scripting and ray export ([#306](https://github.com/raycrafter-optical-design/raycrafter/issues/306), [#315](https://github.com/raycrafter-optical-design/raycrafter/issues/315), [#317](https://github.com/raycrafter-optical-design/raycrafter/issues/317), [#326](https://github.com/raycrafter-optical-design/raycrafter/issues/326), [#327](https://github.com/raycrafter-optical-design/raycrafter/issues/327), [#328](https://github.com/raycrafter-optical-design/raycrafter/issues/328); [phantom site](https://raycrafter-optical-design.github.io/2p_tissue_phantom/)).
+- Light guide: a fibre end (core and NA) as the design's light, imaged as its whole core on the detector; analyses of one field say they do not apply ([#330](https://github.com/raycrafter-optical-design/raycrafter/issues/330), [#331](https://github.com/raycrafter-optical-design/raycrafter/issues/331)). A detector can have an acceptance NA.
+- A paraxial lens with Seidel aberrations, for teaching, and the Seidel card in waves ([#323](https://github.com/raycrafter-optical-design/raycrafter/issues/323)).
+- Update notice: the window says when a newer release is on PyPI, links its notes and can update and restart ([#329](https://github.com/raycrafter-optical-design/raycrafter/issues/329)). MCP is installed by default; Help > Connect to Claude gives the lines to paste; Windows gets desktop and Start menu shortcuts.
+- Patent water objectives in the Other catalogue ([#318](https://github.com/raycrafter-optical-design/raycrafter/issues/318)); user parts keep their stop and back aperture ([#308](https://github.com/raycrafter-optical-design/raycrafter/issues/308)).
+- Examples: a relay imaging a tissue phantom, and one imaging a fibre.
+- Project files are now format 35; older files still open.
+
+
 ## [0.0.11](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.11) (2026-12-07)
 
 - The packaged default design (an ACT508-200-A, three Gaussian beams) is what a fresh launch, `Bench()`, `OpticalModel()` and the MCP server start with; `OpticalModel(add_default_lens=...)` is now `empty`.

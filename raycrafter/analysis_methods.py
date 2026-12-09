@@ -19,6 +19,7 @@ from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.distortion import GRID_POINTS, DistortionResult, compute_distortion
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
 from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays
+from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.mtf import MtfResult, compute_mtf
 from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.core.spot_pupil import SPOT_RINGS
@@ -78,7 +79,8 @@ class DesignSummary:
     warnings : list of str
         For each field with rays outside the beam a black box (a Whitebox part) was fitted to,
         a sentence saying so: those rays are not traced on, so they are missing from the spot,
-        though the lens itself may pass them. Empty without a black box.
+        though the lens itself may pass them; and for each immersion objective whose front's
+        gap holds another medium than its design's, a sentence saying so (#318).
     evaluation_plane_z_mm : float or None
         z of the evaluation plane while it is separate from the image plane (``image_z_mm``),
         where the spot sizes and the chief ray are taken; None while it is the image plane.
@@ -153,7 +155,7 @@ class AnalysisMethods:
             chief_ray_image_mm=[
                 (float(x), float(y)) for x, y in evaluated_trace.chief_ray_image_points
             ],
-            warnings=black_box_warnings(evaluated),
+            warnings=black_box_warnings(evaluated) + immersion_warnings(state),
             evaluation_plane_z_mm=evaluation_z(state),
         )
 

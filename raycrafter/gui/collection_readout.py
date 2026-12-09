@@ -34,9 +34,12 @@ class CollectionReadout(QLabel):
         self.hide()
 
     def refresh(self) -> None:
-        """Recompute the share from the design as it is now."""
+        """Recompute the share from the design as it is now. With a tissue phantom, the
+        phantom's light is shown instead (``show_phantom``), so this leaves the label alone."""
         model: OpticalModel = self._model_source()
         state = model.state
+        if state.tissue_phantom is not None:
+            return
         if not state.lenses or not state.fields or not state.has_finite_object:
             self.hide()
             return
@@ -56,4 +59,10 @@ class CollectionReadout(QLabel):
             lines.append(f"{where}lost: {losses_text(each.losses)}")
         lines += result.notes
         self.setToolTip("\n".join(lines))
+        self.show()
+
+    def show_phantom(self, text: str, tooltip: str) -> None:
+        """Show the tissue phantom's light (``gui.phantom_results``) in place of the share."""
+        self.setText(text)
+        self.setToolTip(tooltip)
         self.show()

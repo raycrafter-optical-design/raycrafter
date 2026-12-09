@@ -61,6 +61,12 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         )
     if state.scan_mirror.enabled:
         left_out.append("the scan mirror")
+    if state.light_guide is not None:
+        left_out.append(
+            "the light guide (its points are written as object fields, but RayCrafter launches "
+            "each point's cone about the axis, object-space telecentric, which Zemax's object "
+            "fields, aimed at the stop, do not reproduce)"
+        )
     if uses_named_medium(state):
         left_out.append(
             "the exact dispersion of a medium or window material that Zemax does not hold under "
@@ -69,6 +75,15 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         )
     if has_coated_window(state):
         left_out.append("the coatings of windows")
+    if state.tissue_phantom is not None:
+        left_out.append(
+            "the tissue phantom and its emitter (a sequential file has no scattering volume)"
+        )
+    if any(getattr(element, "aberrations", None) is not None for element in state.elements):
+        left_out.append(
+            "the aberrations of paraxial lenses with aberrations (they are written as plain "
+            "paraxial lenses)"
+        )
     if named_designs:
         count = len(named_designs)
         left_out.append(f"the {count} named design{'s' if count != 1 else ''}")

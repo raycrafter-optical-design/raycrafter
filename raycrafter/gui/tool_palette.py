@@ -1,8 +1,7 @@
 """The tool palette: the narrow strip of tool icons (no words) down the left of the main window.
 
 One tool is active at a time, as in a graphics editor. Move is the default. After placing
-something an add tool goes back to Move, except the paraxial lens tool, which stays active so
-that several can be placed in a row (see ``raycrafter.gui.tool_actions``). Below a separator,
+something an add tool goes back to Move with it selected (see ``raycrafter.gui.tool_actions``). Below a separator,
 Autofocus is an action, not a tool: it runs once and leaves the active tool as it was. Its
 right-click menu chooses what best focus means; the icon shows that choice (S or W) and a
 corner triangle marks the menu.

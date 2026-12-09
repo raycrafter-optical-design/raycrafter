@@ -175,3 +175,12 @@ def _ruled_value(light: AnyField, rule: ColourRule) -> tuple[float, ...]:
     else:
         values = (light.angle_deg, light.angle_x_deg)
     return tuple(round(value, EQUAL_VALUE_DECIMALS) for value in values)
+
+
+def wavelength_colours(state: OpticalState) -> dict[float, str]:
+    """Each wavelength of the fields (nm) and its colour, as the first field at it has it: for
+    a light guide, whose points are its wavelengths' colours (#330)."""
+    colour_of: dict[float, str] = {}
+    for light, colour in zip(state.fields, field_colours(state), strict=True):
+        colour_of.setdefault(light.wavelength_nm, colour)
+    return colour_of

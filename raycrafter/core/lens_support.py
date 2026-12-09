@@ -20,6 +20,8 @@ import numpy as np
 from optiland.fileio import load_zemax_file
 
 from raycrafter.core.glass_path import refractive_index
+from raycrafter.core.immersion import object_medium
+from raycrafter.core.media import medium_index
 from raycrafter.core.prescription import (
     SAG_SAMPLE_COUNT,
     LensSurface,
@@ -49,18 +51,24 @@ INDEX_TOLERANCE = 0.0002
 def unsupported_feature(zmx_text: str) -> str | None:
     """What the lens file holds that a ``LensSurface`` cannot, or None. Quick: text only.
 
+    A model glass on the object surface (``SURF 0``) is allowed: it is the medium the object is
+    in (the water of a water-immersion objective), not part of the lens. The bench drops the
+    object surface and puts the medium in the gap on the design's object side (``immersion``).
+
     Example
     -------
     >>> unsupported_feature("SURF 1\\n  TYPE TOROIDAL\\n")
     'TOROIDAL surface'
     """
     surface_type = "STANDARD"
+    surface_number = None
     for line in zmx_text.splitlines():
         words = line.split()
         if not words:
             continue
         if words[0] == "SURF":
             surface_type = "STANDARD"
+            surface_number = int(words[1])
         elif words[0] == "TYPE":
             surface_type = words[1]
             if surface_type not in SUPPORTED_SURFACE_TYPES:
@@ -72,7 +80,7 @@ def unsupported_feature(zmx_text: str) -> str | None:
                 return reason
         elif words[0] == "GLAS" and words[1] == "MIRROR":
             return "mirror"
-        elif words[0] == "GLAS" and words[1] == "___BLANK":
+        elif words[0] == "GLAS" and words[1] == "___BLANK" and surface_number != 0:
             # e.g. the moulded layer of a hybrid lens. A LensSurface names its glass.
             return "model glass (an index with no glass name)"
     return None
@@ -152,7 +160,14 @@ def unsupported_reason(
     if surface_apertures and not any(surface.is_own_stop for surface in surfaces):
         return "no stop that is a part of the lens"
 
-    computed_mm = _paraxial_focal_length(surfaces, _primary_wavelength_nm(zmx_text))
+    try:
+        medium = object_medium(zmx_text)
+    except ValueError as problem:
+        return f"object medium: {problem}"
+    wavelength_nm = _primary_wavelength_nm(zmx_text)
+    computed_mm = _paraxial_focal_length(
+        surfaces, wavelength_nm, medium_index(medium, wavelength_nm)
+    )
     error = abs(computed_mm - focal_length_mm) / abs(focal_length_mm)
     if not error <= FOCAL_LENGTH_TOLERANCE:  # "not <=" also rejects NaN
         return "focal length disagrees with the vendor's"
@@ -210,9 +225,15 @@ def _glass_looked_up_differently(zmx_text: str) -> bool:
     return False
 
 
-def _paraxial_focal_length(surfaces: list[LensSurface], wavelength_nm: float) -> float:
-    """Effective focal length (mm) in air, from a paraxial ray entering parallel to the axis."""
-    height, angle, index = 1.0, 0.0, 1.0
+def _paraxial_focal_length(
+    surfaces: list[LensSurface], wavelength_nm: float, object_index: float = 1.0
+) -> float:
+    """Effective focal length (mm) in air, from a paraxial ray entering parallel to the axis.
+
+    The ray starts in the object's medium, of index ``object_index``: for an immersion
+    objective whose first surface is curved, that surface's power depends on it.
+    """
+    height, angle, index = 1.0, 0.0, object_index
     for number, surface in enumerate(surfaces):
         index_after = float(refractive_index(surface.material_after, wavelength_nm)[0])
         power = (index_after - index) / surface.radius  # 0 for a flat surface

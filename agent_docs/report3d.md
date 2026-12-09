@@ -2,9 +2,9 @@
 
 ## Scope
 `r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`,
-`c.folded_drawing`. GUI ends:
+`c.folded_drawing`, `c.phantom_layout`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_black_box_stamp` `test_live_report` (+ `test_report_browser`: live Save)
+Tests: unit `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
 `test_view_3d`;
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
@@ -18,6 +18,10 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   its texts `mirror_text` `mirror_tag_text` `mirror_size_text` `mirror_turn_text`, and
   `TURN_DIRECTIONS` (0 deg is away from the viewer of the side view, 90 up). The report draws a
   mirror with `ray_diagram_figures.draw_fold_mirror` (same look and the same tag as the window).
+- `c.phantom_layout`: what lies between a tissue phantom and the objective, for the field panel's sketch
+  (`phantom_layout` -> `PhantomLayout`: coverslip by `scattered_collection.has_coverslip`, its glass and
+  thickness, the gap in front of `objective_front_element` (as the analyses) and its medium, and `between`:
+  any other gaps and windows (`Layer`), walked as `_flat_layers` does; 2p_tissue_phantom #71). Drawn by `g.phantom_sketch`.
 - `c.fold_path`: where a folded (mirror) path is in space: `legs`, `to_space`, `to_path`,
   `directions_to_space`, `is_folded`, `is_in_side_plane`, `image_is_turned_over`,
   `mirror_face_point_z`, and the one sentence that says the real image is mirrored,
@@ -70,7 +74,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   the evaluation plane as the chips do (#283, `plane_note`; its link goes to `card-ep-spot`); focus and Strehl ratio are
   the image plane's, as the cards they link to, and say so while the plane is separate. A design with every field on
   the axis is judged on the axis only (`field_angle_deg` = 0; its sweeps run to a default 10° it does not use). A Strehl ratio the core cannot compute (NaN: `compute_wavefront_vs_field`'s grid cannot follow it) is graded beyond, and the sentence gives the RMS wavefront error at that angle (`rms_wavefront_text`, #285). No
-  spot tile for a collimated output (its RMS radius is the beam's size). `ideal_lenses_only` designs grey the spot,
+  spot tile for a collimated output (its RMS radius is the beam's size). `ideal_lenses_only` designs (plain ideal lenses; one with aberrations, #323, does not count) grey the spot,
   focus, Strehl and transmission indicators; `r.comparison_metrics` leaves out the same numbers. An analysis that means nothing
   for the design (`analysis_card_html` with a reason; the aberration cards, Seidel, and Rays at focus) has no card at all, and
   a section left empty has no heading or bar entry (261206, Rob).
@@ -119,7 +123,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 - `r.ray_diagram_figures`: the side view as a figure (`draw_ray_diagram`, its elements `draw_element`, the teaching
   overlays `draw_annotations`), split from `r.figures` for size; used by the report, lesson pictures, tolerance report.
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
-  scripts and agents).
+  scripts and agents). With a light guide (#331): `draw_core_image` is its spot diagram, and
+  `not_applicable_figure` says why for each of `availability.NOT_FOR_LIGHT_GUIDE`.
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
   `glass_cards`: the tiles and the two cards with their tables, only with real glass; card titled "Glass and
   coating transmission", the header's indicator and tile "Glass and coatings", #301).
@@ -135,7 +140,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 - `r.aberration_figures` (`draw_wavefront_map`, `draw_opd_fan`, `draw_encircled_energy`,
   `draw_incident_angles`, `draw_seidel`) and `r.aberration_report` (`wavefront_detail_cards`:
   two rows of two after the PSF cards; `seidel_card`: full width, after the colour
-  cards; sums only, with a "Full report" button for every surface, `report.js`, kept in sessionStorage), #229. `figures.ABERRATION_PLOTS`: their `PLOT_KINDS` names, drawn by
+  cards; sums only, with a "Full report" button for every surface, `report.js`, kept in sessionStorage; a mm | waves switch sets the whole card, chart and table, sums and full report (`.seidel-view`, `draw_seidel_waves`); a line under the card per aberrated lens read scaled, `_lens_notes_html`), #229, #323. `figures.ABERRATION_PLOTS`: their `PLOT_KINDS` names, drawn by
   `draw_aberration_plot`.
 - `r.crossing_report`: the "Where the beams cross" card (`crossing_body`: findings in words, two
   plots, tables) and the note at the top of the page that links to it (`top_note_html`).
@@ -145,7 +150,11 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `draw_colour_plot` (by `PLOT_KINDS` name); cards only for two or more wavelengths
   (`colour_cards`).
 - `r.html_report`: one self-contained page (`build_report_html`, `build_report_from_data` from
-  `state_to_dict` data; an analysis that means nothing shows why, `analysis_card_html`). `r.explanations`: `EXPLANATIONS`, the "?" text per plot.
+  `state_to_dict` data; an analysis that means nothing shows why, `analysis_card_html`). A
+  light guide (#331): `cards_for_light_guide` drops the cards of one fld (by `card_key`,
+  `CARD_PLOT_KINDS`), `spot_card` is the core image, `LIGHT_GUIDE_NOTE` at the top, the RMS
+  chip and tile are the core image's, and the header's indicators of one fld are grey
+  (`HeaderFacts.light_guide`, `report_header.for_light_guide`). `r.explanations`: `EXPLANATIONS`, the "?" text per plot.
 - `r.tolerance_report` (#252): the tolerance report, a page of its own (`build_tolerance_report`
   from a `ToleranceResult`, and the state for the drawing): ranked errors, holder spec table
   (with the note sending one-lens tolerances to the AI assistant, #255), focal plane, shim,
@@ -350,3 +359,15 @@ of the Strehl indicator. Release reviewer's fix for v0.0.11; Rob to confirm.
 
 ### 261206 Focus indicator: half the depth of focus confirmed
 D: Rob confirmed the entry above ("That's bad, yes. It should as you say.").
+
+### 261208 Seidel card: chart in mm or waves, and a line when an aberrated lens is read scaled (#323)
+D: the sums' chart has a "mm | waves" segmented button (`.seidel-units`, `report.js`, sessionStorage): mm = S1-S5, CL, CT (Zemax's, default), waves = W040, W131, W222, W220, W311 of the sums at the selected field's wavelength, in the colours of the S they come from. Both SVGs are in the page (offline; the button is hidden in print). The full per-surface view stays in mm. Under the card, one line per paraxial lens with aberrations whose terms are read scaled (`SeidelResult.lens_notes`).
+W: Rob wanted the Seidel terms in the chart; a toggle keeps mm for the Zemax comparison and costs one SVG, not a second card.
+
+### 261208 The Seidel card's mm | waves switch sets the whole card (#323)
+D: in mm the chart and table are S1-S5, CL, CT; in waves W040-W311 at the stated wavelength, with no
+colour terms (they have no wave form here). The full report follows it too (per surface in waves,
+`waves_by_surface`; `draw_seidel_waves(sum_only=False)`). Default mm. Each view is in the page
+(`.seidel-view`, report.js); the page has four Seidel SVGs. Supersedes the "full view stays in mm" of
+the entry 261208 above.
+W: Rob (261208): "keep mm available ... but never show both units at once".

@@ -1,15 +1,15 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.windows` `c.media` `c.detector` `c.image_surface`
+`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
-`c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances`.
+`c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
+`test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane` `test_evaluation_plane_coupled` (+ `coupled_baseline`, data `tests/data/evaluation_plane_coupled.npz`); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
-`test_apertures` `test_detector`. Also unit `test_placing_beside_apertures` `test_tolerance_set`.
+`test_apertures` `test_detector`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
 
 ## Map
 - `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
@@ -32,11 +32,20 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.windows`: flat plates (#185): `make_window`, `set_window` (placed as a replaced lens:
   locked gaps first, else centred; None keeps a setting), `named_coating`, `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
   is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set.
+- A paraxial lens with aberrations (#323) is a paraxial `PlacedLens` with `aberrations`
+  (`LensAberrations`) set: `c.placement.make_paraxial_lens(..., aberrations)`, `set_lens_aberrations`
+  (None makes it plain again; OM wrappers). Physics and the decision: optics.md, `c.aberrated_lens`.
 - `c.media`: a medium in a gap (#186): `set_gap_medium` (with `joined_gaps` across open
   apertures), `open_aperture_problem`, `check_numerical_apertures`, `medium_index`. Kept as
   `medium_after` of the element in front (`OS.source_medium` for the SP gap); the reorder
   rules are in its docstring and in `c.placement`, `c.moving`, `c.assemblies`, `c.replacement`.
-- `c.detector`: the sensor on the IP (`OS.detector`, one at most): `set_detector`,
+- `c.immersion` (#318): a catalogue design's front (object-side) medium (`object_medium`, its
+  `SURF 0`, as the ZMX import reads it). Placing it fills nothing; `immersion_warnings`
+  (`get_summary`, `Bench.summary`, report, status line) names the gap on its front
+  (`object_side_gap`: the SP gap or the one in front; after it if flipped) while it holds
+  another medium; Water stands in for a design's model water (`WATER_TOLERANCE_N_D`). Found by
+  part number in `l.vendors`.
+- `c.detector`: the sensor on the IP (`OS.detector`, one at most; `Detector.acceptance_na`, a fibre's face: `accepted` / `within_acceptance`, used by the detector fraction and `c.collection`, loss `OUTSIDE_DETECTOR_NA`): `set_detector`,
   `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
   `contains`. `c.analysis` traces them.
 - `c.image_surface`: the IMG shape (#191): `ImageShape` (`image_shape(state)`) of
@@ -48,10 +57,15 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (0 or None removes it), `inside_image_aperture` (what the share of light uses; the trace does not),
   `image_aperture_marks` (the bars the side view and report draw). It moves with the image.
 - `c.stop`: which element is the aperture stop (`is_stop`, one at most) and whether the flds
-  fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`; where in
+  fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`; never while the scan mirror
+  or a light guide sets the light (`fill_refusal`, `light_set_elsewhere`: the setter raises, automatic triggers skip,
+  `filled_stop` is None under a guide; `with_stop_filled` drops the guide from its copy); where in
   the element it is (`stop_surface_number`, `stop_z_mm`, `stop_radius_mm`: a design's own
   stop, else the front). A design brings its stop (`take_up_own_stop`, called by
-  `c.placement` and `c.replacement` as lenses go on the bench). `OS.stop_fill_fraction` (#204,
+  `c.placement` and `c.replacement` as lenses go on the bench). A user part's saved marks (#308):
+  `placement._hand_on_roles` keeps `is_stop` / `is_back_aperture` only if the bench has none (first
+  of each); a kept own stop (`has_own_stop`) has the flds fill it, as `take_up_own_stop` would;
+  otherwise `fields_fill_stop` is untouched (`c.moving` re-inserts apertures this way). `OS.stop_fill_fraction` (#204,
   0.05 to 1, `set_stop_fill_fraction`): the flds' rays fill that part of the stop's radius;
   `FilledStop.filled_radius_mm` is what `ray_launch._Aim` aims at (and scales its tolerance and
   warm start by). `with_stop_filled` (overlays, vignetting, image simulation: "the whole stop lit")
@@ -89,6 +103,19 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `source_tilt_deg`, `source_gap_mm`, #254; optional in the file, older files gain the kind).
   File form by element index: `tolerances_to_file`, `tolerances_from_file` (null = defaults).
   Changes no optics (`OS.modified_since_import` ignores it).
+- `c.phantom_settings` (2p_tissue_phantom #13 #14): the design's tissue phantom and emitter
+  (`OS.tissue_phantom`, `OS.emitter`; `c.tissue_scattering` dataclasses; None = none / the default). `PRESETS`,
+  `set_tissue_phantom` (preset or the design's own, values replace; with a coverslip on the SP,
+  `scattered_collection.has_coverslip`, fills the SP gap with `phantom_medium` (in `c.scattered_collection`), a model glass at the phantom's n and
+  wavelength, the medium before kept in `OS.source_medium_before_phantom`, the medium put there in `OS.source_gap_tissue`
+  (cleared by `clear_tissue_phantom` and by `media.set_gap_medium` changing the medium at the SP; file key added within
+  format 32, `LATE_DESIGN_KEYS`: missing reads as null); without one the SP gap is what is above the
+  tissue and is kept, but `_restore_source_gap` puts back the medium before if the tissue's is still there from a
+  coverslip since removed), `phantom_warnings` (no warning for no coverslip or air above; none for the wavelength: `set_tissue_phantom` gives every fld the phantom's, `fields.set_wavelengths`), `tissue_top_properties`
+  (`get_design`'s `tissue_top`: z_mm, coverslip, medium) and `tissue_top_summary` (its line in `phantom_details`), `clear_tissue_phantom` (`_restore_source_gap`),
+  `set_emitter` (from `emitter_in_use`; None = `default_emitter`, a disc of the object-field radius, 1 um, depth 0),
+  `design_phantom` (for the analyses; refuses no phantom). File form `phantom_to_file` / `emitter_to_file` (inf = null).
+  Changes no optics (`OS.modified_since_import` ignores both); ZMX leaves them out (`c.zmx_left_out`).
 - `c.tolerances` (#252): the rules. `lens_tolerances` -> `LensTolerances` (value + basis of
   each: set for this lens, the mounting default, or the vendor's figure from `VENDOR_TOLERANCES`
   (one basis text per figure, so a singlet's names no doublet)
@@ -146,7 +173,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (`design_for_bench`), `matching_design`. Held by OM beside the bench (`OM.named_designs`), not
   in OS; OM's `current_design` and `design_is_edited` say which one the bench is (#81).
 - `c.examples`: built-in example designs (`EXAMPLES`: beam expanders, telescope, scan relay,
-  `basic_microscope`), parts on the bench with no teaching text; Help > Examples and File >
+  `basic_microscope`, `phantom_relay` and `light_guide_relay`: a 4f relay of ideal lenses with
+  the Zinter phantom or a fibre, `_relay_4f`), parts on the bench with no teaching text; Help > Examples and File >
   New from Example. Collimating gaps are solved when built, then locked.
 
 ## Who calls the bench
@@ -561,3 +589,42 @@ by one more exception to "the default lock counts as 0 mm on an empty bench". Th
 defined at the first lens", which is right only where the plane has no position, so the rule is now stated for
 that kind and everything else is placed by default. X: the exceptions in "261205 A scanner is not tied to a
 lens it never had a gap to" and "261206 Beams at several angles" (their targets and warnings stand).
+
+### 261208 The tissue phantom and its emitter are two design settings (2p_tissue_phantom #13 #14)
+D: `OS.tissue_phantom` and `OS.emitter` (`c.tissue_scattering` dataclasses; format 32); None emitter = a disc of the
+object-field radius. `set_tissue_phantom` fills the SP gap with the tissue only under a coverslip on the SP; without one
+the SP gap is what is above the tissue (the WP3 core refuses tissue there). No detector acceptance-angle field (H7422 is
+bore geometry). WP2 worker, under Rob's standing instruction for routine choices; #41 (one "sample" object) still open.
+W: the plan's "always set source_medium" would make every design without a coverslip unusable (`phantom_unavailable_reason`).
+
+### 261208 Phantoms without a coverslip are a supported design
+D: Rob 261208: support phantoms without a coverslip. Agent's choices, open to change: no warning for no coverslip or air
+above; a tissue medium left in the SP gap by a removed coverslip stays refused, and `set_tissue_phantom` without a
+coverslip puts back the medium it replaced (not done automatically when the window is removed).
+W: re-setting the phantom is an explicit repair; removing a window does not change media behind the user's back.
+
+### 261207 An immersion objective brings its medium (#318)
+D: a catalogue design whose file has its object in a medium, put first facing the source, fills an
+empty SP gap with it (same undo step; the window says so); otherwise `immersion_warnings` warns.
+W: the coordinator's decision under Rob's standing instruction, after review of #320: as the ZMX
+import does with surface 0; a forgotten water over-states collection by up to 43 %.
+
+### 261207 An immersion objective fills nothing; it warns by orientation (#318)
+D: placing a catalogue immersion design changes no medium. `immersion_warnings` names the gap on
+its front (in front, or after it if turned round) while it lacks the design's medium.
+W: Rob's preference (2026-12-07): the fill was confusing, and he turns the objective round to
+focus a scanned beam into water on its right. X: 261207 "An immersion objective brings its medium".
+
+### 261207 The Immersion tool's Water satisfies a water objective (#318)
+D: Water in the front gap silences the warning (|Δn_d| ≤ 0.003); the warning says "Immersion tool
+→ Water". Water is 0.0004 above the patents' model water (n_d; 0.0003 to 0.0004 at 520 nm), so a
+focused beam lands about 1 µm further (40x 3.2996 → 3.3006 mm). W: Rob's preference (2026-12-07).
+
+### 261209 A detector can have an acceptance NA (a fibre at the image)
+D: `Detector.acceptance_na` (None: any angle). A ray counts as on the detector if it lands on the active area and n sin(theta) <= NA, theta its angle to the axis, n the image medium's index at its wavelength. Used by `compute_detector`, the light delivered (`OUTSIDE_DETECTOR_NA` loss) and the phantom's detector count. Sharp cut (step-index), no Fresnel at the face, axis even on a curved image surface. Project format 34. GUI: "NA =" box in the detector's context bar ("any" at 0).
+W: Rob (261209): for modelling fibre collection, with #330's light guide. Distinct from the H7422 PMT's collection half-angle in 2p_tissue_phantom (a recessed cathode behind a bore, modelled there by apertures).
+
+### 261209 The phantom's wavelength is the design's (Rob)
+D: `set_tissue_phantom` sets every field to the phantom's wavelength (one wavelength); the warning that the two differ is gone. A refused wavelength (no data for a black box or medium) changes nothing.
+W: Rob: choosing the phantom makes it the light, so a warning about the old fields' wavelengths confused him. The fields' wavelengths are not restored when the phantom is taken away.
+X: 2p_tissue_phantom WP7 (261208) "520 nm phantom presets (fields stay at 555 nm)".

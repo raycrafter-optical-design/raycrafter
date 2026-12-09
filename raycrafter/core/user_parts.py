@@ -9,7 +9,9 @@ number, e.g. for one imported from another vendor's ZMX file. Each part is a sma
 available in every design, until it is renamed (``rename_part``) or deleted
 (``delete_part``). Its elements are stored as in a project file
 (``raycrafter.core.project_file.element_to_dict``), with the first element's front at
-z = 0. It has no Qt code.
+z = 0. A part keeps which of its elements is the stop and which the back aperture (an
+objective's, say); inserted, it hands those on only to a design that has none
+(``placement.insert_elements``, #308). It has no Qt code.
 """
 
 from __future__ import annotations
@@ -40,8 +42,9 @@ FORMAT_NAME = "raycrafter-part"
 # 6: model glasses (#177). 7: windows (#185), model glasses at the e line.
 # 8: the medium behind each element (#186). 9: every element's label, the user's name (#109).
 # 10: an element may be a black box, by the part number of a packaged surrogate (#266).
-# 11: a black box has "flipped" (#299).
-FORMAT_VERSION = 11
+# 11: a black box has "flipped" (#299). 12: a paraxial lens with aberrations (#323). 13: each
+# element's role, the stop and the back aperture (#308).
+FORMAT_VERSION = 13
 # The elements are listed under "lenses", the name they had before apertures (#71).
 PART_FILE_KEYS = ["format", "format_version", "written_by", "name", "lenses"]
 
@@ -248,6 +251,7 @@ def load_part(file_path: Path) -> UserPart:
         raise UserPartError(f"{file_path.name} needs a name and at least one element")
     if version != FORMAT_VERSION:  # an older part lacks keys added since
         add_missing_element_keys(element_list)
+        _add_missing_roles(element_list)
     try:
         elements = [
             element_from_dict(element_data, f"element {index}", on_bench=False)
@@ -260,6 +264,15 @@ def load_part(file_path: Path) -> UserPart:
     for element in elements:
         element.z -= start_z
     return UserPart(name=data["name"], elements=elements, file_path=file_path)
+
+
+def _add_missing_roles(element_list: list) -> None:
+    """A part older than version 13 kept no element's role: it is neither stop nor back
+    aperture."""
+    for element_data in element_list:
+        if isinstance(element_data, dict):
+            element_data.setdefault("is_stop", False)
+            element_data.setdefault("is_back_aperture", False)
 
 
 def load_parts(folder: Path) -> tuple[list[UserPart], list[str]]:

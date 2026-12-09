@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict
 
+from raycrafter.control.aberrated_lens_tools import AberratedLensTools, aberration_properties
 from raycrafter.control.analysis_tools import AnalysisTools, json_number
 from raycrafter.control.collimation_tools import CollimationTools
 from raycrafter.control.detector_tools import DetectorTools, detector_properties
@@ -23,8 +24,13 @@ from raycrafter.control.glass_tools import GlassTools
 from raycrafter.control.image_tools import ImageTools
 from raycrafter.control.label_tools import LabelTools
 from raycrafter.control.medium_tools import MediumTools, medium_properties
-from raycrafter.control.mirror_tools import MirrorTools, mirror_properties
+from raycrafter.control.mirror_tools import (
+    MirrorTools,
+    light_guide_properties,
+    mirror_properties,
+)
 from raycrafter.control.named_design_tools import NamedDesignTools
+from raycrafter.control.phantom_tools import PhantomTools, phantom_properties
 from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properties
 from raycrafter.control.polychromatic_tools import PolychromaticTools
 from raycrafter.control.stop_tools import StopTools, stop_properties
@@ -36,6 +42,7 @@ from raycrafter.core import analysis, availability, media, scan_mirror
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
+from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
 from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.project_file import ProjectFileError
@@ -86,6 +93,7 @@ READ_ONLY_TOOL_NAMES = [
     "get_rms_vs_field",
     "get_vignetting",
     "get_psf",
+    "get_seidel",
     "get_wavefront_vs_field",
     "get_polychromatic_spot",
     "get_polychromatic_mtf",
@@ -102,11 +110,16 @@ READ_ONLY_TOOL_NAMES = [
     "run_tolerance_analysis",
     "evaluate_errors",
     "write_tolerance_report",
+    "get_scattered_collection",
+    "get_scattered_rays_at",
+    "export_scattered_rays",
 ]
 EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after them
     "add_lens",
     "insert_lens",
     "add_paraxial_lens",
+    "add_aberrated_lens",
+    "set_lens_aberrations",
     "add_window",
     "set_window",
     "add_aperture",
@@ -158,7 +171,11 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_fields_fill_stop",
     "set_stop_fill_fraction",
     "set_scan_mirror",
+    "set_light_guide",
     "set_beam_profile",
+    "set_tissue_phantom",
+    "clear_tissue_phantom",
+    "set_emitter",
     "autofocus",
     "optimise_gap",
     "set_tolerances",
@@ -205,15 +222,35 @@ BACKGROUND_TOOL_NAMES = [
     "run_tolerance_analysis",
     "evaluate_errors",
     "write_tolerance_report",
+    "get_scattered_collection",
+    "get_scattered_rays_at",
+    "export_scattered_rays",
 ]
 
 # Background tools that take minutes: they get a worker process of their own (as does the
 # window's menu action, ``r.tolerance_process``), so that the others keep working meanwhile.
-OWN_WORKER_TOOL_NAMES = ["run_tolerance_analysis", "write_tolerance_report"]
+OWN_WORKER_TOOL_NAMES = [
+    "run_tolerance_analysis",
+    "write_tolerance_report",
+    "get_scattered_collection",
+]
 
 # Calls the window's link answers that are not offered to agents: the Python API
 # (``raycrafter.api.Bench``) uses them to run analyses on a copy of the window's design.
 LINK_ONLY_TOOL_NAMES = ["get_state", "get_named_design_states"]
+
+
+def first_sentence(text: str) -> str:
+    """The first sentence of a text (all of it if it has one), e.g. a design's notes in a
+    search result.
+
+    Example
+    -------
+    >>> first_sentence("Match not established. Apertures derived.")
+    'Match not established. (get_lens has the rest)'
+    """
+    sentence, separator, rest = text.partition(". ")
+    return f"{sentence}. (get_lens has the rest)" if separator and rest else text
 
 
 def _element_properties(element: AnyElement) -> dict:
@@ -293,6 +330,7 @@ _FIELD_PROPERTY_NAMES = {
 
 
 class DesignTools(
+    AberratedLensTools,
     AnalysisTools,
     CollimationTools,
     DetectorTools,
@@ -310,6 +348,7 @@ class DesignTools(
     PolychromaticTools,
     ImageTools,
     ToleranceTools,
+    PhantomTools,
 ):
     """What an agent can ask of one ``OpticalModel``.
 
@@ -372,6 +411,11 @@ class DesignTools(
         medium the image is in, also given as ``image_medium``; ``source.medium`` fills the gap
         from the source plane (``set_source_medium``).
 
+        A paraxial lens with aberrations (``add_aberrated_lens``, #323) gives them as
+        ``aberrations`` (``full_field_deg``, ``terms_um``, ``terms_waves`` at ``wavelength_nm``,
+        the selected field's, ``petzval_waves`` and the lens's own ``seidel_sums_mm``); null for
+        every other element, a plain paraxial lens included.
+
         A black box (``is_black_box``) whose vendor file has a stop on its input plane gives
         its diameter as ``input_stop_diameter_mm`` (null for any other element): rays beyond
         it are stopped, though ``semi_aperture_mm`` is the box's drawn size.
@@ -381,9 +425,17 @@ class DesignTools(
         is in use; null while not separate) and ``chosen_z_mm`` (the z it was given, kept while
         not separate; it differs from ``z_mm`` only while an edit leaves it inside a lens
         or in front of the first lens's back).
+
+        ``tissue_phantom`` is the scattering tissue under the design (null if none; see
+        ``set_tissue_phantom``; a length of null is infinite), ``tissue_top`` where its top
+        is (null with no phantom): ``z_mm``, ``coverslip`` (its name, null for none) and
+        ``medium``, what the light leaves the tissue into (the coverslip's glass, or with
+        none the source gap's medium) and ``emitter`` where in it the light starts
+        (``set_emitter``).
         """
         state = self.model.state
         gaps = self.model.air_gaps()
+        wavelength_nm = state.selected_field.wavelength_nm  # a lens's aberrations in waves
         elements = [
             {
                 "index": index,
@@ -391,6 +443,7 @@ class DesignTools(
                 "name": element.name,
                 "label": element.label,
                 **_element_properties(element),
+                "aberrations": aberration_properties(element, wavelength_nm),
                 "surface_range": list(state.surface_range(index))
                 if element.surface_count
                 else None,
@@ -441,8 +494,10 @@ class DesignTools(
             "detector": detector_properties(state.detector),
             "stop": stop_properties(state),
             "scan_mirror": mirror_properties(self.model),
+            "light_guide": light_guide_properties(self.model),
             "beam_profile": str(state.beam_profile),
             "gaussian_fill_factor": state.gaussian_fill_factor,
+            **phantom_properties(state),
             "has_unsaved_changes": self.model.has_unsaved_changes(),
             "current_design": self.model.current_design(),
             "project_file": str(self.model.project_path) if self.model.project_path else None,
@@ -467,7 +522,9 @@ class DesignTools(
 
         ``query`` is matched (case-insensitively) against the part number, family, coating,
         vendor and description.
-        Focal lengths are signed: a diverging lens has a negative one.
+        Focal lengths are signed: a diverging lens has a negative one. A design whose source
+        states its object side also has ``numerical_aperture``, ``working_distance_mm``,
+        ``immersion`` and the first sentence of its ``notes`` (``get_lens`` has them all).
         """
         matches = search_catalog(
             self.model.catalog.values(),
@@ -479,12 +536,15 @@ class DesignTools(
         )
         return {
             "total_matches": len(matches),
-            "lenses": [self._lens_summary(entry) for entry in matches[: max(limit, 0)]],
+            "lenses": [
+                self._lens_summary(entry, full_notes=False) for entry in matches[: max(limit, 0)]
+            ],
         }
 
     def get_lens(self, part_number: str, vendor: str | None = None) -> dict:
         """The catalogue details of one lens. ``vendor`` is needed only if two vendors use
-        the part number."""
+        the part number. A design whose source states them also has its numerical aperture,
+        working distance, immersion medium (set the source medium to it) and notes."""
         return self._lens_summary(self._catalog_entry(part_number, vendor))
 
     def get_summary(self) -> dict:
@@ -496,10 +556,15 @@ class DesignTools(
 
         ``warnings`` says which fields have rays outside the beam a black box was fitted to:
         those are not traced on, so they are missing from the spots, though the lens itself
-        may pass them.
+        may pass them. It also names any immersion objective whose front's gap (in front of
+        it, or after it if turned round) holds another medium than its design's
+        (``immersion_warnings``).
 
         The focal lengths and f-number are null for an afocal system, such as a beam expander,
         or one that is afocal but for a small error in its spacing.
+
+        With a light guide, ``spots`` is empty and ``core_image`` gives the RMS radius and
+        centroid of the image of its whole core.
         """
         state = self.model.state
         fast_trace = self.model.trace_fast()
@@ -512,7 +577,9 @@ class DesignTools(
             else self.model.trace_at_evaluation_plane()
         )
         spot_results = []
-        for index, spot in enumerate(evaluated_trace.spots):
+        # A light guide's points are no fields of their own: its core image stands in (#331).
+        spots = evaluated_trace.spots if state.light_guide is None else []
+        for index, spot in enumerate(spots):
             airy = analysis.airy_radius(spot)
             image_x, image_y = evaluated_trace.chief_ray_image_points[index]
             spot_results.append(
@@ -542,7 +609,24 @@ class DesignTools(
             "image_z_mm": json_number(state.image_z),
             "evaluation_plane_z_mm": self.model.evaluation_z(),
             "spots": spot_results,
-            "warnings": black_box_warnings(self.model.evaluated_state()),
+            **self._core_image_summary(),
+            "warnings": black_box_warnings(self.model.evaluated_state())
+            + immersion_warnings(state),
+        }
+
+    def _core_image_summary(self) -> dict:
+        """For ``get_summary`` of a design with a light guide: the image of its whole core, in
+        place of its points' spots, which have no Airy radius of their own (#331)."""
+        if self.model.state.light_guide is None:
+            return {}
+        image = self.model.compute_core_image()
+        return {
+            "core_image": {
+                "rms_radius_um": json_number(image.rms_radius_um),
+                "centroid_mm": [json_number(image.centroid_x_mm), json_number(image.centroid_y_mm)],
+            },
+            "note": "A light guide: its core is imaged as a whole, so there are no spots of "
+            "single points (core_image).",
         }
 
     def get_plot(self, kind: str) -> bytes:
@@ -569,7 +653,10 @@ class DesignTools(
         ``vendor`` is needed only if two vendors use the part number. The result includes
         ``new_element_index``. A complete design (vendor "Other") put on a bench with no
         aperture stop becomes the stop, at its own iris, and the fields are set to fill it
-        (``set_fields_fill_stop`` turns that off).
+        (``set_fields_fill_stop`` turns that off). An immersion objective (``get_lens`` gives
+        its ``immersion``) brings no medium: fill the gap on its front with it, the source gap
+        (``set_source_medium``) if it faces the source, the gap after it (``set_gap_medium``)
+        if turned round; ``get_summary`` warns until then.
         """
         entry = self._catalog_entry(part_number, vendor)
         self.model.add_lens(entry.part_number, entry.vendor)
@@ -580,7 +667,8 @@ class DesignTools(
 
         Lenses never overlap, so the lens goes into the nearest gap it fits in. ``vendor`` is
         needed only if two vendors use the part number. The result includes
-        ``new_element_index``.
+        ``new_element_index``. An immersion objective brings no medium: fill the gap on its
+        front, as for ``add_lens``; ``get_summary`` warns until then.
         """
         entry = self._catalog_entry(part_number, vendor)
         new_lens = self.model.make_lens(entry.part_number, vendor=entry.vendor)
@@ -1258,9 +1346,15 @@ class DesignTools(
             raise ValueError(f"{error}; use search_lenses to find one") from error
 
     @staticmethod
-    def _lens_summary(entry: CatalogEntry) -> dict:
-        """The catalogue facts about a lens that matter when choosing one."""
-        return {
+    def _lens_summary(entry: CatalogEntry, full_notes: bool = True) -> dict:
+        """The catalogue facts about a lens that matter when choosing one.
+
+        A design whose source states its object side (the patent objectives, #318) also has
+        ``numerical_aperture``, ``working_distance_mm``, ``immersion`` (the medium for the gap
+        on its front), ``apertures_derived`` and ``notes`` (only their first sentence
+        unless ``full_notes``); other lenses do not.
+        """
+        summary = {
             "part_number": entry.part_number,
             "vendor": entry.vendor,
             "description": entry.description,
@@ -1271,6 +1365,15 @@ class DesignTools(
             "family": entry.family,
             "coating": entry.coating,
         }
+        stated = {
+            "numerical_aperture": entry.numerical_aperture,
+            "working_distance_mm": entry.working_distance_mm,
+            "immersion": entry.immersion,
+            "apertures_derived": entry.apertures_derived,
+            "notes": entry.notes if full_notes else first_sentence(entry.notes),
+        }
+        summary.update({key: value for key, value in stated.items() if value})
+        return summary
 
     def _element_index(self, element: int | str) -> int:
         """The index of an element given as an index or an id (``OpticalState.element_index``)."""

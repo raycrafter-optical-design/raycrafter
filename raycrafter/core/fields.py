@@ -12,7 +12,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import media, scan_mirror
+from raycrafter.core import light_guide, media, scan_mirror
 from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import (
@@ -340,19 +340,23 @@ def set_field_value(
     """Set one value of a field, e.g. its ``angle_deg`` (or ``round_across_beam``, a flag).
 
     Under a scan mirror a wavelength changes at every angle and a vergence in every beam
-    (``scan_mirror.fields_sharing``).
+    (``scan_mirror.fields_sharing``); under a light guide a wavelength at each of its points
+    (``light_guide.fields_sharing``).
 
     Raises
     ------
     ValueError
-        If the scan mirror sets that value, a beam angle is 90 degrees or more
+        If the scan mirror or the light guide sets that value, a beam angle is 90 degrees or more
         (``check_field_angle``), or an object point's NA would not be less than the index of
         the medium it is in (``media.check_numerical_apertures``).
     """
     scan_mirror.check_may_set(state, [attribute])
+    light_guide.check_may_set(state, [attribute])
     if attribute in ("angle_deg", "angle_x_deg"):
         check_field_angle(float(value))
-    sharing = scan_mirror.fields_sharing(state, field_index, attribute)
+    sharing = light_guide.fields_sharing(state, field_index, attribute)
+    if sharing is None:
+        sharing = scan_mirror.fields_sharing(state, field_index, attribute)
     old_values = [getattr(light, attribute) for light in sharing]
     old_pivots = [getattr(light, "pivot_z_mm", None) for light in sharing]
     for light in sharing:
@@ -454,12 +458,14 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
     front of the first lens (and -d tan of its angle in x, in x), with the default NA; a point
     becomes a beam of the default width. Other properties (a beam's offset and vergence, a
     point's x height) have no counterpart and are not kept. Nothing changes if the fields are
-    already of the asked kind.
+    already of the asked kind. Beams have no light guide (``light_guide``): it goes.
 
     An object on the first lens would make no image, so when switching to object points with
     the source plane there (the default, a locked gap of 0 mm), the source gap is first
     unlocked and the source plane moved forward (see ``place_object_in_front``).
     """
+    if not finite:
+        light_guide.clear_light_guide(state)  # the user's own fields come back first
     if finite == state.has_finite_object:
         return
     if finite:

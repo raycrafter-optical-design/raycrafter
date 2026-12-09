@@ -1,9 +1,10 @@
 """Analyse > iPython console (#227): an iPython prompt to the right of the side view.
 
 ``IPythonMode`` holds the menu item and the top row of the window, which is the side view
-alone, or the side view and the prompt. While the prompt is shown the side view fits its z axis
-closely to the design, so that it shrinks no more than it must; hiding the prompt puts back the
-view as it was.
+alone, or the side view and the prompt, and any panel shown beside the view (the aberrations
+panel, ``add_beside_view``). While the prompt is shown the side view fits its z axis closely to
+the design, so that it shrinks no more than it must; hiding the prompt puts back the view as it
+was. A panel beside the view leaves its axis alone: there must be room to place lenses.
 
 The prompt is ``gui.ipython_console.IPythonConsole``, made when first shown and then kept, so
 that its variables survive being hidden. It reaches the window through a link of its own, in a
@@ -53,6 +54,13 @@ class IPythonMode:
         self.link: AgentLink | None = None
         self.link_folder: str | None = None
         self.action: QAction | None = None
+        self.beside_view: list[QWidget] = []  # panels between the view and the prompt
+
+    def add_beside_view(self, panel: QWidget) -> None:
+        """Put a panel at the right of the side view (left of the prompt), at its own width;
+        the view shrinks while it is shown."""
+        self.layout.insertWidget(1 + len(self.beside_view), panel)
+        self.beside_view.append(panel)
 
     def add_menu_action(self, menu: QMenu) -> QAction:
         """Add the checkable item to a menu (Analyse) and return it."""

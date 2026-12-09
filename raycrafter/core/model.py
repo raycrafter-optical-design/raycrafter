@@ -53,6 +53,7 @@ from typing import Any, TypeVar
 import numpy as np
 
 from raycrafter.core import (
+    aberrated_lens_fit,
     analysis,
     apertures,
     assemblies,
@@ -81,17 +82,23 @@ from raycrafter.core import (
     image_surface,
     key_planes,
     labels,
+    light_guide,
+    light_guide_image,
     media,
     moving,
     mtf,
     named_designs,
     overlays,
+    phantom_settings,
     placement,
     plossl,
     polychromatic,
     project_file,
+    ray_export,
     replacement,
     scan_mirror,
+    scattered_collection,
+    scattered_rays_at,
     scene,
     step_export,
     stop,
@@ -119,11 +126,13 @@ from raycrafter.core.state import (
     AnyField,
     Detector,
     ElementRef,
+    LensAberrations,
     OpticalState,
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
 )
+from raycrafter.core.tissue_scattering import Emitter
 from raycrafter.core.user_parts import UserPart
 from raycrafter.lenscatalog import thorlabs, vendors
 from raycrafter.lenscatalog.catalog import UNCOATED, CatalogEntry, LensCatalog
@@ -238,15 +247,26 @@ class OpticalModel:
         focal_length_mm: float,
         z: float = INITIAL_LENS_Z,
         diameter_mm: float = 2.0 * placement.PARAXIAL_SEMI_APERTURE_MM,
+        aberrations: LensAberrations | None = None,
     ) -> PlacedLens:
-        """An ideal thin lens at ``z`` (see ``placement.make_paraxial_lens``)."""
-        return placement.make_paraxial_lens(focal_length_mm, z, diameter_mm)
+        """An ideal thin lens at ``z``, with aberrations if given
+        (see ``placement.make_paraxial_lens``)."""
+        return placement.make_paraxial_lens(focal_length_mm, z, diameter_mm, aberrations)
 
     def set_paraxial_lens(
         self, element_index: int, focal_length_mm: float, diameter_mm: float
     ) -> None:
         """Change a paraxial lens's focal length and diameter (``placement.set_paraxial_lens``)."""
         placement.set_paraxial_lens(self.state, element_index, focal_length_mm, diameter_mm)
+
+    def fit_beams_to_lens(self, element_index: int) -> bool:
+        """Make a paraxial lens with aberrations the stop the beams fill, with the design's
+        largest field as its full field (``aberrated_lens_fit.fit_beams_to_lens``)."""
+        return aberrated_lens_fit.fit_beams_to_lens(self.state, element_index)
+
+    def set_lens_aberrations(self, element_index: int, aberrations: LensAberrations | None) -> None:
+        """Give a paraxial lens aberrations, or none (``placement.set_lens_aberrations``)."""
+        placement.set_lens_aberrations(self.state, element_index, aberrations)
 
     @staticmethod
     def make_window(
@@ -544,6 +564,7 @@ class OpticalModel:
             The new field (the last in ``state.fields``).
         """
         scan_mirror.check_may_add_or_remove(self.state)
+        light_guide.check_may_add_or_remove(self.state)
         new_field = replace(self.state.selected_field, colour=None)
         self.state.fields.append(new_field)
         self.state.selected_field_index = len(self.state.fields) - 1
@@ -562,6 +583,7 @@ class OpticalModel:
             If any index is not a field; nothing is removed then.
         """
         scan_mirror.check_may_add_or_remove(self.state)
+        light_guide.check_may_add_or_remove(self.state)
         all_fields = self.state.fields
         for field_index in field_indices:
             if not 0 <= field_index < len(all_fields):
@@ -643,6 +665,19 @@ class OpticalModel:
         """Set the scan mirror on the source plane (see ``scan_mirror.set_scan_mirror``)."""
         scan_mirror.set_scan_mirror(self.state, enabled, **settings)
 
+    @_edits_fields
+    def set_light_guide(
+        self, diameter_mm: float | None = None, numerical_aperture: float | None = None
+    ) -> None:
+        """Give the design a light guide, or change it (see ``light_guide.set_light_guide``)."""
+        light_guide.set_light_guide(self.state, diameter_mm, numerical_aperture)
+
+    @_edits_fields
+    def clear_light_guide(self) -> None:
+        """Switch the light guide off, putting back the user's fields
+        (``light_guide.clear_light_guide``)."""
+        light_guide.clear_light_guide(self.state)
+
     def set_fields_fill_stop(self, fill: bool) -> None:
         """Aim the fields at the stop, or not (see ``stop.set_fields_fill_stop``)."""
         stop.set_fields_fill_stop(self.state, fill)
@@ -659,9 +694,12 @@ class OpticalModel:
         diameter_mm: float | None = None,
         width_mm: float | None = None,
         height_mm: float | None = None,
+        acceptance_na: float | None = None,
     ) -> Detector:
         """Add or change the image plane's detector (see ``detector.set_detector``)."""
-        return detector.set_detector(self.state, shape, diameter_mm, width_mm, height_mm)
+        return detector.set_detector(
+            self.state, shape, diameter_mm, width_mm, height_mm, acceptance_na
+        )
 
     def remove_detector(self) -> None:
         """Take the detector away (see ``detector.remove_detector``)."""
@@ -676,6 +714,53 @@ class OpticalModel:
     ) -> bool:
         """Move the image plane and give it a detector (see ``detector.place_detector``)."""
         return detector.place_detector(self.state, z_mm, max_z_mm, image_fixed, new_detector)
+
+    # ---------------------------------------------------------------- tissue phantom
+
+    @_edits_fields
+    def set_tissue_phantom(self, preset: str | None = None, **values: Any) -> list[str]:
+        """Give the design a tissue phantom or change it, and return warnings
+        (``phantom_settings.set_tissue_phantom``)."""
+        return phantom_settings.set_tissue_phantom(self.state, preset, **values)
+
+    def clear_tissue_phantom(self) -> str:
+        """Take the phantom and emitter away, and say what became of the source gap's medium
+        (``phantom_settings.clear_tissue_phantom``)."""
+        return phantom_settings.clear_tissue_phantom(self.state)
+
+    def set_emitter(self, shape: str | None = None, **values: Any) -> Emitter:
+        """Set the emitter in the phantom (``phantom_settings.set_emitter``)."""
+        return phantom_settings.set_emitter(self.state, shape, **values)
+
+    def compute_scattered_collection(
+        self, depths_um: Sequence[float] | None = None, **sampling: Any
+    ) -> scattered_collection.ScatteredCollection:
+        """The phantom's light arriving at each place, at each depth
+        (``scattered_collection.compute_scattered_collection``, on the design's phantom and
+        emitter, ``phantom_settings.design_phantom``)."""
+        phantom, emitter = phantom_settings.design_phantom(self.state)
+        return scattered_collection.compute_scattered_collection(
+            self.state, phantom, emitter, depths_um, **sampling
+        )
+
+    def compute_scattered_rays_at(
+        self, depth_um: float | None = None, **settings: Any
+    ) -> scattered_rays_at.RaysAtPlane:
+        """The phantom's light at a plane behind the objective
+        (``scattered_rays_at.scattered_rays_at`` on the design's phantom and emitter)."""
+        phantom, emitter = phantom_settings.design_phantom(self.state)
+        depth = emitter.depth_um if depth_um is None else depth_um
+        return scattered_rays_at.scattered_rays_at(self.state, phantom, emitter, depth, **settings)
+
+    def export_scattered_rays(
+        self, path: str | Path, depth_um: float | None = None, **settings: Any
+    ) -> tuple[Path, dict]:
+        """Write one Stage A run's rays to a file (``ray_export.export_scattered_rays`` on the
+        design's phantom, and its emitter at ``depth_um`` if given)."""
+        phantom, emitter = phantom_settings.design_phantom(self.state)
+        if depth_um is not None:
+            emitter = replace(emitter, depth_um=float(depth_um))
+        return ray_export.export_scattered_rays(self.state, phantom, emitter, path, **settings)
 
     # ---------------------------------------------------------------- optics
 
@@ -754,6 +839,16 @@ class OpticalModel:
     def build_scene(self) -> scene.Scene:
         """The bench as 3D geometry, for the 3D views (``scene.build_scene``)."""
         return scene.build_scene(self.state)
+
+    def compute_core_image(self) -> light_guide_image.CoreImage:
+        """The image of the light guide's core at the evaluation plane
+        (``light_guide_image.compute_core_image``)."""
+        return light_guide_image.compute_core_image(self.evaluated_state())
+
+    def compute_core_on_detector(self) -> list[analysis.DetectorLight]:
+        """The light guide's core at the detector, per wavelength
+        (``light_guide_image.compute_core_on_detector``)."""
+        return light_guide_image.compute_core_on_detector(self.state)
 
     def unavailable_analyses(self) -> dict[str, str]:
         """Why analyses mean nothing for this design (``availability.unavailable_reasons``)."""

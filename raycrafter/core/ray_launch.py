@@ -473,6 +473,10 @@ def launch_from_point(
     (straight along the axis if the point is on the pupil plane or behind it). An off-axis
     point sees the pupil disc obliquely, so its cone is not round.
 
+    A light guide's points (#330) send their cones about the normal to the guide's face, the
+    axis, as a fibre does, not towards the first lens: the disc on the pupil plane is centred
+    in front of the point, so the chief ray runs parallel to the axis (object space telecentric).
+
     A point on or behind the pupil plane (a virtual object) has no pupil plane to launch to,
     and is given a circular cone about its chief ray, even in the sine of the angle:
     direction cosines (NA / n px, NA / n py) about the chief ray.
@@ -500,8 +504,13 @@ def launch_from_point(
     if distance_to_lens_mm > 0.0:
         # Zemax's pupil: from the point to (px R, py R) on the entrance pupil plane.
         pupil_radius_mm = distance_to_lens_mm * sine / np.sqrt(1.0 - sine**2)
-        slope_x = (pupil_x * pupil_radius_mm - point.height_x_mm) / distance_to_lens_mm
-        slope_y = (pupil_y * pupil_radius_mm - point.height_y_mm) / distance_to_lens_mm
+        # The disc's centre: the axis, or straight in front of a light guide's point
+        if state.light_guide is None:
+            centre_x, centre_y = 0.0, 0.0
+        else:
+            centre_x, centre_y = point.height_x_mm, point.height_y_mm
+        slope_x = (pupil_x * pupil_radius_mm + centre_x - point.height_x_mm) / distance_to_lens_mm
+        slope_y = (pupil_y * pupil_radius_mm + centre_y - point.height_y_mm) / distance_to_lens_mm
         length = np.sqrt(slope_x**2 + slope_y**2 + 1.0)
         direction_x, direction_y, direction_z = slope_x / length, slope_y / length, 1.0 / length
     else:

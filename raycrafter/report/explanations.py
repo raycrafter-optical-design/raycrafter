@@ -138,8 +138,9 @@ EXPLANATIONS = {
             "from and what corrects it. Bending a lens changes S1 and S2, not S4; moving the stop "
             "changes S2, S3 and S5, not S1.",
             "They are approximations, good for small apertures and fields; the traced plots "
-            "show the real aberrations. The wavefront coefficients in waves follow: W040 = S1 / "
-            "8 is the spherical aberration at the rim of the pupil. Ideal lenses have no "
+            "show the real aberrations. The <b>mm | waves</b> switch shows the whole card in "
+            "mm (the S, as Zemax gives them) or as the wavefront coefficients in waves: W040 = "
+            "S1 / 8 is the spherical aberration at the rim of the pupil. Ideal lenses have no "
             "surfaces to give them, so a design with one gets none.",
         ],
     ),

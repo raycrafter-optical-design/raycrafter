@@ -14,7 +14,7 @@ Each entry names its tracking issue in the evaluation repository (label `Upstrea
 says what is patched and why, and what to do upstream. The follow-up checklist is
 [evaluation#25](https://github.com/raycrafter-optical-design/evaluation/issues/25).
 
-Pinned version: **0.6.3** (`pyproject.toml`). Last checked for a newer release: 2026-12-06 (v0.6.3 is still the latest; release check for v0.0.11)
+Pinned version: **0.6.3** (`pyproject.toml`). Last checked for a newer release: 2026-12-09 (v0.6.3 is still the latest; release check for v0.0.12)
 (0.6.3 is still the latest).
 
 How this file is used: see "Optiland" under Workflow in `CLAUDE.md`. Add an entry when a

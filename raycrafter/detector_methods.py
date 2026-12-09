@@ -32,12 +32,15 @@ class DetectorInfo:
         Of a round detector.
     width_mm, height_mm : float or None
         Of a rectangular one: along x and along y.
+    acceptance_na : float or None
+        The largest NA it takes light at; None for any angle.
     """
 
     shape: str
     diameter_mm: float | None = None
     width_mm: float | None = None
     height_mm: float | None = None
+    acceptance_na: float | None = None
 
 
 class DetectorMethods:
@@ -63,6 +66,7 @@ class DetectorMethods:
         diameter_mm: float | None = None,
         width_mm: float | None = None,
         height_mm: float | None = None,
+        acceptance_na: float | None = None,
     ) -> DetectorInfo:
         """Put a detector on the image plane, or change the one there, and return it.
 
@@ -77,18 +81,29 @@ class DetectorMethods:
             Of a round detector.
         width_mm, height_mm : float, optional
             Of a rectangular one: along x and along y.
+        acceptance_na : float, optional
+            Take light only up to this NA, n sin(theta) with theta a ray's angle to the axis
+            in the image medium, as a fibre's face at the image does; 0 for any angle (a new
+            detector's).
 
         Raises
         ------
         ValueError
-            If the shape is unknown or a size is not positive.
+            If the shape is unknown, a size is not positive, or the NA is out of range.
 
         Example
         -------
         >>> Bench().set_detector(diameter_mm=5.0)
-        DetectorInfo(shape='round', diameter_mm=5.0, width_mm=None, height_mm=None)
+        DetectorInfo(shape='round', diameter_mm=5.0, width_mm=None, height_mm=None, acceptance_na=None)
+        >>> Bench().set_detector(diameter_mm=0.2, acceptance_na=0.22).acceptance_na
+        0.22
         """
-        sizes = {"diameter_mm": diameter_mm, "width_mm": width_mm, "height_mm": height_mm}
+        sizes = {
+            "diameter_mm": diameter_mm,
+            "width_mm": width_mm,
+            "height_mm": height_mm,
+            "acceptance_na": acceptance_na,
+        }
         arguments: dict = {name: float(value) for name, value in sizes.items() if value is not None}
         if shape is not None:
             arguments["shape"] = str(shape)

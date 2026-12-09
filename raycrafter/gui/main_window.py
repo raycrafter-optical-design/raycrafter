@@ -6,8 +6,8 @@ of the active tool (``raycrafter.gui.context_bar``); on macOS the bar sits in th
 What each tool does is in ``raycrafter.gui.tool_actions``.
 
 - The add tools (paraxial lens, catalogue lens, user part, aperture) make a ghost of the new
-  element follow the pointer along the axis; a click places it, Escape cancels. Only the
-  paraxial lens tool then stays active for another. The focus-lock
+  element follow the pointer along the axis; a click places it and goes back to Move with it
+  selected, Escape cancels. The focus-lock
   button at the right of the context bar is "Lock focus".
 - Hover a lens and it turns a darker shade; that is the lens the actions apply to. Drag a
   lens to slide it along the axis; drag it past a neighbour's centre to swap them. Drag the
@@ -46,7 +46,8 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
   Open and Import clear the history.
 - The Add field tool shows the field editor (``raycrafter.gui.field_editor``) in place of
   the bottom-right plots, where fields are added, removed, edited and coloured while the
-  bench updates live.
+  bench updates live. Its "Light" drop-down also offers a scattering tissue phantom
+  (``raycrafter.gui.phantom_editor``).
 
 Updates come in two speeds, to keep the window responsive (see CLAUDE.md). The side view,
 spot, through-focus plot and status bar are recomputed on every change (coalesced, so a
@@ -69,6 +70,7 @@ from __future__ import annotations
 import contextlib
 import sys
 import time
+import webbrowser
 from collections.abc import Callable, Hashable
 from typing import TYPE_CHECKING
 
@@ -97,12 +99,12 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from raycrafter import palette
+from raycrafter import claude_connect, palette
 from raycrafter.core.analysis import DetectorLight
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
-from raycrafter.core.field_colours import field_colours
+from raycrafter.core.field_colours import field_colours, wavelength_colours
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focal_links import put_source_on_focus_text
 from raycrafter.core.focusing import SourceOffFocusError
@@ -110,6 +112,12 @@ from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
 from raycrafter.core.image_surface import image_shape
+from raycrafter.core.light_guide import POINT_HEIGHTS
+from raycrafter.core.light_guide_image import (
+    core_image_from_spots,
+    core_light_by_wavelength,
+    guide_point_shares,
+)
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     black_box_side_text,
@@ -117,6 +125,7 @@ from raycrafter.core.plot_geometry import (
     field_position_text,
 )
 from raycrafter.core.state import AnyElement, PlacedLens
+from raycrafter.gui.aberration_actions import AberrationActions
 from raycrafter.gui.about_dialog import DOCS_URL, EVALUATION_URL, AboutDialog
 from raycrafter.gui.agent_activity import AgentActivity
 from raycrafter.gui.analysis_panels import (
@@ -158,9 +167,12 @@ from raycrafter.gui.ipython_mode import IPythonMode
 from raycrafter.gui.lens_browser import LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
+from raycrafter.gui.phantom_readout import PhantomReadout
+from raycrafter.gui.phantom_results import PhantomResults
 from raycrafter.gui.polychromatic_panel import ColourPanel
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.safety_net import run_guarded
+from raycrafter.gui.scattered_light import ScatteredLight
 from raycrafter.gui.side_view import SideView
 from raycrafter.gui.status_readouts import StatusReadouts
 from raycrafter.gui.style import style_sheet
@@ -176,6 +188,7 @@ from raycrafter.gui.tool_actions import ToolActions
 from raycrafter.gui.tool_palette import Tool, ToolPalette
 from raycrafter.gui.user_part_dialog import UserPartDialog
 from raycrafter.gui.wavefront_panels import PsfPanel, WavefrontVsFieldPanel
+from raycrafter.gui.windows_shortcuts import create_shortcuts
 
 if TYPE_CHECKING:
     from raycrafter.gui.view_3d import View3DWindow
@@ -190,6 +203,8 @@ STALE_PLOT_OPACITY = 0.4  # the slower plots are this faded while a drag makes t
 # longer than this the last time (#245): the Strehl ratio against field takes 0.1 to 1 s, which
 # would make the drag stutter. Slower ones are faded and wait for the release, as in other drags.
 LIVE_PLOTS_BUDGET_MS = 40.0
+# After the title of a light guide's core image while it is of its centre and rim only (#330)
+QUICK_CORE_IMAGE_NOTE = " (centre and rim)"
 STATUS_MESSAGE_MS = 5000
 PREVIOUS_DESIGN_KEY, NEXT_DESIGN_KEY = "Alt+Left", "Alt+Right"  # Option on a Mac
 STATUS_EDGE_GAP_PX = 5  # room between the status text and the window's edge
@@ -246,6 +261,7 @@ class MainWindow(QMainWindow):
         self.tolerancing = ToleranceActions(self)  # Analyse > Tolerance analysis
         self.image_window: ImageSimulationWindow | None = None  # made when first asked for
         self._build_widgets()
+        self.aberrations = AberrationActions(self)  # the aberrations panel beside the side view
         self.tools = ToolActions(self)  # what the palette's tools do
         self._build_menus()
         self._connect_signals()
@@ -367,6 +383,14 @@ class MainWindow(QMainWindow):
         self.field_editor.refused.connect(
             lambda reason: self.statusBar().showMessage(reason, STATUS_MESSAGE_MS)
         )
+        self.phantom_editor = self.field_editor.phantom_editor  # shown while Light is a phantom
+        self.phantom_editor.changed.connect(self.request_update)
+        # The phantom's scattered light in the side view, and its angles in the phantom panel
+        self.scattered_light = ScatteredLight(self.model, self.side_view.getPlotItem())
+        for reason_signal in (self.phantom_editor.refused, self.phantom_editor.note):
+            reason_signal.connect(
+                lambda reason: self.statusBar().showMessage(reason, STATUS_MESSAGE_MS)
+            )
         self.bottom_right = QStackedWidget()
         for panel in (self.field_tabs, self.lens_browser, self.field_editor):
             self.bottom_right.addWidget(panel)
@@ -408,8 +432,14 @@ class MainWindow(QMainWindow):
         self.statusBar().addWidget(self.status_label)
         self.agent_activity = AgentActivity()  # hidden unless an agent's analysis is running
         self.statusBar().addPermanentWidget(self.agent_activity)
+        self.phantom_readout = PhantomReadout(lambda: self.model)  # shown only with a phantom
+        self.statusBar().addPermanentWidget(self.phantom_readout)
         self.collection_readout = CollectionReadout(lambda: self.model)
         self.statusBar().addPermanentWidget(self.collection_readout)
+        # With a tissue phantom, its light in the readout above and the phantom page's table
+        self.phantom_results = PhantomResults(
+            lambda: self.model, self.collection_readout, self.phantom_editor.results
+        )
         self.glass_readout = GlassReadout(lambda: self.model)
         self.statusBar().addPermanentWidget(self.glass_readout)
 
@@ -505,7 +535,7 @@ class MainWindow(QMainWindow):
 
         self._build_analyse_menu(menu_bar.addMenu("Analyse"))
 
-        help_menu = menu_bar.addMenu("Help")
+        help_menu = self.help_menu = menu_bar.addMenu("Help")  # the update entries join it (app.py)
         add_action(
             help_menu,
             "RayCrafter Documentation",
@@ -518,6 +548,12 @@ class MainWindow(QMainWindow):
         tutorials = add_action(help_menu, "Optics tutorials", self.lessons.open_lessons)
         tutorials.setToolTip("Lessons in your web browser that build designs step by step here")
         self.files.add_examples_menu(help_menu, "Examples")
+        connect_claude = add_action(help_menu, "Connect to Claude...", self.open_connect_to_claude)
+        connect_claude.setToolTip("Lines to paste to let Claude control RayCrafter")
+        if sys.platform == "win32":  # .lnk files: desktop icon and Start menu entry
+            help_menu.addAction(
+                "Create desktop and Start menu shortcuts", lambda: create_shortcuts(self)
+            )
 
     def _build_analyse_menu(self, menu: QMenu) -> None:
         """Analyse: the web report, the tolerance analysis and its saved reports (a submenu,
@@ -959,6 +995,7 @@ class MainWindow(QMainWindow):
             self.update_timer.stop()
             self.recompute_and_redraw()
         if step():
+            self.aberrations.follow_replaced_elements()
             self.show_replaced_design()
 
     def record_undo_step(self) -> None:
@@ -1013,6 +1050,10 @@ class MainWindow(QMainWindow):
     def open_documentation(self) -> None:
         """Help > RayCrafter Documentation: open the online documentation in the web browser."""
         QDesktopServices.openUrl(QUrl(DOCS_URL))
+
+    def open_connect_to_claude(self) -> None:
+        """Help > Connect to Claude: open a page with the lines to paste, made for this install."""
+        webbrowser.open(claude_connect.write_page().as_uri())
 
     def open_evaluation(self) -> None:
         """Help > Comparison with Zemax (web): open the evaluation page in the web browser."""
@@ -1188,7 +1229,16 @@ class MainWindow(QMainWindow):
         self.tools.show_selected_aperture(fast_trace.aperture_open_diameters_mm)
         self.tools.show_selected_mirror()
         self.refresh_bench_viewer()
-        self.spot_panel.show_result(evaluated_trace, field_colours(state), airy_note(state))
+        if state.light_guide is None:
+            self.spot_panel.show_result(evaluated_trace, field_colours(state), airy_note(state))
+        else:  # the image of its core: of its centre and rim now, of all of it once settled
+            self.spot_panel.show_core_image(
+                core_image_from_spots(
+                    evaluated_trace.spots, len(POINT_HEIGHTS), guide_point_shares(state.fields)
+                ),
+                wavelength_colours(state),
+                QUICK_CORE_IMAGE_NOTE,
+            )
         self.through_focus_panel.show_result(through_focus)
         self.evaluation_bar.show_model(self.model)
         # The plots in view follow the evaluation plane live while it is dragged, if they are
@@ -1229,19 +1279,49 @@ class MainWindow(QMainWindow):
             return 0
         return DRAG_DETECTOR_RAYS if self.is_dragging() else DETECTOR_RAYS
 
-    def show_detector_light(self, light: list[DetectorLight] | None) -> None:
-        """Draw the Detector tab from each field's light (None with no detector)."""
+    def show_detector_light(
+        self, light: list[DetectorLight] | None, whole_core: bool = False
+    ) -> None:
+        """Draw the Detector tab from each field's light (None with no detector). A light
+        guide's is by wavelength (#330): of its whole core if ``whole_core`` (the slow path's,
+        ``compute_core_on_detector``), else of its own points (the fast path's). With a tissue
+        phantom it draws nothing: ``update_detector_tab`` shows the phantom's photons."""
         state = self.model.state
+        if state.tissue_phantom is not None:
+            return
+        if state.light_guide is None or light is None:
+            self.detector_panel.show_result(
+                state.detector, light, field_colours(state), state.selected_field_index
+            )
+            return
+        if not whole_core:
+            light = core_light_by_wavelength(
+                light,
+                [each.wavelength_nm for each in state.fields],
+                guide_point_shares(state.fields),
+            )
+        colour_of = wavelength_colours(state)
         self.detector_panel.show_result(
-            state.detector, light, field_colours(state), state.selected_field_index
+            state.detector,
+            light,
+            list(colour_of.values()),
+            0,
+            names=[f"{nm:g} nm" for nm in colour_of],
         )
 
     def update_detector_tab(self) -> None:
         """When the Detector tab is selected, trace and show its light."""
         if self.spot_tabs.currentWidget() is not self.detector_panel:
             return
-        has_detector = self.model.state.detector is not None
-        self.show_detector_light(self.model.compute_detector() if has_detector else None)
+        state = self.model.state
+        if state.tissue_phantom is not None:
+            self.detector_panel.request_phantom(state)  # on a thread
+        elif state.detector is None:
+            self.show_detector_light(None)
+        elif state.light_guide is not None:
+            self.show_detector_light(self.model.compute_core_on_detector(), whole_core=True)
+        else:
+            self.show_detector_light(self.model.compute_detector())
 
     def show_detector_tab(self) -> None:
         """Bring the Detector tab to the front."""
@@ -1249,17 +1329,19 @@ class MainWindow(QMainWindow):
 
     def is_dragging(self) -> bool:
         """True while the mouse holds something that changes the design: an element, a plane,
-        a slider of the field editor or the aperture slider."""
+        a slider of the field editor, the context bar or the aberrations panel."""
         return (
             self.side_view.is_dragging()
             or self.field_editor.is_dragging()
             or self.context_bar.is_dragging()
+            or self.aberrations.panel.is_dragging()
         )
 
     def set_slow_plots_faded(self, faded: bool) -> None:
         """Fade the slower plots (out of date), or show them normally."""
         for fade in self.slow_plot_fades:
             fade.setEnabled(faded)
+        self.scattered_light.set_faded(faded)
 
     def update_slow_plots(self) -> None:
         """Recompute the slower plots (run once changes have settled) and un-fade them.
@@ -1283,6 +1365,12 @@ class MainWindow(QMainWindow):
         self.design_bar.refresh()  # whether the bench is now an edited design
         self.glass_readout.refresh()
         self.collection_readout.refresh()
+        self.phantom_readout.refresh()
+        self.phantom_results.refresh()  # the phantom's light, in a thread
+        self.field_editor.follow_phantom()
+        self.scattered_light.refresh()
+        if self.aberrations.is_open():
+            self.aberrations.refresh()  # the beams and the field's wavelength may have changed
         self.update_tab_availability()  # before the tabs: it may change which is in front
         self.update_shown_plots()
 
@@ -1290,6 +1378,7 @@ class MainWindow(QMainWindow):
         """Recompute the slower plots in view (the others wait until selected) and un-fade
         them. How long they took is kept in ``shown_plots_ms``."""
         start = time.perf_counter()
+        self.update_core_image()
         self.update_focus_tab()
         self.update_mtf_tab()
         self.update_field_tab()
@@ -1299,15 +1388,33 @@ class MainWindow(QMainWindow):
     def update_tab_availability(self) -> None:
         """Grey out the plots that mean nothing for this design (``core.availability``)."""
         reasons = self.model.unavailable_analyses()
+        why = reasons.get  # a light guide greys out more than the usual few (#330)
         grey_out_tabs(
             self.spot_tabs,
             {
-                self.through_focus_panel: reasons["through_focus"],
-                self.psf_panel: reasons["psf"],
+                self.through_focus_panel: why("through_focus", ""),
+                self.focal_rays_panel: why("focal_rays", ""),
+                self.psf_panel: why("psf", ""),
             },
         )
-        grey_out_tabs(self.mtf_tabs, {self.mtf_panel: reasons["mtf"]})
-        grey_out_tabs(self.field_tabs, {self.field_curvature_panel: reasons["field_curvature"]})
+        grey_out_tabs(
+            self.mtf_tabs,
+            {
+                self.mtf_panel: why("mtf", ""),
+                self.ray_fan_panel: why("ray_fan", ""),
+                self.rms_vs_field_panel: why("rms_vs_field", ""),
+                self.vignetting_panel: why("vignetting", ""),
+            },
+        )
+        grey_out_tabs(
+            self.field_tabs,
+            {
+                self.field_curvature_panel: why("field_curvature", ""),
+                self.distortion_panel: why("distortion", ""),
+                self.wavefront_panel: why("wavefront_vs_field", ""),
+                self.colour_panel: why("colour_spot", ""),
+            },
+        )
         # Said on the tabs of the pictures of the image if folds mirror it (hover over a tab).
         note = image_orientation_text(self.model.state)
         note_on_tabs(
@@ -1344,6 +1451,26 @@ class MainWindow(QMainWindow):
             overlays.show(self.model.state, self.model.compute_annotations())
         else:
             overlays.clear()
+
+    def update_core_image(self) -> None:
+        """With a light guide, draw the image of its whole core in the spot diagram or on the
+        detector, whichever is showing (#330; the fast path draws that of its centre and rim).
+        With a tissue phantom, its photons on the detector if that tab is showing."""
+        state = self.model.state
+        on_detector_tab = self.spot_tabs.currentWidget() is self.detector_panel
+        if state.tissue_phantom is not None and on_detector_tab:
+            self.update_detector_tab()  # the phantom's photons
+            return
+        if state.light_guide is None:
+            return
+        if on_detector_tab:
+            self.update_detector_tab()
+            return
+        if self.spot_tabs.currentWidget() is not self.spot_panel:
+            return
+        self.spot_panel.show_core_image(
+            self.model.compute_core_image(), wavelength_colours(state), ""
+        )
 
     def update_focus_tab(self) -> None:
         """Compute the rays through focus or the PSF, if either tab is showing."""

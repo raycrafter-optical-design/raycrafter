@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from raycrafter.api import FieldInfo
-    from raycrafter.core.state import OpticalState, ScanMirror
+    from raycrafter.core.state import LightGuide, OpticalState, ScanMirror
 
 
 class FieldMethods:
@@ -374,6 +374,56 @@ class FieldMethods:
         }
         arguments = {name: value for name, value in settings.items() if value is not None}
         self._call("set_scan_mirror", enabled=bool(enabled), **arguments)
+
+    @property
+    def light_guide(self) -> LightGuide | None:
+        """A copy of the light guide's settings, None for none (see ``set_light_guide``)."""
+        return self._state().light_guide
+
+    def set_light_guide(
+        self,
+        enabled: bool = True,
+        diameter_mm: float | None = None,
+        numerical_aperture: float | None = None,
+    ) -> None:
+        """Put the end of a light guide (an optical fibre, a fibre bundle, a liquid light
+        guide) on the source plane, change it, or take it away (``enabled`` false).
+
+        Its core is a disc ``diameter_mm`` across, centred on the axis, and every point of it
+        sends out a cone of NA ``numerical_aperture`` (n sin(theta) in the medium there):
+        Gaussian across the cone by default, its edge at the fill factor times the 1/e^2
+        radius, or uniform (``set_beam_profile``). While it is on, the fields are object points
+        at the core's centre and on its rim above and below the axis, at every wavelength;
+        their heights and NA cannot be set on their own, and points cannot be added or removed
+        (``set_field_wavelengths`` adds wavelengths). Switching it on makes the fields object
+        points (moving the source plane in front of the first lens if needed) and the profile
+        Gaussian; switching it off puts back the fields it stood in for. The light
+        delivered (``light_delivered``) then samples the core and the guide's cone. What is
+        left out is kept (a new guide: 0.2 mm, NA 0.22).
+
+        Raises
+        ------
+        ValueError
+            If the diameter (0.001 to 50 mm) or NA is out of range, or the NA is not less
+            than the index of the medium at the source plane.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> _ = bench.add_lens("ACT508-200-A")
+        >>> bench.set_light_guide(diameter_mm=0.4, numerical_aperture=0.39)
+        >>> sorted({field.height_y_mm for field in bench.fields})  # at each wavelength
+        [-0.2, 0.0, 0.2]
+        """
+        arguments = {
+            name: value
+            for name, value in (
+                ("diameter_mm", diameter_mm),
+                ("numerical_aperture", numerical_aperture),
+            )
+            if value is not None
+        }
+        self._call("set_light_guide", enabled=bool(enabled), **arguments)
 
     @property
     def rays_per_field(self) -> int:

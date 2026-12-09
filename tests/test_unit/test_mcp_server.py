@@ -57,3 +57,22 @@ def test_the_image_simulation_tool_takes_its_settings_and_returns_an_image():
     result = anyio.run(server.call_tool, "get_image_simulation", {"pixels": 100})
 
     assert result.content[0].type == "image"
+
+
+def test_a_phantom_set_over_mcp_is_followed_through_the_design():
+    async def set_then_follow():
+        server = build_server()
+        await server.call_tool("new_design", {"discard_unsaved": True})
+        await server.call_tool("add_paraxial_lens", {"focal_length_mm": 20.0, "front_z_mm": 20.0})
+        await server.call_tool("set_finite_object", {})
+        await server.call_tool("set_source_medium", {"medium": "water"})
+        await server.call_tool("set_field_wavelengths", {"wavelengths_nm": [520.0]})
+        set_result = await server.call_tool("set_tissue_phantom", {"preset": "ZINTER_2011_LS100"})
+        followed = await server.call_tool(
+            "get_scattered_collection", {"depths_um": [0.0, 100.0], "photons": 4000}
+        )
+        return json.loads(set_result.content[0].text), json.loads(followed.content[0].text)
+
+    design, result = anyio.run(set_then_follow)
+    assert design["tissue_phantom"]["name"] == "Zinter 2011 l_s 100" and design["warnings"] == []
+    assert [each["depth_um"] for each in result["depths"]] == [0.0, 100.0]

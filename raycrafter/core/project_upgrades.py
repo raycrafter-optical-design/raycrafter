@@ -322,6 +322,46 @@ def _upgrade_from_version_29(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_30(data: dict) -> dict:
+    """Version 31 added an element type, "aberrated_paraxial" (#323): older files have none."""
+    return data
+
+
+def _upgrade_from_version_31(data: dict) -> dict:
+    """Version 31 had no tissue phantom: older designs have none, and the default emitter
+    (2p_tissue_phantom #13)."""
+    for design in designs_in(data):
+        design.setdefault("tissue_phantom", None)
+        design.setdefault("emitter", None)
+        design.setdefault("source_medium_before_phantom", None)
+        design.setdefault("source_gap_tissue", None)
+    return data
+
+
+def _upgrade_from_version_32(data: dict) -> dict:
+    """Version 32 had no light guide (#330): older designs have none."""
+    for design in designs_in(data):
+        design.setdefault("light_guide", None)
+    return data
+
+
+def _upgrade_from_version_33(data: dict) -> dict:
+    """Version 33's detectors took light at any angle: no acceptance NA."""
+    for design in designs_in(data):
+        if design.get("detector") is not None:
+            design["detector"].setdefault("acceptance_na", None)
+    return data
+
+
+def _upgrade_from_version_34(data: dict) -> dict:
+    """Version 34's light guides kept none of the user's light aside: switched off, they leave
+    their centre points (``light_guide.clear_light_guide``)."""
+    for design in designs_in(data):
+        if design.get("light_guide") is not None:
+            design["light_guide"].setdefault("light_before", None)
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -353,4 +393,9 @@ UPGRADES: dict[int, Callable[[dict], dict]] = {
     27: _upgrade_from_version_27,
     28: _upgrade_from_version_28,
     29: _upgrade_from_version_29,
+    30: _upgrade_from_version_30,
+    31: _upgrade_from_version_31,
+    32: _upgrade_from_version_32,
+    33: _upgrade_from_version_33,
+    34: _upgrade_from_version_34,
 }

@@ -19,11 +19,17 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   and New from Example are the empty bench / examples. A catalogue without `DEFAULT_LENS_PART` starts
   empty. `MW()` with no model opens it as saved (no autofocus); `MW(model)` autofocuses unless
   `focus_on_start=False`. Tests that need the old single lens at z = 100 use `tests/act508.py`.
-- `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`; 26 adds the EP:
+- `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`; 33 adds `light_guide`, checked by
+  `fields_match_guide`, #330; 34 the detector's `acceptance_na`, null for any angle; 35 its `light_before`, the user's light it keeps aside
+  (`_read_light_before`; its `fields_fill_stop` added within 35, missing reads as false); 26 adds the EP:
   `evaluation_plane_separate`, `evaluation_z_mm`, `_read_evaluation_plane`, #245; 28 adds
   element type `black_box`, by part number, rebuilt from `l.whitebox`, #266; 29 adds
   `colour_rule_automatic`, #284: older files open with it False, their rule kept; 30 adds `flipped` to a
-  `black_box` element, #299: older files open with it False; user parts v11 likewise);
+  `black_box` element, #299: older files open with it False; user parts v11 likewise; 31 adds
+  element type `aberrated_paraxial`, a paraxial lens with `aberrations` {`ABERRATION_KEYS`: full field,
+  W terms in um}, #323; user parts v12; 32 adds `tissue_phantom` and `emitter`, null for none / the default, and
+  `source_medium_before_phantom`, `c.phantom_settings`, 2p_tissue_phantom #13 (user parts v13: each element's role); a plain paraxial lens is still `paraxial`; ZMX export writes
+  it as a plain paraxial lens and `c.zmx_left_out` says so);
   `save_project`/`load_project`, `project_to_dict`/`project_from_dict` (`_design_to_dict`,
   `_design_from_dict`, `DESIGN_KEYS`), `element_to_dict`/`element_from_dict`; old versions
   upgraded step by step (`_upgraded`); `ProjectFileError`. Holds `imported_from` (the
@@ -246,6 +252,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   #191); an aspheric or conic one, or one inside glass, is made flat with a note.
 - Project format 12 and user part format 2 added each surface's conic and coefficients
   (`add_missing_surface_keys` upgrades older ones).
+- User part format 13 keeps each element's role (`ROLE_KEYS`: `is_stop`, `is_back_aperture`,
+  written with `on_bench` False too, #308); older parts load with neither
+  (`user_parts._add_missing_roles`).
 - Formats 13 and 14 (user parts 3 and 4) added a surface's own aperture and stop (#146). The log's
   #146 entries number them 12 and 13, as on that branch: files from it open too, as every
   upgrade from 11, 12 and 13 adds all the missing keys.

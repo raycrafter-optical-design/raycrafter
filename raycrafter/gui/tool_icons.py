@@ -525,9 +525,19 @@ def delete_icon(size_px: int = 16) -> QIcon:
 
     Plain, not on a medallion: it sits in a corner of a list, as the list's own control.
     """
+    return _cross_icon(DELETE_COLOUR, size_px)
+
+
+def close_icon(size_px: int = 14) -> QIcon:
+    """A small cross in the labels' ink, for a button that closes a panel."""
+    return _cross_icon(palette.TEXT_SECONDARY, size_px)
+
+
+def _cross_icon(colour: str, size_px: int) -> QIcon:
+    """A plain cross of ``colour`` (grey while disabled)."""
     icon = QIcon()
-    for mode, colour in (
-        (QIcon.Mode.Normal, DELETE_COLOUR),
+    for mode, mode_colour in (
+        (QIcon.Mode.Normal, colour),
         (QIcon.Mode.Disabled, palette.TEXT_DISABLED),
     ):
         pixmap = QPixmap(size_px * MEDALLION_OVERSAMPLING, size_px * MEDALLION_OVERSAMPLING)
@@ -535,7 +545,7 @@ def delete_icon(size_px: int = 16) -> QIcon:
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(_pen(colour, 0.14 * size_px))
+        painter.setPen(_pen(mode_colour, 0.14 * size_px))
         inset = 0.25 * size_px
         _line(painter, (inset, inset), (size_px - inset, size_px - inset))
         _line(painter, (inset, size_px - inset), (size_px - inset, inset))

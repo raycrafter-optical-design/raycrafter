@@ -31,7 +31,8 @@ from typing import Sequence
 import numpy as np
 
 from raycrafter.core.back_aperture import back_aperture_index, clear_radius_mm
-from raycrafter.core.field_sweep import PlaneFootprint, trace_to_surface
+from raycrafter.core.field_sweep import BACK_APERTURE_RAYS, PlaneFootprint, trace_to_surface
+from raycrafter.core.light_guide import point_place
 from raycrafter.core.plot_geometry import detector_fraction_text, field_name, field_position_text
 from raycrafter.core.state import AnyField, ElementRef, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.stop import stop_index, stop_surface_number
@@ -40,6 +41,9 @@ IMAGE_PLANE = "image"  # what the ``element`` argument is, to look at the image 
 IMAGE_PLANE_LABEL = "Image plane"
 NO_LIGHT_REASON = "No light reaches {}"
 VIEW_MARGIN = 1.15  # of the farthest ray or the aperture, the plot reaches this far
+# Rays over each field's pupil: three times the back aperture's, so the footprints read as
+# filled areas (Rob, 261209)
+FOOTPRINT_RAYS = 3 * BACK_APERTURE_RAYS
 
 
 @dataclass(frozen=True)
@@ -335,7 +339,11 @@ def compute_footprint_diagram(
                 for wavelength in wavelengths_nm
             ]
     planes, unaimable = trace_to_surface(
-        state, target.element_index, [light for _number, light in traced], target.surface_number
+        state,
+        target.element_index,
+        [light for _number, light in traced],
+        target.surface_number,
+        area_rays=FOOTPRINT_RAYS,
     )
     radius_mm = _radius_mm(state, target)
     footprints = [
@@ -467,6 +475,10 @@ def headline_text(result: FootprintDiagramResult) -> str:
 
 def legend_label(state: OpticalState, footprint: FieldFootprint, with_wavelength: bool) -> str:
     """A field's entry in the legend: "Field 1: +5.0 deg", and its wavelength if the diagram
-    has more than one."""
-    label = f"{field_name(footprint.field_index)}: {field_position_text(state.fields[footprint.field_index])}"
+    has more than one. A light guide's points are named by their place ("Core rim: ...")."""
+    light = state.fields[footprint.field_index]
+    name = (
+        point_place(light) if state.light_guide is not None else field_name(footprint.field_index)
+    )
+    label = f"{name}: {field_position_text(light)}"
     return f"{label}, {footprint.wavelength_nm:g} nm" if with_wavelength else label

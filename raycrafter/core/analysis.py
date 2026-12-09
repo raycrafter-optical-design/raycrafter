@@ -744,7 +744,10 @@ def _detector_light(
     arrived = getting_through[which]
     x = np.asarray(rays.x, dtype=float)[which][arrived]
     y = np.asarray(rays.y, dtype=float)[which][arrived]
-    on_it = detector.contains(state.detector, x, y)
+    direction_z = np.asarray(rays.N, dtype=float)[which][arrived]
+    wavelength_nm = 1000.0 * float(np.asarray(rays.w, dtype=float)[which][0])  # one field's
+    index = image_index(state, wavelength_nm)
+    on_it = detector.accepted(state.detector, x, y, direction_z, index)
     fraction = float(np.sum(weights[arrived][on_it]) / np.sum(weights))
     return DetectorLight(x=x, y=y, fraction=fraction)
 
@@ -794,10 +797,13 @@ def trace_ray_bundles(state: OpticalState, rings: int) -> list[RayPaths]:
     return paths
 
 
-def trace_spot(state: OpticalState, light: AnyField | None = None) -> SpotResult:
+def trace_spot(
+    state: OpticalState, light: AnyField | None = None, optic: Optic | None = None
+) -> SpotResult:
     """Trace the spot of one field (default: the selected one), which need not be a field of
-    the bench."""
-    return _trace_spot(state, build_optic(state), light or state.selected_field)
+    the bench. ``optic`` is the system of ``build_optic``, if the caller has it (for many
+    spots of one system)."""
+    return _trace_spot(state, optic or build_optic(state), light or state.selected_field)
 
 
 def compute_ray_fan(state: OpticalState) -> RayFanResult:

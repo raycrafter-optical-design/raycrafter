@@ -18,7 +18,11 @@ def detector_properties(detector: Detector | None) -> dict | None:
     if detector is None:
         return None
     keys = ["diameter_mm"] if detector.shape == "round" else ["width_mm", "height_mm"]
-    return {"shape": str(detector.shape), **{key: getattr(detector, key) for key in keys}}
+    return {
+        "shape": str(detector.shape),
+        **{key: getattr(detector, key) for key in keys},
+        "acceptance_na": detector.acceptance_na,
+    }
 
 
 class DetectorTools:
@@ -57,15 +61,21 @@ class DetectorTools:
         diameter_mm: float | None = None,
         width_mm: float | None = None,
         height_mm: float | None = None,
+        acceptance_na: float | None = None,
     ) -> dict:
         """Put a detector on the image plane, or change the one there.
 
         It is centred on the axis and moves with the image plane (see ``set_image_z``).
         ``shape`` is "round" (give ``diameter_mm``) or "rectangle" (``width_mm`` along x,
         ``height_mm`` along y); it can be left out if the sizes say which. What is not given
-        keeps its value; a new detector is round, 10 mm across.
+        keeps its value; a new detector is round, 10 mm across, and takes light at any angle.
+
+        ``acceptance_na`` makes it take light only up to that NA, n sin(theta) with theta a
+        ray's angle to the axis in the image medium, as a fibre's face at the image does (0
+        for none). The light on it (``get_detector``) and the light delivered then count
+        only those rays.
         """
-        self.model.set_detector(shape, diameter_mm, width_mm, height_mm)
+        self.model.set_detector(shape, diameter_mm, width_mm, height_mm, acceptance_na)
         return self.get_design()
 
     def remove_detector(self) -> dict:

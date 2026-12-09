@@ -10,6 +10,7 @@ from raycrafter.core import OpticalModel
 from raycrafter.gui.lens_browser import (
     ALL_COATINGS,
     AUTO_OPEN_AT_MOST,
+    DERIVED_APERTURES_NOTE,
     LENS_ROLE,
     SUITS_BEAMS,
     VENDOR_COLUMN,
@@ -207,6 +208,19 @@ def test_designs_sit_straight_under_their_category(application):
     assert "Note60-Fig1" in row.toolTip(0)
     assert window.side_view.placement.elements[0].part_number == "Note60-Fig1"
     window.close()
+
+
+def test_a_patent_objective_s_tooltip_says_what_its_patent_states(application):
+    browser = LensBrowser(LensCatalog(other.load_lenses().values()))
+    assert browser.select_part_number("OLYMPUS-XLUMPLFLN20XW-US6501603-EMB4")
+
+    tooltip = browser.tree.selectedItems()[0].toolTip(0)
+
+    assert "NA 0.94, working distance 2.05 mm" in tooltip
+    assert "Its front needs water (n_d 1.333, V_d 55.79)" in tooltip
+    assert "after it if" in tooltip and "Immersion tool" in tooltip
+    assert DERIVED_APERTURES_NOTE in tooltip and "Source/licence: US 6,501,603 B2" in tooltip
+    browser.close()
 
 
 def test_a_closed_design_category_gets_its_rows_when_opened(application):

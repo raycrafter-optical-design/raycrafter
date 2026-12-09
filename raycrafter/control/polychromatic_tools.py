@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from raycrafter.control.analysis_tools import orientation_key
+from raycrafter.control.analysis_tools import not_for_light_guide, orientation_key
 from raycrafter.core import polychromatic
 from raycrafter.core.model import OpticalModel
 
@@ -26,6 +26,7 @@ class PolychromaticTools:
 
     model: OpticalModel
 
+    @not_for_light_guide("colour_spot")
     def get_polychromatic_spot(self) -> dict:
         """The selected field's spot on the image plane at every wavelength of the design,
         together, each wavelength with the same power.
@@ -53,6 +54,7 @@ class PolychromaticTools:
             "note": result.unavailable_reason,
         }
 
+    @not_for_light_guide("colour_mtf")
     def get_polychromatic_mtf(self) -> dict:
         """The selected field's MTF for all the design's wavelengths together, each with the
         same power, at frequencies from 0 to the cutoff, with the diffraction limit.
@@ -76,6 +78,7 @@ class PolychromaticTools:
             "note": result.unavailable_reason,
         }
 
+    @not_for_light_guide("focal_shift")
     def get_focal_shift(self, points: int = polychromatic.FOCAL_SHIFT_POINTS) -> dict:
         """Best focus of the selected field against wavelength, in mm from the image plane
         (positive beyond it), from the design's shortest wavelength to its longest.

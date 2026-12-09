@@ -2448,6 +2448,7 @@ dependencies = [
     { name = "ipykernel" },
     { name = "markdown" },
     { name = "matplotlib" },
+    { name = "mcp" },
     { name = "numpy" },
     { name = "optiland" },
     { name = "pillow" },
@@ -2465,7 +2466,6 @@ cad = [
 dev = [
     { name = "cadquery-ocp-novtk" },
     { name = "coverage" },
-    { name = "mcp" },
     { name = "mypy" },
     { name = "playwright" },
     { name = "pre-commit" },
@@ -2474,9 +2474,6 @@ dev = [
     { name = "ruff" },
     { name = "setuptools-scm" },
     { name = "tox" },
-]
-mcp = [
-    { name = "mcp" },
 ]
 
 [package.metadata]
@@ -2487,8 +2484,7 @@ requires-dist = [
     { name = "ipykernel", specifier = ">=6.29" },
     { name = "markdown", specifier = ">=3.5" },
     { name = "matplotlib" },
-    { name = "mcp", marker = "extra == 'dev'", specifier = ">=2.3,<2.4" },
-    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3,<2.4" },
+    { name = "mcp", specifier = ">=2.3,<2.4" },
     { name = "mypy", marker = "extra == 'dev'" },
     { name = "numpy" },
     { name = "optiland", specifier = ">=0.6.3,<0.7" },

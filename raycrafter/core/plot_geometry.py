@@ -817,6 +817,8 @@ def beam_profile_text(state: OpticalState) -> str:
     if not is_gaussian(state):
         return ""
     edge = "the beam's width"
+    if state.light_guide is not None:
+        edge = f"the light guide's NA ({state.light_guide.numerical_aperture:g})"
     if state.scan_mirror.enabled:
         edge = "the laser's width" if state.scan_mirror.underfilled else "the mirror at rest"
     if filled_stop(state) is not None:
@@ -854,8 +856,10 @@ def unaimable_sweep_text(angles_deg: list[float]) -> str:
 
 
 def source_caption(state: OpticalState) -> str:
-    """The side view's caption for the source plane: "object" for a finite object, else
-    "scan mirror" if one is on it, else "source"."""
+    """The side view's caption for the source plane: "light guide" for one (#330), "object"
+    for another finite object, else "scan mirror" if one is on it, else "source"."""
+    if state.light_guide is not None:
+        return "light guide"
     if state.has_finite_object:
         return "object"
     return "scan mirror" if state.scan_mirror.enabled else "source"

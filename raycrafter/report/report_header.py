@@ -89,6 +89,7 @@ class HeaderFacts:
     image_spot: SpotResult | None = None
     spots: list[SpotResult] = field(default_factory=list)  # empty: only ``spot`` is judged
     field_names: list[str] = field(default_factory=list)
+    light_guide: bool = False  # the light is a light guide's: nothing of one field is judged
 
     @property
     def image_plane_note(self) -> str:
@@ -356,8 +357,11 @@ def transmission_indicator(transmission) -> Indicator:
 
 def ideal_lenses_only(state) -> bool:
     """True if every lens of the design is an ideal thin lens: it has no aberrations, glass or
-    coatings, so the spot, focus, Strehl ratio and transmission have nothing to judge."""
-    return bool(state.lenses) and all(lens.is_paraxial for lens in state.lenses)
+    coatings, so the spot, focus, Strehl ratio and transmission have nothing to judge. A
+    paraxial lens with aberrations (#323) has a spot and a Strehl ratio worth judging."""
+    return bool(state.lenses) and all(
+        lens.is_paraxial and lens.aberrations is None for lens in state.lenses
+    )
 
 
 IDEAL_REASON = (
@@ -370,6 +374,13 @@ def ideal(name: str, what: str, card_key: str) -> Indicator:
     return Indicator(name, UNASSESSED, f"{what} not assessed: {IDEAL_REASON}.", card_key)
 
 
+def for_light_guide(name: str, what: str, card_key: str) -> Indicator:
+    """A grey indicator for a question of one field, which a light guide is not (#331)."""
+    return Indicator(
+        name, UNASSESSED, f"{what} not assessed: it does not apply to a light guide.", card_key
+    )
+
+
 def indicators(facts: HeaderFacts) -> list[Indicator]:
     """The indicators of the header, in order. Each says so where its question means nothing."""
     if facts.ideal_only:
@@ -380,6 +391,15 @@ def indicators(facts: HeaderFacts) -> list[Indicator]:
             vignetting_indicator(facts.vignetting, facts.field_angle_deg),
             stop_indicator(facts),
             ideal(TRANSMISSION_NAME, "Glass and coating transmission", "transmission"),
+        ]
+    if facts.light_guide:  # each of these judges one field (#331)
+        return [
+            for_light_guide("Spot size", "Spot size against the Airy radius", "spot"),
+            for_light_guide("Focus", "Focus", "through_focus"),
+            for_light_guide("Wavefront", "Strehl ratio", "wavefront_vs_field"),
+            for_light_guide("Light through", "Light reaching the image", "vignetting"),
+            stop_indicator(facts),
+            transmission_indicator(facts.transmission),
         ]
     image_spot = facts.spot if facts.image_spot is None else facts.image_spot
     judged, judged_name = judged_spot(facts)
@@ -448,6 +468,7 @@ def key_numbers(
     field_name: str = "",
     field_angle_deg: float = math.inf,
     delivered: tuple[str, str] | None = None,
+    core_rms_um: float | None = None,
 ) -> list[str]:
     """The large numbers at the top: focal length, f-number, field of view, RMS radius (with its
     ratio to the Airy radius), worst Strehl ratio, the light delivered (``delivered``: its
@@ -457,7 +478,9 @@ def key_numbers(
     ``summary`` (first-order data) and ``f_number`` are None where the design has no focal
     length or f-number worth quoting (an afocal system); ``footprint`` is None for a design
     with every field on the axis. A collimated output (``has_image`` False) has no spot to
-    quote: its RMS radius is the beam's size (it stays among the chips).
+    quote: its RMS radius is the beam's size (it stays among the chips). A light guide's RMS
+    radius is that of the image of its core (``core_rms_um``; None for no guide), with no
+    Strehl ratio, which is of one field (#331).
     """
     tiles = []
     if summary is not None and math.isfinite(summary.effective_focal_length):
@@ -474,7 +497,10 @@ def key_numbers(
     if footprint is not None:
         value, note = field_of_view_tile(footprint)
         tiles.append(kpi_html("Field of view", html.escape(value), note))
-    if spot.has_light and has_image and not ideal_only:
+    if core_rms_um is not None:  # a light guide: its points are no fields of their own (#331)
+        if math.isfinite(core_rms_um):
+            tiles.append(kpi_html("RMS spot radius", radius_text(core_rms_um), "image of the core"))
+    elif spot.has_light and has_image and not ideal_only:
         notes = [field_name] if field_name else []
         if plane_note:
             notes.append("at the evaluation plane")
@@ -484,7 +510,7 @@ def key_numbers(
         tiles.append(
             kpi_html("RMS spot radius", radius_text(spot.rms_radius * 1000), ", ".join(notes))
         )
-    worst = worst_strehl(sweep, field_angle_deg)
+    worst = None if core_rms_um is not None else worst_strehl(sweep, field_angle_deg)
     if worst is not None and not math.isnan(worst[0]) and not ideal_only:
         where = "at the image plane, " if plane_note else ""
         tiles.append(

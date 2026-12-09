@@ -35,6 +35,7 @@ from raycrafter.core.focus_curves import (
     FieldCurvatureResult,
     ThroughFocusResult,
 )
+from raycrafter.core.light_guide_image import CoreImage
 from raycrafter.core.mtf import MtfResult
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
@@ -182,6 +183,32 @@ class SpotPanel(pg.PlotWidget):
             colour = colours[selected_index]
             title = f'<span style="color:{colour}">{field_name(selected_index)}: {title}</span>'
         plot.setTitle(title, size="10pt")
+
+    def show_core_image(self, image: CoreImage, colour_of: dict[float, str], note: str) -> None:
+        """Draw a light guide's core as imaged (#330): every ray in its place about the image's
+        centroid, in its wavelength's colour (``colour_of``, by nm), with its RMS radius. There
+        is no Airy disk: the core is not a point. ``note`` follows the title (e.g. that the
+        image is a quick one of a few of its points)."""
+        wavelengths = sorted(colour_of)
+        self._match_scatter_count(len(wavelengths))
+        for wavelength, scatter in zip(wavelengths, self.field_scatters, strict=True):
+            mine = image.wavelength_nm == wavelength
+            scatter.setData(
+                image.x_um[mine], image.y_um[mine], brush=pg.mkBrush(colour_of[wavelength])
+            )
+            scatter.setZValue(5)
+        self.airy_curve.setData([], [])
+        show_airy_note(self.airy_note, "", 1.0)
+        if image.has_light:
+            reach = float(np.max(np.hypot(image.x_um, image.y_um))) if image.x_um.size else 1.0
+            half_width = max(reach * 1.1, 1.0)
+            title = f"Image of the core: RMS radius {image.rms_radius_um:.4g} µm"
+        else:
+            half_width = 1.0
+            title = "No light reaches the image plane"
+        plot = self.getPlotItem()
+        plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
+        plot.setTitle(f"{title}{note}", size="10pt")
 
     def _match_scatter_count(self, field_count: int) -> None:
         """Add or remove scatter items so there is one per field."""

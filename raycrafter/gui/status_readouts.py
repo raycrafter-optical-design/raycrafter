@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import math
+
 from PyQt6.QtWidgets import QLabel
 
 from raycrafter.core.analysis import FastTrace, airy_radius
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.collimation import CollimationResult
+from raycrafter.core.immersion import immersion_warnings
+from raycrafter.core.light_guide import POINT_HEIGHTS
+from raycrafter.core.light_guide_image import core_image_from_spots, guide_point_shares
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     F_NUMBER_HELP,
@@ -19,6 +24,7 @@ from raycrafter.core.plot_geometry import (
     rms_radius_text,
     stop_warnings,
 )
+from raycrafter.core.state import AnyField
 
 EP_MARK = " at EP"  # after the readouts worked out at a separate evaluation plane
 
@@ -39,7 +45,8 @@ class StatusReadouts(QLabel):
     holding a spin box's arrow does not recompute them at each step (#13). What clips before
     the stop does not: it names an element, which the change may have removed. Nor do the
     black-box warnings, which name a box: they take a build and a trace of every field, so are
-    worked out at each change but not during a drag, which moves elements but removes none.
+    worked out at each change but not during a drag, which moves elements but removes none. So
+    are the immersion warnings (``immersion_warnings``): a drag changes no gap's medium.
     """
 
     def __init__(self) -> None:
@@ -55,9 +62,12 @@ class StatusReadouts(QLabel):
         self._output: CollimationResult | None = None
         self._stop_clipped_by: int | None = None
         self._black_box_warnings: list[str] = []
+        self._immersion_warnings: list[str] = []  # objectives whose water is missing (#318)
         self._measured = False  # whether the f-number and output have been computed
         self._fast_trace: FastTrace | None = None  # as last shown
         self._evaluated_trace: FastTrace | None = None  # the same, at the evaluation plane
+        # A light guide's image of its whole core (#331): its RMS radius once settled, else None
+        self._core_rms_um: float | None = None
 
     @property
     def output_is_collimated(self) -> bool:
@@ -82,10 +92,12 @@ class StatusReadouts(QLabel):
                 self._measure(model)
             self._stop_clipped_by = model.stop_clipped_by()
             self._black_box_warnings = black_box_warnings(model.state)
+            self._immersion_warnings = immersion_warnings(model.state)
         elif not fast_trace.stop_values:
             self._stop_clipped_by = None
         self._fast_trace = fast_trace
         self._evaluated_trace = evaluated_trace
+        self._core_rms_um = None  # until settled: that of the guide's own points meanwhile
         self._show(model, fast_trace)
 
     def show_settled(self, model: OpticalModel) -> None:
@@ -93,6 +105,8 @@ class StatusReadouts(QLabel):
         if self._fast_trace is None:
             return
         self._measure(model)
+        if model.state.light_guide is not None:
+            self._core_rms_um = model.compute_core_image().rms_radius_um
         self._show(model, self._fast_trace)
 
     def _measure(self, model: OpticalModel) -> None:
@@ -116,7 +130,7 @@ class StatusReadouts(QLabel):
         else:
             readouts += self._image_readouts(model, fast_trace)
         readouts += stop_warnings(state, fast_trace.stop_values, self._stop_clipped_by)
-        readouts += self._black_box_warnings
+        readouts += self._black_box_warnings + self._immersion_warnings
         self.setText("   ".join(readouts))
         if collimated:
             self.setToolTip(COLLIMATED_TOOLTIP)
@@ -127,13 +141,19 @@ class StatusReadouts(QLabel):
         """The readouts of the image: RMS spot radius, first-order properties, Airy radius.
 
         While the evaluation plane is separate, the RMS, image height and Airy radius are its
-        (the spot panel's); the first-order ones are the whole design's.
+        (the spot panel's); the first-order ones are the whole design's. With a light guide,
+        the RMS radius is of the image of its core, and there is no image height or Airy
+        radius, which are of one point (#331).
         """
         state = model.state
         evaluated = self._evaluated_trace
         spot_trace = fast_trace if evaluated is None else evaluated
         at_ep = "" if evaluated is None else EP_MARK
-        readouts = [f"RMS={rms_radius_text(spot_trace.spot)}{at_ep}"]
+        guide = state.light_guide is not None
+        if guide:
+            readouts = [f"core image RMS={self._core_rms_text(spot_trace, state.fields)}{at_ep}"]
+        else:
+            readouts = [f"RMS={rms_radius_text(spot_trace.spot)}{at_ep}"]
 
         summary = fast_trace.summary
         if summary is not None:
@@ -143,13 +163,23 @@ class StatusReadouts(QLabel):
             ]
             if summary.magnification is not None:
                 readouts.append(magnification_text(summary.magnification))
-        if state.has_finite_object:
+        if state.has_finite_object and not guide:
             # The real image height: where the selected field's chief ray lands.
             image_x, image_y = spot_trace.chief_ray_image_points[state.selected_field_index]
             readouts.append(image_point_text(image_x, image_y) + at_ep)
         if self._f_number is not None:
             readouts.append(self._f_number)
-        airy = airy_radius(spot_trace.spot)
+        airy = None if guide else airy_radius(spot_trace.spot)  # a core is not a point
         if airy is not None:
             readouts.append(f"{airy_name(airy_note(state))}={airy * 1000:.1f} um{at_ep}")
         return readouts
+
+    def _core_rms_text(self, spot_trace: FastTrace, fields: list[AnyField]) -> str:
+        """A light guide's core image's RMS radius: of the whole core once settled, else of its
+        own points in ``spot_trace`` (as the spot diagram shows meanwhile)."""
+        rms_um = self._core_rms_um
+        if rms_um is None:
+            rms_um = core_image_from_spots(
+                spot_trace.spots, len(POINT_HEIGHTS), guide_point_shares(fields)
+            ).rms_radius_um
+        return "no light" if math.isnan(rms_um) else f"{rms_um:.2f} um"

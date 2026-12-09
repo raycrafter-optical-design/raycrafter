@@ -4,6 +4,7 @@ import doctest
 import importlib
 import json
 import math
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -347,3 +348,57 @@ def test_set_field_wavelengths_returns_every_combination():
         (2.0, 486.0),
         (2.0, 656.0),
     ]
+
+
+# ----------------------------------------------------------------------------- tissue phantom
+
+
+def phantom_bench() -> Bench:
+    """A paraxial water-dipping objective at 520 nm over the tissue, back aperture marked."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(20.0, front_z_mm=20.0, diameter_mm=20.0)
+    bench.set_finite_object()
+    bench.set_source_medium("water")
+    bench.set_field_wavelengths([520.0])
+    bench.set_back_aperture(0)
+    return bench
+
+
+def test_bench_sets_a_phantom_and_follows_its_light(tmp_path):
+    bench = phantom_bench()
+    phantom = bench.set_tissue_phantom("ZINTER_2011_LS100")
+    assert phantom.anisotropy_g == 0.9254 and bench.tissue_phantom == phantom
+    assert bench.set_emitter(depth_um=100.0).depth_um == 100.0
+    with pytest.raises(TypeError):
+        bench.set_emitter(depth=100.0)  # a misspelt name is refused, not ignored
+    result = bench.scattered_collection(depths_um=[0.0, 100.0], photons=4000)
+    assert [each.depth_um for each in result.depths] == [0.0, 100.0]
+    at = bench.scattered_rays_at(z_mm=60.0, apertures_mm=[5.0, 50.0], photons=4000)
+    assert at.apertures[1].fraction_of_oba >= at.apertures[0].fraction_of_oba
+    path = bench.export_scattered_rays(tmp_path / "rays.csv", format="csv", photons=1000)
+    assert path.exists()
+
+
+def test_the_phantom_gives_the_fields_its_wavelength_without_warning():
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(20.0, front_z_mm=20.0)
+    bench.set_finite_object()
+    with warnings.catch_warnings(record=True) as warned:
+        warnings.simplefilter("always")
+        bench.set_tissue_phantom("ZINTER_2011_LS50")
+    messages = [str(each.message) for each in warned]
+    assert not any("coverslip" in each for each in messages)  # none is needed: air above
+    assert not any("555 nm" in each for each in messages)  # the fields take its wavelength
+    phantom_nm = bench.tissue_phantom.wavelength_nm
+    assert all(field.wavelength_nm == pytest.approx(phantom_nm) for field in bench.fields)
+
+
+def test_a_connected_bench_sets_the_windows_phantom(window):
+    window_model, endpoint_path = window
+    bench = Bench.connect(endpoint_path)
+    with pytest.warns(UserWarning):  # beams in the window: no object to emit
+        bench.set_tissue_phantom("NON_SCATTERING")
+    assert window_model.state.tissue_phantom.name == "Non-scattering"
+    assert math.isinf(bench.tissue_phantom.scattering_length_um)  # crosses the link
+    bench.clear_tissue_phantom()
+    assert window_model.state.tissue_phantom is None

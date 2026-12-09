@@ -14,6 +14,9 @@ stop, or ``stop_fill_fraction`` of its radius (``ray_launch`` aims them): a beam
 angle and vergence, and the stop sets its offset and width; an object point keeps its
 position, and the stop sets its direction and cone. The chief ray passes through the centre
 of the stop. With the setting off, or no stop, rays are launched as the fields describe them.
+The scan mirror and a light guide set their own light, so the fields never fill the stop while
+either is on (``fill_refusal``; a light guide's points keep its NA, and an old file's setting
+is ignored under one, ``filled_stop``).
 
 A complete design brings its stop with it: put on a bench with no stop, it becomes the stop
 and the fields fill it (``take_up_own_stop``).
@@ -106,14 +109,15 @@ def has_own_stop(element: AnyElement) -> bool:
 def take_up_own_stop(state: OpticalState, added: Sequence[AnyElement]) -> None:
     """If the bench has no stop and one of these elements, just put on it, is a lens with a
     stop of its own, make the first such the stop and have the fields fill it, as in the real
-    lens. The fields are left as typed while the scan mirror is on, which sets the beams.
+    lens. The fields are left as typed while the scan mirror or a light guide is on, which
+    sets the light (``fill_refusal``).
     """
     if stop_index(state) is not None:
         return
     design = next((element for element in added if has_own_stop(element)), None)
     if design is not None:
         design.is_stop = True
-        state.fields_fill_stop = not state.scan_mirror.enabled
+        state.fields_fill_stop = not light_set_elsewhere(state)
 
 
 def stop_radius_mm(element: AnyElement) -> float:
@@ -164,16 +168,33 @@ def set_stop(
         state.fields_fill_stop = False  # nothing left to fill
 
 
+def light_set_elsewhere(state: OpticalState) -> bool:
+    """Whether the scan mirror or a light guide sets the light, so the fields cannot fill the
+    stop."""
+    return state.scan_mirror.enabled or state.light_guide is not None
+
+
+def fill_refusal(state: OpticalState) -> str:
+    """Why the fields cannot be made to fill a stop now, in words for the user ("" if they
+    can): the scan mirror sets the beams, or a light guide its cone."""
+    if state.scan_mirror.enabled:
+        return "The scan mirror sets the beams: switch it off to fill the stop"
+    if state.light_guide is not None:
+        return "The light guide sets its NA: switch it off to fill the stop"
+    return ""
+
+
 def set_fields_fill_stop(state: OpticalState, fill: bool) -> None:
     """Aim every field to fill the stop, or launch the fields as they are described.
 
     Raises
     ------
     ValueError
-        If ``fill`` is True and there is no stop.
+        If ``fill`` is True and there is no stop, or the scan mirror or a light guide is on
+        (``fill_refusal``).
     """
-    if fill and state.scan_mirror.enabled:
-        raise ValueError("The scan mirror sets the beams: switch it off to fill the stop")
+    if fill and fill_refusal(state):
+        raise ValueError(fill_refusal(state))
     if fill and stop_index(state) is None:
         raise ValueError("Choose an aperture stop first: right-click a lens or aperture")
     state.fields_fill_stop = bool(fill)
@@ -218,7 +239,9 @@ def with_stop_filled(state: OpticalState) -> OpticalState:
         # The stop may be behind the evaluation plane: fill it in the whole design, then cut.
         # The result's stop is in its ``whole_design`` (``stop_holder``), not in the cut design.
         return cut_off(with_stop_filled(state.whole_design), state.image_z)
-    stopped = copy.deepcopy(replace(state, imported_from=None))
+    # A light guide's points are object points like any others here: with the guide kept,
+    # its NA would stand and nothing would fill the stop (``filled_stop``).
+    stopped = copy.deepcopy(replace(state, imported_from=None, light_guide=None))
     index = stop_index(stopped)
     if index is None:
         index = next(n for n, element in enumerate(stopped.elements) if element.surface_count)
@@ -255,9 +278,10 @@ def aimed_stop(state: OpticalState) -> FilledStop | None:
 
 
 def filled_stop(state: OpticalState) -> FilledStop | None:
-    """The stop the fields are to fill; None if the setting is off or there is no stop."""
+    """The stop the fields are to fill; None if the setting is off, there is no stop, or a
+    light guide sets the light (its NA stands, even in a file saved with the setting on)."""
     index = stop_index(state)
-    if not state.fields_fill_stop or index is None:
+    if not state.fields_fill_stop or index is None or state.light_guide is not None:
         return None
     return FilledStop(
         element_index=index,

@@ -31,7 +31,7 @@ def element_kind(element) -> str:
     if element.is_black_box:
         return "black box"
     if element.is_paraxial:
-        return "ideal lens"
+        return "ideal lens" if element.aberrations is None else "ideal lens with aberrations"
     return "window" if element.window is not None else "lens"
 
 

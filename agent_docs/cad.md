@@ -68,3 +68,9 @@ from `dev`) are not read. Rob's choice.
 W: mounting is done downstream in CAD, from the exported file. Without mounts the clash check had
 nothing to find, as bench edits keep lenses from overlapping.
 X: 261129 A mount has its own z and may follow a lens.
+
+### 261209 Export STEP offers to install the CAD library (#329)
+D: `raycrafter[cad]` stays optional (~225 MB installed). Without it File > Export STEP asks (`g.cad_install`) and
+runs `uv tool install --force "raycrafter[cad]"` (or pip) via `updates.run_and_restart`: close, install, reopen.
+W: reinstalling the tool with the extra keeps it across `uv tool upgrade`; `uv pip install` into the tool venv
+would be dropped by the next upgrade. `uvx` and development checkouts get the command to type. Not run on Windows.
