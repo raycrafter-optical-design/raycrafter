@@ -32,8 +32,6 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_settings import design_phantom
 from raycrafter.core.scattered_collection import (
     DETECTOR,
-    OBA,
-    OFA,
     PHOTONS,
     DepthCollection,
     ScatteredCollection,
@@ -47,10 +45,11 @@ COMPUTING = "computing…"
 UNAVAILABLE = "Phantom light -"  # the status bar's line when it cannot be followed
 # The rows of the phantom page's table: (label, tooltip)
 ROWS = [
-    ("Leave the tissue", "Pass the tissue top and any layers above it"),
-    ("Objective front", "Reach the objective front aperture (OFA)"),
-    ("Objective back", "Reach the objective back aperture (OBA)"),
-    ("Image plane", "Reach the image plane or detector"),
+    ("Ballistic at objective", "Share of the light the objective collects that never scattered"),
+    (
+        "Collected → image plane",
+        "Share of the light the objective collects that reaches the image plane or detector",
+    ),
 ]
 
 
@@ -83,7 +82,8 @@ def headline_text(result: ScatteredCollection, full: bool = True) -> str:
     depth = result.depths[0]
     last = depth.places[-1]
     share = share_text(last.fraction_of_emitted, last.standard_error_of_emitted)
-    text = f"{last_place_name(depth).capitalize()}: {share} of emitted"
+    share = share_text(last.fraction_of_oba, last.standard_error_of_oba)
+    text = f"{last_place_name(depth).capitalize()}: {share} of collected light"
     return text if full else f"{text} (refining…)"
 
 
@@ -93,11 +93,8 @@ def table_values(result: ScatteredCollection) -> list[str]:
         return ["-"] * len(ROWS)
     depth = result.depths[0]
     last = depth.places[-1]
-    values = [share_text(depth.escape["escaped_top"])]
-    for name in (OFA, OBA):
-        place = depth.place(name)
-        values.append(share_text(place.fraction_of_emitted, place.standard_error_of_emitted))
-    values.append(share_text(last.fraction_of_emitted, last.standard_error_of_emitted))
+    values = [share_text(depth.escape.get("ballistic_of_oba", math.nan))]
+    values.append(share_text(last.fraction_of_oba, last.standard_error_of_oba))
     return values
 
 
@@ -115,6 +112,10 @@ def details_lines(result: ScatteredCollection, full: bool = True) -> list[str]:
     for place in depth.places:
         share = share_text(place.fraction_of_emitted, place.standard_error_of_emitted)
         lines.append(f"reach the {place.place}: {share}")
+    lines.append(
+        "of the light the objective collects, ballistic: "
+        + share_text(depth.escape.get("ballistic_of_oba", math.nan))
+    )
     return lines
 
 
@@ -264,9 +265,9 @@ class PhantomResultsTable(QWidget):
         grid.setContentsMargins(0, 6, 0, 0)
         grid.setHorizontalSpacing(8)
         grid.setVerticalSpacing(1)
-        heading = QLabel("% of emitted")
+        heading = QLabel("% of collected light")
         heading.setStyleSheet("font-weight: bold;")
-        heading.setToolTip("Share of the photons emitted")
+        heading.setToolTip("Share of the photons the objective collects")
         self.status = QLabel("")
         self.status.setStyleSheet(f"color: {palette.TEXT_MUTED};")
         self.status.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
