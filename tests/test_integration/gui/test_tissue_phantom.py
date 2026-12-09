@@ -1,6 +1,8 @@
 """GUI tests: the "Tissue phantom" light of the Field tool's panel (2p_tissue_phantom #71)."""
 
 import math
+import threading
+import time
 
 import pytest
 from PyQt6.QtCore import QRectF
@@ -9,7 +11,7 @@ from PyQt6.QtWidgets import QDoubleSpinBox
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_settings import CUSTOM_NAME
 from raycrafter.core.tissue_scattering import ZINTER_2011_LS50, ZINTER_2011_LS100
-from raycrafter.gui import design_bar, phantom_editor
+from raycrafter.gui import design_bar, phantom_editor, phantom_results
 from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.phantom_editor import PRESET_TIP
@@ -337,4 +339,78 @@ def test_switching_away_and_back_keeps_the_phantom_and_emitter(application):
     state = window.model.state
     assert state.tissue_phantom.scattering_length_um == 42.0
     assert state.emitter is not None and state.emitter.depth_um == 250.0
+    window.close()
+
+
+# ---------------------------------------------------------------- the phantom's light (live)
+
+
+def wait_for_phantom_light(window, application, timeout_s=60.0):
+    """Let the background run finish and its result reach the window."""
+    end = time.monotonic() + timeout_s
+    while window.phantom_results.is_computing and time.monotonic() < end:
+        application.processEvents()
+        time.sleep(0.01)
+    application.processEvents()
+    assert not window.phantom_results.is_computing
+
+
+def test_the_phantoms_light_follows_the_scattering_length(application):
+    """The readout and the phantom page show the Monte Carlo's shares, and a new scattering
+    length changes them. Measured: OBA 1.50% at l_s 100, 0.63% at l_s 1000 (300 um deep)."""
+    window, editor = phantom_window(application)
+    choose_light(window, PHANTOM_LIGHT)
+    editor.phantom_boxes["scattering_length_um"].setValue(100.0)
+    editor.emitter_boxes["depth_um"].setValue(300.0)
+    settle(window, application)
+    wait_for_phantom_light(window, application)
+    readout = window.collection_readout
+    assert readout.isVisible() and readout.text().startswith("Image plane: 1.5")
+    assert readout.text().endswith("% of emitted")
+    table = editor.results
+    oba = table.values[2].text()  # "1.50 ± 0.05%"
+    assert float(oba.split()[0]) == pytest.approx(1.50, abs=0.1)
+    assert table.status.text() == ""
+
+    editor.phantom_boxes["scattering_length_um"].setValue(1000.0)
+    settle(window, application)
+    wait_for_phantom_light(window, application)
+    assert float(table.values[2].text().split()[0]) == pytest.approx(0.63, abs=0.06)
+    assert readout.text().startswith("Image plane: 0.6")
+    window.close()
+
+
+def test_the_phantoms_light_says_computing_and_drops_stale_results(application):
+    window, editor = phantom_window(application)
+    release = threading.Event()
+    computed = phantom_results.run_passes
+
+    def held(state, photons):
+        release.wait(30.0)
+        return computed(state, photons)
+
+    window.phantom_results.compute = held
+    choose_light(window, PHANTOM_LIGHT)
+    settle(window, application)
+    assert window.collection_readout.text() == "Phantom light computing…"
+    assert editor.results.status.text() == "computing…"
+    stale = window.phantom_results.generation
+    editor.phantom_boxes["scattering_length_um"].setValue(500.0)
+    settle(window, application)
+    assert window.phantom_results.generation == stale + 1
+    # A result for the design before the change is dropped.
+    window.phantom_results._on_finished(stale, "a result for the old design", True)
+    assert window.collection_readout.text() == "Phantom light computing…"
+    release.set()
+    wait_for_phantom_light(window, application)
+    assert window.collection_readout.text().startswith("Image plane: ")
+    window.close()
+
+
+def test_no_phantom_no_phantom_light(application):
+    window, editor = phantom_window(application)
+    settle(window, application)
+    assert window.collection_readout.text().startswith("Light delivered")
+    assert window.phantom_results.requested is None
+    assert not editor.results.isVisible()
     window.close()
