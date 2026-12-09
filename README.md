@@ -77,7 +77,7 @@ uvx --from git+https://github.com/raycrafter-optical-design/raycrafter@main rayc
 The MCP server from `main` can be run the same way (see below):
 
 ```
-uvx --from "raycrafter[mcp] @ git+https://github.com/raycrafter-optical-design/raycrafter@main" raycrafter-mcp
+uvx --from git+https://github.com/raycrafter-optical-design/raycrafter@main raycrafter-mcp
 ```
 
 `main` may contain changes not yet in the PyPI release, so behaviour may differ from
@@ -88,11 +88,9 @@ uvx --from "raycrafter[mcp] @ git+https://github.com/raycrafter-optical-design/r
 
 File > Export STEP writes the lenses (a solid for each glass element) and, if wanted,
 the rays (as thin rods), in mm with z along the optical axis. It needs an optional CAD library
-(about 60 MB to download, 225 MB once installed, so it is not part of the default install):
-
-```
-pip install "raycrafter[cad]"
-```
+(about 60 MB to download, 225 MB once installed, so it is not part of the default install).
+File > Export STEP offers to install it and restart RayCrafter. By hand, with uv:
+`uv tool install --force "raycrafter[cad]"`; with pip: `pip install "raycrafter[cad]"`.
 
 Edge flats and chamfers are not modelled, and paraxial lenses, black boxes,
 apertures and the detector are not exported. From a script, use
@@ -126,12 +124,9 @@ only on your own computer, and writes a private file in `~/.raycrafter` so the s
 it. Start with `raycrafter --no-agent-link` to turn this off.) If no window is open, the server
 works on a design of its own, with no picture. Every result says which one it came from.
 
-**1. Install the MCP extra** (about 25 MB, so it too is not part of the default install).
-
-- With pip: `pip install "raycrafter[mcp]"`. This installs the `raycrafter-mcp` command.
-- With [uv](https://docs.astral.sh/uv/): `uv tool install "raycrafter[mcp]"` installs both
-  `raycrafter` and `raycrafter-mcp`. Or install nothing and let uv fetch it on demand; see the
-  `uvx` setting below.
+**1. Install RayCrafter.** The server comes with it: the `raycrafter-mcp` command is installed
+beside `raycrafter` (see "Install and run"). Or install nothing and let uv fetch it on demand; see
+the `uvx` setting below.
 
 **2. Tell your MCP client where it is.** In the Claude desktop app, open Settings, then
 Developer, then Edit Config. This opens the file `claude_desktop_config.json`, which is at
@@ -160,7 +155,7 @@ If you use uv and installed nothing, run RayCrafter through `uvx` instead (find 
   "mcpServers": {
     "raycrafter": {
       "command": "/full/path/to/uvx",
-      "args": ["--from", "raycrafter[mcp]", "raycrafter-mcp"]
+      "args": ["--from", "raycrafter", "raycrafter-mcp"]
     }
   }
 }

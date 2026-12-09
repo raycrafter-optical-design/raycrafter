@@ -63,7 +63,9 @@ GLASS_OPACITY = 0.5  # CAD tools show the glass this opaque, so that rays show t
 MAX_RAY_RINGS = 6  # 127 rays for each field
 RAY_DIAMETER_MM = 0.2  # how thick each ray's rod is: visible, and thin beside the optics
 INSTALL_MESSAGE = (
-    'STEP export needs the optional CAD library. Install it with: pip install "raycrafter[cad]"'
+    "STEP export needs the optional CAD library. Install it with: "
+    'pip install "raycrafter[cad]" (with uv: uv tool install --force "raycrafter[cad]"), '
+    "then restart RayCrafter."
 )
 
 

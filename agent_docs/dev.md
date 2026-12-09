@@ -135,3 +135,7 @@ W: Windows cannot replace files of a running program, hence the script that outl
 uv-not-on-PATH get the command to type instead. Own version compare (plain `N.N.N`), no `packaging` dependency.
 Extras measured: MCP ~25 MB, CAD ~225 MB installed (base ~1.27 GB), both stay optional extras. The Windows
 script is untested on Windows (POSIX one is run by `test_updates`).
+
+### 261209 MCP is a default dependency (#329)
+D: `mcp` moved from the `mcp` extra into `dependencies` (~25 MB); `raycrafter[mcp]` stays as an empty alias.
+W: Rob: the agent link is a core feature and the cost is 2% of the install; old instructions keep working.

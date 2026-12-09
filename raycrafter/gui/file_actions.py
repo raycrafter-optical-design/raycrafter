@@ -13,7 +13,7 @@ file too. "Save Without Original ZMX" saves the project without them, so from th
 design is no longer an import.
 
 Export STEP writes the lenses' shapes, and if wanted the rays, for CAD tools. It needs the optional CAD library, and
-says how to install it if it is missing.
+offers to install it (and restart) if it is missing.
 
 New from Example (and Help > Examples) starts from one of ``raycrafter.core.examples.EXAMPLES``, such as a basic
 microscope. New, New from Example, Open, Open Recent, Import ZMX and Quit ask first if the
@@ -36,7 +36,6 @@ from PyQt6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.project_file import FILE_EXTENSION, ProjectFileError
 from raycrafter.core.step_export import (
-    INSTALL_MESSAGE,
     STEP_SUFFIXES,
     StepExportError,
     step_available,
@@ -44,6 +43,7 @@ from raycrafter.core.step_export import (
 from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.core.zmx_left_out import left_out_message
 from raycrafter.gui import recent_files
+from raycrafter.gui.cad_install import offer_cad_install
 from raycrafter.gui.step_export_dialog import StepExportDialog
 
 if TYPE_CHECKING:
@@ -403,8 +403,8 @@ class FileActions:
         bool
             True if the file was written.
         """
-        if not step_available():  # say so before asking anything
-            QMessageBox.information(self.window, "Export STEP", INSTALL_MESSAGE)
+        if not step_available():  # offer the library before asking anything
+            offer_cad_install(self.window)
             return False
         ray_rings = StepExportDialog.ask(self.window, self.step_ray_rings)
         if ray_rings is None:

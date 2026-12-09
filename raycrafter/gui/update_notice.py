@@ -36,6 +36,22 @@ LAST_CHECK_KEY = "updates/last_check"  # ISO date and time of the last answer fr
 LATEST_SEEN_KEY = "updates/latest_seen"  # the version that answer named
 
 
+def close_and_run(window: QMainWindow, command: list[str] | None, task: str) -> bool:
+    """Close ``window`` (which asks about unsaved changes), then hand over to the script that
+    runs ``command`` and reopens RayCrafter. If the user cancels the close, nothing happens.
+
+    Returns True if RayCrafter is on its way out.
+    """
+    if command is None:
+        return False
+    window.close()
+    if window.isVisible():
+        return False  # the user chose Cancel when asked about unsaved changes
+    updates.run_and_restart(command, task)
+    QApplication.quit()
+    return True
+
+
 class UpdateNotice(QFrame):
     """A line in the status bar: the new version, a release-notes link, "Update and restart" and
     "Dismiss". Hidden until ``show_release`` is called.
@@ -164,13 +180,8 @@ class UpdateChecker(QObject):
         self.fetcher.start(self.fetch)
 
     def update_and_restart(self) -> None:
-        """Close the window (which asks about unsaved changes) and then hand over to the script
-        that updates RayCrafter and reopens it. If the user cancels the close, nothing happens."""
-        self.window.close()
-        if self.window.isVisible():
-            return
-        if updates.start_update_and_restart(self.kind):
-            QApplication.quit()
+        """The notice's button: update RayCrafter and reopen it (see ``close_and_run``)."""
+        close_and_run(self.window, updates.upgrade_command(self.kind), "Updating RayCrafter")
 
     def _last_check(self) -> datetime:
         text = self.settings.value(LAST_CHECK_KEY, "", type=str)

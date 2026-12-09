@@ -2,9 +2,10 @@
 
 ``latest_release`` asks PyPI which version is newest. ``detect_install`` works out how this copy
 was installed (``uv tool install``, ``uvx`` or pip), which decides the command that updates it.
-``start_update_and_restart`` runs that command after the window has closed, then reopens
-RayCrafter. A running program cannot replace its own files on Windows, so the update is done by a
-small script that outlives the window: it waits for the process to end, upgrades, then restarts.
+``run_and_restart`` runs such a command (the update, or the install of the optional CAD library)
+after the window has closed, then reopens RayCrafter. A running program cannot replace its own
+files on Windows, so this is done by a small script that outlives the window: it waits for the
+process to end, runs the command, then restarts.
 """
 
 from __future__ import annotations
@@ -133,18 +134,48 @@ def manual_update_text(kind: InstallKind) -> str:
     return "pip install --upgrade raycrafter"
 
 
+CAD_REQUIREMENT = f"{PACKAGE_NAME}[cad]"
+
+
+def cad_install_command(kind: InstallKind) -> list[str] | None:
+    """The command that installs the optional CAD library, or None when it cannot be run from
+    here: ``uvx`` has no installed copy, ``uv`` may be off the PATH, and a development build
+    (a checkout) is not installed from PyPI at all.
+
+    A uv tool install is redone with the extra, which also keeps it for later updates.
+    """
+    if not is_release_build():
+        return None
+    if kind is InstallKind.UV_TOOL:
+        uv = shutil.which("uv")
+        return [uv, "tool", "install", "--force", CAD_REQUIREMENT] if uv else None
+    if kind is InstallKind.PIP:
+        return [sys.executable, "-m", "pip", "install", CAD_REQUIREMENT]
+    return None
+
+
+def cad_install_text(kind: InstallKind) -> str:
+    """The command to type to install the CAD library, for when the window cannot run it."""
+    if kind is InstallKind.UV_TOOL:
+        return f'uv tool install --force "{CAD_REQUIREMENT}"'
+    if kind is InstallKind.UVX:
+        return f'uvx --from "{CAD_REQUIREMENT}" raycrafter'
+    return f'pip install "{CAD_REQUIREMENT}"'
+
+
 def update_script(
-    upgrade: list[str], relaunch: list[str], process_id: int, windows: bool
+    command: list[str], relaunch: list[str], process_id: int, windows: bool, task: str
 ) -> tuple[str, str]:
     """The script (its file suffix and text) that waits for ``process_id`` to end, runs
-    ``upgrade`` and then ``relaunch``. A failed upgrade is left on screen until a key is pressed.
+    ``command`` and then ``relaunch``. ``task`` names the job for the user ("Updating
+    RayCrafter"). A failure is left on screen until a key is pressed.
     """
     if windows:
-        upgrade_text = subprocess.list2cmdline(upgrade)
+        upgrade_text = subprocess.list2cmdline(command)
         relaunch_text = subprocess.list2cmdline(relaunch)
         lines = [
             "@echo off",
-            "echo Updating RayCrafter. Please wait...",
+            f"echo {task}. Please wait...",
             ":wait",
             f'tasklist /FI "PID eq {process_id}" 2>NUL | find "{process_id}" >NUL',
             "if not errorlevel 1 (",
@@ -154,7 +185,7 @@ def update_script(
             upgrade_text,
             "if errorlevel 1 (",
             "  echo.",
-            "  echo The update failed. Close RayCrafter and try again from a terminal.",
+            "  echo That failed. Close RayCrafter and try again from a terminal.",
             "  pause",
             "  exit /b 1",
             ")",
@@ -163,11 +194,11 @@ def update_script(
         return ".bat", "\r\n".join(lines) + "\r\n"
     lines = [
         "#!/bin/sh",
-        'echo "Updating RayCrafter. Please wait..."',
+        f'echo "{task}. Please wait..."',
         f"while kill -0 {process_id} 2>/dev/null; do sleep 1; done",
-        shlex.join(upgrade),
+        shlex.join(command),
         "if [ $? -ne 0 ]; then",
-        '  echo "The update failed. Press Enter to close."',
+        '  echo "That failed. Press Enter to close."',
         "  read _",
         "  exit 1",
         "fi",
@@ -176,19 +207,18 @@ def update_script(
     return ".sh", "\n".join(lines) + "\n"
 
 
-def start_update_and_restart(kind: InstallKind) -> bool:
-    """Start the script that updates RayCrafter once this process has ended, then reopens it.
+def run_and_restart(command: list[str] | None, task: str) -> bool:
+    """Start the script that runs ``command`` once this process has ended, then reopens RayCrafter.
 
-    Returns False, and starts nothing, when this installation has no command to run. The
-    caller closes the window straight afterwards. On Windows the script gets a console window,
-    so the user can see the update going.
+    Returns False, and starts nothing, when ``command`` is None (this installation has none to
+    run). The caller closes the window straight afterwards. On Windows the script gets a console
+    window, so the user can see it going.
     """
-    upgrade = upgrade_command(kind)
-    if upgrade is None:
+    if command is None:
         return False
     windows = sys.platform == "win32"
     relaunch = [sys.executable, "-m", PACKAGE_NAME]
-    suffix, text = update_script(upgrade, relaunch, os.getpid(), windows)
+    suffix, text = update_script(command, relaunch, os.getpid(), windows, task)
     handle, name = tempfile.mkstemp(prefix="raycrafter_update_", suffix=suffix)
     with os.fdopen(handle, "w", newline="") as script_file:
         script_file.write(text)

@@ -62,6 +62,7 @@ def test_windows_script_waits_then_upgrades_then_restarts():
         ["C:\\py\\python.exe", "-m", "raycrafter"],
         4321,
         windows=True,
+        task="Updating RayCrafter",
     )
     assert suffix == ".bat"
     assert text.index("PID eq 4321") < text.index('"C:\\Program Files\\uv\\uv.exe" tool upgrade')
@@ -80,6 +81,7 @@ def test_posix_script_runs_upgrade_then_relaunch(tmp_path):
         ["sh", "-c", f"echo relaunched >> {log}"],
         finished.pid,
         windows=False,
+        task="Updating RayCrafter",
     )
     script = tmp_path / f"update{suffix}"
     script.write_text(text)
@@ -90,7 +92,7 @@ def test_posix_script_runs_upgrade_then_relaunch(tmp_path):
 @pytest.mark.skipif(sys.platform == "win32", reason="runs the POSIX script")
 def test_posix_script_stops_when_the_upgrade_fails(tmp_path):
     suffix, text = updates.update_script(
-        ["false"], ["touch", str(tmp_path / "relaunched")], 99999999, False
+        ["false"], ["touch", str(tmp_path / "relaunched")], 99999999, False, "Installing"
     )
     script = tmp_path / f"update{suffix}"
     script.write_text(text)
@@ -103,3 +105,29 @@ def test_posix_script_stops_when_the_upgrade_fails(tmp_path):
 def test_short_version_drops_the_hash_and_keeps_a_release():
     assert updates.short_version("0.0.11.dev148+g507bfcf11.d20261209") == "0.0.11.dev148"
     assert updates.short_version("0.0.11") == "0.0.11"
+
+
+def test_cad_install_commands(monkeypatch):
+    monkeypatch.setattr(updates, "is_release_build", lambda: True)
+    monkeypatch.setattr(updates.shutil, "which", lambda name: "/bin/uv")
+    assert updates.cad_install_command(InstallKind.UV_TOOL) == [
+        "/bin/uv", "tool", "install", "--force", "raycrafter[cad]"
+    ]  # fmt: skip
+    assert updates.cad_install_command(InstallKind.PIP)[-1] == "raycrafter[cad]"
+    assert updates.cad_install_command(InstallKind.UVX) is None
+    monkeypatch.setattr(updates.shutil, "which", lambda name: None)
+    assert updates.cad_install_command(InstallKind.UV_TOOL) is None  # no uv to run
+
+
+def test_cad_is_not_installed_from_pypi_into_a_development_checkout(monkeypatch):
+    monkeypatch.setattr(updates, "is_release_build", lambda: False)
+    assert updates.cad_install_command(InstallKind.PIP) is None
+
+
+def test_cad_install_text_names_the_extra_for_each_install():
+    for kind in InstallKind:
+        assert "raycrafter[cad]" in updates.cad_install_text(kind)
+
+
+def test_run_and_restart_with_no_command_starts_nothing():
+    assert updates.run_and_restart(None, "Updating") is False

@@ -21,6 +21,9 @@ dependencies = [
   # The iPython prompt in the window (gui.ipython_console): a console widget and its kernel.
   "qtconsole>=5.6",
   "ipykernel>=6.29",
+  # The MCP server that lets AI agents drive RayCrafter (raycrafter.mcp_server). Part of the
+  # default install (about 25 MB). Pinned to the minor version we have tested against.
+  "mcp>=2.3,<2.4",
 ]
 
 license = "MIT"
@@ -43,17 +46,16 @@ classifiers = [
 
 [project.scripts]
 raycrafter = "raycrafter.gui.app:main"
-raycrafter-mcp = "raycrafter.mcp_server.server:main"  # needs the "mcp" extra
+raycrafter-mcp = "raycrafter.mcp_server.server:main"
 
 [project.optional-dependencies]
-# The MCP server that lets AI agents drive RayCrafter (raycrafter.mcp). Pinned to the minor
-# version we have tested against.
-mcp = ["mcp>=2.3,<2.4"]
+# Empty: MCP is installed by default now. Kept so that "raycrafter[mcp]", as older instructions
+# and MCP client settings write it, still installs.
+mcp = []
 # STEP files for CAD (raycrafter.core.step_export): the OpenCascade kernel's Python bindings, a
 # download of about 60 MB, so only for those who ask. Pinned to the tested minor version.
 cad = ["cadquery-ocp-novtk>=8.0,<8.1"]
 dev = [
-  "mcp>=2.3,<2.4",
   "cadquery-ocp-novtk>=8.0,<8.1",
   "pytest",
   "pytest-cov",

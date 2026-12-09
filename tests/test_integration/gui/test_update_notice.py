@@ -113,18 +113,18 @@ def test_help_menu_switch_is_remembered(window, settings):
 def test_update_button_closes_then_starts_the_script(window, settings, monkeypatch):
     started = []
     monkeypatch.setattr(
-        updates, "start_update_and_restart", lambda kind: started.append(kind) or True
+        updates, "run_and_restart", lambda command, task: started.append((command, task)) or True
     )
     monkeypatch.setattr(update_notice.QApplication, "quit", lambda: None)
     checker = make_checker(window, settings, "0.0.12")
     window.show()
     checker.update_and_restart()
-    assert started == [InstallKind.PIP]
+    assert [task for _command, task in started] == ["Updating RayCrafter"]
     assert not window.isVisible()
 
 
 def test_cancelled_close_does_not_update(window, settings, monkeypatch):
-    monkeypatch.setattr(updates, "start_update_and_restart", lambda kind: pytest.fail("started"))
+    monkeypatch.setattr(updates, "run_and_restart", lambda *_args: pytest.fail("started"))
     checker = make_checker(window, settings, "0.0.12")
     window.show()
     monkeypatch.setattr(window, "close", lambda: False)  # as when "Cancel" is chosen
