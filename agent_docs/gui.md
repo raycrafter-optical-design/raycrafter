@@ -255,7 +255,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   `UpdateNotice`, `close_and_run`: new-release line in the status bar and Help entries, #329; logic in `raycrafter.updates`),
   `cad_install` (`offer_cad_install`: File > Export STEP without the CAD library offers install + restart, #329),
   `windows_shortcuts` (Help > Create desktop and Start menu shortcuts, Windows only; `.ico` drawn from `make_app_icon`;
-  logic in `raycrafter.shortcuts`; `app.log_without_console` since a shortcut runs `pythonw`).
+  logic in `raycrafter.shortcuts`; `app.log_without_console` since a shortcut runs pythonw).
 
 ## The update path (read before adding anything that computes)
 1. Any change -> `MW.request_update(undo_merge_key=None)`: a 0 ms single-shot timer, so a burst
