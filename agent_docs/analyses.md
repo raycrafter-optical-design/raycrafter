@@ -66,7 +66,8 @@ choose, as Zemax's plot, else -1 to 1) and
   reason: `focus_reason` (`focusing.real_focus_z`), `through_focus_reason`,
   `field_curvature_reason` (also needs a fld off axis), `psf_reason`, `mtf_reason` (collimated output only);
   `unavailable_reasons` greys out MW's tabs; with a light guide, every analysis of one fld
-  (`NOT_FOR_LIGHT_GUIDE`, `light_guide_reason`, #330). `first_order`: focal lengths and f-number worth
+  (`NOT_FOR_LIGHT_GUIDE`, `light_guide_reason`, #330); the report, the agent tools, plots by
+  name and the status bar follow the same rule (#331: report3d.md, scripting.md). `first_order`: focal lengths and f-number worth
   quoting (none if `is_nearly_afocal`), for the summary and the reports (#130).
   `has_afocal_output`: beams by `is_nearly_afocal`, object points by `images_at_infinity`
   (collimated, image > 10x the longest lens f from the last lens, #166); EFL still quoted.
@@ -1337,3 +1338,7 @@ Fourier plane (the relay's back aperture) the shape barely changes with scatteri
 ### 261209 The phantom's scattered light drawn as a 90 % envelope (demo)
 D: `c.scattered_paths`: radius holding 90 % of the photons going, up to the OBA of those collected only, behind it of those still going; symmetric about the axis (radius, not y); geometric; no fold mirrors. Agent's choice, open to change.
 W: Rob: the side view showed only the ballistic light. All escaped photons in front of the objective would fill the view (most leave at angles it does not take); y percentiles would put the band inside the ballistic marginal rays at a filled pupil.
+
+### 261209 The report, agent tools and status bar follow the light-guide rule (#331)
+D: every front end applies `NOT_FOR_LIGHT_GUIDE` as the window does: the report leaves those cards out (one note says why; header indicators of one fld grey), the `get_*` tools answer `{"note": LIGHT_GUIDE_REASON}` (`ct.analysis_tools.not_for_light_guide`), `draw_named_plot` draws only the reason; the spot card, RMS chip and tile, `get_summary["core_image"]` and the status bar give the core image's RMS (no Airy radius or image height).
+W: the issue suggested the rule in every `compute_` function; done at the front ends instead (one decorator, one card filter), the night before Rob's demo, with less to break. `Bench`'s analysis methods still return numbers (they call `c` directly). Agent's choice, not yet put to Rob.

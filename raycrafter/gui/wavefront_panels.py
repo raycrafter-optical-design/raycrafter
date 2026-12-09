@@ -167,6 +167,8 @@ class WavefrontVsFieldPanel(_SwitchedPanel):
         plot.addLine(y=limit, pen=pg.mkPen(palette.AIRY, style=Qt.PenStyle.DashLine))
         colours = palette.curve_colours(result.wavelengths_nm)
         for row, (wavelength, colour) in enumerate(zip(result.wavelengths_nm, colours)):
+            if not np.isfinite(values[row]).any():
+                continue  # nothing to draw (pyqtgraph cannot find the bounds of NaN alone)
             brushes = [
                 pg.mkBrush(palette.PAPER if cut else colour) for cut in result.vignetted[row]
             ]

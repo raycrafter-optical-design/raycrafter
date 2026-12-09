@@ -7,8 +7,12 @@ that module to keep it a manageable size.
 
 from __future__ import annotations
 
+import functools
+from collections.abc import Callable
+
 import numpy as np
 
+from raycrafter.core.availability import light_guide_reason
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import OpticalState
@@ -20,6 +24,24 @@ def json_number(value: float, digits: int = 4) -> float | None:
     """A float rounded for sending, with NaN and infinity turned into None (not valid JSON)."""
     value = float(value)
     return round(value, digits) if np.isfinite(value) else None
+
+
+def not_for_light_guide(kind: str) -> Callable[[Callable[..., dict]], Callable[..., dict]]:
+    """Make a tool of an analysis that follows one field (by its plot name, ``kind``) answer
+    only ``{"note": why}`` for a design with a light guide, as the window greys out its tab
+    (``availability.light_guide_reason``, #331). The tool's object must have ``model``."""
+
+    def decorate(tool: Callable[..., dict]) -> Callable[..., dict]:
+        @functools.wraps(tool)
+        def checked(self, *args, **kwargs) -> dict:
+            reason = light_guide_reason(self.model.state, kind)
+            if reason:
+                return {"note": reason}
+            return tool(self, *args, **kwargs)
+
+        return checked
+
+    return decorate
 
 
 def orientation_key(state: OpticalState) -> dict:
@@ -46,6 +68,7 @@ class AnalysisTools:
 
     model: OpticalModel
 
+    @not_for_light_guide("mtf")
     def get_mtf(self) -> dict:
         """MTF of the selected field against spatial frequency, with the diffraction limits."""
         result = self.model.compute_mtf()
@@ -60,6 +83,7 @@ class AnalysisTools:
             "note": result.unavailable_reason,
         }
 
+    @not_for_light_guide("ray_fan")
     def get_ray_fan(self) -> dict:
         """Transverse ray aberration (um) against pupil position, selected field. The pupil
         positions are -1 to 1 unless the field has vignetting factors (a ZMX import), which
@@ -79,6 +103,7 @@ class AnalysisTools:
             "note": "null means the ray was blocked.",
         }
 
+    @not_for_light_guide("through_focus")
     def get_through_focus(self) -> dict:
         """RMS spot radius (um) of the selected field against image plane offset (mm).
 
@@ -99,6 +124,7 @@ class AnalysisTools:
             "note": result.unavailable_reason,
         }
 
+    @not_for_light_guide("field_curvature")
     def get_field_curvature(self) -> dict:
         """Tangential and sagittal focus (mm along z from the image plane) against field angle,
         as Zemax defines them: of rays very close to the chief ray, not of a whole fan.
@@ -116,6 +142,7 @@ class AnalysisTools:
             or "null means the chief ray is blocked at that angle.",
         }
 
+    @not_for_light_guide("distortion")
     def get_distortion(self, reference: str = "chief_ray", mapping: str = "f-tan") -> dict:
         """Distortion (%) against object height, or for beams against field angle, and the
         largest value over a grid.
@@ -168,6 +195,7 @@ class AnalysisTools:
             "note": result.unavailable_reason or "null means the light of that point was blocked.",
         }
 
+    @not_for_light_guide("focal_rays")
     def get_focal_rays(self) -> dict:
         """The selected field near the image plane, at every wavelength of the design: each
         wavelength's best focus (mm from the image plane, positive beyond it) and the heights
@@ -197,6 +225,7 @@ class AnalysisTools:
             "note": result.unavailable_reason or "null means there is no real focus.",
         }
 
+    @not_for_light_guide("teaching")
     def get_teaching_overlays(self) -> dict:
         """What the teaching overlays show for the selected field: the aperture stop and the
         entrance and exit pupils (z and radius in mm; virtual if the light only seems to pass

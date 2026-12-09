@@ -562,6 +562,9 @@ class DesignTools(
 
         The focal lengths and f-number are null for an afocal system, such as a beam expander,
         or one that is afocal but for a small error in its spacing.
+
+        With a light guide, ``spots`` is empty and ``core_image`` gives the RMS radius and
+        centroid of the image of its whole core.
         """
         state = self.model.state
         fast_trace = self.model.trace_fast()
@@ -574,7 +577,9 @@ class DesignTools(
             else self.model.trace_at_evaluation_plane()
         )
         spot_results = []
-        for index, spot in enumerate(evaluated_trace.spots):
+        # A light guide's points are no fields of their own: its core image stands in (#331).
+        spots = evaluated_trace.spots if state.light_guide is None else []
+        for index, spot in enumerate(spots):
             airy = analysis.airy_radius(spot)
             image_x, image_y = evaluated_trace.chief_ray_image_points[index]
             spot_results.append(
@@ -604,8 +609,24 @@ class DesignTools(
             "image_z_mm": json_number(state.image_z),
             "evaluation_plane_z_mm": self.model.evaluation_z(),
             "spots": spot_results,
+            **self._core_image_summary(),
             "warnings": black_box_warnings(self.model.evaluated_state())
             + immersion_warnings(state),
+        }
+
+    def _core_image_summary(self) -> dict:
+        """For ``get_summary`` of a design with a light guide: the image of its whole core, in
+        place of its points' spots, which have no Airy radius of their own (#331)."""
+        if self.model.state.light_guide is None:
+            return {}
+        image = self.model.compute_core_image()
+        return {
+            "core_image": {
+                "rms_radius_um": json_number(image.rms_radius_um),
+                "centroid_mm": [json_number(image.centroid_x_mm), json_number(image.centroid_y_mm)],
+            },
+            "note": "A light guide: its core is imaged as a whole, so there are no spots of "
+            "single points (core_image).",
         }
 
     def get_plot(self, kind: str) -> bytes:

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from raycrafter.control.analysis_tools import orientation_key
+from raycrafter.control.analysis_tools import not_for_light_guide, orientation_key
 from raycrafter.core import wavefront
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seidel import compute_seidel
@@ -25,6 +25,7 @@ class WavefrontTools:
 
     model: OpticalModel
 
+    @not_for_light_guide("psf")
     def get_psf(self) -> dict:
         """The point spread function of the selected field on the image plane, in numbers.
 
@@ -47,6 +48,7 @@ class WavefrontTools:
             "note": result.unavailable_reason,
         }
 
+    @not_for_light_guide("seidel")
     def get_seidel(self) -> dict:
         """The Seidel (third-order) aberration coefficients of each lens surface and their
         sums, for the selected field's pupil and wavelength and the design's largest field.
@@ -62,6 +64,7 @@ class WavefrontTools:
         """
         return compute_seidel(self.model.evaluated_state()).to_dict()
 
+    @not_for_light_guide("wavefront_vs_field")
     def get_wavefront_vs_field(
         self,
         max_angle_deg: float | None = None,

@@ -72,7 +72,10 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   (0 = none; `get_design` has `image_semi_aperture_mm`; `Bench.set_image_semi_aperture`). A beam's
   vignetting factors are in `get_design`'s fields and `get_ray_fan` has `sagittal_pupil_position`.
 - `ct.analysis_tools`: `DesignTools` mixin: the curve getters (MTF, ray fan, through-focus,
-  field curvature, distortion); `json_number`.
+  field curvature, distortion); `json_number`; `not_for_light_guide(kind)`, the decorator by
+  which every getter of an analysis of one fld answers only `{"note": LIGHT_GUIDE_REASON}`
+  with a light guide (#331). `get_summary` then gives `core_image` and no `spots`. `Bench`'s
+  own analysis methods (`*_methods`, which call `c` directly) do not follow it yet.
 - `ct.named_design_tools`: `DesignTools` mixin: `list_designs`, `save_design`, `choose_design`,
   `edit_design`, `remove_design`, `compare_designs`; link-only `get_named_design_states` (for
   `Bench.write_comparison`).

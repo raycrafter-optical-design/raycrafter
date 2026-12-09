@@ -47,6 +47,7 @@ from raycrafter.core.focal_rays import compute_focal_rays
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.footprint_diagram import headline_text
 from raycrafter.core.immersion import immersion_warnings
+from raycrafter.core.light_guide_image import compute_core_image
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     F_NUMBER_HELP,
@@ -107,6 +108,7 @@ from raycrafter.report.polychromatic_figures import (
     draw_colour_spot,
     draw_focal_shift,
 )
+from raycrafter.report.report_sections import card_key
 from raycrafter.report.theme import report_css
 from raycrafter.report.viewer_3d import json_for_script
 from raycrafter.report.wavefront_figures import draw_psf, draw_wavefront_vs_field
@@ -213,6 +215,46 @@ def _colour_card(key: str, title: str, subtitle: str, figure: Figure, notes: lis
     """One of the three cards of ``colour_cards``, a third of the page wide."""
     body = figures.figure_to_inline_svg(figure) + figures.notes_html(notes)
     return card_html(key, title, html.escape(subtitle), body, "span-2")
+
+
+# The cards whose key is not the name of their plot (``figures.PLOT_KINDS``).
+CARD_PLOT_KINDS = {"spot": "spot_diagram", "field": "field_curvature"}
+LIGHT_GUIDE_NOTE = (
+    "A light guide is an extended source, not one field: the analyses that follow one field "
+    "(MTF, PSF, ray fan, aberrations, ...) do not apply to it and are left out. The spot "
+    "diagram is the image of its whole core."
+)
+
+
+def cards_for_light_guide(state: OpticalState, cards: list[str]) -> list[str]:
+    """The cards that apply to the design's light guide (all of them if it has none): those of
+    the analyses that follow one field are left out, as the window greys them out (#331)."""
+    return [
+        card
+        for card in cards
+        if not availability.light_guide_reason(
+            state, CARD_PLOT_KINDS.get(card_key(card), card_key(card))
+        )
+    ]
+
+
+def spot_card(state: OpticalState, fast_trace, spot_subtitle: str) -> str:
+    """The spot diagram's card: every field's spot, or a light guide's image of its core."""
+    if state.light_guide is None:
+        figure = figures.draw_spot_diagram(state, fast_trace)
+    else:
+        image = compute_core_image(state)
+        spot_subtitle = f"Image of the core: RMS radius {image.rms_radius_um:.4g} µm"
+        if not image.has_light:
+            spot_subtitle = "No light reaches the image plane"
+        figure = figures.draw_core_image(state, image)
+    return card_html(
+        "spot",
+        "Spot diagram",
+        with_orientation(state, spot_subtitle),
+        figures.figure_to_inline_svg(figure),
+        "span-2",
+    )
 
 
 def crossing_card(result: BeamCrossingResult) -> str:
@@ -469,6 +511,10 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         for kind, (label, value) in spot_readouts(state, chip_trace, has_image).items()
     }
     image_plane_readouts = spot_readouts(state, fast_trace, has_image).values()
+    # A light guide's points are no fields of their own: the image of its core stands in (#331).
+    core_rms_um = None if state.light_guide is None else compute_core_image(state).rms_radius_um
+    if core_rms_um is not None:
+        plane_chips = {"rms": chip_html("Core image RMS radius", f"{core_rms_um:.4g} µm")}
     evaluation_section = evaluation_plane_section(
         model_with_plane.state,
         ", ".join(f"{label} {value}" for label, value in image_plane_readouts),
@@ -577,13 +623,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             "span-6",
             with_help=False,
         ),
-        card_html(
-            "spot",
-            "Spot diagram",
-            with_orientation(state, spot_subtitle),
-            figures.figure_to_inline_svg(figures.draw_spot_diagram(state, fast_trace)),
-            "span-2",
-        ),
+        spot_card(state, fast_trace, spot_subtitle),
         analysis_card_html(
             "through_focus",
             "Through-focus",
@@ -820,6 +860,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         )
 
     cards += [card_html(**card) for card in glass_cards(model)]
+    cards = cards_for_light_guide(state, cards)
 
     explanation_data = {
         key: {"title": title, "paragraphs": paragraphs}
@@ -834,6 +875,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             "Output in the Specification.</p>"
         )
 
+    if state.light_guide is not None:
+        collimated_note += f'<p class="when">{html.escape(LIGHT_GUIDE_NOTE)}</p>'
+
     page_title = title or (
         model_with_plane.project_path.stem
         if model_with_plane.project_path is not None
@@ -843,7 +887,10 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         "layout": f"{len(state.elements)} elements, {len(state.fields)} fields",
         "image": f"{field_name(state.selected_field_index)}: RMS radius {rms_radius_text(spot, 'µm')}",
     }
-    if not psf.unavailable_reason:  # no word of a PSF that does not apply (Rob 261206)
+    if core_rms_um is not None:
+        readings["image"] = f"Image of the core: RMS radius {core_rms_um:.4g} µm"
+    # No word of a PSF that does not apply (Rob 261206), nor of one for a light guide (#331).
+    if not psf.unavailable_reason and core_rms_um is None:
         readings["wavefront"] = html.unescape(psf_text(psf)).replace("   ", ", ")
     if off_axis and not footprint.unavailable_reason:
         readings["field"] = field_of_view_text(footprint)
@@ -868,6 +915,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         field_angle_deg=math.inf if off_axis else 0.0,  # every field on the axis: judge the axis
         spots=chip_trace.spots,
         field_names=field_names,
+        light_guide=state.light_guide is not None,
     )
     judged_spot, judged_name = report_header.judged_spot(facts)
     parts, part_names = report_sections.parts_html(cards, readings, evaluation_section)
@@ -889,6 +937,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             field_name=judged_name,
             field_angle_deg=facts.field_angle_deg,
             delivered=collection_tile(collection),
+            core_rms_um=core_rms_um,
         ),
         report_header.indicators(facts),
         "".join(chips),
