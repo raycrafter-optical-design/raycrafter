@@ -25,7 +25,9 @@ across it is more even and more is lost; below 1 it is underfilled. The edge is:
   mirror as a collimated one. An underfilled laser (``ScanMirror.underfilled``) is the edge
   itself: its own diameter, and the mirror only clips it (also ``mirror_power_shares``).
 
-Object points are uniform, and so is light from a scene: relative illumination and image
+Object points are uniform, unless they are a light guide's (``raycrafter.core.light_guide``):
+their cones are then Gaussian across the entrance pupil, the edge being the cone of the guide's
+NA. Light from a scene is uniform too: relative illumination and image
 simulation. The Airy radius is always that of an evenly lit pupil (a Gaussian one gives a
 slightly wider core with fainter rings); where the beams are Gaussian, what shows it says so
 (``airy_note``, ``airy_name``).
@@ -84,8 +86,11 @@ def set_fill_factor(state: OpticalState, fill_factor: float) -> None:
 
 
 def is_gaussian(state: OpticalState) -> bool:
-    """Whether the design's light is Gaussian: its profile is, and its fields are beams."""
-    return state.beam_profile == BeamProfile.GAUSSIAN and not state.has_finite_object
+    """Whether the design's light is Gaussian: its profile is, and its fields are beams or a
+    light guide's points (``raycrafter.core.light_guide``); other object points are uniform."""
+    if state.beam_profile != BeamProfile.GAUSSIAN:
+        return False
+    return not state.has_finite_object or state.light_guide is not None
 
 
 def airy_note(state: OpticalState) -> str:
@@ -126,8 +131,11 @@ def ray_weights(
         One weight per ray: all 1 for uniform light.
     """
     pupil_x, pupil_y = np.asarray(pupil_x, dtype=float), np.asarray(pupil_y, dtype=float)
-    if state.beam_profile != BeamProfile.GAUSSIAN or not isinstance(light, BeamField):
+    if not is_gaussian(state) or (not isinstance(light, BeamField) and state.light_guide is None):
         return np.ones(pupil_x.size)
+    if not isinstance(light, BeamField):
+        # A light guide's point: the edge is that of its cone, the edge of the pupil.
+        return gaussian_intensity(pupil_x**2 + pupil_y**2, state.gaussian_fill_factor)
     across, along = pupil_x, pupil_y
     # An underfilled laser's pupil is its own section, whose edge is the Gaussian's.
     overfilled_mirror = state.scan_mirror.enabled and not state.scan_mirror.underfilled

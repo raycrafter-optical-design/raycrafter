@@ -9,7 +9,7 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_settings import CUSTOM_NAME, phantom_warnings
 from raycrafter.core.tissue_scattering import ZINTER_2011_LS50, ZINTER_2011_LS100
 from raycrafter.gui import design_bar
-from raycrafter.gui.field_editor import PHANTOM_LIGHT
+from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.phantom_editor import PRESET_TIP
 from raycrafter.gui.tool_palette import Tool
@@ -49,8 +49,9 @@ def test_the_light_drop_down_offers_the_tissue_phantom_and_starts_without_one(ap
     window, editor = phantom_window(application)
     light_box = window.field_editor.light_kind_box
     assert window.bottom_right.currentWidget() is window.field_editor
-    assert [light_box.itemData(i) for i in range(3)] == [False, True, PHANTOM_LIGHT]
-    assert "(beta)" in light_box.itemText(2)
+    kinds = [light_box.itemData(i) for i in range(light_box.count())]
+    assert kinds == [False, True, GUIDE_LIGHT, PHANTOM_LIGHT]  # #330 put the light guide in
+    assert "(beta)" in light_box.itemText(kinds.index(PHANTOM_LIGHT))
     assert window.model.state.tissue_phantom is None
     assert not editor.isVisible()  # the fields' values show, not the phantom's
     assert not editor.warnings_label.isVisible()

@@ -14,6 +14,11 @@ controls take the place of everything below the switch (the fields' values, the 
 settings), and the fields are object points, which that light needs. Choosing beams or object
 points takes the phantom away again.
 
+"Light guide" puts the end of a fibre on the source plane (``raycrafter.core.light_guide``,
+#330): its core diameter and NA replace the points' heights and NA, and the profile drop-down
+beside the switch weighs its cones. It makes the fields, so "+" and "-" are greyed; "λ" still
+adds wavelengths. Choosing anything else takes it away (object points keep its points).
+
 Beside it, for beams, is the beam profile (``raycrafter.core.beam_profile``). Below the
 switch are the values of the current field, each a slider for the common values
 and a box for any value (see ``VALUE_CONTROLS``). The bottom half has the list of fields,
@@ -72,6 +77,7 @@ from PyQt6.QtWidgets import (
 from raycrafter.core.analysis import StopSetValues
 from raycrafter.core.beam_profile import FILL_FACTOR_RANGE, is_gaussian
 from raycrafter.core.field_colours import AUTOMATIC, available_rules, field_colours
+from raycrafter.core.light_guide import DIAMETER_RANGE_MM
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_name
 from raycrafter.core.scan_mirror import (
@@ -208,10 +214,26 @@ OBJECT_POINT_CONTROLS = [
     ValueControl("numerical_aperture", "NA", (0.001, 0.8), (0.001, 0.95), 0.01, 3),
     WAVELENGTH_CONTROL,
 ]
+# A light guide's own values (#330), named "guide_" + the attribute of ``LightGuide``: its
+# points take them, and the wavelength
+GUIDE_PREFIX = "guide_"
+GUIDE_CONTROLS = [
+    ValueControl(
+        "guide_diameter_mm",
+        "Core diameter (mm)",
+        (0.01, 10.0),
+        DIAMETER_RANGE_MM,
+        0.05,
+        3,
+        exponent=2.0,
+    ),
+    ValueControl("guide_numerical_aperture", "NA", (0.01, 0.8), (0.001, 0.95), 0.01, 3),
+    WAVELENGTH_CONTROL,
+]
 # The values the aperture stop sets for a field that fills it.
 STOP_SET_ATTRIBUTES = ("diameter_mm", "offset_mm", "numerical_aperture")
 # Every value once, in the order of the form (the wavelength is shared).
-VALUE_CONTROLS = BEAM_CONTROLS[:-1] + OBJECT_POINT_CONTROLS
+VALUE_CONTROLS = BEAM_CONTROLS[:-1] + OBJECT_POINT_CONTROLS[:-1] + GUIDE_CONTROLS
 
 # The scan mirror's values with a slider: (the field's value whose row each takes, control).
 MIRROR_CONTROLS = {
@@ -257,16 +279,29 @@ PROFILES = [("Uniform", BeamProfile.UNIFORM), ("Gaussian", BeamProfile.GAUSSIAN)
 # object, and PHANTOM_LIGHT for the tissue phantom (beta: Rob, 2026-12-08; where the beta text
 # goes is still to be decided).
 PHANTOM_LIGHT = "tissue_phantom"
+GUIDE_LIGHT = "light_guide"  # #330
 LIGHT_KINDS = [
     ("Beams (object at infinity)", False),
     ("Object points (finite object)", True),
+    ("Light guide (fibre end)", GUIDE_LIGHT),
     ("Tissue phantom (beta)", PHANTOM_LIGHT),
 ]
 
 
-def controls_of(light: AnyField) -> list[ValueControl]:
-    """The values that can be set for a field of this kind."""
+def controls_of(light: AnyField, state: OpticalState | None = None) -> list[ValueControl]:
+    """The values that can be set for a field of this kind (in ``state``: a light guide's
+    points have the guide's values)."""
+    if state is not None and state.light_guide is not None:
+        return GUIDE_CONTROLS
     return OBJECT_POINT_CONTROLS if isinstance(light, ObjectPoint) else BEAM_CONTROLS
+
+
+def control_value(control: ValueControl, light: AnyField, state: OpticalState) -> float:
+    """The value a control shows: the field's, or the light guide's for its own."""
+    if control.attribute.startswith(GUIDE_PREFIX):
+        assert state.light_guide is not None
+        return getattr(state.light_guide, control.attribute.removeprefix(GUIDE_PREFIX))
+    return getattr(light, control.attribute)
 
 
 def automatic_colour_text(state: OpticalState) -> str:
@@ -434,8 +469,13 @@ class FieldEditor(QWidget):
         for control in VALUE_CONTROLS:
             slider = control.make_slider()
             # Bind the attribute name now; the lambda would otherwise see the loop's last one.
+            setter = (
+                self.set_guide_value
+                if control.attribute.startswith(GUIDE_PREFIX)
+                else self.set_field_value
+            )
             slider.value_changed.connect(
-                lambda value, attribute=control.attribute: self.set_field_value(attribute, value)
+                lambda value, attribute=control.attribute, setter=setter: setter(attribute, value)
             )
             slider.drag_finished.connect(self.drag_finished.emit)
             _size_box(slider.box)
@@ -745,14 +785,15 @@ class FieldEditor(QWidget):
         would show a value the model does not have; instead the box's range is widened to
         include it.
         """
+        state = self.model.state
         self.show_light_kind(isinstance(light, ObjectPoint))
-        shown = controls_of(light)
+        shown = controls_of(light, state)
         shown_attributes = {control.attribute for control in shown}
         for attribute, slider in self.value_sliders.items():
             self.form.setRowVisible(slider, attribute in shown_attributes)
         for control in shown:
             slider = self.value_sliders[control.attribute]
-            self._show_value(slider, control, getattr(light, control.attribute))
+            self._show_value(slider, control, control_value(control, light, state))
         self.show_colours()
         self.show_profile()
         self.show_mirror()
@@ -761,17 +802,23 @@ class FieldEditor(QWidget):
         """Show the "Light" switch on beams, object points or the design's tissue phantom, and
         the fields' values or the phantom's controls under it, without emitting a change."""
         phantom = self.model.state.tissue_phantom is not None
+        guide = self.model.state.light_guide is not None
         self.light_kind_box.blockSignals(True)
-        kind = PHANTOM_LIGHT if phantom else finite_object
+        kind = PHANTOM_LIGHT if phantom else GUIDE_LIGHT if guide else finite_object
         self.light_kind_box.setCurrentIndex(self.light_kind_box.findData(kind))
         self.light_kind_box.blockSignals(False)
         self.values_stack.setCurrentIndex(1 if phantom else 0)
         self.bottom_part.setVisible(not phantom)
 
     def follow_phantom(self) -> None:
-        """Once changes settle: a script or an agent may have set or cleared the phantom, so
-        show the switch and the page as the design has them, and the phantom's values."""
-        self.show_light_kind(self.model.state.has_finite_object)
+        """Once changes settle: a script or an agent may have set or cleared the phantom or
+        the light guide, so show the switch and the page as the design has them, and the
+        phantom's values."""
+        shown = self.light_kind_box.currentData()
+        state = self.model.state
+        if (shown == GUIDE_LIGHT) != (state.light_guide is not None):
+            self.refresh()  # the guide's rows, not the points'
+        self.show_light_kind(state.has_finite_object)
         self.phantom_editor.refresh_if_shown()
 
     @staticmethod
@@ -803,8 +850,9 @@ class FieldEditor(QWidget):
         """ "-" works only when something is selected and at least one field would remain."""
         selected_count = len(self.field_list.selectedIndexes())
         field_count = len(self.model.state.fields)
-        mirrored = self.model.state.scan_mirror.enabled  # it makes the fields
-        self.remove_button.setEnabled(0 < selected_count < field_count and not mirrored)
+        state = self.model.state
+        made = state.scan_mirror.enabled or state.light_guide is not None  # they make the fields
+        self.remove_button.setEnabled(0 < selected_count < field_count and not made)
 
     def is_dragging(self) -> bool:
         """True while the mouse holds one of the sliders or the hue strip."""
@@ -814,12 +862,13 @@ class FieldEditor(QWidget):
     # ------------------------------------------------------------------ the beam profile
 
     def show_profile(self) -> None:
-        """Show the beam profile; object points, which are uniform, have none to choose."""
+        """Show the beam profile; object points, which are uniform, have none to choose, unless
+        they are a light guide's."""
         state = self.model.state
         self.profile_box.blockSignals(True)
         self.profile_box.setCurrentIndex(self.profile_box.findData(state.beam_profile))
         self.profile_box.blockSignals(False)
-        self.profile_box.setVisible(not state.has_finite_object)
+        self.profile_box.setVisible(not state.has_finite_object or state.light_guide is not None)
         self.fill_box.blockSignals(True)
         self.fill_box.setValue(state.gaussian_fill_factor)
         self.fill_box.blockSignals(False)
@@ -892,7 +941,7 @@ class FieldEditor(QWidget):
         self.laser_box.blockSignals(True)
         self.laser_box.setValue(mirror.laser_diameter_mm)
         self.laser_box.blockSignals(False)
-        self.add_button.setEnabled(not mirror.enabled)
+        self.add_button.setEnabled(not mirror.enabled and state.light_guide is None)
         self.update_remove_button()
 
     def show_tilt_in_x(self) -> None:
@@ -1040,6 +1089,21 @@ class FieldEditor(QWidget):
         why if that is refused."""
         kind = self.light_kind_box.currentData()
         had_phantom = self.model.state.tissue_phantom is not None
+        if self.model.state.light_guide is not None and kind != GUIDE_LIGHT:
+            self.model.clear_light_guide()  # its points stay, as object points
+        if kind == GUIDE_LIGHT:
+            if had_phantom and not self.phantom_editor.switch_off():
+                self.refresh()
+                return
+            try:
+                self.model.set_light_guide()
+            except ValueError as error:
+                self.refresh()
+                self.refused.emit(str(error))
+                return
+            self.refresh()
+            self.fields_changed.emit(None)
+            return
         if kind == PHANTOM_LIGHT:
             if not had_phantom and not self.phantom_editor.switch_on():
                 self.refresh()  # the switch shows the light as it was
@@ -1120,6 +1184,19 @@ class FieldEditor(QWidget):
             return
         self.show_colours()  # a colour rule may follow this value
         self.fields_changed.emit(("field", self.model.state.selected_field_index, attribute))
+
+    def set_guide_value(self, attribute: str, value: float) -> None:
+        """The light guide's core diameter or NA changed: its points follow, or say why not."""
+        setting = {attribute.removeprefix(GUIDE_PREFIX): value}
+        try:
+            self.model.set_light_guide(**setting)
+        except ValueError as error:
+            self.fill_form(self.model.state.selected_field)
+            self.refused.emit(str(error))
+            return
+        self.show_colours()
+        # A run of steps of one value is one step to undo.
+        self.fields_changed.emit(("light guide", attribute))
 
     def set_rays_per_field(self, ray_count: int) -> None:
         """The ray count changed: apply it. An even number typed becomes the next odd one."""

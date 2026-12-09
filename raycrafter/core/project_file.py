@@ -39,6 +39,8 @@ from raycrafter.core.detector import set_detector
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
 from raycrafter.core.image_surface import checked_image_radius, checked_image_semi_aperture
+from raycrafter.core.light_guide import check_settings as check_light_guide
+from raycrafter.core.light_guide import fields_match_guide
 from raycrafter.core.materials import check_medium
 from raycrafter.core.named_designs import NamedDesign, add_design
 from raycrafter.core.optic_builder import is_diverging
@@ -65,6 +67,7 @@ from raycrafter.core.state import (
     Detector,
     ImportedSource,
     LensAberrations,
+    LightGuide,
     ObjectPoint,
     OpticalState,
     PlacedAperture,
@@ -108,7 +111,8 @@ FORMAT_NAME = "raycrafter-project"
 # the default, and "source_medium_before_phantom", null unless the phantom filled the source
 # gap (2p_tissue_phantom #13); "source_gap_tissue", the medium the phantom put in the source
 # gap as the tissue, null for none (added within 32: a file without it reads as null).
-FORMAT_VERSION = 32
+# 33: "light_guide", the end of a light guide that makes the fields, null for none (#330).
+FORMAT_VERSION = 33
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -143,6 +147,7 @@ DESIGN_KEYS = [
     "emitter",
     "source_medium_before_phantom",
     "source_gap_tissue",
+    "light_guide",
 ]
 # Keys added to the current format after files of it were written: missing means this value
 LATE_DESIGN_KEYS = {"source_gap_tissue": None}
@@ -186,6 +191,7 @@ MIRROR_SIZE_KEYS = [
     "laser_diameter_mm",
 ]
 MIRROR_KEYS = ["enabled", *MIRROR_SIZE_KEYS, "angle_count", "underfilled"]
+LIGHT_GUIDE_KEYS = ["diameter_mm", "numerical_aperture"]
 # What an element is for in its design (the stop, the back aperture): kept in a user part too,
 # which hands it on only to a design that has none (``placement.insert_elements``, #308)
 ROLE_KEYS = ["is_stop", "is_back_aperture"]
@@ -369,7 +375,33 @@ def _design_to_dict(state: OpticalState) -> dict:
         "emitter": emitter_to_file(state.emitter),
         "source_medium_before_phantom": state.source_medium_before_phantom,
         "source_gap_tissue": state.source_gap_tissue,
+        "light_guide": _light_guide_to_dict(state.light_guide),
     }
+
+
+def _light_guide_to_dict(guide: LightGuide | None) -> dict | None:
+    """The light guide as the file has it (null for none)."""
+    if guide is None:
+        return None
+    return {"diameter_mm": guide.diameter_mm, "numerical_aperture": guide.numerical_aperture}
+
+
+def _read_light_guide(state: OpticalState, data: object, where: str) -> None:
+    """Set the design's light guide from the file's ``light_guide``: its points must be the
+    fields."""
+    if data is None:
+        return
+    if not isinstance(data, dict):
+        raise ProjectFileError(f"{where} is not a JSON object.")
+    _check_keys(data, LIGHT_GUIDE_KEYS, where)
+    values = {key: _number(data[key], f"{where}: {key}") for key in LIGHT_GUIDE_KEYS}
+    try:
+        check_light_guide(**values)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+    state.light_guide = LightGuide(**values)
+    if not fields_match_guide(state):
+        raise ProjectFileError(f"{where} is set, but the fields are not the points it makes.")
 
 
 def _detector_to_dict(detector: Detector | None) -> dict | None:
@@ -726,6 +758,7 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
     tissue = data["source_gap_tissue"]
     if tissue is not None:
         state.source_gap_tissue = _medium(tissue, f"{prefix}source_gap_tissue")
+    _read_light_guide(state, data["light_guide"], f"{prefix}light_guide")
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
     problem = source_plane_problem(state)

@@ -641,6 +641,27 @@ class ObjectPoint(_FieldWavelength):
 AnyField = BeamField | ObjectPoint
 
 
+@dataclass(frozen=True)
+class LightGuide:
+    """The end of a light guide (an optical fibre, a fibre bundle or a liquid light guide) on
+    the source plane, as the design's light (#330; see ``raycrafter.core.light_guide``).
+
+    While a design has one, it makes the fields: object points across its core, each sending
+    out a cone of NA ``numerical_aperture``, Gaussian or uniform as the beam profile says.
+
+    Attributes
+    ----------
+    diameter_mm : float
+        Diameter of the core (the light-emitting face), centred on the axis.
+    numerical_aperture : float
+        NA of the light leaving it, n sin(theta) in the medium it is in; where the profile is
+        Gaussian, the edge the fill factor is taken against.
+    """
+
+    diameter_mm: float = 0.2
+    numerical_aperture: float = 0.22
+
+
 def raycrafter_version() -> str:
     """This program and its version, e.g. ``"RayCrafter 0.0.3"``, as recorded in files."""
     return f"RayCrafter {getattr(raycrafter, '__version__', 'unknown')}"
@@ -899,6 +920,10 @@ class OpticalState:
         The medium ``phantom_settings.set_tissue_phantom`` put in the source gap as the tissue
         (under a coverslip); the gap holds the tissue while its medium is still this one
         (``scattered_collection.source_gap_holds_tissue``). None if it put none there.
+    light_guide : LightGuide or None
+        The end of a light guide on the source plane, which then makes the fields (object
+        points across its core, ``raycrafter.core.light_guide``); None (the default) if the
+        fields are the user's own.
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -935,6 +960,7 @@ class OpticalState:
     emitter: Emitter | None = None
     source_medium_before_phantom: str | None = None
     source_gap_tissue: str | None = None
+    light_guide: LightGuide | None = None
 
     @property
     def selected_field(self) -> AnyField:
@@ -1180,9 +1206,11 @@ def state_from_dict(data: dict) -> OpticalState:
     if phantom_data is not None:
         phantom = TissuePhantom(**{**phantom_data, "box_mm": tuple(phantom_data["box_mm"])})
     emitter_data = data.get("emitter")
+    guide_data = data.get("light_guide")
     return OpticalState(
         **{
             **data,
+            "light_guide": None if guide_data is None else LightGuide(**guide_data),
             "tissue_phantom": phantom,
             "emitter": None if emitter_data is None else Emitter(**emitter_data),
             "detector": detector,

@@ -14,7 +14,9 @@ funnel the collected light onto the detector."
   in equal solid angle. Each point's rays are spread evenly in solid angle (a Fibonacci
   pattern on a cap about the axis) over a cone wider than any ray the objective takes in
   (``acceptance_cap_deg``), so every point sends the same power, and counting rays counts
-  power.
+  power. A light guide's (``raycrafter.core.light_guide``, #330) is not isotropic: the cap is
+  its cone, and each ray counts with the guide's weight in its direction
+  (``light_guide.emission_weights``), so ``collected_of_all`` is of the light it emits.
 - **The objective** is the elements up to and including the back aperture where one is
   marked (``back_aperture``: the objective's own, e.g. an iris on it), and otherwise the
   first element. A ray is *collected* if it is still going (not stopped by a rim, an
@@ -58,7 +60,9 @@ from optiland.optic import Optic
 from optiland.rays import RealRays
 
 from raycrafter.core import detector as detector_module
+from raycrafter.core import light_guide
 from raycrafter.core.back_aperture import back_aperture_index
+from raycrafter.core.beam_profile import is_gaussian
 from raycrafter.core.image_surface import inside_image_aperture
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import local_z, transmitted
@@ -539,7 +543,11 @@ def _sampled_cap(
     state: OpticalState, wavelength_um: float, replicates: int
 ) -> tuple[float, list[_ObjectiveRays]]:
     """The cap sampled and the rays leaving the objective: the cap from the probe, widened
-    while the sampling finds light at its edge (the probe missed some)."""
+    while the sampling finds light at its edge (the probe missed some); a light guide's own
+    cone, which holds all its light."""
+    if state.light_guide is not None:
+        cap_deg = light_guide.cone_half_angle_deg(state, wavelength_um * 1000.0)
+        return cap_deg, _objective_rays(state, wavelength_um, cap_deg, replicates)
     objective = objective_only(state)
     cap_deg = _kept_result(
         ("probe", _objective_key(state), wavelength_um),
@@ -568,24 +576,31 @@ def _wavelength_collection(
     """The light collected and delivered at one wavelength, with the rays it was found from;
     None if the objective collects none."""
     cap_deg, sampled = _sampled_cap(state, wavelength_nm / 1000.0, replicates)
-    collected = sum(int(each.collected.sum()) for each in sampled)
+    weights = [_ray_weights(state, each, wavelength_nm) for each in sampled]
+    collected = sum(float(w[each.collected].sum()) for each, w in zip(sampled, weights))
     if not collected:
         return None
     traced = [_behind_objective(state, optic, each) for each in sampled]
-    delivered = sum(int(each.delivered.sum()) for each in traced)
+    delivered = sum(float(w[each.delivered].sum()) for each, w in zip(traced, weights))
     rays = sum(each.collected.size for each in sampled)
     shares = [
-        each.delivered.sum() / leaving.collected.sum()
-        for leaving, each in zip(sampled, traced)
-        if leaving.collected.any()
+        w[each.delivered].sum() / w[leaving.collected].sum()
+        for leaving, each, w in zip(sampled, traced, weights)
+        if w[leaving.collected].sum() > 0.0
     ]
     spread = float(np.std(shares, ddof=1)) if len(shares) > 1 else math.nan
-    lost = np.concatenate([each.lost_at[each.lost_at != ""] for each in traced]).astype(str)
-    places, counts = np.unique(lost, return_counts=True)
+    lost = np.concatenate([each.lost_at for each in traced]).astype(str)
+    all_weights = np.concatenate(weights)
+    places = sorted(set(lost.tolist()) - {""})
+    weighed = [(float(all_weights[lost == place].sum()), place) for place in places]
     losses = {
-        place: count / collected
-        for count, place in sorted(zip(counts.tolist(), places.tolist()), reverse=True)
+        place: weight / collected for weight, place in sorted(weighed, reverse=True) if weight
     }
+    if state.light_guide is None:  # an isotropic emitter: the cap's share of 4 pi
+        cap_share = 0.5 * (1.0 - math.cos(math.radians(cap_deg)))
+        collected_of_all = cap_share * collected / rays
+    else:  # the guide's cone holds all its light
+        collected_of_all = collected / float(all_weights.sum())
     transmission, reason = _downstream_transmission(
         state, wavelength_nm, objective_element_index(state), catalog
     )
@@ -595,14 +610,23 @@ def _wavelength_collection(
         standard_error=spread / math.sqrt(len(shares)),
         transmission=transmission,
         transmission_reason=reason,
-        collected_of_all=0.5 * (1.0 - math.cos(math.radians(cap_deg))) * collected / rays,
+        collected_of_all=collected_of_all,
         cap_deg=cap_deg,
         rays=rays,
-        collected_rays=collected,
+        collected_rays=sum(int(each.collected.sum()) for each in sampled),
         losses=losses,
-        outside_fit=sum(int(each.outside_fit.sum()) for each in sampled) / collected,
+        outside_fit=sum(float(w[each.outside_fit].sum()) for each, w in zip(sampled, weights))
+        / collected,
     )
     return collection, sampled, traced
+
+
+def _ray_weights(state: OpticalState, leaving: _ObjectiveRays, wavelength_nm: float) -> np.ndarray:
+    """How much light each sampled ray carries: all 1 for isotropic points (the rays are even
+    in solid angle), a light guide's weight in its direction otherwise."""
+    if state.light_guide is None:
+        return np.ones(leaving.angle_deg.size)
+    return light_guide.emission_weights(state, leaving.angle_deg, wavelength_nm)
 
 
 def compute_collection(
@@ -648,28 +672,40 @@ def compute_collection(
         if not result.point_x_mm.size:  # the first wavelength's
             result.point_x_mm = np.concatenate([each.point_x_mm for each in sampled])
             result.point_y_mm = np.concatenate([each.point_y_mm for each in sampled])
+            weights = [_ray_weights(state, each, wavelength_nm) for each in sampled]
             per_point_collected = np.concatenate(
-                [each.collected.reshape(each.point_x_mm.size, -1).sum(1) for each in sampled]
+                [
+                    (each.collected * w).reshape(each.point_x_mm.size, -1).sum(1)
+                    for each, w in zip(sampled, weights)
+                ]
             )
             per_point_delivered = np.concatenate(
                 [
-                    each.delivered.reshape(leaving.point_x_mm.size, -1).sum(1)
-                    for leaving, each in zip(sampled, traced)
+                    (each.delivered * w).reshape(leaving.point_x_mm.size, -1).sum(1)
+                    for leaving, each, w in zip(sampled, traced, weights)
                 ]
             )
             with np.errstate(invalid="ignore", divide="ignore"):
                 result.point_delivered = np.where(
                     per_point_collected > 0, per_point_delivered / per_point_collected, np.nan
                 )
-    result.notes = _notes(result)
+    result.notes = _notes(result, state)
     return result
 
 
-def _notes(result: CollectionResult) -> list[str]:
+def _notes(result: CollectionResult, state: OpticalState) -> list[str]:
     """What the share assumes, for this design."""
+    emitting = "each point emitting equally in all directions"
+    guide = state.light_guide
+    if guide is not None:
+        profile = "Gaussian" if is_gaussian(state) else "even"
+        emitting = (
+            f"a light guide's core, each point emitting into NA {guide.numerical_aperture:g} "
+            f"({profile} across the cone); collected is of all the light it emits"
+        )
     notes = [
         f"Object: a disc of radius {result.object_radius_mm:g} mm (the farthest field point), "
-        "sampled evenly by area, each point emitting equally in all directions",
+        f"sampled evenly by area, {emitting}",
         f"Objective: up to {result.objective} (the back aperture where one is marked, else the "
         "first element); the share is of the light it lets through, so its own losses are "
         "not counted",

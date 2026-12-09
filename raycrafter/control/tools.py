@@ -24,7 +24,11 @@ from raycrafter.control.glass_tools import GlassTools
 from raycrafter.control.image_tools import ImageTools
 from raycrafter.control.label_tools import LabelTools
 from raycrafter.control.medium_tools import MediumTools, medium_properties
-from raycrafter.control.mirror_tools import MirrorTools, mirror_properties
+from raycrafter.control.mirror_tools import (
+    MirrorTools,
+    light_guide_properties,
+    mirror_properties,
+)
 from raycrafter.control.named_design_tools import NamedDesignTools
 from raycrafter.control.phantom_tools import PhantomTools, phantom_properties
 from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properties
@@ -167,6 +171,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_fields_fill_stop",
     "set_stop_fill_fraction",
     "set_scan_mirror",
+    "set_light_guide",
     "set_beam_profile",
     "set_tissue_phantom",
     "clear_tissue_phantom",
@@ -489,6 +494,7 @@ class DesignTools(
             "detector": detector_properties(state.detector),
             "stop": stop_properties(state),
             "scan_mirror": mirror_properties(self.model),
+            "light_guide": light_guide_properties(self.model),
             "beam_profile": str(state.beam_profile),
             "gaussian_fill_factor": state.gaussian_fill_factor,
             **phantom_properties(state),

@@ -204,7 +204,7 @@ def test_a_project_keeps_the_phantom_and_the_emitter(tmp_path):
     assert project.state.emitter == state.emitter
     assert project.named_designs[0].state.tissue_phantom is None
     data = json.loads(path.read_text())
-    assert data["format_version"] == FORMAT_VERSION == 32
+    assert data["format_version"] == FORMAT_VERSION >= 32  # the phantom came in 32
     assert data["tissue_phantom"]["absorption_length_um"] == 5000.0
     assert data["tissue_phantom"]["box_mm"] == [10.0, 10.0, 10.0]
 

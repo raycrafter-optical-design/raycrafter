@@ -82,6 +82,7 @@ from raycrafter.core import (
     image_surface,
     key_planes,
     labels,
+    light_guide,
     media,
     moving,
     mtf,
@@ -562,6 +563,7 @@ class OpticalModel:
             The new field (the last in ``state.fields``).
         """
         scan_mirror.check_may_add_or_remove(self.state)
+        light_guide.check_may_add_or_remove(self.state)
         new_field = replace(self.state.selected_field, colour=None)
         self.state.fields.append(new_field)
         self.state.selected_field_index = len(self.state.fields) - 1
@@ -580,6 +582,7 @@ class OpticalModel:
             If any index is not a field; nothing is removed then.
         """
         scan_mirror.check_may_add_or_remove(self.state)
+        light_guide.check_may_add_or_remove(self.state)
         all_fields = self.state.fields
         for field_index in field_indices:
             if not 0 <= field_index < len(all_fields):
@@ -660,6 +663,17 @@ class OpticalModel:
     def set_scan_mirror(self, enabled: bool | None = None, **settings: Any) -> None:
         """Set the scan mirror on the source plane (see ``scan_mirror.set_scan_mirror``)."""
         scan_mirror.set_scan_mirror(self.state, enabled, **settings)
+
+    @_edits_fields
+    def set_light_guide(
+        self, diameter_mm: float | None = None, numerical_aperture: float | None = None
+    ) -> None:
+        """Give the design a light guide, or change it (see ``light_guide.set_light_guide``)."""
+        light_guide.set_light_guide(self.state, diameter_mm, numerical_aperture)
+
+    def clear_light_guide(self) -> None:
+        """Switch the light guide off, keeping its points (``light_guide.clear_light_guide``)."""
+        light_guide.clear_light_guide(self.state)
 
     def set_fields_fill_stop(self, fill: bool) -> None:
         """Aim the fields at the stop, or not (see ``stop.set_fields_fill_stop``)."""

@@ -1,8 +1,8 @@
 # optics: building the OL system, launching and tracing rays, fields
 
 ## Scope
-`c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.beam_profile` `c.fields`
-`c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
+`c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.light_guide` `c.beam_profile`
+`c.fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
 `c.aberrated_lens` `c.aberrated_lens_fit`.
 Tests: unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
@@ -140,6 +140,12 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `ray_weights` uses pupil coordinates (the laser's edge); `mirror_power_shares` counts hits.
   Analyses that aim a copy of a field at a stop would ignore the mirror: relative illumination and
   the overlays' rays launch as described instead (analyses.md, 261205 log, #134).
+- `c.light_guide`: the end of a light guide (fibre) on SP (#330; `OS.light_guide`, `LightGuide`):
+  `set_light_guide` / `clear_light_guide`; it makes the flds as the scan mirror does (object points
+  at its centre and rim, `POINT_HEIGHTS`, x every wavelength; guards `check_may_set`,
+  `check_may_add_or_remove`, `fields_sharing`; file check `fields_match_guide`). Its points are
+  Gaussian under `OS.beam_profile` (`beam_profile.is_gaussian`); `emission_weights` for the light
+  delivered (`c.collection`). Simplifications in its docstring.
 - `c.beam_profile`: uniform or Gaussian beams (#133; `OS.beam_profile`): `ray_weights` (the
   brightness of each ray, from its pupil coordinates; a spot's rays also by their area:
   `c.spot_pupil`, analyses.md), `weighted_mean`, `share`,
@@ -659,3 +665,7 @@ D: ticking "Aberrations" on a paraxial lens (window), placing one with the box t
 W: Rob: fit the beam to the lens, not the lens to the beam; reuse the stop machinery, which also handles optics in front. The full field is the arrival angle after that optics (a test puts a paraxial lens behind LA1509-A and reads its row back as 1.000). X: Rob wrote "full field = the design's largest field angle if not zero, else keep it": with every field on the axis that kept 5 deg, and the Seidel card (whose largest field is then 10 deg) read W131, W222 ... as 2x; so it is Seidel's own largest field here. One line in `fit_beams_to_lens` to change. N: `stop_fill_fraction` below 1 is not seen by Seidel's pupil (`optic_builder._set_pupil` uses the stop's whole radius), so the note does not report it.
 N: 261208: superseded for when it happens: only "Fill this lens" and `fill=True` (default False) fit
 the beams; ticking or placing changes only the lens (gui.md "The aberrations panel is docked ...").
+
+### 261209 A light guide is a disc of object points with a cone each, Gaussian by default (#330)
+D: `OS.light_guide` (core diameter, NA) makes the flds: object points at the core's centre and rim (+-r in y) x every wavelength, each with the guide's NA; the beam profile (Gaussian by default, fill factor against the cone's edge) weighs their rays across the pupil. Light delivered samples the core by area and each point's cone about the axis with `emission_weights` (cos(theta) x Gaussian in sin(theta) / NA: even radiance within the NA, as a multimode fibre's nearly is). New guide 0.2 mm, NA 0.22. Project format 33.
+W: Rob (#330): an extended source, so the core images as a disc (he chose it over a diverging Gaussian beam, which is one virtual point with no etendue). Reuses object points, so every analysis works unchanged. Left out: off-axis points' cones aimed at the first lens's centre (Zemax's object point), not along the guide's axis (matters for a guide wide for its distance to the lens); drawn rays and image analyses weigh across the pupil plane (Zemax's object point; tan theta), light delivered in the direction sine: cos^4 apart, 2 % at NA 0.22, 15 % at 0.39 at the edge; a guide off the axis or not round.

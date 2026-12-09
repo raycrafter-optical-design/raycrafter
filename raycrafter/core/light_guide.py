@@ -1,0 +1,216 @@
+"""The end of a light guide as the design's light (#330).
+
+A light guide (an optical fibre, a fibre bundle, a liquid light guide) gives out light from its
+core, a disc ``LightGuide.diameter_mm`` across on the source plane, into a cone of its NA. Seen
+from the side it looks like a diverging laser beam, but every point of the core sends out its
+own cone, so lenses image the core as a disc, not as a point.
+
+**The fields.** While a design has a guide (``OpticalState.light_guide``), the guide makes the
+fields, as the scan mirror makes its beams: object points at the core's centre and on its rim
+above and below the axis (``POINT_HEIGHTS``), each with the guide's NA, at every wavelength of
+the design, ordered by point and then by wavelength (as ``fields.set_wavelengths`` orders
+them, so adding a wavelength needs nothing here). The user changes the guide, not its points:
+a point's height or NA cannot be set on its own, and points cannot be added or removed
+(``check_may_set``, ``check_may_add_or_remove``); the three points of one wavelength change
+wavelength together (``fields_sharing``). Switching the fields to beams removes the guide;
+switching the guide off leaves its points as the user's own object points.
+
+**Its light.** Each point's rays are launched as any object point's (``ray_launch``): filling
+the entrance pupil's plane evenly, the cone of the NA being its edge, with the chief ray aimed
+at the first lens's centre. The beam profile weighs them (``beam_profile.ray_weights``):
+uniform, or Gaussian with the cone's edge at fill factor times the 1/e^2 radius, as a beam's
+width is. A new guide is Gaussian (Rob, #330: it looks like a diverging laser beam with a
+Gaussian cross-section). The light delivered (``collection``) samples the core evenly by area
+and, at each point, the guide's cone about the axis (``emission_weights``): there "uniform" is
+a radiance the same in every direction within the NA (as a multimode fibre's nearly is: even in
+the direction sine, cos(theta) per unit solid angle), and Gaussian is Gaussian in the
+direction sine over the NA.
+
+Simplifications (agent_docs/optics.md, log 261209):
+
+- The cones of the points off the axis are aimed at the first lens's centre, as Zemax aims an
+  object point's, where a real guide sends each point's light about the normal to its face
+  (the axis). It matters only for a guide that is wide for its distance from the first lens;
+  the light delivered takes each cone about the axis.
+- The drawn rays and the image-plane analyses weigh the rays across the plane of the entrance
+  pupil (in tan(theta)), as for any object point in RayCrafter and Zemax; the light delivered
+  in the direction sine. The two differ by cos^4(theta), which is small at a fibre's NA (2% at
+  NA 0.22, 15% at 0.39 at the cone's edge) and larger for a wide liquid light guide.
+- The guide is round and centred on the axis.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+
+import numpy as np
+
+from raycrafter.core.beam_profile import gaussian_intensity, is_gaussian
+from raycrafter.core.media import check_numerical_apertures, medium_index
+from raycrafter.core.state import (
+    AnyField,
+    BeamProfile,
+    LightGuide,
+    ObjectPoint,
+    OpticalState,
+)
+
+# The guide's points, in core radii above the axis: its centre, then its rim above and below.
+POINT_HEIGHTS = (0.0, 1.0, -1.0)
+DIAMETER_RANGE_MM = (0.001, 50.0)  # from a single-mode core to a wide liquid light guide
+# The values of an object point that the guide sets
+GUIDE_SET_ATTRIBUTES = ("height_x_mm", "height_y_mm", "numerical_aperture")
+
+
+def check_settings(diameter_mm: float, numerical_aperture: float) -> None:
+    """ValueError if a guide could not have this core diameter or NA (the NA is checked
+    against the medium it is in when the guide is set, ``set_light_guide``)."""
+    low, high = DIAMETER_RANGE_MM
+    if not low <= diameter_mm <= high:
+        raise ValueError(
+            f"A light guide's core is {low:g} to {high:g} mm across, not {diameter_mm:g} mm"
+        )
+    if not 0.0 < numerical_aperture < np.inf:
+        raise ValueError(f"A light guide's NA must be above 0, not {numerical_aperture:g}")
+
+
+def guide_points(guide: LightGuide, wavelengths_nm: list[float]) -> list[ObjectPoint]:
+    """The fields a guide makes: every point (``POINT_HEIGHTS``) at every wavelength."""
+    radius_mm = guide.diameter_mm / 2.0
+    return [
+        ObjectPoint(
+            height_y_mm=height * radius_mm + 0.0,  # + 0.0: no -0.0
+            numerical_aperture=guide.numerical_aperture,
+            wavelength_nm=wavelength,
+        )
+        for height in POINT_HEIGHTS
+        for wavelength in wavelengths_nm
+    ]
+
+
+def _wavelengths(state: OpticalState) -> list[float]:
+    """The design's wavelengths, in the order the fields first have them."""
+    return list(dict.fromkeys(light.wavelength_nm for light in state.fields))
+
+
+def set_light_guide(
+    state: OpticalState, diameter_mm: float | None = None, numerical_aperture: float | None = None
+) -> None:
+    """Give the design a light guide, or change its own: it then makes the fields.
+
+    Values left out are the guide's own (a new guide's are ``LightGuide``'s defaults). Switching
+    one on makes the fields object points first (``fields.set_finite_object``: the scan mirror
+    goes off and the source plane moves in front of the first lens) and the profile Gaussian.
+    The fields keep their wavelengths, and the selected one its wavelength, at the core's centre.
+
+    Raises
+    ------
+    ValueError
+        If the diameter or NA is out of range (``check_settings``), or the NA is not less than
+        the index of the medium at the source plane; nothing is changed then.
+    """
+    # The field rules check this module's guards, so they are imported here, not at the top.
+    from raycrafter.core.fields import set_finite_object
+
+    old = state.light_guide or LightGuide()
+    guide = LightGuide(
+        diameter_mm=old.diameter_mm if diameter_mm is None else float(diameter_mm),
+        numerical_aperture=(
+            old.numerical_aperture if numerical_aperture is None else float(numerical_aperture)
+        ),
+    )
+    check_settings(guide.diameter_mm, guide.numerical_aperture)
+    before = copy.deepcopy(state)
+    switching_on = state.light_guide is None
+    try:
+        set_finite_object(state, True)
+        selected_wavelength = state.selected_field.wavelength_nm
+        wavelengths = _wavelengths(state)
+        state.fields = list[AnyField](guide_points(guide, wavelengths))
+        state.selected_field_index = wavelengths.index(selected_wavelength)
+        state.light_guide = guide
+        if switching_on:
+            state.beam_profile = BeamProfile.GAUSSIAN
+        check_numerical_apertures(state)
+    except ValueError:
+        state.__dict__.update(before.__dict__)
+        raise
+
+
+def clear_light_guide(state: OpticalState) -> None:
+    """Switch the light guide off: its points stay, as the user's own object points."""
+    state.light_guide = None
+
+
+def fields_match_guide(state: OpticalState) -> bool:
+    """Whether the fields are the points the (set) guide makes, as a file's must be."""
+    guide = state.light_guide
+    if guide is None or len(state.fields) % len(POINT_HEIGHTS):
+        return False
+    count = len(state.fields) // len(POINT_HEIGHTS)
+    expected = guide_points(guide, [light.wavelength_nm for light in state.fields[:count]])
+    return all(
+        isinstance(light, ObjectPoint)
+        and math.isclose(light.height_y_mm, point.height_y_mm, abs_tol=1e-9)
+        and light.height_x_mm == 0.0
+        and math.isclose(light.numerical_aperture, point.numerical_aperture)
+        and light.wavelength_nm == point.wavelength_nm
+        for light, point in zip(state.fields, expected, strict=True)
+    )
+
+
+def check_may_set(state: OpticalState, attributes: list[str]) -> None:
+    """ValueError if the light guide sets one of these values of the fields."""
+    set_by_guide = [name for name in attributes if name in GUIDE_SET_ATTRIBUTES]
+    if state.light_guide is not None and set_by_guide:
+        raise ValueError(
+            f"The light guide sets its points' {', '.join(set_by_guide)}: change its diameter "
+            "or NA, or switch it off"
+        )
+
+
+def check_may_add_or_remove(state: OpticalState) -> None:
+    """ValueError if fields cannot be added or removed, as the light guide makes them."""
+    if state.light_guide is not None:
+        raise ValueError(
+            "The light guide makes the object points: add a wavelength, or switch it off"
+        )
+
+
+def fields_sharing(state: OpticalState, field_index: int, attribute: str) -> list | None:
+    """The fields that change ``attribute`` together with field ``field_index`` under a guide
+    (its points of one wavelength, for a wavelength); None if the guide has no say."""
+    if state.light_guide is None or attribute != "wavelength_nm":
+        return None
+    count = len(state.fields) // len(POINT_HEIGHTS)
+    return state.fields[field_index % count :: count]
+
+
+def cone_half_angle_deg(state: OpticalState, wavelength_nm: float) -> float:
+    """The half-angle (degrees) of the guide's cone in the medium at the source plane."""
+    assert state.light_guide is not None
+    index = medium_index(state.medium_at_source(), wavelength_nm)
+    return math.degrees(math.asin(min(state.light_guide.numerical_aperture / index, 1.0)))
+
+
+def emission_weights(
+    state: OpticalState, angle_deg: np.ndarray, wavelength_nm: float
+) -> np.ndarray:
+    """How much light the guide sends along rays at these angles to the axis, per unit solid
+    angle, for rays spread evenly in solid angle within its cone (``cone_half_angle_deg``).
+
+    Uniform, the radiance is the same in every direction within the cone: cos(theta) per unit
+    solid angle, even in the direction sine. Gaussian, that times the Gaussian of sin(theta)
+    over the sine of the cone's edge (the fill factor's edge).
+    """
+    theta = np.radians(np.asarray(angle_deg, dtype=float))
+    edge = math.radians(cone_half_angle_deg(state, wavelength_nm))
+    weights = np.cos(theta)
+    if is_gaussian(state):
+        weights = weights * gaussian_intensity(
+            (np.sin(theta) / math.sin(edge)) ** 2, state.gaussian_fill_factor
+        )
+    return np.where(theta <= edge + 1e-12, weights, 0.0)
