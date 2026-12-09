@@ -12,17 +12,21 @@ for the slow path. ``core_image_from_spots`` makes the same picture from spots a
 such as those of the guide's own points (the centre and the rim above and below) on the fast
 path, which is what the spot diagram shows while something is dragged.
 
+``compute_core_on_detector`` is the detector's view of the same points: where their light
+lands and how much of it the detector takes, at each wavelength (``core_light_by_wavelength``
+groups any points' light so, as the fast path's of the guide's own points).
+
 It has no Qt code.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
-from raycrafter.core.analysis import SpotResult, trace_spot
+from raycrafter.core.analysis import DetectorLight, SpotResult, compute_detector, trace_spot
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import ObjectPoint, OpticalState
 
@@ -78,29 +82,68 @@ def core_sample_points(radius_mm: float) -> list[tuple[float, float]]:
     return points
 
 
+def core_points(state: OpticalState) -> list[ObjectPoint]:
+    """Points spread evenly over the guide's core (``core_sample_points``), each with its NA,
+    at every wavelength of its points, ordered by wavelength."""
+    guide = state.light_guide
+    assert guide is not None, "only a design with a light guide has a core"
+    wavelengths = list(dict.fromkeys(light.wavelength_nm for light in state.fields))
+    return [
+        ObjectPoint(
+            height_x_mm=x,
+            height_y_mm=y,
+            numerical_aperture=guide.numerical_aperture,
+            wavelength_nm=wavelength,
+        )
+        for wavelength in wavelengths
+        for x, y in core_sample_points(guide.diameter_mm / 2.0)
+    ]
+
+
+def compute_core_on_detector(state: OpticalState) -> list[DetectorLight]:
+    """The core's light at the detector, one ``DetectorLight`` per wavelength (in the order of
+    the guide's): where the rays of points over the whole core land, and the share of the
+    light the detector takes. Not for the fast path.
+
+    Raises
+    ------
+    ValueError
+        If there is no detector.
+    """
+    points = core_points(state)
+    return core_light_by_wavelength(
+        compute_detector(replace(state, fields=list(points))),
+        [point.wavelength_nm for point in points],
+    )
+
+
+def core_light_by_wavelength(
+    light: list[DetectorLight], wavelengths_nm: list[float]
+) -> list[DetectorLight]:
+    """The light of points of a guide (each at the wavelength given), one ``DetectorLight`` per
+    wavelength: their rays together, and the mean of their shares (each point sends out as
+    much light: the core is sampled by equal areas)."""
+    grouped = []
+    for wavelength in dict.fromkeys(wavelengths_nm):
+        mine = [each for each, nm in zip(light, wavelengths_nm, strict=True) if nm == wavelength]
+        grouped.append(
+            DetectorLight(
+                x=np.concatenate([each.x for each in mine]),
+                y=np.concatenate([each.y for each in mine]),
+                fraction=float(np.mean([each.fraction for each in mine])),
+            )
+        )
+    return grouped
+
+
 def compute_core_image(state: OpticalState) -> CoreImage:
     """The image of the design's light guide's core (``core_sample_points``, at every
     wavelength of its points). Traces 19 spots per wavelength: not for the fast path."""
-    guide = state.light_guide
-    assert guide is not None, "only a design with a light guide has a core to image"
     optic = build_optic(state)
-    wavelengths = list(dict.fromkeys(light.wavelength_nm for light in state.fields))
-    points = core_sample_points(guide.diameter_mm / 2.0)
-    spots = [
-        trace_spot(
-            state,
-            ObjectPoint(
-                height_x_mm=x,
-                height_y_mm=y,
-                numerical_aperture=guide.numerical_aperture,
-                wavelength_nm=wavelength,
-            ),
-            optic,
-        )
-        for wavelength in wavelengths
-        for x, y in points
-    ]
-    return core_image_from_spots(spots, len(points))
+    points = core_points(state)
+    spots = [trace_spot(state, point, optic) for point in points]
+    per_wavelength = len(points) // len({point.wavelength_nm for point in points})
+    return core_image_from_spots(spots, per_wavelength)
 
 
 def core_image_from_spots(spots: list[SpotResult], point_count: int) -> CoreImage:

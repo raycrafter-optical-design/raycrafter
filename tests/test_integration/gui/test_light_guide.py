@@ -92,6 +92,10 @@ def test_a_script_setting_the_guide_shows_in_the_editor(application):
     assert editor.light_kind_box.currentData() == GUIDE_LIGHT
     assert shown(editor, "guide_diameter_mm")
     assert editor.value_sliders["guide_diameter_mm"].box.value() == 0.5
+    window.model.set_light_guide(6.0)  # a change of its core alone, from a script
+    settle(window, application)
+    assert editor.value_sliders["guide_diameter_mm"].box.value() == 6.0
+    assert "core 6 mm" in editor.fibre_sketch.toolTip()
     window.model.clear_light_guide()  # the beams come back
     settle(window, application)
     assert editor.light_kind_box.currentData() is False and shown(editor, "diameter_mm")

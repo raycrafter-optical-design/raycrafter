@@ -112,7 +112,7 @@ from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
 from raycrafter.core.image_surface import image_shape
 from raycrafter.core.light_guide import POINT_HEIGHTS
-from raycrafter.core.light_guide_image import core_image_from_spots
+from raycrafter.core.light_guide_image import core_image_from_spots, core_light_by_wavelength
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     black_box_side_text,
@@ -1258,19 +1258,40 @@ class MainWindow(QMainWindow):
             return 0
         return DRAG_DETECTOR_RAYS if self.is_dragging() else DETECTOR_RAYS
 
-    def show_detector_light(self, light: list[DetectorLight] | None) -> None:
-        """Draw the Detector tab from each field's light (None with no detector)."""
+    def show_detector_light(
+        self, light: list[DetectorLight] | None, whole_core: bool = False
+    ) -> None:
+        """Draw the Detector tab from each field's light (None with no detector). A light
+        guide's is by wavelength (#330): of its whole core if ``whole_core`` (the slow path's,
+        ``compute_core_on_detector``), else of its own points (the fast path's)."""
         state = self.model.state
+        if state.light_guide is None or light is None:
+            self.detector_panel.show_result(
+                state.detector, light, field_colours(state), state.selected_field_index
+            )
+            return
+        if not whole_core:
+            light = core_light_by_wavelength(light, [each.wavelength_nm for each in state.fields])
+        colour_of = wavelength_colours(state)
         self.detector_panel.show_result(
-            state.detector, light, field_colours(state), state.selected_field_index
+            state.detector,
+            light,
+            list(colour_of.values()),
+            0,
+            names=[f"{nm:g} nm" for nm in colour_of],
         )
 
     def update_detector_tab(self) -> None:
         """When the Detector tab is selected, trace and show its light."""
         if self.spot_tabs.currentWidget() is not self.detector_panel:
             return
-        has_detector = self.model.state.detector is not None
-        self.show_detector_light(self.model.compute_detector() if has_detector else None)
+        state = self.model.state
+        if state.detector is None:
+            self.show_detector_light(None)
+        elif state.light_guide is not None:
+            self.show_detector_light(self.model.compute_core_on_detector(), whole_core=True)
+        else:
+            self.show_detector_light(self.model.compute_detector())
 
     def show_detector_tab(self) -> None:
         """Bring the Detector tab to the front."""
@@ -1399,10 +1420,15 @@ class MainWindow(QMainWindow):
             overlays.clear()
 
     def update_core_image(self) -> None:
-        """With a light guide, draw the image of its whole core in the spot diagram, if it is
-        showing (#330; the fast path draws that of its centre and rim)."""
+        """With a light guide, draw the image of its whole core in the spot diagram or on the
+        detector, whichever is showing (#330; the fast path draws that of its centre and rim)."""
         state = self.model.state
-        if state.light_guide is None or self.spot_tabs.currentWidget() is not self.spot_panel:
+        if state.light_guide is None:
+            return
+        if self.spot_tabs.currentWidget() is self.detector_panel:
+            self.update_detector_tab()
+            return
+        if self.spot_tabs.currentWidget() is not self.spot_panel:
             return
         self.spot_panel.show_core_image(
             self.model.compute_core_image(), wavelength_colours(state), ""

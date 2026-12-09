@@ -47,6 +47,7 @@ class DetectorPanel(pg.PlotWidget):
         light: list[DetectorLight] | None,
         colours: list[str],
         selected_index: int,
+        names: list[str] | None = None,
     ) -> None:
         """Draw the detector and the light on it.
 
@@ -60,6 +61,9 @@ class DetectorPanel(pg.PlotWidget):
             Each field's hex colour.
         selected_index : int
             The selected field, drawn on top and named in the title.
+        names : list of str, optional
+            What to call each part of the light instead of its field, e.g. a light guide's
+            wavelengths (#330); the title then gives the share of all of it.
         """
         plot = self.getPlotItem()
         if detector is None or light is None:
@@ -82,7 +86,16 @@ class DetectorPanel(pg.PlotWidget):
 
         title = f"{detector_fraction_text(light[selected_index].fraction)} on the detector"
         lines = []
-        if len(light) > 1:
+        if names is not None:
+            overall = sum(each.fraction for each in light) / len(light)
+            title = f"The core's light: {detector_fraction_text(overall)} on the detector"
+            if len(light) > 1:
+                lines = [
+                    f'<span style="color:{colour}">{name}: '
+                    f"{detector_fraction_text(each.fraction)}</span>"
+                    for name, each, colour in zip(names, light, colours, strict=True)
+                ]
+        elif len(light) > 1:
             colour = colours[selected_index]
             title = f'<span style="color:{colour}">{field_name(selected_index)}: {title}</span>'
             lines = [

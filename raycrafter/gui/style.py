@@ -134,6 +134,8 @@ QToolBar#contextBar QLabel#documentTitle { font-size: 15px; font-style: italic;
 QToolBar#contextBar QToolButton, QToolBar#contextBar QPushButton { border: 1px solid $border;
     border-radius: 11px; background: $panel; padding: 0px 2px; min-height: 20px;
     max-height: 20px; }
+/* Room inside a pill's ends for its words ("Remove" was cramped against them, Rob 261209). */
+QToolBar#contextBar QPushButton { padding: 0px 9px; }
 QToolBar#contextBar QToolButton:hover, QToolBar#contextBar QPushButton:hover {
     background: $paper; border-color: $medallion_ring; }
 QToolBar#contextBar QToolButton:pressed, QToolBar#contextBar QToolButton:checked {

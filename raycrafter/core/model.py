@@ -845,6 +845,11 @@ class OpticalModel:
         (``light_guide_image.compute_core_image``)."""
         return light_guide_image.compute_core_image(self.evaluated_state())
 
+    def compute_core_on_detector(self) -> list[analysis.DetectorLight]:
+        """The light guide's core at the detector, per wavelength
+        (``light_guide_image.compute_core_on_detector``)."""
+        return light_guide_image.compute_core_on_detector(self.state)
+
     def unavailable_analyses(self) -> dict[str, str]:
         """Why analyses mean nothing for this design (``availability.unavailable_reasons``)."""
         return availability.unavailable_reasons(self.evaluated_state())

@@ -885,6 +885,8 @@ class FieldEditor(QWidget):
         state = self.model.state
         if (shown == GUIDE_LIGHT) != (state.light_guide is not None):
             self.refresh()  # the guide's rows, not the points'
+        elif state.light_guide is not None and not self.is_dragging():
+            self.fill_form(state.selected_field)  # a script may have changed its core or NA
         self.show_light_kind(state.has_finite_object)
         self.phantom_editor.refresh_if_shown()
 

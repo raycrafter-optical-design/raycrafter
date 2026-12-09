@@ -3,8 +3,10 @@
 ``FibreSketch`` draws the guide from the side: the fibre coming in from the left, its core a
 band along the middle, and from the core's face the cone of its NA, its edges at the true
 half-angle in the medium at the source plane, one edge pair in each wavelength's colour. The
-labels give the core's diameter, the NA with the half-angle, and the wavelengths. The core's
-width is not to scale (a 0.2 mm core beside a 10 mm cone would be a line), the angle is.
+labels, to the right of the drawing so that it reads however little height it has, give the
+NA with the half-angle and the core's diameter (the wavelengths are listed beside it, in the
+list's place). The core's width is not to scale (a 0.2 mm core beside a 10 mm cone would be a
+line), the angle is.
 
 Text and lines take the widget's own palette (its WindowText), and the fibre is a translucent
 wash, as in ``phantom_sketch``. Every label is elided to the room it has.
@@ -19,7 +21,8 @@ from PyQt6.QtGui import QColor, QFont, QPainter, QPaintEvent, QPen, QPolygonF
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
 MARGIN_PX = 6
-MIN_HEIGHT_PX = 110
+MIN_HEIGHT_PX = 56  # three lines of labels
+TEXT_SHARE = 0.45  # of the width, for the labels on the right
 FIBRE_LENGTH_SHARE = 0.25  # of the width, the fibre to the left of its face
 FIBRE_MAX_PX = 80
 CLADDING_SHARE = 0.34  # of the drawing's height, the fibre's outside
@@ -81,8 +84,8 @@ class FibreSketch(QWidget):
         ink = self.palette().color(self.foregroundRole())
 
         area = QRectF(self.rect()).adjusted(MARGIN_PX, MARGIN_PX, -MARGIN_PX, -MARGIN_PX)
-        # A line of text above (the NA) and below (the core, then the wavelengths).
-        drawing = area.adjusted(0, line_px + 2, 0, -2 * line_px - 4)
+        text_left = area.right() - area.width() * TEXT_SHARE
+        drawing = QRectF(area.left(), area.top(), text_left - 8 - area.left(), area.height())
         middle_y = drawing.center().y()
         face_x = drawing.left() + min(drawing.width() * FIBRE_LENGTH_SHARE, FIBRE_MAX_PX)
         cladding_half = drawing.height() * CLADDING_SHARE / 2
@@ -92,11 +95,15 @@ class FibreSketch(QWidget):
         self._draw_fibre(painter, drawing, face_x, middle_y, cladding_half, core_half, ink)
 
         painter.setPen(ink)
-        na_text = f"NA {self.numerical_aperture:.3g}: ±{self.half_angle_deg:.1f}° in {self.medium}"
-        self._text(painter, QRectF(face_x, area.top(), area.right() - face_x, line_px), na_text)
-        core_box = QRectF(area.left(), drawing.bottom() + 2, area.width(), line_px)
-        self._text(painter, core_box, f"core ⌀ {self.diameter_mm:.3g} mm (width not to scale)")
-        self._draw_wavelengths(painter, QRectF(core_box.translated(0, line_px + 2)), ink)
+        lines = [
+            f"NA {self.numerical_aperture:.3g}: ±{self.half_angle_deg:.1f}° in {self.medium}",
+            f"core ⌀ {self.diameter_mm:.3g} mm",
+            "(core width not to scale)",
+        ]
+        top = middle_y - len(lines) * line_px / 2
+        for number, line in enumerate(lines):
+            box = QRectF(text_left, top + number * line_px, area.right() - text_left, line_px)
+            self._text(painter, box, line)
         painter.end()
 
     def _draw_cone(
@@ -159,30 +166,6 @@ class FibreSketch(QWidget):
         wash.setAlpha(WASH_ALPHA * 2)
         painter.setBrush(wash)
         painter.drawRect(core)
-
-    def _draw_wavelengths(self, painter: QPainter, box: QRectF, ink: QColor) -> None:
-        """The wavelengths, each after a swatch of its colour."""
-        x = box.left()
-        swatch_px = box.height() * 0.6
-        metrics = painter.fontMetrics()
-        for nm, colour in self.wavelengths:
-            text = f"{nm:g} nm"
-            needed = swatch_px + 3 + metrics.horizontalAdvance(text) + 8
-            if x + needed > box.right():
-                painter.setPen(ink)
-                self._text(painter, QRectF(x, box.top(), box.right() - x, box.height()), "…")
-                return
-            swatch = QRectF(x, box.center().y() - swatch_px / 2, swatch_px, swatch_px)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(colour))
-            painter.drawRect(swatch)
-            painter.setPen(ink)
-            painter.drawText(
-                QRectF(swatch.right() + 3, box.top(), needed, box.height()),
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                text,
-            )
-            x += needed
 
     @staticmethod
     def _text(painter: QPainter, box: QRectF, text: str) -> None:

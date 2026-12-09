@@ -58,6 +58,9 @@ choose, as Zemax's plot, else -1 to 1) and
   `core_sample_points`, x every wavelength; slow path, ~0.15 s) and `core_image_from_spots` (the
   fast path's, from the guide's own 3 points). `CoreImage`: drawn rays about the centroid, RMS
   radius. `g.analysis_panels.SpotPanel.show_core_image` draws it (no Airy disk).
+  `compute_core_on_detector` (`OM.compute_core_on_detector`): the same points' light at the
+  detector, per wavelength (`core_light_by_wavelength`, also the fast path's of the guide's own
+  points); the Detector tab then names wavelengths, not flds (`DetectorPanel.show_result(names=)`).
 - `c.availability`: the rules for when an analysis means nothing (#114), "" or a one-line
   reason: `focus_reason` (`focusing.real_focus_z`), `through_focus_reason`,
   `field_curvature_reason` (also needs a fld off axis), `psf_reason`, `mtf_reason` (collimated output only);

@@ -130,8 +130,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   drawing beside it (objective, gap and medium, coverslip or a dashed "no coverslip" line, tissue, emitter at its
   depth; "not to scale"; ink from the widget palette, translucent washes; labels elided, `label_boxes` for tests).
   `fibre_sketch`: `FibreSketch`, the light guide's end from the side in the field editor (fibre, core band not to
-  scale, cone at the true half-angle in the SP medium, edges per wavelength colour; labels: NA and angle, core,
-  wavelengths; tooltip `description`).
+  scale, cone at the true half-angle in the SP medium, edges per wavelength colour; labels to its right, so it reads
+  at ~56 px high: NA and angle, core; tooltip `description`).
 - `collection_readout`: `CollectionReadout`, "Light delivered 92.0%" left of it (#301, `c.collection`; object points
   only; slow path, `MW._update_slow_plots`; ~80 ms behind an ideal objective, the rays leaving the objective are kept so
   a downstream edit is quicker; `window_replicates`: one sampling, not four, with a black box in the objective). `glass_dialog`:
