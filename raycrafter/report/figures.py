@@ -25,11 +25,12 @@ from raycrafter.core.analysis import (
     RayFanResult,
     airy_radius,
 )
+from raycrafter.core.availability import light_guide_reason
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
-from raycrafter.core.field_colours import field_colours
+from raycrafter.core.field_colours import field_colours, wavelength_colours
 from raycrafter.core.field_sweep import (
     BackApertureResult,
     FootprintResult,
@@ -49,6 +50,7 @@ from raycrafter.core.focus_curves import (
 )
 from raycrafter.core.fold_path import ORIENTED_PLOTS, image_orientation_text
 from raycrafter.core.footprint_diagram import compute_footprint_diagram
+from raycrafter.core.light_guide_image import CoreImage, compute_core_image
 from raycrafter.core.mtf import MtfResult, compute_mtf
 from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.plot_geometry import (
@@ -204,6 +206,35 @@ def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
     half_width = spot_view_half_width_um(fast_trace.spots, fast_trace.spot)
     axes.set_xlim(-half_width, half_width)
     axes.set_ylim(-half_width, half_width)
+    return figure
+
+
+def draw_core_image(state: OpticalState, image: CoreImage) -> Figure:
+    """A light guide's spot diagram: the image of its whole core (#330), every ray in its place
+    about the image's centroid, in its wavelength's colour. No Airy circle: the core is not a
+    point."""
+    figure, axes = new_axes(SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "x (um)", "y (um)")
+    axes.set_aspect("equal", adjustable="box")
+    axes.axhline(0, color="#dee2e6", linewidth=1)
+    axes.axvline(0, color="#dee2e6", linewidth=1)
+    for wavelength_nm, colour in wavelength_colours(state).items():
+        mine = image.wavelength_nm == wavelength_nm
+        axes.scatter(image.x_um[mine], image.y_um[mine], s=9, color=colour, linewidths=0)
+    if not image.has_light:
+        _say_why(axes, "No light reaches the image plane")
+        return figure
+    half_width = max(float(np.max(np.hypot(image.x_um, image.y_um))) * 1.1, 1.0)
+    axes.set_xlim(-half_width, half_width)
+    axes.set_ylim(-half_width, half_width)
+    return figure
+
+
+def not_applicable_figure(reason: str) -> Figure:
+    """An empty plot that only says why its analysis does not apply."""
+    figure, axes = new_axes(SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "", "")
+    axes.set_xticks([])
+    axes.set_yticks([])
+    _say_why(axes, reason)
     return figure
 
 
@@ -805,7 +836,9 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figu
     The footprint diagram shows the rim of every field's beam (as Zemax's; ``fill_beams`` adds
     the rays over its area) on the default surface of ``footprint_diagram.default_surface``.
     The back aperture plots show every field on the marked element, and the beam centre as
-    the selected field is scanned; with no element marked they only say so.
+    the selected field is scanned; with no element marked they only say so. With a light
+    guide the spot diagram is the image of its core, and the analyses that follow one field
+    (``availability.NOT_FOR_LIGHT_GUIDE``) only say that they do not apply (#331).
 
     Raises
     ------
@@ -814,6 +847,11 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figu
     """
     if kind not in PLOT_KINDS:
         raise ValueError(f"Unknown plot {kind!r}; choose one of: {', '.join(PLOT_KINDS)}")
+    reason = light_guide_reason(state, kind)  # an analysis of one field, for a guide (#331)
+    if reason:
+        return not_applicable_figure(reason)
+    if kind == "spot_diagram" and state.light_guide is not None:
+        return draw_core_image(state, compute_core_image(state))
 
     if kind in ("ray_diagram", "spot_diagram", "through_focus"):
         fast_trace = analysis.trace_fast(state)

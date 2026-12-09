@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from raycrafter.control.analysis_tools import orientation_key
+from raycrafter.control.analysis_tools import not_for_light_guide, orientation_key
 from raycrafter.core import field_sweep, vignetting
 from raycrafter.core.analysis import SpotResult
 from raycrafter.core.footprint_diagram import footprint_surfaces
@@ -240,6 +240,7 @@ class SweepTools:
             or "null means the light was blocked.",
         }
 
+    @not_for_light_guide("vignetting")
     def get_vignetting(
         self,
         max_angle_deg: float | None = None,
@@ -273,6 +274,7 @@ class SweepTools:
             "note": result.unavailable_reason,
         }
 
+    @not_for_light_guide("rms_vs_field")
     def get_rms_vs_field(
         self,
         max_angle_deg: float | None = None,

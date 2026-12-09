@@ -65,7 +65,8 @@ choose, as Zemax's plot, else -1 to 1) and
   reason: `focus_reason` (`focusing.real_focus_z`), `through_focus_reason`,
   `field_curvature_reason` (also needs a fld off axis), `psf_reason`, `mtf_reason` (collimated output only);
   `unavailable_reasons` greys out MW's tabs; with a light guide, every analysis of one fld
-  (`NOT_FOR_LIGHT_GUIDE`, `light_guide_reason`, #330). `first_order`: focal lengths and f-number worth
+  (`NOT_FOR_LIGHT_GUIDE`, `light_guide_reason`, #330); the report, the agent tools, plots by
+  name and the status bar follow the same rule (#331: report3d.md, scripting.md). `first_order`: focal lengths and f-number worth
   quoting (none if `is_nearly_afocal`), for the summary and the reports (#130).
   `has_afocal_output`: beams by `is_nearly_afocal`, object points by `images_at_infinity`
   (collimated, image > 10x the longest lens f from the last lens, #166); EFL still quoted.
@@ -1308,3 +1309,7 @@ N: one-line pointer; the decision is in optics.md (261208 Paraxial lens with abe
 ### 261208 Seidel getter, waves chart and the scaled-terms note (#323)
 D: `Bench.seidel(field_index)` returns the `SeidelResult` (per surface and summed S1-S5, CL, CT in mm; W040..W311 in waves at `wavelength_nm`; `unavailable_reason` instead of raising, as `psf`), `get_seidel` the same via `to_dict()`. A plain paraxial lens still refuses (#232). The report card has a mm / waves toggle for the sums' chart (report3d.md). `SeidelResult.lens_notes` carries the scaled-terms line for the card, the lens panel and `get_seidel`.
 W: Rob (#323): see the Seidel terms in the chart; scripts and agents need the numbers; sliders are at the lens rim and full field, the card at the beam's pupil. The window has no Seidel plot (report and `plot("seidel")` only), so nothing to add there; `plot("seidel")` stays in mm (Zemax's).
+
+### 261209 The report, agent tools and status bar follow the light-guide rule (#331)
+D: every front end applies `NOT_FOR_LIGHT_GUIDE` as the window does: the report leaves those cards out (one note says why; header indicators of one fld grey), the `get_*` tools answer `{"note": LIGHT_GUIDE_REASON}` (`ct.analysis_tools.not_for_light_guide`), `draw_named_plot` draws only the reason; the spot card, RMS chip and tile, `get_summary["core_image"]` and the status bar give the core image's RMS (no Airy radius or image height).
+W: the issue suggested the rule in every `compute_` function; done at the front ends instead (one decorator, one card filter), the night before Rob's demo, with less to break. `Bench`'s analysis methods still return numbers (they call `c` directly). Agent's choice, not yet put to Rob.

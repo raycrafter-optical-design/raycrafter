@@ -4,7 +4,7 @@
 `r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`,
 `c.folded_drawing`, `c.phantom_layout`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_phantom_layout` `test_black_box_stamp` `test_live_report` (+ `test_report_browser`: live Save)
+Tests: unit `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
 `test_view_3d`;
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
@@ -123,7 +123,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 - `r.ray_diagram_figures`: the side view as a figure (`draw_ray_diagram`, its elements `draw_element`, the teaching
   overlays `draw_annotations`), split from `r.figures` for size; used by the report, lesson pictures, tolerance report.
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
-  scripts and agents).
+  scripts and agents). With a light guide (#331): `draw_core_image` is its spot diagram, and
+  `not_applicable_figure` says why for each of `availability.NOT_FOR_LIGHT_GUIDE`.
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
   `glass_cards`: the tiles and the two cards with their tables, only with real glass; card titled "Glass and
   coating transmission", the header's indicator and tile "Glass and coatings", #301).
@@ -149,7 +150,11 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `draw_colour_plot` (by `PLOT_KINDS` name); cards only for two or more wavelengths
   (`colour_cards`).
 - `r.html_report`: one self-contained page (`build_report_html`, `build_report_from_data` from
-  `state_to_dict` data; an analysis that means nothing shows why, `analysis_card_html`). `r.explanations`: `EXPLANATIONS`, the "?" text per plot.
+  `state_to_dict` data; an analysis that means nothing shows why, `analysis_card_html`). A
+  light guide (#331): `cards_for_light_guide` drops the cards of one fld (by `card_key`,
+  `CARD_PLOT_KINDS`), `spot_card` is the core image, `LIGHT_GUIDE_NOTE` at the top, the RMS
+  chip and tile are the core image's, and the header's indicators of one fld are grey
+  (`HeaderFacts.light_guide`, `report_header.for_light_guide`). `r.explanations`: `EXPLANATIONS`, the "?" text per plot.
 - `r.tolerance_report` (#252): the tolerance report, a page of its own (`build_tolerance_report`
   from a `ToleranceResult`, and the state for the drawing): ranked errors, holder spec table
   (with the note sending one-lens tolerances to the AI assistant, #255), focal plane, shim,

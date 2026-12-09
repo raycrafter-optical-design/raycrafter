@@ -12,7 +12,16 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from raycrafter import palette
-from raycrafter.core import apertures, assemblies, focusing, gap_optimisation, gaps, plossl
+from raycrafter.core import (
+    apertures,
+    assemblies,
+    focusing,
+    gap_optimisation,
+    gaps,
+    light_guide,
+    phantom_settings,
+    plossl,
+)
 from raycrafter.core.back_aperture import set_back_aperture
 from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.placement import make_lens, make_paraxial_lens
@@ -218,6 +227,49 @@ def scan_relay() -> OpticalState:
     return state
 
 
+def _relay_4f(source_medium: str = "air") -> OpticalState:
+    """A 4f relay of two ideal 50 mm lenses (magnification -1): the object on the front focal
+    plane of the objective, an aperture 20 mm across on its back focal plane (marked as the
+    back aperture), and the image 200 mm from the object. Object points on the axis and 2 mm
+    up, NA 0.1; the source gap holds ``source_medium``."""
+    focal_length_mm = 50.0
+    objective = make_paraxial_lens(focal_length_mm, z=focal_length_mm, diameter_mm=40.0)
+    back_aperture = apertures.make_aperture(2 * focal_length_mm, diameter_mm=20.0)
+    tube_lens = make_paraxial_lens(focal_length_mm, z=3 * focal_length_mm, diameter_mm=40.0)
+    state = OpticalState(
+        elements=[objective, back_aperture, tube_lens],
+        fields=[
+            ObjectPoint(numerical_aperture=0.1),
+            ObjectPoint(height_y_mm=2.0, numerical_aperture=0.1),
+        ],
+        source_z=0.0,
+        image_z=4 * focal_length_mm,
+        source_medium=source_medium,
+    )
+    set_back_aperture(state, 1)
+    return state
+
+
+def phantom_relay() -> OpticalState:
+    """The 4f relay of ``_relay_4f`` collecting the light of a tissue phantom under water: the
+    Zinter et al. (2011) phantom with a scattering length of about 100 um, and an emitter
+    300 um deep in it (``phantom_settings``)."""
+    state = _relay_4f(source_medium="WATER")
+    phantom_settings.set_tissue_phantom(state, "ZINTER_2011_LS100")
+    phantom_settings.set_emitter(state, depth_um=300.0)
+    focusing.autofocus(state)  # the water moves the image away from the relay's 200 mm
+    return state
+
+
+def light_guide_relay() -> OpticalState:
+    """The 4f relay of ``_relay_4f`` imaging the end of a light guide (an optical fibre) with
+    a 0.2 mm core and an NA of 0.22 (``light_guide``): its widest rays are cut by the back
+    aperture."""
+    state = _relay_4f()
+    light_guide.set_light_guide(state, 0.2, 0.22)
+    return state
+
+
 def _catalogue_lens(part_number: str, flipped: bool = False) -> PlacedLens:
     """A catalogue lens at FIRST_LENS_Z_MM, turned round if ``flipped``."""
     lens = make_lens(thorlabs.load_lenses()[part_number], FIRST_LENS_Z_MM)
@@ -256,4 +308,6 @@ EXAMPLES: dict[str, Callable[[], OpticalState]] = {
     "Keplerian telescope": keplerian_telescope,
     "4f scan system": scan_relay,
     "Basic microscope": basic_microscope,
+    "Relay imaging a tissue phantom": phantom_relay,
+    "Relay imaging an optical fibre": light_guide_relay,
 }

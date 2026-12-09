@@ -171,7 +171,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (`design_for_bench`), `matching_design`. Held by OM beside the bench (`OM.named_designs`), not
   in OS; OM's `current_design` and `design_is_edited` say which one the bench is (#81).
 - `c.examples`: built-in example designs (`EXAMPLES`: beam expanders, telescope, scan relay,
-  `basic_microscope`), parts on the bench with no teaching text; Help > Examples and File >
+  `basic_microscope`, `phantom_relay` and `light_guide_relay`: a 4f relay of ideal lenses with
+  the Zinter phantom or a fibre, `_relay_4f`), parts on the bench with no teaching text; Help > Examples and File >
   New from Example. Collimating gaps are solved when built, then locked.
 
 ## Who calls the bench
