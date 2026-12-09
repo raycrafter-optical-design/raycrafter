@@ -724,3 +724,7 @@ reconfigured whenever "fill =" came or went (its width was only reserved while i
 ### 261209 Field editor number boxes drawn by the style sheet on macOS (Rob)
 D: `_size_box` marks its boxes `sized` (styled in `gui.style` as the aberrations panel's) and lays them out by their own outline (`WA_LayoutUsesWidgetRect`, also on the sliders' tracks); settings rows 6 px apart.
 W: the native macOS box is ~21 px and was cut off at 26 px, text off-centre (Rob's screenshot; offscreen renders did not show it). Measured natively: the editor's least height fell from 445 px to 394, inside the 438 it gets at the default size.
+
+### 261209 The light guide and the phantom are kept when switched away from (Rob)
+D: the field editor keeps the guide and its profile (`guide_set_aside`), the phantom editor the phantom and emitter (`set_aside`), when another light is chosen, and puts them back when theirs is chosen again; for the session only (not in the file, not for scripts). The footprint diagram traces 3x the back aperture's rays (`footprint_diagram.FOOTPRINT_RAYS`).
+W: Rob: switching to beams and back lost what he had typed. Kept in the window, not in `OpticalState`: it is the window's memory of a choice, not part of the design, and needs no file format change before his demo.

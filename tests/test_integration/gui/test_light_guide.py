@@ -124,3 +124,22 @@ def test_the_default_design_goes_to_a_guide_and_back_to_its_three_beams(applicat
     assert window.model.state.fields == before
     assert editor.field_list.count() == len(before)
     window.close()
+
+
+def test_switching_away_and_back_keeps_the_guides_settings(application):
+    """Rob, 261209: he set the core, went to beams and back, and had to type it in again."""
+    window, editor = editor_of_a_new_window(application)
+    choose_light(window, GUIDE_LIGHT)
+    settle(window, application)
+    editor.value_sliders["guide_diameter_mm"].box.setValue(2.0)
+    editor.value_sliders["guide_numerical_aperture"].box.setValue(0.3)
+    window.model.set_beam_profile("uniform")
+    settle(window, application)
+    choose_light(window, False)
+    settle(window, application)
+    choose_light(window, GUIDE_LIGHT)
+    settle(window, application)
+    guide = window.model.state.light_guide
+    assert (guide.diameter_mm, guide.numerical_aperture) == (2.0, 0.3)
+    assert window.model.state.beam_profile == BeamProfile.UNIFORM
+    window.close()

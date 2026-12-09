@@ -319,3 +319,22 @@ def test_a_project_file_opened_shows_its_phantom(application, tmp_path):
     assert editor.emitter_boxes["depth_um"].value() == 77.0
     assert not window.model.has_unsaved_changes()
     window.close()
+
+
+def test_switching_away_and_back_keeps_the_phantom_and_emitter(application):
+    """Rob, 261209: what he typed into the phantom was lost on switching away and back."""
+    window, editor = phantom_window(application)
+    choose_light(window, PHANTOM_LIGHT)
+    settle(window, application)
+    editor.phantom_boxes["scattering_length_um"].setValue(42.0)
+    editor.emitter_boxes["depth_um"].setValue(250.0)
+    settle(window, application)
+    choose_light(window, True)
+    settle(window, application)
+    assert window.model.state.tissue_phantom is None
+    choose_light(window, PHANTOM_LIGHT)
+    settle(window, application)
+    state = window.model.state
+    assert state.tissue_phantom.scattering_length_um == 42.0
+    assert state.emitter is not None and state.emitter.depth_um == 250.0
+    window.close()

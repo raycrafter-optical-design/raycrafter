@@ -101,6 +101,7 @@ from raycrafter.core.state import (
     BeamField,
     BeamProfile,
     ColourRule,
+    LightGuide,
     ObjectPoint,
     OpticalState,
 )
@@ -426,6 +427,8 @@ class FieldEditor(QWidget):
         super().__init__()
         self.model = model
         self.phantom_editor = PhantomEditor(model)  # the window connects its signals
+        # The light guide and its profile last switched off, put back when chosen again
+        self.guide_set_aside: tuple[LightGuide, BeamProfile] | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -1157,15 +1160,23 @@ class FieldEditor(QWidget):
         phantom away, or put a phantom under the design and make the fields object points. Say
         why if that is refused."""
         kind = self.light_kind_box.currentData()
-        had_phantom = self.model.state.tissue_phantom is not None
-        if self.model.state.light_guide is not None and kind != GUIDE_LIGHT:
+        state = self.model.state
+        had_phantom = state.tissue_phantom is not None
+        if state.light_guide is not None and kind != GUIDE_LIGHT:
+            # Kept for when it is chosen again (Rob, 261209: switching away lost his settings)
+            self.guide_set_aside = (state.light_guide, state.beam_profile)
             self.model.clear_light_guide()  # the user's fields come back
         if kind == GUIDE_LIGHT:
             if had_phantom and not self.phantom_editor.switch_off():
                 self.refresh()
                 return
             try:
-                self.model.set_light_guide()
+                if self.guide_set_aside is None:
+                    self.model.set_light_guide()
+                else:
+                    guide, profile = self.guide_set_aside
+                    self.model.set_light_guide(guide.diameter_mm, guide.numerical_aperture)
+                    self.model.set_beam_profile(profile)
             except ValueError as error:
                 self.refresh()
                 self.refused.emit(str(error))

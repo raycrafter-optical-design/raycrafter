@@ -466,20 +466,22 @@ def trace_to_surface(
     element_index: int | None,
     lights: list[AnyField],
     surface_number: int = 0,
+    area_rays: int = BACK_APERTURE_RAYS,
 ) -> tuple[list[PlaneFootprint], list[int]]:
     """Every light's footprint on one surface, from a single trace, and the numbers of the
     lights that could not fill the stop.
 
     The surface is number ``surface_number`` of the element (counted from its front, 0 the
     front), or the image surface if ``element_index`` is None, whose clear opening is the
-    image's (none if unset). Not for a fold mirror, whose face is tilted.
+    image's (none if unset). Not for a fold mirror, whose face is tilted. ``area_rays`` rays
+    of each light are spread over its pupil's area (and ``BACK_APERTURE_RIM_RAYS`` round its rim).
     """
     if element_index is not None and isinstance(state.elements[element_index], PlacedMirror):
         raise ValueError("A fold mirror cannot be the back aperture")
     optic = build_optic(state)
     # Half the points and their reflections through the centre, so that an even beam's
     # centroid is exactly its centre.
-    half_x, half_y = detector.pupil_points(BACK_APERTURE_RAYS // 2)
+    half_x, half_y = detector.pupil_points(area_rays // 2)
     area_x, area_y = np.concatenate([half_x, -half_x]), np.concatenate([half_y, -half_y])
     rim_angle = np.linspace(0.0, 2.0 * np.pi, BACK_APERTURE_RIM_RAYS + 1)  # closed
     # Each light's rays: its chief ray, those over the pupil's area, then the rim's.

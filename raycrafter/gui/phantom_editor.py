@@ -39,7 +39,7 @@ from raycrafter import palette
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_layout import phantom_layout
 from raycrafter.core.phantom_settings import PRESETS, emitter_in_use, phantom_warnings
-from raycrafter.core.tissue_scattering import Emitter
+from raycrafter.core.tissue_scattering import Emitter, TissuePhantom
 from raycrafter.gui.bar_controls import drop_down, number_box
 from raycrafter.gui.phantom_sketch import PhantomSketch
 from raycrafter.gui.undo_keys import leave_undo_keys_to_window
@@ -201,6 +201,8 @@ class PhantomEditor(QWidget):
         self.form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
         self.form.setVerticalSpacing(3)
         self.form.setHorizontalSpacing(8)
+        # The phantom and emitter last switched off, put back when it is chosen again
+        self.set_aside: tuple[TissuePhantom, Emitter | None] | None = None
         self.preset_box = drop_down(PRESET_BOX_WIDTH_PX)
         for key, phantom in PRESETS.items():
             self.preset_box.addItem(phantom.name, key)
@@ -399,16 +401,52 @@ class PhantomEditor(QWidget):
             self.note.emit("; ".join(news))
 
     def switch_on(self) -> bool:
-        """ "Tissue phantom" was chosen: put the preset shown under the design. Returns False
-        if that was refused (``refused`` says why)."""
-        key = self.preset_box.currentData() or DEFAULT_PRESET
-        said = self._apply(lambda: self.model.set_tissue_phantom(key), None)
+        """ "Tissue phantom" was chosen: put back the phantom and emitter last switched off in
+        this session (Rob, 261209: switching away lost what he had typed), else the preset
+        shown. Returns False if that was refused (``refused`` says why)."""
+        if self.set_aside is None:
+            key = self.preset_box.currentData() or DEFAULT_PRESET
+            said = self._apply(lambda: self.model.set_tissue_phantom(key), None)
+        else:
+            phantom, emitter = self.set_aside
+            said = self._apply(lambda: self._put_back(phantom, emitter), None)
         self._say_news(said)
         return said is not None
 
+    def _put_back(self, phantom: TissuePhantom, emitter: Emitter | None) -> list[str]:
+        """Give the design this phantom and emitter (None: the default one); returns what
+        ``set_tissue_phantom`` said."""
+        values = {
+            key: getattr(phantom, key)
+            for key in (
+                "name",
+                "scattering_length_um",
+                "anisotropy_g",
+                "refractive_index",
+                "absorption_length_um",
+                "wavelength_nm",
+                "fresnel",
+            )
+        }
+        said = self.model.set_tissue_phantom(None, **values)
+        if emitter is not None:
+            self.model.set_emitter(
+                emitter.shape,
+                size_x_um=emitter.size_x_um,
+                size_y_um=emitter.size_y_um,
+                radius_um=emitter.radius_um,
+                thickness_um=emitter.thickness_um,
+                depth_um=emitter.depth_um,
+            )
+        return said
+
     def switch_off(self) -> bool:
         """Beams or object points were chosen: take the phantom and emitter away, saying what
-        became of the source gap's medium. Returns False if that was refused."""
+        became of the source gap's medium, and keep them aside for ``switch_on``. Returns False
+        if that was refused."""
+        state = self.model.state
+        if state.tissue_phantom is not None:
+            self.set_aside = (state.tissue_phantom, state.emitter)
         note = self._apply(self.model.clear_tissue_phantom, None)
         if note:
             self.note.emit(note)
