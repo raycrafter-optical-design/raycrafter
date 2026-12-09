@@ -318,7 +318,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 
 ## Rules and pitfalls
 - Add tools return to Move after placing (`ToolActions.on_placement_finished`); only the
-  paraxial lens tool and the Immersion tool stay active.
+  Immersion tool stays active.
 - One thing is selected at a time: an element, the detector, the image plane
   (`SV.image_surface.selected`) or a filled gap (`SV.media.selected_gap`).
 - A new element kind (checklist step 6 in README): `Tool` + `TOOL_DETAILS` + icon, a context
@@ -428,8 +428,9 @@ W: no change of look in simple designs; a frame stays near 25 ms in a 2500 px wi
 Mac, offscreen; slow Windows PC not measured). Counted in total: paint time follows it, not rays/fld.
 
 ### 261128 A catalogue lens is placed once, then back to Move
-D: after placing a catalogue lens the tool goes back to Move with it selected; the paraxial
-lens tool stays active. Rob's choice.
+D: after placing a catalogue lens the tool goes back to Move with it selected. (The paraxial
+lens tool stayed active until 261209, when Rob made it the same: empty context bar while the
+ghost follows the pointer, the lens's settings once placed.)
 W: the next ghost, snapped beside the new lens, looked like a second lens placed by mistake.
 Keeping the browser open with no ghost rejected.
 X: #70's add tools staying active until another tool.

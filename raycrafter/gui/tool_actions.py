@@ -6,9 +6,9 @@ Choosing a tool shows its settings in the context bar and starts it:
   paraxial lens is selected, the context bar shows its focal length and diameter, and changing
   them changes the lens at once. Its aberrations are in the aberrations panel (#323,
   ``gui.aberration_actions``).
-- Add paraxial lens: a ghost of a paraxial lens of the focal length and diameter in the
-  context bar follows the pointer; each click places one. Changing them changes the ghost.
-  These values for the next lens are kept apart from those of a selected lens.
+- Add paraxial lens: a ghost of a paraxial lens (default focal length and diameter) follows
+  the pointer and the context bar stays empty; a click places it and goes back to Move with
+  the new lens selected, when the bar shows its settings. Another needs the tool chosen again.
 - Add user part: a ghost of the part chosen in the context bar's drop-down follows the
   pointer; a click places it. Rename and Delete beside the drop-down act on the saved part
   it shows (``rename_chosen_user_part``, ``delete_chosen_user_part``); Delete asks first.
@@ -42,10 +42,8 @@ with Replace and Cancel buttons.
 
 After placing a catalogue lens, a user part, an aperture or a mirror, the tool goes back to Move with
 what was placed selected: a second ghost appearing beside it looked like a mistake, and two
-of the same are rarely wanted. The paraxial lens tool stays active, a new ghost following
-the pointer, so several can be placed in a row, until Escape, a right click, V or another
-tool ends it. Going back to Move selects what was placed last, so its settings can be changed
-at once.
+of the same are rarely wanted. Going back to Move selects what was placed last, so its
+settings can be changed at once.
 """
 
 from __future__ import annotations
@@ -102,6 +100,7 @@ class ToolActions:
         # old one as cancelled, which must not end the tool.
         self.restarting_placement = False
         # The focal length and diameter (mm) of the next paraxial lens to be placed.
+        # (Changed only here: the context bar shows no settings while one is being placed.)
         self.next_paraxial_mm = (DEFAULT_PARAXIAL_FOCAL_LENGTH_MM, DEFAULT_PARAXIAL_DIAMETER_MM)
         # While the lens browser is choosing a replacement: the lens to replace, and what to
         # do with the chosen part number (see start_replacement).
@@ -115,7 +114,6 @@ class ToolActions:
         # The diameter, thickness, material and coating of the next window.
         self.next_window_settings = window_settings_of(window.model.make_window())
 
-        self.bar.set_paraxial_values_mm(*self.next_paraxial_mm)
         self.palette.tool_chosen.connect(self.choose_tool)
         self.palette.autofocus_requested.connect(window.run_autofocus)
         self.palette.focus_criterion_chosen.connect(window.choose_focus_criterion)
@@ -163,7 +161,8 @@ class ToolActions:
         side_view.media.stop_picking()
         self.lens_to_replace = self.replace_with = None
         window.lens_browser.end_replacement()  # if one was going on, it is abandoned
-        self.bar.show_page(tool)
+        # The paraxial lens's ghost has no settings to show: the bar is empty until it is placed.
+        self.bar.show_page(Tool.MOVE if tool == Tool.ADD_PARAXIAL_LENS else tool)
         self._replace_placement(None)  # whatever was being placed belongs to the old tool
         panels = {Tool.ADD_CATALOGUE_LENS: window.lens_browser, Tool.ADD_FIELD: window.field_editor}
         window.show_in_bottom_right(panels.get(tool, window.field_tabs))
@@ -171,7 +170,6 @@ class ToolActions:
         if tool == Tool.MOVE and just_placed:
             self.select_element(just_placed[0])
         if tool == Tool.ADD_PARAXIAL_LENS:
-            self.bar.set_paraxial_values_mm(*self.next_paraxial_mm)
             self.start_paraxial_lens_placement()
         elif tool == Tool.ADD_USER_PART:
             self.bar.set_user_parts(self.user_part_labels())
@@ -209,37 +207,21 @@ class ToolActions:
     # ------------------------------------------------------------------ placing
 
     def start_paraxial_lens_placement(self) -> None:
-        """A ghost of a paraxial lens with the context bar's values follows the pointer."""
-        new_lens = self.paraxial_lens_from_bar()
-        if new_lens is None:
-            self._replace_placement(None)
-            self.window.statusBar().showMessage("Set a focal length other than 0 mm")
-            return
-        self._replace_placement([new_lens])
+        """A ghost of a paraxial lens with the next lens's values follows the pointer."""
+        self._replace_placement([self.next_paraxial_lens()])
 
-    def paraxial_lens_from_bar(self, z: float = 0.0) -> PlacedLens | None:
-        """A paraxial lens with the context bar's focal length, diameter and aberrations; None
-        if f is 0."""
-        focal_length_mm, diameter_mm = self.bar.paraxial_values_mm()
-        if focal_length_mm == 0.0:
-            return None
+    def next_paraxial_lens(self, z: float = 0.0) -> PlacedLens:
+        """The paraxial lens to be placed: its focal length, diameter and aberrations."""
+        focal_length_mm, diameter_mm = self.next_paraxial_mm
         return self.window.model.make_paraxial_lens(
             focal_length_mm, z, diameter_mm, self.window.aberrations.next_aberrations
         )
 
     def on_paraxial_changed(self, focal_length_mm: float, diameter_mm: float) -> None:
-        """New paraxial values: for the ghost being placed, or for the selected lens."""
+        """New paraxial values from the context bar: for the selected lens."""
         side_view = self.window.side_view
-        if self.tool == Tool.ADD_PARAXIAL_LENS:
-            self.next_paraxial_mm = (focal_length_mm, diameter_mm)
-            ghost = side_view.placement
-            new_lens = self.paraxial_lens_from_bar(ghost.elements[0].z if ghost else 0.0)
-            if ghost is not None and new_lens is not None:
-                side_view.update_ghost_elements([new_lens])  # cheap: no new placement
-            else:
-                self.start_paraxial_lens_placement()  # starts or ends the ghost
+        if self.tool != Tool.MOVE:
             return
-
         element_index = side_view.selected_index
         if element_index is None or focal_length_mm == 0.0:
             return  # a focal length of 0 is not a lens: the lens keeps its last one
@@ -250,8 +232,8 @@ class ToolActions:
     def update_paraxial_ghost(self) -> None:
         """Show the next paraxial lens's new settings (e.g. its aberrations) on its ghost."""
         ghost = self.window.side_view.placement
-        new_lens = self.paraxial_lens_from_bar(ghost.elements[0].z if ghost else 0.0)
-        if ghost is not None and new_lens is not None:
+        if ghost is not None:
+            new_lens = self.next_paraxial_lens(ghost.elements[0].z)
             self.window.side_view.update_ghost_elements([new_lens])
 
     def on_element_selected(self, element_index: int | None) -> None:
@@ -691,12 +673,8 @@ class ToolActions:
             self.restarting_placement = False
 
     def on_placement_finished(self, placed: bool) -> None:
-        """After a click, the paraxial lens tool places again; every other tool, and a
-        cancel, goes back to Move."""
+        """After a click, or a cancel, go back to Move (selecting what was placed)."""
         if self.restarting_placement:
             return
         self.window.statusBar().clearMessage()
-        if placed and self.tool == Tool.ADD_PARAXIAL_LENS:
-            self.start_paraxial_lens_placement()
-        else:
-            self.choose_tool(Tool.MOVE)  # which selects what was just placed
+        self.choose_tool(Tool.MOVE)  # which selects what was just placed

@@ -37,7 +37,6 @@ def window_with_paraxial_lens(application, size=(1450, 900)):
     side_view = window.side_view
     window.tool_palette.tool_actions[Tool.ADD_PARAXIAL_LENS].trigger()
     side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 400.0)))
-    window.tools.escape()  # back to Move with the new lens selected
     settle(window, application)
     return window, side_view.selected_index
 
@@ -98,7 +97,6 @@ def test_the_panel_sets_the_next_lens_and_the_selected_one(application):
     assert ghost.part_number == "Aberrated f=+100 mm"
     assert waves(ghost.aberrations.w040_um, wavelength_nm) == pytest.approx(1.5)
     side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 400.0)))
-    window.tools.escape()
     settle(window, application)
     index = side_view.selected_index
     lens = window.model.state.elements[index]
@@ -197,7 +195,6 @@ def test_the_panel_shows_no_lens_after_its_lens_is_deleted_or_another_design_ope
     side_view, panel = window.side_view, window.aberrations.panel
     window.tool_palette.tool_actions[Tool.ADD_PARAXIAL_LENS].trigger()
     side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 450.0)))
-    window.tools.escape()
     second = window.model.state.elements[side_view.selected_index]
     side_view.set_selected_element(first)
     window.aberrations.open()

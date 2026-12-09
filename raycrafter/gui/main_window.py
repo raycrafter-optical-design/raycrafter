@@ -6,8 +6,8 @@ of the active tool (``raycrafter.gui.context_bar``); on macOS the bar sits in th
 What each tool does is in ``raycrafter.gui.tool_actions``.
 
 - The add tools (paraxial lens, catalogue lens, user part, aperture) make a ghost of the new
-  element follow the pointer along the axis; a click places it, Escape cancels. Only the
-  paraxial lens tool then stays active for another. The focus-lock
+  element follow the pointer along the axis; a click places it and goes back to Move with it
+  selected, Escape cancels. The focus-lock
   button at the right of the context bar is "Lock focus".
 - Hover a lens and it turns a darker shade; that is the lens the actions apply to. Drag a
   lens to slide it along the axis; drag it past a neighbour's centre to swap them. Drag the
