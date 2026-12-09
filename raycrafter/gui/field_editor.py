@@ -8,6 +8,12 @@ point of a finite object on the source plane (``ObjectPoint``). Every field of a
 of one kind, chosen by the "Light" switch at the top; switching converts them all
 (``OpticalModel.set_finite_object``).
 
+The switch has a third entry, "Tissue phantom": a scattering tissue under the design is then the
+source of the light the tissue-phantom analyses follow (``raycrafter.gui.phantom_editor``). Its
+controls take the place of everything below the switch (the fields' values, the list and the
+settings), and the fields are object points, which that light needs. Choosing beams or object
+points takes the phantom away again.
+
 Beside it, for beams, is the beam profile (``raycrafter.core.beam_profile``). Below the
 switch are the values of the current field, each a slider for the common values
 and a box for any value (see ``VALUE_CONTROLS``). The bottom half has the list of fields,
@@ -58,6 +64,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QSpinBox,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -87,6 +94,7 @@ from raycrafter.core.state import (
 from raycrafter.core.stop import STOP_FILL_RANGE, stop_index
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.hue_strip import HueStrip
+from raycrafter.gui.phantom_editor import PhantomEditor
 from raycrafter.gui.scaled_slider import CentredSlider, ScaledSlider
 from raycrafter.gui.undo_keys import leave_undo_keys_to_window
 
@@ -243,8 +251,15 @@ UNDERFILLED_TIP = (
 # The beam profile's drop-down beside it: (text, profile) per item.
 PROFILES = [("Uniform", BeamProfile.UNIFORM), ("Gaussian", BeamProfile.GAUSSIAN)]
 
-# The "Light" switch: (text, True for a finite object) per item.
-LIGHT_KINDS = [("Beams (object at infinity)", False), ("Object points (finite object)", True)]
+# The "Light" switch: (text, data) per item. The data is False for beams, True for a finite
+# object, and PHANTOM_LIGHT for the tissue phantom (beta: Rob, 2026-12-08; where the beta text
+# goes is still to be decided).
+PHANTOM_LIGHT = "tissue_phantom"
+LIGHT_KINDS = [
+    ("Beams (object at infinity)", False),
+    ("Object points (finite object)", True),
+    ("Tissue phantom (beta)", PHANTOM_LIGHT),
+]
 
 
 def controls_of(light: AnyField) -> list[ValueControl]:
@@ -334,30 +349,36 @@ class FieldEditor(QWidget):
     def __init__(self, model: OpticalModel) -> None:
         super().__init__()
         self.model = model
+        self.phantom_editor = PhantomEditor(model)  # the window connects its signals
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
         # The values take the top half of the panel, the list and settings the bottom half.
         layout.addLayout(self._build_values(), stretch=1)
-        bottom = QHBoxLayout()
+        # The list and settings give way to the phantom's controls, which need the whole panel.
+        self.bottom_part = QWidget()
+        bottom = QHBoxLayout(self.bottom_part)
+        bottom.setContentsMargins(0, 0, 0, 0)
         bottom.addLayout(self._build_field_list())
         bottom.addSpacing(12)
         bottom.addLayout(self._build_settings(), stretch=1)
-        layout.addLayout(bottom, stretch=1)
+        layout.addWidget(self.bottom_part, stretch=1)
         self.refresh()
 
     # ------------------------------------------------------------------ building
 
     def _build_values(self) -> QVBoxLayout:
-        """The "Light" switch, and under it a slider and box for each value."""
+        """The "Light" switch, and under it a slider and box for each value, or the tissue
+        phantom's controls while the switch is on "Tissue phantom"."""
         self.light_kind_box = CurrentFirstComboBox()
         for text, finite_object in LIGHT_KINDS:
             self.light_kind_box.addItem(text, finite_object)
         _keep_wide_enough(self.light_kind_box, LIGHT_BOX_WIDTH_PX)
         self.light_kind_box.setToolTip(
             "Beams: light from an object at infinity, each field an angle and a width.\n"
-            "Object points: a finite object on the source plane, each field a height and an NA."
+            "Object points: a finite object on the source plane, each field a height and an NA.\n"
+            "Tissue phantom: object points, lit by the tissue under the design (beta)."
         )
         self.light_kind_box.currentIndexChanged.connect(self.on_light_kind_changed)
 
@@ -385,7 +406,6 @@ class FieldEditor(QWidget):
         light_row.addSpacing(6)
         light_row.addWidget(self.fill_group)
         light_row.addStretch(1)
-        self.form.addRow(light_row)
         self.value_sliders: dict[str, ScaledSlider] = {}
         self.mirror_sliders: dict[str, ScaledSlider] = {}
         for control in VALUE_CONTROLS:
@@ -420,9 +440,19 @@ class FieldEditor(QWidget):
         self.fill_fraction_row = self._build_fill_fraction_row()
         self.form.addRow(self.fill_fraction_row)
 
+        values_page = QWidget()
+        page_layout = QVBoxLayout(values_page)
+        page_layout.setContentsMargins(0, 0, 0, 0)
+        page_layout.addLayout(self.form)
+        page_layout.addStretch(1)
+        self.phantom_editor.setMinimumSize(0, 0)  # its own least size, not the stack's
+        self.values_stack = QStackedWidget()
+        self.values_stack.addWidget(values_page)
+        self.values_stack.addWidget(self.phantom_editor)
         column = QVBoxLayout()
-        column.addLayout(self.form)
-        column.addStretch(1)
+        column.setSpacing(self.form.verticalSpacing())
+        column.addLayout(light_row)
+        column.addWidget(self.values_stack, stretch=1)
         return column
 
     def _build_fill_fraction_row(self) -> QWidget:
@@ -679,10 +709,7 @@ class FieldEditor(QWidget):
         would show a value the model does not have; instead the box's range is widened to
         include it.
         """
-        self.light_kind_box.blockSignals(True)
-        finite_object = isinstance(light, ObjectPoint)
-        self.light_kind_box.setCurrentIndex(self.light_kind_box.findData(finite_object))
-        self.light_kind_box.blockSignals(False)
+        self.show_light_kind(isinstance(light, ObjectPoint))
         shown = controls_of(light)
         shown_attributes = {control.attribute for control in shown}
         for attribute, slider in self.value_sliders.items():
@@ -693,6 +720,23 @@ class FieldEditor(QWidget):
         self.show_colours()
         self.show_profile()
         self.show_mirror()
+
+    def show_light_kind(self, finite_object: bool) -> None:
+        """Show the "Light" switch on beams, object points or the design's tissue phantom, and
+        the fields' values or the phantom's controls under it, without emitting a change."""
+        phantom = self.model.state.tissue_phantom is not None
+        self.light_kind_box.blockSignals(True)
+        kind = PHANTOM_LIGHT if phantom else finite_object
+        self.light_kind_box.setCurrentIndex(self.light_kind_box.findData(kind))
+        self.light_kind_box.blockSignals(False)
+        self.values_stack.setCurrentIndex(1 if phantom else 0)
+        self.bottom_part.setVisible(not phantom)
+
+    def follow_phantom(self) -> None:
+        """Once changes settle: a script or an agent may have set or cleared the phantom, so
+        show the switch and the page as the design has them, and the phantom's values."""
+        self.show_light_kind(self.model.state.has_finite_object)
+        self.phantom_editor.refresh_if_shown()
 
     @staticmethod
     def _show_value(slider: ScaledSlider, control: ValueControl, value: float) -> None:
@@ -955,11 +999,26 @@ class FieldEditor(QWidget):
         self.fields_changed.emit(None)
 
     def on_light_kind_changed(self, _index: int) -> None:
-        """The "Light" switch changed: make every field a beam or an object point, or say why
-        not."""
+        """The "Light" switch changed: make every field a beam or an object point and take any
+        phantom away, or put a phantom under the design and make the fields object points. Say
+        why if that is refused."""
+        kind = self.light_kind_box.currentData()
+        had_phantom = self.model.state.tissue_phantom is not None
+        if kind == PHANTOM_LIGHT:
+            if not had_phantom and not self.phantom_editor.switch_on():
+                self.refresh()  # the switch shows the light as it was
+                return
+            finite_object = True
+        else:
+            if had_phantom and not self.phantom_editor.switch_off():
+                self.refresh()
+                return
+            finite_object = bool(kind)
         try:
-            self.model.set_finite_object(bool(self.light_kind_box.currentData()))
+            self.model.set_finite_object(finite_object)
         except ValueError as error:
+            if kind == PHANTOM_LIGHT and not had_phantom:
+                self.phantom_editor.switch_off()  # so that the design is as it was
             self.refresh()  # the switch shows the fields' kind again
             self.refused.emit(str(error))
             return

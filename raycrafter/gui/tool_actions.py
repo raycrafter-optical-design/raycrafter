@@ -165,7 +165,7 @@ class ToolActions:
         window.lens_browser.end_replacement()  # if one was going on, it is abandoned
         self.bar.show_page(tool)
         self._replace_placement(None)  # whatever was being placed belongs to the old tool
-        panels = {Tool.ADD_CATALOGUE_LENS: window.lens_browser, Tool.ADD_FIELD: window.field_panel}
+        panels = {Tool.ADD_CATALOGUE_LENS: window.lens_browser, Tool.ADD_FIELD: window.field_editor}
         window.show_in_bottom_right(panels.get(tool, window.field_tabs))
         side_view.show_selected_field_in_bold(tool == Tool.ADD_FIELD)
         if tool == Tool.MOVE and just_placed:

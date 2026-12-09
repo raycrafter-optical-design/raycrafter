@@ -46,7 +46,7 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
   Open and Import clear the history.
 - The Add field tool shows the field editor (``raycrafter.gui.field_editor``) in place of
   the bottom-right plots, where fields are added, removed, edited and coloured while the
-  bench updates live. Its second tab sets a scattering tissue phantom
+  bench updates live. Its "Light" drop-down also offers a scattering tissue phantom
   (``raycrafter.gui.phantom_editor``).
 
 Updates come in two speeds, to keep the window responsive (see CLAUDE.md). The side view,
@@ -160,7 +160,6 @@ from raycrafter.gui.ipython_mode import IPythonMode
 from raycrafter.gui.lens_browser import LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
-from raycrafter.gui.phantom_editor import TAB_NAME, PhantomEditor
 from raycrafter.gui.phantom_readout import PhantomReadout
 from raycrafter.gui.polychromatic_panel import ColourPanel
 from raycrafter.gui.report_actions import ReportActions
@@ -373,20 +372,14 @@ class MainWindow(QMainWindow):
         self.field_editor.refused.connect(
             lambda reason: self.statusBar().showMessage(reason, STATUS_MESSAGE_MS)
         )
-        self.phantom_editor = PhantomEditor(self.model)
+        self.phantom_editor = self.field_editor.phantom_editor  # shown while Light is a phantom
         self.phantom_editor.changed.connect(self.request_update)
         for reason_signal in (self.phantom_editor.refused, self.phantom_editor.note):
             reason_signal.connect(
                 lambda reason: self.statusBar().showMessage(reason, STATUS_MESSAGE_MS)
             )
-        # The Field tool's panel: the fields, and the tissue phantom (2p_tissue_phantom #71).
-        self.field_panel = make_tabs(
-            [("Fields", self.field_editor), (TAB_NAME, self.phantom_editor)]
-        )
-        for panel in (self.field_editor, self.phantom_editor):
-            panel.setMinimumSize(0, 0)  # their own least size, not a plot's (make_tabs)
         self.bottom_right = QStackedWidget()
-        for panel in (self.field_tabs, self.lens_browser, self.field_panel):
+        for panel in (self.field_tabs, self.lens_browser, self.field_editor):
             self.bottom_right.addWidget(panel)
 
         bottom_row = QHBoxLayout()
@@ -1310,7 +1303,7 @@ class MainWindow(QMainWindow):
         self.glass_readout.refresh()
         self.collection_readout.refresh()
         self.phantom_readout.refresh()
-        self.phantom_editor.refresh_if_shown()
+        self.field_editor.follow_phantom()
         if self.aberrations.is_open():
             self.aberrations.refresh()  # the beams and the field's wavelength may have changed
         self.update_tab_availability()  # before the tabs: it may change which is in front

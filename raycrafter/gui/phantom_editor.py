@@ -1,19 +1,20 @@
-"""The "Tissue phantom" tab of the Field tool's panel (2p_tissue_phantom #71).
+"""The tissue phantom's controls, which the field editor shows in place of the fields' values
+while its "Light" drop-down is on "Tissue phantom" (2p_tissue_phantom #71).
 
-A box puts a scattering tissue phantom under the design, as the source of the light the
-tissue-phantom analyses follow (``raycrafter.core.phantom_settings``); it is off by default.
-Below it are the phantom's values (a preset, or the scattering length, anisotropy, index,
-absorption length and wavelength) and the emitter's (shape, size, thickness and depth). A
-length of 0 is shown as "none": no scattering, or no absorption. Beside them a sketch
-(``raycrafter.gui.phantom_sketch``) shows the tissue under the coverslip, if there is one,
-and the objective, with the values, as they change. Under them are the warnings
+A tissue phantom under the design is the source of the light the tissue-phantom analyses
+follow (``raycrafter.core.phantom_settings``): another kind of light, beside beams and object
+points. The field editor puts the phantom under the design (``switch_on``) or takes it away
+(``switch_off``) as the drop-down changes. Here are a preset and the phantom's values (the
+scattering length, anisotropy, index, absorption length and wavelength) and the emitter's
+(shape, size, thickness and depth). A length of 0 is shown as "none": no scattering, or no
+absorption. Beside them a sketch (``raycrafter.gui.phantom_sketch``) shows the tissue under the
+coverslip, if there is one, and the objective, with the values, as they change. Under them are the warnings
 ``phantom_warnings`` gives for the design.
 
 Every edit goes through the model's calls that the agent tools use (``set_tissue_phantom``,
 ``clear_tissue_phantom``, ``set_emitter``), so undo, unsaved changes and named designs treat
 it as any other edit; the window records the step on ``changed``. A refused value is
-reported by ``refused`` and the boxes show the design's values again. While the box is
-clear the controls are greyed out, showing the preset that ticking it would put in place.
+reported by ``refused`` and the boxes show the design's values again.
 """
 
 from __future__ import annotations
@@ -24,7 +25,6 @@ from typing import Any
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QResizeEvent, QShowEvent
 from PyQt6.QtWidgets import (
-    QCheckBox,
     QDoubleSpinBox,
     QFormLayout,
     QHBoxLayout,
@@ -44,7 +44,7 @@ from raycrafter.gui.bar_controls import drop_down, number_box
 from raycrafter.gui.phantom_sketch import PhantomSketch
 from raycrafter.gui.undo_keys import leave_undo_keys_to_window
 
-DEFAULT_PRESET = "ZINTER_2011_LS100"  # what ticking the box puts under the design
+DEFAULT_PRESET = "ZINTER_2011_LS100"  # what choosing "Tissue phantom" puts under the design
 CUSTOM = ""  # the preset drop-down's data for a phantom that is no preset
 BOX_WIDTH_PX = 92  # holds "5000.0 µm"
 HALF_BOX_WIDTH_PX = 66  # each of the box emitter's two sides, side by side (holds "1000.0")
@@ -54,9 +54,6 @@ PENCIL = ("Pencil (test)", "pencil")  # offered only while a script has set one
 NONE_TEXT = "none"  # a length of 0 in its box: infinite
 MAX_SHOWN_DECIMALS = 6  # a box shows up to this many to show a script's value as it is
 PRESET_TIP = "Published phantom values"
-# The tab's name in the Field tool's panel (beta: Rob, 2026-12-08; where the beta text goes
-# is still to be decided).
-TAB_NAME = "Tissue phantom (beta)"
 
 # The phantom's values: (attribute, label, (least, most), decimals, unit, tooltip). A length's
 # least value, 0, means none (infinite).
@@ -199,9 +196,6 @@ class PhantomEditor(QWidget):
         super().__init__()
         self.model = model
 
-        self.use_box = QCheckBox("Tissue phantom")
-        self.use_box.toggled.connect(self.set_in_use)
-
         self.form = QFormLayout()
         self.form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
@@ -259,7 +253,7 @@ class PhantomEditor(QWidget):
         layout.setContentsMargins(4, 4, 4, 0)
         layout.setSpacing(4)
         top_row = QHBoxLayout()
-        top_row.addWidget(self.use_box)
+        top_row.addWidget(QLabel("Preset"))
         top_row.addSpacing(8)
         top_row.addWidget(self.preset_box)
         top_row.addStretch(1)
@@ -301,12 +295,12 @@ class PhantomEditor(QWidget):
     # ------------------------------------------------------------------ showing the design
 
     def showEvent(self, event: QShowEvent | None) -> None:  # noqa: N802 (Qt's name)
-        """Catch up with the design, which is not followed while the tab is hidden."""
+        """Catch up with the design, which is not followed while the page is hidden."""
         super().showEvent(event)
         self.refresh()
 
     def refresh_if_shown(self) -> None:
-        """``refresh``, only while the tab is in view (the window calls it once changes
+        """``refresh``, only while the page is in view (the window calls it once changes
         settle)."""
         if self.isVisible():
             self.refresh()
@@ -319,13 +313,12 @@ class PhantomEditor(QWidget):
         in_use = phantom is not None
         shown = phantom if phantom is not None else PRESETS[DEFAULT_PRESET]
         emitter = emitter_in_use(state)
-        widgets = [self.use_box, self.preset_box, *self.phantom_boxes.values(), self.shape_box]
+        widgets = [self.preset_box, *self.phantom_boxes.values(), self.shape_box]
         widgets += [self.radius_box, self.size_x_box, self.size_y_box]
         widgets += self.emitter_boxes.values()
         for widget in widgets:
             widget.blockSignals(True)
 
-        self.use_box.setChecked(in_use)
         self._show_preset(shown)
         for attribute, box in self.phantom_boxes.items():
             value = getattr(shown, attribute)
@@ -333,12 +326,6 @@ class PhantomEditor(QWidget):
         self._show_emitter(emitter)
         for widget in widgets:
             widget.blockSignals(False)
-        for widget in widgets[1:]:
-            widget.setEnabled(in_use)
-        for row in range(self.form.rowCount()):
-            label = self.form.itemAt(row, QFormLayout.ItemRole.LabelRole)
-            if label is not None and label.widget() is not None:
-                label.widget().setEnabled(in_use)
 
         self.sketch.show_phantom(
             shown, emitter, phantom_layout(state), in_use, default_emitter=state.emitter is None
@@ -399,22 +386,33 @@ class PhantomEditor(QWidget):
         return result
 
     def _set_phantom(self, undo_key: object, preset: str | None = None, **values: Any) -> None:
-        """``set_tissue_phantom``; what it says beyond the standing warnings, which the tab
+        """``set_tissue_phantom``; what it says beyond the standing warnings, which the page
         shows anyway (e.g. a medium put back in the source gap), goes to ``note``."""
         said = self._apply(lambda: self.model.set_tissue_phantom(preset, **values), undo_key)
+        self._say_news(said)
+
+    def _say_news(self, said: list[str] | None) -> None:
+        """Send ``note`` what ``set_tissue_phantom`` said beyond the standing warnings."""
         standing = phantom_warnings(self.model.state)
         news = [line for line in said or [] if line not in standing]
         if news:
             self.note.emit("; ".join(news))
 
-    def set_in_use(self, in_use: bool) -> None:
-        """The box was ticked (put the preset shown under the design) or cleared."""
-        if in_use:
-            self._set_phantom(None, self.preset_box.currentData() or DEFAULT_PRESET)
-            return
+    def switch_on(self) -> bool:
+        """ "Tissue phantom" was chosen: put the preset shown under the design. Returns False
+        if that was refused (``refused`` says why)."""
+        key = self.preset_box.currentData() or DEFAULT_PRESET
+        said = self._apply(lambda: self.model.set_tissue_phantom(key), None)
+        self._say_news(said)
+        return said is not None
+
+    def switch_off(self) -> bool:
+        """Beams or object points were chosen: take the phantom and emitter away, saying what
+        became of the source gap's medium. Returns False if that was refused."""
         note = self._apply(self.model.clear_tissue_phantom, None)
         if note:
             self.note.emit(note)
+        return note is not None
 
     def on_preset_chosen(self, _index: int) -> None:
         """Another preset was chosen (the "custom" row changes nothing)."""

@@ -1,4 +1,4 @@
-"""GUI tests: the "Tissue phantom" tab of the Field tool's panel (2p_tissue_phantom #71)."""
+"""GUI tests: the "Tissue phantom" light of the Field tool's panel (2p_tissue_phantom #71)."""
 
 import math
 
@@ -9,16 +9,18 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_settings import CUSTOM_NAME, phantom_warnings
 from raycrafter.core.tissue_scattering import ZINTER_2011_LS50, ZINTER_2011_LS100
 from raycrafter.gui import design_bar
+from raycrafter.gui.field_editor import PHANTOM_LIGHT
 from raycrafter.gui.main_window import MainWindow
-from raycrafter.gui.phantom_editor import PRESET_TIP, TAB_NAME
+from raycrafter.gui.phantom_editor import PRESET_TIP
 from raycrafter.gui.tool_palette import Tool
+from tests.act508 import act508_model
 from tests.test_integration.gui.test_window import NARROW_SCREEN_PX
 from tests.test_unit.test_collection import relay
 from tests.test_unit.test_phantom_settings import coverslip_relay
 
 
 def phantom_window(application, state=None, width_px=1450):
-    """A window on the relay in water (or ``state``), with the phantom tab showing."""
+    """A window on the relay in water (or ``state``), with the Field tool's panel showing."""
     model = OpticalModel(empty=True)
     model.state = relay(source_medium="WATER") if state is None else state
     model.clear_undo_history()
@@ -26,9 +28,14 @@ def phantom_window(application, state=None, width_px=1450):
     window.resize(width_px, 800)
     window.show()
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
-    window.field_panel.setCurrentWidget(window.phantom_editor)
     application.processEvents()
     return window, window.phantom_editor
+
+
+def choose_light(window, kind):
+    """Choose from the Light drop-down: False beams, True object points, PHANTOM_LIGHT."""
+    box = window.field_editor.light_kind_box
+    box.setCurrentIndex(box.findData(kind))
 
 
 def settle(window, application):
@@ -38,43 +45,73 @@ def settle(window, application):
     application.processEvents()
 
 
-def test_the_field_tool_has_a_tissue_phantom_tab_off_by_default(application):
+def test_the_light_drop_down_offers_the_tissue_phantom_and_starts_without_one(application):
     window, editor = phantom_window(application)
-    assert window.bottom_right.currentWidget() is window.field_panel
-    assert [window.field_panel.tabText(i) for i in range(2)] == ["Fields", TAB_NAME]
-    assert "(beta)" in TAB_NAME and window.field_panel.tabToolTip(1) == ""
-    assert not editor.use_box.isChecked() and window.model.state.tissue_phantom is None
-    assert not editor.phantom_boxes["scattering_length_um"].isEnabled()
-    assert not editor.shape_box.isEnabled()
+    light_box = window.field_editor.light_kind_box
+    assert window.bottom_right.currentWidget() is window.field_editor
+    assert [light_box.itemData(i) for i in range(3)] == [False, True, PHANTOM_LIGHT]
+    assert "(beta)" in light_box.itemText(2)
+    assert window.model.state.tissue_phantom is None
+    assert not editor.isVisible()  # the fields' values show, not the phantom's
     assert not editor.warnings_label.isVisible()
     window.close()
 
 
-def test_ticking_sets_the_preset_and_undo_takes_it_away(application):
+def test_choosing_the_phantom_sets_the_preset_and_undo_takes_it_away(application):
     window, editor = phantom_window(application)
-    editor.use_box.setChecked(True)
+    light_box = window.field_editor.light_kind_box
+    choose_light(window, PHANTOM_LIGHT)
     settle(window, application)
     assert window.model.state.tissue_phantom == ZINTER_2011_LS100
-    assert editor.phantom_boxes["scattering_length_um"].isEnabled()
+    assert window.model.state.has_finite_object  # the phantom's light needs object points
+    assert editor.isVisible() and light_box.currentData() == PHANTOM_LIGHT
     assert window.model.has_unsaved_changes()
     assert window.phantom_readout.isVisible()  # the status bar's line (#16)
 
     window.undo()
     settle(window, application)
-    assert window.model.state.tissue_phantom is None and not editor.use_box.isChecked()
+    assert window.model.state.tissue_phantom is None
+    assert light_box.currentData() is True and not editor.isVisible()  # the relay's object points
     window.redo()
     settle(window, application)
-    assert window.model.state.tissue_phantom == ZINTER_2011_LS100 and editor.use_box.isChecked()
+    assert window.model.state.tissue_phantom == ZINTER_2011_LS100
+    assert light_box.currentData() == PHANTOM_LIGHT
 
-    editor.use_box.setChecked(False)
+    choose_light(window, True)  # object points: the phantom goes, the fields stay
     settle(window, application)
-    assert window.model.state.tissue_phantom is None
+    assert window.model.state.tissue_phantom is None and window.model.state.has_finite_object
+    assert not editor.isVisible() and not window.phantom_readout.isVisible()
+    window.close()
+
+
+def test_choosing_the_phantom_from_beams_makes_object_points_in_one_undo_step(application):
+    model = act508_model()  # beams
+    window = MainWindow(model)
+    window.show()
+    window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
+    light_box = window.field_editor.light_kind_box
+    assert light_box.currentData() is False and not model.state.has_finite_object
+    choose_light(window, PHANTOM_LIGHT)
+    settle(window, application)
+    assert model.state.tissue_phantom is not None and model.state.has_finite_object
+
+    choose_light(window, False)  # beams again: the phantom goes
+    settle(window, application)
+    assert model.state.tissue_phantom is None and not model.state.has_finite_object
+
+    window.undo()  # back to the phantom, in one step
+    settle(window, application)
+    assert model.state.tissue_phantom is not None and model.state.has_finite_object
+    window.undo()  # and to the beams the design began with
+    settle(window, application)
+    assert model.state.tissue_phantom is None and not model.state.has_finite_object
+    assert light_box.currentData() is False
     window.close()
 
 
 def test_values_go_through_the_model_and_zero_length_is_none(application):
     window, editor = phantom_window(application)
-    editor.use_box.setChecked(True)
+    choose_light(window, PHANTOM_LIGHT)
     settle(window, application)
     editor.phantom_boxes["scattering_length_um"].setValue(60.0)
     settle(window, application)
@@ -102,7 +139,7 @@ def test_values_go_through_the_model_and_zero_length_is_none(application):
 
 def test_the_emitter_is_set_and_a_refused_value_is_reported(application):
     window, editor = phantom_window(application)
-    editor.use_box.setChecked(True)
+    choose_light(window, PHANTOM_LIGHT)
     settle(window, application)
     assert editor.size_label.text() == "Radius"  # the default disc
     editor.shape_box.setCurrentIndex(editor.shape_box.findData("box"))
@@ -123,7 +160,7 @@ def test_the_emitter_is_set_and_a_refused_value_is_reported(application):
 
 def test_warnings_show_one_line_each_with_the_whole_text_in_the_tooltip(application):
     window, editor = phantom_window(application, state=relay())  # fields at 555 nm
-    editor.use_box.setChecked(True)
+    choose_light(window, PHANTOM_LIGHT)
     settle(window, application)
     warnings = phantom_warnings(window.model.state)
     assert len(warnings) == 1  # the wavelength (air above the tissue no longer warns, #327)
@@ -135,18 +172,18 @@ def test_warnings_show_one_line_each_with_the_whole_text_in_the_tooltip(applicat
 
 def test_the_sketch_shows_the_coverslip_or_its_absence(application):
     window, editor = phantom_window(application, state=coverslip_relay())
-    editor.use_box.setChecked(True)
+    choose_light(window, PHANTOM_LIGHT)
     settle(window, application)
     sketch = editor.sketch
     assert sketch.layout_above.coverslip and sketch.layout_above.coverslip_thickness_mm > 0
     assert window.model.state.source_medium != "air"  # the tissue fills the gap under it
-    editor.use_box.setChecked(False)  # puts the air back, and says so
+    choose_light(window, True)  # object points: puts the air back, and says so
     assert window.model.state.source_medium == "air"
     assert "again" in window.statusBar().currentMessage()
     window.close()
 
     window, editor = phantom_window(application)
-    editor.use_box.setChecked(True)
+    choose_light(window, PHANTOM_LIGHT)
     settle(window, application)
     assert editor.sketch.layout_above.coverslip == ""
     assert editor.sketch.layout_above.above == "Water"
@@ -159,16 +196,17 @@ def test_a_script_change_shows_once_changes_settle(application):
     window.model.set_emitter(depth_um=123.0)
     window.request_update()
     settle(window, application)
-    assert editor.use_box.isChecked() and editor.emitter_boxes["depth_um"].value() == 123.0
+    assert window.field_editor.light_kind_box.currentData() == PHANTOM_LIGHT
+    assert editor.emitter_boxes["depth_um"].value() == 123.0
     assert editor.preset_box.currentData() == "ZINTER_2011_LS50"
     window.close()
 
 
-def test_the_tab_fits_a_small_laptop_with_nothing_clipped(application):
+def test_the_phantom_page_fits_a_small_laptop_with_nothing_clipped(application):
     """At 1150 px, with warnings shown, the window is no wider, every box is whole inside the
     panel, and the sketch's labels stay inside it and clear of each other."""
     window, editor = phantom_window(application, state=relay(), width_px=NARROW_SCREEN_PX)
-    editor.use_box.setChecked(True)
+    choose_light(window, PHANTOM_LIGHT)
     window.model.set_emitter("box", size_x_um=1000.0, size_y_um=500.0, depth_um=300.0)
     window.request_update()
     settle(window, application)
@@ -231,7 +269,7 @@ def test_switching_named_designs_shows_each_designs_phantom(application, monkeyp
     monkeypatch.setattr(bar, "ask_before_leaving", lambda _current: design_bar.DISCARD)
     monkeypatch.setattr(bar, "ask_name_and_note", lambda *_: ("Clear", ""))
     bar.add_button.click()
-    editor.use_box.setChecked(True)
+    choose_light(window, PHANTOM_LIGHT)
     editor.emitter_boxes["depth_um"].setValue(300.0)
     settle(window, application)
     monkeypatch.setattr(bar, "ask_name_and_note", lambda *_: ("Phantom", ""))
@@ -239,10 +277,12 @@ def test_switching_named_designs_shows_each_designs_phantom(application, monkeyp
 
     bar.choose("Clear")
     settle(window, application)
-    assert window.model.state.tissue_phantom is None and not editor.use_box.isChecked()
+    assert window.model.state.tissue_phantom is None
+    assert window.field_editor.light_kind_box.currentData() is True
     bar.choose("Phantom")
     settle(window, application)
-    assert editor.use_box.isChecked() and editor.emitter_boxes["depth_um"].value() == 300.0
+    assert window.field_editor.light_kind_box.currentData() == PHANTOM_LIGHT
+    assert editor.emitter_boxes["depth_um"].value() == 300.0
     window.close()
 
 
@@ -254,11 +294,12 @@ def test_a_project_file_opened_shows_its_phantom(application, tmp_path):
     window.model.clear_tissue_phantom()
     window.request_update()
     settle(window, application)
-    assert not editor.use_box.isChecked()
+    assert window.field_editor.light_kind_box.currentData() is not PHANTOM_LIGHT
 
     window.files.open_recent(path)
     settle(window, application)
-    assert editor.use_box.isChecked() and editor.preset_box.currentData() == "ZINTER_2011_LS75"
+    assert window.field_editor.light_kind_box.currentData() == PHANTOM_LIGHT
+    assert editor.preset_box.currentData() == "ZINTER_2011_LS75"
     assert editor.emitter_boxes["depth_um"].value() == 77.0
     assert not window.model.has_unsaved_changes()
     window.close()

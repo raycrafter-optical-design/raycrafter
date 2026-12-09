@@ -1,6 +1,6 @@
 """What lies between a tissue phantom and the objective, for the window's sketch of it.
 
-The field panel's "Tissue phantom" tab (``raycrafter.gui.phantom_editor``) draws the tissue,
+The field editor's "Tissue phantom" light (``raycrafter.gui.phantom_editor``) draws the tissue,
 the coverslip if there is one, the gap above it and the objective's front. This module reads
 them from the design, by the same rule the analyses use (``scattered_collection.tissue_top``):
 a window on the source plane is the coverslip (``has_coverslip``), and the objective's front is

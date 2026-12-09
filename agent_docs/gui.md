@@ -15,7 +15,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   MTF/ray fan/footprint diagram/field of view/RMS against field/vignetting, and `MW.bottom_right` (a stack: field
   curvature/distortion/back aperture/Strehl against field/colour tabs, or the active tool's
   panel:
-  `LensBrowser` or `MW.field_panel` (tabs `FieldEditor`, `PhantomEditor`); switched by `MW.show_in_bottom_right`).
+  `LensBrowser` or `FieldEditor` (which holds `PhantomEditor`); switched by `MW.show_in_bottom_right`).
 - Status bar: `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
   the output is collimated, the output's (`collimation_status_texts`), with a tooltip. While the EP is separate, RMS, image height and Airy radius are the EP's (the spot panel's trace, `show_trace(..., evaluated_trace)`; no extra trace) and end "at EP"; EFL, BFL, magnification, f/# stay the whole design's; coupled again they revert (#283). SV bottom-right: trace and draw times in ms.
 - MW delegates menus and tools to helper objects that "carry out X on the window's model":
@@ -115,9 +115,13 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   GDD of the selected fld; slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).
 - `phantom_readout`: `PhantomReadout`, "Tissue phantom: <name>" left of the light delivered, only while the design has
   one (2p_tissue_phantom #16; read only, text from `c.phantom_settings.phantom_summary`, tooltip `phantom_details` with
-  its warnings; slow path). The phantom is edited in the field panel's "Tissue phantom" tab (`phantom_editor`).
-- `phantom_editor`: `PhantomEditor`, the "Tissue phantom (beta)" tab (`TAB_NAME`; no tooltip, CLAUDE.md "No long tooltips") of `MW.field_panel` (the Field tool's tabs: "Fields" =
-  `field_editor`, then this; 2p_tissue_phantom #71). Box (off by default) + preset, the phantom's values, the emitter's
+  its warnings; slow path). The phantom is chosen in the field editor's "Light" drop-down (`phantom_editor`).
+- `phantom_editor`: `PhantomEditor`, the phantom's controls (2p_tissue_phantom #71), a page of `FieldEditor.values_stack`
+  shown while "Light" is "Tissue phantom (beta)" (`PHANTOM_LIGHT`; no tooltips on the values, CLAUDE.md "No long
+  tooltips"). `FieldEditor.on_light_kind_changed` calls `switch_on` (preset shown, default `DEFAULT_PRESET`) + object
+  points, or `switch_off` (clear) + beams/points; the list and settings below are hidden meanwhile (`bottom_part`; the
+  controls need the panel's height). `FieldEditor.follow_phantom` (slow path) follows a script's change. Preset, the
+  phantom's values, the emitter's
   (one size row: radius or x × y); 0 in a length's box = none (inf). Values always shown as the model has them
   (`show_value` widens a box's range and decimals for a script's value; never clamps). Edits only through OM `set_tissue_phantom`
   `clear_tissue_phantom` `set_emitter` (the agent tools' calls); `changed(undo key)` -> `MW.request_update`;
@@ -194,7 +198,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   object plane (`MW.build_gap_menu`, `MW.put_source_on_focus`). The source gap label's off-F warning with a scanner is `c.focal_links.gap_notes`.
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`, whose
   `settings_changed` asks for a recompute: centroid box, and for beams the f-tan/f-theta box).
-- `field_editor` (the "Fields" tab of `MW.field_panel`): "Light" switch, value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray
+- `field_editor` (the Field tool's panel, `MW.field_editor`): "Light" switch (beams, object points, tissue phantom), value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray
   settings ("Colour by" has an "Automatic" entry, text "Automatic (by angle)" while on, #284);
   emits `fields_changed` and `drag_finished`, and `refused` (to the status bar) for an
   edit the model refuses, e.g. a wavelength a black box has no data for (the form then shows the
@@ -692,3 +696,12 @@ D: the lens-name line is gone (the box says aberrated or paraxial; the name is t
 wavelength moved into the header row; "Fill this lens" sits in the Petzval row, "Petzval" beside its value. The panel
 needs 202 px, was 226: it stops scrolling at a window height of ~680 px, was ~740.
 W: Rob's call: the panel scrolled on a 13-inch MacBook. The note line keeps its own row, as it can be ~280 px long.
+
+### 261209 The tissue phantom is an option of the Light drop-down, not a tab (2p_tissue_phantom #71)
+D: Rob: a tab is misleading. "Light" has a third entry, "Tissue phantom (beta)"; choosing it puts the phantom
+(preset) under the design and makes the fields object points (the phantom's light needs them: `c.collection`), as
+one undo step; beams or object points clear it. The tick box is gone, and the field list and settings are hidden
+while it is chosen. X: 261208 The tissue phantom is edited in a tab of the Field tool's panel.
+W: it is another kind of light. Open (Rob decides): the tool is still called "Fields"; object heights and NAs
+cannot be edited while the phantom is chosen (choosing object points clears it; undo brings it back); no
+memory of the last phantom's values.
