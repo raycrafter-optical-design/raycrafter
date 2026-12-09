@@ -7,6 +7,10 @@ area), the surface's clear aperture as a circle and a legend, and two lines of t
 Zemax's numbers. ``FootprintDiagramPanel.refresh`` computes ``raycrafter.core.footprint_diagram``
 on the model and draws it, as the report does (``raycrafter.report.footprint_figures``); the
 main window calls it only while the tab shows, once changes have settled.
+
+With a tissue phantom in the design the plot shows its photons on the surface instead, as a
+density image (``gui.phantom_density``), worked out on a thread; the object points' rays are
+left out (they are the phantom's emitters, not its light) and "Fill beams" is greyed out.
 """
 
 from __future__ import annotations
@@ -33,9 +37,25 @@ from raycrafter.core.footprint_diagram import (
     view_half_width_mm,
 )
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.phantom_footprint import (
+    PhantomOnSurface,
+    density_image,
+    design_phantom_on_surface,
+)
+from raycrafter.core.phantom_footprint import view_half_width_mm as phantom_view_half_width_mm
 from raycrafter.core.plot_geometry import circle_outline
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.phantom_density import (
+    COMPUTING_TEXT,
+    OUTLINE_UNDERLAY_PX,
+    SCALE_TEXT,
+    DensityLayer,
+    PhantomJob,
+    design_key,
+    run_on_copy,
+    share_text,
+)
 from raycrafter.gui.style import style_plot
 
 # One pyqtgraph symbol for each field, in turn, as Zemax gives each its own.
@@ -82,6 +102,9 @@ class FootprintDiagramPanel(QWidget):
         )
         self.fill_beams_box.toggled.connect(lambda _checked: self.choice_changed.emit())
         self.chosen_key: str | None = None  # None until the user picks one
+        self.phantom_job = PhantomJob(self)
+        self.phantom_job.finished.connect(self.show_phantom)
+        self.density = DensityLayer()
 
         self.plot_widget = pg.PlotWidget()
         style_plot(self.plot_widget, "x (mm)", "y (mm)")
@@ -141,6 +164,11 @@ class FootprintDiagramPanel(QWidget):
         self.surface_box.setCurrentIndex(self.surface_box.findData(shown))
         self.surface_box.blockSignals(False)
         surface = surfaces[keys.index(shown)]
+        self.fill_beams_box.setEnabled(state.tissue_phantom is None)
+        if state.tissue_phantom is not None:
+            self.request_phantom(state, surface, shown)
+            return
+        self.phantom_job.forget()
         element = IMAGE_PLANE if surface.is_image_plane else surface.element_index
         number = None if surface.is_image_plane else surface.surface_number
         self.show_result(state, model.compute_footprint_diagram(element, number))
@@ -194,6 +222,46 @@ class FootprintDiagramPanel(QWidget):
                     )
                 )
         half_width = view_half_width_mm(result)
+        plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
+        self.fit_legend()
+
+    def request_phantom(self, state: OpticalState, surface: FootprintSurface, key: str) -> None:
+        """Start tracing the phantom's photons to the surface, unless they are shown already;
+        the picture shown stays (faded by its caption) until they come."""
+        work = run_on_copy(state, lambda copied: design_phantom_on_surface(copied, surface))
+        if self.phantom_job.request(design_key(state, key), work):
+            self.summary.setText(COMPUTING_TEXT)
+
+    def show_phantom(self, result: PhantomOnSurface | Exception) -> None:
+        """Draw the phantom's photons on the surface as a density image, with its aperture."""
+        plot = self.plot_widget.getPlotItem()
+        plot.clear()
+        self.legend.clear()
+        if isinstance(result, Exception):
+            self.summary.setText(f"Tissue phantom: {result}")
+            return
+        plot.setTitle(f"{result.surface.label}: tissue phantom", size="10pt")
+        if result.unavailable_reason:
+            self.summary.setText(f"Tissue phantom: {result.unavailable_reason}")
+            return
+        half_width = phantom_view_half_width_mm(result.radius_mm, result.x_mm, result.y_mm)
+        self.density.show(density_image(result.x_mm, result.y_mm, result.photons, half_width))
+        plot.addItem(self.density.item)
+        if result.radius_mm is not None:
+            outline = circle_outline(result.radius_mm)
+            plot.plot(*outline, pen=pg.mkPen(palette.PAPER, width=OUTLINE_UNDERLAY_PX))
+            plot.plot(*outline, pen=pg.mkPen(palette.APERTURE, width=2))
+            inside = (
+                f"{share_text(result.fraction_inside)} inside the "
+                f"\u00d8{2 * result.radius_mm:.4g} mm aperture"
+            )
+        else:
+            inside = "no clear aperture"
+        self.summary.setText(
+            f"Tissue phantom photons ({SCALE_TEXT}): {share_text(result.fraction_arriving)} of "
+            f"those emitted reach this surface, {inside}"
+        )
+        self.plot_widget.setToolTip("")
         plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
         self.fit_legend()
 

@@ -1263,8 +1263,11 @@ class MainWindow(QMainWindow):
     ) -> None:
         """Draw the Detector tab from each field's light (None with no detector). A light
         guide's is by wavelength (#330): of its whole core if ``whole_core`` (the slow path's,
-        ``compute_core_on_detector``), else of its own points (the fast path's)."""
+        ``compute_core_on_detector``), else of its own points (the fast path's). With a tissue
+        phantom it draws nothing: ``update_detector_tab`` shows the phantom's photons."""
         state = self.model.state
+        if state.tissue_phantom is not None:
+            return
         if state.light_guide is None or light is None:
             self.detector_panel.show_result(
                 state.detector, light, field_colours(state), state.selected_field_index
@@ -1286,7 +1289,9 @@ class MainWindow(QMainWindow):
         if self.spot_tabs.currentWidget() is not self.detector_panel:
             return
         state = self.model.state
-        if state.detector is None:
+        if state.tissue_phantom is not None:
+            self.detector_panel.request_phantom(state)  # on a thread
+        elif state.detector is None:
             self.show_detector_light(None)
         elif state.light_guide is not None:
             self.show_detector_light(self.model.compute_core_on_detector(), whole_core=True)
@@ -1421,11 +1426,16 @@ class MainWindow(QMainWindow):
 
     def update_core_image(self) -> None:
         """With a light guide, draw the image of its whole core in the spot diagram or on the
-        detector, whichever is showing (#330; the fast path draws that of its centre and rim)."""
+        detector, whichever is showing (#330; the fast path draws that of its centre and rim).
+        With a tissue phantom, its photons on the detector if that tab is showing."""
         state = self.model.state
+        on_detector_tab = self.spot_tabs.currentWidget() is self.detector_panel
+        if state.tissue_phantom is not None and on_detector_tab:
+            self.update_detector_tab()  # the phantom's photons
+            return
         if state.light_guide is None:
             return
-        if self.spot_tabs.currentWidget() is self.detector_panel:
+        if on_detector_tab:
             self.update_detector_tab()
             return
         if self.spot_tabs.currentWidget() is not self.spot_panel:
