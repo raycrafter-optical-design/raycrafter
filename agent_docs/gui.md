@@ -132,6 +132,13 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   `fibre_sketch`: `FibreSketch`, the light guide's end from the side in the field editor (fibre, core band not to
   scale, cone at the true half-angle in the SP medium, edges per wavelength colour; labels to its right, so it reads
   at ~56 px high: NA and angle, core; tooltip `description`).
+- `phantom_results`: `PhantomResults` (`MW.phantom_results`), the phantom's light live: `refresh` on the slow path
+  starts `c.scattered_collection` in one daemon thread on a copy of the design (only if it changed), a quick pass
+  (1/`QUICK_SHARE` of the photons) then the full default sampling (shares Stage A and OBA rays with the other phantom
+  analyses); results tagged by `generation`, stale ones dropped. Headline "Image plane: 1.54 ± 0.02% of emitted" in the
+  `CollectionReadout` (`show_phantom`; its `refresh` leaves it alone while there is a phantom), "Phantom light
+  computing…" meanwhile; `PhantomResultsTable` (`PhantomEditor.results`, under the sketch): left the tissue, OFA,
+  OBA, image plane/detector, greyed while stale.
 - `collection_readout`: `CollectionReadout`, "Light delivered 92.0%" left of it (#301, `c.collection`; object points
   only; slow path, `MW._update_slow_plots`; ~80 ms behind an ideal objective, the rays leaving the objective are kept so
   a downstream edit is quicker; `window_replicates`: one sampling, not four, with a black box in the objective). `glass_dialog`:
@@ -728,3 +735,10 @@ W: the native macOS box is ~21 px and was cut off at 26 px, text off-centre (Rob
 ### 261209 The light guide and the phantom are kept when switched away from (Rob)
 D: the field editor keeps the guide and its profile (`guide_set_aside`), the phantom editor the phantom and emitter (`set_aside`), when another light is chosen, and puts them back when theirs is chosen again; for the session only (not in the file, not for scripts). The footprint diagram traces 3x the back aperture's rays (`footprint_diagram.FOOTPRINT_RAYS`).
 W: Rob: switching to beams and back lost what he had typed. Kept in the window, not in `OpticalState`: it is the window's memory of a choice, not part of the design, and needs no file format change before his demo.
+
+### 261209 The phantom's light is computed live in a thread (demo)
+D: `g.phantom_results` runs the phantom Monte Carlo on every settled change in a daemon `threading.Thread` (as
+`update_notice`), quick pass then full; the status bar's "Light delivered" shows the image-plane share while there
+is a phantom; the table sits under the sketch, which gives up the height.
+W: Rob changed l_s and nothing changed. A thread, not `ct.tool_process`, so the core's kept Stage A is shared.
+Beside the form the table squeezed the boxes at 1150x750. The GIL costs the UI pauses of up to ~0.1-0.3 s at l_s 30.

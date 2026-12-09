@@ -163,6 +163,7 @@ from raycrafter.gui.lens_browser import LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
 from raycrafter.gui.phantom_readout import PhantomReadout
+from raycrafter.gui.phantom_results import PhantomResults
 from raycrafter.gui.polychromatic_panel import ColourPanel
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.safety_net import run_guarded
@@ -427,6 +428,10 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.phantom_readout)
         self.collection_readout = CollectionReadout(lambda: self.model)
         self.statusBar().addPermanentWidget(self.collection_readout)
+        # With a tissue phantom, its light in the readout above and the phantom page's table
+        self.phantom_results = PhantomResults(
+            lambda: self.model, self.collection_readout, self.phantom_editor.results
+        )
         self.glass_readout = GlassReadout(lambda: self.model)
         self.statusBar().addPermanentWidget(self.glass_readout)
 
@@ -1335,6 +1340,7 @@ class MainWindow(QMainWindow):
         self.glass_readout.refresh()
         self.collection_readout.refresh()
         self.phantom_readout.refresh()
+        self.phantom_results.refresh()  # the phantom's light, in a thread
         self.field_editor.follow_phantom()
         if self.aberrations.is_open():
             self.aberrations.refresh()  # the beams and the field's wavelength may have changed

@@ -41,6 +41,7 @@ from raycrafter.core.phantom_layout import phantom_layout
 from raycrafter.core.phantom_settings import PRESETS, emitter_in_use, phantom_warnings
 from raycrafter.core.tissue_scattering import Emitter, TissuePhantom
 from raycrafter.gui.bar_controls import drop_down, number_box
+from raycrafter.gui.phantom_results import PhantomResultsTable
 from raycrafter.gui.phantom_sketch import PhantomSketch
 from raycrafter.gui.undo_keys import leave_undo_keys_to_window
 
@@ -250,7 +251,14 @@ class PhantomEditor(QWidget):
         form_column.addLayout(self.form)
         form_column.addStretch(1)
         middle.addLayout(form_column)
-        middle.addWidget(self.sketch, stretch=1)
+        # Under the sketch, which gives up the height (beside the form there is none to spare
+        # on a small laptop): the phantom's light through the design, filled in by the window
+        self.results = PhantomResultsTable()
+        sketch_column = QVBoxLayout()
+        sketch_column.setSpacing(0)
+        sketch_column.addWidget(self.sketch, stretch=1)
+        sketch_column.addWidget(self.results)
+        middle.addLayout(sketch_column, stretch=1)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 0)
         layout.setSpacing(4)
