@@ -426,12 +426,13 @@ def test_a_gaussian_profile_brings_its_fill_in_and_moves_nothing(application):
     assert editor.fill_group.isVisibleTo(editor)
     assert geometries(editor) == before
 
-    # Object points have no profile at all: that does not move anything either.
+    # Object points have no profile at all: the light row keeps its places (the rows below it
+    # are other values then, and share out the height afresh).
     editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(True))
     application.processEvents()
     assert not editor.profile_box.isVisibleTo(editor)
     after = geometries(editor)
-    for name in ("light", "profile", "fill group", "list", "colour", "rays", "fill stop"):
+    for name in ("light", "profile", "fill group", "editor"):
         assert after[name] == before[name], name
     window.close()
 
