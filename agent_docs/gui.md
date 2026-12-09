@@ -6,7 +6,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -251,7 +251,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 - `style`: style sheet (`$name` colours filled in from `raycrafter.palette`), `app_palette`,
   app icon, `style_plot`, `force_light_colour_scheme`. `style_plot` also switches off pyqtgraph's SI-prefix rescaling (no "(x0.001)" in labels); put the unit in the label. A new colour goes in `palette`, not here.
   `app`: `main()`, `fit_to_screen`.
-  `about_dialog`, `compile_notice` (tells the user numba is compiling).
+  `about_dialog`, `compile_notice` (tells the user numba is compiling), `update_notice` (`UpdateChecker`,
+  `UpdateNotice`: new-release line in the status bar and Help entries, #329; logic in `raycrafter.updates`).
 
 ## The update path (read before adding anything that computes)
 1. Any change -> `MW.request_update(undo_merge_key=None)`: a 0 ms single-shot timer, so a burst

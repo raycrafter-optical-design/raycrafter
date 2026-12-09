@@ -74,6 +74,15 @@ def main() -> None:
         agent_link = AgentLink(window)
         agent_link.start()
         app.aboutToQuit.connect(agent_link.stop)
+    # Tell the user of a newer release (not in a development build; see raycrafter.updates).
+    from raycrafter import updates
+
+    if updates.is_release_build():
+        from raycrafter.gui.update_notice import UpdateChecker
+
+        update_checker = UpdateChecker(window)
+        update_checker.add_menu_entries(window.help_menu)
+        update_checker.start()
     print("Ready.", flush=True)
     sys.exit(app.exec())
 

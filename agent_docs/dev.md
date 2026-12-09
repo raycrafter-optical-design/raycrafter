@@ -1,7 +1,7 @@
 # dev: tooling, tests, CI, branches, releases, OL upgrades, Zemax checks
 
 ## Scope
-`raycrafter._version` `pyproject.toml` `uv.lock` `.pre-commit-config.yaml` `.github/workflows/test_and_deploy.yml`
+`raycrafter._version` `raycrafter.updates` `pyproject.toml` `uv.lock` `.pre-commit-config.yaml` `.github/workflows/test_and_deploy.yml`
 `tests/` layout and `tests/conftest.py`, `optiland_fix.md` `Changelog.md`. Workflow rules:
 CLAUDE.md (authoritative).
 
@@ -124,3 +124,14 @@ W: an editable install keeps the version stamped at install time and `uv run` do
 so Rob's About box said 0.0.9.devN after v0.0.10. Rob approved. setuptools-scm stays dev-only and is
 not called at runtime (review 16: 16 ms import + 40-160 ms, git timeout 40 s; describe ~12 ms).
 N: the old `.gitignore` line `**/_version.py` (for a setuptools-scm version file we never wrote) is gone.
+
+### 261209 Update notice: PyPI check, release-notes link, "Update and restart" (#329)
+D: `raycrafter.updates` (Qt-free: `latest_release` from PyPI's JSON, `detect_install`, `update_script`) and
+`g.update_notice` (`UpdateChecker`, `UpdateNotice` in the status bar; Help entries). Started in `g.app.main`
+only for release builds (`is_release_build`), at most daily, in a thread; QSettings keep the switch and last check.
+The button closes the window (unsaved-changes prompt applies) then runs a script that waits for the PID, runs
+`uv tool upgrade raycrafter` (or `pip install --upgrade`), and reopens `python -m raycrafter`.
+W: Windows cannot replace files of a running program, hence the script that outlives the window. `uvx` and
+uv-not-on-PATH get the command to type instead. Own version compare (plain `N.N.N`), no `packaging` dependency.
+Extras measured: MCP ~25 MB, CAD ~225 MB installed (base ~1.27 GB), both stay optional extras. The Windows
+script is untested on Windows (POSIX one is run by `test_updates`).

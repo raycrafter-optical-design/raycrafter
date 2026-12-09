@@ -507,7 +507,7 @@ class MainWindow(QMainWindow):
 
         self._build_analyse_menu(menu_bar.addMenu("Analyse"))
 
-        help_menu = menu_bar.addMenu("Help")
+        help_menu = self.help_menu = menu_bar.addMenu("Help")  # the update entries join it (app.py)
         add_action(
             help_menu,
             "RayCrafter Documentation",

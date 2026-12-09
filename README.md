@@ -41,12 +41,31 @@ RayCrafter is compared with Zemax design by design, and the results are publishe
 
 ## Install and run
 
+**On Windows (or anywhere), the easiest way is [uv](https://docs.astral.sh/uv/).** It fetches
+the right Python itself, keeps RayCrafter apart from anything else on the computer and needs no
+administrator rights. Open PowerShell (Start menu, type "PowerShell") and paste:
+
 ```
-pip install raycrafter
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+Close PowerShell and open it again, then:
+
+```
+uv tool install raycrafter
 raycrafter
 ```
 
-Or, with [uv](https://docs.astral.sh/uv/): `uvx raycrafter`.
+From then on, only `raycrafter` is needed. On macOS or Linux, install uv with
+`curl -LsSf https://astral.sh/uv/install.sh | sh` and carry on as above.
+
+RayCrafter checks PyPI for a newer release at start-up (at most once a day), and says so in the
+status bar with a link to the release notes and an "Update and restart" button. It contacts
+nothing else. Help > "Check for updates at start-up" switches the check off. To update by hand,
+close RayCrafter and run `uv tool upgrade raycrafter`.
+
+If you prefer pip: `pip install raycrafter`, then `raycrafter`; update with
+`pip install --upgrade raycrafter`. Or run it without installing: `uvx raycrafter`.
 
 To run the current development version from the `main` branch on GitHub, use uv directly
 (no clone or install step needed):
@@ -69,7 +88,7 @@ uvx --from "raycrafter[mcp] @ git+https://github.com/raycrafter-optical-design/r
 
 File > Export STEP writes the lenses (a solid for each glass element) and, if wanted,
 the rays (as thin rods), in mm with z along the optical axis. It needs an optional CAD library
-(about 60 MB to download):
+(about 60 MB to download, 225 MB once installed, so it is not part of the default install):
 
 ```
 pip install "raycrafter[cad]"
@@ -107,7 +126,7 @@ only on your own computer, and writes a private file in `~/.raycrafter` so the s
 it. Start with `raycrafter --no-agent-link` to turn this off.) If no window is open, the server
 works on a design of its own, with no picture. Every result says which one it came from.
 
-**1. Install the MCP extra.**
+**1. Install the MCP extra** (about 25 MB, so it too is not part of the default install).
 
 - With pip: `pip install "raycrafter[mcp]"`. This installs the `raycrafter-mcp` command.
 - With [uv](https://docs.astral.sh/uv/): `uv tool install "raycrafter[mcp]"` installs both
