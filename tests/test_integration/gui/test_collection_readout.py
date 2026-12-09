@@ -79,7 +79,8 @@ def test_the_phantom_line_shows_only_while_the_design_has_one(application):
     assert "scattering length 97.9 um" in readout.toolTip()
     assert "300 um deep" in readout.toolTip()
     assert "no coverslip; the light leaves the tissue into Air" in readout.toolTip()
-    assert "differs from the fields'" in readout.toolTip()  # its warnings too
+    # The fields took the phantom's wavelength, so there is no warning of a difference.
+    assert "differs from the fields'" not in readout.toolTip()
 
     window.model.clear_tissue_phantom()
     window.update_slow_plots()

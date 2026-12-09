@@ -17,7 +17,8 @@ points takes the phantom away again.
 "Light guide" puts the end of a fibre on the source plane (``raycrafter.core.light_guide``,
 #330): its core diameter and NA replace the points' heights and NA, and the profile drop-down
 beside the switch weighs its cones. It makes the fields, so "+" and "-" are greyed; "λ" still
-adds wavelengths. Choosing anything else takes it away (object points keep its points).
+adds wavelengths, and the list names its points (centre, rim above, rim below). Choosing
+anything else takes it away, keeping its centre point at each wavelength.
 
 Beside it, for beams, is the beam profile (``raycrafter.core.beam_profile``). Below the
 switch are the values of the current field, each a slider for the common values
@@ -77,7 +78,7 @@ from PyQt6.QtWidgets import (
 from raycrafter.core.analysis import StopSetValues
 from raycrafter.core.beam_profile import FILL_FACTOR_RANGE, is_gaussian
 from raycrafter.core.field_colours import AUTOMATIC, available_rules, field_colours
-from raycrafter.core.light_guide import DIAMETER_RANGE_MM
+from raycrafter.core.light_guide import DIAMETER_RANGE_MM, point_names
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_name
 from raycrafter.core.scan_mirror import (
@@ -110,6 +111,10 @@ VALUE_BOX_WIDTH_PX = 82
 RAYS_BOX_WIDTH_PX = 70
 COMBO_HEIGHT_PX = 32  # the "Light" and profile drop-downs: their text was cut at the bottom
 SPIN_BOX_HEIGHT_PX = 26  # every number box here: a little room above and below the text
+# Of a styled number box (``_size_box``), the width besides its text: the arrows' 18 px of
+# padding, the border and a little room
+STYLED_BOX_EXTRA_PX = 30
+SETTINGS_ROW_SPACING_PX = 6  # between the settings' rows (macOS's own is 10 to 14 px)
 LIGHT_BOX_WIDTH_PX = 215  # these two are the least: wider if the font needs it
 PROFILE_BOX_WIDTH_PX = 105
 FILL_BOX_WIDTH_PX = 74  # holds "10.00×" with its arrows
@@ -350,9 +355,20 @@ def colour_swatch(colour: str) -> QIcon:
 
 def _size_box(box: QSpinBox | QDoubleSpinBox) -> None:
     """Give a number box its height (``SPIN_BOX_HEIGHT_PX``), with its text in the middle of it
-    from top to bottom; its horizontal alignment is kept."""
+    from top to bottom; its horizontal alignment is kept. The box is drawn by the style sheet
+    (``sized`` in ``gui.style``), as macOS's own is cut off at this height, and laid out by its
+    own outline, without the room macOS keeps round its native boxes."""
+    box.setProperty("sized", True)
+    box.setAttribute(Qt.WidgetAttribute.WA_LayoutUsesWidgetRect)
     box.setFixedHeight(SPIN_BOX_HEIGHT_PX)
     box.setAlignment(box.alignment() | Qt.AlignmentFlag.AlignVCenter)
+
+
+def _size_slider(slider: ScaledSlider) -> None:
+    """Size a slider's box (``_size_box``), and lay its track out by its own outline too, so
+    that its row is as tall as the box: macOS keeps room round a native slider."""
+    _size_box(slider.box)
+    slider.slider.setAttribute(Qt.WidgetAttribute.WA_LayoutUsesWidgetRect)
 
 
 def _keep_room(widget: QWidget) -> None:
@@ -438,7 +454,7 @@ class FieldEditor(QWidget):
         self.form = QFormLayout()
         self.form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self.form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        self.form.setVerticalSpacing(4)
+        self.form.setVerticalSpacing(6)  # the boxes are 26 px: a little air between rows
         self.profile_box = CurrentFirstComboBox()
         for text, profile in PROFILES:
             self.profile_box.addItem(text, profile)
@@ -457,6 +473,7 @@ class FieldEditor(QWidget):
         # One row across both columns of the form: beside the long labels of the other rows,
         # the two drop-downs would have no room for their text.
         light_row = QHBoxLayout()
+        light_row.setSpacing(4)  # its own, not the rows' below it (it must fit 1150 px)
         light_row.addWidget(QLabel("Light"))
         light_row.addSpacing(10)
         light_row.addWidget(self.light_kind_box)
@@ -478,7 +495,7 @@ class FieldEditor(QWidget):
                 lambda value, attribute=control.attribute, setter=setter: setter(attribute, value)
             )
             slider.drag_finished.connect(self.drag_finished.emit)
-            _size_box(slider.box)
+            _size_slider(slider)
             self.value_sliders[control.attribute] = slider
             self.form.addRow(control.label, slider)
             if control.attribute in MIRROR_CONTROLS:
@@ -583,7 +600,7 @@ class FieldEditor(QWidget):
             lambda value, attribute=control.attribute: self.set_mirror_value(attribute, value)
         )
         slider.drag_finished.connect(self.drag_finished.emit)
-        _size_box(slider.box)
+        _size_slider(slider)
         self.mirror_sliders[control.attribute] = slider
         label = QLabel(control.label)
         for widget in (label, slider):  # a ScaledSlider passes it to its parts
@@ -600,9 +617,10 @@ class FieldEditor(QWidget):
         _size_box(self.fill_box)
         self.fill_box.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.fill_box.setKeyboardTracking(False)  # wait for the whole number
-        # Wider if the font needs it, and never squeezed below its size hint by the layout
-        self.fill_box.setMinimumWidth(max(FILL_BOX_WIDTH_PX, self.fill_box.sizeHint().width()))
-        self.fill_box.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        # Wider if the font needs it (its widest text, the arrows and the border), and never
+        # squeezed by the layout. Not the size hint: for a styled box Qt counts the arrows twice.
+        widest_px = self.fill_box.fontMetrics().horizontalAdvance("10.00×")
+        self.fill_box.setFixedWidth(max(FILL_BOX_WIDTH_PX, widest_px + STYLED_BOX_EXTRA_PX))
         leave_undo_keys_to_window(self.fill_box)
         self.fill_box.valueChanged.connect(self.on_fill_factor_changed)
         group = QWidget()
@@ -725,6 +743,7 @@ class FieldEditor(QWidget):
         hue_row.addWidget(self.hue_strip, 1)
         hue_row.addWidget(self.wheel_button)
         grid = QGridLayout()
+        grid.setVerticalSpacing(SETTINGS_ROW_SPACING_PX)
         grid.setColumnStretch(1, 1)
         left = Qt.AlignmentFlag.AlignLeft
         # Across both columns: "Automatic (by wavelength)" is wider than the second column.
@@ -759,8 +778,10 @@ class FieldEditor(QWidget):
         state = self.model.state
         self.field_list.blockSignals(True)
         self.field_list.clear()
+        guide_names = point_names(state) if state.light_guide is not None else []
         for index in range(len(state.fields)):
-            self.field_list.addItem(QListWidgetItem(field_name(index)))
+            name = guide_names[index] if guide_names else field_name(index)
+            self.field_list.addItem(QListWidgetItem(name))
         self.field_list.setCurrentRow(state.selected_field_index)
         self.field_list.blockSignals(False)
 
@@ -1090,7 +1111,7 @@ class FieldEditor(QWidget):
         kind = self.light_kind_box.currentData()
         had_phantom = self.model.state.tissue_phantom is not None
         if self.model.state.light_guide is not None and kind != GUIDE_LIGHT:
-            self.model.clear_light_guide()  # its points stay, as object points
+            self.model.clear_light_guide()  # its centre points stay, as object points
         if kind == GUIDE_LIGHT:
             if had_phantom and not self.phantom_editor.switch_off():
                 self.refresh()

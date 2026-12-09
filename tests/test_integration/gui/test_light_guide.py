@@ -3,6 +3,8 @@ its core diameter and NA, and the profile and fill factor of a beam."""
 
 from raycrafter.core.state import BeamProfile, LightGuide
 from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT
+from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.tool_palette import Tool
 from tests.test_integration.gui.test_fields import editor_of_a_new_window
 from tests.test_integration.gui.test_tissue_phantom import choose_light, settle
 
@@ -54,9 +56,9 @@ def test_other_light_takes_the_guide_away(application):
     window, editor = editor_of_a_new_window(application)
     choose_light(window, GUIDE_LIGHT)
     settle(window, application)
-    choose_light(window, True)  # object points: the guide's points stay, as the user's own
+    choose_light(window, True)  # object points: the guide's centre point stays, as the user's
     settle(window, application)
-    assert window.model.state.light_guide is None and len(window.model.state.fields) == 3
+    assert window.model.state.light_guide is None and len(window.model.state.fields) == 1
     assert shown(editor, "height_y_mm") and editor.add_button.isEnabled()
     assert not editor.profile_box.isVisibleTo(editor)
     choose_light(window, GUIDE_LIGHT)
@@ -84,4 +86,25 @@ def test_a_script_setting_the_guide_shows_in_the_editor(application):
     window.model.clear_light_guide()
     settle(window, application)
     assert editor.light_kind_box.currentData() is True and shown(editor, "height_y_mm")
+    window.close()
+
+
+def test_the_default_design_goes_to_a_guide_and_back_to_its_three_beams(application):
+    """Rob, 261209: the default design has three beams on the axis, one per wavelength. The
+    guide names its nine points; going back to beams leaves the three beams, not nine."""
+    window = MainWindow()
+    window.show()
+    window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
+    application.processEvents()
+    editor = window.field_editor
+    before = [(light.wavelength_nm, light.angle_deg) for light in window.model.state.fields]
+    choose_light(window, GUIDE_LIGHT)
+    settle(window, application)
+    names = [editor.field_list.item(row).text() for row in range(editor.field_list.count())]
+    assert len(names) == 3 * len(before) and names[0].startswith("Centre ")
+    assert any(name.startswith("Rim below ") for name in names)
+    choose_light(window, False)
+    settle(window, application)
+    after = [(light.wavelength_nm, light.angle_deg) for light in window.model.state.fields]
+    assert after == before
     window.close()

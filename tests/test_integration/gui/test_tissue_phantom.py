@@ -2,13 +2,14 @@
 
 import math
 
+import pytest
 from PyQt6.QtCore import QRectF
 from PyQt6.QtWidgets import QDoubleSpinBox
 
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.phantom_settings import CUSTOM_NAME, phantom_warnings
+from raycrafter.core.phantom_settings import CUSTOM_NAME
 from raycrafter.core.tissue_scattering import ZINTER_2011_LS50, ZINTER_2011_LS100
-from raycrafter.gui import design_bar
+from raycrafter.gui import design_bar, phantom_editor
 from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.phantom_editor import PRESET_TIP
@@ -159,12 +160,26 @@ def test_the_emitter_is_set_and_a_refused_value_is_reported(application):
     window.close()
 
 
-def test_warnings_show_one_line_each_with_the_whole_text_in_the_tooltip(application):
-    window, editor = phantom_window(application, state=relay())  # fields at 555 nm
+# A warning as long as the phantom's longest: the editor shows whatever ``phantom_warnings``
+# says, and since the fields take the phantom's wavelength (261209) a plain design has none.
+LONG_WARNING = (
+    "The phantom's light cannot be followed through this design yet: the source gap holds the "
+    "tissue with no coverslip on the source plane, so nothing says what is above the tissue"
+)
+
+
+@pytest.fixture
+def a_warning(monkeypatch):
+    """The phantom editor finds one long warning for any design."""
+    monkeypatch.setattr(phantom_editor, "phantom_warnings", lambda state: [LONG_WARNING])
+
+
+def test_warnings_show_one_line_each_with_the_whole_text_in_the_tooltip(application, a_warning):
+    window, editor = phantom_window(application, state=relay())
     choose_light(window, PHANTOM_LIGHT)
     settle(window, application)
-    warnings = phantom_warnings(window.model.state)
-    assert len(warnings) == 1  # the wavelength (air above the tissue no longer warns, #327)
+    warnings = phantom_editor.phantom_warnings(window.model.state)
+    assert len(warnings) == 1
     assert editor.warnings_label.isVisible()
     assert editor.warnings_label.text().count("\n") == 0
     assert all(warning in editor.warnings_label.toolTip() for warning in warnings)
@@ -203,7 +218,7 @@ def test_a_script_change_shows_once_changes_settle(application):
     window.close()
 
 
-def test_the_phantom_page_fits_a_small_laptop_with_nothing_clipped(application):
+def test_the_phantom_page_fits_a_small_laptop_with_nothing_clipped(application, a_warning):
     """At 1150 px, with warnings shown, the window is no wider, every box is whole inside the
     panel, and the sketch's labels stay inside it and clear of each other."""
     window, editor = phantom_window(application, state=relay(), width_px=NARROW_SCREEN_PX)

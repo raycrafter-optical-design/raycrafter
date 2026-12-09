@@ -12,8 +12,10 @@ the design, ordered by point and then by wavelength (as ``fields.set_wavelengths
 them, so adding a wavelength needs nothing here). The user changes the guide, not its points:
 a point's height or NA cannot be set on its own, and points cannot be added or removed
 (``check_may_set``, ``check_may_add_or_remove``); the three points of one wavelength change
-wavelength together (``fields_sharing``). Switching the fields to beams removes the guide;
-switching the guide off leaves its points as the user's own object points.
+wavelength together (``fields_sharing``). In the window's list they are named by where they
+are (``point_names``). Switching the guide off, or the fields to beams, keeps only its centre
+point at each wavelength (``clear_light_guide``; Rob, 261209: its rim points, copies of the
+centre's at other heights, were left behind as a muddle of fields).
 
 **Its light.** Each point's rays are launched as any object point's (``ray_launch``): filling
 the entrance pupil's plane evenly, the cone of the NA being its edge, with the chief ray aimed
@@ -60,6 +62,7 @@ from raycrafter.core.state import (
 
 # The guide's points, in core radii above the axis: its centre, then its rim above and below.
 POINT_HEIGHTS = (0.0, 1.0, -1.0)
+POINT_PLACES = ("Centre", "Rim above", "Rim below")  # what the window calls them
 DIAMETER_RANGE_MM = (0.001, 50.0)  # from a single-mode core to a wide liquid light guide
 # The values of an object point that the guide sets
 GUIDE_SET_ATTRIBUTES = ("height_x_mm", "height_y_mm", "numerical_aperture")
@@ -141,8 +144,26 @@ def set_light_guide(
 
 
 def clear_light_guide(state: OpticalState) -> None:
-    """Switch the light guide off: its points stay, as the user's own object points."""
+    """Switch the light guide off, keeping only its centre point at each wavelength, as the
+    user's own object points (the selected field: the centre at its wavelength). Nothing
+    changes without a guide."""
+    if state.light_guide is None:
+        return
+    count = len(state.fields) // len(POINT_HEIGHTS)  # wavelengths
+    state.selected_field_index %= count
+    state.fields = state.fields[:count]
     state.light_guide = None
+
+
+def point_names(state: OpticalState) -> list[str]:
+    """What the window calls each field of a guide, e.g. "Rim above" (with its wavelength,
+    "Rim above 488 nm", where there are several)."""
+    count = len(state.fields) // len(POINT_HEIGHTS)
+    names = []
+    for number, light in enumerate(state.fields):
+        place = POINT_PLACES[number // count]
+        names.append(place if count == 1 else f"{place} {light.wavelength_nm:g} nm")
+    return names
 
 
 def fields_match_guide(state: OpticalState) -> bool:

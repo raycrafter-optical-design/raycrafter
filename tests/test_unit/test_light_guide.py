@@ -81,10 +81,20 @@ def test_changing_it_moves_its_points_and_a_refused_change_changes_nothing():
         assert json.dumps(project_to_dict(model.state)) == before
 
 
-def test_switching_it_off_keeps_its_points_and_beams_take_it_away():
+def test_switching_it_off_keeps_its_centre_points_and_beams_take_it_away():
+    """Rob, 261209: the default design's three wavelengths became nine fields, which were left
+    behind; now only the centre point at each wavelength stays."""
     model = guide_model()
+    model.set_field_wavelengths([500.0, 600.0])
+    model.select_field(3)  # the rim above at 600 nm
     model.clear_light_guide()
-    assert model.state.light_guide is None and len(model.state.fields) == 3
+    state = model.state
+    assert state.light_guide is None
+    assert [(light.height_y_mm, light.wavelength_nm) for light in state.fields] == [
+        (0.0, 500.0),
+        (0.0, 600.0),
+    ]
+    assert state.selected_field_index == 1  # the centre, at the same wavelength
     model.add_field()  # they are the user's own now
     model.set_light_guide()
     assert model.state.light_guide == LightGuide()  # a new guide: nothing is remembered

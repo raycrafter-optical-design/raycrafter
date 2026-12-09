@@ -397,7 +397,7 @@ class FieldMethods:
         their heights and NA cannot be set on their own, and points cannot be added or removed
         (``set_field_wavelengths`` adds wavelengths). Switching it on makes the fields object
         points (moving the source plane in front of the first lens if needed) and the profile
-        Gaussian; switching it off leaves its points as ordinary object points. The light
+        Gaussian; switching it off keeps its centre point at each wavelength. The light
         delivered (``light_delivered``) then samples the core and the guide's cone. What is
         left out is kept (a new guide: 0.2 mm, NA 0.22).
 

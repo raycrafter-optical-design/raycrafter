@@ -109,7 +109,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (cleared by `clear_tissue_phantom` and by `media.set_gap_medium` changing the medium at the SP; file key added within
   format 31, `LATE_DESIGN_KEYS`: missing reads as null); without one the SP gap is what is above the
   tissue and is kept, but `_restore_source_gap` puts back the medium before if the tissue's is still there from a
-  coverslip since removed), `phantom_warnings` (no warning for no coverslip or air above), `tissue_top_properties`
+  coverslip since removed), `phantom_warnings` (no warning for no coverslip or air above; none for the wavelength: `set_tissue_phantom` gives every fld the phantom's, `fields.set_wavelengths`), `tissue_top_properties`
   (`get_design`'s `tissue_top`: z_mm, coverslip, medium) and `tissue_top_summary` (its line in `phantom_details`), `clear_tissue_phantom` (`_restore_source_gap`),
   `set_emitter` (from `emitter_in_use`; None = `default_emitter`, a disc of the object-field radius, 1 um, depth 0),
   `design_phantom` (for the analyses; refuses no phantom). File form `phantom_to_file` / `emitter_to_file` (inf = null).
@@ -620,3 +620,8 @@ focused beam lands about 1 µm further (40x 3.2996 → 3.3006 mm). W: Rob's pref
 ### 261209 A detector can have an acceptance NA (a fibre at the image)
 D: `Detector.acceptance_na` (None: any angle). A ray counts as on the detector if it lands on the active area and n sin(theta) <= NA, theta its angle to the axis, n the image medium's index at its wavelength. Used by `compute_detector`, the light delivered (`OUTSIDE_DETECTOR_NA` loss) and the phantom's detector count. Sharp cut (step-index), no Fresnel at the face, axis even on a curved image surface. Project format 34. GUI: "NA =" box in the detector's context bar ("any" at 0).
 W: Rob (261209): for modelling fibre collection, with #330's light guide. Distinct from the H7422 PMT's collection half-angle in 2p_tissue_phantom (a recessed cathode behind a bore, modelled there by apertures).
+
+### 261209 The phantom's wavelength is the design's (Rob)
+D: `set_tissue_phantom` sets every field to the phantom's wavelength (one wavelength); the warning that the two differ is gone. A refused wavelength (no data for a black box or medium) changes nothing.
+W: Rob: choosing the phantom makes it the light, so a warning about the old fields' wavelengths confused him. The fields' wavelengths are not restored when the phantom is taken away.
+X: 2p_tissue_phantom WP7 (261208) "520 nm phantom presets (fields stay at 555 nm)".

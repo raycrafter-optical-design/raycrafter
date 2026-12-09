@@ -671,8 +671,10 @@ class OpticalModel:
         """Give the design a light guide, or change it (see ``light_guide.set_light_guide``)."""
         light_guide.set_light_guide(self.state, diameter_mm, numerical_aperture)
 
+    @_edits_fields
     def clear_light_guide(self) -> None:
-        """Switch the light guide off, keeping its points (``light_guide.clear_light_guide``)."""
+        """Switch the light guide off, keeping its centre points
+        (``light_guide.clear_light_guide``)."""
         light_guide.clear_light_guide(self.state)
 
     def set_fields_fill_stop(self, fill: bool) -> None:
@@ -714,6 +716,7 @@ class OpticalModel:
 
     # ---------------------------------------------------------------- tissue phantom
 
+    @_edits_fields
     def set_tissue_phantom(self, preset: str | None = None, **values: Any) -> list[str]:
         """Give the design a tissue phantom or change it, and return warnings
         (``phantom_settings.set_tissue_phantom``)."""

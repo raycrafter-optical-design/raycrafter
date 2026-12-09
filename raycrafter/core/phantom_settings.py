@@ -26,7 +26,7 @@ from dataclasses import fields as dataclass_fields
 from dataclasses import replace
 from typing import Any
 
-from raycrafter.core import collection, media
+from raycrafter.core import collection, fields, media
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import material_label
 from raycrafter.core.scattered_collection import (
@@ -105,18 +105,21 @@ def set_tissue_phantom(
     is what is above the tissue and is kept, except that the tissue's medium put there under a
     coverslip since taken away is replaced by the medium it replaced (``_restore_source_gap``).
 
+    The phantom is then the design's light, so its wavelength is the design's: every field
+    takes it, as one wavelength (``fields.set_wavelengths``; Rob, 2026-12-09).
+
     Returns
     -------
     list of str
-        What the user should know: the source gap's medium put back, why the phantom cannot
-        be used with this design as it is, or that the fields' wavelengths differ from the
-        phantom's.
+        What the user should know: the source gap's medium put back, or why the phantom cannot
+        be used with this design as it is.
 
     Raises
     ------
     ValueError
-        If the phantom is incomplete or its values are out of range, or the medium cannot fill
-        the source gap (``media.set_gap_medium``). Nothing is changed then.
+        If the phantom is incomplete or its values are out of range, the medium cannot fill
+        the source gap (``media.set_gap_medium``), or a black box or medium has no data at its
+        wavelength. Nothing is changed then.
     """
     if preset is not None:
         start = preset_phantom(preset)
@@ -150,9 +153,16 @@ def set_tissue_phantom(
         changes["name"] = CUSTOM_NAME
     phantom = replace(start, **changes)  # TissuePhantom checks its values
     _check_emitter_fits(phantom, state.emitter)
+    # The fields take the phantom's wavelength first: it may be refused, and then nothing changes.
+    old_fields, old_selected = state.fields, state.selected_field_index
+    fields.set_wavelengths(state, [phantom.wavelength_nm])
     if has_coverslip(state):
         before = state.source_medium
-        media.set_gap_medium(state, SOURCE_GAP_INDEX, phantom_medium(phantom))
+        try:
+            media.set_gap_medium(state, SOURCE_GAP_INDEX, phantom_medium(phantom))
+        except ValueError:
+            state.fields, state.selected_field_index = old_fields, old_selected
+            raise
         if state.source_medium_before_phantom is None and before != state.source_medium:
             state.source_medium_before_phantom = before  # for clear_tissue_phantom
         state.source_gap_tissue = state.source_medium  # the gap is the tissue while it holds this
@@ -207,13 +217,6 @@ def phantom_warnings(state: OpticalState) -> list[str]:
     reason = phantom_unavailable_reason(state, phantom)
     if reason:
         warnings.append(f"The phantom's light cannot be followed through this design yet: {reason}")
-    wavelengths = {light.wavelength_nm for light in state.fields}
-    if wavelengths != {phantom.wavelength_nm}:
-        listed = ", ".join(f"{each:g}" for each in sorted(wavelengths))
-        warnings.append(
-            f"The phantom's wavelength ({phantom.wavelength_nm:g} nm) differs from the fields' "
-            f"({listed} nm): the phantom's light is traced at {phantom.wavelength_nm:g} nm"
-        )
     return warnings
 
 

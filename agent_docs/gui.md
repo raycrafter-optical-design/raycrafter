@@ -717,3 +717,7 @@ page's vertical policy is Ignored, so its height is not in the stack's least. Le
 (`test_a_gaussian_profile_brings_its_fill_in_and_moves_nothing`).
 W: Rob (261209): text cut at the bottom of the drop-downs, boxes tight around their digits, and the panel
 reconfigured whenever "fill =" came or went (its width was only reserved while it showed).
+
+### 261209 Field editor number boxes drawn by the style sheet on macOS (Rob)
+D: `_size_box` marks its boxes `sized` (styled in `gui.style` as the aberrations panel's) and lays them out by their own outline (`WA_LayoutUsesWidgetRect`, also on the sliders' tracks); settings rows 6 px apart.
+W: the native macOS box is ~21 px and was cut off at 26 px, text off-centre (Rob's screenshot; offscreen renders did not show it). Measured natively: the editor's least height fell from 445 px to 394, inside the 438 it gets at the default size.

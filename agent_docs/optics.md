@@ -143,7 +143,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - `c.light_guide`: the end of a light guide (fibre) on SP (#330; `OS.light_guide`, `LightGuide`):
   `set_light_guide` / `clear_light_guide`; it makes the flds as the scan mirror does (object points
   at its centre and rim, `POINT_HEIGHTS`, x every wavelength; guards `check_may_set`,
-  `check_may_add_or_remove`, `fields_sharing`; file check `fields_match_guide`). Its points are
+  `check_may_add_or_remove`, `fields_sharing`; file check `fields_match_guide`; list names
+  `point_names`; switching off keeps the centre point per wavelength). Its points are
   Gaussian under `OS.beam_profile` (`beam_profile.is_gaussian`); `emission_weights` for the light
   delivered (`c.collection`). Simplifications in its docstring.
 - `c.beam_profile`: uniform or Gaussian beams (#133; `OS.beam_profile`): `ray_weights` (the
@@ -669,3 +670,7 @@ the beams; ticking or placing changes only the lens (gui.md "The aberrations pan
 ### 261209 A light guide is a disc of object points with a cone each, Gaussian by default (#330)
 D: `OS.light_guide` (core diameter, NA) makes the flds: object points at the core's centre and rim (+-r in y) x every wavelength, each with the guide's NA; the beam profile (Gaussian by default, fill factor against the cone's edge) weighs their rays across the pupil. Light delivered samples the core by area and each point's cone about the axis with `emission_weights` (cos(theta) x Gaussian in sin(theta) / NA: even radiance within the NA, as a multimode fibre's nearly is). New guide 0.2 mm, NA 0.22. Project format 33.
 W: Rob (#330): an extended source, so the core images as a disc (he chose it over a diverging Gaussian beam, which is one virtual point with no etendue). Reuses object points, so every analysis works unchanged. Left out: off-axis points' cones aimed at the first lens's centre (Zemax's object point), not along the guide's axis (matters for a guide wide for its distance to the lens); drawn rays and image analyses weigh across the pupil plane (Zemax's object point; tan theta), light delivered in the direction sine: cos^4 apart, 2 % at NA 0.22, 15 % at 0.39 at the edge; a guide off the axis or not round.
+
+### 261209 Leaving the light guide keeps only its centre points (Rob)
+D: `clear_light_guide` (and beams, via `set_finite_object(False)`) keeps the centre point at each wavelength and drops the rim points; the field list names the guide's points ("Centre 488 nm", "Rim above ...").
+W: Rob found the default design's three beams became nine fields, left behind as unexplained copies when going back to beams. Keeping all points as the user's own (the first version) was rejected for that reason.

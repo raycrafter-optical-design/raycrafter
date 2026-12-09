@@ -465,7 +465,7 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
     unlocked and the source plane moved forward (see ``place_object_in_front``).
     """
     if not finite:
-        state.light_guide = None  # its points are object points
+        light_guide.clear_light_guide(state)  # its centre points become the beams
     if finite == state.has_finite_object:
         return
     if finite:

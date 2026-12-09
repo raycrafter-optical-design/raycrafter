@@ -88,7 +88,9 @@ def test_without_a_coverslip_the_source_gap_is_kept_as_what_is_above_the_tissue(
     warnings = set_tissue_phantom(state, "ZINTER_2011_LS100")
     assert state.source_medium == AIR
     assert not any("coverslip" in each for each in warnings)
-    assert any("differs from the fields'" in each for each in warnings)  # 555 against 520 nm
+    # Rob, 2026-12-09: the phantom is the light, so the fields take its 520 nm (not 555 nm)
+    assert {light.wavelength_nm for light in state.fields} == {520.0}
+    assert not any("wavelength" in each for each in warnings)
     assert phantom_settings.tissue_top_summary(state) == (
         "Tissue top: the source plane, no coverslip; the light leaves the tissue into Air"
     )
@@ -172,13 +174,18 @@ def test_clearing_takes_both_away():
         phantom_settings.design_phantom(state)
 
 
-def test_the_phantom_changes_no_optics_of_an_imported_design():
+def test_the_phantom_changes_no_optics_of_an_imported_design_but_its_wavelength():
+    """The phantom and emitter are not optics; the wavelength the fields take from it is."""
     state = relay(source_medium="WATER")
+    for light in state.fields:
+        light.wavelength_nm = 520.0  # the preset's
     state.imported_from = ImportedSource("zmx", "a.zmx", "", "", "test", copy.deepcopy(state))
     assert state.modified_since_import() is False
     set_tissue_phantom(state, "ZINTER_2011_LS100")
     set_emitter(state, depth_um=100.0)
     assert state.modified_since_import() is False
+    set_tissue_phantom(state, wavelength_nm=800.0)
+    assert state.modified_since_import() is True
 
 
 # ----------------------------------------------------------------------------- state and files
