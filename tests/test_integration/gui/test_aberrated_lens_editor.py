@@ -16,7 +16,7 @@ from tests.act508 import act508_model
 from .helpers import FakeClick, element_menu_action, scene_point_on_axis
 
 # The narrowest laptop screens in use (test_window.NARROW_SCREEN_PX), and common sizes.
-WINDOW_SIZES = [(1150, 750), (1150, 800), (1450, 900), (1920, 1080)]
+WINDOW_SIZES = [(1150, 750), (1280, 700), (1150, 800), (1450, 900), (1920, 1080)]
 
 
 def settle(window, application) -> None:
@@ -57,7 +57,7 @@ def test_ticking_aberrations_changes_only_the_lens_terms(application):
     panel = window.aberrations.panel
     assert panel.isHidden()  # a plain lens: closed until asked for
     window.context_bar.aberrations_button.click()
-    assert not panel.isHidden() and panel.lens_label.full_text == "Paraxial f=+100 mm"
+    assert not panel.isHidden() and panel.toolTip() == "Paraxial f=+100 mm"
     settle(window, application)
     before = bench_layout(window)
     lens = window.model.state.elements[index]
@@ -91,7 +91,7 @@ def test_the_panel_sets_the_next_lens_and_the_selected_one(application):
     # The next lens: open the panel from the bar, tick the box and dial spherical aberration.
     window.tool_palette.tool_actions[Tool.ADD_PARAXIAL_LENS].trigger()
     window.context_bar.aberrations_button.click()
-    assert panel.lens_label.full_text == "next lens" and not panel.fill_button.isEnabled()
+    assert panel.toolTip() == "next lens" and not panel.fill_button.isEnabled()
     panel.enabled_box.setChecked(True)
     panel.sliders["W040"].box.setValue(1.5)
     ghost = side_view.placement.elements[0]
@@ -106,7 +106,7 @@ def test_the_panel_sets_the_next_lens_and_the_selected_one(application):
     assert not lens.is_stop and not window.model.state.fields_fill_stop  # placing fills nothing
 
     # Selected, the panel edits it: W222 and W220 give the Petzval term.
-    assert panel.lens_label.full_text == lens.name and panel.fill_button.isEnabled()
+    assert panel.toolTip() == lens.name and panel.fill_button.isEnabled()
     panel.sliders["W222"].box.setValue(2.0)
     panel.sliders["W220"].box.setValue(1.5)
     assert waves(lens.aberrations.w222_um, wavelength_nm) == pytest.approx(2.0)
@@ -169,7 +169,7 @@ def test_the_panel_stays_open_until_closed(application):
     side_view.set_selected_element(0)  # ACT508-200-A
     settle(window, application)
     assert not panel.isHidden()
-    assert panel.lens_label.full_text == window.model.state.elements[index].name
+    assert panel.toolTip() == window.model.state.elements[index].name
 
     # The close button closes it and gives the side view its room back.
     panel.close_button.click()
@@ -203,12 +203,12 @@ def test_the_panel_shows_no_lens_after_its_lens_is_deleted_or_another_design_ope
     window.aberrations.open()
     panel.enabled_box.setChecked(True)
     settle(window, application)
-    assert panel.lens_label.full_text == "Aberrated f=+100 mm"
+    assert panel.toolTip() == "Aberrated f=+100 mm"
 
     # Undo gives the bench new elements: the panel finds its lens again by its place.
     window.undo()
     settle(window, application)
-    assert panel.lens_label.full_text == "Paraxial f=+100 mm" and panel.enabled_box.isEnabled()
+    assert panel.toolTip() == "Paraxial f=+100 mm" and panel.enabled_box.isEnabled()
 
     # Deleted, it is not replaced by the lens that takes its place in the list.
     window.redo()
@@ -216,19 +216,20 @@ def test_the_panel_shows_no_lens_after_its_lens_is_deleted_or_another_design_ope
     window.delete_element(first)
     settle(window, application)
     assert window.model.state.elements[first].name == second.name
-    assert panel.lens_label.full_text == "Select a paraxial lens"
+    assert panel.toolTip() == "Select a paraxial lens"
+    assert panel.note_label.full_text == "Select a paraxial lens"  # the line says what to do
     assert not panel.enabled_box.isEnabled()
 
     # Opening a project (even this one, the lens at the same place) forgets it too.
     window.undo()
     side_view.set_selected_element(first)
     settle(window, application)
-    assert panel.lens_label.full_text == "Aberrated f=+100 mm"
+    assert panel.toolTip() == "Aberrated f=+100 mm"
     project = tmp_path / "two lenses.raycrafter"
     window.model.save_project(project)
     window.files._load_project(str(project))
     settle(window, application)
-    assert panel.lens_label.full_text == "Select a paraxial lens"
+    assert panel.toolTip() == "Select a paraxial lens"
     window.close()
 
 
@@ -270,7 +271,7 @@ def test_the_panel_fits_the_window_with_nothing_cut_off(application, size):
         elided = widget.sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Ignored
         if isinstance(widget, (QLabel, QPushButton)) and not elided:
             assert widget.width() >= widget.sizeHint().width(), widget.text()
-    assert panel.lens_label.text() == panel.lens_label.full_text  # the name is not shortened
+    assert panel.note_label.text() == panel.note_label.full_text  # the note is not shortened
     assert panel.wavelength_label.text() == panel.wavelength_label.full_text
     for box in [panel.full_field, *(slider.box for slider in panel.sliders.values())]:
         text_room = box.lineEdit().width()

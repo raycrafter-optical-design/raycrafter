@@ -3,10 +3,11 @@
 The panel sits at the right of the side view until its close button is pressed; it is opened
 from the paraxial lens's "Aberrations" button in the context bar or its right-click menu
 (``gui.aberration_actions`` decides which lens it shows). It holds a tick box that switches
-the lens's five Seidel terms on and off, its full field, a slider for each term in waves at
-the selected field's wavelength, the Petzval part of the field curvature, "Fill this lens" and
-one short line saying how much of the lens the design uses. It is in waves only: the report's
-Seidel card gives the sums in mm too.
+the lens's five Seidel terms on and off, with the full field and the wavelength beside it, a
+slider for each term in waves, a row with "Fill this lens" and the Petzval part of the field
+curvature, and one short line saying how much of the lens the design uses. The lens's name is
+the panel's tooltip. It is in waves only: the report's Seidel card gives the sums in mm too. The
+panel is as short as it can be, as a 13-inch screen leaves little height beside the side view.
 
 Nothing in it is shown or hidden as the settings change: unticking the box only greys the
 rows, so no control moves. The physics is ``raycrafter.core.aberrated_lens``; the panel only
@@ -55,6 +56,7 @@ COLUMN_GAP_PX = 6
 CONTENT_MARGINS_PX = (10, 6, 8, 6)  # left, top, right, bottom
 CLOSE_ICON_PX = 14
 NO_VALUE = "–"  # the Petzval term while the box is not ticked
+TYPICAL_PETZVAL = "-99.99 λ"
 RIGHT_ALIGNED = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
 
 # Tooltips are a few words (CLAUDE.md); the explanation is in the user docs (seidel-lens.html).
@@ -106,12 +108,13 @@ class AberrationPanel(QFrame):
         grid.setVerticalSpacing(ROW_GAP_PX)
         grid.setColumnStretch(1, 1)  # the sliders take the spare width
         grid.addLayout(self._build_header(), 0, 0, 1, 2)
-        self._build_field_row(grid, 1)
         for number, name in enumerate(TERM_NAMES):
-            self._build_term_row(grid, 2 + number, name)
-        last_row = 2 + len(TERM_NAMES)
+            self._build_term_row(grid, 1 + number, name)
+        last_row = 1 + len(TERM_NAMES)
         self._build_petzval_row(grid, last_row)
-        grid.addLayout(self._build_footer(), last_row + 1, 0, 1, 2)
+        self.note_label = ElidedLabel()  # the line can be long: a row of its own, full width
+        self.note_label.setObjectName("hintLabel")
+        grid.addWidget(self.note_label, last_row + 1, 0, 1, 2)
         for row in range(last_row + 2):
             grid.setRowMinimumHeight(row, BOX_HEIGHT_PX)
         grid.setRowStretch(last_row + 2, 1)  # spare height goes below the rows
@@ -136,12 +139,16 @@ class AberrationPanel(QFrame):
     # ------------------------------------------------------------------ building
 
     def _build_header(self) -> QHBoxLayout:
-        """The tick box, the lens's name and the close button."""
+        """The tick box, the full field and the wavelength of the waves, and the close button."""
         self.enabled_box = QCheckBox("Seidel aberrations")
         self.enabled_box.setObjectName("aberrationTitle")
         self.enabled_box.setToolTip(ENABLED_TOOLTIP)
-        self.lens_label = ElidedLabel()
-        self.lens_label.setObjectName("hintLabel")
+        self.full_field_label = QLabel("Full field")
+        self.full_field = number_box(FULL_FIELD_BOX_WIDTH_PX, FULL_FIELD_LIMITS_DEG, 1, " °")
+        self.full_field.setToolTip(FULL_FIELD_TOOLTIP)
+        self.wavelength_label = ElidedLabel()
+        self.wavelength_label.setObjectName("hintLabel")
+        self.wavelength_label.setToolTip(WAVELENGTH_TOOLTIP)
         self.close_button = QToolButton()
         self.close_button.setObjectName("closeButton")
         self.close_button.setIcon(close_icon(CLOSE_ICON_PX))
@@ -152,25 +159,12 @@ class AberrationPanel(QFrame):
         header = QHBoxLayout()
         header.setSpacing(COLUMN_GAP_PX)
         header.addWidget(self.enabled_box)
-        header.addWidget(self.lens_label, stretch=1)
+        header.addSpacing(GROUP_GAP_PX - COLUMN_GAP_PX)
+        header.addWidget(self.full_field_label)
+        header.addWidget(self.full_field)
+        header.addWidget(self.wavelength_label, stretch=1)
         header.addWidget(self.close_button)
         return header
-
-    def _build_field_row(self, grid: QGridLayout, row: int) -> None:
-        """The full field and the wavelength of the waves."""
-        self.full_field_label = QLabel("Full field")
-        self.full_field = number_box(FULL_FIELD_BOX_WIDTH_PX, FULL_FIELD_LIMITS_DEG, 1, " °")
-        self.full_field.setToolTip(FULL_FIELD_TOOLTIP)
-        self.wavelength_label = ElidedLabel()
-        self.wavelength_label.setObjectName("hintLabel")
-        self.wavelength_label.setToolTip(WAVELENGTH_TOOLTIP)
-        field_row = QHBoxLayout()
-        field_row.setSpacing(COLUMN_GAP_PX)
-        field_row.addWidget(self.full_field)
-        field_row.addSpacing(GROUP_GAP_PX - COLUMN_GAP_PX)
-        field_row.addWidget(self.wavelength_label, stretch=1)
-        grid.addWidget(self.full_field_label, row, 0)
-        grid.addLayout(field_row, row, 1)
 
     def _build_term_row(self, grid: QGridLayout, row: int, name: str) -> None:
         """One term: its name, slider and box (waves)."""
@@ -195,31 +189,30 @@ class AberrationPanel(QFrame):
         self.term_rows[name] = [label, slider]
 
     def _build_petzval_row(self, grid: QGridLayout, row: int) -> None:
-        """The Petzval part of the field curvature, read only, under the boxes' values."""
-        self.petzval_name = QLabel("Petzval")
-        self.petzval_label = QLabel()
-        self.petzval_label.setAlignment(RIGHT_ALIGNED)
-        # Its value lines up with the numbers in the boxes above, left of their arrows.
-        self.petzval_label.setContentsMargins(0, 0, BOX_ARROWS_PX, 0)
-        for widget in (self.petzval_name, self.petzval_label):
-            widget.setToolTip(PETZVAL_TOOLTIP)
-        grid.addWidget(self.petzval_name, row, 0)
-        grid.addWidget(self.petzval_label, row, 1)
-
-    def _build_footer(self) -> QHBoxLayout:
-        """ "Fill this lens" and the line saying how much of the lens the design uses."""
+        """ "Fill this lens" under the term names; right of it the Petzval part of the field
+        curvature (read only), its value under the boxes' values."""
         self.fill_button = QPushButton("Fill this lens")
         self.fill_button.setObjectName("slimButton")
         self.fill_button.setFixedHeight(BOX_HEIGHT_PX)
         self.fill_button.setToolTip(FILL_TOOLTIP)
         self.fill_button.clicked.connect(lambda _checked: self.fill_requested.emit())
-        self.note_label = ElidedLabel()
-        self.note_label.setObjectName("hintLabel")
-        footer = QHBoxLayout()
-        footer.setSpacing(COLUMN_GAP_PX + 2)
-        footer.addWidget(self.fill_button)
-        footer.addWidget(self.note_label, stretch=1)
-        return footer
+        self.petzval_name = QLabel("Petzval")
+        self.petzval_label = QLabel()
+        self.petzval_label.setAlignment(RIGHT_ALIGNED)
+        # Its value lines up with the numbers in the boxes above, left of their arrows, and
+        # keeps room for a typical one, so that "Petzval" does not move as the digits change.
+        self.petzval_label.setContentsMargins(0, 0, BOX_ARROWS_PX, 0)
+        typical_px = self.petzval_label.fontMetrics().horizontalAdvance(TYPICAL_PETZVAL)
+        self.petzval_label.setMinimumWidth(typical_px + BOX_ARROWS_PX)
+        for widget in (self.petzval_name, self.petzval_label):
+            widget.setToolTip(PETZVAL_TOOLTIP)
+        right_part = QHBoxLayout()
+        right_part.setSpacing(COLUMN_GAP_PX)
+        right_part.addStretch(1)
+        right_part.addWidget(self.petzval_name)
+        right_part.addWidget(self.petzval_label)
+        grid.addWidget(self.fill_button, row, 0)
+        grid.addLayout(right_part, row, 1)
 
     def sizeHint(self) -> QSize:  # noqa: N802 (Qt's name)
         """Every column at its least width, but the sliders ``SLIDER_ROOM_PX`` wide, so that
@@ -257,7 +250,7 @@ class AberrationPanel(QFrame):
         """Show a lens's aberrations (None: a plain paraxial lens) in waves of
         ``wavelength_nm``, without emitting ``aberrations_changed``.
 
-        ``title`` names the lens; ``fillable`` is False for the next lens to be placed, which
+        ``title`` names the lens (the panel's tooltip); ``fillable`` is False for the next lens to be placed, which
         has no beams to fit; ``note`` is the line on how much of the lens the design uses. A
         plain lens shows ``switched_off`` greyed (the terms it had before the box was unticked,
         which ticking it gives back), or zeros.
@@ -265,8 +258,8 @@ class AberrationPanel(QFrame):
         self.has_lens = True
         self.fillable = fillable
         self.wavelength_nm = wavelength_nm
-        self.lens_label.set_full_text(title)
-        self.wavelength_label.set_full_text(f"λ = {wavelength_nm:g} nm")
+        self.setToolTip(title)
+        self.wavelength_label.set_full_text(f"{wavelength_nm:g} nm")
         self.note_label.set_full_text(note)
         shown = aberrations or switched_off or LensAberrations()
         self._show_values(aberrations is not None, shown)
@@ -275,9 +268,9 @@ class AberrationPanel(QFrame):
         """Show that there is no lens to set: everything greyed, the values cleared."""
         self.has_lens = False
         self.fillable = False
-        self.lens_label.set_full_text(NO_LENS_TEXT)
+        self.setToolTip(NO_LENS_TEXT)
         self.wavelength_label.set_full_text("")
-        self.note_label.set_full_text("")
+        self.note_label.set_full_text(NO_LENS_TEXT)
         self._show_values(False, LensAberrations())
 
     def show_note(self, note: str) -> None:

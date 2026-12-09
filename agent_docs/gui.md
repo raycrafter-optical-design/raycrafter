@@ -226,11 +226,12 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   `ct.tool_process` (scripting.md). `agent_activity`: `AgentActivity`, the moving bar in the
   status bar while one of those runs.
 - `aberration_settings`: `AberrationPanel` (#323), framed, at the right of SV in the top row
-  (`IPythonMode.add_beside_view`; SV shrinks, its axes are not refitted): tick box (terms on/off),
-  lens name, close; full field, wavelength; per term name and `CentredSlider` (waves only: the
-  report's card has the mm); Petzval; "Fill this lens" + one short line (`lens_brief_notes`).
+  (`IPythonMode.add_beside_view`; SV shrinks, its axes are not refitted): header row: tick box (terms on/off),
+  full field, wavelength, close (the lens name is the panel's tooltip); per term name and
+  `CentredSlider` (waves only: the report's card has the mm); "Fill this lens" + Petzval and its value;
+  one short line below (`lens_brief_notes`; "Select a paraxial lens" when none).
   Fixed rows: unticking only greys them (no show/hide), so nothing moves; long text is elided
-  (`ElidedLabel`); scrolls only below ~1150x750. Width from its contents (`sizeHint`).
+  (`ElidedLabel`); scrolls only in a window shorter than ~680 px. Width from its contents (`sizeHint`).
   `aberration_actions`: `AberrationActions` (`MW.aberrations`): which lens it shows (paraxial tool:
   the next lens; else the selected paraxial lens, or the last shown while something else is
   selected; `follow_selection` from `ToolActions`; a deleted lens or New/Open shows none, undo/redo
@@ -667,3 +668,9 @@ D: selecting a lens with aberrations no longer opens the panel; deleting the sho
 `seidel-table`: fixed layout, equal right-aligned term columns; waves with 4 decimals, never -0.
 W: review (261208): opening on the mouse press narrowed SV under the pointer as a drag started, and
 reopened a panel the user had closed; the waves table's columns sat at uneven x.
+
+### 261209 Aberrations panel one row shorter for a 13-inch screen (#323)
+D: the lens-name line is gone (the box says aberrated or paraxial; the name is the panel's tooltip). Full field and
+wavelength moved into the header row; "Fill this lens" sits in the Petzval row, "Petzval" beside its value. The panel
+needs 202 px, was 226: it stops scrolling at a window height of ~680 px, was ~740.
+W: Rob's call: the panel scrolled on a 13-inch MacBook. The note line keeps its own row, as it can be ~280 px long.
