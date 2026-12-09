@@ -481,11 +481,9 @@ class FieldEditor(QWidget):
         # the two drop-downs would have no room for their text.
         light_row = QHBoxLayout()
         light_row.setSpacing(4)  # its own, not the rows' below it (it must fit 1150 px)
-        light_row.addWidget(QLabel("Light"))
-        light_row.addSpacing(10)
+        light_row.addWidget(QLabel("Light"))  # no extra gaps: Linux's wider font needs them
         light_row.addWidget(self.light_kind_box)
         light_row.addWidget(self.profile_box)
-        light_row.addSpacing(6)
         light_row.addWidget(self.fill_group)
         light_row.addStretch(1)
         self.value_sliders: dict[str, ScaledSlider] = {}

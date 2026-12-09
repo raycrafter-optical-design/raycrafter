@@ -37,7 +37,6 @@ def test_the_band_follows_the_phantom_and_goes_with_it(application):
 
     editor.phantom_boxes["scattering_length_um"].setValue(1000.0)
     settle(window, application)
-    assert window.scattered_light.is_busy()  # worked out in the background
     wait_for_scattered_light(window, application)
     assert window.scattered_light.is_drawn()
     assert band_top(window)[0] < 0.5 * first[0]  # less scattering: narrower at the tissue top

@@ -68,7 +68,7 @@ class PhantomSketch(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setMinimumSize(120, 200)
+        self.setMinimumSize(80, 200)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.phantom: TissuePhantom | None = None
         self.emitter: Emitter | None = None

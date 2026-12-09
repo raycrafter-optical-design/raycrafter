@@ -15,7 +15,7 @@ internet connection. The app shows it as a page that updates itself (``raycrafte
 Example
 -------
 >>> from raycrafter.core import OpticalModel
->>> from raycrafter.report import build_report_html
+>>> from raycrafter.report import phantom_report, build_report_html
 >>> page = build_report_html(OpticalModel())  # doctest: +SKIP
 """
 
@@ -89,6 +89,7 @@ from raycrafter.report import (
     chart_specs,
     figures,
     footprint_figures,
+    phantom_report,
     ray_diagram_figures,
     report_header,
     report_linked,
@@ -567,7 +568,8 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     if off_axis and not footprint.unavailable_reason:
         chips.append(chip_html("Field of view", html.escape(field_of_view_text(footprint))))
     detector_light = None if state.detector is None else model.compute_detector()
-    if detector_light is not None:
+    phantom_light = phantom_report.phantom_result(state)  # its scattered light replaces the
+    if detector_light is not None and phantom_light is None:  # ballistic-only tiles (#334)
         selected_fraction = detector_light[state.selected_field_index].fraction
         chips.append(
             chip_html("On detector", html.escape(detector_fraction_text(selected_fraction)))
@@ -845,7 +847,10 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         ]
 
     collected = collection_card(collection)
-    if collected is not None:
+    if phantom_light is not None:
+        cards.append(card_html(**phantom_report.phantom_card(phantom_light)))
+        cards += [card_html(**card) for card in phantom_report.comparison_cards(phantom_light)]
+    elif collected is not None:
         cards.append(card_html(**collected))
 
     if state.detector is not None and detector_light is not None:
@@ -860,7 +865,12 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
                 "Detector",
                 with_orientation(
                     state,
-                    f"{html.escape(state.detector.size_text)} &middot; light on it: {shares}",
+                    f"{html.escape(state.detector.size_text)} &middot; "
+                    + (
+                        "ballistic rays only"
+                        if phantom_light is not None
+                        else f"light on it: {shares}"
+                    ),
                 ),
                 figures.figure_to_inline_svg(figures.draw_detector(state, detector_light)),
                 "span-3",
@@ -944,7 +954,11 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             ideal_only=ideal_only,
             field_name=judged_name,
             field_angle_deg=facts.field_angle_deg,
-            delivered=collection_tile(collection),
+            delivered=(
+                phantom_report.phantom_tile(phantom_light)
+                if phantom_light is not None
+                else collection_tile(collection)
+            ),
             core_rms_um=core_rms_um,
         ),
         report_header.indicators(facts),

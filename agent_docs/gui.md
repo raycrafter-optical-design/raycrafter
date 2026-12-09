@@ -769,3 +769,9 @@ W: 0.1-4 s (l_s 1000 to 30 um) is too slow for the slow path; a worker process (
 D: the merged demo branches put both the results table and the angle histogram under the sketch; at 1150x750 they did not fit
 (overlap). The histogram is removed from the window (`g.scatter_angle_plot` deleted); its data stays in `c.scattered_paths`.
 W: Rob: "The histogram can go on the web report potentially."
+
+### 261209 The window fits 1150 px on Linux again (release CI)
+D: the field editor's Light row has no extra gaps (it was 484 px, the window 1155 on CI's Linux font); `PhantomSketch` may
+shrink to 80 px wide (the phantom page, though hidden, sets the values stack's least width). macOS least width now 1134.
+W: v0.0.12's tag CI failed every 1150-px fit test on ubuntu (1155 px). The scattered-light test no longer asserts a run is
+still going after settle (at l_s 1000 um it can finish first).

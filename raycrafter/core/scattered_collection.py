@@ -176,6 +176,29 @@ class PlaceArrival:
 
 
 @dataclass
+class KindStats:
+    """The ballistic (never scattered) or the scattered photons of those the objective collects:
+    how many go on to each place, and how they focus (all replicates pooled).
+
+    ``survival`` is for each of the depth's ``places`` the share of this kind's photons at the OBA
+    still going there (NaN at the OFA, and with none). ``defocus_mm`` and ``rms_um`` are the RMS
+    radius of the rays reaching the image plane, carried straight to planes offset from it
+    (positive = behind), and ``best_defocus_mm`` the offset of the smallest. ``radius_edges_mm``
+    and ``radius_share`` histogram the radius at the image plane, as shares of the kind's photons
+    at the OBA.
+    """
+
+    name: str
+    share_of_oba: float
+    survival: list[float] = field(default_factory=list)
+    defocus_mm: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    rms_um: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    best_defocus_mm: float = math.nan
+    radius_edges_mm: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    radius_share: np.ndarray = field(default_factory=lambda: np.zeros(0))
+
+
+@dataclass
 class DepthCollection:
     """What arrives where, for the emitter at one depth."""
 
@@ -191,6 +214,8 @@ class DepthCollection:
     # The light outside the beam a black box in the objective was fitted to, over the light
     # leaving the objective (``collection.OUTSIDE_FIT``)
     outside_fit: float = 0.0
+    # "ballistic" and "scattered", for the report's comparison
+    by_kind: dict[str, KindStats] = field(default_factory=dict)
 
     def place(self, name: str) -> PlaceArrival:
         """The arrival at the place of this name."""
@@ -241,6 +266,9 @@ class PhantomObjectiveRays:
     outside_fit: int  # outside the beam a black box in the objective was fitted to
     # Only the rays still going at the OBA (``collected`` all True), in the whole design's frame
     leaving: _ObjectiveRays
+    ballistic_at_back: int = 0  # of those at the OBA, the photons that never scattered
+    # Which of the rays at the OBA never scattered (``leaving``'s order)
+    ballistic: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
 
     @property
     def at_back(self) -> int:
@@ -675,6 +703,8 @@ def _traced_replicate(
         at_front=int(trace.at_front.sum()),
         outside_fit=int(trace.outside_fit.sum()),
         leaving=leaving,
+        ballistic_at_back=int((escaped.scatter_count[collected] == 0).sum()),
+        ballistic=escaped.scatter_count[collected] == 0,
     )
 
 
@@ -746,16 +776,25 @@ def _lost_counts(lost_at: np.ndarray) -> dict[str, int]:
 
 
 def _replicate_counts(
-    state: OpticalState, traced: PhantomObjectiveRays, lost: dict[str, int]
+    state: OpticalState,
+    traced: PhantomObjectiveRays,
+    lost: dict[str, int],
+    at_back: int | None = None,
 ) -> list[tuple[str, float, int]]:
-    """(place, z, rays still going there) for one replicate, in z order."""
+    """(place, z, rays still going there) for one replicate, in z order; for ``at_back`` of its
+    rays at the OBA only, if given (the OFA's count is then NaN-like, -1)."""
     elements = state.elements
     last = objective_element_index(state)
+    back = traced.at_back if at_back is None else at_back
     counts = [
-        (OFA, elements[objective_front_element(state)].z, traced.at_front),
-        (OBA, elements[last].back_z, traced.at_back),
+        (
+            OFA,
+            elements[objective_front_element(state)].z,
+            traced.at_front if at_back is None else -1,
+        ),
+        (OBA, elements[last].back_z, back),
     ]
-    going = traced.at_back
+    going = back
     for index in range(last + 1, len(elements)):
         name = f"{_LABEL_PREFIX}{index}"
         going -= lost.get(name, 0) + lost.get(f"{name} ({OUTSIDE_FIT})", 0)
@@ -801,6 +840,10 @@ def _escape_statistics(traced: list[PhantomObjectiveRays]) -> dict[str, float]:
     statistics["mean_scatter_count"] = (
         sum(each.scatter_events for each in traced) / escaped if escaped else math.nan
     )
+    at_back = sum(each.at_back for each in traced)
+    statistics["ballistic_of_oba"] = (
+        sum(each.ballistic_at_back for each in traced) / at_back if at_back else math.nan
+    )
     return statistics
 
 
@@ -839,7 +882,82 @@ def _depth_collection(
         }
         result.outside_fit = sum(each.outside_fit for each in traced) / collected
     result.escape = _escape_statistics(traced)
+    result.by_kind = _kinds(state, traced, downstream, [place.place for place in result.places])
     return result
+
+
+RADIUS_BINS = 40
+DEFOCUS_STEPS = 121
+
+
+def _kinds(
+    state: OpticalState,
+    traced: list[PhantomObjectiveRays],
+    downstream: list[Any],
+    places: list[str],
+) -> dict[str, KindStats]:
+    """Ballistic against scattered: survival at each place, and focus at the image plane."""
+    kinds = {}
+    at_back = sum(each.at_back for each in traced)
+    for name, want in (("ballistic", True), ("scattered", False)):
+        masks = [each.ballistic == want for each in traced]
+        count = sum(int(mask.sum()) for mask in masks)
+        stats = KindStats(name, count / at_back if at_back else math.nan)
+        if count:
+            per_replicate = [
+                _replicate_counts(state, each, _lost_counts(behind.lost_at[mask]), int(mask.sum()))
+                for each, behind, mask in zip(traced, downstream, masks)
+            ]
+            stats.survival = [
+                math.nan
+                if per_replicate[0][position][2] < 0
+                else sum(replicate[position][2] for replicate in per_replicate) / count
+                for position in range(len(places))
+            ]
+            _focus(stats, downstream, masks, count)
+        else:
+            stats.survival = [math.nan] * len(places)
+        kinds[name] = stats
+    return kinds
+
+
+def _focus(stats: KindStats, downstream: list[Any], masks: list[np.ndarray], count: int) -> None:
+    """Fill in the kind's through-focus RMS radius and its radius histogram at the image plane."""
+    pieces = [
+        behind.at_image[:, behind.reached_image & mask]
+        for behind, mask in zip(downstream, masks)
+        if behind.at_image is not None and behind.reached_image is not None
+    ]
+    if not pieces:
+        return
+    x, y, direction_x, direction_y, direction_z = np.concatenate(pieces, axis=1)
+    forward = direction_z > 1e-6
+    if forward.sum() < 2:
+        return
+    x, y = x[forward], y[forward]
+    slope_x, slope_y = (
+        direction_x[forward] / direction_z[forward],
+        direction_y[forward] / direction_z[forward],
+    )
+    radius = np.hypot(x, y)
+    slope = np.hypot(slope_x, slope_y)
+    span_mm = float(np.clip(3.0 * np.median(radius) / max(np.median(slope), 1e-6), 0.5, 200.0))
+    stats.defocus_mm = np.linspace(-span_mm, span_mm, DEFOCUS_STEPS)
+    stats.rms_um = 1000.0 * np.array(
+        [
+            math.sqrt(
+                np.mean(
+                    (x + d * slope_x - np.mean(x + d * slope_x)) ** 2
+                    + (y + d * slope_y - np.mean(y + d * slope_y)) ** 2
+                )
+            )
+            for d in stats.defocus_mm
+        ]
+    )
+    stats.best_defocus_mm = float(stats.defocus_mm[int(np.argmin(stats.rms_um))])
+    edge = float(np.percentile(radius, 99)) or 1.0
+    stats.radius_edges_mm = np.linspace(0.0, edge, RADIUS_BINS + 1)
+    stats.radius_share = np.histogram(radius, bins=stats.radius_edges_mm)[0] / count
 
 
 def compute_scattered_collection(
