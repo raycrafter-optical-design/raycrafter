@@ -11,6 +11,8 @@ process to end, runs the command, then restarts.
 from __future__ import annotations
 
 import enum
+import http.client
+import importlib.util
 import json
 import os
 import re
@@ -31,6 +33,8 @@ PYPI_URL = f"https://pypi.org/pypi/{PACKAGE_NAME}/json"
 RELEASES_URL = "https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v{version}"
 FETCH_TIMEOUT_S = 5.0
 WINDOWS_NEW_CONSOLE = 0x10  # subprocess.CREATE_NEW_CONSOLE, which exists only on Windows
+UPDATE_LOG = Path(tempfile.gettempdir()) / "raycrafter_update.log"  # the POSIX script's output
+FAILED_ENVIRONMENT = "RAYCRAFTER_UPDATE_FAILED"  # set, to the log, when RayCrafter is reopened
 _RELEASE_VERSION = re.compile(r"^\d+(\.\d+)*$")
 
 
@@ -86,7 +90,7 @@ def latest_release(timeout_s: float = FETCH_TIMEOUT_S) -> str | None:
     try:
         with urllib.request.urlopen(PYPI_URL, timeout=timeout_s) as response:  # noqa: S310
             version = json.load(response)["info"]["version"]
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
         return None
     return version if isinstance(version, str) else None
 
@@ -96,16 +100,20 @@ def detect_install(
 ) -> InstallKind:
     """How this copy was installed, from where its Python environment lives.
 
-    ``uv tool install`` keeps one environment per tool in ``.../uv/tools/raycrafter`` (or in
-    ``$UV_TOOL_DIR``), ``uvx`` runs from uv's cache; anything else is taken to be pip's.
+    ``uv tool install`` keeps one environment per tool, with a ``uv-receipt.toml`` in it, in
+    ``.../uv/tools/raycrafter`` (``%APPDATA%\\uv\\data\\tools\\raycrafter`` on Windows) or in
+    ``$UV_TOOL_DIR``; ``uvx`` runs from uv's cache; anything else is taken to be pip's.
     """
     path = Path(sys.prefix if prefix is None else prefix)
     environment = os.environ if environment is None else environment
     tool_dir = environment.get("UV_TOOL_DIR")
+    if (path / "uv-receipt.toml").is_file():
+        return InstallKind.UV_TOOL
     if path.name.lower() == PACKAGE_NAME:
         if tool_dir and path.parent == Path(tool_dir):
             return InstallKind.UV_TOOL
-        if path.parent.name.lower() == "tools" and path.parent.parent.name.lower() == "uv":
+        above = [each.name.lower() for each in path.parents[1:3]]
+        if path.parent.name.lower() == "tools" and (above[:1] == ["uv"] or above == ["data", "uv"]):
             return InstallKind.UV_TOOL
     if any(part.startswith(("archive-v", "environments-v")) for part in path.parts):
         return InstallKind.UVX
@@ -121,8 +129,17 @@ def upgrade_command(kind: InstallKind) -> list[str] | None:
         uv = shutil.which("uv")
         return [uv, "tool", "upgrade", PACKAGE_NAME] if uv else None
     if kind is InstallKind.PIP:
-        return [sys.executable, "-m", "pip", "install", "--upgrade", PACKAGE_NAME]
+        return _pip_install(["--upgrade", PACKAGE_NAME])
     return None
+
+
+def _pip_install(arguments: list[str]) -> list[str] | None:
+    """``pip install`` into this Python, or ``uv pip install`` when it has no pip (a venv made
+    by uv); None when neither can be run."""
+    if importlib.util.find_spec("pip") is not None:
+        return [sys.executable, "-m", "pip", "install", *arguments]
+    uv = shutil.which("uv")
+    return [uv, "pip", "install", "--python", sys.executable, *arguments] if uv else None
 
 
 def manual_update_text(kind: InstallKind) -> str:
@@ -137,6 +154,11 @@ def manual_update_text(kind: InstallKind) -> str:
 CAD_REQUIREMENT = f"{PACKAGE_NAME}[cad]"
 
 
+def _cad_requirement() -> str:
+    """The CAD extra at this copy's version, so adding it does not also update RayCrafter."""
+    return f"{CAD_REQUIREMENT}=={raycrafter.__version__}"
+
+
 def cad_install_command(kind: InstallKind) -> list[str] | None:
     """The command that installs the optional CAD library, or None when it cannot be run from
     here: ``uvx`` has no installed copy, ``uv`` may be off the PATH, and a development build
@@ -148,9 +170,9 @@ def cad_install_command(kind: InstallKind) -> list[str] | None:
         return None
     if kind is InstallKind.UV_TOOL:
         uv = shutil.which("uv")
-        return [uv, "tool", "install", "--force", CAD_REQUIREMENT] if uv else None
+        return [uv, "tool", "install", "--force", _cad_requirement()] if uv else None
     if kind is InstallKind.PIP:
-        return [sys.executable, "-m", "pip", "install", CAD_REQUIREMENT]
+        return _pip_install([_cad_requirement()])
     return None
 
 
@@ -168,7 +190,10 @@ def update_script(
 ) -> tuple[str, str]:
     """The script (its file suffix and text) that waits for ``process_id`` to end, runs
     ``command`` and then ``relaunch``. ``task`` names the job for the user ("Updating
-    RayCrafter"). A failure is left on screen until a key is pressed.
+    RayCrafter"). On Windows a failure is left in the script's console until a key is pressed.
+    Elsewhere the script has no window of its own, so its output goes to ``UPDATE_LOG`` and on a
+    failure RayCrafter is reopened all the same, with ``FAILED_ENVIRONMENT`` naming the log
+    (the window then says so). The POSIX script deletes itself.
     """
     if windows:
         upgrade_text = subprocess.list2cmdline(command)
@@ -192,15 +217,15 @@ def update_script(
             f'start "RayCrafter" {relaunch_text}',
         ]
         return ".bat", "\r\n".join(lines) + "\r\n"
+    log = shlex.quote(str(UPDATE_LOG))
     lines = [
         "#!/bin/sh",
+        'rm -f "$0"',
         f'echo "{task}. Please wait..."',
         f"while kill -0 {process_id} 2>/dev/null; do sleep 1; done",
-        shlex.join(command),
+        f"{shlex.join(command)} > {log} 2>&1",
         "if [ $? -ne 0 ]; then",
-        '  echo "That failed. Press Enter to close."',
-        "  read _",
-        "  exit 1",
+        f"  {FAILED_ENVIRONMENT}={log} exec {shlex.join(relaunch)}",
         "fi",
         f"exec {shlex.join(relaunch)}",
     ]

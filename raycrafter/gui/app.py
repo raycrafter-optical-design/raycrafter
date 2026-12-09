@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -101,6 +102,19 @@ def main() -> None:
         update_checker = UpdateChecker(window)
         update_checker.add_menu_entries(window.help_menu)
         update_checker.start()
+    failed_log = os.environ.pop(updates.FAILED_ENVIRONMENT, None)
+    if failed_log:  # reopened by an update or install that failed (updates.update_script)
+        from PyQt6.QtCore import QTimer
+        from PyQt6.QtWidgets import QMessageBox
+
+        QTimer.singleShot(
+            0,
+            lambda: QMessageBox.warning(
+                window,
+                "Update failed",
+                f"The update did not complete; RayCrafter is unchanged.\n\nDetails: {failed_log}",
+            ),
+        )
     print("Ready.", flush=True)
     sys.exit(app.exec())
 

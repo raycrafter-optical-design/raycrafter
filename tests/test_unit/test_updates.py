@@ -6,6 +6,7 @@ import sys
 
 import pytest
 
+import raycrafter
 from raycrafter import updates
 from raycrafter.updates import InstallKind
 
@@ -29,7 +30,7 @@ def test_release_build_is_a_plain_version_outside_a_checkout():
     ("prefix", "environment", "expected"),
     [
         ("/home/a/.local/share/uv/tools/raycrafter", {}, InstallKind.UV_TOOL),
-        ("C:/Users/a/AppData/Roaming/uv/tools/raycrafter", {}, InstallKind.UV_TOOL),
+        ("C:/Users/a/AppData/Roaming/uv/data/tools/raycrafter", {}, InstallKind.UV_TOOL),
         ("/custom/tools/raycrafter", {"UV_TOOL_DIR": "/custom/tools"}, InstallKind.UV_TOOL),
         ("/home/a/.cache/uv/archive-v0/AbC123", {}, InstallKind.UVX),
         ("/home/a/venv", {}, InstallKind.PIP),
@@ -38,6 +39,33 @@ def test_release_build_is_a_plain_version_outside_a_checkout():
 )
 def test_detect_install(prefix, environment, expected):
     assert updates.detect_install(prefix, environment) is expected
+
+
+def test_a_uv_tool_environment_is_known_by_its_receipt(tmp_path):
+    environment = tmp_path / "somewhere" / "odd"
+    environment.mkdir(parents=True)
+    assert updates.detect_install(str(environment), {}) is InstallKind.PIP
+    (environment / "uv-receipt.toml").write_text("[tool]\n")
+    assert updates.detect_install(str(environment), {}) is InstallKind.UV_TOOL
+
+
+def test_a_python_without_pip_is_updated_by_uv_pip_or_not_at_all(monkeypatch):
+    monkeypatch.setattr(updates.importlib.util, "find_spec", lambda name: None)
+    monkeypatch.setattr(updates.shutil, "which", lambda name: "/bin/uv")
+    command = updates.upgrade_command(InstallKind.PIP)
+    assert command[:3] == ["/bin/uv", "pip", "install"] and sys.executable in command
+    monkeypatch.setattr(updates.shutil, "which", lambda name: None)
+    assert updates.upgrade_command(InstallKind.PIP) is None
+
+
+def test_latest_release_survives_a_broken_answer(monkeypatch):
+    import http.client
+
+    def broken(*args, **kwargs):
+        raise http.client.IncompleteRead(b"")
+
+    monkeypatch.setattr(updates.urllib.request, "urlopen", broken)
+    assert updates.latest_release() is None
 
 
 def test_latest_release_is_none_without_a_network(monkeypatch):
@@ -90,16 +118,23 @@ def test_posix_script_runs_upgrade_then_relaunch(tmp_path):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="runs the POSIX script")
-def test_posix_script_stops_when_the_upgrade_fails(tmp_path):
+def test_posix_script_reopens_and_says_so_when_the_upgrade_fails(tmp_path, monkeypatch):
+    log = tmp_path / "update.log"
+    monkeypatch.setattr(updates, "UPDATE_LOG", log)
+    marker = tmp_path / "relaunched"
     suffix, text = updates.update_script(
-        ["false"], ["touch", str(tmp_path / "relaunched")], 99999999, False, "Installing"
+        ["sh", "-c", "echo broken; exit 3"],
+        ["sh", "-c", f'echo "${updates.FAILED_ENVIRONMENT}" > {marker}'],
+        99999999,
+        False,
+        "Installing",
     )
     script = tmp_path / f"update{suffix}"
     script.write_text(text)
-    result = subprocess.run(["/bin/sh", str(script)], input="\n", text=True, timeout=30)
-    assert result.returncode == 1
-    assert not (tmp_path / "relaunched").exists()
-    assert os.path.exists(script)
+    subprocess.run(["/bin/sh", str(script)], text=True, timeout=30, check=True)
+    assert marker.read_text().strip() == str(log)  # reopened, told where the log is
+    assert log.read_text().strip() == "broken"
+    assert not os.path.exists(script)  # the script removes itself
 
 
 def test_short_version_drops_the_hash_and_keeps_a_release():
@@ -110,10 +145,11 @@ def test_short_version_drops_the_hash_and_keeps_a_release():
 def test_cad_install_commands(monkeypatch):
     monkeypatch.setattr(updates, "is_release_build", lambda: True)
     monkeypatch.setattr(updates.shutil, "which", lambda name: "/bin/uv")
+    pinned = f"raycrafter[cad]=={raycrafter.__version__}"  # adds the extra, updates nothing
     assert updates.cad_install_command(InstallKind.UV_TOOL) == [
-        "/bin/uv", "tool", "install", "--force", "raycrafter[cad]"
+        "/bin/uv", "tool", "install", "--force", pinned
     ]  # fmt: skip
-    assert updates.cad_install_command(InstallKind.PIP)[-1] == "raycrafter[cad]"
+    assert updates.cad_install_command(InstallKind.PIP)[-1] == pinned
     assert updates.cad_install_command(InstallKind.UVX) is None
     monkeypatch.setattr(updates.shutil, "which", lambda name: None)
     assert updates.cad_install_command(InstallKind.UV_TOOL) is None  # no uv to run

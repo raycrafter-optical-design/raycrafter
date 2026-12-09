@@ -146,3 +146,11 @@ D: Help > "Create desktop and Start menu shortcuts" (Windows only) makes two `.l
 (drawn from `make_app_icon` with Pillow). `app.log_without_console` sends output to `~/.raycrafter/raycrafter.log`.
 W: no console window for novices; no new dependency; works for uv tool and pip. Not run on Windows; the
 folders come from `GetFolderPath` because the desktop is often OneDrive-redirected. Rejected: a `gui-scripts` entry.
+
+### 261209 Update notice: release review fixes (0.0.12)
+D: a uv tool environment is known by its `uv-receipt.toml` (Windows keeps tools in `%APPDATA%\uv\data\tools`, which the path rule
+missed, so the button ran pip there); a Python without pip is updated with `uv pip install --python` (or not offered); the CAD
+extra is pinned to this version; HTTP protocol errors count as no answer. The POSIX script deletes itself, logs to
+`UPDATE_LOG`, and on a failure reopens RayCrafter anyway with `RAYCRAFTER_UPDATE_FAILED` set, which `g.app` turns into a warning.
+W: review: the POSIX failure was silent and left RayCrafter closed. Left: the notice, the last status-bar widget, moves the
+readouts when it appears (GUI rule); the Windows script is still untested on Windows.
