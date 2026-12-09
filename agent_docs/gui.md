@@ -116,7 +116,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 - `phantom_readout`: `PhantomReadout`, "Tissue phantom: <name>" left of the light delivered, only while the design has
   one (2p_tissue_phantom #16; read only, text from `c.phantom_settings.phantom_summary`, tooltip `phantom_details` with
   its warnings; slow path). The phantom is edited in the field panel's "Tissue phantom" tab (`phantom_editor`).
-- `phantom_editor`: `PhantomEditor`, the "Tissue phantom (beta)" tab (`TAB_NAME`, `TAB_TIP`) of `MW.field_panel` (the Field tool's tabs: "Fields" =
+- `phantom_editor`: `PhantomEditor`, the "Tissue phantom (beta)" tab (`TAB_NAME`; no tooltip, CLAUDE.md "No long tooltips") of `MW.field_panel` (the Field tool's tabs: "Fields" =
   `field_editor`, then this; 2p_tissue_phantom #71). Box (off by default) + preset, the phantom's values, the emitter's
   (one size row: radius or x × y); 0 in a length's box = none (inf). Values always shown as the model has them
   (`show_value` widens a box's range and decimals for a script's value; never clamps). Edits only through OM `set_tissue_phantom`
