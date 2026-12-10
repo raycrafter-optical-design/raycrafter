@@ -193,7 +193,13 @@ raycrafter/
   the release. Once any fixes have been applied after the review ends, it is OK to
   increment the version and deploy the new release to PyPI.
 - Versions come from git tags via setuptools-scm, using semantic versioning. Pushing a
-  `vX.Y.Z` tag publishes to PyPI. Always verify your proposed new version number with the
+  `vX.Y.Z` tag publishes to PyPI.
+- **Release order (Rob, 2026-12-10):** run the full tests locally; merge `dev` into `main` (in a
+  worktree of its own, never by switching branches in a checkout another session uses) and push
+  `main`; wait for GitHub's `tests` run on `main` to pass on that commit; only then push the
+  tag. The tag run does not test again: it checks that `main`'s run passed on the same commit
+  and publishes (a tag on a commit without one fails before publishing). Then post the release
+  message on GitHub. Always verify your proposed new version number with the
   human managing the project.
 - You will write a release message that succinctly summarises the changes in the release.
   This will be placed in the release message on GitHub. You will also maintain a Changelog.md

@@ -154,3 +154,9 @@ extra is pinned to this version; HTTP protocol errors count as no answer. The PO
 `UPDATE_LOG`, and on a failure reopens RayCrafter anyway with `RAYCRAFTER_UPDATE_FAILED` set, which `g.app` turns into a warning.
 W: review: the POSIX failure was silent and left RayCrafter closed. Left: the notice, the last status-bar widget, moves the
 readouts when it appears (GUI rule); the Windows script is still untested on Windows.
+
+### 261210 Release order: tag only after main's CI passes; tag runs do not re-test
+D: `test_and_deploy.yml`: on a tag the `test` job is skipped; `main_passed` (gh run list --workflow tests --branch main
+--commit <sha> --status success) must find a green run, then build and publish. CLAUDE.md "Releases" gives the order.
+W: Rob: the tag run re-tested the commit main was testing (30-50 min each). Pushing the tag only after main is green keeps
+the guarantee that nothing untested reaches PyPI.
