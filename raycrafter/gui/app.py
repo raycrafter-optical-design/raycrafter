@@ -54,6 +54,10 @@ def main() -> None:
     inside this function, each after a message, so the user sees what is being waited for
     instead of a silent pause.
     """
+    if sys.argv[1:2] == ["connect-claude-desktop"]:  # a terminal job, no window (#340)
+        from raycrafter import claude_connect
+
+        sys.exit(claude_connect.main())
     log_without_console()
     print("Starting RayCrafter: loading the GUI toolkit (Qt)...", flush=True)
     from PyQt6.QtWidgets import QApplication

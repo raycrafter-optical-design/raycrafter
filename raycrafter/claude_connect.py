@@ -7,7 +7,10 @@ Qt-free. ``server_launch`` works out the command that starts ``raycrafter-mcp`` 
 (the install moved). ``build_page`` writes the instructions page, with the
 user's own paths in it, that the Help entry opens in the web browser.
 
-The config files are only read, never written: the user pastes the lines in themselves.
+Claude Code's config is only read: its user adds the server with one ``claude mcp add`` line. Claude
+desktop's file is nested JSON that is easy to break by hand, so ``connect_claude_desktop`` edits it
+for the user (``raycrafter connect-claude-desktop``, #340): it adds the ``raycrafter`` entry, or
+corrects a stale one, and touches nothing else.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ import enum
 import html
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -171,6 +175,134 @@ def claude_code_status(path: Path | None = None) -> Status:
     return entries[0] if entries else Status(State.NOT_CONNECTED)
 
 
+# ----------------------------------------------------------------------------- the edit (#340)
+
+CONNECT_COMMAND = "connect-claude-desktop"
+
+
+class Outcome(enum.Enum):
+    ADDED = "added"
+    UPDATED = "updated"
+    UNCHANGED = "unchanged"
+    REFUSED = "refused"  # the file was left alone
+
+
+@dataclass(frozen=True)
+class ConnectResult:
+    outcome: Outcome
+    message: str
+
+
+def connect_command(kind: InstallKind | None = None) -> str:
+    """The line to type in a terminal to run ``connect_claude_desktop`` for this install."""
+    kind = detect_install() if kind is None else kind
+    if kind is InstallKind.UV_TOOL:
+        return f"raycrafter {CONNECT_COMMAND}"
+    if kind is InstallKind.UVX:
+        return f"uvx raycrafter {CONNECT_COMMAND}"
+    python = sys.executable
+    quoted = subprocess.list2cmdline([python]) if os.name == "nt" else shlex.quote(python)
+    return f"{quoted} -m raycrafter {CONNECT_COMMAND}"
+
+
+def _wanted_entry(launch: ServerLaunch) -> dict:
+    entry: dict = {"command": launch.command}
+    if launch.args:
+        entry["args"] = list(launch.args)
+    return entry
+
+
+def _indent_of(text: str) -> int:
+    """The indent of the file's first indented line (Claude writes two spaces)."""
+    found = re.search(r"^( +)\S", text, flags=re.MULTILINE)
+    return len(found.group(1)) if found else 2
+
+
+def connect_claude_desktop(
+    launch: ServerLaunch | None = None, path: Path | None = None
+) -> ConnectResult:
+    """Make Claude desktop's config hold the ``raycrafter`` server of this install.
+
+    Adds the entry (creating the file or its ``mcpServers`` table if need be), rewrites only the
+    ``command`` and ``args`` of one that points elsewhere (its other keys, such as ``env``, stay),
+    and leaves a current one alone. Every other server and key is kept. A file that is not a JSON
+    object is not touched. The first change to an existing file keeps a copy beside it, as
+    ``claude_desktop_config.json.bak``.
+    """
+    launch = server_launch() if launch is None else launch
+    path = claude_desktop_config_path() if path is None else path
+    if launch is None:
+        return ConnectResult(
+            Outcome.REFUSED,
+            "RayCrafter could not find its MCP server (raycrafter-mcp) for this install. "
+            "Reinstall with: uv tool install raycrafter",
+        )
+    existing = path.is_file()
+    indent = 2
+    config: object = {}
+    if existing:
+        try:
+            text = path.read_text(encoding="utf-8-sig")
+        except OSError as error:
+            return ConnectResult(Outcome.REFUSED, f"Could not read {path}: {error}")
+        if text.strip():
+            try:
+                config = json.loads(text)
+            except ValueError as error:
+                return ConnectResult(
+                    Outcome.REFUSED,
+                    f"{path} is not valid JSON ({error}), so it was left alone. Fix or delete it, "
+                    "or add the lines by hand (Help > Connect to Claude).",
+                )
+            indent = _indent_of(text)
+    if not isinstance(config, dict):
+        return ConnectResult(Outcome.REFUSED, f"{path} is not a JSON object, so it was left alone.")
+    servers = config.setdefault("mcpServers", {})
+    if not isinstance(servers, dict):
+        return ConnectResult(
+            Outcome.REFUSED, f'"mcpServers" in {path} is not an object; left alone.'
+        )
+
+    wanted = _wanted_entry(launch)
+    entry = servers.get(SERVER_NAME)
+    if isinstance(entry, dict):
+        if {key: entry.get(key) for key in ("command", "args")} == {
+            "command": wanted["command"],
+            "args": wanted.get("args"),
+        }:
+            return ConnectResult(
+                Outcome.UNCHANGED, f"{path} already has RayCrafter. Nothing to do."
+            )
+        entry.pop("args", None)
+        entry.update(wanted)
+        outcome = Outcome.UPDATED
+    else:
+        servers[SERVER_NAME] = wanted
+        outcome = Outcome.ADDED
+
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        backup = path.with_name(path.name + ".bak")
+        if existing and not backup.exists():
+            shutil.copy2(path, backup)
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.write_text(json.dumps(config, indent=indent) + "\n", encoding="utf-8")
+        temporary.replace(path)
+    except OSError as error:
+        return ConnectResult(Outcome.REFUSED, f"Could not write {path}: {error}")
+    verb = "Added RayCrafter to" if outcome is Outcome.ADDED else "Updated RayCrafter in"
+    return ConnectResult(
+        outcome, f"{verb} {path}. Quit Claude desktop completely and open it again."
+    )
+
+
+def main() -> int:
+    """``raycrafter connect-claude-desktop``: run the edit and print what happened."""
+    result = connect_claude_desktop()
+    print(result.message)
+    return 1 if result.outcome is Outcome.REFUSED else 0
+
+
 # ----------------------------------------------------------------------------- the page
 
 _STYLE = """
@@ -237,17 +369,24 @@ def build_page(
         "<section data-id='desktop'><h2>Claude desktop</h2>"
         + _status_line("Claude desktop", desktop)
         + "<ol>"
-        "<li>In Claude desktop open <b>Settings &rarr; Developer &rarr; Edit Config</b>. "
-        f"This shows the file <code>{html.escape(str(desktop_path))}</code>; open it in a text "
-        "editor.</li>"
+        "<li>Open a terminal (on Windows, PowerShell or Command Prompt).</li>"
+        "<li>Copy this line:" + _block(connect_command()) + "</li>"
+        "<li>Paste it into the terminal and press Enter. It adds RayCrafter to "
+        f"<code>{html.escape(str(desktop_path))}</code>, or corrects the entry if it is out of "
+        "date, and leaves everything else in that file alone.</li>"
+        "<li>Quit Claude desktop completely and open it again.</li>"
+        "<li>Ask Claude: <i>&ldquo;Build a 2:1 beam reducer from 1 inch achromats.&rdquo;</i> "
+        "with RayCrafter open.</li></ol>"
+        "<details><summary>Edit the file by hand instead</summary><ol>"
+        "<li>In Claude desktop open <b>Settings &rarr; Developer &rarr; Edit Config</b> and open "
+        "the file in a text editor.</li>"
         "<li>Copy these lines:" + _block(desktop_snippet(launch)) + "</li>"
         "<li>Paste them into the file. If the file already has an <code>mcpServers</code> "
         'block, do not paste a second one: add just the <code>"raycrafter"</code> part inside '
         "the existing block, with a comma after the entry before it. If it has a "
         "<code>raycrafter</code> entry already, replace it.</li>"
         "<li>Save the file, then quit Claude desktop completely and open it again.</li>"
-        "<li>Ask Claude: <i>&ldquo;Build a 2:1 beam reducer from 1 inch achromats.&rdquo;</i> "
-        "with RayCrafter open.</li></ol></section>"
+        "</ol></details></section>"
     )
     code_html = (
         "<section data-id='code'><h2>Claude Code</h2>" + _status_line("Claude Code", code) + "<ol>"

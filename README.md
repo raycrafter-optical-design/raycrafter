@@ -129,7 +129,17 @@ works on a design of its own, with no picture. Every result says which one it ca
 beside `raycrafter` (see "Install and run"). Or install nothing and let uv fetch it on demand; see
 the `uvx` setting below.
 
-**2. Tell your MCP client where it is.** In the Claude desktop app, open Settings, then
+**2. Tell your MCP client where it is.** For the Claude desktop app, run this once in a terminal
+(`uvx raycrafter connect-claude-desktop` if you use uvx, `python -m raycrafter
+connect-claude-desktop` if you installed with pip). It adds RayCrafter to the app's config file,
+or corrects an out-of-date entry, and leaves the rest of the file alone; then quit and reopen the
+app:
+
+```
+raycrafter connect-claude-desktop
+```
+
+To edit the file yourself instead: in the Claude desktop app, open Settings, then
 Developer, then Edit Config. This opens the file `claude_desktop_config.json`, which is at
 `~/Library/Application Support/Claude/` on macOS and `%APPDATA%\Claude\` on Windows. Add
 RayCrafter under `mcpServers`, then quit and reopen the app:
