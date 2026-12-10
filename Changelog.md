@@ -7,6 +7,12 @@ Each release also has a release message on
 ## Unreleased
 
 
+## [0.0.15](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.15) (2026-12-10)
+
+- Start-up splash screen: a picture of the default bench with the version, and each loading step (Qt, Optiland, the window, numba compiling) written on it, so a Windows desktop icon no longer shows nothing for the first seconds. The same steps are still printed.
+- `raycrafter connect-claude-desktop` edits Claude desktop's config file for you: adds the entry, or corrects a stale one, and leaves the rest alone. Help > Connect to Claude leads with it ([#340](https://github.com/raycrafter-optical-design/raycrafter/issues/340)).
+
+
 ## [0.0.14](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.14) (2026-12-10)
 
 - Update button: a uv tool install is now updated with `uv tool install --force --upgrade`, so a version pin in the install's receipt no longer holds it on the old release; the CAD install no longer writes such a pin.

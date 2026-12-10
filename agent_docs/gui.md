@@ -2,7 +2,7 @@
 
 ## Scope
 `g.*`, `raycrafter.palette` (colours shared with the report), `raycrafter.__main__`.
-Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_conventions`
+Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_3d` `test_gui_conventions`
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
@@ -289,7 +289,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   (CLAUDE.md "GUI conventions"; `test_gui_conventions`).
 - `style`: style sheet (`$name` colours filled in from `raycrafter.palette`), `app_palette`,
   app icon, `style_plot`, `force_light_colour_scheme`. `style_plot` also switches off pyqtgraph's SI-prefix rescaling (no "(x0.001)" in labels); put the unit in the label. A new colour goes in `palette`, not here.
-  `app`: `main()`, `fit_to_screen`.
+  `app`: `main()`, `fit_to_screen`. `splash` (`StartupProgress`: each start-up step is printed and shown on a splash drawn over `gui/assets/splash_bench.png`, a picture of the default bench; regenerate it with `scripts/make_splash_image.py`).
   `about_dialog`, `compile_notice` (tells the user numba is compiling), `update_notice` (`UpdateChecker`,
   `UpdateNotice`, `close_and_run`: new-release line in the status bar and Help entries, #329; logic in `raycrafter.updates`),
   `cad_install` (`offer_cad_install`: File > Export STEP without the CAD library offers install + restart, #329),
@@ -775,3 +775,7 @@ D: the field editor's Light row has no extra gaps (it was 484 px, the window 115
 shrink to 80 px wide (the phantom page, though hidden, sets the values stack's least width). macOS least width now 1134.
 W: v0.0.12's tag CI failed every 1150-px fit test on ubuntu (1155 px). The scattered-light test no longer asserts a run is
 still going after settle (at l_s 1000 um it can finish first).
+
+### 261210 Start-up splash screen
+D: `g.app.main` creates the `QApplication` first and opens `g.splash.StartupProgress`, so a desktop icon on Windows shows the version and each step (Qt, Optiland, the window, numba compiling) instead of nothing. Every step is still printed. `g.splash` imports no pyqtgraph/numpy (it covers that import).
+W: the shortcut runs `pythonw`, with no terminal, and start-up takes seconds (minutes while numba compiles). The picture is a screenshot of the default bench, faded under a card; it is stored at 2x width and drawn at the screen's pixel ratio.

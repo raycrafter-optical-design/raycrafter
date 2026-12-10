@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 from numba.core import event
@@ -18,21 +18,22 @@ class CompileNotice(event.Listener):
 
     MESSAGE = "Compiling the ray-tracing code (numba). Please wait..."
 
-    def __init__(self) -> None:
+    def __init__(self, announce: Callable[[str], None] = print) -> None:
+        self.announce = announce  # prints, or also writes on the start-up splash
         self.has_printed = False
 
     def on_start(self, event_: event.Event) -> None:
         """Print the message, but only for the first compilation."""
         if not self.has_printed:
             self.has_printed = True
-            print(self.MESSAGE, flush=True)
+            self.announce(self.MESSAGE)
 
     def on_end(self, event_: event.Event) -> None:
         """Nothing to do when a compilation finishes."""
 
 
 @contextmanager
-def announce_numba_compilation() -> Iterator[None]:
-    """Within this ``with`` block, print a message if numba starts compiling."""
-    with event.install_listener("numba:compile", CompileNotice()):
+def announce_numba_compilation(announce: Callable[[str], None] = print) -> Iterator[None]:
+    """Within this ``with`` block, call ``announce`` (print) with a message if numba starts compiling."""
+    with event.install_listener("numba:compile", CompileNotice(announce)):
         yield

@@ -59,32 +59,40 @@ def main() -> None:
 
         sys.exit(claude_connect.main())
     log_without_console()
-    print("Starting RayCrafter: loading the GUI toolkit (Qt)...", flush=True)
+    import raycrafter
+    from raycrafter.gui.splash import StartupProgress
+
+    progress = StartupProgress(raycrafter.__version__)
+    progress.message("Starting RayCrafter: loading the GUI toolkit (Qt)...")
     from PyQt6.QtWidgets import QApplication
 
+    app = QApplication(sys.argv)  # Qt ignores the options it does not know, e.g. --no-agent-link
+    app.setApplicationName("RayCrafter")
+    progress.show()  # a desktop icon has no terminal to show the messages in
+
+    progress.message("Loading the interface toolkit and numerics...")
     from raycrafter.gui.compile_notice import announce_numba_compilation
     from raycrafter.gui.style import app_palette, force_light_colour_scheme, make_app_icon
 
     # Importing Optiland (via the core model) is by far the slowest import, typically several
     # seconds and much longer on a cold disk cache, so it gets its own message.
-    print("Loading the optics library (Optiland)...", flush=True)
+    progress.message("Loading the optics library (Optiland)...")
     import raycrafter.core.model  # noqa: F401  (the slow import, so that it gets its message)
 
-    print("Loading the rest of the interface...", flush=True)
+    progress.message("Loading the rest of the interface...")
     from raycrafter.gui.main_window import MainWindow
 
-    app = QApplication(sys.argv)  # Qt ignores the options it does not know, e.g. --no-agent-link
-    app.setApplicationName("RayCrafter")
     force_light_colour_scheme(app)
     app.setPalette(app_palette())
     app.setWindowIcon(make_app_icon())
 
     # The first ray trace can make numba compile the optics code, which takes minutes. It does so
     # only when the compiled code is not already cached on disk, so only then is the user told.
-    print("Setting up the optical system...", flush=True)
-    with announce_numba_compilation():
+    progress.message("Setting up the optical system...")
+    with announce_numba_compilation(progress.message):
         window = MainWindow()  # a fresh start opens the packaged default design, as saved
     window.show()
+    progress.finish(window)
     from raycrafter.gui.safety_net import install_excepthook
 
     install_excepthook(window)  # an error in any slot reaches the log and the status bar (#277)
@@ -119,7 +127,7 @@ def main() -> None:
                 f"The update did not complete; RayCrafter is unchanged.\n\nDetails: {failed_log}",
             ),
         )
-    print("Ready.", flush=True)
+    progress.message("Ready.")
     sys.exit(app.exec())
 
 
