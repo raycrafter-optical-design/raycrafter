@@ -395,11 +395,9 @@ W: simplest install for colleagues. `c` has no Qt, so a `[gui]` extra can be spl
 `.ui` files when someone wants to edit the layout by hand.
 
 ### 261124 Lens picker design (#1)
-D: "Add lens" -> category -> diameter -> lens tree, part-number search, filters for coating
-(default all), |f| range (log slider, on magnitude) and sign (hide +/-). After Insert a ghost
-follows the pointer and snaps to the nearest gap the lens fits.
-W: an "Uncoated" default hid every achromat. Log scale suits 4 mm-2.5 m. Snapping = no overlap.
-N: picker is now the in-window `LensBrowser` (#70).
+D: catalogue browser: category -> diameter -> lens tree, part-number search, filters for coating,
+|f| range (log slider, on magnitude) and sign (hide +/-); the chosen lens's ghost follows the
+pointer and snaps to the nearest gap it fits. W: log scale suits 4 mm-2.5 m. Snapping = no overlap.
 
 ### 261124 Responsiveness first: only essential work on every frame
 D: work on every change must be something the user watches; the rest after settling or once
@@ -415,11 +413,9 @@ hiding f/# in "Responsiveness first".
 W: a pause mid-drag triggered the slow plots -> stutter on slow machines.
 
 ### 261124 Fields replace the beam sliders (#7)
-D: a list of flds (diameter, angle, vergence, offset, wavelength, colour) edited live. Beam
-sliders and "Reset beam" removed. Spot and SV show every fld; through-focus, MTF, ray fan,
-field curvature, f-number, autofocus use the selected fld.
-W: sliders were a one-beam prototype; Rob chose one way of setting a beam.
-N: the fld window is now the in-window `FieldEditor` (#70).
+D: a list of flds (diameter, angle, vergence, offset, wavelength) edited live in the `FieldEditor`.
+Spot and SV show every fld; through-focus, MTF, ray fan, field curvature, f-number, autofocus use
+the selected fld. W: Rob chose one way of setting a beam.
 
 ### 261124 SV fits the design (#17)
 D: SV and report keep 0-450 mm x ±32 mm if the design fits, else reach 10% beyond IP (and above
@@ -427,32 +423,16 @@ the tallest lens). Refit after each update, never during a drag.
 W: fixed axes cut off long systems (SMOD4.5, 760 mm). Fitting to rays rejected: they diverge
 without limit after the last lens.
 
-### 261128 Rays 1 px wide; 3-51 drawn per field (#84)
-D: ray pen 1.3 -> 1.0 px; highlighted rays stay 3 px but aliased. `OS.rays_per_field`, odd, 3-51,
-default 5. Rob agreed.
-W: painting, not tracing, limits ray count: 12 lenses x 9 flds, 51 rays: 254 ms to paint at 1.3 px,
-under 11 ms now (offscreen, M-series Mac; 1x and 2x scale).
-
-### 261128 Rays aliased during changes, antialiased 1.3 px once settled (#84)
-D: Rob asked for aliased rays during interaction and 1.3 px antialiased ones after.
-X: 261128 "Rays 1 px wide; 3-51 drawn per field" (ray width and highlight; the range stands).
-W: keeps the old look at rest; painting stays under 12 ms during changes (12 lenses x 9 flds).
-
-### 261128 At most 31 rays per field; above 50 in total, settled rays are 1 px (#84)
-D: `MAX_RAYS_PER_FIELD` 31. `MAX_SMOOTH_THICK_RAYS` 50 (fields x rays). Rob's choice.
-W: more rays only clutter the drawing. Antialiasing 459 rays at 1.3 px took 0.25-0.8 s per
-repaint, which later repaints (hover) would repeat.
-X: the 3-51 range of 261128 "Rays 1 px wide; 3-51 drawn per field".
-
-### 261128 Up to 15 rays are always antialiased (#84)
-D: `MAX_ALWAYS_SMOOTH_RAYS` 15 (fields x rays), during changes too. Rob's choice.
-W: no change of look in simple designs; a frame stays near 25 ms in a 2500 px window at 2x (M-series
-Mac, offscreen; slow Windows PC not measured). Counted in total: paint time follows it, not rays/fld.
+### 261128 Side-view rays: 3-31 per field; aliased while changing, 1.3 px once settled (#84)
+D: `OS.rays_per_field` odd, 3-31 (`MAX_RAYS_PER_FIELD`), default 5. Rays aliased during changes,
+antialiased 1.3 px once settled; highlighted 3 px, aliased. Up to `MAX_ALWAYS_SMOOTH_RAYS` (15 in
+total) always antialiased; above `MAX_SMOOTH_THICK_RAYS` (50 in total) settled rays are 1 px. Rob's.
+W: painting, not tracing, limits rays (12 lenses x 9 flds x 51 rays: 254 ms at 1.3 px); antialiasing
+459 rays at 1.3 px took 0.25-0.8 s per repaint. More rays only clutter.
 
 ### 261128 A catalogue lens is placed once, then back to Move
-D: after placing a catalogue lens the tool goes back to Move with it selected. (The paraxial
-lens tool stayed active until 261209, when Rob made it the same: empty context bar while the
-ghost follows the pointer, the lens's settings once placed.)
+D: after placing a catalogue or paraxial lens the tool goes back to Move with it selected (only
+Immersion stays active).
 W: the next ghost, snapped beside the new lens, looked like a second lens placed by mistake.
 Keeping the browser open with no ghost rejected.
 X: #70's add tools staying active until another tool.
@@ -463,16 +443,14 @@ refuses a plain `QComboBox`. Rob's rule.
 W: otherwise the highlight jumps as the list opens. A rule for the context bar only was my too
 narrow reading.
 
-### 261129 Panels for the field sweeps; collimation in the status bar (#39, #44, #45, #46)
-D: footprint, RMS against field and back aperture are plot tabs, computed on the slow path only
-while shown; the collimated output readout shows in the status bar only while collimated.
+### 261129 Panels for the field sweeps (#44, #45, #46)
+D: footprint, RMS against field and back aperture are plot tabs, computed on the slow path only while shown.
 X: "No GUI panel at this stage" in 261129 "Field sweeps" (analyses.md). Rob chose panels.
 
 ### 261129 A collimated output takes the place of the image readouts in the status bar (#39)
 D: while collimated, the status bar swaps RMS, magnification, EFL, BFL, f/# and Airy radius for
 divergence, diameter and angular magnification; measured when nothing is dragged, as f/# is.
-X: the status bar part of 261129 "Panels for the field sweeps" (a second readout beside them).
-W: the second readout filled the status bar. Rob chose this over a box on the SV or a tag.
+W: a second readout beside them filled the status bar. Rob chose this over a box on the SV or a tag.
 
 ### 261129 Vintage look: sepia inks and round icons
 D: warm paper + sepia ink; colours named in `palette` and filled into the style sheet; tool and
@@ -517,7 +495,7 @@ D: title elided, then hidden; then the design controls collapse to one button wi
 W: Rob chose this over a separate design strip (costs plot height) or an always-compact button.
 
 ### 261202 The image radius shows only while the image plane is selected (#191)
-D: click the image (line, curve or caption) with Move: the context bar then has "Image R".
+D: click the image (line, curve or caption) with Move: the context bar then has its radii.
 It is no longer beside Lock focus whatever the tool. Rob's choice.
 W: a permanent box was unexpected, and pushed Lock focus into the overflow at 1150 px (#128).
 
@@ -558,9 +536,9 @@ full explanation (Zemax comparison, clipped beams) is the `SystemSummary.f_numbe
 in the user docs. W: Rob: a four-line tooltip is not appropriate. X: the long text of #5 (261204).
 
 ### 261204 The evaluation plane's controls sit in a row above the plots (#245)
-D: "Evaluation plane" box, z box and "Nearest focus" in a slim row above the bottom tabs; the EP a dashed
-indigo line on the SV, draggable, snapping to focal points and foci; every follow plot captioned. While the EP
-is dragged the plots in view (focus tab, middle tab, bottom right) follow live; other drags keep the fast-path rules.
+D: "Evaluation plane" box, z box and nearest-focus button in a slim row above the bottom tabs; the EP a dashed
+indigo line on the SV, draggable, snapping to focal points and foci. While the EP is dragged the plots in view
+(focus tab, middle tab, bottom right) follow live, within a budget (next entry); other drags keep the fast-path rules.
 W: the IP's context-bar page shows only while the IP is selected, too hidden for the switch (#245 asked for
 "somewhere obvious"). Timing, scan relay (M-series Mac): fast path 5.2 ms coupled, 8.2 ms separate, 16.9 ms
 while dragging the EP with MTF and field curvature live.
@@ -573,8 +551,7 @@ made the drag stutter. A budget adapts to slow machines; a fixed list of "slow" 
 
 ### 261204 Tolerance reports saved beside the design, named with the time (#252)
 D: `<design>_tolerance_YYMMDD_HHMM.html` beside the `.raycrafter` file (start of the run); a design
-never saved writes to a temp folder and the status bar says to save it. View > Open saved tolerance
-report opens one. Dialog labels say "Max decentre", "Max tilt", "Max gap error".
+never saved writes to a temp folder and the status bar says to save it.
 W: Rob asked for it: reports take minutes, so they are kept and found again by name and date.
 
 ### 261204 An Analyse menu; slim boxes slim in dialogs too
@@ -585,8 +562,7 @@ W: Rob asked for both. In a dialog the general 4 px padding of a 22 px box clipp
 
 ### 261205 GUI tests: no modifier key left held between tests (#251)
 D: `tests/test_integration/gui/conftest.py::release_held_modifiers` (autouse) releases Shift/Ctrl/Alt
-after each test; `test_isolation.py` runs the bad order. Also fixed two stale tests (f-number
-tooltip in test_sweeps, Analyse menu in test_files).
+after each test; `test_isolation.py` runs the bad order.
 W: `QTest.keyClick(widget, key, modifiers)` leaves the modifiers in `QGuiApplication` state; the
 bench-viewer test's `setCurrentItem` then extended the selection (Shift, ExtendedSelection), two
 rows selected, Del did nothing. Only after test_undo's Ctrl+Shift+Z. Test-only; no app leak.
@@ -610,31 +586,25 @@ deleting the element between a box and a filled gap (`MW.delete_element` shows i
 aperture that would leave one stays put), and opening a file or named design (the usual "Open
 failed" dialog). Before, every trace raised
 and the window silently stopped updating. Tests: `test_black_box_media.py` (unit and GUI).
-D: `field_editor._keep_wide_enough` and the fill-factor box set their minimum width to the larger
-of the least width and the size hint: with `setMinimumWidth(least)` alone the layout squeezed a
-Fixed box 6 px below its hint on Linux when the scan mirror was on (#262 review).
+D: `field_editor._keep_wide_enough` (Light and profile drop-downs) sets the minimum width to the larger
+of the least width and the size hint; the fill-factor box has a fixed width from its widest text. With
+`setMinimumWidth(least)` alone the layout squeezed a Fixed box 6 px below its hint on Linux (#262 review).
 
 ### 261206 A safety net around the update path (#277)
 D: `MW.recompute_and_redraw` and `update_slow_plots` catch `Exception` (`g.safety_net.run_guarded`): traceback to the log
-(`raycrafter.gui`), last drawing kept, status bar "This design cannot be traced or drawn (...). Undo
-(Ctrl+Z) to go back." for 15 s. `g.app.main` also installs a `sys.excepthook` that does the same for any slot.
-Specific refusals stay as they were. Tests: `MW.reraise_errors` is True in the GUI `conftest`
-(autouse), so the net reports and then re-raises and a bug still fails the test; the hook is never
-installed in tests. `test_safety_net.py` sets it False to check the app behaviour.
-W: #268 and #270 were silent freezes (Rob agreed the fallback).
-N: 261206 review: the excepthook's status text is generic ("Something went wrong (...)"), not the
-design wording, as a menu action's bug says nothing of the design; the text says "Edit > Undo" (Cmd+Z on
-the Mac, not Ctrl+Z); `_recompute_and_redraw` records the undo step in a `finally`, so a failing
-refocus does not make Undo skip a step.
+(`raycrafter.gui`), last drawing kept, status bar "This design cannot be traced or drawn (...). Edit > Undo to go
+back." for 15 s. `g.app.main` also installs a `sys.excepthook` for any other slot, with a generic "Something went
+wrong (...)" (a menu action's bug says nothing of the design). The undo step is recorded in a `finally`, so a
+failing refocus does not make Undo skip one. Specific refusals stay as they were. Tests: `MW.reraise_errors` is
+True in the GUI `conftest` (the net reports, then re-raises); the hook is never installed in tests;
+`test_safety_net.py` sets it False. W: #268 and #270 were silent freezes (Rob agreed the fallback).
 
 ### 261206 Footprint diagram legend and summary never overlap (#238)
 D: with 15 fields the report figure's legend ran into the Zemax summary text, and the window's in-plot
-legend hid the rays and aperture. Report: summary at the bottom right, legend measured and widened into
-columns until clear (`footprint_figures.place_legend`). Window: legend in its own `legend_view` beside the
-plot. Tests: `test_footprint_diagram.py` (bounding boxes, 1 to 20 fields) and the GUI file.
-N: 261206 review: labels with wavelengths ran off the right of the figure (now smaller fonts are
-tried too) and off the fixed 150 px window column (now `fit_legend`); the report figure keeps its
-canvas (no `FigureCanvasAgg` swapped in). One colour for many fields is the colour rule, not a bug.
+legend hid the rays and aperture. Report: summary at the bottom right, legend measured, widened into
+columns and set smaller until clear (`footprint_figures.place_legend`). Window: legend in its own `legend_view`
+beside the plot, sized to its text (`fit_legend`). One colour for many fields is the colour rule, not a bug.
+Tests: `test_footprint_diagram.py` (bounding boxes, 1 to 20 fields) and the GUI file.
 
 ### 261206 The evaluation-plane controls stay put, greyed (#280)
 D: the z box and "Nearest focus" button are always in the row and disabled unless "Evaluation plane" is ticked
@@ -649,11 +619,8 @@ D: while the EP is separate, the status bar's and the report's RMS, image height
 W: Rob 261206 ("Yes. Follow. They should switch to image plane when eval closes."), so the numbers beside the
 spot panel and `Bench.summary()` agree. Tests: `test_status_at_evaluation_plane.py`.
 
-### 261206 Lenses snap onto the source plane of angled beams (#286)
-D: pointer only; the rule is logged in bench.md ("Beams at several angles: the source plane is built on like a scanner"). `PlaneGuide` needed no change: it takes `key_planes.targets`.
-
-### 261206 Lenses snap onto a point source (#300)
-D: pointer only; the rule is logged in bench.md ("The source gap's lock holds on an empty bench only where the source plane is placeless"). `PlaneGuide` needed no change: it takes `key_planes.targets`.
+### 261206 Lenses snap onto the source plane of angled beams and onto a point source (#286, #300)
+D: pointer only; the rules are logged in bench.md (#286, #300). `PlaneGuide` needed no change: it takes `key_planes.targets`.
 
 ### 261206 Elements are made draggable only through `ElementGraphics.set_movable` (#287)
 D: never `region.setMovable`: pyqtgraph's `LinearRegionItem.setMovable` also makes its two edge lines movable, and
@@ -674,21 +641,15 @@ at least +-5 um. The HTML report's field curvature figure and chart use the same
 W: the plot showed "(mm) (x0.001)" on a fixed +-0.5 mm minimum range, so a well corrected design's curves looked flat.
 
 ### 261206 The glass readout and dialog with a black box (#289)
-D: the button reads "Transmission - (black box)   GDD 4,908 fs²" (GDD from the surrogate, analyses.md), its tooltip the reasons of whichever number is "-". The dialog lists each lens's GDD with "-" for transmission and the reason under its heading; `glass_report` leaves out the card without numbers (and its tile; dev rule of 261206), lists the box in the GDD table and puts the wavelength range in the notes. Tests: `test_black_box_readouts`, `test_black_box_gdd`.
+D: the button reads "Glass/coatings - (black box)   GDD 4,908 fs²" (GDD from the surrogate, analyses.md), its tooltip the reasons of whichever number is "-". The dialog lists each lens's GDD with "-" for transmission and the reason under its heading; `glass_report` leaves out the card without numbers (and its tile; dev rule of 261206), lists the box in the GDD table and puts the wavelength range in the notes. Tests: `test_black_box_readouts`, `test_black_box_gdd`.
 W: the button gave "-" for both while the reason sat only in the dialog's heading, and the glass path refused the whole design.
 
 ### 261206 A black box with a measured transmission in the glass readout (#289)
-D: with the Cousa the button reads "Transmission 86 %   GDD ..." and its tooltip adds "Cousa: 86 % (measured at 910 nm, ..., flat over 800-1300 nm assumed)"; the dialog has a row for the box; the report card and `get_transmission` (`black_boxes`) carry the source. See analyses.md.
+D: with the Cousa the button reads "Glass/coatings 86 %   GDD ..." and its tooltip adds "Cousa: 86 % (measured at 910 nm, ..., flat over 800-1300 nm assumed)"; the dialog has a row for the box; the report card and `get_transmission` (`black_boxes`) carry the source. See analyses.md.
 
 ### 261206 No evaluation-plane text on the plots; plots never clip (#297)
 D: the blue "at the evaluation plane, z = .." caption on the plots is gone (`EvaluationCaptions` removed). The ticked "Evaluation plane" row above them and "at EP" in the status bar (#283) say the readouts follow it. The MTF panel's unavailable reason is a tooltip with a short title ("No MTF (hover for why)"), as field curvature's. `style_plot` leaves `PLOT_RIGHT_GAP_PX` right of every plot (the last tick label, e.g. "8", was half cut) and `TitleWidthCap` stops a long title widening the plot past its panel. Tests: `test_plot_clipping`, `test_evaluation_plane`.
 W: Rob's call (#297). The long MTF title made the plot wider than the panel, so the legend text (at the right) was out of view.
-
-### 261208 The tissue phantom is edited in a tab of the Field tool's panel (2p_tissue_phantom #71)
-D: Rob asked for it "as an option in the fields" with a drawing beside it. The panel became tabs, "Fields" (as before)
-and "Tissue phantom": the field editor has no room for ten more rows at 1150 px. A box turns it on (off by default);
-edits use the agent tools' OM calls, so undo, unsaved changes and named designs need nothing new. Warnings one line
-each (tooltip whole) so the panel never grows. W: a separate window or a context-bar page would hide it from "the fields".
 
 ### 261208 The aberrations panel is docked beside the side view; ticking changes only the lens (#323)
 D: the paraxial lens's aberrations moved from a drop-down under the context bar to a panel at the
@@ -696,8 +657,7 @@ right of SV, open until closed (`aberration_settings`, `aberration_actions`). Ti
 or editing changes only the lens's terms; only "Fill this lens" fits the beams (and `fill=True` in
 `Bench`/agent tools, now default False). Tooltips a few words; explanation in the docs.
 W: Rob (261208): the drop-down closed on every click outside it, ticking moved the bench (it made the
-lens the stop and refilled the beams), long tooltips, text cut off. X: 261208 Fit the beams to the
-aberrated lens (#323) (optics.md), for when the fit happens.
+lens the stop and refilled the beams), long tooltips, text cut off.
 
 ### 261208 The aberrations panel is in waves only; its line gives the field in degrees (#323)
 D: the panel's S I-V (mm) column is gone (it restated the five sliders in Zemax's units); the sliders
@@ -723,9 +683,8 @@ W: Rob's call: the panel scrolled on a 13-inch MacBook. The note line keeps its 
 ### 261209 The tissue phantom is an option of the Light drop-down, not a tab (2p_tissue_phantom #71)
 D: Rob: a tab is misleading. "Light" has a third entry, "Tissue phantom (beta)"; choosing it puts the phantom
 (preset) under the design and makes the fields object points (the phantom's light needs them: `c.collection`), as
-one undo step; beams or object points clear it. The tick box is gone, and the field list and settings are hidden
-while it is chosen. X: 261208 The tissue phantom is edited in a tab of the Field tool's panel.
-W: it is another kind of light. Open (Rob decides): the tool is still called "Fields"; object heights and NAs
+one undo step; beams or object points clear it. The field list and settings are hidden while it is chosen.
+W: Rob asked for it "as an option in the fields" with a drawing beside it; it is another kind of light. Open (Rob decides): the tool is still called "Fields"; object heights and NAs
 cannot be edited while the phantom is chosen (choosing object points clears it; undo brings it back); no
 memory of the last phantom's values.
 
@@ -766,8 +725,8 @@ D: `g.scattered_light` runs `c.scattered_paths` in a `threading.Thread` on a cop
 W: 0.1-4 s (l_s 1000 to 30 um) is too slow for the slow path; a worker process (`agent_link`) would not share `c.scattered_collection._kept` (Stage A) with the light delivered. Risk: Optiland run in two threads at once (main thread traces meanwhile); not seen in tests. Agent's choice, open to change.
 
 ### 261209 Phantom panel: numbers under the sketch, angle histogram out (Rob)
-D: the merged demo branches put both the results table and the angle histogram under the sketch; at 1150x750 they did not fit
-(overlap). The histogram is removed from the window (`g.scatter_angle_plot` deleted); its data stays in `c.scattered_paths`.
+D: the angle histogram is not shown in the window (`g.scatter_angle_plot` deleted; with the results table under the sketch it
+did not fit at 1150x750); its data stays in `c.scattered_paths`.
 W: Rob: "The histogram can go on the web report potentially."
 
 ### 261209 The window fits 1150 px on Linux again (release CI)

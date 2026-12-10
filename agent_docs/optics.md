@@ -71,7 +71,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   (`filled_stop`); `is_afocal` (a focal length of 1000 km or more is
   infinite, #57; use it, not `isfinite`); `build_optic_for_beam` /
   `build_optic_for_object` (OL's own object + entrance pupil, for ZMX export,
-  `c.zmx_export`).
+  `c.zmx_export`, and `c.seidel`).
 - `c.ray_launch`: each fld's rays made in numpy (`launch_beam`, `launch_from_point`,
   `pupil_points`), joined and traced in one call (`trace_rays`, via `optic.surfaces.trace`);
   `beam_at_first_lens` carries a beam from SP to the first lens (ZMX export).
@@ -102,8 +102,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   as Zemax's field angles; set by a galvo's ZMX import, the scripting API and analyses (`replace`).
   `fields.chief_ray_angle_deg` = angle to the axis (`BeamField.angle_to_axis_deg`);
   `swung_to_angle` swings along the way the beam leans; `tilted_across` steps at right angles.
-  Analyses that use OL's own object/pupil (MTF, wavefront, `build_optic_for_beam`) take the angle
-  to the axis in y: right for round lenses, approximate otherwise.
+  The MTF and wavefront use RaCr's own rays (analyses.md); what uses OL's own object/pupil
+  (`build_optic_for_beam` / `build_optic_for_object`: ZMX export, Seidel) takes the angle to the
+  axis in y: right for round lenses, approximate otherwise.
   `BeamField.round_across_beam` (#208): `launch_beam` makes the SP section an ellipse stretched by
   1/cos(angle to the axis) along the tilt's projection (`_section_offsets`; vergence works from
   the stretched position); the only place the geometry lives. No effect while the flds fill the
@@ -307,7 +308,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   anything that averages over rays or counts a share of them must weigh them with
   `c.beam_profile.ray_weights` (spots carry `SpotResult.weight`; footprints
   `PlaneFootprint.weight`; `PupilWave.amplitude` is its square root). The MTF takes it from `PupilWave.amplitude`. Never: Airy radius, object
-  points, relative illumination, image simulation.
+  points other than a light guide's (`beam_profile.is_gaussian`), relative illumination, image simulation.
 - A design's flds are all beams or all object points, never mixed. With object points SP is the
   object plane.
 - Each fld is traced at its own wavelength (nm in RaCr, um to OL).
@@ -340,16 +341,16 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   traces each. Nothing should assume a ray starts where the fld describes it.
 - Blocked rays (outside a lens's clear aperture) get zero intensity; analyses drop them
   (`c.analysis.transmitted`). No light -> say so, never crash or show NaN as a number.
-- OL's object, pupil and field angles are system-wide, so RaCr launches its own rays; only ZMX export
-  uses OL's object model.
+- OL's object, pupil and field angles are system-wide, so RaCr launches its own rays (the MTF and
+  wavefront too); only ZMX export and Seidel use OL's object model
+  (`build_optic_for_beam`, `build_optic_for_object`).
 - Every OL bug workaround: one marked place + `optiland_fix.md` entry (dev.md).
 
 ## Log
 ### 261123 OL as the optics engine (pilot)
 D: OL for ray tracing and analysis, not our own engine.
-W: on SMOD4.5 matches Zemax to 4 digits for ray quantities; imports Thorlabs ZMF. Wavefront
-quantities (RMS WFE, Strehl, PSF, MTF) wrong off axis from an ideal-lens OPD bug (reported
-upstream; real-lens systems unaffected).
+W: on SMOD4.5 matches Zemax to 4 digits for ray quantities; imports Thorlabs ZMF. Its ideal-lens OPD
+error off axis is worked around (`optiland_fix.md`).
 
 ### 261123 Rebuild the OL system on every change (pilot)
 D: OM keeps its own simple state; a fresh OL `Optic` is built from it per update.
@@ -357,25 +358,18 @@ W: no stale surfaces after add/delete/flip; ~8 ms/build. Lens-level layer over O
 
 ### 261124 Lens surfaces have their clear aperture (#3)
 D: every surface blocks rays outside the lens's clear semi-aperture; analyses use only rays that
-get through ("no light" if none). MTF uses the on-axis transmitted part of the beam. Blocked
-rays drawn up to the rim plane.
+get through ("no light" if none). Blocked rays drawn up to the rim plane.
 W: without apertures, beams wider than a lens traced through non-existent surface -> wrong
 results/NaN/crash. Matches Thorlabs' ZMX (fixed aperture per surface); Zemax check #4.
 
-### 261124 One wavelength (555 nm) for every lens
-D: all tracing at 555 nm; picker lists catalogue f. IR-designed lenses come out a few % off.
-X: superseded by 261124 "Each fld traced at its own wavelength".
-
 ### 261124 Each fld traced at its own wavelength
 D: default 555 nm; dispersion shows (e.g. chromatic focal shift between blue and red flds).
-X: 261124 "One wavelength (555 nm) for every lens".
 W: Rob's choice; using wavelength only for colour would mislead.
 
 ### 261124 Each fld's rays launched by RaCr, not OL (#7)
 D: OL system built once per update; rays made in numpy (`c.ray_launch`), traced with
-`optic.surfaces.trace`. MTF still uses OL's object and pupil, so ignores fld offset (#10).
-X: pilot "beam vergence is an object at -1000/V mm" (analyses.md), except MTF and ZMX export.
-Where a beam is defined: later superseded by 261126 SP (bench.md).
+`optic.surfaces.trace`. Beams are defined at the SP (bench.md 261126).
+X: pilot "beam vergence is an object at -1000/V mm" (analyses.md), except ZMX export.
 W: OL's aperture/object/field angles are system-wide; one build per fld would cost ~8 ms each.
 
 ### 261126 Faster updates: shared glasses, one trace for all flds (#27)
@@ -386,16 +380,15 @@ many. 12 lenses x 9 flds: 260 -> 66 ms/frame (M2, offscreen), 17 ms tracing; thr
 
 ### 261126 A finite object is points on the SP (#29)
 D: flds are all beams (object at infinity) or all `ObjectPoint`s (x, y height, object-space NA)
-on SP (= object plane); no `object_z`. Rays fill a cone of half-angle asin(NA) about a chief ray
-aimed at the first lens centre (stop item later). (The rays' spread changed in #220: below.) Switching keeps each chief-ray angle; with SP
-on the lens, the object goes to its front focal plane. Project format 2.
+on SP (= object plane); no `object_z`; rays: 261203 (#220). Switching keeps each chief-ray angle;
+with SP on the lens, the object goes to its front focal plane. Project format 2.
 W: Rob's choices. SP (#41) already did what `object_z` would; one kind per design, as in Zemax,
 keeps magnification, MTF and ZMX export well defined.
 
 ### 261128 Fields coloured by a design-wide rule (#86, #25)
-D: `OS.colour_rule`: wavelength (default), angle/position, offset, custom; `fld.colour` used only
-under custom. Ruled colours go in order of first appearance. Old files with a hand-picked colour
-open as custom. ZMX with several angles -> angle rule, one angle -> wavelength. Rob agreed.
+D: `OS.colour_rule`: wavelength, angle/position, offset, custom (chosen automatically: 261206,
+#284); `fld.colour` used only under custom. Ruled colours go in order of first appearance. Old
+files with a hand-picked colour open as custom. ZMX with several angles -> angle rule, one angle -> wavelength. Rob agreed.
 W: colours follow values as they change; first-appearance order keeps them still during a drag.
 Colouring a one-angle ZMX by angle would make all its fields alike (departs from the issue).
 
@@ -420,26 +413,19 @@ W: aimed trace, stop behind all lenses (M-series Mac), 12 lenses x 9 flds, dragg
 ### 261130 Overfilled scan mirror: its outline sets the beams (#79)
 D: optional mirror on SP (minor axis, thickness; face sqrt(2) x minor long; axis at half the
 thickness; 45 deg at rest). While on, the flds are its scan (angles to a max, every wavelength)
-and rays fill the face, uniform. No clipping or collision checks: SV draws it at true size. Off
+and rays fill the face. No clipping or collision checks: SV draws it at true size. Off
 by default.
 W: Rob's choices: the lab's lasers overfill the mirror a little, so the beam's width along the
 scan changes (+8%/-9% at -/+10 deg). Tried first: a laser narrower than the mirror (little
 changes).
-N: Gaussian brightness across the outline is left to a beam profile issue.
 
-### 261130 Beam profile: uniform or Gaussian cut off at 2 SD (#133)
-D: design setting, uniform by default; the scan mirror switches it to Gaussian. Edge (2 SD = 1/e^2
-radius): beam width, filled stop, or mirror at rest (the laser stands still before the mirror).
-Object points and scenes stay uniform. Stage 1: ray averages and power shares; stage 2: PSF,
-Strehl, MTF. The 2 SD level may become a setting later.
+### 261130 Beam profile: uniform or Gaussian (#133)
+D: design setting, uniform by default; the scan mirror switches it to Gaussian. Edge: beam width, filled
+stop, or mirror at rest (the laser stands still before the mirror); the 1/e^2 level is the fill factor
+(261203, #141). Object points stay uniform (a light guide's do not, 261209). Ray averages, power shares,
+PSF, Strehl, wavefront error and both MTFs use it.
 W: Rob's choices. Rejected: always Gaussian (camera and telescope light is uniform, Zemax
 comparisons); Gaussian only with the mirror (a laser into a stop would stay uniform).
-N: 261130 stage 2 done: PSF, Strehl, wavefront error and both MTFs use the profile.
-
-### 261201 SF5, SF10, SF11 from Optiland's SCHOTT-SF catalogue
-D: `_load_glass` names that catalogue for these three. Rob agreed.
-W: by name OL 0.6.3 loads the N- glasses (index 2.4e-4 off for SF5 at 1064 nm). With the right
-data SF5 designs match Zemax's rays; SF10 and SF11 are not checked in Zemax.
 
 ### 261201 Surfaces are spheres, conics or even aspheres, without an r^2 term (#2)
 D: `LensSurface` holds a conic constant and even coefficients; a surface with an r^2 term is
@@ -453,21 +439,16 @@ the aspheric coefficients itself. Rob agreed.
 W: OL 0.6.3 counts such a ray as transmitted and omits coefficients of 1e-16 or less. Its limit of
 100 iterations is kept: at 30 about 1% of real hits were lost.
 
-### 261202 A model glass is a material name holding its numbers (#177)
-D: `MODEL nd=... Vd=...`; `glass` builds OL's `AbbeMaterial` (Buchdahl). Zemax's partial
-dispersion offset is not kept (import says so). Project format 16, user part format 6. Rob agreed.
-W: every surface still names its glass, so state, files and drawings need no new field. A
-nearest catalogue glass instead would silently change the optics. Not checked against Zemax.
-
 ### 261204 A model glass follows Zemax's formula, with dPgF (#240)
 D: `c.model_glass`: n = A + B/lambda + C/lambda^3.5 (um), with A - 1, B, C linear in (nd - 1),
 (nd - 1)/Vd and dPgF (nd - 1)/Vd; Zemax's constants found from its index tables. Name gets
-` dPgF=..` when not 0. OL's `AbbeMaterial` (Buchdahl) is no longer used; its e-line workaround is gone.
+` dPgF=..` when not 0. OL's `AbbeMaterial` (Buchdahl) is not used.
 W: the form fits Zemax's indices to 1e-15 at 4 to 7 wavelengths for 4 glasses (and the d line of 8
 more); the dPgF constants come from one glass. Zemax's n at d is not nd (by 3.5e-6 (nd - 1)).
+A model glass is a material name (`MODEL nd=.. Vd=..`, #177): state and files need no new field; a
+nearest catalogue glass would silently change the optics.
 N: the immersion Partials were not this: RayCrafter's water and diamond are real data, Zemax
 gets nd and Vd of them as a model glass. See `files.md` 261204.
-X: 261202 A model glass is a material name holding its numbers (Buchdahl, no dPgF).
 
 ### 261202 Custom materials: index + Abbe number at the d or e line (#184, #185)
 D: a custom material is a model glass given at the d line (glass data) or the e line (oil data
@@ -478,7 +459,7 @@ Cauchy entry rejected (rarer).
 
 ### 261202 Materials named by RayCrafter take a chosen OL data set (#185)
 D: `c.materials.optiland_source` names the data set where OL's pick by name is poor: diamond =
-Peter 1923 formula (V_d 55.3). Water will be Daimon 20 C (#186).
+Peter 1923 formula (V_d 55.3); water = Daimon 20 C (#186).
 W: OL's defaults are tables whose dispersion is wrong (diamond V_d 65.6, water 73).
 
 ### 261202 NA = n sin(theta) in a medium (#186)
@@ -535,11 +516,11 @@ N: the lessons' microscope RMS spot (479 -> 478 um) moved with it. A high-NA obj
 
 ### 261203 Beams tilt in x too (#210)
 D: `BeamField.angle_x_deg` and `offset_x_mm` (default 0; project file keys, FORMAT_VERSION 24); the
-galvo import keeps each beam's true direction. `TiltedBeam` is gone (`replace(beam, angle_x_deg=)`).
-Slopes are tan(angle) per axis, as Zemax fields. Rob agreed to the `c.state` change (2026-12-03).
+galvo import keeps each beam's true direction. Slopes are tan(angle) per axis, as Zemax fields.
+Rob agreed to the `c.state` change (2026-12-03).
 W: the bow of a scan line (x ~ y^2) needs the x component; turning beams into y lost it (up to
 1.9 mm on the TWINKLE scan lens). Analyses keep using the angle to the axis where OL's own pupil
-is used (MTF); the field editor only shows the x values, set them with `Bench.set_field`.
+is used (ZMX export, Seidel); the field editor only shows the x values, set them with `Bench.set_field`.
 
 ### 261203 Beams carry Zemax's vignetting factors; sweeps pivot and interpolate (#222, #224)
 D: factors per beam (state, read-only in the window), applied by `vignetted_pupil` in the launch and the
@@ -548,9 +529,6 @@ pivot. Rob approved (2026-12-03).
 W: US08964096-2 (fields 0, 16, 23 deg): RMS spot against field matches Zemax to 0.1 % from 0 to 9 deg with
 angle^2 (linear in the angle: 24 % off; quadratic through the fields: 2 %). Between 11 and 19 deg the
 program differ for another reason (a rim where two surfaces touch, rays Optiland loses; #226).
-N: the image surface's clear opening is not in the trace: Zemax's own rays at the image (fans, spots) are
-not cut by it (twinkle_collection), only the share of the light through is (`vignetting`, analyses.md).
-N: wrong for the ray fan, see bench.md (#228): the fan is cut by it; spots and RMS operands are not.
 
 ### 261203 A ray that started just beyond a sphere meets it a short way back (#226)
 D: sphere and conic lens surfaces get `_ConicNearestVertexPlane` (`c.optic_builder`, listed in `optiland_fix.md`): where the root
@@ -580,8 +558,7 @@ and every scan ray doubled `find_chiefs` (US005899585: 13 -> 27 ms; now 15 ms). 
 W: US005899585 at 36.4 deg, 486 nm gave NaN spot and wavefront (neighbours finite): the first guess is blocked, the scan took the
 sample nearest the stop's centre, a one-sample sliver of offsets (-43.5 mm) that reaches the stop and is blocked behind it, and Newton
 solved there. The chief ray is at -19.3 mm, in the wide range that gets through (RMS 0.1158 mm, between 0.1114 and 0.1189 at 36.2, 36.6).
-N: a chief ray blocked behind the stop at every offset keeps its first result (test). The fix of 261204 (21 deg) was already in dev
-before #242 was worked: with it every angle but this one was aimable.
+N: a chief ray blocked behind the stop at every offset keeps its first result (test).
 
 ### 261204 A stop behind the evaluation plane aims the rays (#245)
 N: logged in bench.md ("A stop behind the evaluation plane still sets the pupil").
@@ -631,17 +608,12 @@ W: simplest consistent option: one list operation rather than a second list in t
 D: `PlacedLens.flipped` on a box means the light meets its output plane first. `BlackBoxInteraction(reverse=True)` finds the input-plane ray whose forward image is the arriving ray reversed (`c.black_box_inverse`, Newton on the fitted polynomials) and emits it reversed, with the forward optical path; stopped (intensity 0, carried on, never NaN) where there is no solution in the fitted domain, the clipping blocks it or it is beyond the input stop. Project file v30 adds `flipped` to a black box element (user part v11); upgrades give False. ZMX export, Seidel, transmission and STEP still refuse a box, turned or not.
 W: a lossless lens is reciprocal, so no new Zemax data is needed (the fit is not changed). Cousa reversed at 920 nm, points on axis and 1.5 mm off, NA 0.1: wavefront RMS 0.002 and 0.009 waves, off axis leaving at 4.309 deg against atan(h/f) 4.287 (the lens's own 0.5 % distortion: the forward trace of that beam focuses at 1.4994 mm), 100 mm lens spots 0.4 and 1.8 um. Rejected: fitting a second, backwards polynomial (more Zemax runs, the same information).
 X: the #266 rule "a box cannot be turned round" (`assemblies.BLACK_BOX_TURN_REASON`, now removed).
-### 261206 A surrogate fitted in separate wavelength bands: Cousa 405-780 and 800-1300 nm (#299)
-D: `c.black_box` reads format version 2 (`interpolation.bands`: per band `um` [low, high] and `powers`). `Surrogate.at` interpolates a wavelength from the file's wavelengths of the band that holds it, with that band's powers, and refuses one in the gap (or outside) with "known only from 405 to 780 nm and from 800 to 1300 nm"; `check_black_box_wavelengths` (placement, fields) says the same and "in the gap between its bands"; `group_delay_dispersion_fs2` fits each band's path with its own powers (NaN in the gap), the GDD spectrum leaves the gap out (`Surrogate.covers`) and its note lists both ranges. Cousa is repackaged from evaluation's fit: visible 405-780 (11 powers) and infrared 800-1300 (8), order 11, domain 13 mm and 7 deg (drawn 43.3 mm wide, was 40.7). The three Thorlabs records are those of before, byte for byte.
-W: eight powers follow Cousa's visible only to 0.15 waves (one band) or 0.035 (visible band, usual powers), 0.0009 with 11, so the fit chose two bands, and a version-1 reader would have interpolated across the gap, so the file is version 2. The catalogue's listed focal length is at the file's middle wavelength, now 0.80 um (20.004 mm, was 1.046 um, 20.028); the beam default of 555 nm is now accepted. Transmission (0.86, 800-1300 nm) is unchanged: in the visible it says "outside its range".
-N: the packaged file was made by `make_catalogs.py --vendor Whitebox` from the four fitted files, with the Thorlabs records then put back as before (their descriptions on dev say "Thorlabs's file", the script's wording is now "the Thorlabs file").
+### 261206 A surrogate in wavelength bands that may meet: Cousa 405-1300 nm (#299)
+D: `c.black_box` reads format version 2 (`interpolation.bands`: per band `um` [low, high] and `powers`). `Surrogate.at` interpolates a wavelength from the file's wavelengths of the band that holds it, with that band's powers, and refuses one outside every band or in a gap between bands, naming the ranges; `check_black_box_wavelengths` (placement, fields) says the same; `group_delay_dispersion_fs2` fits each band's path with its own powers (NaN in a gap), the GDD spectrum leaves a gap out (`Surrogate.covers`). `Band`s may meet at one wavelength (the reader refuses only a real overlap): `band_holding` gives the lower band at the shared one (a wavelength of the file itself, so `at` returns its entry), `group_delay_dispersion_fs2` gives it to the lower band only, `wavelength_bands_um`/`range_text` join bands that meet ("from 405 to 1300 nm"), `whitebox._gaps_nm` lists only real gaps. Cousa: visible 0.405-0.78 um (11 powers) and infrared 0.78-1.30 (8), order 11, domain 13 mm and 7 deg (drawn 43.3 mm wide). The three Thorlabs records are byte for byte as before.
+W: eight powers follow Cousa's visible only to 0.15 waves (one band) or 0.035 (visible band, usual powers), 0.0009 with 11, so the fit chose two bands, and a version-1 reader would interpolate across bands, so the file is version 2. Rob would not release v0.0.11 with 780-800 nm refused, so the infrared band starts at the visible run's 0.78 um (same samples): 0.80 um left out and interpolated from 0.78 and 0.8155 um is off 2.2e-7 mm and 0.0004 waves (limits 1e-4, 0.01); the two bands differ by 2e-9 mm and 1.3e-6 waves at 0.78 um; EFL and GDD are smooth through 780 nm. More bridging samples gave no better fit. The catalogue's listed focal length is at the file's middle wavelength, 0.80 um (20.004 mm). Transmission (0.86, 800-1300 nm): in the visible it says "outside its range".
 ### 261207 A box turned round is traced from an approximate inverse (#302)
 D: `solve_input_ray` starts from `approximate_inverse` (fitted once per wavelength to the rays the box lets through) and polishes with its own correction, exact-Jacobian Newton only as a fallback; rays that start outside the domain, blocked, or far off are given up without iterating. Polynomials are evaluated in chunks (`polynomial_values`). The gap optimiser gives a lost-light gap a finite merit (`LOST_LIGHT_MERIT`), not inf, which made Brent warn.
 W: Rob (261207): "With the Cousa backwards the bench becomes insanely slow", "30 s to collimate". Points at the reversed Cousa (0 and 2 mm, 510 and 920 nm): window slow path 842 -> 109 ms, every tab 112 s -> 1.8 s (vignetting 102 s -> 0.5 s), collimate 51-64 s -> 0.7 s; the mirrored forward bench 90 -> 68 ms, 1.1 -> 0.9 s. Reversed is 1.5-1.8x forwards (panels, slow path); vignetting of points ~2x the same bench unflipped. Rejected: Newton from the paraxial start with central differences (#299: ~30 evaluations a ray, most for rays with no solution); exact Newton from the fitted start (7x the forward map); a fit including blocked rays (folds at 405-510 nm: error 1.3 of the domain, against 1e-8).
-### 261207 Cousa's bands meet at 0.78 um: 405-1300 nm with no gap (#299)
-D: the evaluation's fit now starts the infrared band at the visible run's 0.78 um (visible 0.405-0.78 with 11 powers, infrared 0.78-1.30 with 8; same samples, no new Zemax run), so `Surrogate.at` takes every wavelength from 405 to 1300 nm. `Band`s may meet at one wavelength (the reader refuses only a real overlap); `band_holding` gives the lower band at the shared one (a wavelength of the file itself, so `at` returns its entry), `group_delay_dispersion_fs2` gives it to the lower band only, `wavelength_bands_um`/`range_text` join bands that meet ("from 405 to 1300 nm"), `whitebox._gaps_nm` lists only real gaps. Generic gap refusal stays (tested on a synthetic file). Packaged: only Cousa's record changed, the Thorlabs ones are byte for byte as before.
-W: Rob would not release v0.0.11 with 780-800 nm refused. Evaluation numbers: 0.80 um left out and interpolated from 0.78 and 0.8155 um upwards 2.2e-7 mm and 0.0004 waves (limits 1e-4, 0.01); the two bands differ by 2e-9 mm and 1.3e-6 waves at 0.78 um; EFL and GDD are smooth through 780 nm (GDD kink under 1 fs^2 in 6300). Alternatives: more bridging samples (0.75, 0.71 um) gave no better fit; one band over everything still 0.15 waves.
-X: 261206 A surrogate fitted in separate wavelength bands: Cousa 405-780 and 800-1300 nm (#299) (its gap only; bands kept).
 ### 261208 Tissue phantom: exit plane = SP, coverslip as a window (2p_tissue_phantom #38)
 D: the tissue's top is the SP, or the front of a window within `COVERSLIP_GAP_MM` of it (the coverslip), whose SP gap
 is then the tissue; without one the SP gap is the medium above the tissue. No new element kind: the coverslip is an
@@ -656,36 +628,24 @@ Snell in Stage B, as under a coverslip with no glass); the SP gap is the tissue 
 W: the stack code already covers zero glass layers (test: same arrivals as a 1 nm coverslip of the medium above).
 
 ### 261208 Paraxial lens with aberrations: a thin lens plus five Seidel terms (#323)
-D: a paraxial lens may carry `LensAberrations` (W040..W311, um of OPD, + full field): OL's thin lens, then each ray turned by -grad W / n' in direction cosines and given -W of path (Welford/Zemax signs, as `c.seidel`). rho = r / semi-aperture, H = tan(angle) / tan(full field), both as vectors (theta from the ray's own field direction). Kept in um, shown in waves at the selected field's wavelength. Seidel gives it its dialled terms through the paraxial rays (`seidel_terms_mm`); its thin lens adds none (it images every plane perfectly in OL).
+D: a paraxial lens may carry `LensAberrations` (W040..W311, um of OPD, + full field): OL's thin lens, then each ray turned by -grad W / n' in direction cosines and given -W of path (Welford/Zemax signs, as `c.seidel`). rho = r / semi-aperture, H from the light's field (next entry), both as vectors. Kept in um, shown in waves at the selected field's wavelength. Seidel gives it its dialled terms through the paraxial rays (`seidel_terms_mm`); its thin lens adds none (it images every plane perfectly in OL).
 W: Rob asked (#323) for sliders for the five Seidels on a paraxial lens, for teaching. Direction cosines, not slopes, so rays stay normal to the wavefront the OPD analyses see (transverse = -f grad W only to first order: 2 % at f/10, 4 deg). um rather than waves: a fixed element, like glass. Seidel analytic rather than refused: its read-back is the teaching point, and a fit of LA1509-A's own five terms traces LA1509-A's fans to 3 %. A plain paraxial lens is still refused (#232).
 
 ### 261208 A paraxial lens with aberrations takes H from the light's field, not each ray's angle (#323)
 D: t = (slope - c (x, y)) / tan(full field), c = u_m / y_m of the axial beam arriving at the lens (selected field; beams: their vergence about their centre; object points: from the axial point; 0 where it focuses on the lens). So H is the angle of the light seen from the lens's centre: a collimated beam's angle, or that of the point it comes from or converges on; the axial beam has H = 0 and all rays of a field share H. Same as splitting each ray into the chief and marginal rays (y = H ybar + rho' y_m, u = H ubar + rho' u_m), scaled so the full field keeps its meaning. rho stays r / semi-aperture (stop-shift mixing kept, Rob's teaching point). c is set on every build (`set_arriving_vergences`, before `misalign`: OL's paraxial trace is centred), so moves, f changes, fields and tolerance errors of lens and spacing are seen. `seidel_terms_mm` uses the same field (ubar - u hbar / h). Collimated light: c = 0, the trace is the old one to the bit.
 W: behind a powered lens H picked up the convergence y u_m / y_m, even on axis, so opposite terms did not cancel (f = 200 with +1 wave, f = 1e6 with -1 in contact behind, 0/1.5/3 deg: W131 0.18, W222/W220 0.5, W311 1.1-1.5 waves RMS left; now <= 0.0002). 10 mm apart: W222/W220/W311 cancel (H rho is the Lagrange invariant), W040 leaves 1 - 0.95^4 (0.015 waves), W131 0.01. LA1509-A filling, to 1 deg, corrector 1 mm behind with its negated Seidel W scaled to the corrector's rim and field: 1.02-1.04 -> 0.004-0.017 waves (was 2.8-3.1 before the fix); AC254-100-A at 12 mm to 3 deg 0.38 -> 0.003, but filling it 0.069 -> 0.109 on axis (third order balanced against fifth). Seidel row behind LA1509-A vs traced W: 1.4-4.6 %.
-X: 261208 Paraxial lens with aberrations: a thin lens plus five Seidel terms (#323) (its H = tan(angle) / tan(full field) only).
 
 ### 261208 Fit the beams to the aberrated lens (#323)
-D: ticking "Aberrations" on a paraxial lens (window), placing one with the box ticked, `Bench.add_aberrated_lens(fill=True)` (default) and `set_lens_aberrations(fill=None)` (only when the lens was plain; True forces, False never) make the lens the stop, have the fields fill all of it and set its full field to the largest field's angle there (the light's field, `paraxial_field_slope`, as the trace's H; at the stop the chief ray's). "Fill this lens" in the panel does it again (its own undo step). Nothing is locked; `seidel.scale_note` says how the sums read the terms once the beams are changed. A given `full_field_deg` is kept.
-W: Rob: fit the beam to the lens, not the lens to the beam; reuse the stop machinery, which also handles optics in front. The full field is the arrival angle after that optics (a test puts a paraxial lens behind LA1509-A and reads its row back as 1.000). X: Rob wrote "full field = the design's largest field angle if not zero, else keep it": with every field on the axis that kept 5 deg, and the Seidel card (whose largest field is then 10 deg) read W131, W222 ... as 2x; so it is Seidel's own largest field here. One line in `fit_beams_to_lens` to change. N: `stop_fill_fraction` below 1 is not seen by Seidel's pupil (`optic_builder._set_pupil` uses the stop's whole radius), so the note does not report it.
-N: 261208: superseded for when it happens: only "Fill this lens" and `fill=True` (default False) fit
-the beams; ticking or placing changes only the lens (gui.md "The aberrations panel is docked ...").
+D: `fit_beams_to_lens` (the panel's "Fill this lens", its own undo step; `fill=True` of `Bench.add_aberrated_lens` / `set_lens_aberrations` and the agent tools, default False; ticking, placing or editing never fit, gui.md 261208) makes the lens the stop, has the fields fill all of it and sets its full field to the largest field's angle there (the light's field, `paraxial_field_slope`, as the trace's H; at the stop the chief ray's; Seidel's own largest field, 10 deg, when every field is on the axis). Nothing is locked; `seidel.scale_note` says how the sums read the terms once the beams are changed. A given `full_field_deg` is kept.
+W: Rob: fit the beam to the lens, not the lens to the beam; reuse the stop machinery, which also handles optics in front. The full field is the arrival angle after that optics (a test puts a paraxial lens behind LA1509-A and reads its row back as 1.000). Rejected: keeping the full field when every field is on the axis (Rob's first wording): it kept 5 deg and the Seidel card (largest field then 10 deg) read W131, W222 ... as 2x. N: `stop_fill_fraction` below 1 is not seen by Seidel's pupil (`optic_builder._set_pupil` uses the stop's whole radius), so the note does not report it.
 
 ### 261209 A light guide is a disc of object points with a cone each, Gaussian by default (#330)
-D: `OS.light_guide` (core diameter, NA) makes the flds: object points at the core's centre and rim (+-r in y) x every wavelength, each with the guide's NA; the beam profile (Gaussian by default, fill factor against the cone's edge) weighs their rays across the pupil. Light delivered samples the core by area and each point's cone about the axis with `emission_weights` (cos(theta) x Gaussian in sin(theta) / NA: even radiance within the NA, as a multimode fibre's nearly is). New guide 0.2 mm, NA 0.22. Project format 33.
-W: Rob (#330): an extended source, so the core images as a disc (he chose it over a diverging Gaussian beam, which is one virtual point with no etendue). Reuses object points, so every analysis works unchanged. Left out: off-axis points' cones aimed at the first lens's centre (Zemax's object point), not along the guide's axis (matters for a guide wide for its distance to the lens); drawn rays and image analyses weigh across the pupil plane (Zemax's object point; tan theta), light delivered in the direction sine: cos^4 apart, 2 % at NA 0.22, 15 % at 0.39 at the edge; a guide off the axis or not round.
-
-### 261209 Leaving the light guide keeps only its centre points (Rob)
-D: `clear_light_guide` (and beams, via `set_finite_object(False)`) keeps the centre point at each wavelength and drops the rim points; the field list names the guide's points ("Centre 488 nm", "Rim above ...").
-W: Rob found the default design's three beams became nine fields, left behind as unexplained copies when going back to beams. Keeping all points as the user's own (the first version) was rejected for that reason.
+D: `OS.light_guide` (core diameter, NA) makes the flds: object points at the core's centre and rim (+-r in y) x every wavelength, each with the guide's NA and its cone along the axis (chief ray parallel to it, object-space telecentric; a fibre's face sends each point's light about its normal; other object points are aimed at the first lens's centre, as Zemax aims them); the beam profile (Gaussian by default, fill factor against the cone's edge) weighs their rays across the pupil. Light delivered samples the core by area and each point's cone about the axis with `emission_weights` (cos(theta) x Gaussian in sin(theta) / NA: even radiance within the NA, as a multimode fibre's nearly is). New guide 0.2 mm, NA 0.22. Project format 33.
+W: Rob (#330): an extended source, so the core images as a disc (he chose it over a diverging Gaussian beam, which is one virtual point with no etendue). Reuses object points, so every analysis works unchanged. Left out: drawn rays and image analyses weigh across the pupil plane (Zemax's object point; tan theta), light delivered in the direction sine: cos^4 apart, 2 % at NA 0.22, 15 % at 0.39 at the edge; a guide off the axis or not round.
 
 ### 261209 A light guide is a source of its own, not a set of fields (Rob)
 D: switching a guide on keeps the user's light aside (`LightGuide.light_before`: fields, selection, profile, scan mirror, SP z and lock; format 35) and switching it off puts it back as it was. The window shows the guide (sliders, `FibreSketch`, its wavelengths in the list's place), never its points as fields. The analyses of one fld do not apply (`availability.NOT_FOR_LIGHT_GUIDE`, Rob: "does not apply for now"); the spot is the image of the whole core (`c.light_guide_image`). Several wavelengths, set with "λ" (Rob wrote "wavelength(s)"; assumed, not asked).
 W: Rob: "The user has selected a fibre ... It is its own thing", independent of beams and object points. The guide's points stay as `OS.fields` internally (tracing, drawing, light delivered and ZMX export need nothing new) rather than being made at trace time: every analysis reads `OS.fields`, so that would have touched ~40 modules. Rejected: reporting field analyses at the core's centre and edge (Rob chose "does not apply").
-X: 261209 "Leaving the light guide keeps only its centre points (Rob)".
-
-### 261209 A light guide's cones run along the axis, not towards the first lens (Rob)
-D: `ray_launch.launch_from_point` centres a guide point's pupil disc straight in front of the point, so its chief ray is parallel to the axis (object-space telecentric); other object points are still aimed at the first lens's centre, as Zemax aims them.
-W: Rob asked why the rim beams pivot towards the lens centre: a fibre's face sends each point's light about its normal. Drops the first simplification of "A light guide is a disc of object points ..." (261209); the light delivered already took the cones about the axis.
 
 ### 261209 Switching a guide off fits the light put back to the design now; the guide's NA stands (review)
 D: `clear_light_guide` regenerates a returning scan mirror's beams from its current settings (fill off), restores the user's `fields_fill_stop` only with a stop, and if the kept object points' NA is not below the SP medium's index now, leaves the guide's centre points (picked over clamping the NA: the same fallback as a guide with nothing kept). Fill-the-stop is treated as for the scan mirror: refused, never switched on automatically, `filled_stop` None under a guide.

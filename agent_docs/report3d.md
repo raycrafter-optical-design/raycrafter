@@ -203,7 +203,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 ### 261126 One 3D scene for app and report; report carries three.js (#51, #52)
 D: `c.scene` turns the bench into coloured meshes/polylines with a versioned JSON form. App draws
 it with pyqtgraph.opengl (new dep PyOpenGL). Report embeds it with three.js 0.160.0, so a design
-is shared as one offline file (~1.5 MB).
+is shared as one offline file.
 W: Rob's choices. VTK (comes with OL) fussier to embed in Qt. A hosted viewer needs a site, and a
 browser can't recompute a design from its project file.
 
@@ -267,16 +267,16 @@ there is nothing to plot. Chart data are the core results; `test_chart_specs` co
 W: Rob chose our own kit (uPlot not vendored). The spot diagram (hover a point for its field and pupil position)
 needs data the result does not carry yet: left as a figure.
 
-### 261206 Report redesign, stage 2: warm paper look, sections, dark and print (plan: PLAN.md in the screenshots folder)
-D: the report takes the app's look (palette: parchment, paper, sepia ink); the cards are sorted into 7 sections
-with a sticky bar of names and folding headings; the title is the design's name; dark theme = dark desk with the same
-sheets (figures keep their colours); print opens every part and shows the 3D view as a picture; the page no
-longer overflows a phone (the Seidel table scrolls inside its card; grid tracks are `minmax(0, 1fr)`).
-W: Rob via the orchestrator: move to the app's look, dark theme from it, a clear message... A full-dark theme (figures
-redrawn) is a possible later step; the sheets stay light for now.
+### 261206 Report redesign, stage 2: warm paper look, sections and print (plan: PLAN.md in the screenshots folder)
+D: the report takes the app's look (palette: parchment, paper, sepia ink), whatever the browser's dark setting; the
+cards are sorted into 7 sections with a sticky bar of names and folding headings; the title is the design's name;
+print opens every part and shows the 3D view as a picture; the page no longer overflows a phone (the Seidel table
+scrolls inside its card; grid tracks are `minmax(0, 1fr)`).
+W: Rob via the orchestrator: move to the app's look. A dark theme was tried and removed (Rob 261206: "The dark mode
+on web looks bad. Do the beige.").
 
-### 261206 Report redesign, stage 3: at-a-glance header, indicators, one-line unavailable analyses
-D: top of the report = 3-6 key numbers + 6 indicators (spot vs Airy 1x/3x, focus offset vs depth of focus 1x/3x,
+### 261206 Report redesign, stage 3: at-a-glance header and indicators
+D: top of the report = 3-6 key numbers + 6 indicators (spot vs Airy 1x/3x, focus offset vs half the depth of focus 1x/3x,
 worst Strehl vs 0.8/0.5, light through 99%/90%, stops, transmission 90%/70%); the chips fold under "Specification".
 Thresholds are mine, named in `report_header.py` and quoted in each sentence so Rob can change them.
 W: Rob (via orchestrator): informational, rule and threshold in the sentence, grey where meaningless, never advice.
@@ -301,12 +301,6 @@ W: palette.DESIGN_COLOURS added (6 colours). Overlay is always shown (not a swit
 D: j/k/`/` keys, "Data" JSON download, inline favicon; same on design, tolerance and comparison pages.
 W: the plan's "share link of the state" was left out: a report is a file, the state is the design file.
 
-### 261206 The reports have no dark theme (Rob)
-D: every report page (design, tolerance, comparison, live) is the warm paper look whatever the browser's dark setting;
-the Theme button, its `localStorage` key and the dark desk colours are gone (the CSS variables stay).
-W: Rob 261206: "The dark mode on web looks bad. Do the beige."
-X: 261206 "Report redesign, stage 2: warm paper look, sections, dark and print" (its dark theme part).
-
 ### 261206 "Strehl ratio cannot be computed" on telescopes is right: the field edge, not the axis (#285)
 D: no change to the wavefront or Strehl calculation. The Keplerian and Galilean telescopes, and the LSM54-850 in a system, say it because the worst Strehl of the sweep is at a field angle where the RMS wavefront error is 2 to 8 waves, not on the axis (Keplerian axis 0.29 with the RMS spot 1.7 times the Airy radius; 0.9 degrees 3.3 waves; 1.5 degrees 8 waves). `strehl_indicator` now gives that RMS and the angle in its sentence, so the axis spot beside it is not misread.
 W: Zemax agrees: evaluation `keplerian_telescope` and `Galilean_telescope` give Strehl 0.208 and 0.169 on the axis (RaCr 0.207, 0.171) and 0.000 and 0.001 at 1.5 degrees; the RMS wavefront matches to 0.001 waves. An afocal output is handled (a plane wave along the chief ray, `c.wavefront`); with an eye the image is a retina, and the beam expander and 4f relay (collimated) give 0.999 on the axis as Zemax does.
@@ -316,7 +310,7 @@ D: `report_header.worst_spot` picks the field with the largest RMS radius over i
 W: Rob 261206: the spot should refer to the same worst case as the Strehl ratio, so the header does not show a good spot beside "Strehl cannot be computed".
 
 ### 261206 No plot for an analysis with no data (Rob)
-D: the design report leaves out a card whose result has an `unavailable_reason` instead of drawing an empty figure titled with it: transmission and pulse dispersion (a black box has no glass, #289: `r.glass_report.glass_cards` also skips their spectra, so nothing is in the chart data or the Data download), field of view, RMS against field, vignetting, rays at focus, footprint diagram and the three colour cards. Nothing says it is missing. Cards that already used `analysis_card_html` or the aberration cards' note are left to the work on that mechanism. The comparison page already drops a row no design can draw (`_missing_cell` for a design that cannot); the core computes the same as before. `figures.focus_label` is public.
+D: the design report leaves out a card whose result has an `unavailable_reason` instead of drawing an empty figure titled with it: transmission and pulse dispersion, per card (`r.glass_report.glass_cards` also skips their spectra, so nothing is in the chart data or the Data download; a black box has a GDD from its surrogate, analyses.md, so it keeps the dispersion card and `glass_chips` its tile, and has transmission's card and tile only with a measured whole-box value, `whitebox.BOX_TRANSMISSION`, #289), field of view, RMS against field, vignetting, rays at focus, footprint diagram and the three colour cards. Nothing says it is missing. The comparison page already drops a row no design can draw (`_missing_cell` for a design that cannot); the core computes the same as before. `figures.focus_label` is public.
 W: Rob 261206: "do not make plots for which there are no data, e.g. not make the transmission and GDD plots if those numbers were not calculated"; then "if they don't apply, don't waste time telling us they don't apply".
 
 ### 261206 Live report: no floating bar, Save in the top bar (Rob)
@@ -344,34 +338,18 @@ RMS vs field, field of view) still show. The header keeps its indicators ("not a
 N: the worked telescope examples have an eye as the last lens, so they focus on the retina and keep every card.
 
 ### 261206 The Seidel card shows only the sums; "Full report" shows every surface (Rob)
-D: both views are in the page (a sums-only bar chart and table headed "Sum (mm)", hidden: the per-surface chart and table) so
+D: both views are in the page (a bar chart and table of the sums, hidden: the per-surface chart and table) so
 the saved file and print work offline; `report.js` toggles them ("Full report" / "Sum only", `aria-expanded`) and keeps the
-choice in sessionStorage so the live report's reload keeps it. `draw_seidel(result, sum_only=True)`. The page now has two SVGs for it.
+choice in sessionStorage so the live report's reload keeps it. `draw_seidel(result, sum_only=True)`.
 W: Rob 261206: "The Seidel coefficients report graphic is pretty, but it should by default show only the sum. The user can
 press a 'full report' button to see all of them."
-
-### 261206 A black box keeps its pulse dispersion card (#289)
-D: the rule "leave out a card without data" (above) applies per card: a black box now has a GDD from its surrogate
-(analyses.md), so `glass_cards` keeps the dispersion card and `glass_chips` its tile; transmission's card and tile only with a
-measured whole-box value (`whitebox.BOX_TRANSMISSION`). Test: `test_report_sections`, `test_black_box_gdd`.
 
 ### 261206 The focus indicator compares the offset with half the depth of focus (release review)
 D: `focus_indicator` divides the best focus's offset by n'λ/(2NA²) (a quarter wave of defocus, Strehl 0.8 from
 defocus alone), not by `depth_of_focus_mm` = n'λ/NA², which spans both sides of focus; thresholds stay 1x/3x.
 W: an offset of the whole depth is half a wave of defocus (Strehl 0.4) and was graded "within", against the 0.8
-of the Strehl indicator. Release reviewer's fix for v0.0.11; Rob to confirm.
+of the Strehl indicator. Release reviewer's fix for v0.0.11; Rob confirmed ("That's bad, yes. It should as you say.").
 
-### 261206 Focus indicator: half the depth of focus confirmed
-D: Rob confirmed the entry above ("That's bad, yes. It should as you say.").
-
-### 261208 Seidel card: chart in mm or waves, and a line when an aberrated lens is read scaled (#323)
-D: the sums' chart has a "mm | waves" segmented button (`.seidel-units`, `report.js`, sessionStorage): mm = S1-S5, CL, CT (Zemax's, default), waves = W040, W131, W222, W220, W311 of the sums at the selected field's wavelength, in the colours of the S they come from. Both SVGs are in the page (offline; the button is hidden in print). The full per-surface view stays in mm. Under the card, one line per paraxial lens with aberrations whose terms are read scaled (`SeidelResult.lens_notes`).
-W: Rob wanted the Seidel terms in the chart; a toggle keeps mm for the Zemax comparison and costs one SVG, not a second card.
-
-### 261208 The Seidel card's mm | waves switch sets the whole card (#323)
-D: in mm the chart and table are S1-S5, CL, CT; in waves W040-W311 at the stated wavelength, with no
-colour terms (they have no wave form here). The full report follows it too (per surface in waves,
-`waves_by_surface`; `draw_seidel_waves(sum_only=False)`). Default mm. Each view is in the page
-(`.seidel-view`, report.js); the page has four Seidel SVGs. Supersedes the "full view stays in mm" of
-the entry 261208 above.
-W: Rob (261208): "keep mm available ... but never show both units at once".
+### 261208 Seidel card: mm or waves for the whole card, and a line when an aberrated lens is read scaled (#323)
+D: a "mm | waves" segmented button (`.seidel-units`, `report.js`, sessionStorage) sets the whole card: in mm the chart and table are S1-S5, CL, CT (Zemax's, default); in waves W040, W131, W222, W220, W311 at the selected field's wavelength, in the colours of the S they come from, with no colour terms (they have no wave form here). The full report follows it too (per surface in waves, `waves_by_surface`; `draw_seidel_waves(sum_only=False)`). Each view is in the page (`.seidel-view`; offline; the button is hidden in print); the page has four Seidel SVGs. Under the card, one line per paraxial lens with aberrations whose terms are read scaled (`SeidelResult.lens_notes`).
+W: Rob wanted the Seidel terms in the chart; a toggle keeps mm for the Zemax comparison rather than a second card. Rob (261208): "keep mm available ... but never show both units at once".

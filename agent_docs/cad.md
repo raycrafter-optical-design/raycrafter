@@ -55,19 +55,11 @@ code paths. build123d and CadQuery pull in many more packages. Required dependen
 D: spherical surfaces run to the clear diameter, joined by a cylinder. Rob's choice.
 W: the Thorlabs catalogue gives no flat or chamfer sizes; estimating them would invent dimensions.
 
-### 261129 A mount has its own z and may follow a lens (#117)
-D: mounts are a list of their own in OS, not elements; each stands at its own z and can follow
-a lens, keeping its distance from it. Rob's choice.
-W: mounts surround lenses, so cannot take part in the elements' order. Cubes and long tubes need
-to stand alone. "Always on a lens" rejected.
-
 ### 261129 No mounts: mechanics are designed downstream (#117)
-D: removed mounts, their clipping bores, vendor STEP import and the clash check. The STEP export
-of lenses and rays stays. Rob's decision. The project format is 9 again: format 10 files (only
-from `dev`) are not read. Rob's choice.
-W: mounting is done downstream in CAD, from the exported file. Without mounts the clash check had
-nothing to find, as bench edits keep lenses from overlapping.
-X: 261129 A mount has its own z and may follow a lens.
+D: no mounts, clipping bores, vendor STEP import or clash check; the STEP export of lenses and rays
+is all RaCr gives CAD. Rob's decision.
+W: mounting is done downstream in CAD, from the exported file; bench edits already keep lenses
+from overlapping, so a clash check had nothing to find.
 
 ### 261209 Export STEP offers to install the CAD library (#329)
 D: `raycrafter[cad]` stays optional (~225 MB installed). Without it File > Export STEP asks (`g.cad_install`) and

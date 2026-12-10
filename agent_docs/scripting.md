@@ -186,31 +186,17 @@ needs something on the bench must be set up in them.
   argument name, so a misspelt one does nothing; `Bench` raises `TypeError`.
 - `ElementInfo` fields only a mirror has (`incidence_deg` ... `length_mm`) are None for other
   elements; `get_design` gives a mirror's keys by `_element_properties` and a top-level `folded`.
-- Only `m.server` imports the `mcp` library; `ct` works without the extra and never imports `m`.
+- Only `m.server` imports the `mcp` library (a default dependency); `ct` never imports `m`.
 - `m.server` must print nothing to stdout (it is the MCP channel).
 
 ## Log
-### 261206 Agents can read the open tolerance report (#295)
-D: `get_open_tolerance_report` (MCP, link, `Bench.open_tolerance_report`): the last finished run's numbers in the format of
-`run_tolerance_analysis`, with `stale` and why if the design or its tolerance set changed since; "no report" otherwise. Window:
-the run's result is kept by `ToleranceActions`; no window: the latest background job's. Rob: "The AI tools should be able to read
-an open tolerance report so that they can discuss it and plan things interactively with the user."
-W: the report page is a browser file the window cannot read back, and the result was thrown away after writing it; keeping
-the dict (not recomputing) makes the tool instant and gives one format with `tolerance_result`. With several windows the
-link's (newest) one answers; only the newest run per window is kept.
-N: 261206 review: the window keeps the last finished report while a newer run is under way or after it is cancelled
-(its page stays open too); element ids and field colours are no change. A report reopened from a file cannot be read.
-### 261206 Long tolerance analyses are background jobs in the MCP server (#256)
-D: start/poll/result/cancel tools, jobs in the MCP server process with a worker each, design
-copied at the start. The synchronous tool stays for short runs.
-W: a longer link timeout cannot help, the client gives up first; progress notifications would need
-the client to reset its timer on them (not all do) and block the one tool call anyway.
-### 261124 MCP server uses the official `mcp` SDK, in its own package (#26)
-D: `m` built on the official `mcp` SDK (`MCPServer`), pinned to a minor version, `mcp` extra.
-`DesignTools` holds tools as plain methods on an OM; `server.py` only publishes them. File load
-and save unrestricted; no undo/redo (Rob's choice).
-W: `fastmcp` a bigger dependency we don't need. Tools free of the MCP library can drive the GUI's
-model too. Not named `mcp` to avoid confusion with the library.
+### 261124 MCP server on the official `mcp` SDK; the agent tools in `raycrafter.control` (#26, #33)
+D: `m` holds only the MCP server, built on the official `mcp` SDK (`MCPServer`), pinned to a minor
+version (a default dependency: dev.md 261209). `DesignTools`, its mixins and the window link are
+plain methods on an OM in `ct`, used by `Bench`, the window and `m`. File load and save
+unrestricted; no undo/redo (Rob's choice).
+W: `fastmcp` a bigger dependency we don't need. "remote" rejected as a name: a headless `Bench`
+is local.
 
 ### 261124 Agents reach the open window through a local HTTP link (#28)
 D: GUI runs a localhost-only stdlib HTTP server; port and random token in
@@ -220,12 +206,6 @@ thread via a signal. On by default; `--no-agent-link` turns it off.
 W: the Claude app starts the MCP server itself over stdio (a separate process). Window hosting
 MCP over HTTP rejected: the app launches local servers, not connects. Fallback keeps the server
 useful with no window.
-
-### 261201 The agent tools and the window link are `raycrafter.control` (#33)
-D: `DesignTools`, its mixins and the link moved out of `m`, which holds only the MCP server. No
-aliases for the old import paths. Rob agreed.
-W: `Bench` and the window use them too. The name "remote" rejected: a headless `Bench` is local.
-X: 261124 "MCP server uses the official `mcp` SDK, in its own package" (where the tools live).
 
 ### 261202 Slow agent analyses run in a worker process (#127)
 D: link calls in `BACKGROUND_TOOL_NAMES` run on a copy of the design in a separate process
@@ -246,6 +226,12 @@ D: `Bench.evaluation_plane` (z or None) and three tools; analyses follow it in o
 worker processes need nothing: `state_to_dict` carries the two OS fields.
 W: Rob's decision 2; a property reads as in the issue (`Bench.evaluation_plane`, get / set / couple).
 
+### 261206 Long tolerance analyses are background jobs in the MCP server (#256)
+D: start/poll/result/cancel tools, jobs in the MCP server process with a worker each, design
+copied at the start. The synchronous tool stays for short runs.
+W: a longer link timeout cannot help, the client gives up first; progress notifications would need
+the client to reset its timer on them (not all do) and block the one tool call anyway.
+
 ### 261206 The summary's spot and chief ray follow the evaluation plane (#282)
 D: `Bench.summary` and `get_summary` take RMS, Airy radius and chief ray from `evaluated_state`, as `spots()` does;
 EFL, BFL, magnification (Optiland's, independent of the image plane: tested), f-number and `image_z_mm` stay the
@@ -254,11 +240,21 @@ coupled, when every value is the old trace's (one trace, as before). `MIN_IMAGE_
 W: the chief ray read 0.65 mm behind the EP on the Cousa-like case (water 0.35 mm behind a coverslip), 1.9 um off
 Zemax. Rob approved. Not changed (own issue): the window's status bar and the HTML report's chips stay at the IP.
 
+### 261206 Agents can read the open tolerance report (#295)
+D: `get_open_tolerance_report` (MCP, link, `Bench.open_tolerance_report`): the last finished run's numbers in the format of
+`run_tolerance_analysis`, with `stale` and why if the design or its tolerance set changed since; "no report" otherwise. Window:
+the run's result is kept by `ToleranceActions`; no window: the latest background job's. Rob: "The AI tools should be able to read
+an open tolerance report so that they can discuss it and plan things interactively with the user."
+W: the report page is a browser file the window cannot read back, and the result was thrown away after writing it; keeping
+the dict (not recomputing) makes the tool instant and gives one format with `tolerance_result`. With several windows the
+link's (newest) one answers; only the newest run per window is kept.
+N: 261206 review: the window keeps the last finished report while a newer run is under way or after it is cancelled
+(its page stays open too); element ids and field colours are no change. A report reopened from a file cannot be read.
+
 ### 261209 Help > Connect to Claude
-D: `raycrafter.claude_connect` (Qt-free) builds the lines to paste for this install (`raycrafter-mcp` beside `sys.executable`, or `uvx` for a uvx run) and a local HTML page with copy buttons; Help always offers it. It only reads Claude desktop's and Claude Code's config files, to say on the page whether each is connected or points at a dead path; the user pastes.
-W: the web docs' paste instructions were too hard. Not written to the configs: editing another app's settings unasked. Not hidden once connected (Rob: hiding is dangerous, e.g. connected to one client only).
+D: `raycrafter.claude_connect` (Qt-free) builds the lines to paste for this install (`raycrafter-mcp` beside `sys.executable`, or `uvx` for a uvx run) and a local HTML page with copy buttons; Help always offers it. It only reads Claude desktop's and Claude Code's config files, to say on the page whether each is connected or points at a dead path.
+W: the web docs' paste instructions were too hard. Not hidden once connected (Rob: hiding is dangerous, e.g. connected to one client only).
 
 ### 261210 Connect to Claude desktop edits the config (#340)
 D: `raycrafter connect-claude-desktop` (dispatched at the top of `gui.app.main`, no Qt) runs `claude_connect.connect_claude_desktop`: adds or corrects only the `raycrafter` entry's `command`/`args`, keeps all else, `.bak` once, refuses a file that is not a JSON object. The page leads with this command; the hand edit is a fallback. Claude Code stays read-only (one `claude mcp add` line).
 W: the nested JSON was too easy to break by hand for a first-time user.
-X: 261209 Help > Connect to Claude (it only read the config).

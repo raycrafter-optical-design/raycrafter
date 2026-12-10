@@ -245,15 +245,18 @@ project can be traced later (e.g. for a paper).
 - **Add an entry** for a decision someone might later ask "why?" about: architecture,
   dependencies, tooling, physics approximations, Optiland workarounds, or something tried and
   abandoned. Do not log routine changes or bug fixes; git and the issues record those.
-- **Append only.** Add new entries at the end of the topic's log and never rewrite old ones. If a
-  decision is reversed, add a new entry whose `X:` line names the entry it supersedes.
+- **The log describes the software as it is now.** Add new entries at the end of the topic's
+  log. When a decision is reversed or changed, edit or remove the entry it replaces in the same
+  commit, so that no entry describes behaviour that no longer exists; git keeps the old text.
+  Where the old choice is worth knowing about, say so in the `W:` line as an alternative
+  rejected (e.g. "stayed in place mode until Esc: rejected, ..."). Likewise, remove an entry
+  when the feature it describes is removed.
 - **Format**: at most about 5 lines, dates YYMMDD, terse (see `agent_docs/README.md`):
 
   ```
   ### YYMMDD Short title (#issue)
   D: what was decided.
   W: why, including alternatives rejected.
-  X: (optional) the date and title of the entry it supersedes.
   ```
 - Ask Rob before logging a decision that he has not made or agreed to.
 - **Parallel agents** each work in their own git worktree on their own feature branch from

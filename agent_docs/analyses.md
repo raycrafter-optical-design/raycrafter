@@ -626,11 +626,9 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 
 ## Log
 ### 261123 Modelling choices in the analyses (pilot)
-D: through-focus and autofocus propagate traced image-plane rays in straight lines (no re-trace).
-Field curvature = least-squares focus of ray fans, not OL's `FieldCurvature` (superseded 261203). Beam vergence =
-object at -1000/V mm. Airy radius uses NA from the traced rays.
+D: through-focus and the spot autofocus propagate traced image-plane rays in straight lines (no
+re-trace). Airy radius uses NA from the traced rays.
 W: each fast (<1 ms vectorised) and right for any vergence or tilt.
-N: the vergence rule was superseded by 261124 "rays launched by RaCr" (optics.md).
 
 ### 261124 f-number from the transmitted beam
 D: f/# = |EFL| / diameter of the on-axis beam that gets through every lens, shown e.g. "f/1.9
@@ -647,26 +645,24 @@ Corners at the farthest object point. Traced by RaCr (`c.distortion`).
 W: with paraxial M a defocused image reads as distorted; Zemax and OL avoid it the same way.
 
 ### 261129 Field sweeps: footprint and RMS against field angle (#45, #46, #78)
-D: the selected fld is swung in y, pivoting where it crosses SP, or at the filled stop. RMS is about
-each spot's own centroid, provisionally: Rob has no firm view yet. No GUI panel at this stage.
+D: the selected fld is swung in y, pivoting where it crosses SP, at the filled stop, or at its
+`pivot_z_mm` (#224). RMS is about each spot's own centroid, provisionally: Rob has no firm view yet.
 W: agrees with the spot diagram and the #99 table. OL's reference (primary wavelength's chief ray)
 adds coma shift and lateral colour.
 
 ### 261129 2D scans in the analyses only (#108)
-D: the footprint scans the chief ray over x and y angles with copies of the selected beam tilted in x (then
-`replace(beam, angle_x_deg=)`), never stored in a design. Rob's choice. (Superseded in part by #210:
-a field may now tilt in x; see optics.md.)
-W: gives the 2D field of view without touching state, files, field editor or ZMX.
+D: the footprint scans the chief ray over x and y angles with copies of the selected beam tilted
+in x (`replace(beam, angle_x_deg=)`), never stored in a design. Rob's choice.
+W: gives the 2D field of view without touching the design.
 
 ### 261129 Rays through focus are a bottom tab (#82)
 D: "Focus rays" tab beside spot and through-focus, slow path, zoomable. Rob chose a tab over
 turning the side view into the close-up, or a separate window.
 
-### 261129 Teaching overlays: one list, drawn by app and report (#85)
-D: `c.overlays` computes them; SV (`g.teaching_overlays`, View menu, four groups) and report
-(a Tutorial card in the report until 261206) draw the same list. With no stop chosen the front
-of the first lens stands in, and says so (Rob's choice). Pupils from near-axis rays through the
-stop, not OL's EPL/XPL, which need OL's own aperture set up.
+### 261129 Teaching overlays: one list, drawn in the side view (#85)
+D: `c.overlays` computes them; SV draws them (`g.teaching_overlays`, View menu, four groups).
+With no stop chosen the front of the first lens stands in, and says so (Rob's choice). Pupils
+from near-axis rays through the stop, not OL's EPL/XPL, which need OL's own aperture set up.
 W: as in the issue. Cost when on: ~2x the fast trace (17 vs 8 ms, 6 lenses, M-series), paid
 on every change so they follow a drag; nothing when off.
 
@@ -693,23 +689,16 @@ in focus; ACT508-200-A rose to 104% at 20 deg, energy gives 76%. Both give cos^4
 N: Rob: these analyses are to be checked against Zemax (not yet done).
 
 ### 261129 Wavefront, PSF and Strehl from RaCr's own rays (#47, #49)
-D: phases at the chief ray's point on the IP from RaCr's launched rays and OL's `opd`; PSF by
-the Debye sum over the rays (uniform amplitude); Strehl its peak; RMS with piston and tilt
-removed, on the current IP. None where the IP is far from a focus or the output collimated.
-Rob agreed. OL's wavefront and FFT PSF rejected: they ignore offsets (#10) and a filled stop.
-W: checked: first dark ring at 0.61 wl/NA, defocus RMS, Marechal, OL on axis (within 7% in
-RMS). SMOD4.5 against Zemax: on axis RMS 0.013/0.033/0.100 waves vs 0.009/0.027/0.072 (850,
-940, 1100 nm); off axis wrong from OL's ideal lens (#1248), which results say.
+D: phases from RaCr's launched rays and OL's `opd` (reference: 261203 #219); PSF by a sum over
+the rays (#198, #236), Strehl its peak; RMS with piston and tilt removed. Rob agreed. OL's
+wavefront and FFT PSF rejected: they ignore offsets (#10) and a filled stop.
+W: checked: first dark ring at 0.61 wl/NA, defocus RMS, Marechal.
 
 ### 261129 Ideal lenses' optical path corrected in RaCr's wavefront (OL #1248, #47)
-D: `c.ideal_lens_path`: at each paraxial lens add W(a, V - 1/f) - W(a, V) in place of OL's
-path, W the exact path of a spherical or plane wave, (a, V) fitted per fld to the arriving
-slopes. Applied to the traced rays, OL unpatched. MTF (OL's own) stays wrong. Rob agreed.
-W: exact for any stigmatic light, on or off axis, so no case to detect (a first idea, right only
-for parallel light going in, was dropped). Not a monkeypatch: the evaluation repo already
-replaces OL's thin-lens method (ray direction after a mirror), which would clash.
-N: SMOD4.5 vs Zemax, RMS waves at 0 / 10 deg: 850 nm 0.012/0.158 vs 0.009/0.181; 940
-0.028/0.123 vs 0.027/0.145; 1100 0.072/0.063 vs 0.072/0.087 (Zemax digitised, ~0.01).
+D: `c.ideal_lens_path` corrects the path at each paraxial lens in RaCr's traced rays; OL
+unpatched (the rule: 261203 #217, 261204 and 261205 #233). Rob agreed.
+W: not a monkeypatch: the evaluation repo already replaces OL's thin-lens method (ray direction
+after a mirror), which would clash.
 
 ### 261129 Polychromatic MTF from RaCr's wavefronts (#89)
 D: the equal-power mean over wavelengths of each complex OTF, the pupil's autocorrelation from
@@ -726,21 +715,9 @@ does not dim as cos^4); places turning (rings far from focus) or random per cell
 
 ### 261130 Analyses that mean nothing are greyed with a reason; Strehl when collimated (#114)
 D: through-focus needs a real focus (autofocus's test), field curvature that and a fld off axis,
-PSF an image on the IP; else empty, with a reason, in every front end. A collimated output keeps
+PSF where the rays can follow the phase (261203 #218); else empty, with a reason, in every front end. A collimated output keeps
 RMS wavefront and Strehl. Rob agreed.
 W: a "best focus" there was arbitrary. Rejected: gating on "collimated" (a later lens may focus).
-
-### 261130 Collimated Strehl is against a plane wave (#114)
-D: each ray is carried to a plane across the beam on the IP and compared with a flat wavefront,
-tilt removed, i.e. focused by a perfect lens there (`PupilWave.against_plane_wave`). Rob agreed.
-W: parallel rays referred to a point on the IP, as for an image, mean nothing. Strehl and RMS do
-not depend on that lens's focal length. Checked against theory; not yet against Zemax.
-
-### 261130 MTF: shrink the pupil to what gets through; catch two errors only (#14)
-D: keep the shrunk pupil; catch only OL's two untraceable-ray `ValueError`s, by message,
-around `FFTMTF`. Both are OL workarounds (`optiland_fix.md`).
-W: unshrunk, the cutoff is the whole pupil's (170 against 66 cycles/mm behind an iris). The
-bare catch could hide RaCr's own errors.
 
 ### 261201 Nearly afocal: |EFL| over 10 times the longest lens focal length (#130)
 D: with a beam collimated in and out; then EFL and BFL infinite, no f-number, as if exactly
@@ -765,14 +742,6 @@ defocused, and for a weak lens at its focus. Rob agreed.
 W: not the nearly-afocal rule (#130): a long-focus lens has an image. `c.availability` imports
 `c.analysis`, so `compute_mtf` could not stay there.
 
-### 261201 Hexapolar spot rays are weighted by the pupil area they stand for
-D: `ring_weights`: exact averages of 1, r^2, r^4, r^6; all spots, foci, collimation, centroids.
-Rob agreed to the fix. Positions and ray count unchanged.
-W: equal weights overcount the rim (defocused RMS 8% too big, best focus of a lens with spherical
-aberration 0.77, not 2/3, of the way to the marginal focus). Dense even sampling agrees. Rejected:
-equal-area rings (no rim ray, so wrong NA), more rings (slower, error falls as 1/rings).
-N: Optiland's hexapolar RMS counts rays alike, so differs.
-
 ### 261202 The Airy radius is the uniform-pupil one, and says so (#139)
 D: with Gaussian beams the Airy radius is not recomputed; it is labelled "uniform pupil".
 W: Rob's choice. To be revisited only if differences from Zemax become a problem.
@@ -793,17 +762,11 @@ D: transmission takes water's k from OL's H2O "Hale" (`m.absorption_source`), it
 and GDD from Daimon. Rob agreed.
 W: Daimon's formula has no k; Hale's index has wrong dispersion. 30 cm passes 55% at 800 nm.
 
-### 261202 The ideal-lens path correction allows for media; OL's MTF withheld (#188)
-D: `c.ideal_lens_path` adds n2 W(n1 a/n2, (n1 V - 1/f)/n2) - n1 W(a, V); `mtf_reason` greys
-out OL's MTF while an ideal lens has a medium beside it (#192). Rob agreed.
-W: OL adds the air path in a medium (Strehl 0.086 into water). Upstream: evaluation#51.
-
 ### 261202 A heavily cut beam's spot is traced again where its light gets through (#129)
-D: below 19 of 127 rays through, probe the pupil and fit the pattern to what passes; the spot's
-weights add up to the share of light through. Under 3 rays: no focus and no collimation. Rob agreed.
+D: the spot's weights add up to the share of light through; under 3 rays: no focus and no
+collimation (when the fit is used: 261203 #4). Rob agreed.
 W: one ray looked collimated. Rejected: refusing; fixing autofocus alone; more rings everywhere.
-N: costs about 3 ms per cut field on each change (Mac). Gap optimisation: #193 (same fit per
-trial gap; gaps compared by share of light, within 10%).
+N: gap optimisation: #193 (same fit per trial gap; gaps compared by share of light, within 10%).
 
 ### 261203 Any cut of the spot pattern fits it to the light, not only a heavy one (#4)
 D: `analysis.pattern_is_cut` / `fit_is_better`: a spot (and the collimation) with any drawn ray
@@ -837,7 +800,6 @@ D: `c.spot_pupil`: spots trace hexapolar rays (drawn, weight 0) plus 6 Gauss rin
 collimation and gap optimisation keep the drawn ones for the rim. Rob chose hexapolar drawing.
 W: area-weighted rings were up to 32% off (AL7560); Gauss within 0.01% of a 30x64 sum on every
 evaluation design; no measurable fast-path cost. Rejected: Gauss rings drawn (no rim ray, uneven).
-X: 261201 Hexapolar spot rays are weighted by the pupil area they stand for
 
 ### 261203 A finite object imaged at infinity: distortion on the leaving rays (#166)
 D: an object point's output is afocal (`availability.images_at_infinity`) if collimated and its
@@ -862,16 +824,14 @@ Zemax's definition.
 W: the best focus of a whole fan mixed in spherical aberration and coma (4-9 mm off Zemax on the
 flipped aspheres and the biconvex singlet; 1.5-2.5 mm on the fold designs, where the cause was the
 same, not the folds). Now within 0.005 mm of Zemax's plot.
-X: 261123 Modelling choices in the analyses (pilot), its field curvature line
 N: image in glass or water: shift in air, ~1/n of that in the medium (Zemax: -0.08434 mm on
 paraxial_excitation_chamber, ours 0.1316/1.56). The real_lenses lesson's field curvature numbers changed (tangential 2.37 -> 1.81 mm at 10 deg).
 
 ### 261203 Ideal-lens path: the integral of the bent rays, not one fitted sphere (#217)
-D: `c.ideal_lens_path` adds, at each paraxial lens, the line integral from the middle of the
-rays' crossings of (n' L' - n L) . dr (L the direction cosines before and after, from n' tan' = n
-tan - r/f), the arriving slopes a degree-4 polynomial fitted per fld (lower for few rays), 16-node
-Gauss-Legendre along each line. Replaces W(a, V - 1/f) - W(a, V) of 261129 (a spherical wave fitted
-to each fld); same for any stigmatic light, tested. No extra rays. Rob: match Zemax if not costly.
+D: `c.ideal_lens_path` adds, at each paraxial lens, the line integral (origin, slope fit: 261204
+and 261205 #233) of (n' L' - n L) . dr (L the direction cosines before and after, from n' tan' = n
+tan - r/f), 16-node Gauss-Legendre along each line. Same as a fitted sphere for any stigmatic
+light, tested. No extra rays. Rob: match Zemax if not costly.
 W: measured on Zemax's per-ray OPD (`PARM 2 1` is OPD mode 1, which "integrates the actual phase"),
 rays at Zemax's pupil points, exit-pupil sphere as #219: rms difference 0.02 waves on a Galilean and
 a Keplerian telescope with an ideal eye (RMS wavefront 5 and 9 waves) against 0.24-0.27 for the
@@ -882,8 +842,6 @@ straight line in the lens plane) makes no difference.
 W: Zemax's ray bending is Optiland's, n' tan' = n tan - r/f, in air and in media; leaving slopes
 agree to 1e-15 on every ideal-lens evaluation design. The #217 Fail rows were not the lens: finite
 objects fill the pupil differently (#220), and RMS wavefront uses a different reference (#219).
-N: Strehl ratios move by up to 0.01 (SMOD4.5 10 deg 0.308 Zemax, 0.351 now, 0.361 before); RMS
-wavefront against field by 0.15 waves of 5.6 on the telescopes (still wrong: #219).
 
 ### 261203 Phases about the exit pupil's reference sphere, as Zemax's OPD (#199, #219)
 D: `c.wavefront` takes each ray to the sphere centred on the chief ray's image point through the
@@ -896,7 +854,6 @@ coverslip, virtual pupil), 1e-4 (Galilean telescope with an eye, virtual pupil).
 dropped s^2 / 2 R for a ray s from the chief ray. Fold designs at 2 deg: MTF difference 0.12 ->
 0.012, RMS wavefront through the cut pupil 0.392 -> 0.353 (Zemax's map 0.347). The finite pupil
 only matters where the spot is not tiny against R, so on-axis and fine images are unchanged.
-X: the plane-wave phase at the image point of 261129 for the RMS number only.
 N: Strehl against Zemax's Huygens PSF does not follow: fold_one_up 2 deg 0.096 -> 0.090 (Zemax
 0.077), object under a coverslip 0.959 -> 0.954 (0.961), fold_clipping_mirror 0.190 -> 0.201
 (0.157; #198). Left: fold_SMOD45/`SMOD4.5` (the last element is an ideal lens: per-ray OPD
@@ -911,29 +868,6 @@ chief ray just off the axis. W: the two branches were each green: #199 removed t
 lens's -753 mm (virtual) and put the reference sphere about the wrong point. TWINKLE scan lens RMS wavefront (-8 deg) 0.096
 against Zemax's 0.057 waves, excitation 0.0003 against 0.0045; both are Zemax's again. Test: the pupil is the same
 with the beam offset or tilted sideways (`test_wavefront.py`).
-
-### 261204 Ideal lens at high NA: what is left against Zemax's OPD is not a missing term (#217)
-D: no code change. Per-ray check of `c.ideal_lens_path` against `rays_at_image.csv` `opd` (RayCrafter's
-phase = -Zemax's opd; rays at Zemax's px, py; positions at the image agree to 1e-15, so they are the
-same rays). SMOD4.5 per-ray rms difference (waves): 0 deg 2e-6, 5 deg 6e-4, 6.5 deg 0.0026, 7 deg 0.0038, 10 deg
-0.0195. Tangential fan (px = 0) agrees to 1e-5 at every field; all the difference is sagittal, a smooth
--K x^2 r^2 quartic in the lens plane (K grows steeply with field), K ~ 7e-9 mm^-3 at 10 deg.
-W: not the reference sphere (R from inf to 12.5 mm, either sign: 0.01947 either way), not the polynomial
-(degree 3 to 6 identical), not the slopes' fit, not the path (straight, x-first, y-first, from vertex or
-beam middle, or along the pupil line with real traced rays: 0.0180-0.0204; the real-ray pupil line is
-mine to 2e-5). Optiland's OPD up to the lens is exactly Hamilton-consistent (gradient = L, M to 1e-12).
-Zemax's own W is not consistent with Zemax's own rays at 10 deg (transverse aberration against
-the gradient of W: slope -0.83 in x, -0.98 in y; ours -0.99, -1.00).
-W: why no path is "right": the bent rays n' tan' = n tan - r/f are not normal to a wavefront once the
-arriving light is aberrated. curl(n'L', n'M') = curl of the change in cosines, 1e-6 per mm rms on SMOD4.5 at 10 deg,
-0.3 waves over the pupil; so the phase added by the lens depends on the path, and Zemax's path (mode 1 "integrates the
-actual phase introduced by the surface for each ray traced") is not one of those tried. Zemax's per-ray
-OPD cannot be a local formula: own-slope integral (each ray's own arriving direction) is 7.5 waves off
-on the Galilean telescope; the integral with a locally linear arriving field is 0.017 off on axis where ours is 2e-6.
-N: the floor, 0.02 waves rms, is the same on the telescopes (0.022, 0.024) and SMOD4.5 at 10 deg. fold_SMOD45 RMS
-wavefront against field (0.0107 against 0.01) and SMOD4.5 RMS wavefront against field (-11.5 %) stay Partial/Fail.
-Left: the path Zemax integrates along. Next step if wanted: an OpticStudio run of one ideal lens with an
-aberrated plane wave in (e.g. a singlet with spherical aberration before it) and a sagittal-only fan.
 
 ### 261205 Ideal lens: the slopes are fitted to RaCr's own sampling, not the caller's rays (#233)
 D: `c.ideal_lens_path.path_correction` no longer fits the slopes of the rays of the trace it corrects. `slope_fits`
@@ -960,7 +894,7 @@ defensible a choice. The probe's all-rays and sagittal rows stay partial/fail on
 
 ### 261204 Ideal lens behind an aberrated beam: converged fit, origin at the lens axis (#233)
 D: `c.ideal_lens_path`: the slopes' polynomial is Chebyshev, of the lowest degree (<= 16) that follows them to
-1e-7 mm of phase (`_fit_slopes`; was fixed degree 4, which left 0.56 waves of Zemax's 58 on axis); the line
+1e-7 mm of phase (`fit_slopes`; was fixed degree 4, which left 0.56 waves of Zemax's 58 on axis); the line
 integral starts at the lens's axis point where the beam covers it, else at the beam's middle (was always the
 middle). Probe `ideal_lens_behind_aberrated_singlet`, per-ray rms difference from Zemax's mode 1 at 0, 5, 10 deg:
 0.556, 0.567, 0.679 -> 0.00007, 0.029, 0.243 waves (tangential fan 0.0001, 0.0003 at 5 and 10 deg; all the rest is
@@ -984,7 +918,6 @@ first lens, radius 2.9 mm) a line from the vertex runs through slopes no ray giv
 0.06 (clamped to the beam's edge) to 0.11 (the vertex itself) waves off Zemax, against 0.023 from the middle.
 N: left: probe 5 and 10 deg still fail (0.029, 0.243; partial is 0.02). Zemax's path needs a Zemax run that records
 the lens plane (ray intercepts and the phase added at the Paraxial surface, not only the OPD at the image).
-X: the degree 4 and middle-of-beam origin of 261203 (#217).
 `degree_check` of evaluation's `opd_probe` sets `POLYNOMIAL_DEGREE` (now the highest degree allowed, no longer
 the degree used).
 
@@ -1003,7 +936,8 @@ aberration over the pupil distance, so only where the spot is large against it (
 here); every other design's PSF agrees to 0.005 either way. The phase at P is that on the sphere
 either way. The tilt behind the RMS stays in the rays' cosines: Zemax takes it out in pupil
 coordinates, which the rays' cosines match better than the sphere's would (0.353 / 0.209 against
-0.343 / 0.198, for Zemax's map 0.347 / 0.207).
+0.343 / 0.198, for Zemax's map 0.347 / 0.207). The rays' own directions depend on an arbitrary point
+(moving the sphere's centre 0.02 to 0.1 mm swung a cut beam's Strehl over 0.169 to 0.272); the wavelets do not.
 N: what #198 found in Zemax, none of it copied. (1) Its Strehl is the largest pixel of its PSF
 grid: `cut_cone_object_point` 1 mm, our PSF equals Zemax's pixel for pixel (0.1334 on the chief
 ray's pixel, 0.133 in Zemax), but its peak, 0.172, falls 0.9 um between 2 um pixels. (2) Its
@@ -1014,35 +948,8 @@ right) whenever its reported exit pupil position is positive: `fold_one_up`, `fo
 grid with the sign reversed, and not otherwise; where it is negative (`fold_periscope`,
 `fold_out_of_plane`, -39 mm) to 0.003 as it is. So the same optics give Strehl 0.089 through two
 mirrors and 0.077 through one. Reversed, our Strehl: `fold_clipping_mirror` 2 deg 0.157 (Zemax
-0.157); as we sum it 0.2383 (was 0.2012); `fold_one_up` 0.0903 (0.0898); coverslip 0.954 against
+0.157); `fold_one_up` 0.0903 (0.0898); coverslip 0.954 against
 0.961 (0.962 reversed).
-
-### 261203 A cut beam's Strehl: 0.238 is the Huygens sum; Zemax's map and FFT PSF (0.209, 0.211) are not (#198)
-D: no change to the PSF. `fold_clipping_mirror` 2 deg (a mirror 40 mm before the second lens
-cuts the pupil to 47.5 %, as Zemax's rays: 13274 of 27937) was 0.201 with the rays' own directions
-and is 0.238 with the sphere's wavelets; Zemax's Wavefront Map gives 0.2095 by direct pupil
-integration (peak of the padded FFT of its map, 1387 pixels; 0.2057 from its 13274 rays' OPD), its
-FFT PSF 0.211, its Huygens PSF 0.157 (sphere sign, #84). `test_psf_cut_beam.py`.
-W: (1) against Zemax's Huygens grid of this very field, with its sphere sign: own directions 0.180
-and a grid 0.077 away, wavelets 0.158 and 0.0055 (`fold_one_up`: 0.0341 -> 0.0033). (2) The exact sum
-of spherical wavelets (1/r, true distances) over the same sphere points gives 0.2383 as the
-plane-wave sum does. (3) Moving the sphere's centre by 0.02 to 0.1 mm leaves the wavelet sum at
-0.2383 and swings the own-direction sum over 0.169 to 0.272 (0.2384 once the centre is the PSF's
-peak): the rays' own directions depend on an arbitrary point, the wavelets do not. (4) Zemax's own
-rays and OPD (`rays_at_image.csv`; its OPD is minus our phase to 5e-8 waves at equal px, py)
-through the same sum: 0.233; linear in px, py 0.206 (what its map and FFT PSF assume: the pupil
-index linear in the direction cosines; the plane-fit residual of its L, M is 0.0093 here, #86,
-#199). (5) Not the cause: 32 to 256 rays across (0.2368 to 0.2383), a Jacobian weight (the area of
-sphere each ray stands for: +0.003 to +0.007, away from Zemax), the sphere's centre.
-N: the sum still depends on the sphere's radius for a cut beam (R = 39 mm 0.238, 60 0.220, 100
-0.207, infinite 0.190; `fold_one_up` 0.090, 0.096, 0.097, 0.096): the geometric wave on a sphere is
-sharp-edged only where the cut is at the pupil, and this cut is at the mirror, 280 mm from the
-stop, so neither the Debye sum nor Zemax's FFT has the true edge (Fresnel width of order 0.4 mm
-of a 1.9 mm pupil). Strehl 0.21 to 0.24 is what the geometric models give; Zemax's Huygens with
-the right sign is expected near ours, not near its map. A test that needs Zemax: `fold_periscope`
-with a clipping mirror (two mirrors, so its Huygens sphere has the right sign). The L, M of Zemax's
-rays at this field are minus ours at the same X, Y (one mirror): it takes the pupil to be behind
-the image (+39 mm).
 
 ### 261203 Zemax's FFT MTF against ours on fast aspheres (#199)
 D: no change to `c.mtf`. W: the MTF rows of the aspheres and fold_SMOD45's growth with field
@@ -1064,10 +971,11 @@ W: Rob's choice; where they go in the window waits on the layout question (#230)
 ### 261203 Seidel signs: Optiland's turned round to Welford's (#229)
 D: `c.seidel` gives minus OL's `third_order()` sums, so S1 > 0 for a simple positive lens.
 W: OL's sums are minus Welford's (S4 = -H^2 phi/n, CL = -h^2 phi/V on LA1509-A); Zemax and the
-textbooks use Welford's. Not yet compared with Zemax itself (#232). Rob agreed.
+textbooks use Welford's. Rob agreed.
 
-### 261203 Seidel refused for designs with an ideal lens (#229, #232)
-D: any ideal lens on the bench gives a reason, not coefficients.
+### 261203 Seidel refused for an ideal lens in front of the EP (#229, #232)
+D: a plain ideal lens in front of the EP gives a reason, not coefficients (one with aberrations
+is read: optics.md 261208).
 W: OL gives its paraxial surface no third-order terms, so the sums would be silently wrong.
 Adding a perfect lens's thin-lens terms is left to #232. Rob agreed.
 
@@ -1124,7 +1032,7 @@ D: `PupilWave.psf_ray_weights` = amplitude x sqrt(J / N^e) in the PSF sum and
 `PupilWave.cosine_amplitude` = amplitude x (J N^e)^-1/2 for the MTF's pupil (`c.pupil_density`),
 J from the rays' own cosines on their grid. e = `OBLIQUITY_EXPONENT` = 0 (thin screen); the scalar
 Debye integral is e = 1. Strehl search centres and the encircled energy's Parseval integral
-follow the new weights. RMS wavefront, tilt and best focus keep the brightness only.
+follow the new weights. RMS wavefront, tilt and best focus: 261205 #244.
 W: the PSF summed equal-amplitude rays (1 / J in (l, m)) and the MTF an even pupil (J^0); at NA 0.64
 an ideal lens has J over 2.8x. Axis of fold_SMOD45 at 100 cycles/mm: 0.914 -> 0.871 (e = 0), 0.859
 (e = 1); Zemax FFT 0.914, Huygens 0.828. e = 1 moves the fast aspheres on axis 0.01 from both
@@ -1133,13 +1041,6 @@ the wavelets' cosines was tried for the PSF and rejected: clipped fold relay Str
 Zemax's 0.157 (own cosines: 0.157), the wavelets' J carries the transverse aberration twice.
 N: the evaluation's rule against Zemax's MTFs must change with this (see #236): no Zemax MTF is a
 reference for an ideal lens at high NA.
-
-### 261204 RMS wavefront: tilt removed in the rays' cosines, Zemax's in pupil coordinates (#223 worker finding; no change)
-N: US005899585 at 21.6 mm (47 % of the pupil stopped): RayCrafter 2.457 waves, Zemax's wavefront map 2.323, the same plane in RayCrafter's own OPD 2.328.
-Per-ray OPD is not the cause (RMS to chief 3.031 against Zemax's 3.029; the through-ray masks at Zemax's 331 pupil points are identical). `PupilWave._tilt_fit` fits the
-plane in the rays' image-space cosines (wavelets' cosines: 2.392), which carry the wavefront's own slope; Zemax fits it in normalised pupil coordinates.
-At 15.12 mm the two differ by 0.3 %, so only a clipped, aberrated pupil shows it. Not changed: it would move every RMS wavefront number; Rob to decide (#219?).
-N: Rob decided the same day to switch; measured on the evaluation, only the collimated case follows (see "Tilt: pupil coordinates for a collimated output only").
 
 ### 261204 Footprint diagram: a standard analysis on any surface (#238)
 D: `c.footprint_diagram` is Zemax's Footprint Diagram, for any surface chosen from a list, with a
@@ -1196,14 +1097,13 @@ and IP, keeps every effect measured against the detector. Defaults chosen by me 
 D: Rob: "Yes. switch to Zemax." (#243, #219). A collimated output's phases are on a plane across the chief ray
 (`_on_plane_across_chief_ray`) and its tilt is a plane in pupil coordinates (`PupilWave.tilt_in_pupil`, set by
 `against_plane_wave`). Where there is an image the tilt stays a plane in the rays' cosines.
+(As if focused there by a perfect lens; its focal length changes neither Strehl nor RMS.)
 W: Zemax's own RMS operand: focused designs match the cosine plane to 0.15 % (AL7560 1 deg 6.5595 against 6.5700;
 pupil plane 6.8737), so switching them too (the first build) made five scoreboard rows worse (partial to fail: Galilean
 and Keplerian with eye, three aspheres, ideal_lens_behind_aberrated_singlet). Collimated Keplerian, 0.75 / 1.2 / 1.5 deg:
 2.344 / 5.749 / 8.349 -> 2.3147 / 5.693 / 8.316 (Zemax 2.3187 / 5.7018 / 8.3290; 129 grid, 2.3164 at 257).
 The US005899585 21.6 mm "Zemax 2.323" is the evaluation's own pupil plane fitted to Zemax's map (Zernike listing
 2.290), not the operand; RayCrafter keeps 2.457 there (cosines). Rob to confirm the split.
-X: 261204 RMS wavefront: tilt removed in the rays' cosines (the "no change" entry above, #243 as filed said switch all);
-the plane across the beam of 261130 (collimated Strehl).
 
 ### 261204 RMS wavefront over a cut pupil: edge rays and the exact integral of a linear wavefront (#261)
 D: where a rim cuts the pupil, `trace_wavefronts(edge_rays=True)` (used by `compute_psf` and `compute_wavefront_map`
@@ -1218,8 +1118,6 @@ rim runs along the rows), lumped weights alone (overestimate a steep rim by +1 %
 (interpolation error of a balanced aberration: cut_cone -1.5 % at 33). Only the lumped plus centroid blend that is exact for
 linear wavefronts stays (error at 65 under 0.3 % on every cut field of the evaluation but twinkle_collection, whose
 wavefront jumps by thousands of waves from ray to ray at any grid and is left as it was).
-N: `c.wavefront` is now about 1160 lines (941 before): `PupilWave` (with `nodes`, `ChiefRay`) and the edge-ray code belong together and
-share `_trace_lights`; splitting `PupilWave` out of it is a separate refactor.
 
 ### 261205 A blocked chief ray is still the wavefront's reference; the step far from focus is Zemax's (#235)
 D: `c.wavefront._trace_lights` takes the reference (sphere centre, zero of the phase, direction) from the chief ray
@@ -1245,7 +1143,6 @@ D: `PupilWave.without_tilt`, `nodes` (so `rms_waves` and the map's RMS), `best_f
 count each ray by its amplitude (sqrt of brightness), not its brightness. Strehl, PSF, MTF and the RMS spot keep the light. Rob chose Zemax's convention.
 W: Zemax's RMS wavefront (centroid) from its own rays: Gaussian no_stop 0.1042 (amplitude 0.1050, intensity 0.1108, unweighted 0.0980), overfilled 0.1378
 (0.1381, 0.1419, 0.1340), SMOD4.5 0.85 um 10 deg 0.1637 (0.1631, 0.1525, 0.1671). The issue's first proposal (unweighted) does not match.
-X: 261204 "Energy-conserving pupil amplitude" (RMS wavefront, tilt and best focus keep the brightness only): they now keep the amplitude.
 N: RayCrafter, SMOD4.5 0.85 um, 0 / 5 / 10 deg: 0.0094 / 0.0349 / 0.1451 -> 0.0089 / 0.0384 / 0.1538 (Zemax 0.0090 / 0.0391 / 0.1637).
 
 ### 261205 The scan mirror in relative illumination and the teaching overlays (#134)
@@ -1255,7 +1152,6 @@ W: the fields cannot fill the stop while the mirror is on, so the aimed copy ign
 ### 261205 Image simulation and Seidel follow the evaluation plane (#249)
 D: image simulation is imaged at the EP (inside `prepare_image_simulation`, so the window, tools, `Bench` and plots all follow); Seidel sums at the EP are over the surfaces in front of it, the pupil, stop and full field those of the whole design, so with the plane behind the last lens they are the design's own and they do not change as it moves along a gap. Rob decided to fix both (2026-12-05). The detector and footprint diagram stay at the image plane.
 W: a surface's Seidel coefficient depends only on the surfaces before it; the cut-off optic would have lost a stop behind the plane, so the whole design is built and its rows kept. A stop behind the plane aims the image simulation's light too, so its copies carry the change to `whole_design` (`_replaced`: before, `replace` left the aimed copy with the original fields and source plane). The Seidel plot says "Sum to the plane".
-N: an ideal lens behind the plane no longer refuses Seidel (only those in front do).
 
 ### 261206 Seidel adds an even asphere's r^4 term (#237)
 D: `compute_seidel` adds 8 A4 (n' - n) h^p hbar^q to the rows' S1, S2, S3 and S5 for each even asphere, over Optiland's sums.
@@ -1281,13 +1177,12 @@ W: the autofocus and the RMS the window shows then count the same points: on LB1
 N: the offset is exact for a plane wave; the exit pupil's reference sphere moves with the plane, so a RMS re-traced at nearby planes has its lowest point 33 um further on that lens (RMS 0.07 % lower, of 9.8 waves). That was true on the grid too and is not changed here.
 
 ### 261206 Tolerancing judges and refocuses at the evaluation plane (#253)
-D: where the EP is separate, each build is cut off there (`evaluated_state`, misalignments kept) and scored there; the refocus moves the EP (kept between its neighbours), not the IP; in `perturbed` the EP keeps its distance from the back of the element in front of it, as the IP does from the last (so the error of the gap it is in moves only what is behind it, and gives no focus travel; reviewer's rule, the worker's had it go with that gap). `field_grid` and `_set_gap` use the cut-off design too. Without a separate EP nothing changes (checked bit for bit). Lenses behind the EP have 0 sensitivity (the result's notes say so). Rob asked for this (#253).
+D: where the EP is separate, each build is cut off there (`evaluated_state`, misalignments kept) and scored there; the refocus moves the EP (kept between its neighbours), not the IP; in `perturbed` the EP moves with the lens behind it (next entry). `field_grid` and `_set_gap` use the cut-off design too. Without a separate EP nothing changes (checked bit for bit). Lenses behind the EP have 0 sensitivity (the result's notes say so). Rob asked for this (#253).
 W: the analysis perturbed `evaluation_z` but never judged there, so an intermediate-image design was scored at the wrong plane.
 
-### 261206 The tolerancing EP goes with the lens behind it again (#253)
+### 261206 The tolerancing EP goes with the lens behind it (#253)
 D: `perturbed` carries a separate EP with the element behind it (`_evaluation_plane_shift`): the thickness and gap errors in front of it, and the gap it is in, move it; the EP keeps its distance from the next lens, so a gap error between two lenses gives focus travel. With no element behind it (EP beyond the last lens) it keeps its distance from the back of the element in front, as the IP does from the last lens. On a face it keeps to that lens (front face of the lens behind: goes with it; back face of the lens in front: stays on that face), so no gap error of either sign puts it inside a lens; touching lenses: with the one behind. Without a separate EP nothing changes (byte for byte, as before).
 W: Rob decided (2026-12-06): "Moving with the lens behind makes sense". The tolerance-eval-plane worker had it so; round 15's review (6c50b2f) changed it to the lens in front, because a spacer error behind the EP showed as focus travel.
-X: supersedes the reviewer's rule in "261206 Tolerancing judges and refocuses at the evaluation plane (#253)" (EP keeps its distance from the element in front). `test_an_error_of_the_gap_the_plane_is_in_changes_nothing_there` is replaced by `test_an_error_of_the_gap_the_plane_is_in_moves_it_with_the_lens_behind`.
 N: review 16: a plane closer to the lens in front than a negative gap error stops on that lens's back face (inside it, the lens would be cut off as behind the plane).
 
 ### 261206 The tolerancing refocus iterates until it converges (#281)
@@ -1296,9 +1191,8 @@ W: a step is the vertex of a parabola, exact for a small move only: from 26 wave
 N: holder-spec builds are not counted in the note.
 
 ### 261206 A black box's GDD from its surrogate's path (#289)
-D: `central_ray_path` no longer refuses a design with a black box; it lists the box (`BlackBoxCrossing`) with the ray that entered it. `compute_dispersion` adds `Surrogate.group_delay_dispersion_fs2` for it (NaN outside the file's wavelengths, beyond the fitted beam, or with under `INTERPOLATION_FEWEST` wavelengths: each says so). `compute_transmission` and its spectrum say "no transmission data" for a design with a box and give no total. Surrogate files and `whitebox.json.gz` are unchanged.
+D: `central_ray_path` no longer refuses a design with a black box; it lists the box (`BlackBoxCrossing`) with the ray that entered it. `compute_dispersion` adds `Surrogate.group_delay_dispersion_fs2` for it (NaN outside the file's wavelengths, beyond the fitted beam, or with under `INTERPOLATION_FEWEST` wavelengths: each says so). Surrogate files and `whitebox.json.gz` are unchanged.
 W: the surrogate's `path` is the phase optical path of the ray between two planes, and GDD = lambda^3/(2 pi c^2) d2P/dlambda^2 holds for any phase path (as for n L in glass): two catalogue lenses' glass sum 4616 fs^2 against 4630 from their Optiland path (`test_black_box_gdd`). On axis at 920 nm: Cousa 4908, LSM04-BB 960, LSM54-850 3049, SL50-2P2 1646 fs^2. Fit noise in the path (0.26 nm) is 3 to 6 fs^2 of GDD. Orchestrator 261206: go ahead after the phase 1 proposal.
-N: the central ray only (as for glass); transmission waits for what Zemax gives through a box (evaluation `probe_blackbox.py --transmission`).
 
 ### 261206 A black box's transmission is a measured value kept beside its surrogate (#289)
 D: `l.whitebox.BOX_TRANSMISSION` holds a whole-box transmission table with its source; the Cousa has 0.86 flat over 800-1300 nm (measured at 910 nm, Yu et al. 2024, Nature Methods, doi 10.1038/s41592-023-02098-1: "86% of 910 nm light transmitted through the objective"; 91 % at 532 nm, outside the range). A design with it multiplies 0.86 into the total and spectrum, the box a row of its own like the GDD; boxes without a value keep "not available". Rob, 2026-12-06: "Use 86 percent it's fine."

@@ -130,10 +130,11 @@ before parallel work starts.
   decision was made. New module -> add it to exactly one topic table above and that topic's map;
   `tests/test_unit/test_agent_docs.py` fails until you do. It also fails on a backticked name
   or file that is no longer in the code (logs excepted).
-- Log entries: append only, newest last, <= ~5 lines:
-  `### YYMMDD Title (#N)` then `D:` / `W:` / optional `X:` (supersedes, cite date+title),
-  `N:` for a later note on an old entry. A decision spanning topics: log it in the main one,
-  one-line pointer in the others.
+- Log entries: newest last, <= ~5 lines: `### YYMMDD Title (#N)` then `D:` / `W:`, `N:` for a
+  later note. The log states the current decisions only: a reversed or changed decision edits
+  or removes the old entry in the same commit (an old choice worth knowing goes in `W:` as
+  rejected); a removed feature's entries go. No `X:` lines in new entries. A decision spanning
+  topics: log it in the main one, one-line pointer in the others.
 - Ask Rob before logging a decision he has not made or agreed to.
 - Full original decision log (human prose, to 261126): `git show 3722753:log.md`.
 

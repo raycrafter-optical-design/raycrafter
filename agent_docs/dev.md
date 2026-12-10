@@ -35,8 +35,10 @@ Pinned `optiland>=0.6.3,<0.7`. Every workaround in one marked place + an entry i
 `optiland_fix.md`; checked at every release (CLAUDE.md "Releases").
 
 ## Zemax checks
-Checks needing a Zemax licence are GitHub issues labelled "Test in Zemax"; results can become
-reference tests.
+Defined in CLAUDE.md ("Checks that need Zemax"): each check is a design in the evaluation repo's
+`designs/from_raycrafter/`, run in Zemax by its script make_zemax_reference.py, never by hand. Rob
+runs them: the issue is labelled "Test in Zemax", added to tracking issue #176, and names the
+designs, the numbers expected and what counts as a pass.
 
 ## The evaluation repository
 `raycrafter-optical-design/evaluation` (beside this repo) holds the evidence against Zemax. One
@@ -65,11 +67,7 @@ W: a proof of principle; the number should not suggest more.
 ### 261123 Package layout for the first release
 D: pilot's three files -> `c` (state, OL building, analyses, OM; no Qt), `l`, `r`, `g`. Drawing
 geometry for GUI and report lives once in `c.plot_geometry`.
-W: each subpackage usable alone; files ~<500 lines; GUI and report can't draw differently.
-
-### 261123 Work on main for now
-D: commit to `main`; branches only when needed.
-X: superseded by 261123 "dev branch and fewer CI runs".
+W: each subpackage usable alone; files under ~1000 lines (CLAUDE.md); GUI and report can't draw differently.
 
 ### 261123 Qt in CI without XVFB
 D: CI uses Qt's offscreen platform + apt Qt libs (libEGL etc.), no XVFB.
@@ -79,7 +77,6 @@ W: runner lacked libEGL; tests never needed a display.
 ### 261123 dev branch and fewer CI runs
 D: small changes on `main`; long jobs on `dev`, merged when done. Feature branches (risky only)
 and all PRs into `dev`. CI on pushes to `main`, PRs, tags, manual; newer push cancels older run.
-X: "Work on main for now".
 W: testing every push was excessive; pre-commit + local pytest check each commit.
 
 ### 261123 Require Python 3.12+
@@ -123,7 +120,6 @@ installed metadata. No `.git` (wheel): no subprocess. Git gets 2 s; nothing rais
 W: an editable install keeps the version stamped at install time and `uv run` does not re-stamp it,
 so Rob's About box said 0.0.9.devN after v0.0.10. Rob approved. setuptools-scm stays dev-only and is
 not called at runtime (review 16: 16 ms import + 40-160 ms, git timeout 40 s; describe ~12 ms).
-N: the old `.gitignore` line `**/_version.py` (for a setuptools-scm version file we never wrote) is gone.
 
 ### 261209 Update notice: PyPI check, release-notes link, "Update and restart" (#329)
 D: `raycrafter.updates` (Qt-free: `latest_release` from PyPI's JSON, `detect_install`, `update_script`) and

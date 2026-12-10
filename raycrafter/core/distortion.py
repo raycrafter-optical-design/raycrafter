@@ -10,8 +10,8 @@ image of a pair of angles is a focal length times their projection:
 
 The grid's field of view is set by the design's fields: its corners are as far out as the
 farthest object point, or the most oblique beam (as in Zemax and Optiland). A beam's angle in
-x or y is that of its slope in that direction (see ``ray_launch.TiltedBeam``), and the grid
-has equal steps of angle. The distortion of a point, in percent, is
+x or y is that of its slope in that direction (``BeamField.angle_x_deg`` and ``angle_deg``), and
+the grid has equal steps of angle. The distortion of a point, in percent, is
 
     100 (r_image - r_ideal) / r_ideal
 

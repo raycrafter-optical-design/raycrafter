@@ -262,21 +262,19 @@ Clearing simplest; unsaved-changes prompt exists. Merge+clear: Rob agreed.
 
 ### 261126 Typed gaps refused, not adjusted (#35)
 D: too-small gap (surfaces overlap, or <1 mm to IP) refused, minimum shown. "Lock focus" on ->
-IP gap can't be typed. Plossl inner gap shown but fixed. Dragging unchanged (can still overlap
-concave lenses at the rim).
+IP gap can't be typed. Plossl inner gap shown but fixed.
 W: silently changing a typed number misleads; "Lock focus" would overwrite it at once. Rob agreed.
 
-### 261126 Gap locks = flag per lens; Plossl pair = locked pair (#36)
-D: `PlacedLens.locked_to_next` + `OS.image_gap_locked`. Locked gaps form blocks that drag/swap as
+### 261126 Gap locks = a flag per element (#36)
+D: `locked_to_next` on each element + `OS.image_gap_locked`. Locked gaps form blocks that drag/swap as
 one. Locked IP gap moves IP with last lens; refuses autofocus, "Lock focus", lenses behind;
-typing a locked gap refused. Rob chose this over replacing `group_id` with locks.
-W: one mechanism for moving together; a pair keeps an identity for flipping and saving.
+typing a locked gap refused.
+W: one mechanism for moving together.
 
 ### 261126 Assemblies replace Plossl groups; user parts in the user's folder (#43)
-D: `group_id` -> `assembly_id` + a name per asm in OS. Plossl = asm named "Plossl pair". Lock
-gaps then "Make assembly"; flip reverses and flips lenses in place. "Save as user part" -> JSON
-in the platform data folder (`c.user_parts`). Scripts: `plossl_group`/`split_plossl` ->
-`assembly`/`split_assembly`, no alias.
+D: `assembly_id` + a name per asm in OS. Plossl = asm named "Plossl pair". Lock gaps then "Make
+assembly"; flip reverses and flips lenses in place. "Save as user part" -> JSON in the platform
+data folder (`c.user_parts`).
 W: Rob chose the user folder so parts are shared between designs.
 
 ### 261126 Fields defined at a SP with its own z (#41)
@@ -313,7 +311,7 @@ forward than back. Rob agreed.
 
 ### 261126 "Collimate after the element" = lens or asm behind the gap (#66)
 D: gap menu measures the system output or light leaving the element behind the gap (next lens,
-or its whole asm). Core takes any lens behind the gap (`measure_after_lens_index`); later lenses
+or its whole asm). Core takes any lens behind the gap (`measure_after_element_index`); later lenses
 are left out of the search, rims included.
 W: an asm is used as one unit; core already allows other measurement points. Rob agreed.
 
@@ -340,16 +338,10 @@ it is. Replacing the stop lens passes the role to what takes its place. Rob agre
 W: a stop needs a size of its own, as the rays follow it; a replacement keeps the design's stop.
 
 ### 261128 Apertures may stand in a locked gap or inside an assembly
-D: a zero-thickness aperture may be put into a locked gap, slides within it and leaves it locked
-when deleted. Real and paraxial lenses still need the gap unlocked. Rob's rule.
+D: a zero-thickness aperture may be placed or dragged into a locked gap or asm (a drag puts it in the
+free place nearest the pointer, in or out of locked gaps and asms); deleted or dragged out, it leaves
+the gap locked. Real and paraxial lenses still need the gap unlocked. Rob's rule.
 W: it changes no lens spacing; needed for a stop at the intermediate focus of a fixed relay.
-
-### 261128 Apertures drag into and out of locked gaps
-D: dragging a single aperture puts it in the free place nearest the pointer, in or out of
-locked gaps and asms, as deleting and placing it would. Rob's choice.
-W: being able to place one there but not drag it there was unexpected.
-X: in 261128 "Apertures may stand in a locked gap or inside an assembly", the aperture only
-sliding between its neighbours.
 
 ### 261129 Focal points are marked, and elements snap or move to them (#77, #107)
 D: F and F' of a lens, or of an asm as one optic, are shown for what is hovered or selected;
@@ -452,19 +444,14 @@ W: same mechanism as locks; a region with ends needs rules for elements inside i
 D: neighbours keep `touching_gap_mm`. A bench that already overlaps loads unchanged and can be
 edited, but a pair never gets closer. A swap widens the inner gap, moving the pair into the
 free gaps either side if need be; with no room it is not made.
-X: in 261126 "Typed gaps refused, not adjusted", dragging left unchanged.
-
-### 261202 The image surface may be a sphere (#191)
-D: `OS.image_radius_mm`. Moving the image moves the sphere, and results about planes use the
-plane through its vertex.
-W: needed to match Zemax on the TWINKLE lenses; position + slope*shift through focus was 4 %
-off on a steep case, so rays are intersected with the moved sphere.
 
 ### 261202 The image has a tangential and a sagittal radius (#191)
-D: two radii; equal = a sphere, else a toroid as Zemax's TOROIDAL. "Bowl" (keep them equal) is
-the window's editing aid, not saved. Format 20.
-W: a toroid has exact circles in both planes and is what Zemax exchanges; Optiland's biconic is
-a sum of two circles, no sphere when the radii are equal.
+D: `OS.image_tangential_radius_mm` and `image_sagittal_radius_mm`; equal = a sphere, else a toroid as
+Zemax's TOROIDAL. Moving the image moves the surface (rays meet the moved surface); results about
+planes use the plane through its vertex. "Bowl" (keep them equal) is the window's aid, not saved.
+W: matching Zemax on the TWINKLE lenses (position + slope*shift was 4 % off on a steep case). A toroid
+has exact circles in both planes and is what Zemax exchanges; Optiland's biconic is a sum of two
+circles, no sphere when the radii are equal.
 
 ### 261202 One test for a real focus, measured from the last lens (#167)
 D: `focusing.real_focus_z` for autofocus, through-focus, rays through focus and focal shift; a
@@ -483,7 +470,6 @@ D: `label` on lenses and apertures as on mirrors; `name` returns it, else the us
 focal points, snaps, tags, report and agents show it. Asm renamed with `rename_assembly`. Not
 written to ZMX (Zemax is surface-based). Fields not named yet. Rob's choices.
 W: one property used everywhere, rather than a separate display name to wire into each label.
-N: `c.model` is now just over 1000 lines (two wrappers); split it when it next grows.
 
 ### 261203 A replaced lens keeps the user's name (#109, #189)
 D: `replace_lenses` passes `label` by position, as it does `element_id`; deleting drops it.
@@ -500,15 +486,12 @@ an EPD would be paraxial, not the real-ray fraction; Rob can ask for it later.
 ### 261203 The image surface has a clear opening (#225)
 D: `OS.image_semi_aperture_mm` (round, centred, None = none), in `c.image_surface`; editable (context bar
 "Clear radius" on a selected image, `Bench.set_image_semi_aperture`, MCP tool), saved, written to ZMX as CLAP.
-It is not an Optiland aperture: Zemax's spot operands (RMS vs field) are not cut by the image CLAP, but its
-ray fan and its surface counts are (#228), so `c.vignetting`'s share of light and `compute_ray_fan` apply it. Rob: "do it"
-(2026-12-03), as a design feature for sensors, field stops, pinholes and fibre cores.
-W: twinkle_collection: the clipped trace made fans and RMS spots disagree with Zemax's (14.6 % of fan points
-in one program only at +-10 deg, RMS 5 % low from 5.4 deg); only the share of light matched.
-N: (#228, 261203) the first finding, that fans are not cut by the image CLAP, was confounded: the chief ray was blocked
-and subtracted as NaN, so the clipped fan was empty. With the fan drawn against a blocked chief ray, twinkle_collection's
-fans end where Zemax's do, at the rays landing on the opening's edge (|y| = 2.4997 mm at +-10 deg). The spots: Zemax's
-RMS-vs-field operand ignores the opening (RayCrafter equals it to 1e-8 up to 7.2 deg), so the spot stays uncut.
+Not an Optiland aperture: as in Zemax, the ray fan (`compute_ray_fan`) and the share of light (`c.vignetting`)
+are cut by it, the spots and RMS against field are not (#228). Rob: "do it" (2026-12-03), as a design feature
+for sensors, field stops, pinholes and fibre cores.
+W: twinkle_collection: a clipped trace made the RMS spots 5 % low from 5.4 deg; drawn against a blocked
+chief ray its fans end where Zemax's do (|y| = 2.4997 mm at +-10 deg); Zemax's RMS-vs-field operand ignores
+the opening (equal to 1e-8 up to 7.2 deg).
 
 ### 261204 The evaluation plane: one global plane, part of the design (#245)
 D: `OS.evaluation_plane_separate` + `OS.evaluation_z` (saved, undone; not "modified since import");
@@ -525,12 +508,14 @@ W: of the two options in #245 this needs no new pupil model; a naive cut launche
 typed (tested to differ). Rejected: giving the cut a copy of the stop (wrong surface numbers).
 
 ### 261204 Evaluation plane editing rules (#245)
-D: in a gap only (inside a lens refused), from the first lens's back to the IP. It keeps its z when
-elements or the IP move; while an edit leaves it inside a lens (-> nearer face), in front of the
-first lens's back or behind the IP, it is used there and returns to its z once free. Re-coupling
-keeps the z; the first separation puts it half-way from the first lens's back to the IP.
-W: as the SP keeps its z; nothing to refuse after other edits, so no edit learns about the EP.
-Rejected: refusing edits that cross it (#245: "let the EP move out of the way").
+D: in a gap only (inside a lens refused), from the first lens's back, with no upper limit: behind the IP
+the analyses cut the design there as if nothing were at the IP, SV draws faint ghost rays to it, and
+holding it at the right edge grows the axis (by timer). It keeps its z when elements or the IP move;
+while an edit leaves it inside a lens (-> nearer face) or in front of the first lens's back, it is used
+there and returns to its z once free. Re-coupling keeps the z; the first separation puts it half-way
+from the first lens's back to the IP.
+W: as the SP keeps its z; nothing to refuse after other edits, so no edit learns about the EP. Rejected:
+refusing edits that cross it (#245: "let the EP move out of the way"); stopping at the IP (Rob: unexpected).
 
 ### 261204 The tolerance set is part of the design (#252)
 D: `OS.tolerances`: mounting tolerances set by the user with per-lens overrides; manufacturing
@@ -539,16 +524,9 @@ saved in project files (format 27).
 W: the issue (proposal item 2).
 
 ### 261205 A scanner is not tied to a lens it never had a gap to (#265, #260)
-D: with a scan mirror and no lens, the source gap's lock does not hold: the first lens leaves the
-scanner where it is and unlocks the gap. Switching the mirror on with the SP on the first lens
-moves the SP to the axis start, unlocked. Lenses snap and "Move to" by F/F′ onto scanner or object.
-W: the default lock put a 0 mm gap under a physical mirror. A lock with a non-zero gap is kept.
-
-### 261205 The evaluation plane may go behind the image plane (#245)
-D: no upper limit on the EP; the analyses cut the design there as if nothing were at the IP. The SV
-draws faint ghost rays from the IP to it, and dragging it at the right edge grows the axis.
-W: Rob: stopping at the IP is unexpected for a user. Growth by timer, not per mouse move, so a
-resting pointer grows it steadily. X: the upper limit in "261204 Evaluation plane editing rules".
+D: switching the scan mirror on with the SP on the first lens moves the SP to the axis start, unlocked;
+lenses snap and "Move to" by F/F′ onto scanner or object. Lock on an empty bench: 261206 (#300).
+W: the default lock put a 0 mm gap under a physical mirror.
 
 ### 261206 Cutting a perturbed design off keeps its misalignments (#253)
 D: `evaluation_plane.cut_off` of a `PerturbedState` returns a `PerturbedEvaluatedState` (`c.perturbation`) with the misalignments of the lenses kept, not a plain `EvaluatedState`; no special case in tolerancing. Logged in analyses.md ("Tolerancing judges and refocuses at the evaluation plane").
@@ -567,12 +545,10 @@ W: the design of #279 had its scanner 32.3 mm off F (more than `NEAR_SHARE`), so
 `has_one_beam_angle` moved to `c.fields` so `c.focusing` may import `c.focal_links`.
 
 ### 261206 Beams at several angles: the source plane is built on like a scanner (#286)
-D: on an empty bench with beams at two or more angles the source gap's lock does not hold (as for a lone scanner, #265):
-the first lens leaves the source plane where it is and unlocks the gap. The plane is a snap and "Move to" target for a lens's
-F ("its F on the source plane"), unless a lock holds it on the first lens with no gap. One angle: unchanged. The off-F
-warning stays for scanners only (#279). Rob (#286): "The lens also does not snap its front focal plane to the source. That
-should happen, I feel."
-W: the default lock put the plane on the first lens (an object plane the lens could not leave), the same fault as #265.
+D: with beams at two or more angles the source plane is a snap and "Move to" target for a lens's F ("its F on the
+source plane"), unless a lock holds it on the first lens with no gap. One angle: unchanged. The off-F warning stays for
+scanners only (#279). Lock on an empty bench: 261206 (#300). Rob (#286): "The lens also does not snap its front focal
+plane to the source. That should happen, I feel."
 
 ### 261206 The source gap's lock holds on an empty bench only where the source plane is placeless (#300)
 D: `placement.source_gap_holds` (empty bench) = locked and `fields.source_plane_is_placeless`: only collimated
@@ -603,17 +579,11 @@ above; a tissue medium left in the SP gap by a removed coverslip stays refused, 
 coverslip puts back the medium it replaced (not done automatically when the window is removed).
 W: re-setting the phantom is an explicit repair; removing a window does not change media behind the user's back.
 
-### 261207 An immersion objective brings its medium (#318)
-D: a catalogue design whose file has its object in a medium, put first facing the source, fills an
-empty SP gap with it (same undo step; the window says so); otherwise `immersion_warnings` warns.
-W: the coordinator's decision under Rob's standing instruction, after review of #320: as the ZMX
-import does with surface 0; a forgotten water over-states collection by up to 43 %.
-
 ### 261207 An immersion objective fills nothing; it warns by orientation (#318)
 D: placing a catalogue immersion design changes no medium. `immersion_warnings` names the gap on
 its front (in front, or after it if turned round) while it lacks the design's medium.
-W: Rob's preference (2026-12-07): the fill was confusing, and he turns the objective round to
-focus a scanned beam into water on its right. X: 261207 "An immersion objective brings its medium".
+W: Rob's preference (2026-12-07): filling the gap was confusing, and he turns the objective round to
+focus a scanned beam into water on its right. A forgotten water over-states collection by up to 43 %.
 
 ### 261207 The Immersion tool's Water satisfies a water objective (#318)
 D: Water in the front gap silences the warning (|Δn_d| ≤ 0.003); the warning says "Immersion tool

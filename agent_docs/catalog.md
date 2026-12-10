@@ -99,24 +99,12 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   file's MEMA lines, added by the build); optics use the clear aperture.
 
 ## Log
-### 261123 Ship only the lenses the GUI offers
-D: packaged only 2" A-coated achromats and negative achromats (`make_thorlabs_subset.py`).
-X: superseded by 261124 "Ship the whole Thorlabs catalogue, gzipped".
-
-### 261124 Ship the whole Thorlabs catalogue, gzipped
-D: every Thorlabs lens except cylindrical (1564) as `thorlabs.json.gz` (~110 KB), from
-`scripts/make_thorlabs_catalog.py`. All listed in the picker (#1); near-duplicate f kept.
-Aspheres in the file but not offered (#2).
-X: 261123 "Ship only the lenses the GUI offers".
-W: picker categories and filters need the full range; 3 MB JSON compresses ~27x.
-
 ### 261130 Several vendors; ship only what can be modelled (#143)
 D: one module per vendor, listed in `l.vendors`, combined in `LensCatalog` keyed by part number
-plus optional vendor. One build script ships only lenses `c.lens_support` accepts (spherical,
-focal length within 0.5%); data bundled in the wheel.
+plus optional vendor. One build script ships only lenses `c.lens_support` accepts (a `LensSurface`
+can hold it, focal length within 0.5%); data bundled in the wheel.
 W: Edmund has hybrids and conics a category filter would trace as spheres; clashes of numbers
 are plausible; a few vendors are only a few MB. Rob agreed.
-X: 261124 "Ship the whole Thorlabs catalogue, gzipped" (aspheres in the file but not offered).
 
 ### 261130 Camera lenses and the like are not this catalogue (#143)
 N: Rob: the next imports (camera lenses etc.) will need much more filtering, and will probably
@@ -129,10 +117,9 @@ W: Edmund's 72 clear diameters (24.4 for a 25.4 mm lens) would clutter the tree 
 size one buys by. Rob agreed.
 
 ### 261130 Add Edmund Optics (#143)
-D: spherical singlets and achromats only (4958): no inked twins, balls, rods, eyepieces or
-unclassified lenses. A coating the file does not state is "Not stated", traced uncoated with a
-note. Reflectance: the vendor's published limit; none found for 2000 nm and RAR; 980 and
-1310 nm V-coats assumed like the others. Laser-line coatings get no design range, as Thorlabs'.
+D: no inked twins, balls, rods, eyepieces or unclassified lenses (aspheres: 261201). A coating
+the file does not state is "Not stated", traced uncoated with a note. Reflectance: the vendor's
+published limit; none found for 2000 nm and RAR; 980 and 1310 nm V-coats assumed like the others. Laser-line coatings get no design range, as Thorlabs'.
 W: Rob's choices. The vendor file used is from 2019, the newest there is.
 
 ### 261201 Offer every lens that can be traced, unless it is likely to be odd (#2)
@@ -143,7 +130,7 @@ W: Rob's choice. X: 261130 "Add Edmund Optics" (spherical singlets and achromats
 
 ### 261201 An aperture for each surface of a design (#146)
 D: designs take each surface's `DIAM`, including those worked out from the design's own rays;
-designs whose surfaces cross or overlap within them are left out (34 -> 82 offered).
+designs whose surfaces cross or overlap within them are left out.
 W: Rob agreed. Shrinking diameters would invent sizes; ray-derived ones are as the file draws
 them. A survey: files' own rays reach a median 96% of the fixed ones.
 
@@ -151,18 +138,13 @@ them. A survey: files' own rays reach a median 96% of the fixed ones.
 D: a design whose file gives only a pupil inside the glass (stop a negative distance in front
 of it) is not offered (82 -> 67; 14 of the 15 are microscope objectives).
 W: Rob chose this over keeping them with a warning: their stop would sit at the front surface.
-X: in 261201 "An aperture for each surface of a design", the number offered.
 
 ### 261206 Pacific Optica Cousa as a Whitebox part (evaluation #26)
 D: "Pacific Optica Cousa", a 10x air objective for two-photon microscopy, is a fourth packaged
 black box (`KNOWN_BLACK_BOXES["Cousa"]`, `MICROSCOPE_OBJECTIVES`), fitted from the vendor's loose
-`.zmx`/`.ZBB` over 0.80-1.30 um, 13 mm beam radius, fields to 5.5 deg, at polynomial order 9
-(the evaluation's `fit_blackbox` now picks the lowest order whose held-out path error is at most
-0.001 waves; Thorlabs' three stay at 7, Cousa at 7 had 0.010 waves). Same code path as the
-Thorlabs boxes; nothing about Cousa is in `core`. Cousa's record was added to the packaged file
-with the three older records left byte for byte as they were (Rob's instruction).
-W: Rob asked for it. The catalogue lists the focal length at the middle of the range
-(20.03 mm at 1.05 um); at 0.92 um the fit gives 20.0097 mm, Zemax's 20.0097.
+`.zmx`/`.ZBB` (bands, range and order: optics.md 261206). Same code path as the Thorlabs boxes;
+nothing about Cousa is in `core`. The three Thorlabs records stay byte for byte (Rob's instruction).
+W: Rob asked for it. At 0.92 um the fit gives 20.0097 mm, Zemax's 20.0097.
 
 ### 261207 Patent water objectives in "Other" (#318)
 D: lens-vault's 8 patent objectives (Olympus 20x/0.95W, Nikon 16x/0.8W, Olympus 40x/0.8W, with
@@ -175,9 +157,7 @@ of 2p_tissue_phantom, not a second way (a placed 20x collects the same light, 0.
 D: 20 lens-designs.com designs left out by name (`NOT_YET_REVIEWED_PARTS`); the coordinator agreed.
 W: unreviewed and mostly without short names; keeps the 74 shipped designs as they were.
 
-### 261207 Review of #320: immersion, wording, search notes
-D: immersion as bench.md 261207; tooltip in GUI terms ("Immersion tool", turned round). Notes say
-"Source/licence:", no person or lens-vault path (fixed in lens-vault); the 20x is "0.94W", its
-patent's NA; `search_lenses` gives a note's first sentence; merged source values keep their order.
+### 261207 Review of #320: wording, search notes
+D: tooltip in GUI terms ("Immersion tool", turned round). Notes say "Source/licence:", no person
+or lens-vault path (fixed in lens-vault); the 20x is "0.94W", its patent's NA; `search_lenses` gives a note's first sentence; merged source values keep their order.
 W: the coordinator's decisions, under Rob's standing instruction, on the review of #320.
-N: immersion superseded by bench.md 261207 "An immersion objective fills nothing" (Rob's preference).
