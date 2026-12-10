@@ -211,6 +211,10 @@ class _Traced:
 
     delivered: np.ndarray
     lost_at: np.ndarray
+    # Where the rays that reached the image plane (inside its opening) are there: x, y (mm),
+    # L, M, N; and which rays those are. For the phantom report's focus comparison.
+    at_image: np.ndarray | None = None  # shape (5, rays)
+    reached_image: np.ndarray | None = None
 
 
 def unavailable_reason(state: OpticalState) -> str:
@@ -515,7 +519,15 @@ def _behind_objective(state: OpticalState, optic: Optic, leaving: _ObjectiveRays
     lost_at[reached & ~inside_opening] = OUTSIDE_IMAGE_OPENING
     lost_at[reached & inside_opening & ~on_detector] = BESIDE_DETECTOR
     lost_at[reached & inside_opening & on_detector & ~within_na] = OUTSIDE_DETECTOR_NA
-    return _Traced(reached & inside_opening & on_detector & within_na, lost_at)
+    at_image = np.array(
+        [np.asarray(getattr(rays, name), dtype=float) for name in ("x", "y", "L", "M", "N")]
+    )
+    return _Traced(
+        reached & inside_opening & on_detector & within_na,
+        lost_at,
+        at_image,
+        reached & inside_opening,
+    )
 
 
 def _downstream_transmission(

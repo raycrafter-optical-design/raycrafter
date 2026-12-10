@@ -161,7 +161,8 @@ def summary_rows(state: OpticalState) -> dict[str, str]:
     rows["Spot radius (selected field)"] = _spot_radius_text(state, fast_trace.spot)
     collection = compute_collection(state)
     if not collection.unavailable_reason:
-        rows["Light delivered"] = headline_text(collection)
+        label = "Light delivered" if state.tissue_phantom is None else "Light delivered (ballistic)"
+        rows[label] = headline_text(collection)
     if collimation.is_collimated:
         rows["Output"] = collimation_text(collimation)
     return rows

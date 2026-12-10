@@ -149,6 +149,10 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 - `r.polychromatic_figures`: `draw_colour_spot`, `draw_colour_mtf`, `draw_focal_shift`,
   `draw_colour_plot` (by `PLOT_KINDS` name); cards only for two or more wavelengths
   (`colour_cards`).
+- `r.phantom_report`: the report's card and tile for a design with a tissue phantom (#332, #334-336): `phantom_result`
+  (the design's `ScatteredCollection`, or None), `phantom_tile`, `phantom_card` (specification, share of emitted light at
+  each place, ballistic share of what reaches the objective), `share_text`, figures `loss_figure`, `focus_figure`,
+  `radius_figure`, and `comparison_cards`.
 - `r.html_report`: one self-contained page (`build_report_html`, `build_report_from_data` from
   `state_to_dict` data; an analysis that means nothing shows why, `analysis_card_html`). A
   light guide (#331): `cards_for_light_guide` drops the cards of one fld (by `card_key`,

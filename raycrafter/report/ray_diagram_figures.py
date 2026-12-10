@@ -168,6 +168,56 @@ def draw_element(axes, element, open_diameter_mm: float, y_range: tuple[float, f
     stamp_black_box(axes, element, colour)
 
 
+FIT_ROOM_FRACTION = 0.08  # of the drawn length, past the image plane, in a fitted view
+FIT_MIN_ROOM_MM = 4.0
+MIN_FITTED_LENGTH_MM = 40.0
+
+
+def fitted_z_range(state: OpticalState, z_range: tuple[float, float]) -> tuple[float, float]:
+    """The report's z range: the design's own, cut down to where something is drawn (the tissue
+    phantom's box, the lenses, the image plane) with a little room, when that is shorter. Only a
+    phantom's box may widen it, at the start."""
+    content_start = min([state.source_z] + [element.z for element in state.elements])
+    if state.tissue_phantom is not None:
+        content_start = min(content_start, state.source_z - state.tissue_phantom.box_mm[2])
+    content_end = max(state.image_z, state.last_back_z())
+    length = max(content_end - content_start, MIN_FITTED_LENGTH_MM)
+    room = max(FIT_ROOM_FRACTION * length, FIT_MIN_ROOM_MM)
+    start = max(z_range[0], content_start - room)
+    if state.tissue_phantom is not None:
+        start = min(start, content_start - room)
+    return start, min(z_range[1], content_start + length + room)
+
+
+def draw_phantom(axes, state: OpticalState, y_range: tuple[float, float]) -> None:
+    """The tissue phantom's box behind the source plane, as a wash with its name."""
+    phantom = state.tissue_phantom
+    if phantom is None:
+        return
+    top = state.source_z
+    depth, half_width = phantom.box_mm[2], 0.5 * phantom.box_mm[1]
+    half_width = min(half_width, y_range[1])
+    axes.fill(
+        [top - depth, top, top, top - depth],
+        [-half_width, -half_width, half_width, half_width],
+        facecolor=palette.TISSUE,
+        alpha=0.35,
+        edgecolor=palette.TISSUE,
+        linewidth=1.0,
+        zorder=1.2,
+    )
+    axes.text(
+        top - 0.5 * depth,
+        half_width * 0.9,
+        phantom.name,
+        fontsize=8.0,
+        ha="center",
+        va="top",
+        color=palette.TISSUE,
+        zorder=6,
+    )
+
+
 def draw_ray_diagram(
     state: OpticalState,
     fast_trace: FastTrace,
@@ -180,8 +230,13 @@ def draw_ray_diagram(
     figure, axes = new_axes(
         (13.0, 4.4), dict(left=0.05, right=0.99, top=0.97, bottom=0.14), "z (mm)", "y (mm)"
     )
-    z_range, y_range = ranges or axis_ranges(state)
+    if ranges is None:
+        z_range, y_range = axis_ranges(state)
+        z_range = fitted_z_range(state, z_range)
+    else:
+        z_range, y_range = ranges
     axes.set_xlim(*z_range)
+    draw_phantom(axes, state, y_range)
     axes.set_ylim(*y_range)
     axes.axhline(0, color=palette.AXIS_LINE, linewidth=0.9, linestyle="--", zorder=1)
 

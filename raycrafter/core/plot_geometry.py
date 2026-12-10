@@ -7,6 +7,7 @@ picture.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -1106,6 +1107,19 @@ def field_curvature_axis(largest_shift_mm: float) -> tuple[float, str, float]:
 def percent_text(fraction: float) -> str:
     """A share of the light as readouts show it, e.g. "84.1%"; "-" if there is none."""
     return "-" if not np.isfinite(fraction) else f"{100.0 * fraction:.1f}%"
+
+
+def share_with_error_text(fraction: float, standard_error: float = math.nan) -> str:
+    """A share in percent with its standard error if known, to as many decimals as the error
+    justifies, e.g. "1.54 ± 0.02%"; "-" for none."""
+    if not math.isfinite(fraction):
+        return "-"
+    percent = 100.0 * fraction
+    if math.isfinite(standard_error) and standard_error > 0.0:
+        error = 100.0 * standard_error
+        decimals = min(3, max(0, -math.floor(math.log10(error))))  # one figure of error
+        return f"{percent:.{decimals}f} ± {error:.{decimals}f}%"
+    return f"{percent:.{2 if percent < 10.0 else 1}f}%"
 
 
 def gdd_text(gdd_fs2: float) -> str:

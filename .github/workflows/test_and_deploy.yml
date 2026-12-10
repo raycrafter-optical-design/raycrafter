@@ -3,6 +3,9 @@ name: tests
 # Run on pushes to main (including merges into it), on every pull request (before it is
 # merged), on tags (which also publish to PyPI), and by hand from the Actions tab. Pushes to
 # other branches, such as dev, are not tested here; run the tests locally or open a PR.
+#
+# A release tag is pushed only once main's run on that commit has passed (CLAUDE.md,
+# "Releases"), so a tag run does not test again: it checks that run passed, then publishes.
 on:
   push:
     branches:
@@ -26,6 +29,7 @@ jobs:
 
   test:
     needs: [linting]
+    if: github.ref_type != 'tag'
     name: ${{ matrix.os }} py${{ matrix.python-version }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -57,9 +61,27 @@ jobs:
           # Needed to upload the coverage report to codecov.io (see the README badge).
           secret-codecov-token: ${{ secrets.CODECOV_TOKEN }}
 
+  main_passed:
+    name: The tagged commit passed on main
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Find main's successful run on this commit
+        run: |
+          passed=$(gh run list --repo "${{ github.repository }}" --workflow tests --branch main \
+            --commit "${{ github.sha }}" --status success --json databaseId --jq length)
+          if [ "$passed" -eq 0 ]; then
+            echo "::error::No successful 'tests' run on main for ${{ github.sha }}. Push main, wait for its run to pass, then push the tag."
+            exit 1
+          fi
+
   build_sdist_wheels:
     name: Build source distribution
-    needs: [test]
+    needs: [main_passed]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:

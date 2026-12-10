@@ -30,10 +30,9 @@ from raycrafter import palette
 from raycrafter.core import scattered_collection
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_settings import design_phantom
+from raycrafter.core.plot_geometry import share_with_error_text as share_text
 from raycrafter.core.scattered_collection import (
     DETECTOR,
-    OBA,
-    OFA,
     PHOTONS,
     DepthCollection,
     ScatteredCollection,
@@ -47,27 +46,12 @@ COMPUTING = "computing…"
 UNAVAILABLE = "Phantom light -"  # the status bar's line when it cannot be followed
 # The rows of the phantom page's table: (label, tooltip)
 ROWS = [
-    ("Leave the tissue", "Pass the tissue top and any layers above it"),
-    ("Objective front", "Reach the objective front aperture (OFA)"),
-    ("Objective back", "Reach the objective back aperture (OBA)"),
-    ("Image plane", "Reach the image plane or detector"),
+    ("Ballistic at objective", "Collected light never scattered"),
+    ("Collected → image plane", "Collected light reaching the image plane or detector"),
 ]
 
 
 # ---------------------------------------------------------------- words (no Qt)
-
-
-def share_text(fraction: float, standard_error: float = math.nan) -> str:
-    """A share of the emitted light in percent, with its standard error if known, to as many
-    decimals as the error justifies, e.g. "1.54 ± 0.02%"; "-" for none."""
-    if not math.isfinite(fraction):
-        return "-"
-    percent = 100.0 * fraction
-    if math.isfinite(standard_error) and standard_error > 0.0:
-        error = 100.0 * standard_error
-        decimals = min(3, max(0, -math.floor(math.log10(error))))  # one figure of error
-        return f"{percent:.{decimals}f} ± {error:.{decimals}f}%"
-    return f"{percent:.{2 if percent < 10.0 else 1}f}%"
 
 
 def last_place_name(depth: DepthCollection) -> str:
@@ -82,8 +66,8 @@ def headline_text(result: ScatteredCollection, full: bool = True) -> str:
         return UNAVAILABLE
     depth = result.depths[0]
     last = depth.places[-1]
-    share = share_text(last.fraction_of_emitted, last.standard_error_of_emitted)
-    text = f"{last_place_name(depth).capitalize()}: {share} of emitted"
+    share = share_text(last.fraction_of_oba)  # no error bar: too much detail for the footer
+    text = f"{last_place_name(depth).capitalize()}: {share} of collected light"
     return text if full else f"{text} (refining…)"
 
 
@@ -93,11 +77,13 @@ def table_values(result: ScatteredCollection) -> list[str]:
         return ["-"] * len(ROWS)
     depth = result.depths[0]
     last = depth.places[-1]
-    values = [share_text(depth.escape["escaped_top"])]
-    for name in (OFA, OBA):
-        place = depth.place(name)
-        values.append(share_text(place.fraction_of_emitted, place.standard_error_of_emitted))
-    values.append(share_text(last.fraction_of_emitted, last.standard_error_of_emitted))
+    values = [
+        share_text(
+            depth.escape.get("ballistic_of_oba", math.nan),
+            depth.escape.get("ballistic_of_oba_standard_error", math.nan),
+        )
+    ]
+    values.append(share_text(last.fraction_of_oba, last.standard_error_of_oba))
     return values
 
 
@@ -115,6 +101,10 @@ def details_lines(result: ScatteredCollection, full: bool = True) -> list[str]:
     for place in depth.places:
         share = share_text(place.fraction_of_emitted, place.standard_error_of_emitted)
         lines.append(f"reach the {place.place}: {share}")
+    lines.append(
+        "of the light the objective collects, ballistic: "
+        + share_text(depth.escape.get("ballistic_of_oba", math.nan))
+    )
     return lines
 
 
@@ -264,9 +254,9 @@ class PhantomResultsTable(QWidget):
         grid.setContentsMargins(0, 6, 0, 0)
         grid.setHorizontalSpacing(8)
         grid.setVerticalSpacing(1)
-        heading = QLabel("% of emitted")
+        heading = QLabel("% of collected light")
         heading.setStyleSheet("font-weight: bold;")
-        heading.setToolTip("Share of the photons emitted")
+        heading.setToolTip("Share of the photons the objective collects")
         self.status = QLabel("")
         self.status.setStyleSheet(f"color: {palette.TEXT_MUTED};")
         self.status.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
