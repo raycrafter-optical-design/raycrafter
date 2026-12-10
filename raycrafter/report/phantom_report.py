@@ -15,6 +15,7 @@ import numpy as np
 from raycrafter import palette
 from raycrafter.core.phantom_settings import design_phantom
 from raycrafter.core.plot_geometry import percent_text
+from raycrafter.core.plot_geometry import share_with_error_text as share_text
 from raycrafter.core.scattered_collection import ScatteredCollection, compute_scattered_collection
 from raycrafter.core.state import OpticalState
 from raycrafter.report.figures import figure_to_inline_svg, new_axes
@@ -23,24 +24,33 @@ TITLE = "Tissue phantom light"
 NO_BALLISTIC_NOTE = "Ballistic rays only (no scattering) are drawn in the ray diagram"
 
 
-def share_text(fraction: float, standard_error: float = math.nan) -> str:
-    """A share in percent, with its standard error if known; "-" for none."""
-    if not math.isfinite(fraction):
-        return "-"
-    text = percent_text(fraction)
-    if math.isfinite(standard_error) and standard_error > 0.0:
-        text += f" ± {100.0 * standard_error:.2g}"
-    return text
-
-
 def phantom_result(state: OpticalState) -> ScatteredCollection | None:
-    """The phantom's light through the design, None if it has no phantom or it cannot be
-    followed."""
+    """The phantom's light through the design, None if it has no phantom. Check ``usable``
+    before drawing it: the design may not be able to follow it (``unavailable_reason``)."""
     if state.tissue_phantom is None:
         return None
     phantom, emitter = design_phantom(state)
-    result = compute_scattered_collection(state, phantom, emitter)
-    return None if result.unavailable_reason or not result.depths else result
+    return compute_scattered_collection(state, phantom, emitter)
+
+
+def usable(result: ScatteredCollection | None) -> bool:
+    """Whether there is phantom light to show."""
+    return result is not None and not result.unavailable_reason and bool(result.depths)
+
+
+def unavailable_card(result: ScatteredCollection) -> dict:
+    """The card saying why the phantom's light cannot be followed, so the report does not show
+    the ballistic light without a word about the phantom."""
+    reason = result.unavailable_reason or "no depth to follow"
+    return {
+        "key": "phantom",
+        "title": TITLE,
+        "subtitle_html": html.escape(result.phantom.name),
+        "body": f"<p>The phantom's light cannot be followed: {html.escape(reason)}. "
+        "The other cards show the ballistic light only.</p>",
+        "width_class": "span-6",
+        "with_help": False,
+    }
 
 
 def phantom_tile(result: ScatteredCollection) -> tuple[str, str]:
@@ -48,10 +58,17 @@ def phantom_tile(result: ScatteredCollection) -> tuple[str, str]:
     the detector (or image plane)."""
     last = result.depths[0].places[-1]
     ballistic = result.depths[0].escape.get("ballistic_of_oba", math.nan)
-    note = f"of the light collected, onto the {last.place}"
+    note = (
+        f"of the light collected, onto the {last.place} "
+        f"({percent_text(last.fraction_of_emitted)} of emitted)"
+    )
     if math.isfinite(ballistic):
         note += f"; {percent_text(ballistic)} of that collected is ballistic"
     return percent_text(last.fraction_of_oba), note
+
+
+def _number_text(value: float) -> str:
+    return f"{value:.1f}" if math.isfinite(value) else "-"
 
 
 def phantom_card(result: ScatteredCollection) -> dict:
@@ -63,15 +80,22 @@ def phantom_card(result: ScatteredCollection) -> dict:
         ("Refractive index", f"{phantom.refractive_index:g}"),
         ("Box", " × ".join(f"{size:g}" for size in phantom.box_mm) + " mm"),
         ("Wavelength", f"{phantom.wavelength_nm:g} nm"),
-        ("Mean scatters per escaped photon", f"{depth.escape['mean_scatter_count']:.1f}"),
-        ("Ballistic, of the light collected", share_text(depth.escape["ballistic_of_oba"])),
+        ("Mean scatters per escaped photon", _number_text(depth.escape["mean_scatter_count"])),
+        (
+            "Ballistic, of the light collected",
+            share_text(
+                depth.escape["ballistic_of_oba"],
+                depth.escape.get("ballistic_of_oba_standard_error", math.nan),
+            ),
+        ),
         ("Leave the tissue top, of emitted", share_text(depth.escape["escaped_top"])),
     ]
     for place in depth.places:
         rows.append(
             (
                 f"Reach {html.escape(place.place)}, of emitted / of collected",
-                f"{share_text(place.fraction_of_emitted)} / {share_text(place.fraction_of_oba)}",
+                f"{share_text(place.fraction_of_emitted, place.standard_error_of_emitted)} / "
+                f"{share_text(place.fraction_of_oba, place.standard_error_of_oba)}",
             )
         )
     body = "".join(
@@ -162,6 +186,16 @@ def radius_figure(result: ScatteredCollection) -> str:
     return figure_to_inline_svg(figure)
 
 
+def _emitter_text(result: ScatteredCollection) -> str:
+    """The emitter's size, which sets most of the RMS radius of an extended source."""
+    emitter = result.emitter
+    if emitter.shape == "disc":
+        return f"emitter's own size (radius {emitter.radius_um:g} µm)"
+    if emitter.shape == "box":
+        return f"emitter's own size ({emitter.size_x_um:g} × {emitter.size_y_um:g} µm)"
+    return "emitter's own size"
+
+
 def comparison_cards(result: ScatteredCollection) -> list[dict]:
     """Photon loss through the system, the focus of each kind, and where each lands (#336)."""
     kinds = result.depths[0].by_kind
@@ -175,6 +209,9 @@ def comparison_cards(result: ScatteredCollection) -> list[dict]:
             f"{ballistic.best_defocus_mm:+.1f} mm, scattered at {scattered.best_defocus_mm:+.1f} mm "
             "(behind the image plane is positive)"
         )
+    else:
+        shift = "no clear smallest RMS radius within the planes tried"
+    shift += f"; RMS about the centroid of all photons, so it includes the {_emitter_text(result)}"
     specs = [
         (
             "phantom-loss",

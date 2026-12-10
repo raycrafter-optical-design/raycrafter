@@ -175,19 +175,17 @@ MIN_FITTED_LENGTH_MM = 40.0
 
 def fitted_z_range(state: OpticalState, z_range: tuple[float, float]) -> tuple[float, float]:
     """The report's z range: the design's own, cut down to where something is drawn (the tissue
-    phantom's box, the lenses, the image plane) with a little room, when that is shorter."""
-    content_start = min(
-        [0.0, state.source_z]
-        + (
-            [state.source_z - state.tissue_phantom.box_mm[2]]
-            if state.tissue_phantom is not None
-            else []
-        )
-    )
+    phantom's box, the lenses, the image plane) with a little room, when that is shorter. Only a
+    phantom's box may widen it, at the start."""
+    content_start = min([state.source_z] + [element.z for element in state.elements])
+    if state.tissue_phantom is not None:
+        content_start = min(content_start, state.source_z - state.tissue_phantom.box_mm[2])
     content_end = max(state.image_z, state.last_back_z())
     length = max(content_end - content_start, MIN_FITTED_LENGTH_MM)
     room = max(FIT_ROOM_FRACTION * length, FIT_MIN_ROOM_MM)
-    start = min(z_range[0], content_start - room)
+    start = max(z_range[0], content_start - room)
+    if state.tissue_phantom is not None:
+        start = min(start, content_start - room)
     return start, min(z_range[1], content_start + length + room)
 
 

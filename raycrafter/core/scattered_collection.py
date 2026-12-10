@@ -844,6 +844,9 @@ def _escape_statistics(traced: list[PhantomObjectiveRays]) -> dict[str, float]:
     statistics["ballistic_of_oba"] = (
         sum(each.ballistic_at_back for each in traced) / at_back if at_back else math.nan
     )
+    statistics["ballistic_of_oba_standard_error"] = _mean_and_error(
+        [each.ballistic_at_back / each.at_back if each.at_back else math.nan for each in traced]
+    )[1]
     return statistics
 
 
@@ -863,14 +866,24 @@ def _depth_collection(
     emitted = [each.emitted for each in traced]
     oba = [each.at_back for each in traced]
     result = DepthCollection(depth_um, photons=sum(emitted))
+    names = [place for place, _z, _count in per_replicate[0]]
+    oba_position = names.index(OBA) if OBA in names else 0
     for position, (place, z_mm, _count) in enumerate(per_replicate[0]):
         counts = [replicate[position][2] for replicate in per_replicate]
         of_emitted = _mean_and_error([count / total for count, total in zip(counts, emitted)])
         of_oba = _mean_and_error(
             [count / total if total else math.nan for count, total in zip(counts, oba)]
         )
+        before_oba = position < oba_position  # a share of the OBA's light means nothing there
         result.places.append(
-            PlaceArrival(place, z_mm, of_emitted[0], of_oba[0], of_emitted[1], of_oba[1])
+            PlaceArrival(
+                place,
+                z_mm,
+                of_emitted[0],
+                math.nan if before_oba else of_oba[0],
+                of_emitted[1],
+                math.nan if before_oba else of_oba[1],
+            )
         )
 
     collected = sum(oba)
@@ -888,6 +901,7 @@ def _depth_collection(
 
 RADIUS_BINS = 40
 DEFOCUS_STEPS = 121
+MIN_FOCUS_RAYS = 50  # fewer and the through-focus curve is noise
 
 
 def _kinds(
@@ -932,7 +946,7 @@ def _focus(stats: KindStats, downstream: list[Any], masks: list[np.ndarray], cou
         return
     x, y, direction_x, direction_y, direction_z = np.concatenate(pieces, axis=1)
     forward = direction_z > 1e-6
-    if forward.sum() < 2:
+    if forward.sum() < MIN_FOCUS_RAYS:
         return
     x, y = x[forward], y[forward]
     slope_x, slope_y = (
@@ -954,7 +968,9 @@ def _focus(stats: KindStats, downstream: list[Any], masks: list[np.ndarray], cou
             for d in stats.defocus_mm
         ]
     )
-    stats.best_defocus_mm = float(stats.defocus_mm[int(np.argmin(stats.rms_um))])
+    smallest = int(np.argmin(stats.rms_um))
+    if 0 < smallest < DEFOCUS_STEPS - 1:  # at the end of the span it is only the span's edge
+        stats.best_defocus_mm = float(stats.defocus_mm[smallest])
     edge = float(np.percentile(radius, 99)) or 1.0
     stats.radius_edges_mm = np.linspace(0.0, edge, RADIUS_BINS + 1)
     stats.radius_share = np.histogram(radius, bins=stats.radius_edges_mm)[0] / count

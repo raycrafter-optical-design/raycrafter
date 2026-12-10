@@ -15,7 +15,7 @@ internet connection. The app shows it as a page that updates itself (``raycrafte
 Example
 -------
 >>> from raycrafter.core import OpticalModel
->>> from raycrafter.report import phantom_report, build_report_html
+>>> from raycrafter.report import build_report_html
 >>> page = build_report_html(OpticalModel())  # doctest: +SKIP
 """
 
@@ -568,8 +568,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     if off_axis and not footprint.unavailable_reason:
         chips.append(chip_html("Field of view", html.escape(field_of_view_text(footprint))))
     detector_light = None if state.detector is None else model.compute_detector()
-    phantom_light = phantom_report.phantom_result(state)  # its scattered light replaces the
-    if detector_light is not None and phantom_light is None:  # ballistic-only tiles (#334)
+    phantom_run = phantom_report.phantom_result(state)  # its scattered light replaces the
+    phantom_light = phantom_run if phantom_report.usable(phantom_run) else None  # ballistic
+    if detector_light is not None and phantom_light is None:  # -only tiles (#334)
         selected_fraction = detector_light[state.selected_field_index].fraction
         chips.append(
             chip_html("On detector", html.escape(detector_fraction_text(selected_fraction)))
@@ -850,7 +851,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     if phantom_light is not None:
         cards.append(card_html(**phantom_report.phantom_card(phantom_light)))
         cards += [card_html(**card) for card in phantom_report.comparison_cards(phantom_light)]
-    elif collected is not None:
+    elif phantom_run is not None:
+        cards.append(card_html(**phantom_report.unavailable_card(phantom_run)))
+    if phantom_light is None and collected is not None:
         cards.append(card_html(**collected))
 
     if state.detector is not None and detector_light is not None:
