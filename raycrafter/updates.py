@@ -127,10 +127,29 @@ def upgrade_command(kind: InstallKind) -> list[str] | None:
     """
     if kind is InstallKind.UV_TOOL:
         uv = shutil.which("uv")
-        return [uv, "tool", "upgrade", PACKAGE_NAME] if uv else None
+        # Not ``uv tool upgrade``: it keeps the receipt's requirement, and the CAD install used
+        # to pin ``raycrafter[cad]==<version>``, so that "upgrade" reinstalled the same version.
+        return (
+            [uv, "tool", "install", "--force", "--upgrade", _receipt_requirement()] if uv else None
+        )
     if kind is InstallKind.PIP:
         return _pip_install(["--upgrade", PACKAGE_NAME])
     return None
+
+
+def _receipt_requirement() -> str:
+    """``raycrafter`` with the extras this uv tool install has (from its ``uv-receipt.toml``),
+    and no version pin."""
+    try:
+        import tomllib
+
+        receipt = tomllib.loads((Path(sys.prefix) / "uv-receipt.toml").read_text("utf-8"))
+        for each in receipt["tool"]["requirements"]:
+            if each.get("name") == PACKAGE_NAME and each.get("extras"):
+                return f"{PACKAGE_NAME}[{','.join(each['extras'])}]"
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return PACKAGE_NAME
 
 
 def _pip_install(arguments: list[str]) -> list[str] | None:
@@ -159,6 +178,11 @@ def _cad_requirement() -> str:
     return f"{CAD_REQUIREMENT}=={raycrafter.__version__}"
 
 
+def _cad_tool_requirement() -> str:
+    """For ``uv tool install``, which records it in the receipt: unpinned, so updates still work."""
+    return f"{CAD_REQUIREMENT}>={raycrafter.__version__}"
+
+
 def cad_install_command(kind: InstallKind) -> list[str] | None:
     """The command that installs the optional CAD library, or None when it cannot be run from
     here: ``uvx`` has no installed copy, ``uv`` may be off the PATH, and a development build
@@ -170,7 +194,7 @@ def cad_install_command(kind: InstallKind) -> list[str] | None:
         return None
     if kind is InstallKind.UV_TOOL:
         uv = shutil.which("uv")
-        return [uv, "tool", "install", "--force", _cad_requirement()] if uv else None
+        return [uv, "tool", "install", "--force", _cad_tool_requirement()] if uv else None
     if kind is InstallKind.PIP:
         return _pip_install([_cad_requirement()])
     return None

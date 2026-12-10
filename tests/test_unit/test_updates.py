@@ -146,8 +146,9 @@ def test_cad_install_commands(monkeypatch):
     monkeypatch.setattr(updates, "is_release_build", lambda: True)
     monkeypatch.setattr(updates.shutil, "which", lambda name: "/bin/uv")
     pinned = f"raycrafter[cad]=={raycrafter.__version__}"  # adds the extra, updates nothing
+    unpinned = f"raycrafter[cad]>={raycrafter.__version__}"  # the receipt must not pin (#update)
     assert updates.cad_install_command(InstallKind.UV_TOOL) == [
-        "/bin/uv", "tool", "install", "--force", pinned
+        "/bin/uv", "tool", "install", "--force", unpinned
     ]  # fmt: skip
     assert updates.cad_install_command(InstallKind.PIP)[-1] == pinned
     assert updates.cad_install_command(InstallKind.UVX) is None
@@ -167,3 +168,14 @@ def test_cad_install_text_names_the_extra_for_each_install():
 
 def test_run_and_restart_with_no_command_starts_nothing():
     assert updates.run_and_restart(None, "Updating") is False
+
+
+def test_uv_tool_upgrade_ignores_a_pin_and_keeps_extras(monkeypatch, tmp_path):
+    (tmp_path / "uv-receipt.toml").write_text(
+        '[tool]\nrequirements = [{ name = "raycrafter", extras = ["cad"], specifier = "==0.0.12" }]\n'
+    )
+    monkeypatch.setattr(updates.sys, "prefix", str(tmp_path))
+    monkeypatch.setattr(updates.shutil, "which", lambda name: "/bin/uv")
+    assert updates.upgrade_command(InstallKind.UV_TOOL) == [
+        "/bin/uv", "tool", "install", "--force", "--upgrade", "raycrafter[cad]"
+    ]  # fmt: skip

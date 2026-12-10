@@ -3,7 +3,9 @@ name = "RayCrafter"
 authors = [{name = "Rob Campbell", email= "git@raacampbell.com"}]
 description = "Raytracing GUI for simple optical systems using off-the-shelf lenses and Optiland"
 readme = "README.md"
-requires-python = ">=3.12.0"
+# Upper bound on purpose: raise it only once the CAD extra (cadquery-ocp-novtk) has wheels for the
+# next Python (3.15 had none in Dec 2026), or uv picks it and silently falls back to an old release.
+requires-python = ">=3.12.0,<3.15"
 dynamic = ["version"]
 
 # Optiland is pinned to the minor version we have tested against: its API is still changing

@@ -7,6 +7,12 @@ Each release also has a release message on
 ## Unreleased
 
 
+## [0.0.14](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.14) (2026-12-10)
+
+- Update button: a uv tool install is now updated with `uv tool install --force --upgrade`, so a version pin in the install's receipt no longer holds it on the old release; the CAD install no longer writes such a pin.
+- Python 3.15 is excluded (`requires-python <3.15`): the CAD extra has no wheels for it, and uv would otherwise pick 3.15 and fall back to an old release. Raise the cap once `cadquery-ocp-novtk` ships 3.15 wheels.
+
+
 ## [0.0.13](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.13) (2026-12-10)
 
 - Tissue phantom in the web report: the light the objective collects, how much of it is ballistic, photon loss through the system for ballistic and scattered light, where each focuses and lands ([#332](https://github.com/raycrafter-optical-design/raycrafter/issues/332), [#334](https://github.com/raycrafter-optical-design/raycrafter/issues/334), [#336](https://github.com/raycrafter-optical-design/raycrafter/issues/336)). The window's phantom readout gives the share of the collected light reaching the image plane or detector.
