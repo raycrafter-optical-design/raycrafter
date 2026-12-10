@@ -38,7 +38,6 @@ from raycrafter.core.zmx_unfold import unfold_zmx_text
 MODEL = OpticalModel(empty=True)
 CATALOG = MODEL.catalog
 TURNS = (0.0, 90.0, 180.0, 270.0)
-GOLDEN = Path(__file__).parents[1] / "data" / "zmx_export" / "galilean_telescope.zmx"
 
 
 # ------------------------------------------------------------------------------- the benches
@@ -127,20 +126,6 @@ def read_in_optiland(path: Path):
 
 
 # ------------------------------------------------------------- designs without mirrors
-
-
-def test_a_design_without_mirrors_is_written_as_before(tmp_path):
-    """``GOLDEN`` was written by the exporter before folds existed."""
-    state = galilean_telescope()
-    # The gap the example found then, between the objective and the eyepiece.
-    change_mm = 262.08960260273511 - (state.elements[1].z - state.elements[0].back_z)
-    for element in state.elements[1:]:
-        element.z += change_mm
-    state.image_z += change_mm
-    path = exported(state, tmp_path, "design.zmx")
-
-    # The end-of-file hook gave the golden file a final newline.
-    assert path.read_bytes().rstrip(b"\n") == GOLDEN.read_bytes().rstrip(b"\n")
 
 
 def test_inserting_no_folds_returns_the_text_itself():

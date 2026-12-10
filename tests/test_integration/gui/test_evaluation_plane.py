@@ -146,33 +146,6 @@ def test_undo_takes_the_plane_back(window, application):
     assert window.evaluation_bar.separate_box.isChecked()
 
 
-def test_drag_timings(window, application, capsys):
-    """Not a check: prints how long the fast path takes while the plane is dragged, with the
-    plane separate and not, on the scan relay (for #245's handoff)."""
-    scan_relay(window, application)
-    plane = window.side_view.evaluation_plane
-
-    def per_redraw_ms() -> float:
-        start = time.perf_counter()
-        for _ in range(10):
-            window.recompute_and_redraw()
-        return (time.perf_counter() - start) * 100.0
-
-    coupled = per_redraw_ms()
-    window.model.separate_evaluation_plane()
-    redraw(window, application)
-    separate = per_redraw_ms()
-    plane.line.moving = True
-    dragged = per_redraw_ms()
-    plane.line.moving = False
-    with capsys.disabled():
-        print(
-            f"\nfast path per redraw: coupled {coupled:.1f} ms, separate {separate:.1f} ms, "
-            f"separate while the plane is dragged (MTF, focus tab, field curvature live) "
-            f"{dragged:.1f} ms"
-        )
-
-
 def test_slow_plots_wait_for_the_release_of_a_dragged_plane(window, application, monkeypatch):
     """A plot in view that is slow to compute (the Strehl ratio against field takes up to a
     second) is faded while the plane is dragged and redrawn on release, so the drag does not

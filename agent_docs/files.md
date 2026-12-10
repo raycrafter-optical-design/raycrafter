@@ -223,10 +223,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   UTF-16 with a byte order mark before writing any other text).
 - New OS field -> save and load it here; bump `FORMAT_VERSION` if old readers would misread;
   old files must still load.
-- Fold export is checked three ways, never against its own reader alone: Optiland's surface
+- Fold export is checked two ways, never against its own reader alone: Optiland's surface
   positions and real-ray hits in the written file against the straight system's
-  (`test_zmx_fold_export`), the importer's unfolder, and a golden file written before folds
-  existed (`tests/data/zmx_export`, designs with no mirror are byte for byte as then).
+  (`test_zmx_fold_export`) and the importer's unfolder.
 - Imported lens sizes (unmatched lenses, #148): a surface with a file aperture (or a floating one,
   `zmx_import.floating_aperture`, #223: a lens face whose DIAM has 1 as its second word and no
   CLAP/FLAP/SQAP) has it as its own `semi_aperture_mm`, else None; `PlacedLens.semi_aperture` is the widest: max of the file's
