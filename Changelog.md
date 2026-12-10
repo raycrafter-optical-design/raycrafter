@@ -7,6 +7,12 @@ Each release also has a release message on
 ## Unreleased
 
 
+## [0.0.13](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.13) (2026-12-10)
+
+- Tissue phantom in the web report: the light the objective collects, how much of it is ballistic, photon loss through the system for ballistic and scattered light, where each focuses and lands ([#332](https://github.com/raycrafter-optical-design/raycrafter/issues/332), [#334](https://github.com/raycrafter-optical-design/raycrafter/issues/334), [#336](https://github.com/raycrafter-optical-design/raycrafter/issues/336)). The window's phantom readout gives the share of the collected light reaching the image plane or detector.
+- Releases are published only once `main`'s tests have passed on the tagged commit.
+
+
 ## [0.0.12](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.12) (2026-12-10)
 
 - Tissue phantom (beta): fluorescence from an emitter in scattering tissue (the Monte Carlo of Zinter & Levene, 2011) traced through the design; the share of emitted light reaching each aperture and the detector, live in the window, with the scattered light in the side view, footprint diagram and Detector tab; tools, scripting and ray export ([#306](https://github.com/raycrafter-optical-design/raycrafter/issues/306), [#315](https://github.com/raycrafter-optical-design/raycrafter/issues/315), [#317](https://github.com/raycrafter-optical-design/raycrafter/issues/317), [#326](https://github.com/raycrafter-optical-design/raycrafter/issues/326), [#327](https://github.com/raycrafter-optical-design/raycrafter/issues/327), [#328](https://github.com/raycrafter-optical-design/raycrafter/issues/328); [phantom site](https://raycrafter-optical-design.github.io/2p_tissue_phantom/)).
