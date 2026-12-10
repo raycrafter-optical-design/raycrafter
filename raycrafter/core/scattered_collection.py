@@ -241,7 +241,6 @@ class PhantomObjectiveRays:
     outside_fit: int  # outside the beam a black box in the objective was fitted to
     # Only the rays still going at the OBA (``collected`` all True), in the whole design's frame
     leaving: _ObjectiveRays
-    ballistic_at_back: int = 0  # of those at the OBA, the photons that never scattered
 
     @property
     def at_back(self) -> int:
@@ -676,7 +675,6 @@ def _traced_replicate(
         at_front=int(trace.at_front.sum()),
         outside_fit=int(trace.outside_fit.sum()),
         leaving=leaving,
-        ballistic_at_back=int((escaped.scatter_count[collected] == 0).sum()),
     )
 
 
@@ -802,10 +800,6 @@ def _escape_statistics(traced: list[PhantomObjectiveRays]) -> dict[str, float]:
     escaped = sum(each.fates["escaped_top"] for each in traced)
     statistics["mean_scatter_count"] = (
         sum(each.scatter_events for each in traced) / escaped if escaped else math.nan
-    )
-    at_back = sum(each.at_back for each in traced)
-    statistics["ballistic_of_oba"] = (
-        sum(each.ballistic_at_back for each in traced) / at_back if at_back else math.nan
     )
     return statistics
 

@@ -367,18 +367,18 @@ def test_the_phantoms_light_follows_the_scattering_length(application):
     settle(window, application)
     wait_for_phantom_light(window, application)
     readout = window.collection_readout
-    assert readout.isVisible() and readout.text().startswith("Image plane: ")
-    assert readout.text().endswith("% of collected light")
+    assert readout.isVisible() and readout.text().startswith("Image plane: 1.5")
+    assert readout.text().endswith("% of emitted")
     table = editor.results
-    ballistic_scattering = float(table.values[0].text().split("%")[0].split()[0])
-    assert table.values[1].text().endswith("%")
+    oba = table.values[2].text()  # "1.50 ± 0.05%"
+    assert float(oba.split()[0]) == pytest.approx(1.50, abs=0.1)
     assert table.status.text() == ""
 
     editor.phantom_boxes["scattering_length_um"].setValue(1000.0)
     settle(window, application)
     wait_for_phantom_light(window, application)
-    # Less scattering, a larger share of the collected light is ballistic
-    assert float(table.values[0].text().split("%")[0].split()[0]) > ballistic_scattering
+    assert float(table.values[2].text().split()[0]) == pytest.approx(0.63, abs=0.06)
+    assert readout.text().startswith("Image plane: 0.6")
     window.close()
 
 
