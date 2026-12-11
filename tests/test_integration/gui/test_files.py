@@ -23,7 +23,15 @@ def test_file_menu_new_save_open_import_and_export(
 ):
     window = MainWindow(act508_model())
     menu_titles = [action.text() for action in window.menuBar().actions()]
-    assert menu_titles == ["RayCrafter", "File", EDIT_MENU_TITLE, "View", "Analyse", "Help"]
+    assert menu_titles == [
+        "RayCrafter",
+        "File",
+        EDIT_MENU_TITLE,
+        "View",
+        "Analyse",
+        "Teaching",
+        "Help",
+    ]
     file_menu = window.menuBar().actions()[1].menu()
     assert [action.text() for action in file_menu.actions() if action.text()] == [
         "New", "New from Example", "Open...", "Open Recent", "Save", "Save As...",
