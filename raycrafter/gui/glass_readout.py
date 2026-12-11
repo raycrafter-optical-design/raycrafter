@@ -7,6 +7,8 @@ from __future__ import annotations
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QPushButton, QWidget
 
+from raycrafter import palette
+from raycrafter.core import linearised_refraction
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import gdd_text, percent_text
 from raycrafter.gui.glass_dialog import GlassDialog
@@ -15,7 +17,8 @@ from raycrafter.gui.glass_dialog import GlassDialog
 class GlassReadout(QPushButton):
     """A flat button holding one number each for the whole system.
 
-    Hidden while the design has no lens of real glass. ``refresh`` takes a trace, so the
+    Hidden while the design has no lens of real glass. While Teaching > Linearised lenses is
+    on it says so instead, in red (#343). ``refresh`` takes a trace, so the
     window calls it only once nothing is being dragged.
 
     Attributes
@@ -45,6 +48,13 @@ class GlassReadout(QPushButton):
 
     def refresh(self) -> None:
         """Recompute the numbers from the design as it is now."""
+        if linearised_refraction.is_enabled():  # Teaching > Linearised lenses (#343)
+            self.setText("Linearised lenses")
+            self.setStyleSheet(f"color: {palette.WARNING_TEXT};")
+            self.setToolTip("Refraction without the sine")
+            self.setVisible(True)
+            return
+        self.setStyleSheet("")
         model: OpticalModel = self._model_source()
         lenses = model.state.lenses
         has_glass = any(not lens.is_paraxial for lens in lenses)

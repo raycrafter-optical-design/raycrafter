@@ -80,7 +80,7 @@ W: people can write and review lessons without AI; the tests stop a lesson silen
 what it says. Plain HTML or text inside Python rejected as harder to write.
 
 ### 261129 The lesson player drives the window from a local page (#92)
-D: Help > Optics tutorials serves the lessons on 127.0.0.1 with a token; the page posts step
+D: Teaching > Optics tutorials serves the lessons on 127.0.0.1 with a token; the page posts step
 changes, which the window applies on its thread. The user's bench, named designs, project path,
 saved marker and undo history are set aside for the lesson and restored at its end or on quit;
 the steps become named designs. Progress in `~/.raycrafter/lessons.json`.

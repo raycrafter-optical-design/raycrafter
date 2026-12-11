@@ -116,7 +116,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 - `focal_rays_panel`: the "Focus rays" tab (`FocalRaysPanel`): entry drop-down (selects the
   fld through `MW.select_field`), zoomable plot (`style_plot(zoomable=True)`).
 - `status_readouts`: the status bar's line (`StatusReadouts.show_trace`).
-- `glass_readout`: `GlassReadout`, the button at the right of the status bar (glass and coating transmission and
+- `glass_readout`: `GlassReadout` (red "Linearised lenses" in its place while Teaching > Linearised lenses is on, #343), the button at the right of the status bar (glass and coating transmission and
   GDD of the selected fld; slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).
 - `phantom_readout`: `PhantomReadout`, "Tissue phantom: <name>" left of the light delivered, only while the design has
   one (2p_tissue_phantom #16; read only, text from `c.phantom_settings.phantom_summary`, tooltip `phantom_details` with
@@ -185,7 +185,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   elided or hidden, then this bar collapses to one button with a menu (`DesignBar.set_compact`).
 - `teaching_overlays`: `TeachingOverlays` on the SV (View > Teaching overlays; `GROUP_NAMES`);
   `MW.show_teaching_group`, `MW.update_teaching_overlays` (fast path, only while one is on).
-- `lesson_actions`: Help > Optics tutorials (`LessonActions`: server, signals for the page's
+- `lesson_actions`: Teaching > Optics tutorials (`LessonActions`: server, signals for the page's
   requests, "Switch to lesson", `show_plots`); MW's `analysis_tab_widgets`,
   `set_teaching_groups`. "Lock focus" is off during a lesson; File actions that replace the
   design go through `FileActions.ready_to_replace`, which ends the lesson first.

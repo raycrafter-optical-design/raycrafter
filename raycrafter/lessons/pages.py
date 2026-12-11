@@ -91,7 +91,7 @@ def lesson_page_html(lesson: Lesson) -> str:
     introduction, steps = _step_articles(lesson, 'class="step"')
     note = (
         '<p class="play">To build these designs as you read, play this lesson in '
-        "RayCrafter: <strong>Help ▸ Optics tutorials</strong>. "
+        "RayCrafter: <strong>Teaching ▸ Optics tutorials</strong>. "
         '<a href="index.html">All lessons</a></p>'
     )
     return _page(lesson.title, lesson.summary, note + introduction + "".join(steps))

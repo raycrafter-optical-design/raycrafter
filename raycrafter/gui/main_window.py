@@ -100,6 +100,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import claude_connect, palette
+from raycrafter.core import linearised_refraction
 from raycrafter.core.analysis import DetectorLight
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.black_box import check_black_box_wavelengths
@@ -256,7 +257,7 @@ class MainWindow(QMainWindow):
         self.files = FileActions(self)  # the File menu
         self.replacer = LensReplacer(self)  # the lens menu's replace actions
         self.gap_optimiser = GapOptimiser(self)  # the gap menu's optimise actions
-        self.lessons = LessonActions(self)  # Help > Optics tutorials
+        self.lessons = LessonActions(self)  # Teaching > Optics tutorials
         self.reports = ReportActions(self)  # "Generate report", kept up to date
         self.tolerancing = ToleranceActions(self)  # Analyse > Tolerance analysis
         self.image_window: ImageSimulationWindow | None = None  # made when first asked for
@@ -535,6 +536,8 @@ class MainWindow(QMainWindow):
 
         self._build_analyse_menu(menu_bar.addMenu("Analyse"))
 
+        self._build_teaching_menu(menu_bar.addMenu("Teaching"))
+
         help_menu = self.help_menu = menu_bar.addMenu("Help")  # the update entries join it (app.py)
         add_action(
             help_menu,
@@ -545,8 +548,6 @@ class MainWindow(QMainWindow):
         help_menu.setToolTipsVisible(True)
         comparison = add_action(help_menu, "Comparison with Zemax (web)", self.open_evaluation)
         comparison.setToolTip("RayCrafter against Zemax on every test design, in your web browser")
-        tutorials = add_action(help_menu, "Optics tutorials", self.lessons.open_lessons)
-        tutorials.setToolTip("Lessons in your web browser that build designs step by step here")
         self.files.add_examples_menu(help_menu, "Examples")
         connect_claude = add_action(help_menu, "Connect to Claude...", self.open_connect_to_claude)
         connect_claude.setToolTip("Lines to paste to let Claude control RayCrafter")
@@ -554,6 +555,25 @@ class MainWindow(QMainWindow):
             help_menu.addAction(
                 "Create desktop and Start menu shortcuts", lambda: create_shortcuts(self)
             )
+
+    def _build_teaching_menu(self, menu: QMenu) -> None:
+        """Teaching: the lessons, then switches that simplify the optics for teaching."""
+        menu.setToolTipsVisible(True)
+        tutorials = menu.addAction("Optics tutorials")
+        tutorials.triggered.connect(self.lessons.open_lessons)
+        tutorials.setToolTip("Lessons in your web browser that build designs step by step here")
+        menu.addSeparator()
+        self.linearised_action = menu.addAction("Linearised lenses")
+        self.linearised_action.setCheckable(True)
+        self.linearised_action.setChecked(linearised_refraction.is_enabled())
+        self.linearised_action.toggled.connect(self.set_linearised_lenses)
+        self.linearised_action.setToolTip("Refraction without the sine: no coma or astigmatism")
+
+    def set_linearised_lenses(self, linearised: bool) -> None:
+        """Teaching > Linearised lenses: refract by n1 i1 = n2 i2 (a session switch, #343)."""
+        linearised_refraction.set_enabled(linearised)
+        self.glass_readout.refresh()  # it says so, in red, while the switch is on
+        self.request_update()
 
     def _build_analyse_menu(self, menu: QMenu) -> None:
         """Analyse: the web report, the tolerance analysis and its saved reports (a submenu,

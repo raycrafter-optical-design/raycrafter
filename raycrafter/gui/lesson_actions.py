@@ -1,4 +1,4 @@
-"""Help > Optics tutorials: the lessons, played in the web browser with the window following
+"""Teaching > Optics tutorials: the lessons, played in the web browser with the window following
 (#92).
 
 ``LessonActions`` serves the lessons (``raycrafter.lessons.server``) and opens their list in
@@ -106,7 +106,7 @@ class LessonActions(QObject):
         self.end_requested.connect(self.end_from_page)
 
     def open_lessons(self) -> None:
-        """Help > Optics tutorials: open the list of lessons in the web browser."""
+        """Teaching > Optics tutorials: open the list of lessons in the web browser."""
         if self.server is None:
             callbacks = LessonCallbacks(
                 load_step=self.step_requested.emit,

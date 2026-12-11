@@ -181,7 +181,9 @@ def test_help_has_the_tutorials_and_the_examples(application, discard_unsaved_ch
     window.show()
     help_menu = next(a.menu() for a in window.menuBar().actions() if a.text() == "Help")
     names = [action.text() for action in help_menu.actions()]
-    assert "Optics tutorials" in names and "Examples" in names
+    assert "Examples" in names
+    teaching_menu = next(a.menu() for a in window.menuBar().actions() if a.text() == "Teaching")
+    assert "Optics tutorials" in [action.text() for action in teaching_menu.actions()]
     examples_menu = next(a.menu() for a in help_menu.actions() if a.text() == "Examples")
     assert [action.text() for action in examples_menu.actions()] == list(EXAMPLES)
     for action in examples_menu.actions():
