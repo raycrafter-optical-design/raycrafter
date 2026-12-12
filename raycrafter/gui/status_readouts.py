@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QFontMetrics, QPainter
 from PyQt6.QtWidgets import QLabel
 
 from raycrafter.core.analysis import FastTrace, airy_radius
@@ -27,6 +29,23 @@ from raycrafter.core.plot_geometry import (
 from raycrafter.core.state import AnyField
 
 EP_MARK = " at EP"  # after the readouts worked out at a separate evaluation plane
+
+READOUT_SEPARATOR = "   "
+MORE_MARK = " …"  # at the end of a line that had readouts dropped to fit
+
+
+def fitted_readouts(line: str, width_px: int, metrics: QFontMetrics) -> str:
+    """The readouts of ``line`` (separated by ``READOUT_SEPARATOR``) that fit in ``width_px``, whole
+    ones only (never a word cut in half), ending ``MORE_MARK`` if any are left out. The first is
+    always kept, cut by the label's edge if it alone is too wide."""
+    readouts = line.split(READOUT_SEPARATOR)
+    for kept in range(len(readouts), 1, -1):
+        text = READOUT_SEPARATOR.join(readouts[:kept])
+        text += MORE_MARK if kept < len(readouts) else ""
+        if metrics.horizontalAdvance(text) <= width_px:
+            return text
+    return readouts[0] + (MORE_MARK if len(readouts) > 1 else "")
+
 
 COLLIMATED_TOOLTIP = (
     "The output is collimated (below 1 mrad), so spots and other image-plane plots say "
@@ -55,6 +74,16 @@ class StatusReadouts(QLabel):
         # window, perhaps beyond the screen. In a narrow window the end is cut off instead.
         self.setMinimumWidth(1)
         self.forget()
+
+    def paintEvent(self, event) -> None:  # noqa: N802 (Qt's name)
+        """Draw the readouts that fit, whole ones; ``text()`` is still the whole line."""
+        painter = QPainter(self)
+        painter.setPen(self.palette().windowText().color())
+        area = self.contentsRect()
+        text = fitted_readouts(self.text(), area.width(), self.fontMetrics())
+        painter.drawText(
+            area, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text
+        )
 
     def forget(self) -> None:
         """Drop the values kept through drags, e.g. when another design replaces this one."""
@@ -131,7 +160,7 @@ class StatusReadouts(QLabel):
             readouts += self._image_readouts(model, fast_trace)
         readouts += stop_warnings(state, fast_trace.stop_values, self._stop_clipped_by)
         readouts += self._black_box_warnings + self._immersion_warnings
-        self.setText("   ".join(readouts))
+        self.setText(READOUT_SEPARATOR.join(readouts))
         if collimated:
             self.setToolTip(COLLIMATED_TOOLTIP)
         else:
