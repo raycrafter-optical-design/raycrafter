@@ -10,7 +10,7 @@ Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
-`test_wavefront_map` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -76,6 +76,8 @@ choose, as Zemax's plot, else -1 to 1) and
   the slopes (or angles) of the leaving rays and the scale the angular magnification (#124);
   for a finite object imaged at infinity, slope against object height, scale 1/f (#166).
   Afocal f-theta is Zemax's tan(leaving angle) / (m * field angle) - 1, not the angle's (#211).
+  `ideal_at_angles`: the undistorted image at the field of view's grid angles (the window draws it
+  dashed over the chief rays' grid, #345).
 
 - `c.field_sweep`: `compute_footprint` -> `FootprintResult` (every fld's true spot on the IP;
   the selected fld scanned over +/- angle, and its chief ray over a grid of x and y angles (2D
@@ -330,8 +332,8 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   Never move a rim or the aiming to close that gap: the same rays are stopped as in Zemax and the
   fan errors agree (`test_ray_fan_zemax_window`).
 - **The evaluation plane** (#245, bench.md `c.evaluation_plane`): spot, through-focus, focus rays,
-  PSF, MTF, ray fan, field of view, RMS/field, field curvature, distortion, Strehl/field, colour,
-  vignetting, availability, and the report's wavefront map, OPD fan, encircled energy and angle of
+  PSF, MTF, ray fan, field of view, quality/field, field curvature, distortion, colour,
+  vignetting, availability, wavefront map, OPD fan, and the report's encircled energy and angle of
   incidence are given `evaluated_state(state)` (the design cut off at the EP, whose `image_z` is
   the EP) by the front end; they need no code of their own for it. Detector, footprint diagram,
   back aperture, f-number, the summary's first-order values (EFL, BFL, magnification) and collimation readout stay on the whole design; the summary's spot sizes, Airy radii and chief rays follow the EP (#282, `Bench.summary`). Image

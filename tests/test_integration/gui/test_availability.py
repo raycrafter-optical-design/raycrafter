@@ -3,39 +3,52 @@
 from raycrafter.gui.main_window import MainWindow
 
 
-def enabled(tabs, panel) -> bool:
+def enabled(window, panel) -> bool:
+    tabs = window.tabs_holding(panel)
     return tabs.isTabEnabled(tabs.indexOf(panel))
+
+
+def tooltip(window, panel) -> str:
+    tabs = window.tabs_holding(panel)
+    return tabs.tabToolTip(tabs.indexOf(panel))
 
 
 def test_tabs_are_greyed_with_the_reason_and_come_back(application, discard_unsaved_changes):
     window = MainWindow()
     window.show()
-    window.spot_tabs.setCurrentWidget(window.through_focus_panel)
+    window.show_tab(window.through_focus_panel)
+    window.show_tab(window.mtf_panel)
     window.update_slow_plots()
 
-    # The starting design: a focus, but no field off the axis.
-    field_tabs, spot_tabs = window.field_tabs, window.spot_tabs
-    assert enabled(spot_tabs, window.through_focus_panel) and enabled(spot_tabs, window.psf_panel)
-    assert not enabled(field_tabs, window.field_curvature_panel)
-    assert field_tabs.currentWidget() is window.distortion_panel
-    # The tab that came to the front is computed.
-    assert window.distortion_panel.grid_plot.getPlotItem().titleLabel.text
-
-    window.model.add_field().angle_deg = 3.0
-    window.update_slow_plots()
-    assert enabled(field_tabs, window.field_curvature_panel)
-    assert field_tabs.tabToolTip(field_tabs.indexOf(window.field_curvature_panel)) == ""
-    assert field_tabs.currentWidget() is window.distortion_panel  # the choice is left alone
+    # The starting design: a focus, but no field off the axis. The field curvature's tab
+    # stays, as its distortion applies; the curvature's own plot says why it is empty.
+    combined = window.curvature_distortion_panel
+    assert enabled(window, window.through_focus_panel) and enabled(window, window.psf_panel)
+    assert enabled(window, combined) and tooltip(window, combined) == ""
+    assert "No field curvature" in combined.field_curvature.getPlotItem().titleLabel.text
 
     window.files.new_from_example("4f scan system")  # collimated
     window.update_slow_plots()
-    for panel in (window.through_focus_panel, window.psf_panel):
-        assert not enabled(spot_tabs, panel)
-        assert "collimated" in spot_tabs.tabToolTip(spot_tabs.indexOf(panel))
-    assert not enabled(field_tabs, window.field_curvature_panel)
-    assert not enabled(window.mtf_tabs, window.mtf_panel)
-    assert window.mtf_tabs.currentWidget() is window.ray_fan_panel
-    assert spot_tabs.currentWidget() is window.spot_panel  # the first enabled tab
+    for panel in (window.through_focus_panel, window.psf_panel, window.mtf_panel):
+        assert not enabled(window, panel)
+        assert "collimated" in tooltip(window, panel).lower()
+    assert enabled(window, combined)  # the distortion of an afocal output still applies
+    for panel in (window.mtf_panel, window.through_focus_panel):
+        tabs = window.tabs_holding(panel)  # the first enabled tab came to the front
+        assert tabs.currentWidget() is not panel and tabs.isTabEnabled(tabs.currentIndex())
+    window.close()
+
+
+def test_a_tab_of_two_analyses_is_greyed_only_if_neither_applies(application):
+    window = MainWindow()
+    window.model.add_field().angle_deg = 3.0
+    window.update_slow_plots()
+    assert enabled(window, window.curvature_distortion_panel)
+    assert enabled(window, window.quality_panel)
+    window.files.new_from_example("Relay imaging an optical fibre")  # a light guide (#330)
+    window.update_slow_plots()
+    for panel in (window.curvature_distortion_panel, window.quality_panel):
+        assert not enabled(window, panel) and tooltip(window, panel)
     window.close()
 
 

@@ -68,7 +68,7 @@ def test_the_window_computes_them_when_shown_and_fades_them_while_stale(applicat
         ),
     }
     for panel, title in titles.items():
-        window.spot_tabs.setCurrentWidget(panel)
+        window.show_tab(panel)
         assert "P-V" in title()  # computed as it came to the front
         window.set_slow_plots_faded(True)
         assert panel.graphicsEffect().isEnabled()

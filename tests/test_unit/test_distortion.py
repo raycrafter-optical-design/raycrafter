@@ -13,9 +13,9 @@ from optiland.analysis.grid_distortion import GridDistortion
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
-from raycrafter.core.distortion import compute_distortion
+from raycrafter.core.distortion import compute_distortion, ideal_at_angles
 from raycrafter.core.examples import EXAMPLES, basic_microscope
-from raycrafter.core.fields import set_finite_object
+from raycrafter.core.fields import set_finite_object, source_to_lens_mm
 from raycrafter.core.optic_builder import build_optic_for_object, glass
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.plot_geometry import distortion_title, grid_polylines
@@ -446,3 +446,20 @@ def test_agents_get_the_output_slope_per_mm_of_an_object_imaged_at_infinity(micr
     imaging = DesignTools(model).get_distortion()
     assert imaging["measured_on_output_angles"] is False
     assert imaging["magnification"] == pytest.approx(MAGNIFICATION)
+
+
+def test_the_ideal_image_at_the_field_of_view_angles_matches_the_grids_own():
+    """``ideal_at_angles`` (the field of view's dashed grid, #345) puts each angle where the
+    distortion's own ideal grid does: for beams the scale times the rule of the angle, for an
+    object point the scale times its height -d tan(angle)."""
+    model = OpticalModel()
+    model.add_field().angle_deg = 5.0
+    beams = compute_distortion(model.state, mapping="f-theta")
+    x, y = ideal_at_angles(model.state, beams, beams.object_x, beams.object_y)
+    assert np.allclose(x, beams.ideal_x) and np.allclose(y, beams.ideal_y)
+
+    microscope = basic_microscope()
+    points = compute_distortion(microscope)
+    x, y = ideal_at_angles(microscope, points, np.zeros(1), np.full(1, 3.0))
+    height_mm = -source_to_lens_mm(microscope) * np.tan(np.radians(3.0))
+    assert x[0] == 0.0 and y[0] == pytest.approx(points.magnification * height_mm)

@@ -116,7 +116,8 @@ def test_the_default_design_goes_to_a_guide_and_back_to_its_three_beams(applicat
     assert not editor.field_list.isVisible() and editor.fibre_sketch.isVisible()
     assert window.spot_panel.getPlotItem().titleLabel.text.startswith("Image of the core")
     reasons = window.model.unavailable_analyses()
-    assert not window.mtf_tabs.isTabEnabled(window.mtf_tabs.indexOf(window.mtf_panel))
+    tabs = window.tabs_holding(window.mtf_panel)
+    assert not tabs.isTabEnabled(tabs.indexOf(window.mtf_panel))
     assert reasons["mtf"]
     assert len(editor.fibre_sketch.wavelengths) == len(before)  # one colour each
     choose_light(window, False)

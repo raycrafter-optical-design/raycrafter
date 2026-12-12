@@ -30,7 +30,7 @@ def test_window_adds_pairs_and_deletes_lenses(application):
     window.model.state.selected_field.angle_deg = 5.0
     window.recompute_and_redraw()
     window.update_slow_plots()
-    window.mtf_tabs.setCurrentIndex(1)  # ray fan tab
+    window.show_tab(window.ray_fan_panel)
     assert "EFL=" in window.status_label.text()
 
     window.delete_element(1)

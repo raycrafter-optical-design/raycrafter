@@ -435,8 +435,8 @@ def finish_phantom_jobs(window, application, timeout_s=60.0):
 def phantom_tabs_window(application):
     """The relay in water with the Footprint diagram and Detector tabs in front."""
     window, _editor = phantom_window(application)
-    window.mtf_tabs.setCurrentWidget(window.footprint_diagram_panel)
-    window.spot_tabs.setCurrentWidget(window.detector_panel)
+    window.show_tab(window.footprint_diagram_panel)
+    window.show_tab(window.detector_panel)
     return window
 
 

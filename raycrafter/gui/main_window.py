@@ -95,6 +95,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QSizePolicy,
     QStackedWidget,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -135,8 +136,7 @@ from raycrafter.gui.about_dialog import (
 )
 from raycrafter.gui.agent_activity import AgentActivity
 from raycrafter.gui.analysis_panels import (
-    DistortionPanel,
-    FieldCurvaturePanel,
+    FieldCurvatureDistortionPanel,
     MtfPanel,
     RayFanPanel,
     SpotPanel,
@@ -181,12 +181,7 @@ from raycrafter.gui.scattered_light import ScatteredLight
 from raycrafter.gui.side_view import SideView
 from raycrafter.gui.status_readouts import StatusReadouts
 from raycrafter.gui.style import style_sheet
-from raycrafter.gui.sweep_panels import (
-    BackAperturePanel,
-    FootprintPanel,
-    RmsVsFieldPanel,
-    VignettingPanel,
-)
+from raycrafter.gui.sweep_panels import BackAperturePanel, FootprintPanel, VignettingPanel
 from raycrafter.gui.teaching_overlays import GROUP_NAMES
 from raycrafter.gui.tolerance_actions import ToleranceActions
 from raycrafter.gui.tool_actions import ToolActions
@@ -195,8 +190,8 @@ from raycrafter.gui.user_part_dialog import UserPartDialog
 from raycrafter.gui.wavefront_panels import (
     OpdFanPanel,
     PsfPanel,
+    QualityVsFieldPanel,
     WavefrontMapPanel,
-    WavefrontVsFieldPanel,
 )
 from raycrafter.gui.windows_shortcuts import create_shortcuts
 
@@ -275,6 +270,8 @@ class MainWindow(QMainWindow):
         self.reports = ReportActions(self)  # "Generate report", kept up to date
         self.tolerancing = ToleranceActions(self)  # Analyse > Tolerance analysis
         self.image_window: ImageSimulationWindow | None = None  # made when first asked for
+        # Why analyses mean nothing for the design, by plot name (``update_tab_availability``)
+        self.unavailable: dict[str, str] = {}
         self._build_widgets()
         self.aberrations = AberrationActions(self)  # the aberrations panel beside the side view
         self.tools = ToolActions(self)  # what the palette's tools do
@@ -320,17 +317,16 @@ class MainWindow(QMainWindow):
         self.detector_panel = DetectorPanel()
         self.mtf_panel = MtfPanel()
         self.ray_fan_panel = RayFanPanel()
-        self.field_curvature_panel = FieldCurvaturePanel()
-        self.distortion_panel = DistortionPanel()
-        self.footprint_panel = FootprintPanel()
+        # Field curvature with the distortion beside it (#345)
+        self.curvature_distortion_panel = FieldCurvatureDistortionPanel()
+        self.footprint_panel = FootprintPanel()  # the field of view, with the distortion (#345)
         self.footprint_diagram_panel = FootprintDiagramPanel()
         self.footprint_diagram_panel.choice_changed.connect(self.update_mtf_tab)
-        self.rms_vs_field_panel = RmsVsFieldPanel()
+        self.quality_panel = QualityVsFieldPanel()  # RMS spot, RMS wavefront or Strehl (#345)
         self.vignetting_panel = VignettingPanel()
         self.psf_panel = PsfPanel()
         self.opd_fan_panel = OpdFanPanel()
         self.wavefront_map_panel = WavefrontMapPanel()
-        self.wavefront_panel = WavefrontVsFieldPanel()
         self.back_aperture_panel = BackAperturePanel()
 
         # The slower plots fade while a drag leaves them out of date. The effect is switched
@@ -339,16 +335,14 @@ class MainWindow(QMainWindow):
         slow_plots = (
             self.mtf_panel,
             self.ray_fan_panel,
-            self.footprint_panel,
+            self.footprint_panel.plot_widget,
             self.footprint_diagram_panel.plot_widget,
-            self.rms_vs_field_panel,
+            *self.quality_panel.plots,
             self.vignetting_panel,
             self.psf_panel.plot_widget,
             self.opd_fan_panel,
             self.wavefront_map_panel,
-            self.wavefront_panel.plot_widget,
-            self.field_curvature_panel,
-            *self.distortion_panel.plots,
+            *self.curvature_distortion_panel.plots,
             *self.back_aperture_panel.plots,
             *self.focal_rays_panel.plots,
         )
@@ -377,16 +371,14 @@ class MainWindow(QMainWindow):
                 ("Ray fan", self.ray_fan_panel),
                 ("Footprint diagram", self.footprint_diagram_panel),
                 ("Field of view", self.footprint_panel),
-                ("RMS/field", self.rms_vs_field_panel),
+                ("Quality/field", self.quality_panel),
                 ("Vignetting", self.vignetting_panel),
             ]
         )
         self.field_tabs = make_tabs(
             [
-                ("Field curvature", self.field_curvature_panel),
-                ("Distortion", self.distortion_panel),
+                ("Field curvature / distortion", self.curvature_distortion_panel),
                 ("Back aperture", self.back_aperture_panel),
-                ("Strehl/field", self.wavefront_panel),
             ]
         )
 
@@ -658,7 +650,10 @@ class MainWindow(QMainWindow):
         self.spot_tabs.currentChanged.connect(lambda _index: self.update_focus_tab())
         self.mtf_tabs.currentChanged.connect(lambda _index: self.update_mtf_tab())
         self.field_tabs.currentChanged.connect(lambda _index: self.update_field_tab())
-        self.distortion_panel.settings_changed.connect(self.update_field_tab)
+        # The distortion's settings, in the field of view's tab, apply to both its plots.
+        self.footprint_panel.settings_changed.connect(self.update_mtf_tab)
+        self.footprint_panel.settings_changed.connect(self.update_field_tab)
+        self.quality_panel.settings_changed.connect(self.update_mtf_tab)
 
     # --------------------------------------------------------------- controls
 
@@ -1434,8 +1429,13 @@ class MainWindow(QMainWindow):
 
     def update_tab_availability(self) -> None:
         """Grey out the plots that mean nothing for this design (``core.availability``)."""
-        reasons = self.model.unavailable_analyses()
+        reasons = self.unavailable = self.model.unavailable_analyses()
         why = reasons.get  # a light guide greys out more than the usual few (#330)
+
+        def both(first: str, second: str) -> str:
+            """A tab of two analyses is greyed out only if neither applies."""
+            return why(first, "") if why(first, "") and why(second, "") else ""
+
         grey_out_tabs(
             self.spot_tabs,
             {
@@ -1451,16 +1451,14 @@ class MainWindow(QMainWindow):
             {
                 self.mtf_panel: why("mtf", ""),
                 self.ray_fan_panel: why("ray_fan", ""),
-                self.rms_vs_field_panel: why("rms_vs_field", ""),
+                self.quality_panel: both("rms_vs_field", "wavefront_vs_field"),
                 self.vignetting_panel: why("vignetting", ""),
             },
         )
         grey_out_tabs(
             self.field_tabs,
             {
-                self.field_curvature_panel: why("field_curvature", ""),
-                self.distortion_panel: why("distortion", ""),
-                self.wavefront_panel: why("wavefront_vs_field", ""),
+                self.curvature_distortion_panel: both("field_curvature", "distortion"),
             },
         )
         # Said on the tabs of the pictures of the image if folds mirror it (hover over a tab).
@@ -1471,11 +1469,23 @@ class MainWindow(QMainWindow):
             note,
         )
         note_on_tabs(self.mtf_tabs, [self.footprint_panel, self.footprint_diagram_panel], note)
-        note_on_tabs(self.field_tabs, [self.distortion_panel, self.back_aperture_panel], note)
+        note_on_tabs(self.field_tabs, [self.back_aperture_panel], note)
 
     def analysis_tab_widgets(self) -> list:
         """The three tab widgets of plots below the side view."""
         return [self.spot_tabs, self.mtf_tabs, self.field_tabs]
+
+    def tabs_holding(self, panel: QWidget) -> QTabWidget | None:
+        """The tab widget below the side view that has ``panel`` as a tab; None if none has."""
+        return next(
+            (tabs for tabs in self.analysis_tab_widgets() if tabs.indexOf(panel) >= 0), None
+        )
+
+    def show_tab(self, panel: QWidget) -> None:
+        """Bring the tab of a plot panel to the front of its tab widget, if one holds it."""
+        tabs = self.tabs_holding(panel)
+        if tabs is not None:
+            tabs.setCurrentWidget(panel)
 
     def set_teaching_groups(self, groups: set[str]) -> None:
         """Show exactly these groups of teaching overlays, as if ticked in the View menu."""
@@ -1549,13 +1559,13 @@ class MainWindow(QMainWindow):
         elif shown is self.ray_fan_panel:
             self.ray_fan_panel.show_result(self.model.compute_ray_fan(), field_position)
         elif shown is self.footprint_panel:
-            self.footprint_panel.refresh(self.model)
+            self.footprint_panel.refresh(self.model, not self.unavailable.get("distortion"))
         elif shown is self.footprint_diagram_panel:
             self.footprint_diagram_panel.refresh(self.model)
         elif shown is self.vignetting_panel:
             self.vignetting_panel.refresh(self.model)
         else:
-            self.rms_vs_field_panel.refresh(self.model)
+            self.quality_panel.refresh(self.model)
 
     def show_in_bottom_right(self, widget: QWidget) -> None:
         """Show the field tabs (field curvature and the rest), or a tool's panel, bottom right."""
@@ -1575,17 +1585,13 @@ class MainWindow(QMainWindow):
             return
         state = self.model.state
         selected = state.selected_field
-        if self.field_tabs.currentWidget() is self.field_curvature_panel:
-            self.field_curvature_panel.show_result(
-                self.model.compute_field_curvature(), chief_ray_angle_deg(state, selected)
-            )
-        elif self.field_tabs.currentWidget() is self.distortion_panel:
-            panel = self.distortion_panel
-            panel.show_result(
-                self.model.compute_distortion(panel.reference, panel.mapping),
+        if self.field_tabs.currentWidget() is self.curvature_distortion_panel:
+            settings = self.footprint_panel  # the distortion's settings are in its tab
+            self.curvature_distortion_panel.show_result(
+                self.model.compute_field_curvature(),
+                chief_ray_angle_deg(state, selected),
+                self.model.compute_distortion(settings.reference, settings.mapping),
                 distortion_current_value(state),
             )
-        elif self.field_tabs.currentWidget() is self.wavefront_panel:
-            self.wavefront_panel.refresh(self.model)
         else:
             self.back_aperture_panel.refresh(self.model)

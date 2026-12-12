@@ -49,7 +49,7 @@ def test_ticking_the_box_separates_the_plane_and_the_plots_stay_clear(window, ap
     assert line.isVisible() and line.value() == pytest.approx(z_mm)
     # No text laid over the plots, where it covered the axis labels (#297).
     assert window.findChildren(QLabel, "evaluationCaption") == []
-    for panel in (window.spot_panel, window.mtf_panel, window.field_curvature_panel):
+    for panel in (window.spot_panel, window.mtf_panel, window.curvature_distortion_panel):
         assert not any("evaluation plane" in label.text() for label in panel.findChildren(QLabel))
 
     bar.separate_box.setChecked(False)
@@ -152,14 +152,15 @@ def test_slow_plots_wait_for_the_release_of_a_dragged_plane(window, application,
     stutter; quick ones stay live (the test above)."""
     scan_relay(window, application)
     window.show_in_bottom_right(window.field_tabs)
-    window.field_tabs.setCurrentWidget(window.wavefront_panel)
+    window.show_tab(window.quality_panel)
+    window.quality_panel.choose("Strehl")
     refreshes = []
 
     def slow_refresh(model):
         refreshes.append(model.evaluation_z())
         time.sleep(1.5 * main_window.LIVE_PLOTS_BUDGET_MS / 1000.0)
 
-    monkeypatch.setattr(window.wavefront_panel, "refresh", slow_refresh)
+    monkeypatch.setattr(window.quality_panel.wavefront_panel, "refresh", slow_refresh)
     window.evaluation_bar.separate_box.setChecked(True)
     redraw(window, application)
     assert window.shown_plots_ms > main_window.LIVE_PLOTS_BUDGET_MS

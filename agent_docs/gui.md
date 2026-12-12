@@ -12,8 +12,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
   per-tool pages + "Lock focus"; on macOS drawn in the title bar).
 - Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus/focus rays/detector/PSF/OPD fan/wavefront map,
-  MTF/ray fan/footprint diagram/field of view/RMS against field/vignetting, and `MW.bottom_right` (a stack: field
-  curvature/distortion/back aperture/Strehl against field/colour tabs, or the active tool's
+  MTF/ray fan/footprint diagram/field of view/quality against field/vignetting, and `MW.bottom_right` (a stack: field
+  curvature with distortion/back aperture tabs, or the active tool's
   panel:
   `LensBrowser` or `FieldEditor` (which holds `PhantomEditor`); switched by `MW.show_in_bottom_right`).
 - Status bar: `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
@@ -170,8 +170,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   Stop meanwhile); marked
   stale when the design changes (`MW.update_slow_plots`), stopped when MW closes. Imaged at the EP
   while it is separate; the notes under the picture say so (#249).
-- `wavefront_panels`: `PsfPanel` (bottom-left "PSF" tab, linear/log) and
-  `WavefrontVsFieldPanel` (bottom-right "Strehl/field" tab) (#47, #49); `OpdFanPanel` (tangential and
+- `wavefront_panels`: `PsfPanel` ("PSF" tab, linear/log) (#49); `QualityVsFieldPanel` (the
+  "Quality/field" tab, #345: buttons RMS spot / RMS wavefront / Strehl over a stack of
+  `sweep_panels.RmsVsFieldPanel` and `WavefrontVsFieldPanel`; `refresh` computes only the analysis
+  shown, switching to a stale one emits `settings_changed`) (#47); `OpdFanPanel` (tangential and
   sagittal plots, y linked, every wavelength; title: largest P-V of a fan) and `WavefrontMapPanel`
   (`RdBu_r` image, NaN transparent, colour bar; title RMS and P-V, tooltip RMS without tilt) (#346).
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, Update, ⋯, Compare;
@@ -194,8 +196,12 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 - `element_menu`: the context menu of an element (`build_element_menu`): "Name…" for every
   element (`ask_element_name`, #109), "Name assembly…" in an asm (`ask_assembly_name`).
   `user_part_dialog`: `UserPartDialog`, name, vendor and part number of a lens saved on its own.
-- `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan),
-  `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
+- `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan, and the
+  distortion, #345: the undistorted image of its chief-ray grid dashed, from
+  `c.distortion.ideal_at_angles`, none for an afocal output; "Max distortion" as a second title
+  line; above the plot the f-tan/f-θ drop-down (beams only, room kept) and "Spot centroid", whose
+  `settings_changed` recomputes this tab and the field curvature / distortion tab, which reads
+  them), `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
 - `footprint_diagram_panel`: `FootprintDiagramPanel`, the "Footprint diagram" tab (#238): a
   `CurrentFirstComboBox` of every surface (`c.footprint_diagram.footprint_surfaces`), the rays of
   every fld, aperture circle, legend (`legend_view`, a `pg.LegendItem` in its own view beside the
@@ -218,8 +224,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   `SourceOffFocusError`: the reason and "Put scanner on F of ..", kept until the SP is on F or
   Dismiss (#279). The same action is in the source gap's menu while there is a scanner or
   object plane (`MW.build_gap_menu`, `MW.put_source_on_focus`). The source gap label's off-F warning with a scanner is `c.focal_links.gap_notes`.
-- `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`, whose
-  `settings_changed` asks for a recompute: centroid box, and for beams the f-tan/f-theta box).
+- `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `FieldCurvaturePanel`);
+  `FieldCurvatureDistortionPanel` (the "Field curvature / distortion" tab, #345: the curvature and
+  `DistortionCurvePanel` side by side, y linked while both are against field angle, as Zemax).
+  `make_tabs`, `grey_out_tabs`, `note_on_tabs`.
 - `field_editor` (the Field tool's panel, `MW.field_editor`): "Light" switch (beams, object points, light guide `GUIDE_LIGHT` with its own sliders `GUIDE_CONTROLS` -> `set_guide_value`, #330, and under them `fibre_sketch.FibreSketch`, its wavelengths in `guide_wavelength_list` in the list's place (`list_stack`, `show_guide`); tissue phantom), value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray
   settings ("Colour by" has an "Automatic" entry, text "Automatic (by angle)" while on, #284);
   emits `fields_changed` and `drag_finished`, and `refused` (to the status bar) for an
@@ -318,8 +326,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
    rays antialiased, live report, 3D view, plots that mean nothing greyed out
    (`MW.update_tab_availability` -> `analysis_panels.grey_out_tabs`, the reason as the tab's
    tooltip; 4-10 ms), and the tab showing in the middle
-   (MTF, ray fan, footprint diagram, field of view, RMS against field, vignetting), bottom left (focus rays or PSF)
-   and bottom right (field curvature, distortion, back aperture, Strehl against field, colour);
+   (MTF, ray fan, footprint diagram, field of view, quality against field, vignetting), bottom left (focus rays,
+   PSF, OPD fan, wavefront map) and bottom right (field curvature / distortion, back aperture);
    the design bar, glass readout and the image window's "stale" mark. Footprint, RMS against
    field and back aperture take ~7-9 ms each on a small design (M-series Mac); Strehl against
    field about 200 ms on the telescope examples.

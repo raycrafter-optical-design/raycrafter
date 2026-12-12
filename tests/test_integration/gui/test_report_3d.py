@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
 
 from raycrafter.core.examples import basic_microscope
@@ -158,45 +159,75 @@ def test_the_live_report_is_titled_with_the_project_from_the_first_page(
     window.close()
 
 
-def test_the_distortion_tab_is_computed_when_shown_and_follows_the_design(application):
+def dashed_curves(plot_widget) -> list:
+    """The dashed lines of a plot: the field of view's undistorted grid."""
+    return [
+        item
+        for item in plot_widget.getPlotItem().listDataItems()
+        if item.opts["pen"].style() == Qt.PenStyle.DashLine
+    ]
+
+
+def test_the_distortion_is_computed_when_shown_and_follows_the_design(application):
     window = MainWindow()
     window.model.state = basic_microscope()
     window.show_replaced_design()
     window.update_slow_plots()
-    panel = window.distortion_panel
-    assert panel.image_curve.getData()[0] is None  # not computed while another tab shows
+    field_of_view = window.footprint_panel
+    combined = window.curvature_distortion_panel
+    plot_widget = field_of_view.plot_widget
+    assert not plot_widget.getPlotItem().titleLabel.text  # not computed while hidden
 
-    window.field_tabs.setCurrentWidget(panel)
-    assert "Max distortion" in panel.grid_plot.getPlotItem().titleLabel.text
-    image_x, image_y = panel.image_curve.getData()
-    assert np.nanmax(np.abs(image_y)) == pytest.approx(20.0 * 0.5 / np.sqrt(2.0))
+    # The field of view: the largest distortion, and the undistorted grid dashed over the
+    # chief rays' grid, which it all but covers in a microscope.
+    window.show_tab(field_of_view)
+    assert "Max distortion" in plot_widget.getPlotItem().titleLabel.text
+    (ideal,) = dashed_curves(plot_widget)
+    grid = plot_widget.getPlotItem().listDataItems()[0]
+    ideal_x, ideal_y = ideal.getData()
+    grid_x, grid_y = grid.getData()
+    extent = np.nanmax(np.abs(grid_y))
+    assert np.nanmax(np.abs(ideal_y - grid_y)) < 0.02 * extent
+    assert np.nanmax(np.abs(ideal_x - grid_x)) < 0.02 * extent
 
-    panel.centroid_checkbox.setChecked(True)
-    assert panel.reference == "centroid"
-    panel.height_button.setChecked(True)
-    assert panel.stack.currentWidget() is panel.height_plot
-    assert panel.height_curve.getData()[1][-1] == pytest.approx(0.5)
+    field_of_view.centroid_checkbox.setChecked(True)
+    assert field_of_view.reference == "centroid"
+    assert "Max distortion" in plot_widget.getPlotItem().titleLabel.text
+
+    # Beside the field curvature, against object height (no shared axis with it).
+    window.show_tab(combined)
+    assert combined.distortion.curve.getData()[1][-1] == pytest.approx(0.5)
+    assert combined.distortion.getPlotItem().getViewBox().linkedView(1) is None
 
     # With beams that pivot where the microscope images, there is nothing to show, and the
     # title says why.
     window.model.set_finite_object(False)
     window.update_slow_plots()
-    assert "land on one point" in panel.grid_plot.getPlotItem().titleLabel.text
-    assert panel.height_curve.getData()[0] is None or panel.height_curve.getData()[0].size == 0
+    data = combined.distortion.curve.getData()[0]
+    assert data is None or data.size == 0
+    window.show_tab(field_of_view)
+    assert "land on one point" in plot_widget.getPlotItem().titleLabel.text
+    assert dashed_curves(plot_widget) == []
 
 
-def test_the_distortion_tab_shows_beams_against_either_rule(application):
+def test_the_distortion_of_beams_follows_either_rule(application):
     window = MainWindow()
     window.model.state.fields.append(BeamField(angle_deg=5.0))
     window.show_replaced_design()
     window.recompute_and_redraw()
-    panel = window.distortion_panel
-    assert panel.mapping_box.isHidden()
-    window.field_tabs.setCurrentWidget(panel)
-    assert not panel.mapping_box.isHidden()
-    assert panel.height_button.text() == "Against angle"
-    assert panel.grid_plot.getPlotItem().titleLabel.text.endswith("(f-tan θ)")
-    assert panel.theta_curve.getData()[1][-1] == pytest.approx(5.0)
+    field_of_view = window.footprint_panel
+    assert field_of_view.mapping_box.isHidden()
+    window.show_tab(field_of_view)
+    assert not field_of_view.mapping_box.isHidden()
+    title = field_of_view.plot_widget.getPlotItem().titleLabel
+    assert title.text.endswith("(f-tan θ)")
 
-    panel.mapping_box.setCurrentIndex(panel.mapping_box.findData("f-theta"))
-    assert panel.grid_plot.getPlotItem().titleLabel.text.endswith("(f-θ)")
+    field_of_view.mapping_box.setCurrentIndex(field_of_view.mapping_box.findData("f-theta"))
+    assert title.text.endswith("(f-θ)")
+
+    # Against field angle, on the field curvature's axis, both rules drawn.
+    combined = window.curvature_distortion_panel
+    window.show_tab(combined)
+    assert combined.distortion.theta_curve.getData()[1][-1] == pytest.approx(5.0)
+    linked = combined.distortion.getPlotItem().getViewBox().linkedView(1)
+    assert linked is combined.field_curvature.getPlotItem().getViewBox()

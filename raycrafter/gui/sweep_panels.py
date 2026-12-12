@@ -1,5 +1,5 @@
-"""The plots of the whole field of view: footprint, RMS spot and vignetting against field
-angle, and the back aperture.
+"""The plots of the whole field of view: footprint (with the distortion), RMS spot and
+vignetting against field angle, and the back aperture.
 
 Each panel's ``refresh`` computes its analysis (``raycrafter.core.field_sweep``) on the
 model and draws it. These analyses trace many fields, so the main window calls ``refresh``
@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QHBoxLayout,
     QRadioButton,
     QStackedWidget,
@@ -22,15 +23,18 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
+from raycrafter.core.distortion import DistortionResult, ideal_at_angles
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult, RmsVsFieldResult
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
+    MAPPING_NAMES,
     back_aperture_text,
     back_aperture_view_half_width_mm,
     circle_outline,
     detector_fraction_text,
     detector_outline,
+    distortion_title,
     field_name,
     field_of_view_text,
     footprint_view_half_width_mm,
@@ -47,6 +51,7 @@ from raycrafter.core.plot_geometry import (
 )
 from raycrafter.core.state import Detector
 from raycrafter.core.vignetting import VignettingResult
+from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.style import style_plot
 
 NO_BACK_APERTURE_TITLE = "Right-click a lens or aperture: Back aperture"
@@ -64,33 +69,103 @@ def _square_range(plot: pg.PlotItem, half_width: float) -> None:
     plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
 
 
-class FootprintPanel(pg.PlotWidget):
-    """The image plane face-on, at true positions: the fields in their colours, the chief ray
-    of the selected field scanned up and down (grey line) and over x and y (faint grid), and
-    the detector's outline. The title gives the field of view."""
+class FootprintPanel(QWidget):
+    """The "Field of view" tab: the image plane face-on, at true positions, with the
+    distortion of the image (#345).
+
+    Drawn: the fields in their colours; the chief ray of the selected field scanned up and
+    down (a line, its ends labelled with their angles) and over x and y (the faint grid); the
+    selected field's spot redrawn at each angle of the up-and-down scan (grey spots); the ideal
+    (undistorted) image of the faint grid, dashed (``distortion.ideal_at_angles``); and the
+    detector's outline. The title gives the field of view and the largest distortion.
+
+    Above the plot, for beams, a drop-down chooses the rule of the undistorted image (f-tan θ
+    or f-θ), and a box locates the image points by spot centroid instead of chief ray; they
+    apply to the distortion here and in the "Field curvature / distortion" tab.
+    ``settings_changed`` is emitted when either is used: the distortion must be computed again.
+    """
+
+    settings_changed = pyqtSignal()
 
     def __init__(self) -> None:
         super().__init__()
-        style_plot(self, "x (mm)", "y (mm)")
-        plot = self.getPlotItem()
-        plot.setAspectLocked(True)
+        self.plot_widget = pg.PlotWidget()
+        style_plot(self.plot_widget, "x (mm)", "y (mm)")
+        self.plot_widget.getPlotItem().setAspectLocked(True)
 
-    def refresh(self, model: OpticalModel) -> None:
-        """Compute the footprint of the model's design and draw it."""
+        self.centroid_checkbox = QCheckBox("Spot centroid")
+        self.centroid_checkbox.setToolTip("Distortion of the spots' centroids, not chief rays")
+        self.centroid_checkbox.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys stay with the bench
+        self.centroid_checkbox.toggled.connect(lambda _checked: self.settings_changed.emit())
+        self.mapping_box = CurrentFirstComboBox()
+        for mapping, name in MAPPING_NAMES.items():
+            self.mapping_box.addItem(name, mapping)
+        self.mapping_box.setToolTip("Undistorted image: f-tan θ (camera) or f-θ (scan lens)")
+        self.mapping_box.currentIndexChanged.connect(lambda _index: self.settings_changed.emit())
+        # Only beams have a choice of rule; its room is kept so that nothing moves (CLAUDE.md).
+        policy = self.mapping_box.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.mapping_box.setSizePolicy(policy)
+        self.mapping_box.hide()
+
+        controls = QHBoxLayout()
+        controls.setContentsMargins(0, 0, 0, 0)
+        controls.addStretch()
+        controls.addWidget(self.mapping_box)
+        controls.addWidget(self.centroid_checkbox)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        layout.addLayout(controls)
+        layout.addWidget(self.plot_widget, stretch=1)
+
+    @property
+    def reference(self) -> str:
+        """How the image points are located for the distortion: ``"chief_ray"`` or
+        ``"centroid"``."""
+        return "centroid" if self.centroid_checkbox.isChecked() else "chief_ray"
+
+    @property
+    def mapping(self) -> str:
+        """The rule of the undistorted image for beams: ``"f-tan"`` or ``"f-theta"``."""
+        return self.mapping_box.currentData()
+
+    def refresh(self, model: OpticalModel, with_distortion: bool = True) -> None:
+        """Compute the footprint of the model's design, and its distortion unless
+        ``with_distortion`` is False (it does not apply to the design), and draw them."""
         # The detector is on the image plane: not drawn at a separate evaluation plane (#245).
         detector = model.state.detector if model.evaluation_z() is None else None
-        self.show_result(model.compute_footprint(), field_colours(model.state), detector)
+        footprint = model.compute_footprint()
+        distortion = (
+            model.compute_distortion(self.reference, self.mapping) if with_distortion else None
+        )
+        ideal = None
+        if distortion is not None and footprint.grid_angles_deg.size:
+            angles_x, angles_y = np.meshgrid(footprint.grid_angles_deg, footprint.grid_angles_deg)
+            ideal = ideal_at_angles(model.evaluated_state(), distortion, angles_x, angles_y)
+        self.show_result(footprint, field_colours(model.state), detector, distortion, ideal)
 
     def show_result(
-        self, result: FootprintResult, colours: list[str], detector: Detector | None
+        self,
+        result: FootprintResult,
+        colours: list[str],
+        detector: Detector | None,
+        distortion: DistortionResult | None = None,
+        ideal: tuple[np.ndarray, np.ndarray] | None = None,
     ) -> None:
-        """Draw a footprint; with no scan, the fields alone, and the title says why."""
-        plot = self.getPlotItem()
+        """Draw a footprint; with no scan, the fields alone, and the title says why.
+
+        ``distortion`` gives the title's largest distortion; ``ideal`` the undistorted image of
+        the faint grid (x and y in mm from the on-axis field's point, ``ideal_at_angles``).
+        """
+        plot = self.plot_widget.getPlotItem()
         plot.clear()
+        self.mapping_box.setVisible(distortion is not None and distortion.is_angle_field)
         if not result.unavailable_reason:
             grid = result.grid_chief_ray_points
             grid_x, grid_y = grid_polylines(grid[..., 0], grid[..., 1])
             plot.plot(grid_x, grid_y, pen=pg.mkPen(palette.FAINT), connect="finite")
+            self._draw_ideal_grid(plot, grid, ideal)
             scan_x = np.concatenate([spot.drawn_position_x for spot in result.scan_spots])
             scan_y = np.concatenate([spot.drawn_position_y for spot in result.scan_spots])
             plot.addItem(
@@ -125,8 +200,30 @@ class FootprintPanel(pg.PlotWidget):
         title = field_of_view_text(result)
         if not result.unavailable_reason:
             title = f"Field of view {title}"
+        if distortion is not None:
+            title += f"<br>{distortion_title(distortion)}"
         plot.setTitle(title, size="10pt")
-        self.setToolTip(unaimable_sweep_text(result.unaimable_angles_deg))
+        self.plot_widget.setToolTip(unaimable_sweep_text(result.unaimable_angles_deg))
+
+    @staticmethod
+    def _draw_ideal_grid(
+        plot: pg.PlotItem, grid: np.ndarray, ideal: tuple[np.ndarray, np.ndarray] | None
+    ) -> None:
+        """Dash the undistorted image of the grid, placed on where the field on the axis
+        lands (the grid's middle point), if there is one to draw."""
+        if ideal is None or grid.shape[0] % 2 == 0:
+            return
+        middle = grid.shape[0] // 2
+        origin = grid[middle, middle]
+        if not np.isfinite(origin).all() or not np.isfinite(ideal[0]).any():
+            return
+        ideal_x, ideal_y = grid_polylines(ideal[0] + origin[0], ideal[1] + origin[1])
+        plot.plot(
+            ideal_x,
+            ideal_y,
+            pen=pg.mkPen(palette.AIRY, width=1, style=Qt.PenStyle.DashLine),
+            connect="finite",
+        )
 
 
 class RmsVsFieldPanel(pg.PlotWidget):

@@ -565,7 +565,7 @@ def test_the_beam_profile_is_chosen_beside_the_light(application):
     assert box.currentData() == BeamProfile.GAUSSIAN
     window.tools.escape()  # the plots come back in place of the field editor
     panel = window.back_aperture_panel
-    window.field_tabs.setCurrentWidget(panel)
+    window.show_tab(panel)
     panel.power_button.click()
     window.update_slow_plots()
     assert panel.stack.currentWidget() is panel.power_plot

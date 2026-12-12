@@ -36,7 +36,7 @@ def every_tab(window, application) -> int:
     """Bring each enabled analysis tab to the front in turn, as a demonstrator clicks through
     them, letting each draw; returns how many were shown."""
     shown = 0
-    for tabs in (window.spot_tabs, window.mtf_tabs, window.field_tabs):
+    for tabs in window.analysis_tab_widgets():
         for index in range(tabs.count()):
             if tabs.isTabEnabled(index):
                 tabs.setCurrentIndex(index)
@@ -62,10 +62,9 @@ def walk_the_demo(window, application, tmp_path, monkeypatch) -> None:
     assert window.model.state.light_guide.diameter_mm == 0.4
     assert window.model.state.light_guide.numerical_aperture == 0.39
     every_tab(window, application)
-    assert not window.mtf_tabs.isTabEnabled(window.mtf_tabs.indexOf(window.mtf_panel))
-    assert window.mtf_tabs.tabToolTip(window.mtf_tabs.indexOf(window.mtf_panel)).startswith(
-        LIGHT_GUIDE_REASON
-    )
+    tabs = window.tabs_holding(window.mtf_panel)
+    assert not tabs.isTabEnabled(tabs.indexOf(window.mtf_panel))
+    assert tabs.tabToolTip(tabs.indexOf(window.mtf_panel)).startswith(LIGHT_GUIDE_REASON)
     # The status bar gives the image of the core, not one point's spot (#331).
     assert "core image RMS=" in window.status_label.text()
     assert "Airy" not in window.status_label.text()
@@ -157,7 +156,7 @@ def test_the_strehl_tab_draws_a_design_with_no_strehl_ratio_at_all(application):
     unfocused.state = relay(source_medium="WATER")
     result = unfocused.compute_wavefront_vs_field()
     assert result.strehl.size > 0 and np.isnan(result.strehl).all()
-    window.wavefront_panel.show_result(result)
+    window.quality_panel.wavefront_panel.show_result(result)
     application.processEvents()
     window.close()
 

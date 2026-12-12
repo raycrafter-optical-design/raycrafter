@@ -377,3 +377,12 @@ W: no custom URL scheme (a pip install has no app bundle to register one). The t
 D: the opened design has no project file (`project_path` None): the bytes came from a web page, so Save asks where to put them.
 N: with `--no-agent-link` there is no listener, so Help opens the plain address and the page's button explains how to get the link.
 Tests: `test_design_download.py` (unit), `test_open_from_browser.py` (gui).
+
+### 261212 Distortion joins the field of view; one quality-against-field tab (#345, Rob)
+D: no Distortion tab. The field of view draws the undistorted grid dashed over its chief-ray grid, the largest distortion in
+its title, and holds the f-tan/f-θ and "Spot centroid" controls; the distortion curve sits beside the field curvature
+("Field curvature / distortion", y linked for beams, as Zemax). RMS/field and Strehl/field are one "Quality/field" tab with
+RMS spot / RMS wavefront / Strehl buttons. The HTML report keeps its separate grid distortion and distortion cards.
+W: fewer tabs, each answering one question; the field of view already showed the chief-ray grid. The ideal grid is worked
+out at the footprint's own grid angles (`c.distortion.ideal_at_angles`) so that each dashed point pairs with a real one;
+"Spot centroid" changes the title's number, not the drawn (chief-ray) grid (agent's choice).

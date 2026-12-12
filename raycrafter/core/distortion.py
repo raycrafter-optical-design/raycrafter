@@ -335,6 +335,34 @@ def _beam_distortion(
     )
 
 
+def ideal_at_angles(
+    state: OpticalState, result: DistortionResult, angle_x_deg: np.ndarray, angle_y_deg: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Where an undistorted image puts the selected field swung to these x and y field angles
+    (degrees), by the rule and scale of ``result``: mm on the image plane from where the
+    field on the axis lands. For the field of view's grid (``field_sweep.compute_footprint``),
+    which swings the field as ``fields.swung_to_angle`` does: a beam is tilted, an object point
+    moved to -d tan(angle) at d in front of the first lens.
+
+    All NaN if ``result`` has no grid, or was measured on the output's directions (its scale
+    is then no length).
+    """
+    angle_x_deg, angle_y_deg = np.asarray(angle_x_deg, float), np.asarray(angle_y_deg, float)
+    if not result.has_grid or result.output_angles:
+        nothing = np.full(np.broadcast(angle_x_deg, angle_y_deg).shape, np.nan)
+        return nothing, nothing.copy()
+    if result.is_angle_field:
+        object_x, object_y = angle_x_deg, angle_y_deg
+    else:
+        distance_mm = source_to_lens_mm(state)
+        object_x = -distance_mm * np.tan(np.radians(angle_x_deg))
+        object_y = -distance_mm * np.tan(np.radians(angle_y_deg))
+    scale = result.magnification
+    return scale * _projected(object_x, result.mapping), scale * _projected(
+        object_y, result.mapping
+    )
+
+
 def _projected(values, mapping: str):
     """What the ideal image position is proportional to: the object coordinate itself, or
     for a field angle (degrees) its tangent ("f-tan") or its radians ("f-theta")."""

@@ -52,18 +52,18 @@ def count_calls(monkeypatch, window: MainWindow, method: str) -> list:
 
 
 @pytest.mark.parametrize(
-    "method, tabs, panel",
+    "method, panel",
     [
-        ("compute_footprint", "mtf_tabs", "footprint_panel"),
-        ("compute_rms_vs_field", "mtf_tabs", "rms_vs_field_panel"),
-        ("compute_back_aperture", "field_tabs", "back_aperture_panel"),
+        ("compute_footprint", "footprint_panel"),
+        ("compute_rms_vs_field", "quality_panel"),
+        ("compute_back_aperture", "back_aperture_panel"),
     ],
 )
-def test_a_tabs_analysis_runs_only_while_it_shows(window, monkeypatch, method, tabs, panel):
+def test_a_tabs_analysis_runs_only_while_it_shows(window, monkeypatch, method, panel):
     calls = count_calls(monkeypatch, window, method)
     settle(window)
     assert calls == []
-    getattr(window, tabs).setCurrentWidget(getattr(window, panel))
+    window.show_tab(getattr(window, panel))
     assert len(calls) == 1  # as soon as it is selected
     window.recompute_and_redraw()  # the fast path never runs it
     assert len(calls) == 1
@@ -72,31 +72,32 @@ def test_a_tabs_analysis_runs_only_while_it_shows(window, monkeypatch, method, t
 
 
 def test_the_footprint_tab_gives_the_field_of_view(window):
-    window.mtf_tabs.setCurrentWidget(window.footprint_panel)
-    assert title(window.footprint_panel).startswith("Field of view x ")
-    assert "±2 deg" in title(window.footprint_panel)
+    window.show_tab(window.footprint_panel)
+    assert title(window.footprint_panel.plot_widget).startswith("Field of view x ")
+    assert "±2 deg" in title(window.footprint_panel.plot_widget)
 
 
 def test_the_rms_tab_draws_a_curve_for_each_wavelength(window):
-    window.mtf_tabs.setCurrentWidget(window.rms_vs_field_panel)
-    assert curve_count(window.rms_vs_field_panel) == 1
+    window.show_tab(window.quality_panel)
+    rms_panel = window.quality_panel.rms_panel
+    assert curve_count(rms_panel) == 1
     window.model.state.fields[1].wavelength_nm = 486.0
     settle(window)
-    assert curve_count(window.rms_vs_field_panel) == 2
+    assert curve_count(rms_panel) == 2
 
 
 def test_the_menu_marks_the_back_aperture_and_shows_its_tab(window):
     panel = window.back_aperture_panel
-    window.field_tabs.setCurrentWidget(panel)
+    window.show_tab(panel)
     assert title(panel.footprint_plot) == NO_BACK_APERTURE_TITLE
-    window.field_tabs.setCurrentIndex(0)
+    window.tabs_holding(panel).setCurrentIndex(0)
     side_view = window.side_view
     assert not side_view.role_markers.back_aperture_tag.isVisible()
 
     element_menu_action(window, 0, "Back aperture").trigger()
     settle(window)
     assert back_aperture_index(window.model.state) == 0
-    assert window.field_tabs.currentWidget() is panel
+    assert window.tabs_holding(panel).currentWidget() is panel
     assert "inside" in title(panel.footprint_plot)
     assert "beam centre" in title(panel.walk_plot)
     assert side_view.role_markers.back_aperture_tag.isVisible()
@@ -148,11 +149,7 @@ def test_the_output_is_not_measured_during_a_drag(window, monkeypatch):
 def test_every_new_tab_copes_with_an_empty_bench(window):
     window.model.delete_element(0)
     window.side_view.rebuild_element_graphics()
-    for tabs, panel in (
-        (window.mtf_tabs, window.footprint_panel),
-        (window.mtf_tabs, window.rms_vs_field_panel),
-        (window.field_tabs, window.back_aperture_panel),
-    ):
-        tabs.setCurrentWidget(panel)
+    for panel in (window.footprint_panel, window.quality_panel, window.back_aperture_panel):
+        window.show_tab(panel)
         settle(window)
     assert "Collimated" not in window.status_label.text()

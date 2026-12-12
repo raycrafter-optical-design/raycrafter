@@ -41,7 +41,7 @@ def scatter_count(panel) -> int:
 
 def test_the_drop_down_lists_every_surface_and_the_diagram_follows_the_choice(window):
     panel = window.footprint_diagram_panel
-    window.mtf_tabs.setCurrentWidget(panel)
+    window.show_tab(panel)
     labels = [panel.surface_box.itemText(row) for row in range(panel.surface_box.count())]
     assert labels == [
         "ACT508-200-A (front)",
@@ -63,7 +63,7 @@ def test_the_drop_down_lists_every_surface_and_the_diagram_follows_the_choice(wi
 
 def test_the_choice_is_kept_as_the_design_changes_and_dropped_with_its_element(window):
     panel = window.footprint_diagram_panel
-    window.mtf_tabs.setCurrentWidget(panel)
+    window.show_tab(panel)
     row = panel.surface_box.findText("ACT508-200-A (back)")
     panel.surface_box.setCurrentIndex(row)
     panel._on_surface_chosen(row)
@@ -80,7 +80,7 @@ def test_the_choice_is_kept_as_the_design_changes_and_dropped_with_its_element(w
 
 def test_until_one_is_chosen_the_diagram_follows_the_back_aperture(window):
     panel = window.footprint_diagram_panel
-    window.mtf_tabs.setCurrentWidget(panel)
+    window.show_tab(panel)
     window.model.insert_element(window.model.make_aperture(320.0, 7.0))
     window.side_view.rebuild_element_graphics()
     settle(window)
@@ -102,7 +102,7 @@ def test_the_diagram_is_computed_only_while_the_tab_shows(window, monkeypatch):
     monkeypatch.setattr(window.model, "compute_footprint_diagram", counted)
     settle(window)
     assert calls == []
-    window.mtf_tabs.setCurrentWidget(window.footprint_diagram_panel)
+    window.show_tab(window.footprint_diagram_panel)
     assert len(calls) == 1
     window.recompute_and_redraw()  # the fast path never runs it
     assert len(calls) == 1
@@ -112,7 +112,7 @@ def test_the_diagram_is_computed_only_while_the_tab_shows(window, monkeypatch):
 
 def test_a_cut_off_beam_is_drawn_with_hollow_markers_and_says_how_much_is_inside(window):
     panel = window.footprint_diagram_panel
-    window.mtf_tabs.setCurrentWidget(panel)
+    window.show_tab(panel)
     window.model.state.fields[0].diameter_mm = 80.0  # wider than the 50.8 mm lens
     settle(window)
     assert "inside" in panel.summary.text() and "100% inside" not in panel.summary.text()
@@ -123,7 +123,7 @@ def test_a_cut_off_beam_is_drawn_with_hollow_markers_and_says_how_much_is_inside
 def test_the_diagram_copes_with_an_empty_bench(window):
     window.model.delete_element(0)
     window.side_view.rebuild_element_graphics()
-    window.mtf_tabs.setCurrentWidget(window.footprint_diagram_panel)
+    window.show_tab(window.footprint_diagram_panel)
     settle(window)
     assert window.footprint_diagram_panel.surface_box.count() == 1
 
@@ -135,7 +135,7 @@ def drawn_ray_count(panel) -> int:
 
 def test_fill_beams_is_off_by_default_and_adds_the_area_rays_when_ticked(window):
     panel = window.footprint_diagram_panel
-    window.mtf_tabs.setCurrentWidget(panel)
+    window.show_tab(panel)
     settle(window)
     assert not panel.fill_beams_box.isChecked()
     assert panel.fill_beams_box.text() == "Fill beams"
@@ -150,7 +150,7 @@ def test_with_many_fields_the_legend_sits_beside_the_plot_not_over_it(window):
         window.model.state.fields.append(BeamField(angle_deg=0.4 * (index + 1)))
     settle(window)
     panel = window.footprint_diagram_panel
-    window.mtf_tabs.setCurrentWidget(panel)
+    window.show_tab(panel)
     settle(window)
     assert len(legend_entries(panel)) == 15
     plot_box = panel.plot_widget.geometry()
@@ -196,7 +196,7 @@ def test_choosing_a_plot_tab_never_shrinks_the_side_view(application):
     side_row = window.ipython.row
     height_before = side_row.height()
     assert side_row.isVisible() and height_before > 150
-    tabs = window.mtf_tabs
+    tabs = window.tabs_holding(window.footprint_diagram_panel)
     for index in [*range(tabs.count()), 0]:
         tabs.setCurrentIndex(index)
         settle(window)

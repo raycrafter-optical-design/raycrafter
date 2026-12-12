@@ -1,5 +1,6 @@
-"""The plots of the wavefront: the point spread function (#49), the Strehl ratio or RMS
-wavefront error against field angle (#47), the OPD fan and the wavefront map (#346).
+"""The plots of the wavefront: the point spread function (#49), the image quality against
+field angle (the RMS spot radius, RMS wavefront error or Strehl ratio, #47, #345), the OPD fan
+and the wavefront map (#346).
 
 Each panel's ``refresh`` computes its analysis (``raycrafter.core.wavefront``) on the model
 and draws it. The main window calls it only for a panel that is showing, once changes have
@@ -11,12 +12,13 @@ from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QRectF, Qt
+from PyQt6.QtCore import QRectF, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QHBoxLayout,
     QLabel,
     QRadioButton,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -31,6 +33,7 @@ from raycrafter.core.wavefront import (
 )
 from raycrafter.core.wavefront_map import OpdFanResult, WavefrontMapResult
 from raycrafter.gui.style import style_plot
+from raycrafter.gui.sweep_panels import RmsVsFieldPanel
 from raycrafter.report.wavefront_figures import DIFFRACTION_LIMIT_RMS_WAVES
 
 CURVE_SYMBOLS = ("o", "s", "t1", "d", "t")  # one for each wavelength, in turn
@@ -138,14 +141,17 @@ class PsfPanel(_SwitchedPanel):
         self.setToolTip("\n".join([psf_text(result), *result.notes]))
 
 
-class WavefrontVsFieldPanel(_SwitchedPanel):
-    """Strehl ratio or RMS wavefront error against field angle for each wavelength, with the
-    diffraction limit dashed. A hollow marker means part of the light is cut off there."""
+class WavefrontVsFieldPanel(pg.PlotWidget):
+    """Strehl ratio or RMS wavefront error (``wavefront_error``) against field angle for each
+    wavelength, with the diffraction limit dashed. A hollow marker means part of the light is
+    cut off there. Shown in the "Quality/field" tab (``QualityVsFieldPanel``)."""
 
     def __init__(self) -> None:
-        super().__init__("field angle (deg)", "Strehl ratio", ("Strehl", "RMS wavefront"))
-        self.legend = self.plot_widget.getPlotItem().addLegend(offset=(-5, 5))
+        super().__init__()
+        style_plot(self, "field angle (deg)", "Strehl ratio")
+        self.legend = self.getPlotItem().addLegend(offset=(-5, 5))
         self.result: WavefrontVsFieldResult | None = None
+        self.wavefront_error = False  # draw the RMS wavefront error, not the Strehl ratio
 
     def refresh(self, model: OpticalModel) -> None:
         """Sweep the selected field of the model's design and draw the curves."""
@@ -156,15 +162,20 @@ class WavefrontVsFieldPanel(_SwitchedPanel):
         self.result = result
         self.redraw()
 
+    def show_wavefront_error(self, wavefront_error: bool) -> None:
+        """Draw the last result's RMS wavefront error (True) or Strehl ratio (False)."""
+        self.wavefront_error = wavefront_error
+        self.redraw()
+
     def redraw(self) -> None:
         """Draw the last result's Strehl ratio or wavefront error."""
         result = self.result
-        plot = self.plot_widget.getPlotItem()
+        plot = self.getPlotItem()
         plot.clear()
         self.legend.clear()
         if result is None:
             return
-        wavefront_error = self.second_chosen
+        wavefront_error = self.wavefront_error
         plot.setLabel("left", "RMS wavefront (waves)" if wavefront_error else "Strehl ratio")
         if result.unavailable_reason:
             plot.setTitle("No diffraction image (hover for why)", size="10pt")
@@ -201,6 +212,86 @@ class WavefrontVsFieldPanel(_SwitchedPanel):
         against = " (against a plane wave)" if result.collimated else ""
         plot.setTitle(f"{field_name(result.field_index)} swung{against}", size="10pt")
         self.setToolTip("\n".join(result.notes))
+
+
+# The views of the "Quality/field" tab, in the order of its buttons.
+QUALITY_VIEWS = ("RMS spot", "RMS wavefront", "Strehl")
+
+
+class QualityVsFieldPanel(QWidget):
+    """The "Quality/field" tab (#345): how good the image is across the field, as the RMS spot
+    radius, the RMS wavefront error or the Strehl ratio against field angle, chosen by three
+    buttons above the plot.
+
+    The RMS spot radius (``sweep_panels.RmsVsFieldPanel``) and the wavefront sweep (both of the
+    others, ``WavefrontVsFieldPanel``) are separate analyses: ``refresh`` computes only the one
+    shown, and switching to the other emits ``settings_changed`` if it is out of date, so that
+    the window computes it.
+    """
+
+    settings_changed = pyqtSignal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.rms_panel = RmsVsFieldPanel()
+        self.wavefront_panel = WavefrontVsFieldPanel()
+        self.plots = (self.rms_panel, self.wavefront_panel)
+        self.stack = QStackedWidget()
+        for plot_widget in self.plots:
+            self.stack.addWidget(plot_widget)
+        # Whether each analysis is out of date (the design changed since it was drawn).
+        self.stale = {self.rms_panel: True, self.wavefront_panel: True}
+
+        self.buttons = QButtonGroup(self)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addStretch()
+        for number, name in enumerate(QUALITY_VIEWS):
+            button = QRadioButton(name)
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys stay with the bench
+            self.buttons.addButton(button, number)
+            row.addWidget(button)
+        row.addStretch()
+        self.buttons.button(0).setChecked(True)
+        self.buttons.idToggled.connect(self._on_toggled)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addLayout(row)
+        layout.addWidget(self.stack, stretch=1)
+
+    @property
+    def view(self) -> str:
+        """The view chosen, one of ``QUALITY_VIEWS``."""
+        return QUALITY_VIEWS[self.buttons.checkedId()]
+
+    def choose(self, view: str) -> None:
+        """Show one of ``QUALITY_VIEWS``, as if its button were clicked."""
+        self.buttons.button(QUALITY_VIEWS.index(view)).setChecked(True)
+
+    def shown_plot(self) -> pg.PlotWidget:
+        """The plot of the chosen view."""
+        return self.rms_panel if self.view == "RMS spot" else self.wavefront_panel
+
+    def refresh(self, model: OpticalModel) -> None:
+        """Compute the chosen view's analysis and draw it; the other is now out of date."""
+        shown = self.shown_plot()
+        shown.refresh(model)
+        for plot_widget in self.plots:
+            self.stale[plot_widget] = plot_widget is not shown
+
+    def _on_toggled(self, _number: int, chosen: bool) -> None:
+        """A button was ticked or unticked: show the view of the one ticked."""
+        if chosen:
+            self._show_view()
+
+    def _show_view(self) -> None:
+        """Bring the chosen view's plot to the front; ask for it if it is out of date."""
+        shown = self.shown_plot()
+        self.wavefront_panel.show_wavefront_error(self.view == "RMS wavefront")
+        self.stack.setCurrentWidget(shown)
+        if self.stale[shown]:
+            self.settings_changed.emit()
 
 
 def _peak_to_valley(values: np.ndarray) -> float:
