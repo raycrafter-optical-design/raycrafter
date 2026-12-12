@@ -97,7 +97,9 @@ raycrafter/
 
 # Tests
 
-- Run them with `uv run pytest`. Tests live in `tests/test_unit` (fast, no display) and
+- Run a few files with `uv run pytest <files>`; the whole suite with `uv run pytest -n auto`
+  (in parallel, about 4 minutes; one process takes about 13). Coverage is off unless asked
+  for (`--cov=raycrafter`); CI measures it. Tests live in `tests/test_unit` (fast, no display) and
   `tests/test_integration` (GUI, packaging, slower). GUI tests run headless.
 - Every change to the optics must keep the physics checks passing (e.g. the ACT508-200-A back
   focal length). A new analysis needs at least one check against a known value.
@@ -144,7 +146,7 @@ raycrafter/
   that built it re-reads its own diff for slips while its context is still loaded: a stale doc,
   a missing test, an unhandled case (a medium, a finite object, a mirror, no light). This is a
   quick check, not a review; the release review (`agent_docs/dev.md` "Releases") stays.
-- **Full suite.** `uv run pytest` runs in full before merging `dev` into `main`, and again
+- **Full suite.** `uv run pytest -n auto` runs in full before merging `dev` into `main`, and again
   before a release. A release made straight after that merge does not need a second run.
 - Agents may create or comment on issues, push `dev` and feature branches, and open pull
   requests into `dev`.

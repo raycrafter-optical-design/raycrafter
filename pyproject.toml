@@ -61,6 +61,7 @@ dev = [
   "cadquery-ocp-novtk>=8.0,<8.1",
   "pytest",
   "pytest-cov",
+  "pytest-xdist",
   "coverage",
   "tox",
   "mypy",
@@ -102,7 +103,8 @@ exclude = ["tests*"]
 "raycrafter.gui" = ["assets/*.png"]
 
 [tool.pytest.ini_options]
-addopts = "--cov=raycrafter"
+# No coverage by default: it slows every run. CI asks for it (tox below); locally add
+# --cov=raycrafter when wanted. Run the full suite in parallel with -n auto (pytest-xdist).
 filterwarnings = [
     "error",
     # Optiland 0.6.x still uses parts of its own deprecated API internally.

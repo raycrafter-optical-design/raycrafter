@@ -9,7 +9,7 @@ CLAUDE.md (authoritative).
 - Mac: `export UV_PROJECT_ENVIRONMENT=~/uv_venvs/raycrafter_mac; uv sync --extra dev`. The venv
   lives outside Dropbox. Each git worktree needs its own venv (`~/uv_venvs/raycrafter_<name>`),
   else the editable install points at another checkout. Worktrees go outside Dropbox.
-- `uv run pytest` (a minute or two); `uv run pre-commit run --all-files` (ruff, ruff-format,
+- `uv run pytest -n auto` (whole suite, parallel, ~4 min; pytest-xdist), `uv run pytest <files>` for a few; `uv run pre-commit run --all-files` (ruff, ruff-format,
   lenient mypy, codespell, file hygiene).
 - Warnings are errors in tests (except OL's own DeprecationWarnings).
 
