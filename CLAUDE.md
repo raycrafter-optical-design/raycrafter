@@ -140,6 +140,10 @@ raycrafter/
 - Before committing, run `uv run pre-commit run --all-files`. Then run the tests for the
   modules you changed (and the topics that use them), not the whole suite. Name in the commit
   message which tests were run.
+- **Check at merge time.** When a feature is finished and about to go onto `dev`, the session
+  that built it re-reads its own diff for slips while its context is still loaded: a stale doc,
+  a missing test, an unhandled case (a medium, a finite object, a mirror, no light). This is a
+  quick check, not a review; the release review (`agent_docs/dev.md` "Releases") stays.
 - **Full suite.** `uv run pytest` runs in full before merging `dev` into `main`, and again
   before a release. A release made straight after that merge does not need a second run.
 - Agents may create or comment on issues, push `dev` and feature branches, and open pull

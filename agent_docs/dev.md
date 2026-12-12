@@ -76,7 +76,10 @@ it there (its README).
 - When it is time for a new release, you will first conduct an adversarial code review of
   work down between now and the last release. The main tasks of the review will be to find
   bugs that may have been introduced and check that there are no mistakes in the optical
-  principles underlying the work. You should also verify that the changes made
+  principles underlying the work. It is one cold Opus reviewer (not the sessions that wrote
+  the code), working through the diff since the last release grouped by topic. Its main job
+  is what the merge-time checks cannot see: features that are each sound but clash, the
+  physics, and the design as a whole. You should also verify that the changes made
   are in keeping with the design plan of the software. Before release you should ensure
   that the agent_docs are all up to date and in sync with the code. Note that agents doing
   the initial work may be running more simple models than that doing the adversarial review
