@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import html
 import math
+import re
 
 import numpy as np
 from matplotlib import colormaps
@@ -29,6 +30,7 @@ from raycrafter.core.scattered_collection import (
     ScatteredCollection,
     compute_scattered_collection,
 )
+from raycrafter.core.scattered_paths import ScatteredPaths, compute_scattered_paths
 from raycrafter.core.state import OpticalState
 from raycrafter.report.figures import (
     SQUARE_FIGURE_SIZE,
@@ -48,6 +50,69 @@ def phantom_result(state: OpticalState) -> ScatteredCollection | None:
         return None
     phantom, emitter = design_phantom(state)
     return compute_scattered_collection(state, phantom, emitter)
+
+
+def scattered_light_paths(state: OpticalState) -> ScatteredPaths | None:
+    """Where the phantom's light goes through the design, for the ray diagram (the same band
+    and sample rays as the window draws); None without a phantom, or if the design cannot show
+    it (fold mirrors)."""
+    if state.tissue_phantom is None:
+        return None
+    phantom, emitter = design_phantom(state)
+    paths = compute_scattered_paths(state, phantom, emitter)
+    return None if paths.unavailable_reason else paths
+
+
+# What an afocal design imaging a phantom leaves out (#335): there is no image to judge, so no
+# spot, focus, Strehl ratio, wavefront, MTF or the footprint as drawn, no light delivered of the
+# ballistic rays (the phantom card has the light), and no focus comparison.
+AFOCAL_LEFT_OUT = (
+    "spot",
+    "through_focus",
+    "mtf",
+    "ray_fan",
+    "focal_rays",
+    "footprint",
+    "footprint_diagram",
+    "rms_vs_field",
+    "psf",
+    "wavefront_vs_field",
+    "wavefront_map",
+    "opd_fan",
+    "encircled_energy",
+    "incident_angles",
+    "seidel",
+    "colour_spot",
+    "colour_mtf",
+    "focal_shift",
+    "collection",
+    "detector",
+    "phantom-focus",
+    "phantom-radius",
+)
+AFOCAL_NOTE = (
+    "The output is collimated and the design images a tissue phantom, so this page shows "
+    "where the phantom's light goes, not an image: the light lost through the system, the "
+    "scattered light on the detector, the angle leaving the objective and how much is "
+    "ballistic. Spot, focus, Strehl ratio, wavefront and MTF plots are left out because a "
+    "parallel beam has no image to judge."
+)
+
+
+def is_afocal(state: OpticalState, collimated: bool) -> bool:
+    """Whether the report is the afocal phantom's: a phantom, a collimated output and a detector
+    to see the light on."""
+    return state.tissue_phantom is not None and collimated and state.detector is not None
+
+
+def without_left_out_cards(cards: list[str]) -> list[str]:
+    """The cards (HTML) of the afocal phantom's page: those not in ``AFOCAL_LEFT_OUT``."""
+    kept = []
+    for card in cards:
+        key = re.search(r'data-card="([^"]+)"', card)
+        if key is None or key.group(1) not in AFOCAL_LEFT_OUT:
+            kept.append(card)
+    return kept
 
 
 def usable(result: ScatteredCollection | None) -> bool:
@@ -337,10 +402,13 @@ def detector_density(state: OpticalState, result: ScatteredCollection) -> tuple[
     return figure_to_inline_svg(figure), subtitle + "; log colour scale"
 
 
-def comparison_cards(result: ScatteredCollection, state: OpticalState | None = None) -> list[dict]:
+def comparison_cards(
+    result: ScatteredCollection, state: OpticalState | None = None, afocal: bool = False
+) -> list[dict]:
     """Photon loss through the system, the angle leaving the objective, the focus of each kind,
     where each lands, and (given the design's ``state``) the scattered light on the detector
-    (#336). They share the Monte Carlo the other phantom cards use."""
+    (#336). They share the Monte Carlo the other phantom cards use. An ``afocal`` design has
+    no image to focus: only the loss, the angle and the light on the detector (#335)."""
     kinds = result.depths[0].by_kind
     if not kinds or not any(kind.survival for kind in kinds.values()):
         return []
@@ -396,6 +464,8 @@ def comparison_cards(result: ScatteredCollection, state: OpticalState | None = N
                 "span-3",
             ),
         )
+    if afocal:
+        specs = [spec for spec in specs if spec[0] not in ("phantom-focus", "phantom-radius")]
     return [
         {
             "key": key,

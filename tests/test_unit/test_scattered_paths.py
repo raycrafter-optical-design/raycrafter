@@ -12,7 +12,7 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_settings import design_phantom
 from raycrafter.core.placement import set_paraxial_lens
 from raycrafter.core.scattered_collection import compute_scattered_collection
-from raycrafter.core.scattered_paths import compute_scattered_paths
+from raycrafter.core.scattered_paths import MIN_RAYS_PER_FATE, compute_scattered_paths
 from raycrafter.core.scattered_rays_at import scattered_rays_at
 from raycrafter.core.tissue_scattering import ZINTER_2011_LS100
 from tests.test_unit.test_collection import BACK_APERTURE_RADIUS_MM, FOCAL_LENGTH_MM, relay
@@ -138,18 +138,20 @@ def test_a_design_the_phantom_cannot_go_under_gives_why():
 
 
 def test_the_sample_rays_show_where_photons_are_lost():
-    """A tube lens too small for the steep photons: a plain random sample of the collected
-    photons would hardly draw one, the stratified sample draws some that stop at it."""
+    """#333: a tube lens only just too small, so about 2 % of the collected photons stop at it: a
+    plain random sample of 100 would draw 2 of them, give or take; the stratified sample draws
+    at least MIN_RAYS_PER_FATE, whatever the share."""
     model = water_relay_model(radius_um=1000.0)
-    set_paraxial_lens(model.state, 2, FOCAL_LENGTH_MM, 12.0)
+    set_paraxial_lens(model.state, 2, FOCAL_LENGTH_MM, 28.0)
     tube_lens = model.state.elements[-1]
     phantom, emitter = design_phantom(model.state)
+    lost = compute_scattered_collection(model.state, phantom, emitter).depths[0].losses
+    assert 0.005 < lost["Paraxial f=+50 mm (element 2)"] < 0.05
     paths = compute_scattered_paths(model.state, phantom, emitter)
-    tube_lens_z = tube_lens.z
     reaches = np.nanmax(paths.ray_z_mm, axis=0)
     lost_at_tube_lens = np.flatnonzero(reaches < model.state.image_z - 1.0)
-    assert lost_at_tube_lens.size >= 3
-    assert np.all(reaches[lost_at_tube_lens] <= tube_lens_z + 1e-6)
+    assert lost_at_tube_lens.size >= MIN_RAYS_PER_FATE
+    assert np.all(reaches[lost_at_tube_lens] <= tube_lens.z + 1e-6)
     assert paths.ray_y_mm.shape[1] == 100
 
 

@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 
 from raycrafter import palette
@@ -35,6 +38,7 @@ from raycrafter.core.plot_geometry import (
     scan_mirror_outlines,
     stamp_font_px,
 )
+from raycrafter.core.scattered_paths import ScatteredPaths
 from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens, PlacedMirror
 from raycrafter.core.stop import stop_index
 from raycrafter.report import linking
@@ -173,14 +177,20 @@ FIT_MIN_ROOM_MM = 4.0
 MIN_FITTED_LENGTH_MM = 40.0
 
 
-def fitted_z_range(state: OpticalState, z_range: tuple[float, float]) -> tuple[float, float]:
+def fitted_z_range(
+    state: OpticalState, z_range: tuple[float, float], collimated: bool = False
+) -> tuple[float, float]:
     """The report's z range: the design's own, cut down to where something is drawn (the tissue
     phantom's box, the lenses, the image plane) with a little room, when that is shorter. Only a
-    phantom's box may widen it, at the start."""
+    phantom's box may widen it, at the start. A collimated output (``collimated``) has no image
+    to draw: with no detector the range ends just behind the last lens, not at an image plane
+    that may be far away. Fold mirrors are not special: the report draws the design straight."""
     content_start = min([state.source_z] + [element.z for element in state.elements])
     if state.tissue_phantom is not None:
         content_start = min(content_start, state.source_z - state.tissue_phantom.box_mm[2])
     content_end = max(state.image_z, state.last_back_z())
+    if collimated and state.detector is None:
+        content_end = state.last_back_z()
     length = max(content_end - content_start, MIN_FITTED_LENGTH_MM)
     room = max(FIT_ROOM_FRACTION * length, FIT_MIN_ROOM_MM)
     start = max(z_range[0], content_start - room)
@@ -189,8 +199,32 @@ def fitted_z_range(state: OpticalState, z_range: tuple[float, float]) -> tuple[f
     return start, min(z_range[1], content_start + length + room)
 
 
+def _lens_boxes(state: OpticalState) -> list[tuple[float, float, float]]:
+    """Each element's (z start, z end, half height) in mm, a margin wide (an ideal lens has no
+    thickness, but its arrows do), for keeping labels off the lenses."""
+    boxes = []
+    for element in state.elements:
+        if isinstance(element, PlacedLens):
+            half_height = element.semi_aperture
+        elif isinstance(element, PlacedAperture):
+            half_height = 0.5 * (element.diameter_mm or 0.0) + 2.0
+        else:
+            continue
+        boxes.append(
+            (element.z - LABEL_CLEARANCE_MM, element.back_z + LABEL_CLEARANCE_MM, half_height)
+        )
+    return boxes
+
+
+LABEL_CLEARANCE_MM = 1.5  # kept clear of the lenses, in z
+
+
 def draw_phantom(axes, state: OpticalState, y_range: tuple[float, float]) -> None:
-    """The tissue phantom's box behind the source plane, as a wash with its name."""
+    """The tissue phantom's box behind the source plane, as a wash with its name.
+
+    The name goes inside the box at the top if it fits there clear of the lenses; else above the
+    box, centred on it or ending at its front; else it is left out (the Parts card and the
+    phantom card say what it is). The axes' limits must be set first."""
     phantom = state.tissue_phantom
     if phantom is None:
         return
@@ -206,16 +240,58 @@ def draw_phantom(axes, state: OpticalState, y_range: tuple[float, float]) -> Non
         linewidth=1.0,
         zorder=1.2,
     )
-    axes.text(
-        top - 0.5 * depth,
-        half_width * 0.9,
-        phantom.name,
-        fontsize=8.0,
-        ha="center",
-        va="top",
-        color=palette.TISSUE,
-        zorder=6,
+    renderer = FigureCanvasAgg(axes.figure).get_renderer()  # to measure the text
+    in_data = axes.transData.inverted()
+    z_low, z_high = axes.get_xlim()
+    lenses = _lens_boxes(state)
+    # (x, y, horizontal alignment, vertical alignment)
+    places = [
+        (top - 0.5 * depth, half_width * 0.9, "center", "top"),
+        (top - 0.5 * depth, half_width + 0.02 * y_range[1], "center", "bottom"),
+        (top, half_width + 0.02 * y_range[1], "right", "bottom"),
+    ]
+    for place, (x, y, horizontal, vertical) in enumerate(places):
+        label = axes.text(
+            x, y, phantom.name, fontsize=8.0, ha=horizontal, va=vertical,
+            color=palette.TISSUE, zorder=6,
+        )  # fmt: skip
+        (z_start, y_start), (z_end, y_end) = in_data.transform(
+            label.get_window_extent(renderer).get_points()
+        )
+        clear_of_lenses = not any(
+            start < z_end and z_start < end and y_start < height and y_end > -height
+            for start, end, height in lenses
+        )
+        in_box = place > 0 or (z_start >= top - depth and z_end <= top)  # the first: in the box
+        in_view = z_start >= z_low and z_end <= z_high and y_end <= y_range[1]
+        if in_box and in_view and clear_of_lenses:
+            return
+        label.remove()
+
+
+def draw_scattered_light(axes, paths: ScatteredPaths) -> None:
+    """The phantom's scattered light as the window draws it (``gui.scattered_light``): a band
+    holding ``paths.fraction`` of the photons still going at each place, and a few faint sample
+    photons, under the fields' rays. Nothing for an unavailable result."""
+    if paths.unavailable_reason or not paths.z_mm.size:
+        return
+    finite = np.isfinite(paths.radius_mm)
+    z_mm, radius_mm = paths.z_mm[finite], paths.radius_mm[finite]
+    colour = palette.SCATTERED_LIGHT
+    axes.fill_between(
+        z_mm,
+        -radius_mm,
+        radius_mm,
+        facecolor=to_rgba(colour, palette.SCATTERED_ALPHA / 255),
+        edgecolor="none",
+        zorder=1.6,
     )
+    edge = to_rgba(colour, palette.SCATTERED_EDGE_ALPHA / 255)
+    for sign in (1.0, -1.0):
+        axes.plot(z_mm, sign * radius_mm, color=edge, linewidth=1.0, zorder=1.6)
+    sample = to_rgba(colour, palette.SCATTERED_SAMPLE_ALPHA / 255)
+    for ray_z, ray_y in zip(paths.ray_z_mm.T, paths.ray_y_mm.T):
+        axes.plot(ray_z, ray_y, color=sample, linewidth=1.0, zorder=1.7)
 
 
 def draw_ray_diagram(
@@ -223,21 +299,27 @@ def draw_ray_diagram(
     fast_trace: FastTrace,
     annotations: Annotations | None = None,
     ranges: tuple[tuple[float, float], tuple[float, float]] | None = None,
+    scattered: ScatteredPaths | None = None,
+    collimated: bool = False,
 ) -> Figure:
     """The side view: lenses and apertures, every field's rays (in its colour) and the image
     plane. With ``annotations``, the teaching overlays on top, the fields' rays faded.
-    ``ranges`` (z and y, mm) replaces the side view's own (``plot_geometry.axis_ranges``)."""
+    ``ranges`` (z and y, mm) replaces the side view's own (``plot_geometry.axis_ranges``).
+    ``scattered`` (a tissue phantom's light, ``core.scattered_paths``) is drawn under the rays.
+    ``collimated``: the output is parallel, so the view stops behind the last lens (``fitted_z_range``)."""
     figure, axes = new_axes(
         (13.0, 4.4), dict(left=0.05, right=0.99, top=0.97, bottom=0.14), "z (mm)", "y (mm)"
     )
     if ranges is None:
         z_range, y_range = axis_ranges(state)
-        z_range = fitted_z_range(state, z_range)
+        z_range = fitted_z_range(state, z_range, collimated)
     else:
         z_range, y_range = ranges
     axes.set_xlim(*z_range)
-    draw_phantom(axes, state, y_range)
     axes.set_ylim(*y_range)
+    draw_phantom(axes, state, y_range)
+    if scattered is not None:
+        draw_scattered_light(axes, scattered)
     axes.axhline(0, color=palette.AXIS_LINE, linewidth=0.9, linestyle="--", zorder=1)
 
     ray_alpha = 1.0 if annotations is None else palette.FADED_RAY_ALPHA

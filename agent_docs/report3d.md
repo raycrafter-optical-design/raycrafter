@@ -75,7 +75,9 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   the image plane's, as the cards they link to, and say so while the plane is separate. A design with every field on
   the axis is judged on the axis only (`field_angle_deg` = 0; its sweeps run to a default 10° it does not use). A Strehl ratio the core cannot compute (NaN: `compute_wavefront_vs_field`'s grid cannot follow it) is graded beyond, and the sentence gives the RMS wavefront error at that angle (`rms_wavefront_text`, #285). No
   spot tile for a collimated output (its RMS radius is the beam's size). `ideal_lenses_only` designs (plain ideal lenses; one with aberrations, #323, does not count) grey the spot,
-  focus, Strehl and transmission indicators; `r.comparison_metrics` leaves out the same numbers. An analysis that means nothing
+  focus, Strehl and transmission indicators; `r.comparison_metrics` leaves out the same numbers. With a tissue phantom
+  (`HeaderFacts.phantom`) the verdicts on the fields' rays (spot, focus, Strehl, light through) and the RMS and Strehl tiles say
+  they are of the ballistic light; the "Light delivered" tile is the phantom's (`phantom_report.phantom_tile`). An analysis that means nothing
   for the design (`analysis_card_html` with a reason; the aberration cards, Seidel, and Rays at focus) has no card at all, and
   a section left empty has no heading or bar entry (261206, Rob).
 - Linking (stage 5): `r.linking` (matplotlib gids `field-N` / `element-N` on the ray diagram, spot and detector
@@ -121,7 +123,11 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   resets), CSV download. Numbers to 6 figures; NaN is a gap. Not yet charts: spot, PSF, wavefront map, footprint,
   Seidel, ray diagram (figures). The comparison page and scripts/agents keep the figures.
 - `r.ray_diagram_figures`: the side view as a figure (`draw_ray_diagram`, its elements `draw_element`, the teaching
-  overlays `draw_annotations`), split from `r.figures` for size; used by the report, lesson pictures, tolerance report.
+  overlays `draw_annotations`), split from `r.figures` for size; used by the report, lesson pictures, tolerance report. With a
+  tissue phantom: `draw_phantom` (its box; the name goes in the box if it fits clear of the lenses, else above it, else left out)
+  and `draw_scattered_light` (the window's 90 % band and sample rays from `c.scattered_paths`, `palette.SCATTERED_*`, under the
+  fields' rays; none for folded designs; the report calls `phantom_report.scattered_light_paths`). `fitted_z_range(state, range,
+  collimated)`: a collimated output without a detector ends behind the last lens, not at a far image plane (#334).
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
   scripts and agents). With a light guide (#331): `draw_core_image` is its spot diagram, and
   `not_applicable_figure` says why for each of `availability.NOT_FOR_LIGHT_GUIDE`.
@@ -156,7 +162,13 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `radius_figure`, `detector_density` (the photons on the detector as a log-scale density image, as the window's tab) and
   `comparison_cards(result, state)`: all from the one kept Monte Carlo (`c.scattered_collection`, `c.phantom_footprint`), none
   runs Stage A again. The "phantom-detector" card replaces the ballistic "Detector" card (kept, titled "Ballistic rays on the
-  detector", only where the photons cannot be followed to the detector). Cards in the "Pupils and detector" section.
+  detector", only where the photons cannot be followed to the detector). Cards in the "Pupils and detector" section. **Afocal
+  phantom report** (#335; `phantom_report.is_afocal`: a phantom, `compute_collimation().is_collimated`, a detector): the page
+  leaves out `AFOCAL_LEFT_OUT` (spot, through-focus, MTF, ray fans, wavefront, PSF, footprint, rms against field, colour,
+  Seidel, the ballistic collection and detector cards, the focus and radius comparisons; `without_left_out_cards`), the
+  evaluation-plane section, the spot and Strehl tiles, and greys the spot, focus and Strehl indicators ("afocal design imaging a
+  tissue phantom", `HeaderFacts.afocal_phantom`); it keeps the ray diagram, parts, 3D view, vignetting, the phantom card, the
+  loss, angle and detector-density cards, with `AFOCAL_NOTE` at the top. Designs without a phantom or a detector are unchanged.
 - `r.html_report`: one self-contained page (`build_report_html`, `build_report_from_data` from
   `state_to_dict` data; an analysis that means nothing shows why, `analysis_card_html`). A
   light guide (#331): `cards_for_light_guide` drops the cards of one fld (by `card_key`,
