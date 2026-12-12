@@ -149,10 +149,14 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 - `r.polychromatic_figures`: `draw_colour_spot`, `draw_colour_mtf`, `draw_focal_shift`,
   `draw_colour_plot` (by `PLOT_KINDS` name); cards only for two or more wavelengths
   (`colour_cards`).
-- `r.phantom_report`: the report's card and tile for a design with a tissue phantom (#332, #334-336): `phantom_result`
+- `r.phantom_report`: the report's card and tile for a design with a tissue phantom (#332, #334-336, #339): `phantom_result`
   (the design's `ScatteredCollection`, or None), `phantom_tile`, `phantom_card` (specification, share of emitted light at
-  each place, ballistic share of what reaches the objective), `share_text`, figures `loss_figure`, `focus_figure`,
-  `radius_figure`, and `comparison_cards`.
+  each place, ballistic share of what reaches the objective), `ballistic_share_at`, figures `loss_figure`, `angle_figure`,
+  `focus_figure` (RMS solid, EE50 dashed, per kind; blur about the ideal image of each photon's own emission point),
+  `radius_figure`, `detector_density` (the photons on the detector as a log-scale density image, as the window's tab) and
+  `comparison_cards(result, state)`: all from the one kept Monte Carlo (`c.scattered_collection`, `c.phantom_footprint`), none
+  runs Stage A again. The "phantom-detector" card replaces the ballistic "Detector" card (kept, titled "Ballistic rays on the
+  detector", only where the photons cannot be followed to the detector). Cards in the "Pupils and detector" section.
 - `r.html_report`: one self-contained page (`build_report_html`, `build_report_from_data` from
   `state_to_dict` data; an analysis that means nothing shows why, `analysis_card_html`). A
   light guide (#331): `cards_for_light_guide` drops the cards of one fld (by `card_key`,

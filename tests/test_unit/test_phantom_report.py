@@ -74,8 +74,16 @@ def test_the_report_has_the_phantom_cards(relay_light):
     model = OpticalModel()
     model.state = state
     page = build_report_html(model)
-    for key in ("phantom", "phantom-loss", "phantom-focus", "phantom-radius"):
+    for key in (
+        "phantom",
+        "phantom-loss",
+        "phantom-angle",
+        "phantom-focus",
+        "phantom-radius",
+        "phantom-detector",
+    ):
         assert f'data-card="{key}"' in page
+    assert "Scattered light on the image plane" in page  # the relay has no detector
 
 
 def test_a_phantom_the_design_cannot_follow_says_so():
@@ -118,3 +126,47 @@ def test_the_focus_card_says_what_it_measures_and_no_longer_the_emitters_size(re
         "of the photons the objective collects, from its back aperture on"
         in (cards["phantom-loss"]["subtitle_html"])
     )
+
+
+def test_the_angle_histograms_are_shares_of_each_kind_on_shared_bins(relay_light):
+    _state, result = relay_light
+    kinds = result.depths[0].by_kind
+    assert np.array_equal(kinds["ballistic"].angle_edges_deg, kinds["scattered"].angle_edges_deg)
+    for kind in kinds.values():
+        assert 0.9 < kind.angle_share.sum() <= 1.0 + 1e-9  # the 99th percentile edge cuts few
+    assert kinds["ballistic"].angle_share.argmax() < kinds["scattered"].angle_share.size
+
+
+def test_the_density_card_draws_the_photons_on_the_detector_and_gives_the_ballistic_share():
+    from raycrafter.core.detector import set_detector
+
+    state = examples.phantom_relay()
+    set_detector(state, diameter_mm=6.0)
+    result = phantom_report.phantom_result(state)
+    cards = {card["key"]: card for card in phantom_report.comparison_cards(result, state)}
+    card = cards["phantom-detector"]
+    assert card["title"] == "Scattered light on the detector"
+    assert "of emitted photons reach the detector" in card["subtitle_html"]
+    assert "ballistic" in card["subtitle_html"] and "<svg" in card["body"]
+    share = phantom_report.ballistic_share_at(result)
+    assert 0.0 < share < 1.0
+    # Without the design the other cards are there and this one is not
+    assert "phantom-detector" not in {c["key"] for c in phantom_report.comparison_cards(result)}
+    model = OpticalModel()
+    model.state = state
+    page = build_report_html(model)
+    assert 'data-card="phantom-detector"' in page and 'data-card="detector"' not in page
+
+
+def test_the_card_has_the_specification_and_where_the_light_goes(relay_light):
+    _state, result = relay_light
+    body = phantom_report.phantom_card(result)["body"]
+    for text in (
+        "Absorption length",
+        "Emitter",
+        "Leave the tissue top, of emitted",
+        "Enter the objective (OFA), of emitted",
+        "Ballistic, of the light reaching the image plane",
+    ):
+        assert text in body
+    assert "OFA), of emitted / of collected" not in body  # no share of the collected light there

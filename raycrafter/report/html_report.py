@@ -848,15 +848,20 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         ]
 
     collected = collection_card(collection)
+    phantom_density_card = False  # the phantom's photons drawn on the detector (replaces its card)
     if phantom_light is not None:
         cards.append(card_html(**phantom_report.phantom_card(phantom_light)))
-        cards += [card_html(**card) for card in phantom_report.comparison_cards(phantom_light)]
+        comparison = phantom_report.comparison_cards(phantom_light, state)
+        phantom_density_card = any(card["key"] == "phantom-detector" for card in comparison)
+        cards += [card_html(**card) for card in comparison]
     elif phantom_run is not None:
         cards.append(card_html(**phantom_report.unavailable_card(phantom_run)))
     if phantom_light is None and collected is not None:
         cards.append(card_html(**collected))
 
-    if state.detector is not None and detector_light is not None:
+    # With a phantom its photons are drawn on the detector ("phantom-detector"); the ballistic
+    # rays' card stays only where those could not be followed there.
+    if state.detector is not None and detector_light is not None and not phantom_density_card:
         shares = " &middot; ".join(
             f'<span style="color:{colours[index]}">{field_name(index)}: '
             f"{html.escape(detector_fraction_text(light.fraction))}</span>"
@@ -865,7 +870,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         cards.append(
             card_html(
                 "detector",
-                "Detector",
+                "Ballistic rays on the detector" if phantom_light is not None else "Detector",
                 with_orientation(
                     state,
                     f"{html.escape(state.detector.size_text)} &middot; "

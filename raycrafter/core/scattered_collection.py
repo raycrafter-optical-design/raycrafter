@@ -212,6 +212,10 @@ class KindStats:
     radius_share: np.ndarray = field(default_factory=lambda: np.zeros(0))
     fit_on: str = "ballistic"
     focus_note: str = ""
+    # The angle to the axis of the photons as they leave the objective (degrees; bins shared by
+    # the kinds), as shares of the kind's photons at the OBA
+    angle_edges_deg: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    angle_share: np.ndarray = field(default_factory=lambda: np.zeros(0))
 
 
 @dataclass
@@ -940,6 +944,40 @@ FINE_STEPS = 41  # planes between the neighbours of the coarse minimum of the EE
 MIN_FOCUS_RAYS = 20  # fewer and the through-focus curve is noise (a map has 3 numbers)
 
 
+ANGLE_BINS = 40
+
+
+def _leaving_angles(
+    kinds: dict[str, KindStats],
+    traced: list[PhantomObjectiveRays],
+    masks_of: dict[str, list[np.ndarray]],
+    counts: dict[str, int],
+) -> None:
+    """Each kind's histogram of the angle to the axis after the objective's last surface, on
+    bins shared by the kinds (0 to the 99th percentile of all the photons)."""
+    angles = {
+        name: np.concatenate(
+            [
+                np.degrees(np.arccos(np.clip(np.abs(each.leaving.rays["N"][mask]), 0.0, 1.0)))
+                for each, mask in zip(traced, masks)
+            ]
+        )
+        for name, masks in masks_of.items()
+    }
+    pooled = np.concatenate(list(angles.values()))
+    pooled = pooled[np.isfinite(pooled)]
+    if not pooled.size:
+        return
+    edges = np.linspace(0.0, float(np.percentile(pooled, 99)) or 1.0, ANGLE_BINS + 1)
+    for name, values in angles.items():
+        kinds[name].angle_edges_deg = edges
+        kinds[name].angle_share = (
+            np.histogram(values[np.isfinite(values)], bins=edges)[0] / counts[name]
+            if counts[name]
+            else np.zeros(ANGLE_BINS)
+        )
+
+
 @dataclass
 class _ImageRays:
     """The rays of one kind that reached the image plane going forward: where they are there
@@ -1047,6 +1085,7 @@ def _kinds(
         else:
             stats.survival = [math.nan] * len(places)
         kinds[name] = stats
+    _leaving_angles(kinds, traced, masks_of, counts)
     images = {name: _image_rays(traced, downstream, masks) for name, masks in masks_of.items()}
     _focus(kinds, images, counts)
     return kinds

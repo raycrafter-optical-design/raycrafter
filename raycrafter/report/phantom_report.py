@@ -11,14 +11,31 @@ import html
 import math
 
 import numpy as np
+from matplotlib import colormaps
+from matplotlib.colors import LogNorm
 
 from raycrafter import palette
+from raycrafter.core.footprint_diagram import footprint_surfaces
+from raycrafter.core.phantom_footprint import (
+    density_image,
+    phantom_on_surface,
+    view_half_width_mm,
+)
 from raycrafter.core.phantom_settings import design_phantom
-from raycrafter.core.plot_geometry import percent_text
+from raycrafter.core.plot_geometry import detector_outline, percent_text
 from raycrafter.core.plot_geometry import share_with_error_text as share_text
-from raycrafter.core.scattered_collection import ScatteredCollection, compute_scattered_collection
+from raycrafter.core.scattered_collection import (
+    OFA,
+    ScatteredCollection,
+    compute_scattered_collection,
+)
 from raycrafter.core.state import OpticalState
-from raycrafter.report.figures import figure_to_inline_svg, new_axes
+from raycrafter.report.figures import (
+    SQUARE_FIGURE_SIZE,
+    SQUARE_MARGINS,
+    figure_to_inline_svg,
+    new_axes,
+)
 
 TITLE = "Tissue phantom light"
 NO_BALLISTIC_NOTE = "Ballistic rays only (no scattering) are drawn in the ray diagram"
@@ -71,6 +88,21 @@ def _number_text(value: float) -> str:
     return f"{value:.1f}" if math.isfinite(value) else "-"
 
 
+def _length_text(length_um: float) -> str:
+    return "none" if math.isinf(length_um) else f"{length_um:g} µm"
+
+
+def emitter_text(emitter) -> str:
+    """The emitter in words: its shape and size, thickness and the depth of its top face."""
+    if emitter.shape == "disc":
+        size = f"disc of radius {emitter.radius_um:g} µm"
+    elif emitter.shape == "box":
+        size = f"box {emitter.size_x_um:g} × {emitter.size_y_um:g} µm"
+    else:
+        size = "pencil beam on the axis"
+    return f"{size}, {emitter.thickness_um:g} µm thick, {emitter.depth_um:g} µm deep"
+
+
 def phantom_card(result: ScatteredCollection) -> dict:
     """The card, as keyword arguments of ``html_report.card_html``."""
     phantom, depth = result.phantom, result.depths[0]
@@ -79,7 +111,9 @@ def phantom_card(result: ScatteredCollection) -> dict:
         ("Anisotropy g", f"{phantom.anisotropy_g:g}"),
         ("Refractive index", f"{phantom.refractive_index:g}"),
         ("Box", " × ".join(f"{size:g}" for size in phantom.box_mm) + " mm"),
+        ("Absorption length", _length_text(phantom.absorption_length_um)),
         ("Wavelength", f"{phantom.wavelength_nm:g} nm"),
+        ("Emitter", emitter_text(result.emitter)),
         ("Mean scatters per escaped photon", _number_text(depth.escape["mean_scatter_count"])),
         (
             "Ballistic, of the light collected",
@@ -91,6 +125,14 @@ def phantom_card(result: ScatteredCollection) -> dict:
         ("Leave the tissue top, of emitted", share_text(depth.escape["escaped_top"])),
     ]
     for place in depth.places:
+        if place.place == OFA:  # a share of the light collected means nothing in front of the OBA
+            rows.append(
+                (
+                    "Enter the objective (OFA), of emitted",
+                    share_text(place.fraction_of_emitted, place.standard_error_of_emitted),
+                )
+            )
+            continue
         rows.append(
             (
                 f"Reach {html.escape(place.place)}, of emitted / of collected",
@@ -98,6 +140,13 @@ def phantom_card(result: ScatteredCollection) -> dict:
                 f"{share_text(place.fraction_of_oba, place.standard_error_of_oba)}",
             )
         )
+    last, at_last = depth.places[-1], ballistic_share_at(result)
+    rows.append(
+        (
+            f"Ballistic, of the light reaching the {html.escape(last.place)}",
+            percent_text(at_last) if math.isfinite(at_last) else "-",
+        )
+    )
     body = "".join(
         f'<tr><th style="text-align:left">{label}</th><td>{value}</td></tr>'
         for label, value in rows
@@ -201,8 +250,97 @@ def radius_figure(result: ScatteredCollection) -> str:
     return figure_to_inline_svg(figure)
 
 
-def comparison_cards(result: ScatteredCollection) -> list[dict]:
-    """Photon loss through the system, the focus of each kind, and where each lands (#336)."""
+def ballistic_share_at(result: ScatteredCollection, position: int = -1) -> float:
+    """The share of the light reaching the place (default the last: the detector, or the image
+    plane) that never scattered; NaN with none there."""
+    depth = result.depths[0]
+    place = depth.places[position]
+    ballistic = depth.by_kind.get("ballistic")
+    if ballistic is None or not ballistic.survival or not place.fraction_of_oba > 0.0:
+        return math.nan
+    return ballistic.share_of_oba * ballistic.survival[position] / place.fraction_of_oba
+
+
+def angle_figure(result: ScatteredCollection) -> str:
+    """The angle to the axis at which each kind leaves the objective: share of its photons by
+    angle."""
+    figure, axes = new_axes(
+        (7.0, 3.6),
+        MARGINS,
+        "angle to the axis leaving the objective (°)",
+        "share of its photons per bin (%)",
+    )
+    for name, kind in result.depths[0].by_kind.items():
+        if kind.angle_share.size:
+            edges = kind.angle_edges_deg
+            axes.plot(
+                0.5 * (edges[1:] + edges[:-1]),
+                100.0 * kind.angle_share,
+                color=KIND_COLOURS[name],
+                label=name,
+            )
+    axes.set_ylim(bottom=0)
+    _legend(axes)
+    return figure_to_inline_svg(figure)
+
+
+DENSITY_DECADES = 3.0  # of density shown below the densest bin, as the window's image
+
+
+def detector_density(state: OpticalState, result: ScatteredCollection) -> tuple[str, str] | None:
+    """The phantom's photons on the image plane as a density image on a log colour scale (as
+    the window's Detector tab), the detector's outline over it: the figure, and a subtitle
+    saying the share on the detector and how much of it is ballistic. None if the design cannot
+    follow the photons there."""
+    on_plane = phantom_on_surface(
+        state, result.phantom, result.emitter, footprint_surfaces(state)[-1]
+    )
+    if on_plane.unavailable_reason or not on_plane.x_mm.size:
+        return None
+    detector = state.detector
+    reach = (
+        max(detector.half_width_mm, detector.half_height_mm)
+        if detector is not None
+        else on_plane.radius_mm
+    )
+    half_width = view_half_width_mm(reach, on_plane.x_mm, on_plane.y_mm)
+    image = density_image(on_plane.x_mm, on_plane.y_mm, on_plane.photons, half_width)
+    shares = image.shares.T  # [y bin, x bin]: rows run up the picture
+    lit = shares[shares > 0]
+    colours = colormaps["inferno_r"].with_extremes(bad=(0.0, 0.0, 0.0, 0.0))  # faint: paper
+    figure, axes = new_axes(SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "x (mm)", "y (mm)")
+    axes.set_aspect("equal", adjustable="box")
+    axes.grid(False)  # its lines would cross the picture
+    axes.imshow(
+        np.ma.masked_equal(shares, 0.0),
+        origin="lower",
+        extent=(-half_width, half_width, -half_width, half_width),
+        cmap=colours,
+        norm=LogNorm(vmin=lit.max() * 10.0**-DENSITY_DECADES, vmax=lit.max()),
+        interpolation="nearest",
+    )
+    if detector is not None:
+        x, y = detector_outline(detector)
+        axes.plot(x, y, color="#ffffff", linewidth=3.4, alpha=0.7)  # pale band under the line
+        axes.plot(x, y, color=palette.DETECTOR, linewidth=1.8)
+    elif on_plane.radius_mm:
+        angle = np.linspace(0.0, 2.0 * np.pi, 120)
+        axes.plot(on_plane.radius_mm * np.cos(angle), on_plane.radius_mm * np.sin(angle),
+                  color=palette.DETECTOR, linewidth=1.8)  # fmt: skip
+    axes.set_xlim(-half_width, half_width)
+    axes.set_ylim(-half_width, half_width)
+    where = "the detector" if detector is not None else "the image plane"
+    subtitle = f"{share_text(on_plane.fraction_delivered)} of emitted photons reach {where}"
+    ballistic = ballistic_share_at(result)
+    if math.isfinite(ballistic):
+        subtitle += f", {percent_text(ballistic)} of them ballistic"
+    return figure_to_inline_svg(figure), subtitle + "; log colour scale"
+
+
+def comparison_cards(result: ScatteredCollection, state: OpticalState | None = None) -> list[dict]:
+    """Photon loss through the system, the angle leaving the objective, the focus of each kind,
+    where each lands, and (given the design's ``state``) the scattered light on the detector
+    (#336). They share the Monte Carlo the other phantom cards use."""
     kinds = result.depths[0].by_kind
     if not kinds or not any(kind.survival for kind in kinds.values()):
         return []
@@ -229,6 +367,13 @@ def comparison_cards(result: ScatteredCollection) -> list[dict]:
             loss_figure(result),
             "span-3",
         ),
+        (
+            "phantom-angle",
+            "Angle leaving the objective",
+            "angle to the axis after the objective's last surface, of the photons it collects",
+            angle_figure(result),
+            "span-3",
+        ),
         ("phantom-focus", "Ballistic and scattered focus", shift, focus_figure(result), "span-3"),
         (
             "phantom-radius",
@@ -238,6 +383,19 @@ def comparison_cards(result: ScatteredCollection) -> list[dict]:
             "span-3",
         ),
     ]
+    density = None if state is None else detector_density(state, result)
+    if density is not None:
+        where = "detector" if state is not None and state.detector is not None else "image plane"
+        specs.insert(
+            0,
+            (
+                "phantom-detector",
+                f"Scattered light on the {where}",
+                density[1],
+                density[0],
+                "span-3",
+            ),
+        )
     return [
         {
             "key": key,
