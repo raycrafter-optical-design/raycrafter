@@ -184,6 +184,11 @@ def set_lens_aberrations(
 def _set_paraxial_properties(lens: PlacedLens, focal_length_mm: float, diameter_mm: float) -> None:
     """Set a paraxial lens's focal length and diameter, and the name that shows them (and
     whether it has aberrations, #323)."""
+    if not math.isfinite(focal_length_mm):
+        # An infinite focal length would pass no light (#324); use a very long one instead.
+        raise ValueError(
+            "A paraxial lens needs a finite focal length (for almost no power, use a very long one)"
+        )
     if focal_length_mm == 0.0:
         raise ValueError("A paraxial lens needs a non-zero focal length")
     if diameter_mm <= 0.0:

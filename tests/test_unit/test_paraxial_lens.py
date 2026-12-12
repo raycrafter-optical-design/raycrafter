@@ -100,6 +100,11 @@ def test_a_paraxial_lens_needs_a_focal_length_and_a_positive_diameter(paraxial_m
         paraxial_model.set_paraxial_lens(0, 0.0, 10.0)
     with pytest.raises(ValueError):
         paraxial_model.set_paraxial_lens(0, 50.0, 0.0)
+    for not_finite in (float("inf"), float("-inf"), float("nan")):  # #324: it passes no light
+        with pytest.raises(ValueError, match="finite"):
+            paraxial_model.set_paraxial_lens(0, not_finite, 10.0)
+        with pytest.raises(ValueError, match="finite"):
+            OpticalModel.make_paraxial_lens(not_finite)
     with pytest.raises(ValueError):
         OpticalModel.make_paraxial_lens(50.0, diameter_mm=-1.0)
     catalogue_model = OpticalModel()  # one catalogue lens
