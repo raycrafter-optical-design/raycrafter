@@ -29,3 +29,14 @@ Fourier plane (the relay's back aperture) the shape barely changes with scatteri
 ### 261209 The phantom's scattered light drawn as a 90 % envelope (demo)
 D: `c.scattered_paths`: radius holding 90 % of the photons going, up to the OBA of those collected only, behind it of those still going; symmetric about the axis (radius, not y); geometric; no fold mirrors. Agent's choice, open to change.
 W: Rob: the side view showed only the ballistic light. All escaped photons in front of the objective would fill the view (most leave at angles it does not take); y percentiles would put the band inside the ballistic marginal rays at a filled pupil.
+
+### 261212 Focus measured about the ideal image of each photon's emission point (#339, #336)
+D: `c.scattered_collection._focus`: at each plane behind the image plane, position = A * emission point + b is fitted by least
+squares to the ballistic photons (all replicates pooled; A one number for x and y, b for each), and each kind's blur is the
+residual from that map (RMS and EE50 radius). Stage A records each escaped photon's origin (`EscapedPhotons.origin_x_mm`,
+`origin_y_mm`; NaN if a set has none; files from `c.ray_export` do not carry them). With fewer than `MIN_FOCUS_RAYS` ballistic
+photons the kind's own photons are fitted, with a note. Best focus of the ballistic kind = RMS minimum (exact parabola vertex);
+of the scattered kind = EE50 minimum where the RMS is over 1.5 x the EE50 (wings). Agent's choices, open to change.
+W: the old RMS about the centroid included the emitter's own size: for a real-lens design a 2 mm disc moved the ballistic
+best focus from -7.3 to -3.6 mm. The tilt of off-axis chief rays shifted it. Sequential through-focus (field at the tissue top, NA 0.1) differs too:
+the ballistic light comes from the emitter's depth (longitudinal magnification) and fills the objective's whole aperture.

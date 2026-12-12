@@ -505,6 +505,12 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     # A collimated output has no image, so no Airy radius. A system that is afocal, or nearly,
     # has no focal length or f-number worth quoting.
     has_image = not collimation.is_collimated
+    phantom_run = phantom_report.phantom_result(state)  # its scattered light replaces the
+    phantom_light = phantom_run if phantom_report.usable(phantom_run) else None  # ballistic
+    # A collimated design imaging a phantom (#335): no image to judge, the phantom's light only
+    afocal_phantom = phantom_light is not None and phantom_report.is_afocal(
+        state, collimation.is_collimated
+    )
     # RMS radius, image height and Airy radius follow the evaluation plane while it is separate
     # (#283), saying so; the image plane's are then in the section on that plane.
     at_plane = " (at the evaluation plane)" if evaluated_trace is not None else ""
@@ -524,9 +530,13 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             core_rms_um = model_with_plane.compute_core_image().rms_radius_um
         label = "Core image RMS radius" + at_plane
         plane_chips = {"rms": chip_html(label, f"{core_rms_um:.4g} µm")}
-    evaluation_section = evaluation_plane_section(
-        model_with_plane.state,
-        ", ".join(f"{label} {value}" for label, value in image_plane_readouts),
+    evaluation_section = (
+        ""
+        if afocal_phantom
+        else evaluation_plane_section(
+            model_with_plane.state,
+            ", ".join(f"{label} {value}" for label, value in image_plane_readouts),
+        )
     )
 
     chips = [
@@ -568,8 +578,6 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     if off_axis and not footprint.unavailable_reason:
         chips.append(chip_html("Field of view", html.escape(field_of_view_text(footprint))))
     detector_light = None if state.detector is None else model.compute_detector()
-    phantom_run = phantom_report.phantom_result(state)  # its scattered light replaces the
-    phantom_light = phantom_run if phantom_report.usable(phantom_run) else None  # ballistic
     if detector_light is not None and phantom_light is None:  # -only tiles (#334)
         selected_fraction = detector_light[state.selected_field_index].fraction
         chips.append(
@@ -614,7 +622,16 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             "rays",
             "Ray diagram",
             ray_subtitle,
-            figures.figure_to_inline_svg(ray_diagram_figures.draw_ray_diagram(state, fast_trace)),
+            figures.figure_to_inline_svg(
+                ray_diagram_figures.draw_ray_diagram(
+                    state,
+                    fast_trace,
+                    scattered=phantom_report.scattered_light_paths(state)
+                    if phantom_light is not None
+                    else None,
+                    collimated=collimation.is_collimated,
+                )
+            ),
             "span-6",
             with_help=False,
         ),
@@ -848,15 +865,20 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         ]
 
     collected = collection_card(collection)
+    phantom_density_card = False  # the phantom's photons drawn on the detector (replaces its card)
     if phantom_light is not None:
         cards.append(card_html(**phantom_report.phantom_card(phantom_light)))
-        cards += [card_html(**card) for card in phantom_report.comparison_cards(phantom_light)]
+        comparison = phantom_report.comparison_cards(phantom_light, state, afocal_phantom)
+        phantom_density_card = any(card["key"] == "phantom-detector" for card in comparison)
+        cards += [card_html(**card) for card in comparison]
     elif phantom_run is not None:
         cards.append(card_html(**phantom_report.unavailable_card(phantom_run)))
     if phantom_light is None and collected is not None:
         cards.append(card_html(**collected))
 
-    if state.detector is not None and detector_light is not None:
+    # With a phantom its photons are drawn on the detector ("phantom-detector"); the ballistic
+    # rays' card stays only where those could not be followed there.
+    if state.detector is not None and detector_light is not None and not phantom_density_card:
         shares = " &middot; ".join(
             f'<span style="color:{colours[index]}">{field_name(index)}: '
             f"{html.escape(detector_fraction_text(light.fraction))}</span>"
@@ -865,7 +887,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         cards.append(
             card_html(
                 "detector",
-                "Detector",
+                "Ballistic rays on the detector" if phantom_light is not None else "Detector",
                 with_orientation(
                     state,
                     f"{html.escape(state.detector.size_text)} &middot; "
@@ -882,6 +904,8 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
 
     cards += [card_html(**card) for card in glass_cards(model)]
     cards = cards_for_light_guide(state, cards)
+    if afocal_phantom:
+        cards = phantom_report.without_left_out_cards(cards)
 
     explanation_data = {
         key: {"title": title, "paragraphs": paragraphs}
@@ -890,7 +914,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     explanation_json = json_for_script(explanation_data)
 
     collimated_note = ""
-    if collimation.is_collimated:
+    if afocal_phantom:
+        collimated_note = f'<p class="when">{html.escape(phantom_report.AFOCAL_NOTE)}</p>'
+    elif collimation.is_collimated:
         collimated_note = (
             '<p class="when">The output is collimated, so image-plane plots say little: see '
             "Output in the Specification.</p>"
@@ -937,6 +963,8 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         spots=chip_trace.spots,
         field_names=field_names,
         light_guide=state.light_guide is not None,
+        phantom=phantom_run is not None,
+        afocal_phantom=afocal_phantom,
     )
     judged_spot, judged_name = report_header.judged_spot(facts)
     parts, part_names = report_sections.parts_html(cards, readings, evaluation_section)
@@ -963,6 +991,8 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
                 else collection_tile(collection)
             ),
             core_rms_um=core_rms_um,
+            ballistic=phantom_run is not None,
+            afocal_phantom=afocal_phantom,
         ),
         report_header.indicators(facts),
         "".join(chips),

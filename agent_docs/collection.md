@@ -34,7 +34,7 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   used by `c.scattered_collection`): Monte Carlo of photons in a scattering box (Stage A, before the collection optics).
   `escaping_photons(TissuePhantom, Emitter, photons, *, layers_above, seed, sampler, max_events)` ->
   `EscapedPhotons`: the photons that left by the top (`x_mm` `y_mm` from the box centre, `L` `M` `N` in the tissue,
-  N > 0 up, `scatter_count`) and the fates (`fates`: `escaped_top` `lost_side` `lost_bottom` `absorbed` `event_cap`,
+  N > 0 up, `scatter_count`, `origin_x_mm` `origin_y_mm` where each was emitted, #339) and the fates (`fates`: `escaped_top` `lost_side` `lost_bottom` `absorbed` `event_cap`,
   summing to `emitted`; `reflected_back` counts returns from the top, including those then lost past the box edge, an event not a fate). Depth runs down from the
   top, `Emitter.depth_um` is the emitter's top face. Presets `ZINTER_2011_LS50`, `ZINTER_2011_LS75`, `ZINTER_2011_LS100`, `NON_SCATTERING`.
   Equal-weight photons: absorption is an event (`absorption_length_um`), so the escapers count as rays. Vectorised over
@@ -75,7 +75,12 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   inspection). Downstream `collection._behind_objective` unchanged on a copy with elements renamed by index
   (`_numbered`); `lost_at` -> cumulative `PlaceArrival`s (OFA, OBA, "<name> (element i)" behind, `IMAGE_PLANE`,
   `DETECTOR`), of emitted and of OBA, SE from replicates. Geometric only (no glass/coating/Fresnel in Stage B). Traced
-  at `phantom.wavelength_nm`.
+  at `phantom.wavelength_nm`. Ballistic against scattered (`KindStats`, #336 #339): per kind the survival at each
+  place, and the focus, measured about the ideal image of each photon's own emission point: at each plane behind the image
+  plane position = A * emission point + b is fitted to the ballistic photons and the blur is the residual (RMS and
+  EE50; ballistic best focus = RMS minimum, scattered = EE50 minimum where wings dominate the RMS); the emitter's size does
+  not count. Replicates pool in every share (the standard errors come from their spread). Tests: the sequential
+  through-focus of a point at the emitter's depth, with the NA the objective takes.
 - `c.scattered_rays_at` (WP3, 2p_tissue_phantom #19; tool `get_scattered_rays_at`, `Bench.scattered_rays_at`):
   `scattered_rays_at(state, phantom, emitter, depth_um, *, z_mm | element, aperture_diameters_mm, photons, replicates,
   seed, oba_radius_mm_override, angle_edges_deg, radius_edges_mm)` -> `RaysAtPlane` (Fig. 5b). Takes the rays at the OBA that
@@ -103,7 +108,7 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   sampling's Stage A runs (`_stage_a`, shared with `phantom_objective_rays`), launched (`_launched`) and traced through
   the whole design surface by surface keeping positions. Envelope `z_mm`/`radius_mm`/`going`: radius holding `fraction`
   of the photons going, up to the OBA only the collected ones; `STEPS_PER_GAP` points a gap (straight lines, z = median).
-  `ray_z_mm`/`ray_y_mm` (surfaces x rays, NaN after a stop); `AngleHistogram`s `leaving_tissue` (in the tissue, 1 deg)
+  `ray_z_mm`/`ray_y_mm` (surfaces x rays, NaN after a stop; the `SAMPLE_RAYS` are stratified by where each photon stops, `MIN_RAYS_PER_FATE` a fate, so the sample over-represents rare fates: where light goes, not how much, #333); `AngleHistogram`s `leaving_tissue` (in the tissue, 1 deg)
   and `leaving_objective` (after the objective's last surface, 0.25 deg; 4 bins = `scattered_rays_at`'s 1 deg, Fig. 5b);
   `acceptance_deg` (axis fan from the tissue top, 0.1 deg steps). Fold mirrors -> `unavailable_reason`.
 

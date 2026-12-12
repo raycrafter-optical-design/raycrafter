@@ -7,7 +7,9 @@ its extra runs there, so a straight path through the layers leaves where it did)
 cosines ``L, M, N`` normalised, ``N > 0`` up. **The directions are in the tissue**
 (``n`` = the phantom's refractive index): nothing is refracted on the way out. A Zemax Source
 File placed in a medium of that index (the tissue volume) uses them as they are; a source in air
-would need the rays refracted first (Snell), which this module does not do.
+would need the rays refracted first (Snell), which this module does not do. The files do not
+carry where each photon was emitted (``EscapedPhotons.origin_x_mm``): nothing downstream of a file
+needs it, and the readers give a ``RayFile``, not ``EscapedPhotons``.
 
 Formats (``write_escaped_photons``, read back with ``read_escaped_photons``):
 

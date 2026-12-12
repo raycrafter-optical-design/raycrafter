@@ -32,8 +32,8 @@ from raycrafter.gui.style import colour_with_alpha, join_with_gaps
 
 BAND_Z = -20  # under the lenses' fill and the fields' rays
 SAMPLE_RAYS_Z = -19
-SAMPLE_RAY_ALPHA = 40
-EDGE_ALPHA = 200
+SAMPLE_RAY_ALPHA = palette.SCATTERED_SAMPLE_ALPHA
+EDGE_ALPHA = palette.SCATTERED_EDGE_ALPHA
 FADED_OPACITY = 0.35  # while the result is out of date
 
 
