@@ -415,3 +415,8 @@ computed six plots, two twice); greying overwrote the user's remembered tab (rev
 D: the dashed undistorted grid uses each grid point's traced field angles (`FootprintResult.grid_field_angles_deg`),
 not the nominal grid. W: a selected beam leaning in x is swung along its lean, so its rows rise less than the nominal y
 angle; near the axis the ideal point was 20% off for angle_x 2, angle_y 3 (reviewer).
+
+### 261212 One afocal phantom test for report and window (#348, #345 review)
+D: `c.availability.is_afocal_phantom` also asks that the phantom's light can be followed (`phantom_unavailable_reason`
+empty); the report uses it alone (it added `phantom_light is not None`). The Field of view stays greyed for an afocal
+phantom, so its grid distortion % is then only in the report. W: the two disagreed for a phantom the design cannot follow.

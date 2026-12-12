@@ -508,10 +508,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     has_image = not collimation.is_collimated
     phantom_run = phantom_report.phantom_result(state)  # its scattered light replaces the
     phantom_light = phantom_run if phantom_report.usable(phantom_run) else None  # ballistic
-    # A collimated design imaging a phantom (#335): no image to judge, the phantom's light only
-    afocal_phantom = phantom_light is not None and availability.is_afocal_phantom(
-        state, collimation.is_collimated
-    )
+    # A collimated design imaging a phantom (#335): no image to judge, the phantom's light only.
+    # The window greys its tabs by the same test (#348).
+    afocal_phantom = availability.is_afocal_phantom(state, collimation.is_collimated)
     # RMS radius, image height and Airy radius follow the evaluation plane while it is separate
     # (#283), saying so; the image plane's are then in the section on that plane.
     at_plane = " (at the evaluation plane)" if evaluated_trace is not None else ""

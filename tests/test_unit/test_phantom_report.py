@@ -350,6 +350,23 @@ def test_without_a_detector_or_a_phantom_an_afocal_design_keeps_its_ordinary_rep
     assert {"spot", "detector", "footprint_diagram"} <= set(card_keys(page))
 
 
+def test_a_phantom_whose_light_cannot_be_followed_keeps_the_image_cards_and_tabs():
+    """The report shows the ballistic cards when the phantom's light cannot be followed; the
+    window greyed their tabs regardless (#345 review). One test now decides both."""
+    from raycrafter.core.phantom_settings import design_phantom, phantom_medium
+
+    model = afocal_phantom_model()
+    state = model.state
+    state.source_medium = phantom_medium(design_phantom(state)[0])  # tissue, no coverslip
+    state.source_gap_tissue = None
+    assert model.compute_collimation().is_collimated
+    assert not availability.is_afocal_phantom(state)
+    assert "spot" in card_keys(build_report_html(model))
+    reasons = availability.unavailable_reasons(state)  # what the window greys
+    assert reasons.get("spot_diagram", "") != availability.AFOCAL_PHANTOM_REASON
+    assert reasons.get("footprint", "") != availability.AFOCAL_PHANTOM_REASON
+
+
 def test_with_a_phantom_light_through_is_not_judged_on_the_ballistic_rays():
     """The fields' rays all reaching the image would contradict the phantom's light delivered
     (e.g. 53 % of the collected light on the detector), so the verdict is grey (#334)."""
