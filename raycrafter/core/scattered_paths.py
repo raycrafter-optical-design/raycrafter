@@ -175,7 +175,7 @@ def _all_escaped(
     ]
     arrays = {
         name: np.concatenate([getattr(run, name) for run in runs])
-        for name in ("x_mm", "y_mm", "L", "M", "N", "scatter_count")
+        for name in ("x_mm", "y_mm", "L", "M", "N", "scatter_count", "origin_x_mm", "origin_y_mm")
     }
     counts = {
         name: sum(getattr(run, name) for run in runs)

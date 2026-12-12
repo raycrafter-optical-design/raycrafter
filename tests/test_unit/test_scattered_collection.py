@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from scipy import integrate
 
-from raycrafter.core import collection, phantom_settings, scattered_collection
+from raycrafter.core import collection, examples, phantom_settings, scattered_collection
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.materials import AIR
 from raycrafter.core.media import medium_index
@@ -669,3 +669,129 @@ def test_the_oba_place_is_at_the_back_of_the_objective():
     phantom = replace(NON_SCATTERING, refractive_index=1.3345, wavelength_nm=555.0)
     result = compute_scattered_collection(state, phantom, POINT, photons=4_000)
     assert result.depths[0].place(OBA).z_mm == box.back_z
+
+
+# ---------------------------------------------------------------- focus about the ideal image
+
+
+def real_lens_phantom_state():
+    """The phantom under water, imaged by an Edmund 67243 asphere (f 9 mm, NA 0.6), an Edmund
+    85878 achromat (f 100 mm) and a Thorlabs AC508-075-A, autofocused (a real-lens design: the
+    best focus depends on the aperture)."""
+    from raycrafter.core import focusing, phantom_settings
+    from raycrafter.core.placement import make_lens
+    from raycrafter.core.state import ColourRule, OpticalState
+    from raycrafter.lenscatalog import edmund_optics, thorlabs
+
+    edmund, thor = edmund_optics.load_lenses(), thorlabs.load_lenses()
+    state = OpticalState(
+        elements=[
+            make_lens(edmund["67243"], 8.0),
+            make_lens(edmund["85878"], 60.0),
+            make_lens(thor["AC508-075-A"], 260.0),
+        ],
+        fields=[ObjectPoint(numerical_aperture=0.1)],
+        source_z=0.0,
+        image_z=400.0,
+        source_medium="WATER",
+        colour_rule=ColourRule.ANGLE,
+    )
+    phantom_settings.set_tissue_phantom(state, "ZINTER_2011_LS100")
+    phantom_settings.set_emitter(state, depth_um=300.0)
+    focusing.autofocus(state)
+    return state
+
+
+def sequential_best_focus_mm(state, depth_um: float, numerical_aperture: float) -> float:
+    """The design's own through-focus best focus (behind the image plane positive) for an on-axis
+    point ``depth_um`` below the source plane, in water, with a fan of this NA."""
+    import copy
+
+    from raycrafter.core import analysis, focus_curves
+
+    deeper = copy.deepcopy(state)
+    deeper.source_z -= depth_um / 1000.0
+    deeper.fields = [replace(each, numerical_aperture=numerical_aperture) for each in deeper.fields]
+    return focus_curves.compute_through_focus(deeper, analysis.trace_fast(deeper)).best_offset
+
+
+def best_focus_by_kind(state, emitter: Emitter) -> dict[str, float]:
+    result = compute_scattered_collection(state, *phantom_of(state, emitter))
+    return {name: kind.best_focus_mm for name, kind in result.depths[0].by_kind.items()}
+
+
+def phantom_of(state, emitter: Emitter):
+    from raycrafter.core.phantom_settings import design_phantom
+
+    phantom, _ = design_phantom(state)
+    return phantom, emitter
+
+
+POINT_DISC = Emitter("disc", radius_um=0.5, depth_um=300.0)
+WIDE_DISC = Emitter("disc", radius_um=2000.0, depth_um=300.0)  # the default 2 mm one
+
+
+def test_the_focus_does_not_depend_on_the_emitters_size():
+    """#339: the blur is measured about the ideal image of each photon's own emission point, so a
+    point and a 2 mm disc give the same best focus (the old RMS about the centroid moved it by
+    several mm for the real lens). Tolerances: the relay's scattered light has a flat minimum, a
+    real lens's best focus moves with its aperture."""
+    relay_state = examples.phantom_relay()
+    small, large = (best_focus_by_kind(relay_state, each) for each in (POINT_DISC, WIDE_DISC))
+    assert large["ballistic"] == pytest.approx(small["ballistic"], abs=0.1)
+    assert large["scattered"] == pytest.approx(small["scattered"], abs=0.5)
+    real = real_lens_phantom_state()
+    small, large = (best_focus_by_kind(real, each) for each in (POINT_DISC, WIDE_DISC))
+    assert large["ballistic"] == pytest.approx(small["ballistic"], abs=1.0)
+    assert large["scattered"] == pytest.approx(small["scattered"], abs=1.5)
+
+
+def test_the_ballistic_best_focus_is_the_sequential_one_of_a_point_at_the_emitters_depth():
+    """The ballistic photons come from the emitter's depth, so they focus where a point that deep
+    does: 5.6 mm from the focus of the tissue top for a 5x relay (longitudinal magnification
+    ~ M^2 x depth). The phantom's ballistic rays fill the objective's whole aperture, so the
+    sequential fan is given that NA (n sin of ``compute_scattered_paths``'s acceptance angle),
+    not the field's 0.1. Relay: the lenses are ideal, so they agree to 0.1 mm. Real lens: the
+    best focus moves 0.6 mm between 0.9 and 1.0 of that NA (the ballistic photons weigh the
+    pupil by solid angle, a fan by its height), so 1.2 mm."""
+    from raycrafter.core.phantom_settings import design_phantom
+    from raycrafter.core.scattered_paths import compute_scattered_paths
+
+    for state, tolerance_mm in (
+        (examples.phantom_relay(), 0.1),
+        (real_lens_phantom_state(), 1.2),
+    ):
+        phantom, emitter = design_phantom(state)
+        acceptance = compute_scattered_paths(state, phantom, emitter).acceptance_deg
+        na = phantom.refractive_index * math.sin(math.radians(acceptance))
+        ballistic = best_focus_by_kind(state, POINT_DISC)["ballistic"]
+        sequential = sequential_best_focus_mm(state, emitter.depth_um, na)
+        assert ballistic == pytest.approx(sequential, abs=tolerance_mm)
+        assert abs(sequential) > 0.1  # a deeper point does not focus at the image plane
+
+
+def test_too_few_ballistic_photons_the_map_is_fitted_on_the_kind_itself_and_a_note_says_so():
+    state = examples.phantom_relay()
+    deep = Emitter("disc", radius_um=1000.0, depth_um=1200.0)  # nothing ballistic gets out
+    kinds = compute_scattered_collection(state, *phantom_of(state, deep)).depths[0].by_kind
+    assert kinds["ballistic"].rms_um.size == 0
+    assert kinds["scattered"].fit_on == "scattered"
+    assert "fewer than" in kinds["scattered"].focus_note
+    usual = compute_scattered_collection(state, *phantom_of(state, WIDE_DISC)).depths[0].by_kind
+    assert usual["scattered"].fit_on == "ballistic" and usual["scattered"].focus_note == ""
+
+
+def test_the_best_focus_is_the_rms_one_unless_the_wings_dominate_the_scattered_light():
+    kinds = (
+        compute_scattered_collection(
+            examples.phantom_relay(), *phantom_of(examples.phantom_relay(), WIDE_DISC)
+        )
+        .depths[0]
+        .by_kind
+    )
+    assert kinds["ballistic"].best_basis == "RMS"
+    assert kinds["ballistic"].best_focus_mm == kinds["ballistic"].best_defocus_mm
+    scattered = kinds["scattered"]  # a few mm wide blur with a sharp core: RMS 3x the EE50
+    assert scattered.rms_um.min() > 1.5 * scattered.ee50_um.min()
+    assert scattered.best_basis == "EE50"
+    assert scattered.best_focus_mm == scattered.best_ee50_defocus_mm

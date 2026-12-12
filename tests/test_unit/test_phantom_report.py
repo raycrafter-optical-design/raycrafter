@@ -38,7 +38,9 @@ def test_the_kinds_survival_weighted_by_share_is_the_all_collected_line(relay_li
         if place.place == OFA:
             continue
         combined = sum(kind.share_of_oba * kind.survival[position] for kind in kinds.values())
-        assert combined == pytest.approx(place.fraction_of_oba, abs=0.01)
+        assert combined == pytest.approx(
+            place.fraction_of_oba, abs=1e-9
+        )  # both pool the replicates
 
 
 def test_no_share_of_the_collected_light_before_the_objective_back(relay_light):
@@ -104,3 +106,15 @@ def test_the_fitted_range_takes_in_the_phantoms_box(relay_light):
     start, _end = fitted_z_range(state, (state.source_z, state.image_z))
     assert start < state.source_z - state.tissue_phantom.box_mm[2]
     assert np.isfinite(start)
+
+
+def test_the_focus_card_says_what_it_measures_and_no_longer_the_emitters_size(relay_light):
+    _state, result = relay_light
+    cards = {card["key"]: card for card in phantom_report.comparison_cards(result)}
+    subtitle = cards["phantom-focus"]["subtitle_html"]
+    assert "ideal image of each photon" in subtitle and "includes the" not in subtitle
+    assert "best focus: ballistic at" in subtitle
+    assert (
+        "of the photons the objective collects, from its back aperture on"
+        in (cards["phantom-loss"]["subtitle_html"])
+    )

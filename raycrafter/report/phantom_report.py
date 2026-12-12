@@ -151,49 +151,54 @@ def loss_figure(result: ScatteredCollection) -> str:
 
 
 def focus_figure(result: ScatteredCollection) -> str:
-    """RMS radius at the image plane against the plane's offset: where each kind focuses."""
+    """Blur against the plane's offset from the image plane: where each kind focuses. Solid:
+    RMS radius of the photons' distance from the ideal image of their own emission point;
+    dashed: the radius holding half of them (EE50). The dotted line is the kind's best focus."""
     figure, axes = new_axes(
-        (7.0, 3.6), MARGINS, "plane offset from the image plane (mm)", "RMS radius (µm)"
+        (7.0, 3.6), MARGINS, "plane offset from the image plane (mm)", "blur radius (µm)"
     )
-    for name, kind in result.depths[0].by_kind.items():
-        if kind.defocus_mm.size:
-            label = f"{name}: best at {kind.best_defocus_mm:+.2f} mm"
-            axes.plot(kind.defocus_mm, kind.rms_um, color=KIND_COLOURS[name], label=label)
-            axes.axvline(kind.best_defocus_mm, color=KIND_COLOURS[name], linestyle=":")
+    kinds = {name: kind for name, kind in result.depths[0].by_kind.items() if kind.rms_um.size}
+    for name, kind in kinds.items():
+        colour = KIND_COLOURS[name]
+        label = f"{name}: best at {kind.best_focus_mm:+.2f} mm ({kind.best_basis})"
+        axes.plot(kind.defocus_mm, kind.rms_um, color=colour, label=label)
+        axes.plot(kind.defocus_mm, kind.ee50_um, color=colour, linestyle="--", linewidth=1.0)
+        if math.isfinite(kind.best_focus_mm):
+            axes.axvline(kind.best_focus_mm, color=colour, linestyle=":")
     axes.axvline(0.0, color=palette.AXIS_LINE, linewidth=0.8)
-    best = [kind.rms_um.min() for kind in result.depths[0].by_kind.values() if kind.rms_um.size]
-    spans = [
-        kind.defocus_mm.max() for kind in result.depths[0].by_kind.values() if kind.defocus_mm.size
-    ]
-    if spans:
-        axes.set_xlim(-min(spans), min(spans))
-    axes.set_ylim(0, 3.0 * max(best) if best else 1.0)  # the minima, not the far wings
+    axes.plot([], [], color="#444444", label="RMS radius")
+    axes.plot([], [], color="#444444", linestyle="--", linewidth=1.0, label="EE50 radius")
+    if kinds:
+        span = min(kind.defocus_mm.max() for kind in kinds.values())
+        axes.set_xlim(-span, span)
+        axes.set_yscale("log")  # the kinds' blurs differ by orders of magnitude
+        smallest = min(max(kind.ee50_um.min(), 0.1) for kind in kinds.values())
+        largest = max(kind.rms_um.max() for kind in kinds.values())
+        axes.set_ylim(0.5 * smallest, min(largest, 1000.0 * smallest))
     _legend(axes)
     return figure_to_inline_svg(figure)
 
 
 def radius_figure(result: ScatteredCollection) -> str:
-    """Where on the image plane each kind lands: share of its photons by radius."""
+    """How far each kind lands from the ideal image of its own emission point, on the image
+    plane: share of its photons by distance."""
     figure, axes = new_axes(
-        (7.0, 3.6), MARGINS, "radius at the image plane (mm)", "share of its photons per bin (%)"
+        (7.0, 3.6),
+        MARGINS,
+        "distance from the ideal image of its emission point (mm, log scale)",
+        "share of its photons per bin (%)",
     )
     for name, kind in result.depths[0].by_kind.items():
         if kind.radius_share.size:
-            centres = 0.5 * (kind.radius_edges_mm[1:] + kind.radius_edges_mm[:-1])
+            edges = kind.radius_edges_mm
+            # the geometric middle of each bin; the first (0 to edges[1]) is drawn as the next one down
+            centres = np.sqrt(edges[1:-1] * edges[2:])
+            centres = np.concatenate([[edges[1] ** 2 / centres[0]], centres])
             axes.plot(centres, 100.0 * kind.radius_share, color=KIND_COLOURS[name], label=name)
+    axes.set_xscale("log")
     axes.set_ylim(bottom=0)
     _legend(axes)
     return figure_to_inline_svg(figure)
-
-
-def _emitter_text(result: ScatteredCollection) -> str:
-    """The emitter's size, which sets most of the RMS radius of an extended source."""
-    emitter = result.emitter
-    if emitter.shape == "disc":
-        return f"emitter's own size (radius {emitter.radius_um:g} µm)"
-    if emitter.shape == "box":
-        return f"emitter's own size ({emitter.size_x_um:g} × {emitter.size_y_um:g} µm)"
-    return "emitter's own size"
 
 
 def comparison_cards(result: ScatteredCollection) -> list[dict]:
@@ -202,21 +207,25 @@ def comparison_cards(result: ScatteredCollection) -> list[dict]:
     if not kinds or not any(kind.survival for kind in kinds.values()):
         return []
     scattered, ballistic = kinds["scattered"], kinds["ballistic"]
-    shift = ""
-    if math.isfinite(scattered.best_defocus_mm) and math.isfinite(ballistic.best_defocus_mm):
-        shift = (
-            "smallest RMS radius: ballistic at "
-            f"{ballistic.best_defocus_mm:+.1f} mm, scattered at {scattered.best_defocus_mm:+.1f} mm "
-            "(behind the image plane is positive)"
+    shift = (
+        "blur about the ideal image of each photon's own emission point, fitted on the ballistic "
+        "photons (the emitter's size does not count); "
+    )
+    if math.isfinite(ballistic.best_focus_mm) and math.isfinite(scattered.best_focus_mm):
+        shift += (
+            f"best focus: ballistic at {ballistic.best_focus_mm:+.1f} mm ({ballistic.best_basis}), "
+            f"scattered at {scattered.best_focus_mm:+.1f} mm ({scattered.best_basis}); "
+            "behind the image plane is positive"
         )
     else:
-        shift = "no clear smallest RMS radius within the planes tried"
-    shift += f"; RMS about the centroid of all photons, so it includes the {_emitter_text(result)}"
+        shift += "no clear best focus within the planes tried"
+    notes = " ".join(kind.focus_note + "." for kind in (ballistic, scattered) if kind.focus_note)
+    shift = f"{shift}. {notes}".strip() if notes else shift
     specs = [
         (
             "phantom-loss",
             "Photon loss through the system",
-            "of the photons the objective collects",
+            "of the photons the objective collects, from its back aperture on",
             loss_figure(result),
             "span-3",
         ),
@@ -224,7 +233,7 @@ def comparison_cards(result: ScatteredCollection) -> list[dict]:
         (
             "phantom-radius",
             "Where they land",
-            "radius at the image plane",
+            "distance from the ideal image of each photon's emission point, at the image plane",
             radius_figure(result),
             "span-3",
         ),

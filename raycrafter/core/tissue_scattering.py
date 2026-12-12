@@ -196,6 +196,10 @@ class EscapedPhotons:
         Its direction cosines in the tissue; ``N > 0`` points up, out of the tissue.
     scatter_count : ndarray
         How many times it scattered (0 = ballistic).
+    origin_x_mm, origin_y_mm : ndarray
+        Where it was emitted (mm, from the box centre), to find the ideal image of its own
+        emission point (#339). NaN where unknown (an old file, a hand-made set): left out of
+        the keywords, or empty, they are NaN.
     emitted : int
         Photons started.
     escaped_top, lost_side, lost_bottom, absorbed, event_cap : int
@@ -221,9 +225,14 @@ class EscapedPhotons:
     absorbed: int
     event_cap: int
     reflected_back: int = 0
+    origin_x_mm: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    origin_y_mm: np.ndarray = field(default_factory=lambda: np.zeros(0))
     fates: dict[str, int] = field(init=False)
 
     def __post_init__(self) -> None:
+        for name in ("origin_x_mm", "origin_y_mm"):
+            if np.size(getattr(self, name)) == 0:  # not given
+                setattr(self, name, np.full(np.shape(self.x_mm), np.nan))
         self.fates = {
             "escaped_top": self.escaped_top,
             "lost_side": self.lost_side,
@@ -593,6 +602,7 @@ def escaping_photons(
 
     emission_seed, transport_seed = np.random.SeedSequence(seed).spawn(2)
     x, y, depth, L, M, N = _emit(emitter, photons, np.random.default_rng(emission_seed), sampler)
+    origin_x, origin_y = x.copy(), y.copy()  # carried with each photon to the top
     rng = np.random.default_rng(transport_seed)
 
     scatter_coefficient = phantom.scattering_coefficient_per_mm
@@ -605,7 +615,9 @@ def escaping_photons(
     half_box_x, half_box_y = phantom.box_mm[0] / 2, phantom.box_mm[1] / 2
 
     counts = np.zeros(photons, dtype=np.int64)
-    escaped: dict[str, list[np.ndarray]] = {name: [] for name in ("x", "y", "L", "M", "N", "count")}
+    escaped: dict[str, list[np.ndarray]] = {
+        name: [] for name in ("x", "y", "L", "M", "N", "count", "origin_x", "origin_y")
+    }
     fates = {"lost_side": 0, "lost_bottom": 0, "absorbed": 0}
     reflections = 0
     stuck_in_layers = 0
@@ -665,6 +677,8 @@ def escaping_photons(
                 escaped["M"].append(M[leaving])
                 escaped["N"].append(N[leaving])
                 escaped["count"].append(counts[leaving])
+                escaped["origin_x"].append(origin_x[leaving])
+                escaped["origin_y"].append(origin_y[leaving])
                 keep[leaving] = False
                 stuck_in_layers += int(layers.travelling.sum())
                 keep[top_rows[layers.travelling]] = False
@@ -702,7 +716,9 @@ def escaping_photons(
             )
 
         if not keep.all():
-            x, y, depth, L, M, N, counts = (array[keep] for array in (x, y, depth, L, M, N, counts))
+            x, y, depth, L, M, N, counts, origin_x, origin_y = (
+                array[keep] for array in (x, y, depth, L, M, N, counts, origin_x, origin_y)
+            )
 
     event_cap = int(x.size) + stuck_in_layers
     if event_cap:
@@ -730,4 +746,6 @@ def escaping_photons(
         absorbed=fates["absorbed"],
         event_cap=event_cap,
         reflected_back=reflections,
+        origin_x_mm=joined("origin_x"),
+        origin_y_mm=joined("origin_y"),
     )
