@@ -3,9 +3,10 @@
 
 ``LessonActions`` serves the lessons (``raycrafter.lessons.server``) and opens their list in
 the web browser. When the lesson page asks for a step, the window puts that step's design on
-the bench (``raycrafter.lessons.session``), shows the plots the step names, switches on its
+the bench (``raycrafter.lessons.session``), shows the plots the step names (switching the
+analysis mode if the one in use cannot show them all at once), switches on its
 teaching overlays, and switches "Lock focus" off. Ending the lesson puts the student's own
-design, plots, overlays and "Lock focus" back; so does quitting, or starting or opening a
+design, analysis mode, plots, overlays and "Lock focus" back; so does quitting, or starting or opening a
 design from the File menu, which then acts on the student's own. A step's bench that the
 student has saved to a file of their own, and changed since, is asked about before it is left.
 The server answers from its own thread, so its requests reach the window through Qt signals;
@@ -24,6 +25,7 @@ from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from raycrafter.gui import window_switching
+from raycrafter.gui.analysis_modes import Mode, mode_for_plots
 from raycrafter.gui.lesson_bar import LessonBar
 from raycrafter.lessons.server import LessonCallbacks, LessonServer
 from raycrafter.lessons.session import LessonSession
@@ -36,7 +38,11 @@ STATUS_MESSAGE_MS = 5000
 
 def show_plots(window: MainWindow, kinds: tuple[str, ...]) -> None:
     """Bring the tabs of these plots (``figures.PLOT_KINDS``) to the front; where two are
-    in one tab widget, the first named wins. The ray diagram is always shown."""
+    in one tab widget, the first named wins. The ray diagram is always shown.
+
+    The one time the analysis mode switches for the user: to one that shows every plot named,
+    if the mode in use does not (``analysis_modes.mode_for_plots``).
+    """
     panels = {
         "spot_diagram": window.spot_panel,
         "through_focus": window.through_focus_panel,
@@ -59,6 +65,9 @@ def show_plots(window: MainWindow, kinds: tuple[str, ...]) -> None:
         "pupil_walk": window.back_aperture_panel,
     }
     window.show_in_bottom_right(window.right_tabs)
+    keys = [window.panes.key_of[panels[kind]] for kind in kinds if kind in panels]
+    greyed = frozenset(mode for mode in Mode if window.panes.mode_reason(mode))
+    window.set_analysis_mode(mode_for_plots(keys, window.panes.mode, greyed))
     for kind in reversed(kinds):
         panel = panels.get(kind)
         if panel is not None:
@@ -93,6 +102,7 @@ class LessonActions(QObject):
         self.bar = LessonBar()
         self.bar.switch_button.clicked.connect(self.switch_to_lesson)
         self._tabs_before: list | None = None  # what to show again when the lesson ends
+        self._mode_before: Mode | None = None
         self._overlays_before: set[str] | None = None
         self._lock_focus_before = False
         self._ended_lesson: str | None = None  # whose page may still ask to switch to us
@@ -133,6 +143,7 @@ class LessonActions(QObject):
         first_step = not self.session.active
         if first_step:
             self._tabs_before = [tabs.currentWidget() for tabs in window.analysis_tab_widgets()]
+            self._mode_before = window.panes.mode
             self._overlays_before = set(window.side_view.teaching.groups_shown)
             self._lock_focus_before = window.lock_focus_button.isChecked()
         try:
@@ -211,6 +222,8 @@ class LessonActions(QObject):
         self.session.end(window.model)
         self.bar.hide()
         window.show_replaced_design()
+        if self._mode_before is not None:
+            window.set_analysis_mode(self._mode_before)
         if self._tabs_before is not None:
             for shown in self._tabs_before:
                 window.show_tab(shown)

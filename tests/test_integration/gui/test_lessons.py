@@ -52,6 +52,28 @@ def test_ending_the_lesson_puts_everything_back(window):
     assert "own design is back" in window.statusBar().currentMessage()
 
 
+def test_a_step_switches_to_a_mode_showing_all_its_plots_and_the_end_switches_back(window):
+    """Summary puts the spot and the ray fan in one pane, so a step naming both moved to
+    Rays, where they are side by side; ending the lesson brings the student's mode back."""
+    from raycrafter.gui.analysis_modes import Mode
+    from raycrafter.gui.lesson_actions import show_plots
+
+    window.set_analysis_mode(Mode.SUMMARY)
+    window.lessons.step_requested.emit("camera_lenses", 2)
+    show_plots(window, ("spot_diagram", "ray_fan"))
+    assert window.panes.mode == Mode.RAYS
+    assert window.left_tabs.currentWidget() is window.spot_panel
+    assert window.middle_tabs.currentWidget() is window.ray_fan_panel
+    show_plots(window, ("back_aperture",))  # Rays has no field plot
+    assert window.panes.mode == Mode.SUMMARY
+    assert window.middle_tabs.currentWidget() is window.back_aperture_panel
+    window.set_analysis_mode(Mode.WAVEFRONT)
+    show_plots(window, ("mtf",))
+    assert window.panes.mode == Mode.WAVEFRONT  # it shows the step's plots: kept
+    window.lessons.end_requested.emit()
+    assert window.panes.mode == Mode.SUMMARY
+
+
 def test_quitting_during_a_lesson_asks_about_the_users_design(window, discard_unsaved_changes):
     window.model.state.fields[0].angle_deg = 1.0  # the user's own, unsaved change
     window.recompute_and_redraw()

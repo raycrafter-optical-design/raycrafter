@@ -7,7 +7,7 @@ from PyQt6.QtGui import QKeySequence
 
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.model import OpticalModel
-from raycrafter.gui.analysis_modes import FRONT_KEY, MODE_TIPS, PANES, Mode
+from raycrafter.gui.analysis_modes import FRONT_KEY, MODE_TIPS, PANES, Mode, mode_for_plots
 from raycrafter.gui.main_window import MainWindow
 
 
@@ -246,3 +246,33 @@ def test_the_evaluation_plane_works_in_every_mode(application):
         window.recompute_and_redraw()
         assert window.model.evaluation_z() is None
     window.close()
+
+
+@pytest.mark.parametrize(
+    "keys, current, expected",
+    [
+        # Summary shows spot and ray fan in one pane: Rays shows both side by side.
+        (["spot", "ray_fan"], Mode.SUMMARY, Mode.RAYS),
+        (["spot", "ray_fan"], Mode.RAYS, Mode.RAYS),
+        # Rays shows no field plot: Summary, the first mode to show it.
+        (["field_of_view"], Mode.RAYS, Mode.SUMMARY),
+        (["back_aperture"], Mode.RAYS, Mode.SUMMARY),
+        (["spot", "field_of_view", "psf"], Mode.WAVEFRONT, Mode.SUMMARY),
+        (["curvature_distortion", "quality"], Mode.SUMMARY, Mode.FIELD),
+        (["spot"], Mode.FIELD, Mode.SUMMARY),
+        (["mtf"], Mode.WAVEFRONT, Mode.WAVEFRONT),  # kept when it shows them all
+        # No mode shows all: the most, with the first named, the current one of equals.
+        (["spot", "ray_fan", "opd_fan"], Mode.SUMMARY, Mode.SUMMARY),
+        (["spot", "ray_fan", "opd_fan"], Mode.FIELD, Mode.SUMMARY),
+        (["ray_fan", "through_focus", "psf"], Mode.WAVEFRONT, Mode.SUMMARY),
+        (["psf", "ray_fan", "through_focus"], Mode.FIELD, Mode.SUMMARY),
+        ([], Mode.FIELD, Mode.FIELD),
+    ],
+)
+def test_a_lesson_step_picks_a_mode_showing_all_its_plots(application, keys, current, expected):
+    assert mode_for_plots(keys, current) == expected
+
+
+def test_a_lesson_step_never_picks_a_greyed_mode(application):
+    greyed = frozenset({Mode.RAYS})
+    assert mode_for_plots(["spot", "ray_fan"], Mode.SUMMARY, greyed) == Mode.SUMMARY

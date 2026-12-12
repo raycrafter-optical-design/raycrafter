@@ -178,8 +178,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   keeps reasons and notes for tabs of other modes; `mode_reason` for a mode whose every tab is greyed;
   double-click in Summary on an enabled tab -> that tab's stage (unless all greyed), it in front), `ModeButtons` (joined `QPushButton#modeButton`,
   style sheet). Mode and fronts in `QSettings` via `window_settings` (GUI tests: a file per test, conftest).
-  View menu "<mode> plots", Cmd/Ctrl+1-4 (`MODE_SHORTCUTS`, `MW.mode_actions`). Never switches by itself:
-  `MW.show_tab` (lessons, back aperture, detector placed) brings a tab forward only if the mode shows it.
+  View menu "<mode> plots", Cmd/Ctrl+1-4 (`MODE_SHORTCUTS`, `MW.mode_actions`). Never switches by itself
+  but for a lesson step (`mode_for_plots`: the current mode if it shows every plot named at once, else the first of
+  Summary/Rays/Field/Wavefront that does, else the one showing most); `MW.show_tab` (back aperture, detector placed)
+  brings a tab forward only if the mode shows it.
 - `wavefront_panels`: `PsfPanel` ("PSF" tab, linear/log) (#49); `QualityVsFieldPanel` (the
   "Quality/field" tab, #345: buttons RMS spot / RMS wavefront / Strehl over a stack of
   `sweep_panels.RmsVsFieldPanel` and `WavefrontVsFieldPanel`; `refresh` computes only the analysis
@@ -198,7 +200,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 - `teaching_overlays`: `TeachingOverlays` on the SV (View > Teaching overlays; `GROUP_NAMES`);
   `MW.show_teaching_group`, `MW.update_teaching_overlays` (fast path, only while one is on).
 - `lesson_actions`: Teaching > Optics tutorials (`LessonActions`: server, signals for the page's
-  requests, "Switch to lesson", `show_plots`); MW's `analysis_tab_widgets`,
+  requests, "Switch to lesson", `show_plots`, which may switch the mode; the lesson's end puts the
+  mode back); MW's `analysis_tab_widgets`,
   `set_teaching_groups`. "Lock focus" is off during a lesson; File actions that replace the
   design go through `FileActions.ready_to_replace`, which ends the lesson first.
 - `lesson_bar`: `LessonBar` over the SV while a lesson is on. `window_switching`:

@@ -84,6 +84,40 @@ MODE_KEY = "analysis/mode"
 FRONT_KEY = "analysis/front/{mode}/{pane}"  # the key of the tab in front
 
 
+def shown_together(keys: list[str], mode: Mode) -> list[str]:
+    """Which of these plots (keys, in the order named) a mode can show at once: those in its
+    panes, the first named of each pane winning."""
+    shown: dict[int, str] = {}
+    for key in keys:
+        for number, pane in enumerate(PANES[mode]):
+            if key in pane:
+                shown.setdefault(number, key)
+    return [key for key in keys if key in shown.values()]
+
+
+def mode_for_plots(keys: list[str], current: Mode, greyed: frozenset[Mode] = frozenset()) -> Mode:
+    """The mode a lesson step naming these plots (keys, in order) should show: the only time
+    the mode is switched for the user (Rob/coordinator, 261212).
+
+    The current mode if it shows every named plot in front of some pane at once; else the
+    first of Summary, Rays, Field, Wavefront that does; else the one showing the most, a mode
+    with the first-named plot before others, then the current mode. A mode whose every tab
+    is greyed (``greyed``) is never chosen, unless it is the current one.
+    """
+    unique = list(dict.fromkeys(keys))
+    if not unique:
+        return current
+    candidates = [mode for mode in Mode if mode not in greyed or mode == current]
+
+    def score(mode: Mode) -> tuple[int, bool, bool]:
+        shown = shown_together(unique, mode)
+        return len(shown), unique[0] in shown, mode == current
+
+    if len(shown_together(unique, current)) == len(unique):
+        return current
+    return max(candidates, key=score)  # max keeps the first of equals: Summary's order
+
+
 def window_settings() -> QSettings:
     """Where the window's own settings are kept (not the design's). The GUI tests replace this
     with a file of their own."""

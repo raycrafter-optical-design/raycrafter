@@ -420,3 +420,11 @@ angle; near the axis the ideal point was 20% off for angle_x 2, angle_y 3 (revie
 D: `c.availability.is_afocal_phantom` also asks that the phantom's light can be followed (`phantom_unavailable_reason`
 empty); the report uses it alone (it added `phantom_light is not None`). The Field of view stays greyed for an afocal
 phantom, so its grid distortion % is then only in the report. W: the two disagreed for a phantom the design cannot follow.
+
+### 261212 A lesson step may switch the analysis mode (#345 review, coordinator; to confirm with Rob)
+D: the only exception to "never switch mode automatically": a step keeps the mode in use if it shows every plot the step
+names, each in front of some pane at once; else the first of Summary, Rays, Field, Wavefront that does; if none, the one
+showing most (a mode with the first-named plot first, then the current one, then that order). Never into a mode whose
+tabs are all greyed. The lesson's end puts the student's mode back (`g.analysis_modes.mode_for_plots`).
+W: with spot, ray fan and focus rays sharing Summary's left pane, a step naming spot + ray fan hid the ray fan, and in
+Rays a step naming the field of view or back aperture showed nothing.
