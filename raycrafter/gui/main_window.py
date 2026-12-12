@@ -58,10 +58,10 @@ spot, through-focus plot and status bar are recomputed on every change (coalesce
 burst of drag events costs one recompute). Everything else waits until nothing is being
 dragged (a lens, a plane or a slider of the field editor):
 
-- The other plots (MTF, ray fan, footprint, field curvature, distortion, Strehl, colour and
-  the rest) are faded while a drag goes on, then
-  recomputed once the mouse is released (or SLOW_PLOT_DELAY_MS after a change that is not a
-  drag), and only for the tabs that are showing.
+- The other plots (MTF, ray fan, field of view, field curvature and distortion, PSF, OPD fan
+  and the rest) are faded while a drag goes on, then recomputed once the mouse is released
+  (or SLOW_PLOT_DELAY_MS after a change that is not a drag), and only for the tab in front
+  of each pane.
 - The f-number needs an extra trace, so during a drag the status bar keeps showing the
   last value, and it is recomputed on release.
 - The 3D view, if open, is redrawn along with the slower plots.
