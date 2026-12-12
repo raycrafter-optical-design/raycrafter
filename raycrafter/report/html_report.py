@@ -72,6 +72,7 @@ from raycrafter.core.plot_geometry import (
     rms_radius_text,
     scan_mirror_text,
     stop_warnings,
+    strehl_text,
     unaimable_sweep_text,
     vignetting_notes,
     vignetting_text,
@@ -932,13 +933,14 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     )
     readings = {
         "layout": f"{len(state.elements)} elements, {len(state.fields)} fields",
-        "image": f"{field_name(state.selected_field_index)}: RMS radius {rms_radius_text(spot, 'µm')}",
+        "rays": f"{field_name(state.selected_field_index)}: RMS radius {rms_radius_text(spot, 'µm')}",
     }
     if core_rms_um is not None:
-        readings["image"] = f"Image of the core: RMS radius {core_rms_um:.4g} µm"
+        readings["rays"] = f"Image of the core: RMS radius {core_rms_um:.4g} µm"
     # No word of a PSF that does not apply (Rob 261206), nor of one for a light guide (#331).
     if not psf.unavailable_reason and core_rms_um is None:
-        readings["wavefront"] = html.unescape(psf_text(psf)).replace("   ", ", ")
+        readings["wavefront"] = f"RMS wavefront {psf.rms_wavefront_waves:.3f} waves"
+        readings["image"] = f"Strehl {strehl_text(psf.strehl)}"
     if off_axis and not footprint.unavailable_reason:
         readings["field"] = field_of_view_text(footprint)
     ideal_only = report_header.ideal_lenses_only(state)
