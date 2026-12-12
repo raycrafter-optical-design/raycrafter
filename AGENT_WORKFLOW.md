@@ -60,8 +60,6 @@ docstrings, which the notes point to rather than repeat. The decision log used t
 4. Makes the change and runs the tests.
 5. Updates the topic's notes in the same commit, and adds to its log if a decision was made
    (decisions Rob has not agreed to are asked about first).
-6. For substantial work, leaves a short handoff as a comment on the GitHub issue: what was done,
-   what was tried and rejected, what is left.
 
 
 ## Working with several agents at once

@@ -121,12 +121,10 @@ raycrafter/
 
 # Workflow
 
-- **Branches.** Small, self-contained changes go straight onto `main`. A longer job that
-  will take a series of commits is done on the long-lived `dev` branch; once it is complete
-  and the local tests pass, `dev` is merged into `main`. Before starting on `dev`, merge
-  `main` into it so it has any small fixes made there. A feature branch is used only for
-  risky or experimental work: it branches from `dev`, merges back into `dev`, and is then
-  deleted. Pull requests (from forks or feature branches) target `dev`, never `main`.
+- **Branches.** All work goes onto the long-lived `dev` branch; only Rob merges `dev` into
+  `main`. A feature branch is used for risky or experimental work, or for a parallel agent: it
+  branches from `dev`, merges back into `dev`, and is then deleted. Pull requests (from forks
+  or feature branches) target `dev`, never `main`.
 - **CI** runs on pushes to `main`, on every pull request, on tags, and by hand from the
   Actions tab. Pushes to `dev` or feature branches are not tested by CI, so the local checks
   below are what stand between them and `main`.
@@ -146,7 +144,6 @@ raycrafter/
   before a release. A release made straight after that merge does not need a second run.
 - Agents may create or comment on issues, push `dev` and feature branches, and open pull
   requests into `dev`.
-- Small changes on `main` may be committed and pushed without asking.
 - Exception: a `/zemax-loop` session (the skill in `2026_RayCrafter/.claude/skills/zemax-loop/`)
   has Rob's standing approval to merge feature branches into `dev`. It still never merges `dev`
   into `main`, tags or releases.
@@ -192,8 +189,6 @@ the scheme to humans. For every task:
    sections if they changed. A new module goes in exactly one topic, in the README's table and
    that topic's map (`tests/test_unit/test_agent_docs.py` checks this). If a decision was made,
    add an entry to the topic's log, `agent_docs/log/<topic>.md`.
-6. **Hand off.** At the end of substantial work, post a short comment on the issue: what was
-   done, what was tried and rejected (and why), what is left, and the test results.
 
 The decision log (`agent_docs/log/<topic>.md`) records significant decisions and why, so the
 project's history can be traced (e.g. for a paper). Log a decision someone might later ask "why?"

@@ -150,6 +150,10 @@ One worktree (folder) per agent, each on its own feature branch from `dev`, outs
 with its own venv. Details for humans: `AGENT_WORKFLOW.md`. Before starting, check the hot files
 above and agree any OS change with Rob.
 
+Implementation sub-agents default to Sonnet; Opus is for orchestration, review and physics.
+Brief Sonnet explicitly: name the files and functions, the exact behaviour wanted and the tests;
+leave it no design choices it could make differently from you.
+
 A brief to a sub-agent says, in a few lines each:
 - Goal and done-when; the issue number.
 - Files it may change (others: ask); any interface already agreed.
