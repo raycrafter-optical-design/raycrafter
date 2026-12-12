@@ -77,7 +77,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   spot tile for a collimated output (its RMS radius is the beam's size). `ideal_lenses_only` designs (plain ideal lenses; one with aberrations, #323, does not count) grey the spot,
   focus, Strehl and transmission indicators; `r.comparison_metrics` leaves out the same numbers. With a tissue phantom
   (`HeaderFacts.phantom`) the verdicts on the fields' rays (spot, focus, Strehl, light through) and the RMS and Strehl tiles say
-  they are of the ballistic light; the "Light delivered" tile is the phantom's (`phantom_report.phantom_tile`). An analysis that means nothing
+  they are of the ballistic light, and "Light through" is grey (`PHANTOM_LIGHT_THROUGH`: it would contradict the phantom's number); the "Light delivered" tile is the phantom's (`phantom_report.phantom_tile`). An analysis that means nothing
   for the design (`analysis_card_html` with a reason; the aberration cards, Seidel, and Rays at focus) has no card at all, and
   a section left empty has no heading or bar entry (261206, Rob).
 - Linking (stage 5): `r.linking` (matplotlib gids `field-N` / `element-N` on the ray diagram, spot and detector

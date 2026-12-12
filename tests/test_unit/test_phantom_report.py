@@ -348,3 +348,23 @@ def test_without_a_detector_or_a_phantom_an_afocal_design_keeps_its_ordinary_rep
     page = build_report_html(plain)
     assert phantom_report.AFOCAL_NOTE not in page and "afocal design imaging" not in page
     assert {"spot", "detector", "footprint_diagram"} <= set(card_keys(page))
+
+
+def test_with_a_phantom_light_through_is_not_judged_on_the_ballistic_rays():
+    """The fields' rays all reaching the image would contradict the phantom's light delivered
+    (e.g. 53 % of the collected light on the detector), so the verdict is grey (#334)."""
+    from raycrafter.report.report_header import PHANTOM_LIGHT_THROUGH
+
+    page = build_report_html(real_lens_model())
+    assert PHANTOM_LIGHT_THROUGH.split(":")[0] in page
+    assert "All the light reaches the image" not in page
+
+
+def test_the_focus_card_gives_both_best_foci_of_the_scattered_light(relay_light):
+    _state, result = relay_light
+    focus = next(
+        card for card in phantom_report.comparison_cards(result) if card["key"] == "phantom-focus"
+    )
+    scattered = result.depths[0].by_kind["scattered"]
+    if math.isfinite(scattered.best_defocus_mm) and math.isfinite(scattered.best_ee50_defocus_mm):
+        assert "(RMS) / " in focus["subtitle_html"] and "(EE50)" in focus["subtitle_html"]

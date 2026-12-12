@@ -371,7 +371,11 @@ def ideal_lenses_only(state) -> bool:
 
 AFOCAL_PHANTOM_REASON = "afocal design imaging a tissue phantom"
 BALLISTIC_SENTENCE = " This is of the ballistic light."
-BALLISTIC_JUDGED = ("Spot size", "Focus", "Wavefront", "Light through")
+BALLISTIC_JUDGED = ("Spot size", "Focus", "Wavefront")
+PHANTOM_LIGHT_THROUGH = (
+    "Light through not assessed on the ballistic rays: with a tissue phantom the share of the "
+    "collected light reaching the detector is the Light delivered tile."
+)
 
 
 def of_the_ballistic_light(indicator: Indicator) -> Indicator:
@@ -403,7 +407,16 @@ def indicators(facts: HeaderFacts) -> list[Indicator]:
     """The indicators of the header, in order. Each says so where its question means nothing.
     With a phantom the verdicts on the fields' rays say they are of the ballistic light."""
     judged = _indicators(facts)
-    return [of_the_ballistic_light(each) for each in judged] if facts.phantom else judged
+    if not facts.phantom:
+        return judged
+    # The fields' rays say nothing of the scattered light's losses, so the ballistic verdict
+    # would contradict the phantom's light delivered (all through, against e.g. 53 %)
+    return [
+        Indicator(each.name, UNASSESSED, PHANTOM_LIGHT_THROUGH, "phantom")
+        if each.name == "Light through"
+        else of_the_ballistic_light(each)
+        for each in judged
+    ]
 
 
 def _indicators(facts: HeaderFacts) -> list[Indicator]:

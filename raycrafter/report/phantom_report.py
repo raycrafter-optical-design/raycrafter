@@ -402,6 +402,19 @@ def detector_density(state: OpticalState, result: ScatteredCollection) -> tuple[
     return figure_to_inline_svg(figure), subtitle + "; log colour scale"
 
 
+def _both_foci_text(kind) -> str:
+    """The kind's best focus by the RMS and by the EE50 radius: for scattered light they can
+    differ (a broad halo pulls the RMS), and which matters depends on the detector, so both are
+    given and none is chosen."""
+    by_rms = f"{kind.best_defocus_mm:+.1f} mm (RMS)" if math.isfinite(kind.best_defocus_mm) else ""
+    by_ee50 = (
+        f"{kind.best_ee50_defocus_mm:+.1f} mm (EE50)"
+        if math.isfinite(kind.best_ee50_defocus_mm)
+        else ""
+    )
+    return " / ".join(text for text in (by_rms, by_ee50) if text) or "no clear best"
+
+
 def comparison_cards(
     result: ScatteredCollection, state: OpticalState | None = None, afocal: bool = False
 ) -> list[dict]:
@@ -420,8 +433,7 @@ def comparison_cards(
     if math.isfinite(ballistic.best_focus_mm) and math.isfinite(scattered.best_focus_mm):
         shift += (
             f"best focus: ballistic at {ballistic.best_focus_mm:+.1f} mm ({ballistic.best_basis}), "
-            f"scattered at {scattered.best_focus_mm:+.1f} mm ({scattered.best_basis}); "
-            "behind the image plane is positive"
+            f"scattered at {_both_foci_text(scattered)}; behind the image plane is positive"
         )
     else:
         shift += "no clear best focus within the planes tried"
