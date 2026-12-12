@@ -94,9 +94,8 @@ class AgentLink(QObject):
     def start(self) -> None:
         """Start listening."""
         self.server.start()
-        self.window.agent_link = (
-            self  # for Help > Comparison with Zemax (web), which needs the port
-        )
+        # Help > Comparison with Zemax (web) needs the port and the browser token
+        self.window.agent_link = self
 
     def stop(self) -> None:
         """Stop listening, remove the endpoint file and stop any analysis under way."""
@@ -161,7 +160,10 @@ class AgentLink(QObject):
 
     def _open_design(self, data: bytes, name: str) -> str:
         """Open downloaded bytes as a design, and bring the window to the front."""
-        self.window.showNormal() if self.window.isMinimized() else self.window.show()
+        if self.window.isMinimized():
+            self.window.showNormal()
+        else:
+            self.window.show()
         self.window.raise_()
         self.window.activateWindow()
         return self.window.files.open_downloaded_design(data, name)
