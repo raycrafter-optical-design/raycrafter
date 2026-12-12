@@ -410,3 +410,8 @@ quiet too. Only a clicked tab is remembered per mode and pane. A double click on
 are all greyed, switches nothing.
 W: re-parenting a panel from another pane brought that pane's next tab forward and computed it (Summary -> Wavefront
 computed six plots, two twice); greying overwrote the user's remembered tab (reviewer).
+
+### 261212 Field of view's ideal grid at the traced angles (#345)
+D: the dashed undistorted grid uses each grid point's traced field angles (`FootprintResult.grid_field_angles_deg`),
+not the nominal grid. W: a selected beam leaning in x is swung along its lean, so its rows rise less than the nominal y
+angle; near the axis the ideal point was 20% off for angle_x 2, angle_y 3 (reviewer).

@@ -341,8 +341,8 @@ def ideal_at_angles(
     """Where an undistorted image puts the selected field swung to these x and y field angles
     (degrees), by the rule and scale of ``result``: mm on the image plane from where the
     field on the axis lands. For the field of view's grid (``field_sweep.compute_footprint``),
-    which swings the field as ``fields.swung_to_angle`` does: a beam is tilted, an object point
-    moved to -d tan(angle) at d in front of the first lens.
+    at the angles each point was traced at (``FootprintResult.grid_field_angles_deg``): a beam
+    is tilted, an object point moved to -d tan(angle) at d in front of the first lens.
 
     All NaN if ``result`` has no grid, or was measured on the output's directions (its scale
     is then no length).

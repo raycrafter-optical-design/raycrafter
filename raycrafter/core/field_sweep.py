@@ -93,6 +93,10 @@ class FootprintResult:
     grid_angles_deg: np.ndarray = field(default_factory=lambda: np.empty(0))
     # (n, n, 2): the chief ray's (x, y) for y angle [row] and x angle [column]; NaN if blocked.
     grid_chief_ray_points: np.ndarray = field(default_factory=lambda: np.empty((0, 0, 2)))
+    # (n, n, 2): the x and y field angles (degrees) each grid point was traced at. They differ
+    # from ``grid_angles_deg`` in y for a selected beam leaning in x, which is swung along its
+    # lean (``fields.swung_to_angle``) and so rises less than the nominal y angle.
+    grid_field_angles_deg: np.ndarray = field(default_factory=lambda: np.empty((0, 0, 2)))
     # Angles whose light could not fill the stop, and so was launched as described.
     unaimable_angles_deg: list[float] = field(default_factory=list)
     unaimable_grid_points: int = 0  # likewise, of the two-dimensional scan
@@ -285,6 +289,19 @@ def _grid_lights(state: OpticalState, light: AnyField, angles_deg: np.ndarray) -
     return lights
 
 
+def _field_angles_deg(state: OpticalState, light: AnyField) -> tuple[float, float]:
+    """The x and y angles (degrees) in front of the first lens of a light of the grid: a
+    beam's tilts, or those of the chief ray from an object point at d in front of the lens to
+    the axis there (the inverse of the -d tan(angle) the grid moves it to)."""
+    if isinstance(light, BeamField):
+        return light.angle_x_deg, light.angle_deg
+    distance_mm = source_to_lens_mm(state)
+    return (
+        float(np.degrees(np.arctan(-light.height_x_mm / distance_mm))),
+        float(np.degrees(np.arctan(-light.height_y_mm / distance_mm))),
+    )
+
+
 def _trace_chief_rays(
     state: OpticalState, optic: Optic, lights: list[AnyField]
 ) -> tuple[np.ndarray, list[int]]:
@@ -377,11 +394,15 @@ def compute_footprint(
         np.empty(0) if reason else np.linspace(-max_angle, max_angle, FOOTPRINT_GRID_POINTS)
     )
     grid_points = np.empty((0, 0, 2))
+    grid_field_angles = np.empty((0, 0, 2))
     unaimable_grid: list[int] = []
     if grid_angles.size:
         grid = _grid_lights(state, state.selected_field, grid_angles)
         flat_points, unaimable_grid = _trace_chief_rays(state, optic, grid)
-        grid_points = flat_points.reshape(grid_angles.size, grid_angles.size, 2)
+        shape = (grid_angles.size, grid_angles.size, 2)
+        grid_points = flat_points.reshape(shape)
+        grid_field_angles = np.array([_field_angles_deg(state, light) for light in grid])
+        grid_field_angles = grid_field_angles.reshape(shape)
     return FootprintResult(
         field_spots=spots[:field_count],
         field_chief_ray_points=chief_points[:field_count],
@@ -391,6 +412,7 @@ def compute_footprint(
         scan_chief_ray_points=chief_points[field_count:],
         grid_angles_deg=grid_angles,
         grid_chief_ray_points=grid_points,
+        grid_field_angles_deg=grid_field_angles,
         unaimable_grid_points=len(unaimable_grid),
         unaimable_angles_deg=[
             float(angles[number - field_count]) for number in unaimable if number >= field_count

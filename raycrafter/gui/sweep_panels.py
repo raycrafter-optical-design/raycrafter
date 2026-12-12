@@ -141,8 +141,12 @@ class FootprintPanel(QWidget):
         )
         ideal = None
         if distortion is not None and footprint.grid_angles_deg.size:
-            angles_x, angles_y = np.meshgrid(footprint.grid_angles_deg, footprint.grid_angles_deg)
-            ideal = ideal_at_angles(model.evaluated_state(), distortion, angles_x, angles_y)
+            # The angles each grid point was traced at, not the nominal grid: a beam leaning
+            # in x is swung along its lean, so its rows sit lower than the grid's y angles.
+            angles = footprint.grid_field_angles_deg
+            ideal = ideal_at_angles(
+                model.evaluated_state(), distortion, angles[..., 0], angles[..., 1]
+            )
         self.show_result(footprint, field_colours(model.state), detector, distortion, ideal)
 
     def show_result(
