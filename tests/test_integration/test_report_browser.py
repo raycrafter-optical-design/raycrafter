@@ -435,7 +435,7 @@ def test_j_and_k_step_between_sections(report_page):
     assert first == "sec-layout"
     page.keyboard.press("j")
     page.wait_for_timeout(900)
-    assert current_section(page) == "sec-image"
+    assert current_section(page) == "sec-rays"
     page.keyboard.press("k")
     page.wait_for_timeout(900)
     assert current_section(page) == "sec-layout"
