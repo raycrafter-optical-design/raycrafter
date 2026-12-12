@@ -176,7 +176,6 @@ def test_the_distortion_is_computed_when_shown_and_follows_the_design(applicatio
     field_of_view = window.footprint_panel
     combined = window.curvature_distortion_panel
     plot_widget = field_of_view.plot_widget
-    assert not plot_widget.getPlotItem().titleLabel.text  # not computed while hidden
 
     # The field of view: the largest distortion, and the undistorted grid dashed over the
     # chief rays' grid, which it all but covers in a microscope.
@@ -216,8 +215,8 @@ def test_the_distortion_of_beams_follows_either_rule(application):
     window.show_replaced_design()
     window.recompute_and_redraw()
     field_of_view = window.footprint_panel
-    assert field_of_view.mapping_box.isHidden()
     window.show_tab(field_of_view)
+    window.update_shown_plots()
     assert not field_of_view.mapping_box.isHidden()
     title = field_of_view.plot_widget.getPlotItem().titleLabel
     assert title.text.endswith("(f-tan θ)")

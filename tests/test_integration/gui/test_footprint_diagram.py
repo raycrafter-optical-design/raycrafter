@@ -86,6 +86,7 @@ def test_until_one_is_chosen_the_diagram_follows_the_back_aperture(window):
     settle(window)
     assert title(panel) == "ACT508-200-A (front)"  # the first lens
     element_menu_action(window, 1, "Back aperture").trigger()  # the right-click route still works
+    window.show_tab(panel)  # marking it brought the back aperture's tab to the front
     settle(window)
     assert title(panel) == "Aperture Ø7 mm [back aperture]"
     assert "aperture Ø7.0000" in panel.summary.text()

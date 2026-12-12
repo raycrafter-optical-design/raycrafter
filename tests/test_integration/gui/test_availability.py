@@ -18,6 +18,7 @@ def test_tabs_are_greyed_with_the_reason_and_come_back(application, discard_unsa
     window.show()
     window.show_tab(window.through_focus_panel)
     window.show_tab(window.mtf_panel)
+    window.show_tab(window.curvature_distortion_panel)
     window.update_slow_plots()
 
     # The starting design: a focus, but no field off the axis. The field curvature's tab

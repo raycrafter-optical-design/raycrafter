@@ -58,13 +58,11 @@ def show_plots(window: MainWindow, kinds: tuple[str, ...]) -> None:
         "back_aperture": window.back_aperture_panel,
         "pupil_walk": window.back_aperture_panel,
     }
-    window.show_in_bottom_right(window.field_tabs)
+    window.show_in_bottom_right(window.right_tabs)
     for kind in reversed(kinds):
         panel = panels.get(kind)
         if panel is not None:
-            for tabs in window.analysis_tab_widgets():
-                if tabs.indexOf(panel) >= 0:
-                    tabs.setCurrentWidget(panel)
+            window.show_tab(panel)  # if the analysis mode shows it
 
 
 class LessonActions(QObject):
@@ -214,8 +212,8 @@ class LessonActions(QObject):
         self.bar.hide()
         window.show_replaced_design()
         if self._tabs_before is not None:
-            for tabs, shown in zip(window.analysis_tab_widgets(), self._tabs_before):
-                tabs.setCurrentWidget(shown)
+            for shown in self._tabs_before:
+                window.show_tab(shown)
         window.set_teaching_groups(self._overlays_before or set())
         window.lock_focus_button.setChecked(self._lock_focus_before)
         window.files.update_title()

@@ -58,7 +58,7 @@ def test_add_catalogue_lens_tool_places_the_lens_chosen_in_the_browser(applicati
     side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 30.0)))
     assert side_view.placement is None
     assert window.tool_palette.current_tool() == Tool.MOVE
-    assert window.bottom_right.currentWidget() is window.field_tabs
+    assert window.bottom_right.currentWidget() is window.right_tabs
     assert [lens.part_number for lens in window.model.state.elements].count(part_number) == 1
     assert window.model.state.elements[side_view.selected_index].part_number == part_number
 

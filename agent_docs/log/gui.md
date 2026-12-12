@@ -386,3 +386,13 @@ RMS spot / RMS wavefront / Strehl buttons. The HTML report keeps its separate gr
 W: fewer tabs, each answering one question; the field of view already showed the chief-ray grid. The ideal grid is worked
 out at the footprint's own grid angles (`c.distortion.ideal_at_angles`) so that each dashed point pairs with a real one;
 "Spot centroid" changes the title's number, not the drawn (chief-ray) grid (agent's choice).
+
+### 261212 Analysis modes: Summary | Rays | Field | Wavefront (#345, #346, Rob)
+D: the three panes below the side view keep their places; a mode chooses their tabs: a stage mode puts one stage's main
+plots side by side (Rays: Spot | Ray fan | Through-focus), Summary one stage per pane. Panels are moved between the panes'
+tab widgets on a switch (`g.analysis_modes.AnalysisPanes`). Switched by joined buttons, Cmd/Ctrl+1-4 (View menu) or a
+double click in Summary; never automatically (a lesson or the back aperture only brings a tab forward if shown). Mode and
+each mode's front tabs are `QSettings` (window, not design); a fresh install starts in Summary. A mode whose tabs are all
+greyed has its button greyed (reason as tooltip) and is not left by itself.
+W: Rob's reading order rays -> field -> wavefront -> image (#346). Hidden plots were already never computed on the slow
+path; the fast path's spot and through-focus (~0.2 ms) are drawn hidden too, not worth skipping (agent's check).

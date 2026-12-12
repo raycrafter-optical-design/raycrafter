@@ -321,7 +321,7 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 4. OM wrapper (bench.md). GUI panel on the slow path (gui.md). Report figure + explanation
    (report3d.md). `DesignTools`/`Bench` access (scripting.md). The footprint diagram (#238) is
    the worked example: `c.footprint_diagram`, `OM.compute_footprint_diagram`,
-   `g.footprint_diagram_panel` (tab in `MW.mtf_tabs`, drawn from `MW.update_mtf_tab`),
+   `g.footprint_diagram_panel` (a Field-stage tab, `g.analysis_modes`; drawn from `MW.plot_updates`),
    `figures.PLOT_KINDS` + `r.footprint_figures` + a card and an `EXPLANATIONS` entry in
    `r.html_report`, `ct.sweep_tools.get_footprint_diagram`, `Bench.footprint_diagram`.
 

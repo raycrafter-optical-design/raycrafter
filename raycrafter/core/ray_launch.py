@@ -681,8 +681,11 @@ class _Aim:
     def _gets_through(self, unknowns: np.ndarray, rows: np.ndarray) -> np.ndarray:
         """Boolean for each ray (``_rays``): True if it reaches the image plane unblocked."""
         rays = self._rays(unknowns, rows)
-        for surface in self.optic.surfaces.surfaces:
-            surface.trace(rays, record=False)
+        # The probes span far past the stop on purpose: a ray that misses a surface turns NaN
+        # on the way, which ``transmitted`` counts as blocked, so numpy need not warn of it.
+        with np.errstate(invalid="ignore"):
+            for surface in self.optic.surfaces.surfaces:
+                surface.trace(rays, record=False)
         return transmitted(rays)
 
     def launch(self, pupil_x: np.ndarray, pupil_y: np.ndarray) -> list[RealRays]:

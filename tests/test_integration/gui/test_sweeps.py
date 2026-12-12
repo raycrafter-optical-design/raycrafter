@@ -60,6 +60,7 @@ def count_calls(monkeypatch, window: MainWindow, method: str) -> list:
     ],
 )
 def test_a_tabs_analysis_runs_only_while_it_shows(window, monkeypatch, method, panel):
+    window.show_tab(window.footprint_diagram_panel)  # in front of the field of view (Summary)
     calls = count_calls(monkeypatch, window, method)
     settle(window)
     assert calls == []

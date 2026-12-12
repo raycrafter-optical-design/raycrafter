@@ -179,7 +179,8 @@ def test_new_from_example_opens_the_microscope_with_its_readouts(application):
     text = window.status_label.text()
     assert "M=-20.00x" in text and "image y=0.000 mm" in text and "f/" not in text
     window.model.select_field(1)
-    window.update_mtf_tab()
+    window.show_tab(window.mtf_panel)
+    window.update_shown_plots()
     assert "y = +0.50 mm" in window.mtf_panel.getPlotItem().titleLabel.text
     assert "Magnification" in build_report_html(window.model)
 

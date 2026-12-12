@@ -151,7 +151,7 @@ def test_slow_plots_wait_for_the_release_of_a_dragged_plane(window, application,
     second) is faded while the plane is dragged and redrawn on release, so the drag does not
     stutter; quick ones stay live (the test above)."""
     scan_relay(window, application)
-    window.show_in_bottom_right(window.field_tabs)
+    window.show_in_bottom_right(window.right_tabs)
     window.show_tab(window.quality_panel)
     window.quality_panel.choose("Strehl")
     refreshes = []

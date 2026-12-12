@@ -61,6 +61,17 @@ QPushButton#slimButton { padding: 0px 10px; border-radius: 6px; }
 QPushButton { background: $paper; border: 1px solid $border; border-radius: 4px; padding: 6px 10px; }
 QPushButton:hover { background: $accent_tint; }
 QPushButton:disabled { color: $text_disabled; background: $window; }
+/* The analysis modes (gui.analysis_modes): joined buttons, the outer ends rounded, the mode in
+   use latched. */
+QPushButton#modeButton { padding: 0px 9px; border-radius: 0px; border-left-width: 0px;
+    background: $panel; color: $text_secondary; }
+QPushButton#modeButton[position="first"] { border-left-width: 1px;
+    border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+QPushButton#modeButton[position="last"] { border-top-right-radius: 6px;
+    border-bottom-right-radius: 6px; }
+QPushButton#modeButton:hover { background: $accent_tint; color: $text; }
+QPushButton#modeButton:checked { background: $pressed; color: $text; }
+QPushButton#modeButton:disabled { background: $window; color: $text_disabled; }
 QFrame#lessonBar { background: $accent_tint; border: 1px solid $accent; border-radius: 6px; }
 QFrame#lessonBar QLabel { background: transparent; font-weight: 600; color: $accent_dark; }
 QPushButton#switchToLessonButton { background: $accent; color: $paper;

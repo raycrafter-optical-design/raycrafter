@@ -6,14 +6,14 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
   per-tool pages + "Lock focus"; on macOS drawn in the title bar).
-- Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus/focus rays/detector/PSF/OPD fan/wavefront map,
-  MTF/ray fan/footprint diagram/field of view/quality against field/vignetting, and `MW.bottom_right` (a stack: field
-  curvature with distortion/back aperture tabs, or the active tool's
+- Top 2/5: SV. Bottom 3/5: three panes (`MW.left_tabs` `middle_tabs` `right_tabs`, of `MW.panes`,
+  `g.analysis_modes`) whose tabs the analysis mode chooses (Summary | Rays | Field | Wavefront buttons at the
+  right of the EP bar's row); the right pane sits in `MW.bottom_right` (a stack: the right pane, or the active tool's
   panel:
   `LensBrowser` or `FieldEditor` (which holds `PhantomEditor`); switched by `MW.show_in_bottom_right`).
 - Status bar: `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
@@ -170,6 +170,14 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   Stop meanwhile); marked
   stale when the design changes (`MW.update_slow_plots`), stopped when MW closes. Imaged at the EP
   while it is separate; the notes under the picture say so (#249).
+- `analysis_modes` (#345, #346): `Mode`, `PANES` (each mode's tabs by key per pane; Summary = one stage per
+  pane, `STAGE_OF`), `AnalysisPanes` (`MW.panes`: the three `QTabWidget`s, `set_mode` takes every tab out and adds
+  the mode's, the remembered front per mode and pane; `front_changed` -> `MW.update_pane`; `set_availability`
+  keeps reasons and notes for tabs of other modes; `mode_reason` for a mode whose every tab is greyed;
+  double-click in Summary -> that tab's stage, it in front), `ModeButtons` (joined `QPushButton#modeButton`,
+  style sheet). Mode and fronts in `QSettings` via `window_settings` (GUI tests: a file per test, conftest).
+  View menu "<mode> plots", Cmd/Ctrl+1-4 (`MODE_SHORTCUTS`, `MW.mode_actions`). Never switches by itself:
+  `MW.show_tab` (lessons, back aperture, detector placed) brings a tab forward only if the mode shows it.
 - `wavefront_panels`: `PsfPanel` ("PSF" tab, linear/log) (#49); `QualityVsFieldPanel` (the
   "Quality/field" tab, #345: buttons RMS spot / RMS wavefront / Strehl over a stack of
   `sweep_panels.RmsVsFieldPanel` and `WavefrontVsFieldPanel`; `refresh` computes only the analysis
@@ -325,9 +333,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
    collimation (`StatusReadouts.show_settled`; at once only for a new design), focus notice, SV
    rays antialiased, live report, 3D view, plots that mean nothing greyed out
    (`MW.update_tab_availability` -> `analysis_panels.grey_out_tabs`, the reason as the tab's
-   tooltip; 4-10 ms), and the tab showing in the middle
-   (MTF, ray fan, footprint diagram, field of view, quality against field, vignetting), bottom left (focus rays,
-   PSF, OPD fan, wavefront map) and bottom right (field curvature / distortion, back aperture);
+   tooltip; 4-10 ms), and the plot in front of each pane (`MW.update_pane`, via `MW.plot_updates`; the right
+   pane only while no tool panel covers it, `MW.is_in_front`);
    the design bar, glass readout and the image window's "stale" mark. Footprint, RMS against
    field and back aperture take ~7-9 ms each on a small design (M-series Mac); Strehl against
    field about 200 ms on the telescope examples.
@@ -342,7 +349,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   it needs a `DesignTools` tool, nothing here.
 - Anything visible: first read `visual_design_templates.md` (Rob's look rules).
 - An analysis plot: panel class in `analysis_panels`; slow path unless the user watches it
-  while dragging; compute only the visible tab; fade it during drags (`slow_plot_fades`).
+  while dragging; a key in `AnalysisPanes`' tabs (`MW._build_widgets`) and in one stage of
+  `g.analysis_modes.STAGE_PANES` (Summary follows); its update in `MW.plot_updates` (computed only
+  while in front); fade it during drags (`slow_plot_fades`); its reason in `MW.update_tab_availability`.
 - A context bar page: `bar_controls` (`page_row`, `group`, `number_box`, `drop_down`); show
   or hide whole groups. Pills and the style's colours come from the style sheet.
 - A bench action: OM method first (bench.md), then a menu entry (`MW.build_element_menu` /
