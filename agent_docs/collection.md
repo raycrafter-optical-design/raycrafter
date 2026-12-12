@@ -103,7 +103,7 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   sampling's Stage A runs (`_stage_a`, shared with `phantom_objective_rays`), launched (`_launched`) and traced through
   the whole design surface by surface keeping positions. Envelope `z_mm`/`radius_mm`/`going`: radius holding `fraction`
   of the photons going, up to the OBA only the collected ones; `STEPS_PER_GAP` points a gap (straight lines, z = median).
-  `ray_z_mm`/`ray_y_mm` (surfaces x rays, NaN after a stop); `AngleHistogram`s `leaving_tissue` (in the tissue, 1 deg)
+  `ray_z_mm`/`ray_y_mm` (surfaces x rays, NaN after a stop; the `SAMPLE_RAYS` are stratified by where each photon stops, `MIN_RAYS_PER_FATE` a fate, so the sample over-represents rare fates: where light goes, not how much, #333); `AngleHistogram`s `leaving_tissue` (in the tissue, 1 deg)
   and `leaving_objective` (after the objective's last surface, 0.25 deg; 4 bins = `scattered_rays_at`'s 1 deg, Fig. 5b);
   `acceptance_deg` (axis fan from the tissue top, 0.1 deg steps). Fold mirrors -> `unavailable_reason`.
 

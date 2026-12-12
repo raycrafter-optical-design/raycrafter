@@ -10,6 +10,7 @@ import pytest
 from raycrafter.core import scattered_collection
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_settings import design_phantom
+from raycrafter.core.placement import set_paraxial_lens
 from raycrafter.core.scattered_collection import compute_scattered_collection
 from raycrafter.core.scattered_paths import compute_scattered_paths
 from raycrafter.core.scattered_rays_at import scattered_rays_at
@@ -134,3 +135,32 @@ def test_a_design_the_phantom_cannot_go_under_gives_why():
     state.source_medium = scattered_collection.phantom_medium(ZINTER_2011_LS100)
     paths = compute_scattered_paths(state, ZINTER_2011_LS100, POINT)
     assert paths.unavailable_reason and paths.z_mm.size == 0
+
+
+def test_the_sample_rays_show_where_photons_are_lost():
+    """A tube lens too small for the steep photons: a plain random sample of the collected
+    photons would hardly draw one, the stratified sample draws some that stop at it."""
+    model = water_relay_model(radius_um=1000.0)
+    set_paraxial_lens(model.state, 2, FOCAL_LENGTH_MM, 12.0)
+    tube_lens = model.state.elements[-1]
+    phantom, emitter = design_phantom(model.state)
+    paths = compute_scattered_paths(model.state, phantom, emitter)
+    tube_lens_z = tube_lens.z
+    reaches = np.nanmax(paths.ray_z_mm, axis=0)
+    lost_at_tube_lens = np.flatnonzero(reaches < model.state.image_z - 1.0)
+    assert lost_at_tube_lens.size >= 3
+    assert np.all(reaches[lost_at_tube_lens] <= tube_lens_z + 1e-6)
+    assert paths.ray_y_mm.shape[1] == 100
+
+
+def test_stratified_sample_gives_each_fate_a_few_and_the_rest_in_proportion():
+    from raycrafter.core.scattered_paths import _stratified_sample
+
+    fates = np.repeat([0, 1, 2], [9000, 990, 10])
+    chosen = _stratified_sample(fates, 100)
+    assert chosen.size == 100 and np.all(np.diff(chosen) > 0)
+    taken = np.bincount(fates[chosen], minlength=3)
+    assert taken[2] >= 3 and taken[1] >= 3
+    assert taken[0] > taken[1]
+    assert np.array_equal(chosen, _stratified_sample(fates, 100))  # stable
+    assert _stratified_sample(fates[:50], 100).size == 50
