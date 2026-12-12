@@ -14,6 +14,15 @@ EVALUATION_URL = "https://raycrafter-optical-design.github.io/evaluation/"
 ICON_SIZE_PX = 96
 
 
+def evaluation_url_with_link(port: int, browser_token: str) -> str:
+    """The evaluation site's address with this window's link in the fragment (#292).
+
+    The fragment is never sent to a server: only the page's own script reads it, to let its
+    "Open in RayCrafter" buttons reach this window's listener.
+    """
+    return f"{EVALUATION_URL}#raycrafter={port}:{browser_token}"
+
+
 class AboutDialog(QDialog):
     """A small box with the icon on the left and the name, version and link on the right."""
 

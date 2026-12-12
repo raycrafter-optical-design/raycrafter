@@ -127,7 +127,12 @@ from raycrafter.core.plot_geometry import (
 )
 from raycrafter.core.state import AnyElement, PlacedLens
 from raycrafter.gui.aberration_actions import AberrationActions
-from raycrafter.gui.about_dialog import DOCS_URL, EVALUATION_URL, AboutDialog
+from raycrafter.gui.about_dialog import (
+    DOCS_URL,
+    EVALUATION_URL,
+    AboutDialog,
+    evaluation_url_with_link,
+)
 from raycrafter.gui.agent_activity import AgentActivity
 from raycrafter.gui.analysis_panels import (
     DistortionPanel,
@@ -191,6 +196,7 @@ from raycrafter.gui.wavefront_panels import PsfPanel, WavefrontVsFieldPanel
 from raycrafter.gui.windows_shortcuts import create_shortcuts
 
 if TYPE_CHECKING:
+    from raycrafter.gui.agent_link import AgentLink
     from raycrafter.gui.view_3d import View3DWindow
 
 # macOS adds AutoFill, Start Dictation and Emoji & Symbols to any menu called "Edit", none of
@@ -227,6 +233,10 @@ class MainWindow(QMainWindow):
     # Set by the GUI tests: the update path's safety net then re-raises after reporting, so a
     # bug fails the test instead of only showing in the status bar (#277).
     reraise_errors = False
+
+    # The window's agent link, set by ``AgentLink.start``: the port and browser token that
+    # Help > Comparison with Zemax (web) hands to the evaluation site (#292). None without one.
+    agent_link: AgentLink | None = None
 
     def __init__(
         self, model: OpticalModel | None = None, focus_on_start: bool | None = None
@@ -1072,8 +1082,18 @@ class MainWindow(QMainWindow):
         webbrowser.open(claude_connect.write_page().as_uri())
 
     def open_evaluation(self) -> None:
-        """Help > Comparison with Zemax (web): open the evaluation page in the web browser."""
-        QDesktopServices.openUrl(QUrl(EVALUATION_URL))
+        """Help > Comparison with Zemax (web): open the evaluation page in the web browser.
+
+        With the agent link running, the address carries its port and browser token in the
+        fragment, so that the page's "Open in RayCrafter" buttons can send designs here (#292).
+        """
+        link = self.agent_link
+        url = (
+            EVALUATION_URL
+            if link is None
+            else evaluation_url_with_link(link.server.port, link.server.browser_token)
+        )
+        QDesktopServices.openUrl(QUrl(url))
 
     def show_about(self) -> None:
         """RayCrafter > About: the icon, name, version and project link."""

@@ -6,6 +6,7 @@ Each release also has a release message on
 
 ## Unreleased
 
+- Help > Comparison with Zemax (web) links the evaluation site to the open window: each design page there has an "Open in RayCrafter" button that opens that design here (it asks first if the bench has unsaved changes). The window only listens on this computer, only answers a request that carries the token from the Help link, and downloads only `.raycrafter` files from the evaluation site ([#292](https://github.com/raycrafter-optical-design/raycrafter/issues/292)).
 - **Breaking:** only the current project (format 35) and user-part (format 13) files open. To use an older file, open it and save it with [v0.0.15](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.15) first. A new setting no longer needs a new format version ([#341](https://github.com/raycrafter-optical-design/raycrafter/issues/341)).
 
 
