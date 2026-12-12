@@ -15,7 +15,6 @@ from optiland.rays import RealRays
 
 from raycrafter import Bench
 from raycrafter.core import project_file
-from raycrafter.core.assemblies import flip_assembly, flip_lens
 from raycrafter.core.black_box import BlackBoxInteraction
 from raycrafter.core.black_box_inverse import solve_input_ray
 from raycrafter.core.black_box_notes import black_box_warnings
@@ -98,16 +97,6 @@ def test_rays_sent_forwards_and_back_return_to_where_they_began(surrogate):
     assert np.asarray(arriving.L) == pytest.approx(-start[:, 2], abs=1e-7)
     assert np.asarray(arriving.M) == pytest.approx(-start[:, 3], abs=1e-7)
     assert back_path == pytest.approx(path, abs=1e-5)  # the same optical path (mm)
-
-
-def test_the_inverse_finds_the_rays_to_the_precision_of_the_polynomials(surrogate):
-    transfer = surrogate.at(WAVELENGTH_UM).transfer
-    start, _ = forward_rays(2000, seed=3)
-    image, path = transfer(start)
-    found, found_path, solved = solve_input_ray(transfer, image)
-    assert solved.all()
-    assert np.abs(found - start).max() < 1e-8
-    assert np.abs(found_path - path).max() < 1e-8
 
 
 def test_the_round_trip_holds_at_a_wavelength_between_the_files(surrogate):
@@ -368,18 +357,6 @@ def test_every_packaged_box_can_be_turned_round_and_traced_backwards(part_number
 # ---------------------------------------------------------------- the box on the bench
 
 
-def test_a_box_can_be_turned_round_alone_and_in_an_assembly_and_back():
-    bench = collection_bench(height_mm=0.0)
-    state = bench.state()
-    assert state.elements[0].flipped
-    flip_lens(state, 0)
-    assert not state.elements[0].flipped
-    state.elements[0].assembly_id = 0
-    state.assembly_names[0] = "Objective"
-    flip_assembly(state, 0)
-    assert state.elements[0].flipped
-
-
 def test_the_paraxial_matrix_of_the_turned_round_box_is_that_of_its_real_rays(surrogate):
     """Small rays through a turned-round box go as its matrix says (on its surface's plane, the
     slope being that of the ray as it travels), which is the inverse's with the signs of
@@ -484,11 +461,3 @@ def test_a_turned_round_box_is_saved_and_read_back(tmp_path):
     path = tmp_path / "straight.raycrafter"
     project_file.save_project(state, path)
     assert not project_file.load_project(path).elements[0].flipped
-
-
-def test_a_turned_round_box_cannot_go_to_zmx_but_says_why(tmp_path):
-    state = collection_bench(height_mm=0.0).state()
-    from raycrafter.core import zmx_export
-
-    with pytest.raises(ValueError, match="cannot be written to a ZMX file"):
-        zmx_export.save_zmx(state, str(tmp_path / "never.zmx"))

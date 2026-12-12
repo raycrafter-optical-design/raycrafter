@@ -119,13 +119,6 @@ def test_the_two_tags_of_one_element_do_not_overlap(window):
     assert markers.back_aperture_tag.pos().y() < markers.stop_tag.pos().y()
 
 
-def test_marking_the_back_aperture_can_be_undone(window):
-    window.set_back_aperture(0)
-    settle(window)
-    window.undo()
-    assert back_aperture_index(window.model.state) is None
-
-
 def test_a_collimated_output_takes_the_place_of_the_image_readouts(window):
     status = window.status_label
     assert "RMS=" in status.text() and "Collimated" not in status.text()

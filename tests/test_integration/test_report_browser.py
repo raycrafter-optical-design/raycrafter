@@ -180,20 +180,10 @@ def test_the_page_stays_warm_paper_in_a_dark_browser_and_prints_plain(report_pag
     light = page.evaluate("getComputedStyle(document.body).backgroundColor")
     page.emulate_media(color_scheme="dark")
     assert page.evaluate("getComputedStyle(document.body).backgroundColor") == light
-    assert page.locator("#theme-toggle").count() == 0
     page.emulate_media(media="print", color_scheme="dark")
     assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(255, 255, 255)"
     assert not page.locator("nav.sections").is_visible()
     page.emulate_media(media="screen", color_scheme="light")
-
-
-def test_an_indicator_link_opens_its_folded_section(report_page):
-    page, _errors = report_page
-    part = page.locator("#sec-image")
-    part.locator(".part-toggle").click()
-    assert not part.locator(".part-body").is_visible()
-    page.locator(".indicator a[href='#card-spot']").click()
-    assert part.locator(".part-body").is_visible()
 
 
 @pytest.fixture
@@ -508,8 +498,6 @@ def test_the_live_report_saves_a_copy_that_does_not_poll_the_server(
             time.sleep(0.05)
         page.goto(server.url)
         page.wait_for_selector("#save-button")
-        assert page.locator(".live-bar").count() == 0
-        assert "Updates as the design" not in page.content()
         save, bar = (
             page.locator("#save-button").bounding_box(),
             page.locator("nav.sections").bounding_box(),

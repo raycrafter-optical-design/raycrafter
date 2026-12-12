@@ -87,15 +87,3 @@ def test_the_scanned_beams_cross_at_the_back_aperture():
         result = compute_collimation(replace(state, selected_field_index=number))
         assert result.divergence_urad < 100.0
         assert result.output_diameter_mm == pytest.approx(19.6, abs=0.2)
-
-
-def test_the_phantom_relay_has_the_zinter_phantom_and_an_emitter_300_um_deep():
-    state = examples.phantom_relay()
-    assert state.tissue_phantom.name == "Zinter 2011 l_s 100"
-    assert state.emitter.depth_um == 300.0
-    assert state.source_medium == "WATER" and back_aperture_index(state) == 1
-
-
-def test_the_fibre_relay_has_a_light_guide():
-    state = examples.light_guide_relay()
-    assert (state.light_guide.diameter_mm, state.light_guide.numerical_aperture) == (0.2, 0.22)

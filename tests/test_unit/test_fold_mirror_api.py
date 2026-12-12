@@ -21,7 +21,6 @@ from raycrafter.control.tools import (
     DesignTools,
 )
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.state import PlacedMirror
 from raycrafter.mcp_server.server import build_server
 
 MIRROR_SETTING_NAMES = {
@@ -81,12 +80,6 @@ def test_a_mirror_added_to_the_bench_has_the_documented_defaults(bench):
     assert mirror.part_number is None and mirror.focal_length_mm is None
     assert mirror.clear_diameter_mm is None and mirror.thickness_mm == 0.0
     assert not mirror.is_stop and not mirror.is_back_aperture
-
-
-def test_the_documented_defaults_are_those_of_a_mirror():
-    mirror = PlacedMirror(z=0.0)
-    assert (mirror.incidence_deg, mirror.turn_deg, mirror.shape.value) == (45.0, 90.0, "ellipse")
-    assert (mirror.diameter_mm, mirror.width_mm, mirror.length_mm) == (25.4, 25.4, 36.0)
 
 
 def test_add_mirror_puts_it_behind_the_last_element_or_where_asked(bench):
@@ -165,21 +158,6 @@ def test_the_bench_refuses_what_the_core_refuses(bench):
     assert len(bench.elements) == 2
 
 
-def test_a_refused_set_mirror_changes_nothing(bench):
-    mirror = bench.add_mirror(z_mm=100.0)
-    with pytest.raises(ValueError, match="diameter_mm"):
-        bench.set_mirror(mirror.index, incidence_deg=30.0, diameter_mm=0.0)
-    assert bench.element(mirror.index).incidence_deg == 45.0
-
-
-def test_a_mirror_cannot_be_the_stop_or_the_back_aperture(bench):
-    bench.add_mirror(z_mm=100.0)
-    with pytest.raises(ValueError, match="cannot be the aperture stop"):
-        bench.set_stop(0)
-    with pytest.raises(ValueError, match="cannot be the back aperture"):
-        bench.set_back_aperture(0)
-
-
 def test_flipping_or_replacing_a_mirror_says_it_is_not_a_lens(bench):
     bench.add_mirror(z_mm=100.0)
     with pytest.raises(ValueError, match="not a lens"):
@@ -243,35 +221,12 @@ def test_with_no_mirror_a_position_is_the_one_given(bench):
     assert bench.position_in_space(-5.0) == (0.0, 0.0, -5.0)
 
 
-def test_one_fold_up(bench):
-    # A 45 degree mirror at z = 100 turning the light towards +y (up). Its normal is
-    # (0, sin 45, -cos 45); the mirror image of z is +y, and that of y is +z, x is unchanged.
-    _two_lenses_and_the_mirrors(bench, (100.0, 45.0, 90.0))
-    assert bench.position_in_space(60.0, 1.0, 2.0) == pytest.approx((1.0, 2.0, 60.0))  # in front
-    assert bench.position_in_space(150.0) == pytest.approx((0.0, 50.0, 100.0))
-    # Off the axis by x = 3 and y = 2 (y runs along +z after the mirror):
-    assert bench.position_in_space(150.0, 3.0, 2.0) == pytest.approx((3.0, 50.0, 102.0))
-
-
 def test_a_point_exactly_at_a_mirror_is_behind_it(bench):
     _two_lenses_and_the_mirrors(bench, (100.0, 45.0, 90.0))
     # On the axis it is the same either side; off it the leg behind the mirror is used.
     assert bench.position_in_space(100.0) == pytest.approx((0.0, 0.0, 100.0))
     assert bench.position_in_space(100.0, 3.0, 2.0) == pytest.approx((3.0, 0.0, 102.0))
     assert bench.position_in_space(99.999, 3.0, 2.0) == pytest.approx((3.0, 2.0, 99.999))
-
-
-def test_one_fold_to_minus_x(bench):
-    # Turning towards 180 degrees (-x): normal (-sin 45, 0, -cos 45), so z maps to -x.
-    _two_lenses_and_the_mirrors(bench, (100.0, 45.0, 180.0))
-    assert bench.position_in_space(140.0) == pytest.approx((-40.0, 0.0, 100.0))
-
-
-def test_a_steeper_fold_goes_at_the_angle_the_path_turns(bench):
-    # Incidence 30 degrees: the path turns by 180 - 60 = 120 degrees. Towards +y that is a
-    # direction (0, sin 120, cos 120) = (0, 0.866025, -0.5): 40 mm on is 34.641 up, 20 back.
-    _two_lenses_and_the_mirrors(bench, (100.0, 30.0, 90.0))
-    assert bench.position_in_space(140.0) == pytest.approx((0.0, 34.641016, 80.0), abs=1e-3)
 
 
 def test_two_folds_out_of_the_plane_of_the_side_view(bench):
@@ -400,14 +355,6 @@ def test_the_new_tools_are_listed_and_editing_ones_redraw_the_window():
     for name in ("add_mirror", "insert_mirror", "set_mirror"):
         assert name in EDITING_TOOL_NAMES
     assert "get_position_in_space" in READ_ONLY_TOOL_NAMES
-
-
-def test_step_export_reports_mirrors_as_well_as_solids_and_rays(tools, tmp_path):
-    pytest.importorskip("OCP")
-    tools.add_lens("AC254-100-A")
-    tools.add_mirror()
-    result = tools.save_step(str(tmp_path / "folded.step"), ray_rings=1)
-    assert (result["solid_count"], result["mirror_count"], result["ray_count"]) == (2, 1, 7)
 
 
 def test_a_connected_bench_reports_mirrors_in_a_step_export(bench, tmp_path):

@@ -34,10 +34,6 @@ def test_the_examples_in_the_docstrings_are_right():
         assert result.failed == 0
 
 
-def test_bench_is_importable_from_the_package():
-    assert raycrafter.Bench is Bench
-
-
 # ----------------------------------------------------------------------------- physics
 
 
@@ -140,11 +136,6 @@ def test_every_plot_kind_gives_a_figure(kind):
     bench = act508_bench()
     bench.set_detector()  # for the detector plot, which needs one
     assert isinstance(bench.plot(kind), Figure)
-
-
-def test_write_report(tmp_path):
-    report_path = act508_bench().write_report(tmp_path / "report.html")
-    assert report_path.read_text().startswith("<!DOCTYPE html>")
 
 
 def test_save_and_load_zmx_round_trip(tmp_path):

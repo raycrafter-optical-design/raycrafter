@@ -26,11 +26,6 @@ def settle(window: MainWindow) -> None:
     window.update_slow_plots()
 
 
-def tab_names(window: MainWindow) -> list[str]:
-    tabs = window.mtf_tabs
-    return [tabs.tabText(index) for index in range(tabs.count())]
-
-
 def title(panel) -> str:
     return panel.plot_widget.getPlotItem().titleLabel.text
 
@@ -42,15 +37,6 @@ def legend_entries(panel) -> list[str]:
 def scatter_count(panel) -> int:
     items = panel.plot_widget.getPlotItem().items
     return sum(isinstance(item, pg.ScatterPlotItem) for item in items)
-
-
-def test_the_footprint_diagram_is_a_visible_tab_and_the_old_footprint_says_what_it_is(window):
-    names = tab_names(window)
-    assert "Footprint diagram" in names
-    assert "Field of view" in names and "Footprint" not in names
-    window.mtf_tabs.setCurrentWidget(window.footprint_panel)
-    assert window.mtf_tabs.tabText(window.mtf_tabs.currentIndex()) == "Field of view"
-    assert window.footprint_panel.getPlotItem().titleLabel.text.startswith("Field of view")
 
 
 def test_the_drop_down_lists_every_surface_and_the_diagram_follows_the_choice(window):

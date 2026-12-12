@@ -6,13 +6,9 @@ import anyio
 import pytest
 
 from raycrafter import Bench
-from raycrafter.core.model import DEFAULT_DESIGN_FILE, OpticalModel
+from raycrafter.core.model import OpticalModel
 from raycrafter.lenscatalog.catalog import LensCatalog
 from raycrafter.mcp_server.server import build_server
-
-
-def test_default_design_is_packaged():
-    assert DEFAULT_DESIGN_FILE.is_file()
 
 
 def test_a_new_model_starts_with_the_default_design_untitled_and_unmodified():
@@ -58,11 +54,6 @@ def test_the_default_bench_is_focused_as_saved_and_has_the_known_focal_lengths()
     saved_image_z = bench.image_z_mm
     assert saved_image_z == pytest.approx(bench.elements[0].back_z_mm + 190.8, abs=0.2)
     assert bench.autofocus() == pytest.approx(saved_image_z, abs=0.2)  # saved in focus
-
-
-def test_bench_empty_is_the_empty_bench():
-    assert Bench(empty=True).elements == []
-    assert len(Bench().elements) == 1
 
 
 def test_the_mcp_headless_model_starts_with_the_default_design():

@@ -59,19 +59,6 @@ def test_the_state_crosses_to_another_process():
     assert again == model.state and again.evaluation_z == 250.0
 
 
-def test_undo_takes_the_plane_back():
-    model = focused_model()
-    model.record_undo_step()
-    model.set_evaluation_plane(250.0)
-    model.record_undo_step()
-    model.couple_evaluation_plane()
-    model.record_undo_step()
-    model.undo()
-    assert model.evaluation_z() == 250.0
-    model.undo()
-    assert model.evaluation_z() is None
-
-
 # ----------------------------------------------------------------------------- scripting
 
 

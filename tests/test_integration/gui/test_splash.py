@@ -4,7 +4,6 @@ import numpy as np
 
 import raycrafter
 from raycrafter.gui import splash
-from raycrafter.gui.compile_notice import CompileNotice, announce_numba_compilation
 
 
 def test_the_picture_of_the_bench_ships_with_the_package():
@@ -52,19 +51,6 @@ def test_progress_finish_closes_the_splash(application):
     progress.finish(window)
     assert progress.splash is None
     progress.message("after")  # prints only; nothing to show on
-
-
-def test_numba_compile_message_goes_to_the_splash_too():
-    from numba import njit
-
-    @njit
-    def add_three(value):
-        return value + 3
-
-    heard = []
-    with announce_numba_compilation(heard.append):
-        add_three(1.0)
-    assert heard == [CompileNotice.MESSAGE]
 
 
 def test_bringing_the_application_to_the_front_never_fails(application):

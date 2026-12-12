@@ -1,10 +1,8 @@
 """Glass windows (#185) and immersion media (#186) from Python and for agents (#189):
 ``Bench``, ``DesignTools``, the MCP tools, and the link to the open window.
 
-Headless and connected benches are tested alike. The physics checks use hand calculations: a
-plate of thickness t and index n moves the focus back by t (1 - 1/n), and an ideal lens of
-focal length f focuses n f behind it in a medium of index n (as in test_windows and
-test_media, now through the API).
+Headless and connected benches are tested alike. The physics (a plate's focus shift, a lens
+focusing into a medium) is checked in test_windows and test_media.
 """
 
 import json
@@ -163,19 +161,6 @@ def test_a_refused_window_edit_changes_nothing(tools):
     assert tools.get_design() == before
 
 
-def test_a_window_behind_a_lens_moves_the_focus_back_by_t_times_one_minus_1_over_n(bench):
-    """Hand calculation: a plate of N-BK7 (n_d 1.5168, so 1.5187 at 555 nm: about 1.519) and
-    6 mm thick moves a narrow beam's focus back by 6 (1 - 1/1.519) = 2.05 mm."""
-    bench.add_paraxial_lens(100.0, front_z_mm=10.0)
-    bench.set_field(0, diameter_mm=2.0, wavelength_nm=555.0)
-    bench.autofocus()
-    bare_focus_mm = bench.image_z_mm
-    assert bare_focus_mm == pytest.approx(110.0, abs=0.01)
-    bench.add_window(front_z_mm=60.0, thickness_mm=6.0)
-    bench.autofocus()
-    assert bench.image_z_mm - bare_focus_mm == pytest.approx(6.0 * (1.0 - 1.0 / 1.519), abs=0.02)
-
-
 # ----------------------------------------------------------------------------- media
 
 
@@ -267,20 +252,6 @@ def test_an_object_point_s_na_must_stay_below_the_index_of_its_medium(bench):
         with pytest.raises(ValueError, match="NA 1.2"):
             emptying()
     assert bench.source_medium == "WATER"
-
-
-def test_a_lens_focuses_n_times_its_focal_length_behind_it_in_water(bench):
-    """Hand calculation: Optiland's ideal lens has the power of a lens of focal length f in
-    air, so in water (n = 1.334 at 555 nm: 1.3342 from the published 1.3345 at 546 nm and
-    1.3330 at 589 nm) the focus is 100 n = 133.4 mm behind a 100 mm lens."""
-    bench.add_paraxial_lens(100.0, front_z_mm=10.0)
-    bench.set_field(0, diameter_mm=20.0, wavelength_nm=555.0)
-    bench.set_gap_medium(0, "water")
-    bench.autofocus()
-    assert bench.image_z_mm == pytest.approx(10.0 + 100.0 * 1.3342, abs=0.15)
-    bench.set_gap_medium(0, "air")
-    bench.autofocus()
-    assert bench.image_z_mm == pytest.approx(110.0, abs=0.01)
 
 
 def test_a_filled_gap_survives_a_project_file(bench, tmp_path):

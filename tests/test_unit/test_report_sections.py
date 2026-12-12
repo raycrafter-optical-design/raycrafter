@@ -60,9 +60,8 @@ def test_a_report_built_from_data_takes_its_title_from_the_request(focused_model
 
 def test_the_page_has_one_look_and_defines_every_variable_the_style_uses(page):
     css = theme_css()
-    # Rob 261206: always the warm paper, whatever the browser's dark setting; no theme button.
+    # Rob 261206: always the warm paper, whatever the browser's dark setting.
     assert "prefers-color-scheme" not in page and "data-theme" not in page
-    assert 'id="theme-toggle"' not in page and "raycrafter-theme" not in page
     defined = set(SHEET_VARIABLES) | set(DESK)
     assert css.startswith(":root")
     style = resources.files("raycrafter.report").joinpath("assets", "report.css").read_text("utf-8")

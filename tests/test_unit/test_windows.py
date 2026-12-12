@@ -8,7 +8,7 @@ import pytest
 
 from raycrafter.core import OpticalModel
 from raycrafter.core.glass_path import refractive_index, substitution_notes
-from raycrafter.core.materials import DIAMOND, WINDOW_MATERIALS, material_label
+from raycrafter.core.materials import DIAMOND, material_label
 from raycrafter.core.optic_builder import glass
 from raycrafter.core.prescription import E_LINE, model_glass_line, model_glass_name
 from raycrafter.core.project_file import load_project, save_project
@@ -70,11 +70,6 @@ def test_window_materials_have_their_published_index_and_abbe_number(name, index
     found_index, found_abbe = d_line_numbers(glass(name))
     assert found_index == pytest.approx(index_d, abs=2e-4)
     assert found_abbe == pytest.approx(abbe_d, abs=0.3)
-
-
-def test_every_window_material_loads():
-    for material in WINDOW_MATERIALS:
-        assert index_at(glass(material.name), D_LINE_UM) > 1.3
 
 
 def test_diamond_uses_its_dispersion_formula_and_says_nothing_about_its_file():

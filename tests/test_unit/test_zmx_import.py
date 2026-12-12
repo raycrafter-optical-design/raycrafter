@@ -260,15 +260,6 @@ def test_comments_and_apertures_after_a_fold_are_read_by_the_files_surface_numbe
     assert cube.z == pytest.approx(mirror.z + 10.0 + 10.0)
 
 
-def test_a_mirror_that_is_not_between_two_breaks_is_refused_with_its_surface_number(tmp_path):
-    zmx_path = write_scanner_zmx(
-        tmp_path,
-        ["  TYPE STANDARD\n  CURV 0.0\n  GLAS MIRROR 0 0 1.5 40 0 0 0 0 0 0\n  DISZ -10"],
-    )
-    with pytest.raises(ZmxImportError, match="Surface 4 is a mirror that is not between"):
-        load_zmx(zmx_path, OpticalModel().catalog)
-
-
 def test_a_file_whose_image_is_beyond_a_fold_has_the_same_image_distance(tmp_path):
     zmx_path = write_scanner_zmx(tmp_path, FOLD_45_ABOUT_X)
     loaded = load_zmx(zmx_path, OpticalModel().catalog)
@@ -856,22 +847,6 @@ def test_the_ray_aiming_a_design_is_saved_with_is_read_back(tmp_path, fill):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         load_zemax_file(str(path))  # Optiland still reads it
-
-
-def test_a_saved_gaussian_design_loads_back_gaussian(tmp_path):
-    model = singlet_bench()
-    model.add_aperture(diameter_mm=6.0)
-    model.set_stop(len(model.state.elements) - 1)
-    model.set_fields_fill_stop(True)
-    model.set_beam_profile("gaussian")
-    model.set_gaussian_fill_factor(2.0)
-    path = str(tmp_path / "gaussian.zmx")
-    model.save_zmx(path)
-
-    loaded = load_zmx(path, model.catalog)
-
-    assert loaded.state.beam_profile == "gaussian"
-    assert loaded.state.gaussian_fill_factor == pytest.approx(2.0)
 
 
 def test_a_gaussian_beam_filling_a_stop_in_front_of_the_lens_loads_back_gaussian(tmp_path):

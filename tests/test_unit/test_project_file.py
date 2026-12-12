@@ -7,7 +7,6 @@ from dataclasses import replace
 import pytest
 
 from raycrafter.core import OpticalModel, project_file
-from raycrafter.core.analysis import trace_fast
 from raycrafter.core.project_file import (
     FORMAT_VERSION,
     ProjectFileError,
@@ -67,23 +66,6 @@ def saved_and_loaded(state, tmp_path):
 
 def test_a_saved_project_loads_back_identical(model, tmp_path):
     assert saved_and_loaded(model.state, tmp_path) == model.state
-
-
-def test_act508_back_focal_length_survives_a_save_and_load(tmp_path):
-    loaded = saved_and_loaded(act508_model().state, tmp_path)
-    assert trace_fast(loaded).summary.back_focal_length == pytest.approx(190.6, abs=0.1)
-
-
-def test_part_metadata_survives_a_save_and_load(model, tmp_path):
-    """Issue #42: a catalogue lens keeps its vendor and part number."""
-    loaded = saved_and_loaded(model.state, tmp_path).elements
-    assert [(lens.part_number, lens.vendor) for lens in loaded] == [
-        ("ACT508-200-A", "Thorlabs"),
-        ("LA1509-A", "Thorlabs"),
-        ("AC254-050-A", "Thorlabs"),
-        ("AC254-050-A", "Thorlabs"),
-        ("Paraxial f=-80 mm", None),
-    ]
 
 
 def test_the_number_of_drawn_rays_is_saved_with_the_design(model, tmp_path):

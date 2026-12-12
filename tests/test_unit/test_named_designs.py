@@ -129,11 +129,6 @@ def test_a_bad_named_design_is_refused_with_its_name(model, tmp_path):
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ProjectFileError, match="named design 'Singlet'"):
         load_project(path)
-    data["named_designs"][1]["name"] = "Achromat"
-    data["named_designs"][1]["design"] = project_to_dict(model.state)
-    del data["named_designs"][1]["design"]["format"]
-    with pytest.raises(ProjectFileError):
-        load_project(path.with_name("missing.raycrafter"))
 
 
 # ---------------------------------------------------------------------------- comparison

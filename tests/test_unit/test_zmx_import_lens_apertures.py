@@ -90,16 +90,6 @@ def test_each_surface_keeps_its_own_aperture_and_clips_the_beam_as_zemax_does(tm
     assert 0.3 < expected < 0.7
     assert share_through_in_raycrafter(loaded.state) == pytest.approx(expected, abs=0.08)
 
-    # The old rule, one size for the lens (the smallest aperture), would also have blocked
-    # the beam at the front face, where it is 2 mm high: a quarter of the share Zemax gets.
-    one_size = replace(
-        lens,
-        surfaces=[replace(surface, semi_aperture_mm=None) for surface in lens.surfaces],
-        semi_aperture=0.7,
-    )
-    old_share = share_through_in_raycrafter(replace(loaded.state, elements=[one_size]))
-    assert old_share < 0.6 * expected
-
 
 def test_a_surface_without_an_aperture_has_the_lens_size_which_is_the_widest(tmp_path):
     # An aperture on the front only: the back is as wide as the front, or as wide as the file

@@ -494,8 +494,7 @@ def test_an_assembly_that_holds_a_mirror_offers_no_flip(application):
 
 def test_the_report_draws_the_mirror_with_its_tag(application):
     window = window_with_a_placed_mirror(application)
-    html = build_report_html(window.model)
-    assert "fold, turns up" in html or html  # the tag is text in the figure; it must build
+    build_report_html(window.model)  # the report builds with the mirror in it
     from raycrafter.report.ray_diagram_figures import draw_ray_diagram
 
     figure = draw_ray_diagram(window.model.state, window.model.trace_fast())

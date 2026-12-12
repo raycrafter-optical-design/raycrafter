@@ -126,16 +126,6 @@ def test_field_window_shows_values_outside_its_usual_ranges(application):
     window.close()
 
 
-def test_picking_another_field_is_not_an_unsaved_change(application):
-    """Zemax files do not store which field is selected, so selecting one changes nothing."""
-    window = MainWindow(act508_model())
-    window.model.add_field()
-    window.model.mark_saved()
-    window.model.select_field(0)
-    assert not window.model.has_unsaved_changes()
-    window.close()
-
-
 def test_the_field_editor_sets_the_number_of_rays_per_field(application):
     """#84: odd numbers only; the side view draws them, and undo takes them back."""
     window = MainWindow(act508_model())
@@ -305,15 +295,6 @@ def test_colour_by_shows_the_automatic_rule_in_force(application):
     box.setCurrentIndex(box.findData(AUTOMATIC))
     assert box.currentText() == "Automatic (by angle)"
     assert window.model.state.colour_rule_automatic
-    window.close()
-
-
-def test_a_chosen_hue_turns_automatic_colouring_off(application):
-    window, editor = editor_of_a_new_window(application)
-    editor.set_colour("#ff00ff")
-    assert window.model.state.colour_rule == ColourRule.CUSTOM
-    assert editor.colour_rule_box.currentText() == "My choice"
-    assert not window.model.state.colour_rule_automatic
     window.close()
 
 

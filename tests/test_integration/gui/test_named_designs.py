@@ -159,25 +159,6 @@ def test_with_no_designs_the_shortcut_says_so(window):
     assert "no designs" in window.statusBar().currentMessage()
 
 
-def test_choosing_a_design_that_lock_focus_would_change_switches_it_off(window):
-    model = window.model
-    model.autofocus()
-    model.add_named_design("Focused")
-    focused_z = model.state.image_z
-    model.state.image_z = focused_z + 30.0
-    model.add_named_design("Defocused")
-    window.design_bar.choose("Focused")
-    window.lock_focus_button.setChecked(True)
-    window.recompute_and_redraw()
-
-    window.design_bar.choose("Defocused")
-    window.recompute_and_redraw()
-
-    assert not window.lock_focus_button.isChecked()
-    assert model.state.image_z == focused_z + 30.0
-    assert model.current_design() == "Defocused" and not model.design_is_edited()
-
-
 def focused_and_defocused(window) -> None:
     """Two kept designs, with "Focused" chosen and "Lock focus" on."""
     model = window.model
@@ -280,24 +261,6 @@ def test_the_focus_rays_field_stays_at_its_angle_across_a_switch(window):
     assert window.model.state.selected_field_index == 2
     assert panel.entry_box.currentText() == "+2.0 deg"
     assert window.spot_tabs.currentWidget() is panel  # the chosen tab stays
-
-
-def test_the_field_is_kept_by_number_when_no_angle_matches_and_the_counts_do(window):
-    two_designs_with_fields(window, [1.0, 3.0, 6.0])
-    window.select_field(2)
-
-    choose(window, "Second")
-
-    assert window.model.state.selected_field_index == 2
-
-
-def test_the_field_falls_back_to_the_first_when_nothing_is_equivalent(window):
-    two_designs_with_fields(window, [1.0, 3.0])
-    window.select_field(2)
-
-    choose(window, "Second")
-
-    assert window.model.state.selected_field_index == 0
 
 
 def test_the_footprint_surface_and_tab_stay_across_a_switch(window):

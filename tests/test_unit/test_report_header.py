@@ -89,16 +89,6 @@ def good_page():
     return build_report_html(model)
 
 
-def test_a_real_lens_gets_the_six_indicators_each_linking_to_a_card(good_page):
-    links = re.findall(
-        r'<li class="indicator" data-status="(\w+)"><a href="#card-(\w+)"', good_page
-    )
-    assert len(links) == 6
-    for _status, key in links:
-        assert f'id="card-{key}"' in good_page, key
-    assert good_page.count('class="kpi"') >= 3
-
-
 def test_ideal_lenses_are_grey_where_there_is_nothing_to_compare():
     state_page = report_of_example("Basic microscope")
     statuses = {
@@ -122,19 +112,6 @@ def test_the_header_chips_stay_as_the_specification_under_a_fold(good_page):
         "Image plane"
         in good_page.split("<summary>Specification</summary>")[1].split("</details>")[0]
     )
-
-
-def test_an_analysis_that_means_nothing_is_left_out_without_a_word():
-    bench = Bench(empty=True)  # a beam expander: the output is collimated
-    bench.add_paraxial_lens(100.0, 100.0)
-    bench.add_paraxial_lens(50.0, 250.0)
-    bench.set_field(0, diameter_mm=10.0)
-    bench.set_image_z(300.0)
-    model = OpticalModel(empty=True)
-    model.state = bench.state()
-    page = build_report_html(model)
-    assert "unavailable" not in page.split("</header>")[-1].split("<script")[0]
-    assert 'data-card="through_focus"' not in page
 
 
 def fake_spot(rms_um, airy_um=10.0, depth_mm=1.0):

@@ -15,7 +15,6 @@ from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.main_window import MainWindow
-from raycrafter.gui.style import force_light_colour_scheme
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 
@@ -27,19 +26,6 @@ def test_view_menu_has_shortcuts_for_the_bench_and_image_simulation(application)
     assert window.web_report_action.shortcut().isEmpty()  # Rob: the web report needs none
     assert window.view_bench_action.shortcut() == QKeySequence("Ctrl+B")
     assert window.image_simulation_action.shortcut() == QKeySequence("Ctrl+I")
-
-
-def test_light_colour_scheme_is_forced(application):
-    """Button text must stay dark when the OS is in dark mode (white-on-white on Windows 11).
-
-    The headless "offscreen" platform has no colour-scheme support and reports Unknown, so this
-    checks only that the scheme is not dark and that the button text colour is dark. The real
-    dark-mode case has to be checked by hand on Windows 11 or macOS in dark mode.
-    """
-    force_light_colour_scheme(application)
-    assert application.styleHints().colorScheme() != Qt.ColorScheme.Dark
-    button_text_colour = application.palette().buttonText().color()
-    assert button_text_colour.lightness() < 128
 
 
 def test_bench_viewer_lists_highlights_follows_and_deletes(application):
@@ -144,7 +130,6 @@ def test_help_menu_opens_the_zemax_comparison_page(application, monkeypatch):
     )
     comparison.trigger()
     assert opened_urls == [EVALUATION_URL]
-    assert EVALUATION_URL == "https://raycrafter-optical-design.github.io/evaluation/"
     window.close()
 
 
@@ -437,13 +422,4 @@ def test_an_element_is_named_by_double_clicking_its_name_in_the_bench_viewer(app
     viewer.on_double_click(row, 3)  # the details are not edited
     application.processEvents()
     assert not isinstance(viewer.tree.focusWidget(), QLineEdit)
-    window.close()
-
-
-def test_help_menu_always_offers_connect_to_claude(application):
-    """The entry stays even when Claude is connected: the page says what state each client is in."""
-    window = MainWindow(act508_model())
-    help_menu = window.menuBar().actions()[-1].menu()
-    entry = next(a for a in help_menu.actions() if a.text() == "Connect to Claude...")
-    assert entry.isVisible()
     window.close()

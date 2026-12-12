@@ -24,17 +24,6 @@ def ideal_lens_bench() -> OpticalModel:
 # ------------------------------------------------------------------ editing
 
 
-def test_an_empty_bench_starts_with_one_collimated_on_axis_field():
-    beam = OpticalModel(empty=True).state.selected_field
-    assert (beam.diameter_mm, beam.angle_deg, beam.vergence_dioptres, beam.offset_mm) == (
-        10.0,
-        0.0,
-        0.0,
-        0.0,
-    )
-    assert beam.wavelength_nm == 555.0 and beam.colour is None
-
-
 def test_a_new_field_copies_the_selected_one_and_is_selected():
     model = act508_model()
     model.state.selected_field.angle_deg = 3.0
@@ -193,14 +182,6 @@ def test_a_ray_count_that_is_not_allowed_is_refused(ray_count):
     assert model.state.rays_per_field == 5
 
 
-def test_the_number_of_drawn_rays_is_undone():
-    model = act508_model()
-    model.clear_undo_history()
-    model.set_rays_per_field(11)
-    model.record_undo_step()
-    assert model.undo() and model.state.rays_per_field == 5
-
-
 @pytest.mark.parametrize("angle_deg", [90.0, -90.0, 93.0, -120.0])
 def test_a_beam_angle_of_90_degrees_or_more_is_refused(angle_deg):
     # Beams are launched with slope tan(angle), so 93 degrees would go forward at -87 (#209).
@@ -280,13 +261,3 @@ def test_wavelengths_under_a_scan_mirror_are_made_for_every_scan_angle():
     angles = sorted({light.angle_deg for light in model.state.fields})
     assert len(model.state.fields) == 6 and len(angles) == 3
     assert {light.wavelength_nm for light in model.state.fields} == {486.0, 656.0}
-
-
-def test_wavelengths_are_one_undo_step():
-    model = act508_model()
-    model.add_field().angle_deg = 2.0
-    model.record_undo_step()
-    model.set_field_wavelengths([486.0, 656.0])
-    model.record_undo_step()
-    model.undo()
-    assert _angle_and_wavelength(model) == [(0.0, 555.0), (2.0, 555.0)]

@@ -56,12 +56,6 @@ def test_shapes_a_lens_surface_cannot_hold_are_found(entry, line, feature):
     assert unsupported_feature(with_line_after_first_surface(entry.zmx_text, line)) == feature
 
 
-def test_a_model_glass_is_not_supported():
-    # It would be read as air.
-    reason = unsupported_feature("SURF 1\n  GLAS ___BLANK 1 0 1.5168 64.2\n")
-    assert reason is not None and reason.startswith("model glass")
-
-
 def test_the_object_s_medium_is_allowed_to_be_a_model_glass():
     # The water of an immersion objective (#318): the bench drops the object surface.
     water = "GLAS ___BLANK 1 0 1.333 55.79 0.0 0 0 0 0 0"

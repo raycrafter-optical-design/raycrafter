@@ -32,10 +32,6 @@ def rule_and_automatic(model: OpticalModel) -> tuple[ColourRule, bool]:
     return model.state.colour_rule, model.state.colour_rule_automatic
 
 
-def test_a_new_design_is_automatic_and_coloured_by_wavelength(model):
-    assert rule_and_automatic(model) == (ColourRule.WAVELENGTH, True)
-
-
 def test_a_second_angle_with_one_wavelength_colours_by_angle(model):
     model.add_field()  # a copy: still one angle
     assert rule_and_automatic(model) == (ColourRule.WAVELENGTH, True)

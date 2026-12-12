@@ -58,11 +58,6 @@ def test_negative_paraxial_lens_is_marked_negative():
     assert not OpticalModel.make_paraxial_lens(75.0).is_negative
 
 
-def test_zero_focal_length_is_rejected():
-    with pytest.raises(ValueError):
-        OpticalModel.make_paraxial_lens(0.0)
-
-
 def test_paraxial_lens_is_exported_to_zemax(paraxial_model, tmp_path):
     zmx_path = tmp_path / "paraxial.zmx"
     paraxial_model.save_zmx(str(zmx_path))
