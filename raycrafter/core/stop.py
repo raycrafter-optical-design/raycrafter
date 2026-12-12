@@ -15,7 +15,7 @@ angle and vergence, and the stop sets its offset and width; an object point keep
 position, and the stop sets its direction and cone. The chief ray passes through the centre
 of the stop. With the setting off, or no stop, rays are launched as the fields describe them.
 The scan mirror and a light guide set their own light, so the fields never fill the stop while
-either is on (``fill_refusal``; a light guide's points keep its NA, and an old file's setting
+either is on (``fill_refusal``; a light guide's points keep its NA, and a setting left on
 is ignored under one, ``filled_stop``).
 
 A complete design brings its stop with it: put on a bench with no stop, it becomes the stop

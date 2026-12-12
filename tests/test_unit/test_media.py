@@ -19,11 +19,8 @@ from raycrafter.core.optic_builder import build_optic, glass
 from raycrafter.core.plot_geometry import MEDIUM_BEYOND_PLANE_MM, medium_regions
 from raycrafter.core.project_file import (
     load_project,
-    project_from_dict,
-    project_to_dict,
     save_project,
 )
-from raycrafter.core.project_upgrades import UPGRADES
 from raycrafter.core.ray_launch import launch_fields, pupil_points
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
 from raycrafter.core.transmission import COATED, IMMERSED, compute_transmission
@@ -268,16 +265,6 @@ def test_media_are_saved_and_opened(tmp_path):
     path = tmp_path / "immersed.raycrafter"
     save_project(model.state, path)
     assert media_of(load_project(path)) == [CARGILLE_LDF, "air", "air", WATER]
-
-
-def test_a_version_17_file_opens_with_air_everywhere():
-    data = project_to_dict(three_lenses().state)
-    data["format_version"] = 17
-    del data["source_medium"]
-    for element in data["elements"]:
-        del element["medium_after"]
-    assert 17 in UPGRADES
-    assert media_of(project_from_dict(data)) == ["air"] * 4
 
 
 # --------------------------------------------------------------------------- transmission

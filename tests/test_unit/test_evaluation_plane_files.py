@@ -10,7 +10,6 @@ from raycrafter.control.tools import EDITING_TOOL_NAMES, DesignTools
 from raycrafter.core import examples
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.project_file import (
-    FORMAT_VERSION,
     ProjectFileError,
     load_project,
     project_to_dict,
@@ -43,17 +42,6 @@ def test_a_project_keeps_the_plane_separate_and_its_z(tmp_path):
     save_project(model.state, path)
     loaded = load_project(path)
     assert not loaded.evaluation_plane_separate and loaded.evaluation_z == 250.0
-
-
-def test_an_older_file_evaluates_at_the_image_plane(tmp_path):
-    data = project_to_dict(focused_model().state)
-    assert data["format_version"] == FORMAT_VERSION >= 26
-    data["format_version"] = 25
-    del data["evaluation_plane_separate"], data["evaluation_z_mm"], data["tolerances"]
-    path = tmp_path / "old.raycrafter"
-    path.write_text(json.dumps(data))
-    loaded = load_project(path)
-    assert not loaded.evaluation_plane_separate and loaded.evaluation_z is None
 
 
 def test_a_separate_plane_without_a_z_is_refused(tmp_path):

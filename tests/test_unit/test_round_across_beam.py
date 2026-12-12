@@ -138,17 +138,12 @@ def test_a_gaussian_round_across_the_beam_has_its_weights_by_distance_across_the
     assert abs(y[1]) == pytest.approx(3.9162, abs=1e-4) and abs(x[0]) == pytest.approx(3.0)
 
 
-def test_the_setting_is_saved_and_old_files_load_without_it(tmp_path):
+def test_the_setting_is_saved():
     model = act508_model()
     model.set_field_value(0, "round_across_beam", True)
     assert model.state.fields[0].round_across_beam is True
     assert state_from_dict(state_to_dict(model.state)) == model.state
     assert project_from_dict(project_to_dict(model.state)).fields[0].round_across_beam is True
-
-    data = project_to_dict(model.state)
-    data["format_version"] = 22
-    del data["fields"][0]["round_across_beam"]
-    assert project_from_dict(data).fields[0].round_across_beam is False
 
 
 def test_the_scripting_interface_sets_and_reports_it():

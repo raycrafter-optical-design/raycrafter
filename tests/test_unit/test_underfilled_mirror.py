@@ -149,18 +149,12 @@ def test_the_laser_sets_the_gaussian_edge_and_the_power_the_face_takes():
     assert mirror_power_shares(narrow.state, np.array([0.0, 10.0])) == pytest.approx([1.0, 1.0])
 
 
-def test_the_settings_are_saved_and_older_files_open_overfilled():
+def test_the_settings_are_saved():
     model = underfilled_model(laser_diameter_mm=3.5)
     assert state_from_dict(state_to_dict(model.state)) == model.state
     loaded = project_from_dict(project_to_dict(model.state))
     assert loaded.scan_mirror == model.state.scan_mirror and loaded.scan_mirror.underfilled
     assert loaded.fields == model.state.fields
-
-    data = project_to_dict(OpticalModel().state)
-    data["format_version"] = 22
-    for key in ("underfilled", "laser_diameter_mm"):
-        del data["scan_mirror"][key]
-    assert not project_from_dict(data).scan_mirror.underfilled
 
     data = project_to_dict(model.state)
     data["scan_mirror"]["laser_diameter_mm"] = 0.0

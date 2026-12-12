@@ -1,7 +1,7 @@
 # files: project files and Zemax ZMX import/export
 
 ## Scope
-`c.project_file` `c.project_upgrades` `c.zmx_import` `c.zmx_import_surfaces`
+`c.project_file` `c.zmx_import` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object`
 `c.zmx_media` `c.zmx_errors` `c.zmx_fold_outline` `c.zmx_galvo` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export`
 `c.zmx_toroid` `c.zmx_reimport`; the Bench file methods are
@@ -14,29 +14,27 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 ## Map
 - `core/default_design.raycrafter` (package data): the design every new `OpticalModel` starts with
   (so `Bench()`, the MCP headless model and a fresh app launch too; one ACT508-200-A, three 25 mm beams,
-  image plane in focus). `OM.__init__` reads it with `read_project` (`DEFAULT_DESIGN_FILE`, ~1 ms; format
-  upgrades apply): untitled, counts as saved. `OpticalModel(empty=True)`, `Bench(empty=True)`, File > New
+  image plane in focus). `OM.__init__` reads it with `read_project` (`DEFAULT_DESIGN_FILE`, ~1 ms; re-save
+  it when the format changes): untitled, counts as saved. `OpticalModel(empty=True)`, `Bench(empty=True)`, File > New
   and New from Example are the empty bench / examples. A catalogue without `DEFAULT_LENS_PART` starts
   empty. `MW()` with no model opens it as saved (no autofocus); `MW(model)` autofocuses unless
   `focus_on_start=False`. Tests that need the old single lens at z = 100 use `tests/act508.py`.
-- `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`; 33 adds `light_guide`, checked by
-  `fields_match_guide`, #330; 34 the detector's `acceptance_na`, null for any angle; 35 its `light_before`, the user's light it keeps aside
-  (`_read_light_before`; its `fields_fill_stop` added within 35, missing reads as false); 26 adds the EP:
-  `evaluation_plane_separate`, `evaluation_z_mm`, `_read_evaluation_plane`, #245; 28 adds
-  element type `black_box`, by part number, rebuilt from `l.whitebox`, #266; 29 adds
-  `colour_rule_automatic`, #284: older files open with it False, their rule kept; 30 adds `flipped` to a
-  `black_box` element, #299: older files open with it False; user parts v11 likewise; 31 adds
-  element type `aberrated_paraxial`, a paraxial lens with `aberrations` {`ABERRATION_KEYS`: full field,
-  W terms in um}, #323; user parts v12; 32 adds `tissue_phantom` and `emitter`, null for none / the default, and
-  `source_medium_before_phantom`, `c.phantom_settings`, 2p_tissue_phantom #13 (user parts v13: each element's role); a plain paraxial lens is still `paraxial`; ZMX export writes
-  it as a plain paraxial lens and `c.zmx_left_out` says so);
+- `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION` 35, user parts 13).
+  Reads only the current version (`_check_version`; older: "save it with RayCrafter 0.0.15
+  first", #341); a design key missing from a file takes its value from `ADDED_DESIGN_KEYS`. A
+  refused file written by another RayCrafter gets "update RayCrafter" added to the message.
   `save_project`/`load_project`, `project_to_dict`/`project_from_dict` (`_design_to_dict`,
-  `_design_from_dict`, `DESIGN_KEYS`), `element_to_dict`/`element_from_dict`; old versions
-  upgraded step by step (`_upgraded`); `ProjectFileError`. Holds `imported_from` (the
-  embedded ZMX + bench as imported). Format 27 (#252) adds `tolerances` (`c.tolerance_set`; by element
-  index, as ids are not saved; null in files upgraded from 26 = the defaults).
-- `c.project_upgrades`: one step per old format version (`_upgrade_from_version_N` in
-  `UPGRADES`), on the raw JSON; `add_missing_surface_keys` (also user parts).
+  `_design_from_dict`, `DESIGN_KEYS`), `element_to_dict`/`element_from_dict`; `ProjectFileError`.
+  Holds `imported_from` (the embedded ZMX + bench as imported), the EP (`evaluation_plane_separate`,
+  `evaluation_z_mm`, `_read_evaluation_plane`, #245), `tolerances` (`c.tolerance_set`, by element
+  index as ids are not saved; null = the defaults, #252), `colour_rule_automatic` (#284),
+  `tissue_phantom`/`emitter` (null for none / the default) and `source_medium_before_phantom`
+  (`c.phantom_settings`, 2p_tissue_phantom #13), `light_guide` (checked by `fields_match_guide`,
+  #330) with its `light_before` (`_read_light_before`), the detector's `acceptance_na` (null for
+  any angle). Element types include `black_box` (by part number, rebuilt from `l.whitebox`, #266;
+  `flipped`, #299) and `aberrated_paraxial` (a paraxial lens with `aberrations`
+  {`ABERRATION_KEYS`: full field, W terms in um}, #323; ZMX export writes it as a plain paraxial
+  lens and `c.zmx_left_out` says so).
 - `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: reading the file, lenses,
   catalogue matching. OL reads the UNFOLDED text (`_read_optic_of_text`, a temporary file), so
   `read_surface_extras` and every surface index are the unfolded text's; messages to the user
@@ -200,9 +198,6 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   the first (a PPAR line, by surface number); we write the same value twice instead.
 - `c.zmx_left_out`: `left_out_of_zmx` (what a design uses that ZMX cannot hold), `left_out_message`;
   a tilted beam with `round_across_beam` (when it has an effect) is listed (#208).
-- Format 23: a beam's `round_across_beam`, the scan mirror's `underfilled` and
-  `laser_diameter_mm` (#208), `stop_fill_fraction` (#204); `_upgrade_from_version_22` sets the
-  defaults. Format 24: a beam's `angle_x_deg`, `offset_x_mm` (#210; `_upgrade_from_version_23` sets 0).
 - `c.zmx_reimport`: Re-import Original ZMX (#61): `reimport_original_zmx(state, catalog,
   discard_changes)` writes `imported_from`'s bytes under their file name (`original.zmx` if it
   has none) to a temp folder, runs `c.zmx_import.load_zmx`; `ValueError` if not a ZMX import or
@@ -221,8 +216,13 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   Zemax says whether a file is right.
 - Exports are UTF-8, which Zemax reads as a single-byte encoding: keep them ASCII (or move to
   UTF-16 with a byte order mark before writing any other text).
-- New OS field -> save and load it here; bump `FORMAT_VERSION` if old readers would misread;
-  old files must still load.
+- File format versions (#341). A new key does not change `FORMAT_VERSION`: add it to
+  `ADDED_DESIGN_KEYS` (or a table like it for other objects) with its value when missing, and
+  never change that value. Unknown keys, element types and values are still refused, so an
+  older RaCr never drops data silently. Bump `FORMAT_VERSION` only for a rename, a restructure
+  or a changed meaning, at most once per release, with one upgrade step that lasts until the
+  next release; re-save every file we hold (this repo, the evaluation, tissue phantom and
+  lens vault repos, the project folder's examples) and drop the step after it. Never reset the number to 1.
 - Fold export is checked two ways, never against its own reader alone: Optiland's surface
   positions and real-ray hits in the written file against the straight system's
   (`test_zmx_fold_export`) and the importer's unfolder.
@@ -248,13 +248,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   configurations (MNUM): the saved one is imported, with a note.
 - A spherical or toroidal image surface is imported as the two image radii (`_image_shape`,
   #191); an aspheric or conic one, or one inside glass, is made flat with a note.
-- Project format 12 and user part format 2 added each surface's conic and coefficients
-  (`add_missing_surface_keys` upgrades older ones).
-- User part format 13 keeps each element's role (`ROLE_KEYS`: `is_stop`, `is_back_aperture`,
-  written with `on_bench` False too, #308); older parts load with neither
-  (`user_parts._add_missing_roles`).
-- Formats 13 and 14 (user parts 3 and 4) added a surface's own aperture and stop (#146); every
-  upgrade from 11, 12 and 13 adds all the missing keys.
+- A user part keeps each element's role (`ROLE_KEYS`: `is_stop`, `is_back_aperture`, written
+  with `on_bench` False too, #308).
 - After Import ZMX the design counts as saved. "Lock focus" is not stored in files.
 - Known gaps parked as issues (#10, #11, #12, #24; detector
   not in ZMX #105).
@@ -286,11 +281,6 @@ changed since import and what a newer importer does differently. "Save Without O
 (`save_project(forget_import=True)`) drops it. Bench file methods in `design_files.py`.
 W: the original file alone only says where a design started; a hash of the bench says that, not
 what, changed. Rob's choice.
-
-### 261128 Project format bumped once per issue (#84)
-D: each issue that changes the format bumps `FORMAT_VERSION` once, with its own upgrade step.
-W: loading is strict (an older RayCrafter refuses a newer file rather than drop what it cannot
-read), so files saved while trying `dev` keep opening.
 
 ### 261129 Named designs in the project file (#81)
 D: top-level `named_designs` list of {name, note, design}; each design has `DESIGN_KEYS`.
@@ -345,13 +335,9 @@ D: element type "window" holds its spec (diameter, thickness, material, coating)
 rebuilt by `c.windows.make_window`. A model glass may be given at the e line.
 W: the surfaces follow from the spec; storing both could disagree.
 
-### 261202 Upgrade steps split off into `c.project_upgrades`
-D: the format upgrade steps moved out of `c.project_file` (1163 -> 973 lines). Rob asked.
-W: the 261201 note; the steps are self-contained and only grow.
-
 ### 261202 Project format 18, user part format 8: media (#186)
 D: every element saves "medium_after" (parts too, for their inner gaps), a design
-"source_medium"; older files get air. An NA is checked against the SP medium after loading.
+"source_medium". An NA is checked against the SP medium after loading.
 W: the medium belongs to the gap, which the element in front holds, as with locks.
 
 ### 261202 Two image radii; toroid ZMX written and read by us (#191)
@@ -476,7 +462,7 @@ W: the window materials (`zmx_media.WINDOW_GLASS_CATALOGUES`) now list MISC for 
 ### 261203 A galvo's beams keep their x direction (#210)
 D: `galvo_fields` makes `angle_deg` = atan(dy/dz), `angle_x_deg` = atan(dx/dz) and offsets in y and x
 (`BeamField.offset_x_mm`), no longer turning beams into y; the project file holds both keys
-(FORMAT_VERSION 24, upgrade adds 0). `zmx_import_fields` reads angle fields' x (XFLN), `save_zmx`
+(FORMAT_VERSION 24). `zmx_import_fields` reads angle fields' x (XFLN), `save_zmx`
 writes it (abs of both, as y was).
 W: the scan line's bow (x ~ y^2) is in the chief rays' x; Zemax and RaCr then agree on (x, y).
 
@@ -493,8 +479,8 @@ aiming off they pivot at the source plane, not the paraxial pupil.
 
 ### 261203 Vignetting factors, the sweep pivot and an image-surface aperture: project format 25 (#222, #224, #225)
 D: `BeamField.vignetting` (`VignettingFactors`: VDX VDY VCX VCY VAN; px' = VDX + (1-VCX) px, after the
-tilt VAN), `BeamField.pivot_z_mm` and `OS.image_semi_aperture_mm`; one FORMAT_VERSION bump (25, the
-upgrade adds the defaults). ZMX import reads the factors and the image CLAP (round centred ones),
+tilt VAN), `BeamField.pivot_z_mm` and `OS.image_semi_aperture_mm`; one FORMAT_VERSION bump (25).
+ZMX import reads the factors and the image CLAP (round centred ones),
 export writes both. Rob approved (2026-12-03); the factors are read only in the
 window ("from the file; RayCrafter otherwise finds the light itself"), the clear radius is editable.
 W: US08964096-2's window (x +-0.6 from VCX alone) is not what its apertures cut, so only the same window
@@ -526,14 +512,14 @@ Not a rule for every DIAM x 1: SMOD4.5's surfaces 1 (stop), 2 (mirror), 20 (air)
 
 ### 261204 The evaluation plane is saved, not exported to ZMX (#245)
 D: FORMAT_VERSION 26: `evaluation_plane_separate` + `evaluation_z_mm` (null if never placed; any number, as
-edits may have moved the plane out of the way since); older files upgrade to coupled. ZMX export leaves it
+edits may have moved the plane out of the way since). ZMX export leaves it
 out and says so (`c.zmx_left_out`); import never sets it.
 W: Rob's decision 2 (part of the design). A ZMX file has one image surface; the natural later home would be a
 dummy surface at the EP whose analyses Zemax runs with a "Surface" setting (the evaluation repo's
 `make_zemax_reference.py` must gain that step for stage 5), not part of the exported design.
 
 ### 261206 Project format 29: the colour rule may be automatic (#284)
-D: `colour_rule_automatic` (bool) in every design (DESIGN_KEYS); `_upgrade_from_version_28` sets False. ZMX
+D: `colour_rule_automatic` (bool) in every design (DESIGN_KEYS). ZMX
 export leaves it out (not an optics setting); a ZMX import starts automatic, then `update_automatic_rule`.
 W: Rob (#284). Old files must look as they were saved, so they must not start switching rules.
 
@@ -544,3 +530,11 @@ D: `OpticalModel()` (so `Bench()`, MCP headless, `MainWindow()`) starts with `de
 with `tests/act508.py` (`act508_model`, `act508_bench`).
 W: Rob 261206: "Let's be brave and change everything: tests and API to the new default bench." Parsing the file (~1 ms)
 is faster than the old `add_lens` start (~6 ms), so nothing is cached.
+
+### 261212 Only the current format is read; a new key needs no new version (#341)
+D: old upgrade steps, their tests and `c.project_upgrades` deleted; every file we held re-saved at
+35 / parts 13. A new key gets a missing-value line in `ADDED_DESIGN_KEYS`, not a bump; bump only
+for a rename, restructure or new meaning, at most once per release. Release v0.1.0 says: re-save
+older files with v0.0.15 first.
+W: 34 bumps, 31 only adding keys, because strict loading needed an upgrade step per key. Counting
+on from 35, not from 1, so an older RaCr refuses newer files rather than misreading them.

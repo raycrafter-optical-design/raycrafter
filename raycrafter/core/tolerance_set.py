@@ -184,7 +184,7 @@ FILE_KEYS = [
     "wavelengths_nm",
     "strehl_drop",
 ]
-# Added with #254; a file without them (made before) takes the defaults, and the source's kind.
+# The source's tolerances (#254).
 SOURCE_FILE_KEYS = ["source_decentre_mm", "source_tilt_deg", "source_gap_mm"]
 ELEMENT_FILE_KEYS = ["element", *TOLERANCE_NAMES]
 
@@ -232,7 +232,7 @@ def tolerances_from_file(data: object, element_ids: list[str], where: str) -> To
     """
     if data is None:
         return ToleranceSet()
-    entries = _object(data, where, FILE_KEYS, optional=SOURCE_FILE_KEYS)
+    entries = _object(data, where, [*FILE_KEYS, *SOURCE_FILE_KEYS])
     tolerances = ToleranceSet(
         decentre_mm=_tolerance(entries["decentre_mm"], f"{where} decentre_mm"),
         tilt_deg=_tolerance(entries["tilt_deg"], f"{where} tilt_deg"),
@@ -243,8 +243,7 @@ def tolerances_from_file(data: object, element_ids: list[str], where: str) -> To
         strehl_drop=_fraction(entries["strehl_drop"], f"{where} strehl_drop"),
     )
     for key in SOURCE_FILE_KEYS:
-        if key in entries:
-            setattr(tolerances, key, _tolerance(entries[key], f"{where} {key}"))
+        setattr(tolerances, key, _tolerance(entries[key], f"{where} {key}"))
     for number, entry in enumerate(_list(entries["elements"], f"{where} elements")):
         here = f"{where} elements {number}"
         values = _object(entry, here, ELEMENT_FILE_KEYS)
@@ -263,8 +262,6 @@ def tolerances_from_file(data: object, element_ids: list[str], where: str) -> To
     unknown = [name for name in included if name not in INCLUDED_NAMES]
     if unknown:
         raise ValueError(f"{where} included has unknown kinds {unknown}")
-    if not any(key in entries for key in SOURCE_FILE_KEYS):  # made before the source had any
-        included = [*included, SOURCE_KIND]
     tolerances.included_tolerances = list(included)
     tolerances.wavelengths_nm = [
         _positive(value, f"{where} wavelengths_nm")
@@ -273,17 +270,12 @@ def tolerances_from_file(data: object, element_ids: list[str], where: str) -> To
     return tolerances
 
 
-def _object(
-    data: object,
-    where: str,
-    keys: list[str],
-    optional: list[str] = (),  # type: ignore[assignment]
-) -> dict:
-    """``data`` as a dictionary with exactly these keys, and any of the ``optional`` ones."""
+def _object(data: object, where: str, keys: list[str]) -> dict:
+    """``data`` as a dictionary with exactly these keys."""
     if not isinstance(data, dict):
         raise ValueError(f"{where} must be an object")
     missing = [key for key in keys if key not in data]
-    unknown = [key for key in data if key not in keys and key not in optional]
+    unknown = [key for key in data if key not in keys]
     if missing or unknown:
         raise ValueError(f"{where} has missing keys {missing} or unknown keys {unknown}")
     return data

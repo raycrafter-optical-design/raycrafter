@@ -6,6 +6,8 @@ Each release also has a release message on
 
 ## Unreleased
 
+- **Breaking:** only the current project (format 35) and user-part (format 13) files open. To use an older file, open it and save it with [v0.0.15](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.15) first. A new setting no longer needs a new format version ([#341](https://github.com/raycrafter-optical-design/raycrafter/issues/341)).
+
 
 ## [0.0.15](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.15) (2026-12-10)
 

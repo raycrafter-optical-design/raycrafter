@@ -1,7 +1,6 @@
 """Assemblies and user parts (issue #43): group lenses, flip them as one, save and insert them."""
 
 import copy
-import math
 
 import pytest
 
@@ -9,7 +8,6 @@ from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import user_parts
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.prescription import LensSurface
 
 
 @pytest.fixture
@@ -171,20 +169,6 @@ def test_deleting_a_user_part_removes_only_its_file(model):
     assert len(model.state.elements) == 3  # the bench is untouched
     with pytest.raises(ValueError, match="no user part"):
         model.delete_user_part("first")
-
-
-def test_a_part_saved_with_a_dummy_surface_still_starts_at_zero(tmp_path):
-    """Issue #147: loading removes the dummy, which on a flipped lens is at the front."""
-    lens = OpticalModel().state.elements[0]
-    lens.flipped = True
-    lens.surfaces[-1].thickness_after = 21.6
-    lens.surfaces.append(LensSurface(math.inf, 0.0, "air"))
-    file_path = user_parts.save_part(user_parts.part_from_elements("old", [lens]), tmp_path)
-
-    loaded = user_parts.load_part(file_path)
-
-    assert loaded.elements[0].z == 0.0
-    assert len(loaded.elements[0].surfaces) == len(lens.surfaces) - 1
 
 
 def test_deleting_a_lens_dissolves_its_assembly(model):

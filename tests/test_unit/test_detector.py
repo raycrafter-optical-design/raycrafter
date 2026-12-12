@@ -10,7 +10,6 @@ from raycrafter.core import analysis, detector
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import axis_ranges, detector_fraction_text
 from raycrafter.core.project_file import (
-    FORMAT_VERSION,
     ProjectFileError,
     load_project,
     project_to_dict,
@@ -205,16 +204,6 @@ def test_a_detector_is_saved_in_the_project(tmp_path):
     model.remove_detector()
     save_project(model.state, tmp_path / "design.raycrafter")
     assert load_project(tmp_path / "design.raycrafter").detector is None
-
-
-def test_an_older_project_opens_without_a_detector(tmp_path):
-    data = project_to_dict(defocused_model().state)
-    del data["detector"]
-    data["format_version"] = 5
-    path = tmp_path / "old.raycrafter"
-    path.write_text(json.dumps(data))
-    assert FORMAT_VERSION > 5
-    assert load_project(path).detector is None
 
 
 def test_a_project_with_an_impossible_detector_is_refused(tmp_path):

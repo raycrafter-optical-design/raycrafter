@@ -100,7 +100,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   element id (None = default), compensator gaps, `auto_pick_gap`, `included_tolerances`
   (`INCLUDED_NAMES`: `TOLERANCE_NAMES` and `SOURCE_KIND`), Monte Carlo count and seed,
   criterion wavelengths, `strehl_drop`; the source's placing (`source_decentre_mm`,
-  `source_tilt_deg`, `source_gap_mm`, #254; optional in the file, older files gain the kind).
+  `source_tilt_deg`, `source_gap_mm`, #254; saved in the file).
   File form by element index: `tolerances_to_file`, `tolerances_from_file` (null = defaults).
   Changes no optics (`OS.modified_since_import` ignores it).
 - `c.phantom_settings` (2p_tissue_phantom #13 #14): the design's tissue phantom and emitter
@@ -108,8 +108,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `set_tissue_phantom` (preset or the design's own, values replace; with a coverslip on the SP,
   `scattered_collection.has_coverslip`, fills the SP gap with `phantom_medium` (in `c.scattered_collection`), a model glass at the phantom's n and
   wavelength, the medium before kept in `OS.source_medium_before_phantom`, the medium put there in `OS.source_gap_tissue`
-  (cleared by `clear_tissue_phantom` and by `media.set_gap_medium` changing the medium at the SP; file key added within
-  format 32, `LATE_DESIGN_KEYS`: missing reads as null); without one the SP gap is what is above the
+  (cleared by `clear_tissue_phantom` and by `media.set_gap_medium` changing the medium at the SP; saved in the file); without one the SP gap is what is above the
   tissue and is kept, but `_restore_source_gap` puts back the medium before if the tissue's is still there from a
   coverslip since removed), `phantom_warnings` (no warning for no coverslip or air above; none for the wavelength: `set_tissue_phantom` gives every fld the phantom's, `fields.set_wavelengths`), `tissue_top_properties`
   (`get_design`'s `tissue_top`: z_mm, coverslip, medium) and `tissue_top_summary` (its line in `phantom_details`), `clear_tissue_phantom` (`_restore_source_gap`),

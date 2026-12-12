@@ -16,9 +16,6 @@ from raycrafter.core.tolerance_set import (
     DEFAULT_DECENTRE_MM,
     DEFAULT_SOURCE_DECENTRE_MM,
     DEFAULT_TILT_DEG,
-    SOURCE_KIND,
-    TOLERANCE_NAMES,
-    ToleranceSet,
 )
 from raycrafter.core.tolerances import (
     OBJECT_TILT_BASIS,
@@ -112,15 +109,6 @@ def test_a_project_file_keeps_the_tolerance_set(tmp_path):
     assert data["tolerances"]["compensator_gaps"] == [0]
 
 
-def test_an_older_file_takes_the_default_tolerances(tmp_path):
-    data = project_to_dict(two_lens_state())
-    data["format_version"] = 26
-    del data["tolerances"]
-    path = tmp_path / "old.raycrafter"
-    path.write_text(json.dumps(data))
-    assert load_project(path).tolerances == ToleranceSet()
-
-
 def test_a_bad_tolerance_in_a_file_is_refused(tmp_path):
     data = project_to_dict(two_lens_state())
     data["tolerances"]["decentre_mm"] = -1
@@ -167,17 +155,9 @@ def test_the_source_tolerances_say_which_mean_nothing_for_the_design():
     assert filled.basis["decentre_mm"] == STOP_FILLED_BASIS
 
 
-def test_a_file_keeps_the_source_tolerances_and_an_older_one_takes_them_up(tmp_path):
+def test_a_file_keeps_the_source_tolerances(tmp_path):
     state = two_lens_state()
     set_tolerances(state, source_decentre_mm=0.3, source_tilt_deg=0.0)
     path = tmp_path / "source.raycrafter"
     save_project(state, path)
     assert load_project(path).tolerances == state.tolerances
-    data = project_to_dict(state)
-    for key in ("source_decentre_mm", "source_tilt_deg", "source_gap_mm"):
-        del data["tolerances"][key]
-    data["tolerances"]["included"] = list(TOLERANCE_NAMES)
-    path.write_text(json.dumps(data))
-    loaded = load_project(path).tolerances
-    assert loaded.source_decentre_mm == DEFAULT_SOURCE_DECENTRE_MM
-    assert SOURCE_KIND in loaded.included_tolerances

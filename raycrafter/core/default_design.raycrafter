@@ -1,7 +1,7 @@
 {
   "format": "raycrafter-project",
-  "format_version": 29,
-  "written_by": "RayCrafter 0.0.11.dev50+gf81ef1a91",
+  "format_version": 35,
+  "written_by": "RayCrafter 0.0.16.dev4+g32f8d0bc4",
   "elements": [
     {
       "type": "lens",
@@ -166,6 +166,11 @@
     "source_tilt_deg": 0.08333333333333333,
     "source_gap_mm": 0.5
   },
+  "tissue_phantom": null,
+  "emitter": null,
+  "source_medium_before_phantom": null,
+  "source_gap_tissue": null,
+  "light_guide": null,
   "imported_from": null,
   "named_designs": []
 }

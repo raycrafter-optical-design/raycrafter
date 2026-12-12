@@ -26,7 +26,6 @@ from pathlib import Path
 
 from raycrafter.core.assemblies import assembly_indices
 from raycrafter.core.project_file import ProjectFileError, element_from_dict, element_to_dict
-from raycrafter.core.project_upgrades import add_missing_element_keys
 from raycrafter.core.state import (
     AnyElement,
     OpticalState,
@@ -38,12 +37,7 @@ from raycrafter.lenscatalog.catalog import LensCatalog
 
 PART_EXTENSION = ".raycrafter-part"
 FORMAT_NAME = "raycrafter-part"
-# 2: aspheric surfaces (#2); 3, 4: a surface's own clear aperture and stop (#146). 5: fold mirrors (#150).
-# 6: model glasses (#177). 7: windows (#185), model glasses at the e line.
-# 8: the medium behind each element (#186). 9: every element's label, the user's name (#109).
-# 10: an element may be a black box, by the part number of a packaged surrogate (#266).
-# 11: a black box has "flipped" (#299). 12: a paraxial lens with aberrations (#323). 13: each
-# element's role, the stop and the back aperture (#308).
+# Parts of older versions are not read: open and save them with RayCrafter 0.0.15 first (#341).
 FORMAT_VERSION = 13
 # The elements are listed under "lenses", the name they had before apertures (#71).
 PART_FILE_KEYS = ["format", "format_version", "written_by", "name", "lenses"]
@@ -239,19 +233,21 @@ def load_part(file_path: Path) -> UserPart:
     if not isinstance(data, dict) or data.get("format") != FORMAT_NAME:
         raise UserPartError(f"{file_path.name} is not a RayCrafter user part")
     version = data.get("format_version")
-    if version not in range(1, FORMAT_VERSION + 1):
+    if version != FORMAT_VERSION:
         raise UserPartError(
-            f"{file_path.name} has format version {version!r}; this RayCrafter reads versions "
-            f"1 to {FORMAT_VERSION}"
+            f"{file_path.name} has format version {version!r}, written by "
+            f"{data.get('written_by')}; this RayCrafter reads version {FORMAT_VERSION}. "
+            + (
+                "Update RayCrafter to open it."
+                if isinstance(version, int) and version > FORMAT_VERSION
+                else "Open and save it with RayCrafter 0.0.15 first."
+            )
         )
     if sorted(data) != sorted(PART_FILE_KEYS):
         raise UserPartError(f"{file_path.name} should have exactly the keys {PART_FILE_KEYS}")
     element_list = data["lenses"]
     if not isinstance(data["name"], str) or not isinstance(element_list, list) or not element_list:
         raise UserPartError(f"{file_path.name} needs a name and at least one element")
-    if version != FORMAT_VERSION:  # an older part lacks keys added since
-        add_missing_element_keys(element_list)
-        _add_missing_roles(element_list)
     try:
         elements = [
             element_from_dict(element_data, f"element {index}", on_bench=False)
@@ -259,20 +255,7 @@ def load_part(file_path: Path) -> UserPart:
         ]
     except ProjectFileError as error:
         raise UserPartError(f"{file_path.name}: {error}") from error
-    # Loading can move the first front vertex, if its lens loses a dummy surface (#147).
-    start_z = elements[0].z
-    for element in elements:
-        element.z -= start_z
     return UserPart(name=data["name"], elements=elements, file_path=file_path)
-
-
-def _add_missing_roles(element_list: list) -> None:
-    """A part older than version 13 kept no element's role: it is neither stop nor back
-    aperture."""
-    for element_data in element_list:
-        if isinstance(element_data, dict):
-            element_data.setdefault("is_stop", False)
-            element_data.setdefault("is_back_aperture", False)
 
 
 def load_parts(folder: Path) -> tuple[list[UserPart], list[str]]:

@@ -27,7 +27,6 @@ from raycrafter.core.project_file import (
     project_to_dict,
 )
 from raycrafter.core.state import state_from_dict, state_to_dict
-from raycrafter.core.user_parts import load_part, part_from_elements, save_part
 from raycrafter.core.zmx_export import write_aspheric_coefficients
 from raycrafter.core.zmx_import import ZmxImportError, load_zmx
 
@@ -253,16 +252,6 @@ def test_aspheres_are_kept_by_projects_and_by_the_window_link():
     assert sent.elements[0].surfaces == state.elements[0].surfaces
 
 
-def test_a_version_11_project_opens_with_spherical_surfaces():
-    state = OpticalModel().state
-    data = project_to_dict(state)
-    data["format_version"] = 11
-    for surface in data["elements"][0]["surfaces"]:
-        del surface["conic"], surface["aspheric_coefficients"]
-
-    assert project_from_dict(data).elements[0].surfaces == state.elements[0].surfaces
-
-
 def test_a_project_with_an_r_squared_term_is_refused():
     data = project_to_dict(OpticalModel().state)
     data["elements"][0]["surfaces"][0]["aspheric_coefficients"] = [1e-3]
@@ -275,18 +264,6 @@ def test_which_coefficients_can_be_modelled():
     assert unsupported_asphere_reason((0.0,) + (1e-9,) * 7) is None
     assert "r^2" in unsupported_asphere_reason((1e-3,))
     assert "r^16" in unsupported_asphere_reason((0.0,) * 8 + (1e-30,))
-
-
-def test_a_user_part_saved_before_aspheres_still_opens(tmp_path):
-    model = OpticalModel()
-    file_path = save_part(part_from_elements("old", model.state.elements), tmp_path)
-    data = json.loads(file_path.read_text())
-    data["format_version"] = 1
-    for surface in data["lenses"][0]["surfaces"]:
-        del surface["conic"], surface["aspheric_coefficients"]
-    file_path.write_text(json.dumps(data))
-
-    assert load_part(file_path).elements[0].surfaces == model.state.elements[0].surfaces
 
 
 # -------------------------------------------------------------------- Zemax files

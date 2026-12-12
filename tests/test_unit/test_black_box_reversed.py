@@ -14,7 +14,7 @@ import pytest
 from optiland.rays import RealRays
 
 from raycrafter import Bench
-from raycrafter.core import project_file, project_upgrades
+from raycrafter.core import project_file
 from raycrafter.core.assemblies import flip_assembly, flip_lens
 from raycrafter.core.black_box import BlackBoxInteraction
 from raycrafter.core.black_box_inverse import solve_input_ray
@@ -23,7 +23,7 @@ from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens, make_paraxial_lens
 from raycrafter.core.plot_geometry import black_box_facing, black_box_side_text, lens_outline
 from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
-from raycrafter.core.state import BeamField, OpticalState, state_from_dict, state_to_dict
+from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.lenscatalog import vendors, whitebox
 
 COUSA = "Pacific Optica Cousa"
@@ -484,20 +484,6 @@ def test_a_turned_round_box_is_saved_and_read_back(tmp_path):
     path = tmp_path / "straight.raycrafter"
     project_file.save_project(state, path)
     assert not project_file.load_project(path).elements[0].flipped
-
-
-def test_a_file_saved_before_boxes_could_be_turned_round_opens_with_it_facing_forwards(tmp_path):
-    state = OpticalState(
-        elements=[make_lens(vendors.load_catalog()[COUSA], 100.0)],
-        fields=[BeamField(wavelength_nm=920.0)],
-    )
-    data = project_file.project_to_dict(state)
-    assert data["format_version"] == project_file.FORMAT_VERSION >= 30
-    del data["elements"][0]["flipped"]
-    data["format_version"] = 29
-    assert project_upgrades.UPGRADES[29] is not None
-    loaded = project_file.project_from_dict(data)
-    assert loaded.elements[0].is_black_box and not loaded.elements[0].flipped
 
 
 def test_a_turned_round_box_cannot_go_to_zmx_but_says_why(tmp_path):

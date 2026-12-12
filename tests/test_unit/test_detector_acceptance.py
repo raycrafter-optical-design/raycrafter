@@ -13,7 +13,6 @@ from raycrafter.core.detector import changed_detector, set_detector
 from raycrafter.core.light_guide import set_light_guide
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.project_file import project_from_dict, project_to_dict
-from raycrafter.core.project_upgrades import UPGRADES
 from raycrafter.core.state import Detector, ObjectPoint
 from tests.test_unit.test_collection import relay
 
@@ -59,15 +58,12 @@ def test_light_delivered_to_a_fibre_counts_only_what_it_accepts():
     assert compute_collection(state).delivered == pytest.approx(1.0)
 
 
-def test_a_project_keeps_the_na_and_older_files_have_none():
+def test_a_project_keeps_the_na():
     state = relay()
     set_detector(state, diameter_mm=0.2, acceptance_na=0.39)
     data = json.loads(json.dumps(project_to_dict(state)))
     assert data["detector"]["acceptance_na"] == 0.39
     assert project_from_dict(data).detector.acceptance_na == 0.39
-    old = {"detector": {"shape": "round", "diameter_mm": 1.0, "width_mm": 1.0, "height_mm": 1.0}}
-    assert UPGRADES[33](old)["detector"]["acceptance_na"] is None
-    assert UPGRADES[33]({"detector": None})["detector"] is None
 
 
 def test_a_script_and_an_agent_set_it():

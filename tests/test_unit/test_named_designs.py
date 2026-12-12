@@ -122,15 +122,6 @@ def test_an_imported_record_stays_with_the_bench(model):
     assert model.state.imported_from == "a record"
 
 
-def test_a_version_8_project_opens_with_none(tmp_path):
-    data = project_to_dict(act508_model().state)
-    data["format_version"] = 8
-    del data["named_designs"]
-    path = tmp_path / "old.raycrafter"
-    path.write_text(json.dumps(data), encoding="utf-8")
-    assert read_project(path).named_designs == []
-
-
 def test_a_bad_named_design_is_refused_with_its_name(model, tmp_path):
     data = project_to_dict(model.state, model.named_designs)
     data["named_designs"][1]["design"]["fields"] = []

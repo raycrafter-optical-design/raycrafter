@@ -521,8 +521,8 @@ def phantom_medium(phantom: TissuePhantom) -> str:
 
 def source_gap_holds_tissue(state: OpticalState, phantom: TissuePhantom) -> bool:
     """True if the medium of the source gap is the tissue: the medium ``set_tissue_phantom``
-    put there (``OpticalState.source_gap_tissue``), still unchanged. With none recorded (an
-    older project), only this phantom's ``phantom_medium`` itself. Judged by where the medium
+    put there (``OpticalState.source_gap_tissue``), still unchanged. With none recorded (put
+    back by hand), only this phantom's ``phantom_medium`` itself. Judged by where the medium
     came from, never by its index or kind: an immersion of the tissue's index (water over a
     phantom of water's index, an index-matched immersion over cleared tissue) or a water-like
     gel is what is above the tissue."""

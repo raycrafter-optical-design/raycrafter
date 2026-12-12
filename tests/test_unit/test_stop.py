@@ -323,17 +323,9 @@ def test_the_stop_is_saved_undone_and_not_part_of_a_user_part(tmp_path):
     assert stop_index(model.state) is None and not model.state.fields_fill_stop
 
 
-def test_older_projects_have_no_stop_and_two_stops_are_refused(tmp_path):
+def test_two_stops_are_refused(tmp_path):
     model = bench(("AC254-100-A", 100.0), ("iris", 150.0, 5.0))
-    data = project_to_dict(model.state)
-    del data["fields_fill_stop"]
-    for element in data["elements"]:
-        del element["is_stop"]
-    data["format_version"] = 6
-    path = tmp_path / "old.raycrafter"
-    path.write_text(json.dumps(data))
-    assert stop_index(load_project(path)) is None
-
+    path = tmp_path / "bad.raycrafter"
     data = project_to_dict(model.state)
     for element in data["elements"]:
         element["is_stop"] = True

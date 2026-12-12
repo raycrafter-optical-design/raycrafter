@@ -19,7 +19,6 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import set_lens_aberrations
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
-from raycrafter.core.project_upgrades import UPGRADES
 from raycrafter.core.ray_launch import launch_from_point
 from raycrafter.core.state import BeamProfile, LensAberrations, LightGuide, ObjectPoint
 from raycrafter.core.stop import filled_stop
@@ -128,19 +127,6 @@ def test_object_points_come_back_as_object_points_and_beams_as_beams():
     assert model.state.fields == points
 
 
-def test_a_guide_from_a_version_34_file_leaves_its_centre_points():
-    model = guide_model()
-    model.set_field_wavelengths([500.0, 600.0])
-    model.state.light_guide = LightGuide(0.4, 0.22)  # as read from a file: nothing kept aside
-    model.select_field(3)  # the rim above at 600 nm
-    model.clear_light_guide()
-    assert [(light.height_y_mm, light.wavelength_nm) for light in model.state.fields] == [
-        (0.0, 500.0),
-        (0.0, 600.0),
-    ]
-    assert model.state.selected_field_index == 1
-
-
 def test_its_points_are_gaussian_across_the_pupil_other_object_points_uniform():
     model = guide_model()
     x, y = np.array([0.0, 1.0, 0.6]), np.array([0.0, 0.0, 0.8])
@@ -164,12 +150,6 @@ def test_a_project_keeps_the_guide_and_refuses_points_that_are_not_its_own():
     assert kept["fields"][0]["kind"] == "beam" and kept["beam_profile"] == "uniform"
     loaded = project_from_dict(data)
     assert loaded.light_guide == model.state.light_guide and loaded.fields == model.state.fields
-    assert (
-        UPGRADES[34]({"light_guide": {"diameter_mm": 1.0, "numerical_aperture": 0.2}})[
-            "light_guide"
-        ]["light_before"]
-        is None
-    )
     data["light_guide"]["light_before"]["selected_field_index"] = 5
     with pytest.raises(ProjectFileError, match="selected_field_index"):
         project_from_dict(data)
@@ -177,8 +157,6 @@ def test_a_project_keeps_the_guide_and_refuses_points_that_are_not_its_own():
     data["fields"][1]["height_y_mm"] = 0.3
     with pytest.raises(ProjectFileError, match="not the points it makes"):
         project_from_dict(data)
-    upgraded = UPGRADES[32]({"elements": []})
-    assert upgraded["light_guide"] is None
 
 
 def test_the_emission_is_even_or_gaussian_in_the_direction_sine_and_cut_at_the_na():

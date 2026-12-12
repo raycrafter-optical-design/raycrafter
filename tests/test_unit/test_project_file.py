@@ -2,14 +2,12 @@
 
 import copy
 import json
-import math
 from dataclasses import replace
 
 import pytest
 
-from raycrafter.core import OpticalModel
+from raycrafter.core import OpticalModel, project_file
 from raycrafter.core.analysis import trace_fast
-from raycrafter.core.prescription import LensSurface
 from raycrafter.core.project_file import (
     FORMAT_VERSION,
     ProjectFileError,
@@ -91,15 +89,6 @@ def test_part_metadata_survives_a_save_and_load(model, tmp_path):
 def test_the_number_of_drawn_rays_is_saved_with_the_design(model, tmp_path):
     model.set_rays_per_field(21)
     assert saved_and_loaded(model.state, tmp_path).rays_per_field == 21
-
-
-def test_a_version_2_project_loads_with_five_rays_per_field(imported_model):
-    data = project_to_dict(imported_model.state)
-    data["format_version"] = 2
-    del data["rays_per_field"]
-    del data["imported_from"]["imported_design"]["rays_per_field"]
-    loaded = project_from_dict(data)
-    assert loaded.rays_per_field == loaded.imported_from.imported_design.rays_per_field == 5
 
 
 def test_drawing_more_rays_is_not_a_change_to_an_imported_design(imported_model):
@@ -246,6 +235,7 @@ def edited_project(model, change) -> dict:
     [
         (lambda data: data.update(format="something-else"), "not a RayCrafter project"),
         (lambda data: data.update(format_version=FORMAT_VERSION + 1), "newer RayCrafter"),
+        (lambda data: data.update(format_version=FORMAT_VERSION - 1), "with RayCrafter 0.0.15"),
         (lambda data: data.update(lock_focus=True), "unknown lock_focus"),
         (lambda data: data.pop("image_z_mm"), "missing image_z_mm"),
         (lambda data: data["elements"][0]["part"].pop("vendor"), "missing vendor"),
@@ -271,6 +261,21 @@ def edited_project(model, change) -> dict:
 def test_bad_project_data_is_refused_with_a_reason(imported_model, change, message):
     with pytest.raises(ProjectFileError, match=message):
         project_from_dict(edited_project(imported_model, change))
+
+
+def test_data_a_newer_raycrafter_may_have_added_says_to_update(model):
+    """#341: a newer RayCrafter may add a key without a new format version."""
+    data = edited_project(model, lambda data: data.update(lock_focus=True))
+    data["written_by"] = "RayCrafter 99.0.0"
+    with pytest.raises(ProjectFileError, match="unknown lock_focus.*99.0.0.*update RayCrafter"):
+        project_from_dict(data)
+
+
+def test_a_design_key_added_later_takes_its_value_when_missing(model, monkeypatch):
+    monkeypatch.setitem(project_file.ADDED_DESIGN_KEYS, "rays_per_field", 9)
+    data = project_to_dict(model.state)
+    del data["rays_per_field"]
+    assert project_from_dict(data).rays_per_field == 9
 
 
 @pytest.mark.parametrize(
@@ -337,31 +342,3 @@ def test_a_failed_save_leaves_the_earlier_file_intact(model, tmp_path):
         save_project(model.state, project_path)
     assert project_path.read_bytes() == earlier
     assert list(tmp_path.iterdir()) == [project_path]  # no temporary file left behind
-
-
-# --------------------------------------------------------- lenses saved with a dummy surface
-
-
-@pytest.mark.parametrize("flipped", [False, True])
-def test_a_lens_saved_with_a_trailing_dummy_loses_it_and_keeps_its_glass_in_place(flipped):
-    """Issue #147: older files hold AC127-025-AB with 21.6 mm of air and a flat dummy behind."""
-    bench_model = act508_model()
-    bench_model.add_lens("AC127-025-AB")
-    index = len(bench_model.state.elements) - 1
-    if flipped:
-        bench_model.flip_lens(index)
-    lens = bench_model.state.elements[index]
-    old_lens = copy.deepcopy(lens)
-    old_lens.surfaces[-1].thickness_after = 21.6
-    old_lens.surfaces.append(LensSurface(math.inf, 0.0, "air"))
-    if flipped:  # the dummy was in front of the glass
-        old_lens.z -= 21.6
-    old_state = copy.deepcopy(bench_model.state)
-    old_state.elements[index] = old_lens
-
-    loaded = project_from_dict(project_to_dict(old_state)).elements[index]
-
-    assert loaded.surfaces[:-1] == lens.surfaces[:-1]
-    assert len(loaded.surfaces) == len(lens.surfaces)
-    assert loaded.z == pytest.approx(lens.z)
-    assert loaded.back_z == pytest.approx(lens.back_z)
