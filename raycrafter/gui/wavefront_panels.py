@@ -144,7 +144,7 @@ class PsfPanel(_SwitchedPanel):
 class WavefrontVsFieldPanel(pg.PlotWidget):
     """Strehl ratio or RMS wavefront error (``wavefront_error``) against field angle for each
     wavelength, with the diffraction limit dashed. A hollow marker means part of the light is
-    cut off there. Shown in the "Quality/field" tab (``QualityVsFieldPanel``)."""
+    cut off there. Shown in the "Quality" tab (``QualityVsFieldPanel``)."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -214,12 +214,12 @@ class WavefrontVsFieldPanel(pg.PlotWidget):
         self.setToolTip("\n".join(result.notes))
 
 
-# The views of the "Quality/field" tab, in the order of its buttons.
+# The views of the "Quality" tab, in the order of its buttons.
 QUALITY_VIEWS = ("RMS spot", "RMS wavefront", "Strehl")
 
 
 class QualityVsFieldPanel(QWidget):
-    """The "Quality/field" tab (#345): how good the image is across the field, as the RMS spot
+    """The "Quality" tab (#345): how good the image is across the field, as the RMS spot
     radius, the RMS wavefront error or the Strehl ratio against field angle, chosen by three
     buttons above the plot.
 

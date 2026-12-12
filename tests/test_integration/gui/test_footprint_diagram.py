@@ -1,4 +1,4 @@
-"""GUI tests: the "Footprint diagram" tab (#238) and the renamed "Field of view" tab."""
+"""GUI tests: the "Footprints" tab (#238) and the renamed "Field of view" tab."""
 
 import pyqtgraph as pg
 import pytest

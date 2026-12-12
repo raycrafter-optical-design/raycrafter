@@ -110,6 +110,8 @@ QTabWidget::tab-bar { alignment: left; }
 QTabBar { font-size: 11px; }
 QTabBar::tab { background: transparent; color: $text_muted; padding: 1px 7px 2px 7px; min-width: 64px;
                margin-right: 2px; border-bottom: 2px solid transparent; }
+/* The analysis panes: Summary's middle pane has six tabs to fit side by side (#345). */
+QTabWidget#analysisPane QTabBar::tab { min-width: 28px; padding: 1px 5px 2px 5px; }
 QTabBar::tab:hover { color: $text; }
 QTabBar::tab:selected { color: $text; border-bottom: 2px solid $accent; }
 QTabBar::tab:disabled { color: $text_disabled; }

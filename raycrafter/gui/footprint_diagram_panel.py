@@ -1,4 +1,4 @@
-"""The "Footprint diagram" tab (#238): every field's rays on one surface, as Zemax's.
+"""The "Footprints" tab (#238): every field's rays on one surface, as Zemax's.
 
 A drop-down above the plot lists every element, each surface of a lens and the image plane;
 the plot shows the rim rays of every field (an outline of its beam, as Zemax's) in its colour

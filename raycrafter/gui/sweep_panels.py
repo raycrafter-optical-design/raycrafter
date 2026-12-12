@@ -81,7 +81,7 @@ class FootprintPanel(QWidget):
 
     Above the plot, for beams, a drop-down chooses the rule of the undistorted image (f-tan θ
     or f-θ), and a box locates the image points by spot centroid instead of chief ray; they
-    apply to the distortion here and in the "Field curvature / distortion" tab.
+    apply to the distortion here and in the "Curv./dist." tab.
     ``settings_changed`` is emitted when either is used: the distortion must be computed again.
     """
 

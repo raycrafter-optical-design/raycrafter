@@ -434,3 +434,11 @@ D: `c.focus_curves.compute_field_curvature` runs from 0 to `fields.largest_field
 as Zemax's plot), 11 angles in one trace as before; the window, report figure and chart follow `max_angle_deg`.
 W: it stopped at a fixed 10 deg while the distortion beside it reached 12 deg in a 12 deg design (and showed 0-10 deg
 for a 2 deg design).
+
+### 261212 Analysis tabs fit at 1450 px; narrow plots' legends (#345 review)
+D: tab labels "Footprints", "Curv./dist.", "Quality" (were "Footprint diagram", "Field curvature / distortion",
+"Quality/field") and narrower tabs in the analysis panes (`QTabWidget#analysisPane`: min-width 28 px, padding 5 px):
+Summary's six middle tabs take 417 of 438 px at 1450 px (agent's choice of labels). The field curvature's legend is "T"/"S"
+and its axis "focus shift (unit)"; both narrow plots put their legend in the corner with fewest curve points
+(`g.analysis_panels.corner_away_from_data`). W: "Quality/" sat behind a scroll arrow; the legends sat on the curves and
+the axis label was clipped.

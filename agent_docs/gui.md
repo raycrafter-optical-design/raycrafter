@@ -177,13 +177,14 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   clicks is remembered (`tabBarClicked`), not one moved forward by greying or `show_tab`; `set_availability`
   keeps reasons and notes for tabs of other modes; `mode_reason` for a mode whose every tab is greyed;
   double-click in Summary on an enabled tab -> that tab's stage (unless all greyed), it in front), `ModeButtons` (joined `QPushButton#modeButton`,
-  style sheet). Mode and fronts in `QSettings` via `window_settings` (GUI tests: a file per test, conftest).
+  style sheet). Panes are `QTabWidget#analysisPane` (narrower tabs, short labels: Summary's six middle tabs fit at
+  1450 px). Mode and fronts in `QSettings` via `window_settings` (GUI tests: a file per test, conftest).
   View menu "<mode> plots", Cmd/Ctrl+1-4 (`MODE_SHORTCUTS`, `MW.mode_actions`). Never switches by itself
   but for a lesson step (`mode_for_plots`: the current mode if it shows every plot named at once, else the first of
   Summary/Rays/Field/Wavefront that does, else the one showing most); `MW.show_tab` (back aperture, detector placed)
   brings a tab forward only if the mode shows it.
 - `wavefront_panels`: `PsfPanel` ("PSF" tab, linear/log) (#49); `QualityVsFieldPanel` (the
-  "Quality/field" tab, #345: buttons RMS spot / RMS wavefront / Strehl over a stack of
+  "Quality" tab, #345: buttons RMS spot / RMS wavefront / Strehl over a stack of
   `sweep_panels.RmsVsFieldPanel` and `WavefrontVsFieldPanel`; `refresh` computes only the analysis
   shown, switching to a stale one emits `settings_changed`) (#47); `OpdFanPanel` (tangential and
   sagittal plots, y linked, every wavelength; title: largest P-V of a fan) and `WavefrontMapPanel`
@@ -215,7 +216,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   line; above the plot the f-tan/f-θ drop-down (beams only, room kept) and "Spot centroid", whose
   `settings_changed` recomputes this tab and the field curvature / distortion tab, which reads
   them), `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
-- `footprint_diagram_panel`: `FootprintDiagramPanel`, the "Footprint diagram" tab (#238): a
+- `footprint_diagram_panel`: `FootprintDiagramPanel`, the "Footprints" tab (#238): a
   `CurrentFirstComboBox` of every surface (`c.footprint_diagram.footprint_surfaces`), the rays of
   every fld, aperture circle, legend (`legend_view`, a `pg.LegendItem` in its own view beside the
   plot, not over it; `fit_legend` sizes it to its text, in as many columns as its height needs,
@@ -238,7 +239,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   Dismiss (#279). The same action is in the source gap's menu while there is a scanner or
   object plane (`MW.build_gap_menu`, `MW.put_source_on_focus`). The source gap label's off-F warning with a scanner is `c.focal_links.gap_notes`.
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `FieldCurvaturePanel`);
-  `FieldCurvatureDistortionPanel` (the "Field curvature / distortion" tab, #345: the curvature and
+  `FieldCurvatureDistortionPanel` (the "Curv./dist." tab, #345: the curvature and
   `DistortionCurvePanel` side by side, y linked while both are against field angle, as Zemax).
   `make_tabs`, `grey_out_tabs`, `note_on_tabs`.
 - `field_editor` (the Field tool's panel, `MW.field_editor`): "Light" switch (beams, object points, light guide `GUIDE_LIGHT` with its own sliders `GUIDE_CONTROLS` -> `set_guide_value`, #330, and under them `fibre_sketch.FibreSketch`, its wavelengths in `guide_wavelength_list` in the list's place (`list_stack`, `show_guide`); tissue phantom), value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray

@@ -370,12 +370,10 @@ class MainWindow(QMainWindow):
                 "through_focus": ("Through-focus", self.through_focus_panel),
                 "focal_rays": ("Focus rays", self.focal_rays_panel),
                 "field_of_view": ("Field of view", self.footprint_panel),
-                "footprint_diagram": ("Footprint diagram", self.footprint_diagram_panel),
-                "curvature_distortion": (
-                    "Field curvature / distortion",
-                    self.curvature_distortion_panel,
-                ),
-                "quality": ("Quality/field", self.quality_panel),
+                # Short labels: Summary's middle pane holds six (#345 review).
+                "footprint_diagram": ("Footprints", self.footprint_diagram_panel),
+                "curvature_distortion": ("Curv./dist.", self.curvature_distortion_panel),
+                "quality": ("Quality", self.quality_panel),
                 "vignetting": ("Vignetting", self.vignetting_panel),
                 "back_aperture": ("Back aperture", self.back_aperture_panel),
                 "opd_fan": ("OPD fan", self.opd_fan_panel),

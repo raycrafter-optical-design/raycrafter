@@ -152,6 +152,8 @@ class AnalysisPanes(QObject):
             panel.setMinimumSize(*PLOT_MIN_SIZE_PX)
         self.key_of = {panel: key for key, (_label, panel) in tabs.items()}
         self.panes: list[QTabWidget] = [make_tabs([]) for _pane in range(3)]
+        for pane in self.panes:
+            pane.setObjectName("analysisPane")  # narrower tabs (style.py): six fit in Summary
         self.reasons: dict[QWidget, str] = {}  # why a plot means nothing ("" if it does)
         self.notes: dict[QWidget, str] = {}  # the tooltip of an enabled tab
         self.settings = window_settings()

@@ -41,9 +41,9 @@ def test_a_fresh_window_starts_in_summary_with_one_pane_per_stage(application):
         ["Spot", "Detector", "Ray fan", "Through-focus", "Focus rays"],
         [
             "Field of view",
-            "Footprint diagram",
-            "Field curvature / distortion",
-            "Quality/field",
+            "Footprints",
+            "Curv./dist.",
+            "Quality",
             "Vignetting",
             "Back aperture",
         ],
@@ -61,9 +61,9 @@ def test_a_fresh_window_starts_in_summary_with_one_pane_per_stage(application):
         (
             Mode.FIELD,
             [
-                ["Field of view", "Footprint diagram"],
-                ["Field curvature / distortion"],
-                ["Quality/field", "Vignetting", "Back aperture"],
+                ["Field of view", "Footprints"],
+                ["Curv./dist."],
+                ["Quality", "Vignetting", "Back aperture"],
             ],
         ),
         (Mode.WAVEFRONT, [["OPD fan", "Wavefront map"], ["PSF"], ["MTF"]]),
@@ -276,3 +276,16 @@ def test_a_lesson_step_picks_a_mode_showing_all_its_plots(application, keys, cur
 def test_a_lesson_step_never_picks_a_greyed_mode(application):
     greyed = frozenset({Mode.RAYS})
     assert mode_for_plots(["spot", "ray_fan"], Mode.SUMMARY, greyed) == Mode.SUMMARY
+
+
+def test_every_panes_tabs_fit_without_scroll_arrows_at_1450_px(application):
+    """Summary's middle pane has six tabs; "Quality/" sat behind a scroll arrow (#345 review)."""
+    window = MainWindow()
+    window.resize(1450, 900)
+    window.show()
+    for mode in Mode:
+        window.set_analysis_mode(mode)
+        application.processEvents()
+        for pane in window.panes.panes:
+            assert pane.tabBar().sizeHint().width() <= pane.width(), (mode, tab_labels(window))
+    window.close()
