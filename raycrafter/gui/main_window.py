@@ -170,7 +170,6 @@ from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
 from raycrafter.gui.phantom_readout import PhantomReadout
 from raycrafter.gui.phantom_results import PhantomResults
-from raycrafter.gui.polychromatic_panel import ColourPanel
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.safety_net import run_guarded
 from raycrafter.gui.scattered_light import ScatteredLight
@@ -315,7 +314,6 @@ class MainWindow(QMainWindow):
         self.vignetting_panel = VignettingPanel()
         self.psf_panel = PsfPanel()
         self.wavefront_panel = WavefrontVsFieldPanel()
-        self.colour_panel = ColourPanel()
         self.back_aperture_panel = BackAperturePanel()
 
         # The slower plots fade while a drag leaves them out of date. The effect is switched
@@ -330,7 +328,6 @@ class MainWindow(QMainWindow):
             self.vignetting_panel,
             self.psf_panel.plot_widget,
             self.wavefront_panel.plot_widget,
-            *self.colour_panel.plots,
             self.field_curvature_panel,
             *self.distortion_panel.plots,
             *self.back_aperture_panel.plots,
@@ -369,7 +366,6 @@ class MainWindow(QMainWindow):
                 ("Distortion", self.distortion_panel),
                 ("Back aperture", self.back_aperture_panel),
                 ("Strehl/field", self.wavefront_panel),
-                ("Colour", self.colour_panel),
             ]
         )
 
@@ -1432,7 +1428,6 @@ class MainWindow(QMainWindow):
                 self.field_curvature_panel: why("field_curvature", ""),
                 self.distortion_panel: why("distortion", ""),
                 self.wavefront_panel: why("wavefront_vs_field", ""),
-                self.colour_panel: why("colour_spot", ""),
             },
         )
         # Said on the tabs of the pictures of the image if folds mirror it (hover over a tab).
@@ -1553,7 +1548,5 @@ class MainWindow(QMainWindow):
             )
         elif self.field_tabs.currentWidget() is self.wavefront_panel:
             self.wavefront_panel.refresh(self.model)
-        elif self.field_tabs.currentWidget() is self.colour_panel:
-            self.colour_panel.refresh(self.model)
         else:
             self.back_aperture_panel.refresh(self.model)

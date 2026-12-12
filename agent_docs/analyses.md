@@ -249,8 +249,8 @@ choose, as Zemax's plot, else -1 to 1) and
   `c.focal_rays` along the wavelengths), `compute_polychromatic_mtf` ->
   `PolychromaticMtfResult`: `c.mtf.mtf_of_waves` over all wavelengths, phases at one point, so
   lateral colour counts; with one wavelength it is `compute_mtf` (agrees with OL's `FFTMTF` to
-  0.01 on axis, `test_mtf`). GUI
-  `g.polychromatic_panel`; report `r.polychromatic_figures`.
+  0.01 on axis, `test_mtf`). Report
+  `r.polychromatic_figures` only: the window has no Colour tab (#347).
 
 - `c.image_simulation` (#125): a picture as the design images it, geometric, on demand.
   `prepare_image_simulation` -> `ImagePlan` traces one radius of a flat scene (tangents of

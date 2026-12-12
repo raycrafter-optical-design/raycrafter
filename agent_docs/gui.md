@@ -170,8 +170,6 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   Stop meanwhile); marked
   stale when the design changes (`MW.update_slow_plots`), stopped when MW closes. Imaged at the EP
   while it is separate; the notes under the picture say so (#249).
-- `polychromatic_panel`: `ColourPanel`, the bottom-right "Colour" tab: radio buttons for
-  `COLOUR_VIEWS` (spot, MTF, focus shift at all wavelengths); computes only the chosen one (#89).
 - `wavefront_panels`: `PsfPanel` (bottom-left "PSF" tab, linear/log) and
   `WavefrontVsFieldPanel` (bottom-right "Strehl/field" tab) (#47, #49).
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, Update, ⋯, Compare;
