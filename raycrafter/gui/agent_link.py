@@ -3,6 +3,10 @@
 Scripts connect with ``raycrafter.api.Bench.connect()``; they use the same calls as agents,
 plus ``LINK_ONLY_TOOL_NAMES``.
 
+A web page may also ask the window to open a design from the evaluation site
+(``open_from_browser``, #292; the link server's ``GET /open``): the download happens on the
+server thread, and only the opening is handed to the GUI thread.
+
 ``AgentLink`` runs a ``LinkServer`` (``raycrafter.control.link``) that receives tool calls on
 a background thread. Qt widgets and the model may only be touched from the GUI thread, so each
 call is handed to the GUI thread with a signal; the server thread waits there for the answer.
@@ -26,6 +30,7 @@ from typing import cast
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
+from raycrafter.control.design_download import check_repository_path, download_design
 from raycrafter.control.link import EXTRA_TIMEOUTS_S, LinkServer
 from raycrafter.control.tool_process import ToolProcess, design_snapshot
 from raycrafter.control.tools import (
@@ -78,7 +83,9 @@ class AgentLink(QObject):
         self.tools.report_source = lambda: window.tolerancing.report_snapshot()  # #295
         self.tool_process = ToolProcess()  # starts its process when first used
         self.long_tool_process = ToolProcess()  # for OWN_WORKER_TOOL_NAMES alone
-        self.server = LinkServer(self._handle_on_server_thread, endpoint_path)
+        self.server = LinkServer(
+            self._handle_on_server_thread, endpoint_path, open_handler=self.open_from_browser
+        )
         # Emitted from a server thread and received here (the GUI thread), so Qt queues them.
         self._request_received.connect(self._run_on_gui_thread)
         self._background_started.connect(self._show_background_started)
@@ -87,6 +94,9 @@ class AgentLink(QObject):
     def start(self) -> None:
         """Start listening."""
         self.server.start()
+        self.window.agent_link = (
+            self  # for Help > Comparison with Zemax (web), which needs the port
+        )
 
     def stop(self) -> None:
         """Stop listening, remove the endpoint file and stop any analysis under way."""
@@ -136,7 +146,25 @@ class AgentLink(QObject):
             raise request.error
         return request.result
 
+    def open_from_browser(self, file: str) -> str:
+        """Download repository file ``file`` and open it in the window (runs on a server thread).
+
+        Returns the sentence the browser tab shows; raises ValueError with the reason if the
+        design is refused, cannot be downloaded or is not opened.
+        """
+        file = check_repository_path(file)
+        data = download_design(file)  # here, so the window is not held up by the network
+        name = file.rsplit("/", 1)[-1]
+        return cast(str, self._wait_for_gui_thread(lambda: self._open_design(data, name)))
+
     # ------------------------------------------------------------------ on the GUI thread
+
+    def _open_design(self, data: bytes, name: str) -> str:
+        """Open downloaded bytes as a design, and bring the window to the front."""
+        self.window.showNormal() if self.window.isMinimized() else self.window.show()
+        self.window.raise_()
+        self.window.activateWindow()
+        return self.window.files.open_downloaded_design(data, name)
 
     def _run_on_gui_thread(self, request: _Request) -> None:
         """Do one piece of work and hand the result, or the error, back."""

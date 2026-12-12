@@ -3,9 +3,9 @@
 ## Scope
 `raycrafter.api` `raycrafter.aberrated_lens_methods` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
 `raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.material_info`
-`raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `raycrafter.claude_connect` `ct.*` `m.*`. Window end of the link: `g.agent_link`
+`raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `raycrafter.claude_connect` `ct.*` `m.*` (so `ct.design_download`). Window end of the link: `g.agent_link`
 (gui.md).
-Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect`;
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect` `test_design_download`;
 integration `test_tool_process`; gui `test_window` (agent edits the open window) and
 `test_agent_activity`. `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
 `design_files` and `l.selection`.
@@ -148,7 +148,15 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   send `progress_line`s before its reply (`exchange(on_progress=...)`, #252).
 - `ct.link`: localhost HTTP link (`LinkServer` in the window, `LinkClient` in MCP/Bench), port and
   token in `~/.raycrafter/agent_link.json` (`RAYCRAFTER_LINK_FILE` overrides; tests point it
-  nowhere).
+  nowhere). The same server answers a browser: `GET /open?token=<browser token>&file=<repo path>` (#292, "Open in
+  RayCrafter" on the evaluation site). Its `browser_token` is separate from the agent token, is never in the endpoint
+  file (it is in the URL fragment Help > Comparison with Zemax (web) opens) and does not unlock `/call`; the agent token
+  does not unlock `/open`. Only GET, `Host` must be the server's own, no CORS header in any reply.
+- `ct.design_download`: what `/open` fetches: `check_repository_path` (only `[A-Za-z0-9._+() -]` parts, no `..`/`.`/empty
+  part, ends `.raycrafter`), `design_url` (fixed base `EVALUATION_SITE_URL`; `RAYCRAFTER_EVALUATION_BASE` replaces it,
+  **tests only**), `download_design` (5 MB cap, 20 s, no redirects). `g.agent_link.AgentLink.open_from_browser` downloads
+  on the server thread, then `g.file_actions.FileActions.open_downloaded_design` runs on the GUI thread (asks about
+  unsaved changes, `ProjectFileError` -> reason in the browser page; the design has no project file).
 
 ## Call chain
 `Bench` / MCP tool -> `DesignTools` -> (headless: own OM) or (connected: `LinkClient` ->

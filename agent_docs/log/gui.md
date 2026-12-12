@@ -368,3 +368,12 @@ still going after settle (at l_s 1000 um it can finish first).
 ### 261210 Start-up splash screen
 D: `g.app.main` creates the `QApplication` first and opens `g.splash.StartupProgress`, so a desktop icon on Windows shows the version and each step (Qt, Optiland, the window, numba compiling) instead of nothing. Every step is still printed. `g.splash` imports no pyqtgraph/numpy (it covers that import).
 W: the shortcut runs `pythonw`, with no terminal, and start-up takes seconds (minutes while numba compiles). The picture is a screenshot of the default bench, faded under a card; it is stored at 2x width and drawn at the screen's pixel ratio.
+
+### 261212 Open in RayCrafter from the evaluation site (#292)
+D: the link server gets a `GET /open` route (browser token, separate from the agent's) rather than a second server: one port, one
+lifetime, and the agent protocol (`POST /call`) is untouched. The window downloads the file itself from the fixed site (the request only
+names a repository path), so a page cannot push any file or URL in; Help passes port and token in the URL fragment, which no server sees.
+W: no custom URL scheme (a pip install has no app bundle to register one). The token lives as long as the window (Rob, 261212 brief).
+D: the opened design has no project file (`project_path` None): the bytes came from a web page, so Save asks where to put them.
+N: with `--no-agent-link` there is no listener, so Help opens the plain address and the page's button explains how to get the link.
+Tests: `test_design_download.py` (unit), `test_open_from_browser.py` (gui).
