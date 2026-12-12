@@ -103,8 +103,8 @@ exclude = ["tests*"]
 "raycrafter.gui" = ["assets/*.png"]
 
 [tool.pytest.ini_options]
-# No coverage by default: it slows every run. CI asks for it (tox below); locally add
-# --cov=raycrafter when wanted. Run the full suite in parallel with -n auto (pytest-xdist).
+# No coverage by default: it slows every run. CI asks for it, in parallel (tox below); locally
+# add --cov=raycrafter when wanted. Run the full suite in parallel with -n auto (pytest-xdist).
 filterwarnings = [
     "error",
     # Optiland 0.6.x still uses parts of its own deprecated API internally.
@@ -163,7 +163,7 @@ passenv =
 extras =
     dev
 commands =
-    pytest -v --color=yes --cov=raycrafter --cov-report=xml
+    pytest -v --color=yes -n auto --cov=raycrafter --cov-report=xml
 """
 
 
