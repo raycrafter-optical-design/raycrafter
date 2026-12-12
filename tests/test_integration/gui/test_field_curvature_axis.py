@@ -22,7 +22,7 @@ def test_small_curvature_is_in_micrometres_and_fills_the_axis(application):
     panel = FieldCurvaturePanel()
     panel.show_result(curvature(0.040, 0.025), 5.0)
     label, units, (low, high) = shown(panel)
-    assert label == "focus shift from image plane (um)"
+    assert label == "focus shift (um)"
     assert not panel.getPlotItem().getAxis("bottom").autoSIPrefix
     assert (low, high) == pytest.approx((-48.0, 48.0))  # 40 um plus 20%
 
@@ -31,7 +31,7 @@ def test_large_curvature_is_in_millimetres(application):
     panel = FieldCurvaturePanel()
     panel.show_result(curvature(2.0, 1.0), 5.0)
     label, _units, (low, high) = shown(panel)
-    assert label == "focus shift from image plane (mm)"
+    assert label == "focus shift (mm)"
     assert (low, high) == pytest.approx((-2.4, 2.4))
 
 
