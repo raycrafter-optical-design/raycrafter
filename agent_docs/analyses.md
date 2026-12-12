@@ -201,7 +201,8 @@ choose, as Zemax's plot, else -1 to 1) and
   not for a cut pupil (edge rays instead) or one with jumps from ray to ray (`has_no_jumps`: largest grid step over 4 RMS; 2.7 at worst on smooth wavefronts, 5 to 13 on twinkle_collection and 4f_scan_system). Strehl, PSF, MTF stay on the grid. GUI `g.wavefront_panels`; report `r.wavefront_figures`.
 
 - `c.wavefront_map`: `compute_wavefront_map` (selected fld, 65-grid of `trace_wavefronts`,
-  OPD from the chief ray, nothing removed, as Zemax; P-V, RMS, RMS without tilt) and
+  OPD from the chief ray, nothing removed from the map, as Zemax; P-V, RMS about the mean (piston removed),
+  RMS without tilt) and
   `compute_opd_fan` (each fld wavelength, 101-ray y and x fans via
   `wavefront.trace_pupil_points`). Collimated output: against a plane wave. OM wrappers (at the
   EP); GUI `g.wavefront_panels` (`OpdFanPanel`, `WavefrontMapPanel`, #346); report
