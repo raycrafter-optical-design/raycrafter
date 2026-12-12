@@ -194,6 +194,13 @@ choose, as Zemax's plot, else -1 to 1) and
   grid's reference via `ChiefRay`) and `PupilWave.nodes` integrates over them (`quadrature`, `quadrature_share`);
   not for a cut pupil (edge rays instead) or one with jumps from ray to ray (`has_no_jumps`: largest grid step over 4 RMS; 2.7 at worst on smooth wavefronts, 5 to 13 on twinkle_collection and 4f_scan_system). Strehl, PSF, MTF stay on the grid. GUI `g.wavefront_panels`; report `r.wavefront_figures`.
 
+- `c.wavefront_map`: `compute_wavefront_map` (selected fld, 65-grid of `trace_wavefronts`,
+  OPD from the chief ray, nothing removed, as Zemax; P-V, RMS, RMS without tilt) and
+  `compute_opd_fan` (each fld wavelength, 101-ray y and x fans via
+  `wavefront.trace_pupil_points`). Collimated output: against a plane wave. OM wrappers (at the
+  EP); GUI `g.wavefront_panels` (`OpdFanPanel`, `WavefrontMapPanel`, #346); report
+  `r.aberration_report`.
+
 - Report only for now (#229, Rob's choice), no panel, no OM wrapper (`r.aberration_report`
   calls them on the OS; `PLOT_KINDS` gives them to scripts and agents):
   - `c.seidel`: `compute_seidel` -> `SeidelResult` (per lens surface S1-S5, CL, CT in mm,
@@ -213,10 +220,6 @@ choose, as Zemax's plot, else -1 to 1) and
     and pupil the whole design's (`SeidelResult.evaluation_plane`, `surfaces_in_front`). Refused:
     any ideal lens or black box in front of the EP, or anywhere with no EP (OL gives an ideal lens no terms; a box has no surfaces; one behind the EP is allowed, #276), afocal output. A paraxial lens with aberrations is not refused (#323): `_put_aberrated_lens_terms` makes its row its dialled terms through the paraxial rays (`c.aberrated_lens.seidel_terms_mm`, optics.md), no colour; its thin lens adds nothing (OL's would give it a stray S5). Rows: lens surfaces only (mirrors and
     apertures add nothing, so fold-mirror invariance holds).
-  - `c.wavefront_map`: `compute_wavefront_map` (selected fld, 65-grid of `trace_wavefronts`,
-    OPD from the chief ray, nothing removed, as Zemax; P-V, RMS, RMS without tilt) and
-    `compute_opd_fan` (each fld wavelength, 101-ray y and x fans via
-    `wavefront.trace_pupil_points`). Collimated output: against a plane wave.
   - `c.encircled_energy`: `compute_encircled_energy`: diffraction (PSF on a square grid,
     ring-averaged, integrated 2 pi r I dr, over the whole PSF by Parseval, `PupilWave.psf_total_over_peak_mm2`),
     geometric (same rays' landing points, `PupilWave.image_mm`), perfect lens 1 - J0^2 - J1^2.

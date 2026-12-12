@@ -6,12 +6,12 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
   per-tool pages + "Lock focus"; on macOS drawn in the title bar).
-- Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus/focus rays/detector/PSF,
+- Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus/focus rays/detector/PSF/OPD fan/wavefront map,
   MTF/ray fan/footprint diagram/field of view/RMS against field/vignetting, and `MW.bottom_right` (a stack: field
   curvature/distortion/back aperture/Strehl against field/colour tabs, or the active tool's
   panel:
@@ -171,7 +171,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   stale when the design changes (`MW.update_slow_plots`), stopped when MW closes. Imaged at the EP
   while it is separate; the notes under the picture say so (#249).
 - `wavefront_panels`: `PsfPanel` (bottom-left "PSF" tab, linear/log) and
-  `WavefrontVsFieldPanel` (bottom-right "Strehl/field" tab) (#47, #49).
+  `WavefrontVsFieldPanel` (bottom-right "Strehl/field" tab) (#47, #49); `OpdFanPanel` (tangential and
+  sagittal plots, y linked, every wavelength; title: largest P-V of a fan) and `WavefrontMapPanel`
+  (`RdBu_r` image, NaN transparent, colour bar; title RMS and P-V, tooltip RMS without tilt) (#346).
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, Update, ⋯, Compare;
   Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW). Choosing
   one switches "Lock focus" off if it would move its image plane, and back on at the next it

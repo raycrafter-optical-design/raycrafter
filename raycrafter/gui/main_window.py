@@ -192,7 +192,12 @@ from raycrafter.gui.tolerance_actions import ToleranceActions
 from raycrafter.gui.tool_actions import ToolActions
 from raycrafter.gui.tool_palette import Tool, ToolPalette
 from raycrafter.gui.user_part_dialog import UserPartDialog
-from raycrafter.gui.wavefront_panels import PsfPanel, WavefrontVsFieldPanel
+from raycrafter.gui.wavefront_panels import (
+    OpdFanPanel,
+    PsfPanel,
+    WavefrontMapPanel,
+    WavefrontVsFieldPanel,
+)
 from raycrafter.gui.windows_shortcuts import create_shortcuts
 
 if TYPE_CHECKING:
@@ -323,6 +328,8 @@ class MainWindow(QMainWindow):
         self.rms_vs_field_panel = RmsVsFieldPanel()
         self.vignetting_panel = VignettingPanel()
         self.psf_panel = PsfPanel()
+        self.opd_fan_panel = OpdFanPanel()
+        self.wavefront_map_panel = WavefrontMapPanel()
         self.wavefront_panel = WavefrontVsFieldPanel()
         self.back_aperture_panel = BackAperturePanel()
 
@@ -337,6 +344,8 @@ class MainWindow(QMainWindow):
             self.rms_vs_field_panel,
             self.vignetting_panel,
             self.psf_panel.plot_widget,
+            self.opd_fan_panel,
+            self.wavefront_map_panel,
             self.wavefront_panel.plot_widget,
             self.field_curvature_panel,
             *self.distortion_panel.plots,
@@ -358,6 +367,8 @@ class MainWindow(QMainWindow):
                 ("Focus rays", self.focal_rays_panel),
                 ("Detector", self.detector_panel),
                 ("PSF", self.psf_panel),
+                ("OPD fan", self.opd_fan_panel),
+                ("Wavefront map", self.wavefront_map_panel),
             ]
         )
         self.mtf_tabs = make_tabs(
@@ -1431,6 +1442,8 @@ class MainWindow(QMainWindow):
                 self.through_focus_panel: why("through_focus", ""),
                 self.focal_rays_panel: why("focal_rays", ""),
                 self.psf_panel: why("psf", ""),
+                self.opd_fan_panel: why("opd_fan", ""),
+                self.wavefront_map_panel: why("wavefront_map", ""),
             },
         )
         grey_out_tabs(
@@ -1508,9 +1521,15 @@ class MainWindow(QMainWindow):
         )
 
     def update_focus_tab(self) -> None:
-        """Compute the rays through focus or the PSF, if either tab is showing."""
+        """Compute the rays through focus, the PSF, the OPD fan or the wavefront map, if one of
+        those tabs is showing."""
         shown = self.spot_tabs.currentWidget()
-        if shown is self.focal_rays_panel or shown is self.psf_panel:
+        if shown in (
+            self.focal_rays_panel,
+            self.psf_panel,
+            self.opd_fan_panel,
+            self.wavefront_map_panel,
+        ):
             shown.refresh(self.model)
 
     def select_field(self, field_index: int) -> None:
