@@ -51,7 +51,9 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.focus_curves`: `compute_through_focus` -> `ThroughFocusResult` (window spans the IP and
   the focus), `compute_field_curvature` -> `FieldCurvatureResult` (Zemax's definition, #215: the
   focus of four rays 0.001 of the beam radius beside each swung chief ray, Coddington, not a
-  fan's best focus; see the log). Empty, with `unavailable_reason`, where there is no focus.
+  fan's best focus; see the log; 11 angles from 0 to `fields.largest_field_angle_deg`, the design's most oblique
+  field, as Zemax and the distortion curve, no longer a fixed 10 deg). Empty, with `unavailable_reason`, where there is
+  no focus.
 - `c.light_guide_image` (#330): the spot diagram of a light guide, the image of its whole core:
   `compute_core_image` (`OM.compute_core_image`, at the EP; 19 points evenly by area, a
   sunflower, `core_sample_points` via `collection.disc_points`, x every wavelength; slow path,

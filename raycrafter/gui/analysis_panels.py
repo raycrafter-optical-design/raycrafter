@@ -21,11 +21,7 @@ from raycrafter.core.analysis import (
 )
 from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.distortion import DistortionResult
-from raycrafter.core.focus_curves import (
-    FIELD_CURVATURE_MAX_ANGLE,
-    FieldCurvatureResult,
-    ThroughFocusResult,
-)
+from raycrafter.core.focus_curves import FieldCurvatureResult, ThroughFocusResult
 from raycrafter.core.light_guide_image import CoreImage
 from raycrafter.core.mtf import MtfResult
 from raycrafter.core.plot_geometry import (
@@ -356,16 +352,48 @@ class RayFanPanel(pg.PlotWidget):
         plot.setYRange(-limit_um, limit_um, padding=0)
 
 
+LEGEND_OFFSET_PX = 5  # a legend's gap from the corner of its plot
+# The share of a narrow plot's width and height a two-line legend of short names covers.
+LEGEND_SHARE = (0.35, 0.3)
+
+
+def corner_away_from_data(
+    curves: list[tuple[np.ndarray, np.ndarray]],
+    x_range: tuple[float, float],
+    y_range: tuple[float, float],
+) -> tuple[int, int]:
+    """A legend's offset (pyqtgraph's sign convention: + left / top, - right / bottom) for the
+    corner of the plot with the fewest of the curves' points under it; the top right first,
+    then top left, bottom right, bottom left of equals."""
+    x = np.concatenate([np.asarray(xs, float) for xs, _ys in curves] or [np.empty(0)])
+    y = np.concatenate([np.asarray(ys, float) for _xs, ys in curves] or [np.empty(0)])
+    found = np.isfinite(x) & np.isfinite(y)
+    x, y = x[found], y[found]
+    width, height = x_range[1] - x_range[0], y_range[1] - y_range[0]
+    right = x > x_range[1] - LEGEND_SHARE[0] * width
+    left = x < x_range[0] + LEGEND_SHARE[0] * width
+    top = y > y_range[1] - LEGEND_SHARE[1] * height
+    bottom = y < y_range[0] + LEGEND_SHARE[1] * height
+    corners = {
+        (-LEGEND_OFFSET_PX, LEGEND_OFFSET_PX): right & top,
+        (LEGEND_OFFSET_PX, LEGEND_OFFSET_PX): left & top,
+        (-LEGEND_OFFSET_PX, -LEGEND_OFFSET_PX): right & bottom,
+        (LEGEND_OFFSET_PX, -LEGEND_OFFSET_PX): left & bottom,
+    }
+    return min(corners, key=lambda corner: int(corners[corner].sum()))
+
+
 class FieldCurvaturePanel(pg.PlotWidget):
-    """Best-focus shift against field angle, relative to the image plane."""
+    """Best-focus shift against field angle, relative to the image plane. Narrow, beside the
+    distortion: its legend is T and S (tangential, sagittal), in the corner away from the
+    curves."""
 
     def __init__(self) -> None:
         super().__init__()
-        style_plot(self, "focus shift from image plane (um)", "field angle (deg)")
+        style_plot(self, "focus shift (um)", "field angle (deg)")
         plot = self.getPlotItem()
         plot.setTitle("Field curvature", size=TITLE_SIZE)
-        plot.setYRange(0, FIELD_CURVATURE_MAX_ANGLE, padding=0.02)
-        plot.addLegend(offset=(-5, 5))
+        self.legend = plot.addLegend(offset=(-LEGEND_OFFSET_PX, LEGEND_OFFSET_PX))
         plot.addLine(x=0, pen=pg.mkPen(palette.IMAGE, width=2))
         self.current_angle_line = plot.addLine(
             y=0, pen=pg.mkPen(palette.FAINT, style=Qt.PenStyle.DashLine)
@@ -376,7 +404,7 @@ class FieldCurvaturePanel(pg.PlotWidget):
             symbolSize=5,
             symbolBrush=palette.TANGENTIAL,
             symbolPen=None,
-            name="tangential",
+            name="T",
         )
         self.sagittal_curve = plot.plot(
             pen=pg.mkPen(palette.SAGITTAL, width=2, style=Qt.PenStyle.DashLine),
@@ -384,7 +412,7 @@ class FieldCurvaturePanel(pg.PlotWidget):
             symbolSize=5,
             symbolBrush=palette.SAGITTAL,
             symbolPen=None,
-            name="sagittal",
+            name="S",
         )
 
     def show_result(self, curvature: FieldCurvatureResult, field_angle: float) -> None:
@@ -412,8 +440,20 @@ class FieldCurvaturePanel(pg.PlotWidget):
             curvature.sagittal_shift * scale, curvature.angles, connect="finite"
         )
         plot = self.getPlotItem()
-        plot.setLabel("bottom", f"focus shift from image plane ({unit})")
+        plot.setLabel("bottom", f"focus shift ({unit})")  # from the image surface
         plot.setXRange(-half_range, half_range, padding=0)
+        if curvature.angles.size:  # 0 to the design's most oblique field, as Zemax's
+            plot.setYRange(0, curvature.max_angle_deg, padding=0.02)
+            self.legend.setOffset(
+                corner_away_from_data(
+                    [
+                        (curvature.tangential_shift * scale, curvature.angles),
+                        (curvature.sagittal_shift * scale, curvature.angles),
+                    ],
+                    (-half_range, half_range),
+                    (0.0, curvature.max_angle_deg),
+                )
+            )
 
 
 def _show_availability(panel: pg.PlotWidget, title: str, reason: str, short: str) -> None:
@@ -437,7 +477,7 @@ class DistortionCurvePanel(pg.PlotWidget):
         self.selected_line = plot.addLine(
             y=0, pen=pg.mkPen(palette.FAINT, style=Qt.PenStyle.DashLine)
         )
-        self.legend = plot.addLegend(offset=(5, 5))
+        self.legend = plot.addLegend(offset=(LEGEND_OFFSET_PX, LEGEND_OFFSET_PX))
         self.curve = plot.plot(
             pen=pg.mkPen(palette.TANGENTIAL, width=2),
             symbol="o",
@@ -472,10 +512,13 @@ class DistortionCurvePanel(pg.PlotWidget):
         plot.setXRange(-limit, limit, padding=0)
         if result.has_grid:
             plot.setYRange(0, result.curve_values[-1], padding=0.02)
+            curves = [(first, result.curve_values), (result.f_theta_percent, theta_values)]
+            top = float(result.curve_values[-1])
+            self.legend.setOffset(corner_away_from_data(curves, (-limit, limit), (0.0, top)))
 
 
 class FieldCurvatureDistortionPanel(QWidget):
-    """The "Field curvature / distortion" tab (#345): best focus against field angle and the
+    """The "Curv./dist." tab (#345): best focus against field angle and the
     distortion beside it, as Zemax's "Field Curvature and Distortion" plot. While both are
     against field angle (beams) they share the y axis; for a finite object the distortion is
     against object height. Each plot says on its own if it has nothing to show."""
@@ -504,13 +547,13 @@ class FieldCurvatureDistortionPanel(QWidget):
             self.field_curvature.show_result(curvature, field_angle)
         if distortion is not None:
             self.distortion.show_result(distortion, selected_value)
-            # One field-angle axis for both, as long as both are against angle: the curvature's
-            # 0 to 10 degrees, or further if the design's fields go further.
+            # One field-angle axis for both, as long as both are against angle: both run to the
+            # design's most oblique field (``fields.largest_field_angle_deg``).
             angle_field = distortion.is_angle_field
             curvature_plot = self.field_curvature.getPlotItem()
             self.distortion.getPlotItem().setYLink(curvature_plot if angle_field else None)
-            if angle_field:
-                top = FIELD_CURVATURE_MAX_ANGLE
-                if distortion.has_grid:
-                    top = max(top, float(distortion.curve_values[-1]))
+            if angle_field and distortion.has_grid:
+                top = float(distortion.curve_values[-1])
+                if curvature is not None and curvature.angles.size:
+                    top = max(top, curvature.max_angle_deg)
                 curvature_plot.setYRange(0, top, padding=0.02)

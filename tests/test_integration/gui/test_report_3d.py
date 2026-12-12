@@ -230,3 +230,43 @@ def test_the_distortion_of_beams_follows_either_rule(application):
     assert combined.distortion.theta_curve.getData()[1][-1] == pytest.approx(5.0)
     linked = combined.distortion.getPlotItem().getViewBox().linkedView(1)
     assert linked is combined.field_curvature.getPlotItem().getViewBox()
+
+
+def test_the_narrow_plots_keep_their_legends_off_the_curves(application):
+    """In the Curv./dist. tab the legends sat on the curves and the curvature's axis label was
+    clipped (#345 review): short names, a short label, the legend in an empty corner; both
+    plots reach the design's most oblique field (12 degrees, the curvature stopped at 10)."""
+    from raycrafter.gui.analysis_panels import corner_away_from_data
+
+    window = MainWindow()
+    window.model.state.fields.append(BeamField(angle_deg=12.0))
+    window.show_replaced_design()
+    window.recompute_and_redraw()
+    combined = window.curvature_distortion_panel
+    window.show_tab(combined)
+    window.update_shown_plots()
+    curvature = combined.field_curvature
+    assert curvature.tangential_curve.getData()[1][-1] == pytest.approx(12.0)
+    assert combined.distortion.curve.getData()[1][-1] == pytest.approx(12.0)
+    names = [label.text for _sample, label in curvature.legend.items]
+    assert names == ["T", "S"]
+    assert curvature.getPlotItem().getAxis("bottom").labelText.startswith("focus shift (")
+    # The legend's corner has no curve point under it.
+    for plot in (curvature, combined.distortion):
+        (x_low, x_high), (y_low, y_high) = plot.getPlotItem().getViewBox().viewRange()
+        curves = [item.getData() for item in plot.getPlotItem().listDataItems()]
+        offset = plot.legend.opts["offset"]
+        assert offset == corner_away_from_data(curves, (x_low, x_high), (y_low, y_high))
+    window.close()
+
+
+def test_a_legend_goes_to_the_corner_with_fewest_points():
+    from raycrafter.gui.analysis_panels import corner_away_from_data
+
+    rising_right = (
+        np.linspace(0.0, 1.0, 11),
+        np.linspace(0.0, 1.0, 11),
+    )  # bottom left to top right
+    assert corner_away_from_data([rising_right], (-1.0, 1.0), (0.0, 1.0)) == (5, 5)  # top left
+    rising_left = (-rising_right[0], rising_right[1])
+    assert corner_away_from_data([rising_left], (-1.0, 1.0), (0.0, 1.0)) == (-5, 5)  # top right

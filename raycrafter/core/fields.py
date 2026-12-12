@@ -119,6 +119,13 @@ def chief_ray_angle_deg(state: OpticalState, light: AnyField) -> float:
     return -angle_deg if light.height_y_mm > 0.0 else angle_deg
 
 
+def largest_field_angle_deg(state: OpticalState) -> float:
+    """The angle (degrees) of the design's most oblique chief ray to the axis
+    (``chief_ray_angle_deg``); 0 if every field is on the axis. The field curvature and the
+    distortion curve both run from 0 to it."""
+    return max(abs(chief_ray_angle_deg(state, light)) for light in state.fields)
+
+
 def largest_angle_field_index(state: OpticalState) -> int:
     """The number of the field whose chief ray is furthest from the axis (the first if two tie).
 

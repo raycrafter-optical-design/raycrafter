@@ -42,7 +42,6 @@ from raycrafter.core.field_sweep import (
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays, focus_groups
 from raycrafter.core.focus_curves import (
-    FIELD_CURVATURE_MAX_ANGLE,
     FieldCurvatureResult,
     ThroughFocusResult,
     compute_field_curvature,
@@ -397,7 +396,7 @@ def draw_field_curvature(curvature: FieldCurvatureResult, current_angle: float) 
     )
 
     axes.set_xlim(-half_range, half_range)
-    axes.set_ylim(0, FIELD_CURVATURE_MAX_ANGLE * 1.02)
+    axes.set_ylim(0, curvature.max_angle_deg * 1.02)
     axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT)
     return figure
 

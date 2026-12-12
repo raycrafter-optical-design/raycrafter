@@ -18,7 +18,6 @@ from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focus_curves import (
-    FIELD_CURVATURE_MAX_ANGLE,
     FieldCurvatureResult,
     ThroughFocusResult,
     compute_field_curvature,
@@ -154,7 +153,7 @@ def field_curvature_chart(curvature: FieldCurvatureResult, current_angle: float)
         f"focus shift from image plane ({unit})",
         "field angle (deg)",
         (-half_range, half_range),
-        (0.0, FIELD_CURVATURE_MAX_ANGLE * 1.02),
+        (0.0, curvature.max_angle_deg * 1.02),
         [
             Series(
                 "tangential",

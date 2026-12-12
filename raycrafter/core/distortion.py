@@ -51,7 +51,11 @@ from optiland.optic import Optic
 
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.availability import has_afocal_output
-from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm, source_to_lens_mm
+from raycrafter.core.fields import (
+    field_height_mm,
+    largest_field_angle_deg,
+    source_to_lens_mm,
+)
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -380,7 +384,7 @@ def _field_of_view_radius_mm(state: OpticalState) -> float:
 
 def _field_of_view_angle_deg(state: OpticalState) -> float:
     """The angle to the axis (degrees) of the design's most oblique beam."""
-    return max(abs(chief_ray_angle_deg(state, light)) for light in state.fields)
+    return largest_field_angle_deg(state)
 
 
 def _why_unavailable(state: OpticalState) -> str:

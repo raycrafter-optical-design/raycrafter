@@ -428,3 +428,9 @@ showing most (a mode with the first-named plot first, then the current one, then
 tabs are all greyed. The lesson's end puts the student's mode back (`g.analysis_modes.mode_for_plots`).
 W: with spot, ray fan and focus rays sharing Summary's left pane, a step naming spot + ray fan hid the ray fan, and in
 Rays a step naming the field of view or back aperture showed nothing.
+
+### 261212 Field curvature spans the design's fields (#345 review)
+D: `c.focus_curves.compute_field_curvature` runs from 0 to `fields.largest_field_angle_deg` (the distortion curve's range,
+as Zemax's plot), 11 angles in one trace as before; the window, report figure and chart follow `max_angle_deg`.
+W: it stopped at a fixed 10 deg while the distortion beside it reached 12 deg in a 12 deg design (and showed 0-10 deg
+for a 2 deg design).
