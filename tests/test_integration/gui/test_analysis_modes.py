@@ -7,12 +7,20 @@ from PyQt6.QtGui import QKeySequence
 
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.model import OpticalModel
-from raycrafter.gui.analysis_modes import MODE_TIPS, PANES, Mode
+from raycrafter.gui.analysis_modes import FRONT_KEY, MODE_TIPS, PANES, Mode
 from raycrafter.gui.main_window import MainWindow
 
 
 def tab_labels(window: MainWindow) -> list[list[str]]:
     return [[pane.tabText(index) for index in range(pane.count())] for pane in window.panes.panes]
+
+
+def click_tab(window: MainWindow, panel) -> None:
+    """Click a plot's tab, as the user does (``show_tab`` alone is no choice to remember)."""
+    pane = window.tabs_holding(panel)
+    index = pane.indexOf(panel)
+    pane.tabBar().tabBarClicked.emit(index)
+    pane.setCurrentIndex(index)
 
 
 def off_axis_window() -> MainWindow:
@@ -109,9 +117,9 @@ def test_a_double_click_in_summary_opens_that_tabs_stage_with_it_in_front(applic
 def test_each_mode_remembers_its_tabs_and_a_new_window_the_mode(application):
     window = off_axis_window()
     window.set_analysis_mode(Mode.RAYS)
-    window.show_tab(window.focal_rays_panel)
+    click_tab(window, window.focal_rays_panel)
     window.set_analysis_mode(Mode.SUMMARY)
-    window.show_tab(window.psf_panel)
+    click_tab(window, window.psf_panel)
     assert window.right_tabs.currentWidget() is window.psf_panel
     window.set_analysis_mode(Mode.RAYS)
     assert window.right_tabs.currentWidget() is window.focal_rays_panel
@@ -126,6 +134,65 @@ def test_each_mode_remembers_its_tabs_and_a_new_window_the_mode(application):
     assert again.panes.mode == Mode.RAYS and again.mode_buttons.buttons[Mode.RAYS].isChecked()
     assert again.right_tabs.currentWidget() is again.focal_rays_panel
     again.close()
+
+
+def count_computes(window: MainWindow) -> list[str]:
+    """Wrap every plot's update so that each call is listed, by the plot's key."""
+    computed: list[str] = []
+    for panel, update in list(window.plot_updates.items()):
+        key = window.panes.key_of[panel]
+        window.plot_updates[panel] = lambda key=key, update=update: (
+            computed.append(key),
+            update(),
+        )
+    return computed
+
+
+@pytest.mark.parametrize("mode", list(Mode))
+def test_a_mode_switch_computes_each_plot_in_front_once_and_nothing_else(application, mode):
+    """Filling the panes moves panels between them; no tab coming to the front meanwhile is
+    computed (#345 review: Summary to Wavefront computed six plots, two of them twice)."""
+    window = off_axis_window()
+    start = Mode.WAVEFRONT if mode == Mode.SUMMARY else Mode.SUMMARY
+    window.set_analysis_mode(start)
+    computed = count_computes(window)
+    window.set_analysis_mode(mode)
+    fronts = [window.panes.key_of[panel] for panel in window.panes.front_panels()]
+    assert sorted(computed) == sorted(key for key in fronts if key in computed)
+    assert len(computed) == len(set(computed))
+    assert set(computed) <= set(fronts)
+    window.close()
+
+
+def test_a_double_click_on_a_greyed_tab_switches_nothing(application):
+    """A light guide greys the wavefront tabs: double-clicking one stays in Summary."""
+    window = off_axis_window()
+    window.model.state = EXAMPLES["Relay imaging an optical fibre"]()
+    window.show_replaced_design()
+    window.update_slow_plots()
+    right = window.right_tabs
+    index = right.indexOf(window.psf_panel)
+    assert not right.isTabEnabled(index)
+    right.tabBarDoubleClicked.emit(index)
+    assert window.panes.mode == Mode.SUMMARY
+    window.close()
+
+
+def test_greying_a_tab_leaves_the_users_choice_remembered(application):
+    """A greyed tab in front gives way to another, which is no choice of the user's: the
+    tab clicked is still the one shown once the design lets it mean something again."""
+    window = off_axis_window()
+    click_tab(window, window.ray_fan_panel)
+    key = FRONT_KEY.format(mode=Mode.SUMMARY.value, pane=0)
+    assert window.panes.settings.value(key) == "ray_fan"
+    window.model.state = EXAMPLES["Relay imaging an optical fibre"]()
+    window.show_replaced_design()
+    window.update_slow_plots()
+    assert window.left_tabs.currentWidget() is window.spot_panel  # the ray fan is greyed
+    assert window.panes.settings.value(key) == "ray_fan"
+    window.show_tab(window.detector_panel)  # the program's choice, not the user's
+    assert window.panes.settings.value(key) == "ray_fan"
+    window.close()
 
 
 def test_switching_mode_leaves_the_design_and_its_undo_alone(application):

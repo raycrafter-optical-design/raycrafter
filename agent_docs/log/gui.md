@@ -403,3 +403,10 @@ report's left-out cards (`r.phantom_report.AFOCAL_LEFT_OUT` is built from them) 
 through-focus, focus rays, MTF, PSF, OPD fan, wavefront map, field of view, footprint diagram, quality/field), reason
 `AFOCAL_PHANTOM_REASON`. The Detector (phantom density), field curvature / distortion, vignetting and back aperture stay.
 W: the report (#335) and the window disagreed (#348); one function, as for the light guide (#330).
+
+### 261212 Mode switch review fixes (#345)
+D: a switch empties all three panes (signals blocked) before filling any, then computes each front once; greying is
+quiet too. Only a clicked tab is remembered per mode and pane. A double click on a greyed tab, or into a mode whose tabs
+are all greyed, switches nothing.
+W: re-parenting a panel from another pane brought that pane's next tab forward and computed it (Summary -> Wavefront
+computed six plots, two twice); greying overwrote the user's remembered tab (reviewer).

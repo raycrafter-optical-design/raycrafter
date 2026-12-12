@@ -172,9 +172,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   while it is separate; the notes under the picture say so (#249).
 - `analysis_modes` (#345, #346): `Mode`, `PANES` (each mode's tabs by key per pane; Summary = one stage per
   pane, `STAGE_OF`), `AnalysisPanes` (`MW.panes`: the three `QTabWidget`s, `set_mode` takes every tab out and adds
-  the mode's, the remembered front per mode and pane; `front_changed` -> `MW.update_pane`; `set_availability`
+  the mode's, the remembered front per mode and pane; quiet while filling or greying (`quiet`: no
+  `front_changed`, the caller updates each pane once); `front_changed` -> `MW.update_pane`; only a tab the user
+  clicks is remembered (`tabBarClicked`), not one moved forward by greying or `show_tab`; `set_availability`
   keeps reasons and notes for tabs of other modes; `mode_reason` for a mode whose every tab is greyed;
-  double-click in Summary -> that tab's stage, it in front), `ModeButtons` (joined `QPushButton#modeButton`,
+  double-click in Summary on an enabled tab -> that tab's stage (unless all greyed), it in front), `ModeButtons` (joined `QPushButton#modeButton`,
   style sheet). Mode and fronts in `QSettings` via `window_settings` (GUI tests: a file per test, conftest).
   View menu "<mode> plots", Cmd/Ctrl+1-4 (`MODE_SHORTCUTS`, `MW.mode_actions`). Never switches by itself:
   `MW.show_tab` (lessons, back aperture, detector placed) brings a tab forward only if the mode shows it.

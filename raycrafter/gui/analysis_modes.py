@@ -18,7 +18,8 @@ tab out of the panes and adds those of the new mode (``AnalysisPanes.set_mode``)
 The mode is switched by the row of joined buttons at the right of the evaluation plane's row
 (``ModeButtons``), by Cmd/Ctrl+1 to 4 (the View menu's entries), or, in Summary, by
 double-clicking a tab, which goes to that tab's stage with that tab in front. It never switches
-by itself. Each mode remembers the tab last in front in each pane. The mode and those tabs are
+by itself, except for a lesson step (``lesson_actions.show_plots``). Each mode remembers the tab
+the user last clicked in each pane. The mode and those tabs are
 window settings (``QSettings``), not part of the design: a fresh install starts in Summary,
 afterwards in the mode last used.
 
@@ -120,10 +121,17 @@ class AnalysisPanes(QObject):
         self.reasons: dict[QWidget, str] = {}  # why a plot means nothing ("" if it does)
         self.notes: dict[QWidget, str] = {}  # the tooltip of an enabled tab
         self.settings = window_settings()
-        self.filling = False  # True while the panes are being filled, which is no choice
+        # True while the panes are filled or greyed: the window brings the plots in front up to
+        # date afterwards, once per pane, so no tab coming to the front meanwhile is computed.
+        self.quiet = False
         for number, pane in enumerate(self.panes):
             pane.currentChanged.connect(
                 lambda _index, number=number: self._on_front_changed(number)
+            )
+            # Only a tab the user clicks is remembered, not one that comes to the front because
+            # another was greyed or the panes were filled (#345 review).
+            pane.tabBar().tabBarClicked.connect(
+                lambda index, number=number: self._on_tab_clicked(number, index)
             )
             pane.tabBarDoubleClicked.connect(
                 lambda index, pane=pane: self._on_double_click(pane, index)
@@ -176,11 +184,18 @@ class AnalysisPanes(QObject):
 
     def set_availability(self, reasons: dict[QWidget, str], notes: dict[QWidget, str]) -> None:
         """Grey out the tabs of the plots that mean nothing (``reasons``, the tooltip), give
-        the others their ``notes`` as tooltip, and keep both for the tabs of other modes."""
+        the others their ``notes`` as tooltip, and keep both for the tabs of other modes.
+
+        A greyed tab in front gives way to the first enabled one quietly: the caller brings
+        the plots in front up to date (``MainWindow.update_shown_plots``)."""
         self.reasons = dict(reasons)
         self.notes = dict(notes)
-        for pane in self.panes:
-            self._apply_availability(pane)
+        self.quiet = True
+        try:
+            for pane in self.panes:
+                self._apply_availability(pane)
+        finally:
+            self.quiet = False
 
     def mode_reason(self, mode: Mode) -> str:
         """Why every tab of a mode means nothing for the design; "" if one of them does."""
@@ -200,38 +215,54 @@ class AnalysisPanes(QObject):
 
     def _fill_panes(self) -> None:
         """Take every tab out of the panes and add the current mode's, each pane with its
-        remembered tab in front."""
-        self.filling = True
-        for number, (pane, keys) in enumerate(zip(self.panes, PANES[self.mode], strict=True)):
-            pane.blockSignals(True)
-            while pane.count():
-                pane.removeTab(0)  # the panel is kept, only its tab goes
-            for key in keys:
-                label, panel = self.tabs[key]
-                pane.addTab(panel, label)
-            front = self.settings.value(FRONT_KEY.format(mode=self.mode.value, pane=number))
-            if front in keys:
-                pane.setCurrentWidget(self.tabs[front][1])
-            pane.blockSignals(False)
-            self._apply_availability(pane)
-        self.filling = False
+        remembered tab in front. Quiet: nothing is computed (``set_mode`` asks once per pane).
+
+        All three panes are emptied before any is filled: adding a panel still in another
+        pane would take it from there, and that pane's next tab would come to the front."""
+        self.quiet = True
+        try:
+            for pane in self.panes:
+                pane.blockSignals(True)
+            for pane in self.panes:
+                while pane.count():
+                    pane.removeTab(0)  # the panel is kept, only its tab goes
+            for number, (pane, keys) in enumerate(zip(self.panes, PANES[self.mode], strict=True)):
+                for key in keys:
+                    label, panel = self.tabs[key]
+                    pane.addTab(panel, label)
+                front = self.settings.value(FRONT_KEY.format(mode=self.mode.value, pane=number))
+                if front in keys:
+                    pane.setCurrentWidget(self.tabs[front][1])
+            for pane in self.panes:
+                pane.blockSignals(False)
+                self._apply_availability(pane)
+        finally:
+            self.quiet = False
 
     def _remember(self, mode: Mode, pane: int, key: str) -> None:
         self.settings.setValue(FRONT_KEY.format(mode=mode.value, pane=pane), key)
 
     def _on_front_changed(self, number: int) -> None:
+        if not self.quiet:
+            self.front_changed.emit(self.panes[number])
+
+    def _on_tab_clicked(self, number: int, index: int) -> None:
+        """The user clicked a tab: remember it as this mode's choice for the pane."""
         pane = self.panes[number]
-        panel = pane.currentWidget()
-        if not self.filling and panel in self.key_of:
+        panel = pane.widget(index)
+        if panel in self.key_of and pane.isTabEnabled(index):
             self._remember(self.mode, number, self.key_of[panel])
-        self.front_changed.emit(pane)
 
     def _on_double_click(self, pane: QTabWidget, index: int) -> None:
-        """In Summary, a double-clicked tab opens its stage's mode, with it in front."""
+        """In Summary, a double-clicked tab opens its stage's mode, with it in front; not a
+        greyed tab, nor into a mode whose every tab is greyed."""
         panel = pane.widget(index)
-        if self.mode != Mode.SUMMARY or panel not in self.key_of:
+        if self.mode != Mode.SUMMARY or panel not in self.key_of or not pane.isTabEnabled(index):
             return
-        self.set_mode(STAGE_OF[self.key_of[panel]], front=panel)
+        stage = STAGE_OF[self.key_of[panel]]
+        if self.mode_reason(stage):
+            return
+        self.set_mode(stage, front=panel)
 
 
 class ModeButtons(QWidget):
