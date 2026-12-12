@@ -509,7 +509,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     phantom_run = phantom_report.phantom_result(state)  # its scattered light replaces the
     phantom_light = phantom_run if phantom_report.usable(phantom_run) else None  # ballistic
     # A collimated design imaging a phantom (#335): no image to judge, the phantom's light only
-    afocal_phantom = phantom_light is not None and phantom_report.is_afocal(
+    afocal_phantom = phantom_light is not None and availability.is_afocal_phantom(
         state, collimation.is_collimated
     )
     # RMS radius, image height and Airy radius follow the evaluation plane while it is separate

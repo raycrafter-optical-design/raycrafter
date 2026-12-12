@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core.analysis import SpotResult, airy_radius
+from raycrafter.core.availability import AFOCAL_PHANTOM
 from raycrafter.core.plot_geometry import f_number_text, focal_length_text
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
 
@@ -369,7 +370,7 @@ def ideal_lenses_only(state) -> bool:
     )
 
 
-AFOCAL_PHANTOM_REASON = "afocal design imaging a tissue phantom"
+AFOCAL_PHANTOM_REASON = AFOCAL_PHANTOM  # the grey indicators' reason (``core.availability``)
 BALLISTIC_SENTENCE = " This is of the ballistic light."
 BALLISTIC_JUDGED = ("Spot size", "Focus", "Wavefront")
 PHANTOM_LIGHT_THROUGH = (

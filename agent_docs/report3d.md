@@ -163,8 +163,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `comparison_cards(result, state)`: all from the one kept Monte Carlo (`c.scattered_collection`, `c.phantom_footprint`), none
   runs Stage A again. The "phantom-detector" card replaces the ballistic "Detector" card (kept, titled "Ballistic rays on the
   detector", only where the photons cannot be followed to the detector). Cards in the "Pupils and detector" section. **Afocal
-  phantom report** (#335; `phantom_report.is_afocal`: a phantom, `compute_collimation().is_collimated`, a detector): the page
-  leaves out `AFOCAL_LEFT_OUT` (spot, through-focus, MTF, ray fans, wavefront, PSF, footprint, rms against field, colour,
+  phantom report** (#335; `c.availability.is_afocal_phantom`: a phantom, `compute_collimation().is_collimated`, a detector; the
+  window greys the same analyses, #348): the page leaves out `AFOCAL_LEFT_OUT` (`availability.NOT_FOR_AFOCAL_PHANTOM`'s cards: spot, through-focus, MTF, ray fans, wavefront, PSF, footprint, rms against field, colour,
   Seidel, the ballistic collection and detector cards, the focus and radius comparisons; `without_left_out_cards`), the
   evaluation-plane section, the spot and Strehl tiles, and greys the spot, focus and Strehl indicators ("afocal design imaging a
   tissue phantom", `HeaderFacts.afocal_phantom`); it keeps the ray diagram, parts, 3D view, vignetting, the phantom card, the

@@ -66,7 +66,10 @@ choose, as Zemax's plot, else -1 to 1) and
   `field_curvature_reason` (also needs a fld off axis), `psf_reason`, `mtf_reason` (collimated output only);
   `unavailable_reasons` greys out MW's tabs; with a light guide, every analysis of one fld
   (`NOT_FOR_LIGHT_GUIDE`, `light_guide_reason`, #330); the report, the agent tools, plots by
-  name and the status bar follow the same rule (#331: report3d.md, scripting.md). `first_order`: focal lengths and f-number worth
+  name and the status bar follow the same rule (#331: report3d.md, scripting.md). An afocal design
+  imaging a tissue phantom (`is_afocal_phantom`: phantom, collimated output, detector) has no image:
+  `NOT_FOR_AFOCAL_PHANTOM` get `AFOCAL_PHANTOM_REASON` (`afocal_phantom_reason`), the report's
+  left-out cards and the window's greyed tabs alike (#335, #348). `first_order`: focal lengths and f-number worth
   quoting (none if `is_nearly_afocal`), for the summary and the reports (#130).
   `has_afocal_output`: beams by `is_nearly_afocal`, object points by `images_at_infinity`
   (collimated, image > 10x the longest lens f from the last lens, #166); EFL still quoted.

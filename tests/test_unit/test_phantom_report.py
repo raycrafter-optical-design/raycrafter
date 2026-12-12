@@ -7,7 +7,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from raycrafter.core import examples
+from raycrafter.core import availability, examples
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.scattered_collection import OBA, OFA
 from raycrafter.report import phantom_report
@@ -340,7 +340,7 @@ def test_without_a_detector_or_a_phantom_an_afocal_design_keeps_its_ordinary_rep
     from raycrafter.core.detector import set_detector
 
     model = afocal_phantom_model(detector=False)  # a phantom, but nowhere to see the light
-    assert not phantom_report.is_afocal(model.state, True)
+    assert not availability.is_afocal_phantom(model.state, True)
     assert "spot" in card_keys(build_report_html(model))
     plain = OpticalModel()
     plain.state = examples.galilean_beam_expander()
@@ -368,3 +368,15 @@ def test_the_focus_card_gives_both_best_foci_of_the_scattered_light(relay_light)
     scattered = result.depths[0].by_kind["scattered"]
     if math.isfinite(scattered.best_defocus_mm) and math.isfinite(scattered.best_ee50_defocus_mm):
         assert "(RMS) / " in focus["subtitle_html"] and "(EE50)" in focus["subtitle_html"]
+
+
+def test_availability_is_the_single_source_of_the_afocal_phantom_rule():
+    """The window greys (#348) what the report leaves out (#335): the same function decides."""
+    model = afocal_phantom_model()
+    reasons = availability.unavailable_reasons(model.state)
+    for kind in availability.NOT_FOR_AFOCAL_PHANTOM:
+        assert reasons[kind] == availability.AFOCAL_PHANTOM_REASON
+    assert availability.is_afocal_phantom(model.state)
+    no_detector = afocal_phantom_model(detector=False)
+    assert not availability.is_afocal_phantom(no_detector.state)
+    assert availability.unavailable_reasons(no_detector.state).get("spot_diagram", "") == ""

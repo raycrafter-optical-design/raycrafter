@@ -396,3 +396,10 @@ each mode's front tabs are `QSettings` (window, not design); a fresh install sta
 greyed has its button greyed (reason as tooltip) and is not left by itself.
 W: Rob's reading order rays -> field -> wavefront -> image (#346). Hidden plots were already never computed on the slow
 path; the fast path's spot and through-focus (~0.2 ms) are drawn hidden too, not worth skipping (agent's check).
+
+### 261212 The afocal phantom rule lives in core.availability (#348)
+D: `c.availability.is_afocal_phantom` (phantom + collimated output + detector) and `NOT_FOR_AFOCAL_PHANTOM` decide both the
+report's left-out cards (`r.phantom_report.AFOCAL_LEFT_OUT` is built from them) and the window's greyed tabs (spot, fans,
+through-focus, focus rays, MTF, PSF, OPD fan, wavefront map, field of view, footprint diagram, quality/field), reason
+`AFOCAL_PHANTOM_REASON`. The Detector (phantom density), field curvature / distortion, vignetting and back aperture stay.
+W: the report (#335) and the window disagreed (#348); one function, as for the light guide (#330).

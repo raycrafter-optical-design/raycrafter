@@ -1490,7 +1490,13 @@ class MainWindow(QMainWindow):
             """A tab of two analyses is greyed out only if neither applies."""
             return why(first, "") if why(first, "") and why(second, "") else ""
 
+        # An afocal design imaging a tissue phantom has no image (#348): its spot, fans and
+        # footprints would judge the ballistic rays, so they are greyed as the report leaves
+        # them out (``availability.NOT_FOR_AFOCAL_PHANTOM``).
         greyed = {
+            self.spot_panel: why("spot_diagram", ""),
+            self.footprint_panel: why("footprint", ""),
+            self.footprint_diagram_panel: why("footprint_diagram", ""),
             self.through_focus_panel: why("through_focus", ""),
             self.focal_rays_panel: why("focal_rays", ""),
             self.psf_panel: why("psf", ""),
