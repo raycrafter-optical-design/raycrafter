@@ -260,7 +260,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 - `agent_link`: window end of the agent link (server is `ct.link`); runs agent and connected
   Bench calls on the window's OM, on the Qt thread, except slow analyses, which go to
   `ct.tool_process` (scripting.md). `agent_activity`: `AgentActivity`, the moving bar in the
-  status bar while one of those runs.
+  status bar while one of those runs. It also serves Open in RayCrafter (#292): `open_from_browser`, and
+  `MW.agent_link` (set by `AgentLink.start`) so Help > Comparison with Zemax (web) can put the port and browser token
+  in the URL fragment (`about_dialog.evaluation_url_with_link`); without the link (`--no-agent-link`) it opens the plain
+  address. Test: `test_open_from_browser`.
 - `aberration_settings`: `AberrationPanel` (#323), framed, at the right of SV in the top row
   (`IPythonMode.add_beside_view`; SV shrinks, its axes are not refitted): header row: tick box (terms on/off),
   full field, wavelength, close (the lens name is the panel's tooltip); per term name and
