@@ -391,7 +391,9 @@ class SideView(pg.PlotWidget):
         smoothly they are drawn depends on whether the design has settled (see
         ``ray_curves``)."""
         state = self.model.state
-        bold_index = state.selected_field_index if self.selected_field_in_bold else None
+        # With one field there is nothing to tell it from, and the thick lines look worse (#344).
+        bold = self.selected_field_in_bold and len(state.fields) > 1
+        bold_index = state.selected_field_index if bold else None
         style_ray_curves(
             self.ray_curves,
             field_colours(state),

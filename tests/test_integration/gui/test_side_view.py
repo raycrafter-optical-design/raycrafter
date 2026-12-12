@@ -253,6 +253,16 @@ def test_very_many_rays_settle_thin_so_that_the_window_does_not_stall(applicatio
     window.close()
 
 
+def test_a_single_field_is_not_drawn_in_bold_when_selected(application):
+    window = MainWindow(act508_model())
+    window.side_view.show_selected_field_in_bold(True)
+    assert ray_styles(window) == [(True, RAY_WIDTH_PX)]
+    window.model.add_field()
+    window.recompute_and_redraw()
+    assert (True, HIGHLIGHTED_RAY_WIDTH_PX) in ray_styles(window)
+    window.close()
+
+
 # ------------------------------------------------------------- plane captions (#80)
 
 
