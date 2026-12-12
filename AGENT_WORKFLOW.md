@@ -22,17 +22,22 @@ changes.
 |---|---|
 | `bench.md` | the bench state and every edit to it (placing, moving, gaps, assemblies, apertures, detector, undo) |
 | `optics.md` | building the Optiland system, launching and tracing rays, fields |
-| `analyses.md` | spot, through-focus, MTF, ray fan, field curvature, distortion, light on the detector |
+| `analyses.md` | spot, through-focus, MTF, ray fan, field curvature, distortion, wavefront, Seidel |
+| `tolerancing.md` | tolerance analysis: sensitivity, holder spec, Monte Carlo |
+| `collection.md` | light delivered to the detector, tissue phantoms and scattered light |
 | `catalog.md` | lens catalogues and user parts |
 | `files.md` | project files and Zemax import and export |
 | `gui.md` | the window |
 | `report3d.md` | the HTML report, the live report and the 3D scene |
 | `scripting.md` | the Python `Bench`, the MCP server and the link to the open window |
+| `cad.md` | STEP export |
+| `lessons.md` | the built-in lessons |
 | `dev.md` | tooling, tests, CI, branches, releases |
 
 Each file says which modules and tests the topic owns, gives a one-line map of each module, says
-how to extend it and what to watch out for, and ends with the topic's **decision log**: the
-significant decisions and why they were made. Every module belongs to exactly one topic; a test
+how to extend it and what to watch out for. Each topic's **decision log** (the significant
+decisions and why they were made) is a separate file in `agent_docs/log/`, read only when a
+decision is about to change, so that routine tasks do not pay for reading it. Every module belongs to exactly one topic; a test
 (`tests/test_unit/test_agent_docs.py`) fails if a new module is not added to the notes.
 
 `agent_docs/README.md` is read first. It lists the topics, which ones to read for common tasks,

@@ -146,8 +146,7 @@ raycrafter/
   before a release. A release made straight after that merge does not need a second run.
 - Agents may create or comment on issues, push `dev` and feature branches, and open pull
   requests into `dev`.
-- Small changes on `main` may be committed and pushed without asking. Merging `dev` into
-  `main`, tagging and releasing need explicit approval from Rob.
+- Small changes on `main` may be committed and pushed without asking.
 - Exception: a `/zemax-loop` session (the skill in `2026_RayCrafter/.claude/skills/zemax-loop/`)
   has Rob's standing approval to merge feature branches into `dev`. It still never merges `dev`
   into `main`, tags or releases.
@@ -155,58 +154,15 @@ raycrafter/
 - Expect that people may have changed files you recently worked on or are working on now.
   Re-read a file before modifying it; otherwise you risk reverting a human developer's saved
   changes.
-- If you make changes that are unlikely to affect the codebase, you don't need to run the
-  test suite. e.g. you alter a tutorial or change some colours. The full test suite will
-  run when merging into dev. Where possible, you can also run only a sub-set of the tests
-  following changes.
+- A change that cannot affect behaviour (a tutorial, colours, docs) needs no test run.
 
 
 ## Releases
 
-- **Optiland check, before the code review.** When a release is being prepared, first check
-  whether Optiland has a new release (`gh release list --repo optiland/optiland`). If it has:
-  1. Switch to it (update the pin in `pyproject.toml` and `uv.lock`).
-  2. Go through `optiland_fix.md` and remove every workaround the new release makes
-     unnecessary. Move its entry to "Retired".
-  3. Re-patch anything that is still broken, and make sure each remaining workaround is in
-     `optiland_fix.md` with its upstream issue link (if there is none, search existing issues,
-     then draft one for Rob to file).
-  4. The `evaluation` repo is the place that must hold the ground truth of what patches we
-     have applied to temporarily get around Optiland bugs. You should file very detailed
-     Issues there associated with those patches explaining what you did and why. Propose if
-     we are to file a PR (if the fix is easy) or supply a bug report. You should look at the
-     previous bug reports that have been filed by us to see how we are doing them. Label these
-     Issues `Upstream`.
-  5. Run the full tests and pre-commit hooks.
-  Only then start the adversarial code review below. Update the "last checked" date in
-  `optiland_fix.md` even when there is no new release.
-- When it is time for a new release, you will first conduct an adversarial code review of
-  work down between now and the last release. The main tasks of the review will be to find
-  bugs that may have been introduced and check that there are no mistakes in the optical
-  principles underlying the work. You should also verify that the changes made
-  are in keeping with the design plan of the software. Before release you should ensure
-  that the agent_docs are all up to date and in sync with the code. Note that agents doing
-  the initial work may be running more simple models than that doing the adversarial review
-  and merge. Therefore at this point better ways of solving a problem may come to light.
-  It is acceptable for hunt for this and implement them at this stage. Ask the human
-  reviewer as needed when doing this. We want the best version of the approach going into
-  the release. Once any fixes have been applied after the review ends, it is OK to
-  increment the version and deploy the new release to PyPI.
-- Versions come from git tags via setuptools-scm, using semantic versioning. Pushing a
-  `vX.Y.Z` tag publishes to PyPI.
-- **Release order (Rob, 2026-12-10):** run the full tests locally; merge `dev` into `main` (in a
-  worktree of its own, never by switching branches in a checkout another session uses) and push
-  `main`; wait for GitHub's `tests` run on `main` to pass on that commit; only then push the
-  tag. The tag run does not test again: it checks that `main`'s run passed on the same commit
-  and publishes (a tag on a commit without one fails before publishing). Then post the release
-  message on GitHub. Always verify your proposed new version number with the
-  human managing the project.
-- You will write a release message that succinctly summarises the changes in the release.
-  This will be placed in the release message on GitHub. You will also maintain a Changelog.md
-  that is designed to be read by a human who wishes to see the evolution of the project.
-  The changelog must be very succinct and orderly. You have a tendency to be over-complete.
-  Do not do this. Place links to issues and links to release messages for people who may
-  wish more information.
+Merging `dev` into `main`, tagging and releasing need Rob's explicit approval. When preparing a
+release, follow `agent_docs/dev.md` "Releases" (Optiland check, adversarial review, release
+order, release message and `Changelog.md`).
+
 
 # Environment
 
@@ -219,13 +175,13 @@ raycrafter/
 
 # Agent workflow and `agent_docs/`
 
-`agent_docs/` is a map of the code and its decision log, split into topics (bench, gui, optics,
+`agent_docs/` is a map of the code, split into topics (bench, gui, optics,
 ...), so an agent can start work without reading the whole code base. It is written tersely,
 for agents only; `agent_docs/README.md` defines its abbreviations. `AGENT_WORKFLOW.md` explains
 the scheme to humans. For every task:
 
 1. **Orient.** Read `agent_docs/README.md`, then only the topic files its "Typical tasks" table
-   names for the task. Do not read other topics' files or logs unless the task touches them.
+   names for the task. Read a topic's log only before changing or reversing one of its decisions.
 2. **Propose.** Say what you will change and which files you expect to touch (one line is
    enough for a small fix). Changing `OpticalState`, a "hot file" listed in the README, or more
    than one topic needs Rob's agreement before parallel work on those topics.
@@ -235,29 +191,16 @@ the scheme to humans. For every task:
 5. **Update the docs in the same commit.** Update the topic's map, "How to add" and "Rules"
    sections if they changed. A new module goes in exactly one topic, in the README's table and
    that topic's map (`tests/test_unit/test_agent_docs.py` checks this). If a decision was made,
-   append an entry to the topic's log.
+   add an entry to the topic's log, `agent_docs/log/<topic>.md`.
 6. **Hand off.** At the end of substantial work, post a short comment on the issue: what was
    done, what was tried and rejected (and why), what is left, and the test results.
 
-The decision log records significant decisions and why they were made, so the history of the
-project can be traced later (e.g. for a paper).
-
-- **Add an entry** for a decision someone might later ask "why?" about: architecture,
-  dependencies, tooling, physics approximations, Optiland workarounds, or something tried and
-  abandoned. Do not log routine changes or bug fixes; git and the issues record those.
-- **The log describes the software as it is now.** Add new entries at the end of the topic's
-  log. When a decision is reversed or changed, edit or remove the entry it replaces in the same
-  commit, so that no entry describes behaviour that no longer exists; git keeps the old text.
-  Where the old choice is worth knowing about, say so in the `W:` line as an alternative
-  rejected (e.g. "stayed in place mode until Esc: rejected, ..."). Likewise, remove an entry
-  when the feature it describes is removed.
-- **Format**: at most about 5 lines, dates YYMMDD, terse (see `agent_docs/README.md`):
-
-  ```
-  ### YYMMDD Short title (#issue)
-  D: what was decided.
-  W: why, including alternatives rejected.
-  ```
-- Ask Rob before logging a decision that he has not made or agreed to.
+The decision log (`agent_docs/log/<topic>.md`) records significant decisions and why, so the
+project's history can be traced (e.g. for a paper). Log a decision someone might later ask "why?"
+about (architecture, dependencies, tooling, physics approximations, Optiland workarounds,
+something tried and abandoned), never routine changes or bug fixes. The log describes the
+software as it is now: a reversed decision edits or removes its old entry in the same commit.
+Format and details: `agent_docs/README.md` "Maintaining these docs". Ask Rob before logging a
+decision he has not made or agreed to.
 - **Parallel agents** each work in their own git worktree on their own feature branch from
   `dev`, outside Dropbox, with their own venv (see `AGENT_WORKFLOW.md`).

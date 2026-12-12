@@ -1,0 +1,111 @@
+# collection: light delivered to a detector, tissue phantoms and scattered light
+
+## Scope
+`c.collection` `c.ray_export` `c.tissue_scattering` `c.scattered_collection` `c.scattered_rays_at` `c.scattered_paths`
+`c.phantom_footprint`. Phantom settings on the design (`c.phantom_settings`) are bench.md.
+Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_scattered_collection`
+`test_scattered_rays_at` `test_scattered_paths` `test_phantom_footprint`.
+
+## Map
+- `c.collection` (#301): `compute_collection` -> `CollectionResult` ("Light delivered"): of the light the
+  objective collects from the object field, the share reaching the detector (else the IP, inside its clear opening).
+  Object = disc of radius of the farthest `ObjectPoint`, sunflower by area (`disc_points`); isotropic emitter, rays even
+  in solid angle on a cap (`cap_directions`) a margin beyond the widest collected ray (`acceptance_cap_deg` probe;
+  widened if the sampling collects at the cap's edge). Objective = elements up to the back aperture
+  (`objective_element_index`), else the first element; collected = still going after its last surface. Rays leaving the
+  objective are kept per objective (`_kept_result`, `KEPT_RESULTS`): a downstream edit traces only the rest
+  (a reversed black box costs ~70 us/ray). Glass and coatings behind the objective multiply in from
+  `compute_transmission` (central ray of the fld nearest the axis, `behind_element`); NaN -> geometric only,
+  `transmission_included`. `REPLICATES` samplings, each turned and shifted at random (randomised QMC: a turn alone
+  left a round system's on-axis field with an uncertainty of 0) -> `standard_error`; rays outside a black box's fit
+  (`BlackBoxInteraction.outside_fit`): behind the objective a loss "<box> (outside the beam it was fitted to)"
+  (`OUTSIDE_FIT`), in it `WavelengthCollection.outside_fit` and a note; per wavelength (`WavelengthCollection`, `losses` by element),
+  headline = mean. `collected_of_all` (of 4 pi) is API-only. Front ends: `r.collection_report`, `g.collection_readout`,
+  `r.comparison_metrics` row, `get_light_delivered`, `Bench.light_delivered`.
+- `c.ray_export` (tissue-phantom plan WP2, #15 of 2p_tissue_phantom; Qt-free; tool `export_scattered_rays`, `Bench.export_scattered_rays`):
+  `export_scattered_rays(state, phantom, emitter, path, format, where="tissue_top"|"oba", photons, seed)`: one Stage A run
+  (one replicate, photons rounded up to a power of two) written with seed, phantom and emitter in the metadata; `oba` = the
+  same run's rays after the objective's last surface (`phantom_objective_rays`), z from the OBA plane (`oba_z_mm` in the
+  metadata; bench z in float32 lost the step back), `scatter_count` -1; `tissue_top` metadata adds `coverslip` (None
+  for none) and `layers_above` (`ObjectiveTrace.top`). `checked_path`: suffix per `FORMAT_SUFFIXES`, folder
+  exists, both before the Monte Carlo; an `OSError` becomes a `ValueError`.
+  `write_escaped_photons(EscapedPhotons, path, format="npz"|"csv"|"zemax_dat", metadata, wavelength_nm, step_back_mm=1e-6)` writes the Stage A rays at the tissue top (x, y, z = 0 in mm, normalised L M N **in the tissue**, N > 0 up, nothing refracted); `read_escaped_photons(path)` -> `RayFile` (`.sdf` and `.dat` both read; identifier 1010 or 8675309). npz = arrays + `metadata_json`; csv = `# {json}` line + columns (`scatter_count` kept); `zemax_dat` = OpticStudio NSC Source File (binary, little-endian, layout confirmed by pyspeos, optical-automation and TM25RaySetTools): 208-byte header (identifier 1010, NbrRays, 100-byte description with the escaped fraction and "set Power", wavelength um, units MM = 4) then float32 x y z l m n flux (flux-only, 1/emitted W; no scatter_count). `.dat` rays are stepped back `step_back_mm` along their directions into the tissue (z < 0), so they cross the top in Zemax. Zemax side (WP6 Z2): OpticStudio ignores the header fluxes and wavelength and normalises per-ray flux, so set the source's Power to `metadata["zemax_source_power_w"]` (= `source_power_w`, the escaped share of 1 W) and Wavenumber to the phantom's; run with ray splitting OFF and Use Polarization OFF (Stage A already applied Fresnel/TIR at the top and the flat layers above). Still to check: Rob loads a file in OpticStudio.
+- `c.tissue_scattering` (tissue-phantom plan WP1, issues #10 #11 of 2p_tissue_phantom; Qt-free, numpy + scipy Sobol,
+  used by `c.scattered_collection`): Monte Carlo of photons in a scattering box (Stage A, before the collection optics).
+  `escaping_photons(TissuePhantom, Emitter, photons, *, layers_above, seed, sampler, max_events)` ->
+  `EscapedPhotons`: the photons that left by the top (`x_mm` `y_mm` from the box centre, `L` `M` `N` in the tissue,
+  N > 0 up, `scatter_count`) and the fates (`fates`: `escaped_top` `lost_side` `lost_bottom` `absorbed` `event_cap`,
+  summing to `emitted`; `reflected_back` counts returns from the top, including those then lost past the box edge, an event not a fate). Depth runs down from the
+  top, `Emitter.depth_um` is the emitter's top face. Presets `ZINTER_2011_LS50`, `ZINTER_2011_LS75`, `ZINTER_2011_LS100`, `NON_SCATTERING`.
+  Equal-weight photons: absorption is an event (`absorption_length_um`), so the escapers count as rays. Vectorised over
+  photons with the active set compacted each event; `max_events` cap warns. Top surface: `through_layers` walks each
+  photon through the flat layers above (`layers_above` = (n, thickness mm) from the tissue up, the last = medium in
+  front of the objective, its thickness unused) as analogue MC: `fresnel_reflectance` (mean of s and p, 1 at TIR) at each
+  face, incoherent; escaped on entering the last layer; light sent back re-enters the tissue shifted 2 x its downward
+  runs (`LayersOutcome`; past the box edge -> `lost_side`), escaped `x_mm` `y_mm` shifted the same (a straight path then
+  leaves where it did). TIR at the lowest index comes out of it (#32 of 2p_tissue_phantom: the coverslip's back face;
+  one layer = the old single face, bit for bit). `TissuePhantom.fresnel` False drops only the partial
+  reflection (faces reflect only at TIR) (Zemax: `fresnel=True` = splitting ON + Use Polarization ON, `fresnel=False` = splitting OFF + polarization OFF; splitting off with polarization on is not used; confirmed by Z1, 2p_tissue_phantom #32); sides and bottom lose photons
+  (`box_mm` z = thickness gives a slab: `lost_bottom` is the transmittance). Sampling: `henyey_greenstein_cosine`
+  (g = 0 limit), `scatter_direction` (MCML update, special case above `_NEAR_AXIS` = MCML's COSZERO), `free_path_mm`.
+  Emission uses a scrambled Sobol (`Emitter` shape `box` / `disc`; `pencil` is the MCML test source, normal
+  incidence), transport `default_rng`, both spawned from `seed`. Timing (5e5 photons, l_s 48.95 um, 10 mm box,
+  Mac): about 3, 8 and 11 s at depths 0, 600 and 1200 um. Checked against van de Hulst (1980) Table 35 slab
+  values R 0.09739, T 0.66096 (`test_mcml_slab_benchmark`).
+- `c.scattered_collection` (WP3, 2p_tissue_phantom #17 #18; tool `get_scattered_collection`, `Bench.scattered_collection`, on the
+  design's phantom and emitter, `c.phantom_settings`): Stage B.
+  `compute_scattered_collection(state, phantom, emitter, depths_um, photons, replicates, seed)` -> `ScatteredCollection`
+  (phantom and emitter passed in, not read from OS; `photons` = total per depth, each replicate rounded up to a power
+  of two, `photons_per_replicate`). `tissue_top`: first window within `COVERSLIP_GAP_MM` of the SP = coverslip (top =
+  its front); else top = SP (a farther window is noted, not a coverslip). `TissueTop.layers_above` (`_flat_layers`):
+  coverslip else SP gap, then the leading windows' glass and the gaps behind them up to the objective's front, equal
+  neighbours merged; under a coverslip a SP gap of another index than the tissue's (`tissue_top`'s `tissue_index`, beyond
+  `TISSUE_INDEX_TOLERANCE`) comes first with no thickness, as `_launched` refracts into it; `_stage_a`'s key leaves out
+  the last layer's thickness (moving the objective reuses Stage A). Stage A reflects at all their faces (#25 air behind a Cousa coverslip, #32 the glass/water face);
+  Stage B traces them geometrically, so nothing counts twice. No coverslip: the SP gap's medium is the single layer
+  (Rob 261208). SP gap = tissue (`source_gap_holds_tissue`: still `OS.source_gap_tissue`, the medium
+  `set_tissue_phantom` put there; with none recorded, exactly `phantom_medium(phantom)`; never by index or kind) with no coverslip -> refused
+  (`phantom_unavailable_reason`). `coverslip_element`. No back
+  aperture marked -> `_with_objective` marks the first non-window element on a copy (never the coverslip), noted.
+  Photons refracted (Snell) into the SP gap's medium, stepped back to the SP (as `_rays_through_reference`); lost before
+  the objective -> `escape["trapped_tir_above_tissue"]` (NaN direction) or `["lost_at_coverslip_rim"]`. OFA = front
+  surface of `objective_front_element`. `phantom_objective_rays` (per depth; only rays at the OBA kept, with counts)
+  and `_stage_a` runs are kept in the module's own `_kept` (`_KeptByBytes`, LRU within `KEPT_BYTES` = 1 GB, ~30 MB a
+  depth at 5e5 photons), not `collection._kept_result`. `objective_trace`: one run, every photon (uncached, for
+  inspection). Downstream `collection._behind_objective` unchanged on a copy with elements renamed by index
+  (`_numbered`); `lost_at` -> cumulative `PlaceArrival`s (OFA, OBA, "<name> (element i)" behind, `IMAGE_PLANE`,
+  `DETECTOR`), of emitted and of OBA, SE from replicates. Geometric only (no glass/coating/Fresnel in Stage B). Traced
+  at `phantom.wavelength_nm`.
+- `c.scattered_rays_at` (WP3, 2p_tissue_phantom #19; tool `get_scattered_rays_at`, `Bench.scattered_rays_at`):
+  `scattered_rays_at(state, phantom, emitter, depth_um, *, z_mm | element, aperture_diameters_mm, photons, replicates,
+  seed, oba_radius_mm_override, angle_edges_deg, radius_edges_mm)` -> `RaysAtPlane` (Fig. 5b). Takes the rays at the OBA that
+  `c.scattered_collection.phantom_objective_rays` keeps (same `_kept`: a sweep of planes or apertures at one depth costs
+  no new Monte Carlo), carries them straight (nothing between the OBA and the plane is traced; a note names it) to a
+  plane (a bench z, or the front of an element by index or name; in front of the OBA -> `ValueError`). Gives per
+  diameter `ApertureFraction` (share of the rays at the OBA inside the centred circle, SE across replicates, and the
+  paper's `theta_f_deg` from `aperture_theta_f_deg`: tan = (D/2 - r_OBA)/distance, 2.89 and 10.14 deg for Ø23 and Ø38 at
+  58.45 mm with r_OBA 8.55 mm), and `Histogram`s of the angle to the axis and of the radius at the plane (shares of the
+  rays at the OBA), on fixed bins (angle 0-90 deg in 1 deg steps; radius 0 to the larger of the largest aperture's and the
+  OBA's radius; `angle_edges_deg` / `radius_edges_mm` override) so depths overlay; a replicate with no rays -> NaN and a
+  note. r_OBA = `oba_radius_mm` (clear radius of the objective's last surface: an aperture's own; a lens's is not its
+  pupil's, noted, give the override; an open back aperture has none -> theta_f NaN and a note). The OBA is at the
+  objective's `back_z` here and in `c.scattered_collection` (`PlaceArrival`). `element=` plane = the element's `z`. Pure helpers `plane_positions`, `plane_statistics` take any rays.
+- `c.phantom_footprint` (window's footprint diagram and Detector tab with a phantom): `phantom_on_surface(state, phantom,
+  emitter, FootprintSurface, photons, replicates, seed)` -> `PhantomOnSurface` (every photon reaching one surface of
+  `footprint_surfaces`, pooled replicates; `inside` its clear aperture; on the image plane `delivered` = detector/opening/NA as
+  `c.collection`; `fraction_arriving` / `_inside` / `_delivered` of emitted). Behind the objective: the kept OBA rays traced
+  on; in or in front of it: Stage A (kept) launched (`scattered_collection._launched`) and traced from the SP; open
+  aperture: carried straight. Shares equal `PlaceArrival`'s (test). `density_image` (2D histogram, shares of emitted,
+  `density_bins` ~ sqrt(n)/2 in 21-81), `view_half_width_mm` (99th-percentile reach, capped at 2 aperture radii),
+  `design_phantom_on_surface`. GUI `g.phantom_density`.
+- `c.scattered_paths` (demo 261209; no OM wrapper: only `g.scattered_light` uses it, on a copy of the OS in a thread):
+  `compute_scattered_paths(state, phantom, emitter, fraction=0.9, sample_rays=100)` -> `ScatteredPaths`: the default
+  sampling's Stage A runs (`_stage_a`, shared with `phantom_objective_rays`), launched (`_launched`) and traced through
+  the whole design surface by surface keeping positions. Envelope `z_mm`/`radius_mm`/`going`: radius holding `fraction`
+  of the photons going, up to the OBA only the collected ones; `STEPS_PER_GAP` points a gap (straight lines, z = median).
+  `ray_z_mm`/`ray_y_mm` (surfaces x rays, NaN after a stop); `AngleHistogram`s `leaving_tissue` (in the tissue, 1 deg)
+  and `leaving_objective` (after the objective's last surface, 0.25 deg; 4 bins = `scattered_rays_at`'s 1 deg, Fig. 5b);
+  `acceptance_deg` (axis fan from the tissue top, 0.1 deg steps). Fold mirrors -> `unavailable_reason`.
+
+## Log
+In `log/collection.md`: read it only before changing or reversing a decision; add new entries there.

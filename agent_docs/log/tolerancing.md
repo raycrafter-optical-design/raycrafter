@@ -1,0 +1,45 @@
+# tolerancing log
+
+Decisions behind `tolerancing.md` (format: README "Maintaining these docs").
+
+### 261204 Tolerancing scores builds with RaCr's own wavefront (#252)
+D: the criterion is the worst Strehl ratio over 13 field points (+-x, +-y, diagonals, from the
+largest field) from `c.wavefront` (equal-area pupil grid); the IP is refocused around each build's
+own focus; a shimmed gap stays above a physical minimum; the x/y twins of the holder spec are
+computed once.
+W: the issue (and its prototype's pitfalls): the report must agree with the window; a fixed
+refocus window and rim-heavy hexapolar sampling gave wrong yields; inverse sensitivity is slow.
+
+### 261204 Compensators, draws and the verdict of tolerancing (#252)
+D: the IP is put at the minimax of the Marechal estimate over the fields; a shimmed gap minimises
+the mean wavefront variance (+-2 mm, >= 0.1 mm from touching; auto-pick needs a gain of 0.01).
+Focus travel is measured from where the build puts the IP. Monte Carlo errors are uniform within
++-tolerance. Without a Monte Carlo, build = design - RSS of the losses at tolerance (x, y each).
+W: Rob delegated the choice (261204). Minimax protects the worst field; a mean is smooth to search.
+
+### 261204 Tolerancing defaults and thresholds (#252)
+D: 500 builds, seed 1, Strehl drop 0.02, decentre 50 um, tilt 3', gap 50 um; holder search to 16x
+the tolerance; verdict excellent / good / fair at p10 >= 0.9 / 0.8 / 0.6, "take care" below 2x;
+non-Thorlabs lenses get the same figures marked "assumed"; Strehl at 33 pupil samples, 129 if steep.
+W: Rob delegated the choice (261204). Typical catalogue and holder figures; 0.8 = Marechal.
+
+### 261204 The source's placing is toleranced, as "element -1" (#254)
+D: the scanner / input beam / object gets decentre, tilt (about where its light crosses the source
+plane) and distance to the first lens: defaults 0.1 mm, 5' (1.5 mrad, two irises 200 mm apart),
+0.5 mm; one included kind "source"; n/a for stop-filled beams, an object's tilt, a source on the lens.
+W: Rob asked for it (#254); the other left-out errors were dropped. Moving the light, not the lenses
+and IP, keeps every effect measured against the detector. Defaults chosen by me (delegated).
+
+### 261206 Tolerancing judges and refocuses at the evaluation plane (#253)
+D: where the EP is separate, each build is cut off there (`evaluated_state`, misalignments kept) and scored there; the refocus moves the EP (kept between its neighbours), not the IP; in `perturbed` the EP moves with the lens behind it (next entry). `field_grid` and `_set_gap` use the cut-off design too. Without a separate EP nothing changes (checked bit for bit). Lenses behind the EP have 0 sensitivity (the result's notes say so). Rob asked for this (#253).
+W: the analysis perturbed `evaluation_z` but never judged there, so an intermediate-image design was scored at the wrong plane.
+
+### 261206 The tolerancing EP goes with the lens behind it (#253)
+D: `perturbed` carries a separate EP with the element behind it (`_evaluation_plane_shift`): the thickness and gap errors in front of it, and the gap it is in, move it; the EP keeps its distance from the next lens, so a gap error between two lenses gives focus travel. With no element behind it (EP beyond the last lens) it keeps its distance from the back of the element in front, as the IP does from the last lens. On a face it keeps to that lens (front face of the lens behind: goes with it; back face of the lens in front: stays on that face), so no gap error of either sign puts it inside a lens; touching lenses: with the one behind. Without a separate EP nothing changes (byte for byte, as before).
+W: Rob decided (2026-12-06): "Moving with the lens behind makes sense". The tolerance-eval-plane worker had it so; round 15's review (6c50b2f) changed it to the lens in front, because a spacer error behind the EP showed as focus travel.
+N: review 16: a plane closer to the lens in front than a negative gap error stops on that lens's back face (inside it, the lens would be cut off as behind the plane).
+
+### 261206 The tolerancing refocus iterates until it converges (#281)
+D: `evaluate_build` repeats the parabola step while it is above `REFOCUS_TOLERANCE_MM` (1 um), up to `REFOCUS_MOST_STEPS` (12), not three. A build near focus makes one move and stops, as before. If it is still moving after the cap, or an EP cannot go where the step asks (it is kept between its neighbours), `BuildResult.refocus_converged` is False; `to_dict` then has `"refocus_converged": false` (the key is absent when it converged), `MonteCarloResult.unconverged_builds` counts them, and the result's notes say how many builds. Rob: do it (#281).
+W: a step is the vertex of a parabola, exact for a small move only: from 26 waves RMS (AC254-100-A, 8 mm beam at 2 deg, 40 mm short) three steps ended 0.34 mm off and worst Strehl 0.475 (151 waves, 80 mm short: 158 mm off). Now 10, 40 and 80 mm short all end within 5 um of the focus. JSON of the default bench and scan lens D (40 builds), with `evaluate_errors`, is identical to dev byte for byte; Monte Carlo of D, 40 builds: 78.8 s before, 76.5 s after (no change: near-focus builds stop after one move).
+N: holder-spec builds are not counted in the note.
