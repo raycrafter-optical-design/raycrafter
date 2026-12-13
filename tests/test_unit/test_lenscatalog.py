@@ -19,6 +19,7 @@ from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel, optic_builder
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.lens_support import unsupported_feature
+from raycrafter.gui.lens_browser import provenance_line
 from raycrafter.lenscatalog import edmund_optics, other, thorlabs, vendors, whitebox
 from raycrafter.lenscatalog.catalog import (
     ACHROMATS,
@@ -26,6 +27,7 @@ from raycrafter.lenscatalog.catalog import (
     COATING_NOT_STATED,
     DESIGN_CATEGORIES,
     MICROSCOPE_OBJECTIVES,
+    PROVENANCE_MEANINGS,
     SCAN_LENSES,
     UNCOATED,
     LensCatalog,
@@ -438,3 +440,60 @@ def test_lens_catalogue_and_core_do_not_import_qt():
         "sys.exit(any(name.startswith('PyQt6') for name in sys.modules))"
     )
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+# ------------------------------------------------------------------ provenance tags
+
+
+def test_every_patent_objective_is_tagged_pre_2010_with_the_year_its_patent_was_filed():
+    """US 6,501,603 (filed 2001), JP 2005-189732 (2003), JP H08-292374 (1995), US 7,158,310
+    (2005): filing dates from Google Patents; lens-vault puts the tag in each record."""
+    records = read_packaged_catalog(other.CATALOG_FILE_NAME)["lenses"]
+    filed_by_patent = {}
+    designs = other.load_lenses()
+    for part_number, record in records.items():
+        if "patent_objective" not in record:
+            assert designs[part_number].provenance == ""  # lens-designs.com: no tier
+            continue
+        stated = record["patent_objective"]
+        filed_by_patent[stated["patent"]] = stated["patent_filed"]
+        assert stated["patent_filed"] < "2010-01-01"
+        assert designs[part_number].provenance == "patent-pre-2010", part_number
+    assert filed_by_patent == {
+        "US 6,501,603 B2": "2001-06-20",
+        "JP 2005-189732 A": "2003-12-26",
+        "JP H08-292374 A": "1995-04-25",
+        "US 7,158,310 B2": "2005-08-18",
+    }
+
+
+def test_the_black_boxes_are_tagged_black_box_and_vendor_lens_files_have_no_tag():
+    assert whitebox.load_lenses()["Pacific Optica Cousa"].provenance == "black-box"
+    assert all(entry.provenance == "black-box" for entry in whitebox.load_lenses().values())
+    for vendor in (thorlabs, edmund_optics):
+        assert {entry.provenance for entry in vendor.load_lenses().values()} == {""}
+
+
+def test_every_provenance_has_a_meaning_and_an_unknown_one_is_refused():
+    assert set(PROVENANCE_MEANINGS) == {
+        "datasheet-only",
+        "patent-pre-2010",
+        "patent-post-2010",
+        "full-prescription",
+        "measured",
+        "black-box",
+    }
+    assert all(meaning.endswith(".") for meaning in PROVENANCE_MEANINGS.values())
+    cousa = whitebox.load_lenses()["Pacific Optica Cousa"]
+    assert cousa.provenance_meaning == PROVENANCE_MEANINGS["black-box"]
+    with pytest.raises(ValueError, match="Unknown provenance 'guess'"):
+        dataclasses.replace(cousa, provenance="guess")
+
+
+def test_the_tooltip_and_the_agent_summary_show_the_provenance():
+    design = other.load_lenses()["OLYMPUS-XLUMPLFLN20XW-US6501603-EMB4"]
+    assert provenance_line(design).startswith("Provenance: patent-pre-2010. A prescription")
+    assert provenance_line(other.load_lenses()["Note60-Fig1"]) == ""
+    summary = DesignTools._lens_summary(design)
+    assert summary["provenance"] == "patent-pre-2010"
+    assert "provenance" not in DesignTools._lens_summary(other.load_lenses()["Note60-Fig1"])

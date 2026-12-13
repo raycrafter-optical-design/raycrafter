@@ -49,6 +49,33 @@ DESIGN_CATEGORIES = {MICROSCOPE_OBJECTIVES, EYEPIECES, CAMERA_LENSES, SCAN_LENSE
 UNCOATED = "Uncoated"  # the coating name of a lens with no anti-reflection coating
 COATING_NOT_STATED = "Not stated"  # the vendor's file does not say what coating, if any
 
+# How far a design can be trusted, for a microscope objective or any other design that is not a
+# vendor's lens file (the tiers of 2p_tissue_phantom#1). A design's ``provenance`` is one of these
+# keys, or empty if it has none (a singlet or doublet from a vendor's catalogue has no tier).
+PROVENANCE_MEANINGS = {
+    "datasheet-only": (
+        "Only the datasheet's numbers (focal length, NA, immersion, pupil, working distance), "
+        "no lenses: an aplanatic virtual objective, not yet a part kind."
+    ),
+    "patent-pre-2010": (
+        "A prescription transcribed from a patent filed before 2010, when a worked example was "
+        "not yet required by US law: the printed data may be inexact."
+    ),
+    "patent-post-2010": (
+        "A prescription transcribed from a patent filed in 2010 or later, which had to give a "
+        "working example."
+    ),
+    "full-prescription": (
+        "The maker's own complete prescription (surfaces, glasses and apertures), not a "
+        "reconstruction."
+    ),
+    "measured": "A pupil aberration map measured on the real objective (phase retrieval).",
+    "black-box": (
+        "Only what a vendor's black-box file gives (no prescription); a fitted surrogate "
+        "reproduces its rays and wavefront."
+    ),
+}
+
 # What a coating reflects at one surface: ((shortest, longest wavelength in nm),
 # reflectance from 0 to 1), one pair for each band the vendor gives a value for.
 ReflectanceBands = tuple[tuple[tuple[float, float], float], ...]
@@ -114,6 +141,9 @@ class CatalogEntry:
         (from ray traces), not given by its source.
     notes : str
         What else to know about a design: what was assumed, caveats, its licence; may be empty.
+    provenance : str
+        How far the design can be trusted: a key of ``PROVENANCE_MEANINGS``, e.g.
+        "patent-pre-2010"; empty for a part with no tier (a vendor's lens file).
     """
 
     part_number: str
@@ -137,6 +167,17 @@ class CatalogEntry:
     immersion: str = ""
     apertures_derived: bool = False
     notes: str = ""
+    provenance: str = ""
+
+    def __post_init__(self) -> None:
+        if self.provenance and self.provenance not in PROVENANCE_MEANINGS:
+            known = ", ".join(PROVENANCE_MEANINGS)
+            raise ValueError(f"Unknown provenance {self.provenance!r}; use one of: {known}")
+
+    @property
+    def provenance_meaning(self) -> str:
+        """What the design's provenance means, in a sentence; empty if it has none."""
+        return PROVENANCE_MEANINGS.get(self.provenance, "")
 
     @property
     def list_name(self) -> str:

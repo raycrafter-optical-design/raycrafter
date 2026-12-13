@@ -73,3 +73,14 @@ notes); the WD is the air gap from the glass's front face.
 W: the coordinator's task for a dry reference objective (choices logged);
 a placed lens needs its back aperture marked when a window sits in front of it.
 Release: the record's licence says publication is not yet confirmed; confirm it before a release ships this design.
+
+### 261213 Provenance tags on designs (2p_tissue_phantom#9)
+D: `CatalogEntry.provenance` (six tiers from 2p_tissue_phantom#1, each with a stated meaning; empty =
+no tier). Patent objectives are all `patent-pre-2010` (filing dates 2001, 2003, 1995, 2005); every
+`Whitebox` black box is `black-box`. Not added to project files or user parts. Patent tag worked
+out by lens-vault from the filing date (a record key, no format version change).
+W: the tier tells a user how much to trust an objective; a catalogue key defaulting to empty needs
+no version bump (files.md Rules). The agent chose these (Rob asleep): the cut at 2010-01-01 by
+filing date, tagging all Whitebox boxes (not only the Cousa), and the tooltip as the only GUI place.
+N: the packaged `other.json.gz` was patched with the two keys from lens-vault's rebuilt catalogue
+(a plain rebuild would re-run every check); a later `make_catalogs.py` run gives the same.
