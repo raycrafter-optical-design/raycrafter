@@ -113,3 +113,9 @@ US08773783-1 and -3 (`IMPLAUSIBLE_MODEL_GLASS_PARTS`): model glasses with dPgF 0
 likely slips in the file, their colour results unverified (Rob, 2026-12-13).
 W: Rob approved offering them (2026-12-13). Rejected: a nearest catalogue glass (changes the
 optics); holding them out until named, as #319 did (the coordinator asked for them offered).
+
+### 261213 Thorlabs fibre collimators stay out (#144)
+D: the 143 fibre collimation packages (F028-F671) are not offered. Each file is a catalogue asphere
+already offered (F220APC-1064 is C220TMD) plus the fibre-to-lens gap for one wavelength and connector.
+W: Rob's choice (2026-12-13). Rejected: a part with a fixed object distance (new part kind, 143
+near-duplicates); a cross-reference from each asphere to its collimators and gaps.
