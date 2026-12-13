@@ -129,7 +129,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   (one size row: radius or x × y); 0 in a length's box = none (inf). Values always shown as the model has them
   (`show_value` widens a box's range and decimals for a script's value; never clamps). Edits only through OM `set_tissue_phantom`
   `clear_tissue_phantom` `set_emitter` (the agent tools' calls); `changed(undo key)` -> `MW.request_update`;
-  `refused`/`note` -> status bar. `phantom_warnings` one elided line each (`ElidedLines`, tooltip "Phantom warning").
+  `refused`/`note` -> status bar. `phantom_warnings` one elided line each (`ElidedLines`, tooltip "Phantom warnings").
   Refreshed on `showEvent` and `MW.update_slow_plots` (`refresh_if_shown`). `phantom_sketch`: `PhantomSketch`, the
   drawing beside it (objective, gap and medium, coverslip or a dashed "no coverslip" line, tissue, emitter at its
   depth; "not to scale"; ink from the widget palette, translucent washes; labels elided, `label_boxes` for tests).
