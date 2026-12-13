@@ -99,8 +99,8 @@ class PhantomTools:
         none if not given), wavelength_nm (at which the light is traced) and fresnel (false:
         reflect at the faces above the tissue only by total internal reflection). With a
         preset, wavelength_nm (400 to 1300 nm) scales the preset's scattering from 520 nm: the
-        reduced scattering falls as (wavelength/520)^-1.611 (brain, Jacques 2013), g and the
-        index are held, absorption is not scaled; the phantom's name says so. A changed
+        reduced scattering falls as (wavelength/520)^-1.611 (brain, Jacques 2013; an estimate, its
+        spread is large), g and the index are held, absorption is not scaled; the phantom's name says so. A changed
         preset is renamed "Custom phantom" unless ``name`` is given.
 
         Returns the design (``tissue_phantom``, ``tissue_top`` and ``emitter``) and

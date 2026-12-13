@@ -183,8 +183,8 @@ NON_SCATTERING = TissuePhantom("Non-scattering", math.inf, 0.0, 1.335)
 # Scaling a preset to another emission wavelength (2p_tissue_phantom #37). The presets hold the
 # values at 520 nm. The reduced scattering coefficient follows the power law of Jacques (2013),
 # Phys. Med. Biol. 58:R37, eq. 1: mu_s'(lambda) = a (lambda / 500 nm)^-b, with b = 1.611 for
-# brain (Table 2, mean of 8 published values; its standard deviation is 1.063, so the exponent
-# is uncertain). The paper gives the equations as good for 400-1300 nm.
+# brain (Table 2, mean of the fits of 8 studies; its standard deviation is 1.063, so the exponent
+# is uncertain). The paper recommends the equations for 400-1300 nm (outside it they diverge).
 REFERENCE_WAVELENGTH_NM = 520.0
 BRAIN_SCATTERING_POWER = 1.611
 SCALING_RANGE_NM = (400.0, 1300.0)
@@ -200,11 +200,11 @@ def scaled_to_wavelength(
 
     The reduced scattering coefficient mu_s' = mu_s (1 - g) is scaled by
     ``(wavelength_nm / 520) ** -scattering_power`` (Jacques 2013 eq. 1; the factor is relative to
-    520 nm, so the paper's 500 nm reference cancels). Assumptions: g is held fixed (it varies
-    only slowly over the visible), so the scattering length changes by the inverse of that
-    factor, ``l_s * (wavelength_nm / 520) ** scattering_power``; the refractive index is held
-    fixed (the dispersion of tissue between 400 and 1300 nm is small and not tabulated here);
-    the absorption length is left as it is (unscaled). The result's name records the scaling.
+    520 nm, so the paper's 500 nm reference cancels). Assumptions: g is held fixed (the paper's data
+    scatter widely and show at most a weak trend with wavelength), so the scattering length
+    changes by the inverse of that factor, ``l_s * (wavelength_nm / 520) ** scattering_power``;
+    the refractive index is held fixed (no tissue dispersion is cited here); the absorption
+    length is left as it is (unscaled). The result's name records the scaling.
     At 520 nm the phantom is returned unchanged.
 
     Parameters
@@ -219,13 +219,13 @@ def scaled_to_wavelength(
     Raises
     ------
     ValueError
-        If the wavelength is outside the range the power law was fitted over.
+        If the wavelength is outside the range the paper recommends the power law for.
     """
     low, high = SCALING_RANGE_NM
     if not low <= wavelength_nm <= high:
         raise ValueError(
             f"Cannot scale the tissue to {wavelength_nm:g} nm: the power law for its scattering "
-            f"was fitted over {low:g} to {high:g} nm ({SCALING_SOURCE})"
+            f"is recommended over {low:g} to {high:g} nm ({SCALING_SOURCE})"
         )
     if wavelength_nm == REFERENCE_WAVELENGTH_NM:
         return phantom
