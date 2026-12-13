@@ -379,12 +379,12 @@ N: with `--no-agent-link` there is no listener, so Help opens the plain address 
 Tests: `test_design_download.py` (unit), `test_open_from_browser.py` (gui).
 
 ### 261212 Distortion joins the field of view; one quality-against-field tab (#345, Rob)
-D: no Distortion tab. The field of view draws the undistorted grid dashed over its chief-ray grid, the largest distortion in
+D: no Distortion tab. The field of view marks the undistorted grid's crossings as small blue points over its chief-ray grid (Rob 261213: a second dashed grid confused the plot), the largest distortion in
 its title, and holds the f-tan/f-θ and "Spot centroid" controls; the distortion curve sits beside the field curvature
 ("Field curvature / distortion", y linked for beams, as Zemax). RMS/field and Strehl/field are one "Quality/field" tab with
 RMS spot / RMS wavefront / Strehl buttons. The HTML report keeps its separate grid distortion and distortion cards.
 W: fewer tabs, each answering one question; the field of view already showed the chief-ray grid. The ideal grid is worked
-out at the footprint's own grid angles (`c.distortion.ideal_at_angles`) so that each dashed point pairs with a real one;
+out at the footprint's own grid angles (`c.distortion.ideal_at_angles`) so that each ideal point pairs with a real one;
 "Spot centroid" changes the title's number, not the drawn (chief-ray) grid (agent's choice).
 
 ### 261212 Analysis modes: Summary | Rays | Field | Wavefront (#345, #346, Rob)
@@ -412,7 +412,7 @@ W: re-parenting a panel from another pane brought that pane's next tab forward a
 computed six plots, two twice); greying overwrote the user's remembered tab (reviewer).
 
 ### 261212 Field of view's ideal grid at the traced angles (#345)
-D: the dashed undistorted grid uses each grid point's traced field angles (`FootprintResult.grid_field_angles_deg`),
+D: the undistorted grid's points use each grid point's traced field angles (`FootprintResult.grid_field_angles_deg`),
 not the nominal grid. W: a selected beam leaning in x is swung along its lean, so its rows rise less than the nominal y
 angle; near the axis the ideal point was 20% off for angle_x 2, angle_y 3 (reviewer).
 

@@ -76,7 +76,8 @@ class FootprintPanel(QWidget):
     Drawn: the fields in their colours; the chief ray of the selected field scanned up and
     down (a line, its ends labelled with their angles) and over x and y (the faint grid); the
     selected field's spot redrawn at each angle of the up-and-down scan (grey spots); the ideal
-    (undistorted) image of the faint grid, dashed (``distortion.ideal_at_angles``); and the
+    (undistorted) image of the faint grid's crossings, small blue points
+    (``distortion.ideal_at_angles``; a second set of lines confused the plot, Rob 261213); and the
     detector's outline. The title gives the field of view and the largest distortion.
 
     Above the plot, for beams, a drop-down chooses the rule of the undistorted image (f-tan θ
@@ -164,12 +165,13 @@ class FootprintPanel(QWidget):
         """
         plot = self.plot_widget.getPlotItem()
         plot.clear()
+        self.ideal_points: pg.ScatterPlotItem | None = None
         self.mapping_box.setVisible(distortion is not None and distortion.is_angle_field)
         if not result.unavailable_reason:
             grid = result.grid_chief_ray_points
             grid_x, grid_y = grid_polylines(grid[..., 0], grid[..., 1])
             plot.plot(grid_x, grid_y, pen=pg.mkPen(palette.FAINT), connect="finite")
-            self._draw_ideal_grid(plot, grid, ideal)
+            self.ideal_points = self._draw_ideal_grid(plot, grid, ideal)
             scan_x = np.concatenate([spot.drawn_position_x for spot in result.scan_spots])
             scan_y = np.concatenate([spot.drawn_position_y for spot in result.scan_spots])
             plot.addItem(
@@ -212,22 +214,25 @@ class FootprintPanel(QWidget):
     @staticmethod
     def _draw_ideal_grid(
         plot: pg.PlotItem, grid: np.ndarray, ideal: tuple[np.ndarray, np.ndarray] | None
-    ) -> None:
-        """Dash the undistorted image of the grid, placed on where the field on the axis
-        lands (the grid's middle point), if there is one to draw."""
+    ) -> pg.ScatterPlotItem | None:
+        """Mark the undistorted image of the grid's crossings with small points, placed on
+        where the field on the axis lands (the grid's middle point); the item, or None if
+        there is none to draw."""
         if ideal is None or grid.shape[0] % 2 == 0:
-            return
+            return None
         middle = grid.shape[0] // 2
         origin = grid[middle, middle]
         if not np.isfinite(origin).all() or not np.isfinite(ideal[0]).any():
-            return
-        ideal_x, ideal_y = grid_polylines(ideal[0] + origin[0], ideal[1] + origin[1])
-        plot.plot(
-            ideal_x,
-            ideal_y,
-            pen=pg.mkPen(palette.AIRY, width=1, style=Qt.PenStyle.DashLine),
-            connect="finite",
+            return None
+        points = pg.ScatterPlotItem(
+            x=(ideal[0] + origin[0]).ravel(),
+            y=(ideal[1] + origin[1]).ravel(),
+            size=4,
+            pen=None,
+            brush=palette.TANGENTIAL,
         )
+        plot.addItem(points)
+        return points
 
 
 class RmsVsFieldPanel(pg.PlotWidget):

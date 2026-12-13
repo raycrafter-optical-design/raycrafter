@@ -159,15 +159,6 @@ def test_the_live_report_is_titled_with_the_project_from_the_first_page(
     window.close()
 
 
-def dashed_curves(plot_widget) -> list:
-    """The dashed lines of a plot: the field of view's undistorted grid."""
-    return [
-        item
-        for item in plot_widget.getPlotItem().listDataItems()
-        if item.opts["pen"].style() == Qt.PenStyle.DashLine
-    ]
-
-
 def test_the_distortion_is_computed_when_shown_and_follows_the_design(application):
     window = MainWindow()
     window.model.state = basic_microscope()
@@ -177,17 +168,20 @@ def test_the_distortion_is_computed_when_shown_and_follows_the_design(applicatio
     combined = window.curvature_distortion_panel
     plot_widget = field_of_view.plot_widget
 
-    # The field of view: the largest distortion, and the undistorted grid dashed over the
-    # chief rays' grid, which it all but covers in a microscope.
+    # The field of view: the largest distortion, and the undistorted grid's crossings as
+    # points (no second set of lines, Rob 261213), which in a microscope all but sit on the
+    # chief rays' grid.
     window.show_tab(field_of_view)
     assert "Max distortion" in plot_widget.getPlotItem().titleLabel.text
-    (ideal,) = dashed_curves(plot_widget)
-    grid = plot_widget.getPlotItem().listDataItems()[0]
+    ideal = field_of_view.ideal_points
+    assert ideal is not None
+    lines = plot_widget.getPlotItem().listDataItems()
+    assert not [item for item in lines if item.opts["pen"].style() == Qt.PenStyle.DashLine]
     ideal_x, ideal_y = ideal.getData()
-    grid_x, grid_y = grid.getData()
-    extent = np.nanmax(np.abs(grid_y))
-    assert np.nanmax(np.abs(ideal_y - grid_y)) < 0.02 * extent
-    assert np.nanmax(np.abs(ideal_x - grid_x)) < 0.02 * extent
+    crossings = window.model.compute_footprint().grid_chief_ray_points.reshape(-1, 2)
+    extent = np.nanmax(np.abs(crossings[:, 1]))
+    assert np.nanmax(np.abs(ideal_y - crossings[:, 1])) < 0.02 * extent
+    assert np.nanmax(np.abs(ideal_x - crossings[:, 0])) < 0.02 * extent
 
     field_of_view.centroid_checkbox.setChecked(True)
     assert field_of_view.reference == "centroid"
@@ -206,7 +200,7 @@ def test_the_distortion_is_computed_when_shown_and_follows_the_design(applicatio
     assert data is None or data.size == 0
     window.show_tab(field_of_view)
     assert "land on one point" in plot_widget.getPlotItem().titleLabel.text
-    assert dashed_curves(plot_widget) == []
+    assert field_of_view.ideal_points is None
 
 
 def test_the_distortion_of_beams_follows_either_rule(application):
