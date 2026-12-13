@@ -15,7 +15,8 @@ Most designs come from www.lens-designs.com. Unless a file's notes say otherwise
 under the MIT License (see ``LICENCE_NOTICE``); each design's notes stay in its ``zmx`` text.
 The others are water-immersion microscope objectives modelled from patents (lens-vault's
 "patent objectives", #318). Each has a ``patent_objective`` record: the stated numerical
-aperture, working distance and immersion medium, the caveats and its own licence notice, which
+aperture, working distance and immersion medium, the ``provenance`` (by the patent's filing
+date; lens-vault works it out), the caveats and its own licence notice, which
 ``licence_notice`` gives (cleared for publication, 2026-12-07). Their clear apertures are
 derived from ray traces, not from the patents. A design's object medium (the water) is not
 part of the lens on the bench: fill the gap on its front with it (in front, or after it if
@@ -193,6 +194,7 @@ def _stated_values(lens_record: dict) -> dict:
         "working_distance_mm": stated["working_distance_mm"],
         "immersion": stated_immersion(lens_record),
         "apertures_derived": stated["apertures_derived"],
+        "provenance": stated.get("provenance", ""),
         "notes": f"{stated['caveats']}\nSource/licence: {licence_notice(lens_record)}",
     }
 

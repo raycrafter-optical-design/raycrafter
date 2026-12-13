@@ -106,6 +106,14 @@ def immersion_line(entry: CatalogEntry) -> str:
     )
 
 
+def provenance_line(entry: CatalogEntry) -> str:
+    """How far a design can be trusted, for the tooltip, e.g. "Provenance: patent-pre-2010. A
+    prescription transcribed from ..."; empty if it has no provenance."""
+    if not entry.provenance:
+        return ""
+    return f"Provenance: {entry.provenance}. {entry.provenance_meaning}"
+
+
 # ---------------------------------------------------------------------- range sliders
 
 
@@ -703,6 +711,7 @@ class LensBrowser(QWidget):
         lines = [f"{entry.vendor} {entry.part_number}", entry.description, entry.coating]
         lines.append(stated_values_line(entry))
         lines.append(textwrap.fill(immersion_line(entry), TOOLTIP_NOTES_WIDTH))
+        lines.append(textwrap.fill(provenance_line(entry), TOOLTIP_NOTES_WIDTH))
         if entry.per_surface_apertures:
             lines.append(
                 DERIVED_APERTURES_NOTE if entry.apertures_derived else DESIGN_APERTURES_NOTE

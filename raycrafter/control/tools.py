@@ -1352,7 +1352,8 @@ class DesignTools(
         A design whose source states its object side (the patent objectives, #318) also has
         ``numerical_aperture``, ``working_distance_mm``, ``immersion`` (the medium for the gap
         on its front), ``apertures_derived`` and ``notes`` (only their first sentence
-        unless ``full_notes``); other lenses do not.
+        unless ``full_notes``); other lenses do not. A design with a ``provenance`` (patent
+        objectives, black boxes) says it.
         """
         summary = {
             "part_number": entry.part_number,
@@ -1370,6 +1371,7 @@ class DesignTools(
             "working_distance_mm": entry.working_distance_mm,
             "immersion": entry.immersion,
             "apertures_derived": entry.apertures_derived,
+            "provenance": entry.provenance,
             "notes": entry.notes if full_notes else first_sentence(entry.notes),
         }
         summary.update({key: value for key, value in stated.items() if value})

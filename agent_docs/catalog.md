@@ -12,7 +12,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
 ## Map
 - `l.catalog`: `CatalogEntry` (incl. coating reflectances; for a design whose source states
   them, `numerical_aperture`, `working_distance_mm`, `immersion`, `apertures_derived`, `notes`,
-  #318); `LensCatalog` (all vendors, looked up by part number and optional vendor);
+  #318; `provenance`, one of `PROVENANCE_MEANINGS`: the fidelity tier of a design, below);
+  `LensCatalog` (all vendors, looked up by part number and optional vendor);
   `read_packaged_catalog`; category constants (`ACHROMATS`, `SPHERICAL_LENSES`, `UNCOATED`, ...).
 - `l.vendors`: `VENDORS` (the vendor modules); `load_catalog`, what OM, `Bench` and
   transmission load: read once and shared, so never change an entry.
@@ -22,8 +23,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
 - `l.other`: vendor "Other" (for testing): complete designs, in the categories
   `DESIGN_CATEGORIES`; the description stands in for the product family. Two inputs, merged:
   lens-designs.com (MIT, `LICENCE_NOTICE`) and lens-vault's patent objectives (#318; water, and one dry 10x whose `stated_immersion` is empty because its object is in air), whose
-  `patent_objective` record gives the stated NA/WD/immersion, caveats and licence
-  (`licence_notice`, per record) for `CatalogEntry` (`_stated_values`).
+  `patent_objective` record gives the stated NA/WD/immersion, caveats, licence
+  (`licence_notice`, per record) and `provenance` for `CatalogEntry` (`_stated_values`).
 - `l.whitebox` (`short_name`: the name without its maker, for the stamp on the drawings; `BOX_TRANSMISSION` / `transmission`: a box's measured whole-box transmission, #289; `BOX_INPUT_STOP_MM` / `input_stop` / `input_stop_diameter_mm`: the vendor file's stop on a box's input plane, put on `surrogate(...)`, #294, optics.md): vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
   black-box lenses as fitted surrogates (`c.black_box`), listed by maker and part number
   ("Thorlabs LSM54-850"), category `SCAN_LENSES`, or `MICROSCOPE_OBJECTIVES` for "Pacific Optica
@@ -51,6 +52,18 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   keeping what `unsupported_reason` accepts. `--vendor` remakes only the named ones. A tuple
   `BUILD_INPUT_PATH` names several full catalogues, merged (`merged_catalogs`; `l.other`). A
   vendor module with `package` (`l.whitebox`) is given its `BUILD_INPUT_PATH` folder instead.
+
+## Provenance (2p_tissue_phantom#1, #9)
+`CatalogEntry.provenance` says how far a design can be trusted; the keys and meanings are
+`PROVENANCE_MEANINGS` (an unknown one raises). Set today: the patent objectives of `l.other`
+(`patent-pre-2010`: filed before 2010-01-01; lens-vault works the tag out from the patent's
+filing date, `patent_filed`, both in the record's `patent_objective`) and every black box of
+`l.whitebox` (`black-box`). Left empty: lens-designs.com designs, Thorlabs and Edmund lens files
+(no tier). `datasheet-only`, `patent-post-2010`, `full-prescription` and `measured` are not set
+by anything yet (no part has them). Shown read-only in the lens browser's tooltip
+(`provenance_line`) and in `search_lenses` results. Not in project files or user parts (a placed
+lens keeps no catalogue provenance; a new key there would go in the file format's added-keys table,
+files.md Rules).
 
 ## How to add a vendor
 1. `l/<vendor>.py` with `VENDOR_NAME`, `VENDOR_CODE`, `CATALOG_FILE_NAME`, `BUILD_INPUT_PATH`,
