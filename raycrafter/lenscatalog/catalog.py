@@ -55,7 +55,7 @@ COATING_NOT_STATED = "Not stated"  # the vendor's file does not say what coating
 PROVENANCE_MEANINGS = {
     "datasheet-only": (
         "Only the datasheet's numbers (focal length, NA, immersion, pupil, working distance), "
-        "no lenses: an aplanatic virtual objective, not yet a part kind."
+        "no lenses: the datasheet objective, an aplanatic virtual objective."
     ),
     "patent-pre-2010": (
         "A prescription transcribed from a patent filed before 2010: older patents often print "

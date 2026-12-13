@@ -471,7 +471,7 @@ def _lenses(state: OpticalState, unit: tuple[int, ...]) -> list[PlacedLens]:
 def _lens_key(lens: PlacedLens) -> tuple:
     """What of a lens decides its optics."""
     surfaces = tuple(astuple(surface) for surface in lens.surfaces)
-    return (surfaces, lens.flipped, lens.paraxial_focal_length_mm)
+    return (surfaces, lens.flipped, lens.paraxial_focal_length_mm, lens.objective)
 
 
 def _lens_summary(state: OpticalState) -> tuple:

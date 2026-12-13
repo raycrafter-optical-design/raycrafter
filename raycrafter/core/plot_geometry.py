@@ -213,6 +213,8 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
     point_count : int
         How many points each surface is drawn with.
     """
+    if lens.is_objective:
+        return _objective_outline(lens)
     if lens.is_black_box:
         # What is inside is not known: the body is drawn as a box that narrows towards its
         # output side (the focus or the sample, as an objective does), so that which way round
@@ -315,6 +317,28 @@ def black_box_side_text(lens: PlacedLens) -> str | None:
     return facing if facing is None or not lens.flipped else f"reversed: {facing}"
 
 
+def element_stamp(lens: PlacedLens) -> BoxStamp | None:
+    """The name stamped across a black box or a datasheet objective, or None for any other
+    lens."""
+    return objective_stamp(lens) or black_box_stamp(lens)
+
+
+def objective_stamp(lens: PlacedLens) -> BoxStamp | None:
+    """The stamp of a datasheet objective ("f 9 mm NA 0.8"), as big as its drawn body; None for
+    any other lens (#355)."""
+    if lens.objective is None:
+        return None
+    shape = objective_shape(lens)
+    objective = lens.objective
+    return BoxStamp(
+        f"f {objective.focal_length_mm:g} mm  NA {objective.numerical_aperture:g}",
+        0.5 * (shape.front_z + shape.back_z),
+        0.0,
+        shape.back_z - shape.front_z,
+        2.0 * shape.barrel_radius,
+    )
+
+
 def black_box_stamp(lens: PlacedLens) -> BoxStamp | None:
     """The stamp for a lens, or None if it is not a black box.
 
@@ -371,6 +395,62 @@ def _box_body_outline(lens: PlacedLens) -> LensOutline:
     outline_y = np.concatenate([half_widths, -half_widths[::-1]])
     closed = (np.append(outline_z, outline_z[0]), np.append(outline_y, outline_y[0]))
     lines = [closed, (np.full(2, z[1]), np.array([-width, width]))]  # z[1]: where it narrows
+    return LensOutline([closed], lines)
+
+
+# A datasheet objective is drawn as a snout from its front (the working distance from the object
+# plane), widening to the barrel at ``OBJECTIVE_SHOULDER`` of its length, up to the back aperture.
+OBJECTIVE_SHOULDER = 0.4
+OBJECTIVE_BARREL_OVER_PUPIL = 1.2  # the barrel's radius over the back aperture's
+OBJECTIVE_FRONT_MIN_OVER_BARREL = 0.15  # the front face is at least this fraction of the barrel
+# The front is drawn at this fraction of the longest working distance the NA allows, where the
+# datasheet gives none.
+OBJECTIVE_UNSTATED_WORKING_DISTANCE = 0.25
+
+
+@dataclass(frozen=True)
+class ObjectiveShape:
+    """Where a datasheet objective is drawn (mm): the front face and the barrel's start, the
+    back aperture's plane, and the radius of the front face and of the barrel."""
+
+    front_z: float
+    shoulder_z: float
+    back_z: float
+    front_radius: float
+    barrel_radius: float
+
+
+def objective_shape(lens: PlacedLens) -> ObjectiveShape:
+    """How a datasheet objective is drawn (``ObjectiveShape``): the front is at the working
+    distance from the object plane (``n f`` in front of the lens), the front face is as wide as
+    the NA cone is there and at least a visible tip."""
+    objective = lens.objective
+    assert objective is not None
+    working_distance = objective.working_distance_mm
+    if working_distance is None:
+        working_distance = OBJECTIVE_UNSTATED_WORKING_DISTANCE * objective.front_limit_distance_mm
+    front_z = lens.z - objective.object_sphere_radius_mm + working_distance
+    back_z = lens.z + objective.pupil_plane_distance_mm
+    barrel_radius = OBJECTIVE_BARREL_OVER_PUPIL * objective.back_aperture_diameter_mm / 2.0
+    sin_theta = objective.sin_theta_max
+    cone_radius = working_distance * sin_theta / math.sqrt(1.0 - sin_theta**2)
+    front_radius = min(
+        max(cone_radius, OBJECTIVE_FRONT_MIN_OVER_BARREL * barrel_radius), barrel_radius
+    )
+    shoulder_z = front_z + OBJECTIVE_SHOULDER * (back_z - front_z)
+    return ObjectiveShape(front_z, shoulder_z, back_z, front_radius, barrel_radius)
+
+
+def _objective_outline(lens: PlacedLens) -> LensOutline:
+    """A datasheet objective's body: a snout widening from the front face to the barrel, then
+    the barrel up to the back aperture, with a line across where the barrel starts."""
+    shape = objective_shape(lens)
+    along = np.array([shape.front_z, shape.shoulder_z, shape.back_z])
+    half_widths = np.array([shape.front_radius, shape.barrel_radius, shape.barrel_radius])
+    outline_z = np.concatenate([along, along[::-1]])
+    outline_y = np.concatenate([half_widths, -half_widths[::-1]])
+    closed = (np.append(outline_z, outline_z[0]), np.append(outline_y, outline_y[0]))
+    lines = [closed, (np.full(2, shape.shoulder_z), np.array([-1.0, 1.0]) * shape.barrel_radius)]
     return LensOutline([closed], lines)
 
 

@@ -6,6 +6,8 @@ Each release also has a release message on
 
 ## Unreleased
 
+- Datasheet objective (#355): a new part, "Objective (datasheet)", an aplanatic virtual objective made of an objective's datasheet numbers (focal length, NA, immersion index, working distance, back aperture, optional field limit), with no lenses. It maps rays by the Abbe sine condition, so the wavefront, Strehl ratio, PSF and MTF are those of a perfect objective, with a back aperture of 2 f NA in any immersion and no coma linear in the field. Marked "datasheet-only". Scripts and agents use `Bench.add_objective` and `set_objective`; project files hold it as an `objective` element, with no new format version.
+
 - `set_tissue_phantom(preset, wavelength_nm=...)` scales a tissue-phantom preset's scattering from 520 nm to the wavelength (brain power law, Jacques 2013; 400-1300 nm; #37 of 2p_tissue_phantom).
 
 - A detector can have an acceptance half-angle (Half-angle box in the detector's bar, `acceptance_half_angle_deg` in `set_detector` for scripts and agents; empty/0 = any angle), for a recessed photocathode such as the Hamamatsu H7422. A ray counts only if it lands on the active area within that angle of the axis; the detector fraction, the light delivered and the phantom's detector count all use it. Saved in projects without a new format version: older files load with no limit ([#27](https://github.com/raycrafter-optical-design/2p_tissue_phantom/issues/27) of 2p_tissue_phantom).

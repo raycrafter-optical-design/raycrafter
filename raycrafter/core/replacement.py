@@ -168,6 +168,8 @@ def replace_lens(
     old_lens = state.elements[element_index]
     if not isinstance(old_lens, PlacedLens):
         raise ValueError("Only a lens can be replaced")
+    if old_lens.is_objective or new_lens.is_objective:
+        raise ValueError("A datasheet objective is edited with set_objective, not replaced")
     new_lens = copy.deepcopy(new_lens)
     new_lens.element_id = old_lens.element_id  # a script's reference passes to the new lens
     # A paraxial lens has no orientation, and a black box's turning round (its input side
@@ -223,6 +225,8 @@ def replace_lenses(
     ]
     if len(old_run) != last_index - first_index + 1:
         raise ValueError("Only lenses can be replaced")
+    if any(lens.is_objective for lens in [*old_run, *new_lenses]):
+        raise ValueError("A datasheet objective is edited with set_objective, not replaced")
     check_black_box_wavelengths(new_lenses, [light.wavelength_nm for light in state.fields])
     run_is_last = last_index == len(elements) - 1
     locked_before = first_index > 0 and elements[first_index - 1].locked_to_next

@@ -112,6 +112,7 @@ from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.medium_methods import MediumMethods
 from raycrafter.named_design_methods import NamedDesignMethods
+from raycrafter.objective_methods import ObjectiveMethods
 from raycrafter.phantom_methods import PhantomMethods
 from raycrafter.plane_methods import PlaneMethods
 from raycrafter.polychromatic_methods import PolychromaticMethods
@@ -227,6 +228,15 @@ class ElementInfo:
         Of a black box whose vendor file has a stop on its input plane (the Cousa's, #294): that
         stop's diameter. Rays beyond it are stopped, whatever ``clear_diameter_mm`` (the drawn
         size of the box) says. None for any other element.
+    is_objective : bool
+        True for a datasheet objective (#355, ``Bench.add_objective``): an aplanatic virtual
+        objective with no lenses. It is also a paraxial lens (``is_paraxial``) of its focal length.
+    objective : dict or None
+        Of a datasheet objective: its values (``focal_length_mm``, ``numerical_aperture``,
+        ``object_index``, ``working_distance_mm``, ``pupil_diameter_mm``, ``pupil_distance_mm``,
+        ``field_limit``; None where not stated). None for every other element.
+    provenance : str or None
+        How far the part can be trusted: "datasheet-only" for a datasheet objective, else None.
     medium_after : str
         What fills the gap behind the element (#186): "air", or a medium's name (see
         ``Bench.available_media``). Behind the last element it is what the image is in.
@@ -276,6 +286,9 @@ class ElementInfo:
     medium_after: str = "air"
     medium_after_label: str = "Air"
     aberrations: dict | None = None
+    is_objective: bool = False
+    objective: dict | None = None
+    provenance: str | None = None
 
 
 @dataclass(frozen=True)
@@ -348,6 +361,7 @@ class FieldInfo:
 
 class Bench(
     AberratedLensMethods,
+    ObjectiveMethods,
     AnalysisMethods,
     NamedDesignMethods,
     DesignFileMethods,
@@ -1022,6 +1036,9 @@ class Bench(
             facing=black_box_facing(element),
             input_stop_diameter_mm=whitebox.input_stop_diameter_mm(element.black_box),
             aberrations=None if element.aberrations is None else asdict(element.aberrations),
+            is_objective=element.objective is not None,
+            objective=None if element.objective is None else element.objective.to_dict(),
+            provenance=element.provenance or None,
             **common,
         )
 

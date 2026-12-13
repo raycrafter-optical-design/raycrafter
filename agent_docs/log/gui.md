@@ -418,7 +418,7 @@ D: `c.availability.is_afocal_phantom` also asks that the phantom's light can be 
 empty); the report uses it alone (it added `phantom_light is not None`). The Field of view stays greyed for an afocal
 phantom, so its grid distortion % is then only in the report. W: the two disagreed for a phantom the design cannot follow.
 
-### 261212 A lesson step may switch the analysis mode (#345 review, coordinator; to confirm with Rob)
+### 261212 A lesson step may switch the analysis mode (#345 review, coordinator; Rob confirmed 261213)
 D: the only exception to "never switch mode automatically": a step keeps the mode in use if it shows every plot the step
 names, each in front of some pane at once; else the first of Summary, Rays, Field, Wavefront that does; if none, the one
 showing most (a mode with the first-named plot first, then the current one, then that order). Never into a mode whose
@@ -440,5 +440,12 @@ and its axis "focus shift (unit)"; both narrow plots put their legend in the cor
 (`g.analysis_panels.corner_away_from_data`). W: "Quality/" sat behind a scroll arrow; the legends sat on the curves and
 the axis label was clipped.
 
+### 261213 Inside y-axis name reads bottom to top; field of view grid darker (#345, Rob)
 D: the inside y-axis name reads bottom to top (`angle=90`, anchored at its end at the plot's top left), and the field of
 view's chief-ray grid is `palette.FOOTPRINT_GRID`, `FAINT` 10% darker (Rob 261213). The fields' chief-ray rings stay for now.
+
+### 261213 The datasheet objective's GUI (#355)
+D: one bar page and a button-opened dialog (`ObjectiveLimitsDialog`) rather than a properties panel: f, NA, medium, WD and back-aperture size are the values used at once; the pupil distance and field limit (front aperture or fall-off table) are rarely touched and need several boxes. The medium is a drop-down (Air/Water/Oil/Other) beside an always-shown index box, so choosing never moves a control.
+D: the body is picked and dragged over its whole drawn extent (`drawn_extent_z`), the principal plane being inside it; the ghost's z is the principal plane.
+W: Flip, Aberrations, Replace, Plossl, Save as user part and Aperture stop are left out of its menu, as the core refuses them; F says why in the status bar.
+Tests: `test_objective_gui.py`.

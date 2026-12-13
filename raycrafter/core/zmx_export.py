@@ -80,8 +80,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
 
     Fold mirrors are left out of the system Optiland writes, and put into its text last
     (``zmx_fold_export``). A design that cannot be written (a mirror turning the light in a
-    direction other than up, down, towards or away, or a black box) raises ``ValueError``,
-    and no file is written.
+    direction other than up, down, towards or away, a black box, or a datasheet objective)
+    raises ``ValueError``, and no file is written.
 
     Parameters
     ----------
@@ -96,6 +96,13 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         raise ValueError(
             f"{', '.join(boxes)} cannot be written to a ZMX file: Zemax would need the "
             "vendor's own black-box file, which RayCrafter does not have"
+        )
+    objectives = [lens.name for lens in state.lenses if lens.is_objective]
+    if objectives:
+        raise ValueError(
+            f"{', '.join(objectives)} cannot be written to a ZMX file: a datasheet objective has "
+            "no prescription (a paraxial lens would change its rays: a tangent, not a sine "
+            "mapping)"
         )
     straight = without_mirrors(state)  # a mirror changes no distance; it is added to the text
     optic = _optic_for_export(straight)

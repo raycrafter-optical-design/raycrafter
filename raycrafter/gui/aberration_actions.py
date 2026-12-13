@@ -234,5 +234,5 @@ class AberrationActions:
 
 
 def _is_paraxial_lens(element: AnyElement | None) -> TypeGuard[PlacedLens]:
-    """True for a paraxial lens, with aberrations or without."""
-    return isinstance(element, PlacedLens) and element.paraxial_focal_length_mm is not None
+    """True for an ideal thin lens, with aberrations or without (not a datasheet objective)."""
+    return isinstance(element, PlacedLens) and element.is_ideal_thin_lens

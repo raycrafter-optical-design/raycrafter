@@ -309,3 +309,9 @@ W: pre-release review: each case saved a design that would not reopen, or fillin
 ### 261211 Linearised lenses: a session switch on a module flag, not an OS field (#343)
 D: Teaching > Linearised lenses refracts by n1 i1 = n2 i2 (`c.linearised_refraction`); the flag is a module global, not saved, not in undo.
 W: Rob: session-only. An OS field would be saved by `state_to_dict` and undone. Cost: a tolerance worker process does not see it. Sag and tan are unchanged, so some spherical aberration stays.
+
+### 261214 The datasheet objective (#355)
+D: `objective` is a `PlacedLens` with an `AplanaticObjective` payload; OL gets a sphere surface (radius -n f) with our interaction model. Sine mapping, plane-wave path (Debye), 2 f NA back aperture at f behind the principal plane.
+X: ideal thin lens with tan mapping (wrong off axis); a real lens prescription (no data; datasheet-only).
+W: infinite conjugate only, no flip, never the stop, no ZMX (a paraxial lens would change the rays), Seidel refused; the front aperture of a field limit is calibrated to a measured fall-off, not independent; refractive only (no dispersion, loss, apodisation, polarisation); a warning when the gap in front is not the immersion medium.
+W (review of #355, known limits): elements can still be placed inside the drawn objective body (placement treats it as a flat disc at its principal plane); `set_objective` does not move the source plane; with an image index n' != 1 and the default pupil distance the NA cone slides across the back aperture; a bench of only an objective has no stop for the stop-filling analyses (they need another lens).

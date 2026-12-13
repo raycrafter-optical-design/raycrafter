@@ -79,6 +79,9 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
         flip_action.setEnabled(
             in_assembly or (isinstance(element, PlacedLens) and not element.is_paraxial)
         )
+        if isinstance(element, PlacedLens) and element.is_objective:
+            flip_action.setToolTip("A datasheet objective has one way round")
+            menu.setToolTipsVisible(True)
         flip_action.triggered.connect(lambda: window.flip_lens(element_index))
         facing = black_box_facing(element) if isinstance(element, PlacedLens) else None
         if facing is not None:  # a black box: which way round it is now (#299)
@@ -98,13 +101,14 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     delete_action = menu.addAction("Delete\tDel")
     delete_action.triggered.connect(lambda: window.delete_element(element_index))
 
-    if isinstance(element, PlacedLens) and element.paraxial_focal_length_mm is not None:
+    if isinstance(element, PlacedLens) and element.is_ideal_thin_lens:
         aberrations_action = menu.addAction("Aberrations\u2026")  # the panel beside the view
         aberrations_action.triggered.connect(
             lambda: window.aberrations.open_for_element(element_index)
         )
 
-    if isinstance(element, PlacedLens):
+    is_objective = isinstance(element, PlacedLens) and element.is_objective
+    if isinstance(element, PlacedLens) and not is_objective:  # no catalogue lens takes its place
         menu.addSeparator()
         window.replacer.add_menu_entries(menu, element_index)
 
@@ -112,12 +116,13 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
 
     if not isinstance(element, PlacedMirror):  # which is neither the stop nor a back aperture
         menu.addSeparator()
-        stop_action = menu.addAction("Aperture stop")
-        stop_action.setCheckable(True)
-        stop_action.setChecked(element.is_stop)
-        stop_action.triggered.connect(
-            lambda chosen: window.set_stop(element_index if chosen else None)
-        )
+        if not is_objective:  # its back aperture is the limit; it is not the stop
+            stop_action = menu.addAction("Aperture stop")
+            stop_action.setCheckable(True)
+            stop_action.setChecked(element.is_stop)
+            stop_action.triggered.connect(
+                lambda chosen: window.set_stop(element_index if chosen else None)
+            )
 
         back_action = menu.addAction("Back aperture")
         back_action.setCheckable(True)
@@ -145,7 +150,7 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     if in_assembly:
         split_action = menu.addAction("Split assembly")
         split_action.triggered.connect(lambda: window.split_assembly(element_index))
-    elif isinstance(element, PlacedLens):
+    elif isinstance(element, PlacedLens) and not is_objective:
         plossl_action = menu.addAction("Make Plossl")
         reason = window.model.reason_no_plossl(element_index)
         plossl_action.setEnabled(reason is None)
@@ -153,7 +158,7 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
             menu.setToolTipsVisible(True)
             plossl_action.setToolTip(reason)
         plossl_action.triggered.connect(lambda: window.make_plossl(element_index))
-    if in_assembly or isinstance(element, PlacedLens):
+    if in_assembly or (isinstance(element, PlacedLens) and not is_objective):
         save_action = menu.addAction("Save as user part…")
         save_action.triggered.connect(lambda: window.save_as_user_part(element_index))
     return menu

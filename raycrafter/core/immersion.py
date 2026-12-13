@@ -107,6 +107,11 @@ def immersion_warnings(state: OpticalState) -> list[str]:
     design's: which gap, and how to fill it."""
     warnings = []
     for index, element in enumerate(state.elements):
+        if isinstance(element, PlacedLens) and element.objective is not None:
+            warning = _objective_warning(state, index, element)
+            if warning is not None:
+                warnings.append(warning)
+            continue
         medium = design_medium(element)
         if medium is None or not isinstance(element, PlacedLens):
             continue
@@ -121,6 +126,41 @@ def immersion_warnings(state: OpticalState) -> list[str]:
             f"{material_label(held)}: fill it with the Immersion tool → {_how_to_fill(entry.immersion)}"
         )
     return warnings
+
+
+# How far the index of the gap in front of a datasheet objective, at the d line, may differ from
+# the datasheet's (a datasheet's 1.33 or 1.515 is rounded; the Immersion tool's water is 1.3334).
+OBJECTIVE_INDEX_TOLERANCE = 0.005
+
+
+def _objective_warning(state: OpticalState, index: int, objective_lens: PlacedLens) -> str | None:
+    """A sentence if the gap on a datasheet objective's front holds a medium whose index is not
+    the datasheet's (#355), else None. The objective has no medium of its own: its mapping is
+    for the index the datasheet gives, as the lens file of a catalogue immersion design is for
+    its model water."""
+    assert objective_lens.objective is not None
+    wanted = objective_lens.objective.object_index
+    held = state.medium_behind(object_side_gap(state, index))
+    held_index = medium_index(held, D_LINE_UM * 1000)
+    if abs(held_index - wanted) <= OBJECTIVE_INDEX_TOLERANCE:
+        return None
+    how = (
+        "leave it air"
+        if wanted == 1.0
+        else f"fill it with the Immersion tool, Custom (n, V), with n_d {wanted:g}"
+        if not _is_nearly_water(wanted)
+        else "fill it with the Immersion tool, Water"
+    )
+    return (
+        f"{objective_lens.name} is a datasheet objective for an object in a medium of index "
+        f"{wanted:g}, but the gap in front of it holds {material_label(held)} (n_d "
+        f"{held_index:.4f}): {how}"
+    )
+
+
+def _is_nearly_water(index: float) -> bool:
+    """Whether an index is water's, close enough for the Immersion tool's Water to stand in."""
+    return abs(medium_index(WATER, D_LINE_UM * 1000) - index) <= OBJECTIVE_INDEX_TOLERANCE
 
 
 def _is_water(immersion: str) -> bool:
