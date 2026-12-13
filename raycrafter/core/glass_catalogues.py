@@ -12,9 +12,12 @@ same, with these data:
   entries of Zemax's catalogue files, copied with their formulas and coefficients by
   ``scripts/make_zemax_glass_data.py``. They are Schott's and Sumita's old names (BK7, SF3,
   K50, LASFN8, ...) and B270, whose data in Optiland is a four-digit table 8e-5 away from
-  Zemax's (#216); Hoya's old names (FD10); and the formulas of Zemax's MISC, INFRARED and RPO
-  catalogues (SILICA, SAPPHIRE, IG6, ...). A shipped entry comes before Optiland's of the same
-  catalogue.
+  Zemax's (#216); Hoya's old names (FD10); the formulas of Zemax's MISC, INFRARED and RPO
+  catalogues (SILICA, SAPPHIRE, IG6, ...); and the CORNING, LIGHTPATH, HERAEUS, VITAL and
+  BIREFRINGENT catalogues (C79-80, LightPath's moulding glasses D-ZK3M, ECO550, ..., INFRASIL,
+  sapphire as AL2O3), which Optiland lacks by those names (#144). A birefringent crystal is
+  traced with its entry's index (AL2O3 ordinary, AL2O3-E extraordinary), as on a Zemax surface
+  that is not birefringent. A shipped entry comes before Optiland's of the same catalogue.
 
 A name that no catalogue has is not given to another glass: it has no data here, and
 ``find_glass`` says so by returning None (#213, where SF3 had become LASF35 by its name's
@@ -60,6 +63,10 @@ DEFAULT_CATALOGUES = (
     "LZOS",
     "LIGHTPATH",
     "NSG",
+    # Added with their data (#144); last, so that they take no name from those above.
+    "HERAEUS",
+    "VITAL",
+    "BIREFRINGENT",
 )
 # Schott's SF5, SF10 and SF11 were loaded under this Optiland reference (before #216), which makes
 # Optiland's ZMX writer put the glass's n_d and V_d on the GLAS line. The exports made then have

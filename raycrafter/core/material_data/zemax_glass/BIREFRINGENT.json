@@ -1,0 +1,325 @@
+{
+ "catalogue": "BIREFRINGENT",
+ "source": "",
+ "glasses": {
+  "ADP": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "ADP: nd 1.523454, Vd 52.25678",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.4 1.06",
+     "coefficients": "0.0 1.29899 0.0089232927 43.17364 1188.531 0.0 0.0"
+    }
+   ]
+  },
+  "ADP-E": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "ADP-E: nd 1.478797, Vd 61.616939",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.4 1.06",
+     "coefficients": "0.0 1.162166 0.0085932421 12.01997 831.8239 0.0 0.0"
+    }
+   ]
+  },
+  "AL2O3": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "AL2O3: nd 1.768172, Vd 72.308589",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.2 5.5",
+     "coefficients": "0.0 1.4313493 0.0052799261 0.65054713 0.0142382647 5.3414021 325.017834"
+    }
+   ]
+  },
+  "AL2O3-E": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "AL2O3-E: nd 1.760096, Vd 72.988091",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.2 5.5",
+     "coefficients": "0.0 1.5039759 0.00548026323 0.55069141 0.0147994281 6.5927379 402.89514"
+    }
+   ]
+  },
+  "BATIO3": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "BATIO3: nd 2.427266, Vd 12.296883",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.4 0.7",
+     "coefficients": "0.0 4.187 0.049729 0.0 0.0 0.0 0.0"
+    }
+   ]
+  },
+  "BATIO3-E": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "BATIO3-E: nd 2.380271, Vd 13.963107",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.4 0.7",
+     "coefficients": "0.0 4.064 0.044521 0.0 0.0 0.0 0.0"
+    }
+   ]
+  },
+  "BEO": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "BEO: nd 1.718619, Vd 93.251706",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.44 7.0",
+     "coefficients": "0.0 1.92274 0.0062536464 1.24209 94.3443116 0.0 0.0"
+    }
+   ]
+  },
+  "BEO-E": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "BEO-E: nd 1.734106, Vd 79.335058",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.44 7.0",
+     "coefficients": "0.0 1.96939 0.00737881 1.67389 109.824112 0.0 0.0"
+    }
+   ]
+  },
+  "CALCITE-E": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "CALCITE-E: nd 1.486494, Vd 79.064587",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.2 3.3",
+     "coefficients": "0.0 1.0856 0.0062362609 0.0988 0.020164 0.317 131.515024"
+    }
+   ]
+  },
+  "CAMOO4": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "CAMOO4: nd 1.992539, Vd 28.832428",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.45 3.8",
+     "coefficients": "0.0 2.784 0.02199289 1.2425 134.003776 0.0 0.0"
+    }
+   ]
+  },
+  "CAMOO4-E": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "CAMOO4-E: nd 2.002336, Vd 26.628162",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.45 3.8",
+     "coefficients": "0.0 2.8045 0.02377764 1.0055 134.003776 0.0 0.0"
+    }
+   ]
+  },
+  "CAWO4": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "CAWO4: nd 1.920414, Vd 34.953592",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.45 4.0",
+     "coefficients": "0.0 2.5493 0.01814409 0.92 116.964225 0.0 0.0"
+    }
+   ]
+  },
+  "CAWO4-E": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "CAWO4-E: nd 1.937211, Vd 33.304949",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.45 4.0",
+     "coefficients": "0.0 2.6041 0.01901641 4.1237 456.719641 0.0 0.0"
+    }
+   ]
+  },
+  "CDS": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "CDS: nd 1.0, Vd 0.0",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.51 1.4",
+     "coefficients": "0.0 3.9658282 0.0558036869 0.18113874 0.233146066 0.0 0.0"
+    }
+   ]
+  },
+  "CDS-E": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "CDS-E: nd 1.0, Vd 0.0",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.51 1.4",
+     "coefficients": "0.0 3.97478769 0.0502969611 0.26680809 0.218030956 0.00074077 0.259235138"
+    }
+   ]
+  },
+  "KDP": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "KDP: nd 1.509182, Vd 56.224997",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.4 1.06",
+     "coefficients": "0.0 1.256618 0.0084478168 33.89909 1113.904 0.0 0.0"
+    }
+   ]
+  },
+  "KDP-E": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "KDP-E: nd 1.468324, Vd 68.984949",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.4 1.06",
+     "coefficients": "0.0 1.131091 0.00814598 5.75675 811.7537 0.0 0.0"
+    }
+   ]
+  },
+  "LAF3": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "LAF3: nd 1.604046, Vd 80.83154",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.35 0.7",
+     "coefficients": "0.0 1.5376 0.00776161 0.0 0.0 0.0 0.0"
+    }
+   ]
+  },
+  "LAF3-E": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "LAF3-E: nd 1.596715, Vd 81.256833",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.35 0.7",
+     "coefficients": "0.0 1.5149 0.00770884 0.0 0.0 0.0 0.0"
+    }
+   ]
+  },
+  "MGF2": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "MGF2: nd 1.377744, Vd 106.217612",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.2 7.04",
+     "coefficients": "0.0 0.48755108 0.0018821784 0.39875031 0.00895188847 2.3120353 566.135591"
+    }
+   ]
+  },
+  "MGF2-E": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "MGF2-E: nd 1.389557, Vd 104.857428",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.2 7.04",
+     "coefficients": "0.0 0.41344023 0.00135737865 0.50497499 0.00823767166 2.4904862 565.10774"
+    }
+   ]
+  },
+  "PBMOO4": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "PBMOO4: nd 2.40988, Vd 10.949945",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.44 1.08",
+     "coefficients": "0.0 3.54642 0.0342916324 0.5827 0.11400077 0.0 0.0"
+    }
+   ]
+  },
+  "PBMOO4-E": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "PBMOO4-E: nd 2.277375, Vd 15.77258",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.44 1.08",
+     "coefficients": "0.0 3.52555 0.03222025 0.2066 0.105865637 0.0 0.0"
+    }
+   ]
+  },
+  "SRMOO4": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "SRMOO4: nd 1.908806, Vd 29.94765",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.45 2.4",
+     "coefficients": "0.0 2.4839 0.02105401 0.1015 21.187609 0.0 0.0"
+    }
+   ]
+  },
+  "SRMOO4-E": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "SRMOO4-E: nd 1.913456, Vd 28.381356",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.45 2.4",
+     "coefficients": "0.0 2.4923 0.02214144 0.105 20.647936 0.0 0.0"
+    }
+   ]
+  },
+  "TAS": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "TAS: nd 1.0, Vd 0.0",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "2.0 12.0",
+     "coefficients": "0.0 10.21 0.197136 0.522 625.0 0.0 0.0"
+    }
+   ]
+  },
+  "TAS-E": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "TAS-E: nd 1.0, Vd 0.0",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "2.0 12.0",
+     "coefficients": "0.0 8.993 0.197136 0.308 625.0 0.0 0.0"
+    }
+   ]
+  },
+  "TEO2": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "TEO2: nd 2.274935, Vd 16.22277",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.4 1.0",
+     "coefficients": "0.0 2.584 0.01800964 1.157 0.06959044 0.0 0.0"
+    }
+   ]
+  },
+  "TEO2-E": {
+   "REFERENCES": "Zemax BIREFRINGENT.AGF ()",
+   "COMMENTS": "TEO2-E: nd 2.430453, Vd 15.474561",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.4 1.0",
+     "coefficients": "0.0 2.823 0.01800964 1.542 0.06922161 0.0 0.0"
+    }
+   ]
+  }
+ }
+}

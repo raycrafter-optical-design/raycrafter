@@ -17,11 +17,16 @@ version of a catalogue the user's Zemax holds is not known.
 MISC and INFRARED are made with ``--no-absorption``: RayCrafter had no absorption data for
 CaF2, MgF2 and the like, and what their transmittances would say was not checked.
 
-Only Schott's formula (AGF formula 1) and Sellmeier 1 (formula 2) are converted, to
-refractiveindex.info's formulas 3 and 2; they cover the data of Schott, Sumita, Hoya, CDGM,
-Ohara and Corning, and a check against the indices Zemax itself gave (evaluation repo, designs
-that name B270, K50, BASF2, LASFN8, ...) agreed to 1e-15. A glass of another formula is
-listed as left out.
+Four of Zemax's formulas are converted, each to the refractiveindex.info formula that is the
+same algebra: Schott's (AGF formula 1) to formula 3, Sellmeier 1 (2) to formula 2, Herzberger (3)
+to formula 7 and Conrady (5) to formula 5. Schott and Sellmeier cover the data of Schott, Sumita,
+Hoya, CDGM, Ohara and Corning, and a check against the indices Zemax itself gave (evaluation
+repo, designs that name B270, K50, BASF2, LASFN8, ...) agreed to 1e-15. Herzberger and Conrady
+were added for LightPath's BD2 and NICHIA_MELT1 and the INFRARED crystals (#144); a test checks
+them against Zemax's formulas written out. A glass of another formula is listed as left out.
+
+A catalogue Zemax has but ``glass_catalogues.DEFAULT_CATALOGUES`` does not list must be added
+there too (at the end, so that it takes no name from a catalogue already searched).
 """
 
 from __future__ import annotations
@@ -39,7 +44,8 @@ from raycrafter.core import glass_catalogues
 OUTPUT_FOLDER = glass_catalogues.SHIPPED_FOLDER
 SAME_INDEX = 2e-7  # glasses closer than this at the compared wavelengths are the same data
 COMPARED_UM = np.linspace(0.45, 0.65, 9)
-SCHOTT_FORMULA, SELLMEIER_1 = 1, 2
+SCHOTT_FORMULA, SELLMEIER_1, HERZBERGER, CONRADY = 1, 2, 3, 5
+CONVERTED_FORMULAS = (SCHOTT_FORMULA, SELLMEIER_1, HERZBERGER, CONRADY)
 D_LINE_UM = 0.5875618
 # A file's stated n_d may differ from its coefficients by this much (it is rounded, and some
 # entries are a little off); more means the entry is wrong, and it is left out.
@@ -78,11 +84,18 @@ def read_agf(path: Path) -> tuple[str, dict[str, dict]]:
 
 
 def record(name: str, glass: dict, catalogue: str, comment: str, absorbs: bool = True) -> dict:
-    """The glass in refractiveindex.info's file layout (formula 2, or 3 for Schott's)."""
+    """The glass in refractiveindex.info's file layout (the formula of the same algebra)."""
     coefficients = glass["coefficients"]
     if glass["formula"] == SELLMEIER_1:
         # n^2 = 1 + sum K lambda^2 / (lambda^2 - L): formula 2, with no constant term.
         kind, numbers = "formula 2", [0.0, *coefficients[:6]]
+    elif glass["formula"] == HERZBERGER:
+        # n = A + B L + C L^2 + D l^2 + E l^4 + F l^6, L = 1 / (l^2 - 0.028): formula 7.
+        kind, numbers = "formula 7", coefficients[:6]
+    elif glass["formula"] == CONRADY:
+        # n = n0 + A / l + B / l^3.5: formula 5 (n = c0 + c1 l^c2 + ...), powers given.
+        n0, a, b = coefficients[:3]
+        kind, numbers = "formula 5", [n0, a, -1, b, -3.5]
     else:
         # n^2 = a0 + a1 l^2 + a2 l^-2 + a3 l^-4 + a4 l^-6 + a5 l^-8: formula 3, powers given.
         a = coefficients[:6]
@@ -162,7 +175,7 @@ def main() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         for name, glass in sorted(glasses.items()):
-            if glass["formula"] not in (SCHOTT_FORMULA, SELLMEIER_1) or "coefficients" not in glass:
+            if glass["formula"] not in CONVERTED_FORMULAS or "coefficients" not in glass:
                 left_out["formula not converted"].append(name)
                 continue
             entry = glass_catalogues.GlassEntry(

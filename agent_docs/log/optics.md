@@ -315,3 +315,12 @@ D: `objective` is a `PlacedLens` with an `AplanaticObjective` payload; OL gets a
 X: ideal thin lens with tan mapping (wrong off axis); a real lens prescription (no data; datasheet-only).
 W: infinite conjugate only, no flip, never the stop, no ZMX (a paraxial lens would change the rays), Seidel refused; the front aperture of a field limit is calibrated to a measured fall-off, not independent; refractive only (no dispersion, loss, apodisation, polarisation); a warning when the gap in front is not the immersion medium.
 W (review of #355, known limits): elements can still be placed inside the drawn objective body (placement treats it as a flat disc at its principal plane); `set_objective` does not move the source plane; with an image index n' != 1 and the default pupil distance the NA cone slides across the back aperture; a bench of only an objective has no stop for the stop-filling analyses (they need another lens).
+
+### 261213 More of Zemax's catalogues shipped: LightPath, Corning, Heraeus, Vital, birefringent (#144)
+D: glass data from Zemax's AGF files for LIGHTPATH (moulding glasses D-ZK3M, ECO550, BD2, ...),
+CORNING (C79-80), HERAEUS (INFRASIL), VITAL and BIREFRINGENT (AL2O3 = ordinary index), and the
+rest of INFRARED (ZNS_IR, GAAS, ...; existing entries unchanged). Herzberger (AGF 3) and Conrady (5)
+are converted to refractiveindex.info formulas 7 and 5 (same algebra). New catalogues go last in
+`DEFAULT_CATALOGUES`: no name known before resolves differently (checked over all 3299 AGF names).
+W: Rob (2026-12-13), to offer the catalogue lenses made of them. Crystals as their ordinary index,
+as Zemax does on a surface that is not birefringent.
