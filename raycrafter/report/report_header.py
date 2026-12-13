@@ -363,9 +363,11 @@ def transmission_indicator(transmission) -> Indicator:
 def ideal_lenses_only(state) -> bool:
     """True if every lens of the design is an ideal thin lens: it has no aberrations, glass or
     coatings, so the spot, focus, Strehl ratio and transmission have nothing to judge. A
-    paraxial lens with aberrations (#323) has a spot and a Strehl ratio worth judging."""
+    paraxial lens with aberrations (#323) has a spot and a Strehl ratio worth judging, and so
+    has a datasheet objective (#355), whose wavefront is a perfect objective's."""
     return bool(state.lenses) and all(
-        lens.is_paraxial and lens.aberrations is None for lens in state.lenses
+        lens.is_paraxial and lens.aberrations is None and not lens.is_objective
+        for lens in state.lenses
     )
 
 

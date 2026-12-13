@@ -171,3 +171,10 @@ def test_tolerancing_scales_the_objective_focal_length_and_the_drawing_is_an_out
     assert min(zs) == pytest.approx(shape.front_z) and max(zs) == pytest.approx(shape.back_z)
     plain = make_paraxial_lens(9.0)
     assert not plain.is_objective and plain.provenance == ""
+
+
+def test_the_report_does_not_call_an_objective_bench_ideal_only():
+    from raycrafter.report.report_header import ideal_lenses_only
+
+    assert not ideal_lenses_only(microscope(True))
+    assert ideal_lenses_only(microscope(False))
