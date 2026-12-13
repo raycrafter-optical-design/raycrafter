@@ -22,6 +22,7 @@ def detector_properties(detector: Detector | None) -> dict | None:
         "shape": str(detector.shape),
         **{key: getattr(detector, key) for key in keys},
         "acceptance_na": detector.acceptance_na,
+        "acceptance_half_angle_deg": detector.acceptance_half_angle_deg,
     }
 
 
@@ -62,6 +63,7 @@ class DetectorTools:
         width_mm: float | None = None,
         height_mm: float | None = None,
         acceptance_na: float | None = None,
+        acceptance_half_angle_deg: float | None = None,
     ) -> dict:
         """Put a detector on the image plane, or change the one there.
 
@@ -74,8 +76,14 @@ class DetectorTools:
         ray's angle to the axis in the image medium, as a fibre's face at the image does (0
         for none). The light on it (``get_detector``) and the light delivered then count
         only those rays.
+
+        ``acceptance_half_angle_deg`` (more than 0, at most 90; 0 for none) makes it take only
+        rays within that angle of its normal, the axis: a recessed photocathode. It combines
+        with ``acceptance_na``.
         """
-        self.model.set_detector(shape, diameter_mm, width_mm, height_mm, acceptance_na)
+        self.model.set_detector(
+            shape, diameter_mm, width_mm, height_mm, acceptance_na, acceptance_half_angle_deg
+        )
         return self.get_design()
 
     def remove_detector(self) -> dict:

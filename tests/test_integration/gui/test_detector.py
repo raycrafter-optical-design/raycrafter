@@ -162,6 +162,20 @@ def test_the_settings_change_the_detector_and_undo_restores_it(window):
     assert settings.size_boxes["height_mm"].value() == 10.0
 
 
+def test_the_half_angle_box_sets_the_detector_and_undo_restores_it(window):
+    place_detector(window, 350.0)
+    settings = window.context_bar.detector_settings
+    assert settings.half_angle_box.value() == 0.0  # "any"
+    settings.half_angle_box.setValue(22.0)
+    window.recompute_and_redraw()
+    assert window.model.state.detector.acceptance_half_angle_deg == 22.0
+
+    window.undo()
+    window.recompute_and_redraw()
+    assert window.model.state.detector.acceptance_half_angle_deg is None
+    assert settings.half_angle_box.value() == 0.0
+
+
 def test_a_click_selects_and_deselects_the_detector(window):
     place_detector(window, 350.0)
     side_view = window.side_view

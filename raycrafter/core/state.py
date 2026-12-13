@@ -799,6 +799,11 @@ class Detector:
         The largest NA it takes light at, n sin(theta) with theta the ray's angle to the axis
         in the image medium, as a fibre's face at the image does; None (the default): light
         at any angle (``detector.accepted``).
+    acceptance_half_angle_deg : float or None
+        The largest angle between a ray and the detector's normal (the image-plane axis,
+        pointing back at the light) it takes light at, as a recessed photocathode does; a ray
+        travelling away from the detector never counts. None (the default): any angle. It adds
+        to ``acceptance_na``: a ray must pass both.
     """
 
     shape: DetectorShape = DetectorShape.ROUND
@@ -806,6 +811,7 @@ class Detector:
     width_mm: float = 10.0
     height_mm: float = 10.0
     acceptance_na: float | None = None
+    acceptance_half_angle_deg: float | None = None
 
     @property
     def half_width_mm(self) -> float:
@@ -820,13 +826,17 @@ class Detector:
     @property
     def size_text(self) -> str:
         """The size for display, e.g. "\u2300 10 mm" or "13.3 x 8 mm" (width by height), with
-        ", NA 0.22" after it where it has an acceptance NA."""
+        ", NA 0.22" and ", \u00b122\u00b0" after it where it has an acceptance NA and half-angle."""
         size = (
             f"\u2300 {self.diameter_mm:g} mm"
             if self.shape == DetectorShape.ROUND
             else f"{self.width_mm:g} \u00d7 {self.height_mm:g} mm"
         )
-        return size if self.acceptance_na is None else f"{size}, NA {self.acceptance_na:g}"
+        if self.acceptance_na is not None:
+            size += f", NA {self.acceptance_na:g}"
+        if self.acceptance_half_angle_deg is not None:
+            size += f", \u00b1{self.acceptance_half_angle_deg:g}\u00b0"
+        return size
 
 
 @dataclass

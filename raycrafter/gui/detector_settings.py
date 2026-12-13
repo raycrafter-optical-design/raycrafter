@@ -1,12 +1,16 @@
 """The context bar's controls for a detector, selected or being placed: its shape, size and
-acceptance NA."""
+acceptance NA and half-angle."""
 
 from __future__ import annotations
 
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QDoubleSpinBox, QPushButton, QWidget
 
-from raycrafter.core.detector import MAX_ACCEPTANCE_NA, MAX_DETECTOR_SIZE_MM
+from raycrafter.core.detector import (
+    MAX_ACCEPTANCE_HALF_ANGLE_DEG,
+    MAX_ACCEPTANCE_NA,
+    MAX_DETECTOR_SIZE_MM,
+)
 from raycrafter.core.state import Detector, DetectorShape
 from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
 
@@ -14,12 +18,13 @@ SMALLEST_SIZE_MM = 0.01  # the smallest size the boxes take
 SHAPE_BOX_WIDTH_PX = 110
 SIZE_BOX_WIDTH_PX = 100
 NA_BOX_WIDTH_PX = 80
-ANY_ANGLE_TEXT = "any"  # the NA box at 0: light at any angle
+HALF_ANGLE_BOX_WIDTH_PX = 80
+ANY_ANGLE_TEXT = "any"  # the NA and half-angle boxes at 0: light at any angle
 SHAPE_LABELS = {DetectorShape.ROUND: "Round", DetectorShape.RECTANGLE: "Rectangle"}
 
 
 class DetectorSettings(QWidget):
-    """A shape drop-down, the boxes of that shape's sizes, the acceptance NA ("any" at 0), and
+    """A shape drop-down, the boxes of that shape's sizes, the acceptance NA and half-angle ("any" at 0), and
     a Remove button.
 
     Signals
@@ -77,6 +82,17 @@ class DetectorSettings(QWidget):
         )
         layout.addWidget(group("NA =", self.na_box))
 
+        self.half_angle_box = number_box(
+            HALF_ANGLE_BOX_WIDTH_PX, (0.0, MAX_ACCEPTANCE_HALF_ANGLE_DEG), 1, "\u00b0"
+        )
+        self.half_angle_box.setSingleStep(1.0)
+        self.half_angle_box.setSpecialValueText(ANY_ANGLE_TEXT)
+        self.half_angle_box.setToolTip("Acceptance half-angle; any: every angle")
+        self.half_angle_box.valueChanged.connect(
+            lambda value: self.settings_changed.emit({"acceptance_half_angle_deg": value})
+        )
+        layout.addWidget(group("Half-angle =", self.half_angle_box))
+
         self.remove_button = QPushButton("Remove")
         self.remove_button.setToolTip("Take the detector off the image plane")
         self.remove_button.clicked.connect(self.remove_requested.emit)
@@ -101,3 +117,8 @@ class DetectorSettings(QWidget):
             self.na_box.blockSignals(True)
             self.na_box.setValue(na)
             self.na_box.blockSignals(False)
+        angle = detector.acceptance_half_angle_deg or 0.0
+        if self.half_angle_box.value() != round(angle, self.half_angle_box.decimals()):
+            self.half_angle_box.blockSignals(True)
+            self.half_angle_box.setValue(angle)
+            self.half_angle_box.blockSignals(False)

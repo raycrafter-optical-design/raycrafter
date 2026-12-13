@@ -156,7 +156,10 @@ FOLD_MIRROR_KEYS = [
     "length_mm",
 ]
 DETECTOR_SIZE_KEYS = ["diameter_mm", "width_mm", "height_mm"]
-DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS, "acceptance_na"]
+DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS, "acceptance_na", "acceptance_half_angle_deg"]
+# Detector keys added without a new format version (#341, as ``ADDED_DESIGN_KEYS``): key -> its
+# value in a file that lacks it. Never change a value here.
+ADDED_DETECTOR_KEYS: dict[str, object] = {"acceptance_half_angle_deg": None}
 MIRROR_SIZE_KEYS = [
     "minor_diameter_mm",
     "thickness_mm",
@@ -443,6 +446,7 @@ def _detector_to_dict(detector: Detector | None) -> dict | None:
         "shape": str(detector.shape),
         **{key: getattr(detector, key) for key in DETECTOR_SIZE_KEYS},
         "acceptance_na": detector.acceptance_na,
+        "acceptance_half_angle_deg": detector.acceptance_half_angle_deg,
     }
 
 
@@ -841,16 +845,20 @@ def _detector_from_dict(data: object, where: str) -> Detector | None:
         return None
     if not isinstance(data, dict):
         raise ProjectFileError(f"{where} is not a JSON object.")
+    data = {**ADDED_DETECTOR_KEYS, **data}
     _check_keys(data, DETECTOR_KEYS, where)
     sizes = {key: _number(data[key], f"{where}: {key}") for key in DETECTOR_SIZE_KEYS}
     na = data["acceptance_na"]
     acceptance_na = None if na is None else _number(na, f"{where}: acceptance_na")
+    angle = data["acceptance_half_angle_deg"]
+    half_angle = None if angle is None else _number(angle, f"{where}: acceptance_half_angle_deg")
     state = OpticalState()
     try:
         return set_detector(
             state,
             shape=_text(data["shape"], f"{where}: shape"),
             acceptance_na=acceptance_na,
+            acceptance_half_angle_deg=half_angle,
             **sizes,
         )
     except ValueError as error:
