@@ -80,18 +80,24 @@ files.md Rules).
   `l.whitebox` imports `c.black_box` inside its functions.
 - Only lenses `c.lens_support` accepts are shipped: a `LensSurface` holds spheres, conics and
   even aspheres, and would silently drop a toroid, say. Missing types are all listed in #144.
-- Edmund records left out by name (`exclusion_reason`): inked twins, and the aspheres whose
-  file has a wrong thickness (`WRONG_THICKNESS_PARTS`). The focal length check cannot find a
-  wrong thickness or asphere term: after adding aspheres, trace their spots, on axis and off,
-  with and without the asphere. `l.other` leaves out `WRONG_CONIC_PARTS`, found that way, and
-  `NOT_YET_REVIEWED_PARTS`: 20 lens-designs.com designs that pass only since #216 (#319), and
-  `UNDERWATER_PARTS` (an underwater camera lens: object in water its record does not state).
+- Edmund records left out by name (`exclusion_reason`): inked twins, relay lenses, the
+  categories not mapped (cylindrical, "Other": what lens-vault could not classify) and the
+  aspheres whose file has a wrong thickness (`WRONG_THICKNESS_PARTS`). Balls and half-balls are
+  `BALL_LENSES`, drum lenses `ROD_LENSES`, eyepieces `EYEPIECES` (log 261213). The focal
+  length check cannot find a wrong thickness or asphere term: after adding aspheres, trace
+  their spots, on axis and off, with and without the asphere. `l.other` leaves out
+  `WRONG_CONIC_PARTS`, found that way, `NOT_YET_REVIEWED_PARTS`: 20 lens-designs.com designs
+  that pass only since #216 (#319), `UNDERWATER_PARTS` (an underwater camera lens: object in
+  water its record does not state) and `IMPLAUSIBLE_MODEL_GLASS_PARTS` (dPgF 0.748, 0.06).
 - An immersion design's object medium (`SURF 0`) is not part of the lens on the bench: the
   user fills the gap on its front; `c.immersion` warns until then (bench.md). A
   design whose file has a medium there that its record does not state (`stated_immersion`)
   stops `make_catalogs.py`. Notes shown to users name no person and no private path.
 - Offer every lens that can be traced, but none likely to be odd (log 261201). Thorlabs'
   fused silica lenses arrive from the full catalogue with their glass already named SILICA.
+- lens-vault checks a vendor lens's focal length with RaCr's own glasses (`c.glass_catalogues`,
+  a dependency pinned in its `uv.lock`): after adding glass data, upgrade it there, rebuild the
+  full catalogues, then run `make_catalogs.py` (log 261213).
 - A part number may be used by two vendors: look up with the vendor (`LensCatalog.find`/`get`).
 - A packaged file's `source` block keeps only vendor, date, OL version and count (tested).
 - Edmund: coating values are published limits; sources in the comment above `COATINGS`
@@ -99,8 +105,10 @@ files.md Rules).
   Glass choices are to be checked in Zemax (evaluation#4). #145: Thorlabs apertures are the
   full diameter, Edmund's the clear one.
 - The bench keeps only glass names, so a lens whose file means another glass by a name
-  (Schott `F2`) is left out (`unsupported_reason`); a name no catalogue has is refused (#213,
-  `c.glass_catalogues`). A model glass (`GLAS ___BLANK`, e.g. Edmund's hybrid layers, most
+  (Schott `F2`; the file's meaning is its `GCAT` catalogues' glass, not Optiland's reading of
+  it) is left out (`unsupported_reason`); a name no catalogue has is refused (#213,
+  `c.glass_catalogues`). A glass Optiland lacks keeps its file name in `c.prescription`.
+  A model glass (`GLAS ___BLANK`, e.g. Edmund's hybrid layers, most
   lens-designs.com patents) is named by its numbers (`MODEL nd=.. Vd=.. [dPgF=..]`, optics.md)
   exactly as the ZMX import names it, so tracing, project files, ZMX export (Zemax's own
   `___BLANK` line, not a #241 fit), transmission (absorbs nothing, noted) all follow.

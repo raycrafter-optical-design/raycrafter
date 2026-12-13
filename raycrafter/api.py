@@ -561,7 +561,7 @@ class Bench(
         >>> bench = Bench(empty=True)
         >>> found = bench.search_lenses("AC254", min_focal_length_mm=49, max_focal_length_mm=51)
         >>> sorted(entry.part_number for entry in found)
-        ['AC254-050-A', 'AC254-050-AB', 'AC254-050-B', 'AC254-050-C']
+        ['AC254-050-A', 'AC254-050-AB', 'AC254-050-B', 'AC254-050-C', 'AC254-050-E', 'AC254-050-E3']
         """
         return search_catalog(
             self._catalog.values(),

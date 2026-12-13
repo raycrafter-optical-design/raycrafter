@@ -116,6 +116,35 @@ def test_a_glass_name_that_means_another_glass_to_the_bench_is_not_supported(ent
     assert reason == "a glass name means another glass to RayCrafter"
 
 
+def test_a_name_a_file_gives_to_a_crystal_and_the_bench_to_a_flint_is_not_supported(entry):
+    # BAF2 is barium fluoride in Zemax's INFRARED catalogue, a barium flint in HOYA's (#144).
+    text = re.sub(r"^GCAT .*$", "GCAT INFRARED", entry.zmx_text, flags=re.MULTILINE)
+    text = re.sub(r"GLAS .*", "GLAS BAF2", text, count=1)
+
+    reason = unsupported_reason(text, entry.focal_length, entry.semi_aperture)
+
+    assert reason == "a glass name means another glass to RayCrafter"
+
+
+def test_a_glass_no_catalogue_has_is_not_supported(entry):
+    text = re.sub(r"GLAS .*", "GLAS NOSUCHGLASS 0 0 1.5 40", entry.zmx_text, count=1)
+
+    reason = unsupported_reason(text, entry.focal_length, entry.semi_aperture)
+
+    assert reason == "a glass name means another glass to RayCrafter"
+
+
+def test_a_glass_optiland_lacks_keeps_its_name(entry):
+    """Optiland models a glass it lacks (LightPath's D-ZK3M) from the GLAS line's index, with no
+    name; the bench must trace RayCrafter's data for it, not air (#144)."""
+    text = re.sub(r"^GCAT .*$", "GCAT LIGHTPATH SCHOTT", entry.zmx_text, flags=re.MULTILINE)
+    text = re.sub(r"GLAS .*", "GLAS D-ZK3M 0 0 1.5864 60.7", text, count=1)
+
+    materials = [surface.material_after for surface in prescription_from_zmx_text(text)]
+
+    assert materials[0] == "D-ZK3M"
+
+
 def test_a_spherical_lens_with_the_vendors_focal_length_is_supported(entry):
     assert unsupported_reason(entry.zmx_text, entry.focal_length, entry.semi_aperture) is None
 
@@ -159,6 +188,7 @@ def test_the_packaged_catalogue_keeps_good_lenses_and_few_source_facts(entry):
         "zmx": entry.zmx_text,
         "efl_mm": entry.focal_length,
         "max_clear_diameter_mm": entry.clear_diameter_mm,
+        "category": "Achromats",  # a vendor category RayCrafter lists
     }
     toroid = {**record, "zmx": with_line_after_first_surface(entry.zmx_text, "TYPE TOROIDAL")}
     source = {"vendor": "Acme", "built_on": "2026-11-30", "optiland_version": "0.6.3"}

@@ -102,6 +102,10 @@ COATING_REFLECTANCE: dict[str, ReflectanceBands] = {
     "D": (((1650.0, 3000.0), 0.01),),
     "E": (((2000.0, 5000.0), 0.0125),),
     "E1": (((2000.0, 5000.0), 0.0125),),
+    # The infrared lenses offered since #144: ranges from their descriptions (E3 "AR Coated:
+    # 7-12 µm", F "AR: 8 - 12 µm"); the 1% average is assumed (like D), not read from Thorlabs.
+    "E3": (((7000.0, 12000.0), 0.01),),
+    "F": (((8000.0, 12000.0), 0.01),),
     **{
         code: tuple(
             ((centre - V_COAT_HALF_WIDTH_NM, centre + V_COAT_HALF_WIDTH_NM), _V_COAT_REFLECTANCE)
@@ -124,6 +128,8 @@ def exclusion_reason(part_number: str, lens_record: dict) -> str | None:
     """
     if part_number.upper().endswith(ODD_SUFFIX):
         return "part number ending -Z, a variant of unknown kind"
+    if lens_record["category"] not in VENDOR_CATEGORY_TO_CATEGORY:
+        return f"category not listed: {lens_record['category']}"
     return None
 
 

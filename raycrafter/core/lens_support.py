@@ -12,13 +12,11 @@ It has no Qt code.
 from __future__ import annotations
 
 import re
-import tempfile
 import warnings
-from pathlib import Path
 
 import numpy as np
-from optiland.fileio import load_zemax_file
 
+from raycrafter.core.glass_catalogues import file_catalogues, find_glass, index_difference
 from raycrafter.core.glass_path import refractive_index
 from raycrafter.core.immersion import object_medium
 from raycrafter.core.media import medium_index
@@ -44,8 +42,7 @@ D_LINE_NM = 587.6  # used if a lens file names no wavelength
 # that cross (STEP export). Two surfaces facing each other across air are allowed more.
 GLASS_CROSSING_MM = 1e-6
 AIR_CROSSING_MM = 0.01
-VISIBLE_LINES_NM = (486.1, 587.6, 656.3)  # where two glasses of one name are compared
-# Glasses whose indices differ by more than this are not the same glass.
+# Glasses whose indices differ by more than this at the F, d and C lines are not the same glass.
 INDEX_TOLERANCE = 0.0002
 
 
@@ -161,7 +158,7 @@ def unsupported_reason(
     if surface_apertures and _surfaces_cross(surfaces, semi_apertures_mm):
         return "surfaces cross within their clear apertures"
 
-    if _glass_looked_up_differently(zmx_text):
+    if _glass_looked_up_differently(zmx_text, surfaces):
         return "a glass name means another glass to RayCrafter"
 
     if surface_apertures and not any(surface.is_own_stop for surface in surfaces):
@@ -203,32 +200,33 @@ def _surfaces_cross(surfaces: list[LensSurface], semi_apertures_mm: list[float])
     return False
 
 
-def _glass_looked_up_differently(zmx_text: str) -> bool:
-    """True if looking a glass up by name alone gives another glass than the lens file means,
-    or none (``glass_catalogues``).
+def _glass_looked_up_differently(zmx_text: str, surfaces: list[LensSurface]) -> bool:
+    """True if RayCrafter has no data for a glass of the lens, or its bench would trace one as
+    another glass than the lens file means (``glass_catalogues``).
 
-    Several makers use some names (``F2``). Optiland's ZMX reader chooses by the file's list
-    of glass catalogues, but the bench keeps only the name.
+    The file means the glass of that name in its own catalogues (its ``GCAT`` line), searched in
+    order, as Zemax does; the bench keeps only the name and searches ``DEFAULT_CATALOGUES``.
+    Several makers use some names (``F2``; ``BAF2`` is a crystal in INFRARED and a flint in
+    HOYA). A name the file's catalogues lack is the bench's glass: vendors' lists are often
+    incomplete, and lens-vault renames some glasses (``F_SILICA`` to ``SILICA``). Optiland's
+    own reading of the file is not compared: it guesses glasses it lacks from the index on the
+    GLAS line, and its data for some infrared crystals do not reach their wavelengths.
     """
-    with tempfile.TemporaryDirectory() as temp_dir:
-        temp_path = Path(temp_dir) / "lens.zmx"
-        temp_path.write_text(zmx_text, encoding="utf-8")
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")  # as in prescription_from_zmx_text
-            surfaces = load_zemax_file(str(temp_path)).surfaces.surfaces[1:-1]
-
-    for surface in surfaces:
-        name = getattr(surface.material_post, "name", None)
-        if not isinstance(name, str) or name.lower() == "air":
+    catalogues = file_catalogues(zmx_text)
+    for name in {surface.material_after for surface in surfaces} - {"air"}:
+        try:
+            refractive_index(name, D_LINE_NM)
+        except ValueError:  # RayCrafter has no glass of this name
+            return True
+        on_bench = find_glass(name)
+        meant = find_glass(name, catalogues) if catalogues else None
+        if on_bench is None or meant is None:  # a medium RayCrafter names, or the bench's glass
             continue
-        for wavelength_nm in VISIBLE_LINES_NM:
-            meant = np.ravel(surface.material_post.n(wavelength_nm * 1e-3))[0]
-            try:
-                found = refractive_index(name, wavelength_nm)[0]
-            except ValueError:  # RayCrafter has no glass of this name
-                return True
-            if abs(float(meant) - float(found)) > INDEX_TOLERANCE:
-                return True
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            difference = index_difference(meant, on_bench)
+        if not difference <= INDEX_TOLERANCE:  # "not <=" also catches NaN
+            return True
     return False
 
 

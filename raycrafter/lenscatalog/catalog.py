@@ -26,6 +26,8 @@ AIR_SPACED_DOUBLETS = "Air-spaced doublets"
 ACHROMATIC_TRIPLETS = "Achromatic triplets"
 MATCHED_ACHROMATIC_PAIRS = "Matched achromatic pairs"
 ASPHERES = "Aspheres"
+BALL_LENSES = "Ball lenses"  # balls and half-balls
+ROD_LENSES = "Rod and drum lenses"
 MICROSCOPE_OBJECTIVES = "Microscope objectives"
 EYEPIECES = "Eyepieces"
 CAMERA_LENSES = "Camera lenses"
@@ -37,6 +39,8 @@ CATEGORY_ORDER = [
     ACHROMATIC_TRIPLETS,
     MATCHED_ACHROMATIC_PAIRS,
     ASPHERES,
+    BALL_LENSES,
+    ROD_LENSES,
     MICROSCOPE_OBJECTIVES,
     EYEPIECES,
     CAMERA_LENSES,

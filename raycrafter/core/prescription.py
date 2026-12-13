@@ -262,11 +262,17 @@ def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -
     # Zemax's: the surface is given the model glass's name instead (``model_glass_name``),
     # as the ZMX import does.
     model_glasses = model_glasses_in_zmx_text(zmx_text)
+    file_glass_names = _file_glass_names(zmx_text)
     lens_surfaces = []
     for number, surface in enumerate(surfaces, start=1):
         material_name = getattr(surface.material_post, "name", None)
         if number in model_glasses:
             material_name = model_glasses[number]
+        elif not isinstance(material_name, str) and number <= len(file_glass_names):
+            # A glass Optiland does not know (LightPath's D-ZK3M, say) it models from the
+            # file's index and Abbe number, with no name; RayCrafter looks the file's name up
+            # in its own glass data (glass_catalogues), so keep the name.
+            material_name = file_glass_names[number - 1]
         lens_surfaces.append(
             lens_surface_from_geometry(
                 surface.geometry,
@@ -327,6 +333,17 @@ def unsupported_asphere_reason(coefficients: tuple[float, ...]) -> str | None:
     if any(value != 0.0 for value in coefficients[MAX_ASPHERIC_COEFFICIENTS:]):
         return f"an aspheric surface with terms beyond r^{2 * MAX_ASPHERIC_COEFFICIENTS}"
     return None
+
+
+def _file_glass_names(zmx_text: str) -> list[str | None]:
+    """The glass each surface from ``SURF 1`` on names on its ``GLAS`` line; None where it names
+    none, a mirror or a model glass (``___BLANK``: an index with no glass name)."""
+    names: list[str | None] = []
+    for block in re.split(r"(?m)^SURF\s+\d+\s*$", zmx_text)[2:]:  # from SURF 1 on
+        glass = re.search(r"(?m)^\s*GLAS\s+(\S+)", block)
+        name = glass.group(1) if glass else None
+        names.append(None if name in (None, "MIRROR", "___BLANK") else name)
+    return names
 
 
 def _read_design_surfaces(zmx_text: str, lens_surfaces: list[LensSurface]) -> None:

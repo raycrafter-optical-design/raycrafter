@@ -69,6 +69,11 @@ WRONG_CONIC_PARTS = frozenset({"US07777974-2"})
 # meant for objectives, so it is left out rather than offered with water in front (#144).
 UNDERWATER_PARTS = frozenset({"JP1989-031113_Example05P"})
 
+# Two designs from one patent whose model glasses have a dPgF of 0.748 and 0.06, far beyond any
+# real glass's (a few hundredths at most): likely slips in the file. Their colour results could
+# not be checked, so they are left out (Rob, 2026-12-13, #144).
+IMPLAUSIBLE_MODEL_GLASS_PARTS = frozenset({"US08773783-1", "US08773783-3"})
+
 # Designs that pass the checks only since the glass work of 2026-12-03 (#216, #213), not yet
 # reviewed or given short names (#319). Left out so that the designs shipped stay as they were.
 NOT_YET_REVIEWED_PARTS = frozenset(
@@ -148,6 +153,8 @@ def exclusion_reason(part_number: str, lens_record: dict) -> str | None:
         return "not yet reviewed (#319)"
     if part_number in UNDERWATER_PARTS:
         return "an underwater lens: its object is in water"
+    if part_number in IMPLAUSIBLE_MODEL_GLASS_PARTS:
+        return "model glass with an implausible dPgF"
     return None
 
 

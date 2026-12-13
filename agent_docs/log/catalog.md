@@ -20,15 +20,16 @@ W: Edmund's 72 clear diameters (24.4 for a 25.4 mm lens) would clutter the tree 
 size one buys by. Rob agreed.
 
 ### 261130 Add Edmund Optics (#143)
-D: no inked twins, balls, rods, eyepieces or unclassified lenses (aspheres: 261201). A coating
+D: no inked twins (aspheres: 261201; balls, drums, eyepieces and classified "Other": 261213). A coating
 the file does not state is "Not stated", traced uncoated with a note. Reflectance: the vendor's
 published limit; none found for 2000 nm and RAR; 980 and 1310 nm V-coats assumed like the others. Laser-line coatings get no design range, as Thorlabs'.
 W: Rob's choices. The vendor file used is from 2019, the newest there is.
 
 ### 261201 Offer every lens that can be traced, unless it is likely to be odd (#2)
 D: both vendors' aspheres and Thorlabs' 1235 fused silica lenses (as SILICA) are offered.
-Out: balls, rods, eyepieces, relay, unclassified and inked parts (hybrids, of model glass, are in
-since 261213); Edmund 33009-33020, whose file thickness cannot be right; Thorlabs' two -Z numbers.
+Out: relay lenses, unclassified and inked parts (balls, rods, eyepieces and the hybrids, of
+model glass, are in since 261213); Edmund 33009-33020, whose file thickness cannot be right;
+Thorlabs' two -Z numbers.
 W: Rob's choice. X: 261130 "Add Edmund Optics" (spherical singlets and achromats only).
 
 ### 261201 An aperture for each surface of a design (#146)
@@ -85,11 +86,30 @@ filing date, tagging all Whitebox boxes (not only the Cousa), and the tooltip as
 N: the packaged `other.json.gz` was patched with the two keys from lens-vault's rebuilt catalogue
 (a plain rebuild would re-run every check); a later `make_catalogs.py` run gives the same.
 
+### 261213 Edmund balls, drums and eyepieces offered; vendor lenses checked with RaCr's glasses (#144)
+D: new categories `BALL_LENSES` "Ball lenses" (balls, half-balls) and `ROD_LENSES` "Rod and drum
+lenses" (after Aspheres); Edmund eyepieces in `EYEPIECES`; relay lenses left out. lens-vault
+classifies Edmund's unnamed lenses by prescription (singlet shape, doublets) and checks vendor
+lenses' EFL with `c.glass_catalogues` (RaCr a dependency there, pinned by its `uv.lock`).
+W: Rob (2026-12-13): offer what traces unless odd; relays are finite-conjugate designs, not
+eyepieces. Balls trace: a face's clear aperture may equal its sphere (`SPHERE_MARGIN`).
+Thorlabs fibre collimators stay out (category not listed). New coatings: Thorlabs E3 (7-12 um)
+and F (8-12 um), 1% average assumed; Edmund's IR/NIR codes get their named range, no reflectance.
+Counts: Thorlabs 2781 -> 3166, Edmund 5151 -> 5719, Other +4 (judged by their GCAT).
+
+### 261213 A lens's glasses are judged by Zemax's lookup, not Optiland's reading (#144)
+D: `unsupported_reason` refuses a glass RaCr lacks, or one whose `GCAT` catalogues give the name to
+another glass than the bench's (`find_glass`, F/d/C within 2e-4); a name the GCAT lacks is the bench's.
+W: comparing with Optiland's own reading refused right lenses: it guesses glasses it lacks (D-ZK3M)
+from the GLAS line and its ZnSe, Si and Ge data miss their wavelengths. Same rule as `zmx_import`.
+
 ### 261213 Catalogue lenses of a model glass are offered (#144)
 D: a lens file's `GLAS ___BLANK` (nd, Vd, dPgF, no name) is read as the ZMX import reads it: a
 material named by its numbers, traced with Zemax's formula; no new field anywhere. Transmission: it
 absorbs nothing (noted), as for an import. Edmund 5142 -> 5151 (the 9 hybrids); Other 83 -> 282
 (199 more, 197 camera primes, listed by part number until lens-vault names them). The underwater
-Nikkor (water on SURF 0, not in its record) is left out by name (`UNDERWATER_PARTS`).
+Nikkor (water on SURF 0, not in its record) is left out by name (`UNDERWATER_PARTS`), and so are
+US08773783-1 and -3 (`IMPLAUSIBLE_MODEL_GLASS_PARTS`): model glasses with dPgF 0.748 and 0.06,
+likely slips in the file, their colour results unverified (Rob, 2026-12-13).
 W: Rob approved offering them (2026-12-13). Rejected: a nearest catalogue glass (changes the
 optics); holding them out until named, as #319 did (the coordinator asked for them offered).
