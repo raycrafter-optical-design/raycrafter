@@ -56,6 +56,7 @@ PENCIL = ("Pencil (test)", "pencil")  # offered only while a script has set one
 NONE_TEXT = "none"  # a length of 0 in its box: infinite
 MAX_SHOWN_DECIMALS = 6  # a box shows up to this many to show a script's value as it is
 PRESET_TIP = "Published phantom values"
+WARNINGS_TIP = "Phantom warning"
 
 # The phantom's values: (attribute, label, (least, most), decimals, unit, tooltip). A length's
 # least value, 0, means none (infinite).
@@ -114,7 +115,7 @@ EMITTER_VALUES = [
 
 class ElidedLines(QLabel):
     """Lines of text, each cut with "…" to the label's width, so that a long one never widens
-    or heightens the panel; the whole text is the tooltip. Hidden while there are none."""
+    or heightens the panel. Its tooltip is a brief label (the text is in the line). Hidden while there are none."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -126,7 +127,7 @@ class ElidedLines(QLabel):
     def show_lines(self, lines: list[str]) -> None:
         """Show these lines (none: hide)."""
         self.lines = [f"• {line}" for line in lines]
-        self.setToolTip("\n".join(self.lines))
+        self.setToolTip(WARNINGS_TIP)
         self._fit()
         self.setVisible(bool(lines))
 
@@ -242,7 +243,7 @@ class PhantomEditor(QWidget):
             self.form.addRow(label, box)
 
         self.sketch = PhantomSketch()
-        # One line per warning, cut to the panel's width; the whole text is its tooltip.
+        # One line per warning, cut to the panel's width.
         self.warnings_label = ElidedLines()
         self.warnings_label.setStyleSheet(f"color: {palette.WARNING_TEXT};")
 
