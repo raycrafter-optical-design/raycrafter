@@ -28,7 +28,6 @@ class PhantomReadout(QLabel):
         text = phantom_summary(model.state)
         self.setText(text)
         phantom = model.state.tissue_phantom
-        self.setToolTip(
-            "" if phantom is None else phantom.name
-        )  # a brief label; the rest is in the panel
+        name = "" if phantom is None else phantom.name
+        self.setToolTip(name)  # a brief label; the values are in the Field panel's phantom tab
         self.setVisible(bool(text))

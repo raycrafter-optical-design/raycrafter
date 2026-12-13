@@ -56,7 +56,7 @@ PENCIL = ("Pencil (test)", "pencil")  # offered only while a script has set one
 NONE_TEXT = "none"  # a length of 0 in its box: infinite
 MAX_SHOWN_DECIMALS = 6  # a box shows up to this many to show a script's value as it is
 PRESET_TIP = "Published phantom values"
-WARNINGS_TIP = "Phantom warning"
+WARNINGS_TIP = "Phantom warnings"
 
 # The phantom's values: (attribute, label, (least, most), decimals, unit, tooltip). A length's
 # least value, 0, means none (infinite).
@@ -115,7 +115,7 @@ EMITTER_VALUES = [
 
 class ElidedLines(QLabel):
     """Lines of text, each cut with "…" to the label's width, so that a long one never widens
-    or heightens the panel. Its tooltip is a brief label (the text is in the line). Hidden while there are none."""
+    or heightens the panel. Hidden while there are none."""
 
     def __init__(self) -> None:
         super().__init__()
