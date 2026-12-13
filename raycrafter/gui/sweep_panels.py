@@ -120,7 +120,7 @@ class FootprintPanel(QWidget):
         if not result.unavailable_reason:
             grid = result.grid_chief_ray_points
             grid_x, grid_y = grid_polylines(grid[..., 0], grid[..., 1])
-            plot.plot(grid_x, grid_y, pen=pg.mkPen(palette.FAINT), connect="finite")
+            plot.plot(grid_x, grid_y, pen=pg.mkPen(palette.FOOTPRINT_GRID), connect="finite")
             scan_x = np.concatenate([spot.drawn_position_x for spot in result.scan_spots])
             scan_y = np.concatenate([spot.drawn_position_y for spot in result.scan_spots])
             plot.addItem(

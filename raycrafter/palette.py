@@ -74,6 +74,7 @@ ILLUMINATION = "#c4611f"  # relative illumination, against field angle
 # Thin curves of the light lost at each rim or aperture, in the order the light meets them.
 LOSS_COLOURS = ["#753a6e", "#2a6e70", "#a2611a", "#a8365a", "#5c4033", "#5a4b39"]
 FAINT = "#d6c39c"  # zero lines of the sweep plots, and slider grooves
+FOOTPRINT_GRID = "#c1b08c"  # the field of view's chief-ray grid: FAINT 10% darker (Rob 261213)
 ZERO_LINE = "#e0d0ac"  # the cross through the middle of the spot diagram
 AXIS_LINE = "#b09c7c"  # dashed optical axis in the side view
 SIDE_GRID = "#efe3c8"  # faint square grid behind the side view

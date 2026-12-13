@@ -174,7 +174,7 @@ def test_the_distortion_is_computed_when_shown_and_follows_the_design(applicatio
     window.show_tab(field_of_view)
     assert "· distortion " in plot_widget.getPlotItem().titleLabel.text
     grid = plot_widget.getPlotItem().listDataItems()[0]
-    assert grid.opts["pen"].color().name() == palette.FAINT
+    assert grid.opts["pen"].color().name() == palette.FOOTPRINT_GRID
     lines = plot_widget.getPlotItem().listDataItems()
     assert not [item for item in lines if item.opts["pen"].style() == Qt.PenStyle.DashLine]
 

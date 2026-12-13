@@ -439,3 +439,6 @@ Summary's six middle tabs take 417 of 438 px at 1450 px (agent's choice of label
 and its axis "focus shift (unit)"; both narrow plots put their legend in the corner with fewest curve points
 (`g.analysis_panels.corner_away_from_data`). W: "Quality/" sat behind a scroll arrow; the legends sat on the curves and
 the axis label was clipped.
+
+D: the inside y-axis name reads bottom to top (`angle=90`, anchored at its end at the plot's top left), and the field of
+view's chief-ray grid is `palette.FOOTPRINT_GRID`, `FAINT` 10% darker (Rob 261213). The fields' chief-ray rings stay for now.
