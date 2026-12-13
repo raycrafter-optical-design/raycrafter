@@ -119,8 +119,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 - `glass_readout`: `GlassReadout` (red "Linearised lenses" in its place while Teaching > Linearised lenses is on, #343), the button at the right of the status bar (glass and coating transmission and
   GDD of the selected fld; slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).
 - `phantom_readout`: `PhantomReadout`, "Tissue phantom: <name>" left of the light delivered, only while the design has
-  one (2p_tissue_phantom #16; read only, text from `c.phantom_settings.phantom_summary`, tooltip `phantom_details` with
-  its warnings; slow path). The phantom is chosen in the field editor's "Light" drop-down (`phantom_editor`).
+  one (2p_tissue_phantom #16; read only, text from `c.phantom_settings.phantom_summary`, tooltip just the phantom's name; slow path). The phantom is chosen in the field editor's "Light" drop-down (`phantom_editor`).
 - `phantom_editor`: `PhantomEditor`, the phantom's controls (2p_tissue_phantom #71), a page of `FieldEditor.values_stack`
   shown while "Light" is "Tissue phantom (beta)" (`PHANTOM_LIGHT`; brief tooltips on the values, CLAUDE.md "Tooltips are
   brief labels"). `FieldEditor.on_light_kind_changed` calls `switch_on` (preset shown, default `DEFAULT_PRESET`) + object
@@ -130,7 +129,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   (one size row: radius or x × y); 0 in a length's box = none (inf). Values always shown as the model has them
   (`show_value` widens a box's range and decimals for a script's value; never clamps). Edits only through OM `set_tissue_phantom`
   `clear_tissue_phantom` `set_emitter` (the agent tools' calls); `changed(undo key)` -> `MW.request_update`;
-  `refused`/`note` -> status bar. `phantom_warnings` one elided line each (`ElidedLines`, whole text in the tooltip).
+  `refused`/`note` -> status bar. `phantom_warnings` one elided line each (`ElidedLines`, tooltip "Phantom warnings").
   Refreshed on `showEvent` and `MW.update_slow_plots` (`refresh_if_shown`). `phantom_sketch`: `PhantomSketch`, the
   drawing beside it (objective, gap and medium, coverslip or a dashed "no coverslip" line, tissue, emitter at its
   depth; "not to scale"; ink from the widget palette, translucent washes; labels elided, `label_boxes` for tests).

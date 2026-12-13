@@ -178,7 +178,7 @@ def a_warning(monkeypatch):
     monkeypatch.setattr(phantom_editor, "phantom_warnings", lambda state: [LONG_WARNING])
 
 
-def test_warnings_show_one_line_each_with_the_whole_text_in_the_tooltip(application, a_warning):
+def test_warnings_show_one_line_each_with_a_brief_tooltip(application, a_warning):
     window, editor = phantom_window(application, state=relay())
     choose_light(window, PHANTOM_LIGHT)
     settle(window, application)
@@ -186,7 +186,7 @@ def test_warnings_show_one_line_each_with_the_whole_text_in_the_tooltip(applicat
     assert len(warnings) == 1
     assert editor.warnings_label.isVisible()
     assert editor.warnings_label.text().count("\n") == 0
-    assert all(warning in editor.warnings_label.toolTip() for warning in warnings)
+    assert editor.warnings_label.toolTip() == phantom_editor.WARNINGS_TIP
     window.close()
 
 
