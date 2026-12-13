@@ -212,10 +212,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   `user_part_dialog`: `UserPartDialog`, name, vendor and part number of a lens saved on its own.
 - `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan, and the
   distortion, #345: the faint chief-ray grid alone, its bending shows the distortion (no undistorted grid, Rob
-  261213); "Max distortion" as a second title
-  line; above the plot the f-tan/f-θ drop-down (beams only, room kept) and "Spot centroid", whose
-  `settings_changed` recomputes this tab and the field curvature / distortion tab, which reads
-  them), `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
+  261213); no controls, axes fitted to the grid (`c.plot_geometry.footprint_view_ranges_mm`), one
+  title line with the largest distortion by both rules (`c.plot_geometry.field_of_view_title`), so the
+  plot gets the room on a laptop (Rob 261213); its distortion's "Spot centroid" is the Curv./dist.
+  tab's), `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
 - `footprint_diagram_panel`: `FootprintDiagramPanel`, the "Footprints" tab (#238): a
   `CurrentFirstComboBox` of every surface (`c.footprint_diagram.footprint_surfaces`), the rays of
   every fld, aperture circle, legend (`legend_view`, a `pg.LegendItem` in its own view beside the
@@ -240,7 +240,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   object plane (`MW.build_gap_menu`, `MW.put_source_on_focus`). The source gap label's off-F warning with a scanner is `c.focal_links.gap_notes`.
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `FieldCurvaturePanel`);
   `FieldCurvatureDistortionPanel` (the "Curv./dist." tab, #345: the curvature and
-  `DistortionCurvePanel` side by side, y linked while both are against field angle, as Zemax).
+  `DistortionCurvePanel` side by side, y linked while both are against field angle, as Zemax;
+  above them "Spot centroid", whose `settings_changed` recomputes this tab and the field of view).
   `make_tabs`, `grey_out_tabs`, `note_on_tabs`.
 - `field_editor` (the Field tool's panel, `MW.field_editor`): "Light" switch (beams, object points, light guide `GUIDE_LIGHT` with its own sliders `GUIDE_CONTROLS` -> `set_guide_value`, #330, and under them `fibre_sketch.FibreSketch`, its wavelengths in `guide_wavelength_list` in the list's place (`list_stack`, `show_guide`); tissue phantom), value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray
   settings ("Colour by" has an "Automatic" entry, text "Automatic (by angle)" while on, #284);

@@ -380,7 +380,9 @@ Tests: `test_design_download.py` (unit), `test_open_from_browser.py` (gui).
 
 ### 261212 Distortion joins the field of view; one quality-against-field tab (#345, Rob)
 D: no Distortion tab. The field of view keeps its faint chief-ray grid alone, adds the largest distortion in
-its title, and holds the f-tan/f-θ and "Spot centroid" controls; the distortion curve sits beside the field curvature
+its one-line title by both rules (f-tan θ, f-θ), with no controls and axes fitted to the grid (Rob 261213: on a laptop a
+controls row, a second title line and loose margins shrank the plot; the rule drop-down only changed the title's number, and
+the curve tab draws both rules); "Spot centroid" sits in the Curv./dist. tab. The distortion curve sits beside the field curvature
 ("Field curvature / distortion", y linked for beams, as Zemax). RMS/field and Strehl/field are one "Quality/field" tab with
 RMS spot / RMS wavefront / Strehl buttons. The HTML report keeps its separate grid distortion and distortion cards.
 W: fewer tabs, each answering one question; the field of view already showed the chief-ray grid. An undistorted

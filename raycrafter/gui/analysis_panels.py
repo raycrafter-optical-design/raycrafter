@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QHBoxLayout, QTabWidget, QWidget
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QTabWidget, QVBoxLayout, QWidget
 
 from raycrafter import palette
 from raycrafter.core.analysis import (
@@ -521,18 +521,44 @@ class FieldCurvatureDistortionPanel(QWidget):
     """The "Curv./dist." tab (#345): best focus against field angle and the
     distortion beside it, as Zemax's "Field Curvature and Distortion" plot. While both are
     against field angle (beams) they share the y axis; for a finite object the distortion is
-    against object height. Each plot says on its own if it has nothing to show."""
+    against object height. Each plot says on its own if it has nothing to show.
+
+    Above the plots, "Spot centroid" locates the image points by spot centroid instead of chief
+    ray, for the distortion here and in the "Field of view" tab's title; ``settings_changed``
+    is emitted when it is used (the distortion must be computed again).
+    """
+
+    settings_changed = pyqtSignal()
 
     def __init__(self) -> None:
         super().__init__()
         self.field_curvature = FieldCurvaturePanel()
         self.distortion = DistortionCurvePanel()
         self.plots = (self.field_curvature, self.distortion)
-        layout = QHBoxLayout(self)
+        self.centroid_checkbox = QCheckBox("Spot centroid")
+        self.centroid_checkbox.setToolTip("Distortion of the spots' centroids, not chief rays")
+        self.centroid_checkbox.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys stay with the bench
+        self.centroid_checkbox.toggled.connect(lambda _checked: self.settings_changed.emit())
+        controls = QHBoxLayout()
+        controls.setContentsMargins(0, 0, 0, 0)
+        controls.addStretch()
+        controls.addWidget(self.centroid_checkbox)
+        plots = QHBoxLayout()
+        plots.setContentsMargins(0, 0, 0, 0)
+        plots.setSpacing(2)
+        for plot_widget in self.plots:
+            plots.addWidget(plot_widget, stretch=1)
+        layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
-        for plot_widget in self.plots:
-            layout.addWidget(plot_widget, stretch=1)
+        layout.addLayout(controls)
+        layout.addLayout(plots, stretch=1)
+
+    @property
+    def reference(self) -> str:
+        """How the image points are located for the distortion: ``"chief_ray"`` or
+        ``"centroid"``."""
+        return "centroid" if self.centroid_checkbox.isChecked() else "chief_ray"
 
     def show_result(
         self,

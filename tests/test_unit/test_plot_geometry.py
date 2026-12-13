@@ -112,3 +112,28 @@ def test_a_closely_fitted_view_ends_just_beyond_the_image():
     assert z_min == DEFAULT_AXIS_Z_RANGE[0]
     assert state.image_z + IMAGE_EDGE_GAP_MM < z_max < 1.1 * state.image_z
     assert y_range == axis_ranges(state)[1]
+
+
+def test_the_field_of_view_fits_its_plot_and_titles_itself_in_one_line():
+    """#345, Rob 261213: on a laptop the field of view's plot wasted a fifth of its height on
+    margins, a drop-down and a second title line."""
+    import numpy as np
+
+    from raycrafter.core.distortion import compute_distortion
+    from raycrafter.core.field_sweep import compute_footprint
+    from raycrafter.core.plot_geometry import field_of_view_title, footprint_view_ranges_mm
+    from raycrafter.core.state import BeamField
+
+    model = OpticalModel()
+    model.state.fields.append(BeamField(angle_deg=4.0))
+    model.state.selected_field_index = 1
+    footprint = compute_footprint(model.state)
+    (_x_low, _x_high), (y_low, y_high) = footprint_view_ranges_mm(footprint, None)
+    reach_y = np.nanmax(np.abs(footprint.grid_chief_ray_points[..., 1]))
+    assert y_high - y_low < 2.2 * reach_y  # the margin is small
+
+    rules = [compute_distortion(model.state, mapping=rule) for rule in ("f-tan", "f-theta")]
+    title = field_of_view_title(footprint, rules)
+    assert " mm, ±4° · distortion " in title and "<br>" not in title and len(title) < 60
+    assert title.count("%") == 2 and "f-tan θ" in title and title.endswith("f-θ")
+    assert field_of_view_title(footprint, []) == title.split(" · ")[0]

@@ -395,7 +395,9 @@ class MainWindow(QMainWindow):
             ),
             self.focal_rays_panel: lambda: self.focal_rays_panel.refresh(self.model),
             self.footprint_panel: lambda: self.footprint_panel.refresh(
-                self.model, not self.unavailable.get("distortion")
+                self.model,
+                not self.unavailable.get("distortion"),
+                self.curvature_distortion_panel.reference,
             ),
             self.footprint_diagram_panel: lambda: self.footprint_diagram_panel.refresh(self.model),
             self.curvature_distortion_panel: self.update_curvature_distortion,
@@ -697,9 +699,9 @@ class MainWindow(QMainWindow):
         self.panes.front_changed.connect(self.update_pane)
         self.panes.mode_changed.connect(self.on_mode_changed)
         self.mode_buttons.chosen.connect(self.panes.set_mode)
-        # The distortion's settings, in the field of view's tab, apply to both its plots.
+        # The distortion's setting, in the Curv./dist. tab, applies to both its plots.
         for panel in (self.footprint_panel, self.curvature_distortion_panel):
-            self.footprint_panel.settings_changed.connect(
+            self.curvature_distortion_panel.settings_changed.connect(
                 lambda panel=panel: self.update_panel_if_shown(panel)
             )
         self.quality_panel.settings_changed.connect(
@@ -1621,13 +1623,13 @@ class MainWindow(QMainWindow):
             self.update_pane(self.right_tabs)  # it was not kept up to date while hidden
 
     def update_curvature_distortion(self) -> None:
-        """Compute the field curvature and the distortion beside it; the distortion's settings
-        are those of the field of view's tab."""
+        """Compute the field curvature and the distortion beside it (both rules are drawn, so
+        the f-tan one is computed: the rule only sets the grid's scale)."""
         state = self.model.state
-        settings = self.footprint_panel
-        self.curvature_distortion_panel.show_result(
+        panel = self.curvature_distortion_panel
+        panel.show_result(
             self.model.compute_field_curvature(),
             chief_ray_angle_deg(state, state.selected_field),
-            self.model.compute_distortion(settings.reference, settings.mapping),
+            self.model.compute_distortion(panel.reference, "f-tan"),
             distortion_current_value(state),
         )

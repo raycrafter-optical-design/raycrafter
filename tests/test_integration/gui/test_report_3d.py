@@ -172,15 +172,16 @@ def test_the_distortion_is_computed_when_shown_and_follows_the_design(applicatio
     # The field of view: the largest distortion in the title, and the chief rays' grid alone,
     # no undistorted grid over it (Rob 261213).
     window.show_tab(field_of_view)
-    assert "Max distortion" in plot_widget.getPlotItem().titleLabel.text
+    assert "· distortion " in plot_widget.getPlotItem().titleLabel.text
     grid = plot_widget.getPlotItem().listDataItems()[0]
     assert grid.opts["pen"].color().name() == palette.FAINT
     lines = plot_widget.getPlotItem().listDataItems()
     assert not [item for item in lines if item.opts["pen"].style() == Qt.PenStyle.DashLine]
 
-    field_of_view.centroid_checkbox.setChecked(True)
-    assert field_of_view.reference == "centroid"
-    assert "Max distortion" in plot_widget.getPlotItem().titleLabel.text
+    # "Spot centroid" lives in the Curv./dist. tab and applies to both (Rob 261213).
+    combined.centroid_checkbox.setChecked(True)
+    assert combined.reference == "centroid"
+    assert "distortion" in plot_widget.getPlotItem().titleLabel.text
 
     # Beside the field curvature, against object height (no shared axis with it).
     window.show_tab(combined)
@@ -205,12 +206,10 @@ def test_the_distortion_of_beams_follows_either_rule(application):
     field_of_view = window.footprint_panel
     window.show_tab(field_of_view)
     window.update_shown_plots()
-    assert not field_of_view.mapping_box.isHidden()
-    title = field_of_view.plot_widget.getPlotItem().titleLabel
-    assert title.text.endswith("(f-tan θ)")
-
-    field_of_view.mapping_box.setCurrentIndex(field_of_view.mapping_box.findData("f-theta"))
-    assert title.text.endswith("(f-θ)")
+    # One title line, the largest distortion by both rules (no drop-down, Rob 261213).
+    title = field_of_view.plot_widget.getPlotItem().titleLabel.text
+    assert "<br>" not in title
+    assert "f-tan θ, " in title and title.endswith(" f-θ")
 
     # Against field angle, on the field curvature's axis, both rules drawn.
     combined = window.curvature_distortion_panel

@@ -77,6 +77,7 @@ MIN_DISTORTION_LIMIT_PERCENT = 0.1
 MAPPING_NAMES = {"f-tan": "f-tan θ", "f-theta": "f-θ"}  # the ideal rules for beams
 
 DETECTOR_VIEW_MARGIN = 1.15  # a detector plot reaches this far beyond what it must hold
+FOOTPRINT_VIEW_MARGIN = 0.04  # of its span, around what the field of view plot must hold
 MAX_DETECTOR_VIEW_FACTOR = 3.0  # but no further than this many detector sizes
 
 
@@ -744,6 +745,60 @@ def footprint_view_half_width_mm(result: FootprintResult, detector: Detector | N
     if detector is not None:
         reach = max(reach, detector.half_width_mm, detector.half_height_mm)
     return DETECTOR_VIEW_MARGIN * (reach or 1.0)  # no light and no detector: any range will do
+
+
+def footprint_view_ranges_mm(
+    result: FootprintResult, detector: Detector | None
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    """The x and y ranges (mm) of a face-on plot of the footprint: just around the grid, the
+    spots and the detector, with a small margin, so that the field fills the plot (#345: the
+    square range of ``footprint_view_half_width_mm`` left a fifth of a small window empty).
+    The plot keeps x and y to one scale, so it widens one of them to fit its shape."""
+    spots = [*result.field_spots, *result.scan_spots]
+    xs = [result.grid_chief_ray_points[..., 0].ravel(), *[s.position_x for s in spots]]
+    ys = [result.grid_chief_ray_points[..., 1].ravel(), *[s.position_y for s in spots]]
+    if detector is not None:
+        xs.append(np.array([-detector.half_width_mm, detector.half_width_mm]))
+        ys.append(np.array([-detector.half_height_mm, detector.half_height_mm]))
+    ranges = []
+    for values in (xs, ys):
+        joined = np.concatenate([np.ravel(v) for v in values]) if values else np.empty(0)
+        joined = joined[np.isfinite(joined)]
+        if joined.size == 0:
+            ranges.append((-1.0, 1.0))  # no light and no detector: any range will do
+            continue
+        low, high = float(joined.min()), float(joined.max())
+        margin = FOOTPRINT_VIEW_MARGIN * max(high - low, 1e-3)
+        ranges.append((low - margin, high + margin))
+    return ranges[0], ranges[1]
+
+
+def field_of_view_title(result: FootprintResult, distortions: list[DistortionResult]) -> str:
+    """The field of view tab's title in one short line, to fit a narrow pane (#345): the field
+    of view, and its largest distortion by each rule given, e.g. "3.59 × 3.65 mm, ±4° ·
+    distortion -2.43% f-tan θ, -1.62% f-θ"; where a distortion has no plain value (none to
+    show, or measured on output angles) its own title, ``distortion_title``. A field of view
+    blocked at an end, or not available, is said as ``field_of_view_text`` says it."""
+    sizes = [result.field_of_view_x_mm, result.field_of_view_y_mm]
+    if result.unavailable_reason or not np.isfinite(sizes).all():
+        title = field_of_view_text(result)
+    else:
+        title = f"{sizes[0]:.3g} × {sizes[1]:.3g} mm, ±{result.max_angle_deg:.3g}°"
+    if not distortions:
+        return title
+    plain = all(
+        d.has_grid and not d.output_angles and np.isfinite(d.max_distortion_percent)
+        for d in distortions
+    )
+    if not plain:
+        return f"{title} · {distortion_title(distortions[0])}"
+    values = []
+    for result_of_rule in distortions:
+        value = f"{round(result_of_rule.max_distortion_percent, 2) + 0.0:+.2f}%"
+        if result_of_rule.is_angle_field:
+            value += f" {MAPPING_NAMES[result_of_rule.mapping]}"
+        values.append(value)
+    return f"{title} · distortion {', '.join(values)}"
 
 
 def field_of_view_text(result: FootprintResult) -> str:
