@@ -29,7 +29,7 @@ from raycrafter.core.plot_geometry import (
     BoxStamp,
     aperture_blade_mm,
     aperture_radius_mm,
-    black_box_stamp,
+    element_stamp,
     lens_outline,
     mirror_outline_mm,
     mirror_text,
@@ -192,7 +192,7 @@ class LensShape(ElementShape):
         self.outline.setPen(pg.mkPen(colour, width=1.8, style=line_style))
         fill_alpha = GHOST_FILL_ALPHA if dashed else LENS_FILL_ALPHA
         self.fill.setBrush(pg.mkBrush(colour_with_alpha(colour, fill_alpha)))
-        stamp = black_box_stamp(element)
+        stamp = element_stamp(element)
         if stamp is not None and self.stamp is None:  # no cost to any other lens
             self.stamp = StampLabel(self.plot_item)
             self.stamp.allowed = self.is_visible()  # e.g. a ghost not yet shown
@@ -299,7 +299,7 @@ def shape_for(plot_item: pg.PlotItem, element: AnyElement) -> ElementShape:
         return ApertureShape(plot_item)
     if isinstance(element, PlacedMirror):
         return MirrorShapeOnPlot(plot_item)
-    return LensShape(plot_item, paraxial=element.is_paraxial)
+    return LensShape(plot_item, paraxial=element.is_ideal_thin_lens)
 
 
 def drawn_half_height_mm(

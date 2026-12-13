@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 
 import raycrafter
+from raycrafter.core.objective import OBJECTIVE_PROVENANCE, AplanaticObjective
 from raycrafter.core.prescription import LensSurface, flipped_prescription, lens_thickness
 from raycrafter.core.tissue_scattering import Emitter, TissuePhantom
 from raycrafter.core.tolerance_set import ToleranceSet, tolerance_set_from_dict
@@ -169,6 +170,12 @@ class PlacedLens:
     aberrations : LensAberrations or None
         Set only for a paraxial lens with aberrations (#323): the Seidel terms it adds to the
         perfect thin lens. None for every other lens, a plain paraxial lens included.
+    objective : AplanaticObjective or None
+        Set only for a datasheet objective (#355): the aplanatic virtual objective
+        (``raycrafter.core.objective``). It is also a paraxial lens, of the objective's focal
+        length at its principal plane (``z``, zero thickness, no surfaces), whose rays are
+        bent by the objective's own mapping (``raycrafter.core.objective_optiland``). It cannot
+        be flipped, have aberrations or be paired.
     """
 
     part_number: str
@@ -190,12 +197,33 @@ class PlacedLens:
     medium_after: str = "air"
     label: str = ""
     aberrations: LensAberrations | None = None
+    objective: AplanaticObjective | None = None
 
     @property
     def is_paraxial(self) -> bool:
         """True for an ideal thin (paraxial) lens rather than a catalogue lens, with or without
-        aberrations (``aberrations``)."""
+        aberrations (``aberrations``). A datasheet objective (``is_objective``) is one too, to
+        what only needs its focal length; what draws or traces an ideal lens as Optiland's thin
+        lens must ask ``is_ideal_thin_lens``."""
         return self.paraxial_focal_length_mm is not None
+
+    @property
+    def is_objective(self) -> bool:
+        """True for a datasheet objective, the aplanatic virtual objective (#355)."""
+        return self.objective is not None
+
+    @property
+    def provenance(self) -> str:
+        """How far the part can be trusted, as the catalogue's tiers say it
+        (``lenscatalog.catalog.PROVENANCE_MEANINGS``): "datasheet-only" for a datasheet
+        objective, else "" (a placed lens keeps no catalogue provenance)."""
+        return OBJECTIVE_PROVENANCE if self.objective is not None else ""
+
+    @property
+    def is_ideal_thin_lens(self) -> bool:
+        """True for a paraxial lens that is not a datasheet objective (with aberrations or
+        not): the thin lens Optiland draws and bends rays through, as an arrow on the axis."""
+        return self.is_paraxial and self.objective is None
 
     @property
     def is_black_box(self) -> bool:
@@ -1220,8 +1248,16 @@ def _element_from_dict(data: dict) -> AnyElement:
     window = None if data.get("window") is None else WindowSpec(**data["window"])
     aberrations = data.get("aberrations")
     aberrations = None if aberrations is None else LensAberrations(**aberrations)
+    objective = data.get("objective")
+    objective = None if objective is None else AplanaticObjective.from_dict(objective)
     return PlacedLens(
-        **{**data, "surfaces": surfaces, "window": window, "aberrations": aberrations}
+        **{
+            **data,
+            "surfaces": surfaces,
+            "window": window,
+            "aberrations": aberrations,
+            "objective": objective,
+        }
     )
 
 

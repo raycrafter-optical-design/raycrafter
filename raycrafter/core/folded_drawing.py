@@ -36,7 +36,7 @@ from raycrafter.core.plot_geometry import (
     BoxStamp,
     aperture_blade_mm,
     aperture_radius_mm,
-    black_box_stamp,
+    element_stamp,
     lens_outline,
     mirror_outline_mm,
     scan_mirror_outlines,
@@ -219,13 +219,13 @@ def _element_drawing(
             (np.full(2, element.z), np.array([-inner, -outer])),
         ]
         return ElementDrawing(index, "aperture", lines=blades)
-    if element.is_paraxial:
+    if element.is_ideal_thin_lens:
         half_height = element.semi_aperture
         line = (np.full(2, element.z), np.array([-half_height, half_height]))
         return ElementDrawing(index, "paraxial", lines=[line])
     shapes = lens_outline(element)
     return ElementDrawing(
-        index, "lens", bodies=shapes.bodies, lines=shapes.lines, stamp=black_box_stamp(element)
+        index, "lens", bodies=shapes.bodies, lines=shapes.lines, stamp=element_stamp(element)
     )
 
 

@@ -44,6 +44,7 @@ from raycrafter.core.light_guide import check_settings as check_light_guide
 from raycrafter.core.light_guide import fields_match_guide
 from raycrafter.core.materials import check_medium
 from raycrafter.core.named_designs import NamedDesign, add_design
+from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.phantom_settings import (
     emitter_from_file,
@@ -51,7 +52,7 @@ from raycrafter.core.phantom_settings import (
     phantom_from_file,
     phantom_to_file,
 )
-from raycrafter.core.placement import make_lens, source_plane_problem
+from raycrafter.core.placement import make_lens, make_objective, source_plane_problem
 from raycrafter.core.prescription import (
     LensSurface,
     unsupported_asphere_reason,
@@ -142,6 +143,24 @@ GLASS_LENS_KEYS = ["flipped", "surfaces"]
 PARAXIAL_LENS_KEYS = ["focal_length_mm"]
 # A paraxial lens with aberrations (#323) also has "aberrations", an object with these keys.
 ABERRATION_KEYS = ["full_field_deg", "w040_um", "w131_um", "w222_um", "w220_um", "w311_um"]
+# A datasheet objective (#355): the element's "objective" holds these keys (the datasheet's
+# values; null where it states none), and its field limit is null or an object with a "type"
+# and the keys of that type. A new type of element, so no added-keys entry: an older RayCrafter
+# refuses it by its type.
+OBJECTIVE_KEYS = ["type", "front_z_mm", "objective"]
+OBJECTIVE_VALUE_KEYS = [
+    "focal_length_mm",
+    "numerical_aperture",
+    "object_index",
+    "working_distance_mm",
+    "pupil_diameter_mm",
+    "pupil_distance_mm",
+    "field_limit",
+]
+FIELD_LIMIT_KEYS = {
+    "FrontAperture": ["type", "diameter_mm", "distance_mm"],
+    "FieldFalloff": ["type", "heights_mm", "shares"],
+}
 APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
 WINDOW_KEYS = ["type", "front_z_mm", "diameter_mm", "thickness_mm", "material", "coating"]
 BLACK_BOX_KEYS = ["type", "front_z_mm", "part_number", "flipped"]
@@ -472,6 +491,12 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "diameter_mm": element.diameter_mm,
             "width_mm": element.width_mm,
             "length_mm": element.length_mm,
+        }
+    elif element.objective is not None:
+        data = {
+            "type": "objective",
+            "front_z_mm": element.z,
+            "objective": element.objective.to_dict(),
         }
     elif element.black_box is not None:
         # A black box is the packaged surrogate of that part number (``lenscatalog.whitebox``)
@@ -895,6 +920,11 @@ def _check_stop(elements: list[AnyElement], prefix: str) -> None:
             raise ProjectFileError(
                 f"The {prefix}design has a fold mirror as its stop or back aperture."
             )
+        if isinstance(element, PlacedLens) and element.objective is not None and element.is_stop:
+            raise ProjectFileError(
+                f"The {prefix}design has a datasheet objective as its stop: its stop is its own "
+                "back aperture."
+            )
     stops = [element for element in elements if element.is_stop]
     if len(stops) > 1:
         raise ProjectFileError(f"The {prefix}design has {len(stops)} stops; there can be one.")
@@ -995,6 +1025,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         "fold_mirror": FOLD_MIRROR_KEYS,
         "window": WINDOW_KEYS,
         "black_box": BLACK_BOX_KEYS,
+        "objective": OBJECTIVE_KEYS,
     }
     if element_type not in keys_of_type:
         expected = ", ".join(f'"{name}"' for name in keys_of_type)
@@ -1010,6 +1041,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         element = _window_from_dict(data, where)
     elif element_type == "black_box":
         element = _black_box_from_dict(data, where)
+    elif element_type == "objective":
+        element = _objective_from_dict(data, where)
     else:
         element = _lens_from_dict(data, where)
     element.medium_after = _medium(data["medium_after"], f"{where} medium_after")
@@ -1057,6 +1090,36 @@ def _black_box_from_dict(data: dict, where: str) -> PlacedLens:
     box = make_lens(entry, _number(data["front_z_mm"], f"{where} front_z_mm"))
     box.flipped = _boolean(data["flipped"], f"{where} flipped")
     return box
+
+
+def _objective_from_dict(data: dict, where: str) -> PlacedLens:
+    """A datasheet objective (#355); its values are checked as ``AplanaticObjective`` does."""
+    values = data["objective"]
+    if not isinstance(values, dict):
+        raise ProjectFileError(f"The objective of {where} is not a JSON object.")
+    _check_keys(values, OBJECTIVE_VALUE_KEYS, f"the objective of {where}")
+    numbers = {
+        key: None if values[key] is None else _number(values[key], f"{where} {key}")
+        for key in OBJECTIVE_VALUE_KEYS[:-1]
+    }
+    limit = values["field_limit"]
+    if limit is not None:
+        if not isinstance(limit, dict) or limit.get("type") not in FIELD_LIMIT_KEYS:
+            raise ProjectFileError(f"The field limit of {where} is not one this RayCrafter has.")
+        _check_keys(limit, FIELD_LIMIT_KEYS[limit["type"]], f"the field limit of {where}")
+        limit = {
+            key: _number_list(value, f"{where} {key}") if isinstance(value, list) else value
+            for key, value in limit.items()
+        }
+    try:
+        objective = AplanaticObjective.from_dict({**numbers, "field_limit": limit})
+        return make_objective(objective, _number(data["front_z_mm"], f"{where} front_z_mm"))
+    except (ValueError, TypeError) as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def _number_list(value: list, where: str) -> list[float]:
+    return [_number(item, where) for item in value]
 
 
 def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:

@@ -154,12 +154,17 @@ def flip_assembly(state: OpticalState, element_index: int) -> list[int]:
     ValueError
         If the assembly holds the first lens and turning it would break the rules for the
         source plane (``placement.source_plane_problem``), if its turned ends would overlap
-        a neighbour, or if it holds a fold mirror, as light would then meet the fold from the
-        other side. Nothing is changed then.
+        a neighbour, if it holds a fold mirror, as light would then meet the fold from the
+        other side, or if it holds a datasheet objective (#355), which works one way only.
+        Nothing is changed then.
     """
     members = assembly_indices(state, element_index)
     if any(isinstance(state.elements[index], PlacedMirror) for index in members):
         raise ValueError("A fold mirror, or an assembly that holds one, cannot be turned round")
+    if any(getattr(state.elements[index], "objective", None) for index in members):
+        raise ValueError(
+            "A datasheet objective, or an assembly that holds one, cannot be turned round"
+        )
 
     # Try it on copies first, so that a refusal leaves the bench as it was.
     trial = replace(state, elements=[copy.copy(element) for element in state.elements])

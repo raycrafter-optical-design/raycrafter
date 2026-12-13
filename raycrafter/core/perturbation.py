@@ -306,6 +306,10 @@ def _changed_lens(lens: PlacedLens, errors: ElementErrors) -> PlacedLens:
     scale = 1.0 + errors.focal_length_percent / 100.0
     if lens.is_black_box:
         return lens  # its surrogate is as fitted: its power and length cannot be changed
+    if lens.objective is not None:
+        # The datasheet's focal length is the error's: the pupil and the rest stay as stated
+        scaled = replace(lens.objective, focal_length_mm=lens.objective.focal_length_mm * scale)
+        return replace(lens, objective=scaled, paraxial_focal_length_mm=scaled.focal_length_mm)
     if lens.is_paraxial:
         assert lens.paraxial_focal_length_mm is not None  # a paraxial lens has one
         return replace(lens, paraxial_focal_length_mm=lens.paraxial_focal_length_mm * scale)

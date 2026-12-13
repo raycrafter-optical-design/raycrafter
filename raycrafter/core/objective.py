@@ -108,6 +108,9 @@ from raycrafter.core.objective_field_limit import (
 )
 
 FieldLimitType = FrontAperture | FieldFalloff
+# The catalogue's fidelity tier of an objective made of datasheet numbers
+# (``raycrafter.lenscatalog.catalog.PROVENANCE_MEANINGS``)
+OBJECTIVE_PROVENANCE = "datasheet-only"
 # Rounding of a ray's own angle and position, when comparing with the NA and the aperture.
 _LIMIT_TOLERANCE = 1e-12
 

@@ -139,11 +139,15 @@ _fits: OrderedDict[tuple[str, str], dict[int, SlopeFit | None]] = OrderedDict()
 
 
 def ideal_lens_surfaces(state: OpticalState) -> list[tuple[int, float]]:
-    """(surface number, focal length in mm) of every ideal lens of the design."""
+    """(surface number, focal length in mm) of every ideal lens of the design. A datasheet
+    objective (#355) is not one: its own interaction model gives its rays the path of a
+    perfect objective (``objective_optiland``), which this would replace with Optiland's."""
     return [
         (state.surface_range(index)[0], element.paraxial_focal_length_mm)
         for index, element in enumerate(state.elements)
-        if isinstance(element, PlacedLens) and element.paraxial_focal_length_mm is not None
+        if isinstance(element, PlacedLens)
+        and element.paraxial_focal_length_mm is not None
+        and element.objective is None
     ]
 
 
