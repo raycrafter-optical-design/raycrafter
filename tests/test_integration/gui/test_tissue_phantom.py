@@ -178,15 +178,30 @@ def a_warning(monkeypatch):
     monkeypatch.setattr(phantom_editor, "phantom_warnings", lambda state: [LONG_WARNING])
 
 
-def test_warnings_show_one_line_each_with_a_brief_tooltip(application, a_warning):
+def test_each_warning_is_shown_whole_and_wrapped(application, a_warning):
     window, editor = phantom_window(application, state=relay())
     choose_light(window, PHANTOM_LIGHT)
     settle(window, application)
     warnings = phantom_editor.phantom_warnings(window.model.state)
     assert len(warnings) == 1
     assert editor.warnings_label.isVisible()
-    assert editor.warnings_label.text().count("\n") == 0
-    assert editor.warnings_label.toolTip() == phantom_editor.WARNINGS_TIP
+    assert all(warning in editor.warnings_label.text() for warning in warnings)
+    assert editor.warnings_label.wordWrap()
+    assert editor.warnings_label.toolTip() == ""
+    window.close()
+
+
+def test_many_long_warnings_scroll_instead_of_growing_the_panel(application, monkeypatch):
+    many = [f"Warning {number}: {LONG_WARNING}" for number in range(12)]
+    monkeypatch.setattr(phantom_editor, "phantom_warnings", lambda state: many)
+    window, editor = phantom_window(application, state=relay())
+    choose_light(window, PHANTOM_LIGHT)
+    settle(window, application)
+    area = editor.warnings_area
+    assert all(warning in editor.warnings_label.text() for warning in many)
+    cap = phantom_editor.MAX_WARNING_LINES * editor.warnings_label.fontMetrics().lineSpacing()
+    assert area.height() <= cap + 4
+    assert area.verticalScrollBar().maximum() > 0
     window.close()
 
 

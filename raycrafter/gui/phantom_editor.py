@@ -28,8 +28,10 @@ from PyQt6.QtGui import QResizeEvent, QShowEvent
 from PyQt6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
+    QScrollArea,
     QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
@@ -56,7 +58,7 @@ PENCIL = ("Pencil (test)", "pencil")  # offered only while a script has set one
 NONE_TEXT = "none"  # a length of 0 in its box: infinite
 MAX_SHOWN_DECIMALS = 6  # a box shows up to this many to show a script's value as it is
 PRESET_TIP = "Published phantom values"
-WARNINGS_TIP = "Phantom warnings"
+MAX_WARNING_LINES = 6  # taller than this, the warnings scroll
 
 # The phantom's values: (attribute, label, (least, most), decimals, unit, tooltip). A length's
 # least value, 0, means none (infinite).
@@ -113,21 +115,29 @@ EMITTER_VALUES = [
 ]
 
 
-class ElidedLines(QLabel):
-    """Lines of text, each cut with "…" to the label's width, so that a long one never widens
-    or heightens the panel. Hidden while there are none."""
+class WrappedLines(QScrollArea):
+    """Paragraphs of text, each in full and word-wrapped to the width, so that none is cut. The
+    height is the text's up to ``MAX_WARNING_LINES`` lines, then the area scrolls, so a long text
+    never pushes the controls off the panel. Hidden while there are none; ``label`` holds the text."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.lines: list[str] = []
+        self.label = QLabel()
+        self.label.setWordWrap(True)
+        self.label.setTextFormat(Qt.TextFormat.PlainText)
+        self.label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.setWidget(self.label)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.viewport().setAutoFillBackground(False)  # the panel's own background shows
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setMinimumWidth(1)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.hide()
 
     def show_lines(self, lines: list[str]) -> None:
-        """Show these lines (none: hide)."""
-        self.lines = [f"• {line}" for line in lines]
-        self.setToolTip(WARNINGS_TIP)
+        """Show these paragraphs (none: hide)."""
+        self.label.setText("\n".join(f"• {line}" for line in lines))
         self._fit()
         self.setVisible(bool(lines))
 
@@ -136,13 +146,12 @@ class ElidedLines(QLabel):
         self._fit()
 
     def _fit(self) -> None:
-        metrics = self.fontMetrics()
-        width = max(self.width() - 2, 1)
-        self.setText(
-            "\n".join(
-                metrics.elidedText(line, Qt.TextElideMode.ElideRight, width) for line in self.lines
-            )
-        )
+        width = max(self.viewport().width(), 1)
+        cap = MAX_WARNING_LINES * self.label.fontMetrics().lineSpacing() + 2
+        wanted = self.label.heightForWidth(width) + 2
+        height = min(wanted, cap)
+        if height != self.height():
+            self.setFixedHeight(height)
 
 
 def show_value(box: QDoubleSpinBox, value: float) -> None:
@@ -243,8 +252,9 @@ class PhantomEditor(QWidget):
             self.form.addRow(label, box)
 
         self.sketch = PhantomSketch()
-        # One line per warning, cut to the panel's width.
-        self.warnings_label = ElidedLines()
+        # One paragraph per warning, whole and word-wrapped (scrolls past MAX_WARNING_LINES).
+        self.warnings_area = WrappedLines()
+        self.warnings_label = self.warnings_area.label
         self.warnings_label.setStyleSheet(f"color: {palette.WARNING_TEXT};")
 
         middle = QHBoxLayout()
@@ -271,7 +281,7 @@ class PhantomEditor(QWidget):
         top_row.addStretch(1)
         layout.addLayout(top_row)
         layout.addLayout(middle, stretch=1)
-        layout.addWidget(self.warnings_label)
+        layout.addWidget(self.warnings_area)
         self.refresh()
 
     def _build_size_boxes(self) -> QStackedWidget:
@@ -343,7 +353,7 @@ class PhantomEditor(QWidget):
             shown, emitter, phantom_layout(state), in_use, default_emitter=state.emitter is None
         )
         warnings = phantom_warnings(state)
-        self.warnings_label.show_lines(warnings)
+        self.warnings_area.show_lines(warnings)
 
     def _show_preset(self, phantom) -> None:
         """Choose the phantom's preset in the drop-down, or a "custom" row named after it."""
