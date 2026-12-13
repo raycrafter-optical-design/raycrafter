@@ -34,6 +34,8 @@ class DetectorInfo:
         Of a rectangular one: along x and along y.
     acceptance_na : float or None
         The largest NA it takes light at; None for any angle.
+    acceptance_half_angle_deg : float or None
+        The largest angle to the detector's normal it takes light at; None for any angle.
     """
 
     shape: str
@@ -41,6 +43,7 @@ class DetectorInfo:
     width_mm: float | None = None
     height_mm: float | None = None
     acceptance_na: float | None = None
+    acceptance_half_angle_deg: float | None = None
 
 
 class DetectorMethods:
@@ -67,6 +70,7 @@ class DetectorMethods:
         width_mm: float | None = None,
         height_mm: float | None = None,
         acceptance_na: float | None = None,
+        acceptance_half_angle_deg: float | None = None,
     ) -> DetectorInfo:
         """Put a detector on the image plane, or change the one there, and return it.
 
@@ -85,6 +89,10 @@ class DetectorMethods:
             Take light only up to this NA, n sin(theta) with theta a ray's angle to the axis
             in the image medium, as a fibre's face at the image does; 0 for any angle (a new
             detector's).
+        acceptance_half_angle_deg : float, optional
+            Take light only within this angle of the detector's normal (the axis), as a
+            recessed photocathode does, more than 0 and at most 90; 0 for any angle (a new
+            detector's). Combines with ``acceptance_na``.
 
         Raises
         ------
@@ -93,8 +101,8 @@ class DetectorMethods:
 
         Example
         -------
-        >>> Bench().set_detector(diameter_mm=5.0)
-        DetectorInfo(shape='round', diameter_mm=5.0, width_mm=None, height_mm=None, acceptance_na=None)
+        >>> Bench().set_detector(diameter_mm=5.0).acceptance_half_angle_deg is None
+        True
         >>> Bench().set_detector(diameter_mm=0.2, acceptance_na=0.22).acceptance_na
         0.22
         """
@@ -103,6 +111,7 @@ class DetectorMethods:
             "width_mm": width_mm,
             "height_mm": height_mm,
             "acceptance_na": acceptance_na,
+            "acceptance_half_angle_deg": acceptance_half_angle_deg,
         }
         arguments: dict = {name: float(value) for name, value in sizes.items() if value is not None}
         if shape is not None:

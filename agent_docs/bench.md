@@ -45,7 +45,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (`object_side_gap`: the SP gap or the one in front; after it if flipped) while it holds
   another medium; Water stands in for a design's model water (`WATER_TOLERANCE_N_D`). Found by
   part number in `l.vendors`.
-- `c.detector`: the sensor on the IP (`OS.detector`, one at most; `Detector.acceptance_na`, a fibre's face: `accepted` / `within_acceptance`, used by the detector fraction and `c.collection`, loss `OUTSIDE_DETECTOR_NA`): `set_detector`,
+- `c.detector`: the sensor on the IP (`OS.detector`, one at most; `Detector.acceptance_na`, a fibre's face, and `acceptance_half_angle_deg`, a recessed photocathode's angle to the axis, #27: `accepted` / `within_acceptance`, used by the detector fraction and `c.collection`, loss `OUTSIDE_DETECTOR_NA`): `set_detector`,
   `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
   `contains`. `c.analysis` traces them.
 - `c.image_surface`: the IMG shape (#191): `ImageShape` (`image_shape(state)`) of
