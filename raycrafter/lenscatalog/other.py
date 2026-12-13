@@ -194,7 +194,7 @@ def _stated_values(lens_record: dict) -> dict:
         "working_distance_mm": stated["working_distance_mm"],
         "immersion": stated_immersion(lens_record),
         "apertures_derived": stated["apertures_derived"],
-        "provenance": stated["provenance"],
+        "provenance": stated.get("provenance", ""),
         "notes": f"{stated['caveats']}\nSource/licence: {licence_notice(lens_record)}",
     }
 

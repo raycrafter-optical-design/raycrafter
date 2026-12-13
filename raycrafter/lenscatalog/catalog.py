@@ -49,8 +49,8 @@ DESIGN_CATEGORIES = {MICROSCOPE_OBJECTIVES, EYEPIECES, CAMERA_LENSES, SCAN_LENSE
 UNCOATED = "Uncoated"  # the coating name of a lens with no anti-reflection coating
 COATING_NOT_STATED = "Not stated"  # the vendor's file does not say what coating, if any
 
-# How far a design can be trusted, for a microscope objective or any other design that is not a
-# vendor's lens file (the tiers of 2p_tissue_phantom#1). A design's ``provenance`` is one of these
+# How far a design can be trusted, for a complete design that is not a vendor's lens file (the
+# fidelity tiers of the 2p_tissue_phantom project, issue 1). A design's ``provenance`` is one of these
 # keys, or empty if it has none (a singlet or doublet from a vendor's catalogue has no tier).
 PROVENANCE_MEANINGS = {
     "datasheet-only": (
@@ -58,12 +58,12 @@ PROVENANCE_MEANINGS = {
         "no lenses: an aplanatic virtual objective, not yet a part kind."
     ),
     "patent-pre-2010": (
-        "A prescription transcribed from a patent filed before 2010, when a worked example was "
-        "not yet required by US law: the printed data may be inexact."
+        "A prescription transcribed from a patent filed before 2010: older patents often print "
+        "inexact data, so check it against the stated focal length and NA."
     ),
     "patent-post-2010": (
-        "A prescription transcribed from a patent filed in 2010 or later, which had to give a "
-        "working example."
+        "A prescription transcribed from a patent filed in 2010 or later, which more often gives "
+        "a complete working example."
     ),
     "full-prescription": (
         "The maker's own complete prescription (surfaces, glasses and apertures), not a "
@@ -71,8 +71,8 @@ PROVENANCE_MEANINGS = {
     ),
     "measured": "A pupil aberration map measured on the real objective (phase retrieval).",
     "black-box": (
-        "Only what a vendor's black-box file gives (no prescription); a fitted surrogate "
-        "reproduces its rays and wavefront."
+        "Only what a vendor's black-box file gives (no prescription); a surrogate is "
+        "fitted to reproduce its rays and wavefront."
     ),
 }
 

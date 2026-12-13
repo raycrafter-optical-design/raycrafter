@@ -458,6 +458,7 @@ def test_every_patent_objective_is_tagged_pre_2010_with_the_year_its_patent_was_
         stated = record["patent_objective"]
         filed_by_patent[stated["patent"]] = stated["patent_filed"]
         assert stated["patent_filed"] < "2010-01-01"
+        assert stated["provenance"] == "patent-pre-2010", part_number
         assert designs[part_number].provenance == "patent-pre-2010", part_number
     assert filed_by_patent == {
         "US 6,501,603 B2": "2001-06-20",
