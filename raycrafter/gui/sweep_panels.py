@@ -136,10 +136,11 @@ class FootprintPanel(QWidget):
                     label.setPos(chief_x[end], chief_y[end])
                     plot.addItem(label, ignoreBounds=True)
 
+        # The fields' spots as small as the scan's, only coloured (Rob 261213: larger looked worse).
         for spot, point, colour in zip(result.field_spots, result.field_chief_ray_points, colours):
             plot.addItem(
                 pg.ScatterPlotItem(
-                    x=spot.drawn_position_x, y=spot.drawn_position_y, size=4, pen=None, brush=colour
+                    x=spot.drawn_position_x, y=spot.drawn_position_y, size=2, pen=None, brush=colour
                 )
             )
             if np.isfinite(point).all():
