@@ -63,7 +63,7 @@ def test_the_package_holds_the_edmund_lenses_offered(edmund):
 def test_the_package_holds_the_other_designs_that_can_be_modelled():
     designs = other.load_lenses()
 
-    assert len(designs) == 83  # 74 from lens-designs.com, 9 patent objectives (#318, #2)
+    assert len(designs) == 83  # 74 from lens-designs.com, 9 patent objectives (#318)
     assert not other.NOT_YET_REVIEWED_PARTS & designs.keys()  # #319
     # Scan lenses are so far only black boxes (``whitebox``)
     assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES - {SCAN_LENSES}
@@ -117,7 +117,8 @@ def test_a_dry_patent_objective_states_no_immersion_and_its_cover_glass():
     assert design.immersion == ""  # the object is in air
     assert design.apertures_derived
     assert "cover glass" in design.notes and "inferred" in design.notes
-    assert "Source/licence: " in design.notes and "Rob" not in design.notes.split("NOT yet")[0]
+    assert "Source/licence: " in design.notes and "Rob" not in design.notes
+    assert "not yet confirmed" in design.notes  # a release must not ship it before that
 
 
 def test_only_the_lens_designs_com_designs_carry_its_mit_notice():
