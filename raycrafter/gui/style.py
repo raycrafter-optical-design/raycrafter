@@ -468,14 +468,16 @@ def scaled_font(font, scale: float):
 
 def label_axes_inside(widget: pg.PlotWidget, x_label: str, y_label: str) -> None:
     """Put the axes' names inside the plot, at the far end of each axis (x bottom right, y top
-    left), in place of the usual labels beside the axes, so that the plot gains their room
+    left, turned along its axis), in place of the usual labels beside the axes, so that the plot gains their room
     (Rob 261213, for the field of view plot). They stay at the corners as the plot is resized."""
     plot = widget.getPlotItem()
     for axis_name in ("bottom", "left"):
         plot.getAxis(axis_name).showLabel(False)
     view = plot.getViewBox()
     x_text = pg.TextItem(x_label, color=palette.TEXT, anchor=(1, 1), fill=palette.PAPER)
-    y_text = pg.TextItem(y_label, color=palette.TEXT, anchor=(0, 0), fill=palette.PAPER)
+    # The y name turned a quarter turn clockwise (Rob 261213; ``angle`` is anticlockwise), along
+    # its axis. Its anchor is its own bottom left, so that it hangs down inside the plot.
+    y_text = pg.TextItem(y_label, color=palette.TEXT, anchor=(0, 1), fill=palette.PAPER, angle=-90)
     for text in (x_text, y_text):
         text.setParentItem(view)  # in the view's pixels, not the data: it does not pan or zoom
         text.setZValue(10)
