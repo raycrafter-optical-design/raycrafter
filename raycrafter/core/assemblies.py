@@ -216,9 +216,12 @@ def flip_lens(state: OpticalState, element_index: int) -> None:
     Raises
     ------
     ValueError
-        If the turned lens would overlap a neighbour. Nothing is changed then.
+        If the lens is a datasheet objective (its object side is its front), or the turned
+        lens would overlap a neighbour. Nothing is changed then.
     """
     element = state.elements[element_index]
+    if isinstance(element, PlacedLens) and element.is_objective:
+        raise ValueError(f"{element.name} cannot be turned round: its object side is its front")
     if isinstance(element, PlacedLens) and element.assembly_id is None and not element.is_paraxial:
         problem = overlap_when_turned(state, [element_index])
         if problem is not None:
