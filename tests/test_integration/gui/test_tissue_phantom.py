@@ -178,15 +178,30 @@ def a_warning(monkeypatch):
     monkeypatch.setattr(phantom_editor, "phantom_warnings", lambda state: [LONG_WARNING])
 
 
-def test_warnings_show_one_line_each_with_the_whole_text_in_the_tooltip(application, a_warning):
+def test_each_warning_is_shown_whole_and_wrapped(application, a_warning):
     window, editor = phantom_window(application, state=relay())
     choose_light(window, PHANTOM_LIGHT)
     settle(window, application)
     warnings = phantom_editor.phantom_warnings(window.model.state)
     assert len(warnings) == 1
     assert editor.warnings_label.isVisible()
-    assert editor.warnings_label.text().count("\n") == 0
-    assert all(warning in editor.warnings_label.toolTip() for warning in warnings)
+    assert all(warning in editor.warnings_label.text() for warning in warnings)
+    assert editor.warnings_label.wordWrap()
+    assert editor.warnings_label.toolTip() == ""
+    window.close()
+
+
+def test_many_long_warnings_scroll_instead_of_growing_the_panel(application, monkeypatch):
+    many = [f"Warning {number}: {LONG_WARNING}" for number in range(12)]
+    monkeypatch.setattr(phantom_editor, "phantom_warnings", lambda state: many)
+    window, editor = phantom_window(application, state=relay())
+    choose_light(window, PHANTOM_LIGHT)
+    settle(window, application)
+    area = editor.warnings_area
+    assert all(warning in editor.warnings_label.text() for warning in many)
+    cap = phantom_editor.MAX_WARNING_LINES * editor.warnings_label.fontMetrics().lineSpacing()
+    assert area.height() <= cap + 4
+    assert area.verticalScrollBar().maximum() > 0
     window.close()
 
 
@@ -261,8 +276,9 @@ def test_the_phantom_page_fits_a_small_laptop_with_nothing_clipped(application, 
 def test_values_a_script_sets_outside_the_boxes_usual_range_are_shown_as_they_are(application):
     window, editor = phantom_window(application)
     window.model.set_tissue_phantom(
-        "ZINTER_2011_LS50", refractive_index=3.5, wavelength_nm=50.0, scattering_length_um=0.004
+        "ZINTER_2011_LS50", refractive_index=3.5, scattering_length_um=0.004
     )
+    window.model.set_tissue_phantom(wavelength_nm=50.0)  # with a preset it would be scaled (#37)
     window.model.set_emitter(radius_um=0.05, depth_um=12.3456)
     window.request_update()
     settle(window, application)

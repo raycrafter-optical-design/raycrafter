@@ -6,8 +6,12 @@ Each release also has a release message on
 
 ## Unreleased
 
+- `set_tissue_phantom(preset, wavelength_nm=...)` scales a tissue-phantom preset's scattering from 520 nm to the wavelength (brain power law, Jacques 2013; 400-1300 nm; #37 of 2p_tissue_phantom).
+
+- A detector can have an acceptance half-angle (Half-angle box in the detector's bar, `acceptance_half_angle_deg` in `set_detector` for scripts and agents; empty/0 = any angle), for a recessed photocathode such as the Hamamatsu H7422. A ray counts only if it lands on the active area within that angle of the axis; the detector fraction, the light delivered and the phantom's detector count all use it. Saved in projects without a new format version: older files load with no limit ([#27](https://github.com/raycrafter-optical-design/2p_tissue_phantom/issues/27) of 2p_tissue_phantom).
 - Help > Comparison with Zemax (web) links the evaluation site to the open window: each design page there has an "Open in RayCrafter" button that opens that design here (it asks first if the bench has unsaved changes). The window only listens on this computer, only answers a request that carries the token from the Help link, and downloads only `.raycrafter` files from the evaluation site ([#292](https://github.com/raycrafter-optical-design/raycrafter/issues/292)).
 - **Breaking:** only the current project (format 35) and user-part (format 13) files open. To use an older file, open it and save it with [v0.0.15](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.15) first. A new setting no longer needs a new format version ([#341](https://github.com/raycrafter-optical-design/raycrafter/issues/341)).
+- A dry patent objective in the Other catalogue: the Olympus UPLSAPO10X of US 7,158,310 (10x/0.4, WD 3.8 mm). Add its 0.17 mm cover glass as a window (see its notes).
 
 
 ## [0.0.15](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.15) (2026-12-10)

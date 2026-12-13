@@ -36,7 +36,7 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   `EscapedPhotons`: the photons that left by the top (`x_mm` `y_mm` from the box centre, `L` `M` `N` in the tissue,
   N > 0 up, `scatter_count`, `origin_x_mm` `origin_y_mm` where each was emitted, #339) and the fates (`fates`: `escaped_top` `lost_side` `lost_bottom` `absorbed` `event_cap`,
   summing to `emitted`; `reflected_back` counts returns from the top, including those then lost past the box edge, an event not a fate). Depth runs down from the
-  top, `Emitter.depth_um` is the emitter's top face. Presets `ZINTER_2011_LS50`, `ZINTER_2011_LS75`, `ZINTER_2011_LS100`, `NON_SCATTERING`.
+  top, `Emitter.depth_um` is the emitter's top face. Presets `ZINTER_2011_LS50`, `ZINTER_2011_LS75`, `ZINTER_2011_LS100`, `NON_SCATTERING` (all at 520 nm). `scaled_to_wavelength(phantom, wavelength_nm)` (#37): mu_s' x (lambda/520)^-1.611 (Jacques 2013 Table 2, brain), g, n, l_a held, 400-1300 nm else ValueError, name says "scaled to ... nm".
   Equal-weight photons: absorption is an event (`absorption_length_um`), so the escapers count as rays. Vectorised over
   photons with the active set compacted each event; `max_events` cap warns. Top surface: `through_layers` walks each
   photon through the flat layers above (`layers_above` = (n, thickness mm) from the tissue up, the last = medium in

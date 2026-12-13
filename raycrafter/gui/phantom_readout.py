@@ -8,7 +8,7 @@ from __future__ import annotations
 from PyQt6.QtWidgets import QLabel, QWidget
 
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.phantom_settings import phantom_details, phantom_summary
+from raycrafter.core.phantom_settings import phantom_summary
 
 
 class PhantomReadout(QLabel):
@@ -27,5 +27,7 @@ class PhantomReadout(QLabel):
         model: OpticalModel = self._model_source()
         text = phantom_summary(model.state)
         self.setText(text)
-        self.setToolTip("\n".join(phantom_details(model.state)))
+        phantom = model.state.tissue_phantom
+        name = "" if phantom is None else phantom.name
+        self.setToolTip(name)  # a brief label; the values are in the Field panel's phantom tab
         self.setVisible(bool(text))

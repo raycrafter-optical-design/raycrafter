@@ -40,7 +40,7 @@ from __future__ import annotations
 import math
 import warnings
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 import numpy as np
@@ -179,6 +179,63 @@ ZINTER_2011_LS50 = TissuePhantom("Zinter 2011 l_s 50", 48.95, 0.9254, 1.335)
 ZINTER_2011_LS75 = TissuePhantom("Zinter 2011 l_s 75", 73.43, 0.9254, 1.335)
 ZINTER_2011_LS100 = TissuePhantom("Zinter 2011 l_s 100", 97.90, 0.9254, 1.335)
 NON_SCATTERING = TissuePhantom("Non-scattering", math.inf, 0.0, 1.335)
+
+# Scaling a preset to another emission wavelength (2p_tissue_phantom #37). The presets hold the
+# values at 520 nm. The reduced scattering coefficient follows the power law of Jacques (2013),
+# Phys. Med. Biol. 58:R37, eq. 1: mu_s'(lambda) = a (lambda / 500 nm)^-b, with b = 1.611 for
+# brain (Table 2, mean of the fits of 8 studies; its standard deviation is 1.063, so the exponent
+# is uncertain). The paper recommends the equations for 400-1300 nm (outside it they diverge).
+REFERENCE_WAVELENGTH_NM = 520.0
+BRAIN_SCATTERING_POWER = 1.611
+SCALING_RANGE_NM = (400.0, 1300.0)
+SCALING_SOURCE = "Jacques 2013, Phys. Med. Biol. 58:R37, Table 2, brain"
+
+
+def scaled_to_wavelength(
+    phantom: TissuePhantom,
+    wavelength_nm: float,
+    scattering_power: float = BRAIN_SCATTERING_POWER,
+) -> TissuePhantom:
+    """The phantom's values at another wavelength, from its values at 520 nm.
+
+    The reduced scattering coefficient mu_s' = mu_s (1 - g) is scaled by
+    ``(wavelength_nm / 520) ** -scattering_power`` (Jacques 2013 eq. 1; the factor is relative to
+    520 nm, so the paper's 500 nm reference cancels). Assumptions: g is held fixed (the paper's data
+    scatter widely and show at most a weak trend with wavelength), so the scattering length
+    changes by the inverse of that factor, ``l_s * (wavelength_nm / 520) ** scattering_power``;
+    the refractive index is held fixed (no tissue dispersion is cited here); the absorption
+    length is left as it is (unscaled). The result's name records the scaling.
+    At 520 nm the phantom is returned unchanged.
+
+    Parameters
+    ----------
+    phantom : TissuePhantom
+        Values at 520 nm.
+    wavelength_nm : float
+        Emission wavelength wanted, within ``SCALING_RANGE_NM``.
+    scattering_power : float
+        The exponent b of the law; default the brain value.
+
+    Raises
+    ------
+    ValueError
+        If the wavelength is outside the range the paper recommends the power law for.
+    """
+    low, high = SCALING_RANGE_NM
+    if not low <= wavelength_nm <= high:
+        raise ValueError(
+            f"Cannot scale the tissue to {wavelength_nm:g} nm: the power law for its scattering "
+            f"is recommended over {low:g} to {high:g} nm ({SCALING_SOURCE})"
+        )
+    if wavelength_nm == REFERENCE_WAVELENGTH_NM:
+        return phantom
+    length_factor = (wavelength_nm / REFERENCE_WAVELENGTH_NM) ** scattering_power
+    return replace(
+        phantom,
+        name=f"{phantom.name}, scaled to {wavelength_nm:g} nm",
+        scattering_length_um=phantom.scattering_length_um * length_factor,  # inf stays inf
+        wavelength_nm=wavelength_nm,
+    )
 
 
 @dataclass

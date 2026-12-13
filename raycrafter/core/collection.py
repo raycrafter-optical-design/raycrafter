@@ -91,7 +91,7 @@ GOLDEN_ANGLE = math.pi * (3.0 - math.sqrt(5.0))  # radians
 # Where a collected ray that is not delivered is lost, besides a surface of an element
 OUTSIDE_IMAGE_OPENING = "outside the image surface's clear opening"
 BESIDE_DETECTOR = "beside the detector"
-OUTSIDE_DETECTOR_NA = "outside the detector's acceptance NA"
+OUTSIDE_DETECTOR_NA = "outside the detector's acceptance (NA or angle)"
 MISSED_IMAGE = "missed the image surface"
 # Beside a black box's name: rays outside the beam its surrogate was fitted to, which it can say
 # nothing about (``black_box_notes``), lost there but not known to be stopped by the lens

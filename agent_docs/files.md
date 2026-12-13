@@ -30,8 +30,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   index as ids are not saved; null = the defaults, #252), `colour_rule_automatic` (#284),
   `tissue_phantom`/`emitter` (null for none / the default) and `source_medium_before_phantom`
   (`c.phantom_settings`, 2p_tissue_phantom #13), `light_guide` (checked by `fields_match_guide`,
-  #330) with its `light_before` (`_read_light_before`), the detector's `acceptance_na` (null for
-  any angle). Element types include `black_box` (by part number, rebuilt from `l.whitebox`, #266;
+  #330) with its `light_before` (`_read_light_before`), the detector's `acceptance_na` and
+  `acceptance_half_angle_deg` (null for any angle; the second is in `ADDED_DETECTOR_KEYS`, added at
+  format 35, #27, so older files load with null). Element types include `black_box` (by part number, rebuilt from `l.whitebox`, #266;
   `flipped`, #299) and `aberrated_paraxial` (a paraxial lens with `aberrations`
   {`ABERRATION_KEYS`: full field, W terms in um}, #323; ZMX export writes it as a plain paraxial
   lens and `c.zmx_left_out` says so).
