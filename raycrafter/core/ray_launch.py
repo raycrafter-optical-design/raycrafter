@@ -89,6 +89,9 @@ POINT_PROBE_STEP_SLOPE = 1e-5
 AIM_TOLERANCE = 1e-8
 WARM_AIM_TOLERANCE = 3e-8  # a little coarser when starting from the last solution ...
 MIN_AIM_TOLERANCE_MM = 1e-8  # ... but no finer than this, e.g. for a closed aperture
+# An entrance pupil further than this from an object point is at infinity (telecentric), as
+# for the pupils drawn on the bench (``overlays.LARGEST_PUPIL_DISTANCE_MM``).
+LARGEST_PUPIL_DISTANCE_MM = 1e5
 
 
 def _slope_x(beam: BeamField) -> float:
@@ -159,6 +162,7 @@ class _Solution:
     unknowns: np.ndarray  # rays x 2
     slopes: np.ndarray  # rays x 2 x 2
     on_target: np.ndarray  # rays: False for those that could not get there
+    signs: np.ndarray  # 2: -1 where the stop is inverted (``_Aim.signs``)
 
 
 class AimMemory:
@@ -192,6 +196,7 @@ class _Chiefs:
     slopes: np.ndarray  # fields x 2 x 2: about each chief ray
     aimable: np.ndarray  # fields
     centres: np.ndarray | None
+    signs: np.ndarray  # 2
 
 
 class ChiefMemory:
@@ -568,13 +573,35 @@ def _pupil_signs(slopes: np.ndarray) -> np.ndarray:
     A pupil point means a place in the entrance pupil, as in Zemax, where its sign is
     kept whatever the system does after. The stop is the entrance pupil's image, upright or
     inverted (a relay before the stop turns it round). An inverted stop's (px, py) is then
-    at (-px, -py) of the stop. Whether it is inverted is read from how a ray's place on the
-    stop follows the ray's unknowns (``_Aim``): they are where the ray is at the source plane,
-    or its slopes there, which carry the entrance pupil's sign. ``slopes`` holds
-    the matrices (n x 2 x 2) of some rays or fields; the sign of the sum of each diagonal says.
+    at (-px, -py) of the stop. ``slopes`` holds how a ray's place on the stop follows where it
+    crosses the source plane, at a fixed slope (n x 2 x 2, for some rays or fields): that is
+    the magnification from the entrance pupil to the stop, whose sign is the sign of the sum of
+    each diagonal. A beam's unknowns are those places (``_Aim``); an object point's are its
+    slopes, so its signs come from ``_point_pupil_signs``.
     """
     diagonal = np.nansum(np.diagonal(slopes, axis1=-2, axis2=-1), axis=0)
     return np.where(diagonal < 0.0, -1.0, 1.0)
+
+
+def _point_pupil_signs(height_slopes: np.ndarray, slope_slopes: np.ndarray) -> np.ndarray:
+    """``_pupil_signs`` for object points (#325).
+
+    In paraxial terms a ray at height h and slope u on the source plane crosses the stop at
+    A h + B u, where A is the magnification from the entrance pupil to the stop and B = A z,
+    z the distance from the source to the entrance pupil. An object point's unknowns are its
+    slopes, whose matrices (``slope_slopes``) give B, and the sign of B is that of the stop
+    only while the entrance pupil is in front of the point (z > 0). When it is behind it, the
+    ray through the pupil's +y side leaves the point going down, so the sign is taken from A
+    (``height_slopes``: the place on the stop against the height on the source plane).
+
+    With the entrance pupil at infinity (object space telecentric, A near 0), Zemax's pupil
+    points are directions, which B's sign follows.
+    """
+    magnification = np.nansum(np.diagonal(height_slopes, axis1=-2, axis2=-1), axis=0)
+    slope_term = np.nansum(np.diagonal(slope_slopes, axis1=-2, axis2=-1), axis=0)
+    at_infinity = np.abs(slope_term) >= LARGEST_PUPIL_DISTANCE_MM * np.abs(magnification)
+    sign_of = np.where(at_infinity, slope_term, magnification)
+    return np.where(sign_of < 0.0, -1.0, 1.0)
 
 
 class _Aim:
@@ -589,6 +616,9 @@ class _Aim:
     ----------
     aimable : numpy.ndarray
         Boolean for each field: False if it cannot fill the stop. Set by ``find_chiefs``.
+    signs : numpy.ndarray
+        (+1, +1), or -1 in x and/or y where the stop is an inverted image of the entrance
+        pupil, so that a pupil point keeps its place there. Set by ``find_chiefs``.
     solution : _Solution or None
         After a launch in which every field was aimed, where the next one can start.
     """
@@ -652,6 +682,23 @@ class _Aim:
         # The most the unknowns must change to cross the whole stop is radius / smallest.
         self.aimable = reached & finite & (smallest * limit > self.stop.radius_mm)
         self.aimable &= smallest > 0.0
+        self.signs = self._find_signs()
+
+    def _find_signs(self) -> np.ndarray:
+        """Whether the stop is an inverted image of the entrance pupil (``signs``), from the
+        aimable fields' rays about their chief rays."""
+        aimed = np.flatnonzero(self.aimable)
+        if self.beams or aimed.size == 0:
+            return _pupil_signs(self.slopes[aimed])
+
+        # An object point's: how the place on the stop follows the height on the source plane.
+        def shifted(shifts: np.ndarray, rows: np.ndarray) -> np.ndarray:
+            return self._positions(self.chiefs[rows], rows, shifts)
+
+        height_slopes = aiming.jacobians(
+            shifted, np.zeros((aimed.size, 2)), aimed, BEAM_PROBE_STEP_MM
+        )
+        return _point_pupil_signs(height_slopes, self.slopes[aimed])
 
     def _aim_chiefs_again(self, missed: np.ndarray, reached: np.ndarray) -> None:
         """Solve the chief rays of the ``missed`` fields again, from the reaching ray nearest
@@ -736,10 +783,11 @@ class _Aim:
                     self.slopes.copy(),
                     self.aimable.copy(),
                     None if self.centres is None else self.centres.copy(),
+                    self.signs.copy(),
                 )
         aimed = np.flatnonzero(self.aimable)
         rows = np.repeat(aimed, pupil_x.size)
-        targets = self._targets(pupil_x, pupil_y, aimed, self.slopes[aimed])
+        targets = self._targets(pupil_x, pupil_y, aimed)
 
         chiefs, slopes = self.chiefs[rows], self.slopes[rows]
         unknowns, on_target = chiefs, np.empty(0, dtype=bool)
@@ -759,6 +807,7 @@ class _Aim:
         self.chiefs, self.chief_slopes = found.chiefs.copy(), found.chief_slopes.copy()
         self.slopes, self.aimable = found.slopes.copy(), found.aimable.copy()
         self.centres = None if found.centres is None else found.centres.copy()
+        self.signs = found.signs.copy()
 
     def launch_again(self, last: _Solution) -> list[RealRays] | None:
         """As ``launch``, starting from an earlier solution for the same pupil points; None
@@ -769,7 +818,8 @@ class _Aim:
         field_count = len(self.lights)
         fields = np.arange(field_count)
         rows = np.repeat(fields, last.pupil_x.size)
-        targets = self._targets(last.pupil_x, last.pupil_y, fields, last.chief_slopes)
+        self.signs = last.signs
+        targets = self._targets(last.pupil_x, last.pupil_y, fields)
 
         # A beam with vergence needs its new chief ray before the others can be placed about
         # it. Otherwise chief rays and the rest are solved together, which saves traces.
@@ -826,18 +876,15 @@ class _Aim:
         self._remember(last.pupil_x, last.pupil_y, unknowns, slopes, on_target)
         return self._launched(last.pupil_x, last.pupil_y, fields, rows, unknowns, on_target)
 
-    def _targets(
-        self, pupil_x: np.ndarray, pupil_y: np.ndarray, fields: np.ndarray, slopes: np.ndarray
-    ) -> np.ndarray:
+    def _targets(self, pupil_x: np.ndarray, pupil_y: np.ndarray, fields: np.ndarray) -> np.ndarray:
         """Where the rays of the fields numbered ``fields`` are to cross the stop (rays x 2, mm):
         each field's, one after another.
 
         A beam's vignetting factors choose its window of the pupil (``vignetted_pupil``).
-        ``slopes`` is how a ray's place on the stop changes with its unknowns, for some rays or
-        fields (n x 2 x 2); it says whether the stop is inverted (``_pupil_signs``).
+        Where the stop is inverted, the pupil points are turned round (``signs``).
         """
         radius_mm = STOP_FILL_FRACTION * self.stop.filled_radius_mm
-        signs = _pupil_signs(slopes)
+        signs = self.signs
         targets = []
         for number in fields:
             light = self.lights[number]
@@ -859,6 +906,7 @@ class _Aim:
             unknowns=unknowns,
             slopes=slopes,
             on_target=on_target,
+            signs=self.signs,
         )
 
     def _launched(
@@ -898,8 +946,11 @@ class _Aim:
         # Towards the middle of the first lens.
         return -np.array([[p.height_x_mm, p.height_y_mm] for p in points]) / distance_mm
 
-    def _rays(self, unknowns: np.ndarray, rows: np.ndarray) -> RealRays:
-        """The rays with these unknowns; ``rows`` says which field each belongs to."""
+    def _rays(
+        self, unknowns: np.ndarray, rows: np.ndarray, height_shifts: np.ndarray | None = None
+    ) -> RealRays:
+        """The rays with these unknowns; ``rows`` says which field each belongs to. An object
+        point's rays can start ``height_shifts`` (n x 2, mm) away from the point."""
         wavelengths_um = self.wavelengths_um[rows]
         if not self.beams:
             heights = np.array(
@@ -909,6 +960,8 @@ class _Aim:
                     if isinstance(light, ObjectPoint)
                 ]
             )[rows]
+            if height_shifts is not None:
+                heights = heights + height_shifts
             length = np.sqrt(unknowns[:, 0] ** 2 + unknowns[:, 1] ** 2 + 1.0)
             return RealRays(
                 x=heights[:, 0],
@@ -937,9 +990,12 @@ class _Aim:
             wavelengths_um,
         )
 
-    def _positions(self, unknowns: np.ndarray, rows: np.ndarray) -> np.ndarray:
-        """Where the rays with these unknowns cross the stop surface (n x 2, mm)."""
-        rays = self._rays(unknowns, rows)
+    def _positions(
+        self, unknowns: np.ndarray, rows: np.ndarray, height_shifts: np.ndarray | None = None
+    ) -> np.ndarray:
+        """Where the rays with these unknowns cross the stop surface (n x 2, mm); see ``_rays``
+        for ``height_shifts``."""
+        rays = self._rays(unknowns, rows, height_shifts)
         # Only as far as the stop: the surfaces behind it are not needed.
         for surface in self.optic.surfaces.surfaces[: self.stop.surface_index + 1]:
             surface.trace(rays, record=False)

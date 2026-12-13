@@ -139,8 +139,11 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   image of the entrance pupil, per axis, and `_Aim._targets` then aims at -(px, py) of the stop.
   Fans, spots by pupil point, wavefront maps and the like then run as in Zemax, whose (px, py)
   is at the entrance pupil. Assumed for real aiming too (no Zemax run has an inverted stop with
-  RAIM on); a beam's unknowns are its place at SP, an object point's its slopes (entrance pupil
-  assumed in front of the object).
+  RAIM on). A beam's unknowns are its place at SP, whose Jacobian is the pupil-to-stop
+  magnification. An object point's are its slopes, whose Jacobian also carries the sign of the
+  distance to the entrance pupil, so `_point_pupil_signs` takes the sign from the stop position
+  per source height instead (#325: entrance pupil behind the object point, as in the patent
+  water objectives). It falls back to the slopes' sign when the pupil is at infinity (telecentric).
   `launch_from_point` (#220) launches a finite object's rays as Zemax with aiming off: pupil point
   (px, py) is the ray from the object point to (px R, py R) on the plane of the first lens's
   front vertex, centred on the axis, R = d tan(asin(NA/n)), d the object-to-lens distance. So
