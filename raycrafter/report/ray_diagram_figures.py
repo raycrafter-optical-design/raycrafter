@@ -26,12 +26,13 @@ from raycrafter.core.plot_geometry import (
     aperture_radius_mm,
     axis_ranges,
     back_aperture_tag_text,
-    black_box_stamp,
+    element_stamp,
     length_line_heights_mm,
     lens_outline,
     medium_regions,
     mirror_outline_mm,
     mirror_tag_text,
+    objective_shape,
     overlay_plane_labels,
     principal_plane_half_height_mm,
     ray_polylines,
@@ -105,7 +106,7 @@ def draw_aperture(axes, aperture: PlacedAperture, open_diameter_mm: float) -> No
 def stamp_black_box(axes, lens: PlacedLens, colour: str) -> None:
     """A black box's name across its middle, faint, as big as fits the box as drawn (the
     window's side view does the same, with ``plot_geometry.stamp_font_px``)."""
-    stamp = black_box_stamp(lens)
+    stamp = element_stamp(lens)
     if stamp is None:
         return
     bounds = axes.get_position()
@@ -161,7 +162,7 @@ def draw_element(axes, element, open_diameter_mm: float, y_range: tuple[float, f
         draw_fold_mirror(axes, element, y_range)
         return
     colour = palette.ASSEMBLY if element.assembly_id is not None else palette.LENS
-    if element.is_paraxial:
+    if element.is_ideal_thin_lens:
         draw_paraxial_lens(axes, element)
         return
     shapes = lens_outline(element, point_count=80)
@@ -204,15 +205,17 @@ def _lens_boxes(state: OpticalState) -> list[tuple[float, float, float]]:
     thickness, but its arrows do), for keeping labels off the lenses."""
     boxes = []
     for element in state.elements:
+        front_z, back_z = element.z, element.back_z
         if isinstance(element, PlacedLens):
             half_height = element.semi_aperture
+            if element.is_objective:  # drawn from its front to its back aperture
+                shape = objective_shape(element)
+                front_z, back_z, half_height = shape.front_z, shape.back_z, shape.barrel_radius
         elif isinstance(element, PlacedAperture):
             half_height = 0.5 * (element.diameter_mm or 0.0) + 2.0
         else:
             continue
-        boxes.append(
-            (element.z - LABEL_CLEARANCE_MM, element.back_z + LABEL_CLEARANCE_MM, half_height)
-        )
+        boxes.append((front_z - LABEL_CLEARANCE_MM, back_z + LABEL_CLEARANCE_MM, half_height))
     return boxes
 
 

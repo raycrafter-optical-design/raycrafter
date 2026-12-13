@@ -6,7 +6,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -67,6 +67,16 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   status bar, the bar then shows the window as it is). `material_choice`: `MaterialChoice`,
   the material drop-down with "Custom (n, V)" boxes (index, Abbe number, d or e line) shared
   by windows and media.
+- `objective_settings`: the context bar's page for a datasheet objective (#355;
+  `ObjectiveSettings`: f, NA, medium drop-down with its index box, working distance, back
+  aperture diameter, and a "Limits…" button for `ObjectiveLimitsDialog`: back aperture
+  distance and the field limit). A size of 0 is "not given" (None). Tool `ADD_OBJECTIVE`
+  (key O, Lens button's menu); `ToolActions.on_objective_changed` applies it with
+  `dataclasses.replace` on the objective (refusal to the status bar). The objective's body is
+  drawn out in front of its z, so picking, the drag region, the hover tag and the ghost's tag use
+  `lens_shapes.drawn_extent_z`, not `z..back_z` (`ElementGraphics.front_offset_mm` keeps a drag
+  moving the principal plane). It is not an ideal thin lens (`is_ideal_thin_lens`): no
+  Aberrations panel, no Replace/Plossl/user-part/Aperture stop/Flip in its menu.
 - `medium_settings`: the context bar's page for an immersion medium (`MediumSettings`): the
   Immersion tool's next medium ("Fill with"), or a selected gap's ("Gap medium"). Air is not
   offered (`FILLING_MEDIA`): Delete empties a selected gap (`MW.delete_under_pointer` ->

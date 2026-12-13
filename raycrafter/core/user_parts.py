@@ -168,6 +168,8 @@ def part_from_bench(
         raise UserPartError("A window has no vendor or part number to record")
     if lens.black_box is not None:  # its file entry holds only the surrogate's part number
         raise UserPartError("A black box keeps its vendor and part number: they name its surrogate")
+    if lens.objective is not None:  # its file entry holds only its datasheet values
+        raise UserPartError("A datasheet objective has no vendor or part number to record")
     new_vendor = lens.vendor if vendor is None else vendor.strip() or None
     new_number = (part_number or "").strip() or lens.part_number
     changed = (new_vendor, new_number) != (lens.vendor, lens.part_number)

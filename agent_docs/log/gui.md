@@ -377,3 +377,9 @@ W: no custom URL scheme (a pip install has no app bundle to register one). The t
 D: the opened design has no project file (`project_path` None): the bytes came from a web page, so Save asks where to put them.
 N: with `--no-agent-link` there is no listener, so Help opens the plain address and the page's button explains how to get the link.
 Tests: `test_design_download.py` (unit), `test_open_from_browser.py` (gui).
+
+### 261213 The datasheet objective's GUI (#355)
+D: one bar page and a button-opened dialog (`ObjectiveLimitsDialog`) rather than a properties panel: f, NA, medium, WD and back-aperture size are the values used at once; the pupil distance and field limit (front aperture or fall-off table) are rarely touched and need several boxes. The medium is a drop-down (Air/Water/Oil/Other) beside an always-shown index box, so choosing never moves a control.
+D: the body is picked and dragged over its whole drawn extent (`drawn_extent_z`), the principal plane being inside it; the ghost's z is the principal plane.
+W: Flip, Aberrations, Replace, Plossl, Save as user part and Aperture stop are left out of its menu, as the core refuses them; F says why in the status bar.
+Tests: `test_objective_gui.py`.

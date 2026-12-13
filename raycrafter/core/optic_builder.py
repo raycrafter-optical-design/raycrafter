@@ -59,6 +59,7 @@ from raycrafter.core.image_surface import (
 )
 from raycrafter.core.linearised_refraction import linearise
 from raycrafter.core.model_glass import ZemaxModelGlass, d_line_numbers_of_e_line_glass
+from raycrafter.core.objective_optiland import give_objective
 from raycrafter.core.perturbation import misalign
 from raycrafter.core.prescription import (
     E_LINE,
@@ -378,6 +379,20 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
             )
             mirror_surface = optic.surfaces.surfaces[surface_index]
             mirror_surface.geometry = _MirrorFace(mirror_surface.geometry.cs)
+            surface_index += 1
+            continue
+
+        if element.objective is not None:
+            # A datasheet objective (#355): a sphere about its object focus that bends the rays
+            # by the sine condition (``objective_optiland``), clipped by its own back aperture.
+            optic.surfaces.add(
+                index=surface_index,
+                radius=-element.objective.object_sphere_radius_mm,
+                thickness=gap_after,
+                is_stop=is_stop,
+                **medium,
+            )
+            give_objective(optic.surfaces.surfaces[surface_index], element.objective)
             surface_index += 1
             continue
 

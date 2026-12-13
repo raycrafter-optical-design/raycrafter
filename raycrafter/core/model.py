@@ -114,6 +114,7 @@ from raycrafter.core import (
     zmx_reimport,
 )
 from raycrafter.core.history import UndoHistory, same_design
+from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
     FIRST_ELEMENT_MIN_Z,
     INITIAL_LENS_Z,
@@ -252,6 +253,17 @@ class OpticalModel:
         """An ideal thin lens at ``z``, with aberrations if given
         (see ``placement.make_paraxial_lens``)."""
         return placement.make_paraxial_lens(focal_length_mm, z, diameter_mm, aberrations)
+
+    @staticmethod
+    def make_objective(
+        objective: AplanaticObjective, z: float = INITIAL_LENS_Z, label: str = ""
+    ) -> PlacedLens:
+        """A datasheet objective with its principal plane at ``z`` (``placement.make_objective``)."""
+        return placement.make_objective(objective, z, label)
+
+    def set_objective(self, element_index: int, objective: AplanaticObjective) -> None:
+        """Change a datasheet objective's values (``placement.set_objective``)."""
+        placement.set_objective(self.state, element_index, objective)
 
     def set_paraxial_lens(
         self, element_index: int, focal_length_mm: float, diameter_mm: float

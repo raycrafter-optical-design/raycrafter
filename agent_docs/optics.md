@@ -4,7 +4,9 @@
 `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.light_guide` `c.beam_profile`
 `c.fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
-`c.aberrated_lens` `c.aberrated_lens_fit` `c.linearised_refraction`.
+`c.aberrated_lens` `c.aberrated_lens_fit` `c.linearised_refraction` `c.objective` `c.objective_field_limit`
+`c.objective_optiland`.
+Tests (#355): unit `test_objective` (sine mapping, 2fNA in water, zero on-axis OPD, no linear coma against an ideal-lens control, telecentricity, limits), `test_objective_field_limit` (front aperture, fall-off, calibration against the Olympus table), `test_objective_optiland` (the surface and the prototype's known values, ~1e-9 mm), `test_objective_bench` (a bench with one: wavefront, Strehl, PSF, MTF, file, tools, refusals).
 Tests: unit `test_linearised_refraction` (#343), gui `test_linearised_lenses`; unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
 workaround against an ideal lens, forwards and backwards), `test_black_box_part` (a packaged
 box on the bench: build, wavelength checks, warnings, refusals, project file), `test_black_box_stop` (the Cousa's 10 mm input stop, #294), `test_black_box_reversed` (a box turned round: the inverse, the round trip, collection from point sources, #299), `test_black_box_reversed_speed` (its work counted: polynomial evaluations, no Jacobian, Rob's collimate without warnings, #302), `test_black_box_bands` (a surrogate in separate wavelength bands, the packaged Cousa's visible and infrared, #299), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
@@ -16,6 +18,22 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
 transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans from its own terms; stop shift, algebra and its row behind a real lens against the traced W, beam and finite object; file; agent tools; report not ideal-only; H from the light's field: opposite terms in contact cancel, both orders, beams and a finite object, 10 mm apart, the arriving vergence follows what is in front, a finite object at the stop unmixed, LA1509-A corrected by its negated Seidel W).
 
 ## Map
+- `c.objective` (#355): the datasheet objective, an aplanatic virtual objective with no lenses
+  (provenance `datasheet-only`). `AplanaticObjective` (frozen: f, NA, object index n, working
+  distance, back aperture diameter (default 2 f NA) and distance behind the principal plane
+  (default f), optional `field_limit`); `leave`, `trace(positions, directions)` (the exit rays,
+  `TracedRays`), `opd_mm`, `trace_rays`, `acceptance_share`. Abbe sine condition: exit position
+  P = Y + n f (L, M); output collimated, tan(alpha) = |Y| / (n' f). Frame: object focal plane
+  z = 0, principal plane z = n f, so a validation script calls `AplanaticObjective.trace` on
+  its own rays and `opd_mm` for the wavefront. Object side only at infinite conjugate; not
+  flippable, not a stop (its stop is its back aperture). `c.objective_field_limit`:
+  `FrontAperture`, `FieldFalloff` (PCHIP of share against height), `calibrate_front_aperture`.
+  `c.objective_optiland`: `AplanaticInteractionModel` (OL `BaseInteractionModel` on a sphere of
+  radius -n f; adds the Debye plane-path correction n (rho - P.u) to OL's path so the OPD is
+  the plane's: 0 on axis, tilt and piston only per field), `give_objective`. `c.optic_builder`
+  puts it on a paraxial-typed surface carrying f, so OL's paraxial tools see an ideal lens;
+  `c.ideal_lens_path` leaves it out (its path is already right). The `PlacedLens` is paraxial
+  (`objective` payload, `is_objective`); `c.placement.make_objective`, `set_objective`.
 - `c.aberrated_lens` (#323): the paraxial lens with aberrations, for teaching. A paraxial
   `PlacedLens` with `aberrations` (`c.state.LensAberrations`: `full_field_deg`, W040 W131 W222
   W220 W311 in um; None = plain). `AberratedThinLens` (OL's `ThinLensInteractionModel` subclass,

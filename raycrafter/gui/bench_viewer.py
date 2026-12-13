@@ -112,7 +112,9 @@ def element_rows(
         if element.assembly_id is not None:
             name = state.assembly_names[element.assembly_id]
             details.append(f"in {name} ({element.assembly_id})")
-        if isinstance(element, PlacedLens) and element.is_paraxial:
+        if isinstance(element, PlacedLens) and element.is_objective:
+            details.append(f"datasheet objective ({element.provenance})")
+        elif isinstance(element, PlacedLens) and element.is_paraxial:
             details.append("ideal thin lens")
         if element.locked_to_next:
             details.append("gap behind locked")

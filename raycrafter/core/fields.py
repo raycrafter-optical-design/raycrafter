@@ -514,6 +514,12 @@ def place_object_in_front(state: OpticalState) -> None:
     way the source plane stops at the start of the axis if there is not room.
     """
     first_lens = state.lenses[0]
+    if first_lens.objective is not None:  # its focus is n f in front, in its own medium
+        state.source_gap_locked = False
+        state.source_z = max(
+            first_lens.z - first_lens.objective.object_sphere_radius_mm, AXIS_START_Z
+        )
+        return
     # The design's own wavelengths, as a black box refuses the default 555 nm if it has no
     # data there (#273); the focal point is the selected field's, as everywhere.
     alone = OpticalState(

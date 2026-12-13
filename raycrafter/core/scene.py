@@ -68,6 +68,7 @@ from raycrafter.core.plot_geometry import (
     aperture_radius_mm,
     detector_outline,
     field_name,
+    objective_shape,
     scan_mirror_poses,
     source_caption,
 )
@@ -287,12 +288,29 @@ def join_meshes(meshes: list[Mesh]) -> Mesh:
 def lens_object(lens: PlacedLens) -> SceneObject:
     """One lens: its glass elements and the rim of every surface.
 
-    A paraxial (ideal thin) lens has no thickness: it is drawn as a flat disc.
+    A paraxial (ideal thin) lens has no thickness: it is drawn as a flat disc. A datasheet
+    objective is drawn as its snout and barrel.
     """
     colour = palette.LENS if lens.assembly_id is None else palette.ASSEMBLY
-    if lens.is_paraxial:
+    if lens.is_ideal_thin_lens:
         meshes = [disc(lens.semi_aperture, lens.z)]
         lines = [circle(lens.semi_aperture, lens.z)]
+    elif lens.is_objective:
+        # A snout and a barrel, turned about the axis (as the side view draws it)
+        shape = objective_shape(lens)
+        meshes = [
+            _revolve(
+                np.array([0.0, shape.front_radius, shape.barrel_radius, shape.barrel_radius, 0.0]),
+                np.array(
+                    [shape.front_z, shape.front_z, shape.shoulder_z, shape.back_z, shape.back_z]
+                ),
+            )
+        ]
+        lines = [
+            circle(shape.front_radius, shape.front_z),
+            circle(shape.barrel_radius, shape.shoulder_z),
+            circle(shape.barrel_radius, shape.back_z),
+        ]
     else:
         meshes = element_meshes(lens)
         lines = _rim_circles(lens)

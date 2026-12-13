@@ -32,6 +32,7 @@ from raycrafter.gui.tool_icons import (
     fold_mirror_icon,
     immersion_icon,
     move_icon,
+    objective_icon,
     paraxial_lens_icon,
     user_part_icon,
     window_icon,
@@ -48,6 +49,7 @@ class Tool(Enum):
     ADD_PARAXIAL_LENS = "add paraxial lens"
     ADD_CATALOGUE_LENS = "add catalogue lens"
     ADD_WINDOW = "add window"
+    ADD_OBJECTIVE = "add objective"
     ADD_MEDIUM = "immersion medium"
     ADD_USER_PART = "add user part"
     ADD_APERTURE = "add aperture"
@@ -68,6 +70,12 @@ TOOL_DETAILS: dict[Tool, tuple] = {
         "L",
     ),
     Tool.ADD_WINDOW: (lambda: window_icon(with_menu_mark=True), "Window", "Add window", "W"),
+    Tool.ADD_OBJECTIVE: (
+        lambda: objective_icon(with_menu_mark=True),
+        "Objective",
+        "Add objective (datasheet)",
+        "O",
+    ),
     Tool.ADD_MEDIUM: (
         lambda: immersion_icon(with_menu_mark=True),
         "Immersion",
@@ -82,13 +90,14 @@ TOOL_DETAILS: dict[Tool, tuple] = {
 }
 
 # The tools that share the Lens button; the button shows one at a time.
-LENS_FAMILY = (Tool.ADD_CATALOGUE_LENS, Tool.ADD_WINDOW, Tool.ADD_MEDIUM)
+LENS_FAMILY = (Tool.ADD_CATALOGUE_LENS, Tool.ADD_WINDOW, Tool.ADD_OBJECTIVE, Tool.ADD_MEDIUM)
 LENS_FAMILY_MENU_ICONS = {
     Tool.ADD_CATALOGUE_LENS: catalogue_lens_icon,
     Tool.ADD_WINDOW: window_icon,
+    Tool.ADD_OBJECTIVE: objective_icon,
     Tool.ADD_MEDIUM: immersion_icon,
 }
-LENS_FAMILY_HINT = "Right-click for a catalogue lens, a window or an immersion medium"
+LENS_FAMILY_HINT = "Right-click for a catalogue lens, a window, an objective or an immersion medium"
 
 FOCUS_CRITERION_NAMES = {
     FOCUS_ON_SPOT: "Smallest spot (RMS radius)",
