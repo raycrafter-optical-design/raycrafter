@@ -28,7 +28,7 @@ from optiland.optic import Optic
 from optiland.rays import RealRays
 
 from raycrafter.core.beam_profile import ray_weights
-from raycrafter.core.ray_launch import launch_rays, trace_rays, transmitted
+from raycrafter.core.ray_launch import ChiefMemory, launch_rays, trace_rays, transmitted
 from raycrafter.core.state import AnyField, OpticalState
 
 PROBE_RAYS_ACROSS = 41  # each probe grid, along x and along y (odd: one is in the middle)
@@ -90,10 +90,17 @@ class LightBox:
         return half * (1.0 - FIT_MARGIN)
 
 
-def find_light_box(state: OpticalState, optic: Optic, light: AnyField) -> LightBox | None:
+def find_light_box(
+    state: OpticalState, optic: Optic, light: AnyField, chiefs: ChiefMemory | None = None
+) -> LightBox | None:
     """Probe the pupil for the box that holds the light that gets through (see the module
-    docstring); None if the probe finds no light."""
-    whole = _probe(state, optic, light, np.array([-1.0, -1.0]), np.array([1.0, 1.0]))
+    docstring); None if the probe finds no light.
+
+    ``chiefs`` keeps the field's chief ray between its traces (``ray_launch.ChiefMemory``):
+    give one to share it with more traces of the same field on the same system."""
+    if chiefs is None:
+        chiefs = ChiefMemory()
+    whole = _probe(state, optic, light, np.array([-1.0, -1.0]), np.array([1.0, 1.0]), chiefs)
     if whole is None:
         return None
     close = _probe(
@@ -102,10 +109,11 @@ def find_light_box(state: OpticalState, optic: Optic, light: AnyField) -> LightB
         light,
         np.maximum(whole.low - whole.step, -1.0),
         np.minimum(whole.high + whole.step, 1.0),
+        chiefs,
     )
     if close is None:
         return None
-    low, high = _placed_sides(state, optic, light, close)
+    low, high = _placed_sides(state, optic, light, close, chiefs)
     return LightBox(low, high, close.step, close.light / whole.launched)
 
 
@@ -122,21 +130,29 @@ def trace_fitted(
     A point of the squeezed pattern that falls outside the pupil is not part of the beam, and
     its ray is given no light.
     """
-    box = find_light_box(state, optic, light)
+    chiefs = ChiefMemory()  # the field's chief ray is solved once for all its traces (#293)
+    box = find_light_box(state, optic, light, chiefs)
     if box is None:
         return None
     pupil_x = box.centre[0] + box.half_width[0] * pattern_x
     pupil_y = box.centre[1] + box.half_width[1] * pattern_y
-    rays = _trace_within_pupil(state, optic, light, pupil_x, pupil_y)
+    rays = _trace_within_pupil(state, optic, light, pupil_x, pupil_y, chiefs)
     return FittedTrace(rays, pupil_x, pupil_y, box.light_share)
 
 
 def get_through(
-    state: OpticalState, optic: Optic, light: AnyField, pupil_x: np.ndarray, pupil_y: np.ndarray
+    state: OpticalState,
+    optic: Optic,
+    light: AnyField,
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+    chiefs: ChiefMemory | None = None,
 ) -> np.ndarray:
     """Whether a ray launched at each pupil point reaches the image plane with light and an
-    optical path (``wavefront`` keeps only those); points outside the unit disc get none."""
-    rays = _trace_within_pupil(state, optic, light, pupil_x, pupil_y)
+    optical path (``wavefront`` keeps only those); points outside the unit disc get none.
+
+    ``chiefs`` keeps the field's chief ray between traces (``ray_launch.ChiefMemory``)."""
+    rays = _trace_within_pupil(state, optic, light, pupil_x, pupil_y, chiefs)
     return transmitted(rays) & np.isfinite(np.asarray(rays.opd, dtype=float))
 
 
@@ -146,11 +162,15 @@ def edge_locator(
     light: AnyField,
     line_x: np.ndarray,
     line_y: np.ndarray,
+    chiefs: ChiefMemory | None = None,
 ) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
     """The ``rim_quadrature.Locate`` of a lattice whose columns are at pupil x ``line_x`` and
     rows at pupil y ``line_y``: it bisects (``LOCATE_STEPS`` rays each, all sides together)
     between a lit point and an unlit one. Returned is the middle of the interval left, and the
-    last lit point found is ``LOCATE_HALF_STEP`` of the side before it."""
+    last lit point found is ``LOCATE_HALF_STEP`` of the side before it. ``chiefs`` keeps the
+    field's chief ray between its traces (``ray_launch.ChiefMemory``)."""
+    if chiefs is None:
+        chiefs = ChiefMemory()
 
     def locate(lit_point: np.ndarray, unlit_point: np.ndarray) -> np.ndarray:
         def pupil_points(lattice_point: np.ndarray) -> np.ndarray:
@@ -163,7 +183,7 @@ def edge_locator(
         for _ in range(LOCATE_STEPS):
             middle = 0.5 * (low + high)
             at = start + middle[:, None] * (end - start)
-            through = get_through(state, optic, light, at[:, 0], at[:, 1])
+            through = get_through(state, optic, light, at[:, 0], at[:, 1], chiefs)
             low, high = np.where(through, middle, low), np.where(through, high, middle)
         return low + LOCATE_HALF_STEP
 
@@ -171,14 +191,19 @@ def edge_locator(
 
 
 def _probe(
-    state: OpticalState, optic: Optic, light: AnyField, low: np.ndarray, high: np.ndarray
+    state: OpticalState,
+    optic: Optic,
+    light: AnyField,
+    low: np.ndarray,
+    high: np.ndarray,
+    chiefs: ChiefMemory,
 ) -> _Probe | None:
     """Trace a square grid over a box of the pupil; None if no light gets through."""
     along_x, along_y = (np.linspace(low[axis], high[axis], PROBE_RAYS_ACROSS) for axis in (0, 1))
     grid_x, grid_y = (each.ravel() for each in np.meshgrid(along_x, along_y))
     inside = np.hypot(grid_x, grid_y) <= 1.0 + 1e-9
     grid_x, grid_y = grid_x[inside], grid_y[inside]
-    through = transmitted(_trace_within_pupil(state, optic, light, grid_x, grid_y))
+    through = transmitted(_trace_within_pupil(state, optic, light, grid_x, grid_y, chiefs))
     if not through.any():
         return None
     step = (high - low) / (PROBE_RAYS_ACROSS - 1)
@@ -195,7 +220,7 @@ def _probe(
 
 
 def _placed_sides(
-    state: OpticalState, optic: Optic, light: AnyField, probe: _Probe
+    state: OpticalState, optic: Optic, light: AnyField, probe: _Probe, chiefs: ChiefMemory
 ) -> tuple[np.ndarray, np.ndarray]:
     """The box about the light through (its low and high corners), each side moved out as far
     as a patch of finer rays beyond it finds light. The four patches are traced together."""
@@ -212,7 +237,7 @@ def _placed_sides(
         patch[axis], patch[other] = (each.ravel() for each in np.meshgrid(out, rows))
         patches.append((axis, sign, patch))
     grid_x, grid_y = np.concatenate([patch for _, _, patch in patches], axis=1)
-    through = transmitted(_trace_within_pupil(state, optic, light, grid_x, grid_y))
+    through = transmitted(_trace_within_pupil(state, optic, light, grid_x, grid_y, chiefs))
 
     low, high = probe.low.copy(), probe.high.copy()
     through_by_patch = np.split(through, len(patches))
@@ -226,12 +251,17 @@ def _placed_sides(
 
 
 def _trace_within_pupil(
-    state: OpticalState, optic: Optic, light: AnyField, pupil_x: np.ndarray, pupil_y: np.ndarray
+    state: OpticalState,
+    optic: Optic,
+    light: AnyField,
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+    chiefs: ChiefMemory | None,
 ) -> RealRays:
     """Launch and trace one field's rays at the pupil points; those outside the unit disc are
-    launched from its rim and given no light."""
+    launched from its rim and given no light. ``chiefs``: see ``ray_launch.ChiefMemory``."""
     radius = np.hypot(pupil_x, pupil_y)
     inward = 1.0 / np.maximum(radius, 1.0)
-    rays = launch_rays(state, light, optic, pupil_x * inward, pupil_y * inward)
+    rays = launch_rays(state, light, optic, pupil_x * inward, pupil_y * inward, chiefs)
     rays.i = np.where(radius <= 1.0 + 1e-9, rays.i, 0.0)
     return trace_rays(optic, rays)

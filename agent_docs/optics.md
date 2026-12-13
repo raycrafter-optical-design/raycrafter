@@ -100,7 +100,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   (`_Aim`; `unaimable_fields`). A design cut off at the EP (`c.state.EvaluatedState`, bench.md)
   is aimed by its whole design when the stop is behind the EP (`_aiming`, `c.stop.aiming_design`),
   the rays then traced through the cut one. `AimMemory` (OM's `aim_memory`, used by `trace_fast`) starts
-  each redraw from the last solution.
+  each redraw from the last solution. `ChiefMemory` (`launch_rays(..., chiefs)`) keeps a field's
+  chief rays across launches at other pupil points on the same optic: `c.pupil_fit`'s probes (#293).
   A chief-ray first guess that a surface blocks (pupil aberration of a wide-angle retrofocus lens)
   is replaced by a scan for one that reaches the stop (`_Aim._reaching_start`); else the field was
   "unaimable" and launched as typed, i.e. vignetted. A search that ends short of the stop's centre

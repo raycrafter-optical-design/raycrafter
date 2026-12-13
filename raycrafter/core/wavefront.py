@@ -108,7 +108,12 @@ from raycrafter.core.pupil_fit import (
     get_through,
 )
 from raycrafter.core.pupil_quadrature import polar_nodes
-from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
+from raycrafter.core.ray_launch import (
+    ChiefMemory,
+    join_rays,
+    launch_fields_reporting,
+    trace_rays,
+)
 from raycrafter.core.rim_quadrature import lit_triangles
 from raycrafter.core.state import AnyField, BeamField, OpticalState
 
@@ -793,8 +798,9 @@ def _add_rim(
     ring = np.ones((size, size), dtype=bool)
     ring[1:-1, 1:-1] = False
     ring_row, ring_column = np.nonzero(ring)
-    lit[ring] = get_through(state, optic, light, line_x[ring_column], line_y[ring_row])
-    lit_part = lit_triangles(lit, edge_locator(state, optic, light, line_x, line_y))
+    chiefs = ChiefMemory()  # the field's chief ray, solved once for all these traces
+    lit[ring] = get_through(state, optic, light, line_x[ring_column], line_y[ring_row], chiefs)
+    lit_part = lit_triangles(lit, edge_locator(state, optic, light, line_x, line_y, chiefs))
     if not len(lit_part.edge_fraction):
         return
     # The edge rays go to the last lit point the bisection found, in lattice rows and columns,

@@ -183,6 +183,31 @@ class AimMemory:
         return solution if same else None
 
 
+@dataclass
+class _Chiefs:
+    """The chief rays of some fields, as ``_Aim.find_chiefs`` found them."""
+
+    chiefs: np.ndarray  # fields x 2
+    chief_slopes: np.ndarray  # fields x 2 x 2
+    slopes: np.ndarray  # fields x 2 x 2: about each chief ray
+    aimable: np.ndarray  # fields
+    centres: np.ndarray | None
+
+
+class ChiefMemory:
+    """Keeps the chief rays found for one launch, for more launches of the same fields at
+    other pupil points, on the same system (#293).
+
+    Each launch at a filled stop first solves every field's chief ray, which does not depend
+    on the pupil points. Probing a cut beam's pupil (``pupil_fit``) launches one field many
+    times over: with this, its chief ray is solved once. The result is the same as solving
+    it each time. Use a memory only while the bench, the system and the fields stay the same.
+    """
+
+    def __init__(self) -> None:
+        self.found: _Chiefs | None = None
+
+
 def transmitted(rays) -> np.ndarray:
     """Boolean mask of the traced rays that reach the image plane.
 
@@ -227,9 +252,12 @@ def launch_rays(
     optic: Optic,
     pupil_x: np.ndarray,
     pupil_y: np.ndarray,
+    chiefs: ChiefMemory | None = None,
 ) -> RealRays:
-    """Optiland rays for one field of either kind, as ``launch_fields`` launches them."""
-    return launch_fields(state, [light], optic, pupil_x, pupil_y)[0]
+    """Optiland rays for one field of either kind, as ``launch_fields`` launches them.
+
+    ``chiefs`` keeps the field's chief ray between launches (see ``ChiefMemory``)."""
+    return launch_fields_reporting(state, [light], optic, pupil_x, pupil_y, chiefs=chiefs)[0][0]
 
 
 def launch_fields(
@@ -275,8 +303,12 @@ def launch_fields_reporting(
     pupil_x: np.ndarray,
     pupil_y: np.ndarray,
     memory: AimMemory | None = None,
+    chiefs: ChiefMemory | None = None,
 ) -> tuple[list[RealRays], list[int]]:
     """As ``launch_fields``, also saying which fields could not fill the stop.
+
+    ``chiefs`` (not with ``memory``) keeps the fields' chief rays for the next launch of the
+    same fields (see ``ChiefMemory``).
 
     Returns
     -------
@@ -299,7 +331,7 @@ def launch_fields_reporting(
         return [number for number, aimable in enumerate(aim.aimable) if not aimable]
 
     if memory is None:
-        launched = aim.launch(pupil_x, pupil_y)
+        launched = aim.launch(pupil_x, pupil_y, chiefs)
     else:
         key = (stop.element_index, aim.beams, len(lights), pupil_x.size)
         last = memory.recall(key, pupil_x, pupil_y)
@@ -688,9 +720,23 @@ class _Aim:
                 surface.trace(rays, record=False)
         return transmitted(rays)
 
-    def launch(self, pupil_x: np.ndarray, pupil_y: np.ndarray) -> list[RealRays]:
-        """Each field's rays, crossing the stop at (pupil_x, pupil_y) times its radius."""
-        self.find_chiefs()
+    def launch(
+        self, pupil_x: np.ndarray, pupil_y: np.ndarray, chiefs: ChiefMemory | None = None
+    ) -> list[RealRays]:
+        """Each field's rays, crossing the stop at (pupil_x, pupil_y) times its radius; the
+        chief rays are taken from ``chiefs`` if it holds them, else found and kept there."""
+        if chiefs is not None and chiefs.found is not None:
+            self._recall_chiefs(chiefs.found)
+        else:
+            self.find_chiefs()
+            if chiefs is not None:
+                chiefs.found = _Chiefs(
+                    self.chiefs.copy(),
+                    self.chief_slopes.copy(),
+                    self.slopes.copy(),
+                    self.aimable.copy(),
+                    None if self.centres is None else self.centres.copy(),
+                )
         aimed = np.flatnonzero(self.aimable)
         rows = np.repeat(aimed, pupil_x.size)
         targets = self._targets(pupil_x, pupil_y, aimed, self.slopes[aimed])
@@ -706,6 +752,13 @@ class _Aim:
         if aimed.size == len(self.lights):
             self._remember(pupil_x, pupil_y, unknowns, slopes, on_target)
         return self._launched(pupil_x, pupil_y, aimed, rows, unknowns, on_target)
+
+    def _recall_chiefs(self, found: _Chiefs) -> None:
+        """Take the chief rays ``find_chiefs`` found for these fields before (copies, as a
+        launch keeps them in its solution)."""
+        self.chiefs, self.chief_slopes = found.chiefs.copy(), found.chief_slopes.copy()
+        self.slopes, self.aimable = found.slopes.copy(), found.aimable.copy()
+        self.centres = None if found.centres is None else found.centres.copy()
 
     def launch_again(self, last: _Solution) -> list[RealRays] | None:
         """As ``launch``, starting from an earlier solution for the same pupil points; None
