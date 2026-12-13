@@ -31,7 +31,7 @@ choose, as Zemax's plot, else -1 to 1) and
   triangles with the crossings found on the lattice sides (#261; no ray tracing in it: `locate` is given).
 - `c.pupil_fit`: `trace_fitted` -> `FittedTrace`: a pattern squeezed into the part of the pupil
   that gets through, found by two probe grids (#129) and a finer patch at each side of the box,
-  to within about 0.5% of its radius (#197). `analysis.refit_sparse_spots` uses it for
+  to within about 0.5% of its radius (#197); one `ChiefMemory` per field, so its chief ray is solved once (#293). `analysis.refit_sparse_spots` uses it for
   spots with any drawn ray stopped, `analysis.pattern_is_cut` (#4; fast trace, `trace_spot`,
   `c.polychromatic`, `c.field_sweep`, `c.focal_rays`), and `c.collimation` likewise. Gap
   optimisation still fits only below `MIN_SPOT_RAYS` (19) drawn rays.
