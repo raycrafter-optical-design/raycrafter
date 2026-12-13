@@ -314,7 +314,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   on top, the rest in their usual order; read and set it by data. Every drop-down is one
   (CLAUDE.md "GUI conventions"; `test_gui_conventions`).
 - `style`: style sheet (`$name` colours filled in from `raycrafter.palette`), `app_palette`,
-  app icon, `style_plot`, `force_light_colour_scheme`. `style_plot` also switches off pyqtgraph's SI-prefix rescaling (no "(x0.001)" in labels); put the unit in the label. A new colour goes in `palette`, not here.
+  app icon, `style_plot`, `force_light_colour_scheme`. `style_plot` also switches off pyqtgraph's SI-prefix rescaling (no "(x0.001)" in labels); put the unit in the label. `label_axes_inside` puts the axes' names inside the plot at the axis ends (Spot, Field of view; Rob 261213: more room for the plot). A new colour goes in `palette`, not here.
   `app`: `main()`, `fit_to_screen`. `splash` (`StartupProgress`: each start-up step is printed and shown on a splash drawn over `gui/assets/splash_bench.png`, a picture of the default bench; regenerate it with `scripts/make_splash_image.py`).
   `about_dialog`, `compile_notice` (tells the user numba is compiling), `update_notice` (`UpdateChecker`,
   `UpdateNotice`, `close_and_run`: new-release line in the status bar and Help entries, #329; logic in `raycrafter.updates`),

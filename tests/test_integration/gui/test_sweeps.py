@@ -74,8 +74,8 @@ def test_a_tabs_analysis_runs_only_while_it_shows(window, monkeypatch, method, p
 
 def test_the_footprint_tab_gives_the_field_of_view(window):
     window.show_tab(window.footprint_panel)
-    assert title(window.footprint_panel.plot_widget).startswith("Field of view x ")
-    assert "±2 deg" in title(window.footprint_panel.plot_widget)
+    text = title(window.footprint_panel.plot_widget)
+    assert " × " in text and " mm, ±2° · distortion " in text  # one short line (Rob 261213)
 
 
 def test_the_rms_tab_draws_a_curve_for_each_wavelength(window):

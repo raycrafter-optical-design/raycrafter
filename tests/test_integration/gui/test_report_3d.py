@@ -257,3 +257,22 @@ def test_a_legend_goes_to_the_corner_with_fewest_points():
     assert corner_away_from_data([rising_right], (-1.0, 1.0), (0.0, 1.0)) == (5, 5)  # top left
     rising_left = (-rising_right[0], rising_right[1])
     assert corner_away_from_data([rising_left], (-1.0, 1.0), (0.0, 1.0)) == (-5, 5)  # top right
+
+
+def test_the_spot_and_field_of_view_name_their_axes_inside_the_plot(application):
+    """Rob 261213: the axes' names sit at the far ends of the axes, inside the plot, so the
+    plot gains the room the labels beside the axes took."""
+    import pyqtgraph as pg
+
+    window = MainWindow()
+    for widget in (window.spot_panel, window.footprint_panel.plot_widget):
+        plot = widget.getPlotItem()
+        assert not plot.getAxis("bottom").label.isVisible()
+        assert not plot.getAxis("left").label.isVisible()
+        names = [
+            item.textItem.toPlainText()
+            for item in plot.getViewBox().childItems()
+            if isinstance(item, pg.TextItem)
+        ]
+        assert any(name.startswith("x (") for name in names)
+        assert any(name.startswith("y (") for name in names)

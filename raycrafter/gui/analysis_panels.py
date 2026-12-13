@@ -34,7 +34,7 @@ from raycrafter.core.plot_geometry import (
     rms_radius_text,
     spot_view_half_width_um,
 )
-from raycrafter.gui.style import PLOT_MIN_SIZE_PX, style_plot
+from raycrafter.gui.style import PLOT_MIN_SIZE_PX, label_axes_inside, style_plot
 
 TITLE_SIZE = "11pt"
 
@@ -111,7 +111,8 @@ class SpotPanel(pg.PlotWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        style_plot(self, "x (um)", "y (um)")
+        style_plot(self)
+        label_axes_inside(self, "x (um)", "y (um)")  # more room for the spot
         plot = self.getPlotItem()
         plot.setAspectLocked(True)
         plot.addLine(x=0, pen=pg.mkPen(palette.ZERO_LINE))

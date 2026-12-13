@@ -48,7 +48,7 @@ from raycrafter.core.plot_geometry import (
 )
 from raycrafter.core.state import Detector
 from raycrafter.core.vignetting import VignettingResult
-from raycrafter.gui.style import style_plot
+from raycrafter.gui.style import label_axes_inside, style_plot
 
 NO_BACK_APERTURE_TITLE = "Right-click a lens or aperture: Back aperture"
 CURVE_SYMBOLS = ("o", "s", "t1", "d", "t")  # one for each wavelength, in turn
@@ -83,7 +83,8 @@ class FootprintPanel(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.plot_widget = pg.PlotWidget()
-        style_plot(self.plot_widget, "x (mm)", "y (mm)")
+        style_plot(self.plot_widget)
+        label_axes_inside(self.plot_widget, "x (mm)", "y (mm)")  # more room for the field
         self.plot_widget.getPlotItem().setAspectLocked(True)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
