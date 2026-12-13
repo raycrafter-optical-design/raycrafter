@@ -56,7 +56,7 @@ def test_the_package_holds_the_thorlabs_lenses_that_can_be_modelled(lenses):
 
 
 def test_the_package_holds_the_edmund_lenses_offered(edmund):
-    assert len(edmund) == 5142
+    assert len(edmund) == 5151  # with the 9 hybrid achromats, of a model glass (#144)
     assert not any(part.upper().endswith("INK") for part in edmund)
     assert {entry.category for entry in edmund.values()} <= set(CATEGORY_ORDER)
     assert {entry.vendor for entry in edmund.values()} == {"Edmund Optics"}
@@ -65,7 +65,8 @@ def test_the_package_holds_the_edmund_lenses_offered(edmund):
 def test_the_package_holds_the_other_designs_that_can_be_modelled():
     designs = other.load_lenses()
 
-    assert len(designs) == 83  # 74 from lens-designs.com, 9 patent objectives (#318)
+    # 74 from lens-designs.com, 9 patent objectives (#318); 199 of model glasses (#144)
+    assert len(designs) == 282
     assert not other.NOT_YET_REVIEWED_PARTS & designs.keys()  # #319
     # Scan lenses are so far only black boxes (``whitebox``)
     assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES - {SCAN_LENSES}
@@ -76,8 +77,13 @@ def test_designs_have_short_names_and_types():
     designs = other.load_lenses()
     names = [design.list_name for design in designs.values()]
     assert len(set(names)) == len(names)
-    assert max(len(name) for name in names) <= 26
-    assert not any(name.startswith(("#", "Note")) for name in names)
+    # The model glass designs (#144) lens-vault has not yet named are listed by part number.
+    named = [
+        design.list_name for design in designs.values() if design.short_name != design.part_number
+    ]
+    assert len(named) == 90
+    assert max(len(name) for name in named) <= 26
+    assert not any(name.startswith(("#", "Note")) for name in named)
     nikkors = [design for design in designs.values() if "Nikkor" in design.short_name]
     assert len(nikkors) == 23 and {design.family for design in nikkors} == {"SLR lens"}
 

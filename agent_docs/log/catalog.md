@@ -27,8 +27,8 @@ W: Rob's choices. The vendor file used is from 2019, the newest there is.
 
 ### 261201 Offer every lens that can be traced, unless it is likely to be odd (#2)
 D: both vendors' aspheres and Thorlabs' 1235 fused silica lenses (as SILICA) are offered.
-Out: balls, rods, eyepieces, relay, unclassified and inked parts; hybrids (model glass);
-Edmund 33009-33020, whose file thickness cannot be right; Thorlabs' two -Z numbers.
+Out: balls, rods, eyepieces, relay, unclassified and inked parts (hybrids, of model glass, are in
+since 261213); Edmund 33009-33020, whose file thickness cannot be right; Thorlabs' two -Z numbers.
 W: Rob's choice. X: 261130 "Add Edmund Optics" (spherical singlets and achromats only).
 
 ### 261201 An aperture for each surface of a design (#146)
@@ -84,3 +84,12 @@ no version bump (files.md Rules). The agent chose these (Rob asleep): the cut at
 filing date, tagging all Whitebox boxes (not only the Cousa), and the tooltip as the only GUI place.
 N: the packaged `other.json.gz` was patched with the two keys from lens-vault's rebuilt catalogue
 (a plain rebuild would re-run every check); a later `make_catalogs.py` run gives the same.
+
+### 261213 Catalogue lenses of a model glass are offered (#144)
+D: a lens file's `GLAS ___BLANK` (nd, Vd, dPgF, no name) is read as the ZMX import reads it: a
+material named by its numbers, traced with Zemax's formula; no new field anywhere. Transmission: it
+absorbs nothing (noted), as for an import. Edmund 5142 -> 5151 (the 9 hybrids); Other 83 -> 282
+(199 more, 197 camera primes, listed by part number until lens-vault names them). The underwater
+Nikkor (water on SURF 0, not in its record) is left out by name (`UNDERWATER_PARTS`).
+W: Rob approved offering them (2026-12-13). Rejected: a nearest catalogue glass (changes the
+optics); holding them out until named, as #319 did (the coordinator asked for them offered).

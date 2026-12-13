@@ -64,6 +64,11 @@ VENDOR_CATEGORY_TO_CATEGORY = {
 # the file is taken to hold the patent's number, which is 1 for a sphere, not Zemax's, 0.
 WRONG_CONIC_PARTS = frozenset({"US07777974-2"})
 
+# An underwater camera lens (Nikonos): its file puts the object in water (a model glass on
+# SURF 0), which its record does not state (``stated_immersion``). The bench's immersion is
+# meant for objectives, so it is left out rather than offered with water in front (#144).
+UNDERWATER_PARTS = frozenset({"JP1989-031113_Example05P"})
+
 # Designs that pass the checks only since the glass work of 2026-12-03 (#216, #213), not yet
 # reviewed or given short names (#319). Left out so that the designs shipped stay as they were.
 NOT_YET_REVIEWED_PARTS = frozenset(
@@ -141,6 +146,8 @@ def exclusion_reason(part_number: str, lens_record: dict) -> str | None:
         return "wrong conic constant in the design file"
     if part_number in NOT_YET_REVIEWED_PARTS:
         return "not yet reviewed (#319)"
+    if part_number in UNDERWATER_PARTS:
+        return "an underwater lens: its object is in water"
     return None
 
 
