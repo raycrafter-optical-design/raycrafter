@@ -5,6 +5,7 @@ import pytest
 from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
 
+from raycrafter import palette
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.state import BeamField
 from raycrafter.gui import report_actions
@@ -168,20 +169,14 @@ def test_the_distortion_is_computed_when_shown_and_follows_the_design(applicatio
     combined = window.curvature_distortion_panel
     plot_widget = field_of_view.plot_widget
 
-    # The field of view: the largest distortion, and the undistorted grid's crossings as
-    # points (no second set of lines, Rob 261213), which in a microscope all but sit on the
-    # chief rays' grid.
+    # The field of view: the largest distortion in the title, and the chief rays' grid alone,
+    # no undistorted grid over it (Rob 261213).
     window.show_tab(field_of_view)
     assert "Max distortion" in plot_widget.getPlotItem().titleLabel.text
-    ideal = field_of_view.ideal_points
-    assert ideal is not None
+    grid = plot_widget.getPlotItem().listDataItems()[0]
+    assert grid.opts["pen"].color().name() == palette.FAINT
     lines = plot_widget.getPlotItem().listDataItems()
     assert not [item for item in lines if item.opts["pen"].style() == Qt.PenStyle.DashLine]
-    ideal_x, ideal_y = ideal.getData()
-    crossings = window.model.compute_footprint().grid_chief_ray_points.reshape(-1, 2)
-    extent = np.nanmax(np.abs(crossings[:, 1]))
-    assert np.nanmax(np.abs(ideal_y - crossings[:, 1])) < 0.02 * extent
-    assert np.nanmax(np.abs(ideal_x - crossings[:, 0])) < 0.02 * extent
 
     field_of_view.centroid_checkbox.setChecked(True)
     assert field_of_view.reference == "centroid"
@@ -200,7 +195,6 @@ def test_the_distortion_is_computed_when_shown_and_follows_the_design(applicatio
     assert data is None or data.size == 0
     window.show_tab(field_of_view)
     assert "land on one point" in plot_widget.getPlotItem().titleLabel.text
-    assert field_of_view.ideal_points is None
 
 
 def test_the_distortion_of_beams_follows_either_rule(application):

@@ -23,7 +23,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core.distortion import DistortionResult, ideal_at_angles
+from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult, RmsVsFieldResult
 from raycrafter.core.model import OpticalModel
@@ -74,11 +74,10 @@ class FootprintPanel(QWidget):
     distortion of the image (#345).
 
     Drawn: the fields in their colours; the chief ray of the selected field scanned up and
-    down (a line, its ends labelled with their angles) and over x and y (the blue grid, a point
-    at each chief ray); the selected field's spot redrawn at each angle of the up-and-down scan
-    (grey spots); under the grid, the ideal (undistorted) image of its crossings as small muted
-    points (``distortion.ideal_at_angles``; a second set of lines confused the plot, Rob 261213);
-    and the detector's outline. The title gives the field of view and the largest distortion.
+    down (a line, its ends labelled with their angles) and over x and y (the faint grid, whose
+    bending shows the distortion: no undistorted grid is drawn over it, which Rob found less
+    clear, 261213); the selected field's spot redrawn at each angle of the up-and-down scan
+    (grey spots); and the detector's outline. The title gives the field of view and the largest distortion.
 
     Above the plot, for beams, a drop-down chooses the rule of the undistorted image (f-tan θ
     or f-θ), and a box locates the image points by spot centroid instead of chief ray; they
@@ -140,15 +139,7 @@ class FootprintPanel(QWidget):
         distortion = (
             model.compute_distortion(self.reference, self.mapping) if with_distortion else None
         )
-        ideal = None
-        if distortion is not None and footprint.grid_angles_deg.size:
-            # The angles each grid point was traced at, not the nominal grid: a beam leaning
-            # in x is swung along its lean, so its rows sit lower than the grid's y angles.
-            angles = footprint.grid_field_angles_deg
-            ideal = ideal_at_angles(
-                model.evaluated_state(), distortion, angles[..., 0], angles[..., 1]
-            )
-        self.show_result(footprint, field_colours(model.state), detector, distortion, ideal)
+        self.show_result(footprint, field_colours(model.state), detector, distortion)
 
     def show_result(
         self,
@@ -156,33 +147,16 @@ class FootprintPanel(QWidget):
         colours: list[str],
         detector: Detector | None,
         distortion: DistortionResult | None = None,
-        ideal: tuple[np.ndarray, np.ndarray] | None = None,
     ) -> None:
         """Draw a footprint; with no scan, the fields alone, and the title says why.
-
-        ``distortion`` gives the title's largest distortion; ``ideal`` the undistorted image of
-        the grid (x and y in mm from the on-axis field's point, ``ideal_at_angles``).
-        """
+        ``distortion`` gives the title's largest distortion."""
         plot = self.plot_widget.getPlotItem()
         plot.clear()
-        self.ideal_points: pg.ScatterPlotItem | None = None
         self.mapping_box.setVisible(distortion is not None and distortion.is_angle_field)
         if not result.unavailable_reason:
             grid = result.grid_chief_ray_points
-            # Under the grid: where its crossings would be with no distortion. Over them: the
-            # grid through the chief rays, a point at each (Rob 261213).
-            self.ideal_points = self._draw_ideal_grid(plot, grid, ideal)
             grid_x, grid_y = grid_polylines(grid[..., 0], grid[..., 1])
-            plot.plot(grid_x, grid_y, pen=pg.mkPen(palette.TANGENTIAL), connect="finite")
-            plot.addItem(
-                pg.ScatterPlotItem(
-                    x=grid[..., 0].ravel(),
-                    y=grid[..., 1].ravel(),
-                    size=4,
-                    pen=None,
-                    brush=palette.TANGENTIAL,
-                )
-            )
+            plot.plot(grid_x, grid_y, pen=pg.mkPen(palette.FAINT), connect="finite")
             scan_x = np.concatenate([spot.drawn_position_x for spot in result.scan_spots])
             scan_y = np.concatenate([spot.drawn_position_y for spot in result.scan_spots])
             plot.addItem(
@@ -221,29 +195,6 @@ class FootprintPanel(QWidget):
             title += f"<br>{distortion_title(distortion)}"
         plot.setTitle(title, size="10pt")
         self.plot_widget.setToolTip(unaimable_sweep_text(result.unaimable_angles_deg))
-
-    @staticmethod
-    def _draw_ideal_grid(
-        plot: pg.PlotItem, grid: np.ndarray, ideal: tuple[np.ndarray, np.ndarray] | None
-    ) -> pg.ScatterPlotItem | None:
-        """Mark the undistorted image of the grid's crossings with small points, placed on
-        where the field on the axis lands (the grid's middle point); the item, or None if
-        there is none to draw."""
-        if ideal is None or grid.shape[0] % 2 == 0:
-            return None
-        middle = grid.shape[0] // 2
-        origin = grid[middle, middle]
-        if not np.isfinite(origin).all() or not np.isfinite(ideal[0]).any():
-            return None
-        points = pg.ScatterPlotItem(
-            x=(ideal[0] + origin[0]).ravel(),
-            y=(ideal[1] + origin[1]).ravel(),
-            size=2,
-            pen=None,
-            brush=palette.AIRY,
-        )
-        plot.addItem(points)
-        return points
 
 
 class RmsVsFieldPanel(pg.PlotWidget):

@@ -12,7 +12,6 @@ import pytest
 
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import analysis
-from raycrafter.core.distortion import compute_distortion, ideal_at_angles
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.field_sweep import (
     DEFAULT_MAX_ANGLE_DEG,
@@ -313,35 +312,3 @@ def test_the_agent_tools_give_json_with_null_for_blocked_light():
     assert sweep["curves"][0]["rms_radius_um"] == [None, None, None]
     assert sweep["curves"][0]["vignetted_angles_deg"] == [0.0, 1.0, 2.0]
     json.dumps([footprint, sweep], allow_nan=False)
-
-
-def test_the_grid_records_the_angles_a_leaning_beam_was_traced_at():
-    """A selected beam leaning in x is swung along its lean, so a grid row rises less than its
-    nominal y angle. The undistorted image built from the traced angles sits on the chief
-    rays near the axis; from the nominal grid it was 20% off (#345 review)."""
-    model = OpticalModel()
-    leaning = model.add_field()
-    leaning.angle_deg, leaning.angle_x_deg = 3.0, 2.0
-    model.state.selected_field_index = len(model.state.fields) - 1
-    footprint = compute_footprint(model.state)
-    angles = footprint.grid_field_angles_deg
-    middle = footprint.grid_angles_deg.size // 2
-    assert np.allclose(angles[middle, :, 0], footprint.grid_angles_deg)  # x as nominal
-    assert abs(angles[middle + 1, middle, 1]) < 0.9 * footprint.grid_angles_deg[middle + 1]
-
-    ideal_x, ideal_y = ideal_at_angles(
-        model.state, compute_distortion(model.state), angles[..., 0], angles[..., 1]
-    )
-    points = footprint.grid_chief_ray_points - footprint.grid_chief_ray_points[middle, middle]
-    for row, column in ((middle + 1, middle), (middle, middle + 1)):
-        assert ideal_x[row, column] == pytest.approx(points[row, column, 0], abs=1e-3)
-        assert ideal_y[row, column] == pytest.approx(points[row, column, 1], rel=1e-3, abs=1e-3)
-
-
-def test_an_object_points_grid_is_traced_at_its_nominal_angles():
-    microscope = basic_microscope()
-    footprint = compute_footprint(microscope)
-    assert footprint.grid_angles_deg.size
-    nominal_x, nominal_y = np.meshgrid(footprint.grid_angles_deg, footprint.grid_angles_deg)
-    assert np.allclose(footprint.grid_field_angles_deg[..., 0], nominal_x)
-    assert np.allclose(footprint.grid_field_angles_deg[..., 1], nominal_y)

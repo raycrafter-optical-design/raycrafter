@@ -81,9 +81,6 @@ choose, as Zemax's plot, else -1 to 1) and
   the slopes (or angles) of the leaving rays and the scale the angular magnification (#124);
   for a finite object imaged at infinity, slope against object height, scale 1/f (#166).
   Afocal f-theta is Zemax's tan(leaving angle) / (m * field angle) - 1, not the angle's (#211).
-  `ideal_at_angles`: the undistorted image at the field of view's grid points, at the angles each was traced at
-  (`FootprintResult.grid_field_angles_deg`; a beam leaning in x is swung along its lean, so its rows are not at the
-  nominal y angles); the window draws it dashed over the chief rays' grid (#345).
 
 - `c.field_sweep`: `compute_footprint` -> `FootprintResult` (every fld's true spot on the IP;
   the selected fld scanned over +/- angle, and its chief ray over a grid of x and y angles (2D

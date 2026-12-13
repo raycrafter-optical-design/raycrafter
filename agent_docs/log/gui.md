@@ -379,13 +379,13 @@ N: with `--no-agent-link` there is no listener, so Help opens the plain address 
 Tests: `test_design_download.py` (unit), `test_open_from_browser.py` (gui).
 
 ### 261212 Distortion joins the field of view; one quality-against-field tab (#345, Rob)
-D: no Distortion tab. The field of view draws its chief-ray grid in blue, a point at each chief ray, over small muted points where the crossings would be with no distortion (Rob 261213: a second dashed grid confused the plot), the largest distortion in
+D: no Distortion tab. The field of view keeps its faint chief-ray grid alone, adds the largest distortion in
 its title, and holds the f-tan/f-θ and "Spot centroid" controls; the distortion curve sits beside the field curvature
 ("Field curvature / distortion", y linked for beams, as Zemax). RMS/field and Strehl/field are one "Quality/field" tab with
 RMS spot / RMS wavefront / Strehl buttons. The HTML report keeps its separate grid distortion and distortion cards.
-W: fewer tabs, each answering one question; the field of view already showed the chief-ray grid. The ideal grid is worked
-out at the footprint's own grid angles (`c.distortion.ideal_at_angles`) so that each ideal point pairs with a real one;
-"Spot centroid" changes the title's number, not the drawn (chief-ray) grid (agent's choice).
+W: fewer tabs, each answering one question; the field of view already showed the chief-ray grid. An undistorted
+reference over it was tried (dashed grid, then points under a blue grid) and dropped: Rob 261213 found the plain grid
+clearer. "Spot centroid" changes the title's number, not the drawn (chief-ray) grid (agent's choice).
 
 ### 261212 Analysis modes: Summary | Rays | Field | Wavefront (#345, #346, Rob)
 D: the three panes below the side view keep their places; a mode chooses their tabs: a stage mode puts one stage's main
@@ -410,11 +410,6 @@ quiet too. Only a clicked tab is remembered per mode and pane. A double click on
 are all greyed, switches nothing.
 W: re-parenting a panel from another pane brought that pane's next tab forward and computed it (Summary -> Wavefront
 computed six plots, two twice); greying overwrote the user's remembered tab (reviewer).
-
-### 261212 Field of view's ideal grid at the traced angles (#345)
-D: the undistorted grid's points use each grid point's traced field angles (`FootprintResult.grid_field_angles_deg`),
-not the nominal grid. W: a selected beam leaning in x is swung along its lean, so its rows rise less than the nominal y
-angle; near the axis the ideal point was 20% off for angle_x 2, angle_y 3 (reviewer).
 
 ### 261212 One afocal phantom test for report and window (#348, #345 review)
 D: `c.availability.is_afocal_phantom` also asks that the phantom's light can be followed (`phantom_unavailable_reason`
