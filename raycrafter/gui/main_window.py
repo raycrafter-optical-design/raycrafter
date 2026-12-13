@@ -766,7 +766,13 @@ class MainWindow(QMainWindow):
 
     def flip_lens(self, element_index: int) -> None:
         """Turn one lens around; an element in an assembly turns the whole assembly round."""
-        in_assembly = self.model.state.elements[element_index].assembly_id is not None
+        flipped = self.model.state.elements[element_index]
+        in_assembly = flipped.assembly_id is not None
+        if isinstance(flipped, PlacedLens) and flipped.is_objective:
+            self.statusBar().showMessage(
+                f"{flipped.name} has one way round, so it is not turned", STATUS_MESSAGE_MS
+            )
+            return
         try:
             if in_assembly:
                 self.model.flip_assembly(element_index)

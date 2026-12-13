@@ -26,6 +26,9 @@ Choosing a tool shows its settings in the context bar and starts it:
   follows the pointer; a click places it.
 - Add window (from the Lens button's menu): the same as a mirror, for a window of the
   diameter, thickness, material and coating in the context bar (``window_settings``).
+- Add objective (from the Lens button's menu): a datasheet objective (#355) of the values in
+  the context bar (``objective_settings``): the same as a window. Its principal plane is
+  where the click is; the body is drawn out in front of it to the object's working distance.
 - Immersion (from the Lens button's menu): the gap under the pointer is outlined in the
   colour of the medium chosen in the context bar, and a click fills it with that medium
   (``raycrafter.gui.medium_graphics``). The tool stays active, so several gaps can be filled
@@ -49,6 +52,7 @@ settings can be changed at once.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from PyQt6.QtWidgets import QInputDialog, QMessageBox
@@ -59,6 +63,7 @@ from raycrafter.core.detector import changed_detector
 from raycrafter.core.fold_mirrors import mirror_settings
 from raycrafter.core.image_surface import image_shape
 from raycrafter.core.materials import AIR, material_label
+from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
 from raycrafter.core.state import (
     AnyElement,
@@ -113,6 +118,8 @@ class ToolActions:
         self.next_mirror_settings = mirror_settings(window.model.make_mirror(0.0))
         # The diameter, thickness, material and coating of the next window.
         self.next_window_settings = window_settings_of(window.model.make_window())
+        # The values of the next datasheet objective: a 20x, NA 0.8 objective of a 180 mm tube lens.
+        self.next_objective = AplanaticObjective(9.0, 0.8, working_distance_mm=0.6)
 
         self.palette.tool_chosen.connect(self.choose_tool)
         self.palette.autofocus_requested.connect(window.run_autofocus)
@@ -126,6 +133,7 @@ class ToolActions:
         self.bar.detector_settings.settings_changed.connect(self.on_detector_changed)
         self.bar.detector_settings.remove_requested.connect(window.remove_detector)
         self.bar.window_settings.settings_changed.connect(self.on_window_changed)
+        self.bar.objective_settings.settings_changed.connect(self.on_objective_changed)
         self.bar.medium_settings.medium_changed.connect(self.on_medium_changed)
         window.side_view.media.gap_clicked.connect(self.fill_gap)
         window.side_view.media.medium_selected.connect(self.on_medium_selected)
@@ -180,6 +188,8 @@ class ToolActions:
             self.start_mirror_placement()
         elif tool == Tool.ADD_WINDOW:
             self.start_window_placement()
+        elif tool == Tool.ADD_OBJECTIVE:
+            self.start_objective_placement()
         elif tool == Tool.ADD_MEDIUM:
             self.start_medium_picking()
         elif tool == Tool.ADD_DETECTOR:
@@ -257,6 +267,9 @@ class ToolActions:
             assert isinstance(element, PlacedLens)  # as is_window found
             self.bar.show_page(Tool.ADD_WINDOW)  # the same controls edit the selected window
             self.bar.window_settings.show_window(element)
+        elif isinstance(element, PlacedLens) and element.is_objective:
+            self.bar.show_page(Tool.ADD_OBJECTIVE)  # the same controls edit the selected one
+            self.bar.objective_settings.show_objective(element)
         elif isinstance(element, PlacedLens) and element.paraxial_focal_length_mm is not None:
             diameter_mm = 2.0 * element.semi_aperture
             self.bar.set_paraxial_values_mm(element.paraxial_focal_length_mm, diameter_mm)
@@ -423,6 +436,62 @@ class ToolActions:
         if not isinstance(shown, PlacedLens):
             shown = model.make_window(**self.next_window_settings)
         self.bar.window_settings.show_window(shown)
+
+    # ------------------------------------------------------------------ datasheet objectives
+
+    def start_objective_placement(self) -> None:
+        """A ghost of an objective with the context bar's values follows the pointer."""
+        new_objective = self.window.model.make_objective(self.next_objective)
+        self.bar.objective_settings.show_objective(new_objective)
+        self._replace_placement([new_objective])
+
+    def selected_objective_index(self) -> int | None:
+        """The index of the selected element if it is a datasheet objective, else None."""
+        index = self.window.side_view.selected_index
+        elements = self.window.model.state.elements
+        if index is None or index >= len(elements):
+            return None
+        element = elements[index]
+        return index if isinstance(element, PlacedLens) and element.is_objective else None
+
+    def on_objective_changed(self, settings: dict) -> None:
+        """The context bar's values: change the objective being placed, or the selected one.
+        A refused value is explained in the status bar and not applied."""
+        side_view = self.window.side_view
+        model = self.window.model
+        index = None
+        try:
+            if self.tool == Tool.ADD_OBJECTIVE:
+                wanted = replace(self.next_objective, **settings)
+                ghost = side_view.placement
+                new_objective = model.make_objective(wanted, ghost.elements[0].z if ghost else 0.0)
+                self.next_objective = wanted  # only now it is known to be valid
+                self.bar.objective_settings.show_objective(wanted)  # e.g. the index of a medium
+                if ghost is not None:
+                    side_view.update_ghost_elements([new_objective])  # cheap: no new placement
+                return
+            index = self.selected_objective_index()
+            if index is None:
+                return
+            lens = model.state.elements[index]
+            assert isinstance(lens, PlacedLens) and lens.objective is not None
+            model.set_objective(index, replace(lens.objective, **settings))
+            self.bar.objective_settings.show_objective(lens)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            self._restore_objective_settings(index)
+            return
+        # A run of small steps (arrow presses) in one box is one undo step.
+        self.window.request_update(undo_merge_key=("objective", index, *settings))
+
+    def _restore_objective_settings(self, index: int | None) -> None:
+        """Show again what the objective being placed or selected really has."""
+        elements = self.window.model.state.elements
+        shown = None if index is None else elements[index]
+        if isinstance(shown, PlacedLens) and shown.objective is not None:
+            self.bar.objective_settings.show_objective(shown)
+        else:
+            self.bar.objective_settings.show_objective(self.next_objective)
 
     # ------------------------------------------------------------------ immersion media
 

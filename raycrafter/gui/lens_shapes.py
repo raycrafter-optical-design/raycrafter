@@ -33,6 +33,7 @@ from raycrafter.core.plot_geometry import (
     lens_outline,
     mirror_outline_mm,
     mirror_text,
+    objective_shape,
     stamp_font_px,
 )
 from raycrafter.core.state import AnyElement, PlacedAperture, PlacedLens, PlacedMirror
@@ -312,7 +313,21 @@ def drawn_half_height_mm(
         return aperture_blade_mm(aperture_radius_mm(element, open_diameter_mm))[1]
     if isinstance(element, PlacedMirror):
         return float(np.abs(mirror_outline_mm(element)[1]).max())
+    if isinstance(element, PlacedLens) and element.is_objective:
+        return objective_shape(element).barrel_radius
     return element.semi_aperture
+
+
+def drawn_extent_z(element: AnyElement) -> tuple[float, float]:
+    """The front and back of what is drawn of an element along z (mm).
+
+    That is its front and back vertex, except for a datasheet objective: its principal plane
+    is a point inside a body that reaches out to its front face and back aperture (#355).
+    """
+    if isinstance(element, PlacedLens) and element.is_objective:
+        shape = objective_shape(element)
+        return shape.front_z, shape.back_z
+    return element.z, element.back_z
 
 
 def distance_to_outline_px(
@@ -406,6 +421,7 @@ class ElementGraphics:
         self.plot_item = plot_item
         self.shape = shape_for(plot_item, element)
         self.grab_margin_mm = 0.0
+        self.front_offset_mm = 0.0  # from the drawn front to the element's z (an objective)
         # Not antialiased: wide antialiased lines are slow to paint, and this one is faint.
         self.glow = pg.PlotCurveItem(connect="finite", antialias=False)
         self.glow.setZValue(-1)  # under the element's own outline
@@ -445,15 +461,17 @@ class ElementGraphics:
         match."""
         self.shape.draw(element, colour)
         self._draw_glow(colour, selected)
-        if element.thickness == 0.0:
+        front_z, back_z = drawn_extent_z(element)
+        self.front_offset_mm = element.z - front_z  # nonzero for an objective
+        if element.thickness == 0.0 and not (
+            isinstance(element, PlacedLens) and element.is_objective
+        ):
             self.grab_margin_mm = paraxial_grab_margin_mm(self.plot_item)
         if isinstance(self.region, MirrorDragRegion):
             assert isinstance(element, PlacedMirror)
             self.region.set_grab_area(element, tuple(self.plot_item.vb.viewPixelSize()))
         self.region.blockSignals(True)
-        self.region.setRegion(
-            (element.z - self.grab_margin_mm, element.back_z + self.grab_margin_mm)
-        )
+        self.region.setRegion((front_z - self.grab_margin_mm, back_z + self.grab_margin_mm))
         self.region.blockSignals(False)
 
     def _draw_glow(self, colour: str, selected: bool) -> None:
@@ -468,7 +486,7 @@ class ElementGraphics:
 
     def requested_front_z(self) -> float:
         """Where the user has dragged the element's front vertex to (mm)."""
-        return float(self.region.getRegion()[0]) + self.grab_margin_mm
+        return float(self.region.getRegion()[0]) + self.grab_margin_mm + self.front_offset_mm
 
     def remove(self) -> None:
         """Take the element, its glow and its drag region off the plot."""

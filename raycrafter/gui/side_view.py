@@ -77,6 +77,7 @@ from raycrafter.gui.lens_shapes import (
     ApertureShape,
     ElementGraphics,
     Placement,
+    drawn_extent_z,
     drawn_half_height_mm,
     ghost_colour,
     mirror_is_at,
@@ -564,8 +565,9 @@ class SideView(pg.PlotWidget):
             if isinstance(element, PlacedMirror):
                 found = mirror_is_at(element, view_point, mm_per_pixel)
             else:
-                margin_mm = grab_margin_mm if element.thickness == 0.0 else 0.0
-                found = element.z - margin_mm <= view_point.x() <= element.back_z + margin_mm and (
+                front_z, back_z = drawn_extent_z(element)
+                margin_mm = grab_margin_mm if front_z == back_z else 0.0
+                found = front_z - margin_mm <= view_point.x() <= back_z + margin_mm and (
                     abs(view_point.y()) <= self.drawn_half_height_mm(index)
                 )
             if found:
@@ -653,8 +655,8 @@ class SideView(pg.PlotWidget):
             if placement.is_visible():
                 self._show_name_tag(
                     placement.name,
-                    placement.elements[0].z,
-                    placement.elements[-1].back_z,
+                    drawn_extent_z(placement.elements[0])[0],
+                    drawn_extent_z(placement.elements[-1])[1],
                     max(drawn_half_height_mm(element) for element in placement.elements),
                     ghost_colour(placement),
                 )
@@ -687,6 +689,8 @@ class SideView(pg.PlotWidget):
             # Option (Alt) swaps the part number for the supplier, diameter and focal length.
             focal_length_mm = self.model.lens_focal_length_mm(self.hovered_index)
             name = lens_label_text(element, focal_length_mm)
+            if element.provenance:  # a datasheet objective: how far to trust it (#355)
+                name = f"{element.provenance}, {name}"
         assembly_name = self.model.assembly_name(self.hovered_index)
         text = name if assembly_name is None else f"{name} · {assembly_name}"
         if isinstance(element, PlacedLens) and element.is_black_box:  # which way round (#299)
@@ -697,8 +701,7 @@ class SideView(pg.PlotWidget):
             text += f" · {back_aperture_tag_text(element)}"
         self._show_name_tag(
             text,
-            element.z,
-            element.back_z,
+            *drawn_extent_z(element),
             self.drawn_half_height_mm(self.hovered_index),
             self.element_colour(self.hovered_index),
         )

@@ -45,6 +45,7 @@ from raycrafter.gui.detector_settings import DetectorSettings
 from raycrafter.gui.image_surface_view import ImageRadiusControl
 from raycrafter.gui.medium_settings import MediumSettings
 from raycrafter.gui.mirror_settings import MirrorSettings
+from raycrafter.gui.objective_settings import ObjectiveSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
 from raycrafter.gui.style import MEDALLION_BUTTON_SIZE_PX
 from raycrafter.gui.tool_icons import ITALIC_F, focal_sign_icon, focus_lock_icon
@@ -222,12 +223,16 @@ class ContextBar(QToolBar):
         self.window_page = self._new_page()
         self.window_settings = WindowSettings()  # a window's, selected or being placed
         self.window_page.addWidget(self.window_settings)
+        self.objective_page = self._new_page()
+        self.objective_settings = ObjectiveSettings()  # a datasheet objective's (#355)
+        self.objective_page.addWidget(self.objective_settings)
         self.medium_page = self._new_page()
         self.medium_settings = MediumSettings()  # the next medium, or a selected gap's
         self.medium_page.addWidget(self.medium_settings)
         self.page_of_tool: dict[Tool, QWidget] = {
             Tool.ADD_MIRROR: self.mirror_page.parentWidget(),
             Tool.ADD_WINDOW: self.window_page.parentWidget(),
+            Tool.ADD_OBJECTIVE: self.objective_page.parentWidget(),
             Tool.ADD_MEDIUM: self.medium_page.parentWidget(),
             Tool.ADD_PARAXIAL_LENS: self.paraxial_page.parentWidget(),
             Tool.ADD_USER_PART: self.user_part_page.parentWidget(),
