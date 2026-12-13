@@ -63,7 +63,7 @@ def test_the_package_holds_the_edmund_lenses_offered(edmund):
 def test_the_package_holds_the_other_designs_that_can_be_modelled():
     designs = other.load_lenses()
 
-    assert len(designs) == 82  # 74 from lens-designs.com, 8 patent objectives (#318)
+    assert len(designs) == 83  # 74 from lens-designs.com, 9 patent objectives (#318)
     assert not other.NOT_YET_REVIEWED_PARTS & designs.keys()  # #319
     # Scan lenses are so far only black boxes (``whitebox``)
     assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES - {SCAN_LENSES}
@@ -106,6 +106,19 @@ def test_the_patent_objectives_are_listed_with_what_their_patents_state():
         assert "Source/licence: " in design.notes and "No cover glass" in design.notes
         assert "Rob" not in design.notes
     assert designs["OLYMPUS-XLUMPLFLN20XW-US6501603-EMB4"].working_distance_mm == 2.05
+
+
+def test_a_dry_patent_objective_states_no_immersion_and_its_cover_glass():
+    design = other.load_lenses()["OLYMPUS-UPLSAPO10X-US7158310-EMB4"]
+
+    assert design.category == MICROSCOPE_OBJECTIVES
+    assert design.focal_length == pytest.approx(18.0, rel=0.005)
+    assert (design.numerical_aperture, design.working_distance_mm) == (0.4, 3.8)
+    assert design.immersion == ""  # the object is in air
+    assert design.apertures_derived
+    assert "cover glass" in design.notes and "inferred" in design.notes
+    assert "Source/licence: " in design.notes and "Rob" not in design.notes
+    assert "not yet confirmed" in design.notes  # a release must not ship it before that
 
 
 def test_only_the_lens_designs_com_designs_carry_its_mit_notice():
@@ -162,6 +175,52 @@ def test_a_placed_patent_objective_collects_as_much_as_the_user_part(height_mm):
     if height_mm == 0.0:
         numerical_aperture = 1.33549 * math.sqrt(1.0 - (1.0 - 2.0 * from_part) ** 2)
         assert numerical_aperture == pytest.approx(0.949, abs=0.001)
+
+
+DRY_PART = "OLYMPUS-UPLSAPO10X-US7158310-EMB4"
+DRY_USER_PART = "Olympus UPLSAPO10X (US7158310)"
+
+
+def dry_collected_share(insert, height_mm: float) -> float:
+    """As ``collected_share`` for the dry 10x (as 2p_tissue_phantom's ``design_with_part``): a
+    0.17 mm window (n_d 1.521, V_d 56.02) with the source a nanometre in front of it, the first
+    vertex 3.8 mm behind it, 520 nm."""
+    model = OpticalModel(empty=True)
+    model.parts_folder = USER_PARTS
+    tools = DesignTools(model)
+    insert(tools)
+    model.set_source_gap_locked(False)
+    window_front_mm = 100.0 - 3.8 - 0.17
+    model.set_source_z(window_front_mm - 1e-6)
+    tools.add_window(
+        front_z_mm=window_front_mm,
+        diameter_mm=25.0,
+        thickness_mm=0.17,
+        refractive_index=1.521,
+        abbe_number=56.02,
+    )
+    model.set_finite_object(True)
+    model.set_source_z(window_front_mm - 1e-6)
+    tools.set_field(0, height_y_mm=height_mm, numerical_aperture=0.6, wavelength_nm=520.0)
+    return compute_collection(model.state).wavelengths[0].collected_of_all
+
+
+@pytest.mark.parametrize("height_mm", [0.0, 0.6625])
+def test_a_placed_dry_patent_objective_collects_as_much_as_the_user_part(height_mm):
+    def insert_part(tools):
+        tools.insert_user_part(DRY_USER_PART, 100.0)
+        tools.model.set_back_aperture(len(tools.model.state.elements) - 1)
+
+    def insert_lens(tools):
+        tools.insert_lens(DRY_PART, 100.0)
+        tools.model.set_back_aperture(len(tools.model.state.elements) - 1)
+
+    from_catalogue = dry_collected_share(insert_lens, height_mm)
+    from_part = dry_collected_share(insert_part, height_mm)
+
+    assert from_catalogue == pytest.approx(from_part, rel=1e-6)
+    if height_mm == 0.0:  # an NA 0.4 cone in air takes 4.17 % of an isotropic emitter's light
+        assert from_part == pytest.approx(0.0417, abs=0.0003)
 
 
 def test_a_design_with_a_wrong_conic_constant_is_left_out():

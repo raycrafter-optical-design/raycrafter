@@ -171,10 +171,12 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
 
 def stated_immersion(lens_record: dict) -> str:
     """What a design's record says its object is in, e.g. "water (n_d 1.333, V_d 55.79)";
-    empty if it says nothing (``scripts/make_catalogs.py`` refuses a design whose file puts its
-    object in a medium its record does not state)."""
+    empty if it says nothing, or the object is in air (a dry design). ``scripts/make_catalogs.py``
+    refuses a design whose file puts its object in a medium its record does not state."""
     stated = lens_record.get("patent_objective")
     if stated is None:
+        return ""
+    if stated["immersion_n_d"] == 1.0:
         return ""
     liquid = "water" if "water" in lens_record["tags"] else "immersion liquid"
     return f"{liquid} (n_d {stated['immersion_n_d']:g}, V_d {stated['immersion_abbe_v_d']:g})"
