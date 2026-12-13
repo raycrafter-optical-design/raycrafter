@@ -6,12 +6,12 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtCore import QSettings, Qt  # noqa: E402
 from PyQt6.QtGui import QGuiApplication, QWindow  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
-from raycrafter.gui import recent_files  # noqa: E402
+from raycrafter.gui import analysis_modes, recent_files  # noqa: E402
 from raycrafter.gui.main_window import MainWindow  # noqa: E402
 
 
@@ -48,6 +48,20 @@ def private_recent_files(monkeypatch, tmp_path):
     list_path = tmp_path / "recent_files.json"
     monkeypatch.setenv(recent_files.RECENT_FILES_VARIABLE, str(list_path))
     return list_path
+
+
+@pytest.fixture(autouse=True)
+def private_window_settings(monkeypatch, tmp_path):
+    """Keep each test's window settings (the analysis mode, #345) to itself, out of the user's
+    own: every window of a test starts as after a fresh install, in Summary. Returns the
+    settings' file."""
+    settings_path = tmp_path / "window_settings.ini"
+    monkeypatch.setattr(
+        analysis_modes,
+        "window_settings",
+        lambda: QSettings(str(settings_path), QSettings.Format.IniFormat),
+    )
+    return settings_path
 
 
 @pytest.fixture(autouse=True)

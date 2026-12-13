@@ -2,8 +2,10 @@
 
 import numpy as np
 import pytest
+from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
 
+from raycrafter import palette
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.state import BeamField
 from raycrafter.gui import report_actions
@@ -158,45 +160,119 @@ def test_the_live_report_is_titled_with_the_project_from_the_first_page(
     window.close()
 
 
-def test_the_distortion_tab_is_computed_when_shown_and_follows_the_design(application):
+def test_the_distortion_is_computed_when_shown_and_follows_the_design(application):
     window = MainWindow()
     window.model.state = basic_microscope()
     window.show_replaced_design()
     window.update_slow_plots()
-    panel = window.distortion_panel
-    assert panel.image_curve.getData()[0] is None  # not computed while another tab shows
+    field_of_view = window.footprint_panel
+    combined = window.curvature_distortion_panel
+    plot_widget = field_of_view.plot_widget
 
-    window.field_tabs.setCurrentWidget(panel)
-    assert "Max distortion" in panel.grid_plot.getPlotItem().titleLabel.text
-    image_x, image_y = panel.image_curve.getData()
-    assert np.nanmax(np.abs(image_y)) == pytest.approx(20.0 * 0.5 / np.sqrt(2.0))
+    # The field of view: the largest distortion in the title, and the chief rays' grid alone,
+    # no undistorted grid over it (Rob 261213).
+    window.show_tab(field_of_view)
+    assert "· distortion " in plot_widget.getPlotItem().titleLabel.text
+    grid = plot_widget.getPlotItem().listDataItems()[0]
+    assert grid.opts["pen"].color().name() == palette.FOOTPRINT_GRID
+    lines = plot_widget.getPlotItem().listDataItems()
+    assert not [item for item in lines if item.opts["pen"].style() == Qt.PenStyle.DashLine]
 
-    panel.centroid_checkbox.setChecked(True)
-    assert panel.reference == "centroid"
-    panel.height_button.setChecked(True)
-    assert panel.stack.currentWidget() is panel.height_plot
-    assert panel.height_curve.getData()[1][-1] == pytest.approx(0.5)
+    # "Spot centroid" lives in the Curv./dist. tab and applies to both (Rob 261213).
+    combined.centroid_checkbox.setChecked(True)
+    assert combined.reference == "centroid"
+    assert "distortion" in plot_widget.getPlotItem().titleLabel.text
+
+    # Beside the field curvature, against object height (no shared axis with it).
+    window.show_tab(combined)
+    assert combined.distortion.curve.getData()[1][-1] == pytest.approx(0.5)
+    assert combined.distortion.getPlotItem().getViewBox().linkedView(1) is None
 
     # With beams that pivot where the microscope images, there is nothing to show, and the
     # title says why.
     window.model.set_finite_object(False)
     window.update_slow_plots()
-    assert "land on one point" in panel.grid_plot.getPlotItem().titleLabel.text
-    assert panel.height_curve.getData()[0] is None or panel.height_curve.getData()[0].size == 0
+    data = combined.distortion.curve.getData()[0]
+    assert data is None or data.size == 0
+    window.show_tab(field_of_view)
+    assert "land on one point" in plot_widget.getPlotItem().titleLabel.text
 
 
-def test_the_distortion_tab_shows_beams_against_either_rule(application):
+def test_the_distortion_of_beams_follows_either_rule(application):
     window = MainWindow()
     window.model.state.fields.append(BeamField(angle_deg=5.0))
     window.show_replaced_design()
     window.recompute_and_redraw()
-    panel = window.distortion_panel
-    assert panel.mapping_box.isHidden()
-    window.field_tabs.setCurrentWidget(panel)
-    assert not panel.mapping_box.isHidden()
-    assert panel.height_button.text() == "Against angle"
-    assert panel.grid_plot.getPlotItem().titleLabel.text.endswith("(f-tan θ)")
-    assert panel.theta_curve.getData()[1][-1] == pytest.approx(5.0)
+    field_of_view = window.footprint_panel
+    window.show_tab(field_of_view)
+    window.update_shown_plots()
+    # One title line, the largest distortion by both rules (no drop-down, Rob 261213).
+    title = field_of_view.plot_widget.getPlotItem().titleLabel.text
+    assert "<br>" not in title
+    assert "f-tan θ, " in title and title.endswith(" f-θ")
 
-    panel.mapping_box.setCurrentIndex(panel.mapping_box.findData("f-theta"))
-    assert panel.grid_plot.getPlotItem().titleLabel.text.endswith("(f-θ)")
+    # Against field angle, on the field curvature's axis, both rules drawn.
+    combined = window.curvature_distortion_panel
+    window.show_tab(combined)
+    assert combined.distortion.theta_curve.getData()[1][-1] == pytest.approx(5.0)
+    linked = combined.distortion.getPlotItem().getViewBox().linkedView(1)
+    assert linked is combined.field_curvature.getPlotItem().getViewBox()
+
+
+def test_the_narrow_plots_keep_their_legends_off_the_curves(application):
+    """In the Curv./dist. tab the legends sat on the curves and the curvature's axis label was
+    clipped (#345 review): short names, a short label, the legend in an empty corner; both
+    plots reach the design's most oblique field (12 degrees, the curvature stopped at 10)."""
+    from raycrafter.gui.analysis_panels import corner_away_from_data
+
+    window = MainWindow()
+    window.model.state.fields.append(BeamField(angle_deg=12.0))
+    window.show_replaced_design()
+    window.recompute_and_redraw()
+    combined = window.curvature_distortion_panel
+    window.show_tab(combined)
+    window.update_shown_plots()
+    curvature = combined.field_curvature
+    assert curvature.tangential_curve.getData()[1][-1] == pytest.approx(12.0)
+    assert combined.distortion.curve.getData()[1][-1] == pytest.approx(12.0)
+    names = [label.text for _sample, label in curvature.legend.items]
+    assert names == ["T", "S"]
+    assert curvature.getPlotItem().getAxis("bottom").labelText.startswith("focus shift (")
+    # The legend's corner has no curve point under it.
+    for plot in (curvature, combined.distortion):
+        (x_low, x_high), (y_low, y_high) = plot.getPlotItem().getViewBox().viewRange()
+        curves = [item.getData() for item in plot.getPlotItem().listDataItems()]
+        offset = plot.legend.opts["offset"]
+        assert offset == corner_away_from_data(curves, (x_low, x_high), (y_low, y_high))
+    window.close()
+
+
+def test_a_legend_goes_to_the_corner_with_fewest_points():
+    from raycrafter.gui.analysis_panels import corner_away_from_data
+
+    rising_right = (
+        np.linspace(0.0, 1.0, 11),
+        np.linspace(0.0, 1.0, 11),
+    )  # bottom left to top right
+    assert corner_away_from_data([rising_right], (-1.0, 1.0), (0.0, 1.0)) == (5, 5)  # top left
+    rising_left = (-rising_right[0], rising_right[1])
+    assert corner_away_from_data([rising_left], (-1.0, 1.0), (0.0, 1.0)) == (-5, 5)  # top right
+
+
+def test_the_spot_and_field_of_view_name_their_axes_inside_the_plot(application):
+    """Rob 261213: the axes' names sit at the far ends of the axes, inside the plot, so the
+    plot gains the room the labels beside the axes took."""
+    import pyqtgraph as pg
+
+    window = MainWindow()
+    for widget in (window.spot_panel, window.footprint_panel.plot_widget):
+        plot = widget.getPlotItem()
+        assert not plot.getAxis("bottom").label.isVisible()
+        assert not plot.getAxis("left").label.isVisible()
+        names = [
+            item.textItem.toPlainText()
+            for item in plot.getViewBox().childItems()
+            if isinstance(item, pg.TextItem)
+        ]
+        assert any(name.startswith("x (") for name in names)
+        assert any(name.startswith("y (") for name in names)

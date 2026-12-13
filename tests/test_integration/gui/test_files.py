@@ -179,7 +179,8 @@ def test_new_from_example_opens_the_microscope_with_its_readouts(application):
     text = window.status_label.text()
     assert "M=-20.00x" in text and "image y=0.000 mm" in text and "f/" not in text
     window.model.select_field(1)
-    window.update_mtf_tab()
+    window.show_tab(window.mtf_panel)
+    window.update_shown_plots()
     assert "y = +0.50 mm" in window.mtf_panel.getPlotItem().titleLabel.text
     assert "Magnification" in build_report_html(window.model)
 
@@ -315,7 +316,7 @@ def test_the_status_bar_gives_the_glass_numbers_and_opens_them(
 def test_the_vignetting_tab_draws_when_shown(application, discard_unsaved_changes):
     window = MainWindow(act508_model())
     window.show()
-    window.mtf_tabs.setCurrentWidget(window.vignetting_panel)
+    window.show_tab(window.vignetting_panel)
     window.update_slow_plots()
 
     panel = window.vignetting_panel
@@ -328,8 +329,9 @@ def test_the_vignetting_tab_draws_when_shown(application, discard_unsaved_change
 def test_the_psf_and_strehl_tabs_draw_when_shown(application, discard_unsaved_changes):
     window = MainWindow(act508_model())
     window.show()
-    window.spot_tabs.setCurrentWidget(window.psf_panel)
-    window.field_tabs.setCurrentWidget(window.wavefront_panel)
+    window.show_tab(window.psf_panel)
+    window.show_tab(window.quality_panel)
+    window.quality_panel.choose("Strehl")
     window.update_slow_plots()
 
     psf = window.psf_panel
@@ -338,19 +340,21 @@ def test_the_psf_and_strehl_tabs_draw_when_shown(application, discard_unsaved_ch
     psf.second_button.setChecked(True)  # logarithmic
     assert psf.image.image.min() >= -4.0 and psf.image.image.max() == 0.0
 
-    wavefront = window.wavefront_panel
-    assert len(wavefront.plot_widget.getPlotItem().listDataItems()) == 1  # one wavelength
-    wavefront.second_button.setChecked(True)
-    axis = wavefront.plot_widget.getPlotItem().getAxis("left")
+    quality = window.quality_panel
+    wavefront = quality.wavefront_panel
+    assert len(wavefront.getPlotItem().listDataItems()) == 1  # one wavelength
+    quality.choose("RMS wavefront")
+    axis = wavefront.getPlotItem().getAxis("left")
     assert axis.labelText == "RMS wavefront (waves)"
 
     window.files.new_from_example("4f scan system")  # collimated: no image
     window.update_slow_plots()
     # No PSF, but still a Strehl ratio, against a plane wave (#114).
-    index = window.spot_tabs.indexOf(psf)
-    assert not window.spot_tabs.isTabEnabled(index) and window.spot_tabs.currentWidget() is not psf
-    assert "collimated" in window.spot_tabs.tabToolTip(index)
-    assert "against a plane wave" in wavefront.plot_widget.getPlotItem().titleLabel.text
+    tabs = window.tabs_holding(psf)
+    index = tabs.indexOf(psf)
+    assert not tabs.isTabEnabled(index) and tabs.currentWidget() is not psf
+    assert "collimated" in tabs.tabToolTip(index)
+    assert "against a plane wave" in wavefront.getPlotItem().titleLabel.text
     window.close()
 
 

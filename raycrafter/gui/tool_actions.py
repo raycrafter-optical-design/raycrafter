@@ -173,7 +173,7 @@ class ToolActions:
         self.bar.show_page(Tool.MOVE if tool == Tool.ADD_PARAXIAL_LENS else tool)
         self._replace_placement(None)  # whatever was being placed belongs to the old tool
         panels = {Tool.ADD_CATALOGUE_LENS: window.lens_browser, Tool.ADD_FIELD: window.field_editor}
-        window.show_in_bottom_right(panels.get(tool, window.field_tabs))
+        window.show_in_bottom_right(panels.get(tool, window.right_tabs))
         side_view.show_selected_field_in_bold(tool == Tool.ADD_FIELD)
         if tool == Tool.MOVE and just_placed:
             self.select_element(just_placed[0])

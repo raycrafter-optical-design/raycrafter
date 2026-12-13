@@ -226,7 +226,8 @@ class AnalysisMethods:
         return analysis.compute_ray_fan(self._evaluated(field_index))
 
     def field_curvature(self, field_index: int | None = None) -> focus_curves.FieldCurvatureResult:
-        """Tangential and sagittal focus as one field's beam is swung to 10 deg, as Zemax's plot.
+        """Tangential and sagittal focus as one field's beam is swung from 0 to the design's most
+        oblique field, as Zemax's plot.
 
         Found from rays very close to the chief ray (Coddington). ``angles`` (degrees),
         ``tangential_shift`` and ``sagittal_shift`` (mm along z from the image surface, positive

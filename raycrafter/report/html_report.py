@@ -72,6 +72,7 @@ from raycrafter.core.plot_geometry import (
     rms_radius_text,
     scan_mirror_text,
     stop_warnings,
+    strehl_text,
     unaimable_sweep_text,
     vignetting_notes,
     vignetting_text,
@@ -507,10 +508,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     has_image = not collimation.is_collimated
     phantom_run = phantom_report.phantom_result(state)  # its scattered light replaces the
     phantom_light = phantom_run if phantom_report.usable(phantom_run) else None  # ballistic
-    # A collimated design imaging a phantom (#335): no image to judge, the phantom's light only
-    afocal_phantom = phantom_light is not None and phantom_report.is_afocal(
-        state, collimation.is_collimated
-    )
+    # A collimated design imaging a phantom (#335): no image to judge, the phantom's light only.
+    # The window greys its tabs by the same test (#348).
+    afocal_phantom = availability.is_afocal_phantom(state, collimation.is_collimated)
     # RMS radius, image height and Airy radius follow the evaluation plane while it is separate
     # (#283), saying so; the image plane's are then in the section on that plane.
     at_plane = " (at the evaluation plane)" if evaluated_trace is not None else ""
@@ -932,13 +932,14 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     )
     readings = {
         "layout": f"{len(state.elements)} elements, {len(state.fields)} fields",
-        "image": f"{field_name(state.selected_field_index)}: RMS radius {rms_radius_text(spot, 'µm')}",
+        "rays": f"{field_name(state.selected_field_index)}: RMS radius {rms_radius_text(spot, 'µm')}",
     }
     if core_rms_um is not None:
-        readings["image"] = f"Image of the core: RMS radius {core_rms_um:.4g} µm"
+        readings["rays"] = f"Image of the core: RMS radius {core_rms_um:.4g} µm"
     # No word of a PSF that does not apply (Rob 261206), nor of one for a light guide (#331).
     if not psf.unavailable_reason and core_rms_um is None:
-        readings["wavefront"] = html.unescape(psf_text(psf)).replace("   ", ", ")
+        readings["wavefront"] = f"RMS wavefront {psf.rms_wavefront_waves:.3f} waves"
+        readings["image"] = f"Strehl {strehl_text(psf.strehl)}"
     if off_axis and not footprint.unavailable_reason:
         readings["field"] = field_of_view_text(footprint)
     ideal_only = report_header.ideal_lenses_only(state)

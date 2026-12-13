@@ -61,6 +61,17 @@ QPushButton#slimButton { padding: 0px 10px; border-radius: 6px; }
 QPushButton { background: $paper; border: 1px solid $border; border-radius: 4px; padding: 6px 10px; }
 QPushButton:hover { background: $accent_tint; }
 QPushButton:disabled { color: $text_disabled; background: $window; }
+/* The analysis modes (gui.analysis_modes): joined buttons, the outer ends rounded, the mode in
+   use latched. */
+QPushButton#modeButton { padding: 0px 9px; border-radius: 0px; border-left-width: 0px;
+    background: $panel; color: $text_secondary; }
+QPushButton#modeButton[position="first"] { border-left-width: 1px;
+    border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+QPushButton#modeButton[position="last"] { border-top-right-radius: 6px;
+    border-bottom-right-radius: 6px; }
+QPushButton#modeButton:hover { background: $accent_tint; color: $text; }
+QPushButton#modeButton:checked { background: $pressed; color: $text; }
+QPushButton#modeButton:disabled { background: $window; color: $text_disabled; }
 QFrame#lessonBar { background: $accent_tint; border: 1px solid $accent; border-radius: 6px; }
 QFrame#lessonBar QLabel { background: transparent; font-weight: 600; color: $accent_dark; }
 QPushButton#switchToLessonButton { background: $accent; color: $paper;
@@ -99,6 +110,8 @@ QTabWidget::tab-bar { alignment: left; }
 QTabBar { font-size: 11px; }
 QTabBar::tab { background: transparent; color: $text_muted; padding: 1px 7px 2px 7px; min-width: 64px;
                margin-right: 2px; border-bottom: 2px solid transparent; }
+/* The analysis panes: Summary's middle pane has six tabs to fit side by side (#345). */
+QTabWidget#analysisPane QTabBar::tab { min-width: 28px; padding: 1px 5px 2px 5px; }
 QTabBar::tab:hover { color: $text; }
 QTabBar::tab:selected { color: $text; border-bottom: 2px solid $accent; }
 QTabBar::tab:disabled { color: $text_disabled; }
@@ -451,3 +464,28 @@ def scaled_font(font, scale: float):
     else:
         scaled.setPointSizeF(scaled.pointSizeF() * scale)
     return scaled
+
+
+def label_axes_inside(widget: pg.PlotWidget, x_label: str, y_label: str) -> None:
+    """Put the axes' names inside the plot, at the far end of each axis (x bottom right, y top
+    left, turned along its axis), in place of the usual labels beside the axes, so that the plot gains their room
+    (Rob 261213, for the field of view plot). They stay at the corners as the plot is resized."""
+    plot = widget.getPlotItem()
+    for axis_name in ("bottom", "left"):
+        plot.getAxis(axis_name).showLabel(False)
+    view = plot.getViewBox()
+    x_text = pg.TextItem(x_label, color=palette.TEXT, anchor=(1, 1), fill=palette.PAPER)
+    # The y name turned a quarter turn anticlockwise, along its axis, so it reads bottom to top
+    # as usual (Rob 261213). Its anchor is its own top right (its end), so it hangs down inside.
+    y_text = pg.TextItem(y_label, color=palette.TEXT, anchor=(1, 0), fill=palette.PAPER, angle=90)
+    for text in (x_text, y_text):
+        text.setParentItem(view)  # in the view's pixels, not the data: it does not pan or zoom
+        text.setZValue(10)
+
+    def place() -> None:
+        rect = view.boundingRect()
+        x_text.setPos(rect.right() - 2, rect.bottom() - 2)
+        y_text.setPos(rect.left() + 2, rect.top() + 2)
+
+    view.sigResized.connect(place)
+    place()

@@ -16,6 +16,7 @@ from matplotlib import colormaps
 from matplotlib.colors import LogNorm
 
 from raycrafter import palette
+from raycrafter.core.availability import NOT_FOR_AFOCAL_PHANTOM
 from raycrafter.core.footprint_diagram import footprint_surfaces
 from raycrafter.core.phantom_footprint import (
     density_image,
@@ -63,28 +64,12 @@ def scattered_light_paths(state: OpticalState) -> ScatteredPaths | None:
     return None if paths.unavailable_reason else paths
 
 
-# What an afocal design imaging a phantom leaves out (#335): there is no image to judge, so no
-# spot, focus, Strehl ratio, wavefront, MTF or the footprint as drawn, no light delivered of the
-# ballistic rays (the phantom card has the light), and no focus comparison.
+# What an afocal design imaging a phantom leaves out (#335): the cards of the analyses that judge
+# an image (``availability.NOT_FOR_AFOCAL_PHANTOM``, which the window greys out too, #348; the
+# spot diagram's card is "spot"), the light delivered of the ballistic rays and their detector
+# card (the phantom's cards have the light), and the focus comparisons.
 AFOCAL_LEFT_OUT = (
-    "spot",
-    "through_focus",
-    "mtf",
-    "ray_fan",
-    "focal_rays",
-    "footprint",
-    "footprint_diagram",
-    "rms_vs_field",
-    "psf",
-    "wavefront_vs_field",
-    "wavefront_map",
-    "opd_fan",
-    "encircled_energy",
-    "incident_angles",
-    "seidel",
-    "colour_spot",
-    "colour_mtf",
-    "focal_shift",
+    *("spot" if kind == "spot_diagram" else kind for kind in NOT_FOR_AFOCAL_PHANTOM),
     "collection",
     "detector",
     "phantom-focus",
@@ -97,12 +82,6 @@ AFOCAL_NOTE = (
     "ballistic. Spot, focus, Strehl ratio, wavefront and MTF plots are left out because a "
     "parallel beam has no image to judge."
 )
-
-
-def is_afocal(state: OpticalState, collimated: bool) -> bool:
-    """Whether the report is the afocal phantom's: a phantom, a collimated output and a detector
-    to see the light on."""
-    return state.tissue_phantom is not None and collimated and state.detector is not None
 
 
 def without_left_out_cards(cards: list[str]) -> list[str]:

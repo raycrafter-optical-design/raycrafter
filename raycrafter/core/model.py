@@ -107,6 +107,7 @@ from raycrafter.core import (
     user_parts,
     vignetting,
     wavefront,
+    wavefront_map,
     windows,
     zmx_export,
     zmx_import,
@@ -948,6 +949,14 @@ class OpticalModel:
         """Strehl and wavefront error across the field
         (``wavefront.compute_wavefront_vs_field``)."""
         return wavefront.compute_wavefront_vs_field(self.evaluated_state(), max_angle_deg, points)
+
+    def compute_wavefront_map(self) -> wavefront_map.WavefrontMapResult:
+        """The selected field's OPD across its pupil (``wavefront_map.compute_wavefront_map``)."""
+        return wavefront_map.compute_wavefront_map(self.evaluated_state())
+
+    def compute_opd_fan(self) -> wavefront_map.OpdFanResult:
+        """The selected field's OPD fans (``wavefront_map.compute_opd_fan``)."""
+        return wavefront_map.compute_opd_fan(self.evaluated_state())
 
     def compute_polychromatic_spot(
         self, field_index: int | None = None

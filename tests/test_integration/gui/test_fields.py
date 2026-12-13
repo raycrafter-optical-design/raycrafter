@@ -46,7 +46,7 @@ def test_add_field_tool_shows_the_field_editor_and_light_switch(application):
     assert widths[0] > widths[1]
 
     window.tools.escape()
-    assert window.bottom_right.currentWidget() is window.field_tabs
+    assert window.bottom_right.currentWidget() is window.right_tabs
     widths = [curve.opts["pen"].widthF() for curve in window.side_view.ray_curves]
     assert widths[0] == widths[1]
     window.close()
@@ -549,6 +549,8 @@ def test_the_beam_profile_is_chosen_beside_the_light(application):
     uniform_rms = window.model.trace_fast().spot.rms_radius
 
     box.setCurrentIndex(box.findData(BeamProfile.GAUSSIAN))
+    window.show_in_bottom_right(window.right_tabs)  # the MTF's pane, under the field editor
+    window.show_tab(window.mtf_panel)
     window.recompute_and_redraw()
     window.update_slow_plots()
     assert window.model.state.beam_profile == BeamProfile.GAUSSIAN
@@ -565,7 +567,7 @@ def test_the_beam_profile_is_chosen_beside_the_light(application):
     assert box.currentData() == BeamProfile.GAUSSIAN
     window.tools.escape()  # the plots come back in place of the field editor
     panel = window.back_aperture_panel
-    window.field_tabs.setCurrentWidget(panel)
+    window.show_tab(panel)
     panel.power_button.click()
     window.update_slow_plots()
     assert panel.stack.currentWidget() is panel.power_plot

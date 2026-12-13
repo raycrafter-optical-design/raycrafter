@@ -7,7 +7,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from raycrafter.core import examples
+from raycrafter.core import availability, examples
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.scattered_collection import OBA, OFA
 from raycrafter.report import phantom_report
@@ -340,7 +340,7 @@ def test_without_a_detector_or_a_phantom_an_afocal_design_keeps_its_ordinary_rep
     from raycrafter.core.detector import set_detector
 
     model = afocal_phantom_model(detector=False)  # a phantom, but nowhere to see the light
-    assert not phantom_report.is_afocal(model.state, True)
+    assert not availability.is_afocal_phantom(model.state, True)
     assert "spot" in card_keys(build_report_html(model))
     plain = OpticalModel()
     plain.state = examples.galilean_beam_expander()
@@ -348,6 +348,23 @@ def test_without_a_detector_or_a_phantom_an_afocal_design_keeps_its_ordinary_rep
     page = build_report_html(plain)
     assert phantom_report.AFOCAL_NOTE not in page and "afocal design imaging" not in page
     assert {"spot", "detector", "footprint_diagram"} <= set(card_keys(page))
+
+
+def test_a_phantom_whose_light_cannot_be_followed_keeps_the_image_cards_and_tabs():
+    """The report shows the ballistic cards when the phantom's light cannot be followed; the
+    window greyed their tabs regardless (#345 review). One test now decides both."""
+    from raycrafter.core.phantom_settings import design_phantom, phantom_medium
+
+    model = afocal_phantom_model()
+    state = model.state
+    state.source_medium = phantom_medium(design_phantom(state)[0])  # tissue, no coverslip
+    state.source_gap_tissue = None
+    assert model.compute_collimation().is_collimated
+    assert not availability.is_afocal_phantom(state)
+    assert "spot" in card_keys(build_report_html(model))
+    reasons = availability.unavailable_reasons(state)  # what the window greys
+    assert reasons.get("spot_diagram", "") != availability.AFOCAL_PHANTOM_REASON
+    assert reasons.get("footprint", "") != availability.AFOCAL_PHANTOM_REASON
 
 
 def test_with_a_phantom_light_through_is_not_judged_on_the_ballistic_rays():
@@ -368,3 +385,15 @@ def test_the_focus_card_gives_both_best_foci_of_the_scattered_light(relay_light)
     scattered = result.depths[0].by_kind["scattered"]
     if math.isfinite(scattered.best_defocus_mm) and math.isfinite(scattered.best_ee50_defocus_mm):
         assert "(RMS) / " in focus["subtitle_html"] and "(EE50)" in focus["subtitle_html"]
+
+
+def test_availability_is_the_single_source_of_the_afocal_phantom_rule():
+    """The window greys (#348) what the report leaves out (#335): the same function decides."""
+    model = afocal_phantom_model()
+    reasons = availability.unavailable_reasons(model.state)
+    for kind in availability.NOT_FOR_AFOCAL_PHANTOM:
+        assert reasons[kind] == availability.AFOCAL_PHANTOM_REASON
+    assert availability.is_afocal_phantom(model.state)
+    no_detector = afocal_phantom_model(detector=False)
+    assert not availability.is_afocal_phantom(no_detector.state)
+    assert availability.unavailable_reasons(no_detector.state).get("spot_diagram", "") == ""

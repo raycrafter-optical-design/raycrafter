@@ -142,3 +142,16 @@ def test_every_header_link_of_a_focal_design_finds_its_card(focused_model):
     page = build_report_html(focused_model)
     assert _dangling_links(page) == set()
     assert len(re.findall(r'<li class="indicator"[^>]*><a href="#card-', page)) == 6
+
+
+def test_sections_follow_rays_field_wavefront_image_and_list_their_cards_in_order(page):
+    parts = re.findall(r'<section class="part" id="sec-([a-z]+)"', page)
+    assert parts[:5] == ["layout", "rays", "field", "wavefront", "image"]  # #346
+    image = page[page.index('id="sec-image"') :]
+    image = (
+        image[: image.index('<section class="part"', 1)]
+        if '<section class="part"' in image[1:]
+        else image
+    )
+    keys = re.findall(r'data-card="([^"]+)"', image)
+    assert keys.index("psf") < keys.index("mtf")

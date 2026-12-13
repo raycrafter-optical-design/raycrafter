@@ -378,6 +378,72 @@ D: the opened design has no project file (`project_path` None): the bytes came f
 N: with `--no-agent-link` there is no listener, so Help opens the plain address and the page's button explains how to get the link.
 Tests: `test_design_download.py` (unit), `test_open_from_browser.py` (gui).
 
+### 261212 Distortion joins the field of view; one quality-against-field tab (#345, Rob)
+D: no Distortion tab. The field of view keeps its faint chief-ray grid alone, adds the largest distortion in
+its one-line title by both rules (f-tan θ, f-θ), with no controls and axes fitted to the grid (Rob 261213: on a laptop a
+controls row, a second title line and loose margins shrank the plot; the rule drop-down only changed the title's number, and
+the curve tab draws both rules); "Spot centroid" sits in the Curv./dist. tab. The distortion curve sits beside the field curvature
+("Field curvature / distortion", y linked for beams, as Zemax). RMS/field and Strehl/field are one "Quality/field" tab with
+RMS spot / RMS wavefront / Strehl buttons. The HTML report keeps its separate grid distortion and distortion cards.
+W: fewer tabs, each answering one question; the field of view already showed the chief-ray grid. An undistorted
+reference over it was tried (dashed grid, then points under a blue grid) and dropped: Rob 261213 found the plain grid
+clearer. "Spot centroid" changes the title's number, not the drawn (chief-ray) grid (agent's choice).
+
+### 261212 Analysis modes: Summary | Rays | Field | Wavefront (#345, #346, Rob)
+D: the three panes below the side view keep their places; a mode chooses their tabs: a stage mode puts one stage's main
+plots side by side (Rays: Spot | Ray fan | Through-focus), Summary one stage per pane. Panels are moved between the panes'
+tab widgets on a switch (`g.analysis_modes.AnalysisPanes`). Switched by joined buttons, Cmd/Ctrl+1-4 (View menu) or a
+double click in Summary; never automatically (a lesson or the back aperture only brings a tab forward if shown). Mode and
+each mode's front tabs are `QSettings` (window, not design); a fresh install starts in Summary. A mode whose tabs are all
+greyed has its button greyed (reason as tooltip) and is not left by itself.
+W: Rob's reading order rays -> field -> wavefront -> image (#346). Hidden plots were already never computed on the slow
+path; the fast path's spot and through-focus (~0.2 ms) are drawn hidden too, not worth skipping (agent's check).
+
+### 261212 The afocal phantom rule lives in core.availability (#348)
+D: `c.availability.is_afocal_phantom` (phantom + collimated output + detector) and `NOT_FOR_AFOCAL_PHANTOM` decide both the
+report's left-out cards (`r.phantom_report.AFOCAL_LEFT_OUT` is built from them) and the window's greyed tabs (spot, fans,
+through-focus, focus rays, MTF, PSF, OPD fan, wavefront map, field of view, footprint diagram, quality/field), reason
+`AFOCAL_PHANTOM_REASON`. The Detector (phantom density), field curvature / distortion, vignetting and back aperture stay.
+W: the report (#335) and the window disagreed (#348); one function, as for the light guide (#330).
+
+### 261212 Mode switch review fixes (#345)
+D: a switch empties all three panes (signals blocked) before filling any, then computes each front once; greying is
+quiet too. Only a clicked tab is remembered per mode and pane. A double click on a greyed tab, or into a mode whose tabs
+are all greyed, switches nothing.
+W: re-parenting a panel from another pane brought that pane's next tab forward and computed it (Summary -> Wavefront
+computed six plots, two twice); greying overwrote the user's remembered tab (reviewer).
+
+### 261212 One afocal phantom test for report and window (#348, #345 review)
+D: `c.availability.is_afocal_phantom` also asks that the phantom's light can be followed (`phantom_unavailable_reason`
+empty); the report uses it alone (it added `phantom_light is not None`). The Field of view stays greyed for an afocal
+phantom, so its grid distortion % is then only in the report. W: the two disagreed for a phantom the design cannot follow.
+
+### 261212 A lesson step may switch the analysis mode (#345 review, coordinator; Rob confirmed 261213)
+D: the only exception to "never switch mode automatically": a step keeps the mode in use if it shows every plot the step
+names, each in front of some pane at once; else the first of Summary, Rays, Field, Wavefront that does; if none, the one
+showing most (a mode with the first-named plot first, then the current one, then that order). Never into a mode whose
+tabs are all greyed. The lesson's end puts the student's mode back (`g.analysis_modes.mode_for_plots`).
+W: with spot, ray fan and focus rays sharing Summary's left pane, a step naming spot + ray fan hid the ray fan, and in
+Rays a step naming the field of view or back aperture showed nothing.
+
+### 261212 Field curvature spans the design's fields (#345 review)
+D: `c.focus_curves.compute_field_curvature` runs from 0 to `fields.largest_field_angle_deg` (the distortion curve's range,
+as Zemax's plot), 11 angles in one trace as before; the window, report figure and chart follow `max_angle_deg`.
+W: it stopped at a fixed 10 deg while the distortion beside it reached 12 deg in a 12 deg design (and showed 0-10 deg
+for a 2 deg design).
+
+### 261212 Analysis tabs fit at 1450 px; narrow plots' legends (#345 review)
+D: tab labels "Footprints", "Curv./dist.", "Quality" (were "Footprint diagram", "Field curvature / distortion",
+"Quality/field") and narrower tabs in the analysis panes (`QTabWidget#analysisPane`: min-width 28 px, padding 5 px):
+Summary's six middle tabs take 417 of 438 px at 1450 px (agent's choice of labels). The field curvature's legend is "T"/"S"
+and its axis "focus shift (unit)"; both narrow plots put their legend in the corner with fewest curve points
+(`g.analysis_panels.corner_away_from_data`). W: "Quality/" sat behind a scroll arrow; the legends sat on the curves and
+the axis label was clipped.
+
+### 261213 Inside y-axis name reads bottom to top; field of view grid darker (#345, Rob)
+D: the inside y-axis name reads bottom to top (`angle=90`, anchored at its end at the plot's top left), and the field of
+view's chief-ray grid is `palette.FOOTPRINT_GRID`, `FAINT` 10% darker (Rob 261213). The fields' chief-ray rings stay for now.
+
 ### 261213 The datasheet objective's GUI (#355)
 D: one bar page and a button-opened dialog (`ObjectiveLimitsDialog`) rather than a properties panel: f, NA, medium, WD and back-aperture size are the values used at once; the pupil distance and field limit (front aperture or fall-off table) are rarely touched and need several boxes. The medium is a drop-down (Air/Water/Oil/Other) beside an always-shown index box, so choosing never moves a control.
 D: the body is picked and dragged over its whole drawn extent (`drawn_extent_z`), the principal plane being inside it; the ghost's z is the principal plane.

@@ -45,8 +45,8 @@ def test_window_redraws_when_the_beam_is_wider_than_the_lens(application):
     window.side_view.rebuild_element_graphics()
     window.recompute_and_redraw()
     window.update_slow_plots()
-    window.mtf_tabs.setCurrentIndex(1)  # ray fan, with its blocked (NaN) rays
-    window.update_mtf_tab()
+    window.show_tab(window.ray_fan_panel)  # with its blocked (NaN) rays
+    window.update_shown_plots()
     assert "RMS=no light" not in window.status_label.text()
     window.close()
 

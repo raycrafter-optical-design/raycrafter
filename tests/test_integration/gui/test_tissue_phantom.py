@@ -451,8 +451,8 @@ def finish_phantom_jobs(window, application, timeout_s=60.0):
 def phantom_tabs_window(application):
     """The relay in water with the Footprint diagram and Detector tabs in front."""
     window, _editor = phantom_window(application)
-    window.mtf_tabs.setCurrentWidget(window.footprint_diagram_panel)
-    window.spot_tabs.setCurrentWidget(window.detector_panel)
+    window.show_tab(window.footprint_diagram_panel)
+    window.show_tab(window.detector_panel)
     return window
 
 
@@ -539,3 +539,64 @@ def test_going_back_to_the_shown_design_mid_run_hands_it_back_again(application)
         time.sleep(0.01)
     application.processEvents()
     assert shown == ["A", "A"]
+
+
+def test_an_afocal_phantom_design_greys_the_image_tabs_as_the_report_leaves_them_out(
+    application,
+):
+    """#348: with a phantom, a collimated output and a detector the report left out the image
+    cards (#335) while the window still showed the spot, ray fan and other tabs, judging the
+    ballistic rays of a design with no image. Both now follow ``availability``."""
+    from raycrafter.core.availability import AFOCAL_PHANTOM_REASON, NOT_FOR_AFOCAL_PHANTOM
+    from raycrafter.gui.analysis_modes import Mode
+    from raycrafter.report import phantom_report
+    from tests.test_unit.test_phantom_report import afocal_phantom_model
+
+    window = MainWindow()
+    window.show()
+    window.model.state = afocal_phantom_model().state
+    window.show_replaced_design()
+    window.update_slow_plots()
+
+    def tab_state(panel):
+        tabs = window.tabs_holding(panel)
+        index = tabs.indexOf(panel)
+        return tabs.isTabEnabled(index), tabs.tabToolTip(index)
+
+    image_tabs = {
+        "spot_diagram": window.spot_panel,
+        "ray_fan": window.ray_fan_panel,
+        "through_focus": window.through_focus_panel,
+        "focal_rays": window.focal_rays_panel,
+        "mtf": window.mtf_panel,
+        "psf": window.psf_panel,
+        "opd_fan": window.opd_fan_panel,
+        "wavefront_map": window.wavefront_map_panel,
+        "footprint": window.footprint_panel,
+        "footprint_diagram": window.footprint_diagram_panel,
+        "rms_vs_field": window.quality_panel,
+    }
+    for kind, panel in image_tabs.items():
+        assert kind in NOT_FOR_AFOCAL_PHANTOM
+        assert tab_state(panel) == (False, AFOCAL_PHANTOM_REASON), kind
+        # The report leaves out the card of each (the spot diagram's card is "spot").
+        card = "spot" if kind == "spot_diagram" else kind
+        assert card in phantom_report.AFOCAL_LEFT_OUT
+    # The phantom's light, the distortion and the other field plots stay.
+    for panel in (
+        window.detector_panel,
+        window.curvature_distortion_panel,
+        window.vignetting_panel,
+        window.back_aperture_panel,
+    ):
+        assert tab_state(panel)[0]
+    # Every tab of Wavefront is greyed, so its button is, with the reason.
+    button = window.mode_buttons.buttons[Mode.WAVEFRONT]
+    assert not button.isEnabled() and button.toolTip() == AFOCAL_PHANTOM_REASON
+    assert window.mode_buttons.buttons[Mode.RAYS].isEnabled()  # the Detector tab
+
+    # Without the detector it is an ordinary design again.
+    window.model.remove_detector()
+    window.update_slow_plots()
+    assert tab_state(window.spot_panel) == (True, "")
+    window.close()

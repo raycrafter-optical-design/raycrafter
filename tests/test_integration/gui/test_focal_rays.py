@@ -32,14 +32,14 @@ def curve_names(window: MainWindow) -> list[str]:
 def test_the_tab_draws_each_wavelength_only_while_it_shows(window):
     panel = window.focal_rays_panel
     assert curve_names(window) == []
-    window.spot_tabs.setCurrentWidget(panel)
+    window.show_tab(panel)
     assert curve_names(window) == ["486 nm", "555 nm"]
     assert panel.entry_box.count() == 2  # the two on-axis fields share an entry
 
 
 def test_the_drop_down_follows_and_changes_the_selected_field(window):
     panel = window.focal_rays_panel
-    window.spot_tabs.setCurrentWidget(panel)
+    window.show_tab(panel)
     window.select_field(2)
     settle(window)
     assert panel.entry_box.currentText() == "+2.0 deg"
@@ -53,7 +53,7 @@ def test_the_drop_down_follows_and_changes_the_selected_field(window):
 
 def test_the_plot_zooms_and_resets(window):
     panel = window.focal_rays_panel
-    window.spot_tabs.setCurrentWidget(panel)
+    window.show_tab(panel)
     view_box = panel.plot_widget.getPlotItem().vb
     assert view_box.state["mouseEnabled"] == [True, True]
     whole = view_box.viewRange()

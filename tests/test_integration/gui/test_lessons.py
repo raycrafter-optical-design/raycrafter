@@ -20,12 +20,12 @@ def window(application, tmp_path, monkeypatch):
 
 
 def test_a_step_puts_its_design_plots_and_overlays_on_show(window):
-    window.spot_tabs.setCurrentWidget(window.through_focus_panel)
+    window.show_tab(window.through_focus_panel)
     window.lessons.step_requested.emit("camera_lenses", 2)
     model = window.model
     assert model.state.elements[0].paraxial_focal_length_mm == 50.0
-    assert window.mtf_tabs.currentWidget() is window.footprint_panel
-    assert window.spot_tabs.currentWidget() is window.spot_panel
+    assert window.tabs_holding(window.footprint_panel).currentWidget() is window.footprint_panel
+    assert window.tabs_holding(window.spot_panel).currentWidget() is window.spot_panel
     assert window.side_view.teaching.groups_shown == {RAYS}
     assert "step 2: A 50 mm lens" in window.statusBar().currentMessage()
     assert not model.has_unsaved_changes()
@@ -43,13 +43,35 @@ def test_the_hand_drawing_step_leaves_the_bench_empty(window):
 def test_ending_the_lesson_puts_everything_back(window):
     model = window.model
     own = model.state
-    window.mtf_tabs.setCurrentWidget(window.mtf_panel)
+    window.show_tab(window.mtf_panel)
     window.lessons.step_requested.emit("camera_lenses", 3)
     window.lessons.end_requested.emit()
     assert model.state is own and model.state.elements[0].part_number == "ACT508-200-A"
-    assert window.mtf_tabs.currentWidget() is window.mtf_panel
+    assert window.tabs_holding(window.mtf_panel).currentWidget() is window.mtf_panel
     assert window.side_view.teaching.groups_shown == set()
     assert "own design is back" in window.statusBar().currentMessage()
+
+
+def test_a_step_switches_to_a_mode_showing_all_its_plots_and_the_end_switches_back(window):
+    """Summary puts the spot and the ray fan in one pane, so a step naming both moved to
+    Rays, where they are side by side; ending the lesson brings the student's mode back."""
+    from raycrafter.gui.analysis_modes import Mode
+    from raycrafter.gui.lesson_actions import show_plots
+
+    window.set_analysis_mode(Mode.SUMMARY)
+    window.lessons.step_requested.emit("camera_lenses", 2)
+    show_plots(window, ("spot_diagram", "ray_fan"))
+    assert window.panes.mode == Mode.RAYS
+    assert window.left_tabs.currentWidget() is window.spot_panel
+    assert window.middle_tabs.currentWidget() is window.ray_fan_panel
+    show_plots(window, ("back_aperture",))  # Rays has no field plot
+    assert window.panes.mode == Mode.SUMMARY
+    assert window.middle_tabs.currentWidget() is window.back_aperture_panel
+    window.set_analysis_mode(Mode.WAVEFRONT)
+    show_plots(window, ("mtf",))
+    assert window.panes.mode == Mode.WAVEFRONT  # it shows the step's plots: kept
+    window.lessons.end_requested.emit()
+    assert window.panes.mode == Mode.SUMMARY
 
 
 def test_quitting_during_a_lesson_asks_about_the_users_design(window, discard_unsaved_changes):

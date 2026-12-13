@@ -10,7 +10,7 @@ Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
-`test_wavefront_map` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -51,7 +51,9 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.focus_curves`: `compute_through_focus` -> `ThroughFocusResult` (window spans the IP and
   the focus), `compute_field_curvature` -> `FieldCurvatureResult` (Zemax's definition, #215: the
   focus of four rays 0.001 of the beam radius beside each swung chief ray, Coddington, not a
-  fan's best focus; see the log). Empty, with `unavailable_reason`, where there is no focus.
+  fan's best focus; see the log; 11 angles from 0 to `fields.largest_field_angle_deg`, the design's most oblique
+  field, as Zemax and the distortion curve, no longer a fixed 10 deg). Empty, with `unavailable_reason`, where there is
+  no focus.
 - `c.light_guide_image` (#330): the spot diagram of a light guide, the image of its whole core:
   `compute_core_image` (`OM.compute_core_image`, at the EP; 19 points evenly by area, a
   sunflower, `core_sample_points` via `collection.disc_points`, x every wavelength; slow path,
@@ -66,7 +68,10 @@ choose, as Zemax's plot, else -1 to 1) and
   `field_curvature_reason` (also needs a fld off axis), `psf_reason`, `mtf_reason` (collimated output only);
   `unavailable_reasons` greys out MW's tabs; with a light guide, every analysis of one fld
   (`NOT_FOR_LIGHT_GUIDE`, `light_guide_reason`, #330); the report, the agent tools, plots by
-  name and the status bar follow the same rule (#331: report3d.md, scripting.md). `first_order`: focal lengths and f-number worth
+  name and the status bar follow the same rule (#331: report3d.md, scripting.md). An afocal design
+  imaging a tissue phantom (`is_afocal_phantom`: a phantom whose light can be followed, collimated output, detector) has no image:
+  `NOT_FOR_AFOCAL_PHANTOM` get `AFOCAL_PHANTOM_REASON` (`afocal_phantom_reason`), the report's
+  left-out cards and the window's greyed tabs alike (#335, #348). `first_order`: focal lengths and f-number worth
   quoting (none if `is_nearly_afocal`), for the summary and the reports (#130).
   `has_afocal_output`: beams by `is_nearly_afocal`, object points by `images_at_infinity`
   (collimated, image > 10x the longest lens f from the last lens, #166); EFL still quoted.
@@ -194,6 +199,14 @@ choose, as Zemax's plot, else -1 to 1) and
   grid's reference via `ChiefRay`) and `PupilWave.nodes` integrates over them (`quadrature`, `quadrature_share`);
   not for a cut pupil (edge rays instead) or one with jumps from ray to ray (`has_no_jumps`: largest grid step over 4 RMS; 2.7 at worst on smooth wavefronts, 5 to 13 on twinkle_collection and 4f_scan_system). Strehl, PSF, MTF stay on the grid. GUI `g.wavefront_panels`; report `r.wavefront_figures`.
 
+- `c.wavefront_map`: `compute_wavefront_map` (selected fld, 65-grid of `trace_wavefronts`,
+  OPD from the chief ray, nothing removed from the map, as Zemax; P-V, RMS about the mean (piston removed),
+  RMS without tilt) and
+  `compute_opd_fan` (each fld wavelength, 101-ray y and x fans via
+  `wavefront.trace_pupil_points`). Collimated output: against a plane wave. OM wrappers (at the
+  EP); GUI `g.wavefront_panels` (`OpdFanPanel`, `WavefrontMapPanel`, #346); report
+  `r.aberration_report`.
+
 - Report only for now (#229, Rob's choice), no panel, no OM wrapper (`r.aberration_report`
   calls them on the OS; `PLOT_KINDS` gives them to scripts and agents):
   - `c.seidel`: `compute_seidel` -> `SeidelResult` (per lens surface S1-S5, CL, CT in mm,
@@ -213,10 +226,6 @@ choose, as Zemax's plot, else -1 to 1) and
     and pupil the whole design's (`SeidelResult.evaluation_plane`, `surfaces_in_front`). Refused:
     any ideal lens or black box in front of the EP, or anywhere with no EP (OL gives an ideal lens no terms; a box has no surfaces; one behind the EP is allowed, #276), afocal output. A paraxial lens with aberrations is not refused (#323): `_put_aberrated_lens_terms` makes its row its dialled terms through the paraxial rays (`c.aberrated_lens.seidel_terms_mm`, optics.md), no colour; its thin lens adds nothing (OL's would give it a stray S5). Rows: lens surfaces only (mirrors and
     apertures add nothing, so fold-mirror invariance holds).
-  - `c.wavefront_map`: `compute_wavefront_map` (selected fld, 65-grid of `trace_wavefronts`,
-    OPD from the chief ray, nothing removed, as Zemax; P-V, RMS, RMS without tilt) and
-    `compute_opd_fan` (each fld wavelength, 101-ray y and x fans via
-    `wavefront.trace_pupil_points`). Collimated output: against a plane wave.
   - `c.encircled_energy`: `compute_encircled_energy`: diffraction (PSF on a square grid,
     ring-averaged, integrated 2 pi r I dr, over the whole PSF by Parseval, `PupilWave.psf_total_over_peak_mm2`),
     geometric (same rays' landing points, `PupilWave.image_mm`), perfect lens 1 - J0^2 - J1^2.
@@ -316,7 +325,7 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 4. OM wrapper (bench.md). GUI panel on the slow path (gui.md). Report figure + explanation
    (report3d.md). `DesignTools`/`Bench` access (scripting.md). The footprint diagram (#238) is
    the worked example: `c.footprint_diagram`, `OM.compute_footprint_diagram`,
-   `g.footprint_diagram_panel` (tab in `MW.mtf_tabs`, drawn from `MW.update_mtf_tab`),
+   `g.footprint_diagram_panel` (a Field-stage tab, `g.analysis_modes`; drawn from `MW.plot_updates`),
    `figures.PLOT_KINDS` + `r.footprint_figures` + a card and an `EXPLANATIONS` entry in
    `r.html_report`, `ct.sweep_tools.get_footprint_diagram`, `Bench.footprint_diagram`.
 
@@ -327,8 +336,8 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   Never move a rim or the aiming to close that gap: the same rays are stopped as in Zemax and the
   fan errors agree (`test_ray_fan_zemax_window`).
 - **The evaluation plane** (#245, bench.md `c.evaluation_plane`): spot, through-focus, focus rays,
-  PSF, MTF, ray fan, field of view, RMS/field, field curvature, distortion, Strehl/field, colour,
-  vignetting, availability, and the report's wavefront map, OPD fan, encircled energy and angle of
+  PSF, MTF, ray fan, field of view, quality/field, field curvature, distortion, colour,
+  vignetting, availability, wavefront map, OPD fan, and the report's encircled energy and angle of
   incidence are given `evaluated_state(state)` (the design cut off at the EP, whose `image_z` is
   the EP) by the front end; they need no code of their own for it. Detector, footprint diagram,
   back aperture, f-number, the summary's first-order values (EFL, BFL, magnification) and collimation readout stay on the whole design; the summary's spot sizes, Airy radii and chief rays follow the EP (#282, `Bench.summary`). Image

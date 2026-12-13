@@ -143,15 +143,16 @@ def test_option_arrows_step_through_the_designs_not_the_tabs(window, monkeypatch
     for name in ("A", "B", "C"):
         window.model.state.fields[0].angle_deg = {"A": 0.0, "B": 1.0, "C": 2.0}[name]
         keep(window, monkeypatch, name)
-    tab_bar = window.spot_tabs.tabBar()
+    tabs = window.tabs_holding(window.spot_panel)
+    tab_bar = tabs.tabBar()
     tab_bar.setFocus()
     application.processEvents()
-    tab_before = window.spot_tabs.currentIndex()
+    tab_before = tabs.currentIndex()
     QTest.keyClick(tab_bar, Qt.Key.Key_Right, Qt.KeyboardModifier.AltModifier)
     assert window.model.current_design() == "A"  # round from the last
     QTest.keyClick(tab_bar, Qt.Key.Key_Left, Qt.KeyboardModifier.AltModifier)
     assert window.model.current_design() == "C"
-    assert window.spot_tabs.currentIndex() == tab_before
+    assert tabs.currentIndex() == tab_before
 
 
 def test_with_no_designs_the_shortcut_says_so(window):
@@ -250,7 +251,7 @@ def two_designs_with_fields(window, second_angles: list[float]) -> None:
 def test_the_focus_rays_field_stays_at_its_angle_across_a_switch(window):
     two_designs_with_fields(window, [5.0, 0.0, 2.0])  # the same angles in another order
     panel = window.focal_rays_panel
-    window.spot_tabs.setCurrentWidget(panel)
+    window.show_tab(panel)
     window.select_field(1)  # +2 degrees
     settle(window)
     assert panel.entry_box.currentText() == "+2.0 deg"
@@ -260,13 +261,13 @@ def test_the_focus_rays_field_stays_at_its_angle_across_a_switch(window):
 
     assert window.model.state.selected_field_index == 2
     assert panel.entry_box.currentText() == "+2.0 deg"
-    assert window.spot_tabs.currentWidget() is panel  # the chosen tab stays
+    assert window.tabs_holding(panel).currentWidget() is panel  # the chosen tab stays
 
 
 def test_the_footprint_surface_and_tab_stay_across_a_switch(window):
     two_designs_with_fields(window, [0.0, 2.0, 5.0])
     panel = window.footprint_diagram_panel
-    window.mtf_tabs.setCurrentWidget(panel)
+    window.show_tab(panel)
     settle(window)
     image_plane = panel.surface_box.findText("Image plane")
     assert image_plane >= 0
@@ -278,5 +279,5 @@ def test_the_footprint_surface_and_tab_stay_across_a_switch(window):
     settle(window)
 
     assert panel.chosen_key == chosen
-    assert window.mtf_tabs.currentWidget() is panel
+    assert window.tabs_holding(panel).currentWidget() is panel
     assert panel.surface_box.currentText() == "Image plane"

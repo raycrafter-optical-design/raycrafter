@@ -20,14 +20,13 @@ import numpy as np
 from raycrafter.core import availability, focusing
 from raycrafter.core.analysis import FastTrace, airy_radius, rms_through_focus
 from raycrafter.core.beam_profile import airy_note
-from raycrafter.core.fields import swung_to_angle
+from raycrafter.core.fields import largest_field_angle_deg, swung_to_angle
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays, transmitted
 from raycrafter.core.state import OpticalState
 
-FIELD_CURVATURE_MAX_ANGLE = 10.0  # degrees
-FIELD_CURVATURE_POINTS = 11
+FIELD_CURVATURE_POINTS = 11  # from 0 to the design's largest field angle
 # How far from the chief ray (in units of the beam's radius) the rays that give the focus are.
 # Small enough to be the limit of a thin pencil, large enough that a ray's slightly different
 # aim (when the stop is filled) does not show.
@@ -67,6 +66,11 @@ class FieldCurvatureResult:
     tangential_shift: np.ndarray
     sagittal_shift: np.ndarray
     unavailable_reason: str = ""
+
+    @property
+    def max_angle_deg(self) -> float:
+        """The last angle, the design's most oblique field (NaN with nothing to show)."""
+        return float(self.angles[-1]) if self.angles.size else float("nan")
 
 
 def compute_through_focus(state: OpticalState, fast_trace: FastTrace) -> ThroughFocusResult:
@@ -124,8 +128,9 @@ def _crossing_shift(
 
 
 def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
-    """Tangential and sagittal focus shift against field angle, from 0 to 10 degrees, as
-    Zemax's Field Curvature plot defines them.
+    """Tangential and sagittal focus shift against field angle, from 0 to the design's most
+    oblique field (``fields.largest_field_angle_deg``, as the distortion curve), as Zemax's
+    Field Curvature plot defines them and spans them.
 
     The selected field's beam is swung through the angles. At each angle the chief ray is
     traced with four rays very close to it (``FIELD_CURVATURE_PUPIL_STEP`` of the beam's
@@ -150,7 +155,7 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     reason = availability.field_curvature_reason(state)
     if reason:
         return FieldCurvatureResult(np.empty(0), np.empty(0), np.empty(0), reason)
-    angles = np.linspace(0.0, FIELD_CURVATURE_MAX_ANGLE, FIELD_CURVATURE_POINTS)
+    angles = np.linspace(0.0, largest_field_angle_deg(state), FIELD_CURVATURE_POINTS)
     optic = build_optic(state)
     swung_fields = [swung_to_angle(state, state.selected_field, angle) for angle in angles]
 

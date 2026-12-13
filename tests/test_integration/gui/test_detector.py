@@ -69,7 +69,7 @@ def test_the_tool_places_the_image_plane_with_a_detector_and_selects_it(window):
     assert list(bar_z) == [state.image_z] * 2
     assert list(bar_y) == [-5.0, 5.0]
     assert window.context_bar.detector_settings.isVisible()
-    assert window.spot_tabs.currentWidget() is window.detector_panel
+    assert window.tabs_holding(window.detector_panel).currentWidget() is window.detector_panel
 
 
 @pytest.mark.parametrize(
@@ -232,7 +232,7 @@ def test_undoing_the_placement_takes_the_detector_off(window):
 
 
 def test_the_tab_shows_the_fraction_and_traces_only_while_shown(window, monkeypatch):
-    window.spot_tabs.setCurrentWidget(window.detector_panel)
+    window.show_tab(window.detector_panel)
     assert title(window) == NO_DETECTOR_TITLE
     place_detector(window, window.model.state.image_z)
     window.model.set_detector(diameter_mm=100.0)
@@ -245,7 +245,7 @@ def test_the_tab_shows_the_fraction_and_traces_only_while_shown(window, monkeypa
     with monkeypatch.context() as patch:
         patch.setattr(window, "is_dragging", lambda: True)
         assert window.detector_ray_count() == DRAG_DETECTOR_RAYS
-    window.spot_tabs.setCurrentWidget(window.spot_panel)
+    window.show_tab(window.spot_panel)
     assert window.detector_ray_count() == 0
 
 
@@ -253,7 +253,7 @@ def test_the_tab_lists_every_field_and_catches_up_when_selected(window):
     window.model.set_detector(diameter_mm=100.0)
     window.model.add_field()
     window.recompute_and_redraw()  # the tab is hidden
-    window.spot_tabs.setCurrentWidget(window.detector_panel)
+    window.show_tab(window.detector_panel)
     panel = window.detector_panel
     assert len(panel.field_scatters) == 2
     assert "Field 1: 100%" in panel.legend.toPlainText()

@@ -1,5 +1,6 @@
-"""The plots of the wavefront: the point spread function (#49), and the Strehl ratio or RMS
-wavefront error against field angle (#47).
+"""The plots of the wavefront: the point spread function (#49), the image quality against
+field angle (the RMS spot radius, RMS wavefront error or Strehl ratio, #47, #345), the OPD fan
+and the wavefront map (#346).
 
 Each panel's ``refresh`` computes its analysis (``raycrafter.core.wavefront``) on the model
 and draws it. The main window calls it only for a panel that is showing, once changes have
@@ -11,8 +12,16 @@ from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QRectF, Qt
-from PyQt6.QtWidgets import QButtonGroup, QHBoxLayout, QRadioButton, QVBoxLayout, QWidget
+from PyQt6.QtCore import QRectF, Qt, pyqtSignal
+from PyQt6.QtWidgets import (
+    QButtonGroup,
+    QHBoxLayout,
+    QLabel,
+    QRadioButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from raycrafter import palette
 from raycrafter.core.model import OpticalModel
@@ -22,7 +31,9 @@ from raycrafter.core.wavefront import (
     PsfResult,
     WavefrontVsFieldResult,
 )
+from raycrafter.core.wavefront_map import OpdFanResult, WavefrontMapResult
 from raycrafter.gui.style import style_plot
+from raycrafter.gui.sweep_panels import RmsVsFieldPanel
 from raycrafter.report.wavefront_figures import DIFFRACTION_LIMIT_RMS_WAVES
 
 CURVE_SYMBOLS = ("o", "s", "t1", "d", "t")  # one for each wavelength, in turn
@@ -130,14 +141,17 @@ class PsfPanel(_SwitchedPanel):
         self.setToolTip("\n".join([psf_text(result), *result.notes]))
 
 
-class WavefrontVsFieldPanel(_SwitchedPanel):
-    """Strehl ratio or RMS wavefront error against field angle for each wavelength, with the
-    diffraction limit dashed. A hollow marker means part of the light is cut off there."""
+class WavefrontVsFieldPanel(pg.PlotWidget):
+    """Strehl ratio or RMS wavefront error (``wavefront_error``) against field angle for each
+    wavelength, with the diffraction limit dashed. A hollow marker means part of the light is
+    cut off there. Shown in the "Quality" tab (``QualityVsFieldPanel``)."""
 
     def __init__(self) -> None:
-        super().__init__("field angle (deg)", "Strehl ratio", ("Strehl", "RMS wavefront"))
-        self.legend = self.plot_widget.getPlotItem().addLegend(offset=(-5, 5))
+        super().__init__()
+        style_plot(self, "field angle (deg)", "Strehl ratio")
+        self.legend = self.getPlotItem().addLegend(offset=(-5, 5))
         self.result: WavefrontVsFieldResult | None = None
+        self.wavefront_error = False  # draw the RMS wavefront error, not the Strehl ratio
 
     def refresh(self, model: OpticalModel) -> None:
         """Sweep the selected field of the model's design and draw the curves."""
@@ -148,15 +162,20 @@ class WavefrontVsFieldPanel(_SwitchedPanel):
         self.result = result
         self.redraw()
 
+    def show_wavefront_error(self, wavefront_error: bool) -> None:
+        """Draw the last result's RMS wavefront error (True) or Strehl ratio (False)."""
+        self.wavefront_error = wavefront_error
+        self.redraw()
+
     def redraw(self) -> None:
         """Draw the last result's Strehl ratio or wavefront error."""
         result = self.result
-        plot = self.plot_widget.getPlotItem()
+        plot = self.getPlotItem()
         plot.clear()
         self.legend.clear()
         if result is None:
             return
-        wavefront_error = self.second_chosen
+        wavefront_error = self.wavefront_error
         plot.setLabel("left", "RMS wavefront (waves)" if wavefront_error else "Strehl ratio")
         if result.unavailable_reason:
             plot.setTitle("No diffraction image (hover for why)", size="10pt")
@@ -193,3 +212,235 @@ class WavefrontVsFieldPanel(_SwitchedPanel):
         against = " (against a plane wave)" if result.collimated else ""
         plot.setTitle(f"{field_name(result.field_index)} swung{against}", size="10pt")
         self.setToolTip("\n".join(result.notes))
+
+
+# The views of the "Quality" tab, in the order of its buttons.
+QUALITY_VIEWS = ("RMS spot", "RMS wavefront", "Strehl")
+
+
+class QualityVsFieldPanel(QWidget):
+    """The "Quality" tab (#345): how good the image is across the field, as the RMS spot
+    radius, the RMS wavefront error or the Strehl ratio against field angle, chosen by three
+    buttons above the plot.
+
+    The RMS spot radius (``sweep_panels.RmsVsFieldPanel``) and the wavefront sweep (both of the
+    others, ``WavefrontVsFieldPanel``) are separate analyses: ``refresh`` computes only the one
+    shown, and switching to the other emits ``settings_changed`` if it is out of date, so that
+    the window computes it.
+    """
+
+    settings_changed = pyqtSignal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.rms_panel = RmsVsFieldPanel()
+        self.wavefront_panel = WavefrontVsFieldPanel()
+        self.plots = (self.rms_panel, self.wavefront_panel)
+        self.stack = QStackedWidget()
+        for plot_widget in self.plots:
+            self.stack.addWidget(plot_widget)
+        # Whether each analysis is out of date (the design changed since it was drawn).
+        self.stale = {self.rms_panel: True, self.wavefront_panel: True}
+
+        self.buttons = QButtonGroup(self)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addStretch()
+        for number, name in enumerate(QUALITY_VIEWS):
+            button = QRadioButton(name)
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys stay with the bench
+            self.buttons.addButton(button, number)
+            row.addWidget(button)
+        row.addStretch()
+        self.buttons.button(0).setChecked(True)
+        self.buttons.idToggled.connect(self._on_toggled)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addLayout(row)
+        layout.addWidget(self.stack, stretch=1)
+
+    @property
+    def view(self) -> str:
+        """The view chosen, one of ``QUALITY_VIEWS``."""
+        return QUALITY_VIEWS[self.buttons.checkedId()]
+
+    def choose(self, view: str) -> None:
+        """Show one of ``QUALITY_VIEWS``, as if its button were clicked."""
+        self.buttons.button(QUALITY_VIEWS.index(view)).setChecked(True)
+
+    def shown_plot(self) -> pg.PlotWidget:
+        """The plot of the chosen view."""
+        return self.rms_panel if self.view == "RMS spot" else self.wavefront_panel
+
+    def refresh(self, model: OpticalModel) -> None:
+        """Compute the chosen view's analysis and draw it; the other is now out of date."""
+        shown = self.shown_plot()
+        shown.refresh(model)
+        for plot_widget in self.plots:
+            self.stale[plot_widget] = plot_widget is not shown
+
+    def _on_toggled(self, _number: int, chosen: bool) -> None:
+        """A button was ticked or unticked: show the view of the one ticked."""
+        if chosen:
+            self._show_view()
+
+    def _show_view(self) -> None:
+        """Bring the chosen view's plot to the front; ask for it if it is out of date."""
+        shown = self.shown_plot()
+        self.wavefront_panel.show_wavefront_error(self.view == "RMS wavefront")
+        self.stack.setCurrentWidget(shown)
+        if self.stale[shown]:
+            self.settings_changed.emit()
+
+
+def _peak_to_valley(values: np.ndarray) -> float:
+    """The spread (largest less smallest) of the finite values; NaN if there are none."""
+    finite = values[np.isfinite(values)]
+    return float(np.ptp(finite)) if finite.size else float("nan")
+
+
+def opd_fan_title(result: OpdFanResult) -> str:
+    """The OPD fan's title: the field, and the largest peak-to-valley of any one fan (either
+    direction, any wavelength), in waves of that wavelength."""
+    spreads = [_peak_to_valley(row) for row in (*result.tangential_waves, *result.sagittal_waves)]
+    finite = [spread for spread in spreads if np.isfinite(spread)]
+    name = field_name(result.field_index)
+    if not finite:
+        return f"{name}: no light"
+    return f"{name}: P-V {max(finite):.3g} λ"
+
+
+class OpdFanPanel(QWidget):
+    """The optical path difference (waves) along y (tangential, left) and x (sagittal, right)
+    of the selected field's pupil, a curve for each wavelength of the design, as Zemax's "OPD
+    Fan" (#346). The title gives the largest peak-to-valley of a fan; the web report has the
+    larger picture (``report.aberration_figures.draw_opd_fan``)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.title = QLabel()
+        self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.title.setStyleSheet(f"color: {palette.TEXT}; font-size: 10pt;")
+        self.title.setMinimumWidth(1)  # a long reason is cut, never widens the panel
+        self.tangential_plot = pg.PlotWidget()
+        self.sagittal_plot = pg.PlotWidget()
+        style_plot(self.tangential_plot, "pupil y", "OPD (waves)")
+        style_plot(self.sagittal_plot, "pupil x", "")
+        self.sagittal_plot.getPlotItem().setYLink(self.tangential_plot.getPlotItem())
+        for plot_widget, name in (
+            (self.tangential_plot, "tangential"),
+            (self.sagittal_plot, "sagittal"),
+        ):
+            plot = plot_widget.getPlotItem()
+            plot.setTitle(name, size="9pt", color=palette.TEXT_MUTED)
+            plot.setXRange(-1, 1, padding=0.02)
+            plot.addLine(y=0, pen=pg.mkPen(palette.FAINT))
+        self.legend = self.tangential_plot.getPlotItem().addLegend(offset=(5, 5))
+        self.curves: list[pg.PlotDataItem] = []  # all of them, in both plots
+        plots = QHBoxLayout()
+        plots.setContentsMargins(0, 0, 0, 0)
+        plots.setSpacing(2)
+        plots.addWidget(self.tangential_plot, stretch=1)
+        plots.addWidget(self.sagittal_plot, stretch=1)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.title)
+        layout.addLayout(plots, stretch=1)
+
+    def refresh(self, model: OpticalModel) -> None:
+        """Compute the selected field's OPD fans and draw them."""
+        self.show_result(model.compute_opd_fan())
+
+    def show_result(self, result: OpdFanResult) -> None:
+        """Draw the fans; with none, the title says so and the tooltip why."""
+        for curve in self.curves:
+            curve.getViewBox().removeItem(curve)
+        self.curves = []
+        self.legend.clear()
+        if result.unavailable_reason:
+            self.title.setText("No wavefront (hover for why)")
+            self.setToolTip(result.unavailable_reason)
+            return
+        colours = palette.curve_colours(result.wavelengths_nm)
+        for row, (wavelength, colour) in enumerate(zip(result.wavelengths_nm, colours)):
+            for plot_widget, values in (
+                (self.tangential_plot, result.tangential_waves[row]),
+                (self.sagittal_plot, result.sagittal_waves[row]),
+            ):
+                if not np.isfinite(values).any():
+                    continue  # pyqtgraph cannot find the bounds of NaN alone
+                curve = plot_widget.getPlotItem().plot(
+                    result.pupil, values, pen=pg.mkPen(colour, width=2), connect="finite"
+                )
+                self.curves.append(curve)
+                if plot_widget is self.tangential_plot and len(result.wavelengths_nm) > 1:
+                    self.legend.addItem(curve, f"{wavelength:g} nm")
+        every = np.concatenate([result.tangential_waves.ravel(), result.sagittal_waves.ravel()])
+        largest = float(np.abs(every[np.isfinite(every)]).max(initial=0.0))
+        limit = 1.15 * largest if largest > 0.0 else 0.1
+        self.tangential_plot.getPlotItem().setYRange(-limit, limit, padding=0)
+        self.title.setText(opd_fan_title(result))
+        self.setToolTip("Against a plane wave" if result.collimated else "")
+
+
+def wavefront_map_title(result: WavefrontMapResult) -> str:
+    """The wavefront map's title: the field, its RMS and peak-to-valley in waves."""
+    return (
+        f"{field_name(result.field_index)}: RMS {result.rms_waves:.2g} λ, "
+        f"P-V {result.peak_to_valley_waves:.2g} λ"
+    )
+
+
+class WavefrontMapPanel(pg.PlotWidget):
+    """The selected field's optical path difference across its pupil, face-on, blue below the
+    chief ray's path and red above, with the pupil's rim, as Zemax's "Wavefront Map" (#346).
+    The map is drawn as traced (nothing removed); the title gives its peak-to-valley and its
+    RMS about the mean (piston removed, tilt kept); hover for the RMS without tilt too."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        style_plot(self, "pupil x", "pupil y")
+        plot = self.getPlotItem()
+        plot.setAspectLocked(True)
+        self.colour_map = pg.colormap.get("RdBu_r", source="matplotlib")
+        self.image = pg.ImageItem(axisOrder="row-major")
+        self.image.setColorMap(self.colour_map)
+        plot.addItem(self.image)
+        plot.plot(*circle_outline(1.0), pen=pg.mkPen(palette.TEXT_MUTED))
+        plot.setRange(xRange=(-1.05, 1.05), yRange=(-1.05, 1.05), padding=0)
+        self.colour_bar = pg.ColorBarItem(
+            colorMap=self.colour_map, interactive=False, width=12, label="OPD (waves)"
+        )
+        self.colour_bar.setImageItem(self.image, insert_in=plot)
+
+    def refresh(self, model: OpticalModel) -> None:
+        """Compute the selected field's wavefront map and draw it."""
+        self.show_result(model.compute_wavefront_map())
+
+    def show_result(self, result: WavefrontMapResult) -> None:
+        """Draw the map; with none, the title says so and the tooltip why."""
+        plot = self.getPlotItem()
+        if result.unavailable_reason or result.opd_waves.size == 0:
+            self.image.clear()
+            plot.setTitle("No wavefront (hover for why)", size="10pt")
+            self.setToolTip(result.unavailable_reason)
+            return
+        largest = float(np.nanmax(np.abs(result.opd_waves))) or 1e-3
+        x, y = result.pupil_x, result.pupil_y
+        step_x = x[1] - x[0] if x.size > 1 else 0.01
+        step_y = y[1] - y[0] if y.size > 1 else 0.01
+        # NaN (no light) is drawn transparent.
+        self.image.setImage(result.opd_waves, levels=(-largest, largest))
+        self.image.setRect(
+            QRectF(x[0] - step_x / 2, y[0] - step_y / 2, step_x * x.size, step_y * y.size)
+        )
+        self.colour_bar.setLevels((-largest, largest))
+        plot.setTitle(wavefront_map_title(result), size="10pt")
+        notes = [
+            f"RMS without tilt {result.rms_without_tilt_waves:.2g} λ, {result.wavelength_nm:g} nm"
+        ]
+        if result.collimated:
+            notes.append("Against a plane wave")
+        self.setToolTip("\n".join(notes))
