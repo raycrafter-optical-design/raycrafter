@@ -261,8 +261,9 @@ def test_the_phantom_page_fits_a_small_laptop_with_nothing_clipped(application, 
 def test_values_a_script_sets_outside_the_boxes_usual_range_are_shown_as_they_are(application):
     window, editor = phantom_window(application)
     window.model.set_tissue_phantom(
-        "ZINTER_2011_LS50", refractive_index=3.5, wavelength_nm=50.0, scattering_length_um=0.004
+        "ZINTER_2011_LS50", refractive_index=3.5, scattering_length_um=0.004
     )
+    window.model.set_tissue_phantom(wavelength_nm=50.0)  # with a preset it would be scaled (#37)
     window.model.set_emitter(radius_um=0.05, depth_um=12.3456)
     window.request_update()
     settle(window, application)

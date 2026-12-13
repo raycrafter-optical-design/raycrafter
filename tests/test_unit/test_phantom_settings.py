@@ -369,3 +369,18 @@ def test_undo_takes_a_phantom_and_its_medium_away_and_redo_brings_them_back():
     model.record_undo_step()
     assert model.state.source_medium == AIR
     assert model.undo() and model.state.source_medium == tissue
+
+
+def test_a_preset_with_a_wavelength_is_scaled_to_it():
+    """#37: the preset's 520 nm scattering is scaled, and the fields take the wavelength."""
+    state = relay(source_medium="WATER")
+    set_tissue_phantom(state, "ZINTER_2011_LS100", wavelength_nm=650.0)
+    phantom = state.tissue_phantom
+    assert phantom.scattering_length_um == pytest.approx(97.90 * 1.25**1.611)
+    assert phantom.wavelength_nm == 650.0
+    assert "scaled to 650 nm" in phantom.name
+    assert {light.wavelength_nm for light in state.fields} == {650.0}
+    with pytest.raises(ValueError, match="400 to 1300 nm"):
+        set_tissue_phantom(state, "ZINTER_2011_LS100", wavelength_nm=2000.0)
+    set_tissue_phantom(state, "ZINTER_2011_LS100", wavelength_nm=650.0, anisotropy_g=0.9)
+    assert state.tissue_phantom.name == CUSTOM_NAME
