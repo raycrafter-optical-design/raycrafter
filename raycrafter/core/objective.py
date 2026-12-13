@@ -116,6 +116,9 @@ _LIMIT_TOLERANCE = 1e-12
 
 
 @dataclass(frozen=True)
+# Note: the exit pupil position follows the sine mapping for an image index n' of 1. With n' != 1
+# (the gap behind filled with a medium) and the default pupil distance f, the NA cone slides across
+# the back aperture (Y (1 - 1/n') shift), so it vignettes: set pupil_distance_mm to suit.
 class AplanaticObjective:
     """A microscope objective by its datasheet values, with the sine condition built in.
 

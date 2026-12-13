@@ -178,3 +178,24 @@ def test_the_report_does_not_call_an_objective_bench_ideal_only():
 
     assert not ideal_lenses_only(microscope(True))
     assert ideal_lenses_only(microscope(False))
+
+
+def test_an_objective_is_not_replaced_and_its_tolerance_changes_the_focal_length():
+    from raycrafter.core.perturbation import ElementErrors, perturbed
+
+    bench = Bench(empty=True)
+    info = bench.add_objective(9.0, 0.8)
+    other = bench.add_paraxial_lens(100.0)
+    from raycrafter.core.replacement import replace_lens
+
+    model = OpticalModel(empty=True)
+    model.state = microscope(True)
+    with pytest.raises(ValueError, match="set_objective"):
+        replace_lens(model.state, 0, copy.deepcopy(model.state.elements[1]))
+    with pytest.raises(ValueError, match="set_objective"):
+        replace_lens(model.state, 1, copy.deepcopy(model.state.elements[0]))
+    assert info.is_objective and not other.is_objective
+    state = microscope(True)
+    changed = perturbed(state, {0: ElementErrors(focal_length_percent=10.0)})
+    assert changed.elements[0].objective.focal_length_mm == pytest.approx(9.9)
+    assert changed.elements[0].paraxial_focal_length_mm == pytest.approx(9.9)
