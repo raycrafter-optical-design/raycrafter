@@ -21,6 +21,7 @@ from raycrafter.core import availability, focusing
 from raycrafter.core.analysis import FastTrace, airy_radius, rms_through_focus
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.fields import largest_field_angle_deg, swung_to_angle
+from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays, transmitted
@@ -82,7 +83,9 @@ def compute_through_focus(state: OpticalState, fast_trace: FastTrace) -> Through
     (``availability.through_focus_reason``).
     """
     spot = fast_trace.spot
-    reason = availability.through_focus_reason(state, spot)
+    reason = light_guide_reason(state, "through_focus") or availability.through_focus_reason(
+        state, spot
+    )
     if reason:
         return ThroughFocusResult(np.empty(0), np.empty(0), float("nan"), None, reason)
     focus_z = focusing.real_focus_z(state, spot)
@@ -152,7 +155,9 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     a field off the axis whose light comes to a focus
     (``availability.field_curvature_reason``).
     """
-    reason = availability.field_curvature_reason(state)
+    reason = light_guide_reason(state, "field_curvature") or availability.field_curvature_reason(
+        state
+    )
     if reason:
         return FieldCurvatureResult(np.empty(0), np.empty(0), np.empty(0), reason)
     angles = np.linspace(0.0, largest_field_angle_deg(state), FIELD_CURVATURE_POINTS)

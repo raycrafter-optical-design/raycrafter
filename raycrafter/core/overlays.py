@@ -36,6 +36,7 @@ from optiland.optic import Optic
 
 from raycrafter.core.analysis import RayPaths, _ray_paths, _start_on_mirror, transmitted
 from raycrafter.core.fields import pivoted
+from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.replacement import lenses_alone
@@ -127,6 +128,7 @@ class Annotations:
     notes: list[str] = field(default_factory=list)
     stop_chosen: bool = False  # False: the first lens stands in as the stop
     field_index: int = 0
+    unavailable_reason: str = ""  # with a reason there are no overlays (a light guide's)
 
     def only(self, groups: tuple[str, ...] | set[str]) -> Annotations:
         """A copy holding only the overlays of these groups (``GROUPS``)."""
@@ -154,6 +156,9 @@ class Annotations:
 def compute_annotations(state: OpticalState) -> Annotations:
     """Every teaching overlay for the selected field (see the module docstring)."""
     result = Annotations(field_index=state.selected_field_index)
+    result.unavailable_reason = light_guide_reason(state, "teaching")
+    if result.unavailable_reason:
+        return result
     if not state.lenses:
         result.notes.append("No lens on the bench")
         return result

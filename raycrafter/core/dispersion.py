@@ -43,6 +43,7 @@ from raycrafter.core.glass_path import (
     refractive_index,
     substitution_notes,
 )
+from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.materials import material_label
 from raycrafter.core.state import OpticalState, PlacedMirror
 from raycrafter.core.transmission import spectrum_wavelengths
@@ -219,7 +220,11 @@ def compute_dispersion(state: OpticalState, field_index: int | None = None) -> D
         If there is no such field.
     """
     path = central_ray_path(state, field_index)
-    reason = path.unavailable_reason or _no_formula_reason(path)
+    reason = (
+        light_guide_reason(state, "dispersion")
+        or path.unavailable_reason
+        or _no_formula_reason(path)
+    )
     box_gdds: list[float] = []
     if not reason:
         box_gdds, reason = _black_box_gdd(path.black_boxes, path.wavelength_nm)
@@ -306,7 +311,11 @@ def compute_dispersion_spectrum(
                 keep &= box.surrogate.covers(wavelengths_nm * 1e-3)
             wavelengths_nm = wavelengths_nm[keep]
     wavelengths_nm = np.asarray(wavelengths_nm, dtype=float)
-    reason = path.unavailable_reason or _no_formula_reason(path)
+    reason = (
+        light_guide_reason(state, "dispersion")
+        or path.unavailable_reason
+        or _no_formula_reason(path)
+    )
     if not reason and path.black_boxes:
         reason = _black_box_gdd(path.black_boxes, path.wavelength_nm)[1]
     if reason:

@@ -67,8 +67,11 @@ choose, as Zemax's plot, else -1 to 1) and
   reason: `focus_reason` (`focusing.real_focus_z`), `through_focus_reason`,
   `field_curvature_reason` (also needs a fld off axis), `psf_reason`, `mtf_reason` (collimated output only);
   `unavailable_reasons` greys out MW's tabs; with a light guide, every analysis of one fld
-  (`NOT_FOR_LIGHT_GUIDE`, `light_guide_reason`, #330); the report, the agent tools, plots by
-  name and the status bar follow the same rule (#331: report3d.md, scripting.md). An afocal design
+  (`c.light_guide.NOT_FOR_LIGHT_GUIDE`, #330). The rule is in the compute functions (#331):
+  each of those analyses asks `light_guide.light_guide_reason` first and returns an empty result
+  with `unavailable_reason` (`RayFanResult` and `overlays.Annotations` have one for it;
+  `compute_back_aperture` keeps the flds' footprints, only the scan goes, so pupil walk and
+  power). The report, tools, `Bench` and plots by name only pass the reason on. An afocal design
   imaging a tissue phantom (`is_afocal_phantom`: a phantom whose light can be followed, collimated output, detector) has no image:
   `NOT_FOR_AFOCAL_PHANTOM` get `AFOCAL_PHANTOM_REASON` (`afocal_phantom_reason`), the report's
   left-out cards and the window's greyed tabs alike (#335, #348). `first_order`: focal lengths and f-number worth

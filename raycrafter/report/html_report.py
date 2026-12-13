@@ -110,7 +110,6 @@ from raycrafter.report.polychromatic_figures import (
     draw_colour_spot,
     draw_focal_shift,
 )
-from raycrafter.report.report_sections import card_key
 from raycrafter.report.theme import report_css
 from raycrafter.report.viewer_3d import json_for_script
 from raycrafter.report.wavefront_figures import draw_psf, draw_wavefront_vs_field
@@ -219,25 +218,11 @@ def _colour_card(key: str, title: str, subtitle: str, figure: Figure, notes: lis
     return card_html(key, title, html.escape(subtitle), body, "span-2")
 
 
-# The cards whose key is not the name of their plot (``figures.PLOT_KINDS``).
-CARD_PLOT_KINDS = {"spot": "spot_diagram", "field": "field_curvature"}
 LIGHT_GUIDE_NOTE = (
     "A light guide is an extended source, not one field: the analyses that follow one field "
     "(MTF, PSF, ray fan, aberrations, ...) do not apply to it and are left out. The spot "
     "diagram is the image of its whole core."
 )
-
-
-def cards_for_light_guide(state: OpticalState, cards: list[str]) -> list[str]:
-    """The cards that apply to the design's light guide (all of them if it has none): those of
-    the analyses that follow one field are left out, as the window greys them out (#331)."""
-    return [
-        card
-        for card in cards
-        if not availability.light_guide_reason(
-            state, CARD_PLOT_KINDS.get(card_key(card), card_key(card))
-        )
-    ]
 
 
 def spot_card(
@@ -673,11 +658,12 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             ),
             "span-2",
         ),
-        card_html(
+        analysis_card_html(
             "ray_fan",
             "Ray fan",
+            ray_fan.unavailable_reason,
             angle_text,
-            chart_specs.plot_html(
+            lambda: chart_specs.plot_html(
                 chart_specs.ray_fan_chart(ray_fan), lambda: figures.draw_ray_fan(ray_fan)
             ),
             "span-3",
@@ -815,16 +801,18 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
                 figures.figure_to_inline_svg(figures.draw_back_aperture(state, back_aperture)),
                 "span-3",
             ),
-            card_html(
+            analysis_card_html(
                 "pupil_walk",
                 "Beam centre on the back aperture",
+                back_aperture.unavailable_reason,  # nothing scanned (e.g. a light guide)
                 " &middot; ".join(walk_notes),
-                figures.figure_to_inline_svg(figures.draw_pupil_walk(back_aperture)),
+                lambda: figures.figure_to_inline_svg(figures.draw_pupil_walk(back_aperture)),
                 "span-3",
             ),
         ]
-    # The power off a scan mirror needs no back aperture to be marked.
-    if back_aperture_index(state) is not None or back_aperture.mirror_share.size:
+    # The power off a scan mirror needs no back aperture to be marked; with nothing scanned
+    # (e.g. a light guide) there is no card.
+    if back_aperture.angles_deg.size or back_aperture.mirror_share.size:
         cards.append(
             card_html(
                 "pupil_power",
@@ -903,7 +891,6 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         )
 
     cards += [card_html(**card) for card in glass_cards(model)]
-    cards = cards_for_light_guide(state, cards)
     if afocal_phantom:
         cards = phantom_report.without_left_out_cards(cards)
 

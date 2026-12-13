@@ -75,6 +75,7 @@ from raycrafter.core.fields import (
 )
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.glass_path import formula_range_notes
+from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -369,7 +370,9 @@ def prepare_image_simulation(
     if aspect > 1.0:  # the number of pixels bounds the longer side
         pixels = max(PIXEL_RANGE[0], int(round(pixels / aspect)))
     finite = state.has_finite_object
-    reason = why_no_sweep(state) if state.lenses else "No lens on the bench"
+    reason = light_guide_reason(state, "image_simulation") or (
+        why_no_sweep(state) if state.lenses else "No lens on the bench"
+    )
     if width is None:
         width = float("nan") if reason else default_picture_width(state, aspect)
     elif not (width > 0.0 and (finite or width <= MAX_BEAM_WIDTH_DEG)):

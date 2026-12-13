@@ -19,9 +19,10 @@ distortion, vignetting and the back aperture stay. The report and the window ask
 ``is_afocal_phantom`` alone, so they always agree.
 
 A light guide is an extended source, not one field: the analyses that follow a field (its
-aberrations, MTF, PSF, ...) do not apply to it (``light_guide_reason``; Rob, 261209). Those
-that take all its light together do: the rays drawn, the image of the core (spot), the
-detector, the footprints, the back aperture and the transmission.
+aberrations, MTF, PSF, ...) do not apply to it (``light_guide.light_guide_reason``; Rob,
+261209): their ``compute_`` functions give only that reason (#331). Those that take all its
+light together do: the rays drawn, the image of the core (spot), the detector, the
+footprints, the back aperture and the transmission.
 
 It has no Qt code.
 """
@@ -38,6 +39,7 @@ from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.collimation import CollimationResult, compute_collimation
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, swung_to_angle
+from raycrafter.core.light_guide import LIGHT_GUIDE_REASON, NOT_FOR_LIGHT_GUIDE
 from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.phantom_settings import design_phantom
 from raycrafter.core.replacement import focal_length_mm
@@ -48,35 +50,6 @@ from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
 # the lenses' own is what is left of their powers cancelling, not a focal length.
 NEARLY_AFOCAL_RATIO = 10.0
 COLLIMATED_MTF_REASON = "No MTF: the output is collimated"
-LIGHT_GUIDE_REASON = "Not for a light guide: it is an extended source, not one field"
-# The analyses (plot names, ``report.figures.PLOT_KINDS``) that follow one field, so do not
-# apply to a light guide.
-NOT_FOR_LIGHT_GUIDE = (
-    "through_focus",
-    "focal_rays",
-    "psf",
-    "mtf",
-    "ray_fan",
-    "rms_vs_field",
-    "vignetting",
-    "field_curvature",
-    "grid_distortion",
-    "distortion",
-    "wavefront_vs_field",
-    "colour_spot",
-    "colour_mtf",
-    "focal_shift",
-    "image_simulation",
-    "pupil_walk",
-    "pupil_power",
-    "teaching",
-    "dispersion",
-    "wavefront_map",
-    "opd_fan",
-    "encircled_energy",
-    "incident_angles",
-    "seidel",
-)
 AFOCAL_PHANTOM = "afocal design imaging a tissue phantom"
 AFOCAL_PHANTOM_REASON = f"No image to judge: an {AFOCAL_PHANTOM}"
 # The analyses (plot names) that judge an image, so mean nothing for an afocal phantom design.
@@ -272,14 +245,6 @@ def afocal_phantom_reason(state: OpticalState, kind: str, collimated: bool | Non
     phantom (``is_afocal_phantom``); "" if it does, or the design is not one."""
     if kind in NOT_FOR_AFOCAL_PHANTOM and is_afocal_phantom(state, collimated):
         return AFOCAL_PHANTOM_REASON
-    return ""
-
-
-def light_guide_reason(state: OpticalState, kind: str) -> str:
-    """Why an analysis (by its plot name) does not apply to the design's light guide; "" if it
-    does, or there is none."""
-    if state.light_guide is not None and kind in NOT_FOR_LIGHT_GUIDE:
-        return LIGHT_GUIDE_REASON
     return ""
 
 

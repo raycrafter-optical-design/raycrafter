@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from PyQt6.QtWidgets import QFileDialog
 
-from raycrafter.core.availability import LIGHT_GUIDE_REASON
+from raycrafter.core.light_guide import LIGHT_GUIDE_REASON
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import state_to_dict
 from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT

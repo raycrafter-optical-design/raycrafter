@@ -31,6 +31,7 @@ from raycrafter.core.analysis import (
     transmitted,
 )
 from raycrafter.core.image_surface import image_shape, on_vertex_plane
+from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
@@ -41,6 +42,7 @@ FAN_RAYS = 15  # across the beam, for each wavelength; odd, so one is the centra
 DEPTHS_OF_FOCUS_SHOWN = 3.0  # the view reaches this many depths of focus beyond the foci
 SMALLEST_MARGIN_MM = 0.01
 LARGEST_MARGIN_MM = 100.0
+NO_LENS = "No lens on the bench"
 # The view is this much longer than the image plane, the foci and that margin need, half the
 # extra at each end, to show how the rays arrive and leave.
 VIEW_WIDENING = 1.5
@@ -100,8 +102,9 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
         field_index = state.selected_field_index
     if not 0 <= field_index < len(state.fields):
         raise IndexError(f"There is no field {field_index}")
-    if not state.lenses:
-        return _nothing(field_index, "No lens on the bench")
+    reason = light_guide_reason(state, "focal_rays") or ("" if state.lenses else NO_LENS)
+    if reason:
+        return _nothing(field_index, reason)
 
     wavelengths = sorted({light.wavelength_nm for light in state.fields})
     traced: list[AnyField] = [

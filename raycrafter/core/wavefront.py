@@ -89,6 +89,7 @@ from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD, rms_divergen
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.ideal_lens_path import path_correction
+from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index, medium_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.overlays import exit_pupil_distance_mm
@@ -1121,6 +1122,9 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
     """
     number = state.selected_field_index
     light = state.selected_field
+    reason = light_guide_reason(state, "psf")
+    if reason:
+        return PsfResult(number, light.wavelength_nm, unavailable_reason=reason)
     (wave,) = trace_wavefronts(state, [light], PSF_PUPIL_SAMPLES)
     reason = no_image_reason(wave)
     if reason:
@@ -1207,7 +1211,11 @@ def compute_wavefront_vs_field(
         If the angle or the number of points is out of range.
     """
     max_angle = checked_max_angle(state, max_angle_deg, points)
-    reason = why_no_sweep(state) or ("" if state.lenses else "No lens on the bench")
+    reason = (
+        light_guide_reason(state, "wavefront_vs_field")
+        or why_no_sweep(state)
+        or ("" if state.lenses else "No lens on the bench")
+    )
     angles = np.empty(0) if reason else np.linspace(0.0, max_angle, points)
     wavelengths = [] if reason else sorted({light.wavelength_nm for light in state.fields})
     shape = (len(wavelengths), angles.size)

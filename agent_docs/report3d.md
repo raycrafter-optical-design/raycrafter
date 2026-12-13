@@ -129,8 +129,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   fields' rays; none for folded designs; the report calls `phantom_report.scattered_light_paths`). `fitted_z_range(state, range,
   collimated)`: a collimated output without a detector ends behind the last lens, not at a far image plane (#334).
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
-  scripts and agents). With a light guide (#331): `draw_core_image` is its spot diagram, and
-  `not_applicable_figure` says why for each of `availability.NOT_FOR_LIGHT_GUIDE`.
+  scripts and agents). With a light guide (#331): `draw_core_image` is its spot diagram; the
+  others of `light_guide.NOT_FOR_LIGHT_GUIDE` draw their result's reason, as for any reason.
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
   `glass_cards`: the tiles and the two cards with their tables, only with real glass; card titled "Glass and
   coating transmission", the header's indicator and tile "Glass and coatings", #301).
@@ -171,8 +171,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   loss, angle and detector-density cards, with `AFOCAL_NOTE` at the top. Designs without a phantom or a detector are unchanged.
 - `r.html_report`: one self-contained page (`build_report_html`, `build_report_from_data` from
   `state_to_dict` data; an analysis that means nothing shows why, `analysis_card_html`). A
-  light guide (#331): `cards_for_light_guide` drops the cards of one fld (by `card_key`,
-  `CARD_PLOT_KINDS`), `spot_card` is the core image, `LIGHT_GUIDE_NOTE` at the top, the RMS
+  light guide (#331): the cards of one fld drop out by their results' `unavailable_reason`
+  (set in `c`, analyses.md), `spot_card` is the core image, `LIGHT_GUIDE_NOTE` at the top, the RMS
   chip and tile are the core image's, and the header's indicators of one fld are grey
   (`HeaderFacts.light_guide`, `report_header.for_light_guide`). `r.explanations`: `EXPLANATIONS`, the "?" text per plot.
 - `r.tolerance_report` (#252): the tolerance report, a page of its own (`build_tolerance_report`

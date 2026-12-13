@@ -39,6 +39,7 @@ from raycrafter.core.glass_path import formula_range_notes
 from raycrafter.core.image_surface import (
     image_shape,
 )
+from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.mtf import MTF_PUPIL_SAMPLES, checked_field, mtf_of_waves
 from raycrafter.core.optic_builder import build_optic
@@ -49,6 +50,7 @@ from raycrafter.core.wavefront import trace_wavefronts
 
 FOCAL_SHIFT_POINTS = 21  # wavelengths along the focus shift curve
 MOST_FOCAL_SHIFT_POINTS = 201
+NO_LENS = "No lens on the bench"
 ONE_WAVELENGTH_NOTE = (
     "The design has one wavelength only: add a field at another to see the effects of colour"
 )
@@ -130,8 +132,9 @@ def compute_polychromatic_spot(
         If there is no such field.
     """
     field_index = checked_field(state, field_index)
-    if not state.lenses:
-        return PolychromaticSpotResult(field_index, unavailable_reason="No lens on the bench")
+    reason = light_guide_reason(state, "colour_spot") or ("" if state.lenses else NO_LENS)
+    if reason:
+        return PolychromaticSpotResult(field_index, unavailable_reason=reason)
 
     wavelengths = _design_wavelengths(state)
     spots = _trace_spots(state, field_index, wavelengths)
@@ -203,8 +206,9 @@ def compute_focal_shift(
     field_index = checked_field(state, field_index)
     if not 2 <= points <= MOST_FOCAL_SHIFT_POINTS:
         raise ValueError(f"Choose from 2 to {MOST_FOCAL_SHIFT_POINTS} points, not {points}")
-    if not state.lenses:
-        return FocalShiftResult(field_index, unavailable_reason="No lens on the bench")
+    reason = light_guide_reason(state, "focal_shift") or ("" if state.lenses else NO_LENS)
+    if reason:
+        return FocalShiftResult(field_index, unavailable_reason=reason)
 
     design = _design_wavelengths(state)
     even = np.linspace(design[0], design[-1], points)
@@ -236,6 +240,9 @@ def compute_polychromatic_mtf(
         If there is no such field.
     """
     field_index = checked_field(state, field_index)
+    reason = light_guide_reason(state, "colour_mtf")
+    if reason:
+        return PolychromaticMtfResult(field_index, unavailable_reason=reason)
     wavelengths = _design_wavelengths(state)
     lights = _at_wavelengths(state, field_index, wavelengths)
     traced = trace_wavefronts(state, lights, MTF_PUPIL_SAMPLES)

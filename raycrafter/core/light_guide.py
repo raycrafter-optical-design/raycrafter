@@ -69,6 +69,44 @@ POINT_HEIGHTS = (0.0, 1.0, -1.0)
 DIAMETER_RANGE_MM = (0.001, 50.0)  # from a single-mode core to a wide liquid light guide
 # The values of an object point that the guide sets
 GUIDE_SET_ATTRIBUTES = ("height_x_mm", "height_y_mm", "numerical_aperture")
+LIGHT_GUIDE_REASON = "Not for a light guide: it is an extended source, not one field"
+# The analyses (plot names, ``report.figures.PLOT_KINDS``) that follow one field, so do not
+# apply to a guide: their ``compute_`` functions give only LIGHT_GUIDE_REASON (#331).
+NOT_FOR_LIGHT_GUIDE = (
+    "through_focus",
+    "focal_rays",
+    "psf",
+    "mtf",
+    "ray_fan",
+    "rms_vs_field",
+    "vignetting",
+    "field_curvature",
+    "grid_distortion",
+    "distortion",
+    "wavefront_vs_field",
+    "colour_spot",
+    "colour_mtf",
+    "focal_shift",
+    "image_simulation",
+    "pupil_walk",
+    "pupil_power",
+    "teaching",
+    "dispersion",
+    "wavefront_map",
+    "opd_fan",
+    "encircled_energy",
+    "incident_angles",
+    "seidel",
+)
+
+
+def light_guide_reason(state: OpticalState, kind: str) -> str:
+    """Why an analysis (by its plot name) does not apply to the design's light guide; "" if it
+    does, or there is none. The ``compute_`` function of each analysis of
+    ``NOT_FOR_LIGHT_GUIDE`` asks it first, so that every front end agrees (#331)."""
+    if state.light_guide is not None and kind in NOT_FOR_LIGHT_GUIDE:
+        return LIGHT_GUIDE_REASON
+    return ""
 
 
 def check_settings(diameter_mm: float, numerical_aperture: float) -> None:

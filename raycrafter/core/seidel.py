@@ -67,6 +67,7 @@ from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.evaluation_plane import evaluation_plane_text
 from raycrafter.core.field_sweep import default_max_angle_deg, why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm, source_to_lens_mm
+from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic_for_beam, build_optic_for_object
 from raycrafter.core.state import (
     BeamField,
@@ -189,7 +190,7 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
         wavelength_nm=selected.wavelength_nm,
         evaluation_plane=evaluation_plane_text(cut) if cut is not None else "",
     )
-    reason = _unavailable_reason(state, cut)
+    reason = light_guide_reason(state, "seidel") or _unavailable_reason(state, cut)
     if reason:
         result.unavailable_reason = reason
         return result

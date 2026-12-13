@@ -26,6 +26,7 @@ from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import QhullError
 
 from raycrafter.core.availability import COLLIMATED_MTF_REASON
+from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront import (
     FOCUS_SHRINK,
@@ -78,6 +79,9 @@ def compute_mtf(state: OpticalState, field_index: int | None = None) -> MtfResul
         If there is no such field.
     """
     field_index = checked_field(state, field_index)
+    reason = light_guide_reason(state, "mtf")
+    if reason:
+        return MtfResult(unavailable_reason=reason)
     (wave,) = trace_wavefronts(state, [state.fields[field_index]], MTF_PUPIL_SAMPLES)
     if not wave.unavailable_reason and wave.is_collimated and not wave.has_image:
         return MtfResult(unavailable_reason=COLLIMATED_MTF_REASON)

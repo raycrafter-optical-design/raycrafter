@@ -37,6 +37,7 @@ from raycrafter.core.image_surface import (
     inside_image_aperture,
     on_shifted_image,
 )
+from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import (
     build_optic,
@@ -253,6 +254,7 @@ class RayFanResult:
     tangential_error: np.ndarray  # y offset from the chief ray against pupil y
     sagittal_error: np.ndarray  # x offset from the chief ray against pupil x
     sagittal_pupil: np.ndarray | None = None  # None: the same as ``pupil``
+    unavailable_reason: str = ""  # with a reason the arrays are empty
 
 
 # ------------------------------------------------------------------------- helpers
@@ -821,8 +823,13 @@ def compute_ray_fan(state: OpticalState) -> RayFanResult:
     image_semi_aperture_mm``) is left out of the fan, as Zemax's ray fan leaves it out (its
     tangential fans of twinkle_collection end at the rays landing at the opening's edge, to
     0.3 um, #228). The spots and the other analyses keep such rays; see
-    ``image_surface.inside_image_aperture``.
+    ``image_surface.inside_image_aperture``. A light guide has no ray fan
+    (``light_guide.light_guide_reason``): the arrays are then empty and ``unavailable_reason``
+    says why.
     """
+    reason = light_guide_reason(state, "ray_fan")
+    if reason:
+        return RayFanResult(np.empty(0), np.empty(0), np.empty(0), unavailable_reason=reason)
     optic = build_optic(state)
     beam = state.selected_field
     fans = {

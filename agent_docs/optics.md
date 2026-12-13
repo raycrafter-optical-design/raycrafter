@@ -171,7 +171,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   now: a scan mirror's beams made afresh, fill-the-stop only with a stop and no mirror, object points whose NA the
   SP medium no longer allows replaced by the guide's centre points). Its points are
   Gaussian under `OS.beam_profile` (`beam_profile.is_gaussian`); `emission_weights` for the light
-  delivered (`c.collection`). Simplifications in its docstring.
+  delivered (`c.collection`). Simplifications in its docstring. `light_guide_reason(state, kind)`:
+  `LIGHT_GUIDE_REASON` for each analysis of one fld (`NOT_FOR_LIGHT_GUIDE`, #331), asked first by
+  its compute function (analyses.md).
 - `c.beam_profile`: uniform or Gaussian beams (#133; `OS.beam_profile`): `ray_weights` (the
   brightness of each ray, from its pupil coordinates; a spot's rays also by their area:
   `c.spot_pupil`, analyses.md), `weighted_mean`, `share`,

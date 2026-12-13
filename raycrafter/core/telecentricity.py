@@ -28,6 +28,7 @@ from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.image_surface import image_sag_mm, image_shape
+from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.state import OpticalState
@@ -71,6 +72,7 @@ def compute_incident_angles(
     reason = why_no_sweep(state) or (AFOCAL_REASON if has_afocal_output(state) else "")
     if not state.lenses:
         reason = "No lens on the bench"
+    reason = light_guide_reason(state, "incident_angles") or reason
     if reason:
         result.unavailable_reason = reason
         return result

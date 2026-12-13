@@ -49,6 +49,7 @@ from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle, tilted_across
 from raycrafter.core.image_surface import inside_image_aperture
+from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -130,7 +131,11 @@ def compute_vignetting(
         If the angle or the number of points is out of range.
     """
     max_angle = checked_max_angle(state, max_angle_deg, points)
-    reason = why_no_sweep(state) or ("" if state.lenses else "No lens on the bench")
+    reason = (
+        light_guide_reason(state, "vignetting")
+        or why_no_sweep(state)
+        or ("" if state.lenses else "No lens on the bench")
+    )
     if reason:
         empty = np.empty(0)
         return VignettingResult(

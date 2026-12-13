@@ -25,7 +25,6 @@ from raycrafter.core.analysis import (
     RayFanResult,
     airy_radius,
 )
-from raycrafter.core.availability import light_guide_reason
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
@@ -333,6 +332,9 @@ def draw_ray_fan(fan: RayFanResult) -> Figure:
     figure, axes = new_axes(
         WIDE_FIGURE_SIZE, WIDE_MARGINS, "pupil coordinate", "image plane error (um)"
     )
+    if fan.unavailable_reason:
+        _say_why(axes, fan.unavailable_reason)
+        return figure
     axes.axhline(0, color=palette.FAINT, linewidth=1)
     axes.plot(
         fan.pupil,
@@ -837,7 +839,8 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figu
     The back aperture plots show every field on the marked element, and the beam centre as
     the selected field is scanned; with no element marked they only say so. With a light
     guide the spot diagram is the image of its core, and the analyses that follow one field
-    (``availability.NOT_FOR_LIGHT_GUIDE``) only say that they do not apply (#331).
+    (``light_guide.NOT_FOR_LIGHT_GUIDE``) only say that they do not apply, as their results
+    say (#331).
 
     Raises
     ------
@@ -846,9 +849,6 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figu
     """
     if kind not in PLOT_KINDS:
         raise ValueError(f"Unknown plot {kind!r}; choose one of: {', '.join(PLOT_KINDS)}")
-    reason = light_guide_reason(state, kind)  # an analysis of one field, for a guide (#331)
-    if reason:
-        return not_applicable_figure(reason)
     if kind == "spot_diagram" and state.light_guide is not None:
         return draw_core_image(state, compute_core_image(state))
 
@@ -858,6 +858,8 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figu
         from raycrafter.report import ray_diagram_figures  # here: it imports this module
 
         annotations = compute_annotations(state) if kind == "teaching" else None
+        if annotations is not None and annotations.unavailable_reason:
+            return not_applicable_figure(annotations.unavailable_reason)
         trace = fast_trace if kind == "ray_diagram" else analysis.trace_fast(state)
         return ray_diagram_figures.draw_ray_diagram(state, trace, annotations)
     if kind == "spot_diagram":
