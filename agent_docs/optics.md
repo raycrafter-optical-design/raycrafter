@@ -314,8 +314,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   names); a name no catalogue has raises ValueError, never another glass (#213). Data: Optiland's
   database where equal to Zemax's, else RayCrafter's copy of Zemax's AGF entry
   (`material_data/zemax_glass/<CATALOGUE>.json`, made by `scripts/make_zemax_glass_data.py`: only
-  glasses Optiland lacks, plus `--override` ones whose Zemax index is known; add a catalogue
-  by running the script on its AGF). `zmx_import` refuses a file whose glass would mean another
+  glasses Optiland lacks, plus `--override` ones whose Zemax index is known; AGF formulas 1, 2,
+  3 (Herzberger), 5 (Conrady) and 9 (Sellmeier 4); add a catalogue by running the script on its AGF, and append
+  a new one to `DEFAULT_CATALOGUES`, last, so it takes no name from those before it). `zmx_import` refuses a file whose glass would mean another
   glass on the bench (F2 of CDGM first) and notes a few-1e-5 maker difference.
 - A surface may have its own clear aperture (`LensSurface.semi_aperture_mm`, #146; None for
   catalogue singlets and doublets). `PlacedLens.semi_aperture` is then the widest, for lists and

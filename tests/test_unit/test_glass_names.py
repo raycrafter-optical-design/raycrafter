@@ -101,17 +101,99 @@ def test_the_default_catalogues_all_have_data():
     assert all(catalogue_glasses(name) for name in DEFAULT_CATALOGUES)
 
 
-@pytest.mark.parametrize("catalogue", ["SCHOTT", "SUMITA"])
+@pytest.mark.parametrize("catalogue", ["SCHOTT", "SUMITA", "LIGHTPATH", "CORNING", "HERAEUS"])
 def test_every_shipped_glass_has_the_nd_its_file_says(catalogue):
     """The coefficients were copied right: the index at d is the glass's n_d (the column rounds
-    it to 5 or 6 digits). The n_d of Zemax's MISC and INFRARED entries is not always given."""
+    it to 5 or 6 digits). The n_d of Zemax's MISC and INFRARED entries is not always given, nor
+    that of an infrared glass (written as 1)."""
     path = glass_catalogues.SHIPPED_FOLDER / f"{catalogue}.json"
     shipped = json.loads(path.read_text(encoding="utf-8"))["glasses"]
     assert shipped
     for name, record in shipped.items():
         stated = float(record["COMMENTS"].split("nd ")[1].split(",")[0])
+        if stated <= 1.2:
+            continue
         material = material_of(catalogue_glasses(catalogue)[name.upper()])
         assert index(material, 0.5875618) == pytest.approx(stated, abs=2e-5), name
+
+
+def herzberger(coefficients, wavelength_um):
+    """Zemax's Herzberger formula (AGF formula 3), written out."""
+    a, b, c, d, e, f = coefficients
+    big_l = 1.0 / (wavelength_um**2 - 0.028)
+    powers = d * wavelength_um**2 + e * wavelength_um**4 + f * wavelength_um**6
+    return a + b * big_l + c * big_l**2 + powers
+
+
+def conrady(coefficients, wavelength_um):
+    """Zemax's Conrady formula (AGF formula 5), written out."""
+    n0, a, b = coefficients
+    return n0 + a / wavelength_um + b / wavelength_um**3.5
+
+
+# Coefficients as the LIGHTPATH and INFRARED catalogue files give them (their CD lines, #144).
+HERZBERGER_GLASSES = {
+    "BD2": (2.61445159, 0.14913534, -0.287509165, -9.57306751e-05, -5.10891622e-07, 9.89417441e-10),
+    "GAAS": (
+        3.30027731,
+        0.169509791,
+        -0.0147539997,
+        -2.42819823e-04,
+        1.49822668e-07,
+        -1.12068202e-09,
+    ),
+    "ZNS_IR": (
+        2.25782977,
+        0.0363264418,
+        -0.00254894212,
+        -5.04871979e-04,
+        -7.67494675e-07,
+        2.15389204e-10,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", list(HERZBERGER_GLASSES))
+def test_a_herzberger_glass_has_zemaxs_index(name):
+    material = material_of(find_glass(name))
+    for wavelength_um in (3.0, 5.0, 10.0, 12.0):
+        zemax = herzberger(HERZBERGER_GLASSES[name], wavelength_um)
+        assert index(material, wavelength_um) == pytest.approx(zemax, abs=1e-12)
+
+
+def test_a_conrady_glass_has_zemaxs_index():
+    coefficients = (1.47444837, 0.0103147698, 0.00026742387)  # NICHIA_MELT1 (LIGHTPATH)
+    material = material_of(find_glass("NICHIA_MELT1"))
+    for wavelength_um in (0.45, 0.5875618, 0.8, 1.55):
+        zemax = conrady(coefficients, wavelength_um)
+        assert index(material, wavelength_um) == pytest.approx(zemax, abs=1e-12)
+
+
+def test_a_sellmeier_4_glass_has_zemaxs_index():
+    """Zemax's Sellmeier 4 (AGF formula 9): n^2 = A + B l^2 / (l^2 - C) + D l^2 / (l^2 - E)."""
+    a, b, c, d, e = (9.280654, 6.73018925, 0.44096752, 0.213136565, 3870.35255)  # GERMANIUM
+    material = material_of(find_glass("GERMANIUM"))
+    for wavelength_um in (3.0, 5.0, 10.0, 12.0):
+        squared = wavelength_um**2
+        zemax = np.sqrt(a + b * squared / (squared - c) + d * squared / (squared - e))
+        assert index(material, wavelength_um) == pytest.approx(zemax, abs=1e-12)
+    assert index(material, 10.6) == pytest.approx(4.0, abs=0.01)  # germanium in the far IR
+
+
+def test_a_moulded_glass_is_its_own_not_the_glass_it_is_moulded_from():
+    """D-ZK3M, made by moulding, has data of its own (n_d 1.586420)."""
+    moulded = find_glass("D-ZK3M")
+    assert moulded.catalogue == "LIGHTPATH"
+    assert index(material_of(moulded), 0.5875618) == pytest.approx(1.586420, abs=2e-6)
+
+
+def test_catalogues_added_later_take_no_name_from_those_searched_before():
+    """Sapphire as AL2O3 is BIREFRINGENT's ordinary index; a name of an earlier catalogue stays
+    there (SAPPHIRE is INFRARED's)."""
+    assert DEFAULT_CATALOGUES[-3:] == ("HERAEUS", "VITAL", "BIREFRINGENT")
+    assert find_glass("AL2O3").catalogue == "BIREFRINGENT"
+    assert find_glass("SAPPHIRE").catalogue == "INFRARED"
+    assert index(material_of(find_glass("AL2O3")), 0.5875618) == pytest.approx(1.768172, abs=2e-6)
 
 
 def test_a_shipped_glass_is_saved_to_zmx_by_name(tmp_path):

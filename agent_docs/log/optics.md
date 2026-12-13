@@ -319,3 +319,12 @@ W (review of #355, known limits): elements can still be placed inside the drawn 
 ### 261213 A catalogue lens's model glass is read from its file text (#144)
 D: `prescription_from_zmx_text` names each `GLAS ___BLANK` by its numbers (OL's nameless `AbbeMaterial`
 is not Zemax's formula, and was read as air). See `catalog.md` 261213.
+
+### 261213 More of Zemax's catalogues shipped: LightPath, Corning, Heraeus, Vital, birefringent (#144)
+D: glass data from Zemax's AGF files for LIGHTPATH (moulding glasses D-ZK3M, ECO550, BD2, ...),
+CORNING (C79-80), HERAEUS (INFRASIL), VITAL and BIREFRINGENT (AL2O3 = ordinary index), and the
+rest of INFRARED (ZNS_IR, GAAS, GERMANIUM, ...; existing entries unchanged). Herzberger (AGF 3),
+Conrady (5) and Sellmeier 4 (9) are converted to refractiveindex.info formulas 7, 5 and 2 (same algebra). New catalogues go last in
+`DEFAULT_CATALOGUES`: no name known before resolves differently (checked over all 3299 AGF names).
+W: Rob (2026-12-13), to offer the catalogue lenses made of them. Crystals as their ordinary index,
+as Zemax does on a surface that is not birefringent.
