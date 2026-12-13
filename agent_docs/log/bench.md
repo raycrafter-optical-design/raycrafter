@@ -346,3 +346,7 @@ W: Rob (261209): for modelling fibre collection, with #330's light guide. Distin
 D: `set_tissue_phantom` sets every field to the phantom's wavelength (one wavelength); the warning that the two differ is gone. A refused wavelength (no data for a black box or medium) changes nothing.
 W: Rob: choosing the phantom makes it the light, so a warning about the old fields' wavelengths confused him. The fields' wavelengths are not restored when the phantom is taken away.
 X: 2p_tissue_phantom WP7 (261208) "520 nm phantom presets (fields stay at 555 nm)".
+
+### 261213 A preset can be scaled to another emission wavelength (2p_tissue_phantom #37)
+D: `set_tissue_phantom(preset, wavelength_nm=...)` scales the preset's 520 nm values (`tissue_scattering.scaled_to_wavelength`): mu_s' = mu_s (1 - g) goes as (lambda/520)^-b, b = 1.611, Jacques 2013 (Phys. Med. Biol. 58:R37) Table 2 brain, eq. 1. g, index and absorption held (absorption unscaled; the presets have none). Only 400-1300 nm, the range the paper gives for its equations (ValueError outside). Result named "<preset>, scaled to N nm". Without a preset `wavelength_nm` still only records the wavelength. Not in the GUI.
+W: Rob (261208): use the paper's 520 nm values, add a way to set other wavelengths. b has SD 1.063 over 8 brain values, so it is uncertain; "brain" is the paper's tissue category (the presets are Zinter & Levene's brain-like values, (?)). g rises slowly with wavelength in the paper's fig. 8; no tissue dispersion was cited, so n is fixed.

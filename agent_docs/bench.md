@@ -105,7 +105,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   Changes no optics (`OS.modified_since_import` ignores it).
 - `c.phantom_settings` (2p_tissue_phantom #13 #14): the design's tissue phantom and emitter
   (`OS.tissue_phantom`, `OS.emitter`; `c.tissue_scattering` dataclasses; None = none / the default). `PRESETS`,
-  `set_tissue_phantom` (preset or the design's own, values replace; with a coverslip on the SP,
+  `preset_at_wavelength` (a preset scaled from 520 nm: `c.tissue_scattering.scaled_to_wavelength`),
+  `set_tissue_phantom` (preset or the design's own, values replace; preset + `wavelength_nm` = scaled, #37; with a coverslip on the SP,
   `scattered_collection.has_coverslip`, fills the SP gap with `phantom_medium` (in `c.scattered_collection`), a model glass at the phantom's n and
   wavelength, the medium before kept in `OS.source_medium_before_phantom`, the medium put there in `OS.source_gap_tissue`
   (cleared by `clear_tissue_phantom` and by `media.set_gap_medium` changing the medium at the SP; saved in the file); without one the SP gap is what is above the
