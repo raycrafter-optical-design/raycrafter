@@ -64,3 +64,11 @@ W: unreviewed and mostly without short names; keeps the 74 shipped designs as th
 D: tooltip in GUI terms ("Immersion tool", turned round). Notes say "Source/licence:", no person
 or lens-vault path (fixed in lens-vault); the 20x is "0.94W", its patent's NA; `search_lenses` gives a note's first sentence; merged source values keep their order.
 W: the coordinator's decisions, under Rob's standing instruction, on the review of #320.
+
+### 261213 A dry patent objective in "Other" (2p_tissue_phantom #2)
+D: lens-vault's Olympus UPLSAPO10X (US 7,158,310, Emb. 4; 10x/0.4, WD 3.8 mm) is the ninth patent
+objective. `stated_immersion` is "" when the record's immersion n_d is 1 (air), so the object-medium
+check passes and the bench says no medium. Its 0.17 mm cover glass is not in the file (said in its
+notes); the WD is the air gap from the glass's front face.
+W: the coordinator's task for a dry reference objective (Rob asleep, so the choices are logged);
+a placed lens needs its back aperture marked when a window sits in front of it.

@@ -21,7 +21,7 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   `load_lenses`.
 - `l.other`: vendor "Other" (for testing): complete designs, in the categories
   `DESIGN_CATEGORIES`; the description stands in for the product family. Two inputs, merged:
-  lens-designs.com (MIT, `LICENCE_NOTICE`) and lens-vault's patent water objectives (#318), whose
+  lens-designs.com (MIT, `LICENCE_NOTICE`) and lens-vault's patent objectives (#318; water, and one dry 10x whose `stated_immersion` is empty because its object is in air), whose
   `patent_objective` record gives the stated NA/WD/immersion, caveats and licence
   (`licence_notice`, per record) for `CatalogEntry` (`_stated_values`).
 - `l.whitebox` (`short_name`: the name without its maker, for the stamp on the drawings; `BOX_TRANSMISSION` / `transmission`: a box's measured whole-box transmission, #289; `BOX_INPUT_STOP_MM` / `input_stop` / `input_stop_diameter_mm`: the vendor file's stop on a box's input plane, put on `surrogate(...)`, #294, optics.md): vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
