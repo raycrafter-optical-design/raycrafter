@@ -319,8 +319,8 @@ W (review of #355, known limits): elements can still be placed inside the drawn 
 ### 261213 More of Zemax's catalogues shipped: LightPath, Corning, Heraeus, Vital, birefringent (#144)
 D: glass data from Zemax's AGF files for LIGHTPATH (moulding glasses D-ZK3M, ECO550, BD2, ...),
 CORNING (C79-80), HERAEUS (INFRASIL), VITAL and BIREFRINGENT (AL2O3 = ordinary index), and the
-rest of INFRARED (ZNS_IR, GAAS, ...; existing entries unchanged). Herzberger (AGF 3) and Conrady (5)
-are converted to refractiveindex.info formulas 7 and 5 (same algebra). New catalogues go last in
+rest of INFRARED (ZNS_IR, GAAS, GERMANIUM, ...; existing entries unchanged). Herzberger (AGF 3),
+Conrady (5) and Sellmeier 4 (9) are converted to refractiveindex.info formulas 7, 5 and 2 (same algebra). New catalogues go last in
 `DEFAULT_CATALOGUES`: no name known before resolves differently (checked over all 3299 AGF names).
 W: Rob (2026-12-13), to offer the catalogue lenses made of them. Crystals as their ordinary index,
 as Zemax does on a surface that is not birefringent.

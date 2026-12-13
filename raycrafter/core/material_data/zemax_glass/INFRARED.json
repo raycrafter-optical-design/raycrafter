@@ -13,6 +13,17 @@
     }
    ]
   },
+  "ALN": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "ALN: nd 2.154291, Vd 50.733102",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.22 5.0",
+     "coefficients": "2.1399 1.3786 0.02941 3.861 225.9009"
+    }
+   ]
+  },
   "ALON": {
    "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "ALON: nd 1.788917, Vd 58.204971",
@@ -54,6 +65,17 @@
      "type": "formula 2",
      "wavelength_range": "0.23 9.7",
      "coefficients": "0.0 0.5675888 0.00252643 0.4710914 0.010078333 3.8484723 1200.556"
+    }
+   ]
+  },
+  "CDSE": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "CDSE: nd 1.0, Vd 0.0",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "1.0 22.0",
+     "coefficients": "3.2243000000000004 1.768 0.227 3.12 3380.0"
     }
    ]
   },
@@ -131,6 +153,17 @@
      "type": "formula 2",
      "wavelength_range": "0.36 4.3",
      "coefficients": "0.0 0.80686642 0.00475722093 0.71815848 0.02370556 0.85416831 140.23133"
+    }
+   ]
+  },
+  "GERMANIUM": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "GERMANIUM: nd 1.0, Vd 0.0",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "2.0 15.0",
+     "coefficients": "8.280654 6.73018925 0.44096752 0.213136565 3870.35255"
     }
    ]
   },

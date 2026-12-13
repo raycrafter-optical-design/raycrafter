@@ -169,6 +169,17 @@ def test_a_conrady_glass_has_zemaxs_index():
         assert index(material, wavelength_um) == pytest.approx(zemax, abs=1e-12)
 
 
+def test_a_sellmeier_4_glass_has_zemaxs_index():
+    """Zemax's Sellmeier 4 (AGF formula 9): n^2 = A + B l^2 / (l^2 - C) + D l^2 / (l^2 - E)."""
+    a, b, c, d, e = (9.280654, 6.73018925, 0.44096752, 0.213136565, 3870.35255)  # GERMANIUM
+    material = material_of(find_glass("GERMANIUM"))
+    for wavelength_um in (3.0, 5.0, 10.0, 12.0):
+        squared = wavelength_um**2
+        zemax = np.sqrt(a + b * squared / (squared - c) + d * squared / (squared - e))
+        assert index(material, wavelength_um) == pytest.approx(zemax, abs=1e-12)
+    assert index(material, 10.6) == pytest.approx(4.0, abs=0.01)  # germanium in the far IR
+
+
 def test_a_moulded_glass_is_its_own_not_the_glass_it_is_moulded_from():
     """D-ZK3M, made by moulding, has data of its own (n_d 1.586420)."""
     moulded = find_glass("D-ZK3M")
