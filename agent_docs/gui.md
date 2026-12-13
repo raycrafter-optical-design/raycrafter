@@ -211,7 +211,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   element (`ask_element_name`, #109), "Name assembly…" in an asm (`ask_assembly_name`).
   `user_part_dialog`: `UserPartDialog`, name, vendor and part number of a lens saved on its own.
 - `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan, and the
-  distortion, #345: the undistorted image of its chief-ray grid as small blue points (not lines, Rob 261213), from
+  distortion, #345: the undistorted image of its chief-ray grid as small muted points under the blue chief-ray grid, which has a point at each chief ray (Rob 261213), from
   `c.distortion.ideal_at_angles`, none for an afocal output; "Max distortion" as a second title
   line; above the plot the f-tan/f-θ drop-down (beams only, room kept) and "Spot centroid", whose
   `settings_changed` recomputes this tab and the field curvature / distortion tab, which reads

@@ -379,7 +379,7 @@ N: with `--no-agent-link` there is no listener, so Help opens the plain address 
 Tests: `test_design_download.py` (unit), `test_open_from_browser.py` (gui).
 
 ### 261212 Distortion joins the field of view; one quality-against-field tab (#345, Rob)
-D: no Distortion tab. The field of view marks the undistorted grid's crossings as small blue points over its chief-ray grid (Rob 261213: a second dashed grid confused the plot), the largest distortion in
+D: no Distortion tab. The field of view draws its chief-ray grid in blue, a point at each chief ray, over small muted points where the crossings would be with no distortion (Rob 261213: a second dashed grid confused the plot), the largest distortion in
 its title, and holds the f-tan/f-θ and "Spot centroid" controls; the distortion curve sits beside the field curvature
 ("Field curvature / distortion", y linked for beams, as Zemax). RMS/field and Strehl/field are one "Quality/field" tab with
 RMS spot / RMS wavefront / Strehl buttons. The HTML report keeps its separate grid distortion and distortion cards.

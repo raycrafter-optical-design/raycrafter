@@ -74,11 +74,11 @@ class FootprintPanel(QWidget):
     distortion of the image (#345).
 
     Drawn: the fields in their colours; the chief ray of the selected field scanned up and
-    down (a line, its ends labelled with their angles) and over x and y (the faint grid); the
-    selected field's spot redrawn at each angle of the up-and-down scan (grey spots); the ideal
-    (undistorted) image of the faint grid's crossings, small blue points
-    (``distortion.ideal_at_angles``; a second set of lines confused the plot, Rob 261213); and the
-    detector's outline. The title gives the field of view and the largest distortion.
+    down (a line, its ends labelled with their angles) and over x and y (the blue grid, a point
+    at each chief ray); the selected field's spot redrawn at each angle of the up-and-down scan
+    (grey spots); under the grid, the ideal (undistorted) image of its crossings as small muted
+    points (``distortion.ideal_at_angles``; a second set of lines confused the plot, Rob 261213);
+    and the detector's outline. The title gives the field of view and the largest distortion.
 
     Above the plot, for beams, a drop-down chooses the rule of the undistorted image (f-tan θ
     or f-θ), and a box locates the image points by spot centroid instead of chief ray; they
@@ -161,7 +161,7 @@ class FootprintPanel(QWidget):
         """Draw a footprint; with no scan, the fields alone, and the title says why.
 
         ``distortion`` gives the title's largest distortion; ``ideal`` the undistorted image of
-        the faint grid (x and y in mm from the on-axis field's point, ``ideal_at_angles``).
+        the grid (x and y in mm from the on-axis field's point, ``ideal_at_angles``).
         """
         plot = self.plot_widget.getPlotItem()
         plot.clear()
@@ -169,9 +169,20 @@ class FootprintPanel(QWidget):
         self.mapping_box.setVisible(distortion is not None and distortion.is_angle_field)
         if not result.unavailable_reason:
             grid = result.grid_chief_ray_points
-            grid_x, grid_y = grid_polylines(grid[..., 0], grid[..., 1])
-            plot.plot(grid_x, grid_y, pen=pg.mkPen(palette.FAINT), connect="finite")
+            # Under the grid: where its crossings would be with no distortion. Over them: the
+            # grid through the chief rays, a point at each (Rob 261213).
             self.ideal_points = self._draw_ideal_grid(plot, grid, ideal)
+            grid_x, grid_y = grid_polylines(grid[..., 0], grid[..., 1])
+            plot.plot(grid_x, grid_y, pen=pg.mkPen(palette.TANGENTIAL), connect="finite")
+            plot.addItem(
+                pg.ScatterPlotItem(
+                    x=grid[..., 0].ravel(),
+                    y=grid[..., 1].ravel(),
+                    size=4,
+                    pen=None,
+                    brush=palette.TANGENTIAL,
+                )
+            )
             scan_x = np.concatenate([spot.drawn_position_x for spot in result.scan_spots])
             scan_y = np.concatenate([spot.drawn_position_y for spot in result.scan_spots])
             plot.addItem(
@@ -227,9 +238,9 @@ class FootprintPanel(QWidget):
         points = pg.ScatterPlotItem(
             x=(ideal[0] + origin[0]).ravel(),
             y=(ideal[1] + origin[1]).ravel(),
-            size=4,
+            size=2,
             pen=None,
-            brush=palette.TANGENTIAL,
+            brush=palette.AIRY,
         )
         plot.addItem(points)
         return points
