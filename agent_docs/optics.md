@@ -58,7 +58,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `is_enabled` (module flag); `linearise(optic)` swaps each plain refracting surface's model for
   `LinearisedRefractionModel` at the end of every build (`c.optic_builder`). Sag and tan untouched.
 - `c.prescription`: `LensSurface` (sphere, conic or even asphere; sag formula in the module
-  docstring), model glass names (`model_glass_name`, `model_glass_numbers`, `model_glass_offset`), `lens_surface_from_geometry`, `unsupported_asphere_reason`; surfaces of one
+  docstring), model glass names (`model_glass_name`, `model_glass_numbers`, `model_glass_offset`; from a file's
+  `GLAS ___BLANK` lines: `model_glass_of_line`, `model_glasses_in_zmx_text`, which `prescription_from_zmx_text`
+  uses, as OL's nameless material is not Zemax's, #144), `lens_surface_from_geometry`, `unsupported_asphere_reason`; surfaces of one
   catalogue lens; `surface_sag`, `face_sag`,
   `glass_elements` (also used by the drawings, the 3D scene and STEP export), `surfaces_in_air`, `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`,
   `without_trailing_dummies` (a flat surface in air behind the last glass is no part of a lens,

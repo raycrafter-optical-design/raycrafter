@@ -26,6 +26,7 @@ from raycrafter.core.prescription import (
     SAG_SAMPLE_COUNT,
     LensSurface,
     glass_elements,
+    model_glass_of_line,
     prescription_from_zmx_text,
     surface_sag,
     unsupported_asphere_reason,
@@ -51,9 +52,11 @@ INDEX_TOLERANCE = 0.0002
 def unsupported_feature(zmx_text: str) -> str | None:
     """What the lens file holds that a ``LensSurface`` cannot, or None. Quick: text only.
 
-    A model glass on the object surface (``SURF 0``) is allowed: it is the medium the object is
-    in (the water of a water-immersion objective), not part of the lens. The bench drops the
-    object surface and puts the medium in the gap on the design's object side (``immersion``).
+    A model glass (``GLAS ___BLANK``: an index, Abbe number and dPgF, no glass name) is held by
+    those numbers and traced with Zemax's model glass formula (``model_glass``, #144). On the
+    object surface (``SURF 0``) it is the medium the object is in (the water of a
+    water-immersion objective), not part of the lens: the bench drops the object surface and
+    puts the medium in the gap on the design's object side (``immersion``).
 
     Example
     -------
@@ -80,9 +83,13 @@ def unsupported_feature(zmx_text: str) -> str | None:
                 return reason
         elif words[0] == "GLAS" and words[1] == "MIRROR":
             return "mirror"
-        elif words[0] == "GLAS" and words[1] == "___BLANK" and surface_number != 0:
-            # e.g. the moulded layer of a hybrid lens. A LensSurface names its glass.
-            return "model glass (an index with no glass name)"
+        elif words[0] == "GLAS" and surface_number != 0:
+            # A model glass (the moulded layer of a hybrid lens, say) is held by its numbers
+            # (``prescription.model_glass_of_line``), if they describe a glass.
+            try:
+                model_glass_of_line(line)
+            except ValueError as problem:
+                return f"model glass: {problem}"
     return None
 
 

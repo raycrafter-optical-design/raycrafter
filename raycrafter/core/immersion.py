@@ -28,7 +28,7 @@ from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import AIR, WATER, material_label
 from raycrafter.core.media import medium_index
 from raycrafter.core.model_glass import D_LINE_UM
-from raycrafter.core.prescription import model_glass_name
+from raycrafter.core.prescription import model_glass_of_line
 from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
 from raycrafter.core.zmx_media import medium_for_glass
 from raycrafter.lenscatalog import vendors
@@ -60,13 +60,8 @@ def object_medium(zmx_text: str) -> str:
     glass_line = None if object_surface is None else _GLASS_LINE.search(object_surface.group(1))
     if glass_line is None:
         return AIR
-    words = glass_line.group(1).split()
     try:
-        if words[0] == "___BLANK":
-            index_d, abbe_d, partial_offset = (float(word) for word in words[3:6])
-            glass = model_glass_name(index_d, abbe_d, partial_offset=partial_offset)
-        else:
-            glass = words[0]
+        glass = model_glass_of_line(glass_line.group(0)) or glass_line.group(1).split()[0]
     except (IndexError, ValueError) as error:
         raise ValueError(f"the object surface's glass line cannot be read: {error}") from error
     medium = medium_for_glass(glass)

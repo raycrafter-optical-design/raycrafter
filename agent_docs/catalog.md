@@ -6,7 +6,8 @@
 `whitebox.json.gz`),
 `c.lens_support` `c.user_parts`, `scripts/make_catalogs.py`.
 Tests: unit `test_lenscatalog` `test_lens_support` `test_lens_selection` `test_part_metadata`
-`test_user_parts`;
+`test_user_parts` `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
+ZMX round trips, transmission);
 gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
 
 ## Map
@@ -40,7 +41,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
 - `c.lens_support`: `unsupported_reason`: can RaCr model a lens file faithfully? In `c` as it
   needs the prescription reader and glass data. A model glass on `SURF 0` is the object's
   medium, allowed; the focal length check starts in it (`c.immersion.object_medium`, #318); one
-  it cannot hold is a reason, not a crash.
+  it cannot hold is a reason, not a crash. A model glass in the lens is held by its numbers
+  (`c.prescription.model_glasses_in_zmx_text`, #144); one that is no glass is a reason.
 - `c.user_parts`: single lenses, or asms (may hold apertures; all listed under "lenses"), saved by
   the user as JSON (`raycrafter-part`) in the platform data folder (`default_parts_folder`);
   `part_from_bench` (a lens alone may record vendor and part number, never a catalogue lens's:
@@ -82,7 +84,8 @@ files.md Rules).
   file has a wrong thickness (`WRONG_THICKNESS_PARTS`). The focal length check cannot find a
   wrong thickness or asphere term: after adding aspheres, trace their spots, on axis and off,
   with and without the asphere. `l.other` leaves out `WRONG_CONIC_PARTS`, found that way, and
-  `NOT_YET_REVIEWED_PARTS`: 20 lens-designs.com designs that pass only since #216 (#319).
+  `NOT_YET_REVIEWED_PARTS`: 20 lens-designs.com designs that pass only since #216 (#319), and
+  `UNDERWATER_PARTS` (an underwater camera lens: object in water its record does not state).
 - An immersion design's object medium (`SURF 0`) is not part of the lens on the bench: the
   user fills the gap on its front; `c.immersion` warns until then (bench.md). A
   design whose file has a medium there that its record does not state (`stated_immersion`)
@@ -97,7 +100,13 @@ files.md Rules).
   full diameter, Edmund's the clear one.
 - The bench keeps only glass names, so a lens whose file means another glass by a name
   (Schott `F2`) is left out (`unsupported_reason`); a name no catalogue has is refused (#213,
-  `c.glass_catalogues`).
+  `c.glass_catalogues`). A model glass (`GLAS ___BLANK`, e.g. Edmund's hybrid layers, most
+  lens-designs.com patents) is named by its numbers (`MODEL nd=.. Vd=.. [dPgF=..]`, optics.md)
+  exactly as the ZMX import names it, so tracing, project files, ZMX export (Zemax's own
+  `___BLANK` line, not a #241 fit), transmission (absorbs nothing, noted) all follow.
+- Designs lens-vault has not named (its `short_name` is the part number; most of the model
+  glass designs, #144) are listed by part number (#359). An exported design whose file names a
+  dated glass catalogue (`OHARA-2018-10-19`) cannot be imported again (#358).
 - Design categories have no diameter level in the tree (`group_for_tree` keys them None).
   Coating "Not stated" with an unlimited range, so "Suits the beams" lists them.
 - `CatalogEntry.per_surface_apertures` (set by the vendor's `PER_SURFACE_APERTURES`; designs

@@ -47,7 +47,16 @@ def with_line_after_first_surface(zmx_text: str, line: str) -> str:
         ("TYPE EVENASPH\n  PARM 1 0\n  PARM 2 1e-6", None),
         ("CONI -0.6", None),
         ("GLAS MIRROR 0 0", "mirror"),
-        ("GLAS ___BLANK 1 0 1.517 52", "model glass (an index with no glass name)"),
+        ("GLAS ___BLANK 1 0 1.517 52 0.001 0 0 0 0 0", None),  # held by its numbers (#144)
+        (
+            "GLAS ___BLANK 1 0 0.9 52",
+            "model glass: a model glass needs an index above 1 and an "
+            "Abbe number above 0, not 0.9 and 52",
+        ),
+        (
+            "GLAS ___BLANK 1 0 1.517",
+            "model glass: a model glass line that cannot be read: 'GLAS ___BLANK 1 0 1.517'",
+        ),
         ("TYPE STANDARD", None),
         ("CONI 0", None),
     ],
@@ -61,7 +70,7 @@ def test_the_object_s_medium_is_allowed_to_be_a_model_glass():
     water = "GLAS ___BLANK 1 0 1.333 55.79 0.0 0 0 0 0 0"
 
     assert unsupported_feature(f"SURF 0\n  {water}\nSURF 1\n  GLAS N-BK7 0 0\n") is None
-    assert unsupported_feature(f"SURF 0\nSURF 1\n  {water}\n").startswith("model glass")
+    assert unsupported_feature(f"SURF 0\nSURF 1\n  {water}\n") is None  # a lens's glass (#144)
 
 
 def test_an_immersion_objective_s_focal_length_starts_in_its_object_medium():

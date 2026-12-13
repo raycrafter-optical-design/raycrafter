@@ -316,6 +316,10 @@ X: ideal thin lens with tan mapping (wrong off axis); a real lens prescription (
 W: infinite conjugate only, no flip, never the stop, no ZMX (a paraxial lens would change the rays), Seidel refused; the front aperture of a field limit is calibrated to a measured fall-off, not independent; refractive only (no dispersion, loss, apodisation, polarisation); a warning when the gap in front is not the immersion medium.
 W (review of #355, known limits): elements can still be placed inside the drawn objective body (placement treats it as a flat disc at its principal plane); `set_objective` does not move the source plane; with an image index n' != 1 and the default pupil distance the NA cone slides across the back aperture; a bench of only an objective has no stop for the stop-filling analyses (they need another lens).
 
+### 261213 A catalogue lens's model glass is read from its file text (#144)
+D: `prescription_from_zmx_text` names each `GLAS ___BLANK` by its numbers (OL's nameless `AbbeMaterial`
+is not Zemax's formula, and was read as air). See `catalog.md` 261213.
+
 ### 261213 More of Zemax's catalogues shipped: LightPath, Corning, Heraeus, Vital, birefringent (#144)
 D: glass data from Zemax's AGF files for LIGHTPATH (moulding glasses D-ZK3M, ECO550, BD2, ...),
 CORNING (C79-80), HERAEUS (INFRASIL), VITAL and BIREFRINGENT (AL2O3 = ordinary index), and the
