@@ -87,7 +87,7 @@ def focus_z(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
     best_z = real_focus_z(state, spot)
     if best_z is not None:
         if criterion == FOCUS_ON_WAVEFRONT:
-            best_z = _wavefront_focus_z(state)
+            best_z = _wavefront_focus_z(state, best_z)
         if not state.last_back_z() < best_z:  # a focus in front of a fold mirror behind the lens
             raise ValueError(
                 "The light comes to a focus in front of a fold mirror, where the image plane "
@@ -144,15 +144,18 @@ def no_source_image_error(state: OpticalState) -> ValueError:
     )
 
 
-def _wavefront_focus_z(state: OpticalState) -> float:
-    """The z (mm) of the selected field's smallest RMS wavefront error.
+def _wavefront_focus_z(state: OpticalState, start_z: float) -> float:
+    """The z (mm) of the selected field's smallest RMS wavefront error, searched from ``start_z``
+    (the spot focus: a plane far from the focus, such as the image plane left where it was, gives
+    a step that is no guide to the minimum for a high-NA lens, and six steps from there only
+    drift on along the axis, #321).
 
     Raises
     ------
     ValueError
         If the wavefront cannot be found, or is best at no plane behind the last lens.
     """
-    best_z = state.image_z
+    best_z = start_z
     for _step in range(WAVEFRONT_FOCUS_STEPS):
         (wave,) = trace_wavefronts(
             replace(state, image_z=best_z),
