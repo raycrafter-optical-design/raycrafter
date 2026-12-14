@@ -21,7 +21,7 @@ from dataclasses import replace
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from raycrafter import palette
 from raycrafter.core.focal_rays import FocalRaysResult, WavelengthRays, focus_groups
@@ -53,16 +53,13 @@ class FocalRaysPanel(QWidget):
         self.entry_box.activated.connect(self._on_entry_chosen)
         # As wide as its longest entry, no wider, leaving room for the zoom buttons.
         self.entry_box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self.zoom_out_button = QToolButton()
-        self.zoom_out_button.setText("\u2212")  # a minus sign
+        self.zoom_out_button = QPushButton("\u2212")  # a minus sign
         self.zoom_out_button.setToolTip("Zoom out, about the image plane")
         self.zoom_out_button.clicked.connect(lambda: self.zoom(1.0 / ZOOM_STEP))
-        self.reset_button = QToolButton()
-        self.reset_button.setText("\u21ba")  # an anticlockwise open circle arrow
+        self.reset_button = QPushButton("\u21ba")  # an anticlockwise open circle arrow
         self.reset_button.setToolTip("Reset view: undo zooming and panning")
         self.reset_button.clicked.connect(self.reset_view)
-        self.zoom_in_button = QToolButton()
-        self.zoom_in_button.setText("+")
+        self.zoom_in_button = QPushButton("+")
         self.zoom_in_button.setToolTip("Zoom in, about the image plane")
         self.zoom_in_button.clicked.connect(lambda: self.zoom(ZOOM_STEP))
 
@@ -98,6 +95,8 @@ class FocalRaysPanel(QWidget):
         controls.addWidget(self.entry_box)
         controls.addStretch(1)
         for button in (self.zoom_out_button, self.reset_button, self.zoom_in_button):
+            button.setObjectName("slimButton")  # the app's button look, as short as the drop-down
+            button.setFixedHeight(self.entry_box.sizeHint().height())
             controls.addWidget(button)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
