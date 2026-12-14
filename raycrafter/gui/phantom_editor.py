@@ -56,7 +56,8 @@ PRESET_BOX_WIDTH_PX = 150
 SHAPES = [("Disc", "disc"), ("Box", "box")]
 PENCIL = ("Pencil (test)", "pencil")  # offered only while a script has set one
 NONE_TEXT = "none"  # a length of 0 in its box: infinite
-MAX_SHOWN_DECIMALS = 6  # a box shows up to this many to show a script's value as it is
+SHOWN_DECIMALS = 2  # a box shows no more than this (Rob 261214), unless its own are more,
+MAX_SHOWN_DECIMALS = 6  # or a value would then read as 0
 PRESET_TIP = "Published phantom values"
 MAX_WARNING_LINES = 6  # taller than this, the warnings scroll
 
@@ -155,13 +156,16 @@ class WrappedLines(QScrollArea):
 
 
 def show_value(box: QDoubleSpinBox, value: float) -> None:
-    """Show the model's value as it is: Qt would clamp one outside the box's range, or round
-    it to the box's decimals (a small length even to 0, "none"). A script may set any value
-    the core accepts, so the range widens to hold it and more decimals are shown if needed."""
+    """Show the model's value: Qt would clamp one outside the box's range, so the range widens
+    to hold it (a script may set any value the core accepts). More decimals than usual are
+    shown if it has them, up to ``SHOWN_DECIMALS``, and as many as it takes for a small value
+    not to read as 0 ("none")."""
     low, high = box.property("usual_limits")
     box.setRange(min(low, value), max(high, value))
     decimals = box.property("usual_decimals")
-    while decimals < MAX_SHOWN_DECIMALS and round(value, decimals) != value:
+    while decimals < SHOWN_DECIMALS and round(value, decimals) != value:
+        decimals += 1
+    while decimals < MAX_SHOWN_DECIMALS and value and not round(value, decimals):
         decimals += 1
     box.setDecimals(decimals)
     box.setValue(value)

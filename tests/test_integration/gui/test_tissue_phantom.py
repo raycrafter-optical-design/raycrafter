@@ -288,7 +288,8 @@ def test_values_a_script_sets_outside_the_boxes_usual_range_are_shown_as_they_ar
     assert boxes["scattering_length_um"].value() == 0.004
     assert boxes["scattering_length_um"].text() != "none"
     assert editor.radius_box.value() == 0.05
-    assert editor.emitter_boxes["depth_um"].value() == 12.3456
+    assert editor.emitter_boxes["depth_um"].value() == 12.35  # two decimals, no more
+    assert window.model.state.emitter.depth_um == 12.3456
     assert window.model.state.tissue_phantom.refractive_index == 3.5  # showing changed nothing
 
     # Back to usual values, the boxes are as before.
