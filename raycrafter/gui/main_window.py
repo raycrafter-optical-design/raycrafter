@@ -1179,6 +1179,9 @@ class MainWindow(QMainWindow):
         if not self.title_text_hidden:
             hide_title_text(self)
             self.title_text_hidden = True
+            # A window too small for the field editor shrinks the side view instead of cutting
+            # the editor's boxes off.
+            self.bottom_right.setMinimumHeight(self.field_editor.minimumSizeHint().height())
             available = QGuiApplication.primaryScreen().availableGeometry()
             if self.frameGeometry().top() == self.geometry().top() > available.top():
                 self.move(self.x(), available.top())
