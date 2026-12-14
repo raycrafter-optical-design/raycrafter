@@ -334,9 +334,10 @@ def _launched(
 
 def _going(rays: RealRays) -> np.ndarray:
     """Which rays are still going: Optiland zeroes the intensity of a ray an aperture stops,
-    and one that misses a surface becomes NaN."""
+    and one that misses a surface becomes NaN. Total internal reflection leaves NaN direction
+    cosines while the position is still finite, so the direction counts too (#314)."""
     with np.errstate(invalid="ignore"):
-        return (np.asarray(rays.i, dtype=float) > 0) & np.isfinite(np.asarray(rays.x, dtype=float))
+        return transmitted(rays)
 
 
 def _outside_fit(surface: Any, count: int) -> np.ndarray:

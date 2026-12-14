@@ -311,3 +311,20 @@ def test_agents_and_scripts_get_the_same_numbers():
     bench.add_paraxial_lens(50.0, front_z_mm=100.0)
     bench.set_finite_object()
     assert bench.light_delivered().delivered == 1.0
+
+
+def test_a_ray_with_nan_direction_cosines_is_not_going_though_its_position_is_finite():
+    """Total internal reflection in Optiland leaves NaN L, M, N with x still finite (#314)."""
+    from optiland.rays import RealRays
+
+    rays = RealRays(
+        x=np.zeros(3),
+        y=np.zeros(3),
+        z=np.zeros(3),
+        L=np.array([0.0, np.nan, 0.0]),
+        M=np.array([0.0, 0.0, np.nan]),
+        N=np.array([1.0, 1.0, 1.0]),
+        intensity=np.ones(3),
+        wavelength=np.full(3, 0.5),
+    )
+    assert collection._going(rays).tolist() == [True, False, False]
