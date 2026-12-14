@@ -65,7 +65,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   to a virtual object (negative object distance).
 - `c.zmx_import_object`: a real finite object -> `ObjectPoint`s (`object_points_from_optic`,
   `has_finite_object`): SP at the object, gap unlocked; heights = where OL's chief ray of each
-  field starts on the object; NA = sin of OL's on-axis marginal ray (air only; a glass on
+  field starts on the object; NA = sin of OL's on-axis marginal ray (paraxial-aimed, or iterative
+  = real aiming at the stop edge where the file's RAIM is real, else fallback + note: #311) (air only; a glass on
   surface 0 is refused, OL ignores it). Notes: chief ray misses the first lens centre. Its
   rays go to the entrance pupil (first lens front) as Zemax's, so an off-axis marginal ray equals
   OL's (#220); the export (Object Space NA) is unchanged.

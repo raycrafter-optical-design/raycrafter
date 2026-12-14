@@ -44,3 +44,9 @@ paraxial aiming (what Zemax does with aiming off), in `test_zmx_import.py` (#204
 two achromats, a dichroic, an 11 mm filter, an aspheric condenser and a 2.5 mm detector, fields to
 12 degrees. Which rays Zemax stops and where its ray fans end (that design's
 `Zemax_reference_output/own_fields`) are in `test_ray_fan_zemax_window.py` (#258).
+
+`olympus_20x_water_us6501603_gauss_stop.zmx` is a 20x water-immersion objective (US 6,501,603; nine
+lenses, object in water 2.05 mm away, a floating 10.43 mm stop in the rear group's air gap, real ray
+aiming), written for `2p_tissue_phantom`. Its marginal ray has NA 0.941 (a real ray reaching the
+stop's edge: Optiland's iterative aiming and a bisection on the launch angle agree); it tests the
+object NA read in `test_zmx_import_object.py` (#311).

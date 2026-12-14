@@ -14,7 +14,8 @@ aperture type, so that Zemax's meanings of them are not rewritten here:
 - The numerical aperture is n sin(theta) of the on-axis marginal ray as it leaves the object,
   n the index of the medium the object is in: so it is right for an object-space NA, an entrance
   pupil diameter, an F/# or a floating stop alike. Optiland traces the object in the glass of
-  surface 0 (checked in #189), so the ray's angle is already the angle in the medium.
+  surface 0 (checked in #189), so the ray's angle is already the angle in the medium. The ray
+  is aimed for real at the stop's edge where the file asks for real ray aiming (#311).
 - The object is in the medium the file's surface 0 holds (``source_medium``, from
   ``zmx_import``; a glass that cannot be a medium refuses the file there).
 - Each point is at the primary wavelength, and each other wavelength is an on-axis point.
@@ -82,6 +83,7 @@ def object_points_from_optic(
     file_numbers: list[int],
     fields_fill_stop: bool,
     source_medium: str = AIR,
+    real_aiming: bool = False,
 ) -> ImportedFields:
     """The object points of a file with a finite object (see the module docstring).
 
@@ -100,9 +102,12 @@ def object_points_from_optic(
         True if the bench's fields fill the stop, which aims the chief rays through its centre.
     source_medium : str
         What the object is in (``media``); the NA is n sin(theta) in it.
+    real_aiming : bool
+        True if the file asks for real ray aiming: the marginal ray is then aimed for real at the
+        stop's edge (see ``_numerical_aperture``).
     """
     primary_um = float(optic.wavelengths.primary_wavelength.value)
-    numerical_aperture = _numerical_aperture(optic, notes, source_medium)
+    numerical_aperture = _numerical_aperture(optic, notes, source_medium, real_aiming)
 
     starts, misses_mm = _chief_ray_starts(optic, first_lens_surface, notes)
     if (
@@ -143,18 +148,31 @@ def object_points_from_optic(
     )
 
 
-def _numerical_aperture(optic, notes: list[str], source_medium: str) -> float:
+def _numerical_aperture(
+    optic, notes: list[str], source_medium: str, real_aiming: bool = False
+) -> float:
     """n sin(theta) of the on-axis marginal ray as it leaves the object, in the medium it is in
     (Optiland's trace gives the angle in it); ``DEFAULT_NUMERICAL_APERTURE`` if that cannot be
-    worked out."""
+    worked out.
+
+    Optiland aims a ray by the paraxial pupil. For a high-NA objective the stop is far from it
+    and that ray misses the stop's edge (0.73 where 0.94 is right for a 20x water objective,
+    #311). Where the file asks for real ray aiming (``real_aiming``, as Zemax does) the ray is
+    aimed iteratively at the stop's edge instead. If that gives nothing, the paraxial one is
+    used and the user is told.
+    """
     wavelength_um = float(optic.wavelengths.primary_wavelength.value)
-    try:
-        optic.trace_generic(0.0, 0.0, 0.0, 1.0, wavelength_um)
-        direction_x = float(np.asarray(optic.surfaces.L)[0][0])
-        direction_y = float(np.asarray(optic.surfaces.M)[0][0])
-        sine = float(np.hypot(direction_x, direction_y))
-    except Exception:  # Optiland cannot aim every system it can read
-        sine = float("nan")
+    sine = float("nan")
+    if real_aiming:
+        sine = _marginal_ray_sine(optic, wavelength_um, "iterative")
+        if not 0.0 < sine < 1.0:
+            notes.append(
+                "The file asks for real ray aiming, but the object's marginal ray could not be "
+                "aimed that way; the numerical aperture is that of the ray aimed by the paraxial "
+                "pupil, which is too small for a high NA."
+            )
+    if not 0.0 < sine < 1.0:
+        sine = _marginal_ray_sine(optic, wavelength_um, "paraxial")
     if not 0.0 < sine < 1.0:
         notes.append(
             f"The object's numerical aperture could not be worked out from the file's aperture; "
@@ -162,6 +180,24 @@ def _numerical_aperture(optic, notes: list[str], source_medium: str) -> float:
         )
         return DEFAULT_NUMERICAL_APERTURE
     return sine * medium_index(source_medium, wavelength_um * 1000.0)
+
+
+def _marginal_ray_sine(optic, wavelength_um: float, aiming: str) -> float:
+    """sin(theta) of the on-axis marginal ray leaving the object, aimed as ``aiming``
+    (``"paraxial"`` or ``"iterative"``); NaN if Optiland cannot trace it. Optiland's aiming
+    is put back as it was."""
+    tracer = optic.ray_tracer
+    previous = dict(tracer.ray_aiming_config)
+    try:
+        tracer.set_aiming(aiming)
+        optic.trace_generic(0.0, 0.0, 0.0, 1.0, wavelength_um)
+        direction_x = float(np.asarray(optic.surfaces.L)[0][0])
+        direction_y = float(np.asarray(optic.surfaces.M)[0][0])
+        return float(np.hypot(direction_x, direction_y))
+    except Exception:  # Optiland cannot aim every system it can read
+        return float("nan")
+    finally:
+        tracer.ray_aiming_config = previous
 
 
 def _chief_ray_starts(

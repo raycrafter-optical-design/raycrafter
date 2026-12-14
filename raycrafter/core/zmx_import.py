@@ -119,6 +119,7 @@ from raycrafter.core.zmx_import_fields import (
     file_vignetting_factors,
     launches_at_paraxial_pupil,
     mark_stop,
+    ray_aiming_kind,
     refine_image_height_angles,
     set_fill_fraction_to_the_pupil,
     settle_stop_in_air,
@@ -278,6 +279,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             source_medium,
             aim_at_pupil,
             file_vignetting_factors(text, len(optic.fields.fields)),
+            ray_aiming_kind(text) == "real",
         )
         source_z = imported_fields.source_z if grouping.lenses else AXIS_START_Z
         if not fields_fill_stop:
