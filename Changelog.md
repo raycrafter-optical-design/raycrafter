@@ -4,7 +4,7 @@ Each release also has a release message on
 [GitHub](https://github.com/raycrafter-optical-design/raycrafter/releases).
 
 
-## Unreleased
+## [0.1.0](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.0) (2026-12-14)
 
 - A light guide can draw **beams across the core** instead of cones from points (Rays box in the context bar and the Field panel, or right-click the source label > Fibre rays; `set_light_guide(rays="directions")`; saved in projects without a new format version). Three beams, each from across the whole core: one straight ahead, two at the cone's edge up and down. Each beam's rays are parallel, so a lens focuses it to a point, which shows the second set of conjugate planes in Köhler illumination (the field diaphragm and the sample), while the cones show the first (the lamp, the aperture diaphragm). Only the drawn rays change: spots, the core image, the detector and the light delivered are as with cones ([#96](https://github.com/raycrafter-optical-design/raycrafter/issues/96)).
 - New example, Paraxial Kohler illumination (Help > Examples and File > New from Example): a light guide, a field and an aperture diaphragm and ideal lenses.
