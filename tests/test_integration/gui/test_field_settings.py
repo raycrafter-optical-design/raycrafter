@@ -148,10 +148,11 @@ def test_a_scan_mirror_greys_the_beams_controls(window):
     )
 
 
-def test_the_fields_controls_fit_beside_the_designs_on_a_laptop(window, monkeypatch):
+def test_the_fields_controls_fit_beside_the_designs_on_a_laptop(window, application, monkeypatch):
     monkeypatch.setattr(window.design_bar, "ask_name_and_note", lambda *_: ("Straight", ""))
     window.design_bar.add_button.click()
     settle(window)
+    application.processEvents()  # the bar fits itself on a posted layout request
     assert not window.design_bar.design_box.isHidden()
     assert window.context_bar.lock_focus_button.isVisible()
 
