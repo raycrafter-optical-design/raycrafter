@@ -64,7 +64,7 @@ def test_the_mirror_tool_places_one_mirror_and_selects_it(application):
     assert window.model.state.source_z == 100.0  # still at the first lens
 
     side_view.set_selected_element(None)
-    assert bar.pages.currentWidget() is bar.empty_page.parentWidget()
+    assert bar.pages.currentWidget() is bar.page_of_tool[Tool.MOVE]
     window.close()
 
 
@@ -553,7 +553,7 @@ def test_with_no_mirror_the_window_has_nothing_of_one(application):
     assert "Aperture stop" in texts and "Back aperture" in texts
     window.tool_palette.tool_actions[Tool.MOVE].trigger()
     bar = window.context_bar
-    assert bar.pages.currentWidget() is bar.empty_page.parentWidget()
+    assert bar.pages.currentWidget() is bar.page_of_tool[Tool.MOVE]
     window.close()
 
 

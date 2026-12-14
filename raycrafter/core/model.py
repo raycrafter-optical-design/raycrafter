@@ -54,6 +54,7 @@ import numpy as np
 
 from raycrafter.core import (
     aberrated_lens_fit,
+    all_fields,
     analysis,
     apertures,
     assemblies,
@@ -620,6 +621,13 @@ class OpticalModel:
     def set_field_value(self, field_index: int, attribute: str, value: float | bool) -> None:
         """Set one value of a field (see ``fields.set_field_value``)."""
         fields.set_field_value(self.state, field_index, attribute, value)
+
+    @_edits_fields
+    def set_all_fields(
+        self, attribute: str, value: float, spread: all_fields.FieldSpread | None = None
+    ) -> None:
+        """Change one value of every field at once (see ``all_fields.set_all_fields``)."""
+        all_fields.set_all_fields(self.state, attribute, value, spread)
 
     @_edits_fields
     def set_field_wavelengths(self, wavelengths_nm: list[float]) -> None:

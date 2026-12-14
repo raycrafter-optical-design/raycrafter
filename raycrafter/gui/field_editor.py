@@ -190,8 +190,12 @@ class ValueControl:
     exponent: float = 1.0
     tip: str = ""
 
-    def make_slider(self) -> ScaledSlider:
-        """A new slider and box for this value."""
+    def make_slider(
+        self, slider_width_px: int | None = None, box_width_px: int | None = None
+    ) -> ScaledSlider:
+        """A new slider and box for this value; the slider fills its room unless given a
+        width."""
+        box_width_px = box_width_px or VALUE_BOX_WIDTH_PX
         low, high = self.slider_range
         slider: ScaledSlider
         if low == -high:
@@ -200,8 +204,8 @@ class ValueControl:
                 self.box_range,
                 suffix="",
                 decimals=self.decimals,
-                slider_width_px=None,
-                box_width_px=VALUE_BOX_WIDTH_PX,
+                slider_width_px=slider_width_px,
+                box_width_px=box_width_px,
             )
         else:
             slider = ScaledSlider(
@@ -212,8 +216,8 @@ class ValueControl:
                 slider_minimum=low,
                 minimum_size=low,
                 decimals=self.decimals,
-                slider_width_px=None,
-                box_width_px=VALUE_BOX_WIDTH_PX,
+                slider_width_px=slider_width_px,
+                box_width_px=box_width_px,
             )
         slider.box.setSingleStep(self.step)
         return slider
@@ -368,6 +372,15 @@ def colour_swatch(colour: str) -> QIcon:
     pixmap = QPixmap(SWATCH_SIZE_PX, SWATCH_SIZE_PX)
     pixmap.fill(QColor(colour))
     return QIcon(pixmap)
+
+
+def show_slider_value(slider: ScaledSlider, control: ValueControl, value: float) -> None:
+    """Show a value without it counting as an edit, widening the box's range to hold it."""
+    minimum, maximum = control.box_range
+    slider.box.blockSignals(True)
+    slider.box.setRange(min(minimum, value), max(maximum, value))
+    slider.box.blockSignals(False)
+    slider.set_value(value)
 
 
 def _size_box(box: QSpinBox | QDoubleSpinBox) -> None:
@@ -865,7 +878,7 @@ class FieldEditor(QWidget):
             self.form.setRowVisible(slider, attribute in shown_attributes)
         for control in shown:
             slider = self.value_sliders[control.attribute]
-            self._show_value(slider, control, control_value(control, light, state))
+            show_slider_value(slider, control, control_value(control, light, state))
         self.show_colours()
         self.show_profile()
         self.show_mirror()
@@ -934,15 +947,6 @@ class FieldEditor(QWidget):
             self.fill_form(state.selected_field)  # a script may have changed its core or NA
         self.show_light_kind(state.has_finite_object)
         self.phantom_editor.refresh_if_shown()
-
-    @staticmethod
-    def _show_value(slider: ScaledSlider, control: ValueControl, value: float) -> None:
-        """Show a value without it counting as an edit, widening the box's range to hold it."""
-        minimum, maximum = control.box_range
-        slider.box.blockSignals(True)
-        slider.box.setRange(min(minimum, value), max(maximum, value))
-        slider.box.blockSignals(False)
-        slider.set_value(value)
 
     def show_colours(self) -> None:
         """Show the fields' colours in the list, the hue strip and "Colour by"."""
@@ -1032,7 +1036,7 @@ class FieldEditor(QWidget):
             )
             self.form.setRowVisible(slider, mirror.enabled)
             if not slider.is_dragging():
-                self._show_value(slider, control, getattr(mirror, control.attribute))
+                show_slider_value(slider, control, getattr(mirror, control.attribute))
         if mirror.enabled:
             offset_slider = self.value_sliders["offset_mm"]
             offset_slider.set_value(0.0)
@@ -1175,10 +1179,10 @@ class FieldEditor(QWidget):
             slider = self.value_sliders[control.attribute]
             calculated = None if values is None else getattr(values, control.attribute)
             if calculated is not None:
-                self._show_value(slider, control, calculated)
+                show_slider_value(slider, control, calculated)
                 slider.setEnabled(False)
             elif not slider.isEnabled():
-                self._show_value(slider, control, getattr(light, control.attribute))
+                show_slider_value(slider, control, getattr(light, control.attribute))
                 slider.setEnabled(True)
         self.show_mirror()
 

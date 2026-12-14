@@ -189,7 +189,7 @@ def test_a_selected_paraxial_lens_is_edited_from_the_context_bar(application):
     window.tools.escape()
     side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 30.0)))
     assert side_view.selected_index is None
-    assert bar.pages.currentWidget() is bar.empty_page.parentWidget()
+    assert bar.pages.currentWidget() is bar.page_of_tool[Tool.MOVE]  # the fields'
     window.close()
 
 

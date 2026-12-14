@@ -170,7 +170,10 @@ class ToolActions:
         self.lens_to_replace = self.replace_with = None
         window.lens_browser.end_replacement()  # if one was going on, it is abandoned
         # The paraxial lens's ghost has no settings to show: the bar is empty until it is placed.
-        self.bar.show_page(Tool.MOVE if tool == Tool.ADD_PARAXIAL_LENS else tool)
+        if tool == Tool.ADD_PARAXIAL_LENS:
+            self.bar.show_empty_page()
+        else:
+            self.bar.show_page(tool)
         self._replace_placement(None)  # whatever was being placed belongs to the old tool
         panels = {Tool.ADD_CATALOGUE_LENS: window.lens_browser, Tool.ADD_FIELD: window.field_editor}
         window.show_in_bottom_right(panels.get(tool, window.right_tabs))
@@ -275,7 +278,15 @@ class ToolActions:
             self.bar.set_paraxial_values_mm(element.paraxial_focal_length_mm, diameter_mm)
             self.bar.show_page(Tool.ADD_PARAXIAL_LENS)  # the same controls edit the selected lens
         else:
+            self.show_unselected_page()
+
+    def show_unselected_page(self) -> None:
+        """With Move and no settings to show: the fields' controls if nothing is selected,
+        else an empty bar (the selected thing has no settings)."""
+        if self.window.side_view.selected_index is None:
             self.bar.show_page(Tool.MOVE)
+        else:
+            self.bar.show_empty_page()
 
     # ------------------------------------------------------------------ apertures
 
@@ -545,7 +556,7 @@ class ToolActions:
         elif side_view.selected_index is None and not (
             side_view.detector.selected or side_view.image_surface.selected
         ):
-            self.bar.show_page(Tool.MOVE)
+            self.show_unselected_page()
 
     def add_medium_menu(self, menu: QMenu, gap_index: int) -> None:
         """Add a gap's "Medium" submenu to its right-click menu: each medium, the gap's own
@@ -590,7 +601,7 @@ class ToolActions:
             self.bar.show_detector_page()
             self.show_detector_settings()
         else:
-            self.bar.show_page(Tool.MOVE)
+            self.show_unselected_page()
 
     def show_detector_settings(self) -> None:
         """Bring the context bar up to date with the detector, if there is one."""
@@ -625,7 +636,7 @@ class ToolActions:
             self.bar.image_radius.show_aperture(self.window.model.state.image_semi_aperture_mm)
             self.bar.show_image_page()
         elif self.bar.is_showing_image_page():  # else another selection has its page up
-            self.bar.show_page(Tool.MOVE)
+            self.show_unselected_page()
 
     def user_part_labels(self) -> list[tuple[str, str]]:
         """(label, name) of each saved user part, read afresh from disk for the drop-down."""

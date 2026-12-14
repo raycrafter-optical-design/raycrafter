@@ -168,6 +168,7 @@ from raycrafter.gui.evaluation_plane_view import (
     set_z,
 )
 from raycrafter.gui.field_editor import FieldEditor
+from raycrafter.gui.field_settings import FieldSettings
 from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.focal_rays_panel import FocalRaysPanel
 from raycrafter.gui.focus_notice import FocusNotice, SourceFocusOffer
@@ -495,6 +496,15 @@ class MainWindow(QMainWindow):
         self.context_bar = ContextBar(self)
         self.design_bar = DesignBar(self)
         self.context_bar.add_before_title(self.design_bar)
+        field_settings = FieldSettings(self.model, self.phantom_editor)
+        field_settings.changed.connect(self.on_bar_fields_changed)
+        field_settings.drag_finished.connect(self.request_update)
+        field_settings.refused.connect(
+            lambda reason: self.statusBar().showMessage(reason, STATUS_MESSAGE_MS)
+        )
+        self.context_bar.add_field_page(field_settings)
+        field_settings.refresh()
+        self.context_bar.show_page(Tool.MOVE)  # nothing is selected yet
         self.context_bar.aperture_drag_finished.connect(self.request_update)
         self.context_bar.paraxial_drag_finished.connect(self.request_update)
         self.context_bar.image_radius.radii_chosen.connect(
@@ -716,6 +726,11 @@ class MainWindow(QMainWindow):
         )
 
     # --------------------------------------------------------------- controls
+
+    def on_bar_fields_changed(self, undo_merge_key: Hashable | None) -> None:
+        """The context bar changed the fields or picked one: the field editor follows."""
+        self.field_editor.refresh()
+        self.request_update(undo_merge_key)
 
     def request_update(self, undo_merge_key: Hashable | None = None) -> None:
         """Schedule one recompute; repeated requests before it runs collapse into one.
@@ -1335,6 +1350,12 @@ class MainWindow(QMainWindow):
         self.side_view.colour_by_height = by_height
         self.side_view.update_view(fast_trace.paths, fast_trace.aperture_open_diameters_mm)
         self.folded.update(fast_trace, fit=not self.is_dragging())
+        if self.context_bar.field_settings is not None:
+            self.context_bar.field_settings.refresh(
+                fast_trace.stop_values[state.selected_field_index]
+                if fast_trace.stop_values
+                else None
+            )
         self.context_bar.image_radius.show_shape(image_shape(state))
         self.context_bar.image_radius.show_aperture(state.image_semi_aperture_mm)
         self.update_teaching_overlays()  # on every change while shown, so they follow a drag

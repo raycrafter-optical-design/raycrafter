@@ -42,6 +42,7 @@ from PyQt6.QtWidgets import (
 from raycrafter.gui.aperture_slider import ApertureSlider
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED, drop_down, group, page_row
 from raycrafter.gui.detector_settings import DetectorSettings
+from raycrafter.gui.field_settings import FieldSettings
 from raycrafter.gui.image_surface_view import ImageRadiusControl
 from raycrafter.gui.medium_settings import MediumSettings
 from raycrafter.gui.mirror_settings import MirrorSettings
@@ -229,6 +230,7 @@ class ContextBar(QToolBar):
         self.medium_page = self._new_page()
         self.medium_settings = MediumSettings()  # the next medium, or a selected gap's
         self.medium_page.addWidget(self.medium_settings)
+        self.field_settings: FieldSettings | None = None  # see add_field_page
         self.page_of_tool: dict[Tool, QWidget] = {
             Tool.ADD_MIRROR: self.mirror_page.parentWidget(),
             Tool.ADD_WINDOW: self.window_page.parentWidget(),
@@ -418,9 +420,25 @@ class ContextBar(QToolBar):
         self.pages.setCurrentWidget(self.detector_page.parentWidget())
 
     def is_dragging(self) -> bool:
-        """True while the mouse holds the aperture slider or one of the paraxial lens's."""
+        """True while the mouse holds the aperture slider, one of the paraxial lens's or one
+        of the fields'."""
         sliders = (self.aperture_slider, self.focal_length, self.diameter)
-        return any(slider.is_dragging() for slider in sliders)
+        fields = self.field_settings is not None and self.field_settings.is_dragging()
+        return fields or any(slider.is_dragging() for slider in sliders)
+
+    def add_field_page(self, settings: FieldSettings) -> None:
+        """Use the fields' controls (made by the window, which has the model) while nothing
+        is selected, and with "Add field"."""
+        self.field_settings = settings
+        page = self._new_page().parentWidget()
+        assert page is not None
+        page.layout().addWidget(settings)
+        settings.installEventFilter(self.dragger)  # its empty space moves the window too
+        self.page_of_tool[Tool.MOVE] = self.page_of_tool[Tool.ADD_FIELD] = page
+
+    def show_empty_page(self) -> None:
+        """Show no settings: for a tool, or a selected thing, that has none."""
+        self.pages.setCurrentWidget(self.empty_page.parentWidget())
 
     def add_page(self, tool: Tool, page: QWidget) -> None:
         """Use a page made elsewhere (e.g. the lens browser's filters) for a tool."""

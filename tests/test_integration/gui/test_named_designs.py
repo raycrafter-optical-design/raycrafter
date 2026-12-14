@@ -15,6 +15,7 @@ from raycrafter.gui.main_window import MainWindow
 @pytest.fixture
 def window(application):
     window = MainWindow()
+    window.resize(1600, 900)  # room for the designs beside the fields' controls
     window.show()
     yield window
     window.close()
