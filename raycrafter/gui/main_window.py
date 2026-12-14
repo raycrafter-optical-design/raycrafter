@@ -167,7 +167,7 @@ from raycrafter.gui.evaluation_plane_view import (
     set_separate,
     set_z,
 )
-from raycrafter.gui.field_editor import FieldEditor
+from raycrafter.gui.field_editor import GUIDE_RAYS, FieldEditor
 from raycrafter.gui.field_settings import FieldSettings
 from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.focal_rays_panel import FocalRaysPanel
@@ -984,6 +984,8 @@ class MainWindow(QMainWindow):
         action.triggered.connect(lambda: self.set_gap_locked(element_index, not gap.locked))
         self.tools.add_medium_menu(menu, element_index)
         state = self.model.state
+        if element_index == SOURCE_GAP_INDEX and state.light_guide is not None:
+            self.add_guide_rays_menu(menu)
         if element_index == SOURCE_GAP_INDEX and (
             state.scan_mirror.enabled or state.has_finite_object
         ):
@@ -998,6 +1000,25 @@ class MainWindow(QMainWindow):
             menu.addSeparator()
             self.gap_optimiser.add_menu_entries(menu, element_index)
         return menu
+
+    def add_guide_rays_menu(self, menu: QMenu) -> None:
+        """Add the light guide's "Rays" submenu: cones from points of the core, or beams across
+        it, the current one checked (the Field panel's Rays box)."""
+        guide = self.model.state.light_guide
+        assert guide is not None
+        submenu = menu.addMenu("Fibre rays")
+        assert submenu is not None
+        for text, rays in GUIDE_RAYS:
+            action = submenu.addAction(text)
+            action.setCheckable(True)
+            action.setChecked(rays == guide.rays)
+            action.triggered.connect(lambda _checked=False, rays=rays: self.set_guide_rays(rays))
+
+    def set_guide_rays(self, rays: str) -> None:
+        """Make the light guide draw ``rays`` (the Rays box's choice, here from a menu)."""
+        self.field_editor.guide_rays_box.setCurrentIndex(
+            self.field_editor.guide_rays_box.findData(rays)
+        )
 
     def put_source_on_focus(self) -> None:
         """Put the source plane on the first lens's front focal point, or say why not."""
