@@ -173,6 +173,8 @@ Right-click menu of the Focus button; "Lock focus" follows it. Rob asked for Zem
 plausible alternative.
 W: with spherical aberration the smallest spot is a ring. Zemax's Quick Focus has spot radial, x,
 y, and wavefront; x and y are for astigmatism. Zemax averages all flds and wavelengths; RaCr not.
+N: 261214 (#321, Rob agreed): the wavefront search starts from the spot focus, not the IP's
+current place. From a far plane its linearised steps drifted ~170 mm away on a turned-round 40x.
 
 ### 261202 A window is a PlacedLens made from a WindowSpec (#185)
 D: flat plate = `PlacedLens` with two flat surfaces and `window` (material, thickness, coating);
