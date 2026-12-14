@@ -314,8 +314,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - Load glasses through `c.optic_builder.glass`, never `Material(name)`: Optiland takes the
   nearest name when there is no exact one (SF3 -> LASF35) and gives some glasses other data than
   Zemax (B270 by 8e-5). `c.glass_catalogues` does what Zemax does: exact name (any case), searched
-  in the catalogues of the file's `GCAT` line (a dated or suffixed maker's name, `OHARA-2018-10-19`,
-  `SUMITA_NEW`, is read as the maker's by `read_catalogue`, with an import note, #358), else `DEFAULT_CATALOGUES` (the bench keeps only
+  in the catalogues of the file's `GCAT` line (a dated or suffixed maker's name, OHARA-2018-10-19,
+  SUMITA_NEW, is read as the maker's by `read_catalogue`, with an import note, #358), else `DEFAULT_CATALOGUES` (the bench keeps only
   names); a name no catalogue has raises ValueError, never another glass (#213). Data: Optiland's
   database where equal to Zemax's, else RayCrafter's copy of Zemax's AGF entry
   (`material_data/zemax_glass/<CATALOGUE>.json`, made by `scripts/make_zemax_glass_data.py`: only
