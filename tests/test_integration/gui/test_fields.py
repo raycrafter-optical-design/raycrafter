@@ -167,7 +167,10 @@ def test_dragging_a_field_slider_is_one_drag_and_one_undo_step(application):
         slider.slider.setValue(step)
         window.recompute_and_redraw()
         assert window.is_dragging()
-        assert all(fade.isEnabled() for fade in window.slow_plot_fades)  # slow plots wait
+        # The slow plots wait, faded; the ray fan and focus rays are live, so never faded (#360)
+        live = {window.ray_fan_panel, window.focal_rays_panel.plot_widget}
+        for fade in window.slow_plot_fades:
+            assert fade.isEnabled() == (fade.parent() not in live)
     assert window.model.state.fields[0].angle_deg == pytest.approx(5.0)
     assert not window.model.history.can_undo
 
