@@ -60,7 +60,7 @@ from raycrafter.gui.phantom_density import (
     run_on_copy,
     share_text,
 )
-from raycrafter.gui.style import colour_with_alpha, style_plot
+from raycrafter.gui.style import LEGEND_MARGINS_PX, add_legend, colour_with_alpha, style_plot
 
 # One pyqtgraph symbol for each field, in turn, as Zemax gives each its own.
 FIELD_SYMBOLS = ("o", "s", "t", "d", "t1", "star", "x")
@@ -111,7 +111,8 @@ class FootprintDiagramPanel(QWidget):
         plot.setAspectLocked(True)
         # Over the plot, as the focus rays' (Rob 261214): beside it, it took too much room. A
         # pale backing keeps it readable over the rays.
-        self.legend = plot.addLegend(
+        self.legend = add_legend(
+            plot,
             offset=(LEGEND_OFFSET_PX, LEGEND_OFFSET_PX),
             brush=colour_with_alpha(palette.PAPER, 220),
             labelTextSize="8pt",
@@ -264,7 +265,7 @@ class FootprintDiagramPanel(QWidget):
         in the corner with the fewest rays under it."""
         view_box = self.plot_widget.getViewBox()
         self.legend.setColumnCount(1)
-        height_px = view_box.height() - 2 * LEGEND_OFFSET_PX
+        height_px = view_box.height() - 2 * LEGEND_OFFSET_PX - 2 * LEGEND_MARGINS_PX[1]
         rows = int(height_px // LEGEND_ROW_HEIGHT_PX)
         if rows > 1:  # fewer: the plot is not laid out yet
             self.legend.setColumnCount(max(1, math.ceil(len(self.legend.items) / rows)))

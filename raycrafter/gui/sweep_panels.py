@@ -48,7 +48,7 @@ from raycrafter.core.plot_geometry import (
 )
 from raycrafter.core.state import Detector
 from raycrafter.core.vignetting import VignettingResult
-from raycrafter.gui.style import label_axes_inside, style_plot
+from raycrafter.gui.style import add_legend, label_axes_inside, style_plot
 
 NO_BACK_APERTURE_TITLE = "Right-click a lens or aperture: Back aperture"
 CURVE_SYMBOLS = ("o", "s", "t1", "d", "t")  # one for each wavelength, in turn
@@ -166,7 +166,7 @@ class RmsVsFieldPanel(pg.PlotWidget):
         super().__init__()
         style_plot(self, "field angle (deg)", "RMS spot radius (µm)")
         plot = self.getPlotItem()
-        self.legend = plot.addLegend(offset=(5, 5))
+        self.legend = add_legend(plot, offset=(5, 5))
 
     def refresh(self, model: OpticalModel) -> None:
         """Sweep the selected field of the model's design and draw the curves."""
@@ -219,7 +219,7 @@ class VignettingPanel(pg.PlotWidget):
         super().__init__()
         style_plot(self, "field angle (deg)", "percent")
         plot = self.getPlotItem()
-        self.legend = plot.addLegend(offset=(10, -10))  # bottom left, under the curves' start
+        self.legend = add_legend(plot, offset=(10, -10))  # bottom left, under the curves' start
 
     def refresh(self, model: OpticalModel) -> None:
         """Sweep the selected field of the model's design and draw the curves."""
@@ -265,10 +265,10 @@ class BackAperturePanel(QWidget):
         self.footprint_plot.getPlotItem().setAspectLocked(True)
         self.walk_plot = _plain_plot("optical scan angle (deg)", "beam centre (mm)")
         # At the top middle, clear of a walk curve, which runs through the middle of the plot.
-        self.walk_legend = self.walk_plot.getPlotItem().addLegend(colCount=2)
+        self.walk_legend = add_legend(self.walk_plot.getPlotItem(), colCount=2)
         self.walk_legend.anchor((0.5, 0), (0.5, 0), offset=(0, 2))
         self.power_plot = _plain_plot("optical scan angle (deg)", "%")
-        self.power_legend = self.power_plot.getPlotItem().addLegend(colCount=2)
+        self.power_legend = add_legend(self.power_plot.getPlotItem(), colCount=2)
         self.power_legend.anchor((0.5, 1), (0.5, 1), offset=(0, -2))
         self.plots = (self.footprint_plot, self.walk_plot, self.power_plot)
         self.stack = QStackedWidget()

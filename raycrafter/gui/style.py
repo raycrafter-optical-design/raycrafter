@@ -31,6 +31,7 @@ from raycrafter import palette
 # Serif faces for lettering that should look printed; the first one installed is used.
 SERIF_FAMILIES = ("EB Garamond", "Baskerville", "Palatino Linotype", "Palatino", "Georgia")
 PLOT_BOTTOM_GAP_PX = 5  # space between each plot's bottom axis label and its border
+LEGEND_MARGINS_PX = (3, 1, 3, 1)  # inside a legend's border: left, top, right, bottom
 PLOT_RIGHT_GAP_PX = 16  # space right of each plot, so a tick label on its right edge is not cut
 PLOT_MIN_SIZE_PX = (280, 260)  # smallest size of each analysis plot
 CONTEXT_BAR_BOX_HEIGHT_PX = 22  # the context bar's number boxes, drop-downs and word buttons
@@ -454,6 +455,16 @@ def style_plot(
     # viewport so that it lives as long as the plot does.
     if not zoomable:
         widget.viewport().installEventFilter(WheelIgnorer(widget.viewport()))
+
+
+def add_legend(plot: pg.PlotItem, **options) -> pg.LegendItem:
+    """A plot's legend (``PlotItem.addLegend`` and its options) with a tight border.
+
+    Every legend is made here: pyqtgraph's own pads it by 12 px all round (Rob 261214).
+    """
+    legend = plot.addLegend(**options)
+    legend.layout.setContentsMargins(*LEGEND_MARGINS_PX)
+    return legend
 
 
 def scaled_font(font, scale: float):

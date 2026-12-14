@@ -35,7 +35,7 @@ from raycrafter.core.height_colours import HEIGHT_RAY_COUNT, fan_ray_classes
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import focus_entry_labels, ray_line_segments
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
-from raycrafter.gui.style import colour_with_alpha, style_plot
+from raycrafter.gui.style import add_legend, colour_with_alpha, style_plot
 
 FOCUS_LINE_ALPHA = 180  # of 255: the best foci are dashed, a little see-through
 FOCUS_LINE_WIDTH_PX = 2
@@ -74,7 +74,7 @@ class FocalRaysPanel(QWidget):
         style_plot(self.plot_widget, "distance from image plane (mm)", "height (µm)", zoomable=True)
         plot = self.plot_widget.getPlotItem()
         # A pale backing keeps the legend readable over the rays.
-        self.legend = plot.addLegend(offset=(5, 5), brush=colour_with_alpha(palette.PAPER, 220))
+        self.legend = add_legend(plot, offset=(5, 5), brush=colour_with_alpha(palette.PAPER, 220))
         self.plots = (self.plot_widget,)
         self._ranges: tuple | None = None  # what "Reset view" goes back to
         self._drawn: list = []  # what show_result drew, taken away by the next one

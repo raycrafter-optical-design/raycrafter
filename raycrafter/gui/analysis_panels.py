@@ -35,7 +35,7 @@ from raycrafter.core.plot_geometry import (
     rms_radius_text,
     spot_view_half_width_um,
 )
-from raycrafter.gui.style import PLOT_MIN_SIZE_PX, label_axes_inside, style_plot
+from raycrafter.gui.style import PLOT_MIN_SIZE_PX, add_legend, label_axes_inside, style_plot
 
 TITLE_SIZE = "11pt"
 HEIGHT_DOT_SIZE_PX = 8  # the ray fan's points of the rays coloured by height (#360)
@@ -301,7 +301,7 @@ class MtfPanel(pg.PlotWidget):
         plot = self.getPlotItem()
         plot.setTitle("MTF", size=TITLE_SIZE)
         plot.setYRange(0, 1.02, padding=0)
-        plot.addLegend(offset=(-5, 5))
+        add_legend(plot, offset=(-5, 5))
         self.limit_curve = plot.plot(
             pen=pg.mkPen(palette.AIRY, width=1.2, style=Qt.PenStyle.DashLine),
             name="diffraction limit",
@@ -358,7 +358,7 @@ class RayFanPanel(pg.PlotWidget):
         plot = self.getPlotItem()
         plot.setTitle("Ray fan", size=TITLE_SIZE)
         plot.setXRange(-1, 1, padding=0.02)
-        plot.addLegend(offset=(-5, 5))
+        add_legend(plot, offset=(-5, 5))
         plot.addLine(y=0, pen=pg.mkPen(palette.FAINT))
         self.tangential_curve = plot.plot(
             pen=pg.mkPen(palette.TANGENTIAL, width=2), name="tangential"
@@ -445,7 +445,7 @@ class FieldCurvaturePanel(pg.PlotWidget):
         style_plot(self, "focus shift (µm)", "field angle (deg)")
         plot = self.getPlotItem()
         plot.setTitle("Field curvature", size=TITLE_SIZE)
-        self.legend = plot.addLegend(offset=(-LEGEND_OFFSET_PX, LEGEND_OFFSET_PX))
+        self.legend = add_legend(plot, offset=(-LEGEND_OFFSET_PX, LEGEND_OFFSET_PX))
         plot.addLine(x=0, pen=pg.mkPen(palette.IMAGE, width=2))
         self.current_angle_line = plot.addLine(
             y=0, pen=pg.mkPen(palette.FAINT, style=Qt.PenStyle.DashLine)
@@ -529,7 +529,7 @@ class DistortionCurvePanel(pg.PlotWidget):
         self.selected_line = plot.addLine(
             y=0, pen=pg.mkPen(palette.FAINT, style=Qt.PenStyle.DashLine)
         )
-        self.legend = plot.addLegend(offset=(LEGEND_OFFSET_PX, LEGEND_OFFSET_PX))
+        self.legend = add_legend(plot, offset=(LEGEND_OFFSET_PX, LEGEND_OFFSET_PX))
         self.curve = plot.plot(
             pen=pg.mkPen(palette.TANGENTIAL, width=2),
             symbol="o",

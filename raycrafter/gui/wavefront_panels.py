@@ -32,7 +32,7 @@ from raycrafter.core.wavefront import (
     WavefrontVsFieldResult,
 )
 from raycrafter.core.wavefront_map import OpdFanResult, WavefrontMapResult
-from raycrafter.gui.style import SquareView, label_axes_inside, style_plot
+from raycrafter.gui.style import SquareView, add_legend, label_axes_inside, style_plot
 from raycrafter.gui.sweep_panels import RmsVsFieldPanel
 from raycrafter.report.wavefront_figures import DIFFRACTION_LIMIT_RMS_WAVES
 
@@ -151,7 +151,7 @@ class WavefrontVsFieldPanel(pg.PlotWidget):
     def __init__(self) -> None:
         super().__init__()
         style_plot(self, "field angle (deg)", "Strehl ratio")
-        self.legend = self.getPlotItem().addLegend(offset=(-5, 5))
+        self.legend = add_legend(self.getPlotItem(), offset=(-5, 5))
         self.result: WavefrontVsFieldResult | None = None
         self.wavefront_error = False  # draw the RMS wavefront error, not the Strehl ratio
 
@@ -338,7 +338,7 @@ class OpdFanPanel(QWidget):
             plot.setTitle(name, size="9pt", color=palette.TEXT_MUTED)
             plot.setXRange(-1, 1, padding=0.02)
             plot.addLine(y=0, pen=pg.mkPen(palette.FAINT))
-        self.legend = self.tangential_plot.getPlotItem().addLegend(offset=(5, 5))
+        self.legend = add_legend(self.tangential_plot.getPlotItem(), offset=(5, 5))
         self.curves: list[pg.PlotDataItem] = []  # all of them, in both plots
         plots = QHBoxLayout()
         plots.setContentsMargins(0, 0, 0, 0)
