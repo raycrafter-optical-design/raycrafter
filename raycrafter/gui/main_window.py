@@ -106,7 +106,6 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import claude_connect, palette
-from raycrafter.core import linearised_refraction
 from raycrafter.core.analysis import DetectorLight
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.black_box import check_black_box_wavelengths
@@ -629,23 +628,11 @@ class MainWindow(QMainWindow):
             )
 
     def _build_teaching_menu(self, menu: QMenu) -> None:
-        """Teaching: the lessons, then switches that simplify the optics for teaching."""
+        """Teaching: the lessons."""
         menu.setToolTipsVisible(True)
         tutorials = menu.addAction("Optics tutorials")
         tutorials.triggered.connect(self.lessons.open_lessons)
         tutorials.setToolTip("Lessons in your web browser that build designs step by step here")
-        menu.addSeparator()
-        self.linearised_action = menu.addAction("Linearised lenses")
-        self.linearised_action.setCheckable(True)
-        self.linearised_action.setChecked(linearised_refraction.is_enabled())
-        self.linearised_action.toggled.connect(self.set_linearised_lenses)
-        self.linearised_action.setToolTip("Refraction without the sine: no coma or astigmatism")
-
-    def set_linearised_lenses(self, linearised: bool) -> None:
-        """Teaching > Linearised lenses: refract by n1 i1 = n2 i2 (a session switch, #343)."""
-        linearised_refraction.set_enabled(linearised)
-        self.glass_readout.refresh()  # it says so, in red, while the switch is on
-        self.request_update()
 
     def _build_analyse_menu(self, menu: QMenu) -> None:
         """Analyse: the web report, the tolerance analysis and its saved reports (a submenu,

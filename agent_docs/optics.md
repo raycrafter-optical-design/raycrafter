@@ -4,10 +4,10 @@
 `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.light_guide` `c.beam_profile`
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
-`c.aberrated_lens` `c.aberrated_lens_fit` `c.linearised_refraction` `c.objective` `c.objective_field_limit`
+`c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit`
 `c.objective_optiland`.
 Tests (#355): unit `test_objective` (sine mapping, 2fNA in water, zero on-axis OPD, no linear coma against an ideal-lens control, telecentricity, limits), `test_objective_field_limit` (front aperture, fall-off, calibration against the Olympus table), `test_objective_optiland` (the surface and the prototype's known values, ~1e-9 mm), `test_objective_bench` (a bench with one: wavefront, Strehl, PSF, MTF, file, tools, refusals).
-Tests: unit `test_linearised_refraction` (#343), gui `test_linearised_lenses`; unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
+Tests: unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
 workaround against an ideal lens, forwards and backwards), `test_black_box_part` (a packaged
 box on the bench: build, wavelength checks, warnings, refusals, project file), `test_black_box_stop` (the Cousa's 10 mm input stop, #294), `test_black_box_reversed` (a box turned round: the inverse, the round trip, collection from point sources, #299), `test_black_box_reversed_speed` (its work counted: polynomial evaluations, no Jacobian, Rob's collimate without warnings, #302), `test_black_box_bands` (a surrogate in separate wavelength bands, the packaged Cousa's visible and infrared, #299), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
 `test_stop` `test_rim_inset` `test_fields` `test_vignetting_factors` `test_field_colours` `test_finite_object` `test_paraxial_lens`
@@ -54,9 +54,6 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   takes it; kept if 0); False with the scan mirror or a light guide on (`stop.light_set_elsewhere`). Not locked.
   `OM.fit_beams_to_lens`. Used only by "Fill this lens" and `fill=True` of `Bench` and the agent tools
   (ticking, placing and editing never fit, gui.md 261208).
-- `c.linearised_refraction` (#343): teaching switch, n1 i1 = n2 i2 for Snell's law. `set_enabled` /
-  `is_enabled` (module flag); `linearise(optic)` swaps each plain refracting surface's model for
-  `LinearisedRefractionModel` at the end of every build (`c.optic_builder`). Sag and tan untouched.
 - `c.prescription`: `LensSurface` (sphere, conic or even asphere; sag formula in the module
   docstring), model glass names (`model_glass_name`, `model_glass_numbers`, `model_glass_offset`; from a file's
   `GLAS ___BLANK` lines: `model_glass_of_line`, `model_glasses_in_zmx_text`, which `prescription_from_zmx_text`

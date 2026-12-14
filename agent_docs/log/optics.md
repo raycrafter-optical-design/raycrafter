@@ -306,10 +306,6 @@ W: Rob: "The user has selected a fibre ... It is its own thing", independent of 
 D: `clear_light_guide` regenerates a returning scan mirror's beams from its current settings (fill off), restores the user's `fields_fill_stop` only with a stop, and if the kept object points' NA is not below the SP medium's index now, leaves the guide's centre points (picked over clamping the NA: the same fallback as a guide with nothing kept). Fill-the-stop is treated as for the scan mirror: refused, never switched on automatically, `filled_stop` None under a guide.
 W: pre-release review: each case saved a design that would not reopen, or filling the stop overrode the guide's NA. Logged, not asked (routine choice).
 
-### 261211 Linearised lenses: a session switch on a module flag, not an OS field (#343)
-D: Teaching > Linearised lenses refracts by n1 i1 = n2 i2 (`c.linearised_refraction`); the flag is a module global, not saved, not in undo.
-W: Rob: session-only. An OS field would be saved by `state_to_dict` and undone. Cost: a tolerance worker process does not see it. Sag and tan are unchanged, so some spherical aberration stays.
-
 ### 261214 The datasheet objective (#355)
 D: `objective` is a `PlacedLens` with an `AplanaticObjective` payload; OL gets a sphere surface (radius -n f) with our interaction model. Sine mapping, plane-wave path (Debye), 2 f NA back aperture at f behind the principal plane.
 X: ideal thin lens with tan mapping (wrong off axis); a real lens prescription (no data; datasheet-only).

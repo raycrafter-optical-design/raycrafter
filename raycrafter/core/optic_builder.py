@@ -58,7 +58,6 @@ from raycrafter.core.black_box_paraxial import use_black_box_paraxial
 from raycrafter.core.image_surface import (
     image_shape,
 )
-from raycrafter.core.linearised_refraction import linearise
 from raycrafter.core.model_glass import ZemaxModelGlass, d_line_numbers_of_e_line_glass
 from raycrafter.core.objective_optiland import give_objective
 from raycrafter.core.perturbation import misalign
@@ -450,7 +449,6 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
     # A paraxial lens with aberrations takes its field from the light arriving (#323), found by
     # a paraxial trace of the centred system, before any lens is misaligned.
     set_arriving_vergences(optic, state)
-    linearise(optic)  # the teaching switch (#343); a plain build when it is off
     # A build with misaligned lenses (a tolerance analysis, ``perturbation``) has them moved.
     misalign(optic, state)
 
