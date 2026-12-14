@@ -123,7 +123,12 @@ class FocalRaysPanel(QWidget):
         plane's line may be dragged (not with "Lock focus" on or its gap locked)."""
         state = model.state
         self.image_z = state.image_z
-        self.image_line.setMovable(image_movable or self.image_line.moving)
+        movable = image_movable or self.image_line.moving
+        self.image_line.setMovable(movable)
+        if movable:  # the double arrow, as over the side view's planes
+            self.image_line.setCursor(Qt.CursorShape.SizeHorCursor)
+        else:
+            self.image_line.unsetCursor()
         groups = focus_groups(state)
         self.entry_box.blockSignals(True)
         self.entry_box.clear()

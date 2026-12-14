@@ -182,3 +182,13 @@ def test_the_best_foci_are_dashed_and_the_image_plane_solid(window):
     ]
     assert lines and all(line.pen.style() == Qt.PenStyle.DashLine for line in lines)
     assert panel.image_line.pen.style() == Qt.PenStyle.SolidLine
+
+
+def test_the_cursor_is_a_double_arrow_over_an_image_plane_that_can_be_dragged(window):
+    panel = window.focal_rays_panel
+    window.show_tab(panel)
+    settle(window)
+    assert panel.image_line.cursor().shape() == Qt.CursorShape.SizeHorCursor
+
+    panel.refresh(window.model, image_movable=False)  # as with "Lock focus" on
+    assert not panel.image_line.hasCursor()
