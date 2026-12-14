@@ -56,6 +56,9 @@ class WavelengthRays:
     start_y_um: np.ndarray  # each ray's height at the start of ``FocalRaysResult.z_range_mm``
     end_y_um: np.ndarray  # and at its end; only rays that reach the image plane are given
     best_focus_mm: float  # from the image plane, positive beyond it; NaN if there is none
+    # Each ray's place across the fan, from -1 to +1 (the normalised pupil coordinate it was
+    # launched at), which tells its height in the pupil ("Colour by height", #360).
+    pupil_y: np.ndarray | None = None
 
 
 @dataclass
@@ -82,7 +85,9 @@ def focus_groups(state: OpticalState) -> list[tuple[int, ...]]:
     return [tuple(group) for group in groups.values()]
 
 
-def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> FocalRaysResult:
+def compute_focal_rays(
+    state: OpticalState, field_index: int | None = None, fan_rays: int = FAN_RAYS
+) -> FocalRaysResult:
     """Trace one field at every wavelength of the design, for a close-up of its focus.
 
     Parameters
@@ -92,6 +97,9 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
     field_index : int, optional
         The field whose beam or object point is traced; the selected one if left out. The
         heights are measured from its chief ray at the selected field's wavelength.
+    fan_rays : int, optional
+        How many rays across the fan of each wavelength (odd); 7 while the window colours the
+        rays by height (#360), so that they are the side view's.
 
     Raises
     ------
@@ -111,7 +119,7 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
         replace(state.fields[field_index], wavelength_nm=wavelength) for wavelength in wavelengths
     ]
     optic = build_optic(state)
-    fan_x, fan_y = pupil_points("line_y", FAN_RAYS)
+    fan_x, fan_y = pupil_points("line_y", fan_rays)
     pattern = spot_pupil()
     spot_x, spot_y = pattern.x, pattern.y
     # Each wavelength's rays: its fan's, then its spot's.
@@ -128,7 +136,7 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
     spots = []
     for number, wavelength in enumerate(wavelengths):
         first = number * pupil_x.size
-        spot_rays = slice(first + FAN_RAYS, first + pupil_x.size)
+        spot_rays = slice(first + fan_rays, first + pupil_x.size)
         index = image_index(state, wavelength)
         spots.append(
             spot_from_rays(
@@ -161,11 +169,11 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
     extra = 0.5 * (VIEW_WIDENING - 1.0) * (end - start)
     start = max(start - extra, state.last_back_z_ignoring_mirrors() - state.image_z)
     end += extra
-    centre_mm = _chief_height_mm(state, wavelengths, y, through, pupil_x.size)
+    centre_mm = _chief_height_mm(state, wavelengths, y, through, pupil_x.size, fan_rays)
 
     result = []
     for number, wavelength in enumerate(wavelengths):
-        fan = slice(number * pupil_x.size, number * pupil_x.size + FAN_RAYS)
+        fan = slice(number * pupil_x.size, number * pupil_x.size + fan_rays)
         arrived = through[fan]
         height, slope = y[fan][arrived] - centre_mm, slope_y[fan][arrived]
         result.append(
@@ -174,6 +182,7 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
                 start_y_um=(height + slope * start) * 1000.0,
                 end_y_um=(height + slope * end) * 1000.0,
                 best_focus_mm=foci[number],
+                pupil_y=fan_y[arrived],
             )
         )
     return FocalRaysResult(field_index, (float(start), float(end)), result)
@@ -197,10 +206,11 @@ def _chief_height_mm(
     y: np.ndarray,
     through: np.ndarray,
     rays_per_wavelength: int,
+    fan_rays: int,
 ) -> float:
     """The height heights are measured from: the central ray of the fan at the selected
     field's wavelength, where it meets the image plane. If it is blocked, the mean height
     of the light that gets there."""
     number = wavelengths.index(state.selected_field.wavelength_nm)
-    chief = number * rays_per_wavelength + FAN_RAYS // 2
+    chief = number * rays_per_wavelength + fan_rays // 2
     return float(y[chief]) if through[chief] else float(y[through].mean())

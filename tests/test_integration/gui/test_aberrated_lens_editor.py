@@ -280,8 +280,17 @@ def test_the_panel_fits_the_window_with_nothing_cut_off(application, size):
     window.close()
 
 
+def window_with_a_focus(application):
+    """``window_with_paraxial_lens`` with the paraxial lens at f = 50 mm: the ACT508's beam,
+    which the f = 100 mm lens would collimate again, then comes to a focus behind it."""
+    window, index = window_with_paraxial_lens(application)
+    window.model.set_paraxial_lens(index, 50.0, 50.8)
+    settle(window, application)
+    return window, index
+
+
 def test_colour_rays_by_height_is_a_view_of_one_field_that_changes_nothing(application):
-    window, _index = window_with_paraxial_lens(application)
+    window, _index = window_with_a_focus(application)
     panel, side_view, editor = window.aberrations.panel, window.side_view, window.field_editor
     window.aberrations.open()
     window.set_analysis_mode(Mode.WAVEFRONT)
@@ -296,6 +305,9 @@ def test_colour_rays_by_height_is_a_view_of_one_field_that_changes_nothing(appli
     settle(window, application)
     assert window.panes.mode == Mode.RAYS
     assert window.is_in_front(window.spot_panel) and window.is_in_front(window.ray_fan_panel)
+    assert window.is_in_front(window.focal_rays_panel)
+    focal_curves = window.focal_rays_panel.plot_widget.getPlotItem().listDataItems()
+    assert len(focal_curves) == 4  # a line per height
     assert len(side_view.ray_curves) == 4
     assert sum(curve.yData.size > 0 for curve in side_view.ray_curves) == 4
     assert editor.rays_box.value() == 7 and not editor.rays_box.isEnabled()
@@ -327,12 +339,20 @@ def test_colour_rays_by_height_is_a_view_of_one_field_that_changes_nothing(appli
     window.close()
 
 
-def test_the_ray_fan_follows_a_drag_live(application):
-    window, _index = window_with_paraxial_lens(application)
+def focal_rays_drawn(window) -> np.ndarray:
+    """The z of every point the focus rays panel draws."""
+    items = window.focal_rays_panel.plot_widget.getPlotItem().listDataItems()
+    return np.concatenate([item.yData for item in items])
+
+
+def test_the_ray_fan_and_focus_rays_follow_a_drag_live(application):
+    window, _index = window_with_a_focus(application)
     window.set_analysis_mode(Mode.RAYS)
     window.show_tab(window.ray_fan_panel)
+    window.show_tab(window.focal_rays_panel)
     settle(window, application)
     before = window.ray_fan_panel.tangential_curve.yData.copy()
+    focal_before = focal_rays_drawn(window).copy()
     window.model.state.image_z += 2.0
     window.side_view.image_line.moving = True  # as while the image plane is held
     try:
@@ -342,4 +362,9 @@ def test_the_ray_fan_follows_a_drag_live(application):
     after = window.ray_fan_panel.tangential_curve.yData
     assert not np.allclose(before, after, equal_nan=True)
     assert not window.ray_fan_panel.graphicsEffect().isEnabled()  # not faded as stale
+    focal_after = focal_rays_drawn(window)
+    assert focal_after.shape != focal_before.shape or not np.allclose(
+        focal_before, focal_after, equal_nan=True
+    )
+    assert not window.focal_rays_panel.plot_widget.graphicsEffect().isEnabled()
     window.close()

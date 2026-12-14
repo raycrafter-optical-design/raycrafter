@@ -1,11 +1,15 @@
 """The "Rays at focus" tab: a close-up of the rays near the image plane, by wavelength (#82).
 
 ``FocalRaysPanel.refresh`` computes ``raycrafter.core.focal_rays`` on the model and draws it,
-as the report does. The main window calls it only while the tab shows, once changes have
-settled. Unlike the other plots this one can be zoomed (wheel) and panned (drag).
+as the report does. The main window calls it while the tab shows, on every change (it takes
+about a millisecond, #360). Unlike the other plots this one can be zoomed (wheel) and panned
+(drag). With "Colour by height" (#360) the field's fan is the side view's 7 rays, each in the
+colour of its height in the pupil (``core.height_colours``).
 """
 
 from __future__ import annotations
+
+from dataclasses import replace
 
 import numpy as np
 import pyqtgraph as pg
@@ -13,7 +17,8 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from raycrafter import palette
-from raycrafter.core.focal_rays import FocalRaysResult, focus_groups
+from raycrafter.core.focal_rays import FocalRaysResult, WavelengthRays, focus_groups
+from raycrafter.core.height_colours import HEIGHT_RAY_COUNT, fan_ray_classes
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import focus_entry_labels, ray_line_segments
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
@@ -58,8 +63,9 @@ class FocalRaysPanel(QWidget):
         layout.addLayout(controls)
         layout.addWidget(self.plot_widget, stretch=1)
 
-    def refresh(self, model: OpticalModel) -> None:
-        """List the design's entries, and trace and draw the selected field's."""
+    def refresh(self, model: OpticalModel, by_height: bool = False) -> None:
+        """List the design's entries, and trace and draw the selected field's; ``by_height``:
+        its fan is the 7 rays coloured by height."""
         state = model.state
         groups = focus_groups(state)
         self.entry_box.blockSignals(True)
@@ -70,10 +76,14 @@ class FocalRaysPanel(QWidget):
             self.entry_box.addItem(label, selected if selected in group else group[0])
         self.entry_box.setCurrentIndex(self.entry_box.findData(state.selected_field_index))
         self.entry_box.blockSignals(False)
-        self.show_result(model.compute_focal_rays())
+        if by_height:
+            self.show_result(model.compute_focal_rays(fan_rays=HEIGHT_RAY_COUNT), by_height)
+        else:
+            self.show_result(model.compute_focal_rays())
 
-    def show_result(self, result: FocalRaysResult) -> None:
-        """Draw the rays, the image plane and each wavelength's best focus."""
+    def show_result(self, result: FocalRaysResult, by_height: bool = False) -> None:
+        """Draw the rays, the image plane and each wavelength's best focus; with ``by_height``
+        (and one wavelength), each ray in the colour of its height in the pupil."""
         plot = self.plot_widget.getPlotItem()
         plot.clear()
         self.legend.clear()
@@ -89,6 +99,9 @@ class FocalRaysPanel(QWidget):
                 pale = pg.mkColor(colour)
                 pale.setAlpha(FOCUS_LINE_ALPHA)
                 plot.addLine(x=rays.best_focus_mm, pen=pg.mkPen(pale, width=5))
+            if by_height and len(result.wavelengths) == 1 and rays.pupil_y is not None:
+                self._plot_by_height(result.z_range_mm, rays)
+                continue
             z, y = ray_line_segments(result.z_range_mm, rays)
             plot.plot(
                 z, y, pen=pg.mkPen(colour), connect="finite", name=f"{rays.wavelength_nm:g} nm"
@@ -99,6 +112,19 @@ class FocalRaysPanel(QWidget):
         reach = float(np.abs(heights).max(initial=0.0)) or 1.0
         self._ranges = (result.z_range_mm, (-1.05 * reach, 1.05 * reach))
         self.reset_view()
+
+    def _plot_by_height(self, z_range_mm: tuple[float, float], rays: WavelengthRays) -> None:
+        """Draw a fan of ``HEIGHT_RAY_COUNT`` rays, one line per height in its colour."""
+        plot = self.plot_widget.getPlotItem()
+        assert rays.pupil_y is not None  # compute_focal_rays always gives it
+        # The rays that arrived, by their place in the fan of HEIGHT_RAY_COUNT.
+        places = np.rint((rays.pupil_y + 1.0) * (HEIGHT_RAY_COUNT - 1) / 2.0).astype(int)
+        classes = fan_ray_classes()[places]
+        for height_class, colour in enumerate(palette.HEIGHT_COLOURS):
+            mine = classes == height_class
+            some = replace(rays, start_y_um=rays.start_y_um[mine], end_y_um=rays.end_y_um[mine])
+            z, y = ray_line_segments(z_range_mm, some)
+            plot.plot(z, y, pen=pg.mkPen(colour, width=1.5), connect="finite")
 
     def reset_view(self) -> None:
         """Show the whole of what was computed."""

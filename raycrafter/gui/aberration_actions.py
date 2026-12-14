@@ -22,8 +22,8 @@ gives them back. Only "Fill this lens" fits the beams to the lens
 "Colour by height" (#360) is a view, not an edit: while it is ticked, the panel is open
 and the design has one field (``core.height_colours``), the window draws that field with
 ``HEIGHT_RAY_COUNT`` rays, each coloured by its height in the pupil, and colours the spot's
-rings and the ray fan's points to match. Ticking it shows the Rays mode, where the spot and
-the ray fan are side by side. The design's own ray count is kept (the field editor shows it
+rings, the ray fan's points and the focus rays to match. Ticking it shows the Rays mode, with
+the spot, the ray fan and the focus rays in front. The design's own ray count is kept (the field editor shows it
 greyed as 7 meanwhile), and nothing goes into the undo history or the file. Closing the panel,
 or a design that no longer allows it, unticks it.
 """
@@ -222,12 +222,13 @@ class AberrationActions:
         return HEIGHT_RAY_COUNT if self.colour_by_height() else None
 
     def on_colour_by_height_toggled(self, checked: bool) -> None:
-        """Ticked: show the Rays mode, with the spot and the ray fan in front. Either way,
+        """Ticked: show the Rays mode, with the spot, ray fan and focus rays in front. Either way,
         redraw (no undo step: the design does not change)."""
         if checked:
             self.window.set_analysis_mode(Mode.RAYS)
             self.window.show_tab(self.window.spot_panel)
             self.window.show_tab(self.window.ray_fan_panel)
+            self.window.show_tab(self.window.focal_rays_panel)
         self.update_colour_by_height()
 
     def update_colour_by_height(self) -> None:

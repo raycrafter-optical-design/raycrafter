@@ -902,9 +902,11 @@ class OpticalModel:
         """Grid distortion of points or beam angles (``distortion.compute_distortion``)."""
         return distortion.compute_distortion(self.evaluated_state(), reference, mapping=mapping)
 
-    def compute_focal_rays(self, field_index: int | None = None) -> focal_rays.FocalRaysResult:
+    def compute_focal_rays(
+        self, field_index: int | None = None, fan_rays: int = focal_rays.FAN_RAYS
+    ) -> focal_rays.FocalRaysResult:
         """The rays near the image plane by wavelength (``focal_rays.compute_focal_rays``)."""
-        return focal_rays.compute_focal_rays(self.evaluated_state(), field_index)
+        return focal_rays.compute_focal_rays(self.evaluated_state(), field_index, fan_rays)
 
     def compute_annotations(self) -> overlays.Annotations:
         """The teaching overlays (see ``overlays.compute_annotations``)."""

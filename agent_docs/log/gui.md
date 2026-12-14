@@ -455,4 +455,5 @@ D: a view, not an edit: ticking draws the one fld with 7 rays (the design keeps 
 coloured by |height| (chief red, +-h share a colour); the spot's hexapolar rings 2/4/6 take those colours, the rest faint;
 the fan gets a dot per ray. Ticking switches to Rays (spot + ray fan; Rob's "field mode" meant this). Needs the
 aberrations panel open and one fld (agent's reading of "paraxial lens aberrations mode"; Seidel box need not be ticked).
-D: the ray fan in view redraws on every change while it took <= 10 ms (Rob: live if fast enough).
+D: the ray fan and focus rays in view redraw on every change, always (Rob 261214: ~1 ms each; no time budget).
+Focus rays are coloured too (7 rays, `c.focal_rays.compute_focal_rays(fan_rays=)`).
