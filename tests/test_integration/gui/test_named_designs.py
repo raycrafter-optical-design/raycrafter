@@ -43,17 +43,16 @@ def test_with_no_designs_only_keeping_one_is_offered(window):
     assert bar.design_box.isHidden() and bar.compare_button.isHidden()
 
 
-def test_keeping_choosing_and_the_edited_mark(window, monkeypatch):
+def test_a_design_keeps_its_changes_without_asking(window, monkeypatch):
     bar = window.design_bar
     keep(window, monkeypatch, "Straight")
-    assert shown(window) == ["Straight"] and not bar.design_box.isHidden()
-    assert window.model.has_unsaved_changes()
-
+    window.model.state.fields[0].angle_deg = 1.0
+    settle(window)
+    keep(window, monkeypatch, "Tilted")  # "Straight" stays as it was
+    assert window.model.named_designs[0].state.fields[0].angle_deg == 0.0
     window.model.state.fields[0].angle_deg = 2.0
     settle(window)
-    assert shown(window) == ["Straight (edited)"] and bar.update_button.isEnabled()
-    keep(window, monkeypatch, "Tilted")
-    assert shown(window) == ["Straight", "Tilted"] and not bar.update_button.isEnabled()
+    assert shown(window) == ["Straight", "Tilted"]
 
     bar.choose("Straight")
     assert window.model.state.fields[0].angle_deg == 0.0
@@ -62,35 +61,42 @@ def test_keeping_choosing_and_the_edited_mark(window, monkeypatch):
     window.undo()  # choosing is an undo step
     assert window.model.state.fields[0].angle_deg == 2.0
 
-
-@pytest.mark.parametrize(
-    "answer, kept_angle, bench_angle",
-    [(design_bar.UPDATE, 3.0, 0.0), (design_bar.DISCARD, 0.0, 0.0), (design_bar.CANCEL, 0.0, 3.0)],
-)
-def test_changes_are_asked_about_before_another_design(
-    window, monkeypatch, answer, kept_angle, bench_angle
-):
-    keep(window, monkeypatch, "A")
-    keep(window, monkeypatch, "B")
-    window.model.state.fields[0].angle_deg = 3.0
-    monkeypatch.setattr(window.design_bar, "ask_before_leaving", lambda _current: answer)
-    window.design_bar.choose("A")
-    assert window.model.named_designs[1].state.fields[0].angle_deg == kept_angle
-    assert window.model.state.fields[0].angle_deg == bench_angle
+    window.redo()
+    bar.choose("Tilted")
+    assert window.model.state.fields[0].angle_deg == 2.0
 
 
-def test_renaming_and_forgetting(window, monkeypatch):
+def test_renaming_and_deleting(window, monkeypatch):
     bar = window.design_bar
     keep(window, monkeypatch, "Old")
     monkeypatch.setattr(bar, "ask_name_and_note", lambda *_: ("New", "a note"))
     bar.edit_action.trigger()
     assert shown(window) == ["New"]
-    monkeypatch.setattr(bar, "confirm_removal", lambda _name: False)
-    bar.remove_action.trigger()
+    monkeypatch.setattr(bar, "confirm_deletion", lambda _name: False)
+    bar.delete_action.trigger()
     assert shown(window) == ["New"]
-    monkeypatch.setattr(bar, "confirm_removal", lambda _name: True)
-    bar.remove_action.trigger()
+    window.model.add_lens("LA1708-A")
+    settle(window)
+    monkeypatch.setattr(bar, "confirm_deletion", lambda _name: True)
+    bar.delete_action.trigger()
     assert window.model.named_designs == [] and bar.design_box.isHidden()
+    assert window.model.state.elements == []  # the last design takes the bench with it
+
+
+def test_deleting_shows_the_design_shown_before(window, monkeypatch):
+    bar = window.design_bar
+    for name, angle in (("A", 0.0), ("B", 1.0), ("C", 2.0)):
+        window.model.state.fields[0].angle_deg = angle
+        keep(window, monkeypatch, name)
+    bar.choose("A")
+    bar.choose("B")
+    monkeypatch.setattr(bar, "confirm_deletion", lambda _name: True)
+
+    bar.delete_action.trigger()
+
+    assert shown(window) == ["A", "C"] and bar.design_box.currentData() == "A"
+    assert window.model.state.fields[0].angle_deg == 0.0
+    assert not window.model.design_is_edited()
 
 
 def test_a_name_in_use_is_refused_with_a_message(window, monkeypatch):
@@ -120,7 +126,7 @@ def test_compare_shows_its_progress_and_when_the_page_is_shown(window, monkeypat
 
     # As the browser would: fetch the page, then say it is shown.
     page = urlopen(opened[0]).read().decode("utf-8")
-    assert "<h2>One</h2>" in page and "<h2>One (edited)</h2>" in page
+    assert "<h2>One</h2>" in page and "(edited)" not in page  # shown as the bench has it
     urlopen(Request(opened[0] + "shown", method="POST")).read()
     for _ in range(50):
         application.processEvents()
@@ -218,16 +224,10 @@ def test_a_collapsed_design_bar_offers_the_designs_and_actions_in_a_menu(window,
         return {action.text(): action for action in bar.compact_menu.actions() if action.text()}
 
     assert list(entries())[:2] == ["R&&D", "Straight"]  # the current one first
-    assert entries()["R&&D"].isChecked() and not entries()["Update this design"].isEnabled()
+    assert entries()["R&&D"].isChecked()
     entries()["Straight"].trigger()
     assert window.model.current_design() == "Straight"
     assert bar.compact_button.text().startswith("Straight")
-
-    window.model.state.fields[0].angle_deg = 1.0
-    settle(window)
-    assert "(edited)" in bar.compact_button.text()
-    entries()["Update this design"].trigger()
-    assert not window.model.design_is_edited()
 
     bar.set_compact(False)
     assert not bar.design_box.isHidden() and bar.compact_button.isHidden()

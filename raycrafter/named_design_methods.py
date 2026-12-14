@@ -55,7 +55,7 @@ class NamedDesignMethods:
 
     @property
     def design_is_edited(self) -> bool:
-        """True if the bench has changed since it was last kept as, or taken from, a design."""
+        """True if the bench has changes that no design has yet."""
         return bool(self._call("list_designs")["edited"])
 
     def save_design(self, name: str, note: str | None = None, overwrite: bool = False) -> None:
@@ -69,7 +69,7 @@ class NamedDesignMethods:
         self._call("save_design", name=name, note=note, overwrite=overwrite)
 
     def choose_design(self, name: str) -> None:
-        """Put a named design on the bench; unkept changes to the bench are lost.
+        """Put a named design on the bench; the design left keeps its changes.
 
         Raises
         ------

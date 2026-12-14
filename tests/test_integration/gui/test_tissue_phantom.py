@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import QDoubleSpinBox
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_settings import CUSTOM_NAME
 from raycrafter.core.tissue_scattering import ZINTER_2011_LS50, ZINTER_2011_LS100
-from raycrafter.gui import design_bar, phantom_editor, phantom_results
+from raycrafter.gui import phantom_editor, phantom_results
 from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.phantom_density import PhantomJob
@@ -303,7 +303,6 @@ def test_values_a_script_sets_outside_the_boxes_usual_range_are_shown_as_they_ar
 def test_switching_named_designs_shows_each_designs_phantom(application, monkeypatch):
     window, editor = phantom_window(application)
     bar = window.design_bar
-    monkeypatch.setattr(bar, "ask_before_leaving", lambda _current: design_bar.DISCARD)
     monkeypatch.setattr(bar, "ask_name_and_note", lambda *_: ("Clear", ""))
     bar.add_button.click()
     choose_light(window, PHANTOM_LIGHT)

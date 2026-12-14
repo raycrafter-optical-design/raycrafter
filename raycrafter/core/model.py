@@ -207,7 +207,8 @@ class OpticalModel:
     ) -> None:
         self.state = OpticalState()
         self.named_designs: list[named_designs.NamedDesign] = []
-        self.chosen_design: str | None = None  # the named design last chosen or saved
+        self.recent_designs: list[str] = []  # named designs shown, the latest last
+        self.chosen_design = None
         if catalog is None:
             catalog = vendors.load_catalog()
         elif not isinstance(catalog, LensCatalog):
@@ -1042,19 +1043,37 @@ class OpticalModel:
 
     # ---------------------------------------------------------------- named designs
 
+    @property
+    def chosen_design(self) -> str | None:
+        """The named design last chosen or saved. Setting it adds it to ``recent_designs``."""
+        return self._chosen_design
+
+    @chosen_design.setter
+    def chosen_design(self, name: str | None) -> None:
+        self._chosen_design = name
+        if name is not None:
+            self.recent_designs = [each for each in self.recent_designs if each != name] + [name]
+
     def current_design(self) -> str | None:
-        """The named design the bench is: the one it matches, else the one last chosen or
-        saved (edited since), else None. See ``design_is_edited``."""
-        matching = named_designs.matching_design(self.named_designs, self.state, self.chosen_design)
-        if matching is not None:
-            return matching
-        names = [design.name for design in self.named_designs]
-        return self.chosen_design if self.chosen_design in names else None
+        """The named design on the bench: the one last chosen or kept, else one the bench
+        matches, else None."""
+        if any(design.name == self.chosen_design for design in self.named_designs):
+            return self.chosen_design
+        return named_designs.matching_design(self.named_designs, self.state)
 
     def design_is_edited(self) -> bool:
         """True if the bench differs from every named design (and there is at least one)."""
         found = named_designs.matching_design(self.named_designs, self.state)
         return bool(self.named_designs) and found is None
+
+    def keep_bench_in_design(self) -> None:
+        """Keep the bench's changes in the design on it (``named_designs.keep_bench``)."""
+        named_designs.keep_bench(self.named_designs, self.current_design(), self.state)
+
+    def designs_as_shown(self) -> list[named_designs.NamedDesign]:
+        """The named designs, the one on the bench as the bench has it
+        (``named_designs.with_bench``)."""
+        return named_designs.with_bench(self.named_designs, self.current_design(), self.state)
 
     def add_named_design(self, name: str, note: str = "") -> None:
         """Keep the bench as a new named design (``named_designs.add_design``)."""
@@ -1070,20 +1089,42 @@ class OpticalModel:
         """Rename a named design, change its note (``named_designs.edit_design``)."""
         named_designs.edit_design(self.named_designs, name, new_name, note)
         self.history.rename_tag(name, new_name.strip())
+        self.recent_designs = [
+            new_name.strip() if each == name else each for each in self.recent_designs
+        ]
         if self.chosen_design == name:
             self.chosen_design = new_name.strip()
 
     def remove_named_design(self, name: str) -> None:
         """Forget a named design; the bench stays (``named_designs.remove_design``)."""
         named_designs.remove_design(self.named_designs, name)
+        self.history.rename_tag(name, None)  # or undo could write into a new one of that name
         if self.chosen_design == name:
             self.chosen_design = None
+
+    def delete_named_design(self, name: str) -> None:
+        """Delete a named design; if the bench was it, show another, or an empty bench
+        (``named_designs.design_to_show_after_deleting``)."""
+        on_bench = name == self.current_design()
+        successor = named_designs.design_to_show_after_deleting(
+            self.named_designs, name, self.recent_designs
+        )
+        self.remove_named_design(name)
+        if not on_bench:
+            return
+        if successor is None:
+            # The import record belongs to the project, so it stays (as when choosing a design).
+            self.state = OpticalState(imported_from=self.state.imported_from)
+        else:
+            self.choose_named_design(successor)
 
     def choose_named_design(self, name: str) -> None:
         """Put a named design on the bench (``named_designs.design_for_bench``).
 
-        The bench's own edits are lost unless kept first; undo brings them back.
+        The design left keeps the bench's changes. A bench that is no design's is replaced;
+        undo brings it back.
         """
+        self.keep_bench_in_design()
         self.state = named_designs.design_for_bench(self.named_designs, name, self.state)
         self.chosen_design = name
 
@@ -1147,6 +1188,7 @@ class OpticalModel:
         self.state = OpticalState()
         self.project_path = None
         self.named_designs = []
+        self.recent_designs = []
         self.chosen_design = None
         self.mark_saved()
         self.clear_undo_history()
@@ -1200,6 +1242,7 @@ class OpticalModel:
         target = Path(file_path)
         if not target.suffix:
             target = target.with_suffix(project_file.FILE_EXTENSION)
+        self.keep_bench_in_design()
         state_to_save = replace(self.state, imported_from=None) if forget_import else self.state
         project_file.save_project(state_to_save, target, self.named_designs)
         self.state.imported_from = state_to_save.imported_from
@@ -1221,6 +1264,7 @@ class OpticalModel:
         project = project_file.read_project(file_path)
         self.state = project.state
         self.named_designs = project.named_designs
+        self.recent_designs = []
         self.chosen_design = named_designs.matching_design(self.named_designs, self.state)
         self.project_path = Path(file_path)
         self.mark_saved()
@@ -1263,6 +1307,7 @@ class OpticalModel:
         self.state = imported.state
         self.project_path = None
         self.named_designs = []
+        self.recent_designs = []
         self.chosen_design = None
         self.mark_saved()
         self.clear_undo_history()

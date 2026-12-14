@@ -106,8 +106,12 @@ rather than an element left to named planes (#96).
 
 ### 261129 Named designs are kept beside the bench, not in it (#81)
 D: OM holds `named_designs` (name, note, bench copy), saved in the project file. The current one
-is the design the bench matches, else the last chosen ("edited"). Choosing one is an undo step;
-keeping, renaming and forgetting are not. A named design has no import record. Rob chose named
+is the last chosen, else the one the bench matches. Choosing one is an undo step;
+keeping, renaming and deleting are not. The design on the bench takes its changes when left or
+saved, with no prompt or Update button (Rob: always updated anyway). Not as they are made:
+"change, then keep as new" must leave the original alone.
+Deleting the design on the bench shows the one shown before it, else the next, else an empty
+bench (Rob). A named design has no import record. Rob chose named
 designs over sending snapshots to the browser or comparing saved files.
 W: outside OS, undo snapshots stay small and undo never changes the list. Matching by content
 keeps the current design right after undo. Lessons (#92) reuse the idea for their steps.

@@ -131,7 +131,7 @@ class UndoHistory:
             self._current, self.current_tag = self._undo_states.pop()
             self._stop_merging()
 
-    def rename_tag(self, old: str, new: str) -> None:
+    def rename_tag(self, old: str, new: str | None) -> None:
         """Give every snapshot tagged ``old`` the tag ``new``."""
         for snapshots in (self._undo_states, self._redo_states):
             snapshots[:] = [(state, new if tag == old else tag) for state, tag in snapshots]

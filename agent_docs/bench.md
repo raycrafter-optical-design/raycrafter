@@ -170,8 +170,11 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.history`: `UndoHistory` of whole-OS deep copies, each with a tag (OM: the chosen named
   design, so undo gives it back); `same_design` ignores selected fld.
 - `c.named_designs`: `NamedDesign` (name, note, bench copy); add/update/edit/remove, choosing one
-  (`design_for_bench`), `matching_design`. Held by OM beside the bench (`OM.named_designs`), not
-  in OS; OM's `current_design` and `design_is_edited` say which one the bench is (#81).
+  (`design_for_bench`), `matching_design`, which to show after deleting one
+  (`design_to_show_after_deleting`; `OM.delete_named_design`, the window; `remove_named_design`
+  keeps the bench, scripts and agents). Held by OM beside the bench (`OM.named_designs`), not
+  in OS. The one on the bench (`OM.current_design`) takes its changes only when left or saved
+  (`keep_bench`); a comparison reads `OM.designs_as_shown` (`with_bench`) (#81).
 - `c.examples`: built-in example designs (`EXAMPLES`: beam expanders, telescope, scan relay,
   `basic_microscope`, `phantom_relay` and `light_guide_relay`: a 4f relay of ideal lenses with
   the Zinter phantom or a fibre, `_relay_4f`), parts on the bench with no teaching text; Help > Examples and File >

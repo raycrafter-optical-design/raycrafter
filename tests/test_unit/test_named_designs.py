@@ -62,6 +62,33 @@ def test_an_edited_bench_is_still_the_design_it_came_from_but_edited(model):
     assert not model.design_is_edited()
 
 
+def test_the_design_left_keeps_the_bench_changes(model):
+    model.state.fields[0].angle_deg = 1.0
+    assert model.designs_as_shown()[1].state.fields[0].angle_deg == 1.0
+    assert model.named_designs[1].state.fields[0].angle_deg == 0.0  # not yet left
+    model.choose_named_design("Achromat")
+    assert model.named_designs[1].state.fields[0].angle_deg == 1.0
+    assert model.named_designs[0].state.fields[0].angle_deg == 0.0
+
+
+def test_saving_keeps_the_bench_changes_in_its_design(model, tmp_path):
+    model.state.fields[0].angle_deg = 3.0
+    model.save_project(tmp_path / "designs.raycrafter")
+    saved = read_project(tmp_path / "designs.raycrafter").named_designs
+    assert [each.state.fields[0].angle_deg for each in saved] == [0.0, 3.0]
+    assert not model.has_unsaved_changes()
+
+
+def test_undo_cannot_write_a_deleted_design_into_a_new_one_of_its_name(model):
+    model.clear_undo_history()
+    model.delete_named_design("Singlet")
+    model.record_undo_step()
+    model.add_named_design("Singlet")  # a new one, of the achromat
+    while model.undo():
+        pass
+    assert model.current_design() != "Singlet"
+
+
 def test_after_an_undo_the_bench_is_the_design_it_matches(model):
     model.record_undo_step()
     model.choose_named_design("Achromat")

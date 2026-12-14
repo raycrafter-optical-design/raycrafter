@@ -204,8 +204,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   shown, switching to a stale one emits `settings_changed`) (#47); `OpdFanPanel` (tangential and
   sagittal plots, y linked, every wavelength; title: largest P-V of a fan) and `WavefrontMapPanel`
   (`RdBu_r` image, NaN transparent, colour bar; title RMS and P-V, tooltip RMS without tilt) (#346).
-- `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, Update, ⋯, Compare;
-  Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW). Choosing
+- `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, ⋯ (rename,
+  delete), Compare; Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW). Choosing
   one switches "Lock focus" off if it would move its image plane, and back on at the next it
   would not (`MW.suit_lock_focus_to_chosen_design`). The Compare page is built in a separate
   `ReportProcess` from a thread and served by `r.page_server`; the button stays pressed and

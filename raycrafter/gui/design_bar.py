@@ -1,12 +1,14 @@
 """The "Design" controls of the context bar: named designs to keep, choose and compare (#81).
 
 ``DesignBar`` sits in the context bar, left of the document's name. Its drop-down lists the
-named designs kept with the project (``raycrafter.core.named_designs``); the one the bench
-came from is shown, with " (edited)" once the bench has changed since. Beside it:
+named designs kept with the project (``raycrafter.core.named_designs``); the one on the
+bench is shown, and takes the bench's changes when another is chosen or the project is saved.
+Beside it:
 
-- **+** keeps the bench as a new design, asking for a name and a note;
-- **Update** keeps the bench's changes in the current design;
-- **⋯** renames the current design, changes its note, or forgets it (the bench stays);
+- **+** keeps the bench as a new design, asking for a name and a note; the current design
+  stays as it was;
+- **⋯** renames the current design, changes its note, or deletes it (the design
+  shown before it, or else the next in the list, takes its place on the bench);
 - **Compare** opens a page in the web browser with every design side by side. While the page
   is built and sent, the button stays pressed and greyed out, and says what is happening; the
   page is served from this computer (``raycrafter.report.page_server``), so the window knows
@@ -16,10 +18,9 @@ When the context bar is short of room it collapses these controls (``DesignBar.s
 to one button showing the current design, whose menu holds the designs and every action.
 
 Option (Alt) with the left or right arrow key chooses the previous or next design (the
-shortcuts are made by the main window). Choosing a design while the bench has changes asks
-whether to keep them first. Choosing is an undo step, so discarded changes can still be
-brought back. "Lock focus" is switched off if it would move the chosen design's image plane, and comes back
-at the next design it would not move.
+shortcuts are made by the main window). Choosing is an undo step. "Lock focus" is switched
+off if it would move the chosen design's image plane, and comes back at the next design it
+would not move.
 """
 
 from __future__ import annotations
@@ -63,8 +64,6 @@ COMPACT_BUTTON_PADDING_PX = 16  # inside the pill, either side of its text toget
 NOT_KEPT_TEXT = "(not kept)"
 KEEP_FIRST_TEXT = "+ Keep design"
 LAYOUT_SPACING_PX = 4
-# The answers to "keep the bench's changes before choosing another design?"
-UPDATE, KEEP_AS_NEW, DISCARD, CANCEL = "update", "keep as new", "discard", "cancel"
 
 
 class DesignDialog(QDialog):
@@ -125,18 +124,15 @@ class DesignBar(QWidget):
             return tool_button
 
         self.add_button = button("+", "Keep the bench as a new design…", self.keep_as_new)
-        self.update_button = button(
-            "Update", "Keep the bench's changes in this design", self.update_current
-        )
         self.more_button = QToolButton()
         self.more_button.setText("⋯")
-        self.more_button.setToolTip("More: rename this design, change its note, or forget it")
+        self.more_button.setToolTip("More: rename this design, change its note, or delete it")
         self.more_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         more_menu = QMenu(self.more_button)
         self.edit_action = more_menu.addAction("Rename or change note…")
         self.edit_action.triggered.connect(self.edit)
-        self.remove_action = more_menu.addAction("Forget this design…")
-        self.remove_action.triggered.connect(self.remove)
+        self.delete_action = more_menu.addAction("Delete design…")
+        self.delete_action.triggered.connect(self.delete)
         self.more_button.setMenu(more_menu)
         self.compare_button = button(
             COMPARE_TEXT, "Show every design side by side in the web browser", self.compare
@@ -158,7 +154,6 @@ class DesignBar(QWidget):
             self.label,
             self.design_box,
             self.add_button,
-            self.update_button,
             self.more_button,
             self.compare_button,
             self.compact_button,
@@ -184,13 +179,11 @@ class DesignBar(QWidget):
         """Show the designs, and which one the bench is; grey out what cannot be done."""
         model = self.model
         current = model.current_design()
-        edited = model.design_is_edited()
         names = [design.name for design in model.named_designs]
         self.design_box.blockSignals(True)
         self.design_box.clear()
         for design in model.named_designs:
-            shown = f"{design.name} (edited)" if design.name == current and edited else design.name
-            self.design_box.addItem(shown, design.name)
+            self.design_box.addItem(design.name, design.name)
             self.design_box.setItemData(
                 self.design_box.count() - 1,
                 design.note or design.name,
@@ -201,14 +194,13 @@ class DesignBar(QWidget):
         self.design_box.setCurrentIndex(self.design_box.findData(current))
         self.design_box.blockSignals(False)
 
-        self.update_button.setEnabled(current is not None and edited)
         self.more_button.setEnabled(current is not None)
-        for action in (self.edit_action, self.remove_action):  # also in the compact menu
+        for action in (self.edit_action, self.delete_action):  # also in the compact menu
             action.setEnabled(current is not None)
         self.compare_button.setEnabled(not self.comparison_running)
         self.compare_button.setChecked(self.comparison_running)
         self.add_button.setText("+" if names else KEEP_FIRST_TEXT)
-        self._show_on_compact_button(current, edited)
+        self._show_on_compact_button(current)
         self._show_widgets()
 
     # ------------------------------------------------------------------ collapsing
@@ -243,7 +235,6 @@ class DesignBar(QWidget):
             self.label,
             self.design_box,
             self.add_button,
-            self.update_button,
             self.more_button,
             self.compare_button,
         ]
@@ -254,7 +245,6 @@ class DesignBar(QWidget):
             self.label,
             self.design_box,
             self.add_button,
-            self.update_button,
             self.more_button,
             self.compare_button,
             self.compact_button,
@@ -262,13 +252,12 @@ class DesignBar(QWidget):
             widget.setVisible(widget in shown)
         self.updateGeometry()
 
-    def _show_on_compact_button(self, current: str | None, edited: bool) -> None:
+    def _show_on_compact_button(self, current: str | None) -> None:
         """The current design's name on the compact button, or how far a comparison is."""
-        suffix = " (edited)" if current is not None and edited else ""
         name = current or NOT_KEPT_TEXT
         if self.comparison_running:
-            name, suffix = self.compare_button.text(), ""
-        suffix += " \u25be"  # the drop-down's arrow
+            name = self.compare_button.text()
+        suffix = " \u25be"  # the drop-down's arrow
         self.compact_button.ensurePolished()
         metrics = self.compact_button.fontMetrics()
         room = (
@@ -277,7 +266,7 @@ class DesignBar(QWidget):
         shortened = metrics.elidedText(name, Qt.TextElideMode.ElideMiddle, room)
         # "&" would otherwise underline the letter after it.
         self.compact_button.setText((shortened + suffix).replace("&", "&&"))
-        self.compact_button.setToolTip(f"Design: {current or NOT_KEPT_TEXT}{suffix[:-2]}")
+        self.compact_button.setToolTip(f"Design: {current or NOT_KEPT_TEXT}")
 
     def fill_compact_menu(self) -> None:
         """Fill the compact button's menu: the designs (the current one first, as in every
@@ -293,11 +282,8 @@ class DesignBar(QWidget):
             action.triggered.connect(lambda _checked, name=design.name: self._choose_listed(name))
         menu.addSeparator()
         menu.addAction("Keep as new design\u2026").triggered.connect(lambda: self.keep_as_new())
-        update = menu.addAction("Update this design")
-        update.setEnabled(self.update_button.isEnabled())
-        update.triggered.connect(self.update_current)
         menu.addAction(self.edit_action)
-        menu.addAction(self.remove_action)
+        menu.addAction(self.delete_action)
         menu.addSeparator()
         compare = menu.addAction("Compare all in the browser")
         compare.setEnabled(not self.comparison_running)
@@ -316,33 +302,12 @@ class DesignBar(QWidget):
             return None
         return dialog.name_box.text(), dialog.note_box.text()
 
-    def ask_before_leaving(self, current: str | None) -> str:
-        """What to do with the bench's changes before another design is chosen: UPDATE,
-        KEEP_AS_NEW, DISCARD or CANCEL."""
-        box = QMessageBox(self.window)
-        box.setIcon(QMessageBox.Icon.Question)
-        if current is None:
-            box.setText("The bench is not kept as a design. Keep it before choosing another?")
-        else:
-            box.setText(f"The bench has changed since “{current}”. Keep the changes?")
-        box.setInformativeText("Discarded changes can be brought back with Undo.")
-        answers = {}
-        if current is not None:
-            answers[box.addButton(f"Update “{current}”", QMessageBox.ButtonRole.AcceptRole)] = (
-                UPDATE
-            )
-        answers[box.addButton("Keep as new…", QMessageBox.ButtonRole.AcceptRole)] = KEEP_AS_NEW
-        answers[box.addButton("Discard", QMessageBox.ButtonRole.DestructiveRole)] = DISCARD
-        answers[box.addButton(QMessageBox.StandardButton.Cancel)] = CANCEL
-        box.exec()
-        return answers.get(box.clickedButton(), CANCEL)
-
-    def confirm_removal(self, name: str) -> bool:
-        """True if the user agrees to forget the design."""
+    def confirm_deletion(self, name: str) -> bool:
+        """True if the user agrees to delete the design."""
         answer = QMessageBox.question(
             self.window,
-            "Forget design",
-            f"Forget the design “{name}”? The bench is not changed.",
+            "Delete design",
+            f"Delete the design “{name}”?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
         )
         return answer == QMessageBox.StandardButton.Yes
@@ -364,13 +329,6 @@ class DesignBar(QWidget):
         self._changed()
         return True
 
-    def update_current(self) -> None:
-        """Keep the bench's changes in the current design."""
-        current = self.model.current_design()
-        if current is not None:
-            self.model.update_named_design(current)
-            self._changed()
-
     def edit(self) -> None:
         """Rename the current design or change its note."""
         current = self.model.current_design()
@@ -386,32 +344,32 @@ class DesignBar(QWidget):
             self._say(str(error))
         self._changed()
 
-    def remove(self) -> None:
-        """Forget the current design, once the user agrees."""
+    def delete(self) -> None:
+        """Delete the current design, once the user agrees, and show what takes its place."""
         current = self.model.current_design()
-        if current is not None and self.confirm_removal(current):
-            self.model.remove_named_design(current)
-            self._changed()
+        if current is None or not self.confirm_deletion(current):
+            return
+        self.model.delete_named_design(current)
+        self._show_chosen_design(self.model.current_design())
 
     def choose(self, name: str) -> None:
-        """Put a design on the bench, first asking about the bench's changes, if any."""
+        """Put a design on the bench; the one left keeps the bench's changes."""
         model = self.model
-        current = model.current_design()
-        if name == current and not model.design_is_edited():
+        if name == model.current_design():
             return
-        if model.design_is_edited():
-            answer = self.ask_before_leaving(current)
-            if answer == CANCEL or (answer == KEEP_AS_NEW and not self.keep_as_new()):
-                self.refresh()
-                return
-            if answer == UPDATE and current is not None:
-                model.update_named_design(current)
+        not_kept = model.current_design() is None and model.design_is_edited()
         model.choose_named_design(name)
+        self._show_chosen_design(name)
+        if not_kept:
+            self._say(f"Design: {name} (the bench was not kept: Undo brings it back)")
+
+    def _show_chosen_design(self, name: str | None) -> None:
+        """Redraw for the design the model has just put on the bench (None: an empty bench)."""
         lock_change = self.window.suit_lock_focus_to_chosen_design()
-        self.window.show_new_design()  # redraws, and makes the choice an undo step
+        self.window.show_new_design()  # redraws, and makes the change of bench an undo step
         self._changed()
         if lock_change:
-            self._say(f"Design: {name} ({lock_change})")
+            self._say(f"Design: {name} ({lock_change})" if name else lock_change)
 
     def choose_neighbour(self, step: int) -> None:
         """Choose the design ``step`` places after the current one (before, if negative),
@@ -437,12 +395,13 @@ class DesignBar(QWidget):
         it, so the window carries on meanwhile.
         """
         designs = [
-            ComparedDesign(each.name, each.note, each.state) for each in self.model.named_designs
+            ComparedDesign(each.name, each.note, each.state)
+            for each in self.model.designs_as_shown()
         ]
-        current = self.model.current_design()
-        if self.model.design_is_edited():
-            name = "Bench (not kept)" if current is None else f"{current} (edited)"
-            designs.append(ComparedDesign(name, "The bench as it is now", self.model.state))
+        if self.model.current_design() is None and self.model.design_is_edited():
+            designs.append(
+                ComparedDesign("Bench (not kept)", "The bench as it is now", self.model.state)
+            )
         request = comparison_request(designs)
         self._set_comparison_stage(
             f"Building the comparison of {len(designs)} designs…", "Building…"
