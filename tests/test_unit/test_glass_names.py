@@ -353,3 +353,23 @@ def test_catalogue_design_with_a_renamed_catalogue_reimports_with_same_glasses(t
     bench.save_zmx(path)
     again = Bench.from_zmx(path)
     assert glasses(again) == glasses(bench)
+
+
+def test_vendor_file_that_omits_a_glass_catalogue_exports_it_too(tmp_path):
+    """#358: Note37-Fig1's file lists only OHARA-CALDWELL2 but has CDGM's H-F1."""
+    from raycrafter.api import Bench
+
+    bench = Bench(empty=True)
+    bench.add_lens("Note37-Fig1", vendor="Other")
+    path = tmp_path / "a.zmx"
+    bench.save_zmx(path)
+    gcat = next(line for line in path.read_text().splitlines() if line.startswith("GCAT "))
+    assert gcat.split()[1] == "OHARA-CALDWELL2" and "CDGM" in gcat.split()
+    again = Bench.from_zmx(path)
+    glasses = lambda b: [  # noqa: E731
+        s.material_after
+        for lens in b._state().lenses
+        for s in lens.surfaces
+        if s.material_after != "air"
+    ]
+    assert glasses(again) == glasses(bench)
