@@ -4,6 +4,8 @@ place of the list of fields (Rob, 261209: a source of its own, not a set of fiel
 
 import copy
 
+from PyQt6.QtWidgets import QInputDialog
+
 from raycrafter.core.state import BeamProfile, LightGuide
 from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT
 from raycrafter.gui.main_window import MainWindow
@@ -33,7 +35,7 @@ def test_choosing_a_light_guide_shows_its_values_and_its_profile(application):
     assert not shown(editor, "height_y_mm") and not shown(editor, "numerical_aperture")
     assert not shown(editor, "diameter_mm")
     assert editor.profile_box.isVisibleTo(editor) and editor.fill_group.isVisibleTo(editor)
-    assert not editor.add_button.isEnabled() and not editor.remove_button.isEnabled()
+    assert editor.add_button.isEnabled() and not editor.remove_button.isEnabled()
     assert window.side_view.source_label.toPlainText() == "light guide"
     window.close()
 
@@ -163,4 +165,32 @@ def test_a_refused_light_still_tells_the_window_the_guide_has_gone(application, 
     settle(window, application)
     assert window.model.state.light_guide is None and window.model.state.tissue_phantom is None
     assert told and editor.light_kind_box.currentData() != GUIDE_LIGHT
+    window.close()
+
+
+def test_plus_and_minus_add_and_remove_the_guides_wavelengths(application, monkeypatch):
+    window, editor = editor_of_a_new_window(application)
+    choose_light(window, GUIDE_LIGHT)
+    settle(window, application)
+    listed = editor.guide_wavelength_list
+
+    def wavelengths() -> list[float]:
+        return list(dict.fromkeys(light.wavelength_nm for light in window.model.state.fields))
+
+    first = wavelengths()[0]
+    monkeypatch.setattr(QInputDialog, "getText", lambda *_args, **_kwargs: ("920", True))
+    editor.add_button.click()
+    settle(window, application)
+    assert wavelengths() == [first, 920.0] and listed.count() == 2
+    assert len(window.model.state.fields) == 6  # three points at each
+
+    listed.item(0).setSelected(True)
+    editor.refresh()  # a redraw keeps the choice
+    assert editor.remove_button.isEnabled()
+    editor.remove_button.click()
+    settle(window, application)
+    assert wavelengths() == [920.0] and listed.count() == 1
+
+    listed.item(0).setSelected(True)
+    assert not editor.remove_button.isEnabled()  # one always remains
     window.close()

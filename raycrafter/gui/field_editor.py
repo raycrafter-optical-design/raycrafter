@@ -758,11 +758,14 @@ class FieldEditor(QWidget):
         plus_minus_row.addWidget(self.wavelengths_button)
         plus_minus_row.addStretch(1)
         # A light guide is not a list of fields (Rob, 261209): its wavelengths take the list's
-        # place, and "λ" sets them.
+        # place; "+" and "-" add and remove them, and "λ" sets them all.
         self.guide_wavelength_list = QListWidget()
         self.guide_wavelength_list.setFixedWidth(LIST_WIDTH_PX)
-        self.guide_wavelength_list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self.guide_wavelength_list.setToolTip("The light guide's wavelengths (set them with λ)")
+        self.guide_wavelength_list.setSelectionMode(
+            QAbstractItemView.SelectionMode.ExtendedSelection
+        )
+        self.guide_wavelength_list.setToolTip("The light guide's wavelengths")
+        self.guide_wavelength_list.itemSelectionChanged.connect(self.update_remove_button)
         self.list_stack = QStackedWidget()
         self.list_stack.addWidget(self.field_list)
         self.list_stack.addWidget(self.guide_wavelength_list)
@@ -898,11 +901,15 @@ class FieldEditor(QWidget):
         if guide is None:
             return
         wavelengths = list(wavelength_colours(state).items())
+        chosen = set(self.selected_guide_wavelengths())
         self.guide_wavelength_list.clear()
         for nm, colour in wavelengths:
             item = QListWidgetItem(f"{nm:g} nm")
             item.setIcon(colour_swatch(colour))
+            item.setData(Qt.ItemDataRole.UserRole, nm)
             self.guide_wavelength_list.addItem(item)
+            item.setSelected(nm in chosen)
+        self.update_remove_button()
         first_nm = wavelengths[0][0]
         self.fibre_sketch.show_guide(
             guide.diameter_mm,
@@ -911,6 +918,11 @@ class FieldEditor(QWidget):
             material_label(state.medium_at_source()),
             wavelengths,
         )
+
+    def selected_guide_wavelengths(self) -> list[float]:
+        """The wavelengths picked in the light guide's list (nm)."""
+        items = self.guide_wavelength_list.selectedItems()
+        return [item.data(Qt.ItemDataRole.UserRole) for item in items]
 
     def show_light_kind(self, finite_object: bool) -> None:
         """Show the "Light" switch on beams, object points or the design's tissue phantom, and
@@ -965,12 +977,17 @@ class FieldEditor(QWidget):
         self.colour_rule_box.blockSignals(False)
 
     def update_remove_button(self) -> None:
-        """ "-" works only when something is selected and at least one field would remain."""
-        selected_count = len(self.field_list.selectedIndexes())
-        field_count = len(self.model.state.fields)
+        """ "-" works only when something is selected and at least one would remain: a field,
+        or with a light guide a wavelength."""
         state = self.model.state
-        made = state.scan_mirror.enabled or state.light_guide is not None  # they make the fields
-        self.remove_button.setEnabled(0 < selected_count < field_count and not made)
+        if state.light_guide is not None:
+            selected_count = len(self.guide_wavelength_list.selectedItems())
+            count = self.guide_wavelength_list.count()
+        else:
+            selected_count = len(self.field_list.selectedIndexes())
+            count = len(state.fields)
+        mirrored = state.scan_mirror.enabled  # it makes the fields
+        self.remove_button.setEnabled(0 < selected_count < count and not mirrored)
 
     def is_dragging(self) -> bool:
         """True while the mouse holds one of the sliders or the hue strip."""
@@ -1059,7 +1076,14 @@ class FieldEditor(QWidget):
         self.laser_box.blockSignals(True)
         self.laser_box.setValue(mirror.laser_diameter_mm)
         self.laser_box.blockSignals(False)
-        self.add_button.setEnabled(not mirror.enabled and state.light_guide is None)
+        self.add_button.setEnabled(not mirror.enabled)
+        guide = state.light_guide is not None
+        self.add_button.setToolTip(
+            "Add a wavelength" if guide else "Add a field: a copy of the selected one"
+        )
+        self.remove_button.setToolTip(
+            "Remove the selected wavelengths" if guide else "Remove the selected fields"
+        )
         self.update_remove_button()
 
     def show_tilt_in_x(self) -> None:
@@ -1261,7 +1285,11 @@ class FieldEditor(QWidget):
         self.fields_changed.emit(None)
 
     def add_field(self) -> None:
-        """Add a copy of the selected field and select it."""
+        """Add a copy of the selected field and select it; with a light guide, whose fields
+        are made for it, ask for a wavelength to add instead."""
+        if self.model.state.light_guide is not None:
+            self.ask_for_new_wavelength()
+            return
         self.model.add_field()
         self.refresh()
         self.fields_changed.emit(None)
@@ -1279,6 +1307,14 @@ class FieldEditor(QWidget):
         if accepted:
             self.set_wavelengths_from_text(text)
 
+    def ask_for_new_wavelength(self) -> None:
+        """Ask for one more wavelength (nm) and add it."""
+        text, accepted = QInputDialog.getText(self, "Add a wavelength", "Wavelength in nm:")
+        if accepted and text.strip():
+            current = dict.fromkeys(light.wavelength_nm for light in self.model.state.fields)
+            every = ", ".join(f"{wavelength:.10g}" for wavelength in current)
+            self.set_wavelengths_from_text(f"{every}, {text}")
+
     def set_wavelengths_from_text(self, text: str) -> None:
         """Give every angle the wavelengths in this text (nm, separated by commas or spaces),
         or say why not."""
@@ -1295,7 +1331,14 @@ class FieldEditor(QWidget):
         self.fields_changed.emit(None)
 
     def remove_selected_fields(self) -> None:
-        """Remove every field selected in the list (one always remains)."""
+        """Remove every field selected in the list, or with a light guide every wavelength
+        (one always remains)."""
+        if self.model.state.light_guide is not None:
+            gone = set(self.selected_guide_wavelengths())
+            current = dict.fromkeys(light.wavelength_nm for light in self.model.state.fields)
+            kept = [wavelength for wavelength in current if wavelength not in gone]
+            self.set_wavelengths_from_text(", ".join(f"{wavelength:.10g}" for wavelength in kept))
+            return
         rows = [index.row() for index in self.field_list.selectedIndexes()]
         self.model.remove_fields(rows)
         self.refresh()
