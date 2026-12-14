@@ -39,7 +39,12 @@ from raycrafter.core.field_sweep import (
     compute_rms_vs_field,
 )
 from raycrafter.core.fields import chief_ray_angle_deg
-from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays, focus_groups
+from raycrafter.core.focal_rays import (
+    FocalRaysResult,
+    compute_focal_rays,
+    extended_rays,
+    focus_groups,
+)
 from raycrafter.core.focus_curves import (
     FieldCurvatureResult,
     ThroughFocusResult,
@@ -360,12 +365,15 @@ def draw_ray_fan(fan: RayFanResult) -> Figure:
     return figure
 
 
-def draw_field_curvature(curvature: FieldCurvatureResult, current_angle: float) -> Figure:
+def draw_field_curvature(
+    curvature: FieldCurvatureResult, current_angle: float, largest_shift_mm: float | None = None
+) -> Figure:
     """Focus shift against field angle (as Zemax's plot); a dashed line marks the current beam angle. With
-    nothing to show, the title says why."""
-    scale, unit, half_range = field_curvature_axis(
-        largest_magnitude(curvature.tangential_shift, curvature.sagittal_shift)
-    )
+    nothing to show, the title says why. ``largest_shift_mm`` sets the unit and range in place of
+    this result's own largest shift, so that plots of several designs share them (comparison)."""
+    if largest_shift_mm is None:
+        largest_shift_mm = largest_magnitude(curvature.tangential_shift, curvature.sagittal_shift)
+    scale, unit, half_range = field_curvature_axis(largest_shift_mm)
     figure, axes = new_axes(
         WIDE_FIGURE_SIZE,
         WIDE_MARGINS,
@@ -697,9 +705,13 @@ def draw_pupil_power(result: BackApertureResult) -> Figure:
     return figure
 
 
-def draw_focal_rays(result: FocalRaysResult, label: str) -> Figure:
+def draw_focal_rays(
+    result: FocalRaysResult, label: str, z_range_mm: tuple[float, float] | None = None
+) -> Figure:
     """The rays near the image plane (green) for every wavelength, each in its colour, with
-    its best focus as a dashed line. ``label`` names the field."""
+    its best focus as a dashed line. ``label`` names the field. ``z_range_mm`` (from the image
+    plane), if wider than the result's, draws the rays out to fill it (``extended_rays``), so
+    that plots of several designs sharing an axis are all filled (comparison)."""
     figure, axes = new_axes(
         FOCUS_FIGURE_SIZE, FOCUS_MARGINS, "distance from image plane (mm)", "height (µm)"
     )
@@ -712,9 +724,12 @@ def draw_focal_rays(result: FocalRaysResult, label: str) -> Figure:
     for rays, colour in zip(result.wavelengths, colours):
         if np.isfinite(rays.best_focus_mm):
             axes.axvline(rays.best_focus_mm, color=colour, linewidth=1.5, linestyle="--", alpha=0.7)
-        z, y = ray_line_segments(result.z_range_mm, rays)
+        drawn_range = result.z_range_mm
+        if z_range_mm is not None:
+            drawn_range, rays = extended_rays(result, rays, *z_range_mm)
+        z, y = ray_line_segments(drawn_range, rays)
         axes.plot(z, y, color=colour, linewidth=0.9, label=f"{rays.wavelength_nm:g} nm")
-    axes.set_xlim(*result.z_range_mm)
+    axes.set_xlim(*(z_range_mm or result.z_range_mm))
     axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT, loc="upper left")
     return figure
 

@@ -103,10 +103,15 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   difference from the first design, `best` marked only where a direction is better: smaller spot, higher Strehl, light
   delivered (`LIGHT_DELIVERED`, ideal lenses too, #301) and transmission (`TRANSMISSION`, central ray), none for focal
   lengths and f-number). `r.comparison_charts` (`merge` / `overlay_charts`: each design's own
-  `chart_specs` chart recoloured by `palette.design_colour`, sagittal dashed: MTF, through-focus, RMS against field
-  angle). The side-by-side table keeps its matplotlib figures (shared limits, click to enlarge); its header row and row
-  labels are sticky, columns share the width (`--n`) and it scrolls only below 330 px a column. Not done: a crosshair
-  synchronised across the figures (they are matplotlib SVGs).
+  `chart_specs` chart recoloured by `palette.design_colour`: through-focus, RMS against field angle; not MTF, Rob
+  261214: too many curves). The side-by-side table keeps its matplotlib figures (shared limits, click to enlarge) and
+  leaves out the overlaid plots (`COMPARED_PLOTS`). It scrolls with the page (no box of its own, Rob 261214); the
+  design names are sticky below the bar (`--bar-height`, set by `compare.js`); each row is a `tbody.row-group`, its
+  title a full-width line above its cells (`_row_html`, a ▼ button that folds it). Figures are redrawn at about their
+  column's width (`figure_width_inches`, `fit_to_column`, tight layout) so their text reads at `TEXT_SCALE`; rays at
+  focus and MTF get their own shape (`FIGURE_ASPECTS`), the ray diagram thinner rays (`thin_rays`). The readouts
+  (`summary_rows`) are one panel per design, a line each, not folded (`_readouts_row`, Rob 261214). Not done:
+  a crosshair synchronised across the figures (they are matplotlib SVGs).
 - Keys and extras (stage 8, `assets/keys.js`, every `page_html` page): j / k between sections (landing at the 96 px
   scroll margin below the sticky bar), `/` opens a filter list of sections and plots to jump to, the "Data" button
   downloads every chart's series as one JSON (charts register in `globalThis.raycrafterCharts`), the page icon is an
@@ -194,8 +199,11 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   to `download`, a file named `<design>_<date>.html` without `live.js`, so it never polls). The saved/static report has no Save.
 - `r.comparison`: page of named designs side by side (`build_comparison_html`; rows of plots
   share limits, `share_axis_limits`; plots with nothing drawn are left out; a click enlarges,
-  `assets/compare.js`; a click on a row title folds the row); rays at focus at each design's
-  `fields.largest_angle_field_index`; built in the report worker (`comparison_request`). The lesson pictures
+  `assets/compare.js`; a click on a row title folds the row); `_row_figures` draws a row: rays at focus at each
+  design's `fields.largest_angle_field_index`, every design's drawn over the row's whole z range
+  (`draw_focal_rays(z_range_mm=)`, `focal_rays.extended_rays`), field curvature in one unit for the row
+  (`draw_field_curvature(largest_shift_mm=)`: each plot chose µm or mm alone, so shared numbers mixed units); built
+  in the report worker (`comparison_request`). The lesson pictures
   (lessons.md) reuse `share_axis_limits`, `figures` and `live_server.closed_by_browser`.
 - `r.page_server`: `PageServer`, one page on 127.0.0.1 with a token; reports when the browser
   fetches and shows it (the comparison's progress in `g.design_bar`).

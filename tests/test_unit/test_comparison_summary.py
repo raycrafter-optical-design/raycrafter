@@ -1,6 +1,5 @@
 """The comparison page's summary table, overlays and frame (stage 7 of the report redesign)."""
 
-import math
 import re
 
 import pytest
@@ -111,6 +110,6 @@ def test_the_page_has_a_summary_overlays_and_the_side_by_side_table(focused_mode
         "sec-overlay",
         "sec-plots",
     ]
-    assert page.count('<div class="chart"><script') == 3  # MTF, through-focus, RMS against field
+    assert page.count('<div class="chart"><script') == 2  # through-focus, RMS against field
     assert 'id="print-button"' in page and "position: sticky" in page
-    assert math.isfinite(float(re.search(r"--n:(\d+)", page).group(1)))
+    assert "overflow: auto" not in page  # the table scrolls with the page, not in a box of its own

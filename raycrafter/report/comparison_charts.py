@@ -51,16 +51,14 @@ def merge(
 
 
 def overlay_charts(names: list[str], states: list[OpticalState]) -> list[tuple[str, Chart]]:
-    """The overlays that at least one design can draw, as (title, chart): the MTF (sagittal
-    dashed), the through-focus RMS radius and the RMS radius against field angle (the first
-    wavelength of each)."""
+    """The overlays that at least one design can draw, as (title, chart): the through-focus RMS
+    radius and the RMS radius against field angle (the first wavelength of each). The MTF is
+    left to the side-by-side table: two curves a design are too many on one pair of axes."""
     through: list[tuple[str, Chart | None]] = []
-    mtfs: list[tuple[str, Chart | None]] = []
     fields: list[tuple[str, Chart | None]] = []
     for name, state in zip(names, states):
         if not state.lenses:
             through.append((name, None))
-            mtfs.append((name, None))
             fields.append((name, None))
             continue
         model = OpticalModel(empty=True)
@@ -68,10 +66,8 @@ def overlay_charts(names: list[str], states: list[OpticalState]) -> list[tuple[s
         through.append(
             (name, chart_specs.through_focus_chart(model.compute_through_focus(model.trace_fast())))
         )
-        mtfs.append((name, chart_specs.mtf_chart(model.compute_mtf())))
         fields.append((name, chart_specs.rms_vs_field_chart(model.compute_rms_vs_field())))
     wanted = (
-        ("MTF", merge(mtfs, ("tangential", "sagittal"), "overlay_mtf")),
         ("Through-focus", merge(through, ("RMS radius",), "overlay_through_focus")),
         ("RMS spot radius against field angle", merge(fields, None, "overlay_rms_vs_field")),
     )

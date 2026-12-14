@@ -99,6 +99,15 @@ D: summary table (deltas against the first design, best marked where a direction
 fit the window (3 designs at 1400 px no longer cut), sticky headers, theme/print as the other pages.
 W: palette.DESIGN_COLOURS added (6 colours). Overlay is always shown (not a switch) as it sits in its own section.
 
+### 261214 Comparison: one scrolling page, row titles between rows, no MTF overlay
+D: the side-by-side table scrolls with the page (no box of its own); design names stick below the bar. Row titles
+are a line of their own above each row, with a ▼ that folds it. MTF is no longer overlaid (it stays side by side);
+through-focus and RMS against field angle are only overlaid. The readouts are one panel per design, a line
+each, with no fold. Figures are redrawn at their column's width, so their
+text is not shrunk. X: stage 7's scrolling box with sticky row labels.
+W: Rob 261214: the inner scroll "feels off"; titles between rows spread the rows apart and are easier to parse;
+the overlaid curves need not appear twice.
+
 ### 261206 Report redesign, stage 8: keyboard, jump list, data download, icon
 D: j/k/`/` keys, "Data" JSON download, inline favicon; same on design, tolerance and comparison pages.
 W: the plan's "share link of the state" was left out: a report is a file, the state is the design file.
