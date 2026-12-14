@@ -36,7 +36,11 @@ def test_file_menu_new_save_open_import_and_export(
     assert [action.text() for action in file_menu.actions() if action.text()] == [
         "New", "New from Example", "Open...", "Open Recent", "Save", "Save As...",
         "Save Without Original ZMX...", "Import ZMX...", "Re-import Original ZMX...",
-        "Export ZMX...", "Export STEP...",
+        "Export",
+    ]  # fmt: skip
+    export_action = next(action for action in file_menu.actions() if action.text() == "Export")
+    assert [action.text() for action in export_action.menu().actions()] == [
+        "Export ZMX...", "Export STEP...", "Export Bench as SVG...",
     ]  # fmt: skip
     assert not window.model.has_unsaved_changes()  # the start-up bench counts as saved
     assert window.windowTitle() == "Untitled[*] - RayCrafter"
@@ -248,6 +252,16 @@ def test_open_recent_lists_files_opens_them_and_drops_missing_ones(
     second.unlink()
     assert listed() == ["system.zmx", "first.raycrafter"]
     assert recent_files.read_recent_files() == [zmx_path, first]
+
+
+def test_export_bench_as_svg_adds_the_suffix(application, monkeypatch, tmp_path):
+    window = MainWindow(act508_model())
+    monkeypatch.setattr(
+        QFileDialog, "getSaveFileName", lambda *_args: (str(tmp_path / "bench"), "")
+    )
+    assert window.files.export_svg()
+    assert (tmp_path / "bench.svg").read_text().startswith("<?xml")
+    window.close()
 
 
 def test_export_step_writes_a_file_or_offers_to_install_the_library(

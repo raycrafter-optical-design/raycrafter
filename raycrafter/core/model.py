@@ -103,6 +103,7 @@ from raycrafter.core import (
     scene,
     step_export,
     stop,
+    svg_export,
     tolerances,
     transmission,
     user_parts,
@@ -1237,6 +1238,10 @@ class OpticalModel:
     def save_step(self, file_path: str | Path, ray_rings: int = 0) -> step_export.StepExport:
         """Export the design as a STEP file for CAD (``step_export.export_step``)."""
         return step_export.export_step(self.state, file_path, ray_rings)
+
+    def save_svg(self, file_path: str | Path) -> Path:
+        """Export the bench as an SVG drawing (``svg_export.save_svg``)."""
+        return svg_export.save_svg(self.state, file_path)
 
     def load_zmx(self, file_path: str) -> list[str]:
         """Replace the bench with the system in a Zemax .zmx file, clearing the undo history.

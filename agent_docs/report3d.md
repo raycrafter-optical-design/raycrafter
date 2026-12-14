@@ -1,10 +1,10 @@
 # report3d: HTML report, live report, 3D scene, shared drawing geometry
 
 ## Scope
-`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`,
+`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.svg_export`, `c.fold_path`,
 `c.folded_drawing`, `c.phantom_layout`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
+Tests: unit `test_svg_export` `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
 `test_view_3d`;
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
@@ -18,6 +18,9 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   its texts `mirror_text` `mirror_tag_text` `mirror_size_text` `mirror_turn_text`, and
   `TURN_DIRECTIONS` (0 deg is away from the viewer of the side view, 90 up). The report draws a
   mirror with `ray_diagram_figures.draw_fold_mirror` (same look and the same tag as the window).
+- `c.svg_export`: the side view's rail as an SVG to edit in Affinity (File > Export; `OM.save_svg`): its
+  own writer over `plot_geometry`, a named group per field, element (assemblies nested) and plane, in mm,
+  no text (Rob), background, grid or gap dimensions. A new thing drawn on the side view goes here too.
 - `c.phantom_layout`: what lies between a tissue phantom and the objective, for the field panel's sketch
   (`phantom_layout` -> `PhantomLayout`: coverslip by `scattered_collection.has_coverslip`, its glass and
   thickness, the gap in front of `objective_front_element` (as the analyses) and its medium, and `between`:

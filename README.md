@@ -87,10 +87,10 @@ uvx --from git+https://github.com/raycrafter-optical-design/raycrafter@main rayc
 
 ## Export to CAD (STEP)
 
-File > Export STEP writes the lenses (a solid for each glass element) and, if wanted,
+File > Export > Export STEP writes the lenses (a solid for each glass element) and, if wanted,
 the rays (as thin rods), in mm with z along the optical axis. It needs an optional CAD library
 (about 60 MB to download, 225 MB once installed, so it is not part of the default install).
-File > Export STEP offers to install it and restart RayCrafter. By hand, with uv:
+File > Export > Export STEP offers to install it and restart RayCrafter. By hand, with uv:
 `uv tool install --force "raycrafter[cad]"`; with pip: `pip install "raycrafter[cad]"`.
 
 Edge flats and chamfers are not modelled, and paraxial lenses, black boxes,

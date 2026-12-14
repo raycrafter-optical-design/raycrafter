@@ -1,5 +1,5 @@
 """The File menu of the main window: New, New from Example, Open, Open Recent, Save, Save As,
-Import ZMX, Export ZMX and Export STEP.
+Import ZMX, and Export > ZMX, STEP and the bench as SVG.
 
 A design is saved as a RayCrafter project (``raycrafter.core.project_file``), which keeps
 everything. A Zemax file is a lossy exchange format: Import ZMX replaces the design with the
@@ -11,6 +11,8 @@ also names the Zemax file and says whether the design has changed since the impo
 An imported design keeps the original ZMX file and the bench as imported, in its project
 file too. "Save Without Original ZMX" saves the project without them, so from then on the
 design is no longer an import.
+
+Export Bench as SVG draws the bench for a drawing program (``raycrafter.core.svg_export``).
 
 Export STEP writes the lenses' shapes, and if wanted the rays, for CAD tools. It needs the optional CAD library, and
 offers to install it (and restart) if it is missing.
@@ -41,6 +43,7 @@ from raycrafter.core.step_export import (
     StepExportError,
     step_available,
 )
+from raycrafter.core.svg_export import SVG_SUFFIX
 from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.core.zmx_left_out import left_out_message
 from raycrafter.gui import recent_files
@@ -53,6 +56,7 @@ if TYPE_CHECKING:
 PROJECT_FILTER = f"RayCrafter projects (*{FILE_EXTENSION})"
 ZMX_FILTER = "Zemax files (*.zmx)"
 STEP_FILTER = "STEP files (*.step *.stp)"
+SVG_FILTER = f"SVG drawings (*{SVG_SUFFIX})"
 UNTITLED_NAME = "Untitled"
 STATUS_MESSAGE_MS = 5000
 
@@ -99,8 +103,13 @@ class FileActions:
         file_menu.addSeparator()
         add_action("Import ZMX...", self.import_zmx)
         self.reimport_zmx_action = add_action("Re-import Original ZMX...", self.reimport_zmx)
-        add_action("Export ZMX...", self.export_zmx)
-        add_action("Export STEP...", self.export_step)
+        export_menu = file_menu.addMenu("Export")
+        for text, slot in (
+            ("Export ZMX...", self.export_zmx),
+            ("Export STEP...", self.export_step),
+            ("Export Bench as SVG...", self.export_svg),
+        ):
+            export_menu.addAction(text).triggered.connect(slot)
 
     def add_examples_menu(self, menu: QMenu, title: str) -> None:
         """Add a submenu of the example designs to ``menu``: File's and Help's list the same."""
@@ -397,7 +406,7 @@ class FileActions:
         self._show_status(f"Re-imported {file_name}")
 
     def export_zmx(self) -> bool:
-        """File > Export ZMX: write the system as a Zemax file (the design stays unsaved).
+        """File > Export > Export ZMX: write the system as a Zemax file (the design stays unsaved).
 
         Returns
         -------
@@ -426,10 +435,34 @@ class FileActions:
             )
         return True
 
+    def export_svg(self) -> bool:
+        """File > Export > Export Bench as SVG: the bench as a drawing to edit elsewhere.
+
+        Returns
+        -------
+        bool
+            True if the file was written.
+        """
+        suggested = Path(self._suggested_path()).with_suffix(SVG_SUFFIX)
+        file_path, _selected_filter = QFileDialog.getSaveFileName(
+            self.window, "Export bench as SVG", str(suggested), SVG_FILTER
+        )
+        if not file_path:
+            return False  # dialog cancelled
+        try:
+            written = self.model.save_svg(file_path)
+        except Exception as error:  # show any export problem instead of crashing the GUI
+            QMessageBox.critical(
+                self.window, "Export failed", f"Could not export {file_path}:\n{error}"
+            )
+            return False
+        self._show_status(f"Exported {written}")
+        return True
+
     # ------------------------------------------------------------------- CAD files
 
     def export_step(self) -> bool:
-        """File > Export STEP: write the lenses' shapes for a CAD tool.
+        """File > Export > Export STEP: write the lenses' shapes for a CAD tool.
 
         Returns
         -------
