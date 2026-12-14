@@ -126,6 +126,10 @@ class SpotResult:
     image_index: float = 1.0  # of the medium at the image plane (#188)
     image_shape: ImageShape = FLAT_IMAGE  # of the image surface (#191)
     pattern_rays_through: int = 0  # drawn rays of the pattern over the whole beam
+    # The normalised pupil radius of each ray in ``x`` and ``y`` in its spot pattern (for a
+    # refitted spot, before the pattern was fitted to the light), which tells its ring; known
+    # for ``trace_fast``'s spots, None for others (#360).
+    drawn_pupil_radius: np.ndarray | None = None
 
     @property
     def depth_of_focus_mm(self) -> float:
@@ -269,6 +273,7 @@ def spot_from_rays(
     drawn: np.ndarray,
     image_index: float = 1.0,
     image_shape: ImageShape = FLAT_IMAGE,
+    pupil_radius: np.ndarray | None = None,
 ) -> SpotResult:
     """Build a SpotResult from the transmitted Optiland rays traced to the image plane.
 
@@ -276,7 +281,9 @@ def spot_from_rays(
     light each of those stands for (``SpotPupil.weights``) and ``drawn`` marks those of the
     spot diagram (``SpotPupil.drawn``). ``image_index`` is the
     index of the medium the image is in (``media.image_index``), which the NA includes, and
-    ``image_shape`` the shape of the image surface (``image_surface``).
+    ``image_shape`` the shape of the image surface (``image_surface``). ``pupil_radius``, if
+    given, is the normalised pupil radius each of the spot's rays was launched at; the drawn
+    ones' are kept (``SpotResult.drawn_pupil_radius``).
     """
     keep = np.zeros(np.size(rays.x), dtype=bool)
     keep[which] = transmitted(rays)[which]
@@ -335,6 +342,11 @@ def spot_from_rays(
         image_index=image_index,
         image_shape=image_shape,
         pattern_rays_through=int(is_drawn.sum()),
+        drawn_pupil_radius=(
+            None
+            if pupil_radius is None
+            else np.asarray(pupil_radius, dtype=float)[arrived_among_them][is_drawn]
+        ),
     )
 
 
@@ -406,6 +418,9 @@ def refit_sparse_spots(
                     drawn=pattern.drawn,
                     image_index=spot.image_index,
                     image_shape=spot.image_shape,
+                    pupil_radius=None
+                    if spot.drawn_pupil_radius is None
+                    else np.hypot(pattern.x, pattern.y),
                 )
                 if fit_is_better(spot.pattern_rays_through, new.x.size, rings):
                     whole = pattern.weights(state, light).sum()
@@ -633,11 +648,13 @@ def trace_fast(
     detector_ray_count: int = 0,
     memory: AimMemory | None = None,
     spot_rings: int = SPOT_RINGS,
+    ray_count: int | None = None,
 ) -> FastTrace:
     """Trace what the GUI redraws on every change: one system build and one trace.
 
     Each field gets a spot (``spot_pupil``) and a fan of ``state.rays_per_field`` rays for the
-    side view. All of them are traced together (see ``ray_launch.join_rays``), then shared out again by field.
+    side view, or of ``ray_count`` if given (an odd number; "Colour by height", #360). All of
+    them are traced together (see ``ray_launch.join_rays``), then shared out again by field.
 
     With ``detector_ray_count`` above 0 and a detector on the image plane, each field also
     gets that many rays to count the light on it (``FastTrace.detector_light``).
@@ -649,7 +666,8 @@ def trace_fast(
     optic = build_optic(state)
     pattern = spot_pupil(spot_rings)
     spot_x, spot_y = pattern.x, pattern.y
-    fan_x, fan_y = pupil_points("line_y", state.rays_per_field)
+    fan_ray_count = state.rays_per_field if ray_count is None else ray_count
+    fan_x, fan_y = pupil_points("line_y", fan_ray_count)
     if state.detector is None:
         detector_ray_count = 0
     detector_x, detector_y = detector.pupil_points(detector_ray_count)
@@ -690,12 +708,13 @@ def trace_fast(
                 drawn=pattern.drawn,
                 image_index=index,
                 image_shape=image_shape(state),
+                pupil_radius=np.hypot(spot_x, spot_y),
             )
         )
         paths.append(
             _start_on_mirror(state, _ray_paths(state, optic, fan_rays), beam, fan_x, fan_y)
         )
-        chief_ray = spot_rays.stop + state.rays_per_field // 2  # the middle of the fan
+        chief_ray = spot_rays.stop + fan_ray_count // 2  # the middle of the fan
         if getting_through[chief_ray]:
             chief_ray_image_points.append((float(rays.x[chief_ray]), float(rays.y[chief_ray])))
         else:

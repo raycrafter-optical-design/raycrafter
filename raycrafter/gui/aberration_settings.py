@@ -4,8 +4,9 @@ The panel sits at the right of the side view until its close button is pressed; 
 from the paraxial lens's "Aberrations" button in the context bar or its right-click menu
 (``gui.aberration_actions`` decides which lens it shows). It holds a tick box that switches
 the lens's five Seidel terms on and off, with the full field and the wavelength beside it, a
-slider for each term in waves, a row with "Fill this lens" and the Petzval part of the field
-curvature, and one short line saying how much of the lens the design uses. The lens's name is
+slider for each term in waves, a row with "Fill this lens", a "Colour by height" tick box
+(#360, a teaching view of the ray fan; greyed unless the design has one field) and the Petzval
+part of the field curvature, and one short line saying how much of the lens the design uses. The lens's name is
 the panel's tooltip. It is in waves only: the report's Seidel card gives the sums in mm too. The
 panel is as short as it can be, as a 13-inch screen leaves little height beside the side view.
 
@@ -66,6 +67,7 @@ WAVELENGTH_TOOLTIP = "The selected field's wavelength"
 TERM_TOOLTIP = "Waves at the rim and full field"
 PETZVAL_TOOLTIP = "W220 − W222 / 2"
 FILL_TOOLTIP = "Make this lens the stop the beams fill"
+COLOUR_BY_HEIGHT_TOOLTIP = "Colour rays, spot and ray fan by height in the pupil"
 CLOSE_TOOLTIP = "Close"
 NO_LENS_TEXT = "Select a paraxial lens"
 
@@ -82,6 +84,8 @@ class AberrationPanel(QFrame):
         A slider's handle was released.
     fill_requested
         "Fill this lens" was pressed.
+    colour_by_height_toggled(bool)
+        The user ticked or unticked "Colour by height".
     close_requested
         The close button was pressed.
     """
@@ -89,6 +93,7 @@ class AberrationPanel(QFrame):
     aberrations_changed = pyqtSignal(object)
     drag_finished = pyqtSignal()
     fill_requested = pyqtSignal()
+    colour_by_height_toggled = pyqtSignal(bool)
     close_requested = pyqtSignal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -189,8 +194,9 @@ class AberrationPanel(QFrame):
         self.term_rows[name] = [label, slider]
 
     def _build_petzval_row(self, grid: QGridLayout, row: int) -> None:
-        """ "Fill this lens" under the term names; right of it the Petzval part of the field
-        curvature (read only), its value under the boxes' values."""
+        """ "Fill this lens" under the term names; right of it "Colour by height" and the
+        Petzval part of the field curvature (read only), its value under the boxes' values.
+        (A row of its own for the tick box would make the panel scroll in a 700 px window.)"""
         self.fill_button = QPushButton("Fill this lens")
         self.fill_button.setObjectName("slimButton")
         self.fill_button.setFixedHeight(BOX_HEIGHT_PX)
@@ -206,23 +212,34 @@ class AberrationPanel(QFrame):
         self.petzval_label.setMinimumWidth(typical_px + BOX_ARROWS_PX)
         for widget in (self.petzval_name, self.petzval_label):
             widget.setToolTip(PETZVAL_TOOLTIP)
+        self.colour_by_height_box = QCheckBox("Colour by height")
+        self.colour_by_height_box.setToolTip(COLOUR_BY_HEIGHT_TOOLTIP)
+        self.colour_by_height_box.setEnabled(False)
+        self.colour_by_height_box.toggled.connect(self.colour_by_height_toggled.emit)
         right_part = QHBoxLayout()
         right_part.setSpacing(COLUMN_GAP_PX)
+        right_part.addWidget(self.colour_by_height_box)
         right_part.addStretch(1)
         right_part.addWidget(self.petzval_name)
         right_part.addWidget(self.petzval_label)
         grid.addWidget(self.fill_button, row, 0)
         grid.addLayout(right_part, row, 1)
+        self.petzval_row = right_part
 
     def sizeHint(self) -> QSize:  # noqa: N802 (Qt's name)
         """Every column at its least width, but the sliders ``SLIDER_ROOM_PX`` wide, so that
-        they can give way to a vertical scroll bar in a short window."""
+        they can give way to a vertical scroll bar in a short window. The sliders' column may
+        already be wider than they need, for the row under them ("Colour by height" and the
+        Petzval term): only what that leaves them short is added."""
         slider = self.sliders[TERM_NAMES[0]]
         slider_least = slider.slider.minimumSizeHint().width()
         slider_least = max(slider_least, slider.slider.minimumWidth())
+        sliders_column = slider.minimumSizeHint().width()  # its slider and box
+        under_sliders = self.petzval_row.minimumSize().width()
+        wanted = max(sliders_column + max(SLIDER_ROOM_PX - slider_least, 0), under_sliders)
         least = self.content.minimumSizeHint().width()
         border = 2 * self.layout().contentsMargins().left()
-        return QSize(least + max(SLIDER_ROOM_PX - slider_least, 0) + border, 0)
+        return QSize(least + wanted - max(sliders_column, under_sliders) + border, 0)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt's name)
         return self.sizeHint()
@@ -276,6 +293,21 @@ class AberrationPanel(QFrame):
     def show_note(self, note: str) -> None:
         """Show the line on how much of the lens the design uses ("" for none)."""
         self.note_label.set_full_text(note)
+
+    def show_colour_by_height(self, available: bool, reason: str = "") -> None:
+        """Enable "Colour by height", or grey it out (and untick it, quietly) with the
+        reason as its tooltip."""
+        box = self.colour_by_height_box
+        box.setEnabled(available)
+        box.setToolTip(COLOUR_BY_HEIGHT_TOOLTIP if available else reason)
+        if not available and box.isChecked():
+            box.blockSignals(True)
+            box.setChecked(False)
+            box.blockSignals(False)
+
+    def colour_by_height(self) -> bool:
+        """True while "Colour by height" is ticked."""
+        return self.colour_by_height_box.isChecked()
 
     def is_dragging(self) -> bool:
         """True while the mouse holds one of the sliders."""

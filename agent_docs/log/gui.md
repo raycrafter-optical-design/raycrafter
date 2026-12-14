@@ -449,3 +449,10 @@ D: one bar page and a button-opened dialog (`ObjectiveLimitsDialog`) rather than
 D: the body is picked and dragged over its whole drawn extent (`drawn_extent_z`), the principal plane being inside it; the ghost's z is the principal plane.
 W: Flip, Aberrations, Replace, Plossl, Save as user part and Aperture stop are left out of its menu, as the core refuses them; F says why in the status bar.
 Tests: `test_objective_gui.py`.
+
+### 261214 Colour by height, and a live ray fan (#360, Rob)
+D: a view, not an edit: ticking draws the one fld with 7 rays (the design keeps its count; not saved, no undo step),
+coloured by |height| (chief red, +-h share a colour); the spot's hexapolar rings 2/4/6 take those colours, the rest faint;
+the fan gets a dot per ray. Ticking switches to Rays (spot + ray fan; Rob's "field mode" meant this). Needs the
+aberrations panel open and one fld (agent's reading of "paraxial lens aberrations mode"; Seidel box need not be ticked).
+D: the ray fan in view redraws on every change while it took <= 10 ms (Rob: live if fast enough).

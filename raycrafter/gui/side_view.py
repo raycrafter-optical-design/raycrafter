@@ -53,6 +53,7 @@ from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.focal_links import gap_notes
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX, AirGap
+from raycrafter.core.height_colours import HEIGHT_CLASS_COUNT, fan_ray_classes
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     DEFAULT_AXIS_Y_RANGE,
@@ -223,6 +224,10 @@ class SideView(pg.PlotWidget):
         self.axis_glyph = AxisGlyph(side)
 
         self.ray_curves: list[pg.PlotCurveItem] = []  # one per field, made in update_view
+        # "Colour by height" (#360, set by the main window): the one field's rays are
+        # drawn with a curve per height in the pupil instead, in ``palette.HEIGHT_COLOURS``.
+        self.colour_by_height = False
+        self.curves_by_height = False  # whether the curves are drawn so now
         self.teaching = TeachingOverlays(self.getPlotItem())  # drawn by the main window
         self.gap_dimensions = GapDimensions(side)
         self.detector = SideDetector(self)
@@ -363,9 +368,18 @@ class SideView(pg.PlotWidget):
         if len(fields) != len(self.ray_curves):
             # Fields were added or removed, so the highlighted index may be another field now.
             self.highlighted_field_index = None
-        self._match_ray_curve_count(len(field_paths))
-        for paths, curve in zip(field_paths, self.ray_curves):
-            rays = ray_polylines(paths)
+        self.curves_by_height = self.colour_by_height and len(field_paths) == 1
+        if self.curves_by_height:
+            field_rays = ray_polylines(field_paths[0])
+            classes = fan_ray_classes(len(field_rays))
+            ray_groups = [
+                [ray for ray, ray_class in zip(field_rays, classes) if ray_class == height_class]
+                for height_class in range(HEIGHT_CLASS_COUNT)
+            ]
+        else:
+            ray_groups = [ray_polylines(paths) for paths in field_paths]
+        self._match_ray_curve_count(len(ray_groups))
+        for rays, curve in zip(ray_groups, self.ray_curves):
             ray_z, ray_y = join_with_gaps([z for z, _ in rays], [y for _, y in rays])
             curve.setData(ray_z, ray_y)
         self.restyle_ray_curves()
@@ -395,11 +409,17 @@ class SideView(pg.PlotWidget):
         # With one field there is nothing to tell it from, and the thick lines look worse (#344).
         bold = self.selected_field_in_bold and len(state.fields) > 1
         bold_index = state.selected_field_index if bold else None
+        colours = field_colours(state)
+        highlighted: tuple[int | None, ...] = (self.highlighted_field_index, bold_index)
+        ray_total = len(state.fields) * state.rays_per_field
+        if self.curves_by_height:  # a curve per height, not per field
+            colours, highlighted = list(palette.HEIGHT_COLOURS), ()
+            ray_total = len(fan_ray_classes())
         style_ray_curves(
             self.ray_curves,
-            field_colours(state),
-            highlighted_indices=(self.highlighted_field_index, bold_index),
-            ray_total=len(state.fields) * state.rays_per_field,
+            colours,
+            highlighted_indices=highlighted,
+            ray_total=ray_total,
             settled=self.rays_settled and self.placement is None,
             faded=self.teaching.active,
         )
@@ -424,7 +444,7 @@ class SideView(pg.PlotWidget):
         self.restyle_ray_curves()
 
     def _match_ray_curve_count(self, field_count: int) -> None:
-        """Add or remove ray curves so there is one per field."""
+        """Add or remove ray curves so there is one per field (or per height, #360)."""
         side = self.getPlotItem()
         while len(self.ray_curves) < field_count:
             curve = pg.PlotCurveItem(connect="finite")

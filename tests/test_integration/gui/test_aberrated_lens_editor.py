@@ -2,6 +2,7 @@
 
 import copy
 
+import numpy as np
 import pytest
 from PyQt6.QtCore import QPoint, QRect
 from PyQt6.QtWidgets import QLabel, QPushButton, QSizePolicy, QWidget
@@ -9,6 +10,7 @@ from PyQt6.QtWidgets import QLabel, QPushButton, QSizePolicy, QWidget
 from raycrafter.core.aberrated_lens import waves
 from raycrafter.core.seidel import compute_seidel
 from raycrafter.core.state import state_to_dict
+from raycrafter.gui.analysis_modes import Mode
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
@@ -262,6 +264,7 @@ def test_the_panel_fits_the_window_with_nothing_cut_off(application, size):
     # Every widget is inside the panel, and none is narrower than its text needs.
     shown = widgets_shown(panel)
     assert panel.fill_button in shown and panel.close_button in shown
+    assert panel.colour_by_height_box in shown
     for widget in shown:
         rect = QRect(widget.mapTo(panel.content, QPoint(0, 0)), widget.size())
         assert panel.content.rect().contains(rect), widget
@@ -274,4 +277,69 @@ def test_the_panel_fits_the_window_with_nothing_cut_off(application, size):
         text_room = box.lineEdit().width()
         assert text_room >= box.fontMetrics().horizontalAdvance(box.text()), box.text()
     assert all(slider.slider.width() >= 60 for slider in panel.sliders.values())
+    window.close()
+
+
+def test_colour_rays_by_height_is_a_view_of_one_field_that_changes_nothing(application):
+    window, _index = window_with_paraxial_lens(application)
+    panel, side_view, editor = window.aberrations.panel, window.side_view, window.field_editor
+    window.aberrations.open()
+    window.set_analysis_mode(Mode.WAVEFRONT)
+    settle(window, application)
+    design = state_to_dict(window.model.state)
+    undo_steps = len(window.model.history._undo_states)
+    design_rays = window.model.state.rays_per_field
+    assert panel.colour_by_height_box.isEnabled() and design_rays != 7
+
+    # Ticked: the Rays mode, with the spot and the ray fan in front; 7 rays, a curve per height.
+    panel.colour_by_height_box.setChecked(True)
+    settle(window, application)
+    assert window.panes.mode == Mode.RAYS
+    assert window.is_in_front(window.spot_panel) and window.is_in_front(window.ray_fan_panel)
+    assert len(side_view.ray_curves) == 4
+    assert sum(curve.yData.size > 0 for curve in side_view.ray_curves) == 4
+    assert editor.rays_box.value() == 7 and not editor.rays_box.isEnabled()
+    assert len(window.ray_fan_panel.height_dots.data) == 14  # per fan: chief, 3 pairs
+    assert state_to_dict(window.model.state) == design
+    assert len(window.model.history._undo_states) == undo_steps
+
+    # A second field greys and unticks it; the design's own rays come back.
+    window.model.add_field()
+    window.field_editor.refresh()
+    settle(window, application)
+    assert not panel.colour_by_height_box.isEnabled()
+    assert not panel.colour_by_height_box.isChecked()
+    assert editor.rays_box.value() == design_rays and editor.rays_box.isEnabled()
+    assert len(side_view.ray_curves) == 2
+    assert len(window.ray_fan_panel.height_dots.data) == 0
+
+    # Closing the panel unticks it too.
+    window.model.remove_fields([1])
+    window.field_editor.refresh()
+    settle(window, application)
+    panel.colour_by_height_box.setChecked(True)
+    settle(window, application)
+    assert editor.rays_box.value() == 7
+    panel.close_button.click()
+    settle(window, application)
+    assert not panel.colour_by_height_box.isChecked()
+    assert editor.rays_box.value() == design_rays and len(side_view.ray_curves) == 1
+    window.close()
+
+
+def test_the_ray_fan_follows_a_drag_live(application):
+    window, _index = window_with_paraxial_lens(application)
+    window.set_analysis_mode(Mode.RAYS)
+    window.show_tab(window.ray_fan_panel)
+    settle(window, application)
+    before = window.ray_fan_panel.tangential_curve.yData.copy()
+    window.model.state.image_z += 2.0
+    window.side_view.image_line.moving = True  # as while the image plane is held
+    try:
+        window.recompute_and_redraw()  # the fast path only
+    finally:
+        window.side_view.image_line.moving = False
+    after = window.ray_fan_panel.tangential_curve.yData
+    assert not np.allclose(before, after, equal_nan=True)
+    assert not window.ray_fan_panel.graphicsEffect().isEnabled()  # not faded as stale
     window.close()

@@ -57,6 +57,10 @@ PUPIL = "#237a76"  # teal-cyan: the entrance and exit pupils
 CARDINAL = "#58478c"  # violet: focal, principal and nodal points
 LENGTH = "#5a4b39"  # dark grey: dimension lines
 FADED_RAY_ALPHA = 0.25  # the fields' own rays, while the overlays are shown
+# "Colour by height" (#360): the chief ray, then each height out to the rim. The same
+# hues as the spherical aberration teaching page's, but with the chief ray red.
+HEIGHT_COLOURS = ("#e0301e", "#d99000", "#0a8f5b", "#2a7de1")
+HEIGHT_OTHER = "#c9bda6"  # spot points between the coloured rings
 GHOST_RAY_ALPHA = 0.55  # rays run on behind the image plane, to the evaluation plane
 DETECTOR = "#2a6e70"  # dark teal: the detector's active area
 DETECTOR_HOVER = "#123d3f"

@@ -22,6 +22,7 @@ from raycrafter.core.analysis import (
 from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.focus_curves import FieldCurvatureResult, ThroughFocusResult
+from raycrafter.core.height_colours import NO_CLASS, fan_points_by_class, spot_ray_classes
 from raycrafter.core.light_guide_image import CoreImage
 from raycrafter.core.mtf import MtfResult
 from raycrafter.core.plot_geometry import (
@@ -37,6 +38,7 @@ from raycrafter.core.plot_geometry import (
 from raycrafter.gui.style import PLOT_MIN_SIZE_PX, label_axes_inside, style_plot
 
 TITLE_SIZE = "11pt"
+HEIGHT_DOT_SIZE_PX = 8  # the ray fan's points of the rays coloured by height (#360)
 
 
 def make_tabs(tabs: list[tuple[str, QWidget]]) -> QTabWidget:
@@ -125,7 +127,13 @@ class SpotPanel(pg.PlotWidget):
         plot.addItem(self.airy_note, ignoreBounds=True)
         self.field_scatters: list[pg.ScatterPlotItem] = []  # one per field
 
-    def show_result(self, fast_trace: FastTrace, colours: list[str], airy_note: str = "") -> None:
+    def show_result(
+        self,
+        fast_trace: FastTrace,
+        colours: list[str],
+        airy_note: str = "",
+        by_height: bool = False,
+    ) -> None:
         """Draw every field's spot (micrometres about its centroid), the Airy disk and RMS.
 
         Parameters
@@ -136,13 +144,19 @@ class SpotPanel(pg.PlotWidget):
             Each field's hex colour (``core.field_colours.field_colours``).
         airy_note : str, optional
             What to say of the Airy circle (``core.beam_profile.airy_note``).
+        by_height : bool, optional
+            Colour the rings of a single spot by their height in the pupil ("Colour rays by
+            height", ``core.height_colours``), the others faint.
         """
         self._match_scatter_count(len(fast_trace.spots))
         selected_index = fast_trace.selected_field_index
         for index, (spot, colour, scatter) in enumerate(
             zip(fast_trace.spots, colours, self.field_scatters)
         ):
-            scatter.setData(spot.x * 1000.0, spot.y * 1000.0, brush=pg.mkBrush(colour))
+            if by_height and len(fast_trace.spots) == 1 and spot.drawn_pupil_radius is not None:
+                self._show_by_height(scatter, spot.x, spot.y, spot.drawn_pupil_radius)
+            else:
+                scatter.setData(spot.x * 1000.0, spot.y * 1000.0, brush=pg.mkBrush(colour))
             scatter.setZValue(10 if index == selected_index else 5)
 
         spot = fast_trace.spot
@@ -194,6 +208,23 @@ class SpotPanel(pg.PlotWidget):
         plot = self.getPlotItem()
         plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
         plot.setTitle(f"{title}{note}", size="10pt")
+
+    @staticmethod
+    def _show_by_height(
+        scatter: pg.ScatterPlotItem, x_mm: np.ndarray, y_mm: np.ndarray, radius: np.ndarray
+    ) -> None:
+        """Draw a spot's rays in the colour of their height in the pupil, those between the
+        coloured rings faint and underneath."""
+        classes = spot_ray_classes(radius)
+        order = np.argsort(classes != NO_CLASS, kind="stable")  # faint ones first, underneath
+        brushes = [pg.mkBrush(palette.HEIGHT_OTHER)] + [
+            pg.mkBrush(colour) for colour in palette.HEIGHT_COLOURS
+        ]
+        scatter.setData(
+            x_mm[order] * 1000.0,
+            y_mm[order] * 1000.0,
+            brush=[brushes[height_class + 1] for height_class in classes[order]],
+        )
 
     def _match_scatter_count(self, field_count: int) -> None:
         """Add or remove scatter items so there is one per field."""
@@ -335,9 +366,15 @@ class RayFanPanel(pg.PlotWidget):
         self.sagittal_curve = plot.plot(
             pen=pg.mkPen(palette.SAGITTAL, width=2, style=Qt.PenStyle.DashLine), name="sagittal"
         )
+        # The points of the rays coloured by height (#360), on top of the lines.
+        self.height_dots = pg.ScatterPlotItem(size=HEIGHT_DOT_SIZE_PX, pen=pg.mkPen("w"))
+        self.height_dots.setZValue(10)
+        plot.addItem(self.height_dots)
 
-    def show_result(self, fan: RayFanResult, field_position: str) -> None:
-        """Draw the ray fan (micrometres) of the field at ``field_position`` (as for the MTF)."""
+    def show_result(self, fan: RayFanResult, field_position: str, by_height: bool = False) -> None:
+        """Draw the ray fan (micrometres) of the field at ``field_position`` (as for the MTF);
+        with ``by_height``, a dot in its colour at each height of the rays coloured by height
+        (``core.height_colours``)."""
         # Blocked rays are NaN; connect="finite" leaves gaps there instead of failing.
         self.tangential_curve.setData(fan.pupil, fan.tangential_error * 1000.0, connect="finite")
         self.sagittal_curve.setData(
@@ -345,12 +382,26 @@ class RayFanPanel(pg.PlotWidget):
             fan.sagittal_error * 1000.0,
             connect="finite",
         )
+        self._show_height_dots(fan if by_height else None)
         plot = self.getPlotItem()
         plot.setTitle(f"Ray fan at {field_position}", size=TITLE_SIZE)
 
         largest_error_mm = largest_magnitude(fan.tangential_error, fan.sagittal_error)
         limit_um = ray_fan_limit_um(largest_error_mm)
         plot.setYRange(-limit_um, limit_um, padding=0)
+
+    def _show_height_dots(self, fan: RayFanResult | None) -> None:
+        """Draw the dots of the rays coloured by height on a fan; none for None."""
+        if fan is None:
+            self.height_dots.setData([], [])
+            return
+        pupils, errors_um, brushes = [], [], []
+        for colour, (pupil, error_mm) in zip(palette.HEIGHT_COLOURS, fan_points_by_class(fan)):
+            shown = np.isfinite(error_mm)
+            pupils.append(pupil[shown])
+            errors_um.append(error_mm[shown] * 1000.0)
+            brushes += [pg.mkBrush(colour)] * int(shown.sum())
+        self.height_dots.setData(np.concatenate(pupils), np.concatenate(errors_um), brush=brushes)
 
 
 LEGEND_OFFSET_PX = 5  # a legend's gap from the corner of its plot

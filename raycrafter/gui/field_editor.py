@@ -429,6 +429,8 @@ class FieldEditor(QWidget):
         self.phantom_editor = PhantomEditor(model)  # the window connects its signals
         # The light guide and its profile last switched off, put back when chosen again
         self.guide_set_aside: tuple[LightGuide, BeamProfile] | None = None
+        # Rays drawn per field in place of the design's count ("Colour by height", #360)
+        self.drawn_ray_count: int | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -807,9 +809,7 @@ class FieldEditor(QWidget):
             self.colour_rule_box.addItem(colour_rule_text(rule, state.has_finite_object), rule)
         self.colour_rule_box.blockSignals(False)
 
-        self.rays_box.blockSignals(True)
-        self.rays_box.setValue(state.rays_per_field)
-        self.rays_box.blockSignals(False)
+        self.show_ray_count()
         self.update_remove_button()
         self.fill_form(state.selected_field)
 
@@ -1274,6 +1274,21 @@ class FieldEditor(QWidget):
         self.show_colours()
         # A run of steps of one value is one step to undo.
         self.fields_changed.emit(("light guide", attribute))
+
+    def show_ray_count(self) -> None:
+        """Show the design's ray count, or, while the window draws a set number of rays in its
+        place ("Colour by height", #360), that number, greyed."""
+        drawn = self.drawn_ray_count
+        self.rays_box.blockSignals(True)
+        self.rays_box.setValue(self.model.state.rays_per_field if drawn is None else drawn)
+        self.rays_box.blockSignals(False)
+        self.rays_box.setEnabled(drawn is None)
+
+    def set_drawn_ray_count(self, ray_count: int | None) -> None:
+        """The window draws ``ray_count`` rays per field in place of the design's (None: the
+        design's again); the design is not changed."""
+        self.drawn_ray_count = ray_count
+        self.show_ray_count()
 
     def set_rays_per_field(self, ray_count: int) -> None:
         """The ray count changed: apply it. An even number typed becomes the next odd one."""

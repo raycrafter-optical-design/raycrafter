@@ -18,16 +18,26 @@ Ticking the box or moving a slider changes only the lens's terms: the stop, the 
 position stay as they are. Unticking keeps the terms in the panel (greyed), so ticking again
 gives them back. Only "Fill this lens" fits the beams to the lens
 (``core.aberrated_lens_fit``), as its own undo step.
+
+"Colour by height" (#360) is a view, not an edit: while it is ticked, the panel is open
+and the design has one field (``core.height_colours``), the window draws that field with
+``HEIGHT_RAY_COUNT`` rays, each coloured by its height in the pupil, and colours the spot's
+rings and the ray fan's points to match. Ticking it shows the Rays mode, where the spot and
+the ray fan are side by side. The design's own ray count is kept (the field editor shows it
+greyed as 7 meanwhile), and nothing goes into the undo history or the file. Closing the panel,
+or a design that no longer allows it, unticks it.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, TypeGuard
 
+from raycrafter.core.height_colours import HEIGHT_RAY_COUNT, colour_by_height_reason
 from raycrafter.core.seidel import compute_seidel
 from raycrafter.core.state import AnyElement, LensAberrations, PlacedLens
 from raycrafter.core.stop import fill_refusal
 from raycrafter.gui.aberration_settings import AberrationPanel
+from raycrafter.gui.analysis_modes import Mode
 from raycrafter.gui.tool_palette import Tool
 
 if TYPE_CHECKING:
@@ -66,6 +76,7 @@ class AberrationActions:
         self.panel.drag_finished.connect(window.request_update)
         self.panel.fill_requested.connect(self.fill_lens)
         self.panel.close_requested.connect(self.close)
+        self.panel.colour_by_height_toggled.connect(self.on_colour_by_height_toggled)
         self.button = window.context_bar.aberrations_button
         self.button.toggled.connect(self._on_button_toggled)
 
@@ -82,9 +93,10 @@ class AberrationActions:
         self._show_button_state()
 
     def close(self) -> None:
-        """Hide the panel; the side view takes its room back."""
+        """Hide the panel; the side view takes its room back. "Colour by height" ends."""
         self.panel.hide()
         self._show_button_state()
+        self.update_colour_by_height()
 
     def open_for_element(self, element_index: int) -> None:
         """Show the panel for a paraxial lens (the right-click menu's "Aberrations…")."""
@@ -165,6 +177,7 @@ class AberrationActions:
         """
         if self.panel.is_dragging():
             return
+        self.update_colour_by_height()
         state = self.window.model.state
         wavelength_nm = state.selected_field.wavelength_nm
         if self.placing():
@@ -192,6 +205,43 @@ class AberrationActions:
     def _remember_switched_off(self, lens: PlacedLens | None) -> None:
         """Keep the terms the panel shows as the box is unticked, to give them back."""
         self.switched_off[id(lens)] = (lens, self.panel.terms_shown())
+
+    # ------------------------------------------------------------------ colour by height
+
+    def colour_by_height(self) -> bool:
+        """True while the rays are drawn coloured by height (#360): the box is ticked, the
+        panel is open and the design allows it."""
+        return (
+            self.is_open()
+            and self.panel.colour_by_height()
+            and not colour_by_height_reason(self.window.model.state)
+        )
+
+    def drawn_ray_count(self) -> int | None:
+        """The rays per field to draw in place of the design's count; None for the design's."""
+        return HEIGHT_RAY_COUNT if self.colour_by_height() else None
+
+    def on_colour_by_height_toggled(self, checked: bool) -> None:
+        """Ticked: show the Rays mode, with the spot and the ray fan in front. Either way,
+        redraw (no undo step: the design does not change)."""
+        if checked:
+            self.window.set_analysis_mode(Mode.RAYS)
+            self.window.show_tab(self.window.spot_panel)
+            self.window.show_tab(self.window.ray_fan_panel)
+        self.update_colour_by_height()
+
+    def update_colour_by_height(self) -> None:
+        """Enable the box if the design allows it (else grey and untick it), and redraw if
+        whether the rays are coloured has changed."""
+        reason = colour_by_height_reason(self.window.model.state)
+        self.panel.show_colour_by_height(not reason, reason)
+        if not self.is_open() and self.panel.colour_by_height():
+            self.panel.colour_by_height_box.setChecked(False)  # emits: calls this again
+            return
+        field_editor = self.window.field_editor
+        if field_editor.drawn_ray_count != self.drawn_ray_count():
+            field_editor.set_drawn_ray_count(self.drawn_ray_count())
+            self.window.request_update()
 
     # ------------------------------------------------------------------ edits
 

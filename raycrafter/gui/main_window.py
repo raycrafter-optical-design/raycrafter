@@ -218,6 +218,9 @@ STALE_PLOT_OPACITY = 0.4  # the slower plots are this faded while a drag makes t
 # longer than this the last time (#245): the Strehl ratio against field takes 0.1 to 1 s, which
 # would make the drag stutter. Slower ones are faded and wait for the release, as in other drags.
 LIVE_PLOTS_BUDGET_MS = 40.0
+# The ray fan in view is redrawn on every change, as the spot is, while it took no longer than
+# this the last time (#360; about 1 ms for a few lenses). Slower, it waits like the other plots.
+LIVE_RAY_FAN_BUDGET_MS = 10.0
 # After the title of a light guide's core image while it is of its centre and rim only (#330)
 QUICK_CORE_IMAGE_NOTE = " (centre and rim)"
 STATUS_MESSAGE_MS = 5000
@@ -297,6 +300,7 @@ class MainWindow(QMainWindow):
         self.slow_timer.setSingleShot(True)
         self.slow_timer.timeout.connect(self.update_slow_plots)
         self.shown_plots_ms = 0.0  # how long ``update_shown_plots`` took the last time
+        self.ray_fan_ms = 0.0  # how long ``update_ray_fan`` took the last time
 
         if focus_on_start:
             with contextlib.suppress(ValueError):  # nowhere to focus: leave the image plane
@@ -390,9 +394,7 @@ class MainWindow(QMainWindow):
         self.plot_updates: dict[QWidget, Callable[[], None]] = {
             self.spot_panel: self.update_core_image,
             self.detector_panel: self.update_detector_tab,
-            self.ray_fan_panel: lambda: self.ray_fan_panel.show_result(
-                self.model.compute_ray_fan(), self.field_position()
-            ),
+            self.ray_fan_panel: self.update_ray_fan,
             self.focal_rays_panel: lambda: self.focal_rays_panel.refresh(self.model),
             self.footprint_panel: lambda: self.footprint_panel.refresh(
                 self.model,
@@ -1305,7 +1307,10 @@ class MainWindow(QMainWindow):
             # failed, so that Edit > Undo goes back one step, not two (#277).
             if not self.is_dragging():
                 self.record_undo_step()
-        fast_trace = self.model.trace_fast(self.detector_ray_count())
+        by_height = self.aberrations.colour_by_height()  # "Colour by height" (#360)
+        fast_trace = self.model.trace_fast(
+            self.detector_ray_count(), self.aberrations.drawn_ray_count()
+        )
         # The spot and through-focus are those of the evaluation plane (#245), the side view's
         # rays the whole design's: the same trace while the plane is the image plane.
         evaluated_trace = (
@@ -1322,6 +1327,7 @@ class MainWindow(QMainWindow):
             # mouse; a design dragged beyond the view is brought into view on release.
             self.side_view.fit_to_design()
         self.side_view.set_rays_settled(False)  # until the slow plots are updated
+        self.side_view.colour_by_height = by_height
         self.side_view.update_view(fast_trace.paths, fast_trace.aperture_open_diameters_mm)
         self.folded.update(fast_trace, fit=not self.is_dragging())
         self.context_bar.image_radius.show_shape(image_shape(state))
@@ -1334,7 +1340,9 @@ class MainWindow(QMainWindow):
         self.tools.show_selected_mirror()
         self.refresh_bench_viewer()
         if state.light_guide is None:
-            self.spot_panel.show_result(evaluated_trace, field_colours(state), airy_note(state))
+            self.spot_panel.show_result(
+                evaluated_trace, field_colours(state), airy_note(state), by_height
+            )
         else:  # the image of its core: of its centre and rim now, of all of it once settled
             self.spot_panel.show_core_image(
                 core_image_from_spots(
@@ -1353,6 +1361,12 @@ class MainWindow(QMainWindow):
         )
         if live_plots:
             self.update_shown_plots()
+        # The ray fan follows every change with the spot, if it is quick enough (#360).
+        live_ray_fan = (
+            self.is_in_front(self.ray_fan_panel) and self.ray_fan_ms <= LIVE_RAY_FAN_BUDGET_MS
+        )
+        if live_ray_fan and not live_plots:
+            self.update_ray_fan()
         if self.is_in_front(self.detector_panel):
             self.show_detector_light(fast_trace.detector_light)
         if self.side_view.detector.selected:
@@ -1373,6 +1387,7 @@ class MainWindow(QMainWindow):
             # The slower plots wait for the mouse to be released; faded, they read as stale.
             self.slow_timer.stop()
             self.set_slow_plots_faded(True)
+            self.ray_fan_panel.graphicsEffect().setEnabled(not live_ray_fan)
         else:
             self.slow_timer.start(SLOW_PLOT_DELAY_MS)
 
@@ -1581,6 +1596,17 @@ class MainWindow(QMainWindow):
             overlays.show(self.model.state, self.model.compute_annotations())
         else:
             overlays.clear()
+
+    def update_ray_fan(self) -> None:
+        """Draw the ray fan of the selected field, with the dots of "Colour by height"
+        while it is on (#360). How long it took is kept in ``ray_fan_ms``."""
+        start = time.perf_counter()
+        self.ray_fan_panel.show_result(
+            self.model.compute_ray_fan(),
+            self.field_position(),
+            self.aberrations.colour_by_height(),
+        )
+        self.ray_fan_ms = (time.perf_counter() - start) * 1000
 
     def update_core_image(self) -> None:
         """With a light guide, draw the image of its whole core in the spot diagram, if that is

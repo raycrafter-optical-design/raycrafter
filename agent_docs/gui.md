@@ -314,6 +314,13 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   greyed and given back on ticking (`switched_off`); `fill_lens` is the only path to
   `OM.fit_beams_to_lens`. Refreshed on the slow path while open (note, wavelength; ~6 ms). Test
   `test_aberrated_lens_editor` (toggle moves nothing, stays open, fits at 1150x750 and up).
+  "Colour by height" (#360; box in the Fill/Petzval row, `show_colour_by_height`): `AberrationActions.colour_by_height`
+  (ticked, panel open, `c.height_colours.colour_by_height_reason` empty) and `drawn_ray_count` feed MW's fast path
+  (`trace_fast` ray count, `SV.colour_by_height`: a curve per height class, `SpotPanel.show_result(by_height)`,
+  `RayFanPanel.height_dots`); ticking -> Rays mode, spot and ray fan in front; `FieldEditor.set_drawn_ray_count`
+  greys the rays box at 7. Not in the file or undo; closing the panel or a 2nd fld unticks it (on the slow path).
+  Ray fan live (#360): `MW.update_ray_fan` runs on the fast path while in front and the last took
+  <= `LIVE_RAY_FAN_BUDGET_MS` (~1 ms), unfaded during drags; also on the slow path.
 - `bar_controls`: the context bar's building blocks: `number_box`, `drop_down` (both
   `BOX_HEIGHT_PX`, text right-aligned), `group` (a label `LABEL_GAP_PX` from its controls),
   `page_row` (groups `GROUP_GAP_PX` apart). Every page is built from them (tested).
