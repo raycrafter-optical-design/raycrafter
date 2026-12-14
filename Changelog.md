@@ -6,6 +6,7 @@ Each release also has a release message on
 
 ## Unreleased
 
+- New example, Paraxial Kohler illumination (Help > Examples and File > New from Example): a light guide, a field and an aperture diaphragm and ideal lenses.
 - Fix: an object point whose entrance pupil lies behind it (as in the patent water-immersion objectives) had its pupil points mirrored when the fields fill the stop: (px, py) was Zemax's (-px, -py). Rays at the image, stopped rays and footprint rim rays now match Zemax ray by ray; totals such as RMS spot were not affected ([#325](https://github.com/raycrafter-optical-design/raycrafter/issues/325)).
 - Datasheet objective (#355): a new part, "Objective (datasheet)", an aplanatic virtual objective made of an objective's datasheet numbers (focal length, NA, immersion index, working distance, back aperture, optional field limit), with no lenses. It maps rays by the Abbe sine condition, so the wavefront, Strehl ratio, PSF and MTF are those of a perfect objective, with a back aperture of 2 f NA in any immersion and no coma linear in the field. Marked "datasheet-only". Scripts and agents use `Bench.add_objective` and `set_objective`; project files hold it as an `objective` element, with no new format version.
 
