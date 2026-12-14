@@ -310,8 +310,12 @@ def launch_fields_reporting(
     pupil_y: np.ndarray,
     memory: AimMemory | None = None,
     chiefs: ChiefMemory | None = None,
+    draw_guide_beams: bool = False,
 ) -> tuple[list[RealRays], list[int]]:
     """As ``launch_fields``, also saying which fields could not fill the stop.
+
+    ``draw_guide_beams`` is for drawing only: with a light guide set to ``GuideRays.DIRECTIONS``
+    the points launch as its beams (``_launch_guide_beam``). Never set for an analysis.
 
     ``chiefs`` (not with ``memory``) keeps the fields' chief rays for the next launch of the
     same fields (see ``ChiefMemory``).
@@ -328,7 +332,8 @@ def launch_fields_reporting(
     stop = filled_stop(aimed_by)
     if stop is None:
         as_described = [
-            _launch_as_described(state, light, optic, pupil_x, pupil_y) for light in lights
+            _launch_as_described(state, light, optic, pupil_x, pupil_y, draw_guide_beams)
+            for light in lights
         ]
         return as_described, []
     aim = _Aim(aimed_by, lights, aim_optic, stop)
@@ -394,10 +399,11 @@ def _launch_as_described(
     optic: Optic,
     pupil_x: np.ndarray,
     pupil_y: np.ndarray,
+    draw_guide_beams: bool = False,
 ) -> RealRays:
     """One field's rays as the field describes them, whatever the stop."""
     if isinstance(light, ObjectPoint):
-        return launch_from_point(state, light, optic, pupil_x, pupil_y)
+        return launch_from_point(state, light, optic, pupil_x, pupil_y, draw_guide_beams)
     return launch_beam(state, light, optic, pupil_x, pupil_y)
 
 
@@ -498,6 +504,7 @@ def launch_from_point(
     optic: Optic,
     pupil_x: np.ndarray,
     pupil_y: np.ndarray,
+    draw_guide_beams: bool = False,
 ) -> RealRays:
     """Optiland rays for one object point, starting at the point on the source plane.
 
@@ -529,6 +536,9 @@ def launch_from_point(
         The system built from ``state`` (``optic_builder.build_optic``).
     pupil_x, pupil_y : numpy.ndarray
         Normalised pupil coordinates of the rays (see ``pupil_points``).
+    draw_guide_beams : bool
+        For drawing only: a light guide set to ``GuideRays.DIRECTIONS`` launches its beams
+        (``_launch_guide_beam``) instead of the points' cones. Off, so that no analysis gets them.
 
     Returns
     -------
@@ -538,7 +548,7 @@ def launch_from_point(
     # The NA is n sin(theta) in the medium the point is in (``media``).
     index = medium_index(state.medium_at_source(), point.wavelength_nm)
     sine = point.numerical_aperture / index
-    if state.light_guide is not None and state.light_guide.rays == GuideRays.DIRECTIONS:
+    if draw_guide_beams and draws_guide_beams(state):
         return _launch_guide_beam(state, point, optic, pupil_x, pupil_y, sine)
     distance_to_lens_mm = state.first_lens_z() - state.source_z
     if distance_to_lens_mm > 0.0:
@@ -568,6 +578,11 @@ def launch_from_point(
         intensity=np.ones(ray_count),
         wavelength=np.full(ray_count, point.wavelength_um),
     )
+
+
+def draws_guide_beams(state: OpticalState) -> bool:
+    """Whether the state's light guide is to be drawn as beams (``GuideRays.DIRECTIONS``)."""
+    return state.light_guide is not None and state.light_guide.rays == GuideRays.DIRECTIONS
 
 
 def _launch_guide_beam(

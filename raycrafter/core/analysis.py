@@ -45,6 +45,7 @@ from raycrafter.core.optic_builder import (
 )
 from raycrafter.core.ray_launch import (
     AimMemory,
+    draws_guide_beams,
     join_rays,
     launch_fields,
     launch_fields_reporting,
@@ -514,6 +515,29 @@ def _start_on_mirror(
     return paths
 
 
+def _guide_beam_paths(
+    state: OpticalState, optic: Optic, fan_x: np.ndarray, fan_y: np.ndarray
+) -> list[RayPaths] | None:
+    """Each field's drawn fan as the light guide's beams (``GuideRays.DIRECTIONS``, #96), or
+    None if the guide is not drawn as beams. One extra trace, which the analyses never see."""
+    if not draws_guide_beams(state):
+        return None
+    launched, _ = launch_fields_reporting(
+        state, state.fields, optic, fan_x, fan_y, draw_guide_beams=True
+    )
+    trace_rays(optic, join_rays(launched))
+    return [
+        _start_on_mirror(
+            state,
+            _ray_paths(state, optic, slice(n * fan_x.size, (n + 1) * fan_x.size)),
+            light,
+            fan_x,
+            fan_y,
+        )
+        for n, light in enumerate(state.fields)
+    ]
+
+
 def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
     """x, y and absolute z along the rays ``which`` of the most recent trace, for drawing.
 
@@ -671,6 +695,9 @@ def trace_fast(
     if state.detector is None:
         detector_ray_count = 0
     detector_x, detector_y = detector.pupil_points(detector_ray_count)
+    # A light guide drawn as beams (#96): they are traced first, for the paths only; everything
+    # else comes from the trace below, whose rays are the points' as for any analysis.
+    beam_paths = _guide_beam_paths(state, optic, fan_x, fan_y)
     # Each field's rays are its spot's, then its fan's, then its detector's (if any).
     pupil_x = np.concatenate([spot_x, fan_x, detector_x])
     pupil_y = np.concatenate([spot_y, fan_y, detector_y])
@@ -711,9 +738,12 @@ def trace_fast(
                 pupil_radius=np.hypot(spot_x, spot_y),
             )
         )
-        paths.append(
-            _start_on_mirror(state, _ray_paths(state, optic, fan_rays), beam, fan_x, fan_y)
-        )
+        if beam_paths is None:
+            paths.append(
+                _start_on_mirror(state, _ray_paths(state, optic, fan_rays), beam, fan_x, fan_y)
+            )
+        else:
+            paths.append(beam_paths[field_number])
         chief_ray = spot_rays.stop + fan_ray_count // 2  # the middle of the fan
         if getting_through[chief_ray]:
             chief_ray_image_points.append((float(rays.x[chief_ray]), float(rays.y[chief_ray])))
@@ -809,7 +839,10 @@ def trace_ray_bundles(state: OpticalState, rings: int) -> list[RayPaths]:
     """
     optic = build_optic(state)
     pupil_x, pupil_y = pupil_points("hexapolar", rings)
-    trace_rays(optic, join_rays(launch_fields(state, state.fields, optic, pupil_x, pupil_y)))
+    launched, _ = launch_fields_reporting(
+        state, state.fields, optic, pupil_x, pupil_y, draw_guide_beams=True
+    )
+    trace_rays(optic, join_rays(launched))
     paths = []
     for number, light in enumerate(state.fields):
         first = number * pupil_x.size

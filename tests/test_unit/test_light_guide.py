@@ -378,6 +378,35 @@ def test_what_the_guide_draws_does_not_change_the_light_it_delivers_or_its_point
     assert model.state.light_guide.rays == "directions"
 
 
+def test_beams_change_only_the_rays_drawn_not_any_analysis():
+    """#96: spots, detector, core image and light delivered are those of ``points``."""
+    from raycrafter.core.analysis import trace_fast, trace_ray_bundles
+    from raycrafter.core.light_guide_image import compute_core_image
+
+    results = {}
+    for rays in ("points", "directions"):
+        bench = Bench()
+        bench.add_lens("ACT508-200-A")
+        bench.set_light_guide(diameter_mm=2.0, numerical_aperture=0.3, rays=rays)
+        bench.set_detector(diameter_mm=1.0)
+        state = bench._state()
+        fast = trace_fast(state)
+        results[rays] = dict(
+            detector=bench.detector_fractions(),
+            spots=[spot.rms_radius for spot in fast.spots],
+            summary_spots=bench.summary().rms_spot_radius_um,
+            image=compute_core_image(state).rms_radius_um,
+            delivered=bench.light_delivered().delivered,
+            paths=fast.paths[0].y,
+            bundle=trace_ray_bundles(state, 2)[0].y,
+        )
+    points, beams = results["points"], results["directions"]
+    for name in ("detector", "spots", "summary_spots", "image", "delivered"):
+        assert beams[name] == points[name], name
+    for name in ("paths", "bundle"):  # what is drawn does differ
+        assert not np.allclose(beams[name], points[name], equal_nan=True), name
+
+
 def test_the_choice_is_kept_in_a_project_and_an_older_file_without_it_draws_points():
     model = guide_model()
     model.set_light_guide(rays="directions")
