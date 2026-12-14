@@ -303,11 +303,15 @@ UNDERFILLED_TIP = (
 # The beam profile's drop-down beside it: (text, profile) per item.
 PROFILES = [("Uniform", BeamProfile.UNIFORM), ("Gaussian", BeamProfile.GAUSSIAN)]
 GUIDE_RAYS = [
-    ("Cones from points of the core", GuideRays.POINTS),
-    ("Beams across the core", GuideRays.DIRECTIONS),
+    ("Cones", GuideRays.POINTS),
+    ("Beams", GuideRays.DIRECTIONS),
 ]
+GUIDE_RAYS_LONG_NAMES = {
+    GuideRays.POINTS: "Cones from points of the core",
+    GuideRays.DIRECTIONS: "Beams across the core",
+}
 GUIDE_RAYS_TIP = (
-    "What the light guide draws; the light delivered is the same.\n"
+    "Rays: what the light guide draws; the light delivered is the same.\n"
     "Cones: each of three points of the core sends out its cone.\n"
     "Beams: three beams, each from across the whole core, straight ahead and at the cone's\n"
     "edge up and down. Their rays run parallel, so a lens focuses each beam to a point:\n"
@@ -514,6 +518,13 @@ class FieldEditor(QWidget):
             "fills, or a scan mirror at rest), as the fill factor beside it says."
         )
         self.profile_box.currentIndexChanged.connect(self.on_profile_changed)
+        # What a light guide draws: cones from points, or beams across the core
+        self.guide_rays_box = CurrentFirstComboBox()
+        for text, rays in GUIDE_RAYS:
+            self.guide_rays_box.addItem(text, rays)
+        _size_drop_down(self.guide_rays_box)
+        self.guide_rays_box.setToolTip(GUIDE_RAYS_TIP)
+        self.guide_rays_box.currentIndexChanged.connect(self.on_guide_rays_changed)
         self.fill_group = self._build_fill_group()
         # Both come and go (object points have no profile, only a Gaussian has a fill factor):
         # their room stays, so that nothing else moves or changes size as they do.
@@ -526,6 +537,7 @@ class FieldEditor(QWidget):
         light_row.addWidget(QLabel("Light"))  # no extra gaps: Linux's wider font needs them
         light_row.addWidget(self.light_kind_box)
         light_row.addWidget(self.profile_box)
+        light_row.addWidget(self.guide_rays_box)  # a light guide's rays, beside its profile
         light_row.addWidget(self.fill_group)
         light_row.addStretch(1)
         self.value_sliders: dict[str, ScaledSlider] = {}
@@ -560,14 +572,6 @@ class FieldEditor(QWidget):
         self.vignetting_label.setWordWrap(True)
         self.vignetting_label.setToolTip(VIGNETTING_TIP)
         self.form.addRow(self.vignetting_label)
-        # What a light guide draws: cones from points, or beams across the core
-        self.guide_rays_box = CurrentFirstComboBox()
-        for text, rays in GUIDE_RAYS:
-            self.guide_rays_box.addItem(text, rays)
-        _size_drop_down(self.guide_rays_box)
-        self.guide_rays_box.setToolTip(GUIDE_RAYS_TIP)
-        self.guide_rays_box.currentIndexChanged.connect(self.on_guide_rays_changed)
-        self.form.addRow("Rays", self.guide_rays_box)
         # A light guide's drawing, under its sliders (#330)
         self.fibre_sketch = FibreSketch()
         self.form.addRow(self.fibre_sketch)
@@ -919,7 +923,7 @@ class FieldEditor(QWidget):
         guide = state.light_guide
         self.list_stack.setCurrentIndex(0 if guide is None else 1)
         self.form.setRowVisible(self.fibre_sketch, guide is not None)
-        self.form.setRowVisible(self.guide_rays_box, guide is not None)
+        self.guide_rays_box.setVisible(guide is not None)
         if guide is not None:
             self.guide_rays_box.blockSignals(True)
             self.guide_rays_box.setCurrentIndex(self.guide_rays_box.findData(guide.rays))

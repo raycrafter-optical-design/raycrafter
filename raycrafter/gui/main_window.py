@@ -167,7 +167,7 @@ from raycrafter.gui.evaluation_plane_view import (
     set_separate,
     set_z,
 )
-from raycrafter.gui.field_editor import GUIDE_RAYS, FieldEditor
+from raycrafter.gui.field_editor import GUIDE_RAYS, GUIDE_RAYS_LONG_NAMES, FieldEditor
 from raycrafter.gui.field_settings import FieldSettings
 from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.focal_rays_panel import FocalRaysPanel
@@ -1008,8 +1008,8 @@ class MainWindow(QMainWindow):
         assert guide is not None
         submenu = menu.addMenu("Fibre rays")
         assert submenu is not None
-        for text, rays in GUIDE_RAYS:
-            action = submenu.addAction(text)
+        for _short, rays in GUIDE_RAYS:
+            action = submenu.addAction(GUIDE_RAYS_LONG_NAMES[rays])
             action.setCheckable(True)
             action.setChecked(rays == guide.rays)
             action.triggered.connect(lambda _checked=False, rays=rays: self.set_guide_rays(rays))
