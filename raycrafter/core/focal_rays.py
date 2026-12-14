@@ -45,7 +45,7 @@ LARGEST_MARGIN_MM = 100.0
 NO_LENS = "No lens on the bench"
 # The view is this much longer than the image plane, the foci and that margin need, half the
 # extra at each end, to show how the rays arrive and leave.
-VIEW_WIDENING = 1.5
+VIEW_WIDENING = 2.25  # 50% wider than 1.5 (Rob 261214), for dragging the image plane
 
 
 @dataclass

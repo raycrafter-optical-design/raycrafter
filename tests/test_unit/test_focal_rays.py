@@ -68,12 +68,12 @@ def test_the_view_covers_the_image_plane_and_every_focus_and_the_rays_are_straig
     assert z.size == y.size == 3 * FAN_RAYS and np.isnan(y[2])
 
 
-def test_the_view_is_half_as_long_again_as_the_foci_need(monkeypatch):
+def test_the_view_is_widened_beyond_what_the_foci_need(monkeypatch):
     model = lens_with_colours("LB1471")
     wide = compute_focal_rays(model.state).z_range_mm
     monkeypatch.setattr(focal_rays, "VIEW_WIDENING", 1.0)
     narrow = compute_focal_rays(model.state).z_range_mm
-    assert wide[1] - wide[0] == pytest.approx(1.5 * (narrow[1] - narrow[0]))
+    assert wide[1] - wide[0] == pytest.approx(2.25 * (narrow[1] - narrow[0]))
     assert sum(wide) == pytest.approx(sum(narrow))  # about the same middle
 
 

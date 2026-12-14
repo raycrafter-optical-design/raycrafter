@@ -61,3 +61,70 @@ def test_the_plot_zooms_and_resets(window):
     assert view_box.viewRange() != whole
     panel.reset_button.click()
     assert view_box.viewRange()[0] == pytest.approx(whole[0])
+
+
+def drag_image_line(panel, to_mm: float) -> None:
+    """Move the image plane's line as the mouse would, to ``to_mm`` in the plot."""
+    panel.image_line.moving = True
+    panel.image_line.setValue(to_mm)
+
+
+def release_image_line(panel) -> None:
+    panel.image_line.moving = False
+    panel.image_line.sigPositionChangeFinished.emit(panel.image_line)
+
+
+def test_dragging_the_image_plane_moves_it_finely_in_a_still_frame(window):
+    panel = window.focal_rays_panel
+    window.show_tab(panel)
+    view_box = panel.plot_widget.getPlotItem().vb
+    frame = view_box.viewRange()
+    start_z = window.model.state.image_z
+    undo_steps = len(window.model.history._undo_states)
+
+    drag_image_line(panel, 0.05)
+    window.recompute_and_redraw()
+    drag_image_line(panel, 0.1)
+    window.recompute_and_redraw()
+    assert window.is_dragging()
+    assert window.model.state.image_z == pytest.approx(start_z + 0.1)
+    assert view_box.viewRange() == frame  # still, so the plane is seen to move
+    assert panel.image_line.value() == pytest.approx(0.1)
+    assert window.side_view.image_line.value() == pytest.approx(start_z + 0.1)
+
+    release_image_line(panel)
+    settle(window)
+    assert panel.image_line.value() == 0.0  # redrawn about the plane's new place
+    assert len(window.model.history._undo_states) == undo_steps + 1  # one step for the drag
+
+
+def test_the_image_plane_cannot_be_dragged_into_the_last_lens(window):
+    panel = window.focal_rays_panel
+    window.show_tab(panel)
+    state = window.model.state
+    drag_image_line(panel, -1000.0)
+    window.recompute_and_redraw()
+    release_image_line(panel)
+    assert state.image_z > state.last_back_z()
+
+
+def test_a_zoom_is_kept_across_updates_until_reset(window):
+    panel = window.focal_rays_panel
+    window.show_tab(panel)
+    view_box = panel.plot_widget.getPlotItem().vb
+    view_box.scaleBy((0.2, 0.2))
+    view_box.sigRangeChangedManually.emit(view_box.state["mouseEnabled"])  # as the wheel does
+    zoomed = view_box.viewRange()
+    window.model.state.image_z += 0.01
+    settle(window)
+    assert view_box.viewRange()[0] == pytest.approx(zoomed[0])
+    panel.reset_button.click()
+    assert view_box.viewRange()[0] != pytest.approx(zoomed[0])
+
+
+def test_with_focus_locked_the_image_plane_cannot_be_dragged(window):
+    panel = window.focal_rays_panel
+    window.show_tab(panel)
+    window.lock_focus_button.setChecked(True)
+    settle(window)
+    assert not panel.image_line.movable

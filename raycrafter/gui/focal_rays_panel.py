@@ -5,6 +5,12 @@ as the report does. The main window calls it while the tab shows, on every chang
 about a millisecond, #360). Unlike the other plots this one can be zoomed (wheel) and panned
 (drag). With "Colour by height" (#360) the field's fan is the side view's 7 rays, each in the
 colour of its height in the pupil (``core.height_colours``).
+
+The image plane's line can be dragged, to move the image plane finely: a pixel here is a few
+micrometres, against a fraction of a millimetre in the side view. While it is dragged the
+frame stays still (distances are from where the plane was when the drag began), so the plane
+is seen to sweep through the rays; on release it is redrawn about the plane's new place. A
+zoom the user has made is kept across updates until "Reset view".
 """
 
 from __future__ import annotations
@@ -35,6 +41,8 @@ class FocalRaysPanel(QWidget):
     """
 
     field_chosen = pyqtSignal(int)
+    image_dragged = pyqtSignal(float)  # the z (mm) the image plane is dragged to
+    drag_finished = pyqtSignal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -52,6 +60,25 @@ class FocalRaysPanel(QWidget):
         self.legend = plot.addLegend(offset=(5, 5), brush=colour_with_alpha(palette.PAPER, 220))
         self.plots = (self.plot_widget,)
         self._ranges: tuple | None = None  # what "Reset view" goes back to
+        self._drawn: list = []  # what show_result drew, taken away by the next one
+        self._zoomed = False  # the user has zoomed or panned since the last reset
+        self._field_index: int | None = None  # whose rays are drawn
+        plot.getViewBox().sigRangeChangedManually.connect(self._on_zoomed)
+        self.image_z = 0.0  # the image plane's z (mm) when last drawn
+        self._drag_start_z: float | None = None  # the image plane's z when a drag began
+        # Kept across redraws (a drawn item taken off the plot would drop the mouse).
+        self.image_line = pg.InfiniteLine(
+            pos=0.0,
+            angle=90,
+            movable=True,
+            pen=pg.mkPen(palette.IMAGE, width=2),
+            hoverPen=pg.mkPen(palette.IMAGE, width=4),
+        )
+        self.image_line.setToolTip("The image plane: drag it to move it finely")
+        self.image_line.setZValue(5)
+        self.image_line.sigPositionChanged.connect(self._on_image_line_moved)
+        self.image_line.sigPositionChangeFinished.connect(self._on_image_line_released)
+        plot.addItem(self.image_line)
 
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Field"))
@@ -63,10 +90,15 @@ class FocalRaysPanel(QWidget):
         layout.addLayout(controls)
         layout.addWidget(self.plot_widget, stretch=1)
 
-    def refresh(self, model: OpticalModel, by_height: bool = False) -> None:
+    def refresh(
+        self, model: OpticalModel, by_height: bool = False, image_movable: bool = True
+    ) -> None:
         """List the design's entries, and trace and draw the selected field's; ``by_height``:
-        its fan is the 7 rays coloured by height."""
+        its fan is the 7 rays coloured by height. ``image_movable``: whether the image
+        plane's line may be dragged (not with "Lock focus" on or its gap locked)."""
         state = model.state
+        self.image_z = state.image_z
+        self.image_line.setMovable(image_movable or self.image_line.moving)
         groups = focus_groups(state)
         self.entry_box.blockSignals(True)
         self.entry_box.clear()
@@ -85,36 +117,59 @@ class FocalRaysPanel(QWidget):
         """Draw the rays, the image plane and each wavelength's best focus; with ``by_height``
         (and one wavelength), each ray in the colour of its height in the pupil."""
         plot = self.plot_widget.getPlotItem()
-        plot.clear()
+        for item in self._drawn:
+            plot.removeItem(item)
+        self._drawn = []
         self.legend.clear()
-        self._ranges = None
+        if result.field_index != self._field_index:
+            self._zoomed = False  # a zoom on one field's rays means nothing for another's
+            self._field_index = result.field_index
+        # Distances are drawn from the frame's origin: the image plane, or while it is
+        # dragged, where it was when the drag began.
+        shift = self.frame_shift_mm()
+        self.image_line.blockSignals(True)
+        self.image_line.setValue(shift)
+        self.image_line.blockSignals(False)
         if result.unavailable_reason:
             plot.setTitle(result.unavailable_reason, size="9pt")
+            self._ranges = None
             return
         plot.setTitle(None)
-        plot.addLine(x=0, pen=pg.mkPen(palette.IMAGE, width=2))
         colours = palette.curve_colours([each.wavelength_nm for each in result.wavelengths])
         for rays, colour in zip(result.wavelengths, colours):
             if np.isfinite(rays.best_focus_mm):
                 pale = pg.mkColor(colour)
                 pale.setAlpha(FOCUS_LINE_ALPHA)
-                plot.addLine(x=rays.best_focus_mm, pen=pg.mkPen(pale, width=5))
+                line = plot.addLine(x=rays.best_focus_mm + shift, pen=pg.mkPen(pale, width=5))
+                self._drawn.append(line)
             if by_height and len(result.wavelengths) == 1 and rays.pupil_y is not None:
-                self._plot_by_height(result.z_range_mm, rays)
+                self._plot_by_height(result.z_range_mm, rays, shift)
                 continue
             z, y = ray_line_segments(result.z_range_mm, rays)
-            plot.plot(
-                z, y, pen=pg.mkPen(colour), connect="finite", name=f"{rays.wavelength_nm:g} nm"
+            self._drawn.append(
+                plot.plot(
+                    z + shift,
+                    y,
+                    pen=pg.mkPen(colour),
+                    connect="finite",
+                    name=f"{rays.wavelength_nm:g} nm",
+                )
             )
+        if self._drag_start_z is not None:
+            return  # the frame stays still while the image plane is dragged
         heights = np.concatenate(
             [np.concatenate([each.start_y_um, each.end_y_um]) for each in result.wavelengths]
         )
         reach = float(np.abs(heights).max(initial=0.0)) or 1.0
         self._ranges = (result.z_range_mm, (-1.05 * reach, 1.05 * reach))
-        self.reset_view()
+        if not self._zoomed:
+            self.reset_view()
 
-    def _plot_by_height(self, z_range_mm: tuple[float, float], rays: WavelengthRays) -> None:
-        """Draw a fan of ``HEIGHT_RAY_COUNT`` rays, one line per height in its colour."""
+    def _plot_by_height(
+        self, z_range_mm: tuple[float, float], rays: WavelengthRays, shift: float
+    ) -> None:
+        """Draw a fan of ``HEIGHT_RAY_COUNT`` rays, one line per height in its colour,
+        ``shift`` mm along the axis."""
         plot = self.plot_widget.getPlotItem()
         assert rays.pupil_y is not None  # compute_focal_rays always gives it
         # The rays that arrived, by their place in the fan of HEIGHT_RAY_COUNT.
@@ -124,10 +179,40 @@ class FocalRaysPanel(QWidget):
             mine = classes == height_class
             some = replace(rays, start_y_um=rays.start_y_um[mine], end_y_um=rays.end_y_um[mine])
             z, y = ray_line_segments(z_range_mm, some)
-            plot.plot(z, y, pen=pg.mkPen(colour, width=1.5), connect="finite")
+            self._drawn.append(
+                plot.plot(z + shift, y, pen=pg.mkPen(colour, width=1.5), connect="finite")
+            )
+
+    def frame_shift_mm(self) -> float:
+        """How far the image plane is from the frame's origin: 0 unless it is being dragged."""
+        return 0.0 if self._drag_start_z is None else self.image_z - self._drag_start_z
+
+    def is_dragging(self) -> bool:
+        """True while the image plane's line is held."""
+        return self.image_line.moving
+
+    def _on_image_line_moved(self) -> None:
+        if not self.image_line.moving:
+            return  # moved by the program, not the mouse
+        if self._drag_start_z is None:
+            self._drag_start_z = self.image_z
+        self.image_dragged.emit(self._drag_start_z + self.image_line.value())
+
+    def _on_image_line_released(self) -> None:
+        shift = self.frame_shift_mm()
+        self._drag_start_z = None
+        if self._zoomed:  # the next redraw is about the new plane: move the view to match
+            view_box = self.plot_widget.getViewBox()
+            (left, right), y_range = view_box.viewRange()
+            view_box.setRange(xRange=(left - shift, right - shift), yRange=y_range, padding=0)
+        self.drag_finished.emit()
+
+    def _on_zoomed(self, *_args) -> None:
+        self._zoomed = True
 
     def reset_view(self) -> None:
         """Show the whole of what was computed."""
+        self._zoomed = False
         if self._ranges is not None:
             z_range, y_range = self._ranges
             self.plot_widget.getPlotItem().setRange(xRange=z_range, yRange=y_range, padding=0)

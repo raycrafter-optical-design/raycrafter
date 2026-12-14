@@ -457,3 +457,6 @@ the fan gets a dot per ray. Ticking switches to Rays (spot + ray fan; Rob's "fie
 aberrations panel open and one fld (agent's reading of "paraxial lens aberrations mode"; Seidel box need not be ticked).
 D: the ray fan and focus rays in view redraw on every change, always (Rob 261214: ~1 ms each; no time budget).
 Focus rays are coloured too (7 rays, `c.focal_rays.compute_focal_rays(fan_rays=)`).
+D: fine focus: drag the image plane in Focus rays (Rob chose this over a side-view "zoom to focus" toggle;
+that stays a later option). Frame held still during the drag so the plane sweeps through the caustic; user zoom
+kept across live updates. View widened 1.5 -> 2.25 (Rob: "50 percent more", read as along the axis).

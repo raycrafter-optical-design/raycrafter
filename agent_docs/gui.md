@@ -124,7 +124,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   chosen from the element menu (`MW.set_stop`, `MW.set_back_aperture`); the "Fields fill the
   stop" box and greyed sliders are in `field_editor` (`show_stop`).
 - `focal_rays_panel`: the "Focus rays" tab (`FocalRaysPanel`): entry drop-down (selects the
-  fld through `MW.select_field`), zoomable plot (`style_plot(zoomable=True)`).
+  fld through `MW.select_field`), zoomable plot (`style_plot(zoomable=True)`; a user zoom is kept
+  across updates until "Reset view" or another field). Its image-plane line (`image_line`) can be
+  dragged for fine focus (#360): `image_dragged` -> `MW.on_focal_image_dragged` (clamped as in
+  the side view); the frame stays still during the drag (`frame_shift_mm`); counts in
+  `MW.is_dragging`; not movable when `side_view.image_line_fixed`.
 - `status_readouts`: the status bar's line (`StatusReadouts.show_trace`). `text()` is the whole line; `paintEvent` draws only the whole readouts that fit (`fitted_readouts`, ends " …"), so with the phantom and glass readouts at 1150 px no word is cut in half (#332).
 - `glass_readout`: `GlassReadout` (red "Linearised lenses" in its place while Teaching > Linearised lenses is on, #343), the button at the right of the status bar (glass and coating transmission and
   GDD of the selected fld; slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).

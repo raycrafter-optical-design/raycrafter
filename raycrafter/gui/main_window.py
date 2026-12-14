@@ -323,6 +323,8 @@ class MainWindow(QMainWindow):
         self.through_focus_panel = ThroughFocusPanel()
         self.focal_rays_panel = FocalRaysPanel()
         self.focal_rays_panel.field_chosen.connect(self.select_field)
+        self.focal_rays_panel.image_dragged.connect(self.on_focal_image_dragged)
+        self.focal_rays_panel.drag_finished.connect(self.request_update)
         self.detector_panel = DetectorPanel()
         self.mtf_panel = MtfPanel()
         self.ray_fan_panel = RayFanPanel()
@@ -392,7 +394,9 @@ class MainWindow(QMainWindow):
             self.detector_panel: self.update_detector_tab,
             self.ray_fan_panel: self.update_ray_fan,
             self.focal_rays_panel: lambda: self.focal_rays_panel.refresh(
-                self.model, self.aberrations.colour_by_height()
+                self.model,
+                self.aberrations.colour_by_height(),
+                not self.side_view.image_line_fixed,
             ),
             self.footprint_panel: lambda: self.footprint_panel.refresh(
                 self.model,
@@ -1451,13 +1455,25 @@ class MainWindow(QMainWindow):
 
     def is_dragging(self) -> bool:
         """True while the mouse holds something that changes the design: an element, a plane,
-        a slider of the field editor, the context bar or the aberrations panel."""
+        a slider of the field editor, the context bar or the aberrations panel, or the image
+        plane in the Focus rays plot."""
         return (
             self.side_view.is_dragging()
             or self.field_editor.is_dragging()
             or self.context_bar.is_dragging()
             or self.aberrations.panel.is_dragging()
+            or self.focal_rays_panel.is_dragging()
         )
+
+    def on_focal_image_dragged(self, wanted_z: float) -> None:
+        """The image plane was dragged in the Focus rays plot: move it there, keeping it
+        behind the last lens and inside the side view, as a drag there would."""
+        state = self.model.state
+        wanted_z = min(wanted_z, self.side_view.image_max_z())
+        if state.elements:
+            wanted_z = max(wanted_z, state.last_back_z() + MIN_IMAGE_GAP_MM)
+        state.image_z = wanted_z
+        self.request_update()
 
     def set_slow_plots_faded(self, faded: bool) -> None:
         """Fade the slower plots (out of date), or show them normally."""
