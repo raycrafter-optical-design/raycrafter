@@ -312,3 +312,44 @@ def test_a_catalogue_glass_keeps_the_nd_and_vd_it_was_exported_with(tmp_path):
     assert float(lines["SF5"][4]) == pytest.approx(1.6726934618905656)
     assert float(lines["SF5"][5]) == pytest.approx(32.196378117236392)
     assert float(lines["N-BK7"][4]) == 0.0
+
+
+@pytest.mark.parametrize(
+    ("file_name", "read_as"),
+    [
+        ("OHARA-2018-10-19", "OHARA"),
+        ("OHARA-CALDWELL", "OHARA"),
+        ("OHARA-CALDWELL2", "OHARA"),
+        ("ohara2018", "OHARA"),
+        ("SUMITA_NEW.AGF", "SUMITA"),
+        ("SCHOTT 2017", "SCHOTT"),
+        ("SCHOTT", "SCHOTT"),
+        ("HOYA", "HOYA"),
+        ("OHARAS", "OHARAS"),  # no separator: not a maker's file
+        ("MYGLASS", "MYGLASS"),
+        ("SOHARA-2018", "SOHARA-2018"),  # the maker is not at the start
+    ],
+)
+def test_renamed_maker_catalogue_is_read_as_the_maker(file_name, read_as):
+    """#358: a dated or suffixed variant of a maker's catalogue is the maker's; nothing else is."""
+    assert glass_catalogues.read_catalogue(file_name) == read_as
+
+
+def test_catalogue_design_with_a_renamed_catalogue_reimports_with_same_glasses(tmp_path):
+    """#358: US03744881-2 names OHARA-2018-10-19; its export imports again, with a note."""
+    from raycrafter.api import Bench
+
+    def glasses(bench):
+        return [
+            surface.material_after
+            for lens in bench._state().lenses
+            for surface in lens.surfaces
+            if surface.material_after != "air"
+        ]
+
+    bench = Bench(empty=True)
+    bench.add_lens("US03744881-2", vendor="Other")
+    path = tmp_path / "a.zmx"
+    bench.save_zmx(path)
+    again = Bench.from_zmx(path)
+    assert glasses(again) == glasses(bench)

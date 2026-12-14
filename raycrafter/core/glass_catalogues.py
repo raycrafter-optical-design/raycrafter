@@ -129,6 +129,28 @@ def file_catalogues(zmx_text: str) -> tuple[str, ...]:
     return ()
 
 
+def known_catalogues() -> tuple[str, ...]:
+    """Every catalogue name RayCrafter has a meaning for."""
+    return tuple(dict.fromkeys((*DEFAULT_CATALOGUES, *_OPTILAND_FOLDERS.values())))
+
+
+def read_catalogue(name: str) -> str:
+    """The catalogue a ``GCAT`` name stands for. A known name is itself. A dated or suffixed
+    variant of a maker's catalogue (``OHARA-2018-10-19``, ``SUMITA_NEW``, as Zemax users rename
+    AGF files) is that maker's: the name must start with a known catalogue and go on with ``-``,
+    ``_``, a space or digits. Any other name is returned unchanged (and has no data)."""
+    name = catalogue_name(name)
+    known = known_catalogues()
+    if name in known:
+        return name
+    # The longest first, so that a name that starts with two makers' names is the longer one's.
+    for maker in sorted(known, key=len, reverse=True):
+        rest = name[len(maker) :]
+        if name.startswith(maker) and rest and (rest[0] in "-_ " or rest[0].isdigit()):
+            return maker
+    return name
+
+
 @functools.cache
 def _shipped(catalogue: str) -> dict[str, GlassEntry]:
     """The glasses RayCrafter ships for a catalogue, by name in capitals."""
