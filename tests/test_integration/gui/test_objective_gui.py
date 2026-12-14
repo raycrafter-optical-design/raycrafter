@@ -93,6 +93,9 @@ def place_objective_after_values(window: MainWindow) -> int:
 
 def test_the_bar_edits_the_selected_objective_and_each_run_is_one_undo_step(application):
     window = new_window(application)
+    # A frozen clock: on a slow machine a redraw between two edits of a run could take longer
+    # than the history's merge window, which would split the run into two undo steps.
+    window.model.history._clock = lambda: 0.0
     index = place_objective(window)
     settings = window.context_bar.objective_settings
     placed = window.model.state.elements[index]
