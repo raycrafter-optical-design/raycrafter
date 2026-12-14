@@ -115,6 +115,7 @@ from raycrafter.gui.scaled_slider import CentredSlider, ScaledSlider
 from raycrafter.gui.undo_keys import leave_undo_keys_to_window
 
 SWATCH_SIZE_PX = 12  # the colour square beside each field in the list
+COLOUR_RULE_BOX_WIDTH_PX = 206
 LIST_WIDTH_PX = 143
 VALUE_BOX_WIDTH_PX = 82
 RAYS_BOX_WIDTH_PX = 70
@@ -779,6 +780,8 @@ class FieldEditor(QWidget):
         """ "Colour by", the hue strip with the colour-wheel button, and the rays per field."""
         self.colour_rule_box = CurrentFirstComboBox()
         _size_drop_down(self.colour_rule_box)
+        # Room over "Automatic (by wavelength)" for Linux's wider serif.
+        self.colour_rule_box.setMinimumWidth(COLOUR_RULE_BOX_WIDTH_PX)
         self.colour_rule_box.setToolTip("How all the fields are coloured")
         self.colour_rule_box.currentIndexChanged.connect(self.on_colour_rule_changed)
 

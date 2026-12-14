@@ -15,8 +15,8 @@ from raycrafter.core.state import MirrorShape, PlacedMirror
 from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
 
 SHAPE_BOX_WIDTH_PX = 130
-SIZE_BOX_WIDTH_PX = 82  # room for "100.0 mm"; as a window's size boxes
-ANGLE_BOX_WIDTH_PX = 62
+SIZE_BOX_WIDTH_PX = 106  # holds "1000.0 mm", with room for Linux's wider serif
+ANGLE_BOX_WIDTH_PX = 74  # holds "359.9°", with room for Linux's wider serif
 DIRECTION_BOX_WIDTH_PX = 116
 OTHER_DIRECTION = "other"  # the direction drop-down's data for an angle that has no name
 SHAPE_LABELS = {

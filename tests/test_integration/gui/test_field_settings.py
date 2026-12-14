@@ -154,3 +154,13 @@ def test_the_fields_controls_fit_beside_the_designs_on_a_laptop(window, monkeypa
     settle(window)
     assert not window.design_bar.design_box.isHidden()
     assert window.context_bar.lock_focus_button.isVisible()
+
+
+def test_changing_the_light_keeps_lock_focus_on_a_narrow_bar(window, application):
+    window.resize(1150, 700)
+    light_box = window.field_editor.light_kind_box
+    for kind in (PHANTOM_LIGHT, False, GUIDE_LIGHT, False):
+        light_box.setCurrentIndex(light_box.findData(kind))
+        settle(window)
+        application.processEvents()  # the bar fits itself on a posted layout request
+        assert window.context_bar.lock_focus_button.isVisible(), kind

@@ -139,8 +139,10 @@ QToolBar#contextBar QComboBox, QToolBar#contextBar QDoubleSpinBox,
 QToolBar#contextBar QCheckBox {
     font-family: "$serif_family"; font-size: 13px; }
 QToolBar#contextBar QLabel, QToolBar#contextBar QCheckBox { color: $text_secondary; }
+/* The min-height is room for the f's tail: where the font lacks the glyph (Linux) another draws
+   it, deeper than the label would be, and its foot was cut off. */
 QToolBar#contextBar QLabel#italicF { font-family: 'Times New Roman'; font-style: italic;
-                                     font-size: 20px; color: $text; }
+                                     font-size: 20px; color: $text; min-height: 34px; }
 QToolBar#contextBar QLabel#diameterSign { font-size: 15px; color: $text; }
 QToolBar#contextBar QLabel#documentTitle { font-size: 15px; font-style: italic;
                                            color: $text_muted; padding: 0px 4px; }

@@ -16,7 +16,7 @@ from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
 
 SMALLEST_SIZE_MM = 0.01  # the smallest size the boxes take
 SHAPE_BOX_WIDTH_PX = 110
-SIZE_BOX_WIDTH_PX = 100
+SIZE_BOX_WIDTH_PX = 110  # holds "1000.00 mm", with room for Linux's wider serif
 NA_BOX_WIDTH_PX = 80
 HALF_ANGLE_BOX_WIDTH_PX = 80
 ANY_ANGLE_TEXT = "any"  # the NA and half-angle boxes at 0: light at any angle

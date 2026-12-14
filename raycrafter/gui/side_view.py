@@ -767,6 +767,15 @@ class SideView(pg.PlotWidget):
         line_scene_x = view_box.mapViewToScene(QPointF(self.source_line.value(), 0.0)).x()
         return abs(scene_position.x() - line_scene_x) <= IMAGE_HOVER_TOLERANCE_PX
 
+    def is_over_evaluation_line(self, scene_position: QPointF) -> bool:
+        """True if the pointer is within a few pixels of the evaluation plane's line."""
+        line = self.evaluation_plane.line
+        if not line.isVisible():
+            return False
+        view_box = self.getPlotItem().vb
+        line_scene_x = view_box.mapViewToScene(QPointF(line.value(), 0.0)).x()
+        return abs(scene_position.x() - line_scene_x) <= IMAGE_HOVER_TOLERANCE_PX
+
     def update_source_line(self) -> None:
         """Put the source line and caption at the source plane; draggable unless its gap is
         locked. Hidden with no lenses, when there is no gap to set."""
@@ -831,6 +840,7 @@ class SideView(pg.PlotWidget):
             hovered_index is not None
             or self.is_over_image_line(scene_position)
             or self.is_over_source_line(scene_position)
+            or self.is_over_evaluation_line(scene_position)
         ):
             self.viewport().setCursor(Qt.CursorShape.SizeHorCursor)
         elif gap is None and not self.detector.hovered and self.image_surface.is_at(scene_position):

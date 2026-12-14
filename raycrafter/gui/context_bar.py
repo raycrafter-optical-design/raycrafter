@@ -54,6 +54,9 @@ from raycrafter.gui.tool_palette import Tool
 from raycrafter.gui.window_settings import WindowSettings
 
 BAR_HEIGHT_PX = 52
+# The paraxial lens's boxes: three characters wider than usual, so that "-1000.0 mm" fits in
+# Linux's wider serif too.
+PARAXIAL_BOX_WIDTH_PX = 124
 WINDOW_BUTTONS_WIDTH_PX = 78  # room left at the bar's left end for the macOS window buttons
 FOCAL_LENGTH_LIMIT_MM = 9999.9  # the box takes any focal length up to this, either sign
 DIAMETER_LIMIT_MM = 9999.9
@@ -304,6 +307,7 @@ class ContextBar(QToolBar):
             FOCAL_LENGTH_SLIDER_EXPONENT,
             (-FOCAL_LENGTH_LIMIT_MM, FOCAL_LENGTH_LIMIT_MM),
             signed=True,
+            box_width_px=PARAXIAL_BOX_WIDTH_PX,
         )
         self.focal_length.setToolTip("Focal length of the paraxial (ideal thin) lens")
         layout.addWidget(group(focal_length_label, self.focal_length))
@@ -311,7 +315,10 @@ class ContextBar(QToolBar):
         diameter_label = QLabel("⌀ =")  # the diameter sign
         diameter_label.setObjectName("diameterSign")
         self.diameter = ScaledSlider(
-            DIAMETER_SLIDER_MAXIMUM_MM, DIAMETER_SLIDER_EXPONENT, (0.1, DIAMETER_LIMIT_MM)
+            DIAMETER_SLIDER_MAXIMUM_MM,
+            DIAMETER_SLIDER_EXPONENT,
+            (0.1, DIAMETER_LIMIT_MM),
+            box_width_px=PARAXIAL_BOX_WIDTH_PX,
         )
         self.diameter.setToolTip("Clear diameter of the paraxial lens")
         layout.addWidget(group(diameter_label, self.diameter))

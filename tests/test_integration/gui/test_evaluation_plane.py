@@ -4,7 +4,7 @@ import time
 
 import numpy as np
 import pytest
-from PyQt6.QtCore import QPointF
+from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtWidgets import QLabel
 
 from raycrafter.core import examples, key_planes
@@ -257,3 +257,13 @@ def test_the_greyed_z_box_shows_the_image_plane(window, application):
     bar.separate_box.setChecked(False)
     redraw(window, application)
     assert round(bar.z_box.value(), 1) == round(window.model.state.image_z, 1)
+
+
+def test_the_cursor_is_a_double_arrow_over_the_plane(window, application):
+    window.evaluation_bar.separate_box.setChecked(True)
+    window.evaluation_bar.z_box.setValue(window.model.state.image_z - 20.0)
+    redraw(window, application)
+    side_view = window.side_view
+    z_mm = window.model.evaluation_z()
+    side_view.on_hover(side_view.getPlotItem().vb.mapViewToScene(QPointF(z_mm, 5.0)))
+    assert side_view.viewport().cursor().shape() == Qt.CursorShape.SizeHorCursor

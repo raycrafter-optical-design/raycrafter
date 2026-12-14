@@ -28,7 +28,7 @@ from raycrafter.core.objective_field_limit import FieldFalloff, FrontAperture
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, drop_down, group, number_box, page_row
 
 NUMBER_BOX_WIDTH_PX = 70
-SIZE_BOX_WIDTH_PX = 82
+SIZE_BOX_WIDTH_PX = 108  # holds "1000.00 mm", with room for Linux's wider serif
 MEDIUM_BOX_WIDTH_PX = 74
 LIMITS_BUTTON_WIDTH_PX = 74
 FOCAL_LENGTH_RANGE_MM = (0.01, 1000.0)

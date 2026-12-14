@@ -57,8 +57,8 @@ ALL_FIELDS = -1  # the drop-down's data for "All fields"
 FIELD_BOX_WIDTH_PX = 104
 PROFILE_BOX_WIDTH_PX = 100
 SLIDER_WIDTH_PX = 80
-VALUE_BOX_WIDTH_PX = 80
-PHANTOM_BOX_WIDTH_PX = 96  # holds "5000.00 µm"
+VALUE_BOX_WIDTH_PX = 104  # holds "-100.00 mm", with room for Linux's wider serif
+PHANTOM_BOX_WIDTH_PX = 112  # holds "5000.00 µm", in Linux's wider serif too
 
 # Each value's attribute, the label before it on the bar, and the unit in its box
 BEAM_VALUES = [("diameter_mm", "width =", " mm"), ("angle_deg", "angle =", "°"),
@@ -194,11 +194,15 @@ class FieldSettings(QWidget):
         fill it; those controls are greyed out and show these.
         """
         kind = self.light_kind()
-        for each, holders in self.groups.items():
-            for holder in holders:
-                holder.setVisible(each == kind)
-        self.field_box.setVisible(kind in ("beams", "points"))
-        self.profile_box.setVisible(kind == "guide")
+        wanted = [(holder, each == kind) for each, held in self.groups.items() for holder in held]
+        wanted += [
+            (self.field_box, kind in ("beams", "points")),
+            (self.profile_box, kind == "guide"),
+        ]
+        # Hide before showing: with two kinds' controls up at once, even for a moment, the bar
+        # keeps the wider size and pushes "Lock focus" off.
+        for widget, shown in sorted(wanted, key=lambda entry: entry[1]):
+            widget.setVisible(shown)
         if kind == "phantom":
             self._show_phantom()
             return

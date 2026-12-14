@@ -48,7 +48,7 @@ from raycrafter.gui.tool_icons import close_icon
 SLIDER_MAXIMUM_WAVES = 5.0  # each slider's ends; the box takes more
 BOX_LIMIT_WAVES = 1000.0
 FULL_FIELD_LIMITS_DEG = (0.1, 89.9)
-TERM_BOX_WIDTH_PX = 84  # room for "-999.99 λ" and the arrows
+TERM_BOX_WIDTH_PX = 96  # "-1000.00 λ" and the arrows, with room for Linux's wider serif
 FULL_FIELD_BOX_WIDTH_PX = 72
 BOX_ARROWS_PX = 20  # a number box's arrows, right of its text
 SLIDER_ROOM_PX = 150  # the sliders' width as the panel opens (they give way to a scroll bar)
