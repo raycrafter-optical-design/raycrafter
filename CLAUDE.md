@@ -146,6 +146,10 @@ raycrafter/
   that built it re-reads its own diff for slips while its context is still loaded: a stale doc,
   a missing test, an unhandled case (a medium, a finite object, a mirror, no light). This is a
   quick check, not a review; the release review (`agent_docs/dev.md` "Releases") stays.
+- **Offer to commit when a feature is done.** Once a feature works and its tests pass, ask Rob
+  whether to commit it (to `dev`, or its feature branch); never end a session with finished work
+  left uncommitted without asking. Uncommitted work is easily mistaken for committed, and gets
+  mixed up with the next session's changes.
 - **Full suite.** `uv run pytest -n auto` runs in full before merging `dev` into `main`, and again
   before a release. A release made straight after that merge does not need a second run.
 - Agents may create or comment on issues, push `dev` and feature branches, and open pull
