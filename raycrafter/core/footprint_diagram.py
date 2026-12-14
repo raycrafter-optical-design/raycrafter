@@ -468,7 +468,9 @@ def legend_label(state: OpticalState, footprint: FieldFootprint, with_wavelength
     has more than one. A light guide's points are named by their place ("Core rim: ...")."""
     light = state.fields[footprint.field_index]
     name = (
-        point_place(light) if state.light_guide is not None else field_name(footprint.field_index)
+        point_place(light, state.light_guide.rays)
+        if state.light_guide is not None
+        else field_name(footprint.field_index)
     )
     label = f"{name}: {field_position_text(light)}"
     return f"{label}, {footprint.wavelength_nm:g} nm" if with_wavelength else label

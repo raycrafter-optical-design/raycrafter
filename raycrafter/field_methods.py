@@ -385,6 +385,7 @@ class FieldMethods:
         enabled: bool = True,
         diameter_mm: float | None = None,
         numerical_aperture: float | None = None,
+        rays: str | None = None,
     ) -> None:
         """Put the end of a light guide (an optical fibre, a fibre bundle, a liquid light
         guide) on the source plane, change it, or take it away (``enabled`` false).
@@ -399,7 +400,13 @@ class FieldMethods:
         points (moving the source plane in front of the first lens if needed) and the profile
         Gaussian; switching it off puts back the fields it stood in for. The light
         delivered (``light_delivered``) then samples the core and the guide's cone. What is
-        left out is kept (a new guide: 0.2 mm, NA 0.22).
+        left out is kept (a new guide: 0.2 mm, NA 0.22, ``rays`` "points").
+
+        ``rays`` is what is drawn, not the light delivered: "points" (a cone from each of three
+        points of the core) or "directions" (three beams, each from across the whole core: one
+        straight ahead, two at the cone's edge, up and down). Rays of one beam run parallel, so
+        a lens focuses each beam to a point: in Koehler illumination they show where the field
+        diaphragm is imaged, the other set of conjugate planes.
 
         Raises
         ------
@@ -420,6 +427,7 @@ class FieldMethods:
             for name, value in (
                 ("diameter_mm", diameter_mm),
                 ("numerical_aperture", numerical_aperture),
+                ("rays", rays),
             )
             if value is not None
         }

@@ -688,10 +688,13 @@ class OpticalModel:
 
     @_edits_fields
     def set_light_guide(
-        self, diameter_mm: float | None = None, numerical_aperture: float | None = None
+        self,
+        diameter_mm: float | None = None,
+        numerical_aperture: float | None = None,
+        rays: str | None = None,
     ) -> None:
         """Give the design a light guide, or change it (see ``light_guide.set_light_guide``)."""
-        light_guide.set_light_guide(self.state, diameter_mm, numerical_aperture)
+        light_guide.set_light_guide(self.state, diameter_mm, numerical_aperture, rays)
 
     @_edits_fields
     def clear_light_guide(self) -> None:

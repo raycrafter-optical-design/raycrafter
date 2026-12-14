@@ -57,6 +57,7 @@ from raycrafter.core.media import check_numerical_apertures, medium_index
 from raycrafter.core.state import (
     AnyField,
     BeamProfile,
+    GuideRays,
     LightBeforeGuide,
     LightGuide,
     ObjectPoint,
@@ -141,11 +142,15 @@ def _wavelengths(state: OpticalState) -> list[float]:
 
 
 def set_light_guide(
-    state: OpticalState, diameter_mm: float | None = None, numerical_aperture: float | None = None
+    state: OpticalState,
+    diameter_mm: float | None = None,
+    numerical_aperture: float | None = None,
+    rays: GuideRays | str | None = None,
 ) -> None:
     """Give the design a light guide, or change its own: it then makes the fields.
 
-    Values left out are the guide's own (a new guide's are ``LightGuide``'s defaults). Switching
+    Values left out are the guide's own (a new guide's are ``LightGuide``'s defaults); ``rays``
+    chooses what is drawn (``GuideRays``) and changes nothing else. Switching
     one on keeps the user's light aside (``LightBeforeGuide``), makes the fields object points
     (``fields.set_finite_object``: the scan mirror goes off and the source plane moves in front
     of the first lens), the profile Gaussian and "Fields fill the stop" off (the guide's NA
@@ -168,6 +173,7 @@ def set_light_guide(
         numerical_aperture=(
             old.numerical_aperture if numerical_aperture is None else float(numerical_aperture)
         ),
+        rays=old.rays if rays is None else GuideRays(rays),
     )
     check_settings(guide.diameter_mm, guide.numerical_aperture)
     before = copy.deepcopy(state)
@@ -249,11 +255,14 @@ def clear_light_guide(state: OpticalState) -> None:
         scan_mirror.set_wavelengths(state, _wavelengths(state))
 
 
-def point_place(light: AnyField) -> str:
-    """Where one of a guide's points is on its core, for a legend: "Core centre" or "Core
-    rim"."""
-    on_axis = getattr(light, "height_y_mm", 0.0) == 0.0
-    return "Core centre" if on_axis else "Core rim"
+def point_place(light: AnyField, rays: GuideRays = GuideRays.POINTS) -> str:
+    """What one of a guide's points is, for a legend: where it is on the core ("Core centre" or
+    "Core rim"), or with ``GuideRays.DIRECTIONS`` which beam it is ("Straight ahead", "Upward"
+    or "Downward")."""
+    height = getattr(light, "height_y_mm", 0.0)
+    if rays == GuideRays.DIRECTIONS:
+        return "Straight ahead" if height == 0.0 else "Upward" if height > 0.0 else "Downward"
+    return "Core centre" if height == 0.0 else "Core rim"
 
 
 def fields_match_guide(state: OpticalState) -> bool:

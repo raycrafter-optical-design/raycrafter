@@ -15,6 +15,7 @@ phantom's boxes make their changes through the phantom editor, so both behave al
 from __future__ import annotations
 
 import math
+from typing import Any
 
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QDoubleSpinBox, QWidget
@@ -282,7 +283,7 @@ class FieldSettings(QWidget):
         state = self.model.state
         try:
             if attribute.startswith(GUIDE_PREFIX):
-                setting = {attribute.removeprefix(GUIDE_PREFIX): value}
+                setting: dict[str, Any] = {attribute.removeprefix(GUIDE_PREFIX): value}
                 self.model.set_light_guide(**setting)
                 key: tuple = ("light guide", attribute)
             elif self.all_chosen:

@@ -98,6 +98,7 @@ class MirrorTools:
         enabled: bool = True,
         diameter_mm: float | None = None,
         numerical_aperture: float | None = None,
+        rays: str | None = None,
     ) -> dict:
         """Put the end of a light guide (an optical fibre, a fibre bundle, a liquid light
         guide) on the source plane, change it, or take it away (``enabled`` false).
@@ -112,10 +113,16 @@ class MirrorTools:
         points (moving the source plane in front of the first lens if needed) and the profile
         Gaussian; switching it off puts back the fields it stood in for. The light
         delivered (``get_light_delivered``) then samples the core and the guide's cone. What is
-        left out is kept (a new guide: 0.2 mm, NA 0.22).
+        left out is kept (a new guide: 0.2 mm, NA 0.22, ``rays`` "points").
+
+        ``rays`` is what is drawn, not the light delivered: "points" (a cone from each of three
+        points of the core) or "directions" (three beams, each from across the whole core: one
+        straight ahead, two at the cone's edge, up and down). Rays of one beam run parallel, so
+        a lens focuses each beam to a point: in Koehler illumination they show where the field
+        diaphragm is imaged, the other set of conjugate planes.
         """
         if enabled:
-            self.model.set_light_guide(diameter_mm, numerical_aperture)
+            self.model.set_light_guide(diameter_mm, numerical_aperture, rays)
         else:
             self.model.clear_light_guide()
         return self.get_design()
@@ -127,7 +134,11 @@ def light_guide_properties(model: OpticalModel) -> dict | None:
     guide = model.state.light_guide
     if guide is None:
         return None
-    return {"diameter_mm": guide.diameter_mm, "numerical_aperture": guide.numerical_aperture}
+    return {
+        "diameter_mm": guide.diameter_mm,
+        "numerical_aperture": guide.numerical_aperture,
+        "rays": str(guide.rays),
+    }
 
 
 def mirror_properties(model: OpticalModel) -> dict:

@@ -65,6 +65,7 @@ from raycrafter.core.state import (
     BeamProfile,
     ColourRule,
     Detector,
+    GuideRays,
     ImportedSource,
     LensAberrations,
     LightBeforeGuide,
@@ -186,7 +187,10 @@ MIRROR_SIZE_KEYS = [
     "laser_diameter_mm",
 ]
 MIRROR_KEYS = ["enabled", *MIRROR_SIZE_KEYS, "angle_count", "underfilled"]
-LIGHT_GUIDE_KEYS = ["diameter_mm", "numerical_aperture", "light_before"]
+LIGHT_GUIDE_KEYS = ["diameter_mm", "numerical_aperture", "light_before", "rays"]
+# Light guide keys added without a new format version (#341): key -> its value in a file that
+# lacks it. Never change a value here.
+ADDED_LIGHT_GUIDE_KEYS: dict[str, object] = {"rays": "points"}
 LIGHT_BEFORE_KEYS = [
     "fields",
     "selected_field_index",
@@ -391,6 +395,7 @@ def _light_guide_to_dict(guide: LightGuide | None) -> dict | None:
     return {
         "diameter_mm": guide.diameter_mm,
         "numerical_aperture": guide.numerical_aperture,
+        "rays": str(guide.rays),
         "light_before": None
         if before is None
         else {
@@ -412,14 +417,17 @@ def _read_light_guide(state: OpticalState, data: object, where: str) -> None:
         return
     if not isinstance(data, dict):
         raise ProjectFileError(f"{where} is not a JSON object.")
+    data = {**ADDED_LIGHT_GUIDE_KEYS, **data}
     _check_keys(data, LIGHT_GUIDE_KEYS, where)
+    if data["rays"] not in [str(each) for each in GuideRays]:
+        raise ProjectFileError(f"{where}: rays must be one of {', '.join(map(str, GuideRays))}.")
     values = {key: _number(data[key], f"{where}: {key}") for key in LIGHT_GUIDE_KEYS[:2]}
     try:
         check_light_guide(**values)
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
     before = _read_light_before(data["light_before"], f"{where} light_before")
-    state.light_guide = LightGuide(**values, light_before=before)
+    state.light_guide = LightGuide(**values, light_before=before, rays=GuideRays(data["rays"]))
     if not fields_match_guide(state):
         raise ProjectFileError(f"{where} is set, but the fields are not the points it makes.")
 

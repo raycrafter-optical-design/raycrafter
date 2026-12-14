@@ -101,6 +101,7 @@ from raycrafter.core.state import (
     BeamField,
     BeamProfile,
     ColourRule,
+    GuideRays,
     LightGuide,
     ObjectPoint,
     OpticalState,
@@ -301,6 +302,17 @@ UNDERFILLED_TIP = (
 
 # The beam profile's drop-down beside it: (text, profile) per item.
 PROFILES = [("Uniform", BeamProfile.UNIFORM), ("Gaussian", BeamProfile.GAUSSIAN)]
+GUIDE_RAYS = [
+    ("Cones from points of the core", GuideRays.POINTS),
+    ("Beams across the core", GuideRays.DIRECTIONS),
+]
+GUIDE_RAYS_TIP = (
+    "What the light guide draws; the light delivered is the same.\n"
+    "Cones: each of three points of the core sends out its cone.\n"
+    "Beams: three beams, each from across the whole core, straight ahead and at the cone's\n"
+    "edge up and down. Their rays run parallel, so a lens focuses each beam to a point:\n"
+    "in Koehler illumination, where the field diaphragm is imaged."
+)
 
 # The "Light" switch: (text, data) per item. The data is False for beams, True for a finite
 # object, and PHANTOM_LIGHT for the tissue phantom (beta: Rob, 2026-12-08; where the beta text
@@ -548,6 +560,14 @@ class FieldEditor(QWidget):
         self.vignetting_label.setWordWrap(True)
         self.vignetting_label.setToolTip(VIGNETTING_TIP)
         self.form.addRow(self.vignetting_label)
+        # What a light guide draws: cones from points, or beams across the core
+        self.guide_rays_box = CurrentFirstComboBox()
+        for text, rays in GUIDE_RAYS:
+            self.guide_rays_box.addItem(text, rays)
+        _size_drop_down(self.guide_rays_box)
+        self.guide_rays_box.setToolTip(GUIDE_RAYS_TIP)
+        self.guide_rays_box.currentIndexChanged.connect(self.on_guide_rays_changed)
+        self.form.addRow("Rays", self.guide_rays_box)
         # A light guide's drawing, under its sliders (#330)
         self.fibre_sketch = FibreSketch()
         self.form.addRow(self.fibre_sketch)
@@ -899,6 +919,11 @@ class FieldEditor(QWidget):
         guide = state.light_guide
         self.list_stack.setCurrentIndex(0 if guide is None else 1)
         self.form.setRowVisible(self.fibre_sketch, guide is not None)
+        self.form.setRowVisible(self.guide_rays_box, guide is not None)
+        if guide is not None:
+            self.guide_rays_box.blockSignals(True)
+            self.guide_rays_box.setCurrentIndex(self.guide_rays_box.findData(guide.rays))
+            self.guide_rays_box.blockSignals(False)
         for widget in (self.hue_strip, self.wheel_button):
             widget.setEnabled(guide is None)
         if guide is None:
@@ -1258,7 +1283,9 @@ class FieldEditor(QWidget):
                     self.model.set_light_guide()
                 else:
                     guide, profile = self.guide_set_aside
-                    self.model.set_light_guide(guide.diameter_mm, guide.numerical_aperture)
+                    self.model.set_light_guide(
+                        guide.diameter_mm, guide.numerical_aperture, guide.rays
+                    )
                     self.model.set_beam_profile(profile)
             except ValueError as error:
                 self.refused.emit(str(error))
@@ -1360,9 +1387,14 @@ class FieldEditor(QWidget):
         self.show_colours()  # a colour rule may follow this value
         self.fields_changed.emit(("field", self.model.state.selected_field_index, attribute))
 
+    def on_guide_rays_changed(self, _index: int) -> None:
+        """Another choice of what the light guide draws."""
+        self.model.set_light_guide(rays=self.guide_rays_box.currentData())
+        self.fields_changed.emit(("light guide", "rays"))
+
     def set_guide_value(self, attribute: str, value: float) -> None:
         """The light guide's core diameter or NA changed: its points follow, or say why not."""
-        setting = {attribute.removeprefix(GUIDE_PREFIX): value}
+        setting: dict[str, Any] = {attribute.removeprefix(GUIDE_PREFIX): value}
         try:
             self.model.set_light_guide(**setting)
         except ValueError as error:

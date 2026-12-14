@@ -275,7 +275,7 @@ def paraxial_kohler_illumination() -> OpticalState:
     """Köhler illumination with four ideal lenses: the lamp is the end of a light guide, 5 mm
     across with an NA of 0.5 (``light_guide``).
 
-    The collector (20 mm) and a 60 mm lens image the source on the aperture diaphragm, in the
+    The collector (20 mm) and the 60 mm field lens image the source on the aperture diaphragm, in the
     front focal plane of the condenser (10 mm), so each point of the source lights the sample
     plane (z = 180 mm) with a collimated beam. The field diaphragm is imaged on that plane. A
     12.5 mm lens images the sample plane on the image plane. Both diaphragms start open.
@@ -286,13 +286,15 @@ def paraxial_kohler_illumination() -> OpticalState:
     field_diaphragm.label = "Field diaphragm"
     aperture_diaphragm = apertures.make_aperture(160.0)
     aperture_diaphragm.label = "Aperture diaphragm"
+    field_lens = make_paraxial_lens(60.0, z=100.0)
+    field_lens.label = "Field lens"
     condenser = make_paraxial_lens(10.0, z=170.0)
     condenser.label = "Condenser"
     state = OpticalState(
         elements=[
             collector,
             field_diaphragm,
-            make_paraxial_lens(60.0, z=100.0),
+            field_lens,
             aperture_diaphragm,
             condenser,
             make_paraxial_lens(12.5, z=192.5, diameter_mm=30.6),

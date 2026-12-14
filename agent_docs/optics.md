@@ -379,3 +379,5 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 
 ## Log
 In `log/optics.md`: read it only before changing or reversing a decision; add new entries there.
+
+- Light guide `rays` (`GuideRays`, #96): a display choice. `points` (default): the guide's three object points each launch their cone. `directions`: `ray_launch._launch_guide_beam` launches, for each point, one beam across the whole core (px R, py R on the source plane, parallel, leaning by the sine of the cone's edge: up for the point above the axis, down for the one below, none for the centre), so each beam focuses to a point (the second set of Koehler conjugates). Fields, collection and the light delivered are the same either way. File: `light_guide.rays` via `ADDED_LIGHT_GUIDE_KEYS` (no format bump); legend names "Straight ahead/Upward/Downward" (`light_guide.point_place`).

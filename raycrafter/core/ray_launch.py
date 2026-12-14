@@ -71,6 +71,7 @@ from raycrafter.core.state import (
     AnyField,
     BeamField,
     EvaluatedState,
+    GuideRays,
     ObjectPoint,
     OpticalState,
 )
@@ -534,10 +535,12 @@ def launch_from_point(
     optiland.rays.RealRays
         Rays ready for ``optic.surfaces.trace``.
     """
-    distance_to_lens_mm = state.first_lens_z() - state.source_z
     # The NA is n sin(theta) in the medium the point is in (``media``).
     index = medium_index(state.medium_at_source(), point.wavelength_nm)
     sine = point.numerical_aperture / index
+    if state.light_guide is not None and state.light_guide.rays == GuideRays.DIRECTIONS:
+        return _launch_guide_beam(state, point, optic, pupil_x, pupil_y, sine)
+    distance_to_lens_mm = state.first_lens_z() - state.source_z
     if distance_to_lens_mm > 0.0:
         # Zemax's pupil: from the point to (px R, py R) on the entrance pupil plane.
         pupil_radius_mm = distance_to_lens_mm * sine / np.sqrt(1.0 - sine**2)
@@ -562,6 +565,39 @@ def launch_from_point(
         L=direction_x,
         M=direction_y,
         N=direction_z,
+        intensity=np.ones(ray_count),
+        wavelength=np.full(ray_count, point.wavelength_um),
+    )
+
+
+def _launch_guide_beam(
+    state: OpticalState,
+    point: ObjectPoint,
+    optic: Optic,
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+    sine: float,
+) -> RealRays:
+    """One of a light guide's three beams (``GuideRays.DIRECTIONS``), for the object point
+    that stands for it: the point on the axis gives the beam straight ahead, the point above it
+    the beam at the cone's edge leaning up, the one below it the beam leaning down.
+
+    The rays start across the whole core: the pupil point (px, py) is at (px R, py R) on the
+    source plane, R the core's radius, so that the beam fills the core, and run parallel, at
+    the angle of the cone's edge (sine ``sine``) in y. Rays of one beam from different points
+    of the core therefore meet where the lenses focus that direction.
+    """
+    assert state.light_guide is not None
+    radius_mm = state.light_guide.diameter_mm / 2.0
+    lean = float(np.sign(point.height_y_mm))
+    ray_count = pupil_x.size
+    return RealRays(
+        x=pupil_x * radius_mm,
+        y=pupil_y * radius_mm,
+        z=np.full(ray_count, local_z(state, optic, state.source_z)),
+        L=np.zeros(ray_count),
+        M=np.full(ray_count, lean * sine),
+        N=np.full(ray_count, np.sqrt(1.0 - sine**2)),
         intensity=np.ones(ray_count),
         wavelength=np.full(ray_count, point.wavelength_um),
     )

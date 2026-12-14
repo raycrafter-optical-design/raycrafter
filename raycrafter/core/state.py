@@ -701,6 +701,20 @@ class LightBeforeGuide:
     fields_fill_stop: bool = False
 
 
+class GuideRays(StrEnum):
+    """Which rays a light guide draws (a display choice: the light delivered does not change).
+
+    POINTS: each of three points of the core (its centre and rim) sends out its cone, as the
+    core's points do. DIRECTIONS: three beams, each from across the whole core, one straight
+    ahead and two at the cone's edge, up and down. Rays of one beam run parallel, so the lenses
+    focus each beam to a point where the core's cones overlap: the image of the plane that the
+    lamp's light is a pupil of (Köhler: the field diaphragm) shows as three points.
+    """
+
+    POINTS = "points"
+    DIRECTIONS = "directions"
+
+
 @dataclass(frozen=True)
 class LightGuide:
     """The end of a light guide (an optical fibre, a fibre bundle or a liquid light guide) on
@@ -717,14 +731,17 @@ class LightGuide:
     numerical_aperture : float
         NA of the light leaving it, n sin(theta) in the medium it is in; where the profile is
         Gaussian, the edge the fill factor is taken against.
-    light_before : LightBeforeGuide or None
+    light_before : LightBeforeGuide | None
         The user's light, put back when the guide is switched off; None if there is none to put
         back (then its centre points stay, one at each wavelength).
+    rays : GuideRays
+        Which rays are drawn: a cone from each of three points, or three beams across the core.
     """
 
     diameter_mm: float = 0.2
     numerical_aperture: float = 0.22
     light_before: LightBeforeGuide | None = None
+    rays: GuideRays = GuideRays.POINTS
 
 
 def raycrafter_version() -> str:
@@ -1283,7 +1300,9 @@ def _light_guide_from_dict(data: dict) -> LightGuide:
                 "beam_profile": BeamProfile(before["beam_profile"]),
             }
         )
-    return LightGuide(**{**data, "light_before": before})
+    return LightGuide(
+        **{**data, "light_before": before, "rays": GuideRays(data.get("rays", "points"))}
+    )
 
 
 def state_from_dict(data: dict) -> OpticalState:
