@@ -2,9 +2,11 @@
 headline numbers in the title, faded while stale and saying why when there is nothing."""
 
 import numpy as np
+import pytest
 
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.wavefront_map import OpdFanResult, WavefrontMapResult
+from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.wavefront_panels import OpdFanPanel, WavefrontMapPanel
 
 
@@ -75,4 +77,24 @@ def test_the_window_computes_them_when_shown_and_fades_them_while_stale(applicat
         assert panel.graphicsEffect().isEnabled()
         window.update_slow_plots()
         assert not panel.graphicsEffect().isEnabled()
+    window.close()
+
+
+def test_the_psf_axes_sit_against_the_black_square(application):
+    """The plot's inside is the picture: square, so no gap between it and either axis."""
+    window = MainWindow()
+    panel = window.psf_panel
+    panel.setParent(None)
+    for width, height in ((600, 320), (320, 600)):
+        panel.resize(width, height)
+        panel.show()
+        panel.refresh(window.model)
+        for _ in range(3):
+            application.processEvents()
+        view = panel.plot_widget.getPlotItem().getViewBox()
+        assert view.width() == pytest.approx(view.height(), abs=2)
+        shown_x, shown_y = view.viewRange()
+        assert shown_x == pytest.approx([panel.result.x_um[0], panel.result.x_um[-1]], rel=0.03)
+        assert shown_y == pytest.approx([panel.result.y_um[0], panel.result.y_um[-1]], rel=0.03)
+    panel.close()
     window.close()

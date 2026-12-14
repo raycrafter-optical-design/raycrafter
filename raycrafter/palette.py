@@ -20,6 +20,7 @@ ROW_ALTERNATE = "#f6eedb"  # every other row of a table, a shade darker than PAP
 HOVER = "#ddc89f"  # a flat button under the pointer
 PRESSED = "#d1b887"  # a flat button that is latched on
 TEXT = "#3b2f22"  # sepia ink
+ON_DARK = "#ffffff"  # lettering over a black picture (the PSF's axis names)
 TEXT_SECONDARY = "#66553f"  # labels beside controls
 TEXT_MUTED = "#8c7961"  # hints, unselected tabs
 TEXT_DISABLED = "#b3a185"

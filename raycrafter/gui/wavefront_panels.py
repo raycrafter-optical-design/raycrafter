@@ -32,7 +32,7 @@ from raycrafter.core.wavefront import (
     WavefrontVsFieldResult,
 )
 from raycrafter.core.wavefront_map import OpdFanResult, WavefrontMapResult
-from raycrafter.gui.style import style_plot
+from raycrafter.gui.style import SquareView, label_axes_inside, style_plot
 from raycrafter.gui.sweep_panels import RmsVsFieldPanel
 from raycrafter.report.wavefront_figures import DIFFRACTION_LIMIT_RMS_WAVES
 
@@ -79,8 +79,10 @@ class PsfPanel(_SwitchedPanel):
     Strehl ratio; hover for the other numbers."""
 
     def __init__(self) -> None:
-        super().__init__("x (um)", "y (um)", ("Linear", "Log"))
+        super().__init__("x (µm)", "y (µm)", ("Linear", "Log"))
         self.plot_widget.getPlotItem().setAspectLocked(True)
+        SquareView(self.plot_widget)  # the axes against the black square
+        label_axes_inside(self.plot_widget, "x (µm)", "y (µm)", palette.ON_DARK, fill=None)
         self.image = pg.ImageItem(axisOrder="row-major")
         self.image.setColorMap(pg.colormap.get("inferno", source="matplotlib"))
         self.result: PsfResult | None = None

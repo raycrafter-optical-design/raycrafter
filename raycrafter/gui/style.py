@@ -466,7 +466,49 @@ def scaled_font(font, scale: float):
     return scaled
 
 
-def label_axes_inside(widget: pg.PlotWidget, x_label: str, y_label: str) -> None:
+class SquareView(QObject):
+    """Event filter that keeps a plot's inside square, centred, with the axes against it: for a
+    square picture drawn with its aspect locked, which would otherwise leave gaps to the axes."""
+
+    def __init__(self, widget: pg.PlotWidget) -> None:
+        super().__init__(widget)
+        self.widget = widget
+        widget.installEventFilter(self)
+        for axis_name in ("left", "bottom"):  # their tick labels change their size
+            widget.getPlotItem().getAxis(axis_name).geometryChanged.connect(self.fit)
+
+    def eventFilter(self, watched_object: QObject, event: QEvent) -> bool:
+        """Fit again when the plot is resized; never swallow events."""
+        if event.type() == QEvent.Type.Resize:
+            self.fit()
+        return False
+
+    def fit(self) -> None:
+        """Share the room the square does not take between the margins round it."""
+        plot = self.widget.getPlotItem()
+        inside = self.widget.contentsRect()
+        title_px = plot.titleLabel.maximumHeight() if plot.titleLabel.isVisible() else 0
+        room_x = inside.width() - plot.getAxis("left").width() - PLOT_RIGHT_GAP_PX
+        room_y = inside.height() - plot.getAxis("bottom").height() - PLOT_BOTTOM_GAP_PX - title_px
+        side = max(1, min(room_x, room_y))
+        spare_x, spare_y = max(0, room_x - side), max(0, room_y - side)
+        margins = (
+            spare_x // 2,
+            spare_y // 2,
+            PLOT_RIGHT_GAP_PX + spare_x - spare_x // 2,
+            PLOT_BOTTOM_GAP_PX + spare_y - spare_y // 2,
+        )
+        if plot.layout.getContentsMargins() != margins:
+            plot.layout.setContentsMargins(*margins)
+
+
+def label_axes_inside(
+    widget: pg.PlotWidget,
+    x_label: str,
+    y_label: str,
+    colour: str = palette.TEXT,
+    fill: str | None = palette.PAPER,
+) -> None:
     """Put the axes' names inside the plot, at the far end of each axis (x bottom right, y top
     left, turned along its axis), in place of the usual labels beside the axes, so that the plot gains their room
     (Rob 261213, for the field of view plot). They stay at the corners as the plot is resized."""
@@ -474,10 +516,10 @@ def label_axes_inside(widget: pg.PlotWidget, x_label: str, y_label: str) -> None
     for axis_name in ("bottom", "left"):
         plot.getAxis(axis_name).showLabel(False)
     view = plot.getViewBox()
-    x_text = pg.TextItem(x_label, color=palette.TEXT, anchor=(1, 1), fill=palette.PAPER)
+    x_text = pg.TextItem(x_label, color=colour, anchor=(1, 1), fill=fill)
     # The y name turned a quarter turn anticlockwise, along its axis, so it reads bottom to top
     # as usual (Rob 261213). Its anchor is its own top right (its end), so it hangs down inside.
-    y_text = pg.TextItem(y_label, color=palette.TEXT, anchor=(1, 0), fill=palette.PAPER, angle=90)
+    y_text = pg.TextItem(y_label, color=colour, anchor=(1, 0), fill=fill, angle=90)
     for text in (x_text, y_text):
         text.setParentItem(view)  # in the view's pixels, not the data: it does not pan or zoom
         text.setZValue(10)
