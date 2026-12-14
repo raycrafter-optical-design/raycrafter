@@ -128,3 +128,21 @@ def test_with_focus_locked_the_image_plane_cannot_be_dragged(window):
     window.lock_focus_button.setChecked(True)
     settle(window)
     assert not panel.image_line.movable
+
+
+def test_the_zoom_buttons_zoom_about_the_image_plane_and_reset(window):
+    panel = window.focal_rays_panel
+    window.show_tab(panel)
+    view_box = panel.plot_widget.getPlotItem().vb
+    (left, right), _heights = whole = view_box.viewRange()
+    panel.zoom_in_button.click()
+    (in_left, in_right), _heights = view_box.viewRange()
+    assert in_left == pytest.approx(left / 2) and in_right == pytest.approx(right / 2)
+    window.model.state.image_z += 0.001
+    settle(window)  # a live update keeps the zoom
+    assert view_box.viewRange()[0] == pytest.approx([in_left, in_right])
+    panel.zoom_out_button.click()
+    panel.zoom_out_button.click()
+    assert view_box.viewRange()[0] == pytest.approx([2 * left, 2 * right], rel=0.05)
+    panel.reset_button.click()
+    assert view_box.viewRange()[0] == pytest.approx(whole[0], rel=0.05)

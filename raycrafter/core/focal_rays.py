@@ -39,8 +39,14 @@ from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import AnyField, OpticalState
 
 FAN_RAYS = 15  # across the beam, for each wavelength; odd, so one is the central ray
-DEPTHS_OF_FOCUS_SHOWN = 3.0  # the view reaches this many depths of focus beyond the foci
-SMALLEST_MARGIN_MM = 0.01
+# The view reaches beyond where the rays cross and the foci by the larger of: this many depths
+# of focus (enough to see a diffraction-limited cone narrow and widen), this share of the
+# length over which the rays cross (to see an aberrated caustic whole), and a smallest margin
+# (so the image plane has room to be dragged). Rob 261214: a fixed widening of the old
+# 3 depths of focus showed +-6 mm for a slow beam and cut off a strongly aberrated caustic.
+DEPTHS_OF_FOCUS_SHOWN = 1.0
+CAUSTIC_MARGIN = 0.5
+SMALLEST_MARGIN_MM = 0.5
 LARGEST_MARGIN_MM = 100.0
 NO_LENS = "No lens on the bench"
 # The view is this much longer than the image plane, the foci and that margin need, half the
@@ -163,17 +169,23 @@ def compute_focal_rays(
     if not real_foci:
         return _nothing(field_index, "No real focus: it is virtual, or the output is collimated")
 
-    margin = np.clip(DEPTHS_OF_FOCUS_SHOWN * max(depths), SMALLEST_MARGIN_MM, LARGEST_MARGIN_MM)
-    start = min(0.0, *real_foci) - margin
-    end = max(0.0, *real_foci) + margin
-    extra = 0.5 * (VIEW_WIDENING - 1.0) * (end - start)
-    start = max(start - extra, state.last_back_z_ignoring_mirrors() - state.image_z)
-    end += extra
+    fans = [
+        slice(number * pupil_x.size, number * pupil_x.size + fan_rays)
+        for number in range(len(wavelengths))
+    ]
+    crossings = np.concatenate([_crossings_mm(y[fan], slope_y[fan], through[fan]) for fan in fans])
+    first = min(0.0, *real_foci, *crossings)
+    last = max(0.0, *real_foci, *crossings)
+    margin = max(
+        DEPTHS_OF_FOCUS_SHOWN * max(depths), CAUSTIC_MARGIN * (last - first), SMALLEST_MARGIN_MM
+    )
+    margin = min(margin, LARGEST_MARGIN_MM)
+    start = max(first - margin, state.last_back_z_ignoring_mirrors() - state.image_z)
+    end = last + margin
     centre_mm = _chief_height_mm(state, wavelengths, y, through, pupil_x.size, fan_rays)
 
     result = []
-    for number, wavelength in enumerate(wavelengths):
-        fan = slice(number * pupil_x.size, number * pupil_x.size + fan_rays)
+    for number, (wavelength, fan) in enumerate(zip(wavelengths, fans)):
         arrived = through[fan]
         height, slope = y[fan][arrived] - centre_mm, slope_y[fan][arrived]
         result.append(
@@ -186,6 +198,20 @@ def compute_focal_rays(
             )
         )
     return FocalRaysResult(field_index, (float(start), float(end)), result)
+
+
+def _crossings_mm(y: np.ndarray, slope_y: np.ndarray, through: np.ndarray) -> np.ndarray:
+    """Where a fan's rays cross its central ray, from the image plane (mm): the length of its
+    caustic, as longitudinal aberration. None if the central ray is blocked; crossings
+    further than ``LARGEST_MARGIN_MM`` (near-parallel rays) are left out."""
+    middle = y.size // 2
+    if not through[middle]:
+        return np.empty(0)
+    height = (y - y[middle])[through]
+    slope = (slope_y - slope_y[middle])[through]
+    meets = np.abs(slope) > 1e-12
+    crossings = -height[meets] / slope[meets]
+    return crossings[np.abs(crossings) <= LARGEST_MARGIN_MM]
 
 
 def _nothing(field_index: int, reason: str) -> FocalRaysResult:

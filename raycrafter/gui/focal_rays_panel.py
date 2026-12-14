@@ -10,7 +10,8 @@ The image plane's line can be dragged, to move the image plane finely: a pixel h
 micrometres, against a fraction of a millimetre in the side view. While it is dragged the
 frame stays still (distances are from where the plane was when the drag began), so the plane
 is seen to sweep through the rays; on release it is redrawn about the plane's new place. A
-zoom the user has made is kept across updates until "Reset view".
+zoom the user has made (wheel, or the - and + buttons, which zoom about the image plane) is
+kept across updates until "Reset view" (the round arrow).
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from dataclasses import replace
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
 
 from raycrafter import palette
 from raycrafter.core.focal_rays import FocalRaysResult, WavelengthRays, focus_groups
@@ -31,6 +32,7 @@ from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.style import colour_with_alpha, style_plot
 
 FOCUS_LINE_ALPHA = 90  # of 255: the best foci are pale, see-through lines
+ZOOM_STEP = 2.0  # each click of + or - zooms by this much, about the image plane
 
 
 class FocalRaysPanel(QWidget):
@@ -49,9 +51,20 @@ class FocalRaysPanel(QWidget):
         self.entry_box = CurrentFirstComboBox()
         self.entry_box.setToolTip("The beam or object point to draw, at every wavelength")
         self.entry_box.activated.connect(self._on_entry_chosen)
-        self.reset_button = QPushButton("Reset view")
-        self.reset_button.setToolTip("Undo zooming and panning")
+        # As wide as its longest entry, no wider, leaving room for the zoom buttons.
+        self.entry_box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.zoom_out_button = QToolButton()
+        self.zoom_out_button.setText("\u2212")  # a minus sign
+        self.zoom_out_button.setToolTip("Zoom out, about the image plane")
+        self.zoom_out_button.clicked.connect(lambda: self.zoom(1.0 / ZOOM_STEP))
+        self.reset_button = QToolButton()
+        self.reset_button.setText("\u21ba")  # an anticlockwise open circle arrow
+        self.reset_button.setToolTip("Reset view: undo zooming and panning")
         self.reset_button.clicked.connect(self.reset_view)
+        self.zoom_in_button = QToolButton()
+        self.zoom_in_button.setText("+")
+        self.zoom_in_button.setToolTip("Zoom in, about the image plane")
+        self.zoom_in_button.clicked.connect(lambda: self.zoom(ZOOM_STEP))
 
         self.plot_widget = pg.PlotWidget()
         style_plot(self.plot_widget, "distance from image plane (mm)", "height (um)", zoomable=True)
@@ -82,8 +95,10 @@ class FocalRaysPanel(QWidget):
 
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Field"))
-        controls.addWidget(self.entry_box, stretch=1)
-        controls.addWidget(self.reset_button)
+        controls.addWidget(self.entry_box)
+        controls.addStretch(1)
+        for button in (self.zoom_out_button, self.reset_button, self.zoom_in_button):
+            controls.addWidget(button)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
@@ -206,6 +221,22 @@ class FocalRaysPanel(QWidget):
             (left, right), y_range = view_box.viewRange()
             view_box.setRange(xRange=(left - shift, right - shift), yRange=y_range, padding=0)
         self.drag_finished.emit()
+
+    def zoom(self, factor: float) -> None:
+        """Magnify the view ``factor`` times (less than 1 zooms out), about the image plane
+        and the chief ray, so the plane stays where it is on screen."""
+        view_box = self.plot_widget.getViewBox()
+        (left, right), (bottom, top) = view_box.viewRange()
+        plane = self.image_line.value()
+        if not left <= plane <= right:  # panned off screen: about the middle instead
+            plane = 0.5 * (left + right)
+        middle_y = 0.5 * (bottom + top)
+        view_box.setRange(
+            xRange=(plane + (left - plane) / factor, plane + (right - plane) / factor),
+            yRange=(middle_y + (bottom - middle_y) / factor, middle_y + (top - middle_y) / factor),
+            padding=0,
+        )
+        self._zoomed = True
 
     def _on_zoomed(self, *_args) -> None:
         self._zoomed = True

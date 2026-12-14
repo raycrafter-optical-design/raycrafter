@@ -125,7 +125,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   stop" box and greyed sliders are in `field_editor` (`show_stop`).
 - `focal_rays_panel`: the "Focus rays" tab (`FocalRaysPanel`): entry drop-down (selects the
   fld through `MW.select_field`), zoomable plot (`style_plot(zoomable=True)`; a user zoom is kept
-  across updates until "Reset view" or another field). Its image-plane line (`image_line`) can be
+  across updates until reset (round-arrow button, `reset_button`) or another field; `zoom_out_button` /
+  `zoom_in_button` zoom 2x about the image plane, `FocalRaysPanel.zoom`). Default length:
+  `c.focal_rays` margins (the caustic, 1 depth of focus, at least 0.5 mm either side). Its image-plane line (`image_line`) can be
   dragged for fine focus (#360): `image_dragged` -> `MW.on_focal_image_dragged` (clamped as in
   the side view); the frame stays still during the drag (`frame_shift_mm`); counts in
   `MW.is_dragging`; not movable when `side_view.image_line_fixed`.

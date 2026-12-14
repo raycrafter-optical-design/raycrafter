@@ -460,3 +460,7 @@ Focus rays are coloured too (7 rays, `c.focal_rays.compute_focal_rays(fan_rays=)
 D: fine focus: drag the image plane in Focus rays (Rob chose this over a side-view "zoom to focus" toggle;
 that stays a later option). Frame held still during the drag so the plane sweeps through the caustic; user zoom
 kept across live updates. View widened 1.5 -> 2.25 (Rob: "50 percent more", read as along the axis).
+D: superseded same day (Rob: +-6 mm too wide for the ACT508, +-0.3 too narrow for a 40 mm asphere): no fixed
+widening; the view spans the rays' crossings with their central ray (caustic) and the foci, plus the largest of
+1 depth of focus, half the caustic and 0.5 mm (room to drag). -, round-arrow reset, + buttons beside a drop-down
+sized to its entries; zoom 2x about the image plane.
