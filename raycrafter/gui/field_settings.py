@@ -4,7 +4,8 @@ What it holds follows the kind of light:
 
 - beams: a drop-down of the fields, then width, angle and offset;
 - object points: the drop-down, then height y and NA;
-- a light guide: the profile (Gaussian or uniform), then core diameter and NA;
+- a light guide: the profile (Gaussian or uniform), what it draws (cones or beams), then core
+  diameter and NA;
 - a tissue phantom: scattering length, the emitter's thickness and depth.
 
 The drop-down picks the field being edited (the design's selected field, as in the field
@@ -37,6 +38,8 @@ from raycrafter.gui.field_editor import (
     BEAM_CONTROLS,
     GUIDE_CONTROLS,
     GUIDE_PREFIX,
+    GUIDE_RAYS,
+    GUIDE_RAYS_TIP,
     OBJECT_POINT_CONTROLS,
     PROFILES,
     STOP_SET_ATTRIBUTES,
@@ -57,6 +60,7 @@ from raycrafter.gui.undo_keys import leave_undo_keys_to_window
 ALL_FIELDS = -1  # the drop-down's data for "All fields"
 FIELD_BOX_WIDTH_PX = 104
 PROFILE_BOX_WIDTH_PX = 100
+RAYS_BOX_WIDTH_PX = 84  # holds "Cones" and "Beams"
 SLIDER_WIDTH_PX = 80
 VALUE_BOX_WIDTH_PX = 104  # holds "-100.00 mm", with room for Linux's wider serif
 PHANTOM_BOX_WIDTH_PX = 112  # holds "5000.00 µm", in Linux's wider serif too
@@ -119,6 +123,13 @@ class FieldSettings(QWidget):
         self.profile_box.setToolTip("Beam profile")
         self.profile_box.activated.connect(self._on_profile_chosen)
         layout.addWidget(self.profile_box)
+        # What a light guide draws: cones from points of its core, or beams across it
+        self.rays_box = drop_down(RAYS_BOX_WIDTH_PX)
+        for text, rays in GUIDE_RAYS:
+            self.rays_box.addItem(text, rays)
+        self.rays_box.setToolTip(GUIDE_RAYS_TIP)
+        self.rays_box.activated.connect(self._on_rays_chosen)
+        layout.addWidget(self.rays_box)
 
         self.sliders: dict[str, ScaledSlider] = {}
         self.boxes: dict[str, QDoubleSpinBox] = {}
@@ -199,6 +210,7 @@ class FieldSettings(QWidget):
         wanted += [
             (self.field_box, kind in ("beams", "points")),
             (self.profile_box, kind == "guide"),
+            (self.rays_box, kind == "guide"),
         ]
         # Hide before showing: with two kinds' controls up at once, even for a moment, the bar
         # keeps the wider size and pushes "Lock focus" off.
@@ -211,6 +223,7 @@ class FieldSettings(QWidget):
         if kind == "guide":
             assert state.light_guide is not None
             self.profile_box.setCurrentIndex(self.profile_box.findData(state.beam_profile))
+            self.rays_box.setCurrentIndex(self.rays_box.findData(state.light_guide.rays))
             for attribute, _label, _suffix in GUIDE_VALUES:
                 value = getattr(state.light_guide, attribute.removeprefix(GUIDE_PREFIX))
                 self._show(attribute, value)
@@ -315,6 +328,15 @@ class FieldSettings(QWidget):
             self.model.select_field(data)
         self.refresh()
         self.changed.emit(None)
+
+    def _on_rays_chosen(self, position: int) -> None:
+        try:
+            self.model.set_light_guide(rays=self.rays_box.itemData(position))
+        except ValueError as error:
+            self.refresh()
+            self.refused.emit(str(error))
+            return
+        self.changed.emit(("light guide", "rays"))
 
     def _on_profile_chosen(self, position: int) -> None:
         try:

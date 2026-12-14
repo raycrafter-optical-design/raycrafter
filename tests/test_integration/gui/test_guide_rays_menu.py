@@ -42,3 +42,19 @@ def test_there_is_no_fibre_rays_entry_without_a_light_guide(application):
     menu = window.build_gap_menu(SOURCE_GAP_INDEX)
     assert "Fibre rays" not in [each.text() for each in menu.actions()]
     window.close()
+
+
+def test_the_context_bar_chooses_what_the_light_guide_draws(application):
+    window = kohler_window()
+    settings = window.context_bar.field_settings
+    assert not settings.rays_box.isHidden()
+    assert settings.rays_box.currentData() == "points"
+
+    settings.rays_box.activated.emit(1)  # the user chose Beams
+    assert window.model.state.light_guide.rays == "directions"
+    assert window.field_editor.guide_rays_box.currentData() == "directions"
+    window.undo()
+    window.recompute_and_redraw()
+    assert window.model.state.light_guide.rays == "points"
+    assert settings.rays_box.currentData() == "points"
+    window.close()
