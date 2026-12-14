@@ -234,14 +234,13 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 - `footprint_diagram_panel`: `FootprintDiagramPanel`, the "Footprints" tab (#238): a
   `CurrentFirstComboBox` of every surface (`c.footprint_diagram.footprint_surfaces`), the rays of
   every fld, aperture circle, legend over the plot (Rob 261214; `fit_legend`: columns by height,
-  the emptiest corner), two lines of Zemax's numbers. Tiny footprints far apart are each magnified
+  the emptiest corner). No text under the plot (Rob 261214): Zemax's numbers in its tooltip, messages in its title. Tiny footprints far apart are each magnified
   in place, "×N" in the title, without chief-ray crosses (`c.footprint_diagram.footprint_magnification`;
   window only, not the report). With a phantom: its photons as a density image
-  (`request_phantom`/`show_phantom`, on a thread), aperture circle over a pale band, caption with the shares; "Fill beams" greyed. The user's choice is kept by
+  (`request_phantom`/`show_phantom`, on a thread), aperture circle over a pale band, the shares in the tooltip; "Fill beams" greyed. The user's choice is kept by
   element id (`surface_key`) until the element goes; before that it follows `default_surface`.
   `choice_changed` makes MW recompute. Rule (#288): its plot has vertical size
-  policy Ignored; the wrapped summary makes the panel height-for-width, so any child asking ~480 px
-  (e.g. a `PlotWidget`) pushes the window's bottom row up and squeezes SV to nothing.
+  policy Ignored: a child asking ~480 px (e.g. a `PlotWidget`) pushes the window's bottom row up and squeezes SV to nothing.
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
   typed-gap box (`GapEditor`).
 - `safety_net`: `run_guarded` wraps `MW.recompute_and_redraw` and `update_slow_plots`: an error is logged

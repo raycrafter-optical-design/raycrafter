@@ -53,14 +53,14 @@ def test_the_drop_down_lists_every_surface_and_the_diagram_follows_the_choice(wi
     ]
     assert title(panel) == "ACT508-200-A (front)"
     assert legend_entries(panel) == ["Field 0: +0.0 deg", "Field 1: +2.0 deg"]
-    assert "aperture Ø50.8000" in panel.summary.text()
-    assert "Max radius" in panel.summary.text()
+    assert "max radius" in panel.plot_widget.toolTip()  # the numbers: no text under the plot
+    assert "50.8 mm aperture" in panel.plot_widget.toolTip()
 
     row = panel.surface_box.findText("Image plane")
     panel.surface_box.setCurrentIndex(row)
     panel._on_surface_chosen(row)  # as a click on the entry does
     assert title(panel).startswith("Image plane · footprints ×")  # two dots, magnified
-    assert "no clear aperture" in panel.summary.text()
+    assert "no clear aperture" in panel.plot_widget.toolTip()
 
 
 def test_the_choice_is_kept_as_the_design_changes_and_dropped_with_its_element(window):
@@ -91,7 +91,7 @@ def test_until_one_is_chosen_the_diagram_follows_the_back_aperture(window):
     window.show_tab(panel)  # marking it brought the back aperture's tab to the front
     settle(window)
     assert title(panel) == "Aperture Ø7 mm [back aperture]"
-    assert "aperture Ø7.0000" in panel.summary.text()
+    assert "7 mm aperture" in panel.plot_widget.toolTip()
 
 
 def test_the_diagram_is_computed_only_while_the_tab_shows(window, monkeypatch):
@@ -118,7 +118,8 @@ def test_a_cut_off_beam_is_drawn_with_hollow_markers_and_says_how_much_is_inside
     window.show_tab(panel)
     window.model.state.fields[0].diameter_mm = 80.0  # wider than the 50.8 mm lens
     settle(window)
-    assert "inside" in panel.summary.text() and "100% inside" not in panel.summary.text()
+    tip = panel.plot_widget.toolTip()
+    assert "inside" in tip and "100% inside" not in tip
     # Per field: filled, hollow (the cut-off rays) and the chief ray's cross.
     assert scatter_count(panel) > 4
 

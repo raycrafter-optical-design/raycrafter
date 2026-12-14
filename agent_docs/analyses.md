@@ -106,7 +106,7 @@ choose, as Zemax's plot, else -1 to 1) and
   each surface of a lens, the image plane; no fold mirror), `resolve_surface` takes an index, id,
   name or `IMAGE_PLANE`, `default_surface` is the back aperture, else the stop, else the first
   lens, else the image. The trace is `c.field_sweep.trace_to_surface` (shared with the back
-  aperture); texts and view size for window and report: `summary_lines`, `compact_summary_lines`,
+  aperture); texts and view size for window and report: `summary_lines`,
   `headline_text`, `legend_label`, `view_half_width_mm`. On SMOD4.5 the back aperture's ray Y
   min -11.5586 and the image's max radius 0.4736 are Zemax's. GUI `g.footprint_diagram_panel`;
   report `r.footprint_figures`: the summary is fixed at the bottom right and `place_legend`

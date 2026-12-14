@@ -449,24 +449,6 @@ def summary_lines(result: FootprintDiagramResult) -> list[str]:
     return lines
 
 
-def compact_summary_lines(result: FootprintDiagramResult) -> list[str]:
-    """The same numbers as ``summary_lines`` in two lines, for a small panel."""
-    if result.unavailable_reason:
-        return [result.unavailable_reason]
-    x_min, x_max = result.ray_x_range_mm
-    y_min, y_max = result.ray_y_range_mm
-    diameter = result.aperture_diameter_mm
-    aperture = (
-        "no clear aperture"
-        if diameter is None
-        else f"aperture \u00d8{diameter:.4f}, {detector_fraction_text(result.fraction_inside)} inside"
-    )
-    return [
-        f"Ray X {x_min:.4f} to {x_max:.4f}, Y {y_min:.4f} to {y_max:.4f} mm",
-        f"Max radius {result.max_radius_mm:.4f} mm, {aperture}, {wavelength_text(result)}",
-    ]
-
-
 def headline_text(result: FootprintDiagramResult) -> str:
     """One line for a title: the surface and what matters most about it, e.g. "Back aperture:
     max radius 11.559 mm in a 20 mm aperture, 98% inside"."""

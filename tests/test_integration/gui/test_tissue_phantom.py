@@ -465,25 +465,25 @@ def test_the_footprint_and_detector_show_the_phantoms_photons_and_follow_its_sca
     window.model.set_emitter(depth_um=300.0)
     settle(window, application)
     finish_phantom_jobs(window, application)
-    assert "Tissue phantom photons" in footprint.summary.text()
-    assert "inside the \u00d820 mm aperture" in footprint.summary.text()
+    assert "Tissue phantom photons" in footprint.plot_widget.toolTip()
+    assert "inside the \u00d820 mm aperture" in footprint.plot_widget.toolTip()
     assert not footprint.fill_beams_box.isEnabled()  # the fields' rays are not drawn
     assert detector.density.item.isVisible()
     assert "emitted photons reach the image plane" in detector.getPlotItem().titleLabel.text
-    before = (footprint.density.shown, detector.density.shown, footprint.summary.text())
+    before = (footprint.density.shown, detector.density.shown, footprint.plot_widget.toolTip())
     assert before[0].shares.sum() > 0 and before[1].shares.sum() > 0
 
     window.model.set_tissue_phantom(scattering_length_um=1000.0)  # far less scattering
     settle(window, application)
     finish_phantom_jobs(window, application)
-    after = (footprint.density.shown, detector.density.shown, footprint.summary.text())
+    after = (footprint.density.shown, detector.density.shown, footprint.plot_widget.toolTip())
     assert after[2] != before[2]  # the shares
     assert after[0].shares.sum() < before[0].shares.sum()  # less light escapes the tissue
     assert not np.array_equal(after[1].shares, before[1].shares)
 
     choose_light(window, True)  # object points: the rays again, as before
     settle(window, application)
-    assert "Tissue phantom" not in footprint.summary.text()
+    assert "Tissue phantom" not in footprint.plot_widget.toolTip()
     assert footprint.fill_beams_box.isEnabled()
     assert not detector.density.item.isVisible()
     window.close()
@@ -495,7 +495,7 @@ def test_without_a_phantom_nothing_is_traced_on_a_thread(application):
     assert not window.footprint_diagram_panel.phantom_job.busy
     assert not window.detector_panel.phantom_job.busy
     assert window.footprint_diagram_panel.density.shown is None
-    assert "Ray X" in window.footprint_diagram_panel.summary.text()
+    assert "max radius" in window.footprint_diagram_panel.plot_widget.toolTip()
     window.close()
 
 

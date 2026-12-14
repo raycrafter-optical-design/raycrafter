@@ -3,8 +3,8 @@
 A drop-down above the plot lists every element, each surface of a lens and the image plane; the
 plot shows the rim rays of every field (an outline of its beam, as Zemax's) in its colour and
 marker (hollow where the surface cuts them off; "Fill beams" adds the rays over each beam's
-area), the surface's clear aperture as a circle and a legend over the plot, and two lines of
-text give Zemax's numbers. Footprints that are tiny dots far apart, as at an image, are each
+area), the surface's clear aperture as a circle and a legend over the plot; Zemax's numbers
+are in the plot's tooltip. Footprints that are tiny dots far apart, as at an image, are each
 drawn magnified in place, the title saying by how much
 (``core.footprint_diagram.footprint_magnification``). ``FootprintDiagramPanel.refresh``
 computes ``raycrafter.core.footprint_diagram`` on the model and draws it, as the report does
@@ -31,7 +31,6 @@ from raycrafter.core.footprint_diagram import (
     IMAGE_PLANE,
     FootprintDiagramResult,
     FootprintSurface,
-    compact_summary_lines,
     default_surface,
     footprint_magnification,
     footprint_surfaces,
@@ -66,7 +65,6 @@ from raycrafter.gui.style import colour_with_alpha, style_plot
 # One pyqtgraph symbol for each field, in turn, as Zemax gives each its own.
 FIELD_SYMBOLS = ("o", "s", "t", "d", "t1", "star", "x")
 RAY_SIZE_PX = 4
-SUMMARY_FONT_SCALE = 0.9
 LEGEND_ROW_HEIGHT_PX = 20  # pyqtgraph's: the height of its symbol samples
 
 
@@ -121,21 +119,8 @@ class FootprintDiagramPanel(QWidget):
         plot.getViewBox().sigResized.connect(self.fit_legend)
         self.drawn_points: list[tuple[np.ndarray, np.ndarray]] = []  # for the legend's corner
         self.plots = (self.plot_widget,)
-        # The summary below wraps, so this panel's height depends on its width and the window's
-        # layout asks for it. A plot widget and a graphics view each ask for ~480 px, which
-        # then pushed the bottom row up and squeezed the side view away (#288): ignore both.
+        # A plot widget asks for ~480 px of height, which squeezed the side view away (#288).
         self.plot_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
-        self.summary = QLabel()
-        self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        font = self.summary.font()
-        font.setPointSizeF(font.pointSizeF() * SUMMARY_FONT_SCALE)
-        self.summary.setFont(font)
-        # Wraps rather than being cut off (several wavelengths are long); three lines high
-        # whatever it says, so the plot does not jump as the surface changes.
-        self.summary.setWordWrap(True)
-        self.summary.setMinimumHeight(3 * self.summary.fontMetrics().lineSpacing())
-        self.summary.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Surface"))
         controls.addWidget(self.surface_box, stretch=1)
@@ -145,7 +130,6 @@ class FootprintDiagramPanel(QWidget):
         layout.setSpacing(2)
         layout.addLayout(controls)
         layout.addWidget(self.plot_widget, stretch=1)
-        layout.addWidget(self.summary)
 
     def refresh(self, model: OpticalModel) -> None:
         """List the design's surfaces, and trace and draw the chosen one's footprint."""
@@ -182,10 +166,9 @@ class FootprintDiagramPanel(QWidget):
         if magnified is not None:
             title += f" · footprints ×{magnified.factor}"
         plot.setTitle(title, size="10pt")
-        lines = compact_summary_lines(result)
-        self.summary.setText("<br>".join(lines))
-        self.plot_widget.setToolTip(headline_text(result))
+        self.plot_widget.setToolTip(headline_text(result))  # the numbers, on hover
         if result.unavailable_reason:
+            plot.setTitle(f"{result.label}: no light (hover for why)", size="10pt")
             return
 
         if result.radius_mm is not None:
@@ -236,10 +219,10 @@ class FootprintDiagramPanel(QWidget):
 
     def request_phantom(self, state: OpticalState, surface: FootprintSurface, key: str) -> None:
         """Start tracing the phantom's photons to the surface, unless they are shown already;
-        the picture shown stays (faded by its caption) until they come."""
+        the picture shown stays with a title saying so, until they come."""
         work = run_on_copy(state, lambda copied: design_phantom_on_surface(copied, surface))
         if self.phantom_job.request(design_key(state, key), work):
-            self.summary.setText(COMPUTING_TEXT)
+            self.plot_widget.getPlotItem().setTitle(COMPUTING_TEXT, size="10pt")
 
     def show_phantom(self, result: PhantomOnSurface | Exception) -> None:
         """Draw the phantom's photons on the surface as a density image, with its aperture."""
@@ -248,11 +231,13 @@ class FootprintDiagramPanel(QWidget):
         self.legend.clear()
         self.drawn_points = []
         if isinstance(result, Exception):
-            self.summary.setText(f"Tissue phantom: {result}")
+            plot.setTitle("Tissue phantom: failed (hover for why)", size="10pt")
+            self.plot_widget.setToolTip(f"Tissue phantom: {result}")
             return
         plot.setTitle(f"{result.surface.label}: tissue phantom", size="10pt")
         if result.unavailable_reason:
-            self.summary.setText(f"Tissue phantom: {result.unavailable_reason}")
+            plot.setTitle(f"{result.surface.label}: no photons (hover for why)", size="10pt")
+            self.plot_widget.setToolTip(f"Tissue phantom: {result.unavailable_reason}")
             return
         half_width = phantom_view_half_width_mm(result.radius_mm, result.x_mm, result.y_mm)
         self.density.show(density_image(result.x_mm, result.y_mm, result.photons, half_width))
@@ -267,11 +252,10 @@ class FootprintDiagramPanel(QWidget):
             )
         else:
             inside = "no clear aperture"
-        self.summary.setText(
+        self.plot_widget.setToolTip(
             f"Tissue phantom photons ({SCALE_TEXT}): {share_text(result.fraction_arriving)} of "
             f"those emitted reach this surface, {inside}"
         )
-        self.plot_widget.setToolTip("")
         plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
         self.fit_legend()
 
