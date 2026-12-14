@@ -699,7 +699,7 @@ def draw_pupil_power(result: BackApertureResult) -> Figure:
 
 def draw_focal_rays(result: FocalRaysResult, label: str) -> Figure:
     """The rays near the image plane (green) for every wavelength, each in its colour, with
-    its best focus as a pale line. ``label`` names the field."""
+    its best focus as a dashed line. ``label`` names the field."""
     figure, axes = new_axes(
         FOCUS_FIGURE_SIZE, FOCUS_MARGINS, "distance from image plane (mm)", "height (µm)"
     )
@@ -711,7 +711,7 @@ def draw_focal_rays(result: FocalRaysResult, label: str) -> Figure:
     colours = palette.curve_colours([each.wavelength_nm for each in result.wavelengths])
     for rays, colour in zip(result.wavelengths, colours):
         if np.isfinite(rays.best_focus_mm):
-            axes.axvline(rays.best_focus_mm, color=colour, linewidth=5, alpha=0.3)
+            axes.axvline(rays.best_focus_mm, color=colour, linewidth=1.5, linestyle="--", alpha=0.7)
         z, y = ray_line_segments(result.z_range_mm, rays)
         axes.plot(z, y, color=colour, linewidth=0.9, label=f"{rays.wavelength_nm:g} nm")
     axes.set_xlim(*result.z_range_mm)

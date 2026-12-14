@@ -11,7 +11,8 @@ micrometres, against a fraction of a millimetre in the side view. While it is dr
 frame stays still (distances are from where the plane was when the drag began), so the plane
 is seen to sweep through the rays; on release it is redrawn about the plane's new place. A
 zoom the user has made (wheel, or the - and + buttons, which zoom about the image plane) is
-kept across updates until "Reset view" (the round arrow).
+kept across updates until "Reset view" (the round arrow). The rays are drawn out to fill a
+wider view than was worked out, back as far as the last lens.
 """
 
 from __future__ import annotations
@@ -24,14 +25,20 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from raycrafter import palette
-from raycrafter.core.focal_rays import FocalRaysResult, WavelengthRays, focus_groups
+from raycrafter.core.focal_rays import (
+    FocalRaysResult,
+    WavelengthRays,
+    extended_rays,
+    focus_groups,
+)
 from raycrafter.core.height_colours import HEIGHT_RAY_COUNT, fan_ray_classes
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import focus_entry_labels, ray_line_segments
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.style import colour_with_alpha, style_plot
 
-FOCUS_LINE_ALPHA = 90  # of 255: the best foci are pale, see-through lines
+FOCUS_LINE_ALPHA = 180  # of 255: the best foci are dashed, a little see-through
+FOCUS_LINE_WIDTH_PX = 2
 ZOOM_STEP = 2.0  # each click of + or - zooms by this much, about the image plane
 
 
@@ -71,9 +78,13 @@ class FocalRaysPanel(QWidget):
         self.plots = (self.plot_widget,)
         self._ranges: tuple | None = None  # what "Reset view" goes back to
         self._drawn: list = []  # what show_result drew, taken away by the next one
+        # The ray curves, each with its rays, to draw them out again as the view widens
+        self._fans: list[tuple[pg.PlotDataItem, WavelengthRays]] = []
+        self._result: FocalRaysResult | None = None
         self._zoomed = False  # the user has zoomed or panned since the last reset
         self._field_index: int | None = None  # whose rays are drawn
         plot.getViewBox().sigRangeChangedManually.connect(self._on_zoomed)
+        plot.getViewBox().sigXRangeChanged.connect(self.fill_view_with_rays)
         self.image_z = 0.0  # the image plane's z (mm) when last drawn
         self._drag_start_z: float | None = None  # the image plane's z when a drag began
         # Kept across redraws (a drawn item taken off the plot would drop the mouse).
@@ -134,6 +145,8 @@ class FocalRaysPanel(QWidget):
         for item in self._drawn:
             plot.removeItem(item)
         self._drawn = []
+        self._fans = []
+        self._result = result
         self.legend.clear()
         if result.field_index != self._field_index:
             self._zoomed = False  # a zoom on one field's rays means nothing for another's
@@ -154,21 +167,19 @@ class FocalRaysPanel(QWidget):
             if np.isfinite(rays.best_focus_mm):
                 pale = pg.mkColor(colour)
                 pale.setAlpha(FOCUS_LINE_ALPHA)
-                line = plot.addLine(x=rays.best_focus_mm + shift, pen=pg.mkPen(pale, width=5))
+                # Dashed, to tell them from the image plane's line, which can be dragged
+                pen = pg.mkPen(pale, width=FOCUS_LINE_WIDTH_PX, style=Qt.PenStyle.DashLine)
+                line = plot.addLine(x=rays.best_focus_mm + shift, pen=pen)
                 self._drawn.append(line)
             if by_height and len(result.wavelengths) == 1 and rays.pupil_y is not None:
-                self._plot_by_height(result.z_range_mm, rays, shift)
+                self._plot_by_height(rays)
                 continue
-            z, y = ray_line_segments(result.z_range_mm, rays)
-            self._drawn.append(
-                plot.plot(
-                    z + shift,
-                    y,
-                    pen=pg.mkPen(colour),
-                    connect="finite",
-                    name=f"{rays.wavelength_nm:g} nm",
-                )
+            curve = plot.plot(
+                pen=pg.mkPen(colour), connect="finite", name=f"{rays.wavelength_nm:g} nm"
             )
+            self._drawn.append(curve)
+            self._fans.append((curve, rays))
+        self.fill_view_with_rays()
         if self._drag_start_z is not None:
             return  # the frame stays still while the image plane is dragged
         heights = np.concatenate(
@@ -179,11 +190,21 @@ class FocalRaysPanel(QWidget):
         if not self._zoomed:
             self.reset_view()
 
-    def _plot_by_height(
-        self, z_range_mm: tuple[float, float], rays: WavelengthRays, shift: float
-    ) -> None:
-        """Draw a fan of ``HEIGHT_RAY_COUNT`` rays, one line per height in its colour,
-        ``shift`` mm along the axis."""
+    def fill_view_with_rays(self, *_args) -> None:
+        """Draw each fan from one edge of the view to the other, or as far as it was worked
+        out if that is further."""
+        if self._result is None or not self._fans:
+            return
+        shift = self.frame_shift_mm()
+        left, right = self.plot_widget.getViewBox().viewRange()[0]
+        for curve, rays in self._fans:
+            z_range, longer = extended_rays(self._result, rays, left - shift, right - shift)
+            z, y = ray_line_segments(z_range, longer)
+            curve.setData(z + shift, y, connect="finite")
+
+    def _plot_by_height(self, rays: WavelengthRays) -> None:
+        """Make the curves of a fan of ``HEIGHT_RAY_COUNT`` rays, one line per height in its
+        colour; ``fill_view_with_rays`` draws them."""
         plot = self.plot_widget.getPlotItem()
         assert rays.pupil_y is not None  # compute_focal_rays always gives it
         # The rays that arrived, by their place in the fan of HEIGHT_RAY_COUNT.
@@ -192,10 +213,9 @@ class FocalRaysPanel(QWidget):
         for height_class, colour in enumerate(palette.HEIGHT_COLOURS):
             mine = classes == height_class
             some = replace(rays, start_y_um=rays.start_y_um[mine], end_y_um=rays.end_y_um[mine])
-            z, y = ray_line_segments(z_range_mm, some)
-            self._drawn.append(
-                plot.plot(z + shift, y, pen=pg.mkPen(colour, width=1.5), connect="finite")
-            )
+            curve = plot.plot(pen=pg.mkPen(colour, width=1.5), connect="finite")
+            self._drawn.append(curve)
+            self._fans.append((curve, some))
 
     def frame_shift_mm(self) -> float:
         """How far the image plane is from the frame's origin: 0 unless it is being dragged."""

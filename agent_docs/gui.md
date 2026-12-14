@@ -123,7 +123,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 - `role_markers`: the SV's "stop" and "back aperture" tags (`RoleMarkers`). Both roles are
   chosen from the element menu (`MW.set_stop`, `MW.set_back_aperture`); the "Fields fill the
   stop" box and greyed sliders are in `field_editor` (`show_stop`).
-- `focal_rays_panel`: the "Focus rays" tab (`FocalRaysPanel`): entry drop-down (selects the
+- `focal_rays_panel`: the "Focus rays" tab (`FocalRaysPanel`): best foci dashed (the solid line is the draggable image plane); rays are redrawn out to the view's edges on zoom or pan (`fill_view_with_rays`, `c.focal_rays.extended_rays`, never back past the last lens); entry drop-down (selects the
   fld through `MW.select_field`), zoomable plot (`style_plot(zoomable=True)`; a user zoom is kept
   across updates until reset (round-arrow button, `reset_button`) or another field; `zoom_out_button` /
   `zoom_in_button` zoom 2x about the image plane, `FocalRaysPanel.zoom`). Default length:

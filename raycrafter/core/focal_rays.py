@@ -78,6 +78,8 @@ class FocalRaysResult:
     z_range_mm: tuple[float, float]  # of the view, from the image plane
     wavelengths: list[WavelengthRays]  # shortest first
     unavailable_reason: str = ""
+    # Where the last lens ends, from the image plane: the rays are straight lines beyond it
+    rays_from_mm: float = float("-inf")
 
 
 def focus_groups(state: OpticalState) -> list[tuple[int, ...]]:
@@ -180,7 +182,8 @@ def compute_focal_rays(
         DEPTHS_OF_FOCUS_SHOWN * max(depths), CAUSTIC_MARGIN * (last - first), SMALLEST_MARGIN_MM
     )
     margin = min(margin, LARGEST_MARGIN_MM)
-    start = max(first - margin, state.last_back_z_ignoring_mirrors() - state.image_z)
+    rays_from_mm = state.last_back_z_ignoring_mirrors() - state.image_z
+    start = max(first - margin, rays_from_mm)
     end = last + margin
     centre_mm = _chief_height_mm(state, wavelengths, y, through, pupil_x.size, fan_rays)
 
@@ -197,7 +200,26 @@ def compute_focal_rays(
                 pupil_y=fan_y[arrived],
             )
         )
-    return FocalRaysResult(field_index, (float(start), float(end)), result)
+    return FocalRaysResult(
+        field_index, (float(start), float(end)), result, rays_from_mm=float(rays_from_mm)
+    )
+
+
+def extended_rays(
+    result: FocalRaysResult, rays: WavelengthRays, left_mm: float, right_mm: float
+) -> tuple[tuple[float, float], WavelengthRays]:
+    """One wavelength's fan drawn out to fill a view from ``left_mm`` to ``right_mm`` (from the
+    image plane) wider than the result's, never back past the last lens: the new z range and
+    the rays, with their heights at its ends."""
+    z_start, z_end = result.z_range_mm
+    start = max(min(z_start, left_mm), min(z_start, result.rays_from_mm))
+    end = max(z_end, right_mm)
+    slope = (rays.end_y_um - rays.start_y_um) / (z_end - z_start)
+    return (start, end), replace(
+        rays,
+        start_y_um=rays.start_y_um + slope * (start - z_start),
+        end_y_um=rays.end_y_um + slope * (end - z_end),
+    )
 
 
 def _crossings_mm(y: np.ndarray, slope_y: np.ndarray, through: np.ndarray) -> np.ndarray:

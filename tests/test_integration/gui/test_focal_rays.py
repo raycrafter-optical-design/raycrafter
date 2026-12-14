@@ -1,6 +1,9 @@
 """GUI tests: the "Focus rays" tab (#82)."""
 
+import numpy as np
+import pyqtgraph as pg
 import pytest
+from PyQt6.QtCore import Qt
 
 from raycrafter.core.state import BeamField
 from raycrafter.gui.main_window import MainWindow
@@ -146,3 +149,36 @@ def test_the_zoom_buttons_zoom_about_the_image_plane_and_reset(window):
     assert view_box.viewRange()[0] == pytest.approx([2 * left, 2 * right], rel=0.05)
     panel.reset_button.click()
     assert view_box.viewRange()[0] == pytest.approx(whole[0], rel=0.05)
+
+
+def test_zooming_out_draws_the_rays_across_the_wider_view(window):
+    panel = window.focal_rays_panel
+    window.show_tab(panel)
+    settle(window)
+
+    def ends() -> tuple[float, float]:
+        z = [item.xData for item in panel.plot_widget.getPlotItem().listDataItems()]
+        return min(np.nanmin(each) for each in z), max(np.nanmax(each) for each in z)
+
+    before = ends()
+    panel.zoom(0.25)  # out
+    left, right = panel.plot_widget.getViewBox().viewRange()[0]
+    assert ends()[0] == pytest.approx(left) and ends()[1] == pytest.approx(right)
+    assert ends()[1] > before[1]
+    panel.zoom(1e-4)  # far enough to see past the lens: the rays start there, not before
+    assert ends()[0] == pytest.approx(panel._result.rays_from_mm)
+    panel.reset_view()
+    assert ends()[0] <= before[0] + 1e-9 and ends()[1] >= before[1] - 1e-9
+
+
+def test_the_best_foci_are_dashed_and_the_image_plane_solid(window):
+    panel = window.focal_rays_panel
+    window.show_tab(panel)
+    settle(window)
+    lines = [
+        item
+        for item in panel.plot_widget.getPlotItem().items
+        if isinstance(item, pg.InfiniteLine) and item is not panel.image_line
+    ]
+    assert lines and all(line.pen.style() == Qt.PenStyle.DashLine for line in lines)
+    assert panel.image_line.pen.style() == Qt.PenStyle.SolidLine
