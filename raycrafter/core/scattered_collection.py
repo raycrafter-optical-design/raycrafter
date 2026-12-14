@@ -1231,9 +1231,9 @@ def _notes(state: OpticalState, result: ScatteredCollection, marked: bool) -> li
     phantom, emitter, top = result.phantom, result.emitter, result.tissue_top
     assert top is not None
     size = (
-        f"a disc of radius {emitter.radius_um:g} um"
+        f"a disc of radius {emitter.radius_um:g} µm"
         if emitter.shape == "disc"
-        else f"a box {emitter.size_x_um:g} x {emitter.size_y_um:g} um"
+        else f"a box {emitter.size_x_um:g} x {emitter.size_y_um:g} µm"
     )
     photons = result.depths[0].photons if result.depths else 0
     *between, (last_index, _last_thickness) = top.layers_above
@@ -1245,9 +1245,9 @@ def _notes(state: OpticalState, result: ScatteredCollection, marked: bool) -> li
         "back into the tissue"
     )
     notes = [
-        f"Phantom {phantom.name}: l_s {phantom.scattering_length_um:g} um, g "
+        f"Phantom {phantom.name}: l_s {phantom.scattering_length_um:g} µm, g "
         f"{phantom.anisotropy_g:g}, n {phantom.refractive_index:g}, traced at "
-        f"{phantom.wavelength_nm:g} nm; emitter {size}, {emitter.thickness_um:g} um thick, "
+        f"{phantom.wavelength_nm:g} nm; emitter {size}, {emitter.thickness_um:g} µm thick, "
         f"centred on the axis, emitting equally in all directions; {photons} photons at each "
         "depth",
         (

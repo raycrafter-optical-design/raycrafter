@@ -114,7 +114,7 @@ class SpotPanel(pg.PlotWidget):
     def __init__(self) -> None:
         super().__init__()
         style_plot(self)
-        label_axes_inside(self, "x (um)", "y (um)")  # more room for the spot
+        label_axes_inside(self, "x (µm)", "y (µm)")  # more room for the spot
         plot = self.getPlotItem()
         plot.setAspectLocked(True)
         plot.addLine(x=0, pen=pg.mkPen(palette.ZERO_LINE))
@@ -246,7 +246,7 @@ class ThroughFocusPanel(pg.PlotWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        style_plot(self, "image plane offset (mm)", "RMS radius (um)")
+        style_plot(self, "image plane offset (mm)", "RMS radius (µm)")
         plot = self.getPlotItem()
         plot.setTitle("Through-focus RMS radius", size=TITLE_SIZE)
         self.image_line = plot.addLine(x=0, pen=pg.mkPen(palette.IMAGE, width=2))
@@ -354,7 +354,7 @@ class RayFanPanel(pg.PlotWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        style_plot(self, "pupil coordinate", "image plane error (um)")
+        style_plot(self, "pupil coordinate", "image plane error (µm)")
         plot = self.getPlotItem()
         plot.setTitle("Ray fan", size=TITLE_SIZE)
         plot.setXRange(-1, 1, padding=0.02)
@@ -442,7 +442,7 @@ class FieldCurvaturePanel(pg.PlotWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        style_plot(self, "focus shift (um)", "field angle (deg)")
+        style_plot(self, "focus shift (µm)", "field angle (deg)")
         plot = self.getPlotItem()
         plot.setTitle("Field curvature", size=TITLE_SIZE)
         self.legend = plot.addLegend(offset=(-LEGEND_OFFSET_PX, LEGEND_OFFSET_PX))

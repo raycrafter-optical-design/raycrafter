@@ -22,7 +22,7 @@ def test_small_curvature_is_in_micrometres_and_fills_the_axis(application):
     panel = FieldCurvaturePanel()
     panel.show_result(curvature(0.040, 0.025), 5.0)
     label, units, (low, high) = shown(panel)
-    assert label == "focus shift (um)"
+    assert label == "focus shift (µm)"
     assert not panel.getPlotItem().getAxis("bottom").autoSIPrefix
     assert (low, high) == pytest.approx((-48.0, 48.0))  # 40 um plus 20%
 
@@ -43,5 +43,5 @@ def test_perfect_system_is_not_zoomed_into_noise(application):
 
 
 def test_axis_helper_switches_unit_at_one_millimetre():
-    assert field_curvature_axis(0.999)[:2] == (1000.0, "um")
+    assert field_curvature_axis(0.999)[:2] == (1000.0, "µm")
     assert field_curvature_axis(1.0) == (1.0, "mm", pytest.approx(1.2))

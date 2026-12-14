@@ -200,7 +200,7 @@ class StatusReadouts(QLabel):
             readouts.append(self._f_number)
         airy = None if guide else airy_radius(spot_trace.spot)  # a core is not a point
         if airy is not None:
-            readouts.append(f"{airy_name(airy_note(state))}={airy * 1000:.1f} um{at_ep}")
+            readouts.append(f"{airy_name(airy_note(state))}={airy * 1000:.1f} µm{at_ep}")
         return readouts
 
     def _core_rms_text(self, spot_trace: FastTrace, fields: list[AnyField]) -> str:
@@ -211,4 +211,4 @@ class StatusReadouts(QLabel):
             rms_um = core_image_from_spots(
                 spot_trace.spots, len(POINT_HEIGHTS), guide_point_shares(fields)
             ).rms_radius_um
-        return "no light" if math.isnan(rms_um) else f"{rms_um:.2f} um"
+        return "no light" if math.isnan(rms_um) else f"{rms_um:.2f} µm"

@@ -90,7 +90,7 @@ TOLERANCE_EXPLANATIONS = {
             "Decentres and tilts tip the surface of best focus. The <b>tilt</b> (mrad) is that "
             "of a plane fitted through the best focus of every field; across the half-height h "
             "of the image it puts the edge of the field tilt x h out of focus (1 mrad over 5 mm "
-            "is 5 um).",
+            "is 5 µm).",
             "The <b>flatness</b> is what is left once that tilt is taken away: the field "
             "curvature, as designed plus what the errors add. Compare both with the depth of "
             "focus of your detector or sample.",

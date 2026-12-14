@@ -164,7 +164,7 @@ class RmsVsFieldPanel(pg.PlotWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        style_plot(self, "field angle (deg)", "RMS spot radius (um)")
+        style_plot(self, "field angle (deg)", "RMS spot radius (µm)")
         plot = self.getPlotItem()
         self.legend = plot.addLegend(offset=(5, 5))
 

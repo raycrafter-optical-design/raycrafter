@@ -33,7 +33,7 @@ def draw_colour_plot(state: OpticalState, kind: str) -> Figure:
 
 def draw_colour_spot(result: PolychromaticSpotResult) -> Figure:
     """Every wavelength's spot about the centroid of them all, with the Airy radius dashed."""
-    figure, axes = new_axes(FIGURE_SIZE, MARGINS, "x (um)", "y (um)")
+    figure, axes = new_axes(FIGURE_SIZE, MARGINS, "x (µm)", "y (µm)")
     if result.unavailable_reason:
         _say(axes, result.unavailable_reason)
         return figure

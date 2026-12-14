@@ -1073,7 +1073,7 @@ def image_point_text(image_x_mm: float, image_y_mm: float) -> str:
     return f"image x={image_x_mm:.3f}, y={image_y_mm:.3f} mm"
 
 
-def rms_radius_text(spot: SpotResult, micrometre_symbol: str = "um") -> str:
+def rms_radius_text(spot: SpotResult, micrometre_symbol: str = "µm") -> str:
     """The spot's RMS radius for display, e.g. "1.23 um", or "no light" if no ray arrives."""
     if not spot.has_light:
         return "no light"
@@ -1233,7 +1233,7 @@ def field_curvature_axis(largest_shift_mm: float) -> tuple[float, str, float]:
     symmetric about zero, 20% beyond the data, and never narrower than +-5 um.
     """
     if largest_shift_mm < 1.0:
-        scale, unit, floor = 1000.0, "um", FIELD_CURVATURE_MIN_HALF_SPAN_UM
+        scale, unit, floor = 1000.0, "µm", FIELD_CURVATURE_MIN_HALF_SPAN_UM
     else:
         scale, unit, floor = 1.0, "mm", 0.0  # the padded data is already wider than 5 um
     return scale, unit, max(largest_shift_mm * scale * FIELD_CURVATURE_PADDING, floor)
@@ -1323,7 +1323,7 @@ def psf_text(result: PsfResult) -> str:
     return (
         f"Strehl {strehl_text(result.strehl)}   RMS wavefront "
         f"{result.rms_wavefront_waves:.3f} waves   "
-        f"{airy_name(result.airy_note)} {result.airy_radius_um:.2f} um"
+        f"{airy_name(result.airy_note)} {result.airy_radius_um:.2f} µm"
     )
 
 
@@ -1332,9 +1332,9 @@ def colour_spot_text(result: PolychromaticSpotResult) -> str:
     colour 0.64 um"."""
     if result.unavailable_reason:
         return result.unavailable_reason
-    text = f"Combined RMS radius {result.rms_radius_um:.2f} um"
+    text = f"Combined RMS radius {result.rms_radius_um:.2f} µm"
     if len(result.wavelengths) > 1:
-        text += f", lateral colour {result.lateral_colour_um:.2f} um"
+        text += f", lateral colour {result.lateral_colour_um:.2f} µm"
     return text
 
 

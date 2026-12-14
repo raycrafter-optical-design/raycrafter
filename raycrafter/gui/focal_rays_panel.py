@@ -64,7 +64,7 @@ class FocalRaysPanel(QWidget):
         self.zoom_in_button.clicked.connect(lambda: self.zoom(ZOOM_STEP))
 
         self.plot_widget = pg.PlotWidget()
-        style_plot(self.plot_widget, "distance from image plane (mm)", "height (um)", zoomable=True)
+        style_plot(self.plot_widget, "distance from image plane (mm)", "height (µm)", zoomable=True)
         plot = self.plot_widget.getPlotItem()
         # A pale backing keeps the legend readable over the rays.
         self.legend = plot.addLegend(offset=(5, 5), brush=colour_with_alpha(palette.PAPER, 220))

@@ -162,7 +162,7 @@ def draw_encircled_energy(result: EncircledEnergyResult) -> Figure:
     """The share of the light within a radius of the image's centre: from diffraction, from
     the rays alone, and for a perfect lens; the Airy radius dotted."""
     figure, axes = new_axes(
-        WIDE_FIGURE_SIZE, LEGEND_ABOVE_MARGINS, "radius (um)", "share of the light"
+        WIDE_FIGURE_SIZE, LEGEND_ABOVE_MARGINS, "radius (µm)", "share of the light"
     )
     if result.unavailable_reason:
         _say_why(axes, result.unavailable_reason)

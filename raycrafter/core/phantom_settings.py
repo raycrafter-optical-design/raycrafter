@@ -262,12 +262,12 @@ def phantom_details(state: OpticalState) -> list[str]:
     emitter = emitter_in_use(state)
 
     def length(value_um: float) -> str:
-        return "none" if math.isinf(value_um) else f"{value_um:g} um"
+        return "none" if math.isinf(value_um) else f"{value_um:g} µm"
 
     shape = (
-        f"a disc of radius {emitter.radius_um:g} um"
+        f"a disc of radius {emitter.radius_um:g} µm"
         if emitter.shape == "disc"
-        else f"a box {emitter.size_x_um:g} x {emitter.size_y_um:g} um"
+        else f"a box {emitter.size_x_um:g} x {emitter.size_y_um:g} µm"
     )
     default = " (the default: as wide as the object field)" if state.emitter is None else ""
     lines = [
@@ -276,7 +276,7 @@ def phantom_details(state: OpticalState) -> list[str]:
         f"{length(phantom.absorption_length_um)}, at {phantom.wavelength_nm:g} nm; "
         + ("Fresnel reflection" if phantom.fresnel else "only total internal reflection")
         + " above the tissue",
-        f"Emitter: {shape}, {emitter.thickness_um:g} um thick, {emitter.depth_um:g} um deep"
+        f"Emitter: {shape}, {emitter.thickness_um:g} µm thick, {emitter.depth_um:g} µm deep"
         + default,
         "Used only by the tissue-phantom analyses (scripts and agents: get_scattered_collection)",
     ]

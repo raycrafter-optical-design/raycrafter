@@ -168,7 +168,7 @@ def note_airy(axes, note: str, what: str = "Airy circle", colour: str = palette.
 
 def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
     """Every field's spot (micrometres about its centroid), with the selected field's Airy circle."""
-    figure, axes = new_axes(SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "x (um)", "y (um)")
+    figure, axes = new_axes(SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "x (µm)", "y (µm)")
     axes.set_aspect("equal", adjustable="box")
     axes.axhline(0, color="#dee2e6", linewidth=1)
     axes.axvline(0, color="#dee2e6", linewidth=1)
@@ -211,7 +211,7 @@ def draw_core_image(state: OpticalState, image: CoreImage) -> Figure:
     """A light guide's spot diagram: the image of its whole core (#330), every ray in its place
     about the image's centroid, in its wavelength's colour. No Airy circle: the core is not a
     point."""
-    figure, axes = new_axes(SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "x (um)", "y (um)")
+    figure, axes = new_axes(SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "x (µm)", "y (µm)")
     axes.set_aspect("equal", adjustable="box")
     axes.axhline(0, color="#dee2e6", linewidth=1)
     axes.axvline(0, color="#dee2e6", linewidth=1)
@@ -273,7 +273,7 @@ def draw_through_focus(result: ThroughFocusResult) -> Figure:
     """RMS radius against image plane offset, with the best focus and the Airy radius; with
     no focus, the title says why."""
     figure, axes = new_axes(
-        SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "image plane offset (mm)", "RMS radius (um)"
+        SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "image plane offset (mm)", "RMS radius (µm)"
     )
     if result.unavailable_reason:
         _say_why(axes, result.unavailable_reason)
@@ -330,7 +330,7 @@ def draw_mtf(mtf: MtfResult) -> Figure:
 def draw_ray_fan(fan: RayFanResult) -> Figure:
     """Transverse ray aberration against pupil coordinate."""
     figure, axes = new_axes(
-        WIDE_FIGURE_SIZE, WIDE_MARGINS, "pupil coordinate", "image plane error (um)"
+        WIDE_FIGURE_SIZE, WIDE_MARGINS, "pupil coordinate", "image plane error (µm)"
     )
     if fan.unavailable_reason:
         _say_why(axes, fan.unavailable_reason)
@@ -530,7 +530,7 @@ def draw_rms_vs_field(result: RmsVsFieldResult) -> Figure:
     dashed in the same colour. A hollow marker means part of the light is cut off at that
     angle."""
     figure, axes = new_axes(
-        WIDE_FIGURE_SIZE, LEGEND_ABOVE_MARGINS, "field angle (deg)", "RMS spot radius (um)"
+        WIDE_FIGURE_SIZE, LEGEND_ABOVE_MARGINS, "field angle (deg)", "RMS spot radius (µm)"
     )
     if result.unavailable_reason:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
@@ -545,7 +545,7 @@ def draw_rms_vs_field(result: RmsVsFieldResult) -> Figure:
         label = f"{wavelength:g} nm"
         if np.isfinite(airy_um[row]):
             kind = f"{result.airy_note} " if result.airy_note else ""
-            label += f" ({kind}Airy {airy_um[row]:.2f} um)"
+            label += f" ({kind}Airy {airy_um[row]:.2f} µm)"
             axes.axhline(airy_um[row], color=colour, linewidth=1.1, linestyle="--")
             # Named on the plot, above its dashed line, as well as in the legend.
             axes.text(
@@ -701,7 +701,7 @@ def draw_focal_rays(result: FocalRaysResult, label: str) -> Figure:
     """The rays near the image plane (green) for every wavelength, each in its colour, with
     its best focus as a pale line. ``label`` names the field."""
     figure, axes = new_axes(
-        FOCUS_FIGURE_SIZE, FOCUS_MARGINS, "distance from image plane (mm)", "height (um)"
+        FOCUS_FIGURE_SIZE, FOCUS_MARGINS, "distance from image plane (mm)", "height (µm)"
     )
     if result.unavailable_reason:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
