@@ -1,8 +1,10 @@
 """GUI tests: the "Footprints" tab (#238) and the renamed "Field of view" tab."""
 
+import numpy as np
 import pyqtgraph as pg
 import pytest
 
+from raycrafter.core.footprint_diagram import IMAGE_PLANE, footprint_magnification
 from raycrafter.core.state import BeamField
 from raycrafter.gui.main_window import MainWindow
 from tests.act508 import act508_model
@@ -57,7 +59,7 @@ def test_the_drop_down_lists_every_surface_and_the_diagram_follows_the_choice(wi
     row = panel.surface_box.findText("Image plane")
     panel.surface_box.setCurrentIndex(row)
     panel._on_surface_chosen(row)  # as a click on the entry does
-    assert title(panel) == "Image plane"
+    assert title(panel).startswith("Image plane · footprints ×")  # two dots, magnified
     assert "no clear aperture" in panel.summary.text()
 
 
@@ -146,42 +148,36 @@ def test_fill_beams_is_off_by_default_and_adds_the_area_rays_when_ticked(window)
     assert drawn_ray_count(panel) > rim_only
 
 
-def test_with_many_fields_the_legend_sits_beside_the_plot_not_over_it(window):
+def test_the_legend_lies_over_the_plot_and_fits_in_it(window):
     for index in range(13):
         window.model.state.fields.append(BeamField(angle_deg=0.4 * (index + 1)))
     settle(window)
     panel = window.footprint_diagram_panel
     window.show_tab(panel)
+    panel.resize(500, 380)
     settle(window)
     assert len(legend_entries(panel)) == 15
-    plot_box = panel.plot_widget.geometry()
-    legend_box = panel.legend_view.geometry()
-    assert not plot_box.intersects(legend_box)
-    assert not panel.summary.geometry().intersects(legend_box)
+    assert panel.legend.parentItem() is panel.plot_widget.getViewBox()
+    assert panel.plot_widget.width() == pytest.approx(panel.width(), abs=2)  # no column beside
+    assert panel.legend.height() <= panel.plot_widget.getViewBox().height()
 
 
-@pytest.mark.parametrize("fields, wavelengths_nm", [(15, (450.0, 550.0, 650.0)), (24, (555.0,))])
-def test_the_legend_column_fits_its_text_and_its_height(application, fields, wavelengths_nm):
-    """Review round 14: a fixed 150 px column cut off labels with wavelengths, and a long
-    legend ran off the bottom of its view."""
-    from raycrafter.gui.footprint_diagram_panel import FootprintDiagramPanel
-
+def test_tiny_footprints_far_apart_are_magnified_where_they_are(application):
+    """Several angles at the image of a lens: dots, unless each is drawn enlarged."""
     model = act508_model()
-    for index in range(fields - 1):
-        model.state.fields.append(BeamField(angle_deg=0.4 * (index + 1)))
-    for index, light in enumerate(model.state.fields):
-        light.wavelength_nm = wavelengths_nm[index % len(wavelengths_nm)]
-    panel = FootprintDiagramPanel()
-    panel.resize(700, 420)
-    panel.show()
-    application.processEvents()
-    panel.refresh(model)
-    application.processEvents()
-    needed = panel.legend_text_size()
-    assert panel.legend_view.width() >= needed.width()
-    assert panel.legend_view.height() >= needed.height()
-    assert panel.plot_widget.width() > panel.legend_view.width()
-    panel.close()
+    model.autofocus()
+    for angle in (2.0, 4.0):
+        model.state.fields.append(BeamField(angle_deg=angle, diameter_mm=10.0))
+    result = model.compute_footprint_diagram(IMAGE_PLANE)
+    magnified = footprint_magnification(result)
+    assert magnified is not None and magnified.factor >= 10
+    for footprint, centre in zip(result.footprints, magnified.centres_mm):
+        assert np.hypot(footprint.x.mean() - centre[0], footprint.y.mean() - centre[1]) < 0.05
+
+    at_the_lens = model.compute_footprint_diagram(0)  # footprints as large as the beams
+    assert footprint_magnification(at_the_lens) is None
+    model.remove_fields([1, 2])  # one angle: nothing to keep apart
+    assert footprint_magnification(model.compute_footprint_diagram(IMAGE_PLANE)) is None
 
 
 def test_choosing_a_plot_tab_never_shrinks_the_side_view(application):
