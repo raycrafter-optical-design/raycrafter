@@ -278,8 +278,9 @@ entry to "Retired".
 - **Problem (0.6.3):** the writer omits a `PARM` of 1e-16 or less in size. High-order
   coefficients are often smaller: on Thorlabs AL7560 those left out add 0.3 mm of sag at the
   rim.
-- **Upstream status:** unchanged on `main` (checked 2026-12-01). Not filed (searched
-  2026-12-01); drafted for Rob.
+- **Upstream status:** filed 2026-12-14 as
+  [optiland#1356](https://github.com/optiland/optiland/issues/1356), with our fix in
+  [PR #1358](https://github.com/optiland/optiland/pull/1358) (open).
 - **Remove when:** a release writes every non-zero `PARM`:
   `test_optiland_still_needs_the_coefficient_workaround` (`tests/test_unit/test_aspheres.py`)
   then fails.

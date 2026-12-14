@@ -288,7 +288,7 @@ def write_aspheric_coefficients(
     Optiland 0.6.3 leaves out a ``PARM`` of 1e-16 or less, but the coefficients of high
     powers of h are often smaller than that, and matter: 1e-19 h^16 is 0.2 um at h = 12 mm,
     and far more on a larger lens. ``PARM n`` is the coefficient of h^(2n); a missing one is
-    zero.
+    zero. Upstream: https://github.com/optiland/optiland/issues/1356 (fix in PR #1358).
 
     Parameters
     ----------
