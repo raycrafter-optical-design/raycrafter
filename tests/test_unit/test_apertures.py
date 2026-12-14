@@ -10,7 +10,7 @@ from raycrafter.core import OpticalModel
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.project_file import load_project, project_from_dict, project_to_dict
+from raycrafter.core.project_file import load_project
 from raycrafter.core.ray_launch import pupil_points
 from raycrafter.core.state import PlacedAperture, PlacedLens, state_from_dict, state_to_dict
 from raycrafter.core.zmx_import import load_zmx
@@ -346,13 +346,6 @@ def test_apertures_are_saved_in_projects_and_cross_the_agent_link(model, tmp_pat
     ]  # fmt: skip
     copied = state_from_dict(json.loads(json.dumps(state_to_dict(model.state))))
     assert copied == model.state
-
-
-def test_a_version_4_project_loads_its_lenses():
-    data = project_to_dict(act508_model().state)
-    data["format_version"] = 4
-    data["lenses"] = data.pop("elements")
-    assert project_from_dict(data) == act508_model().state
 
 
 def test_adding_and_setting_an_aperture_can_be_undone(model):

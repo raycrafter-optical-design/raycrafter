@@ -1,14 +1,33 @@
-"""A light guide in the report, the agent tools and the plots by name (#331): the analyses
-that follow one field say that they do not apply, as the window greys them out, and the spot
-diagram is the image of the whole core."""
+"""A light guide in the report, the agent tools, ``Bench`` and the plots by name (#331): the
+analyses that follow one field say that they do not apply, as the window greys them out, and
+the spot diagram is the image of the whole core. The rule is in the ``compute_`` functions
+(``light_guide.light_guide_reason``), so each front end only passes on their reason."""
 
 import re
 
 import pytest
-from matplotlib.figure import Figure
 
+from raycrafter.api import Bench
 from raycrafter.control.tools import TOOL_NAMES, DesignTools
-from raycrafter.core.availability import LIGHT_GUIDE_REASON, NOT_FOR_LIGHT_GUIDE
+from raycrafter.core import (
+    analysis,
+    dispersion,
+    distortion,
+    encircled_energy,
+    field_sweep,
+    focal_rays,
+    focus_curves,
+    image_simulation,
+    mtf,
+    overlays,
+    polychromatic,
+    seidel,
+    telecentricity,
+    vignetting,
+    wavefront,
+    wavefront_map,
+)
+from raycrafter.core.light_guide import LIGHT_GUIDE_REASON, NOT_FOR_LIGHT_GUIDE
 from raycrafter.core.model import OpticalModel
 from raycrafter.report import build_report_html, figures
 from raycrafter.report.report_header import HeaderFacts, indicators, key_numbers
@@ -31,6 +50,33 @@ ONE_FIELD_TOOLS = [
     "get_vignetting",
     "get_rms_vs_field",
     "get_dispersion",
+]
+
+
+# The core functions of the analyses that follow one field, each given only the state.
+ONE_FIELD_COMPUTES = [
+    analysis.compute_ray_fan,
+    overlays.compute_annotations,
+    mtf.compute_mtf,
+    lambda state: focus_curves.compute_through_focus(state, analysis.trace_fast(state)),
+    focus_curves.compute_field_curvature,
+    wavefront.compute_psf,
+    wavefront.compute_wavefront_vs_field,
+    wavefront_map.compute_wavefront_map,
+    wavefront_map.compute_opd_fan,
+    seidel.compute_seidel,
+    focal_rays.compute_focal_rays,
+    dispersion.compute_dispersion,
+    dispersion.compute_dispersion_spectrum,
+    polychromatic.compute_polychromatic_spot,
+    polychromatic.compute_polychromatic_mtf,
+    polychromatic.compute_focal_shift,
+    field_sweep.compute_rms_vs_field,
+    vignetting.compute_vignetting,
+    distortion.compute_distortion,
+    telecentricity.compute_incident_angles,
+    encircled_energy.compute_encircled_energy,
+    lambda state: image_simulation.compute_image_simulation(state, None, None, pixels=50),
 ]
 
 
@@ -75,21 +121,53 @@ def test_the_report_without_a_guide_keeps_its_cards():
     assert {"mtf", "ray_fan", "psf", "through_focus"} <= keys
 
 
+@pytest.mark.parametrize("compute", ONE_FIELD_COMPUTES)
+def test_the_core_analyses_of_one_field_give_only_the_reason(guide_model, compute):
+    assert compute(guide_model.state).unavailable_reason == LIGHT_GUIDE_REASON
+    assert compute(OpticalModel().state).unavailable_reason != LIGHT_GUIDE_REASON
+
+
+def test_a_guide_keeps_its_back_aperture_but_has_no_scan():
+    model = OpticalModel()
+    model.set_light_guide(0.2, 0.22)
+    model.set_back_aperture(0)
+    result = model.compute_back_aperture()
+    assert len(result.field_footprints) == len(model.state.fields)
+    assert result.angles_deg.size == 0
+    assert result.unavailable_reason == LIGHT_GUIDE_REASON
+    keys = card_keys(build_report_html(model))
+    assert "back_aperture" in keys
+    assert not {"pupil_walk", "pupil_power"} & keys
+
+
 def test_agent_tools_of_one_field_give_the_reason(guide_model):
     tools = DesignTools(guide_model)
     for name in ONE_FIELD_TOOLS:
         assert name in TOOL_NAMES
-        assert getattr(tools, name)() == {"note": LIGHT_GUIDE_REASON}, name
-    assert "tangential" in DesignTools(OpticalModel()).get_mtf()  # beams: numbers as before
+        assert getattr(tools, name)()["note"] == LIGHT_GUIDE_REASON, name
+    assert DesignTools(guide_model).get_mtf()["tangential"] == []
+    assert DesignTools(OpticalModel()).get_mtf()["tangential"]  # beams: numbers as before
+
+
+def test_bench_gives_the_reason():
+    bench = Bench()
+    bench.set_light_guide(diameter_mm=0.2, numerical_aperture=0.22)
+    assert bench.mtf().unavailable_reason == LIGHT_GUIDE_REASON
+    assert bench.ray_fan().unavailable_reason == LIGHT_GUIDE_REASON
 
 
 def test_the_image_simulation_tool_draws_only_the_reason(guide_model, monkeypatch):
-    drawn = []
+    from raycrafter.report import image_figures
+
+    reasons = []
+    draw = image_figures.draw_image_simulation
     monkeypatch.setattr(
-        figures, "not_applicable_figure", lambda reason: drawn.append(reason) or Figure()
+        image_figures,
+        "draw_image_simulation",
+        lambda result: reasons.append(result.unavailable_reason) or draw(result),
     )
-    assert isinstance(DesignTools(guide_model).get_image_simulation(pixels=16), bytes)
-    assert drawn == [LIGHT_GUIDE_REASON]
+    assert isinstance(DesignTools(guide_model).get_image_simulation(pixels=50), bytes)
+    assert reasons == [LIGHT_GUIDE_REASON]
 
 
 def test_the_summary_gives_the_core_image_not_spots(guide_model):
@@ -101,10 +179,17 @@ def test_the_summary_gives_the_core_image_not_spots(guide_model):
 
 
 def test_plots_by_name_say_why_and_the_spot_is_the_core(guide_model):
-    state = guide_model.state
+    marked = OpticalModel()
+    marked.set_light_guide(0.2, 0.22)
+    marked.set_back_aperture(0)  # else the pupil plots say that none is marked
+    state = marked.state
     for kind in NOT_FOR_LIGHT_GUIDE:
-        figure = figures.draw_named_plot(state, kind)
-        assert figure.axes[0].get_title() == LIGHT_GUIDE_REASON, kind
+        said = [  # in a title, or in the middle of the plot
+            text
+            for axes in figures.draw_named_plot(state, kind).axes
+            for text in [axes.get_title(), *(each.get_text() for each in axes.texts)]
+        ]
+        assert LIGHT_GUIDE_REASON in said, kind
     spot = figures.draw_named_plot(state, "spot_diagram")
     drawn = sum(len(collection.get_offsets()) for collection in spot.axes[0].collections)
     assert drawn == guide_model.compute_core_image().x_um.size

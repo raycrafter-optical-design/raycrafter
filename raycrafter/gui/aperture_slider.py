@@ -14,7 +14,7 @@ from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.gui.scaled_slider import SLIDER_STEPS, ScaledSlider
 
 LARGEST_DIAMETER_MM = 9999.9  # the box takes any diameter up to this
-BOX_WIDTH_PX = 140  # room for "9999.99 mm (open)" and the arrows
+BOX_WIDTH_PX = 158  # "9999.99 mm (open)" and the arrows, in Linux's wider serif too
 SET_SUFFIX = " mm"
 OPEN_SUFFIX = " mm (open)"
 

@@ -10,7 +10,6 @@ from __future__ import annotations
 import math
 from dataclasses import asdict
 
-from raycrafter.control.analysis_tools import not_for_light_guide
 from raycrafter.core.model import OpticalModel
 
 
@@ -102,7 +101,6 @@ class GlassTools:
             "note": result.unavailable_reason,
         }
 
-    @not_for_light_guide("dispersion")
     def get_dispersion(self, input_pulse_fs: float | None = None) -> dict:
         """The group delay dispersion (GDD, fs^2) the lenses' glass adds along the central
         ray of the selected field at its wavelength.

@@ -161,7 +161,7 @@ def search_catalog(
     ...     max_focal_length_mm=101,
     ... )
     >>> sorted(entry.part_number for entry in found)
-    ['AC254-100-A', 'AC254-100-AB', 'AC254-100-B', 'AC254-100-C']
+    ['AC254-100-A', 'AC254-100-AB', 'AC254-100-B', 'AC254-100-C', 'AC254-100-E', 'AC254-100-E3']
     """
     needle = query.lower()
     matches = []

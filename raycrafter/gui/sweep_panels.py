@@ -1,5 +1,5 @@
-"""The plots of the whole field of view: footprint, RMS spot and vignetting against field
-angle, and the back aperture.
+"""The plots of the whole field of view: footprint (with the distortion), RMS spot and
+vignetting against field angle, and the back aperture.
 
 Each panel's ``refresh`` computes its analysis (``raycrafter.core.field_sweep``) on the
 model and draws it. These analyses trace many fields, so the main window calls ``refresh``
@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
+from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult, RmsVsFieldResult
 from raycrafter.core.model import OpticalModel
@@ -32,8 +33,8 @@ from raycrafter.core.plot_geometry import (
     detector_fraction_text,
     detector_outline,
     field_name,
-    field_of_view_text,
-    footprint_view_half_width_mm,
+    field_of_view_title,
+    footprint_view_ranges_mm,
     grid_polylines,
     largest_magnitude,
     power_angles_deg,
@@ -47,7 +48,7 @@ from raycrafter.core.plot_geometry import (
 )
 from raycrafter.core.state import Detector
 from raycrafter.core.vignetting import VignettingResult
-from raycrafter.gui.style import style_plot
+from raycrafter.gui.style import add_legend, label_axes_inside, style_plot
 
 NO_BACK_APERTURE_TITLE = "Right-click a lens or aperture: Back aperture"
 CURVE_SYMBOLS = ("o", "s", "t1", "d", "t")  # one for each wavelength, in turn
@@ -64,33 +65,62 @@ def _square_range(plot: pg.PlotItem, half_width: float) -> None:
     plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
 
 
-class FootprintPanel(pg.PlotWidget):
-    """The image plane face-on, at true positions: the fields in their colours, the chief ray
-    of the selected field scanned up and down (grey line) and over x and y (faint grid), and
-    the detector's outline. The title gives the field of view."""
+class FootprintPanel(QWidget):
+    """The "Field of view" tab: the image plane face-on, at true positions, with the
+    distortion of the image (#345).
+
+    Drawn: the fields in their colours; the chief ray of the selected field scanned up and
+    down (a line, its ends labelled with their angles) and over x and y (the faint grid, whose
+    bending shows the distortion: no undistorted grid is drawn over it, which Rob found less
+    clear, 261213); the selected field's spot redrawn at each angle of the up-and-down scan
+    (grey spots); and the detector's outline. The title, one line, gives the field of view and
+    the largest distortion, for beams by both rules (f-tan θ and f-θ).
+
+    It has no controls of its own, so that the plot gets all the room (Rob 261213): the
+    distortion's "Spot centroid" choice is in the "Curv./dist." tab.
+    """
 
     def __init__(self) -> None:
         super().__init__()
-        style_plot(self, "x (mm)", "y (mm)")
-        plot = self.getPlotItem()
-        plot.setAspectLocked(True)
+        self.plot_widget = pg.PlotWidget()
+        style_plot(self.plot_widget)
+        label_axes_inside(self.plot_widget, "x (mm)", "y (mm)")  # more room for the field
+        self.plot_widget.getPlotItem().setAspectLocked(True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.plot_widget, stretch=1)
 
-    def refresh(self, model: OpticalModel) -> None:
-        """Compute the footprint of the model's design and draw it."""
+    def refresh(
+        self, model: OpticalModel, with_distortion: bool = True, reference: str = "chief_ray"
+    ) -> None:
+        """Compute the footprint of the model's design, and its distortion (located by
+        ``reference``, "chief_ray" or "centroid") unless ``with_distortion`` is False (it does
+        not apply to the design), and draw them."""
         # The detector is on the image plane: not drawn at a separate evaluation plane (#245).
         detector = model.state.detector if model.evaluation_z() is None else None
-        self.show_result(model.compute_footprint(), field_colours(model.state), detector)
+        footprint = model.compute_footprint()
+        distortions = []
+        if with_distortion:
+            distortions.append(model.compute_distortion(reference, "f-tan"))
+            if distortions[0].is_angle_field and not distortions[0].output_angles:
+                distortions.append(model.compute_distortion(reference, "f-theta"))
+        self.show_result(footprint, field_colours(model.state), detector, distortions)
 
     def show_result(
-        self, result: FootprintResult, colours: list[str], detector: Detector | None
+        self,
+        result: FootprintResult,
+        colours: list[str],
+        detector: Detector | None,
+        distortions: list[DistortionResult] | None = None,
     ) -> None:
-        """Draw a footprint; with no scan, the fields alone, and the title says why."""
-        plot = self.getPlotItem()
+        """Draw a footprint; with no scan, the fields alone, and the title says why.
+        ``distortions`` (one per rule) give the title's largest distortion."""
+        plot = self.plot_widget.getPlotItem()
         plot.clear()
         if not result.unavailable_reason:
             grid = result.grid_chief_ray_points
             grid_x, grid_y = grid_polylines(grid[..., 0], grid[..., 1])
-            plot.plot(grid_x, grid_y, pen=pg.mkPen(palette.FAINT), connect="finite")
+            plot.plot(grid_x, grid_y, pen=pg.mkPen(palette.FOOTPRINT_GRID), connect="finite")
             scan_x = np.concatenate([spot.drawn_position_x for spot in result.scan_spots])
             scan_y = np.concatenate([spot.drawn_position_y for spot in result.scan_spots])
             plot.addItem(
@@ -106,10 +136,11 @@ class FootprintPanel(pg.PlotWidget):
                     label.setPos(chief_x[end], chief_y[end])
                     plot.addItem(label, ignoreBounds=True)
 
+        # The fields' spots as small as the scan's, only coloured (Rob 261213: larger looked worse).
         for spot, point, colour in zip(result.field_spots, result.field_chief_ray_points, colours):
             plot.addItem(
                 pg.ScatterPlotItem(
-                    x=spot.drawn_position_x, y=spot.drawn_position_y, size=4, pen=None, brush=colour
+                    x=spot.drawn_position_x, y=spot.drawn_position_y, size=2, pen=None, brush=colour
                 )
             )
             if np.isfinite(point).all():
@@ -121,12 +152,10 @@ class FootprintPanel(pg.PlotWidget):
         if detector is not None:
             plot.plot(*detector_outline(detector), pen=pg.mkPen(palette.DETECTOR, width=2))
 
-        _square_range(plot, footprint_view_half_width_mm(result, detector))
-        title = field_of_view_text(result)
-        if not result.unavailable_reason:
-            title = f"Field of view {title}"
-        plot.setTitle(title, size="10pt")
-        self.setToolTip(unaimable_sweep_text(result.unaimable_angles_deg))
+        x_range, y_range = footprint_view_ranges_mm(result, detector)
+        plot.setRange(xRange=x_range, yRange=y_range, padding=0)
+        plot.setTitle(field_of_view_title(result, distortions or []), size="10pt")
+        self.plot_widget.setToolTip(unaimable_sweep_text(result.unaimable_angles_deg))
 
 
 class RmsVsFieldPanel(pg.PlotWidget):
@@ -135,9 +164,9 @@ class RmsVsFieldPanel(pg.PlotWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        style_plot(self, "field angle (deg)", "RMS spot radius (um)")
+        style_plot(self, "field angle (deg)", "RMS spot radius (µm)")
         plot = self.getPlotItem()
-        self.legend = plot.addLegend(offset=(5, 5))
+        self.legend = add_legend(plot, offset=(5, 5))
 
     def refresh(self, model: OpticalModel) -> None:
         """Sweep the selected field of the model's design and draw the curves."""
@@ -190,7 +219,7 @@ class VignettingPanel(pg.PlotWidget):
         super().__init__()
         style_plot(self, "field angle (deg)", "percent")
         plot = self.getPlotItem()
-        self.legend = plot.addLegend(offset=(10, -10))  # bottom left, under the curves' start
+        self.legend = add_legend(plot, offset=(10, -10))  # bottom left, under the curves' start
 
     def refresh(self, model: OpticalModel) -> None:
         """Sweep the selected field of the model's design and draw the curves."""
@@ -236,10 +265,10 @@ class BackAperturePanel(QWidget):
         self.footprint_plot.getPlotItem().setAspectLocked(True)
         self.walk_plot = _plain_plot("optical scan angle (deg)", "beam centre (mm)")
         # At the top middle, clear of a walk curve, which runs through the middle of the plot.
-        self.walk_legend = self.walk_plot.getPlotItem().addLegend(colCount=2)
+        self.walk_legend = add_legend(self.walk_plot.getPlotItem(), colCount=2)
         self.walk_legend.anchor((0.5, 0), (0.5, 0), offset=(0, 2))
         self.power_plot = _plain_plot("optical scan angle (deg)", "%")
-        self.power_legend = self.power_plot.getPlotItem().addLegend(colCount=2)
+        self.power_legend = add_legend(self.power_plot.getPlotItem(), colCount=2)
         self.power_legend.anchor((0.5, 1), (0.5, 1), offset=(0, -2))
         self.plots = (self.footprint_plot, self.walk_plot, self.power_plot)
         self.stack = QStackedWidget()

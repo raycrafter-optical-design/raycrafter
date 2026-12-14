@@ -75,7 +75,9 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   the image plane's, as the cards they link to, and say so while the plane is separate. A design with every field on
   the axis is judged on the axis only (`field_angle_deg` = 0; its sweeps run to a default 10° it does not use). A Strehl ratio the core cannot compute (NaN: `compute_wavefront_vs_field`'s grid cannot follow it) is graded beyond, and the sentence gives the RMS wavefront error at that angle (`rms_wavefront_text`, #285). No
   spot tile for a collimated output (its RMS radius is the beam's size). `ideal_lenses_only` designs (plain ideal lenses; one with aberrations, #323, does not count) grey the spot,
-  focus, Strehl and transmission indicators; `r.comparison_metrics` leaves out the same numbers. An analysis that means nothing
+  focus, Strehl and transmission indicators; `r.comparison_metrics` leaves out the same numbers. With a tissue phantom
+  (`HeaderFacts.phantom`) the verdicts on the fields' rays (spot, focus, Strehl, light through) and the RMS and Strehl tiles say
+  they are of the ballistic light, and "Light through" is grey (`PHANTOM_LIGHT_THROUGH`: it would contradict the phantom's number); the "Light delivered" tile is the phantom's (`phantom_report.phantom_tile`). An analysis that means nothing
   for the design (`analysis_card_html` with a reason; the aberration cards, Seidel, and Rays at focus) has no card at all, and
   a section left empty has no heading or bar entry (261206, Rob).
 - Linking (stage 5): `r.linking` (matplotlib gids `field-N` / `element-N` on the ray diagram, spot and detector
@@ -121,10 +123,14 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   resets), CSV download. Numbers to 6 figures; NaN is a gap. Not yet charts: spot, PSF, wavefront map, footprint,
   Seidel, ray diagram (figures). The comparison page and scripts/agents keep the figures.
 - `r.ray_diagram_figures`: the side view as a figure (`draw_ray_diagram`, its elements `draw_element`, the teaching
-  overlays `draw_annotations`), split from `r.figures` for size; used by the report, lesson pictures, tolerance report.
+  overlays `draw_annotations`), split from `r.figures` for size; used by the report, lesson pictures, tolerance report. With a
+  tissue phantom: `draw_phantom` (its box; the name goes in the box if it fits clear of the lenses, else above it, else left out)
+  and `draw_scattered_light` (the window's 90 % band and sample rays from `c.scattered_paths`, `palette.SCATTERED_*`, under the
+  fields' rays; none for folded designs; the report calls `phantom_report.scattered_light_paths`). `fitted_z_range(state, range,
+  collimated)`: a collimated output without a detector ends behind the last lens, not at a far image plane (#334).
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
-  scripts and agents). With a light guide (#331): `draw_core_image` is its spot diagram, and
-  `not_applicable_figure` says why for each of `availability.NOT_FOR_LIGHT_GUIDE`.
+  scripts and agents). With a light guide (#331): `draw_core_image` is its spot diagram; the
+  others of `light_guide.NOT_FOR_LIGHT_GUIDE` draw their result's reason, as for any reason.
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
   `glass_cards`: the tiles and the two cards with their tables, only with real glass; card titled "Glass and
   coating transmission", the header's indicator and tile "Glass and coatings", #301).
@@ -149,14 +155,24 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 - `r.polychromatic_figures`: `draw_colour_spot`, `draw_colour_mtf`, `draw_focal_shift`,
   `draw_colour_plot` (by `PLOT_KINDS` name); cards only for two or more wavelengths
   (`colour_cards`).
-- `r.phantom_report`: the report's card and tile for a design with a tissue phantom (#332, #334-336): `phantom_result`
+- `r.phantom_report`: the report's card and tile for a design with a tissue phantom (#332, #334-336, #339): `phantom_result`
   (the design's `ScatteredCollection`, or None), `phantom_tile`, `phantom_card` (specification, share of emitted light at
-  each place, ballistic share of what reaches the objective), `share_text`, figures `loss_figure`, `focus_figure`,
-  `radius_figure`, and `comparison_cards`.
+  each place, ballistic share of what reaches the objective), `ballistic_share_at`, figures `loss_figure`, `angle_figure`,
+  `focus_figure` (RMS solid, EE50 dashed, per kind; blur about the ideal image of each photon's own emission point),
+  `radius_figure`, `detector_density` (the photons on the detector as a log-scale density image, as the window's tab) and
+  `comparison_cards(result, state)`: all from the one kept Monte Carlo (`c.scattered_collection`, `c.phantom_footprint`), none
+  runs Stage A again. The "phantom-detector" card replaces the ballistic "Detector" card (kept, titled "Ballistic rays on the
+  detector", only where the photons cannot be followed to the detector). Cards in the "Pupils and detector" section. **Afocal
+  phantom report** (#335; `c.availability.is_afocal_phantom`: a phantom whose light can be followed, `compute_collimation().is_collimated`, a detector; the
+  window greys the same analyses, #348): the page leaves out `AFOCAL_LEFT_OUT` (`availability.NOT_FOR_AFOCAL_PHANTOM`'s cards: spot, through-focus, MTF, ray fans, wavefront, PSF, footprint, rms against field, colour,
+  Seidel, the ballistic collection and detector cards, the focus and radius comparisons; `without_left_out_cards`), the
+  evaluation-plane section, the spot and Strehl tiles, and greys the spot, focus and Strehl indicators ("afocal design imaging a
+  tissue phantom", `HeaderFacts.afocal_phantom`); it keeps the ray diagram, parts, 3D view, vignetting, the phantom card, the
+  loss, angle and detector-density cards, with `AFOCAL_NOTE` at the top. Designs without a phantom or a detector are unchanged.
 - `r.html_report`: one self-contained page (`build_report_html`, `build_report_from_data` from
   `state_to_dict` data; an analysis that means nothing shows why, `analysis_card_html`). A
-  light guide (#331): `cards_for_light_guide` drops the cards of one fld (by `card_key`,
-  `CARD_PLOT_KINDS`), `spot_card` is the core image, `LIGHT_GUIDE_NOTE` at the top, the RMS
+  light guide (#331): the cards of one fld drop out by their results' `unavailable_reason`
+  (set in `c`, analyses.md), `spot_card` is the core image, `LIGHT_GUIDE_NOTE` at the top, the RMS
   chip and tile are the core image's, and the header's indicators of one fld are grey
   (`HeaderFacts.light_guide`, `report_header.for_light_guide`). `r.explanations`: `EXPLANATIONS`, the "?" text per plot.
 - `r.tolerance_report` (#252): the tolerance report, a page of its own (`build_tolerance_report`
@@ -200,178 +216,4 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   where there is no browser.
 
 ## Log
-### 261126 One 3D scene for app and report; report carries three.js (#51, #52)
-D: `c.scene` turns the bench into coloured meshes/polylines with a versioned JSON form. App draws
-it with pyqtgraph.opengl (new dep PyOpenGL). Report embeds it with three.js 0.160.0, so a design
-is shared as one offline file (~1.5 MB).
-W: Rob's choices. VTK (comes with OL) fussier to embed in Qt. A hosted viewer needs a site, and a
-browser can't recompute a design from its project file.
-
-### 261126 Live report served locally, built in a separate process (#68)
-D: "Generate report" opens a page on 127.0.0.1 that reloads when a newer report is ready. A
-worker process builds reports one at a time, >= 10 s apart, after the first only while a page
-watches. Each carries the design revision it shows.
-X: "live page left for later" in 261126 "One 3D scene".
-W: Rob wanted automatic updates that don't slow the GUI. A thread stalled drag redraws to
-~100 ms. `multiprocessing` reruns the launching script and leaves workers if killed -> plain
-subprocess (~430 MB). Rob agreed.
-
-### 261201 Faces of different sizes: a flat step to the wider one (#146)
-D: each glass element reaches its wider face; the narrower is flat from its rim out to there, in
-side view, report, 3D, STEP and gap clearance. Only lenses with their own surface apertures are
-drawn element by element, with blades about openings in air; others as before.
-W: Rob agreed to the flat step; it keeps catalogue lenses looking as they did.
-
-### 261204 The report keeps the image plane; the evaluation plane gets a section (#245)
-D: while the EP is separate the report's main part is of the IP (a coupled copy of the model), followed by
-"At the evaluation plane, z = .. mm": spot, PSF, MTF, ray fan, field curvature, each captioned. Rob's
-decision 3.
-W: a reader of the report expects the image plane; the section shows what the user was looking at.
-
-### 261204 The tolerance report fills in while the Monte Carlo runs (#252)
-D: the worker writes the report after the first 100 builds and every 100 after, then finished; a
-partial page shows N of M builds and reloads itself every 15 s (scroll kept); cancel freezes it.
-W: Rob asked for it: runs take minutes and a page after 100 builds already shows the picture. A file
-that reloads keeps the report one saved page; a served page (as the live report) would vanish with it.
-
-### 261204 Comparison: rays at focus at the largest field angle; readouts on shared rows
-D: the comparison's rays at focus show each design's largest-angle field, not its selected one; the
-focal lengths (BFL, EFL) and the spot radii (RMS, Airy) each share a row, labelled, with units.
-W: Rob asked for it: the worst case, and the same field for every design. The other single-field
-plots (MTF, ray fan, through-focus) still show the selected field.
-
-### 261206 The chips follow the evaluation plane (#283)
-D: while the EP is separate the chips RMS radius, Image height and Airy radius are the EP's, labelled "(at the
-evaluation plane)", and the section "At the evaluation plane" lists the image plane's values; coupled again
-they are the image plane's (`html_report.spot_readouts`). X: the "report chips are the IP's" part of 261204.
-W: Rob 261206 ("Yes. Follow. They should switch to image plane when eval closes."). One extra trace for the report.
-
-### 261206 Report redesign, stage 1: the page is half the size (plan: ~/worktrees/report_redesign_screenshots/PLAN.md)
-D: three.js, the viewer and the scene are gzip + base64 in the page and unpacked in the browser
-(`DecompressionStream`); matplotlib's metadata is dropped from each figure. A 6-lens report goes 2.6 MB -> 1.4 MB;
-renders pixel for pixel as before. The scene format (v1) is unchanged. `playwright` joins the dev extra.
-W: Rob (via the orchestrator): DecompressionStream is fine (Chrome 80, Firefox 113, Safari 16.4), with a clear
-message where missing. No library added.
-
-### 261206 The "?" note opens below its icon
-D: `assets/report.js` `placeNote` puts the note just under the "?" (right edges aligned), over the plot
-below if need be; above only if it does not fit below, and with its own scrollbar if it fits neither way.
-Same file for the design, tolerance and live reports (the comparison has no "?"). Tested in a browser.
-W: Rob: it used to open beside or above the card, out of sight of the click.
-
-### 261206 Report redesign, stage 4: interactive curves (own SVG kit, no library)
-D: the 12 curve plots of the design report draw from JSON in the browser (`assets/charts.js`, ~330 lines) with
-hover read-out, legend toggles, box zoom and CSV; matplotlib remains for everything else and as the fallback when
-there is nothing to plot. Chart data are the core results; `test_chart_specs` compares them. A one-lens report is
-~0.1 MB smaller again (curves as numbers, not SVG paths).
-W: Rob chose our own kit (uPlot not vendored). The spot diagram (hover a point for its field and pupil position)
-needs data the result does not carry yet: left as a figure.
-
-### 261206 Report redesign, stage 2: warm paper look, sections, dark and print (plan: PLAN.md in the screenshots folder)
-D: the report takes the app's look (palette: parchment, paper, sepia ink); the cards are sorted into 7 sections
-with a sticky bar of names and folding headings; the title is the design's name; dark theme = dark desk with the same
-sheets (figures keep their colours); print opens every part and shows the 3D view as a picture; the page no
-longer overflows a phone (the Seidel table scrolls inside its card; grid tracks are `minmax(0, 1fr)`).
-W: Rob via the orchestrator: move to the app's look, dark theme from it, a clear message... A full-dark theme (figures
-redrawn) is a possible later step; the sheets stay light for now.
-
-### 261206 Report redesign, stage 3: at-a-glance header, indicators, one-line unavailable analyses
-D: top of the report = 3-6 key numbers + 6 indicators (spot vs Airy 1x/3x, focus offset vs depth of focus 1x/3x,
-worst Strehl vs 0.8/0.5, light through 99%/90%, stops, transmission 90%/70%); the chips fold under "Specification".
-Thresholds are mine, named in `report_header.py` and quoted in each sentence so Rob can change them.
-W: Rob (via orchestrator): informational, rule and threshold in the sentence, grey where meaningless, never advice.
-
-### 261206 Report redesign, stage 5: linked fields, parts table, 3D layers
-D: fields are a row of chips under the section bar; ray diagram, spot, detector drawings and 3D rays follow them; a
-Parts table + hover/click on lenses; 3D gets layer toggles, a section slider and a snapshot. Matplotlib stays for the
-ray diagram (tagged), so no pan/zoom yet. Field of view tile is now "±11°" over "28.3 mm image field" (3 sig. figs).
-W: orchestrator asked for the readable field-of-view tile after stage 3; plan stage 5 in PLAN.md.
-
-### 261206 Report redesign, stage 6: the tolerance report on the new shell
-D: sections + theme + print + phone fit as the design report; yield curve is a chart (hover/pin); ranked errors as
-HTML bars linked to the holder table; holder table sortable with status shown as shape + word.
-W: "draggable threshold" became click-to-keep read-out (generic for all charts); no per-error histogram exists in core.
-
-### 261206 Report redesign, stage 7: comparison with a summary, overlays and a fitted, sticky table
-D: summary table (deltas against the first design, best marked where a direction is better), overlay charts, columns
-fit the window (3 designs at 1400 px no longer cut), sticky headers, theme/print as the other pages.
-W: palette.DESIGN_COLOURS added (6 colours). Overlay is always shown (not a switch) as it sits in its own section.
-
-### 261206 Report redesign, stage 8: keyboard, jump list, data download, icon
-D: j/k/`/` keys, "Data" JSON download, inline favicon; same on design, tolerance and comparison pages.
-W: the plan's "share link of the state" was left out: a report is a file, the state is the design file.
-
-### 261206 The reports have no dark theme (Rob)
-D: every report page (design, tolerance, comparison, live) is the warm paper look whatever the browser's dark setting;
-the Theme button, its `localStorage` key and the dark desk colours are gone (the CSS variables stay).
-W: Rob 261206: "The dark mode on web looks bad. Do the beige."
-X: 261206 "Report redesign, stage 2: warm paper look, sections, dark and print" (its dark theme part).
-
-### 261206 "Strehl ratio cannot be computed" on telescopes is right: the field edge, not the axis (#285)
-D: no change to the wavefront or Strehl calculation. The Keplerian and Galilean telescopes, and the LSM54-850 in a system, say it because the worst Strehl of the sweep is at a field angle where the RMS wavefront error is 2 to 8 waves, not on the axis (Keplerian axis 0.29 with the RMS spot 1.7 times the Airy radius; 0.9 degrees 3.3 waves; 1.5 degrees 8 waves). `strehl_indicator` now gives that RMS and the angle in its sentence, so the axis spot beside it is not misread.
-W: Zemax agrees: evaluation `keplerian_telescope` and `Galilean_telescope` give Strehl 0.208 and 0.169 on the axis (RaCr 0.207, 0.171) and 0.000 and 0.001 at 1.5 degrees; the RMS wavefront matches to 0.001 waves. An afocal output is handled (a plane wave along the chief ray, `c.wavefront`); with an eye the image is a retina, and the beam expander and 4f relay (collimated) give 0.999 on the axis as Zemax does.
-
-### 261206 The header's spot judges the worst field, as the Strehl ratio does (#285)
-D: `report_header.worst_spot` picks the field with the largest RMS radius over its Airy radius (no light: worst) from every field's spot at the plane the chips follow (`HeaderFacts.spots`, so the evaluation plane while separate, #283); the spot indicator, the RMS tile and `c.comparison_metrics` ("RMS spot radius (worst field)", formerly "selected field") use it. Keplerian: 178 um, 76 times the Airy radius at Field 1 (+1.5 deg), not the axis's 1.7. Chips, through-focus and the focus indicator stay the selected field's.
-W: Rob 261206: the spot should refer to the same worst case as the Strehl ratio, so the header does not show a good spot beside "Strehl cannot be computed".
-
-### 261206 No plot for an analysis with no data (Rob)
-D: the design report leaves out a card whose result has an `unavailable_reason` instead of drawing an empty figure titled with it: transmission and pulse dispersion (a black box has no glass, #289: `r.glass_report.glass_cards` also skips their spectra, so nothing is in the chart data or the Data download), field of view, RMS against field, vignetting, rays at focus, footprint diagram and the three colour cards. Nothing says it is missing. Cards that already used `analysis_card_html` or the aberration cards' note are left to the work on that mechanism. The comparison page already drops a row no design can draw (`_missing_cell` for a design that cannot); the core computes the same as before. `figures.focus_label` is public.
-W: Rob 261206: "do not make plots for which there are no data, e.g. not make the transmission and GDD plots if those numbers were not calculated"; then "if they don't apply, don't waste time telling us they don't apply".
-
-### 261206 Live report: no floating bar, Save in the top bar (Rob)
-D: the live report's floating bar ("Updates as the design changes..." and "Save a copy to share") is gone; the notice and the
-"cannot be reached" text with it. "Save" sits top right (Data, Save, Print) and downloads the offline copy, named after the design
-and the date. The static report never had the bar; it has no Save (it already is the file).
-W: Rob 261206: "Remove the text ... Add a 'save' option to the top right and get rid of the floating bar."
-
-### 261206 The report has no Tutorial card or switch (Rob)
-D: the design report's Tutorial switch (header), the Tutorial card (teaching overlays on the ray diagram, one "?" per item), its CSS/JS and the
-`raycrafter-tutorial` localStorage key are gone. The overlays stay for the GUI's teaching mode, `Bench.teaching_overlays` and the MCP tool
-(`c.overlays`, `draw_annotations`, `teaching_explanation`).
-W: Rob 261206: "Get rid of the tutorial card and checkbox. It is not helpful enough."
-X: 261129 "Teaching overlays" (the report half).
-
-### 261206 Cards that do not apply are left out, with no note (Rob)
-D: an analysis that means nothing for the design (collimated output: encircled energy, angle of incidence, through-focus,
-MTF, PSF, field curvature, rays at focus; ideal lenses and black boxes: Seidel; ...) is not drawn: `analysis_card_html`
-returns "" and `aberration_report` gives None; `group_cards` drops empty cards and so empty sections. The dashed note,
-its CSS and its reason line are gone. The window's tabs are unchanged (still greyed with the reason).
-W: Rob 261206: "Encircled energy and Angle of incidence against image height are not valid for an afocal system, but they
-have report cards"; then "Just don't show the cards or anything about them. If they don't apply, don't waste time telling us."
-X: stage 3 "one-line unavailable analyses" (collapse with a reason). Kept: afocal image-plane plots in mm (spot, ray fan,
-RMS vs field, field of view) still show. The header keeps its indicators ("not assessed"), not linked to a card left out.
-N: the worked telescope examples have an eye as the last lens, so they focus on the retina and keep every card.
-
-### 261206 The Seidel card shows only the sums; "Full report" shows every surface (Rob)
-D: both views are in the page (a sums-only bar chart and table headed "Sum (mm)", hidden: the per-surface chart and table) so
-the saved file and print work offline; `report.js` toggles them ("Full report" / "Sum only", `aria-expanded`) and keeps the
-choice in sessionStorage so the live report's reload keeps it. `draw_seidel(result, sum_only=True)`. The page now has two SVGs for it.
-W: Rob 261206: "The Seidel coefficients report graphic is pretty, but it should by default show only the sum. The user can
-press a 'full report' button to see all of them."
-
-### 261206 A black box keeps its pulse dispersion card (#289)
-D: the rule "leave out a card without data" (above) applies per card: a black box now has a GDD from its surrogate
-(analyses.md), so `glass_cards` keeps the dispersion card and `glass_chips` its tile; transmission's card and tile only with a
-measured whole-box value (`whitebox.BOX_TRANSMISSION`). Test: `test_report_sections`, `test_black_box_gdd`.
-
-### 261206 The focus indicator compares the offset with half the depth of focus (release review)
-D: `focus_indicator` divides the best focus's offset by n'λ/(2NA²) (a quarter wave of defocus, Strehl 0.8 from
-defocus alone), not by `depth_of_focus_mm` = n'λ/NA², which spans both sides of focus; thresholds stay 1x/3x.
-W: an offset of the whole depth is half a wave of defocus (Strehl 0.4) and was graded "within", against the 0.8
-of the Strehl indicator. Release reviewer's fix for v0.0.11; Rob to confirm.
-
-### 261206 Focus indicator: half the depth of focus confirmed
-D: Rob confirmed the entry above ("That's bad, yes. It should as you say.").
-
-### 261208 Seidel card: chart in mm or waves, and a line when an aberrated lens is read scaled (#323)
-D: the sums' chart has a "mm | waves" segmented button (`.seidel-units`, `report.js`, sessionStorage): mm = S1-S5, CL, CT (Zemax's, default), waves = W040, W131, W222, W220, W311 of the sums at the selected field's wavelength, in the colours of the S they come from. Both SVGs are in the page (offline; the button is hidden in print). The full per-surface view stays in mm. Under the card, one line per paraxial lens with aberrations whose terms are read scaled (`SeidelResult.lens_notes`).
-W: Rob wanted the Seidel terms in the chart; a toggle keeps mm for the Zemax comparison and costs one SVG, not a second card.
-
-### 261208 The Seidel card's mm | waves switch sets the whole card (#323)
-D: in mm the chart and table are S1-S5, CL, CT; in waves W040-W311 at the stated wavelength, with no
-colour terms (they have no wave form here). The full report follows it too (per surface in waves,
-`waves_by_surface`; `draw_seidel_waves(sum_only=False)`). Default mm. Each view is in the page
-(`.seidel-view`, report.js); the page has four Seidel SVGs. Supersedes the "full view stays in mm" of
-the entry 261208 above.
-W: Rob (261208): "keep mm available ... but never show both units at once".
+In `log/report3d.md`: read it only before changing or reversing a decision; add new entries there.

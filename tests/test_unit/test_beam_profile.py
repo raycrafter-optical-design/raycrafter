@@ -394,10 +394,6 @@ def test_the_profile_is_saved_and_sent_to_other_processes():
     assert state_from_dict(state_to_dict(model.state)) == model.state
     assert project_from_dict(project_to_dict(model.state)).beam_profile == BeamProfile.GAUSSIAN
     data = project_to_dict(model.state)
-    data["format_version"] = 10
-    del data["beam_profile"]
-    assert project_from_dict(data).beam_profile == BeamProfile.UNIFORM
-    data = project_to_dict(model.state)
     data["beam_profile"] = "flat"
     with pytest.raises(ProjectFileError, match="beam_profile"):
         project_from_dict(data)
@@ -484,15 +480,11 @@ def test_a_fill_factor_out_of_range_is_refused(fill_factor):
         act508_model().set_gaussian_fill_factor(fill_factor)
 
 
-def test_the_fill_factor_is_saved_and_old_files_get_1():
+def test_the_fill_factor_is_saved():
     model = paraxial_model()
     model.set_gaussian_fill_factor(1.5)
     assert state_from_dict(state_to_dict(model.state)) == model.state
     assert project_from_dict(project_to_dict(model.state)).gaussian_fill_factor == 1.5
-    data = project_to_dict(model.state)
-    data["format_version"] = 21
-    del data["gaussian_fill_factor"]
-    assert project_from_dict(data).gaussian_fill_factor == 1.0
     data = project_to_dict(model.state)
     data["gaussian_fill_factor"] = 20.0
     with pytest.raises(ProjectFileError, match="gaussian_fill_factor"):

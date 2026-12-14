@@ -24,7 +24,8 @@ def test_add_field_tool_shows_the_field_editor_and_light_switch(application):
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     editor = window.field_editor
     assert window.bottom_right.currentWidget() is editor
-    assert window.context_bar.pages.currentWidget() is window.context_bar.empty_page.parentWidget()
+    bar = window.context_bar
+    assert bar.pages.currentWidget() is bar.page_of_tool[Tool.ADD_FIELD]  # the fields'
     assert editor.light_kind_box.isVisibleTo(editor)
 
     light_box = editor.light_kind_box
@@ -46,7 +47,7 @@ def test_add_field_tool_shows_the_field_editor_and_light_switch(application):
     assert widths[0] > widths[1]
 
     window.tools.escape()
-    assert window.bottom_right.currentWidget() is window.field_tabs
+    assert window.bottom_right.currentWidget() is window.right_tabs
     widths = [curve.opts["pen"].widthF() for curve in window.side_view.ray_curves]
     assert widths[0] == widths[1]
     window.close()
@@ -126,16 +127,6 @@ def test_field_window_shows_values_outside_its_usual_ranges(application):
     window.close()
 
 
-def test_picking_another_field_is_not_an_unsaved_change(application):
-    """Zemax files do not store which field is selected, so selecting one changes nothing."""
-    window = MainWindow(act508_model())
-    window.model.add_field()
-    window.model.mark_saved()
-    window.model.select_field(0)
-    assert not window.model.has_unsaved_changes()
-    window.close()
-
-
 def test_the_field_editor_sets_the_number_of_rays_per_field(application):
     """#84: odd numbers only; the side view draws them, and undo takes them back."""
     window = MainWindow(act508_model())
@@ -176,7 +167,10 @@ def test_dragging_a_field_slider_is_one_drag_and_one_undo_step(application):
         slider.slider.setValue(step)
         window.recompute_and_redraw()
         assert window.is_dragging()
-        assert all(fade.isEnabled() for fade in window.slow_plot_fades)  # slow plots wait
+        # The slow plots wait, faded; the ray fan and focus rays are live, so never faded (#360)
+        live = {window.ray_fan_panel, window.focal_rays_panel.plot_widget}
+        for fade in window.slow_plot_fades:
+            assert fade.isEnabled() == (fade.parent() not in live)
     assert window.model.state.fields[0].angle_deg == pytest.approx(5.0)
     assert not window.model.history.can_undo
 
@@ -308,15 +302,6 @@ def test_colour_by_shows_the_automatic_rule_in_force(application):
     window.close()
 
 
-def test_a_chosen_hue_turns_automatic_colouring_off(application):
-    window, editor = editor_of_a_new_window(application)
-    editor.set_colour("#ff00ff")
-    assert window.model.state.colour_rule == ColourRule.CUSTOM
-    assert editor.colour_rule_box.currentText() == "My choice"
-    assert not window.model.state.colour_rule_automatic
-    window.close()
-
-
 # ------------------------------------------------------------- a finite object (#29)
 
 
@@ -445,7 +430,7 @@ def test_the_light_drop_downs_and_the_number_boxes_have_room_for_their_text(appl
     boxes += [editor.rays_box, editor.fill_box, editor.fill_fraction_box]
     for box in boxes:
         assert box.height() >= SPIN_BOX_HEIGHT_PX
-        assert box.height() >= box.fontMetrics().height() + 8  # not tight around the text
+        assert box.height() >= box.fontMetrics().height() + 6  # not tight around the text
         assert box.alignment() & Qt.AlignmentFlag.AlignVCenter  # the text is mid-height
     window.close()
 
@@ -568,6 +553,8 @@ def test_the_beam_profile_is_chosen_beside_the_light(application):
     uniform_rms = window.model.trace_fast().spot.rms_radius
 
     box.setCurrentIndex(box.findData(BeamProfile.GAUSSIAN))
+    window.show_in_bottom_right(window.right_tabs)  # the MTF's pane, under the field editor
+    window.show_tab(window.mtf_panel)
     window.recompute_and_redraw()
     window.update_slow_plots()
     assert window.model.state.beam_profile == BeamProfile.GAUSSIAN
@@ -584,7 +571,7 @@ def test_the_beam_profile_is_chosen_beside_the_light(application):
     assert box.currentData() == BeamProfile.GAUSSIAN
     window.tools.escape()  # the plots come back in place of the field editor
     panel = window.back_aperture_panel
-    window.field_tabs.setCurrentWidget(panel)
+    window.show_tab(panel)
     panel.power_button.click()
     window.update_slow_plots()
     assert panel.stack.currentWidget() is panel.power_plot

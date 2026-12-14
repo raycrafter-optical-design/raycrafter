@@ -1,0 +1,254 @@
+{
+  "format": "raycrafter-part",
+  "format_version": 13,
+  "written_by": "RayCrafter 0.0.16.dev5+g43e7aa473",
+  "name": "Olympus UPLSAPO10X (US7158310)",
+  "lenses": [
+    {
+      "type": "lens",
+      "part": {
+        "vendor": null,
+        "part_number": "Imported lens 1",
+        "mount_type": null,
+        "clear_diameter_mm": 11.8
+      },
+      "front_z_mm": 0.0,
+      "flipped": false,
+      "surfaces": [
+        {
+          "radius_mm": -10.0179,
+          "thickness_after_mm": 6.067,
+          "material_after": "S-NBH52",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 3.1,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": 55.2737,
+          "thickness_after_mm": 2.7505,
+          "material_after": "S-FPL51",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 5.65,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": -9.2112,
+          "thickness_after_mm": 0.0,
+          "material_after": "air",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 5.9,
+          "is_own_stop": false
+        }
+      ],
+      "medium_after": "air",
+      "label": "Olympus 10x L1",
+      "is_stop": false,
+      "is_back_aperture": false
+    },
+    {
+      "type": "lens",
+      "part": {
+        "vendor": null,
+        "part_number": "Imported lens 2",
+        "mount_type": null,
+        "clear_diameter_mm": 14.4
+      },
+      "front_z_mm": 9.03000000000003,
+      "flipped": false,
+      "surfaces": [
+        {
+          "radius_mm": 83.9358,
+          "thickness_after_mm": 4.0793,
+          "material_after": "K-GFK70",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 6.65,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": -35.6271,
+          "thickness_after_mm": 0.0,
+          "material_after": "air",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 7.2,
+          "is_own_stop": false
+        }
+      ],
+      "medium_after": "air",
+      "label": "Olympus 10x L2",
+      "is_stop": false,
+      "is_back_aperture": false
+    },
+    {
+      "type": "lens",
+      "part": {
+        "vendor": null,
+        "part_number": "Imported lens 3",
+        "mount_type": null,
+        "clear_diameter_mm": 15.6
+      },
+      "front_z_mm": 14.219300000000032,
+      "flipped": false,
+      "surfaces": [
+        {
+          "radius_mm": 11.8739,
+          "thickness_after_mm": 4.5781,
+          "material_after": "S-FPL53",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 7.8,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": null,
+          "thickness_after_mm": 0.0,
+          "material_after": "air",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 7.55,
+          "is_own_stop": false
+        }
+      ],
+      "medium_after": "air",
+      "label": "Olympus 10x L3",
+      "is_stop": false,
+      "is_back_aperture": false
+    },
+    {
+      "type": "lens",
+      "part": {
+        "vendor": null,
+        "part_number": "Imported lens 4",
+        "mount_type": null,
+        "clear_diameter_mm": 11.4
+      },
+      "front_z_mm": 25.304200000000037,
+      "flipped": false,
+      "surfaces": [
+        {
+          "radius_mm": 10.2087,
+          "thickness_after_mm": 3.6739,
+          "material_after": "S-FPL53",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 5.7,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": -9.8106,
+          "thickness_after_mm": 1.2763,
+          "material_after": "N-KZFS2",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 5.55,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": 8.265,
+          "thickness_after_mm": 0.0,
+          "material_after": "air",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 4.55,
+          "is_own_stop": false
+        }
+      ],
+      "medium_after": "air",
+      "label": "Olympus 10x L4",
+      "is_stop": false,
+      "is_back_aperture": false
+    },
+    {
+      "type": "lens",
+      "part": {
+        "vendor": null,
+        "part_number": "Imported lens 5",
+        "mount_type": null,
+        "clear_diameter_mm": 13.5
+      },
+      "front_z_mm": 35.8946,
+      "flipped": false,
+      "surfaces": [
+        {
+          "radius_mm": -6.391200000000001,
+          "thickness_after_mm": 2.7687,
+          "material_after": "S-FSL5",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 4.7,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": -19.9601,
+          "thickness_after_mm": 3.2167,
+          "material_after": "S-FPL51",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 5.95,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": -12.7726,
+          "thickness_after_mm": 0.0,
+          "material_after": "air",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 6.75,
+          "is_own_stop": false
+        }
+      ],
+      "medium_after": "air",
+      "label": "Olympus 10x L5",
+      "is_stop": false,
+      "is_back_aperture": false
+    },
+    {
+      "type": "lens",
+      "part": {
+        "vendor": null,
+        "part_number": "Imported lens 6",
+        "mount_type": null,
+        "clear_diameter_mm": 14.8
+      },
+      "front_z_mm": 42.00999999999999,
+      "flipped": false,
+      "surfaces": [
+        {
+          "radius_mm": null,
+          "thickness_after_mm": 3.0324,
+          "material_after": "S-FPL51",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 7.2,
+          "is_own_stop": false
+        },
+        {
+          "radius_mm": -16.8356,
+          "thickness_after_mm": 0.0,
+          "material_after": "air",
+          "conic": 0.0,
+          "aspheric_coefficients": [],
+          "semi_aperture_mm": 7.4,
+          "is_own_stop": false
+        }
+      ],
+      "medium_after": "air",
+      "label": "Olympus 10x L6",
+      "is_stop": false,
+      "is_back_aperture": false
+    },
+    {
+      "type": "aperture",
+      "front_z_mm": 45.04239999999999,
+      "diameter_mm": 14.4,
+      "medium_after": "air",
+      "label": "Olympus 10x back aperture",
+      "is_stop": true,
+      "is_back_aperture": true
+    }
+  ]
+}

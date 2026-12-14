@@ -5,7 +5,7 @@ import math
 
 import pytest
 
-from raycrafter.core import availability
+from raycrafter.core import availability, light_guide
 from raycrafter.core.analysis import trace_spot
 from raycrafter.core.beam_profile import set_beam_profile
 from raycrafter.core.light_guide import set_light_guide
@@ -72,7 +72,7 @@ def test_the_analyses_of_one_field_do_not_apply_to_a_guide():
     assert reasons["mtf"] == availability.LIGHT_GUIDE_REASON
     assert reasons["seidel"] == availability.LIGHT_GUIDE_REASON
     assert "spot_diagram" not in reasons and "detector" not in reasons
-    assert availability.light_guide_reason(state, "footprint") == ""
+    assert light_guide.light_guide_reason(state, "footprint") == ""
 
 
 def test_the_detector_takes_the_share_of_the_core_imaged_on_it():

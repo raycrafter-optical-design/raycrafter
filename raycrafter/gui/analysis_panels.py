@@ -1,5 +1,5 @@
-"""The analysis plots below the side view: spot, through-focus, MTF, ray fan, field curvature
-and distortion.
+"""The analysis plots below the side view: spot, through-focus, MTF, ray fan, and the field
+curvature with the distortion beside it.
 
 Each panel has a ``show_result`` method that draws one result object from
 ``raycrafter.core.analysis`` (or ``raycrafter.core.distortion``). Most panels are a single
@@ -11,16 +11,7 @@ from __future__ import annotations
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import (
-    QButtonGroup,
-    QCheckBox,
-    QHBoxLayout,
-    QRadioButton,
-    QStackedWidget,
-    QTabWidget,
-    QVBoxLayout,
-    QWidget,
-)
+from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QTabWidget, QVBoxLayout, QWidget
 
 from raycrafter import palette
 from raycrafter.core.analysis import (
@@ -30,29 +21,24 @@ from raycrafter.core.analysis import (
 )
 from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.distortion import DistortionResult
-from raycrafter.core.focus_curves import (
-    FIELD_CURVATURE_MAX_ANGLE,
-    FieldCurvatureResult,
-    ThroughFocusResult,
-)
+from raycrafter.core.focus_curves import FieldCurvatureResult, ThroughFocusResult
+from raycrafter.core.height_colours import NO_CLASS, fan_points_by_class, spot_ray_classes
 from raycrafter.core.light_guide_image import CoreImage
 from raycrafter.core.mtf import MtfResult
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
     distortion_limit_percent,
-    distortion_title,
     field_curvature_axis,
     field_name,
-    grid_polylines,
     largest_magnitude,
     ray_fan_limit_um,
     rms_radius_text,
     spot_view_half_width_um,
 )
-from raycrafter.gui.current_first_combo import CurrentFirstComboBox
-from raycrafter.gui.style import PLOT_MIN_SIZE_PX, style_plot
+from raycrafter.gui.style import PLOT_MIN_SIZE_PX, add_legend, label_axes_inside, style_plot
 
 TITLE_SIZE = "11pt"
+HEIGHT_DOT_SIZE_PX = 8  # the ray fan's points of the rays coloured by height (#360)
 
 
 def make_tabs(tabs: list[tuple[str, QWidget]]) -> QTabWidget:
@@ -127,7 +113,8 @@ class SpotPanel(pg.PlotWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        style_plot(self, "x (um)", "y (um)")
+        style_plot(self)
+        label_axes_inside(self, "x (µm)", "y (µm)")  # more room for the spot
         plot = self.getPlotItem()
         plot.setAspectLocked(True)
         plot.addLine(x=0, pen=pg.mkPen(palette.ZERO_LINE))
@@ -140,7 +127,13 @@ class SpotPanel(pg.PlotWidget):
         plot.addItem(self.airy_note, ignoreBounds=True)
         self.field_scatters: list[pg.ScatterPlotItem] = []  # one per field
 
-    def show_result(self, fast_trace: FastTrace, colours: list[str], airy_note: str = "") -> None:
+    def show_result(
+        self,
+        fast_trace: FastTrace,
+        colours: list[str],
+        airy_note: str = "",
+        by_height: bool = False,
+    ) -> None:
         """Draw every field's spot (micrometres about its centroid), the Airy disk and RMS.
 
         Parameters
@@ -151,13 +144,19 @@ class SpotPanel(pg.PlotWidget):
             Each field's hex colour (``core.field_colours.field_colours``).
         airy_note : str, optional
             What to say of the Airy circle (``core.beam_profile.airy_note``).
+        by_height : bool, optional
+            Colour the rings of a single spot by their height in the pupil ("Colour rays by
+            height", ``core.height_colours``), the others faint.
         """
         self._match_scatter_count(len(fast_trace.spots))
         selected_index = fast_trace.selected_field_index
         for index, (spot, colour, scatter) in enumerate(
             zip(fast_trace.spots, colours, self.field_scatters)
         ):
-            scatter.setData(spot.x * 1000.0, spot.y * 1000.0, brush=pg.mkBrush(colour))
+            if by_height and len(fast_trace.spots) == 1 and spot.drawn_pupil_radius is not None:
+                self._show_by_height(scatter, spot.x, spot.y, spot.drawn_pupil_radius)
+            else:
+                scatter.setData(spot.x * 1000.0, spot.y * 1000.0, brush=pg.mkBrush(colour))
             scatter.setZValue(10 if index == selected_index else 5)
 
         spot = fast_trace.spot
@@ -210,6 +209,23 @@ class SpotPanel(pg.PlotWidget):
         plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
         plot.setTitle(f"{title}{note}", size="10pt")
 
+    @staticmethod
+    def _show_by_height(
+        scatter: pg.ScatterPlotItem, x_mm: np.ndarray, y_mm: np.ndarray, radius: np.ndarray
+    ) -> None:
+        """Draw a spot's rays in the colour of their height in the pupil, those between the
+        coloured rings faint and underneath."""
+        classes = spot_ray_classes(radius)
+        order = np.argsort(classes != NO_CLASS, kind="stable")  # faint ones first, underneath
+        brushes = [pg.mkBrush(palette.HEIGHT_OTHER)] + [
+            pg.mkBrush(colour) for colour in palette.HEIGHT_COLOURS
+        ]
+        scatter.setData(
+            x_mm[order] * 1000.0,
+            y_mm[order] * 1000.0,
+            brush=[brushes[height_class + 1] for height_class in classes[order]],
+        )
+
     def _match_scatter_count(self, field_count: int) -> None:
         """Add or remove scatter items so there is one per field."""
         plot = self.getPlotItem()
@@ -230,7 +246,7 @@ class ThroughFocusPanel(pg.PlotWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        style_plot(self, "image plane offset (mm)", "RMS radius (um)")
+        style_plot(self, "image plane offset (mm)", "RMS radius (µm)")
         plot = self.getPlotItem()
         plot.setTitle("Through-focus RMS radius", size=TITLE_SIZE)
         self.image_line = plot.addLine(x=0, pen=pg.mkPen(palette.IMAGE, width=2))
@@ -285,7 +301,7 @@ class MtfPanel(pg.PlotWidget):
         plot = self.getPlotItem()
         plot.setTitle("MTF", size=TITLE_SIZE)
         plot.setYRange(0, 1.02, padding=0)
-        plot.addLegend(offset=(-5, 5))
+        add_legend(plot, offset=(-5, 5))
         self.limit_curve = plot.plot(
             pen=pg.mkPen(palette.AIRY, width=1.2, style=Qt.PenStyle.DashLine),
             name="diffraction limit",
@@ -338,11 +354,11 @@ class RayFanPanel(pg.PlotWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        style_plot(self, "pupil coordinate", "image plane error (um)")
+        style_plot(self, "pupil coordinate", "image plane error (µm)")
         plot = self.getPlotItem()
         plot.setTitle("Ray fan", size=TITLE_SIZE)
         plot.setXRange(-1, 1, padding=0.02)
-        plot.addLegend(offset=(-5, 5))
+        add_legend(plot, offset=(-5, 5))
         plot.addLine(y=0, pen=pg.mkPen(palette.FAINT))
         self.tangential_curve = plot.plot(
             pen=pg.mkPen(palette.TANGENTIAL, width=2), name="tangential"
@@ -350,9 +366,15 @@ class RayFanPanel(pg.PlotWidget):
         self.sagittal_curve = plot.plot(
             pen=pg.mkPen(palette.SAGITTAL, width=2, style=Qt.PenStyle.DashLine), name="sagittal"
         )
+        # The points of the rays coloured by height (#360), on top of the lines.
+        self.height_dots = pg.ScatterPlotItem(size=HEIGHT_DOT_SIZE_PX, pen=pg.mkPen("w"))
+        self.height_dots.setZValue(10)
+        plot.addItem(self.height_dots)
 
-    def show_result(self, fan: RayFanResult, field_position: str) -> None:
-        """Draw the ray fan (micrometres) of the field at ``field_position`` (as for the MTF)."""
+    def show_result(self, fan: RayFanResult, field_position: str, by_height: bool = False) -> None:
+        """Draw the ray fan (micrometres) of the field at ``field_position`` (as for the MTF);
+        with ``by_height``, a dot in its colour at each height of the rays coloured by height
+        (``core.height_colours``)."""
         # Blocked rays are NaN; connect="finite" leaves gaps there instead of failing.
         self.tangential_curve.setData(fan.pupil, fan.tangential_error * 1000.0, connect="finite")
         self.sagittal_curve.setData(
@@ -360,6 +382,7 @@ class RayFanPanel(pg.PlotWidget):
             fan.sagittal_error * 1000.0,
             connect="finite",
         )
+        self._show_height_dots(fan if by_height else None)
         plot = self.getPlotItem()
         plot.setTitle(f"Ray fan at {field_position}", size=TITLE_SIZE)
 
@@ -367,17 +390,62 @@ class RayFanPanel(pg.PlotWidget):
         limit_um = ray_fan_limit_um(largest_error_mm)
         plot.setYRange(-limit_um, limit_um, padding=0)
 
+    def _show_height_dots(self, fan: RayFanResult | None) -> None:
+        """Draw the dots of the rays coloured by height on a fan; none for None."""
+        if fan is None:
+            self.height_dots.setData([], [])
+            return
+        pupils, errors_um, brushes = [], [], []
+        for colour, (pupil, error_mm) in zip(palette.HEIGHT_COLOURS, fan_points_by_class(fan)):
+            shown = np.isfinite(error_mm)
+            pupils.append(pupil[shown])
+            errors_um.append(error_mm[shown] * 1000.0)
+            brushes += [pg.mkBrush(colour)] * int(shown.sum())
+        self.height_dots.setData(np.concatenate(pupils), np.concatenate(errors_um), brush=brushes)
+
+
+LEGEND_OFFSET_PX = 5  # a legend's gap from the corner of its plot
+# The share of a narrow plot's width and height a two-line legend of short names covers.
+LEGEND_SHARE = (0.35, 0.3)
+
+
+def corner_away_from_data(
+    curves: list[tuple[np.ndarray, np.ndarray]],
+    x_range: tuple[float, float],
+    y_range: tuple[float, float],
+) -> tuple[int, int]:
+    """A legend's offset (pyqtgraph's sign convention: + left / top, - right / bottom) for the
+    corner of the plot with the fewest of the curves' points under it; the top right first,
+    then top left, bottom right, bottom left of equals."""
+    x = np.concatenate([np.asarray(xs, float) for xs, _ys in curves] or [np.empty(0)])
+    y = np.concatenate([np.asarray(ys, float) for _xs, ys in curves] or [np.empty(0)])
+    found = np.isfinite(x) & np.isfinite(y)
+    x, y = x[found], y[found]
+    width, height = x_range[1] - x_range[0], y_range[1] - y_range[0]
+    right = x > x_range[1] - LEGEND_SHARE[0] * width
+    left = x < x_range[0] + LEGEND_SHARE[0] * width
+    top = y > y_range[1] - LEGEND_SHARE[1] * height
+    bottom = y < y_range[0] + LEGEND_SHARE[1] * height
+    corners = {
+        (-LEGEND_OFFSET_PX, LEGEND_OFFSET_PX): right & top,
+        (LEGEND_OFFSET_PX, LEGEND_OFFSET_PX): left & top,
+        (-LEGEND_OFFSET_PX, -LEGEND_OFFSET_PX): right & bottom,
+        (LEGEND_OFFSET_PX, -LEGEND_OFFSET_PX): left & bottom,
+    }
+    return min(corners, key=lambda corner: int(corners[corner].sum()))
+
 
 class FieldCurvaturePanel(pg.PlotWidget):
-    """Best-focus shift against field angle, relative to the image plane."""
+    """Best-focus shift against field angle, relative to the image plane. Narrow, beside the
+    distortion: its legend is T and S (tangential, sagittal), in the corner away from the
+    curves."""
 
     def __init__(self) -> None:
         super().__init__()
-        style_plot(self, "focus shift from image plane (um)", "field angle (deg)")
+        style_plot(self, "focus shift (µm)", "field angle (deg)")
         plot = self.getPlotItem()
-        plot.setTitle("Best focus against field angle", size=TITLE_SIZE)
-        plot.setYRange(0, FIELD_CURVATURE_MAX_ANGLE, padding=0.02)
-        plot.addLegend(offset=(-5, 5))
+        plot.setTitle("Field curvature", size=TITLE_SIZE)
+        self.legend = add_legend(plot, offset=(-LEGEND_OFFSET_PX, LEGEND_OFFSET_PX))
         plot.addLine(x=0, pen=pg.mkPen(palette.IMAGE, width=2))
         self.current_angle_line = plot.addLine(
             y=0, pen=pg.mkPen(palette.FAINT, style=Qt.PenStyle.DashLine)
@@ -388,7 +456,7 @@ class FieldCurvaturePanel(pg.PlotWidget):
             symbolSize=5,
             symbolBrush=palette.TANGENTIAL,
             symbolPen=None,
-            name="tangential",
+            name="T",
         )
         self.sagittal_curve = plot.plot(
             pen=pg.mkPen(palette.SAGITTAL, width=2, style=Qt.PenStyle.DashLine),
@@ -396,7 +464,7 @@ class FieldCurvaturePanel(pg.PlotWidget):
             symbolSize=5,
             symbolBrush=palette.SAGITTAL,
             symbolPen=None,
-            name="sagittal",
+            name="S",
         )
 
     def show_result(self, curvature: FieldCurvatureResult, field_angle: float) -> None:
@@ -407,7 +475,7 @@ class FieldCurvaturePanel(pg.PlotWidget):
         """
         _show_availability(
             self,
-            "Best focus against field angle",
+            "Field curvature",
             curvature.unavailable_reason,
             "No field curvature (hover for why)",
         )
@@ -424,8 +492,20 @@ class FieldCurvaturePanel(pg.PlotWidget):
             curvature.sagittal_shift * scale, curvature.angles, connect="finite"
         )
         plot = self.getPlotItem()
-        plot.setLabel("bottom", f"focus shift from image plane ({unit})")
+        plot.setLabel("bottom", f"focus shift ({unit})")  # from the image surface
         plot.setXRange(-half_range, half_range, padding=0)
+        if curvature.angles.size:  # 0 to the design's most oblique field, as Zemax's
+            plot.setYRange(0, curvature.max_angle_deg, padding=0.02)
+            self.legend.setOffset(
+                corner_away_from_data(
+                    [
+                        (curvature.tangential_shift * scale, curvature.angles),
+                        (curvature.sagittal_shift * scale, curvature.angles),
+                    ],
+                    (-half_range, half_range),
+                    (0.0, curvature.max_angle_deg),
+                )
+            )
 
 
 def _show_availability(panel: pg.PlotWidget, title: str, reason: str, short: str) -> None:
@@ -435,98 +515,22 @@ def _show_availability(panel: pg.PlotWidget, title: str, reason: str, short: str
     panel.setToolTip(reason)
 
 
-class DistortionPanel(QWidget):
-    """Grid distortion, or the distortion against object height or field angle.
-
-    The grid shows the undistorted image of a square grid of object points or beam angles
-    (grey, dashed) and where its points really land (blue). Two buttons above the plot choose
-    which of the two plots shows, and a checkbox locates the image points by spot centroid
-    rather than chief ray. For beams a drop-down chooses the rule of the undistorted grid,
-    and the curve plot has a curve for each rule. ``settings_changed`` is emitted when the
-    box or the drop-down is used: the result must then be computed again.
-    """
-
-    settings_changed = pyqtSignal()
+class DistortionCurvePanel(pg.PlotWidget):
+    """Distortion (%, x) against field angle or object height (y), as Zemax draws it beside
+    the field curvature. For beams a curve for each rule of the undistorted image (f-tan θ,
+    f-θ); a dashed line marks the selected field. With nothing to show, the title says why."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.grid_plot = self._build_grid_plot()
-        self.height_plot = self._build_height_plot()
-        self.plots = (self.grid_plot, self.height_plot)
-        self.stack = QStackedWidget()
-        for plot_widget in self.plots:
-            self.stack.addWidget(plot_widget)
-
-        self.grid_button = QRadioButton("Grid")
-        self.height_button = QRadioButton("Against height")
-        self.grid_button.setChecked(True)
-        view_buttons = QButtonGroup(self)
-        view_buttons.addButton(self.grid_button)
-        view_buttons.addButton(self.height_button)
-        self.grid_button.toggled.connect(
-            lambda grid_chosen: self.stack.setCurrentIndex(0 if grid_chosen else 1)
-        )
-        self.centroid_checkbox = QCheckBox("Spot centroid")
-        self.centroid_checkbox.setToolTip(
-            "Locate each image point by the centroid of its spot instead of its chief ray"
-        )
-        self.centroid_checkbox.toggled.connect(lambda _checked: self.settings_changed.emit())
-        self.mapping_box = CurrentFirstComboBox()
-        for mapping, name in MAPPING_NAMES.items():
-            self.mapping_box.addItem(name, mapping)
-        self.mapping_box.setToolTip(
-            "The undistorted grid: f-tan θ (a camera lens) or f-θ (a scan lens)"
-        )
-        self.mapping_box.currentIndexChanged.connect(lambda _index: self.settings_changed.emit())
-        self.mapping_box.hide()  # until a result for beams is shown
-
-        controls = QHBoxLayout()
-        controls.addWidget(self.grid_button)
-        controls.addWidget(self.height_button)
-        controls.addStretch()
-        controls.addWidget(self.mapping_box)
-        controls.addWidget(self.centroid_checkbox)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
-        layout.addLayout(controls)
-        layout.addWidget(self.stack, stretch=1)
-
-    @property
-    def reference(self) -> str:
-        """How the image points are to be located: ``"chief_ray"`` or ``"centroid"``."""
-        return "centroid" if self.centroid_checkbox.isChecked() else "chief_ray"
-
-    @property
-    def mapping(self) -> str:
-        """The rule of the undistorted grid for beams: ``"f-tan"`` or ``"f-theta"``."""
-        return self.mapping_box.currentData()
-
-    def _build_grid_plot(self) -> pg.PlotWidget:
-        """The plot of the ideal and real grids, with its two curves."""
-        plot_widget = pg.PlotWidget()
-        style_plot(plot_widget, "image x (mm)", "image y (mm)")
-        plot = plot_widget.getPlotItem()
-        plot.setAspectLocked(True)
-        self.ideal_curve = plot.plot(
-            pen=pg.mkPen(palette.AIRY, width=1, style=Qt.PenStyle.DashLine)
-        )
-        self.image_curve = plot.plot(pen=pg.mkPen(palette.TANGENTIAL, width=1.5))
-        self.image_points = pg.ScatterPlotItem(size=4, pen=None, brush=palette.TANGENTIAL)
-        plot.addItem(self.image_points)
-        return plot_widget
-
-    def _build_height_plot(self) -> pg.PlotWidget:
-        """The plot of distortion (x) against object height or field angle (y)."""
-        plot_widget = pg.PlotWidget()
-        style_plot(plot_widget, "distortion (%)", "object height (mm)")
-        plot = plot_widget.getPlotItem()
+        style_plot(self, "distortion (%)", "field angle (deg)")
+        plot = self.getPlotItem()
+        plot.setTitle("Distortion", size=TITLE_SIZE)
         plot.addLine(x=0, pen=pg.mkPen(palette.FAINT))
-        self.selected_height_line = plot.addLine(
+        self.selected_line = plot.addLine(
             y=0, pen=pg.mkPen(palette.FAINT, style=Qt.PenStyle.DashLine)
         )
-        self.height_legend = plot.addLegend(offset=(5, 5))
-        self.height_curve = plot.plot(
+        self.legend = add_legend(plot, offset=(LEGEND_OFFSET_PX, LEGEND_OFFSET_PX))
+        self.curve = plot.plot(
             pen=pg.mkPen(palette.TANGENTIAL, width=2),
             symbol="o",
             symbolSize=4,
@@ -537,52 +541,97 @@ class DistortionPanel(QWidget):
         self.theta_curve = plot.plot(
             pen=pg.mkPen(palette.SAGITTAL, width=2, style=Qt.PenStyle.DashLine)
         )
-        return plot_widget
 
     def show_result(self, result: DistortionResult, selected_value: float) -> None:
-        """Draw both plots; a dashed line marks the selected field's height (mm) or angle
-        (degrees).
-
-        With nothing to show, both are empty and the grid plot's title says why.
-        """
-        self.mapping_box.setVisible(result.is_angle_field)
-        self.height_button.setText("Against angle" if result.is_angle_field else "Against height")
-        ideal_x, ideal_y = grid_polylines(result.ideal_x, result.ideal_y)
-        self.ideal_curve.setData(ideal_x, ideal_y, connect="finite")
-        # Blocked points are NaN; connect="finite" leaves gaps there.
-        image_x, image_y = grid_polylines(result.image_x, result.image_y)
-        self.image_curve.setData(image_x, image_y, connect="finite")
-        reached = np.isfinite(result.image_x) & np.isfinite(result.image_y)
-        self.image_points.setData(result.image_x[reached], result.image_y[reached])
-
-        grid_plot = self.grid_plot.getPlotItem()
-        grid_plot.setTitle(distortion_title(result), size=TITLE_SIZE)
-        grid_plot.setLabel("bottom", result.image_axis_labels[0])
-        grid_plot.setLabel("left", result.image_axis_labels[1])
-        half_width = largest_magnitude(ideal_x, ideal_y, image_x, image_y) or 1.0
-        half_width *= 1.08
-        grid_plot.setRange(
-            xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0
-        )
-
+        """Draw the curves; ``selected_value`` is the selected field's angle (degrees) or
+        height (mm)."""
         angle_field = result.is_angle_field
-        self.height_legend.clear()
+        self.legend.clear()
         first = result.f_tan_percent if angle_field else result.height_distortion_percent
-        self.height_curve.setData(first, result.curve_values, connect="finite")
+        self.curve.setData(first, result.curve_values, connect="finite")
         theta_values = result.curve_values if angle_field else np.empty(0)
         self.theta_curve.setData(result.f_theta_percent, theta_values, connect="finite")
         if angle_field:
-            self.height_legend.addItem(self.height_curve, MAPPING_NAMES["f-tan"])
-            self.height_legend.addItem(self.theta_curve, MAPPING_NAMES["f-theta"])
-        self.selected_height_line.setVisible(result.has_grid)
-        self.selected_height_line.setValue(selected_value)
-        height_plot = self.height_plot.getPlotItem()
-        height_plot.setTitle(
-            f"Distortion against {'field angle' if angle_field else 'object height'}",
-            size=TITLE_SIZE,
-        )
-        height_plot.setLabel("left", "field angle (deg)" if angle_field else "object height (mm)")
+            self.legend.addItem(self.curve, MAPPING_NAMES["f-tan"])
+            self.legend.addItem(self.theta_curve, MAPPING_NAMES["f-theta"])
+        self.selected_line.setVisible(result.has_grid)
+        self.selected_line.setValue(selected_value)
+        plot = self.getPlotItem()
+        reason = "" if result.has_grid else result.unavailable_reason
+        _show_availability(self, "Distortion", reason, "No distortion (hover for why)")
+        plot.setLabel("left", "field angle (deg)" if angle_field else "object height (mm)")
         limit = distortion_limit_percent(result)
-        height_plot.setXRange(-limit, limit, padding=0)
-        top = result.curve_values[-1] if result.has_grid else 1.0
-        height_plot.setYRange(0, top, padding=0.02)
+        plot.setXRange(-limit, limit, padding=0)
+        if result.has_grid:
+            plot.setYRange(0, result.curve_values[-1], padding=0.02)
+            curves = [(first, result.curve_values), (result.f_theta_percent, theta_values)]
+            top = float(result.curve_values[-1])
+            self.legend.setOffset(corner_away_from_data(curves, (-limit, limit), (0.0, top)))
+
+
+class FieldCurvatureDistortionPanel(QWidget):
+    """The "Curv./dist." tab (#345): best focus against field angle and the
+    distortion beside it, as Zemax's "Field Curvature and Distortion" plot. While both are
+    against field angle (beams) they share the y axis; for a finite object the distortion is
+    against object height. Each plot says on its own if it has nothing to show.
+
+    Above the plots, "Spot centroid" locates the image points by spot centroid instead of chief
+    ray, for the distortion here and in the "Field of view" tab's title; ``settings_changed``
+    is emitted when it is used (the distortion must be computed again).
+    """
+
+    settings_changed = pyqtSignal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.field_curvature = FieldCurvaturePanel()
+        self.distortion = DistortionCurvePanel()
+        self.plots = (self.field_curvature, self.distortion)
+        self.centroid_checkbox = QCheckBox("Spot centroid")
+        self.centroid_checkbox.setToolTip("Distortion of the spots' centroids, not chief rays")
+        self.centroid_checkbox.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys stay with the bench
+        self.centroid_checkbox.toggled.connect(lambda _checked: self.settings_changed.emit())
+        controls = QHBoxLayout()
+        controls.setContentsMargins(0, 0, 0, 0)
+        controls.addStretch()
+        controls.addWidget(self.centroid_checkbox)
+        plots = QHBoxLayout()
+        plots.setContentsMargins(0, 0, 0, 0)
+        plots.setSpacing(2)
+        for plot_widget in self.plots:
+            plots.addWidget(plot_widget, stretch=1)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        layout.addLayout(controls)
+        layout.addLayout(plots, stretch=1)
+
+    @property
+    def reference(self) -> str:
+        """How the image points are located for the distortion: ``"chief_ray"`` or
+        ``"centroid"``."""
+        return "centroid" if self.centroid_checkbox.isChecked() else "chief_ray"
+
+    def show_result(
+        self,
+        curvature: FieldCurvatureResult | None,
+        field_angle: float,
+        distortion: DistortionResult | None,
+        selected_value: float,
+    ) -> None:
+        """Draw either plot whose result is given (None leaves it as it is): the curvature
+        with the selected field's angle (degrees), the distortion with its angle or height."""
+        if curvature is not None:
+            self.field_curvature.show_result(curvature, field_angle)
+        if distortion is not None:
+            self.distortion.show_result(distortion, selected_value)
+            # One field-angle axis for both, as long as both are against angle: both run to the
+            # design's most oblique field (``fields.largest_field_angle_deg``).
+            angle_field = distortion.is_angle_field
+            curvature_plot = self.field_curvature.getPlotItem()
+            self.distortion.getPlotItem().setYLink(curvature_plot if angle_field else None)
+            if angle_field and distortion.has_grid:
+                top = float(distortion.curve_values[-1])
+                if curvature is not None and curvature.angles.size:
+                    top = max(top, curvature.max_angle_deg)
+                curvature_plot.setYRange(0, top, padding=0.02)

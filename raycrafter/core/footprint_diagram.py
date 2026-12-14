@@ -44,6 +44,14 @@ VIEW_MARGIN = 1.15  # of the farthest ray or the aperture, the plot reaches this
 # Rays over each field's pupil: three times the back aperture's, so the footprints read as
 # filled areas (Rob, 261209)
 FOOTPRINT_RAYS = 3 * BACK_APERTURE_RAYS
+# For ``footprint_magnification``, as shares of the plot's half width: footprints this close are
+# in one place; only footprints of a smaller radius than this are magnified; and they are drawn
+# with a radius of no more than this, nor this share of the gap between places
+SAME_PLACE_SHARE = 0.05
+TINY_SHARE = 0.04
+MAGNIFIED_SHARE_OF_VIEW = 0.12
+MAGNIFIED_SHARE_OF_GAP = 0.35
+MAGNIFICATIONS = (5, 10, 20, 50, 100, 200, 500, 1000)
 
 
 @dataclass(frozen=True)
@@ -441,24 +449,6 @@ def summary_lines(result: FootprintDiagramResult) -> list[str]:
     return lines
 
 
-def compact_summary_lines(result: FootprintDiagramResult) -> list[str]:
-    """The same numbers as ``summary_lines`` in two lines, for a small panel."""
-    if result.unavailable_reason:
-        return [result.unavailable_reason]
-    x_min, x_max = result.ray_x_range_mm
-    y_min, y_max = result.ray_y_range_mm
-    diameter = result.aperture_diameter_mm
-    aperture = (
-        "no clear aperture"
-        if diameter is None
-        else f"aperture \u00d8{diameter:.4f}, {detector_fraction_text(result.fraction_inside)} inside"
-    )
-    return [
-        f"Ray X {x_min:.4f} to {x_max:.4f}, Y {y_min:.4f} to {y_max:.4f} mm",
-        f"Max radius {result.max_radius_mm:.4f} mm, {aperture}, {wavelength_text(result)}",
-    ]
-
-
 def headline_text(result: FootprintDiagramResult) -> str:
     """One line for a title: the surface and what matters most about it, e.g. "Back aperture:
     max radius 11.559 mm in a 20 mm aperture, 98% inside"."""
@@ -478,7 +468,70 @@ def legend_label(state: OpticalState, footprint: FieldFootprint, with_wavelength
     has more than one. A light guide's points are named by their place ("Core rim: ...")."""
     light = state.fields[footprint.field_index]
     name = (
-        point_place(light) if state.light_guide is not None else field_name(footprint.field_index)
+        point_place(light)  # its points' cones: beams are drawn only (#96), never traced here
+        if state.light_guide is not None
+        else field_name(footprint.field_index)
     )
     label = f"{name}: {field_position_text(light)}"
     return f"{label}, {footprint.wavelength_nm:g} nm" if with_wavelength else label
+
+
+@dataclass(frozen=True)
+class FootprintMagnification:
+    """How to draw footprints that are dots far apart, as at an image: each enlarged ``factor``
+    times about ``centres_mm`` (one for each footprint), so that its shape shows while it stays
+    where it is on the surface."""
+
+    factor: int
+    centres_mm: list[tuple[float, float]]
+
+
+def footprint_magnification(result: FootprintDiagramResult) -> FootprintMagnification | None:
+    """The magnification that makes separate, tiny footprints readable; None if the plot needs
+    none: the footprints are large enough to see, or they are all in one place.
+
+    Footprints closer together than ``SAME_PLACE_SHARE`` of the view (one angle at several
+    wavelengths) share a centre, so their colour shift is magnified with them.
+    """
+    if not result.footprints:
+        return None
+    half_width = view_half_width_mm(result)
+    means = [np.array([each.x.mean(), each.y.mean()]) for each in result.footprints]
+    places = _places(means, SAME_PLACE_SHARE * half_width)
+    if len(places) < 2:
+        return None
+    centres = [np.mean([means[each] for each in place], axis=0) for place in places]
+    radius = max(
+        float(np.hypot(result.footprints[i].x - cx, result.footprints[i].y - cy).max())
+        for place, (cx, cy) in zip(places, centres)
+        for i in place
+    )
+    if radius >= TINY_SHARE * half_width:
+        return None
+    apart = min(
+        float(np.hypot(*(centres[i] - centres[j]))) for i in range(len(centres)) for j in range(i)
+    )
+    largest = min(MAGNIFIED_SHARE_OF_GAP * apart, MAGNIFIED_SHARE_OF_VIEW * half_width)
+    limit = largest / radius if radius > 0 else MAGNIFICATIONS[-1]
+    factor = max((each for each in MAGNIFICATIONS if each <= limit), default=0)
+    if not factor:
+        return None
+    of_footprint = {i: centre for place, centre in zip(places, centres) for i in place}
+    return FootprintMagnification(
+        factor, [(float(of_footprint[i][0]), float(of_footprint[i][1])) for i in range(len(means))]
+    )
+
+
+def _places(points: list[np.ndarray], apart_mm: float) -> list[list[int]]:
+    """The points' numbers, grouped so that points within ``apart_mm`` of one of a group are
+    in it."""
+    places: list[list[int]] = []
+    for number, point in enumerate(points):
+        near = [
+            place
+            for place in places
+            if any(np.hypot(*(point - points[other])) < apart_mm for other in place)
+        ]
+        merged = [number] + [other for place in near for other in place]
+        places = [place for place in places if place not in near] + [merged]
+    return places

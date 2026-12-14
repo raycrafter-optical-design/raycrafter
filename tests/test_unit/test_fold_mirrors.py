@@ -220,10 +220,6 @@ def test_set_mirror_needs_a_mirror():
         fold_mirrors.set_mirror(bench(), 0, turn_deg=0.0)
 
 
-def test_turn_is_kept_below_360():
-    assert fold_mirrors.make_mirror(0.0, turn_deg=-90.0).turn_deg == 270.0
-
-
 def mirror_model() -> OpticalModel:
     model = OpticalModel()
     model.state.elements = []

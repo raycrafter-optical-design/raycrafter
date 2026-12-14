@@ -44,8 +44,12 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
   brought up to date with the slower plots, once nothing is being dragged.
 - The Edit menu has Undo and Redo. One action (a whole drag, a typed value) is one step; New,
   Open and Import clear the history.
+- The plots below the side view are in three panes whose tabs follow the analysis mode
+  (``raycrafter.gui.analysis_modes``): Summary, Rays, Field or Wavefront, chosen by the buttons
+  at the right of the evaluation plane's row, View > <mode> plots (Cmd/Ctrl+1 to 4), or a
+  double click on a tab in Summary.
 - The Add field tool shows the field editor (``raycrafter.gui.field_editor``) in place of
-  the bottom-right plots, where fields are added, removed, edited and coloured while the
+  the right pane's plots, where fields are added, removed, edited and coloured while the
   bench updates live. Its "Light" drop-down also offers a scattering tissue phantom
   (``raycrafter.gui.phantom_editor``).
 
@@ -54,10 +58,10 @@ spot, through-focus plot and status bar are recomputed on every change (coalesce
 burst of drag events costs one recompute). Everything else waits until nothing is being
 dragged (a lens, a plane or a slider of the field editor):
 
-- The other plots (MTF, ray fan, footprint, field curvature, distortion, Strehl, colour and
-  the rest) are faded while a drag goes on, then
-  recomputed once the mouse is released (or SLOW_PLOT_DELAY_MS after a change that is not a
-  drag), and only for the tabs that are showing.
+- The other plots (MTF, ray fan, field of view, field curvature and distortion, PSF, OPD fan
+  and the rest) are faded while a drag goes on, then recomputed once the mouse is released
+  (or SLOW_PLOT_DELAY_MS after a change that is not a drag), and only for the tab in front
+  of each pane.
 - The f-number needs an extra trace, so during a drag the status bar keeps showing the
   last value, and it is recomputed on release.
 - The 3D view, if open, is redrawn along with the slower plots.
@@ -78,6 +82,7 @@ import pyqtgraph as pg
 from PyQt6.QtCore import QPoint, Qt, QTimer, QUrl
 from PyQt6.QtGui import (
     QAction,
+    QActionGroup,
     QCloseEvent,
     QDesktopServices,
     QGuiApplication,
@@ -95,6 +100,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QSizePolicy,
     QStackedWidget,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -126,18 +132,26 @@ from raycrafter.core.plot_geometry import (
 )
 from raycrafter.core.state import AnyElement, PlacedLens
 from raycrafter.gui.aberration_actions import AberrationActions
-from raycrafter.gui.about_dialog import DOCS_URL, EVALUATION_URL, AboutDialog
+from raycrafter.gui.about_dialog import (
+    DOCS_URL,
+    EVALUATION_URL,
+    AboutDialog,
+    evaluation_url_with_link,
+)
 from raycrafter.gui.agent_activity import AgentActivity
+from raycrafter.gui.analysis_modes import (
+    MODE_SHORTCUTS,
+    MODE_TIPS,
+    AnalysisPanes,
+    Mode,
+    ModeButtons,
+)
 from raycrafter.gui.analysis_panels import (
-    DistortionPanel,
-    FieldCurvaturePanel,
+    FieldCurvatureDistortionPanel,
     MtfPanel,
     RayFanPanel,
     SpotPanel,
     ThroughFocusPanel,
-    grey_out_tabs,
-    make_tabs,
-    note_on_tabs,
 )
 from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.bench_viewer import BenchViewer
@@ -152,7 +166,8 @@ from raycrafter.gui.evaluation_plane_view import (
     set_separate,
     set_z,
 )
-from raycrafter.gui.field_editor import FieldEditor
+from raycrafter.gui.field_editor import GUIDE_RAYS, GUIDE_RAYS_LONG_NAMES, FieldEditor
+from raycrafter.gui.field_settings import FieldSettings
 from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.focal_rays_panel import FocalRaysPanel
 from raycrafter.gui.focus_notice import FocusNotice, SourceFocusOffer
@@ -169,28 +184,28 @@ from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
 from raycrafter.gui.phantom_readout import PhantomReadout
 from raycrafter.gui.phantom_results import PhantomResults
-from raycrafter.gui.polychromatic_panel import ColourPanel
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.safety_net import run_guarded
 from raycrafter.gui.scattered_light import ScatteredLight
 from raycrafter.gui.side_view import SideView
 from raycrafter.gui.status_readouts import StatusReadouts
 from raycrafter.gui.style import style_sheet
-from raycrafter.gui.sweep_panels import (
-    BackAperturePanel,
-    FootprintPanel,
-    RmsVsFieldPanel,
-    VignettingPanel,
-)
+from raycrafter.gui.sweep_panels import BackAperturePanel, FootprintPanel, VignettingPanel
 from raycrafter.gui.teaching_overlays import GROUP_NAMES
 from raycrafter.gui.tolerance_actions import ToleranceActions
 from raycrafter.gui.tool_actions import ToolActions
 from raycrafter.gui.tool_palette import Tool, ToolPalette
 from raycrafter.gui.user_part_dialog import UserPartDialog
-from raycrafter.gui.wavefront_panels import PsfPanel, WavefrontVsFieldPanel
+from raycrafter.gui.wavefront_panels import (
+    OpdFanPanel,
+    PsfPanel,
+    QualityVsFieldPanel,
+    WavefrontMapPanel,
+)
 from raycrafter.gui.windows_shortcuts import create_shortcuts
 
 if TYPE_CHECKING:
+    from raycrafter.gui.agent_link import AgentLink
     from raycrafter.gui.view_3d import View3DWindow
 
 # macOS adds AutoFill, Start Dictation and Emoji & Symbols to any menu called "Edit", none of
@@ -228,6 +243,10 @@ class MainWindow(QMainWindow):
     # bug fails the test instead of only showing in the status bar (#277).
     reraise_errors = False
 
+    # The window's agent link, set by ``AgentLink.start``: the port and browser token that
+    # Help > Comparison with Zemax (web) hands to the evaluation site (#292). None without one.
+    agent_link: AgentLink | None = None
+
     def __init__(
         self, model: OpticalModel | None = None, focus_on_start: bool | None = None
     ) -> None:
@@ -256,10 +275,12 @@ class MainWindow(QMainWindow):
         self.files = FileActions(self)  # the File menu
         self.replacer = LensReplacer(self)  # the lens menu's replace actions
         self.gap_optimiser = GapOptimiser(self)  # the gap menu's optimise actions
-        self.lessons = LessonActions(self)  # Help > Optics tutorials
+        self.lessons = LessonActions(self)  # Teaching > Optics tutorials
         self.reports = ReportActions(self)  # "Generate report", kept up to date
         self.tolerancing = ToleranceActions(self)  # Analyse > Tolerance analysis
         self.image_window: ImageSimulationWindow | None = None  # made when first asked for
+        # Why analyses mean nothing for the design, by plot name (``update_tab_availability``)
+        self.unavailable: dict[str, str] = {}
         self._build_widgets()
         self.aberrations = AberrationActions(self)  # the aberrations panel beside the side view
         self.tools = ToolActions(self)  # what the palette's tools do
@@ -302,19 +323,20 @@ class MainWindow(QMainWindow):
         self.through_focus_panel = ThroughFocusPanel()
         self.focal_rays_panel = FocalRaysPanel()
         self.focal_rays_panel.field_chosen.connect(self.select_field)
+        self.focal_rays_panel.image_dragged.connect(self.on_focal_image_dragged)
+        self.focal_rays_panel.drag_finished.connect(self.request_update)
         self.detector_panel = DetectorPanel()
         self.mtf_panel = MtfPanel()
         self.ray_fan_panel = RayFanPanel()
-        self.field_curvature_panel = FieldCurvaturePanel()
-        self.distortion_panel = DistortionPanel()
-        self.footprint_panel = FootprintPanel()
+        # Field curvature with the distortion beside it (#345)
+        self.curvature_distortion_panel = FieldCurvatureDistortionPanel()
+        self.footprint_panel = FootprintPanel()  # the field of view, with the distortion (#345)
         self.footprint_diagram_panel = FootprintDiagramPanel()
-        self.footprint_diagram_panel.choice_changed.connect(self.update_mtf_tab)
-        self.rms_vs_field_panel = RmsVsFieldPanel()
+        self.quality_panel = QualityVsFieldPanel()  # RMS spot, RMS wavefront or Strehl (#345)
         self.vignetting_panel = VignettingPanel()
         self.psf_panel = PsfPanel()
-        self.wavefront_panel = WavefrontVsFieldPanel()
-        self.colour_panel = ColourPanel()
+        self.opd_fan_panel = OpdFanPanel()
+        self.wavefront_map_panel = WavefrontMapPanel()
         self.back_aperture_panel = BackAperturePanel()
 
         # The slower plots fade while a drag leaves them out of date. The effect is switched
@@ -323,15 +345,14 @@ class MainWindow(QMainWindow):
         slow_plots = (
             self.mtf_panel,
             self.ray_fan_panel,
-            self.footprint_panel,
+            self.footprint_panel.plot_widget,
             self.footprint_diagram_panel.plot_widget,
-            self.rms_vs_field_panel,
+            *self.quality_panel.plots,
             self.vignetting_panel,
             self.psf_panel.plot_widget,
-            self.wavefront_panel.plot_widget,
-            *self.colour_panel.plots,
-            self.field_curvature_panel,
-            *self.distortion_panel.plots,
+            self.opd_fan_panel,
+            self.wavefront_map_panel,
+            *self.curvature_distortion_panel.plots,
             *self.back_aperture_panel.plots,
             *self.focal_rays_panel.plots,
         )
@@ -342,39 +363,61 @@ class MainWindow(QMainWindow):
             panel.setGraphicsEffect(fade)
             self.slow_plot_fades.append(fade)
 
-        # Three tab widgets of equal width.
-        self.spot_tabs = make_tabs(
-            [
-                ("Spot", self.spot_panel),
-                ("Through-focus", self.through_focus_panel),
-                ("Focus rays", self.focal_rays_panel),
-                ("Detector", self.detector_panel),
-                ("PSF", self.psf_panel),
-            ]
+        # Three panes of equal width, whose tabs the analysis mode chooses (#345).
+        self.panes = AnalysisPanes(
+            {
+                "spot": ("Spot", self.spot_panel),
+                "detector": ("Detector", self.detector_panel),
+                "ray_fan": ("Ray fan", self.ray_fan_panel),
+                "through_focus": ("Through-focus", self.through_focus_panel),
+                "focal_rays": ("Focus rays", self.focal_rays_panel),
+                "field_of_view": ("Field of view", self.footprint_panel),
+                # Short labels: Summary's middle pane holds six (#345 review).
+                "footprint_diagram": ("Footprints", self.footprint_diagram_panel),
+                "curvature_distortion": ("Curv./dist.", self.curvature_distortion_panel),
+                "quality": ("Quality", self.quality_panel),
+                "vignetting": ("Vignetting", self.vignetting_panel),
+                "back_aperture": ("Back aperture", self.back_aperture_panel),
+                "opd_fan": ("OPD fan", self.opd_fan_panel),
+                "wavefront_map": ("Wavefront map", self.wavefront_map_panel),
+                "psf": ("PSF", self.psf_panel),
+                "mtf": ("MTF", self.mtf_panel),
+            }
         )
-        self.mtf_tabs = make_tabs(
-            [
-                ("MTF", self.mtf_panel),
-                ("Ray fan", self.ray_fan_panel),
-                ("Footprint diagram", self.footprint_diagram_panel),
-                ("Field of view", self.footprint_panel),
-                ("RMS/field", self.rms_vs_field_panel),
-                ("Vignetting", self.vignetting_panel),
-            ]
-        )
-        self.field_tabs = make_tabs(
-            [
-                ("Field curvature", self.field_curvature_panel),
-                ("Distortion", self.distortion_panel),
-                ("Back aperture", self.back_aperture_panel),
-                ("Strehl/field", self.wavefront_panel),
-                ("Colour", self.colour_panel),
-            ]
-        )
+        self.left_tabs, self.middle_tabs, self.right_tabs = self.panes.panes
+        self.mode_buttons = ModeButtons()
+        self.mode_buttons.show_mode(self.panes.mode)
+        # What brings each plot up to date while its tab is in front; the spot and the
+        # through-focus are drawn on every change (``recompute_and_redraw``).
+        self.plot_updates: dict[QWidget, Callable[[], None]] = {
+            self.spot_panel: self.update_core_image,
+            self.detector_panel: self.update_detector_tab,
+            self.ray_fan_panel: self.update_ray_fan,
+            self.focal_rays_panel: lambda: self.focal_rays_panel.refresh(
+                self.model,
+                self.aberrations.colour_by_height(),
+                not self.side_view.image_line_fixed,
+            ),
+            self.footprint_panel: lambda: self.footprint_panel.refresh(
+                self.model,
+                not self.unavailable.get("distortion"),
+                self.curvature_distortion_panel.reference,
+            ),
+            self.footprint_diagram_panel: lambda: self.footprint_diagram_panel.refresh(self.model),
+            self.curvature_distortion_panel: self.update_curvature_distortion,
+            self.quality_panel: lambda: self.quality_panel.refresh(self.model),
+            self.vignetting_panel: lambda: self.vignetting_panel.refresh(self.model),
+            self.back_aperture_panel: lambda: self.back_aperture_panel.refresh(self.model),
+            self.opd_fan_panel: lambda: self.opd_fan_panel.refresh(self.model),
+            self.wavefront_map_panel: lambda: self.wavefront_map_panel.refresh(self.model),
+            self.psf_panel: lambda: self.psf_panel.refresh(self.model),
+            self.mtf_panel: lambda: self.mtf_panel.show_result(
+                self.model.compute_mtf(), self.field_position()
+            ),
+        }
 
-        # The bottom-right corner shows the field curvature and the other field tabs, or the panel of
-        # the "Add catalogue lens" or "Add field" tool while it is active (see
-        # show_in_bottom_right).
+        # The right pane shows its plots, or the panel of the "Add catalogue lens" or "Add field"
+        # tool while it is active (see show_in_bottom_right).
         self.lens_browser = LensBrowser(self.model.catalog)
         self.field_editor = FieldEditor(self.model)
         self.field_editor.fields_changed.connect(self.request_update)
@@ -392,11 +435,11 @@ class MainWindow(QMainWindow):
                 lambda reason: self.statusBar().showMessage(reason, STATUS_MESSAGE_MS)
             )
         self.bottom_right = QStackedWidget()
-        for panel in (self.field_tabs, self.lens_browser, self.field_editor):
+        for panel in (self.right_tabs, self.lens_browser, self.field_editor):
             self.bottom_right.addWidget(panel)
 
         bottom_row = QHBoxLayout()
-        for tab_widget in (self.spot_tabs, self.mtf_tabs, self.bottom_right):
+        for tab_widget in (self.left_tabs, self.middle_tabs, self.bottom_right):
             bottom_row.addWidget(tab_widget, stretch=1)
 
         central = QWidget()
@@ -406,8 +449,8 @@ class MainWindow(QMainWindow):
         for plot_area in (
             self.folded.stack,
             self.ipython.row,
-            self.spot_tabs,
-            self.mtf_tabs,
+            self.left_tabs,
+            self.middle_tabs,
             self.bottom_right,
         ):
             plot_area.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
@@ -423,7 +466,11 @@ class MainWindow(QMainWindow):
         self.evaluation_bar.separate_toggled.connect(lambda on: set_separate(self, on))
         self.evaluation_bar.z_chosen.connect(lambda z_mm: set_z(self, z_mm))
         self.evaluation_bar.nearest_focus_requested.connect(lambda: move_to_nearest_focus(self))
-        layout.addWidget(self.evaluation_bar)
+        # The analysis modes' buttons share its row, at the right, where it has room.
+        bar_row = QHBoxLayout()
+        bar_row.addWidget(self.evaluation_bar, stretch=1)
+        bar_row.addWidget(self.mode_buttons)
+        layout.addLayout(bar_row)
         layout.addLayout(bottom_row, stretch=3)
         self.setCentralWidget(central)
 
@@ -448,6 +495,15 @@ class MainWindow(QMainWindow):
         self.context_bar = ContextBar(self)
         self.design_bar = DesignBar(self)
         self.context_bar.add_before_title(self.design_bar)
+        field_settings = FieldSettings(self.model, self.phantom_editor)
+        field_settings.changed.connect(self.on_bar_fields_changed)
+        field_settings.drag_finished.connect(self.request_update)
+        field_settings.refused.connect(
+            lambda reason: self.statusBar().showMessage(reason, STATUS_MESSAGE_MS)
+        )
+        self.context_bar.add_field_page(field_settings)
+        field_settings.refresh()
+        self.context_bar.show_page(Tool.MOVE)  # nothing is selected yet
         self.context_bar.aperture_drag_finished.connect(self.request_update)
         self.context_bar.paraxial_drag_finished.connect(self.request_update)
         self.context_bar.image_radius.radii_chosen.connect(
@@ -519,6 +575,22 @@ class MainWindow(QMainWindow):
         )
         view_menu.setToolTipsVisible(True)
         view_menu.addSeparator()
+        # The analysis modes (#345), as the buttons above the plots; the one in use ticked.
+        self.mode_actions: dict[Mode, QAction] = {}
+        mode_group = QActionGroup(self)
+        for mode in Mode:
+            action = add_action(
+                view_menu,
+                f"{mode.value} plots",
+                lambda _checked=False, mode=mode: self.set_analysis_mode(mode),
+                shortcut=MODE_SHORTCUTS[mode],
+            )
+            action.setCheckable(True)
+            action.setChecked(mode == self.panes.mode)
+            action.setToolTip(MODE_TIPS[mode])
+            mode_group.addAction(action)
+            self.mode_actions[mode] = action
+        view_menu.addSeparator()
         self.view_3d_action = add_action(view_menu, "Show 3D View", self.show_3d_view)
         self.folded.add_menu_action(view_menu)
         view_menu.addSeparator()
@@ -535,6 +607,8 @@ class MainWindow(QMainWindow):
 
         self._build_analyse_menu(menu_bar.addMenu("Analyse"))
 
+        self._build_teaching_menu(menu_bar.addMenu("Teaching"))
+
         help_menu = self.help_menu = menu_bar.addMenu("Help")  # the update entries join it (app.py)
         add_action(
             help_menu,
@@ -545,8 +619,6 @@ class MainWindow(QMainWindow):
         help_menu.setToolTipsVisible(True)
         comparison = add_action(help_menu, "Comparison with Zemax (web)", self.open_evaluation)
         comparison.setToolTip("RayCrafter against Zemax on every test design, in your web browser")
-        tutorials = add_action(help_menu, "Optics tutorials", self.lessons.open_lessons)
-        tutorials.setToolTip("Lessons in your web browser that build designs step by step here")
         self.files.add_examples_menu(help_menu, "Examples")
         connect_claude = add_action(help_menu, "Connect to Claude...", self.open_connect_to_claude)
         connect_claude.setToolTip("Lines to paste to let Claude control RayCrafter")
@@ -554,6 +626,13 @@ class MainWindow(QMainWindow):
             help_menu.addAction(
                 "Create desktop and Start menu shortcuts", lambda: create_shortcuts(self)
             )
+
+    def _build_teaching_menu(self, menu: QMenu) -> None:
+        """Teaching: the lessons."""
+        menu.setToolTipsVisible(True)
+        tutorials = menu.addAction("Optics tutorials")
+        tutorials.triggered.connect(self.lessons.open_lessons)
+        tutorials.setToolTip("Lessons in your web browser that build designs step by step here")
 
     def _build_analyse_menu(self, menu: QMenu) -> None:
         """Analyse: the web report, the tolerance analysis and its saved reports (a submenu,
@@ -616,14 +695,29 @@ class MainWindow(QMainWindow):
 
         self.side_view.detector_menu_requested.connect(self.show_detector_menu)
 
-        # Only the visible tab of each group is computed, so switching tab must trigger a redraw.
-        self.spot_tabs.currentChanged.connect(lambda _index: self.update_detector_tab())
-        self.spot_tabs.currentChanged.connect(lambda _index: self.update_focus_tab())
-        self.mtf_tabs.currentChanged.connect(lambda _index: self.update_mtf_tab())
-        self.field_tabs.currentChanged.connect(lambda _index: self.update_field_tab())
-        self.distortion_panel.settings_changed.connect(self.update_field_tab)
+        # Only the plot in front of each pane is computed, so a tab coming to the front, or a
+        # mode filling the panes anew, must bring its plot up to date.
+        self.panes.front_changed.connect(self.update_pane)
+        self.panes.mode_changed.connect(self.on_mode_changed)
+        self.mode_buttons.chosen.connect(self.panes.set_mode)
+        # The distortion's setting, in the Curv./dist. tab, applies to both its plots.
+        for panel in (self.footprint_panel, self.curvature_distortion_panel):
+            self.curvature_distortion_panel.settings_changed.connect(
+                lambda panel=panel: self.update_panel_if_shown(panel)
+            )
+        self.quality_panel.settings_changed.connect(
+            lambda: self.update_panel_if_shown(self.quality_panel)
+        )
+        self.footprint_diagram_panel.choice_changed.connect(
+            lambda: self.update_panel_if_shown(self.footprint_diagram_panel)
+        )
 
     # --------------------------------------------------------------- controls
+
+    def on_bar_fields_changed(self, undo_merge_key: Hashable | None) -> None:
+        """The context bar changed the fields or picked one: the field editor follows."""
+        self.field_editor.refresh()
+        self.request_update(undo_merge_key)
 
     def request_update(self, undo_merge_key: Hashable | None = None) -> None:
         """Schedule one recompute; repeated requests before it runs collapse into one.
@@ -725,7 +819,7 @@ class MainWindow(QMainWindow):
         """Mark an element as the back aperture, and show its tab; or mark none."""
         self.model.set_back_aperture(element_index)
         if element_index is not None:
-            self.field_tabs.setCurrentWidget(self.back_aperture_panel)
+            self.show_tab(self.back_aperture_panel)  # if the mode shows it
         self.request_update()
 
     def delete_element(self, element_index: int) -> None:
@@ -740,7 +834,13 @@ class MainWindow(QMainWindow):
 
     def flip_lens(self, element_index: int) -> None:
         """Turn one lens around; an element in an assembly turns the whole assembly round."""
-        in_assembly = self.model.state.elements[element_index].assembly_id is not None
+        flipped = self.model.state.elements[element_index]
+        in_assembly = flipped.assembly_id is not None
+        if isinstance(flipped, PlacedLens) and flipped.is_objective:
+            self.statusBar().showMessage(
+                f"{flipped.name} has one way round, so it is not turned", STATUS_MESSAGE_MS
+            )
+            return
         try:
             if in_assembly:
                 self.model.flip_assembly(element_index)
@@ -871,6 +971,8 @@ class MainWindow(QMainWindow):
         action.triggered.connect(lambda: self.set_gap_locked(element_index, not gap.locked))
         self.tools.add_medium_menu(menu, element_index)
         state = self.model.state
+        if element_index == SOURCE_GAP_INDEX and state.light_guide is not None:
+            self.add_guide_rays_menu(menu)
         if element_index == SOURCE_GAP_INDEX and (
             state.scan_mirror.enabled or state.has_finite_object
         ):
@@ -885,6 +987,25 @@ class MainWindow(QMainWindow):
             menu.addSeparator()
             self.gap_optimiser.add_menu_entries(menu, element_index)
         return menu
+
+    def add_guide_rays_menu(self, menu: QMenu) -> None:
+        """Add the light guide's "Rays" submenu: cones from points of the core, or beams across
+        it, the current one checked (the Field panel's Rays box)."""
+        guide = self.model.state.light_guide
+        assert guide is not None
+        submenu = menu.addMenu("Fibre rays")
+        assert submenu is not None
+        for _short, rays in GUIDE_RAYS:
+            action = submenu.addAction(GUIDE_RAYS_LONG_NAMES[rays])
+            action.setCheckable(True)
+            action.setChecked(rays == guide.rays)
+            action.triggered.connect(lambda _checked=False, rays=rays: self.set_guide_rays(rays))
+
+    def set_guide_rays(self, rays: str) -> None:
+        """Make the light guide draw ``rays`` (the Rays box's choice, here from a menu)."""
+        self.field_editor.guide_rays_box.setCurrentIndex(
+            self.field_editor.guide_rays_box.findData(rays)
+        )
 
     def put_source_on_focus(self) -> None:
         """Put the source plane on the first lens's front focal point, or say why not."""
@@ -1056,8 +1177,18 @@ class MainWindow(QMainWindow):
         webbrowser.open(claude_connect.write_page().as_uri())
 
     def open_evaluation(self) -> None:
-        """Help > Comparison with Zemax (web): open the evaluation page in the web browser."""
-        QDesktopServices.openUrl(QUrl(EVALUATION_URL))
+        """Help > Comparison with Zemax (web): open the evaluation page in the web browser.
+
+        With the agent link running, the address carries its port and browser token in the
+        fragment, so that the page's "Open in RayCrafter" buttons can send designs here (#292).
+        """
+        link = self.agent_link
+        url = (
+            EVALUATION_URL
+            if link is None
+            else evaluation_url_with_link(link.server.port, link.server.browser_token)
+        )
+        QDesktopServices.openUrl(QUrl(url))
 
     def show_about(self) -> None:
         """RayCrafter > About: the icon, name, version and project link."""
@@ -1071,6 +1202,9 @@ class MainWindow(QMainWindow):
         if not self.title_text_hidden:
             hide_title_text(self)
             self.title_text_hidden = True
+            # A window too small for the field editor shrinks the side view instead of cutting
+            # the editor's boxes off.
+            self.bottom_right.setMinimumHeight(self.field_editor.minimumSizeHint().height())
             available = QGuiApplication.primaryScreen().availableGeometry()
             if self.frameGeometry().top() == self.geometry().top() > available.top():
                 self.move(self.x(), available.top())
@@ -1201,7 +1335,10 @@ class MainWindow(QMainWindow):
             # failed, so that Edit > Undo goes back one step, not two (#277).
             if not self.is_dragging():
                 self.record_undo_step()
-        fast_trace = self.model.trace_fast(self.detector_ray_count())
+        by_height = self.aberrations.colour_by_height()  # "Colour by height" (#360)
+        fast_trace = self.model.trace_fast(
+            self.detector_ray_count(), self.aberrations.drawn_ray_count()
+        )
         # The spot and through-focus are those of the evaluation plane (#245), the side view's
         # rays the whole design's: the same trace while the plane is the image plane.
         evaluated_trace = (
@@ -1218,8 +1355,15 @@ class MainWindow(QMainWindow):
             # mouse; a design dragged beyond the view is brought into view on release.
             self.side_view.fit_to_design()
         self.side_view.set_rays_settled(False)  # until the slow plots are updated
+        self.side_view.colour_by_height = by_height
         self.side_view.update_view(fast_trace.paths, fast_trace.aperture_open_diameters_mm)
         self.folded.update(fast_trace, fit=not self.is_dragging())
+        if self.context_bar.field_settings is not None:
+            self.context_bar.field_settings.refresh(
+                fast_trace.stop_values[state.selected_field_index]
+                if fast_trace.stop_values
+                else None
+            )
         self.context_bar.image_radius.show_shape(image_shape(state))
         self.context_bar.image_radius.show_aperture(state.image_semi_aperture_mm)
         self.update_teaching_overlays()  # on every change while shown, so they follow a drag
@@ -1230,7 +1374,9 @@ class MainWindow(QMainWindow):
         self.tools.show_selected_mirror()
         self.refresh_bench_viewer()
         if state.light_guide is None:
-            self.spot_panel.show_result(evaluated_trace, field_colours(state), airy_note(state))
+            self.spot_panel.show_result(
+                evaluated_trace, field_colours(state), airy_note(state), by_height
+            )
         else:  # the image of its core: of its centre and rim now, of all of it once settled
             self.spot_panel.show_core_image(
                 core_image_from_spots(
@@ -1249,7 +1395,17 @@ class MainWindow(QMainWindow):
         )
         if live_plots:
             self.update_shown_plots()
-        if self.spot_tabs.currentWidget() is self.detector_panel:
+        # The ray fan and the focus rays in view follow every change, as the spot does: each
+        # takes about a millisecond (#360).
+        live_panels = [
+            panel
+            for panel in (self.ray_fan_panel, self.focal_rays_panel)
+            if self.is_in_front(panel)
+        ]
+        if not live_plots:
+            for panel in live_panels:
+                self.plot_updates[panel]()
+        if self.is_in_front(self.detector_panel):
             self.show_detector_light(fast_trace.detector_light)
         if self.side_view.detector.selected:
             self.tools.show_detector_settings()
@@ -1269,13 +1425,15 @@ class MainWindow(QMainWindow):
             # The slower plots wait for the mouse to be released; faded, they read as stale.
             self.slow_timer.stop()
             self.set_slow_plots_faded(True)
+            for panel in (self.ray_fan_panel, self.focal_rays_panel.plot_widget):
+                panel.graphicsEffect().setEnabled(False)  # up to date: drawn above
         else:
             self.slow_timer.start(SLOW_PLOT_DELAY_MS)
 
     def detector_ray_count(self) -> int:
         """How many rays per field to count the detector's light with: none unless its tab
         shows, and fewer while something is dragged."""
-        if self.spot_tabs.currentWidget() is not self.detector_panel:
+        if not self.is_in_front(self.detector_panel):
             return 0
         return DRAG_DETECTOR_RAYS if self.is_dragging() else DETECTOR_RAYS
 
@@ -1311,7 +1469,7 @@ class MainWindow(QMainWindow):
 
     def update_detector_tab(self) -> None:
         """When the Detector tab is selected, trace and show its light."""
-        if self.spot_tabs.currentWidget() is not self.detector_panel:
+        if not self.is_in_front(self.detector_panel):
             return
         state = self.model.state
         if state.tissue_phantom is not None:
@@ -1324,18 +1482,30 @@ class MainWindow(QMainWindow):
             self.show_detector_light(self.model.compute_detector())
 
     def show_detector_tab(self) -> None:
-        """Bring the Detector tab to the front."""
-        self.spot_tabs.setCurrentWidget(self.detector_panel)
+        """Bring the Detector tab to the front, if the analysis mode shows it."""
+        self.show_tab(self.detector_panel)
 
     def is_dragging(self) -> bool:
         """True while the mouse holds something that changes the design: an element, a plane,
-        a slider of the field editor, the context bar or the aberrations panel."""
+        a slider of the field editor, the context bar or the aberrations panel, or the image
+        plane in the Focus rays plot."""
         return (
             self.side_view.is_dragging()
             or self.field_editor.is_dragging()
             or self.context_bar.is_dragging()
             or self.aberrations.panel.is_dragging()
+            or self.focal_rays_panel.is_dragging()
         )
+
+    def on_focal_image_dragged(self, wanted_z: float) -> None:
+        """The image plane was dragged in the Focus rays plot: move it there, keeping it
+        behind the last lens and inside the side view, as a drag there would."""
+        state = self.model.state
+        wanted_z = min(wanted_z, self.side_view.image_max_z())
+        if state.elements:
+            wanted_z = max(wanted_z, state.last_back_z() + MIN_IMAGE_GAP_MM)
+        state.image_z = wanted_z
+        self.request_update()
 
     def set_slow_plots_faded(self, faded: bool) -> None:
         """Fade the slower plots (out of date), or show them normally."""
@@ -1378,56 +1548,82 @@ class MainWindow(QMainWindow):
         """Recompute the slower plots in view (the others wait until selected) and un-fade
         them. How long they took is kept in ``shown_plots_ms``."""
         start = time.perf_counter()
-        self.update_core_image()
-        self.update_focus_tab()
-        self.update_mtf_tab()
-        self.update_field_tab()
+        for pane in self.panes.panes:
+            self.update_pane(pane)
         self.set_slow_plots_faded(False)
         self.shown_plots_ms = (time.perf_counter() - start) * 1000
 
     def update_tab_availability(self) -> None:
         """Grey out the plots that mean nothing for this design (``core.availability``)."""
-        reasons = self.model.unavailable_analyses()
+        reasons = self.unavailable = self.model.unavailable_analyses()
         why = reasons.get  # a light guide greys out more than the usual few (#330)
-        grey_out_tabs(
-            self.spot_tabs,
-            {
-                self.through_focus_panel: why("through_focus", ""),
-                self.focal_rays_panel: why("focal_rays", ""),
-                self.psf_panel: why("psf", ""),
-            },
-        )
-        grey_out_tabs(
-            self.mtf_tabs,
-            {
-                self.mtf_panel: why("mtf", ""),
-                self.ray_fan_panel: why("ray_fan", ""),
-                self.rms_vs_field_panel: why("rms_vs_field", ""),
-                self.vignetting_panel: why("vignetting", ""),
-            },
-        )
-        grey_out_tabs(
-            self.field_tabs,
-            {
-                self.field_curvature_panel: why("field_curvature", ""),
-                self.distortion_panel: why("distortion", ""),
-                self.wavefront_panel: why("wavefront_vs_field", ""),
-                self.colour_panel: why("colour_spot", ""),
-            },
-        )
+
+        def both(first: str, second: str) -> str:
+            """A tab of two analyses is greyed out only if neither applies."""
+            return why(first, "") if why(first, "") and why(second, "") else ""
+
+        # An afocal design imaging a tissue phantom has no image (#348): its spot, fans and
+        # footprints would judge the ballistic rays, so they are greyed as the report leaves
+        # them out (``availability.NOT_FOR_AFOCAL_PHANTOM``).
+        greyed = {
+            self.spot_panel: why("spot_diagram", ""),
+            self.footprint_panel: why("footprint", ""),
+            self.footprint_diagram_panel: why("footprint_diagram", ""),
+            self.through_focus_panel: why("through_focus", ""),
+            self.focal_rays_panel: why("focal_rays", ""),
+            self.psf_panel: why("psf", ""),
+            self.opd_fan_panel: why("opd_fan", ""),
+            self.wavefront_map_panel: why("wavefront_map", ""),
+            self.mtf_panel: why("mtf", ""),
+            self.ray_fan_panel: why("ray_fan", ""),
+            self.quality_panel: both("rms_vs_field", "wavefront_vs_field"),
+            self.vignetting_panel: why("vignetting", ""),
+            self.curvature_distortion_panel: both("field_curvature", "distortion"),
+        }
         # Said on the tabs of the pictures of the image if folds mirror it (hover over a tab).
         note = image_orientation_text(self.model.state)
-        note_on_tabs(
-            self.spot_tabs,
-            [self.spot_panel, self.detector_panel, self.psf_panel],
-            note,
+        oriented = (
+            self.spot_panel,
+            self.detector_panel,
+            self.psf_panel,
+            self.footprint_panel,
+            self.footprint_diagram_panel,
+            self.back_aperture_panel,
         )
-        note_on_tabs(self.mtf_tabs, [self.footprint_panel, self.footprint_diagram_panel], note)
-        note_on_tabs(self.field_tabs, [self.distortion_panel, self.back_aperture_panel], note)
+        self.panes.set_availability(greyed, {panel: note for panel in oriented})
+        mode_reasons = {mode: self.panes.mode_reason(mode) for mode in Mode}
+        self.mode_buttons.show_reasons(mode_reasons)
+        for mode, action in self.mode_actions.items():
+            action.setEnabled(not mode_reasons[mode])
 
-    def analysis_tab_widgets(self) -> list:
-        """The three tab widgets of plots below the side view."""
-        return [self.spot_tabs, self.mtf_tabs, self.field_tabs]
+    def analysis_tab_widgets(self) -> list[QTabWidget]:
+        """The three panes of plots below the side view: left, middle, right."""
+        return self.panes.panes
+
+    def tabs_holding(self, panel: QWidget) -> QTabWidget | None:
+        """The pane that has ``panel`` as a tab in the current mode; None if none has."""
+        return self.panes.tabs_holding(panel)
+
+    def show_tab(self, panel: QWidget) -> None:
+        """Bring the tab of a plot panel to the front, if the mode shows it."""
+        self.panes.show_tab(panel)
+
+    def is_in_front(self, panel: QWidget) -> bool:
+        """True if ``panel`` is the tab in front of its pane, and the pane is not covered by a
+        tool's panel (bottom right)."""
+        pane = self.tabs_holding(panel)
+        if pane is None or pane.currentWidget() is not panel:
+            return False
+        return pane is not self.right_tabs or self.bottom_right.currentWidget() is pane
+
+    def set_analysis_mode(self, mode: Mode) -> None:
+        """Switch the analysis mode (the buttons, View menu and Cmd/Ctrl+1 to 4)."""
+        self.panes.set_mode(mode)
+
+    def on_mode_changed(self, mode: Mode) -> None:
+        """Show the mode in use on its buttons and in the View menu."""
+        self.mode_buttons.show_mode(mode)
+        self.mode_actions[mode].setChecked(True)
 
     def set_teaching_groups(self, groups: set[str]) -> None:
         """Show exactly these groups of teaching overlays, as if ticked in the View menu."""
@@ -1452,31 +1648,25 @@ class MainWindow(QMainWindow):
         else:
             overlays.clear()
 
+    def update_ray_fan(self) -> None:
+        """Draw the ray fan of the selected field, with the dots of "Colour by height"
+        while it is on (#360)."""
+        self.ray_fan_panel.show_result(
+            self.model.compute_ray_fan(),
+            self.field_position(),
+            self.aberrations.colour_by_height(),
+        )
+
     def update_core_image(self) -> None:
-        """With a light guide, draw the image of its whole core in the spot diagram or on the
-        detector, whichever is showing (#330; the fast path draws that of its centre and rim).
-        With a tissue phantom, its photons on the detector if that tab is showing."""
+        """With a light guide, draw the image of its whole core in the spot diagram, if that is
+        in front (#330; the fast path draws that of its centre and rim). The detector's tab
+        does the same for its light (``update_detector_tab``)."""
         state = self.model.state
-        on_detector_tab = self.spot_tabs.currentWidget() is self.detector_panel
-        if state.tissue_phantom is not None and on_detector_tab:
-            self.update_detector_tab()  # the phantom's photons
-            return
-        if state.light_guide is None:
-            return
-        if on_detector_tab:
-            self.update_detector_tab()
-            return
-        if self.spot_tabs.currentWidget() is not self.spot_panel:
+        if state.light_guide is None or not self.is_in_front(self.spot_panel):
             return
         self.spot_panel.show_core_image(
             self.model.compute_core_image(), wavelength_colours(state), ""
         )
-
-    def update_focus_tab(self) -> None:
-        """Compute the rays through focus or the PSF, if either tab is showing."""
-        shown = self.spot_tabs.currentWidget()
-        if shown is self.focal_rays_panel or shown is self.psf_panel:
-            shown.refresh(self.model)
 
     def select_field(self, field_index: int) -> None:
         """Make a field the selected one, as the field panel does."""
@@ -1484,56 +1674,43 @@ class MainWindow(QMainWindow):
         self.field_editor.refresh()
         self.request_update()
 
-    def update_mtf_tab(self) -> None:
-        """Compute whichever of the bottom-middle plots is showing (MTF, ray fan, footprint
-        diagram, field of view, RMS against field or vignetting); the others wait until
-        selected."""
-        field_position = field_position_text(self.model.state.selected_field)
-        shown = self.mtf_tabs.currentWidget()
-        if shown is self.mtf_panel:
-            self.mtf_panel.show_result(self.model.compute_mtf(), field_position)
-        elif shown is self.ray_fan_panel:
-            self.ray_fan_panel.show_result(self.model.compute_ray_fan(), field_position)
-        elif shown is self.footprint_panel:
-            self.footprint_panel.refresh(self.model)
-        elif shown is self.footprint_diagram_panel:
-            self.footprint_diagram_panel.refresh(self.model)
-        elif shown is self.vignetting_panel:
-            self.vignetting_panel.refresh(self.model)
-        else:
-            self.rms_vs_field_panel.refresh(self.model)
+    def field_position(self) -> str:
+        """Where the selected field is, for the plots' titles (e.g. "+2.5 deg")."""
+        return field_position_text(self.model.state.selected_field)
+
+    def update_pane(self, pane: QTabWidget) -> None:
+        """Bring the plot in front of a pane up to date (the others wait until shown).
+
+        Nothing is computed while a tool's panel covers the right pane (see
+        ``show_in_bottom_right``).
+        """
+        panel = pane.currentWidget()
+        if panel is not None and self.is_in_front(panel):
+            update = self.plot_updates.get(panel)
+            if update is not None:
+                update()
+
+    def update_panel_if_shown(self, panel: QWidget) -> None:
+        """Bring one plot up to date if it is in front (its settings changed)."""
+        if self.is_in_front(panel):
+            self.plot_updates[panel]()
 
     def show_in_bottom_right(self, widget: QWidget) -> None:
-        """Show the field tabs (field curvature and the rest), or a tool's panel, bottom right."""
+        """Show the right pane's plots, or a tool's panel, bottom right."""
         if self.bottom_right.currentWidget() is widget:
             return
         self.bottom_right.setCurrentWidget(widget)
-        if widget is self.field_tabs:
-            self.update_field_tab()  # it was not kept up to date while hidden
+        if widget is self.right_tabs:
+            self.update_pane(self.right_tabs)  # it was not kept up to date while hidden
 
-    def update_field_tab(self) -> None:
-        """Compute whichever of field curvature, distortion, the back aperture, the Strehl
-        ratio and the colour plots is showing, as for the MTF.
-
-        Nothing is computed while a tool's panel covers them (see ``show_in_bottom_right``).
-        """
-        if self.bottom_right.currentWidget() is not self.field_tabs:
-            return
+    def update_curvature_distortion(self) -> None:
+        """Compute the field curvature and the distortion beside it (both rules are drawn, so
+        the f-tan one is computed: the rule only sets the grid's scale)."""
         state = self.model.state
-        selected = state.selected_field
-        if self.field_tabs.currentWidget() is self.field_curvature_panel:
-            self.field_curvature_panel.show_result(
-                self.model.compute_field_curvature(), chief_ray_angle_deg(state, selected)
-            )
-        elif self.field_tabs.currentWidget() is self.distortion_panel:
-            panel = self.distortion_panel
-            panel.show_result(
-                self.model.compute_distortion(panel.reference, panel.mapping),
-                distortion_current_value(state),
-            )
-        elif self.field_tabs.currentWidget() is self.wavefront_panel:
-            self.wavefront_panel.refresh(self.model)
-        elif self.field_tabs.currentWidget() is self.colour_panel:
-            self.colour_panel.refresh(self.model)
-        else:
-            self.back_aperture_panel.refresh(self.model)
+        panel = self.curvature_distortion_panel
+        panel.show_result(
+            self.model.compute_field_curvature(),
+            chief_ray_angle_deg(state, state.selected_field),
+            self.model.compute_distortion(panel.reference, "f-tan"),
+            distortion_current_value(state),
+        )

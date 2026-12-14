@@ -108,3 +108,25 @@ def test_turned_round_it_focuses_a_beam_into_its_water_at_its_working_distance()
     sin_theta = np.hypot(float(optic.surfaces.L[-1][0]), float(optic.surfaces.M[-1][0]))
     assert medium_index(state.image_medium(), 587.56) * sin_theta == pytest.approx(0.8, abs=0.005)
     assert immersion_warnings(state) == []
+
+
+def test_wavefront_autofocus_of_the_turned_round_40x_finds_the_spot_focus_from_any_start():
+    # #321: the search began at the image plane wherever it was (164 mm for a collimated beam
+    # into the lens) and drifted on along the axis, ending about 170 mm behind the lens.
+    model = bench_with(OLYMPUS_40X, turned_round=True)
+    tools = DesignTools(model)
+    model.set_fields_fill_stop(False)
+    tools.set_field(0, diameter_mm=7.2, angle_deg=0.0, wavelength_nm=520.0)
+    model.set_gap_medium(0, design_medium(model.state.elements[0]))
+    back_z = model.state.elements[0].back_z
+
+    model.autofocus(criterion="spot")
+    spot_mm = model.state.image_z - back_z
+    found = []
+    for start_mm in (1.0, 5.0, 164.0):
+        model.state.image_z = back_z + start_mm
+        model.autofocus(criterion="wavefront")
+        found.append(model.state.image_z - back_z)
+
+    assert spot_mm == pytest.approx(3.30, abs=0.01)
+    assert found == pytest.approx([spot_mm] * 3, abs=0.05)

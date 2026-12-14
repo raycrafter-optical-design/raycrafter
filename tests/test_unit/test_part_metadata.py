@@ -5,7 +5,6 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.core.zmx_import import load_zmx
 
 
@@ -32,11 +31,6 @@ EXPECTED = [
 def test_catalogue_lenses_report_vendor_and_mount_where_known(model):
     assert metadata(model.state.elements) == EXPECTED
     assert model.catalog["AC080-030-B"].mount_type == "Mounted"
-
-
-def test_metadata_survives_copying_the_state(model):
-    copied = state_from_dict(state_to_dict(model.state))
-    assert metadata(copied.elements) == EXPECTED
 
 
 def test_metadata_survives_a_zmx_save_and_load(model, tmp_path):

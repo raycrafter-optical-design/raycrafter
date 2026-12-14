@@ -47,6 +47,7 @@ from raycrafter.core import assemblies, gaps
 from raycrafter.core.aberrated_lens import check_aberrations
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
 from raycrafter.core.fields import source_plane_is_placeless
+from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.prescription import prescription_from_zmx_text
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -139,6 +140,53 @@ def make_paraxial_lens(
     return lens
 
 
+def make_objective(
+    objective: AplanaticObjective, z: float = INITIAL_LENS_Z, label: str = ""
+) -> PlacedLens:
+    """A datasheet objective (#355) with its principal plane at ``z``, not yet on the bench.
+
+    It is a paraxial lens of the objective's focal length (zero thickness, no surfaces) as wide
+    as its back aperture, which the objective's own mapping bends the rays by
+    (``raycrafter.core.objective_optiland``). Its object focus is ``n f`` in front of ``z``.
+    ``objective`` is checked when it is made (``AplanaticObjective``).
+    """
+    lens = PlacedLens(
+        part_number="", surfaces=[], semi_aperture=1.0, z=z, objective=objective, label=label
+    )
+    _set_objective_properties(lens, objective)
+    return lens
+
+
+def set_objective(state: OpticalState, element_index: int, objective: AplanaticObjective) -> None:
+    """Give a datasheet objective on the bench new values (it stays at its principal plane).
+
+    Raises
+    ------
+    ValueError
+        If the element is not a datasheet objective.
+    """
+    lens = state.elements[element_index]
+    if not isinstance(lens, PlacedLens) or not lens.is_objective:
+        raise ValueError(f"{lens.name} is not a datasheet objective")
+    _set_objective_properties(lens, objective)
+
+
+def _set_objective_properties(lens: PlacedLens, objective: AplanaticObjective) -> None:
+    """Set an objective lens's values, its name that shows them, and its size (the back
+    aperture)."""
+    lens.objective = objective
+    lens.part_number = objective_name(objective)
+    lens.paraxial_focal_length_mm = objective.focal_length_mm
+    lens.is_negative = False
+    lens.semi_aperture = objective.back_aperture_diameter_mm / 2.0
+
+
+def objective_name(objective: AplanaticObjective) -> str:
+    """What a datasheet objective is called until the user names it, e.g.
+    "Objective f=9 mm NA 0.8"."""
+    return f"Objective f={objective.focal_length_mm:g} mm NA {objective.numerical_aperture:g}"
+
+
 def set_paraxial_lens(
     state: OpticalState, element_index: int, focal_length_mm: float, diameter_mm: float
 ) -> None:
@@ -153,7 +201,7 @@ def set_paraxial_lens(
         If the lens is not paraxial, the focal length is zero or the diameter not positive.
     """
     lens = state.elements[element_index]
-    if not isinstance(lens, PlacedLens) or not lens.is_paraxial:
+    if not isinstance(lens, PlacedLens) or not lens.is_paraxial or lens.is_objective:
         raise ValueError(f"{lens.name} is not a paraxial lens")
     _set_paraxial_properties(lens, focal_length_mm, diameter_mm)
 
@@ -172,7 +220,7 @@ def set_lens_aberrations(
         (``aberrated_lens.check_aberrations``).
     """
     lens = state.elements[element_index]
-    if not isinstance(lens, PlacedLens) or not lens.is_paraxial:
+    if not isinstance(lens, PlacedLens) or not lens.is_paraxial or lens.is_objective:
         raise ValueError(f"{lens.name} is not a paraxial lens")
     if aberrations is not None:
         check_aberrations(aberrations)
@@ -184,6 +232,11 @@ def set_lens_aberrations(
 def _set_paraxial_properties(lens: PlacedLens, focal_length_mm: float, diameter_mm: float) -> None:
     """Set a paraxial lens's focal length and diameter, and the name that shows them (and
     whether it has aberrations, #323)."""
+    if not math.isfinite(focal_length_mm):
+        # An infinite focal length would pass no light (#324); use a very long one instead.
+        raise ValueError(
+            "A paraxial lens needs a finite focal length (for almost no power, use a very long one)"
+        )
     if focal_length_mm == 0.0:
         raise ValueError("A paraxial lens needs a non-zero focal length")
     if diameter_mm <= 0.0:

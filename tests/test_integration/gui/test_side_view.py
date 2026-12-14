@@ -45,8 +45,8 @@ def test_window_redraws_when_the_beam_is_wider_than_the_lens(application):
     window.side_view.rebuild_element_graphics()
     window.recompute_and_redraw()
     window.update_slow_plots()
-    window.mtf_tabs.setCurrentIndex(1)  # ray fan, with its blocked (NaN) rays
-    window.update_mtf_tab()
+    window.show_tab(window.ray_fan_panel)  # with its blocked (NaN) rays
+    window.update_shown_plots()
     assert "RMS=no light" not in window.status_label.text()
     window.close()
 
@@ -250,6 +250,16 @@ def test_very_many_rays_settle_thin_so_that_the_window_does_not_stall(applicatio
     window.recompute_and_redraw()
     window.update_slow_plots()
     assert ray_styles(window) == [(True, THIN_RAY_WIDTH_PX), (False, HIGHLIGHTED_RAY_WIDTH_PX)]
+    window.close()
+
+
+def test_a_single_field_is_not_drawn_in_bold_when_selected(application):
+    window = MainWindow(act508_model())
+    window.side_view.show_selected_field_in_bold(True)
+    assert ray_styles(window) == [(True, RAY_WIDTH_PX)]
+    window.model.add_field()
+    window.recompute_and_redraw()
+    assert (True, HIGHLIGHTED_RAY_WIDTH_PX) in ray_styles(window)
     window.close()
 
 

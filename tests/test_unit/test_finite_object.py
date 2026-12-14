@@ -271,14 +271,6 @@ def test_a_finite_object_crosses_the_agent_link(microscope):
     assert state_from_dict(json.loads(json.dumps(state_to_dict(microscope)))) == microscope
 
 
-def test_a_version_1_project_loads_with_its_fields_as_beams():
-    data = project_to_dict(act508_model().state)
-    data["format_version"] = 1
-    for field_data in data["fields"]:
-        del field_data["kind"]
-    assert isinstance(project_from_dict(data).fields[0], BeamField)
-
-
 @pytest.mark.parametrize(
     ("change", "message"),
     [

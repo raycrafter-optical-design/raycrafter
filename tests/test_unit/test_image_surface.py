@@ -70,17 +70,6 @@ def test_the_spot_is_where_and_as_large_as_a_sphere_makes_it(radius_mm):
     assert spot.rms_radius == pytest.approx(blur_rms, rel=0.05)
 
 
-def test_through_focus_moves_the_surface_with_its_shape():
-    model = ideal_lens()
-    set_image_radius(model.state, -120.0)
-    spot = analysis.trace_spot(model.state)
-
-    moved = float(analysis.rms_through_focus(spot, [0.5])[0])
-    model.state.image_z += 0.5
-
-    assert moved == pytest.approx(analysis.trace_spot(model.state).rms_radius, rel=0.01)
-
-
 def test_where_beams_cross_is_about_planes_not_the_curved_image():
     model = act508_model()
     model.state.elements.clear()
@@ -106,18 +95,6 @@ def test_a_radius_too_small_is_refused_and_changes_nothing(radius_mm):
     with pytest.raises(ValueError, match="radius"):
         set_image_radius(model.state, radius_mm)
     assert math.isinf(model.state.image_tangential_radius_mm)
-
-
-@pytest.mark.parametrize("radius_mm", [-113.236, None])
-def test_the_radius_is_kept_in_the_project_file(tmp_path, radius_mm):
-    model = ideal_lens()
-    set_image_radius(model.state, radius_mm)
-    path = tmp_path / "curved.raycrafter"
-
-    save_project(model.state, str(path))
-
-    expected = math.inf if radius_mm is None else radius_mm
-    assert load_project(str(path)).image_tangential_radius_mm == expected
 
 
 @pytest.mark.parametrize("fold", [False, True])

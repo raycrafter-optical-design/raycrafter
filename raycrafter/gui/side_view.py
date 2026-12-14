@@ -53,6 +53,7 @@ from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.focal_links import gap_notes
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX, AirGap
+from raycrafter.core.height_colours import HEIGHT_CLASS_COUNT, fan_ray_classes
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     DEFAULT_AXIS_Y_RANGE,
@@ -77,6 +78,7 @@ from raycrafter.gui.lens_shapes import (
     ApertureShape,
     ElementGraphics,
     Placement,
+    drawn_extent_z,
     drawn_half_height_mm,
     ghost_colour,
     mirror_is_at,
@@ -222,6 +224,10 @@ class SideView(pg.PlotWidget):
         self.axis_glyph = AxisGlyph(side)
 
         self.ray_curves: list[pg.PlotCurveItem] = []  # one per field, made in update_view
+        # "Colour by height" (#360, set by the main window): the one field's rays are
+        # drawn with a curve per height in the pupil instead, in ``palette.HEIGHT_COLOURS``.
+        self.colour_by_height = False
+        self.curves_by_height = False  # whether the curves are drawn so now
         self.teaching = TeachingOverlays(self.getPlotItem())  # drawn by the main window
         self.gap_dimensions = GapDimensions(side)
         self.detector = SideDetector(self)
@@ -362,9 +368,18 @@ class SideView(pg.PlotWidget):
         if len(fields) != len(self.ray_curves):
             # Fields were added or removed, so the highlighted index may be another field now.
             self.highlighted_field_index = None
-        self._match_ray_curve_count(len(field_paths))
-        for paths, curve in zip(field_paths, self.ray_curves):
-            rays = ray_polylines(paths)
+        self.curves_by_height = self.colour_by_height and len(field_paths) == 1
+        if self.curves_by_height:
+            field_rays = ray_polylines(field_paths[0])
+            classes = fan_ray_classes(len(field_rays))
+            ray_groups = [
+                [ray for ray, ray_class in zip(field_rays, classes) if ray_class == height_class]
+                for height_class in range(HEIGHT_CLASS_COUNT)
+            ]
+        else:
+            ray_groups = [ray_polylines(paths) for paths in field_paths]
+        self._match_ray_curve_count(len(ray_groups))
+        for rays, curve in zip(ray_groups, self.ray_curves):
             ray_z, ray_y = join_with_gaps([z for z, _ in rays], [y for _, y in rays])
             curve.setData(ray_z, ray_y)
         self.restyle_ray_curves()
@@ -391,12 +406,20 @@ class SideView(pg.PlotWidget):
         smoothly they are drawn depends on whether the design has settled (see
         ``ray_curves``)."""
         state = self.model.state
-        bold_index = state.selected_field_index if self.selected_field_in_bold else None
+        # With one field there is nothing to tell it from, and the thick lines look worse (#344).
+        bold = self.selected_field_in_bold and len(state.fields) > 1
+        bold_index = state.selected_field_index if bold else None
+        colours = field_colours(state)
+        highlighted: tuple[int | None, ...] = (self.highlighted_field_index, bold_index)
+        ray_total = len(state.fields) * state.rays_per_field
+        if self.curves_by_height:  # a curve per height, not per field
+            colours, highlighted = list(palette.HEIGHT_COLOURS), ()
+            ray_total = len(fan_ray_classes())
         style_ray_curves(
             self.ray_curves,
-            field_colours(state),
-            highlighted_indices=(self.highlighted_field_index, bold_index),
-            ray_total=len(state.fields) * state.rays_per_field,
+            colours,
+            highlighted_indices=highlighted,
+            ray_total=ray_total,
             settled=self.rays_settled and self.placement is None,
             faded=self.teaching.active,
         )
@@ -421,7 +444,7 @@ class SideView(pg.PlotWidget):
         self.restyle_ray_curves()
 
     def _match_ray_curve_count(self, field_count: int) -> None:
-        """Add or remove ray curves so there is one per field."""
+        """Add or remove ray curves so there is one per field (or per height, #360)."""
         side = self.getPlotItem()
         while len(self.ray_curves) < field_count:
             curve = pg.PlotCurveItem(connect="finite")
@@ -562,8 +585,9 @@ class SideView(pg.PlotWidget):
             if isinstance(element, PlacedMirror):
                 found = mirror_is_at(element, view_point, mm_per_pixel)
             else:
-                margin_mm = grab_margin_mm if element.thickness == 0.0 else 0.0
-                found = element.z - margin_mm <= view_point.x() <= element.back_z + margin_mm and (
+                front_z, back_z = drawn_extent_z(element)
+                margin_mm = grab_margin_mm if front_z == back_z else 0.0
+                found = front_z - margin_mm <= view_point.x() <= back_z + margin_mm and (
                     abs(view_point.y()) <= self.drawn_half_height_mm(index)
                 )
             if found:
@@ -651,8 +675,8 @@ class SideView(pg.PlotWidget):
             if placement.is_visible():
                 self._show_name_tag(
                     placement.name,
-                    placement.elements[0].z,
-                    placement.elements[-1].back_z,
+                    drawn_extent_z(placement.elements[0])[0],
+                    drawn_extent_z(placement.elements[-1])[1],
                     max(drawn_half_height_mm(element) for element in placement.elements),
                     ghost_colour(placement),
                 )
@@ -685,6 +709,8 @@ class SideView(pg.PlotWidget):
             # Option (Alt) swaps the part number for the supplier, diameter and focal length.
             focal_length_mm = self.model.lens_focal_length_mm(self.hovered_index)
             name = lens_label_text(element, focal_length_mm)
+            if element.provenance:  # a datasheet objective: how far to trust it (#355)
+                name = f"{element.provenance}, {name}"
         assembly_name = self.model.assembly_name(self.hovered_index)
         text = name if assembly_name is None else f"{name} · {assembly_name}"
         if isinstance(element, PlacedLens) and element.is_black_box:  # which way round (#299)
@@ -695,8 +721,7 @@ class SideView(pg.PlotWidget):
             text += f" · {back_aperture_tag_text(element)}"
         self._show_name_tag(
             text,
-            element.z,
-            element.back_z,
+            *drawn_extent_z(element),
             self.drawn_half_height_mm(self.hovered_index),
             self.element_colour(self.hovered_index),
         )
@@ -740,6 +765,15 @@ class SideView(pg.PlotWidget):
             return False
         view_box = self.getPlotItem().vb
         line_scene_x = view_box.mapViewToScene(QPointF(self.source_line.value(), 0.0)).x()
+        return abs(scene_position.x() - line_scene_x) <= IMAGE_HOVER_TOLERANCE_PX
+
+    def is_over_evaluation_line(self, scene_position: QPointF) -> bool:
+        """True if the pointer is within a few pixels of the evaluation plane's line."""
+        line = self.evaluation_plane.line
+        if not line.isVisible():
+            return False
+        view_box = self.getPlotItem().vb
+        line_scene_x = view_box.mapViewToScene(QPointF(line.value(), 0.0)).x()
         return abs(scene_position.x() - line_scene_x) <= IMAGE_HOVER_TOLERANCE_PX
 
     def update_source_line(self) -> None:
@@ -806,6 +840,7 @@ class SideView(pg.PlotWidget):
             hovered_index is not None
             or self.is_over_image_line(scene_position)
             or self.is_over_source_line(scene_position)
+            or self.is_over_evaluation_line(scene_position)
         ):
             self.viewport().setCursor(Qt.CursorShape.SizeHorCursor)
         elif gap is None and not self.detector.hovered and self.image_surface.is_at(scene_position):

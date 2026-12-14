@@ -42,9 +42,11 @@ from PyQt6.QtWidgets import (
 from raycrafter.gui.aperture_slider import ApertureSlider
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED, drop_down, group, page_row
 from raycrafter.gui.detector_settings import DetectorSettings
+from raycrafter.gui.field_settings import FieldSettings
 from raycrafter.gui.image_surface_view import ImageRadiusControl
 from raycrafter.gui.medium_settings import MediumSettings
 from raycrafter.gui.mirror_settings import MirrorSettings
+from raycrafter.gui.objective_settings import ObjectiveSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
 from raycrafter.gui.style import MEDALLION_BUTTON_SIZE_PX
 from raycrafter.gui.tool_icons import ITALIC_F, focal_sign_icon, focus_lock_icon
@@ -52,6 +54,9 @@ from raycrafter.gui.tool_palette import Tool
 from raycrafter.gui.window_settings import WindowSettings
 
 BAR_HEIGHT_PX = 52
+# The paraxial lens's boxes: three characters wider than usual, so that "-1000.0 mm" fits in
+# Linux's wider serif too.
+PARAXIAL_BOX_WIDTH_PX = 124
 WINDOW_BUTTONS_WIDTH_PX = 78  # room left at the bar's left end for the macOS window buttons
 FOCAL_LENGTH_LIMIT_MM = 9999.9  # the box takes any focal length up to this, either sign
 DIAMETER_LIMIT_MM = 9999.9
@@ -222,12 +227,17 @@ class ContextBar(QToolBar):
         self.window_page = self._new_page()
         self.window_settings = WindowSettings()  # a window's, selected or being placed
         self.window_page.addWidget(self.window_settings)
+        self.objective_page = self._new_page()
+        self.objective_settings = ObjectiveSettings()  # a datasheet objective's (#355)
+        self.objective_page.addWidget(self.objective_settings)
         self.medium_page = self._new_page()
         self.medium_settings = MediumSettings()  # the next medium, or a selected gap's
         self.medium_page.addWidget(self.medium_settings)
+        self.field_settings: FieldSettings | None = None  # see add_field_page
         self.page_of_tool: dict[Tool, QWidget] = {
             Tool.ADD_MIRROR: self.mirror_page.parentWidget(),
             Tool.ADD_WINDOW: self.window_page.parentWidget(),
+            Tool.ADD_OBJECTIVE: self.objective_page.parentWidget(),
             Tool.ADD_MEDIUM: self.medium_page.parentWidget(),
             Tool.ADD_PARAXIAL_LENS: self.paraxial_page.parentWidget(),
             Tool.ADD_USER_PART: self.user_part_page.parentWidget(),
@@ -297,6 +307,7 @@ class ContextBar(QToolBar):
             FOCAL_LENGTH_SLIDER_EXPONENT,
             (-FOCAL_LENGTH_LIMIT_MM, FOCAL_LENGTH_LIMIT_MM),
             signed=True,
+            box_width_px=PARAXIAL_BOX_WIDTH_PX,
         )
         self.focal_length.setToolTip("Focal length of the paraxial (ideal thin) lens")
         layout.addWidget(group(focal_length_label, self.focal_length))
@@ -304,7 +315,10 @@ class ContextBar(QToolBar):
         diameter_label = QLabel("⌀ =")  # the diameter sign
         diameter_label.setObjectName("diameterSign")
         self.diameter = ScaledSlider(
-            DIAMETER_SLIDER_MAXIMUM_MM, DIAMETER_SLIDER_EXPONENT, (0.1, DIAMETER_LIMIT_MM)
+            DIAMETER_SLIDER_MAXIMUM_MM,
+            DIAMETER_SLIDER_EXPONENT,
+            (0.1, DIAMETER_LIMIT_MM),
+            box_width_px=PARAXIAL_BOX_WIDTH_PX,
         )
         self.diameter.setToolTip("Clear diameter of the paraxial lens")
         layout.addWidget(group(diameter_label, self.diameter))
@@ -413,9 +427,25 @@ class ContextBar(QToolBar):
         self.pages.setCurrentWidget(self.detector_page.parentWidget())
 
     def is_dragging(self) -> bool:
-        """True while the mouse holds the aperture slider or one of the paraxial lens's."""
+        """True while the mouse holds the aperture slider, one of the paraxial lens's or one
+        of the fields'."""
         sliders = (self.aperture_slider, self.focal_length, self.diameter)
-        return any(slider.is_dragging() for slider in sliders)
+        fields = self.field_settings is not None and self.field_settings.is_dragging()
+        return fields or any(slider.is_dragging() for slider in sliders)
+
+    def add_field_page(self, settings: FieldSettings) -> None:
+        """Use the fields' controls (made by the window, which has the model) while nothing
+        is selected, and with "Add field"."""
+        self.field_settings = settings
+        page = self._new_page().parentWidget()
+        assert page is not None
+        page.layout().addWidget(settings)
+        settings.installEventFilter(self.dragger)  # its empty space moves the window too
+        self.page_of_tool[Tool.MOVE] = self.page_of_tool[Tool.ADD_FIELD] = page
+
+    def show_empty_page(self) -> None:
+        """Show no settings: for a tool, or a selected thing, that has none."""
+        self.pages.setCurrentWidget(self.empty_page.parentWidget())
 
     def add_page(self, tool: Tool, page: QWidget) -> None:
         """Use a page made elsewhere (e.g. the lens browser's filters) for a tool."""

@@ -44,6 +44,7 @@ from raycrafter.core.tissue_scattering import (
     ZINTER_2011_LS100,
     Emitter,
     TissuePhantom,
+    scaled_to_wavelength,
 )
 
 # The phantoms offered by name (as ``set_tissue_phantom``'s ``preset``).
@@ -83,6 +84,19 @@ def preset_phantom(preset: str) -> TissuePhantom:
     raise ValueError(f"There is no preset phantom {preset!r}; there are {', '.join(PRESETS)}")
 
 
+def preset_at_wavelength(preset: str, wavelength_nm: float) -> TissuePhantom:
+    """The preset phantom with its scattering scaled from 520 nm to ``wavelength_nm``.
+
+    The assumptions and the law are in ``tissue_scattering.scaled_to_wavelength``.
+
+    Raises
+    ------
+    ValueError
+        If there is no such preset, or the wavelength is outside 400 to 1300 nm.
+    """
+    return scaled_to_wavelength(preset_phantom(preset), wavelength_nm)
+
+
 def set_tissue_phantom(
     state: OpticalState,
     preset: str | None = None,
@@ -100,7 +114,9 @@ def set_tissue_phantom(
     The phantom starts from ``preset`` if given, else from the design's phantom; with neither,
     ``scattering_length_um``, ``anisotropy_g`` and ``refractive_index`` must all be given.
     Each other value given replaces the one it started from (None keeps it). A changed preset
-    is renamed ``CUSTOM_NAME`` unless ``name`` is given. With a coverslip on the source plane
+    is renamed ``CUSTOM_NAME`` unless ``name`` is given. A ``preset`` with ``wavelength_nm`` is
+    scaled to that wavelength (``preset_at_wavelength``; the name says so); without a preset,
+    ``wavelength_nm`` only changes the wavelength recorded. With a coverslip on the source plane
     the source gap (the tissue) is filled with ``phantom_medium``. Without one the source gap
     is what is above the tissue and is kept, except that the tissue's medium put there under a
     coverslip since taken away is replaced by the medium it replaced (``_restore_source_gap``).
@@ -121,7 +137,11 @@ def set_tissue_phantom(
         the source gap (``media.set_gap_medium``), or a black box or medium has no data at its
         wavelength. Nothing is changed then.
     """
-    if preset is not None:
+    scaled = False
+    if preset is not None and wavelength_nm is not None:
+        scaled = True
+        start = preset_at_wavelength(preset, wavelength_nm)
+    elif preset is not None:
         start = preset_phantom(preset)
     elif state.tissue_phantom is not None:
         start = state.tissue_phantom
@@ -149,7 +169,7 @@ def set_tissue_phantom(
     changed = any(getattr(start, key) != value for key, value in changes.items())
     if name is not None:
         changes["name"] = name
-    elif changed and start.name in {phantom.name for phantom in PRESETS.values()}:
+    elif changed and (scaled or start.name in {phantom.name for phantom in PRESETS.values()}):
         changes["name"] = CUSTOM_NAME
     phantom = replace(start, **changes)  # TissuePhantom checks its values
     _check_emitter_fits(phantom, state.emitter)
@@ -242,12 +262,12 @@ def phantom_details(state: OpticalState) -> list[str]:
     emitter = emitter_in_use(state)
 
     def length(value_um: float) -> str:
-        return "none" if math.isinf(value_um) else f"{value_um:g} um"
+        return "none" if math.isinf(value_um) else f"{value_um:g} µm"
 
     shape = (
-        f"a disc of radius {emitter.radius_um:g} um"
+        f"a disc of radius {emitter.radius_um:g} µm"
         if emitter.shape == "disc"
-        else f"a box {emitter.size_x_um:g} x {emitter.size_y_um:g} um"
+        else f"a box {emitter.size_x_um:g} x {emitter.size_y_um:g} µm"
     )
     default = " (the default: as wide as the object field)" if state.emitter is None else ""
     lines = [
@@ -256,7 +276,7 @@ def phantom_details(state: OpticalState) -> list[str]:
         f"{length(phantom.absorption_length_um)}, at {phantom.wavelength_nm:g} nm; "
         + ("Fresnel reflection" if phantom.fresnel else "only total internal reflection")
         + " above the tissue",
-        f"Emitter: {shape}, {emitter.thickness_um:g} um thick, {emitter.depth_um:g} um deep"
+        f"Emitter: {shape}, {emitter.thickness_um:g} µm thick, {emitter.depth_um:g} µm deep"
         + default,
         "Used only by the tissue-phantom analyses (scripts and agents: get_scattered_collection)",
     ]

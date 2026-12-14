@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 
 import raycrafter
+from raycrafter.core.objective import OBJECTIVE_PROVENANCE, AplanaticObjective
 from raycrafter.core.prescription import LensSurface, flipped_prescription, lens_thickness
 from raycrafter.core.tissue_scattering import Emitter, TissuePhantom
 from raycrafter.core.tolerance_set import ToleranceSet, tolerance_set_from_dict
@@ -169,6 +170,12 @@ class PlacedLens:
     aberrations : LensAberrations or None
         Set only for a paraxial lens with aberrations (#323): the Seidel terms it adds to the
         perfect thin lens. None for every other lens, a plain paraxial lens included.
+    objective : AplanaticObjective or None
+        Set only for a datasheet objective (#355): the aplanatic virtual objective
+        (``raycrafter.core.objective``). It is also a paraxial lens, of the objective's focal
+        length at its principal plane (``z``, zero thickness, no surfaces), whose rays are
+        bent by the objective's own mapping (``raycrafter.core.objective_optiland``). It cannot
+        be flipped, have aberrations or be paired.
     """
 
     part_number: str
@@ -190,12 +197,33 @@ class PlacedLens:
     medium_after: str = "air"
     label: str = ""
     aberrations: LensAberrations | None = None
+    objective: AplanaticObjective | None = None
 
     @property
     def is_paraxial(self) -> bool:
         """True for an ideal thin (paraxial) lens rather than a catalogue lens, with or without
-        aberrations (``aberrations``)."""
+        aberrations (``aberrations``). A datasheet objective (``is_objective``) is one too, to
+        what only needs its focal length; what draws or traces an ideal lens as Optiland's thin
+        lens must ask ``is_ideal_thin_lens``."""
         return self.paraxial_focal_length_mm is not None
+
+    @property
+    def is_objective(self) -> bool:
+        """True for a datasheet objective, the aplanatic virtual objective (#355)."""
+        return self.objective is not None
+
+    @property
+    def provenance(self) -> str:
+        """How far the part can be trusted, as the catalogue's tiers say it
+        (``lenscatalog.catalog.PROVENANCE_MEANINGS``): "datasheet-only" for a datasheet
+        objective, else "" (a placed lens keeps no catalogue provenance)."""
+        return OBJECTIVE_PROVENANCE if self.objective is not None else ""
+
+    @property
+    def is_ideal_thin_lens(self) -> bool:
+        """True for a paraxial lens that is not a datasheet objective (with aberrations or
+        not): the thin lens Optiland draws and bends rays through, as an arrow on the axis."""
+        return self.is_paraxial and self.objective is None
 
     @property
     def is_black_box(self) -> bool:
@@ -673,6 +701,20 @@ class LightBeforeGuide:
     fields_fill_stop: bool = False
 
 
+class GuideRays(StrEnum):
+    """Which rays a light guide draws (a display choice: the light delivered does not change).
+
+    POINTS: each of three points of the core (its centre and rim) sends out its cone, as the
+    core's points do. DIRECTIONS: three beams, each from across the whole core, one straight
+    ahead and two at the cone's edge, up and down. Rays of one beam run parallel, so the lenses
+    focus each beam to a point where the core's cones overlap: the image of the plane that the
+    lamp's light is a pupil of (Köhler: the field diaphragm) shows as three points.
+    """
+
+    POINTS = "points"
+    DIRECTIONS = "directions"
+
+
 @dataclass(frozen=True)
 class LightGuide:
     """The end of a light guide (an optical fibre, a fibre bundle or a liquid light guide) on
@@ -689,14 +731,17 @@ class LightGuide:
     numerical_aperture : float
         NA of the light leaving it, n sin(theta) in the medium it is in; where the profile is
         Gaussian, the edge the fill factor is taken against.
-    light_before : LightBeforeGuide or None
+    light_before : LightBeforeGuide | None
         The user's light, put back when the guide is switched off; None if there is none to put
         back (then its centre points stay, one at each wavelength).
+    rays : GuideRays
+        Which rays are drawn: a cone from each of three points, or three beams across the core.
     """
 
     diameter_mm: float = 0.2
     numerical_aperture: float = 0.22
     light_before: LightBeforeGuide | None = None
+    rays: GuideRays = GuideRays.POINTS
 
 
 def raycrafter_version() -> str:
@@ -799,6 +844,11 @@ class Detector:
         The largest NA it takes light at, n sin(theta) with theta the ray's angle to the axis
         in the image medium, as a fibre's face at the image does; None (the default): light
         at any angle (``detector.accepted``).
+    acceptance_half_angle_deg : float or None
+        The largest angle between a ray and the detector's normal (the image-plane axis,
+        pointing back at the light) it takes light at, as a recessed photocathode does; a ray
+        travelling away from the detector never counts. None (the default): any angle. It adds
+        to ``acceptance_na``: a ray must pass both.
     """
 
     shape: DetectorShape = DetectorShape.ROUND
@@ -806,6 +856,7 @@ class Detector:
     width_mm: float = 10.0
     height_mm: float = 10.0
     acceptance_na: float | None = None
+    acceptance_half_angle_deg: float | None = None
 
     @property
     def half_width_mm(self) -> float:
@@ -820,13 +871,17 @@ class Detector:
     @property
     def size_text(self) -> str:
         """The size for display, e.g. "\u2300 10 mm" or "13.3 x 8 mm" (width by height), with
-        ", NA 0.22" after it where it has an acceptance NA."""
+        ", NA 0.22" and ", \u00b122\u00b0" after it where it has an acceptance NA and half-angle."""
         size = (
             f"\u2300 {self.diameter_mm:g} mm"
             if self.shape == DetectorShape.ROUND
             else f"{self.width_mm:g} \u00d7 {self.height_mm:g} mm"
         )
-        return size if self.acceptance_na is None else f"{size}, NA {self.acceptance_na:g}"
+        if self.acceptance_na is not None:
+            size += f", NA {self.acceptance_na:g}"
+        if self.acceptance_half_angle_deg is not None:
+            size += f", \u00b1{self.acceptance_half_angle_deg:g}\u00b0"
+        return size
 
 
 @dataclass
@@ -1210,8 +1265,16 @@ def _element_from_dict(data: dict) -> AnyElement:
     window = None if data.get("window") is None else WindowSpec(**data["window"])
     aberrations = data.get("aberrations")
     aberrations = None if aberrations is None else LensAberrations(**aberrations)
+    objective = data.get("objective")
+    objective = None if objective is None else AplanaticObjective.from_dict(objective)
     return PlacedLens(
-        **{**data, "surfaces": surfaces, "window": window, "aberrations": aberrations}
+        **{
+            **data,
+            "surfaces": surfaces,
+            "window": window,
+            "aberrations": aberrations,
+            "objective": objective,
+        }
     )
 
 
@@ -1237,7 +1300,9 @@ def _light_guide_from_dict(data: dict) -> LightGuide:
                 "beam_profile": BeamProfile(before["beam_profile"]),
             }
         )
-    return LightGuide(**{**data, "light_before": before})
+    return LightGuide(
+        **{**data, "light_before": before, "rays": GuideRays(data.get("rays", "points"))}
+    )
 
 
 def state_from_dict(data: dict) -> OpticalState:

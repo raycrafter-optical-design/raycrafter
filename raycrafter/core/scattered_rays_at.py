@@ -203,7 +203,7 @@ def plane_statistics(
     """The fractions through each aperture and the two histograms, from each replicate's rays
     (their radius at the plane and angle to the axis, one entry per ray leaving the objective).
 
-    The standard error of a fraction is that of the replicates' fractions (NaN with one). The
+    A fraction pools the replicates; its standard error is that of the replicates' fractions (NaN with one). The
     edges are the default ones (``ANGLE_RANGE_DEG``, ``default_radius_edges_mm``) if not given."""
     angle_edges = (
         np.linspace(0.0, ANGLE_RANGE_DEG, int(ANGLE_RANGE_DEG) + 1)
@@ -223,7 +223,13 @@ def plane_statistics(
             else math.nan
             for radius in radius_mm_by_replicate
         ]
-        fraction, error = _mean_and_error(shares)
+        inside = sum(
+            int(np.count_nonzero(radius <= 0.5 * diameter)) for radius in radius_mm_by_replicate
+        )
+        total = sum(radius.size for radius in radius_mm_by_replicate)
+        # Pooled over the replicates (as ``scattered_collection``'s shares); the error is theirs
+        fraction = inside / total if total and not np.isnan(shares).any() else math.nan
+        error = _mean_and_error(shares)[1]
         theta_f = math.nan if theta_f_deg is None else float(theta_f_deg[number])
         apertures.append(ApertureFraction(float(diameter), theta_f, fraction, error))
     return (

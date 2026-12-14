@@ -11,26 +11,29 @@ import re
 # The sections, in page order: id, name. A card belongs to the section that lists its key.
 SECTIONS = (
     ("layout", "Layout"),
-    ("image", "Image quality"),
+    ("rays", "Rays"),
     ("field", "Field of view"),
     ("wavefront", "Wavefront and aberrations"),
+    ("image", "Image quality"),
     ("colour", "Colour"),
     ("pupils", "Pupils and detector"),
     ("glass", "Glass"),
 )
+# The order follows the way a design is read (#346): where the rays land, how that changes
+# across the field, the wavefront, then the image it makes. Within a section the cards are
+# in the order listed here.
 CARDS_OF_SECTION = {
     "layout": ("rays", "parts", "beam_crossing", "view_3d"),
-    "image": ("spot", "through_focus", "mtf", "ray_fan", "focal_rays"),
+    "rays": ("spot", "ray_fan", "through_focus", "focal_rays"),
     "field": ("field", "footprint", "rms_vs_field", "vignetting", "grid_distortion", "distortion"),
     "wavefront": (
-        "psf",
-        "wavefront_vs_field",
-        "wavefront_map",
         "opd_fan",
-        "encircled_energy",
-        "incident_angles",
+        "wavefront_map",
+        "wavefront_vs_field",
         "seidel",
+        "incident_angles",
     ),
+    "image": ("psf", "encircled_energy", "mtf"),
     "colour": ("colour_spot", "colour_mtf", "focal_shift"),
     "pupils": (
         "footprint_diagram",
@@ -38,6 +41,12 @@ CARDS_OF_SECTION = {
         "pupil_walk",
         "pupil_power",
         "collection",
+        "phantom",
+        "phantom-detector",
+        "phantom-loss",
+        "phantom-angle",
+        "phantom-focus",
+        "phantom-radius",
         "detector",
     ),
     "glass": ("transmission", "dispersion"),
@@ -81,13 +90,13 @@ def group_cards(
     sections: tuple[tuple[str, str], ...] = SECTIONS,
     cards_of_section: dict[str, tuple[str, ...]] = CARDS_OF_SECTION,
 ) -> dict[str, list[str]]:
-    """The non-empty cards by section id, in page order, keeping each section's cards in the
-    order they were given."""
+    """The non-empty cards by section id, in page order, each section's cards in the order it
+    lists them (a card it does not list, in More, in the order given)."""
     section_of_card = {key: name for name, keys in cards_of_section.items() for key in keys}
+    place = {key: index for keys in cards_of_section.values() for index, key in enumerate(keys)}
     grouped: dict[str, list[str]] = {}
-    for card in cards:
-        if card:
-            grouped.setdefault(section_of_card.get(card_key(card), OTHER[0]), []).append(card)
+    for card in sorted((card for card in cards if card), key=lambda c: place.get(card_key(c), 0)):
+        grouped.setdefault(section_of_card.get(card_key(card), OTHER[0]), []).append(card)
     order = [name for name, _title in (*sections, OTHER)]
     return {name: grouped[name] for name in order if name in grouped}
 

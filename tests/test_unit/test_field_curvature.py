@@ -30,6 +30,19 @@ def biconvex_bench() -> Bench:
     return bench
 
 
+@pytest.mark.parametrize("largest_deg", [2.0, 12.0])
+def test_field_curvature_spans_the_designs_fields_as_its_distortion_does(largest_deg):
+    """From 0 to the most oblique field, as Zemax's plot and the distortion curve beside it in
+    the window; it stopped at 10 degrees (#345 review)."""
+    bench = biconvex_bench()
+    bench.add_field(angle_deg=largest_deg)
+    curvature = bench.field_curvature()
+    assert curvature.angles[0] == 0.0 and curvature.max_angle_deg == pytest.approx(largest_deg)
+    assert curvature.angles.size == 11  # the same cost: one trace of 11 angles
+    distortion = bench.distortion()
+    assert distortion.curve_values[-1] == pytest.approx(largest_deg)
+
+
 def test_field_curvature_matches_zemax_for_a_lens_with_spherical_aberration():
     curvature = biconvex_bench().field_curvature()
     assert curvature.tangential_shift[0] == pytest.approx(ZEMAX_AT_0_DEG, abs=TOLERANCE_MM)

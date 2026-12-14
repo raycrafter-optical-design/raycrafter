@@ -15,7 +15,7 @@ angle and vergence, and the stop sets its offset and width; an object point keep
 position, and the stop sets its direction and cone. The chief ray passes through the centre
 of the stop. With the setting off, or no stop, rays are launched as the fields describe them.
 The scan mirror and a light guide set their own light, so the fields never fill the stop while
-either is on (``fill_refusal``; a light guide's points keep its NA, and an old file's setting
+either is on (``fill_refusal``; a light guide's points keep its NA, and a setting left on
 is ignored under one, ``filled_stop``).
 
 A complete design brings its stop with it: put on a bench with no stop, it becomes the stop
@@ -158,6 +158,8 @@ def set_stop(
         element = state.elements[element_index]
         if isinstance(element, PlacedMirror):
             raise ValueError("A fold mirror cannot be the aperture stop")
+        if isinstance(element, PlacedLens) and element.is_objective:
+            raise ValueError("An objective's stop is its back aperture, not a stop to set")
         if isinstance(element, PlacedAperture) and element.is_open:
             if open_diameter_mm is None:
                 raise ValueError("The stop needs a set diameter: set the aperture's first")
@@ -247,6 +249,14 @@ def with_stop_filled(state: OpticalState) -> OpticalState:
         index = next(n for n, element in enumerate(stopped.elements) if element.surface_count)
         if not isinstance(stopped.elements[index], PlacedLens):  # an aperture or mirror in front
             index = stopped.elements.index(stopped.lenses[0])
+        chosen = stopped.elements[index]
+        if (
+            isinstance(chosen, PlacedLens) and chosen.is_objective
+        ):  # an objective's stop is its own back aperture
+            others = [lens for lens in stopped.lenses if not lens.is_objective]
+            if not others:
+                raise ValueError("Only an objective is on the bench: choose a stop elsewhere")
+            index = stopped.elements.index(others[0])
         set_stop(stopped, index)
     stopped.fields_fill_stop = True
     stopped.stop_fill_fraction = 1.0  # the whole of it lit, whatever the fields describe

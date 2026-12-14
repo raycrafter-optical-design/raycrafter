@@ -23,7 +23,15 @@ def test_file_menu_new_save_open_import_and_export(
 ):
     window = MainWindow(act508_model())
     menu_titles = [action.text() for action in window.menuBar().actions()]
-    assert menu_titles == ["RayCrafter", "File", EDIT_MENU_TITLE, "View", "Analyse", "Help"]
+    assert menu_titles == [
+        "RayCrafter",
+        "File",
+        EDIT_MENU_TITLE,
+        "View",
+        "Analyse",
+        "Teaching",
+        "Help",
+    ]
     file_menu = window.menuBar().actions()[1].menu()
     assert [action.text() for action in file_menu.actions() if action.text()] == [
         "New", "New from Example", "Open...", "Open Recent", "Save", "Save As...",
@@ -171,7 +179,8 @@ def test_new_from_example_opens_the_microscope_with_its_readouts(application):
     text = window.status_label.text()
     assert "M=-20.00x" in text and "image y=0.000 mm" in text and "f/" not in text
     window.model.select_field(1)
-    window.update_mtf_tab()
+    window.show_tab(window.mtf_panel)
+    window.update_shown_plots()
     assert "y = +0.50 mm" in window.mtf_panel.getPlotItem().titleLabel.text
     assert "Magnification" in build_report_html(window.model)
 
@@ -181,7 +190,9 @@ def test_help_has_the_tutorials_and_the_examples(application, discard_unsaved_ch
     window.show()
     help_menu = next(a.menu() for a in window.menuBar().actions() if a.text() == "Help")
     names = [action.text() for action in help_menu.actions()]
-    assert "Optics tutorials" in names and "Examples" in names
+    assert "Examples" in names
+    teaching_menu = next(a.menu() for a in window.menuBar().actions() if a.text() == "Teaching")
+    assert "Optics tutorials" in [action.text() for action in teaching_menu.actions()]
     examples_menu = next(a.menu() for a in help_menu.actions() if a.text() == "Examples")
     assert [action.text() for action in examples_menu.actions()] == list(EXAMPLES)
     for action in examples_menu.actions():
@@ -305,7 +316,7 @@ def test_the_status_bar_gives_the_glass_numbers_and_opens_them(
 def test_the_vignetting_tab_draws_when_shown(application, discard_unsaved_changes):
     window = MainWindow(act508_model())
     window.show()
-    window.mtf_tabs.setCurrentWidget(window.vignetting_panel)
+    window.show_tab(window.vignetting_panel)
     window.update_slow_plots()
 
     panel = window.vignetting_panel
@@ -318,8 +329,9 @@ def test_the_vignetting_tab_draws_when_shown(application, discard_unsaved_change
 def test_the_psf_and_strehl_tabs_draw_when_shown(application, discard_unsaved_changes):
     window = MainWindow(act508_model())
     window.show()
-    window.spot_tabs.setCurrentWidget(window.psf_panel)
-    window.field_tabs.setCurrentWidget(window.wavefront_panel)
+    window.show_tab(window.psf_panel)
+    window.show_tab(window.quality_panel)
+    window.quality_panel.choose("Strehl")
     window.update_slow_plots()
 
     psf = window.psf_panel
@@ -328,42 +340,21 @@ def test_the_psf_and_strehl_tabs_draw_when_shown(application, discard_unsaved_ch
     psf.second_button.setChecked(True)  # logarithmic
     assert psf.image.image.min() >= -4.0 and psf.image.image.max() == 0.0
 
-    wavefront = window.wavefront_panel
-    assert len(wavefront.plot_widget.getPlotItem().listDataItems()) == 1  # one wavelength
-    wavefront.second_button.setChecked(True)
-    axis = wavefront.plot_widget.getPlotItem().getAxis("left")
+    quality = window.quality_panel
+    wavefront = quality.wavefront_panel
+    assert len(wavefront.getPlotItem().listDataItems()) == 1  # one wavelength
+    quality.choose("RMS wavefront")
+    axis = wavefront.getPlotItem().getAxis("left")
     assert axis.labelText == "RMS wavefront (waves)"
 
     window.files.new_from_example("4f scan system")  # collimated: no image
     window.update_slow_plots()
     # No PSF, but still a Strehl ratio, against a plane wave (#114).
-    index = window.spot_tabs.indexOf(psf)
-    assert not window.spot_tabs.isTabEnabled(index) and window.spot_tabs.currentWidget() is not psf
-    assert "collimated" in window.spot_tabs.tabToolTip(index)
-    assert "against a plane wave" in wavefront.plot_widget.getPlotItem().titleLabel.text
-    window.close()
-
-
-def test_the_colour_tab_draws_the_chosen_view_when_shown(application, discard_unsaved_changes):
-    window = MainWindow(act508_model())
-    window.show()
-    window.model.add_field()  # a copy of the 555 nm field, which is then selected
-    window.model.state.selected_field.wavelength_nm = 486.1
-    panel = window.colour_panel
-    window.update_slow_plots()
-    assert not panel.spot_plot.getPlotItem().listDataItems()  # nothing while another tab shows
-
-    window.field_tabs.setCurrentWidget(panel)
-    window.update_slow_plots()
-    spot = panel.spot_plot.getPlotItem()
-    assert "Combined RMS radius" in spot.titleLabel.text
-    assert [label.text for _sample, label in panel.spot_legend.items] == ["486.1 nm", "555 nm"]
-
-    panel.choose_view("colour_mtf")  # computed as soon as it is chosen
-    assert len(panel.mtf_plot.getPlotItem().listDataItems()) == 4  # two curves, two limits
-
-    panel.choose_view("focal_shift")
-    assert "mm apart" in panel.shift_plot.getPlotItem().titleLabel.text
+    tabs = window.tabs_holding(psf)
+    index = tabs.indexOf(psf)
+    assert not tabs.isTabEnabled(index) and tabs.currentWidget() is not psf
+    assert "collimated" in tabs.tabToolTip(index)
+    assert "against a plane wave" in wavefront.getPlotItem().titleLabel.text
     window.close()
 
 

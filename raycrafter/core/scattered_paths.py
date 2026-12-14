@@ -16,7 +16,13 @@ going). From those:
   straight, so its position is interpolated along its path (``STEPS_PER_GAP`` points a gap); a
   point's z is the median of the photons' (a curved surface puts them at different z).
 - **Sample rays.** ``SAMPLE_RAYS`` collected photons, their height (y) at every surface, to draw
-  as faint rays: NaN once a photon is stopped.
+  as faint rays: NaN once a photon is stopped. They are stratified by where each photon stops
+  (reaching the end, or the surface it is lost at): every fate with photons gets at least
+  ``MIN_RAYS_PER_FATE`` rays, the rest are shared in proportion, and within a fate the rays are
+  drawn at random (``SAMPLE_SEED``, so the drawing is stable). The sample therefore
+  over-represents rare fates: it shows where the light goes, not how much goes there. (A plain
+  random sample is nearly all photons that leave the objective within a few degrees and reach
+  the end; the steep ones that miss a later lens would almost never be drawn.)
 - **Angle histograms.** The angle to the axis of every photon leaving the tissue's top (in the
   tissue, as Stage A gives it), and of the collected photons after the objective's last surface
   (Fig. 5b's angle, as ``scattered_rays_at`` bins it).
@@ -59,6 +65,7 @@ from raycrafter.core.tissue_scattering import Emitter, EscapedPhotons, TissuePha
 FRACTION = 0.9  # of the photons going at a place that the envelope holds
 SAMPLE_RAYS = 100  # collected photons drawn as rays
 SAMPLE_SEED = 0  # which photons they are
+MIN_RAYS_PER_FATE = 3  # of the sample rays, for each place photons stop
 STEPS_PER_GAP = 12  # envelope points between two surfaces
 TISSUE_BIN_DEG = 1.0  # as ``scattered_rays_at``'s angle histogram
 # The light out of the objective spans a few degrees: finer bins (1 degree = 4 of them)
@@ -119,6 +126,39 @@ def _histogram(angles_deg: np.ndarray, bin_deg: float) -> AngleHistogram:
     return AngleHistogram(edges, share, total)
 
 
+def _stratified_sample(fates: np.ndarray, size: int, seed: int = SAMPLE_SEED) -> np.ndarray:
+    """Sorted indices of ``size`` of the photons (all if fewer), chosen so every fate in
+    ``fates`` (an integer per photon) has at least ``MIN_RAYS_PER_FATE`` of them, or all its
+    photons if fewer; the rest go to the fates in proportion to their photons. Within a fate
+    the photons are chosen at random."""
+    if fates.size <= size:
+        return np.arange(fates.size)
+    rng = np.random.default_rng(seed)
+    labels, counts = np.unique(fates, return_counts=True)
+    take = np.minimum(counts, MIN_RAYS_PER_FATE)
+    if take.sum() > size:  # more fates than the sample can hold: the biggest first
+        take = np.zeros_like(take)
+        take[np.argsort(-counts)[:size]] = 1
+    spare = counts - take
+    extra = size - take.sum()
+    if spare.sum() > 0 and extra > 0:
+        wanted = extra * spare / spare.sum()
+        add = np.minimum(np.floor(wanted).astype(int), spare)
+        order = np.argsort(-(wanted - add))  # the largest remainders get the rest
+        for k in order:
+            if add.sum() >= extra:
+                break
+            if add[k] < spare[k]:
+                add[k] += 1
+        take = take + add
+    chosen = [
+        rng.choice(np.flatnonzero(fates == label), n, replace=False)
+        for label, n in zip(labels, take)
+        if n
+    ]
+    return np.sort(np.concatenate(chosen))
+
+
 def _angle_deg(N: np.ndarray) -> np.ndarray:
     return np.degrees(np.arccos(np.clip(N, -1.0, 1.0)))
 
@@ -135,7 +175,7 @@ def _all_escaped(
     ]
     arrays = {
         name: np.concatenate([getattr(run, name) for run in runs])
-        for name in ("x_mm", "y_mm", "L", "M", "N", "scatter_count")
+        for name in ("x_mm", "y_mm", "L", "M", "N", "scatter_count", "origin_x_mm", "origin_y_mm")
     }
     counts = {
         name: sum(getattr(run, name) for run in runs)
@@ -279,10 +319,9 @@ def compute_scattered_paths(
     result.z_mm = z_points + to_bench_mm
 
     chosen = np.flatnonzero(collected)
-    if chosen.size > sample_rays:
-        chosen = np.sort(
-            np.random.default_rng(SAMPLE_SEED).choice(chosen, sample_rays, replace=False)
-        )
+    # The fate: the surface a photon stops at (the number of surfaces if it gets to the end)
+    stopped_at = np.where(going.all(axis=0), going.shape[0], np.argmin(going, axis=0))
+    chosen = chosen[_stratified_sample(stopped_at[chosen], sample_rays)]
     ray_y = y[:, chosen].copy()
     ray_z = z[:, chosen] + to_bench_mm
     # A photon stopped at a surface reaches it, and goes no further

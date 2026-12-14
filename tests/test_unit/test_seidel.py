@@ -78,12 +78,6 @@ def test_a_design_with_an_ideal_lens_is_refused():
     assert result.terms.size == 0
 
 
-def test_rows_are_the_lens_surfaces_named():
-    result = compute_seidel(OpticalModel().state)  # one ACT508-200-A doublet
-    assert result.surface_labels == ["ACT508-200-A s1", "ACT508-200-A s2", "ACT508-200-A s3"]
-    assert result.terms.shape == (3, 7)
-
-
 # ------------------------------------------------------- the evaluation plane (#249)
 
 

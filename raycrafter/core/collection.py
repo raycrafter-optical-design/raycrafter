@@ -91,7 +91,7 @@ GOLDEN_ANGLE = math.pi * (3.0 - math.sqrt(5.0))  # radians
 # Where a collected ray that is not delivered is lost, besides a surface of an element
 OUTSIDE_IMAGE_OPENING = "outside the image surface's clear opening"
 BESIDE_DETECTOR = "beside the detector"
-OUTSIDE_DETECTOR_NA = "outside the detector's acceptance NA"
+OUTSIDE_DETECTOR_NA = "outside the detector's acceptance (NA or angle)"
 MISSED_IMAGE = "missed the image surface"
 # Beside a black box's name: rays outside the beam its surrogate was fitted to, which it can say
 # nothing about (``black_box_notes``), lost there but not known to be stopped by the lens
@@ -334,9 +334,10 @@ def _launched(
 
 def _going(rays: RealRays) -> np.ndarray:
     """Which rays are still going: Optiland zeroes the intensity of a ray an aperture stops,
-    and one that misses a surface becomes NaN."""
+    and one that misses a surface becomes NaN. Total internal reflection leaves NaN direction
+    cosines while the position is still finite, so the direction counts too (#314)."""
     with np.errstate(invalid="ignore"):
-        return (np.asarray(rays.i, dtype=float) > 0) & np.isfinite(np.asarray(rays.x, dtype=float))
+        return transmitted(rays)
 
 
 def _outside_fit(surface: Any, count: int) -> np.ndarray:

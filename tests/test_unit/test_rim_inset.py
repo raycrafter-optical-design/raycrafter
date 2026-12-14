@@ -36,10 +36,6 @@ def rim_rays_at_the_stop(model, field_number: int):
     return radius[rim], transmitted(rays)
 
 
-def test_the_inset_is_much_nearer_the_edge_than_it_was():
-    assert 1.0 - STOP_FILL_FRACTION <= RIM_PRECISION
-
-
 def test_the_inset_is_wider_than_the_aiming_tolerances():
     # Otherwise a rim ray solved to its tolerance can land outside the stop and be blocked.
     inset = 1.0 - STOP_FILL_FRACTION

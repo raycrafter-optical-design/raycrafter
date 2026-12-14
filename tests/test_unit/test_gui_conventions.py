@@ -15,3 +15,14 @@ def test_every_drop_down_opens_with_the_current_choice_at_the_top():
         and path.name != "current_first_combo.py"
     ]
     assert not plain, f"Use CurrentFirstComboBox rather than QComboBox in: {', '.join(plain)}"
+
+
+def test_every_legend_is_made_with_a_tight_border():
+    """``style.add_legend`` trims pyqtgraph's wide padding (visual_design_templates.md)."""
+    gui = Path(__file__).parents[2] / "raycrafter" / "gui"
+    offenders = [
+        path.name
+        for path in gui.glob("*.py")
+        if path.name != "style.py" and ".addLegend(" in path.read_text()
+    ]
+    assert offenders == []

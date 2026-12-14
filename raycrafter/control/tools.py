@@ -30,6 +30,7 @@ from raycrafter.control.mirror_tools import (
     mirror_properties,
 )
 from raycrafter.control.named_design_tools import NamedDesignTools
+from raycrafter.control.objective_tools import ObjectiveTools
 from raycrafter.control.phantom_tools import PhantomTools, phantom_properties
 from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properties
 from raycrafter.control.polychromatic_tools import PolychromaticTools
@@ -120,6 +121,8 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "add_paraxial_lens",
     "add_aberrated_lens",
     "set_lens_aberrations",
+    "add_objective",
+    "set_objective",
     "add_window",
     "set_window",
     "add_aperture",
@@ -280,6 +283,8 @@ def _element_properties(element: AnyElement) -> dict:
         "paraxial_focal_length_mm": element.paraxial_focal_length_mm,
         "is_window": is_window(element),
         "is_black_box": element.is_black_box,
+        "objective": None if element.objective is None else element.objective.to_dict(),
+        "provenance": element.provenance or None,
         "reversed": element.is_black_box and element.flipped,
         "facing": black_box_facing(element),
         "input_stop_diameter_mm": whitebox.input_stop_diameter_mm(element.black_box),
@@ -331,6 +336,7 @@ _FIELD_PROPERTY_NAMES = {
 
 class DesignTools(
     AberratedLensTools,
+    ObjectiveTools,
     AnalysisTools,
     CollimationTools,
     DetectorTools,
@@ -415,6 +421,12 @@ class DesignTools(
         ``aberrations`` (``full_field_deg``, ``terms_um``, ``terms_waves`` at ``wavelength_nm``,
         the selected field's, ``petzval_waves`` and the lens's own ``seidel_sums_mm``); null for
         every other element, a plain paraxial lens included.
+
+        A datasheet objective (``add_objective``, #355) is a lens (``type`` "lens", ``is_paraxial``
+        true) whose ``objective`` holds its datasheet values (``focal_length_mm``,
+        ``numerical_aperture``, ``object_index``, ``working_distance_mm``, ``pupil_diameter_mm``,
+        ``pupil_distance_mm``, ``field_limit``; null where not stated) and ``provenance`` is
+        "datasheet-only"; both are null for any other element.
 
         A black box (``is_black_box``) whose vendor file has a stop on its input plane gives
         its diameter as ``input_stop_diameter_mm`` (null for any other element): rays beyond
@@ -1352,7 +1364,8 @@ class DesignTools(
         A design whose source states its object side (the patent objectives, #318) also has
         ``numerical_aperture``, ``working_distance_mm``, ``immersion`` (the medium for the gap
         on its front), ``apertures_derived`` and ``notes`` (only their first sentence
-        unless ``full_notes``); other lenses do not.
+        unless ``full_notes``); other lenses do not. A design with a ``provenance`` (patent
+        objectives, black boxes) says it.
         """
         summary = {
             "part_number": entry.part_number,
@@ -1370,6 +1383,7 @@ class DesignTools(
             "working_distance_mm": entry.working_distance_mm,
             "immersion": entry.immersion,
             "apertures_derived": entry.apertures_derived,
+            "provenance": entry.provenance,
             "notes": entry.notes if full_notes else first_sentence(entry.notes),
         }
         summary.update({key: value for key, value in stated.items() if value})

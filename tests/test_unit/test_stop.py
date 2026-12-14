@@ -16,6 +16,7 @@ from raycrafter.core.project_file import (
     save_project,
 )
 from raycrafter.core.ray_launch import (
+    ChiefMemory,
     _Aim,
     launch_rays,
     pupil_points,
@@ -236,6 +237,38 @@ def test_rays_that_cannot_get_through_are_blocked_not_lost():
     assert 0 < spot.pattern_rays_through < 127
 
 
+def test_a_cut_beam_is_probed_with_its_chief_ray_solved_once(monkeypatch):
+    # #293: probing a cut beam's pupil (``pupil_fit``) launches it several times; each launch
+    # used to solve its chief ray again, most of the time of a redraw.
+    model = bench(("lens", 100.0, 100.0, 4.0), ("iris", 150.0, 5.0))
+    fill(model, 1)
+    solved = []
+    find_chiefs = _Aim.find_chiefs
+    monkeypatch.setattr(_Aim, "find_chiefs", lambda aim: solved.append(1) or find_chiefs(aim))
+
+    spot = model.trace_fast().spot
+
+    assert 0 < spot.pattern_rays_through < spot.x.size  # the fitted pattern was taken
+    assert len(solved) == 2  # once for the redraw's launch, once for the probes
+
+
+def test_chief_rays_kept_between_launches_give_the_same_rays():
+    model = bench(("lens", 100.0, 100.0, 4.0), ("iris", 150.0, 5.0))
+    model.state.fields[0].angle_deg = 1.0
+    fill(model, 1)
+    optic = build_optic(model.state)
+    light = model.state.fields[0]
+    chiefs = ChiefMemory()
+    launch_rays(model.state, light, optic, *pupil_points("line_y", 5), chiefs)
+    pupil_x, pupil_y = pupil_points("hexapolar", 4)
+
+    kept = launch_rays(model.state, light, optic, pupil_x, pupil_y, chiefs)
+    afresh = launch_rays(model.state, light, optic, pupil_x, pupil_y)
+
+    for name in "xyzLMNi":
+        np.testing.assert_array_equal(getattr(kept, name), getattr(afresh, name))
+
+
 def test_a_closed_stop_passes_no_light_and_nothing_fails():
     model = bench(("AC254-100-A", 100.0), ("iris", 150.0, 0.0))
     fill(model, 1)
@@ -323,17 +356,9 @@ def test_the_stop_is_saved_undone_and_not_part_of_a_user_part(tmp_path):
     assert stop_index(model.state) is None and not model.state.fields_fill_stop
 
 
-def test_older_projects_have_no_stop_and_two_stops_are_refused(tmp_path):
+def test_two_stops_are_refused(tmp_path):
     model = bench(("AC254-100-A", 100.0), ("iris", 150.0, 5.0))
-    data = project_to_dict(model.state)
-    del data["fields_fill_stop"]
-    for element in data["elements"]:
-        del element["is_stop"]
-    data["format_version"] = 6
-    path = tmp_path / "old.raycrafter"
-    path.write_text(json.dumps(data))
-    assert stop_index(load_project(path)) is None
-
+    path = tmp_path / "bad.raycrafter"
     data = project_to_dict(model.state)
     for element in data["elements"]:
         element["is_stop"] = True

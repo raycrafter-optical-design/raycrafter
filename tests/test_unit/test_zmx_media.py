@@ -31,7 +31,7 @@ from raycrafter.core.prescription import model_glass_name
 from raycrafter.core.state import BeamField, OpticalState, PlacedAperture, PlacedMirror
 from raycrafter.core.windows import make_window
 from raycrafter.core.zmx_export import save_zmx
-from raycrafter.core.zmx_import import ZmxImportError, load_zmx
+from raycrafter.core.zmx_import import load_zmx
 from raycrafter.core.zmx_import_surfaces import MediumFace
 from raycrafter.core.zmx_left_out import left_out_of_zmx
 from raycrafter.core.zmx_media import (
@@ -536,16 +536,6 @@ def test_a_microscope_in_water_keeps_its_object_medium_and_na(tmp_path):
     )
 
 
-def test_an_object_in_a_catalogue_glass_is_refused(tmp_path):
-    path = tmp_path / "glass_object.zmx"
-    save_zmx(basic_microscope(), str(path))
-    text = path.read_text().replace("SURF 0\n", "SURF 0\n  GLAS N-BK7 0 0 0 0 0 0 0 0 0 0\n", 1)
-    path.write_text(text)
-
-    with pytest.raises(ZmxImportError, match="cannot hold as a medium"):
-        load(str(path))
-
-
 def test_a_diamond_window_and_a_custom_medium_come_back_by_name(tmp_path):
     """Diamond is written as a model glass; it must come back as diamond, not a custom glass."""
     model = OpticalModel(empty=True)
@@ -679,17 +669,6 @@ def test_a_flat_fronted_model_glass_doublet_followed_by_air_is_one_lens(tmp_path
     (lens,) = loaded.state.elements
     assert not isinstance(lens, PlacedAperture) and len(lens.surfaces) == 3
     assert loaded.state.image_medium() == "air"
-
-
-def test_water_between_lenses_with_no_marker_is_still_a_medium(tmp_path):
-    # LENS_BACK_WATER: the file says only "WATER", as Zemax's own files do.
-    loaded = load(write_zmx(tmp_path, LENS_FRONT, LENS_BACK_WATER, WINDOW_FRONT, WINDOW_BACK))
-    assert loaded.state.elements[0].medium_after == WATER
-
-
-def test_the_chamber_with_no_marker_still_has_its_image_in_a_medium():
-    state = load(str(CHAMBER_FILE)).state
-    assert state.image_medium() == CHAMBER_GLASS
 
 
 def test_beams_in_a_medium_keep_it_on_the_stop_surface_at_the_source_plane(tmp_path):

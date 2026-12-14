@@ -17,7 +17,7 @@ from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
 from raycrafter.gui.material_choice import MaterialChoice
 from raycrafter.lenscatalog.catalog import UNCOATED
 
-SIZE_BOX_WIDTH_PX = 82
+SIZE_BOX_WIDTH_PX = 106  # holds "500.00 mm", with room for Linux's wider serif
 COATING_BOX_WIDTH_PX = 190
 DIAMETER_RANGE_MM = (0.1, 500.0)
 THICKNESS_RANGE_MM = (0.01, 200.0)

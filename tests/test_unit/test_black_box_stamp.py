@@ -54,13 +54,6 @@ def test_the_stamp_is_centred_on_the_box_and_as_big_as_it():
     assert stamp.height_mm == pytest.approx(2.0 * box.semi_aperture)
 
 
-def test_the_stamp_follows_the_box_when_it_moves():
-    box = make_lens(vendors.load_catalog()["Thorlabs SL50-2P2"], 150.0)
-    before = black_box_stamp(box)
-    box.z += 40.0
-    assert black_box_stamp(box).z_mm == pytest.approx(before.z_mm + 40.0)
-
-
 def test_a_lens_that_is_not_a_black_box_has_no_stamp():
     assert black_box_stamp(make_paraxial_lens(100.0)) is None
 

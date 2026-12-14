@@ -415,58 +415,6 @@ def test_a_folded_scene_survives_the_json_round_trip():
     assert high[1] > 100.0  # the light went up in y after the fold
 
 
-# Computed with the code before the fold mirrors (#155) on this design: for each object, its
-# name, kind, line count, the sum of its mesh vertices, of its face numbers and of its points.
-UNFOLDED_REFERENCE = [
-    ("ACT508-200-A", "lens", 3, [-0.0, 0.0, 390566.8055], 16505856, [76.2, 0.0, 21184.8532]),
-    ("LA1509-A", "lens", 2, [-0.0, 0.0, 230642.4663], 8252928, [25.4, 0.0, 16794.7106]),
-    ("Aperture Ø8 mm", "aperture", 2, [-0.0, -0.0, 17944.32], 24384, [13.0, -0.0, 18224.7]),
-    ("Aperture Ø6 mm", "aperture", 2, [-0.0, -0.0, 19224.32], 24384, [11.0, -0.0, 19524.7]),
-    ("Field 0", "rays", 37, None, 0, [-0.0, -0.0, 43825.5579]),
-    ("Field 1", "rays", 37, None, 0, [-0.0, -111.8089, 9141.3457]),
-    ("source", "plane", 1, [-0.0, 0.0, 5120.0], 14240, [25.4, 0.0, 2600.0]),
-    ("image", "plane", 1, [-0.0, 0.0, 39680.0], 14240, [25.4, 0.0, 20150.0]),
-    ("detector", "detector", 1, [-0.0, -0.0, 20150.0], 4160, [5.0, -0.0, 20150.0]),
-    ("optical axis", "axis", 1, None, 0, [0.0, 0.0, 310.0]),
-]
-
-
-def test_without_mirrors_the_scene_is_what_it_was_before_folds():
-    model = act508_model()
-    model.add_lens("LA1509-A")
-    model.add_aperture(8.0)
-    model.add_aperture(6.0)
-    model.set_back_aperture(len(model.state.elements) - 1)
-    model.set_source_gap_locked(False)
-    model.set_source_z(40.0)
-    model.set_detector()
-    model.add_field()
-    model.state.fields[1].angle_deg = 2.0
-    model.state.selected_field.diameter_mm = 80.0
-    rows = []
-    for item in model.build_scene().objects:
-        points = np.concatenate([mesh.vertices for mesh in item.meshes]) if item.meshes else None
-        faces = sum(int(mesh.faces.sum()) for mesh in item.meshes)
-        lines = np.concatenate(item.lines) if item.lines else None
-        rows.append(
-            (
-                item.name,
-                item.kind,
-                len(item.lines),
-                None if points is None else points.sum(axis=0),
-                faces,
-                None if lines is None else lines.sum(axis=0),
-            )
-        )
-    assert len(rows) == len(UNFOLDED_REFERENCE)
-    for row, reference in zip(rows, UNFOLDED_REFERENCE):
-        assert row[:3] == reference[:3] and row[4] == reference[4]
-        for found, wanted in ((row[3], reference[3]), (row[5], reference[5])):
-            assert (found is None) == (wanted is None)
-            if found is not None:
-                assert found == pytest.approx(wanted, abs=1e-3)
-
-
 def test_rays_fold_at_a_mirror_in_front_of_the_source_plane():
     """Beams are traced from the start of the axis, in front of every mirror, wherever the
     source plane is: with the mirror at z = 60 and the source at 150 the rays still fold."""

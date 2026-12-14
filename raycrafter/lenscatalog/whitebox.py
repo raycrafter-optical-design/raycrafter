@@ -218,6 +218,7 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
         description=lens_record["description"],
         per_surface_apertures=PER_SURFACE_APERTURES,
         short_name=part_number,
+        provenance="black-box",
     )
 
 

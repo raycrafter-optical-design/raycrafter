@@ -24,7 +24,7 @@ DIFFRACTION_LIMIT_RMS_WAVES = float(np.sqrt(-np.log(DIFFRACTION_LIMIT_STREHL)) /
 def draw_psf(result: PsfResult, logarithmic: bool = False) -> Figure:
     """The PSF face-on about where the chief ray lands, with the Airy radius dashed."""
     figure, axes = new_axes(
-        PSF_FIGURE_SIZE, dict(left=0.15, right=0.93, top=0.96, bottom=0.13), "x (um)", "y (um)"
+        PSF_FIGURE_SIZE, dict(left=0.15, right=0.93, top=0.96, bottom=0.13), "x (µm)", "y (µm)"
     )
     if result.unavailable_reason:
         title = result.unavailable_reason

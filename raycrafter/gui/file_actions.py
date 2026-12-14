@@ -26,6 +26,7 @@ are removed from the list.
 
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -216,6 +217,38 @@ class FileActions:
         self._show_replaced_design()
         self._remember(file_path)
         self._show_status(f"Opened {file_path}")
+
+    def open_downloaded_design(self, data: bytes, name: str) -> str:
+        """Open a design that arrived as bytes, as File > Open would (#292).
+
+        Asks first if the bench has unsaved changes, and refuses a file of a newer format in
+        the usual way. The design has no project file, so Save asks where to put it (the bytes
+        came from a web page, not from a place the user chose).
+
+        Returns
+        -------
+        str
+            A sentence saying the design is open.
+
+        Raises
+        ------
+        ValueError
+            With the reason, if the design was not opened (the user kept the bench, or the
+            file could not be read).
+        """
+        if not self.ready_to_replace("opening another design"):
+            raise ValueError(f"{name} was not opened: you kept the design on the bench.")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / Path(name).name
+            path.write_bytes(data)
+            try:
+                self.model.load_project(path)
+            except ProjectFileError as error:
+                raise ValueError(f"RayCrafter could not open {name}: {error}") from error
+        self.model.project_path = None
+        self._show_replaced_design()
+        self._show_status(f"Opened {name} from the evaluation site")
+        return f"Opened {name} in RayCrafter. You can close this tab."
 
     def save(self) -> bool:
         """File > Save: save to the project file, asking where if there is none yet.

@@ -228,19 +228,6 @@ def test_infinite_lengths_are_null_in_the_file(tmp_path):
     assert math.isinf(load_project(path).tissue_phantom.scattering_length_um)
 
 
-def test_a_version_31_file_opens_with_no_phantom_in_any_design(tmp_path):
-    state = phantom_state()
-    data = project_to_dict(state, [NamedDesign("other", "", phantom_state())])
-    data["format_version"] = 31
-    for design in [data, data["named_designs"][0]["design"]]:
-        del design["tissue_phantom"], design["emitter"]
-    path = tmp_path / "old.raycrafter"
-    path.write_text(json.dumps(data))
-    project = read_project(path)
-    assert project.state.tissue_phantom is None and project.state.emitter is None
-    assert project.named_designs[0].state.tissue_phantom is None
-
-
 @pytest.mark.parametrize(
     ("key", "value", "message"),
     [
@@ -291,8 +278,7 @@ def test_a_medium_chosen_since_is_not_warned_of_when_the_phantom_is_set_again():
 
 def test_the_tissue_in_the_source_gap_is_what_the_phantom_put_there():
     """Re-review of #327: the gap is the tissue while it holds the medium set_tissue_phantom
-    put there; a change by hand, or clearing the phantom, forgets it. Saved with the design;
-    a file without the record reads as none."""
+    put there; a change by hand, or clearing the phantom, forgets it."""
     state = coverslip_relay()
     set_tissue_phantom(state, "ZINTER_2011_LS100")
     assert state.source_gap_tissue == state.source_medium == phantom_medium(ZINTER_2011_LS100)
@@ -308,18 +294,12 @@ def test_the_tissue_in_the_source_gap_is_what_the_phantom_put_there():
     assert state.source_gap_tissue is None
 
 
-def test_a_file_written_before_the_record_reads_as_none(tmp_path):
+def test_the_tissue_in_the_source_gap_is_saved(tmp_path):
     state = coverslip_relay()
     set_tissue_phantom(state, "ZINTER_2011_LS100")
     path = tmp_path / "phantom.raycrafter"
     save_project(state, path)
-    data = json.loads(path.read_text())
-    assert data["source_gap_tissue"] == phantom_medium(ZINTER_2011_LS100)
-    _drop_key(data, "source_gap_tissue")
-    path.write_text(json.dumps(data))
-    loaded = load_project(path)
-    assert loaded.source_gap_tissue is None
-    save_project(state, path)
+    assert json.loads(path.read_text())["source_gap_tissue"] == phantom_medium(ZINTER_2011_LS100)
     assert load_project(path).source_gap_tissue == phantom_medium(ZINTER_2011_LS100)
 
 
@@ -389,3 +369,18 @@ def test_undo_takes_a_phantom_and_its_medium_away_and_redo_brings_them_back():
     model.record_undo_step()
     assert model.state.source_medium == AIR
     assert model.undo() and model.state.source_medium == tissue
+
+
+def test_a_preset_with_a_wavelength_is_scaled_to_it():
+    """#37: the preset's 520 nm scattering is scaled, and the fields take the wavelength."""
+    state = relay(source_medium="WATER")
+    set_tissue_phantom(state, "ZINTER_2011_LS100", wavelength_nm=650.0)
+    phantom = state.tissue_phantom
+    assert phantom.scattering_length_um == pytest.approx(97.90 * 1.25**1.611)
+    assert phantom.wavelength_nm == 650.0
+    assert "scaled to 650 nm" in phantom.name
+    assert {light.wavelength_nm for light in state.fields} == {650.0}
+    with pytest.raises(ValueError, match="400 to 1300 nm"):
+        set_tissue_phantom(state, "ZINTER_2011_LS100", wavelength_nm=2000.0)
+    set_tissue_phantom(state, "ZINTER_2011_LS100", wavelength_nm=650.0, anisotropy_g=0.9)
+    assert state.tissue_phantom.name == CUSTOM_NAME

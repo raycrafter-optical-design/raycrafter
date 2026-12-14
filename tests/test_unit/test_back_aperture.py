@@ -17,7 +17,7 @@ from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.field_sweep import compute_back_aperture
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import back_aperture_text
-from raycrafter.core.project_file import load_project, project_to_dict, save_project
+from raycrafter.core.project_file import load_project, save_project
 from raycrafter.core.state import BeamField, state_from_dict, state_to_dict
 
 BACK_APERTURE_Z_MM = 550.0
@@ -164,15 +164,6 @@ def test_it_is_saved_with_the_design_and_undone(tmp_path):
     model.record_undo_step()
     model.undo()
     assert back_aperture_index(model.state) is None
-
-
-def test_a_version_7_project_opens_with_none(tmp_path):
-    data = project_to_dict(OpticalModel().state)
-    data["format_version"] = 7
-    del data["elements"][0]["is_back_aperture"]
-    path = tmp_path / "old.raycrafter"
-    path.write_text(json.dumps(data), encoding="utf-8")
-    assert back_aperture_index(load_project(path)) is None
 
 
 # ------------------------------------------------------------------------ scripts and agents

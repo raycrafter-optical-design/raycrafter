@@ -114,20 +114,6 @@ def test_the_rule_is_saved_and_crosses_the_agent_link(model):
     assert copied == model.state and field_colours(copied) == field_colours(model.state)
 
 
-@pytest.mark.parametrize(
-    ("own_colour", "rule"), [("#123456", ColourRule.CUSTOM), (None, ColourRule.WAVELENGTH)]
-)
-def test_a_version_3_project_looks_as_it_did(model, own_colour, rule):
-    data = project_to_dict(model.state)
-    data["format_version"] = 3
-    del data["colour_rule"]
-    data["fields"][0]["colour"] = own_colour
-    loaded = project_from_dict(data)
-    assert loaded.colour_rule == rule
-    expected_first = own_colour or palette.wavelength_colour(486.0)
-    assert field_colours(loaded)[0] == expected_first
-
-
 @pytest.mark.parametrize("rule", ["rainbow", 3])
 def test_a_bad_rule_in_a_project_is_refused(model, rule):
     data = project_to_dict(model.state)

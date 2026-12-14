@@ -19,6 +19,7 @@ from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel, optic_builder
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.lens_support import unsupported_feature
+from raycrafter.gui.lens_browser import provenance_line
 from raycrafter.lenscatalog import edmund_optics, other, thorlabs, vendors, whitebox
 from raycrafter.lenscatalog.catalog import (
     ACHROMATS,
@@ -26,6 +27,7 @@ from raycrafter.lenscatalog.catalog import (
     COATING_NOT_STATED,
     DESIGN_CATEGORIES,
     MICROSCOPE_OBJECTIVES,
+    PROVENANCE_MEANINGS,
     SCAN_LENSES,
     UNCOATED,
     LensCatalog,
@@ -49,12 +51,12 @@ def edmund():
 
 
 def test_the_package_holds_the_thorlabs_lenses_that_can_be_modelled(lenses):
-    assert len(lenses) == 2781
+    assert len(lenses) == 3166
     assert not any(part.endswith("-Z") for part in lenses)
 
 
 def test_the_package_holds_the_edmund_lenses_offered(edmund):
-    assert len(edmund) == 5142
+    assert len(edmund) == 5719
     assert not any(part.upper().endswith("INK") for part in edmund)
     assert {entry.category for entry in edmund.values()} <= set(CATEGORY_ORDER)
     assert {entry.vendor for entry in edmund.values()} == {"Edmund Optics"}
@@ -63,7 +65,9 @@ def test_the_package_holds_the_edmund_lenses_offered(edmund):
 def test_the_package_holds_the_other_designs_that_can_be_modelled():
     designs = other.load_lenses()
 
-    assert len(designs) == 82  # 74 from lens-designs.com, 8 patent objectives (#318)
+    # 74 from lens-designs.com, 9 patent objectives (#318); 197 of model glasses and 4 whose
+    # glasses are judged by their GCAT, not Optiland's reading (#144)
+    assert len(designs) == 284
     assert not other.NOT_YET_REVIEWED_PARTS & designs.keys()  # #319
     # Scan lenses are so far only black boxes (``whitebox``)
     assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES - {SCAN_LENSES}
@@ -74,8 +78,13 @@ def test_designs_have_short_names_and_types():
     designs = other.load_lenses()
     names = [design.list_name for design in designs.values()]
     assert len(set(names)) == len(names)
-    assert max(len(name) for name in names) <= 26
-    assert not any(name.startswith(("#", "Note")) for name in names)
+    # The model glass designs (#144) lens-vault has not yet named are listed by part number.
+    named = [
+        design.list_name for design in designs.values() if design.short_name != design.part_number
+    ]
+    assert len(named) == 92  # with 4 designs offered since #144, 2 left out
+    assert max(len(name) for name in named) <= 26
+    assert not any(name.startswith(("#", "Note")) for name in named)
     nikkors = [design for design in designs.values() if "Nikkor" in design.short_name]
     assert len(nikkors) == 23 and {design.family for design in nikkors} == {"SLR lens"}
 
@@ -106,6 +115,19 @@ def test_the_patent_objectives_are_listed_with_what_their_patents_state():
         assert "Source/licence: " in design.notes and "No cover glass" in design.notes
         assert "Rob" not in design.notes
     assert designs["OLYMPUS-XLUMPLFLN20XW-US6501603-EMB4"].working_distance_mm == 2.05
+
+
+def test_a_dry_patent_objective_states_no_immersion_and_its_cover_glass():
+    design = other.load_lenses()["OLYMPUS-UPLSAPO10X-US7158310-EMB4"]
+
+    assert design.category == MICROSCOPE_OBJECTIVES
+    assert design.focal_length == pytest.approx(18.0, rel=0.005)
+    assert (design.numerical_aperture, design.working_distance_mm) == (0.4, 3.8)
+    assert design.immersion == ""  # the object is in air
+    assert design.apertures_derived
+    assert "cover glass" in design.notes and "inferred" in design.notes
+    assert "Source/licence: " in design.notes and "Rob" not in design.notes
+    assert "not yet confirmed" in design.notes  # a release must not ship it before that
 
 
 def test_only_the_lens_designs_com_designs_carry_its_mit_notice():
@@ -164,10 +186,62 @@ def test_a_placed_patent_objective_collects_as_much_as_the_user_part(height_mm):
         assert numerical_aperture == pytest.approx(0.949, abs=0.001)
 
 
+DRY_PART = "OLYMPUS-UPLSAPO10X-US7158310-EMB4"
+DRY_USER_PART = "Olympus UPLSAPO10X (US7158310)"
+
+
+def dry_collected_share(insert, height_mm: float) -> float:
+    """As ``collected_share`` for the dry 10x (as 2p_tissue_phantom's ``design_with_part``): a
+    0.17 mm window (n_d 1.521, V_d 56.02) with the source a nanometre in front of it, the first
+    vertex 3.8 mm behind it, 520 nm."""
+    model = OpticalModel(empty=True)
+    model.parts_folder = USER_PARTS
+    tools = DesignTools(model)
+    insert(tools)
+    model.set_source_gap_locked(False)
+    window_front_mm = 100.0 - 3.8 - 0.17
+    model.set_source_z(window_front_mm - 1e-6)
+    tools.add_window(
+        front_z_mm=window_front_mm,
+        diameter_mm=25.0,
+        thickness_mm=0.17,
+        refractive_index=1.521,
+        abbe_number=56.02,
+    )
+    model.set_finite_object(True)
+    model.set_source_z(window_front_mm - 1e-6)
+    tools.set_field(0, height_y_mm=height_mm, numerical_aperture=0.6, wavelength_nm=520.0)
+    return compute_collection(model.state).wavelengths[0].collected_of_all
+
+
+@pytest.mark.parametrize("height_mm", [0.0, 0.6625])
+def test_a_placed_dry_patent_objective_collects_as_much_as_the_user_part(height_mm):
+    def insert_part(tools):
+        tools.insert_user_part(DRY_USER_PART, 100.0)
+        tools.model.set_back_aperture(len(tools.model.state.elements) - 1)
+
+    def insert_lens(tools):
+        tools.insert_lens(DRY_PART, 100.0)
+        tools.model.set_back_aperture(len(tools.model.state.elements) - 1)
+
+    from_catalogue = dry_collected_share(insert_lens, height_mm)
+    from_part = dry_collected_share(insert_part, height_mm)
+
+    assert from_catalogue == pytest.approx(from_part, rel=1e-6)
+    if height_mm == 0.0:  # an NA 0.4 cone in air takes 4.17 % of an isotropic emitter's light
+        assert from_part == pytest.approx(0.0417, abs=0.0003)
+
+
 def test_a_design_with_a_wrong_conic_constant_is_left_out():
     (part_number,) = other.WRONG_CONIC_PARTS
     assert other.exclusion_reason(part_number, {}).startswith("wrong conic")
     assert part_number not in other.load_lenses()
+
+
+def test_designs_whose_model_glass_has_an_implausible_dpgf_are_left_out():
+    for part_number in other.IMPLAUSIBLE_MODEL_GLASS_PARTS:
+        assert other.exclusion_reason(part_number, {}) == "model glass with an implausible dPgF"
+        assert part_number not in other.load_lenses()
 
 
 def test_a_design_is_listed_whatever_the_wavelengths_of_the_beams():
@@ -180,10 +254,13 @@ def test_a_design_is_listed_whatever_the_wavelengths_of_the_beams():
 @pytest.mark.parametrize(
     "record, reason",
     [
-        ({"category": "Achromats"}, None),
-        ({"category": "Aspheres"}, None),
-        ({"category": "Ball, rod and drum lenses"}, "category not listed"),
-        ({"category": "Other"}, "category not listed"),
+        ({"category": "Achromats", "description": ""}, None),
+        ({"category": "Aspheres", "description": ""}, None),
+        ({"category": "Ball, rod and drum lenses", "description": "Ball Lens"}, None),
+        ({"category": "Eyepieces and relay lenses", "description": "EYEPIECE RKE 8MM"}, None),
+        ({"category": "Eyepieces and relay lenses", "description": "f/4 30mm Relay Lens"}, "relay"),
+        ({"category": "Cylindrical lenses", "description": ""}, "category not listed"),
+        ({"category": "Other", "description": ""}, "category not listed"),
     ],
 )
 def test_which_edmund_records_are_offered(record, reason):
@@ -193,8 +270,14 @@ def test_which_edmund_records_are_offered(record, reason):
     assert edmund_optics.exclusion_reason("12345ink", record).startswith("inked")
 
 
+def test_a_thorlabs_category_raycrafter_does_not_list_is_left_out():
+    assert thorlabs.exclusion_reason("AL1210", {"category": "Aspheres"}) is None
+    reason = thorlabs.exclusion_reason("F220APC-780", {"category": "Fiber collimators"})
+    assert reason == "category not listed: Fiber collimators"
+
+
 def test_the_edmund_aspheres_with_a_wrong_thickness_are_left_out(edmund):
-    reason = edmund_optics.exclusion_reason("33017", {"category": "Aspheres"})
+    reason = edmund_optics.exclusion_reason("33017", {"category": "Aspheres", "description": ""})
 
     assert reason == "wrong centre thickness in the lens file"
     assert not {"33009", "33020"} & set(edmund)
@@ -291,8 +374,14 @@ def test_bench_rebuilds_each_kind_of_lens_like_optiland_imports_it(vendor):
 
         # Not to 1e-4: RayCrafter's glass data are Zemax's (B270's, 8e-5 away from the table
         # Optiland's reader loads, moves the EFL by 1e-4; Edmund's IG6 by 2e-4).
-        assert rebuilt_efl == pytest.approx(float(imported.paraxial.f2()), rel=5e-4), part_number
-        assert rebuilt_efl == pytest.approx(lenses[part_number].focal_length, rel=5e-3), part_number
+        catalogue_efl = lenses[part_number].focal_length
+        assert rebuilt_efl == pytest.approx(catalogue_efl, rel=5e-3), part_number
+        # Optiland's import is compared only where it can model the lens itself: it has no
+        # data for some glasses (LightPath's moulded ones: no focal length), and its data for
+        # some crystals do not reach their design wavelength (ZnSe at 10.6 um), #144.
+        imported_efl = float(imported.paraxial.f2())
+        if imported_efl == pytest.approx(catalogue_efl, rel=5e-3):
+            assert rebuilt_efl == pytest.approx(imported_efl, rel=5e-4), part_number
 
 
 # ------------------------------------------------------------------ two vendors, one part number
@@ -379,3 +468,61 @@ def test_lens_catalogue_and_core_do_not_import_qt():
         "sys.exit(any(name.startswith('PyQt6') for name in sys.modules))"
     )
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+# ------------------------------------------------------------------ provenance tags
+
+
+def test_every_patent_objective_is_tagged_pre_2010_with_the_year_its_patent_was_filed():
+    """US 6,501,603 (filed 2001), JP 2005-189732 (2003), JP H08-292374 (1995), US 7,158,310
+    (2005): filing dates from Google Patents; lens-vault puts the tag in each record."""
+    records = read_packaged_catalog(other.CATALOG_FILE_NAME)["lenses"]
+    filed_by_patent = {}
+    designs = other.load_lenses()
+    for part_number, record in records.items():
+        if "patent_objective" not in record:
+            assert designs[part_number].provenance == ""  # lens-designs.com: no tier
+            continue
+        stated = record["patent_objective"]
+        filed_by_patent[stated["patent"]] = stated["patent_filed"]
+        assert stated["patent_filed"] < "2010-01-01"
+        assert stated["provenance"] == "patent-pre-2010", part_number
+        assert designs[part_number].provenance == "patent-pre-2010", part_number
+    assert filed_by_patent == {
+        "US 6,501,603 B2": "2001-06-20",
+        "JP 2005-189732 A": "2003-12-26",
+        "JP H08-292374 A": "1995-04-25",
+        "US 7,158,310 B2": "2005-08-18",
+    }
+
+
+def test_the_black_boxes_are_tagged_black_box_and_vendor_lens_files_have_no_tag():
+    assert whitebox.load_lenses()["Pacific Optica Cousa"].provenance == "black-box"
+    assert all(entry.provenance == "black-box" for entry in whitebox.load_lenses().values())
+    for vendor in (thorlabs, edmund_optics):
+        assert {entry.provenance for entry in vendor.load_lenses().values()} == {""}
+
+
+def test_every_provenance_has_a_meaning_and_an_unknown_one_is_refused():
+    assert set(PROVENANCE_MEANINGS) == {
+        "datasheet-only",
+        "patent-pre-2010",
+        "patent-post-2010",
+        "full-prescription",
+        "measured",
+        "black-box",
+    }
+    assert all(meaning.endswith(".") for meaning in PROVENANCE_MEANINGS.values())
+    cousa = whitebox.load_lenses()["Pacific Optica Cousa"]
+    assert cousa.provenance_meaning == PROVENANCE_MEANINGS["black-box"]
+    with pytest.raises(ValueError, match="Unknown provenance 'guess'"):
+        dataclasses.replace(cousa, provenance="guess")
+
+
+def test_the_tooltip_and_the_agent_summary_show_the_provenance():
+    design = other.load_lenses()["OLYMPUS-XLUMPLFLN20XW-US6501603-EMB4"]
+    assert provenance_line(design).startswith("Provenance: patent-pre-2010. A prescription")
+    assert provenance_line(other.load_lenses()["Note60-Fig1"]) == ""
+    summary = DesignTools._lens_summary(design)
+    assert summary["provenance"] == "patent-pre-2010"
+    assert "provenance" not in DesignTools._lens_summary(other.load_lenses()["Note60-Fig1"])

@@ -63,7 +63,7 @@ def test_a_selected_aperture_shows_its_diameter_slider(application):
     assert slider.slider.value() == slider.slider.maximum()
 
     window.side_view.set_selected_element(None)
-    assert bar.pages.currentWidget() is bar.empty_page.parentWidget()
+    assert bar.pages.currentWidget() is bar.page_of_tool[Tool.MOVE]
     window.close()
 
 

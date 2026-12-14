@@ -81,6 +81,56 @@ def model_glass_name(
     return f"MODEL n{line}={index_text} V{line}={abbe_text}{offset}"
 
 
+def model_glass_of_line(glass_line: str) -> str | None:
+    """The material name (``model_glass_name``) of a ZMX file's model glass line,
+    ``GLAS ___BLANK 1 0 nd Vd dPgF ...`` (decimal commas allowed); None for any other line.
+
+    Raises
+    ------
+    ValueError
+        If it is a model glass line whose numbers cannot be read or describe no glass.
+
+    Example
+    -------
+    >>> model_glass_of_line("  GLAS ___BLANK 1 0 1.5597 42.43 0 0 0 0 0 0")
+    'MODEL nd=1.5597 Vd=42.43'
+    """
+    words = glass_line.split()
+    if words[:2] != ["GLAS", "___BLANK"]:
+        return None
+    try:
+        numbers = [float(word.replace(",", ".")) for word in words[4:7]]
+        index_d, abbe_d = numbers[:2]
+    except ValueError as error:
+        raise ValueError(
+            f"a model glass line that cannot be read: {glass_line.strip()!r}"
+        ) from error
+    partial_offset = numbers[2] if len(numbers) > 2 else 0.0
+    return model_glass_name(index_d, abbe_d, partial_offset=partial_offset)
+
+
+def model_glasses_in_zmx_text(zmx_text: str) -> dict[int, str]:
+    """The model glass (``model_glass_of_line``) after each surface of a ZMX file that has one,
+    by surface number. The object's medium (``SURF 0``) is left out: it is no part of the lens
+    (``immersion.object_medium`` reads it).
+
+    Raises
+    ------
+    ValueError
+        If a model glass's numbers cannot be read or describe no glass.
+    """
+    found = {}
+    blocks = re.split(r"(?m)^SURF\s+(\d+)\s*$", zmx_text)[1:]  # number, block, number, ...
+    for number, block in zip(blocks[::2], blocks[1::2]):
+        if int(number) == 0:
+            continue
+        for line in block.splitlines():
+            name = model_glass_of_line(line)
+            if name is not None:
+                found[int(number)] = name
+    return found
+
+
 def model_glass_numbers(material: str) -> tuple[float, float] | None:
     """The index and Abbe number in a model glass's name, at its line
     (``model_glass_line``); None for any other material."""
@@ -175,7 +225,8 @@ def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -
     The object and image surfaces are dropped (the bench places its own image plane), and so
     are any leading flat air surface (the air-spaced doublets have one) and any trailing dummy
     surfaces (``without_trailing_dummies``), but never a design's stop. A surface is followed
-    by glass if Optiland gives its following material a name; otherwise it is air.
+    by glass if Optiland gives its following material a name, or if the file gives it a model
+    glass (``model_glasses_in_zmx_text``); otherwise it is air.
 
     Parameters
     ----------
@@ -192,6 +243,11 @@ def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -
     -------
     list of LensSurface
         The lens surfaces, front to back, in the catalogue orientation.
+
+    Raises
+    ------
+    ValueError
+        For a surface a ``LensSurface`` cannot hold, or a model glass that is no glass.
     """
     with tempfile.TemporaryDirectory() as temp_dir:
         temp_path = Path(temp_dir) / "lens.zmx"
@@ -202,9 +258,21 @@ def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -
             loaded_optic = load_zemax_file(str(temp_path))
             surfaces = loaded_optic.surfaces.surfaces[1:-1]
 
+    # A model glass has no name in Optiland, and Optiland's own dispersion for it is not
+    # Zemax's: the surface is given the model glass's name instead (``model_glass_name``),
+    # as the ZMX import does.
+    model_glasses = model_glasses_in_zmx_text(zmx_text)
+    file_glass_names = _file_glass_names(zmx_text)
     lens_surfaces = []
-    for surface in surfaces:
+    for number, surface in enumerate(surfaces, start=1):
         material_name = getattr(surface.material_post, "name", None)
+        if number in model_glasses:
+            material_name = model_glasses[number]
+        elif not isinstance(material_name, str) and number <= len(file_glass_names):
+            # A glass Optiland does not know (LightPath's D-ZK3M, say) it models from the
+            # file's index and Abbe number, with no name; RayCrafter looks the file's name up
+            # in its own glass data (glass_catalogues), so keep the name.
+            material_name = file_glass_names[number - 1]
         lens_surfaces.append(
             lens_surface_from_geometry(
                 surface.geometry,
@@ -265,6 +333,17 @@ def unsupported_asphere_reason(coefficients: tuple[float, ...]) -> str | None:
     if any(value != 0.0 for value in coefficients[MAX_ASPHERIC_COEFFICIENTS:]):
         return f"an aspheric surface with terms beyond r^{2 * MAX_ASPHERIC_COEFFICIENTS}"
     return None
+
+
+def _file_glass_names(zmx_text: str) -> list[str | None]:
+    """The glass each surface from ``SURF 1`` on names on its ``GLAS`` line; None where it names
+    none, a mirror or a model glass (``___BLANK``: an index with no glass name)."""
+    names: list[str | None] = []
+    for block in re.split(r"(?m)^SURF\s+\d+\s*$", zmx_text)[2:]:  # from SURF 1 on
+        glass = re.search(r"(?m)^\s*GLAS\s+(\S+)", block)
+        name = glass.group(1) if glass else None
+        names.append(None if name in (None, "MIRROR", "___BLANK") else name)
+    return names
 
 
 def _read_design_surfaces(zmx_text: str, lens_surfaces: list[LensSurface]) -> None:

@@ -11,6 +11,12 @@ Protocol: ``POST /call`` with the header ``X-RayCrafter-Token`` and a JSON body
 ``{"tool": name, "arguments": {...}}``. The reply is ``{"ok": true, "result": ...}`` or
 ``{"ok": false, "error": message}``. Binary results (PNG pictures) travel as
 ``{"bytes_base64": "..."}``.
+
+The same server also answers a web browser, for "Open in RayCrafter" on the evaluation site
+(#292): ``GET /open?token=...&file=...``, with a *browser token* that differs from the agent's
+(it travels in a web address and a page's script holds it, so it must not unlock the tool
+calls). The reply is a small web page saying what happened. It carries no CORS header, so no
+other site can read it, and only a GET with the right token does anything.
 """
 
 from __future__ import annotations
@@ -22,7 +28,9 @@ import json
 import os
 import secrets
 import threading
+import urllib.parse
 from collections.abc import Callable
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -40,6 +48,22 @@ EXTRA_TIMEOUTS_S = {
     "get_scattered_rays_at": 600.0,
     "export_scattered_rays": 600.0,
 }
+
+
+def tokens_match(sent: str, expected: str) -> bool:
+    """Compare tokens in constant time (as bytes: ``compare_digest`` refuses non-ASCII text)."""
+    return hmac.compare_digest(sent.encode("utf-8"), expected.encode("utf-8"))
+
+
+def browser_reply_page(message: str, ok: bool) -> bytes:
+    """The small, self-contained page the browser tab shows after "Open in RayCrafter"."""
+    colour = "#1b5e20" if ok else "#b71c1c"
+    return (
+        '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+        "<title>RayCrafter</title></head>"
+        '<body style="font: 16px/1.5 system-ui, sans-serif; max-width: 36em; margin: 3em auto;">'
+        f'<p style="color: {colour}">{escape(message)}</p></body></html>'
+    ).encode("utf-8")
 
 
 class LinkUnavailable(Exception):
@@ -77,14 +101,24 @@ class LinkServer:
         It is called on a server thread, one thread per request.
     endpoint_path : Path, optional
         Where to write the endpoint file; ``default_endpoint_path()`` if omitted.
+    open_handler : callable, optional
+        ``open_handler(file)`` opens the design at repository path ``file`` and returns a
+        sentence saying so, for a browser's ``GET /open`` (see the module docstring). It may
+        raise ValueError, whose message is shown in the browser. It is called on a server
+        thread. Without it ``/open`` does not exist.
     """
 
     def __init__(
-        self, handler: Callable[[str, dict], object], endpoint_path: Path | None = None
+        self,
+        handler: Callable[[str, dict], object],
+        endpoint_path: Path | None = None,
+        open_handler: Callable[[str], str] | None = None,
     ) -> None:
         self.handler = handler
+        self.open_handler = open_handler
         self.endpoint_path = endpoint_path if endpoint_path is not None else default_endpoint_path()
         self.token = secrets.token_hex(16)
+        self.browser_token = secrets.token_urlsafe(16)  # never written to the endpoint file
         self._http_server: ThreadingHTTPServer | None = None
 
     def start(self) -> None:
@@ -94,6 +128,9 @@ class LinkServer:
         class RequestHandler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:  # noqa: N802 (name fixed by http.server)
                 link_server._answer(self)
+
+            def do_GET(self) -> None:  # noqa: N802 (name fixed by http.server)
+                link_server._answer_browser(self)
 
             def log_message(self, format, *args) -> None:  # silence the per-request log lines
                 pass
@@ -110,6 +147,12 @@ class LinkServer:
         with os.fdopen(descriptor, "w") as endpoint_file:
             json.dump(endpoint, endpoint_file)
 
+    @property
+    def port(self) -> int:
+        """The port being listened on (the server must have been started)."""
+        assert self._http_server is not None
+        return self._http_server.server_address[1]
+
     def stop(self) -> None:
         """Stop listening and remove the endpoint file (if it is still ours)."""
         if self._http_server is not None:
@@ -122,10 +165,47 @@ class LinkServer:
         except (OSError, ValueError):
             pass  # already gone, or replaced by a newer window's file
 
+    def _answer_browser(self, request: BaseHTTPRequestHandler) -> None:
+        """Open the design a web page asked for, and say so in a small page of reply.
+
+        A wrong or missing token, a ``Host`` that is not this server's own address (a page
+        that has pointed its own name at 127.0.0.1) or any other path gets a bare 403 or 404.
+        """
+        address = urllib.parse.urlsplit(request.path)
+        query = urllib.parse.parse_qs(address.query)
+        sent_token = query.get("token", [""])[0]
+        own_hosts = {f"{LOCAL_ADDRESS}:{self.port}", f"localhost:{self.port}"}
+        if (
+            self.open_handler is None
+            or address.path != "/open"
+            or request.headers.get("Host", "") not in own_hosts
+            or not tokens_match(sent_token, self.browser_token)
+        ):
+            request.send_error(403)
+            return
+        try:
+            message = self.open_handler(query.get("file", [""])[0])
+            status, ok = 200, True
+        except ValueError as error:
+            message, status, ok = str(error), 400, False
+        except Exception as error:  # a bug: say so
+            message = f"RayCrafter failed: {type(error).__name__}: {error}"
+            status, ok = 500, False
+
+        payload = browser_reply_page(message, ok)
+        request.send_response(status)
+        request.send_header("Content-Type", "text/html; charset=utf-8")
+        request.send_header("Content-Length", str(len(payload)))
+        request.send_header("Cache-Control", "no-store")
+        request.send_header("Referrer-Policy", "no-referrer")
+        request.send_header("X-Content-Type-Options", "nosniff")
+        request.end_headers()  # deliberately no Access-Control-Allow-Origin
+        request.wfile.write(payload)
+
     def _answer(self, request: BaseHTTPRequestHandler) -> None:
         """Check the token, run the requested tool and write the JSON reply."""
         sent_token = request.headers.get(TOKEN_HEADER, "")
-        if request.path != "/call" or not hmac.compare_digest(sent_token, self.token):
+        if request.path != "/call" or not tokens_match(sent_token, self.token):
             request.send_error(403)
             return
         try:

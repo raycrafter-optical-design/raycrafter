@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core.analysis import SpotResult, airy_radius
+from raycrafter.core.availability import AFOCAL_PHANTOM
 from raycrafter.core.plot_geometry import f_number_text, focal_length_text
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
 
@@ -90,6 +91,11 @@ class HeaderFacts:
     spots: list[SpotResult] = field(default_factory=list)  # empty: only ``spot`` is judged
     field_names: list[str] = field(default_factory=list)
     light_guide: bool = False  # the light is a light guide's: nothing of one field is judged
+    # The design has a tissue phantom: the fields' rays are only its ballistic light, which the
+    # spot, focus, Strehl and light-through verdicts judge (#334)
+    phantom: bool = False
+    # An afocal design imaging a phantom: no spot, focus or Strehl ratio to judge (#335)
+    afocal_phantom: bool = False
 
     @property
     def image_plane_note(self) -> str:
@@ -358,10 +364,29 @@ def transmission_indicator(transmission) -> Indicator:
 def ideal_lenses_only(state) -> bool:
     """True if every lens of the design is an ideal thin lens: it has no aberrations, glass or
     coatings, so the spot, focus, Strehl ratio and transmission have nothing to judge. A
-    paraxial lens with aberrations (#323) has a spot and a Strehl ratio worth judging."""
+    paraxial lens with aberrations (#323) has a spot and a Strehl ratio worth judging, and so
+    has a datasheet objective (#355), whose wavefront is a perfect objective's."""
     return bool(state.lenses) and all(
-        lens.is_paraxial and lens.aberrations is None for lens in state.lenses
+        lens.is_paraxial and lens.aberrations is None and not lens.is_objective
+        for lens in state.lenses
     )
+
+
+AFOCAL_PHANTOM_REASON = AFOCAL_PHANTOM  # the grey indicators' reason (``core.availability``)
+BALLISTIC_SENTENCE = " This is of the ballistic light."
+BALLISTIC_JUDGED = ("Spot size", "Focus", "Wavefront")
+PHANTOM_LIGHT_THROUGH = (
+    "Light through not assessed on the ballistic rays: with a tissue phantom the share of the "
+    "collected light reaching the detector is the Light delivered tile."
+)
+
+
+def of_the_ballistic_light(indicator: Indicator) -> Indicator:
+    """The indicator with its sentence saying it judges the ballistic light only (a tissue
+    phantom's scattered light is not in the fields' rays); a grey one is left as it is."""
+    if indicator.status == UNASSESSED or indicator.name not in BALLISTIC_JUDGED:
+        return indicator
+    return replace(indicator, sentence=indicator.sentence + BALLISTIC_SENTENCE)
 
 
 IDEAL_REASON = (
@@ -382,7 +407,32 @@ def for_light_guide(name: str, what: str, card_key: str) -> Indicator:
 
 
 def indicators(facts: HeaderFacts) -> list[Indicator]:
-    """The indicators of the header, in order. Each says so where its question means nothing."""
+    """The indicators of the header, in order. Each says so where its question means nothing.
+    With a phantom the verdicts on the fields' rays say they are of the ballistic light."""
+    judged = _indicators(facts)
+    if not facts.phantom:
+        return judged
+    # The fields' rays say nothing of the scattered light's losses, so the ballistic verdict
+    # would contradict the phantom's light delivered (all through, against e.g. 53 %)
+    return [
+        Indicator(each.name, UNASSESSED, PHANTOM_LIGHT_THROUGH, "phantom")
+        if each.name == "Light through"
+        else of_the_ballistic_light(each)
+        for each in judged
+    ]
+
+
+def _indicators(facts: HeaderFacts) -> list[Indicator]:
+    if facts.afocal_phantom:
+        reason = f"not assessed: {AFOCAL_PHANTOM_REASON}."
+        return [
+            Indicator("Spot size", UNASSESSED, f"Spot size {reason}", "spot"),
+            Indicator("Focus", UNASSESSED, f"Focus {reason}", "through_focus"),
+            Indicator("Wavefront", UNASSESSED, f"Strehl ratio {reason}", "wavefront_vs_field"),
+            vignetting_indicator(facts.vignetting, facts.field_angle_deg),
+            stop_indicator(facts),
+            transmission_indicator(facts.transmission),
+        ]
     if facts.ideal_only:
         return [
             ideal("Spot size", "Spot size", "spot"),
@@ -469,6 +519,8 @@ def key_numbers(
     field_angle_deg: float = math.inf,
     delivered: tuple[str, str] | None = None,
     core_rms_um: float | None = None,
+    ballistic: bool = False,
+    afocal_phantom: bool = False,
 ) -> list[str]:
     """The large numbers at the top: focal length, f-number, field of view, RMS radius (with its
     ratio to the Airy radius), worst Strehl ratio, the light delivered (``delivered``: its
@@ -480,9 +532,12 @@ def key_numbers(
     with every field on the axis. A collimated output (``has_image`` False) has no spot to
     quote: its RMS radius is the beam's size (it stays among the chips). A light guide's RMS
     radius is that of the image of its core (``core_rms_um``; None for no guide), with no
-    Strehl ratio, which is of one field (#331).
+    Strehl ratio, which is of one field (#331). ``ballistic``: the design has a tissue phantom,
+    whose scattered light the fields' rays do not carry, so the spot and Strehl tiles say they
+    are of the ballistic light (#334). ``afocal_phantom``: no spot or Strehl tile (#335).
     """
     tiles = []
+    of_ballistic = ["of the ballistic light"] if ballistic else []
     if summary is not None and math.isfinite(summary.effective_focal_length):
         back = focal_length_text(summary.back_focal_length)
         tiles.append(
@@ -500,8 +555,8 @@ def key_numbers(
     if core_rms_um is not None:  # a light guide: its points are no fields of their own (#331)
         if math.isfinite(core_rms_um):
             tiles.append(kpi_html("RMS spot radius", radius_text(core_rms_um), "image of the core"))
-    elif spot.has_light and has_image and not ideal_only:
-        notes = [field_name] if field_name else []
+    elif spot.has_light and has_image and not ideal_only and not afocal_phantom:
+        notes = ([field_name] if field_name else []) + of_ballistic
         if plane_note:
             notes.append("at the evaluation plane")
         airy_mm = airy_radius(spot)
@@ -511,11 +566,10 @@ def key_numbers(
             kpi_html("RMS spot radius", radius_text(spot.rms_radius * 1000), ", ".join(notes))
         )
     worst = None if core_rms_um is not None else worst_strehl(sweep, field_angle_deg)
-    if worst is not None and not math.isnan(worst[0]) and not ideal_only:
+    if worst is not None and not math.isnan(worst[0]) and not ideal_only and not afocal_phantom:
         where = "at the image plane, " if plane_note else ""
-        tiles.append(
-            kpi_html("Worst Strehl ratio", f"{worst[0]:.2f}", f"{where}at {angle_text(worst[1])}")
-        )
+        note = f"{where}at {angle_text(worst[1])}" + "".join(f", {each}" for each in of_ballistic)
+        tiles.append(kpi_html("Worst Strehl ratio", f"{worst[0]:.2f}", note))
     if delivered is not None:
         tiles.append(kpi_html("Light delivered", html.escape(delivered[0]), delivered[1]))
     if (

@@ -154,12 +154,17 @@ def flip_assembly(state: OpticalState, element_index: int) -> list[int]:
     ValueError
         If the assembly holds the first lens and turning it would break the rules for the
         source plane (``placement.source_plane_problem``), if its turned ends would overlap
-        a neighbour, or if it holds a fold mirror, as light would then meet the fold from the
-        other side. Nothing is changed then.
+        a neighbour, if it holds a fold mirror, as light would then meet the fold from the
+        other side, or if it holds a datasheet objective (#355), which works one way only.
+        Nothing is changed then.
     """
     members = assembly_indices(state, element_index)
     if any(isinstance(state.elements[index], PlacedMirror) for index in members):
         raise ValueError("A fold mirror, or an assembly that holds one, cannot be turned round")
+    if any(getattr(state.elements[index], "objective", None) for index in members):
+        raise ValueError(
+            "A datasheet objective, or an assembly that holds one, cannot be turned round"
+        )
 
     # Try it on copies first, so that a refusal leaves the bench as it was.
     trial = replace(state, elements=[copy.copy(element) for element in state.elements])
@@ -211,9 +216,12 @@ def flip_lens(state: OpticalState, element_index: int) -> None:
     Raises
     ------
     ValueError
-        If the turned lens would overlap a neighbour. Nothing is changed then.
+        If the lens is a datasheet objective (its object side is its front), or the turned
+        lens would overlap a neighbour. Nothing is changed then.
     """
     element = state.elements[element_index]
+    if isinstance(element, PlacedLens) and element.is_objective:
+        raise ValueError(f"{element.name} cannot be turned round: its object side is its front")
     if isinstance(element, PlacedLens) and element.assembly_id is None and not element.is_paraxial:
         problem = overlap_when_turned(state, [element_index])
         if problem is not None:

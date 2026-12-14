@@ -37,6 +37,7 @@ from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.style import style_plot
 
 WINDOW_SIZE_PX = (1000, 620)
+WIDTH_BOX_MIN_WIDTH_PX = 106  # "150.000 deg", with room for Linux's wider serif
 CHESSBOARD_ENTRY = ""  # the picture box's data for the built-in chessboard
 PIXEL_CHOICES = (200, 400, 800)
 LIGHT_CHOICES = {  # the light box's data and entries
@@ -111,6 +112,7 @@ class ImageSimulationWindow(QDialog):
         self.width_box = QDoubleSpinBox()
         self.width_box.setDecimals(3)
         self.width_box.setSpecialValueText("Automatic")  # shown at the minimum, 0
+        self.width_box.setMinimumWidth(WIDTH_BOX_MIN_WIDTH_PX)
         self.width_box.setToolTip(
             "The picture's width. Automatic puts its corners at the design's farthest field"
         )

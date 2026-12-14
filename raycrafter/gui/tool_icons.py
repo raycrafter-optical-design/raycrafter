@@ -230,6 +230,25 @@ def window_icon(with_menu_mark: bool = False) -> QIcon:
     return _tool_icon(draw)
 
 
+def objective_icon(with_menu_mark: bool = False) -> QIcon:
+    """A datasheet objective: a snout widening into a barrel on the axis, with a ray bent
+    to run parallel behind it."""
+
+    def draw(painter: QPainter) -> None:
+        _optical_axis(painter)
+        body = _points(
+            (10, 21), (22, 14), (22, 10), (38, 10), (38, 38), (22, 38), (22, 34), (10, 27)
+        )
+        painter.setBrush(_wash(WINDOW_COLOUR))
+        painter.drawPolygon(body)
+        painter.setPen(_pen(palette.RAY, 1.4))
+        painter.drawPolyline(_points((4, 19), (10, 21.5), (22, 18), (43, 18)))
+        if with_menu_mark:
+            _draw_menu_mark(painter)
+
+    return _tool_icon(draw)
+
+
 def immersion_icon(with_menu_mark: bool = False) -> QIcon:
     """Immersion: a drop of liquid over the optical axis."""
 

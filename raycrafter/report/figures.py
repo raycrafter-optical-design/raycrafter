@@ -25,7 +25,6 @@ from raycrafter.core.analysis import (
     RayFanResult,
     airy_radius,
 )
-from raycrafter.core.availability import light_guide_reason
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
@@ -42,7 +41,6 @@ from raycrafter.core.field_sweep import (
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays, focus_groups
 from raycrafter.core.focus_curves import (
-    FIELD_CURVATURE_MAX_ANGLE,
     FieldCurvatureResult,
     ThroughFocusResult,
     compute_field_curvature,
@@ -170,7 +168,7 @@ def note_airy(axes, note: str, what: str = "Airy circle", colour: str = palette.
 
 def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
     """Every field's spot (micrometres about its centroid), with the selected field's Airy circle."""
-    figure, axes = new_axes(SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "x (um)", "y (um)")
+    figure, axes = new_axes(SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "x (µm)", "y (µm)")
     axes.set_aspect("equal", adjustable="box")
     axes.axhline(0, color="#dee2e6", linewidth=1)
     axes.axvline(0, color="#dee2e6", linewidth=1)
@@ -213,7 +211,7 @@ def draw_core_image(state: OpticalState, image: CoreImage) -> Figure:
     """A light guide's spot diagram: the image of its whole core (#330), every ray in its place
     about the image's centroid, in its wavelength's colour. No Airy circle: the core is not a
     point."""
-    figure, axes = new_axes(SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "x (um)", "y (um)")
+    figure, axes = new_axes(SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "x (µm)", "y (µm)")
     axes.set_aspect("equal", adjustable="box")
     axes.axhline(0, color="#dee2e6", linewidth=1)
     axes.axvline(0, color="#dee2e6", linewidth=1)
@@ -275,7 +273,7 @@ def draw_through_focus(result: ThroughFocusResult) -> Figure:
     """RMS radius against image plane offset, with the best focus and the Airy radius; with
     no focus, the title says why."""
     figure, axes = new_axes(
-        SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "image plane offset (mm)", "RMS radius (um)"
+        SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "image plane offset (mm)", "RMS radius (µm)"
     )
     if result.unavailable_reason:
         _say_why(axes, result.unavailable_reason)
@@ -332,8 +330,11 @@ def draw_mtf(mtf: MtfResult) -> Figure:
 def draw_ray_fan(fan: RayFanResult) -> Figure:
     """Transverse ray aberration against pupil coordinate."""
     figure, axes = new_axes(
-        WIDE_FIGURE_SIZE, WIDE_MARGINS, "pupil coordinate", "image plane error (um)"
+        WIDE_FIGURE_SIZE, WIDE_MARGINS, "pupil coordinate", "image plane error (µm)"
     )
+    if fan.unavailable_reason:
+        _say_why(axes, fan.unavailable_reason)
+        return figure
     axes.axhline(0, color=palette.FAINT, linewidth=1)
     axes.plot(
         fan.pupil,
@@ -397,7 +398,7 @@ def draw_field_curvature(curvature: FieldCurvatureResult, current_angle: float) 
     )
 
     axes.set_xlim(-half_range, half_range)
-    axes.set_ylim(0, FIELD_CURVATURE_MAX_ANGLE * 1.02)
+    axes.set_ylim(0, curvature.max_angle_deg * 1.02)
     axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT)
     return figure
 
@@ -529,7 +530,7 @@ def draw_rms_vs_field(result: RmsVsFieldResult) -> Figure:
     dashed in the same colour. A hollow marker means part of the light is cut off at that
     angle."""
     figure, axes = new_axes(
-        WIDE_FIGURE_SIZE, LEGEND_ABOVE_MARGINS, "field angle (deg)", "RMS spot radius (um)"
+        WIDE_FIGURE_SIZE, LEGEND_ABOVE_MARGINS, "field angle (deg)", "RMS spot radius (µm)"
     )
     if result.unavailable_reason:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
@@ -544,7 +545,7 @@ def draw_rms_vs_field(result: RmsVsFieldResult) -> Figure:
         label = f"{wavelength:g} nm"
         if np.isfinite(airy_um[row]):
             kind = f"{result.airy_note} " if result.airy_note else ""
-            label += f" ({kind}Airy {airy_um[row]:.2f} um)"
+            label += f" ({kind}Airy {airy_um[row]:.2f} µm)"
             axes.axhline(airy_um[row], color=colour, linewidth=1.1, linestyle="--")
             # Named on the plot, above its dashed line, as well as in the legend.
             axes.text(
@@ -698,9 +699,9 @@ def draw_pupil_power(result: BackApertureResult) -> Figure:
 
 def draw_focal_rays(result: FocalRaysResult, label: str) -> Figure:
     """The rays near the image plane (green) for every wavelength, each in its colour, with
-    its best focus as a pale line. ``label`` names the field."""
+    its best focus as a dashed line. ``label`` names the field."""
     figure, axes = new_axes(
-        FOCUS_FIGURE_SIZE, FOCUS_MARGINS, "distance from image plane (mm)", "height (um)"
+        FOCUS_FIGURE_SIZE, FOCUS_MARGINS, "distance from image plane (mm)", "height (µm)"
     )
     if result.unavailable_reason:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
@@ -710,7 +711,7 @@ def draw_focal_rays(result: FocalRaysResult, label: str) -> Figure:
     colours = palette.curve_colours([each.wavelength_nm for each in result.wavelengths])
     for rays, colour in zip(result.wavelengths, colours):
         if np.isfinite(rays.best_focus_mm):
-            axes.axvline(rays.best_focus_mm, color=colour, linewidth=5, alpha=0.3)
+            axes.axvline(rays.best_focus_mm, color=colour, linewidth=1.5, linestyle="--", alpha=0.7)
         z, y = ray_line_segments(result.z_range_mm, rays)
         axes.plot(z, y, color=colour, linewidth=0.9, label=f"{rays.wavelength_nm:g} nm")
     axes.set_xlim(*result.z_range_mm)
@@ -838,7 +839,8 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figu
     The back aperture plots show every field on the marked element, and the beam centre as
     the selected field is scanned; with no element marked they only say so. With a light
     guide the spot diagram is the image of its core, and the analyses that follow one field
-    (``availability.NOT_FOR_LIGHT_GUIDE``) only say that they do not apply (#331).
+    (``light_guide.NOT_FOR_LIGHT_GUIDE``) only say that they do not apply, as their results
+    say (#331).
 
     Raises
     ------
@@ -847,9 +849,6 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figu
     """
     if kind not in PLOT_KINDS:
         raise ValueError(f"Unknown plot {kind!r}; choose one of: {', '.join(PLOT_KINDS)}")
-    reason = light_guide_reason(state, kind)  # an analysis of one field, for a guide (#331)
-    if reason:
-        return not_applicable_figure(reason)
     if kind == "spot_diagram" and state.light_guide is not None:
         return draw_core_image(state, compute_core_image(state))
 
@@ -859,6 +858,8 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figu
         from raycrafter.report import ray_diagram_figures  # here: it imports this module
 
         annotations = compute_annotations(state) if kind == "teaching" else None
+        if annotations is not None and annotations.unavailable_reason:
+            return not_applicable_figure(annotations.unavailable_reason)
         trace = fast_trace if kind == "ray_diagram" else analysis.trace_fast(state)
         return ray_diagram_figures.draw_ray_diagram(state, trace, annotations)
     if kind == "spot_diagram":

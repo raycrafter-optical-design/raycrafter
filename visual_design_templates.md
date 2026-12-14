@@ -58,6 +58,19 @@ The rules behind them:
 - Widths add up: before adding to a page, check it at 1150 px (the width tests above).
 
 
+## Room for text
+
+- Linux draws the serif wider than macOS (DejaVu Serif, where macOS has Baskerville). A box or
+  drop-down of fixed width needs about a fifth more than its longest value takes on a Mac, so
+  give number boxes room for thousands.
+
+
+## Plot legends
+
+- A legend has a tight border: make it with `style.add_legend`, never `addLegend` (a test
+  checks this).
+
+
 ## Lists and tables (the bench viewer as the model)
 
 - The table fills its window. No explanation text above it: put that in a tooltip, e.g. on a

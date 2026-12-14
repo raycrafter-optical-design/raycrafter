@@ -181,11 +181,21 @@ class KindStats:
     how many go on to each place, and how they focus (all replicates pooled).
 
     ``survival`` is for each of the depth's ``places`` the share of this kind's photons at the OBA
-    still going there (NaN at the OFA, and with none). ``defocus_mm`` and ``rms_um`` are the RMS
-    radius of the rays reaching the image plane, carried straight to planes offset from it
-    (positive = behind), and ``best_defocus_mm`` the offset of the smallest. ``radius_edges_mm``
-    and ``radius_share`` histogram the radius at the image plane, as shares of the kind's photons
-    at the OBA.
+    still going there (NaN at the OFA, and with none). The focus is measured about the ideal
+    image of each photon's own emission point (#339), so the emitter's size does not count: at
+    each plane, offset from the image plane (``defocus_mm``, positive = behind), the map
+    position = A * emission point + b is fitted to the *ballistic* photons (``fit_on``), and the
+    kind's blur is the residual of its photons from that map. ``rms_um`` is the RMS of the
+    residual radius, ``ee50_um`` the radius holding half the photons, and ``best_defocus_mm`` /
+    ``best_ee50_defocus_mm`` the offsets of their smallest (NaN if at the end of the span).
+    ``best_focus_mm`` is the RMS's, except where the wings dominate it (the RMS at its smallest
+    over ``WINGS_RATIO`` times the EE50 at its smallest; 1.2 for a Gaussian blur) and the scattered
+    light's focus is the EE50's (``best_basis``); the ballistic one is always the RMS, as a
+    sequential through-focus has it.
+    ``radius_edges_mm`` and ``radius_share`` histogram the residual radius at the image plane (bins
+    shared by the kinds, first from 0, the rest even in the logarithm), as shares of the kind's photons
+    at the OBA. ``focus_note`` says how the map was fitted when
+    that was not on the ballistic photons.
     """
 
     name: str
@@ -193,9 +203,19 @@ class KindStats:
     survival: list[float] = field(default_factory=list)
     defocus_mm: np.ndarray = field(default_factory=lambda: np.zeros(0))
     rms_um: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    ee50_um: np.ndarray = field(default_factory=lambda: np.zeros(0))
     best_defocus_mm: float = math.nan
+    best_ee50_defocus_mm: float = math.nan
+    best_focus_mm: float = math.nan  # the offset the kind is said to focus at, by ``best_basis``
+    best_basis: str = "RMS"  # "RMS", or "EE50" where the RMS is dominated by the wings
     radius_edges_mm: np.ndarray = field(default_factory=lambda: np.zeros(0))
     radius_share: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    fit_on: str = "ballistic"
+    focus_note: str = ""
+    # The angle to the axis of the photons as they leave the objective (degrees; bins shared by
+    # the kinds), as shares of the kind's photons at the OBA
+    angle_edges_deg: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    angle_share: np.ndarray = field(default_factory=lambda: np.zeros(0))
 
 
 @dataclass
@@ -269,6 +289,9 @@ class PhantomObjectiveRays:
     ballistic_at_back: int = 0  # of those at the OBA, the photons that never scattered
     # Which of the rays at the OBA never scattered (``leaving``'s order)
     ballistic: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
+    # Where each of those rays was emitted (mm from the box centre; NaN if not known)
+    origin_x_mm: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    origin_y_mm: np.ndarray = field(default_factory=lambda: np.zeros(0))
 
     @property
     def at_back(self) -> int:
@@ -521,8 +544,8 @@ def phantom_medium(phantom: TissuePhantom) -> str:
 
 def source_gap_holds_tissue(state: OpticalState, phantom: TissuePhantom) -> bool:
     """True if the medium of the source gap is the tissue: the medium ``set_tissue_phantom``
-    put there (``OpticalState.source_gap_tissue``), still unchanged. With none recorded (an
-    older project), only this phantom's ``phantom_medium`` itself. Judged by where the medium
+    put there (``OpticalState.source_gap_tissue``), still unchanged. With none recorded (put
+    back by hand), only this phantom's ``phantom_medium`` itself. Judged by where the medium
     came from, never by its index or kind: an immersion of the tissue's index (water over a
     phantom of water's index, an index-matched immersion over cleared tissue) or a water-like
     gel is what is above the tissue."""
@@ -705,6 +728,8 @@ def _traced_replicate(
         leaving=leaving,
         ballistic_at_back=int((escaped.scatter_count[collected] == 0).sum()),
         ballistic=escaped.scatter_count[collected] == 0,
+        origin_x_mm=escaped.origin_x_mm[collected],
+        origin_y_mm=escaped.origin_y_mm[collected],
     )
 
 
@@ -828,6 +853,18 @@ def _named_loss(state: OpticalState, place: str) -> str:
     return f"{named} {rest}" if rest else named
 
 
+def _pooled_and_error(counts: list[int], totals: list[int]) -> tuple[float, float]:
+    """The share ``sum(counts) / sum(totals)`` (replicates pooled, as the kinds' shares are, so
+    that they combine exactly), and its standard error from the spread of the replicates' own
+    shares. NaN where the total is nought."""
+    total = sum(totals)
+    share = sum(counts) / total if total else math.nan
+    spread = _mean_and_error(
+        [count / each if each else math.nan for count, each in zip(counts, totals)]
+    )
+    return share, spread[1]
+
+
 def _escape_statistics(traced: list[PhantomObjectiveRays]) -> dict[str, float]:
     emitted = sum(each.emitted for each in traced)
     statistics = {
@@ -870,10 +907,8 @@ def _depth_collection(
     oba_position = names.index(OBA) if OBA in names else 0
     for position, (place, z_mm, _count) in enumerate(per_replicate[0]):
         counts = [replicate[position][2] for replicate in per_replicate]
-        of_emitted = _mean_and_error([count / total for count, total in zip(counts, emitted)])
-        of_oba = _mean_and_error(
-            [count / total if total else math.nan for count, total in zip(counts, oba)]
-        )
+        of_emitted = _pooled_and_error(counts, emitted)
+        of_oba = _pooled_and_error(counts, oba)
         before_oba = position < oba_position  # a share of the OBA's light means nothing there
         result.places.append(
             PlaceArrival(
@@ -900,8 +935,125 @@ def _depth_collection(
 
 
 RADIUS_BINS = 40
+RADIUS_RANGE = (
+    1000.0  # the histogram's bins span this factor in distance, below the 99th percentile
+)
 DEFOCUS_STEPS = 121
-MIN_FOCUS_RAYS = 50  # fewer and the through-focus curve is noise
+WINGS_RATIO = 1.5  # RMS over EE50 at their smallest beyond which the wings dominate the RMS
+FINE_STEPS = 41  # planes between the neighbours of the coarse minimum of the EE50 curve
+MIN_FOCUS_RAYS = 20  # fewer and the through-focus curve is noise (a map has 3 numbers)
+
+
+ANGLE_BINS = 40
+
+
+def _leaving_angles(
+    kinds: dict[str, KindStats],
+    traced: list[PhantomObjectiveRays],
+    masks_of: dict[str, list[np.ndarray]],
+    counts: dict[str, int],
+) -> None:
+    """Each kind's histogram of the angle to the axis after the objective's last surface, on
+    bins shared by the kinds (0 to the 99th percentile of all the photons)."""
+    angles = {
+        name: np.concatenate(
+            [
+                np.degrees(np.arccos(np.clip(np.abs(each.leaving.rays["N"][mask]), 0.0, 1.0)))
+                for each, mask in zip(traced, masks)
+            ]
+        )
+        for name, masks in masks_of.items()
+    }
+    pooled = np.concatenate(list(angles.values()))
+    pooled = pooled[np.isfinite(pooled)]
+    if not pooled.size:
+        return
+    edges = np.linspace(0.0, float(np.percentile(pooled, 99)) or 1.0, ANGLE_BINS + 1)
+    for name, values in angles.items():
+        kinds[name].angle_edges_deg = edges
+        kinds[name].angle_share = (
+            np.histogram(values[np.isfinite(values)], bins=edges)[0] / counts[name]
+            if counts[name]
+            else np.zeros(ANGLE_BINS)
+        )
+
+
+@dataclass
+class _ImageRays:
+    """The rays of one kind that reached the image plane going forward: where they are there
+    (mm), their slopes, and where each was emitted."""
+
+    x: np.ndarray
+    y: np.ndarray
+    slope_x: np.ndarray
+    slope_y: np.ndarray
+    origin_x: np.ndarray
+    origin_y: np.ndarray
+
+    @property
+    def count(self) -> int:
+        return int(self.x.size)
+
+    def at(self, defocus_mm: float) -> tuple[np.ndarray, np.ndarray]:
+        """Their positions on the plane ``defocus_mm`` behind the image plane (carried straight)."""
+        return self.x + defocus_mm * self.slope_x, self.y + defocus_mm * self.slope_y
+
+
+def _image_rays(
+    traced: list[PhantomObjectiveRays], downstream: list[Any], masks: list[np.ndarray]
+) -> _ImageRays | None:
+    """The rays of one kind (``masks``, per replicate) that reached the image plane, pooled."""
+    pieces, origins = [], []
+    for run, behind, mask in zip(traced, downstream, masks):
+        if behind.at_image is None or behind.reached_image is None:
+            continue
+        reached = behind.reached_image & mask
+        pieces.append(behind.at_image[:, reached])
+        origins.append(np.array([run.origin_x_mm[reached], run.origin_y_mm[reached]]))
+    if not pieces:
+        return None
+    x, y, direction_x, direction_y, direction_z = np.concatenate(pieces, axis=1)
+    origin_x, origin_y = np.concatenate(origins, axis=1)
+    forward = direction_z > 1e-6
+    return _ImageRays(
+        x[forward],
+        y[forward],
+        direction_x[forward] / direction_z[forward],
+        direction_y[forward] / direction_z[forward],
+        origin_x[forward],
+        origin_y[forward],
+    )
+
+
+def _ideal_image_map(reference: _ImageRays, defocus_mm: float):
+    """position = A * emission point + b on a plane, fitted by least squares to ``reference``
+    (A one number for x and y, as the design is round; b for each). Returns a function of
+    (emission x, y) giving the ideal image's (x, y). With no spread of emission points A is 0
+    (the map is the centroid) and so it is when the emission points are not known."""
+    x, y = reference.at(defocus_mm)
+    spread_x = reference.origin_x - np.mean(reference.origin_x)
+    spread_y = reference.origin_y - np.mean(reference.origin_y)
+    spread = float(spread_x @ spread_x + spread_y @ spread_y)
+    magnification = 0.0
+    if np.isfinite(spread) and spread > 0.0:
+        magnification = float(spread_x @ (x - np.mean(x)) + spread_y @ (y - np.mean(y))) / spread
+    if not np.isfinite(magnification):
+        magnification = 0.0
+    shift_x = float(np.mean(x) - magnification * np.nanmean(reference.origin_x))
+    shift_y = float(np.mean(y) - magnification * np.nanmean(reference.origin_y))
+    if not (math.isfinite(shift_x) and math.isfinite(shift_y)):
+        shift_x, shift_y = float(np.mean(x)), float(np.mean(y))
+    return lambda origin_x, origin_y: (
+        magnification * np.nan_to_num(origin_x) + shift_x,
+        magnification * np.nan_to_num(origin_y) + shift_y,
+    )
+
+
+def _residual_radius_mm(rays: _ImageRays, ideal, defocus_mm: float) -> np.ndarray:
+    """The distance of each ray from the ideal image of its own emission point."""
+    x, y = rays.at(defocus_mm)
+    ideal_x, ideal_y = ideal(rays.origin_x, rays.origin_y)
+    return np.hypot(x - ideal_x, y - ideal_y)
 
 
 def _kinds(
@@ -913,9 +1065,11 @@ def _kinds(
     """Ballistic against scattered: survival at each place, and focus at the image plane."""
     kinds = {}
     at_back = sum(each.at_back for each in traced)
+    masks_of, counts = {}, {}
     for name, want in (("ballistic", True), ("scattered", False)):
         masks = [each.ballistic == want for each in traced]
-        count = sum(int(mask.sum()) for mask in masks)
+        masks_of[name] = masks
+        count = counts[name] = sum(int(mask.sum()) for mask in masks)
         stats = KindStats(name, count / at_back if at_back else math.nan)
         if count:
             per_replicate = [
@@ -928,52 +1082,98 @@ def _kinds(
                 else sum(replicate[position][2] for replicate in per_replicate) / count
                 for position in range(len(places))
             ]
-            _focus(stats, downstream, masks, count)
         else:
             stats.survival = [math.nan] * len(places)
         kinds[name] = stats
+    _leaving_angles(kinds, traced, masks_of, counts)
+    images = {name: _image_rays(traced, downstream, masks) for name, masks in masks_of.items()}
+    _focus(kinds, images, counts)
     return kinds
 
 
-def _focus(stats: KindStats, downstream: list[Any], masks: list[np.ndarray], count: int) -> None:
-    """Fill in the kind's through-focus RMS radius and its radius histogram at the image plane."""
-    pieces = [
-        behind.at_image[:, behind.reached_image & mask]
-        for behind, mask in zip(downstream, masks)
-        if behind.at_image is not None and behind.reached_image is not None
-    ]
-    if not pieces:
+def _focus(
+    kinds: dict[str, KindStats], images: dict[str, _ImageRays | None], counts: dict[str, int]
+) -> None:
+    """Fill in each kind's through-focus blur and its radius histogram at the image plane, about
+    the ideal image of each photon's own emission point (see ``KindStats``)."""
+    usable = {
+        name: rays
+        for name, rays in images.items()
+        if rays is not None and rays.count >= MIN_FOCUS_RAYS
+    }
+    if not usable:
         return
-    x, y, direction_x, direction_y, direction_z = np.concatenate(pieces, axis=1)
-    forward = direction_z > 1e-6
-    if forward.sum() < MIN_FOCUS_RAYS:
-        return
-    x, y = x[forward], y[forward]
-    slope_x, slope_y = (
-        direction_x[forward] / direction_z[forward],
-        direction_y[forward] / direction_z[forward],
-    )
-    radius = np.hypot(x, y)
+    everything = list(usable.values())
+    x0 = np.concatenate([rays.x for rays in everything])
+    y0 = np.concatenate([rays.y for rays in everything])
+    slope_x = np.concatenate([rays.slope_x for rays in everything])
+    slope_y = np.concatenate([rays.slope_y for rays in everything])
+    radius = np.hypot(x0 - np.mean(x0), y0 - np.mean(y0))
     slope = np.hypot(slope_x, slope_y)
     span_mm = float(np.clip(3.0 * np.median(radius) / max(np.median(slope), 1e-6), 0.5, 200.0))
-    stats.defocus_mm = np.linspace(-span_mm, span_mm, DEFOCUS_STEPS)
-    stats.rms_um = 1000.0 * np.array(
-        [
-            math.sqrt(
-                np.mean(
-                    (x + d * slope_x - np.mean(x + d * slope_x)) ** 2
-                    + (y + d * slope_y - np.mean(y + d * slope_y)) ** 2
-                )
+    defocus_mm = np.linspace(-span_mm, span_mm, DEFOCUS_STEPS)  # shared, so the kinds compare
+    reference = images.get("ballistic")
+    enough_ballistic = reference is not None and reference.count >= MIN_FOCUS_RAYS
+    at_image_mm: dict[str, np.ndarray] = {}
+    for name, rays in usable.items():
+        stats = kinds[name]
+        fit_on = reference if enough_ballistic and reference is not None else rays
+        stats.defocus_mm = defocus_mm
+        stats.fit_on = "ballistic" if enough_ballistic else name
+        if not enough_ballistic:
+            stats.focus_note = (
+                f"fewer than {MIN_FOCUS_RAYS} ballistic photons reach the image plane, so the map "
+                f"from emission point to image is fitted to the {name} photons themselves"
             )
-            for d in stats.defocus_mm
-        ]
-    )
-    smallest = int(np.argmin(stats.rms_um))
-    if 0 < smallest < DEFOCUS_STEPS - 1:  # at the end of the span it is only the span's edge
-        stats.best_defocus_mm = float(stats.defocus_mm[smallest])
-    edge = float(np.percentile(radius, 99)) or 1.0
-    stats.radius_edges_mm = np.linspace(0.0, edge, RADIUS_BINS + 1)
-    stats.radius_share = np.histogram(radius, bins=stats.radius_edges_mm)[0] / count
+
+        def residuals(d: float, rays=rays, fit_on=fit_on) -> np.ndarray:
+            return _residual_radius_mm(rays, _ideal_image_map(fit_on, d), d)
+
+        coarse = [residuals(d) for d in defocus_mm]
+        stats.rms_um = 1000.0 * np.array([math.sqrt(np.mean(r**2)) for r in coarse])
+        stats.ee50_um = 1000.0 * np.array([float(np.median(r)) for r in coarse])
+        stats.best_defocus_mm = _parabola_vertex(defocus_mm, stats.rms_um**2)
+        stats.best_ee50_defocus_mm = _refined_minimum(
+            defocus_mm, stats.ee50_um, lambda d: float(np.median(residuals(d)))
+        )
+        stats.best_focus_mm, stats.best_basis = stats.best_defocus_mm, "RMS"
+        wings = stats.rms_um.min() > WINGS_RATIO * stats.ee50_um.min()
+        if name == "scattered" and wings and math.isfinite(stats.best_ee50_defocus_mm):
+            stats.best_focus_mm, stats.best_basis = stats.best_ee50_defocus_mm, "EE50"
+        at_image_mm[name] = coarse[int(np.argmin(np.abs(defocus_mm)))]
+    # One set of bins for both kinds, evenly spaced in the logarithm of the distance (the
+    # ballistic photons land a thousand times closer than the scattered ones), the first from 0
+    edge_mm = max(float(np.percentile(each, 99)) for each in at_image_mm.values()) or 1.0
+    edges = np.concatenate([[0.0], np.geomspace(edge_mm / RADIUS_RANGE, edge_mm, RADIUS_BINS)])
+    for name, distances in at_image_mm.items():
+        kinds[name].radius_edges_mm = edges
+        kinds[name].radius_share = np.histogram(distances, bins=edges)[0] / counts[name]
+
+
+def _parabola_vertex(defocus_mm: np.ndarray, squared: np.ndarray) -> float:
+    """Where the mean squared residual is smallest. With the map fitted at each plane it is
+    exactly a parabola in the offset (the residual is linear in it), so the vertex of the
+    parabola through the grid's smallest value and its neighbours is the best focus, to much
+    better than the grid's step. NaN if the smallest is at the end of the span (only its edge)
+    or the curve has no minimum."""
+    smallest = int(np.argmin(squared))
+    if not 0 < smallest < squared.size - 1:
+        return math.nan
+    x = defocus_mm[smallest - 1 : smallest + 2]
+    curvature, slope, _ = np.polyfit(x - x[1], squared[smallest - 1 : smallest + 2], 2)
+    if curvature <= 0.0:
+        return math.nan
+    return float(x[1] - slope / (2.0 * curvature))
+
+
+def _refined_minimum(defocus_mm: np.ndarray, values: np.ndarray, value_at) -> float:
+    """The offset of the smallest of ``values`` (not a parabola, so found on a finer grid
+    between the neighbours of the coarse minimum); NaN if it is at the end of the span."""
+    smallest = int(np.argmin(values))
+    if not 0 < smallest < values.size - 1:
+        return math.nan
+    fine = np.linspace(defocus_mm[smallest - 1], defocus_mm[smallest + 1], FINE_STEPS)
+    return float(fine[int(np.argmin([value_at(d) for d in fine]))])
 
 
 def compute_scattered_collection(
@@ -1031,9 +1231,9 @@ def _notes(state: OpticalState, result: ScatteredCollection, marked: bool) -> li
     phantom, emitter, top = result.phantom, result.emitter, result.tissue_top
     assert top is not None
     size = (
-        f"a disc of radius {emitter.radius_um:g} um"
+        f"a disc of radius {emitter.radius_um:g} µm"
         if emitter.shape == "disc"
-        else f"a box {emitter.size_x_um:g} x {emitter.size_y_um:g} um"
+        else f"a box {emitter.size_x_um:g} x {emitter.size_y_um:g} µm"
     )
     photons = result.depths[0].photons if result.depths else 0
     *between, (last_index, _last_thickness) = top.layers_above
@@ -1045,9 +1245,9 @@ def _notes(state: OpticalState, result: ScatteredCollection, marked: bool) -> li
         "back into the tissue"
     )
     notes = [
-        f"Phantom {phantom.name}: l_s {phantom.scattering_length_um:g} um, g "
+        f"Phantom {phantom.name}: l_s {phantom.scattering_length_um:g} µm, g "
         f"{phantom.anisotropy_g:g}, n {phantom.refractive_index:g}, traced at "
-        f"{phantom.wavelength_nm:g} nm; emitter {size}, {emitter.thickness_um:g} um thick, "
+        f"{phantom.wavelength_nm:g} nm; emitter {size}, {emitter.thickness_um:g} µm thick, "
         f"centred on the axis, emitting equally in all directions; {photons} photons at each "
         "depth",
         (

@@ -47,7 +47,16 @@ def with_line_after_first_surface(zmx_text: str, line: str) -> str:
         ("TYPE EVENASPH\n  PARM 1 0\n  PARM 2 1e-6", None),
         ("CONI -0.6", None),
         ("GLAS MIRROR 0 0", "mirror"),
-        ("GLAS ___BLANK 1 0 1.517 52", "model glass (an index with no glass name)"),
+        ("GLAS ___BLANK 1 0 1.517 52 0.001 0 0 0 0 0", None),  # held by its numbers (#144)
+        (
+            "GLAS ___BLANK 1 0 0.9 52",
+            "model glass: a model glass needs an index above 1 and an "
+            "Abbe number above 0, not 0.9 and 52",
+        ),
+        (
+            "GLAS ___BLANK 1 0 1.517",
+            "model glass: a model glass line that cannot be read: 'GLAS ___BLANK 1 0 1.517'",
+        ),
         ("TYPE STANDARD", None),
         ("CONI 0", None),
     ],
@@ -56,18 +65,12 @@ def test_shapes_a_lens_surface_cannot_hold_are_found(entry, line, feature):
     assert unsupported_feature(with_line_after_first_surface(entry.zmx_text, line)) == feature
 
 
-def test_a_model_glass_is_not_supported():
-    # It would be read as air.
-    reason = unsupported_feature("SURF 1\n  GLAS ___BLANK 1 0 1.5168 64.2\n")
-    assert reason is not None and reason.startswith("model glass")
-
-
 def test_the_object_s_medium_is_allowed_to_be_a_model_glass():
     # The water of an immersion objective (#318): the bench drops the object surface.
     water = "GLAS ___BLANK 1 0 1.333 55.79 0.0 0 0 0 0 0"
 
     assert unsupported_feature(f"SURF 0\n  {water}\nSURF 1\n  GLAS N-BK7 0 0\n") is None
-    assert unsupported_feature(f"SURF 0\nSURF 1\n  {water}\n").startswith("model glass")
+    assert unsupported_feature(f"SURF 0\nSURF 1\n  {water}\n") is None  # a lens's glass (#144)
 
 
 def test_an_immersion_objective_s_focal_length_starts_in_its_object_medium():
@@ -113,6 +116,35 @@ def test_a_glass_name_that_means_another_glass_to_the_bench_is_not_supported(ent
     assert reason == "a glass name means another glass to RayCrafter"
 
 
+def test_a_name_a_file_gives_to_a_crystal_and_the_bench_to_a_flint_is_not_supported(entry):
+    # BAF2 is barium fluoride in Zemax's INFRARED catalogue, a barium flint in HOYA's (#144).
+    text = re.sub(r"^GCAT .*$", "GCAT INFRARED", entry.zmx_text, flags=re.MULTILINE)
+    text = re.sub(r"GLAS .*", "GLAS BAF2", text, count=1)
+
+    reason = unsupported_reason(text, entry.focal_length, entry.semi_aperture)
+
+    assert reason == "a glass name means another glass to RayCrafter"
+
+
+def test_a_glass_no_catalogue_has_is_not_supported(entry):
+    text = re.sub(r"GLAS .*", "GLAS NOSUCHGLASS 0 0 1.5 40", entry.zmx_text, count=1)
+
+    reason = unsupported_reason(text, entry.focal_length, entry.semi_aperture)
+
+    assert reason == "a glass name means another glass to RayCrafter"
+
+
+def test_a_glass_optiland_lacks_keeps_its_name(entry):
+    """Optiland models a glass it lacks (LightPath's D-ZK3M) from the GLAS line's index, with no
+    name; the bench must trace RayCrafter's data for it, not air (#144)."""
+    text = re.sub(r"^GCAT .*$", "GCAT LIGHTPATH SCHOTT", entry.zmx_text, flags=re.MULTILINE)
+    text = re.sub(r"GLAS .*", "GLAS D-ZK3M 0 0 1.5864 60.7", text, count=1)
+
+    materials = [surface.material_after for surface in prescription_from_zmx_text(text)]
+
+    assert materials[0] == "D-ZK3M"
+
+
 def test_a_spherical_lens_with_the_vendors_focal_length_is_supported(entry):
     assert unsupported_reason(entry.zmx_text, entry.focal_length, entry.semi_aperture) is None
 
@@ -156,6 +188,7 @@ def test_the_packaged_catalogue_keeps_good_lenses_and_few_source_facts(entry):
         "zmx": entry.zmx_text,
         "efl_mm": entry.focal_length,
         "max_clear_diameter_mm": entry.clear_diameter_mm,
+        "category": "Achromats",  # a vendor category RayCrafter lists
     }
     toroid = {**record, "zmx": with_line_after_first_surface(entry.zmx_text, "TYPE TOROIDAL")}
     source = {"vendor": "Acme", "built_on": "2026-11-30", "optiland_version": "0.6.3"}

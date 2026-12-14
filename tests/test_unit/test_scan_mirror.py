@@ -419,13 +419,6 @@ def test_the_mirror_is_saved_and_sent_to_other_processes():
     assert loaded.fields == model.state.fields
 
 
-def test_an_older_project_opens_without_a_mirror():
-    data = project_to_dict(act508_model().state)
-    data["format_version"] = 9
-    del data["scan_mirror"]
-    assert project_from_dict(data).scan_mirror == ScanMirror()
-
-
 @pytest.mark.parametrize(
     ("where", "key", "value"),
     [("scan_mirror", "thickness_mm", -1.0), ("fields", "angle_deg", 1.0)],

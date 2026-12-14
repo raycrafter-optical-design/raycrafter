@@ -178,15 +178,30 @@ def a_warning(monkeypatch):
     monkeypatch.setattr(phantom_editor, "phantom_warnings", lambda state: [LONG_WARNING])
 
 
-def test_warnings_show_one_line_each_with_the_whole_text_in_the_tooltip(application, a_warning):
+def test_each_warning_is_shown_whole_and_wrapped(application, a_warning):
     window, editor = phantom_window(application, state=relay())
     choose_light(window, PHANTOM_LIGHT)
     settle(window, application)
     warnings = phantom_editor.phantom_warnings(window.model.state)
     assert len(warnings) == 1
     assert editor.warnings_label.isVisible()
-    assert editor.warnings_label.text().count("\n") == 0
-    assert all(warning in editor.warnings_label.toolTip() for warning in warnings)
+    assert all(warning in editor.warnings_label.text() for warning in warnings)
+    assert editor.warnings_label.wordWrap()
+    assert editor.warnings_label.toolTip() == ""
+    window.close()
+
+
+def test_many_long_warnings_scroll_instead_of_growing_the_panel(application, monkeypatch):
+    many = [f"Warning {number}: {LONG_WARNING}" for number in range(12)]
+    monkeypatch.setattr(phantom_editor, "phantom_warnings", lambda state: many)
+    window, editor = phantom_window(application, state=relay())
+    choose_light(window, PHANTOM_LIGHT)
+    settle(window, application)
+    area = editor.warnings_area
+    assert all(warning in editor.warnings_label.text() for warning in many)
+    cap = phantom_editor.MAX_WARNING_LINES * editor.warnings_label.fontMetrics().lineSpacing()
+    assert area.height() <= cap + 4
+    assert area.verticalScrollBar().maximum() > 0
     window.close()
 
 
@@ -261,8 +276,9 @@ def test_the_phantom_page_fits_a_small_laptop_with_nothing_clipped(application, 
 def test_values_a_script_sets_outside_the_boxes_usual_range_are_shown_as_they_are(application):
     window, editor = phantom_window(application)
     window.model.set_tissue_phantom(
-        "ZINTER_2011_LS50", refractive_index=3.5, wavelength_nm=50.0, scattering_length_um=0.004
+        "ZINTER_2011_LS50", refractive_index=3.5, scattering_length_um=0.004
     )
+    window.model.set_tissue_phantom(wavelength_nm=50.0)  # with a preset it would be scaled (#37)
     window.model.set_emitter(radius_um=0.05, depth_um=12.3456)
     window.request_update()
     settle(window, application)
@@ -272,7 +288,8 @@ def test_values_a_script_sets_outside_the_boxes_usual_range_are_shown_as_they_ar
     assert boxes["scattering_length_um"].value() == 0.004
     assert boxes["scattering_length_um"].text() != "none"
     assert editor.radius_box.value() == 0.05
-    assert editor.emitter_boxes["depth_um"].value() == 12.3456
+    assert editor.emitter_boxes["depth_um"].value() == 12.35  # two decimals, no more
+    assert window.model.state.emitter.depth_um == 12.3456
     assert window.model.state.tissue_phantom.refractive_index == 3.5  # showing changed nothing
 
     # Back to usual values, the boxes are as before.
@@ -435,8 +452,8 @@ def finish_phantom_jobs(window, application, timeout_s=60.0):
 def phantom_tabs_window(application):
     """The relay in water with the Footprint diagram and Detector tabs in front."""
     window, _editor = phantom_window(application)
-    window.mtf_tabs.setCurrentWidget(window.footprint_diagram_panel)
-    window.spot_tabs.setCurrentWidget(window.detector_panel)
+    window.show_tab(window.footprint_diagram_panel)
+    window.show_tab(window.detector_panel)
     return window
 
 
@@ -449,25 +466,25 @@ def test_the_footprint_and_detector_show_the_phantoms_photons_and_follow_its_sca
     window.model.set_emitter(depth_um=300.0)
     settle(window, application)
     finish_phantom_jobs(window, application)
-    assert "Tissue phantom photons" in footprint.summary.text()
-    assert "inside the \u00d820 mm aperture" in footprint.summary.text()
+    assert "Tissue phantom photons" in footprint.plot_widget.toolTip()
+    assert "inside the \u00d820 mm aperture" in footprint.plot_widget.toolTip()
     assert not footprint.fill_beams_box.isEnabled()  # the fields' rays are not drawn
     assert detector.density.item.isVisible()
     assert "emitted photons reach the image plane" in detector.getPlotItem().titleLabel.text
-    before = (footprint.density.shown, detector.density.shown, footprint.summary.text())
+    before = (footprint.density.shown, detector.density.shown, footprint.plot_widget.toolTip())
     assert before[0].shares.sum() > 0 and before[1].shares.sum() > 0
 
     window.model.set_tissue_phantom(scattering_length_um=1000.0)  # far less scattering
     settle(window, application)
     finish_phantom_jobs(window, application)
-    after = (footprint.density.shown, detector.density.shown, footprint.summary.text())
+    after = (footprint.density.shown, detector.density.shown, footprint.plot_widget.toolTip())
     assert after[2] != before[2]  # the shares
     assert after[0].shares.sum() < before[0].shares.sum()  # less light escapes the tissue
     assert not np.array_equal(after[1].shares, before[1].shares)
 
     choose_light(window, True)  # object points: the rays again, as before
     settle(window, application)
-    assert "Tissue phantom" not in footprint.summary.text()
+    assert "Tissue phantom" not in footprint.plot_widget.toolTip()
     assert footprint.fill_beams_box.isEnabled()
     assert not detector.density.item.isVisible()
     window.close()
@@ -479,7 +496,7 @@ def test_without_a_phantom_nothing_is_traced_on_a_thread(application):
     assert not window.footprint_diagram_panel.phantom_job.busy
     assert not window.detector_panel.phantom_job.busy
     assert window.footprint_diagram_panel.density.shown is None
-    assert "Ray X" in window.footprint_diagram_panel.summary.text()
+    assert "max radius" in window.footprint_diagram_panel.plot_widget.toolTip()
     window.close()
 
 
@@ -523,3 +540,64 @@ def test_going_back_to_the_shown_design_mid_run_hands_it_back_again(application)
         time.sleep(0.01)
     application.processEvents()
     assert shown == ["A", "A"]
+
+
+def test_an_afocal_phantom_design_greys_the_image_tabs_as_the_report_leaves_them_out(
+    application,
+):
+    """#348: with a phantom, a collimated output and a detector the report left out the image
+    cards (#335) while the window still showed the spot, ray fan and other tabs, judging the
+    ballistic rays of a design with no image. Both now follow ``availability``."""
+    from raycrafter.core.availability import AFOCAL_PHANTOM_REASON, NOT_FOR_AFOCAL_PHANTOM
+    from raycrafter.gui.analysis_modes import Mode
+    from raycrafter.report import phantom_report
+    from tests.test_unit.test_phantom_report import afocal_phantom_model
+
+    window = MainWindow()
+    window.show()
+    window.model.state = afocal_phantom_model().state
+    window.show_replaced_design()
+    window.update_slow_plots()
+
+    def tab_state(panel):
+        tabs = window.tabs_holding(panel)
+        index = tabs.indexOf(panel)
+        return tabs.isTabEnabled(index), tabs.tabToolTip(index)
+
+    image_tabs = {
+        "spot_diagram": window.spot_panel,
+        "ray_fan": window.ray_fan_panel,
+        "through_focus": window.through_focus_panel,
+        "focal_rays": window.focal_rays_panel,
+        "mtf": window.mtf_panel,
+        "psf": window.psf_panel,
+        "opd_fan": window.opd_fan_panel,
+        "wavefront_map": window.wavefront_map_panel,
+        "footprint": window.footprint_panel,
+        "footprint_diagram": window.footprint_diagram_panel,
+        "rms_vs_field": window.quality_panel,
+    }
+    for kind, panel in image_tabs.items():
+        assert kind in NOT_FOR_AFOCAL_PHANTOM
+        assert tab_state(panel) == (False, AFOCAL_PHANTOM_REASON), kind
+        # The report leaves out the card of each (the spot diagram's card is "spot").
+        card = "spot" if kind == "spot_diagram" else kind
+        assert card in phantom_report.AFOCAL_LEFT_OUT
+    # The phantom's light, the distortion and the other field plots stay.
+    for panel in (
+        window.detector_panel,
+        window.curvature_distortion_panel,
+        window.vignetting_panel,
+        window.back_aperture_panel,
+    ):
+        assert tab_state(panel)[0]
+    # Every tab of Wavefront is greyed, so its button is, with the reason.
+    button = window.mode_buttons.buttons[Mode.WAVEFRONT]
+    assert not button.isEnabled() and button.toolTip() == AFOCAL_PHANTOM_REASON
+    assert window.mode_buttons.buttons[Mode.RAYS].isEnabled()  # the Detector tab
+
+    # Without the detector it is an ordinary design again.
+    window.model.remove_detector()
+    window.update_slow_plots()
+    assert tab_state(window.spot_panel) == (True, "")
+    window.close()

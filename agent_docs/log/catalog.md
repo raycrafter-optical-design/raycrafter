@@ -1,0 +1,121 @@
+# catalog log
+
+Decisions behind `catalog.md` (format: README "Maintaining these docs").
+
+### 261130 Several vendors; ship only what can be modelled (#143)
+D: one module per vendor, listed in `l.vendors`, combined in `LensCatalog` keyed by part number
+plus optional vendor. One build script ships only lenses `c.lens_support` accepts (a `LensSurface`
+can hold it, focal length within 0.5%); data bundled in the wheel.
+W: Edmund has hybrids and conics a category filter would trace as spheres; clashes of numbers
+are plausible; a few vendors are only a few MB. Rob agreed.
+
+### 261130 Camera lenses and the like are not this catalogue (#143)
+N: Rob: the next imports (camera lenses etc.) will need much more filtering, and will probably
+be separate tools. Not decided in detail.
+
+### 261130 Browse by mechanical diameter (#143)
+D: the browser groups and filters by outside diameter; `search_lenses`' `min_diameter_mm` stays
+the clear diameter.
+W: Edmund's 72 clear diameters (24.4 for a 25.4 mm lens) would clutter the tree and hide the
+size one buys by. Rob agreed.
+
+### 261130 Add Edmund Optics (#143)
+D: no inked twins (aspheres: 261201; balls, drums, eyepieces and classified "Other": 261213). A coating
+the file does not state is "Not stated", traced uncoated with a note. Reflectance: the vendor's
+published limit; none found for 2000 nm and RAR; 980 and 1310 nm V-coats assumed like the others. Laser-line coatings get no design range, as Thorlabs'.
+W: Rob's choices. The vendor file used is from 2019, the newest there is.
+
+### 261201 Offer every lens that can be traced, unless it is likely to be odd (#2)
+D: both vendors' aspheres and Thorlabs' 1235 fused silica lenses (as SILICA) are offered.
+Out: relay lenses, unclassified and inked parts (balls, rods, eyepieces and the hybrids, of
+model glass, are in since 261213); Edmund 33009-33020, whose file thickness cannot be right;
+Thorlabs' two -Z numbers.
+W: Rob's choice. X: 261130 "Add Edmund Optics" (spherical singlets and achromats only).
+
+### 261201 An aperture for each surface of a design (#146)
+D: designs take each surface's `DIAM`, including those worked out from the design's own rays;
+designs whose surfaces cross or overlap within them are left out.
+W: Rob agreed. Shrinking diameters would invent sizes; ray-derived ones are as the file draws
+them. A survey: files' own rays reach a median 96% of the fixed ones.
+
+### 261201 Only designs with a real stop (#146)
+D: a design whose file gives only a pupil inside the glass (stop a negative distance in front
+of it) is not offered (82 -> 67; 14 of the 15 are microscope objectives).
+W: Rob chose this over keeping them with a warning: their stop would sit at the front surface.
+
+### 261206 Pacific Optica Cousa as a Whitebox part (evaluation #26)
+D: "Pacific Optica Cousa", a 10x air objective for two-photon microscopy, is a fourth packaged
+black box (`KNOWN_BLACK_BOXES["Cousa"]`, `MICROSCOPE_OBJECTIVES`), fitted from the vendor's loose
+`.zmx`/`.ZBB` (bands, range and order: optics.md 261206). Same code path as the Thorlabs boxes;
+nothing about Cousa is in `core`. The three Thorlabs records stay byte for byte (Rob's instruction).
+W: Rob asked for it. At 0.92 um the fit gives 20.0097 mm, Zemax's 20.0097.
+
+### 261207 Patent water objectives in "Other" (#318)
+D: lens-vault's 8 patent objectives (Olympus 20x/0.95W, Nikon 16x/0.8W, Olympus 40x/0.8W, with
+variants and other examples) are a second input of `l.other`, each with its own licence notice
+and its stated NA/WD/immersion on `CatalogEntry`. The object's water stays off the bench part.
+W: Rob asked (#318) and confirmed publishing them (2026-12-07). Water as for the 20x user part
+of 2p_tissue_phantom, not a second way (a placed 20x collects the same light, 0.148287 of 4 pi).
+
+### 261207 Designs that pass only since #216 stay out until reviewed (#319)
+D: 20 lens-designs.com designs left out by name (`NOT_YET_REVIEWED_PARTS`); the coordinator agreed.
+W: unreviewed and mostly without short names; keeps the 74 shipped designs as they were.
+
+### 261207 Review of #320: wording, search notes
+D: tooltip in GUI terms ("Immersion tool", turned round). Notes say "Source/licence:", no person
+or lens-vault path (fixed in lens-vault); the 20x is "0.94W", its patent's NA; `search_lenses` gives a note's first sentence; merged source values keep their order.
+W: the coordinator's decisions, under Rob's standing instruction, on the review of #320.
+
+### 261213 A dry patent objective in "Other" (a reference for the tissue-phantom work)
+D: lens-vault's Olympus UPLSAPO10X (US 7,158,310, Emb. 4; 10x/0.4, WD 3.8 mm) is the ninth patent
+objective. `stated_immersion` is "" when the record's immersion n_d is 1 (air), so the object-medium
+check passes and the bench says no medium. Its 0.17 mm cover glass is not in the file (said in its
+notes); the WD is the air gap from the glass's front face.
+W: the coordinator's task for a dry reference objective (choices logged);
+a placed lens needs its back aperture marked when a window sits in front of it.
+Release: the record's licence says publication is not yet confirmed; confirm it before a release ships this design.
+
+### 261213 Provenance tags on designs (2p_tissue_phantom#9)
+D: `CatalogEntry.provenance` (six tiers from 2p_tissue_phantom#1, each with a stated meaning; empty =
+no tier). Patent objectives are all `patent-pre-2010` (filing dates 2001, 2003, 1995, 2005); every
+`Whitebox` black box is `black-box`. Not added to project files or user parts. Patent tag worked
+out by lens-vault from the filing date (a record key, no format version change).
+W: the tier tells a user how much to trust an objective; a catalogue key defaulting to empty needs
+no version bump (files.md Rules). The agent chose these (Rob asleep): the cut at 2010-01-01 by
+filing date, tagging all Whitebox boxes (not only the Cousa), and the tooltip as the only GUI place.
+N: the packaged `other.json.gz` was patched with the two keys from lens-vault's rebuilt catalogue
+(a plain rebuild would re-run every check); a later `make_catalogs.py` run gives the same.
+
+### 261213 Edmund balls, drums and eyepieces offered; vendor lenses checked with RaCr's glasses (#144)
+D: new categories `BALL_LENSES` "Ball lenses" (balls, half-balls) and `ROD_LENSES` "Rod and drum
+lenses" (after Aspheres); Edmund eyepieces in `EYEPIECES`; relay lenses left out. lens-vault
+classifies Edmund's unnamed lenses by prescription (singlet shape, doublets) and checks vendor
+lenses' EFL with `c.glass_catalogues` (RaCr a dependency there, pinned by its `uv.lock`).
+W: Rob (2026-12-13): offer what traces unless odd; relays are finite-conjugate designs, not
+eyepieces. Balls trace: a face's clear aperture may equal its sphere (`SPHERE_MARGIN`).
+Thorlabs fibre collimators stay out (category not listed). New coatings: Thorlabs E3 (7-12 um)
+and F (8-12 um), 1% average assumed; Edmund's IR/NIR codes get their named range, no reflectance.
+Counts: Thorlabs 2781 -> 3166, Edmund 5151 -> 5719, Other +4 (judged by their GCAT).
+
+### 261213 A lens's glasses are judged by Zemax's lookup, not Optiland's reading (#144)
+D: `unsupported_reason` refuses a glass RaCr lacks, or one whose `GCAT` catalogues give the name to
+another glass than the bench's (`find_glass`, F/d/C within 2e-4); a name the GCAT lacks is the bench's.
+W: comparing with Optiland's own reading refused right lenses: it guesses glasses it lacks (D-ZK3M)
+from the GLAS line and its ZnSe, Si and Ge data miss their wavelengths. Same rule as `zmx_import`.
+
+### 261213 Catalogue lenses of a model glass are offered (#144)
+D: a lens file's `GLAS ___BLANK` (nd, Vd, dPgF, no name) is read as the ZMX import reads it: a
+material named by its numbers, traced with Zemax's formula; no new field anywhere. Transmission: it
+absorbs nothing (noted), as for an import. Edmund 5142 -> 5151 (the 9 hybrids); Other 83 -> 282
+(199 more, 197 camera primes, listed by part number until lens-vault names them). The underwater
+Nikkor (water on SURF 0, not in its record) is left out by name (`UNDERWATER_PARTS`), and so are
+US08773783-1 and -3 (`IMPLAUSIBLE_MODEL_GLASS_PARTS`): model glasses with dPgF 0.748 and 0.06,
+likely slips in the file, their colour results unverified (Rob, 2026-12-13).
+W: Rob approved offering them (2026-12-13). Rejected: a nearest catalogue glass (changes the
+optics); holding them out until named, as #319 did (the coordinator asked for them offered).
+
+### 261213 Thorlabs fibre collimators stay out (#144)
+D: the 143 fibre collimation packages (F028-F671) are not offered. Each file is a catalogue asphere
+already offered (F220APC-1064 is C220TMD) plus the fibre-to-lens gap for one wavelength and connector.
+W: Rob's choice (2026-12-13). Rejected: a part with a fixed object distance (new part kind, 143
+near-duplicates); a cross-reference from each asphere to its collimators and gaps.

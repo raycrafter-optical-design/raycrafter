@@ -31,6 +31,7 @@ from raycrafter.core.analysis import (
     transmitted,
 )
 from raycrafter.core.image_surface import image_shape, on_vertex_plane
+from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
@@ -38,12 +39,19 @@ from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import AnyField, OpticalState
 
 FAN_RAYS = 15  # across the beam, for each wavelength; odd, so one is the central ray
-DEPTHS_OF_FOCUS_SHOWN = 3.0  # the view reaches this many depths of focus beyond the foci
-SMALLEST_MARGIN_MM = 0.01
+# The view reaches beyond where the rays cross and the foci by the larger of: this many depths
+# of focus (enough to see a diffraction-limited cone narrow and widen), this share of the
+# length over which the rays cross (to see an aberrated caustic whole), and a smallest margin
+# (so the image plane has room to be dragged). Rob 261214: a fixed widening of the old
+# 3 depths of focus showed +-6 mm for a slow beam and cut off a strongly aberrated caustic.
+DEPTHS_OF_FOCUS_SHOWN = 1.0
+CAUSTIC_MARGIN = 0.5
+SMALLEST_MARGIN_MM = 0.5
 LARGEST_MARGIN_MM = 100.0
+NO_LENS = "No lens on the bench"
 # The view is this much longer than the image plane, the foci and that margin need, half the
 # extra at each end, to show how the rays arrive and leave.
-VIEW_WIDENING = 1.5
+VIEW_WIDENING = 2.25  # 50% wider than 1.5 (Rob 261214), for dragging the image plane
 
 
 @dataclass
@@ -54,6 +62,9 @@ class WavelengthRays:
     start_y_um: np.ndarray  # each ray's height at the start of ``FocalRaysResult.z_range_mm``
     end_y_um: np.ndarray  # and at its end; only rays that reach the image plane are given
     best_focus_mm: float  # from the image plane, positive beyond it; NaN if there is none
+    # Each ray's place across the fan, from -1 to +1 (the normalised pupil coordinate it was
+    # launched at), which tells its height in the pupil ("Colour by height", #360).
+    pupil_y: np.ndarray | None = None
 
 
 @dataclass
@@ -67,6 +78,8 @@ class FocalRaysResult:
     z_range_mm: tuple[float, float]  # of the view, from the image plane
     wavelengths: list[WavelengthRays]  # shortest first
     unavailable_reason: str = ""
+    # Where the last lens ends, from the image plane: the rays are straight lines beyond it
+    rays_from_mm: float = float("-inf")
 
 
 def focus_groups(state: OpticalState) -> list[tuple[int, ...]]:
@@ -80,7 +93,9 @@ def focus_groups(state: OpticalState) -> list[tuple[int, ...]]:
     return [tuple(group) for group in groups.values()]
 
 
-def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> FocalRaysResult:
+def compute_focal_rays(
+    state: OpticalState, field_index: int | None = None, fan_rays: int = FAN_RAYS
+) -> FocalRaysResult:
     """Trace one field at every wavelength of the design, for a close-up of its focus.
 
     Parameters
@@ -90,6 +105,9 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
     field_index : int, optional
         The field whose beam or object point is traced; the selected one if left out. The
         heights are measured from its chief ray at the selected field's wavelength.
+    fan_rays : int, optional
+        How many rays across the fan of each wavelength (odd); 7 while the window colours the
+        rays by height (#360), so that they are the side view's.
 
     Raises
     ------
@@ -100,15 +118,16 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
         field_index = state.selected_field_index
     if not 0 <= field_index < len(state.fields):
         raise IndexError(f"There is no field {field_index}")
-    if not state.lenses:
-        return _nothing(field_index, "No lens on the bench")
+    reason = light_guide_reason(state, "focal_rays") or ("" if state.lenses else NO_LENS)
+    if reason:
+        return _nothing(field_index, reason)
 
     wavelengths = sorted({light.wavelength_nm for light in state.fields})
     traced: list[AnyField] = [
         replace(state.fields[field_index], wavelength_nm=wavelength) for wavelength in wavelengths
     ]
     optic = build_optic(state)
-    fan_x, fan_y = pupil_points("line_y", FAN_RAYS)
+    fan_x, fan_y = pupil_points("line_y", fan_rays)
     pattern = spot_pupil()
     spot_x, spot_y = pattern.x, pattern.y
     # Each wavelength's rays: its fan's, then its spot's.
@@ -125,7 +144,7 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
     spots = []
     for number, wavelength in enumerate(wavelengths):
         first = number * pupil_x.size
-        spot_rays = slice(first + FAN_RAYS, first + pupil_x.size)
+        spot_rays = slice(first + fan_rays, first + pupil_x.size)
         index = image_index(state, wavelength)
         spots.append(
             spot_from_rays(
@@ -152,17 +171,24 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
     if not real_foci:
         return _nothing(field_index, "No real focus: it is virtual, or the output is collimated")
 
-    margin = np.clip(DEPTHS_OF_FOCUS_SHOWN * max(depths), SMALLEST_MARGIN_MM, LARGEST_MARGIN_MM)
-    start = min(0.0, *real_foci) - margin
-    end = max(0.0, *real_foci) + margin
-    extra = 0.5 * (VIEW_WIDENING - 1.0) * (end - start)
-    start = max(start - extra, state.last_back_z_ignoring_mirrors() - state.image_z)
-    end += extra
-    centre_mm = _chief_height_mm(state, wavelengths, y, through, pupil_x.size)
+    fans = [
+        slice(number * pupil_x.size, number * pupil_x.size + fan_rays)
+        for number in range(len(wavelengths))
+    ]
+    crossings = np.concatenate([_crossings_mm(y[fan], slope_y[fan], through[fan]) for fan in fans])
+    first = min(0.0, *real_foci, *crossings)
+    last = max(0.0, *real_foci, *crossings)
+    margin = max(
+        DEPTHS_OF_FOCUS_SHOWN * max(depths), CAUSTIC_MARGIN * (last - first), SMALLEST_MARGIN_MM
+    )
+    margin = min(margin, LARGEST_MARGIN_MM)
+    rays_from_mm = state.last_back_z_ignoring_mirrors() - state.image_z
+    start = max(first - margin, rays_from_mm)
+    end = last + margin
+    centre_mm = _chief_height_mm(state, wavelengths, y, through, pupil_x.size, fan_rays)
 
     result = []
-    for number, wavelength in enumerate(wavelengths):
-        fan = slice(number * pupil_x.size, number * pupil_x.size + FAN_RAYS)
+    for number, (wavelength, fan) in enumerate(zip(wavelengths, fans)):
         arrived = through[fan]
         height, slope = y[fan][arrived] - centre_mm, slope_y[fan][arrived]
         result.append(
@@ -171,9 +197,43 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
                 start_y_um=(height + slope * start) * 1000.0,
                 end_y_um=(height + slope * end) * 1000.0,
                 best_focus_mm=foci[number],
+                pupil_y=fan_y[arrived],
             )
         )
-    return FocalRaysResult(field_index, (float(start), float(end)), result)
+    return FocalRaysResult(
+        field_index, (float(start), float(end)), result, rays_from_mm=float(rays_from_mm)
+    )
+
+
+def extended_rays(
+    result: FocalRaysResult, rays: WavelengthRays, left_mm: float, right_mm: float
+) -> tuple[tuple[float, float], WavelengthRays]:
+    """One wavelength's fan drawn out to fill a view from ``left_mm`` to ``right_mm`` (from the
+    image plane) wider than the result's, never back past the last lens: the new z range and
+    the rays, with their heights at its ends."""
+    z_start, z_end = result.z_range_mm
+    start = max(min(z_start, left_mm), min(z_start, result.rays_from_mm))
+    end = max(z_end, right_mm)
+    slope = (rays.end_y_um - rays.start_y_um) / (z_end - z_start)
+    return (start, end), replace(
+        rays,
+        start_y_um=rays.start_y_um + slope * (start - z_start),
+        end_y_um=rays.end_y_um + slope * (end - z_end),
+    )
+
+
+def _crossings_mm(y: np.ndarray, slope_y: np.ndarray, through: np.ndarray) -> np.ndarray:
+    """Where a fan's rays cross its central ray, from the image plane (mm): the length of its
+    caustic, as longitudinal aberration. None if the central ray is blocked; crossings
+    further than ``LARGEST_MARGIN_MM`` (near-parallel rays) are left out."""
+    middle = y.size // 2
+    if not through[middle]:
+        return np.empty(0)
+    height = (y - y[middle])[through]
+    slope = (slope_y - slope_y[middle])[through]
+    meets = np.abs(slope) > 1e-12
+    crossings = -height[meets] / slope[meets]
+    return crossings[np.abs(crossings) <= LARGEST_MARGIN_MM]
 
 
 def _nothing(field_index: int, reason: str) -> FocalRaysResult:
@@ -194,10 +254,11 @@ def _chief_height_mm(
     y: np.ndarray,
     through: np.ndarray,
     rays_per_wavelength: int,
+    fan_rays: int,
 ) -> float:
     """The height heights are measured from: the central ray of the fan at the selected
     field's wavelength, where it meets the image plane. If it is blocked, the mean height
     of the light that gets there."""
     number = wavelengths.index(state.selected_field.wavelength_nm)
-    chief = number * rays_per_wavelength + FAN_RAYS // 2
+    chief = number * rays_per_wavelength + fan_rays // 2
     return float(y[chief]) if through[chief] else float(y[through].mean())

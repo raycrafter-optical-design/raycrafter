@@ -47,6 +47,7 @@ from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung
 from raycrafter.core.image_surface import (
     image_shape,
 )
+from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
@@ -425,7 +426,7 @@ def compute_rms_vs_field(
         If the angle or the number of points is out of range.
     """
     max_angle = checked_max_angle(state, max_angle_deg, points)
-    reason = why_no_sweep(state)
+    reason = light_guide_reason(state, "rms_vs_field") or why_no_sweep(state)
     angles = np.empty(0) if reason else np.linspace(0.0, max_angle, points)
     wavelengths = [] if reason else sorted({light.wavelength_nm for light in state.fields})
     shape = (len(wavelengths), angles.size)
@@ -578,7 +579,8 @@ def compute_back_aperture(
         element_index = back_aperture_index(state)
     elif not 0 <= element_index < len(state.elements):
         raise IndexError(f"There is no element {element_index}")
-    reason = why_no_sweep(state)
+    # A light guide has no field to scan: its points are not swung (#331).
+    reason = light_guide_reason(state, "pupil_walk") or why_no_sweep(state)
     angles = np.empty(0) if reason else np.linspace(-max_angle, max_angle, points)
     mirror_share = mirror_power_shares(state, angles)
     mirror_angles = angles if mirror_share.size else np.empty(0)

@@ -88,3 +88,22 @@ def test_the_ray_fan_is_not_turned_round_by_an_inverted_stop():
     np.testing.assert_allclose(
         fan_filled.tangential_error, fan_typed.tangential_error, rtol=1e-3, atol=1e-5
     )
+
+
+def test_an_object_point_in_front_of_its_entrance_pupil_keeps_its_pupil_coordinates_there():
+    """#325: the entrance pupil behind the object point. An f = 100 mm lens 90 mm from the
+    point images a stop 300 mm behind it 150 mm in front of itself, upside down: the entrance
+    pupil is 60 mm behind the point. The ray at pupil point (0, +1) runs through the top of
+    that pupil, so it leaves the point going down, and crosses the stop at -y."""
+    model = bench(("lens", 100.0, 100.0, 60.0), ("iris", 400.0, 5.0))
+    model.set_finite_object(True)
+    model.state.source_z = 10.0
+    fill(model, 1)
+    assert isinstance(model.state.fields[0], ObjectPoint)
+    x, y, launched, (pupil_x, pupil_y) = at_stop(model)
+    radius_mm = filled_stop(model.state).radius_mm
+    np.testing.assert_allclose(y, -radius_mm * pupil_y, atol=3e-5 * radius_mm)
+    np.testing.assert_allclose(x, -radius_mm * pupil_x, atol=3e-5 * radius_mm)
+    up, across = np.abs(pupil_y) > 1e-9, np.abs(pupil_x) > 1e-9
+    assert np.all(np.sign(launched["M"])[up] == -np.sign(pupil_y)[up])
+    assert np.all(np.sign(launched["L"])[across] == -np.sign(pupil_x)[across])

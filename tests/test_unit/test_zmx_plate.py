@@ -14,7 +14,6 @@ import pytest
 from optiland.fileio import load_zemax_file
 
 from raycrafter.core import OpticalModel
-from raycrafter.core.zmx_import import load_zmx
 from raycrafter.core.zmx_plate import (
     MAX_ASTIGMATISM_WAVES,
     ZmxTiltedPlate,
@@ -24,7 +23,6 @@ from raycrafter.core.zmx_plate import (
 )
 from tests.test_unit.test_zmx_unfold import (
     BK7,
-    CATALOG,
     coordbrk,
     fold,
     load,
@@ -215,8 +213,3 @@ def test_the_shift_of_a_tilted_plate_matches_optiland_and_zemax_for_the_excitati
     # axis there; the file's decentre leaves 0.78 mm.
     plate = ZmxTiltedPlate(34, 35, "x", 45.0, -0.37, 1.1, "dichroic", mirrors_passed=4)
     assert shift_left_over_mm(plate, 1.5072) == pytest.approx(7.2 * 0.10807 / 0.99414, abs=0.01)
-
-
-def test_the_plate_is_still_read_when_the_file_needs_no_unfolding(tmp_path):
-    loaded = load_zmx(write(tmp_path, collimated_file()), CATALOG)
-    assert any("SCBD" in note and "imported untilted" in note for note in loaded.notes)

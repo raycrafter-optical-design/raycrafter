@@ -75,6 +75,7 @@ from raycrafter.core.glass_catalogues import (
     file_catalogues,
     find_glass,
     index_difference,
+    read_catalogue,
     unknown_glass_message,
 )
 from raycrafter.core.image_surface import FLAT_IMAGE, SMALLEST_IMAGE_RADIUS_MM, ImageShape
@@ -119,6 +120,7 @@ from raycrafter.core.zmx_import_fields import (
     file_vignetting_factors,
     launches_at_paraxial_pupil,
     mark_stop,
+    ray_aiming_kind,
     refine_image_height_angles,
     set_fill_fraction_to_the_pupil,
     settle_stop_in_air,
@@ -229,7 +231,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         notes: list[str] = [] if scan is not None else _configuration_notes(text)
         if unfolded is not None:
             notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
-        catalogues = file_catalogues(text)
+        catalogues = _read_catalogues(file_catalogues(text), notes)
         grouping = _lenses_from_surfaces(
             surfaces, surface_extras, catalog, notes, file_numbers, catalogues
         )
@@ -278,6 +280,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             source_medium,
             aim_at_pupil,
             file_vignetting_factors(text, len(optic.fields.fields)),
+            ray_aiming_kind(text) == "real",
         )
         source_z = imported_fields.source_z if grouping.lenses else AXIS_START_Z
         if not fields_fill_stop:
@@ -871,6 +874,21 @@ def _material_name(
 # Two catalogues' glasses of one name whose indices differ by more than this are not one glass.
 # Makers' versions of one glass (BAF10) differ by about 1e-5; F2 of Schott and CDGM by 7e-3.
 SAME_NAME_SAME_GLASS = 2e-4
+
+
+def _read_catalogues(names: tuple[str, ...], notes: list[str]) -> tuple[str, ...]:
+    """The file's catalogues, a renamed one of a maker read as the maker's (``read_catalogue``,
+    #358), with a note for each."""
+    read = []
+    for name in names:
+        maker = read_catalogue(name)
+        if maker != name:
+            note = f"The file's catalogue {name} was read as {maker}."
+            if note not in notes:
+                notes.append(note)
+        if maker not in read:
+            read.append(maker)
+    return tuple(read)
 
 
 def _catalogue_glass_name(

@@ -14,7 +14,7 @@ Each entry names its tracking issue in the evaluation repository (label `Upstrea
 says what is patched and why, and what to do upstream. The follow-up checklist is
 [evaluation#25](https://github.com/raycrafter-optical-design/evaluation/issues/25).
 
-Pinned version: **0.6.3** (`pyproject.toml`). Last checked for a newer release: 2026-12-10 (v0.6.3 is still the latest; release check for v0.0.15)
+Pinned version: **0.6.3** (`pyproject.toml`). Last checked for a newer release: 2026-12-14 (v0.6.3 is still the latest; release check for v0.1.0)
 (0.6.3 is still the latest).
 
 How this file is used: see "Optiland" under Workflow in `CLAUDE.md`. Add an entry when a
@@ -241,9 +241,14 @@ entry to "Retired".
 - **Problem (0.6.3):** the Newton-Raphson solve keeps its last guess for a ray that does not
   converge. The ray refracts there, off the surface by up to hundreds of mm, and keeps its
   intensity. Seen for tilted rays on Thorlabs aspheres; none for rays parallel to the axis.
+  It also iterates every ray until all have arrived, so a ray that misses keeps the whole trace
+  going to the 100th step (raycrafter#161). `_CheckedEvenAsphere.distance` iterates all rays 12
+  steps, then, with all 100, only the rays still on their way (those that have become NaN have
+  missed and stay NaN): the same answer for every ray, and `trace_fast` with 30 mm beams to
+  24 deg goes from 147 to 91 ms (ACL2520U-A) and from 726 to 213 ms (Edmund 85301).
 - **Upstream status:** fixed on Optiland `main`, **not yet released** (checked 2026-12-01): PR
   [#1192](https://github.com/optiland/optiland/pull/1192), which also stops a missed ray
-  holding the others in the loop (here 100 iterations, up to about 50 ms a redraw).
+  holding the others in the loop.
 - **Remove when:** a release contains #1192:
   `test_optiland_still_needs_the_asphere_intersection_workaround`
   (`tests/test_unit/test_aspheres.py`) then fails.

@@ -143,6 +143,8 @@ def focal_planes(state: OpticalState, indices: tuple[int, ...]) -> list[KeyPlane
     if len(glass) == 1 and first.paraxial_focal_length_mm is not None:
         focal_length_mm = first.paraxial_focal_length_mm
         front_z = first.z - medium_index(in_front, wavelength_nm) * focal_length_mm
+        if first.objective is not None:  # the focus is where the datasheet's medium puts it
+            front_z = first.z - first.objective.object_sphere_radius_mm
         rear_z = first.z + medium_index(first.medium_after, wavelength_nm) * focal_length_mm
     else:
         alone = lenses_alone(glass, wavelength_nm, in_front)

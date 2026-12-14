@@ -67,6 +67,7 @@ from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.evaluation_plane import evaluation_plane_text
 from raycrafter.core.field_sweep import default_max_angle_deg, why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm, source_to_lens_mm
+from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic_for_beam, build_optic_for_object
 from raycrafter.core.state import (
     BeamField,
@@ -96,6 +97,9 @@ TERM_TITLES = {
 }
 IDEAL_LENS_REASON = "Seidel coefficients need real surfaces: this design has an ideal lens"
 BLACK_BOX_REASON = "Seidel coefficients need real surfaces: this design has a black box"
+OBJECTIVE_REASON = (
+    "Seidel coefficients need real surfaces: this design has a datasheet objective (#355)"
+)
 AFOCAL_REASON = "Seidel coefficients need an image: this design's output is collimated"
 NO_LENS_REASON = "No lens on the bench"
 
@@ -186,7 +190,7 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
         wavelength_nm=selected.wavelength_nm,
         evaluation_plane=evaluation_plane_text(cut) if cut is not None else "",
     )
-    reason = _unavailable_reason(state, cut)
+    reason = light_guide_reason(state, "seidel") or _unavailable_reason(state, cut)
     if reason:
         result.unavailable_reason = reason
         return result
@@ -450,12 +454,14 @@ def surfaces_in_front(state: OpticalState, cut: OpticalState | None) -> list[boo
 
 def _unavailable_reason(state: OpticalState, cut: OpticalState | None = None) -> str:
     """Why the design has no Seidel coefficients ("" if it has). Only the lenses in front of
-    the evaluation plane (in ``cut``) must be real: an ideal lens or a black box behind it does
+    the evaluation plane (in ``cut``) must be real: an ideal lens, a datasheet objective or a black box behind it does
     not matter to the rows kept (#276)."""
     if not state.lenses:
         return NO_LENS_REASON
     kept = None if cut is None else {id(element) for element in cut.elements}
     in_front = [lens for lens in state.lenses if kept is None or id(lens) in kept]
+    if any(lens.is_objective for lens in in_front):
+        return OBJECTIVE_REASON
     # A paraxial lens with aberrations has its dialled terms (#323); a plain one is refused (#232)
     if any(lens.is_paraxial and lens.aberrations is None for lens in in_front):
         return IDEAL_LENS_REASON

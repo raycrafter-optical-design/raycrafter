@@ -13,9 +13,10 @@ a missing or unknown key is refused and named, so that saving again cannot silen
 data. Each lens's full prescription is stored, so a later catalogue update cannot change a
 saved design.
 
-``FORMAT_VERSION`` is raised whenever the file gains data or changes meaning. An older file
-is upgraded one version at a time (``project_upgrades.UPGRADES``) before it is read; a newer
-one is refused.
+Only files of ``FORMAT_VERSION`` are read; any other version is refused, with a message
+saying why. A key added since a file was written is filled in from ``ADDED_DESIGN_KEYS``
+without a new version; the version is raised only when a key is renamed, data is
+restructured or a value changes meaning, at most once per release (``agent_docs/files.md``).
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ from raycrafter.core.light_guide import check_settings as check_light_guide
 from raycrafter.core.light_guide import fields_match_guide
 from raycrafter.core.materials import check_medium
 from raycrafter.core.named_designs import NamedDesign, add_design
+from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.phantom_settings import (
     emitter_from_file,
@@ -50,14 +52,11 @@ from raycrafter.core.phantom_settings import (
     phantom_from_file,
     phantom_to_file,
 )
-from raycrafter.core.placement import make_lens, source_plane_problem
+from raycrafter.core.placement import make_lens, make_objective, source_plane_problem
 from raycrafter.core.prescription import (
     LensSurface,
-    lens_thickness,
     unsupported_asphere_reason,
-    without_trailing_dummies,
 )
-from raycrafter.core.project_upgrades import UPGRADES
 from raycrafter.core.scan_mirror import check_settings, fields_match_mirror
 from raycrafter.core.state import (
     AnyElement,
@@ -66,6 +65,7 @@ from raycrafter.core.state import (
     BeamProfile,
     ColourRule,
     Detector,
+    GuideRays,
     ImportedSource,
     LensAberrations,
     LightBeforeGuide,
@@ -85,38 +85,7 @@ from raycrafter.lenscatalog import whitebox
 
 FILE_EXTENSION = ".raycrafter"
 FORMAT_NAME = "raycrafter-project"
-# 2: fields have a "kind", and may be object points (#29). 3: rays_per_field (#84).
-# 4: colour_rule; a field's own colour is used only under the "custom" rule (#86).
-# 5: "lenses" renamed to "elements", which may be apertures (#71). 6: detector (#91).
-# 7: an element may be the stop, and fields_fill_stop (#83). 8: back aperture (#44).
-# 9: named designs (#81). 10: scan mirror (#79). 11: beam profile (#133).
-# 12: aspheric surfaces (#2). 13, 14: a surface's own clear aperture and stop (#146).
-# 15: an element may be a fold mirror (#150). 16: a glass may be a model glass (#177).
-# 17: an element may be a window (#185); a model glass may be given at the e line.
-# 18: a gap may hold a medium: each element's "medium_after" and "source_medium" (#186).
-# 19: the image surface may be curved: "image_radius_mm", null for flat (#191).
-# 20: it has two radii: "image_tangential_radius_mm" and "image_sagittal_radius_mm" (#191).
-# 21: every element has a "label", the user's name for it (only fold mirrors had one) (#109).
-# 23: a beam may be round across itself: "round_across_beam"; the scan mirror may be
-# underfilled: "underfilled" and "laser_diameter_mm" (#208); the fraction of the stop the
-# fields fill: "stop_fill_fraction" (#204).
-# 24: a beam may tilt in x: "angle_x_deg", "offset_x_mm" (#210). 25: a beam has Zemax's
-# "vignetting" factors and a "pivot_z_mm" (#222, #224); the image surface has a clear
-# aperture: "image_semi_aperture_mm", null for none (#225).
-# 26: the evaluation plane: "evaluation_plane_separate" and "evaluation_z_mm", null if never
-# placed (#245). 27: the tolerance set, "tolerances", null for the defaults (#252).
-# 28: an element may be a black box, by the part number of a packaged surrogate (#266).
-# 29: "colour_rule_automatic": whether the colour rule follows the fields (#284).
-# 30: a black box has "flipped": turned round, its output side facing the light (#299).
-# 31: an element may be a paraxial lens with aberrations, "aberrated_paraxial" (#323).
-# 32: a tissue phantom and its emitter, "tissue_phantom" and "emitter", null for none and for
-# the default, and "source_medium_before_phantom", null unless the phantom filled the source
-# gap (2p_tissue_phantom #13); "source_gap_tissue", the medium the phantom put in the source
-# gap as the tissue, null for none (added within 32: a file without it reads as null).
-# 33: "light_guide", the end of a light guide that makes the fields, null for none (#330).
-# 34: the detector's "acceptance_na", null for light at any angle.
-# 35: the light guide's "light_before", the user's light it stands in for, null for none,
-# with its "fields_fill_stop" (added within 35: a light_before without it reads as false).
+# Files of older versions are not read: open and save them with RayCrafter 0.0.15 first (#341).
 FORMAT_VERSION = 35
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
@@ -154,8 +123,9 @@ DESIGN_KEYS = [
     "source_gap_tissue",
     "light_guide",
 ]
-# Keys added to the current format after files of it were written: missing means this value
-LATE_DESIGN_KEYS = {"source_gap_tissue": None}
+# Design keys added without a new format version (#341): key -> its value in a file that lacks
+# it. Never change a value here, even if the default for new designs changes.
+ADDED_DESIGN_KEYS: dict[str, object] = {}
 TOP_LEVEL_KEYS = [
     "format",
     "format_version",
@@ -174,6 +144,24 @@ GLASS_LENS_KEYS = ["flipped", "surfaces"]
 PARAXIAL_LENS_KEYS = ["focal_length_mm"]
 # A paraxial lens with aberrations (#323) also has "aberrations", an object with these keys.
 ABERRATION_KEYS = ["full_field_deg", "w040_um", "w131_um", "w222_um", "w220_um", "w311_um"]
+# A datasheet objective (#355): the element's "objective" holds these keys (the datasheet's
+# values; null where it states none), and its field limit is null or an object with a "type"
+# and the keys of that type. A new type of element, so no added-keys entry: an older RayCrafter
+# refuses it by its type.
+OBJECTIVE_KEYS = ["type", "front_z_mm", "objective"]
+OBJECTIVE_VALUE_KEYS = [
+    "focal_length_mm",
+    "numerical_aperture",
+    "object_index",
+    "working_distance_mm",
+    "pupil_diameter_mm",
+    "pupil_distance_mm",
+    "field_limit",
+]
+FIELD_LIMIT_KEYS = {
+    "FrontAperture": ["type", "diameter_mm", "distance_mm"],
+    "FieldFalloff": ["type", "heights_mm", "shares"],
+}
 APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
 WINDOW_KEYS = ["type", "front_z_mm", "diameter_mm", "thickness_mm", "material", "coating"]
 BLACK_BOX_KEYS = ["type", "front_z_mm", "part_number", "flipped"]
@@ -188,7 +176,10 @@ FOLD_MIRROR_KEYS = [
     "length_mm",
 ]
 DETECTOR_SIZE_KEYS = ["diameter_mm", "width_mm", "height_mm"]
-DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS, "acceptance_na"]
+DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS, "acceptance_na", "acceptance_half_angle_deg"]
+# Detector keys added without a new format version (#341, as ``ADDED_DESIGN_KEYS``): key -> its
+# value in a file that lacks it. Never change a value here.
+ADDED_DETECTOR_KEYS: dict[str, object] = {"acceptance_half_angle_deg": None}
 MIRROR_SIZE_KEYS = [
     "minor_diameter_mm",
     "thickness_mm",
@@ -196,7 +187,10 @@ MIRROR_SIZE_KEYS = [
     "laser_diameter_mm",
 ]
 MIRROR_KEYS = ["enabled", *MIRROR_SIZE_KEYS, "angle_count", "underfilled"]
-LIGHT_GUIDE_KEYS = ["diameter_mm", "numerical_aperture", "light_before"]
+LIGHT_GUIDE_KEYS = ["diameter_mm", "numerical_aperture", "light_before", "rays"]
+# Light guide keys added without a new format version (#341): key -> its value in a file that
+# lacks it. Never change a value here.
+ADDED_LIGHT_GUIDE_KEYS: dict[str, object] = {"rays": "points"}
 LIGHT_BEFORE_KEYS = [
     "fields",
     "selected_field_index",
@@ -401,6 +395,7 @@ def _light_guide_to_dict(guide: LightGuide | None) -> dict | None:
     return {
         "diameter_mm": guide.diameter_mm,
         "numerical_aperture": guide.numerical_aperture,
+        "rays": str(guide.rays),
         "light_before": None
         if before is None
         else {
@@ -422,14 +417,17 @@ def _read_light_guide(state: OpticalState, data: object, where: str) -> None:
         return
     if not isinstance(data, dict):
         raise ProjectFileError(f"{where} is not a JSON object.")
+    data = {**ADDED_LIGHT_GUIDE_KEYS, **data}
     _check_keys(data, LIGHT_GUIDE_KEYS, where)
+    if data["rays"] not in [str(each) for each in GuideRays]:
+        raise ProjectFileError(f"{where}: rays must be one of {', '.join(map(str, GuideRays))}.")
     values = {key: _number(data[key], f"{where}: {key}") for key in LIGHT_GUIDE_KEYS[:2]}
     try:
         check_light_guide(**values)
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
     before = _read_light_before(data["light_before"], f"{where} light_before")
-    state.light_guide = LightGuide(**values, light_before=before)
+    state.light_guide = LightGuide(**values, light_before=before, rays=GuideRays(data["rays"]))
     if not fields_match_guide(state):
         raise ProjectFileError(f"{where} is set, but the fields are not the points it makes.")
 
@@ -440,7 +438,6 @@ def _read_light_before(data: object, where: str) -> LightBeforeGuide | None:
         return None
     if not isinstance(data, dict):
         raise ProjectFileError(f"{where} is not a JSON object.")
-    data = {"fields_fill_stop": False, **data}  # added within format 35
     _check_keys(data, LIGHT_BEFORE_KEYS, where)
     fields_data = data["fields"]
     if not isinstance(fields_data, list) or not fields_data:
@@ -476,6 +473,7 @@ def _detector_to_dict(detector: Detector | None) -> dict | None:
         "shape": str(detector.shape),
         **{key: getattr(detector, key) for key in DETECTOR_SIZE_KEYS},
         "acceptance_na": detector.acceptance_na,
+        "acceptance_half_angle_deg": detector.acceptance_half_angle_deg,
     }
 
 
@@ -501,6 +499,12 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "diameter_mm": element.diameter_mm,
             "width_mm": element.width_mm,
             "length_mm": element.length_mm,
+        }
+    elif element.objective is not None:
+        data = {
+            "type": "objective",
+            "front_z_mm": element.z,
+            "objective": element.objective.to_dict(),
         }
     elif element.black_box is not None:
         # A black box is the packaged surrogate of that part number (``lenscatalog.whitebox``)
@@ -680,11 +684,21 @@ def project_contents_from_dict(data: object) -> Project:
     """
     if not isinstance(data, dict) or data.get("format") != FORMAT_NAME:
         raise ProjectFileError("This is not a RayCrafter project file.")
-    data = _upgraded(data)
-    _check_keys(_with_late_keys(data), TOP_LEVEL_KEYS, "the project")
-    state = _design_from_dict(data, prefix="")
-    state.imported_from = _source_from_dict(data["imported_from"])
-    return Project(state, _named_designs_from_list(data["named_designs"]))
+    _check_version(data)
+    try:
+        _check_keys(_with_added_keys(data), TOP_LEVEL_KEYS, "the project")
+        state = _design_from_dict(data, prefix="")
+        state.imported_from = _source_from_dict(data["imported_from"])
+        return Project(state, _named_designs_from_list(data["named_designs"]))
+    except ProjectFileError as error:
+        written_by = data.get("written_by")
+        if not isinstance(written_by, str) or written_by == raycrafter_version():
+            raise
+        # An unknown key, element type or value may be something a newer RayCrafter added.
+        raise ProjectFileError(
+            f"{error} The file was written by {written_by}; if that is newer than this "
+            f"{raycrafter_version()}, update RayCrafter to open it."
+        ) from error
 
 
 def _named_designs_from_list(data: object) -> list[NamedDesign]:
@@ -699,7 +713,7 @@ def _named_designs_from_list(data: object) -> list[NamedDesign]:
         design_data = entry["design"]
         if not isinstance(design_data, dict):
             raise ProjectFileError(f"{where} design is not a JSON object.")
-        _check_keys(_with_late_keys(design_data), DESIGN_KEYS, f"{where} design")
+        _check_keys(_with_added_keys(design_data), DESIGN_KEYS, f"{where} design")
         state = _design_from_dict(design_data, prefix=f"named design {name!r}: ")
         try:
             add_design(designs, state, name, _text(entry["note"], f"{where} note"))
@@ -864,16 +878,20 @@ def _detector_from_dict(data: object, where: str) -> Detector | None:
         return None
     if not isinstance(data, dict):
         raise ProjectFileError(f"{where} is not a JSON object.")
+    data = {**ADDED_DETECTOR_KEYS, **data}
     _check_keys(data, DETECTOR_KEYS, where)
     sizes = {key: _number(data[key], f"{where}: {key}") for key in DETECTOR_SIZE_KEYS}
     na = data["acceptance_na"]
     acceptance_na = None if na is None else _number(na, f"{where}: acceptance_na")
+    angle = data["acceptance_half_angle_deg"]
+    half_angle = None if angle is None else _number(angle, f"{where}: acceptance_half_angle_deg")
     state = OpticalState()
     try:
         return set_detector(
             state,
             shape=_text(data["shape"], f"{where}: shape"),
             acceptance_na=acceptance_na,
+            acceptance_half_angle_deg=half_angle,
             **sizes,
         )
     except ValueError as error:
@@ -909,6 +927,11 @@ def _check_stop(elements: list[AnyElement], prefix: str) -> None:
         if isinstance(element, PlacedMirror) and (element.is_stop or element.is_back_aperture):
             raise ProjectFileError(
                 f"The {prefix}design has a fold mirror as its stop or back aperture."
+            )
+        if isinstance(element, PlacedLens) and element.objective is not None and element.is_stop:
+            raise ProjectFileError(
+                f"The {prefix}design has a datasheet objective as its stop: its stop is its own "
+                "back aperture."
             )
     stops = [element for element in elements if element.is_stop]
     if len(stops) > 1:
@@ -973,8 +996,8 @@ def _check_assemblies(
             )
 
 
-def _upgraded(data: dict) -> dict:
-    """The file's data in the current version's layout, upgrading it one step at a time."""
+def _check_version(data: dict) -> None:
+    """Refuse a file of any format version but this one, saying what to do."""
     version = data.get("format_version")
     if not isinstance(version, int) or isinstance(version, bool) or version < 1:
         raise ProjectFileError(f"The project's format_version ({version!r}) is not valid.")
@@ -983,11 +1006,12 @@ def _upgraded(data: dict) -> dict:
             f"This project was written by a newer RayCrafter ({data.get('written_by')}, "
             f"format version {version}). Update RayCrafter to open it."
         )
-    while version < FORMAT_VERSION:
-        data = UPGRADES[version](data)
-        version += 1
-        data["format_version"] = version
-    return data
+    if version < FORMAT_VERSION:
+        raise ProjectFileError(
+            f"This project was made by an older RayCrafter ({data.get('written_by')}, format "
+            f"version {version}); this version reads format {FORMAT_VERSION}. Open it and "
+            "save it with RayCrafter 0.0.15 first."
+        )
 
 
 def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyElement:
@@ -1009,6 +1033,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         "fold_mirror": FOLD_MIRROR_KEYS,
         "window": WINDOW_KEYS,
         "black_box": BLACK_BOX_KEYS,
+        "objective": OBJECTIVE_KEYS,
     }
     if element_type not in keys_of_type:
         expected = ", ".join(f'"{name}"' for name in keys_of_type)
@@ -1024,6 +1049,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         element = _window_from_dict(data, where)
     elif element_type == "black_box":
         element = _black_box_from_dict(data, where)
+    elif element_type == "objective":
+        element = _objective_from_dict(data, where)
     else:
         element = _lens_from_dict(data, where)
     element.medium_after = _medium(data["medium_after"], f"{where} medium_after")
@@ -1073,6 +1100,36 @@ def _black_box_from_dict(data: dict, where: str) -> PlacedLens:
     return box
 
 
+def _objective_from_dict(data: dict, where: str) -> PlacedLens:
+    """A datasheet objective (#355); its values are checked as ``AplanaticObjective`` does."""
+    values = data["objective"]
+    if not isinstance(values, dict):
+        raise ProjectFileError(f"The objective of {where} is not a JSON object.")
+    _check_keys(values, OBJECTIVE_VALUE_KEYS, f"the objective of {where}")
+    numbers = {
+        key: None if values[key] is None else _number(values[key], f"{where} {key}")
+        for key in OBJECTIVE_VALUE_KEYS[:-1]
+    }
+    limit = values["field_limit"]
+    if limit is not None:
+        if not isinstance(limit, dict) or limit.get("type") not in FIELD_LIMIT_KEYS:
+            raise ProjectFileError(f"The field limit of {where} is not one this RayCrafter has.")
+        _check_keys(limit, FIELD_LIMIT_KEYS[limit["type"]], f"the field limit of {where}")
+        limit = {
+            key: _number_list(value, f"{where} {key}") if isinstance(value, list) else value
+            for key, value in limit.items()
+        }
+    try:
+        objective = AplanaticObjective.from_dict({**numbers, "field_limit": limit})
+        return make_objective(objective, _number(data["front_z_mm"], f"{where} front_z_mm"))
+    except (ValueError, TypeError) as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def _number_list(value: list, where: str) -> list[float]:
+    return [_number(item, where) for item in value]
+
+
 def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
     numbers = {
         key: _number(data[key], f"{where} {key}")
@@ -1120,12 +1177,9 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
             for number, surface in enumerate(_list(data["surfaces"], f"{where} surfaces"))
         ]
         lens.flipped = _boolean(data["flipped"], f"{where} flipped")
-        # Files saved before #147 was fixed may hold a lens with a dummy surface at its back.
-        lens.surfaces = without_trailing_dummies(surfaces)
+        lens.surfaces = surfaces
         if len(lens.surfaces) < 2:
             raise ProjectFileError(f"{where} has {len(lens.surfaces)} surface(s); a lens needs 2.")
-        if lens.flipped:  # the dummy's air was in front: keep the glass where it was
-            lens.z += lens_thickness(surfaces) - lens.thickness
     # Not stored, as it follows from the prescription.
     lens.is_negative = is_diverging(lens)
     return lens
@@ -1242,7 +1296,7 @@ def _source_from_dict(data: object) -> ImportedSource | None:
     design_data = data["imported_design"]
     if not isinstance(design_data, dict):
         raise ProjectFileError(f"{where} imported_design is not a JSON object.")
-    _check_keys(_with_late_keys(design_data), DESIGN_KEYS, f"{where} imported_design")
+    _check_keys(_with_added_keys(design_data), DESIGN_KEYS, f"{where} imported_design")
     source = ImportedSource(
         file_format=_text(data["format"], f"{where} format"),
         file_name=_text(data["file_name"], f"{where} file_name"),
@@ -1269,9 +1323,9 @@ def _source_from_dict(data: object) -> ImportedSource | None:
 # -------------------------------------------------------------- checking each value
 
 
-def _with_late_keys(design_data: dict) -> dict:
-    """The design's data with each of ``LATE_DESIGN_KEYS`` it lacks set to its value."""
-    for key, value in LATE_DESIGN_KEYS.items():
+def _with_added_keys(design_data: dict) -> dict:
+    """The design's data with each of ``ADDED_DESIGN_KEYS`` it lacks set to its value."""
+    for key, value in ADDED_DESIGN_KEYS.items():
         design_data.setdefault(key, value)
     return design_data
 

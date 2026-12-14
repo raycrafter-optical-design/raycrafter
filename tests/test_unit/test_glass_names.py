@@ -101,17 +101,99 @@ def test_the_default_catalogues_all_have_data():
     assert all(catalogue_glasses(name) for name in DEFAULT_CATALOGUES)
 
 
-@pytest.mark.parametrize("catalogue", ["SCHOTT", "SUMITA"])
+@pytest.mark.parametrize("catalogue", ["SCHOTT", "SUMITA", "LIGHTPATH", "CORNING", "HERAEUS"])
 def test_every_shipped_glass_has_the_nd_its_file_says(catalogue):
     """The coefficients were copied right: the index at d is the glass's n_d (the column rounds
-    it to 5 or 6 digits). The n_d of Zemax's MISC and INFRARED entries is not always given."""
+    it to 5 or 6 digits). The n_d of Zemax's MISC and INFRARED entries is not always given, nor
+    that of an infrared glass (written as 1)."""
     path = glass_catalogues.SHIPPED_FOLDER / f"{catalogue}.json"
     shipped = json.loads(path.read_text(encoding="utf-8"))["glasses"]
     assert shipped
     for name, record in shipped.items():
         stated = float(record["COMMENTS"].split("nd ")[1].split(",")[0])
+        if stated <= 1.2:
+            continue
         material = material_of(catalogue_glasses(catalogue)[name.upper()])
         assert index(material, 0.5875618) == pytest.approx(stated, abs=2e-5), name
+
+
+def herzberger(coefficients, wavelength_um):
+    """Zemax's Herzberger formula (AGF formula 3), written out."""
+    a, b, c, d, e, f = coefficients
+    big_l = 1.0 / (wavelength_um**2 - 0.028)
+    powers = d * wavelength_um**2 + e * wavelength_um**4 + f * wavelength_um**6
+    return a + b * big_l + c * big_l**2 + powers
+
+
+def conrady(coefficients, wavelength_um):
+    """Zemax's Conrady formula (AGF formula 5), written out."""
+    n0, a, b = coefficients
+    return n0 + a / wavelength_um + b / wavelength_um**3.5
+
+
+# Coefficients as the LIGHTPATH and INFRARED catalogue files give them (their CD lines, #144).
+HERZBERGER_GLASSES = {
+    "BD2": (2.61445159, 0.14913534, -0.287509165, -9.57306751e-05, -5.10891622e-07, 9.89417441e-10),
+    "GAAS": (
+        3.30027731,
+        0.169509791,
+        -0.0147539997,
+        -2.42819823e-04,
+        1.49822668e-07,
+        -1.12068202e-09,
+    ),
+    "ZNS_IR": (
+        2.25782977,
+        0.0363264418,
+        -0.00254894212,
+        -5.04871979e-04,
+        -7.67494675e-07,
+        2.15389204e-10,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", list(HERZBERGER_GLASSES))
+def test_a_herzberger_glass_has_zemaxs_index(name):
+    material = material_of(find_glass(name))
+    for wavelength_um in (3.0, 5.0, 10.0, 12.0):
+        zemax = herzberger(HERZBERGER_GLASSES[name], wavelength_um)
+        assert index(material, wavelength_um) == pytest.approx(zemax, abs=1e-12)
+
+
+def test_a_conrady_glass_has_zemaxs_index():
+    coefficients = (1.47444837, 0.0103147698, 0.00026742387)  # NICHIA_MELT1 (LIGHTPATH)
+    material = material_of(find_glass("NICHIA_MELT1"))
+    for wavelength_um in (0.45, 0.5875618, 0.8, 1.55):
+        zemax = conrady(coefficients, wavelength_um)
+        assert index(material, wavelength_um) == pytest.approx(zemax, abs=1e-12)
+
+
+def test_a_sellmeier_4_glass_has_zemaxs_index():
+    """Zemax's Sellmeier 4 (AGF formula 9): n^2 = A + B l^2 / (l^2 - C) + D l^2 / (l^2 - E)."""
+    a, b, c, d, e = (9.280654, 6.73018925, 0.44096752, 0.213136565, 3870.35255)  # GERMANIUM
+    material = material_of(find_glass("GERMANIUM"))
+    for wavelength_um in (3.0, 5.0, 10.0, 12.0):
+        squared = wavelength_um**2
+        zemax = np.sqrt(a + b * squared / (squared - c) + d * squared / (squared - e))
+        assert index(material, wavelength_um) == pytest.approx(zemax, abs=1e-12)
+    assert index(material, 10.6) == pytest.approx(4.0, abs=0.01)  # germanium in the far IR
+
+
+def test_a_moulded_glass_is_its_own_not_the_glass_it_is_moulded_from():
+    """D-ZK3M, made by moulding, has data of its own (n_d 1.586420)."""
+    moulded = find_glass("D-ZK3M")
+    assert moulded.catalogue == "LIGHTPATH"
+    assert index(material_of(moulded), 0.5875618) == pytest.approx(1.586420, abs=2e-6)
+
+
+def test_catalogues_added_later_take_no_name_from_those_searched_before():
+    """Sapphire as AL2O3 is BIREFRINGENT's ordinary index; a name of an earlier catalogue stays
+    there (SAPPHIRE is INFRARED's)."""
+    assert DEFAULT_CATALOGUES[-3:] == ("HERAEUS", "VITAL", "BIREFRINGENT")
+    assert find_glass("AL2O3").catalogue == "BIREFRINGENT"
+    assert find_glass("SAPPHIRE").catalogue == "INFRARED"
+    assert index(material_of(find_glass("AL2O3")), 0.5875618) == pytest.approx(1.768172, abs=2e-6)
 
 
 def test_a_shipped_glass_is_saved_to_zmx_by_name(tmp_path):
@@ -230,3 +312,64 @@ def test_a_catalogue_glass_keeps_the_nd_and_vd_it_was_exported_with(tmp_path):
     assert float(lines["SF5"][4]) == pytest.approx(1.6726934618905656)
     assert float(lines["SF5"][5]) == pytest.approx(32.196378117236392)
     assert float(lines["N-BK7"][4]) == 0.0
+
+
+@pytest.mark.parametrize(
+    ("file_name", "read_as"),
+    [
+        ("OHARA-2018-10-19", "OHARA"),
+        ("OHARA-CALDWELL", "OHARA"),
+        ("OHARA-CALDWELL2", "OHARA"),
+        ("ohara2018", "OHARA"),
+        ("SUMITA_NEW.AGF", "SUMITA"),
+        ("SCHOTT 2017", "SCHOTT"),
+        ("SCHOTT", "SCHOTT"),
+        ("HOYA", "HOYA"),
+        ("OHARAS", "OHARAS"),  # no separator: not a maker's file
+        ("MYGLASS", "MYGLASS"),
+        ("SOHARA-2018", "SOHARA-2018"),  # the maker is not at the start
+    ],
+)
+def test_renamed_maker_catalogue_is_read_as_the_maker(file_name, read_as):
+    """#358: a dated or suffixed variant of a maker's catalogue is the maker's; nothing else is."""
+    assert glass_catalogues.read_catalogue(file_name) == read_as
+
+
+def test_catalogue_design_with_a_renamed_catalogue_reimports_with_same_glasses(tmp_path):
+    """#358: US03744881-2 names OHARA-2018-10-19; its export imports again, with a note."""
+    from raycrafter.api import Bench
+
+    def glasses(bench):
+        return [
+            surface.material_after
+            for lens in bench._state().lenses
+            for surface in lens.surfaces
+            if surface.material_after != "air"
+        ]
+
+    bench = Bench(empty=True)
+    bench.add_lens("US03744881-2", vendor="Other")
+    path = tmp_path / "a.zmx"
+    bench.save_zmx(path)
+    again = Bench.from_zmx(path)
+    assert glasses(again) == glasses(bench)
+
+
+def test_vendor_file_that_omits_a_glass_catalogue_exports_it_too(tmp_path):
+    """#358: Note37-Fig1's file lists only OHARA-CALDWELL2 but has CDGM's H-F1."""
+    from raycrafter.api import Bench
+
+    bench = Bench(empty=True)
+    bench.add_lens("Note37-Fig1", vendor="Other")
+    path = tmp_path / "a.zmx"
+    bench.save_zmx(path)
+    gcat = next(line for line in path.read_text().splitlines() if line.startswith("GCAT "))
+    assert gcat.split()[1] == "OHARA-CALDWELL2" and "CDGM" in gcat.split()
+    again = Bench.from_zmx(path)
+    glasses = lambda b: [  # noqa: E731
+        s.material_after
+        for lens in b._state().lenses
+        for s in lens.surfaces
+        if s.material_after != "air"
+    ]
+    assert glasses(again) == glasses(bench)

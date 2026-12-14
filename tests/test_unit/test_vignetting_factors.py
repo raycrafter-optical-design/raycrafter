@@ -223,17 +223,6 @@ def test_a_project_keeps_the_factors_and_the_pivot():
     assert state_from_dict(state_to_dict(state)).fields == state.fields
 
 
-def test_a_version_24_project_loads_with_no_factors_no_pivot_and_no_image_aperture():
-    data = project_to_dict(act508_model().state)
-    data["format_version"] = 24
-    del data["image_semi_aperture_mm"]
-    for field_data in data["fields"]:
-        del field_data["vignetting"], field_data["pivot_z_mm"]
-    loaded = project_from_dict(data)
-    assert loaded.fields[0].vignetting.is_default and loaded.fields[0].pivot_z_mm is None
-    assert loaded.image_semi_aperture_mm is None
-
-
 def test_a_zmx_file_gets_and_gives_back_the_factors_of_each_field(tmp_path):
     model = lens_bench()
     model.state.fields = [

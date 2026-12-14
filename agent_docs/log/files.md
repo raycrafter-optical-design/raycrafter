@@ -1,0 +1,287 @@
+# files log
+
+Decisions behind `files.md` (format: README "Maintaining these docs").
+
+### 261124 Loading ZMX matches lenses against the catalogue (#8)
+D: each run of glass surfaces becomes a lens, looked up in the catalogue (curvatures,
+thicknesses, glasses, both ways round) so part numbers and flips come back; unmatched =
+"Imported lens N". Paraxial surfaces -> paraxial lenses. Simplifications reported as notes.
+W: matching keeps designs editable as catalogue parts.
+
+### 261124 Imported lens sizes kept; differences from Zemax reported (#20)
+D: a catalogue lens keeps its catalogue size (unmatched lenses: 261202 #148). A note says where
+RaCr blocks rays Zemax passes (Zemax blocks only at apertures). SQAP, DIAM, COMM read from the
+file text (OL skips them).
+W: Rob's choice. Widening lenses to match Zemax rejected: drawn size is often real (SMOD4.5
+objective back aperture); resizing would hide clipping.
+
+### 261126 Project files embed the ZMX they came from (#40)
+D: `imported_from` on OS keeps the file's exact bytes (base64), name, SHA-256, importing version
+and import notes. Record only, never loaded; replaced by next import, cleared by New. Always
+embedded.
+W: import is lossy and improving: allows re-import, reproducing import bugs, regression tests.
+Path/hash only rejected (files move). Rob agreed.
+
+### 261126 Imported projects keep the design as imported, until forgotten (#40)
+D: `imported_from` also stores the bench as the importer made it, so RaCr can tell if the design
+changed since import and what a newer importer does differently. "Save Without Original ZMX"
+(`save_project(forget_import=True)`) drops it. Bench file methods in `design_files.py`.
+W: the original file alone only says where a design started; a hash of the bench says that, not
+what, changed. Rob's choice.
+
+### 261129 Named designs in the project file (#81)
+D: top-level `named_designs` list of {name, note, design}; each design has `DESIGN_KEYS`.
+`read_project` gives bench and designs; `load_project` the bench alone.
+
+### 261201 ZMX export corrects Optiland's text (#9)
+D: `c.zmx_export` edits the file OL writes: fixed `DIAM` + `MEMA` on every surface with an
+aperture, `GCAT` from the vendors' files, `PARM 2 1` on ideal lenses. `CLAP` kept. UTF-8 kept.
+W: Zemax 2024 R1.03 reads OL's bare `DIAM` as automatic. RaCr cannot wait for an OL release.
+Editing text keeps the workaround in one place and leaves `build_optic` (every redraw) alone.
+
+### 261201 Exported stop at the source plane (#106, #9)
+D: beams that fill no stop, source plane in front of the first surface: the file gets a flat
+air surface there with `STOP`, EPD the beam's width there. Later surfaces number one higher
+than in RaCr. Offsets still not written. Rob's choice, after comparing both in Zemax.
+W: Zemax turns tilted beams about its one stop; with it on the first lens the 4f scan system's
+5 deg beam landed 19.6 mm from the axis instead of on it.
+
+### 261201 Export ticks Zemax's Afocal Image Space for an afocal output (#124)
+D: `c.zmx_export.set_afocal_image_space` makes the seventh number of `FTYP` 1 when
+`has_afocal_output` (the nearly-afocal test of #130, also behind the distortion of #124). Rob
+agreed. Import ignores the flag.
+W: without it Zemax measures distortion of the 4f scan example on the image plane (557.5 %);
+with it on the leaving angles (-0.2416 %), as RaCr does. Found by saving the system from
+Zemax with and without the box: `FTYP`'s seventh number and `HYPR` changed; a file with only
+the first reads as afocal, one with only `HYPR` does not (Zemax checks, round 04).
+
+### 261202 Save ZMX lists what the file leaves out (#173)
+D: `c.zmx_left_out.left_out_of_zmx` lists the parts of a design that a ZMX file cannot hold
+(other fields' widths, vergences, offsets, colours, wavelengths; assemblies; detector; back
+aperture; Gaussian profile; scan mirror; named designs). `OM.save_zmx` returns the list; the
+window, `DesignTools.save_zmx` (`left_out`) and `Bench.save_zmx` (a `UserWarning`) tell the user.
+Rob agreed. Stores nothing; the file is unchanged.
+W: cheapest answer to #11 #12 #105 #110 #111 #140 #134: no ZMX place for them, so say so. Storing
+them in `NOTE` lines is a later option (#173) and needs a check in OpticStudio.
+
+### 261202 An image inside glass gets a flat back face at the image (#178)
+D: glass that cannot be a medium (catalogue glass, a curved front; media: 261203 #189) up to
+the image surface ends in a flat face there, gap 0, with a note. Rob agreed, "for now".
+W: ray positions on the image are exactly the file's, and it needs no new state. Autofocus,
+PSF, Strehl and wavefront are unavailable while the focus is inside the glass.
+
+### 261202 Surfaces Zemax ignores are taken out of the text (#182)
+D: a surface whose sixth `HIDE` number is 1 is dropped with its thickness by `c.zmx_unfold`,
+with a note. Confirmed in OpticStudio 2024 (24.1.3): it reports them ignored, and RaCr's rays at
+the stop match to 1.2e-8 mm (evaluation `relay_custom_spha`).
+W: OL traces them. In one file, leaving them out gives its stored image semi-diameter to 1 nm;
+tracing them gives twice that.
+
+### 261202 Windows are saved by their spec (#185)
+D: element type "window" holds its spec (diameter, thickness, material, coating), not surfaces;
+rebuilt by `c.windows.make_window`. A model glass may be given at the e line.
+W: the surfaces follow from the spec; storing both could disagree.
+
+### 261202 Project format 18, user part format 8: media (#186)
+D: every element saves "medium_after" (parts too, for their inner gaps), a design
+"source_medium". An NA is checked against the SP medium after loading.
+W: the medium belongs to the gap, which the element in front holds, as with locks.
+
+### 261202 Two image radii; toroid ZMX written and read by us (#191)
+D: "image_tangential_radius_mm" and "image_sagittal_radius_mm". `c.zmx_toroid` handles the image's
+TOROIDAL lines until OL PR 1181 is released.
+W: OL 0.6.3 writes PARM 1 as a curvature and reads the radius from the wrong PARM.
+
+### 261202 `c.zmx_import` split by section
+D: fields and stop -> `c.zmx_import_fields`, apertures and rays -> `c.zmx_import_apertures`,
+file extras and shared records (`SurfaceExtras`, `ClearAperture`, `AirAperture`,
+`SurfaceGrouping`, `FIRST_SURFACE_Z`) -> `c.zmx_import_surfaces`, so no new module imports
+`c.zmx_import`. No behaviour change. Rob agreed (plan for #22 #148 #65).
+W: 1314 lines, and #22, #148 and #65 each add to it.
+
+### 261202 Apertures in air are imported as apertures (#22)
+D: every round aperture in air behind the SP (SQAP: the circle inside it; annulus: its outer
+circle) becomes a set aperture, blocking or not. Left out with a note: in front of or at the SP,
+obscurations, elliptical, off-centre, size 0, wider of two at one z, ones that do not fit beside
+a lens. The image is moved behind any last aperture. Rob agreed.
+W: the bench should match the file; leaving them out let through rays Zemax blocks.
+
+### 261202 Re-import Original ZMX is an undoable edit of the bench (#61)
+D: `c.zmx_reimport` imports the embedded file again; OM replaces only the bench, as an undo
+step. Project file, named designs and undo stay; refused if modified since import unless
+`discard_changes`. Rob's choice.
+W: copying Import ZMX (fresh, saved, no project) silently lost a project's named designs.
+
+### 261202 Imported lenses keep each surface's clear aperture (#148)
+D: an unmatched lens: each surface with a file aperture (CLAP/FLAP; SQAP its inscribed circle)
+gets it as `semi_aperture_mm`, others None; lens size = max(file apertures, DIAM of surfaces with
+none), default 12.7. Annular, off-centre and obscured lens surfaces: outer circle / left out, with
+a note (they were silent). Notes on blocking are per surface. Matching complete designs dropped
+(Rob, #173: an export is not meant to come back).
+W: the old size was min(file apertures): it blocked more than Zemax at wider surfaces. Max keeps
+`PlacedLens.semi_aperture` the widest (its documented meaning, used for outlines and the edge).
+Lens-building code moved to `c.zmx_import_lenses` to keep `zmx_import` under 800 lines.
+
+### 261202 A finite object is imported as object points (#65, #189)
+D: a real finite object (thickness > 0) gives object points: SP at the object, gap unlocked;
+heights from OL's chief ray of each field (any field type), NA from its on-axis marginal ray (any
+aperture type; in a model glass or water, n sin(theta) in that source medium). Stop filling: as
+261203 (#204); a virtual object stays a converging beam.
+W: diverging beams gave the rays but no object heights, magnification or fixed object.
+
+### 261202 Export writes a Gaussian profile as apodization factor 1 (#140)
+D: `GFAC 1 1` (before `GCAT`) where the file's pupil is the beam's edge: stop at the SP with EPD =
+beam width, or a filled stop. Under a scan mirror with no filled stop: left out, with the reason.
+Checked in Zemax: evaluation's `apodization_*` designs.
+W: Zemax's Gaussian amplitude exp(-G rho^2) with G = 1 is RaCr's exp(-2 rho^2) intensity; OL writes none.
+
+### 261203 ZMX media and windows (#189, #181)
+D: a model glass or water in a gap is a medium: `medium_after` of the lens or window in front, an aperture at a flat wall with no lens, `source_medium` for the object. Export writes media as `___BLANK` (n_d, V_d), and marks each surface where a medium starts with the comment "RayCrafter medium". Import: marker -> medium; no marker -> water, a built-in's numbers, glass up to the image; any other model glass followed by glass stays a lens layer. The image-surface glass line is dropped. A flat plate of a window material is a window.
+W: replaces the #178 flat back face where a medium can hold the glass, so autofocus, PSF, Strehl, wavefront and MTF work on the chamber (Zemax: wavefront 0.1462 against ours 0.1461). A model glass followed by glass is a medium or a cemented layer and the file alone cannot say which; our own files say so, Zemax's are read by the safe rule. Catalogue glass cannot be a medium and keeps the flat face. Rob's choice (marker plus safe rule).
+
+### 261203 A galvo in collimated light is imported as fields (#168)
+D: one scanning mirror, first in the path, from a Zemax file: mirror kept at rest, each
+configured angle a beam pivoting on its centre, direction from the exact reflection (x and y:
+261203 #210). Rob's choice.
+W: exact for round optics after it (TWINKLE scan lens: image radius to 0.14 um of Zemax).
+
+### 261203 ZMX import reads Gaussian apodization (#199)
+D: `GFAC G 1` -> Gaussian beams with F = 1/sqrt(G), only where the beams are as wide as an
+EPD or fill the stop; otherwise uniform, with a note. Zemax read `GFAC 0.25 1` as factor 0.25.
+W: dropping it silently was the main MTF difference on SMOD4.5 (0.078 on axis; 0.008 with it).
+
+### 261203 A stop on a fold mirror is moved where it moves no ray (#205)
+D: with ENPD, object at infinity, all fields on axis and ray aiming off, a STOP on a fold mirror
+(or the galvo's) is accepted: it moves to the first surface after the object, with a note.
+Anything else is refused as before.
+W: the beam is then a cylinder about the axis wherever the stop is; Optiland needs some stop.
+
+### 261203 A narrow aperture in front of collimated on-axis beams sets their width (#207)
+D: a round centred aperture at/in front of the SP narrower than the beams makes the beams that
+wide (with a note), only if every fld is collimated and on axis (a galvo's incoming beam is).
+W: Zemax clips there: in the TWINKLE excitation file 270 of 331 pupil rays are vignetted at the
+2 mm aperture, and its spot.txt at 0 and +10 degrees (0.0460, 0.1244 um) match RaCr with 2 mm
+beams (0.0459, 0.1222), not 4.39 mm. Its `configurations.csv` RMS columns do NOT clip (they equal
+the RMS of all 331 rays): compare with the per-angle `spot.txt` / `wavefront_map.txt` instead.
+
+### 261203 A tilted flat plate in collimated light is imported untilted (#206)
+D: SCBD front tilt (word 1 = before surface) and back tilt (word 2 = after), flat plate in air, is
+imported untilted, if tracing every field to the plate gives under 0.01 waves of astigmatism for
+the tilt: A = t (n^2-1) sin^2 i / (n^3 cos^3 i') (foci separation, checked to 1% against Optiland),
+RMS = A u^2 / (4 sqrt 6) for marginal rays u from the chief ray, at incidence tilt + chief angle.
+W: excitation dichroic: u = 0.03 degrees, 1e-5 waves. Zemax's decentre (-0.37 = the ray shift 0.365)
+does NOT restore the axis: its axis moves t sin 45 = 0.78 mm, so beams leave 0.78 mm off axis
+(Zemax's chief slope 0.108 at its f = 7.2 objective confirms); noted, not modelled (no effect on
+an ideal objective's spot).
+
+### 261203 The TWINKLE excitation file is tested against Zemax (#175)
+D: `tests/data/zemax/twinkle_excitation.zmx`: chief ray, RMS spot (1.2 %, 2.5 % at +-10 deg)
+and RMS wavefront (0.0025 waves absolute) against Zemax.
+W: Zemax's wavefront is asymmetric in the angle (0.0129 / 0.0149 at -10 / +10) as its grid covers
+only the part of the pupil that gets through, on opposite sides.
+
+### 261203 Imported fields follow the file's ray aiming (#204)
+D: real aiming (RAIM 2) fills an interior stop (behind the first lens's front face): a stop in air with no aperture of its own is made 2h (h: on-axis real marginal ray at the stop), and a filled stop wider than the file's pupil gets stop_fill_fraction = h/R (R: the stop's radius). Aiming off, paraxial or absent, object at infinity: each beam aims at the centre of the paraxial entrance pupil (Optiland's paraxial EPD, offset -(z_EP - source_z) tan(angle)), as Zemax does with aiming off, and a stop in air without an aperture of its own is not made an element. Finite objects, virtual objects and folds keep filling (ObjectPoint cannot aim at a pupil). Front stops keep the file's pupil. Rob's choice.
+W: filled = Optiland real aiming to 0.01% RMS (Zemax on axis: relay_custom_spha, 0.02%); unfilled beams centred on the first lens lost the chief ray in 6 of 9 patent lenses. Filling overstates vignetting where the file does not aim (US08964096-2: chief rays equal Optiland's aiming-off to 1e-3 mm; its spots differ as RayCrafter's lens rims, sized by Zemax with the file's vignetting factors, block rays Optiland lets through). Paraxial aiming (RAIM 1) is approximated by the same. A pupil-fraction state field was rejected (OpticalState change).
+
+### 261203 A file with only ignored surfaces is aimed at the pupil like any unfolded file (#212)
+D: `load_zmx` aims at the paraxial entrance pupil (aiming off or paraxial, object at infinity) when the unfolding found no fold mirror and no galvo, i.e. also for a file whose only edit is leaving out ignored surfaces (and untilting plates). Before, any unfolding made the import fill the stop.
+W: relay_custom_spha (RAIM 0, four ignored surfaces) was filled at its air stop; its fan then differed from Zemax's by 1.8 um from the filled stop's pupil mapping (the relay's spherical aberration), not 1e-8 mm as with the Zemax's uniform entrance pupil. Now exact (0.0 mm with no stop element and the image where Zemax has it).
+
+### 261203 The lens-rim note looks at the galvo's beams too (#214)
+D: after a galvo's angles became fields, `with_galvo_beams` traces each beam from the middle of
+the mirror at rest, along its true direction (x and y components), through the file's Optiland
+system (surfaces in front of the mirror skipped; `RayExtent` merged), so the rim note for surfaces
+with no aperture in the file names the mirror tilts that reach beyond the rim. Nothing else changes
+(imports of every test and evaluation file are identical).
+W: #214 said that Zemax lets the TWINKLE excitation beam at +-10 degrees through the tube lens. It
+does not: the tube lens has `FLAP 0 25.4` on every face, Zemax vignettes there (its chief ray has
+`vignetteCode` 1 in `rays_at_image.csv`; 47 of the 61 rays that pass the 2 mm aperture are cut at
+surface 23), RayCrafter blocks as well (about 36 of 70 spot rays pass), and Zemax only still
+reports the vignetted chief ray's position where RayCrafter has no chief ray. So the "no chief ray
+at +-10" row is not a rim difference; the check is general (a file without the FLAP gets the
+note: tested).
+
+### 261203 Glass names are looked up in the file's GCAT (#213, #216)
+D: import takes a glass by exact name in the catalogues of the file's `GCAT` line (`c.glass_catalogues`); a name none has refuses the import ("Surface N: The glass X is in none of the catalogues searched ..."), as does one the bench would read as another glass (the bench keeps names only). Water/oils stay RayCrafter's own data. Export is unchanged in form, but the glass data (and so the index) of B270, K50 ... changed, see the PR.
+W: the window materials (`zmx_media.WINDOW_GLASS_CATALOGUES`) now list MISC for SILICA/CAF2 because that is where Zemax has them.
+
+### 261203 A galvo's beams keep their x direction (#210)
+D: `galvo_fields` makes `angle_deg` = atan(dy/dz), `angle_x_deg` = atan(dx/dz) and offsets in y and x
+(`BeamField.offset_x_mm`), no longer turning beams into y; the project file holds both keys
+(FORMAT_VERSION 24). `zmx_import_fields` reads angle fields' x (XFLN), `save_zmx`
+writes it (abs of both, as y was).
+W: the scan line's bow (x ~ y^2) is in the chief rays' x; Zemax and RaCr then agree on (x, y).
+
+### 261203 Image-height fields meet their heights through a filled stop (#204)
+D: for fields given as real image heights where the fields fill the stop, the import solves each beam
+angle again with RayCrafter's own chief ray (through the stop's centre) so it lands on the file's height.
+Optiland's angle used its chief ray through the paraxial pupil's centre. US005899585 (Zemax run): chief ray
+5.9 um off at 21.6 mm and its angle 0.008 deg off; now under 0.001 um (every ray of the grid within 0.04 um of
+Zemax's at all three fields). Aiming off/paraxial: unchanged (same ray as Optiland's).
+W: it is the file's definition (Zemax solves the height with its own aiming); a per-design offset would
+not do. Found on the way, not done: US08964096-2's other differences are Zemax's vignetting factors (VDY,
+VCX, VCY), see the issue #204 comment; sweeps (`fields.swung_to_angle`) keep a beam's offset, so with
+aiming off they pivot at the source plane, not the paraxial pupil.
+
+### 261203 Vignetting factors, the sweep pivot and an image-surface aperture: project format 25 (#222, #224, #225)
+D: `BeamField.vignetting` (`VignettingFactors`: VDX VDY VCX VCY VAN; px' = VDX + (1-VCX) px, after the
+tilt VAN), `BeamField.pivot_z_mm` and `OS.image_semi_aperture_mm`; one FORMAT_VERSION bump (25).
+ZMX import reads the factors and the image CLAP (round centred ones),
+export writes both. Rob approved (2026-12-03); the factors are read only in the
+window ("from the file; RayCrafter otherwise finds the light itself"), the clear radius is editable.
+W: US08964096-2's window (x +-0.6 from VCX alone) is not what its apertures cut, so only the same window
+reproduces Zemax's chief ray, fans and spots (evidence in #222). VAN's direction is a guess (no file uses it).
+N: the image CLAP stops nothing in the trace (see optics.md 261203): Zemax's fans and spots are not cut by it.
+
+### 261205 Built-in media and window materials are written as a model glass fitted to their index (#241)
+D: `zmx_media.model_glass_for` -> `model_glass.fit_model_glass`: least squares of A + B/lambda + C/lambda^3.5
+over a 61-point F to C grid (more if the design's wavelengths lie outside), the design's wavelengths weighted 100;
+the three numbers (nd, Vd, dPgF) follow by inverting the model's 3x3 constants. Falls back to d-line nd, Vd, 0
+if the fit is no glass (Vd <= 0). Applies to every `_named_media()` material and DIAMOND, BOROFLOAT33. The glass
+surface's COMM gets `RayCrafter material NAME` (`zmx_import_surfaces.MATERIAL_MARKER`); import returns that
+name for a model glass carrying it. Old files (no marker) still match by nd, Vd as before.
+W: Zemax has no catalogue entry equal to RayCrafter's data (MISC WATER is a different formula, nd 1.333044,
+0.4 to 0.7 um only; no diamond). No Zemax file can hold a formula inline, so the model glass is the only
+self-contained form. Zemax minus RayCrafter for the immersion designs (550 nm only): 4e-9 (water) and 1e-8
+(diamond) at 550 nm; F, d, C within 7e-6 (water), 2e-5 (diamond); at 0.92 um 6e-4 and 1e-3 (it is not a design
+wavelength; before: 1e-3, 2e-3). Several wavelengths: exact at up to 3, 1e-4 at four across 450 to 920.
+A marker, not matching numbers: ISO_OIL is within 1e-4 of Cargille LDF, so a fit cannot be told by numbers.
+N: changes the .zmx of the evaluation's immersion_achromat_into_water, immersion_diamond_window,
+immersion_ideal_lens_into_water, immersion_object_under_coverslip: they need a new Zemax run.
+
+### 261204 A fixed DIAM on a lens face is a floating aperture (#223)
+D: `SurfaceExtras.fixed_semi_diameter` (DIAM's second word is 1); `zmx_import.floating_aperture` gives a lens face (not the stop,
+not mirrors, paraxial or air-only surfaces) with no CLAP/FLAP/SQAP an aperture of radius DIAM. So no "no aperture, Zemax blocks no rays" note there.
+W: US005899585 has no FLAP line and 20 faces with DIAM x 1 0 0 1; Zemax's prescription lists "Floating Aperture, Maximum Radius = DIAM" on exactly those.
+Not a rule for every DIAM x 1: SMOD4.5's surfaces 1 (stop), 2 (mirror), 20 (air) and 21 (paraxial) have it and Zemax lists none. Why Zemax adds one here
+(the file's `FLOA` header, an old writer) is not known; a lens face outside this evidence is a guess. Masks at Zemax's rays at 15.12 and 21.6 mm are the same as before.
+
+### 261204 The evaluation plane is saved, not exported to ZMX (#245)
+D: FORMAT_VERSION 26: `evaluation_plane_separate` + `evaluation_z_mm` (null if never placed; any number, as
+edits may have moved the plane out of the way since). ZMX export leaves it
+out and says so (`c.zmx_left_out`); import never sets it.
+W: Rob's decision 2 (part of the design). A ZMX file has one image surface; the natural later home would be a
+dummy surface at the EP whose analyses Zemax runs with a "Surface" setting (the evaluation repo's
+`make_zemax_reference.py` must gain that step for stage 5), not part of the exported design.
+
+### 261206 Project format 29: the colour rule may be automatic (#284)
+D: `colour_rule_automatic` (bool) in every design (DESIGN_KEYS). ZMX
+export leaves it out (not an optics setting); a ZMX import starts automatic, then `update_automatic_rule`.
+W: Rob (#284). Old files must look as they were saved, so they must not start switching rules.
+
+### 261206 The default design is the default bench everywhere
+D: `OpticalModel()` (so `Bench()`, MCP headless, `MainWindow()`) starts with `default_design.raycrafter`; the argument
+`add_default_lens` became `empty` (True = no lens, as File > New). `MainWindow()` without a model does not autofocus
+(opens as saved); with a model it does. `start_default_design` removed. Tests about the ACT508-200-A alone build it
+with `tests/act508.py` (`act508_model`, `act508_bench`).
+W: Rob 261206: "Let's be brave and change everything: tests and API to the new default bench." Parsing the file (~1 ms)
+is faster than the old `add_lens` start (~6 ms), so nothing is cached.
+
+### 261212 Only the current format is read; a new key needs no new version (#341)
+D: old upgrade steps, their tests and `c.project_upgrades` deleted; every file we held re-saved at
+35 / parts 13. A new key gets a missing-value line in `ADDED_DESIGN_KEYS`, not a bump; bump only
+for a rename, restructure or new meaning, at most once per release. Release v0.1.0 says: re-save
+older files with v0.0.15 first.
+W: 34 bumps, 31 only adding keys, because strict loading needed an upgrade step per key. Counting
+on from 35, not from 1, so an older RaCr refuses newer files rather than misreading them.

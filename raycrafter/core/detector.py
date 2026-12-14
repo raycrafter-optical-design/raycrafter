@@ -10,6 +10,13 @@ is no more than that NA, theta being its angle to the axis and n the image mediu
 (``accepted``). The angle is to the axis even on a curved image surface, and the NA is a
 sharp cut (a step-index fibre's), with no fall-off and no Fresnel loss at the face.
 
+It may also take light only within a half-angle of its normal
+(``Detector.acceptance_half_angle_deg``), as a recessed photocathode does. The normal is the
+image-plane axis (+z), pointing back at the arriving light, so a ray counts if its angle to
++z is at most the half-angle: rays arriving from the lens side, as every analysis traces
+them. The angle is geometric (in the image medium, no index) and a sharp cut. It combines with
+the NA: a ray must pass both. Every count goes through ``accepted`` or ``within_acceptance``.
+
 The light on it is counted with rays spread evenly over the area of each field's pupil
 (``pupil_points``): the fraction is that of the light *launched*, so rays cut off by a lens
 rim or an aperture count as lost, as do those that arrive beside the active area. The light
@@ -34,6 +41,7 @@ DETECTOR_RAYS = 1000  # per field, for the fraction of the light on the detector
 DRAG_DETECTOR_RAYS = 300  # while something is dragged: good to about a percentage point
 MAX_DETECTOR_SIZE_MM = 9999.9
 MAX_ACCEPTANCE_NA = 2.0  # above any medium's index: no cut at all
+MAX_ACCEPTANCE_HALF_ANGLE_DEG = 90.0
 GOLDEN_ANGLE = math.pi * (3.0 - math.sqrt(5.0))  # radians
 
 
@@ -53,6 +61,7 @@ def changed_detector(
     width_mm: float | None = None,
     height_mm: float | None = None,
     acceptance_na: float | None = None,
+    acceptance_half_angle_deg: float | None = None,
 ) -> Detector:
     """A copy of ``detector`` with the given settings; what is not given keeps its value.
 
@@ -70,12 +79,15 @@ def changed_detector(
     acceptance_na : float, optional
         The largest NA it takes light at (``Detector.acceptance_na``); 0 for none (light at any
         angle).
+    acceptance_half_angle_deg : float, optional
+        The largest angle to the detector's normal it takes light at
+        (``Detector.acceptance_half_angle_deg``), more than 0 and at most 90; 0 for none.
 
     Raises
     ------
     ValueError
         If the shape is unknown, a size is not positive, sizes of both shapes are given
-        without saying which, or the NA is negative or above MAX_ACCEPTANCE_NA.
+        without saying which, the NA is negative or above MAX_ACCEPTANCE_NA, or the half-angle is negative or above 90.
     """
     has_sides = width_mm is not None or height_mm is not None
     if shape is None:
@@ -105,6 +117,18 @@ def changed_detector(
                 f"not {acceptance_na!r}"
             )
         changes["acceptance_na"] = float(acceptance_na) if acceptance_na > 0.0 else None
+    if acceptance_half_angle_deg is not None:
+        if not (
+            math.isfinite(acceptance_half_angle_deg)
+            and 0.0 <= acceptance_half_angle_deg <= MAX_ACCEPTANCE_HALF_ANGLE_DEG
+        ):
+            raise ValueError(
+                f"A detector's acceptance half-angle is 0 (none) to "
+                f"{MAX_ACCEPTANCE_HALF_ANGLE_DEG:g} degrees, not {acceptance_half_angle_deg!r}"
+            )
+        changes["acceptance_half_angle_deg"] = (
+            float(acceptance_half_angle_deg) if acceptance_half_angle_deg > 0.0 else None
+        )
     return replace(detector, **changes)
 
 
@@ -115,6 +139,7 @@ def set_detector(
     width_mm: float | None = None,
     height_mm: float | None = None,
     acceptance_na: float | None = None,
+    acceptance_half_angle_deg: float | None = None,
 ) -> Detector:
     """Put a detector on the image plane, or change the one there; return it.
 
@@ -122,7 +147,13 @@ def set_detector(
     ``Detector``'s defaults. Nothing is changed if they are refused (ValueError).
     """
     state.detector = changed_detector(
-        state.detector or Detector(), shape, diameter_mm, width_mm, height_mm, acceptance_na
+        state.detector or Detector(),
+        shape,
+        diameter_mm,
+        width_mm,
+        height_mm,
+        acceptance_na,
+        acceptance_half_angle_deg,
     )
     return state.detector
 
@@ -191,15 +222,21 @@ def contains(detector: Detector, x_mm: np.ndarray, y_mm: np.ndarray) -> np.ndarr
 def within_acceptance(
     detector: Detector, direction_z: np.ndarray, index: float | np.ndarray
 ) -> np.ndarray:
-    """Boolean mask of the rays the detector takes by their angle: all of them without an
-    acceptance NA; otherwise those with n sin(theta) no more than it, from the z direction
-    cosine (cos theta) of each ray arriving and ``index``, the image medium's (n)."""
+    """Boolean mask of the rays the detector takes by their angle: all of them with neither
+    an acceptance NA nor a half-angle. Otherwise those with n sin(theta) no more than the NA
+    and theta no more than the half-angle, from the z direction cosine (cos theta) of each ray
+    arriving and ``index``, the image medium's (n). Rays moving away (cos theta <= 0) fail."""
     direction_z = np.asarray(direction_z, dtype=float)
-    if detector.acceptance_na is None:
-        return np.ones(direction_z.shape, dtype=bool)
-    sine = np.sqrt(np.clip(1.0 - direction_z**2, 0.0, 1.0))
-    with np.errstate(invalid="ignore"):
-        return (direction_z > 0.0) & (index * sine <= detector.acceptance_na + 1e-12)
+    taken = np.ones(direction_z.shape, dtype=bool)
+    if detector.acceptance_na is not None:
+        sine = np.sqrt(np.clip(1.0 - direction_z**2, 0.0, 1.0))
+        with np.errstate(invalid="ignore"):
+            taken &= (direction_z > 0.0) & (index * sine <= detector.acceptance_na + 1e-12)
+    if detector.acceptance_half_angle_deg is not None:
+        cosine_limit = math.cos(math.radians(detector.acceptance_half_angle_deg))
+        with np.errstate(invalid="ignore"):
+            taken &= (direction_z > 0.0) & (direction_z >= cosine_limit - 1e-12)
+    return taken
 
 
 def accepted(
@@ -210,5 +247,5 @@ def accepted(
     index: float | np.ndarray,
 ) -> np.ndarray:
     """Boolean mask of the rays the detector takes: on its active area (``contains``) and
-    within its acceptance NA (``within_acceptance``)."""
+    within its acceptance NA and half-angle (``within_acceptance``)."""
     return contains(detector, x_mm, y_mm) & within_acceptance(detector, direction_z, index)

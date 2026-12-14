@@ -26,7 +26,7 @@ def readouts(window) -> list[str]:
 
 def rms_um(window) -> float:
     (text,) = [item for item in readouts(window) if item.startswith("RMS=")]
-    return float(re.match(r"RMS=([\d.]+) um", text).group(1))
+    return float(re.match(r"RMS=([\d.]+) µm", text).group(1))
 
 
 def test_the_rms_is_that_of_the_evaluation_plane_and_says_so(window, application):
@@ -89,3 +89,17 @@ def test_a_coupled_plane_leaves_the_readouts_as_they_were(window, application):
     window.status_label.show_settled(window.model)
     assert window.status_label.text() == coupled
     assert "at EP" not in coupled
+
+
+def test_a_narrow_status_line_drops_whole_readouts_not_half_a_word():
+    from PyQt6.QtGui import QFont, QFontMetrics
+
+    from raycrafter.gui.status_readouts import MORE_MARK, fitted_readouts
+
+    metrics = QFontMetrics(QFont())
+    line = "   ".join(["image z=182.9 mm", "RMS=0.00 µm", "EFL=-1.0 mm", "Airy radius=15.8 µm"])
+    assert fitted_readouts(line, 10_000, metrics) == line
+    narrow = metrics.horizontalAdvance("image z=182.9 mm   RMS=0.00 µm" + MORE_MARK) + 2
+    assert fitted_readouts(line, narrow, metrics) == "image z=182.9 mm   RMS=0.00 µm" + MORE_MARK
+    assert fitted_readouts(line, 5, metrics) == "image z=182.9 mm" + MORE_MARK
+    assert fitted_readouts("only one", 5, metrics) == "only one"

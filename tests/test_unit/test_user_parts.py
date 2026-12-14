@@ -134,18 +134,6 @@ def test_a_part_does_not_take_a_role_the_design_has_given(tmp_path):
     assert marks.count((True, False)) == 1 and marks.count((False, True)) == 1
 
 
-def test_a_part_saved_before_roles_were_kept_still_loads(tmp_path):
-    objective_part(tmp_path)
-    (path,) = tmp_path.glob("*.raycrafter-part")
-    data = json.loads(path.read_text())
-    data["format_version"] = 11
-    for element in data["lenses"]:
-        del element["is_stop"], element["is_back_aperture"]
-    path.write_text(json.dumps(data))
-    part = user_parts.load_part(path)
-    assert not any(each.is_stop or each.is_back_aperture for each in part.elements)
-
-
 def test_a_complete_design_saved_as_a_part_still_has_the_fields_fill_its_stop(tmp_path):
     """Review of #308: a lens with a stop of its own was made the stop *and* filled by the
     fields when inserted (``take_up_own_stop``); keeping its saved mark must not lose that."""
@@ -169,3 +157,17 @@ def test_a_bench_with_a_stop_but_no_back_aperture_takes_only_the_back_aperture(t
     inserted = bench.insert_user_part("objective", front_z_mm=100.0)
     assert not any(each.is_stop for each in inserted)
     assert [each.is_back_aperture for each in inserted] == [False, False, False, True]
+
+
+@pytest.mark.parametrize(("version", "advice"), [(12, "0.0.15 first"), (14, "Update RayCrafter")])
+def test_a_part_of_another_format_version_is_refused_with_advice(tmp_path, version, advice):
+    """#341: only the current version is read."""
+    model = OpticalModel()
+    model.parts_folder = tmp_path
+    model.save_user_part(0, "lens")
+    (path,) = tmp_path.glob(f"*{user_parts.PART_EXTENSION}")
+    data = json.loads(path.read_text())
+    data["format_version"] = version
+    path.write_text(json.dumps(data))
+    with pytest.raises(user_parts.UserPartError, match=advice):
+        user_parts.load_part(path)

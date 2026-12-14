@@ -93,7 +93,7 @@ def details_lines(result: ScatteredCollection, full: bool = True) -> list[str]:
         return [f"The phantom's light cannot be followed: {result.unavailable_reason}"]
     depth = result.depths[0]
     lines = [
-        f"Of the photons emitted at {depth.depth_um:g} um ({depth.photons:,}"
+        f"Of the photons emitted at {depth.depth_um:g} µm ({depth.photons:,}"
         + ("" if full else ", a quick estimate; the full run is under way")
         + "):"
     ]

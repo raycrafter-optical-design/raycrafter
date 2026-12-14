@@ -10,10 +10,19 @@ reason in their result, and the window greys out the analysis's tab with it
 The wavefront error and Strehl ratio are given for a collimated output too, against a plane
 wave (``wavefront.compute_wavefront_vs_field``).
 
+An afocal design imaging a tissue phantom (a phantom whose light the design can follow, a
+collimated output and a detector) has no image: the analyses that judge one
+(``NOT_FOR_AFOCAL_PHANTOM``: spot, focus, MTF, fans, wavefront, PSF, ...) would judge its
+ballistic rays, so they are left out of the report and greyed in the window
+(``afocal_phantom_reason``; #335, #348). The phantom's own light, the detector, the
+distortion, vignetting and the back aperture stay. The report and the window ask
+``is_afocal_phantom`` alone, so they always agree.
+
 A light guide is an extended source, not one field: the analyses that follow a field (its
-aberrations, MTF, PSF, ...) do not apply to it (``light_guide_reason``; Rob, 261209). Those
-that take all its light together do: the rays drawn, the image of the core (spot), the
-detector, the footprints, the back aperture and the transmission.
+aberrations, MTF, PSF, ...) do not apply to it (``light_guide.light_guide_reason``; Rob,
+261209): their ``compute_`` functions give only that reason (#331). Those that take all its
+light together do: the rays drawn, the image of the core (spot), the detector, the
+footprints, the back aperture and the transmission.
 
 It has no Qt code.
 """
@@ -30,42 +39,39 @@ from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.collimation import CollimationResult, compute_collimation
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, swung_to_angle
+from raycrafter.core.light_guide import LIGHT_GUIDE_REASON, NOT_FOR_LIGHT_GUIDE
 from raycrafter.core.optic_builder import build_optic, is_afocal
+from raycrafter.core.phantom_settings import design_phantom
 from raycrafter.core.replacement import focal_length_mm
+from raycrafter.core.scattered_collection import phantom_unavailable_reason
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
 
 # With a collimated output, an effective focal length more than this many times the longest of
 # the lenses' own is what is left of their powers cancelling, not a focal length.
 NEARLY_AFOCAL_RATIO = 10.0
 COLLIMATED_MTF_REASON = "No MTF: the output is collimated"
-LIGHT_GUIDE_REASON = "Not for a light guide: it is an extended source, not one field"
-# The analyses (plot names, ``report.figures.PLOT_KINDS``) that follow one field, so do not
-# apply to a light guide.
-NOT_FOR_LIGHT_GUIDE = (
+AFOCAL_PHANTOM = "afocal design imaging a tissue phantom"
+AFOCAL_PHANTOM_REASON = f"No image to judge: an {AFOCAL_PHANTOM}"
+# The analyses (plot names) that judge an image, so mean nothing for an afocal phantom design.
+NOT_FOR_AFOCAL_PHANTOM = (
+    "spot_diagram",
     "through_focus",
-    "focal_rays",
-    "psf",
     "mtf",
     "ray_fan",
+    "focal_rays",
+    "footprint",
+    "footprint_diagram",
     "rms_vs_field",
-    "vignetting",
-    "field_curvature",
-    "grid_distortion",
-    "distortion",
+    "psf",
     "wavefront_vs_field",
-    "colour_spot",
-    "colour_mtf",
-    "focal_shift",
-    "image_simulation",
-    "pupil_walk",
-    "pupil_power",
-    "teaching",
-    "dispersion",
     "wavefront_map",
     "opd_fan",
     "encircled_energy",
     "incident_angles",
     "seidel",
+    "colour_spot",
+    "colour_mtf",
+    "focal_shift",
 )
 
 
@@ -216,23 +222,46 @@ def mtf_reason(state: OpticalState) -> str:
     return ""
 
 
-def light_guide_reason(state: OpticalState, kind: str) -> str:
-    """Why an analysis (by its plot name) does not apply to the design's light guide; "" if it
-    does, or there is none."""
-    if state.light_guide is not None and kind in NOT_FOR_LIGHT_GUIDE:
-        return LIGHT_GUIDE_REASON
+def is_afocal_phantom(state: OpticalState, collimated: bool | None = None) -> bool:
+    """True if the design images a tissue phantom whose light it can follow, with a collimated
+    output and a detector to see the light on: it has no image to judge (#335, #348); the
+    report shows the phantom's light instead. ``collimated`` is whether the output is
+    (``collimation.compute_collimation``), if the caller knows; else it is traced.
+
+    A phantom whose light cannot be followed (``phantom_unavailable_reason``) leaves the
+    ballistic analyses in, as the report then shows nothing else.
+    """
+    if state.tissue_phantom is None or state.detector is None:
+        return False
+    if phantom_unavailable_reason(state, design_phantom(state)[0]):
+        return False
+    if collimated is None:
+        collimated = compute_collimation(state).is_collimated
+    return collimated
+
+
+def afocal_phantom_reason(state: OpticalState, kind: str, collimated: bool | None = None) -> str:
+    """Why an analysis (by its plot name) means nothing for an afocal design imaging a tissue
+    phantom (``is_afocal_phantom``); "" if it does, or the design is not one."""
+    if kind in NOT_FOR_AFOCAL_PHANTOM and is_afocal_phantom(state, collimated):
+        return AFOCAL_PHANTOM_REASON
     return ""
 
 
 def unavailable_reasons(state: OpticalState) -> dict[str, str]:
     """For each analysis that is not available for every design, why it is not now ("" if it
     is), by its plot name (see ``report.figures.PLOT_KINDS``). Traces rays: not for the fast
-    path. With a light guide, every analysis of ``NOT_FOR_LIGHT_GUIDE``, and nothing traced."""
+    path. With a light guide, every analysis of ``NOT_FOR_LIGHT_GUIDE``, and nothing traced;
+    for an afocal phantom design, every analysis of ``NOT_FOR_AFOCAL_PHANTOM`` besides
+    (``is_afocal_phantom``)."""
     if state.light_guide is not None:
         return {kind: LIGHT_GUIDE_REASON for kind in NOT_FOR_LIGHT_GUIDE}
-    return {
+    reasons = {
         "through_focus": through_focus_reason(state, analysis.trace_spot(state)),
         "field_curvature": field_curvature_reason(state),
         "psf": psf_reason(state),
         "mtf": mtf_reason(state),
     }
+    if is_afocal_phantom(state):
+        reasons.update({kind: AFOCAL_PHANTOM_REASON for kind in NOT_FOR_AFOCAL_PHANTOM})
+    return reasons

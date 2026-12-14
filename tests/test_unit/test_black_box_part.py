@@ -14,7 +14,7 @@ from raycrafter.core.plot_geometry import lens_outline
 from raycrafter.core.project_file import ProjectFileError
 from raycrafter.core.ray_launch import launch_rays, trace_rays
 from raycrafter.core.seidel import BLACK_BOX_REASON, compute_seidel
-from raycrafter.core.state import BeamField, OpticalState, state_from_dict, state_to_dict
+from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.tolerances import BLACK_BOX_BASIS, lens_tolerances
 from raycrafter.lenscatalog import vendors, whitebox
 from raycrafter.lenscatalog.catalog import MICROSCOPE_OBJECTIVES, SCAN_LENSES
@@ -172,15 +172,6 @@ def test_only_how_a_box_is_mounted_is_toleranced():
     for name in ("focal_length_percent", "centre_thickness_mm", "wedge_deg"):
         assert getattr(tolerances, name) == 0.0
         assert tolerances.basis[name] == BLACK_BOX_BASIS
-
-
-def test_a_box_is_saved_by_its_part_number_and_read_back(tmp_path):
-    state = bench(0.0)
-    path = tmp_path / "box.raycrafter"
-    project_file.save_project(state, path)
-    loaded = project_file.load_project(path)
-    assert loaded.elements[0] == state.elements[0]
-    assert state_from_dict(state_to_dict(state)).elements[0] == state.elements[0]
 
 
 def test_a_file_with_a_box_this_raycrafter_lacks_is_refused(tmp_path):

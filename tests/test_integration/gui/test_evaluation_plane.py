@@ -4,7 +4,7 @@ import time
 
 import numpy as np
 import pytest
-from PyQt6.QtCore import QPointF
+from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtWidgets import QLabel
 
 from raycrafter.core import examples, key_planes
@@ -49,7 +49,7 @@ def test_ticking_the_box_separates_the_plane_and_the_plots_stay_clear(window, ap
     assert line.isVisible() and line.value() == pytest.approx(z_mm)
     # No text laid over the plots, where it covered the axis labels (#297).
     assert window.findChildren(QLabel, "evaluationCaption") == []
-    for panel in (window.spot_panel, window.mtf_panel, window.field_curvature_panel):
+    for panel in (window.spot_panel, window.mtf_panel, window.curvature_distortion_panel):
         assert not any("evaluation plane" in label.text() for label in panel.findChildren(QLabel))
 
     bar.separate_box.setChecked(False)
@@ -146,47 +146,21 @@ def test_undo_takes_the_plane_back(window, application):
     assert window.evaluation_bar.separate_box.isChecked()
 
 
-def test_drag_timings(window, application, capsys):
-    """Not a check: prints how long the fast path takes while the plane is dragged, with the
-    plane separate and not, on the scan relay (for #245's handoff)."""
-    scan_relay(window, application)
-    plane = window.side_view.evaluation_plane
-
-    def per_redraw_ms() -> float:
-        start = time.perf_counter()
-        for _ in range(10):
-            window.recompute_and_redraw()
-        return (time.perf_counter() - start) * 100.0
-
-    coupled = per_redraw_ms()
-    window.model.separate_evaluation_plane()
-    redraw(window, application)
-    separate = per_redraw_ms()
-    plane.line.moving = True
-    dragged = per_redraw_ms()
-    plane.line.moving = False
-    with capsys.disabled():
-        print(
-            f"\nfast path per redraw: coupled {coupled:.1f} ms, separate {separate:.1f} ms, "
-            f"separate while the plane is dragged (MTF, focus tab, field curvature live) "
-            f"{dragged:.1f} ms"
-        )
-
-
 def test_slow_plots_wait_for_the_release_of_a_dragged_plane(window, application, monkeypatch):
     """A plot in view that is slow to compute (the Strehl ratio against field takes up to a
     second) is faded while the plane is dragged and redrawn on release, so the drag does not
     stutter; quick ones stay live (the test above)."""
     scan_relay(window, application)
-    window.show_in_bottom_right(window.field_tabs)
-    window.field_tabs.setCurrentWidget(window.wavefront_panel)
+    window.show_in_bottom_right(window.right_tabs)
+    window.show_tab(window.quality_panel)
+    window.quality_panel.choose("Strehl")
     refreshes = []
 
     def slow_refresh(model):
         refreshes.append(model.evaluation_z())
         time.sleep(1.5 * main_window.LIVE_PLOTS_BUDGET_MS / 1000.0)
 
-    monkeypatch.setattr(window.wavefront_panel, "refresh", slow_refresh)
+    monkeypatch.setattr(window.quality_panel.wavefront_panel, "refresh", slow_refresh)
     window.evaluation_bar.separate_box.setChecked(True)
     redraw(window, application)
     assert window.shown_plots_ms > main_window.LIVE_PLOTS_BUDGET_MS
@@ -283,3 +257,13 @@ def test_the_greyed_z_box_shows_the_image_plane(window, application):
     bar.separate_box.setChecked(False)
     redraw(window, application)
     assert round(bar.z_box.value(), 1) == round(window.model.state.image_z, 1)
+
+
+def test_the_cursor_is_a_double_arrow_over_the_plane(window, application):
+    window.evaluation_bar.separate_box.setChecked(True)
+    window.evaluation_bar.z_box.setValue(window.model.state.image_z - 20.0)
+    redraw(window, application)
+    side_view = window.side_view
+    z_mm = window.model.evaluation_z()
+    side_view.on_hover(side_view.getPlotItem().vb.mapViewToScene(QPointF(z_mm, 5.0)))
+    assert side_view.viewport().cursor().shape() == Qt.CursorShape.SizeHorCursor

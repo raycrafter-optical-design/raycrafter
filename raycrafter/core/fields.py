@@ -119,6 +119,13 @@ def chief_ray_angle_deg(state: OpticalState, light: AnyField) -> float:
     return -angle_deg if light.height_y_mm > 0.0 else angle_deg
 
 
+def largest_field_angle_deg(state: OpticalState) -> float:
+    """The angle (degrees) of the design's most oblique chief ray to the axis
+    (``chief_ray_angle_deg``); 0 if every field is on the axis. The field curvature and the
+    distortion curve both run from 0 to it."""
+    return max(abs(chief_ray_angle_deg(state, light)) for light in state.fields)
+
+
 def largest_angle_field_index(state: OpticalState) -> int:
     """The number of the field whose chief ray is furthest from the axis (the first if two tie).
 
@@ -514,6 +521,12 @@ def place_object_in_front(state: OpticalState) -> None:
     way the source plane stops at the start of the axis if there is not room.
     """
     first_lens = state.lenses[0]
+    if first_lens.objective is not None:  # its focus is n f in front, in its own medium
+        state.source_gap_locked = False
+        state.source_z = max(
+            first_lens.z - first_lens.objective.object_sphere_radius_mm, AXIS_START_Z
+        )
+        return
     # The design's own wavelengths, as a black box refuses the default 555 nm if it has no
     # data there (#273); the focal point is the selected field's, as everywhere.
     alone = OpticalState(

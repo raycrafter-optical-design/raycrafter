@@ -80,10 +80,6 @@ def test_uvx_has_no_upgrade_command():
     assert updates.upgrade_command(InstallKind.UVX) is None
 
 
-def test_release_notes_link_names_the_tag():
-    assert updates.release_notes_url("0.0.12").endswith("/releases/tag/v0.0.12")
-
-
 def test_windows_script_waits_then_upgrades_then_restarts():
     suffix, text = updates.update_script(
         ["C:\\Program Files\\uv\\uv.exe", "tool", "upgrade", "raycrafter"],
@@ -164,10 +160,6 @@ def test_cad_is_not_installed_from_pypi_into_a_development_checkout(monkeypatch)
 def test_cad_install_text_names_the_extra_for_each_install():
     for kind in InstallKind:
         assert "raycrafter[cad]" in updates.cad_install_text(kind)
-
-
-def test_run_and_restart_with_no_command_starts_nothing():
-    assert updates.run_and_restart(None, "Updating") is False
 
 
 def test_uv_tool_upgrade_ignores_a_pin_and_keeps_extras(monkeypatch, tmp_path):

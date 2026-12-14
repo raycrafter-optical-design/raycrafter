@@ -1,9 +1,9 @@
 {
  "catalogue": "INFRARED",
- "source": "",
+ "source": "Updated 2020-02-10",
  "glasses": {
   "AGCL": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "AGCL: nd 1.0, Vd 0.0",
    "DATA": [
     {
@@ -13,8 +13,19 @@
     }
    ]
   },
+  "ALN": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "ALN: nd 2.154291, Vd 50.733102",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.22 5.0",
+     "coefficients": "2.1399 1.3786 0.02941 3.861 225.9009"
+    }
+   ]
+  },
   "ALON": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "ALON: nd 1.788917, Vd 58.204971",
    "DATA": [
     {
@@ -25,7 +36,7 @@
    ]
   },
   "BAF2": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "BAF2: nd 1.474478, Vd 81.607872",
    "DATA": [
     {
@@ -36,7 +47,7 @@
    ]
   },
   "BEO": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "BEO: nd 1.718619, Vd 93.251706",
    "DATA": [
     {
@@ -47,7 +58,7 @@
    ]
   },
   "CAF2": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "CAF2: nd 1.433849, Vd 94.995854",
    "DATA": [
     {
@@ -57,8 +68,19 @@
     }
    ]
   },
+  "CDSE": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "CDSE: nd 1.0, Vd 0.0",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "1.0 22.0",
+     "coefficients": "3.2243000000000004 1.768 0.227 3.12 3380.0"
+    }
+   ]
+  },
   "CDTE": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "CDTE: nd 1.0, Vd 0.0",
    "DATA": [
     {
@@ -69,7 +91,7 @@
    ]
   },
   "CLEARTRAN": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "CLEARTRAN: nd 2.367877, Vd 15.613699",
    "DATA": [
     {
@@ -79,8 +101,19 @@
     }
    ]
   },
+  "CLEARTRAN_OLD": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "CLEARTRAN_OLD: nd 2.367678, Vd 15.282309",
+   "DATA": [
+    {
+     "type": "formula 7",
+     "wavelength_range": "0.334 2.325",
+     "coefficients": "2.2596285 0.0311097853 0.0010251756 -0.000594355286 4.49796618e-07 -4.12852834e-09"
+    }
+   ]
+  },
   "CSBR": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "CSBR: nd 1.69706, Vd 34.108015",
    "DATA": [
     {
@@ -91,7 +124,7 @@
    ]
   },
   "F_SILICA": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "F_SILICA: nd 1.458464, Vd 67.821433",
    "DATA": [
     {
@@ -101,8 +134,19 @@
     }
    ]
   },
+  "GAAS": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "GAAS: nd 1.0, Vd 0.0",
+   "DATA": [
+    {
+     "type": "formula 7",
+     "wavelength_range": "2.5 14.0",
+     "coefficients": "3.30027731 0.169509791 -0.0147539997 -0.000242819823 1.49822668e-07 -1.12068202e-09"
+    }
+   ]
+  },
   "GEO2": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "GEO2: nd 1.608459, Vd 41.728763",
    "DATA": [
     {
@@ -112,8 +156,41 @@
     }
    ]
   },
+  "GERMANIUM": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "GERMANIUM: nd 1.0, Vd 0.0",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "2.0 15.0",
+     "coefficients": "8.280654 6.73018925 0.44096752 0.213136565 3870.35255"
+    }
+   ]
+  },
+  "GE_LONG": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "GE_LONG: nd 1.0, Vd 0.0",
+   "DATA": [
+    {
+     "type": "formula 7",
+     "wavelength_range": "6.0 12.0",
+     "coefficients": "4.10394779 -4.31523858 77.8489771 -0.00110046901 5.51258845e-06 -1.04612042e-08"
+    }
+   ]
+  },
+  "GE_OLD": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "GE_OLD: nd 1.0, Vd 0.0",
+   "DATA": [
+    {
+     "type": "formula 7",
+     "wavelength_range": "2.0 12.0",
+     "coefficients": "4.00227267 0.357828773 0.26127293 -7.43656644e-05 6.25410641e-07 -1.57100682e-09"
+    }
+   ]
+  },
   "IRG100": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "IRG100: nd 1.0, Vd 0.0",
    "DATA": [
     {
@@ -123,8 +200,107 @@
     }
    ]
   },
+  "IRG11": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "IRG11: nd 1.680932, Vd 44.434326",
+   "DATA": [
+    {
+     "type": "formula 7",
+     "wavelength_range": "0.48 4.586",
+     "coefficients": "1.66048973 0.00697542956 -7.60243563e-05 -0.00228659497 -1.13504608e-05 -4.3863678e-09"
+    }
+   ]
+  },
+  "IRG15": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "IRG15: nd 1.534275, Vd 55.700357",
+   "DATA": [
+    {
+     "type": "formula 7",
+     "wavelength_range": "0.365 3.303",
+     "coefficients": "1.52229817 0.00423702119 -4.45081715e-05 -0.0027249843 2.80677977e-05 -2.99845263e-06"
+    }
+   ]
+  },
+  "IRG2": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "IRG2: nd 1.891717, Vd 29.896648",
+   "DATA": [
+    {
+     "type": "formula 7",
+     "wavelength_range": "0.365 4.586",
+     "coefficients": "1.85362871 0.0121652879 6.64999251e-05 -0.00266759682 -1.29306852e-07 -2.88756685e-07"
+    }
+   ]
+  },
+  "IRG3": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "IRG3: nd 1.844836, Vd 32.330322",
+   "DATA": [
+    {
+     "type": "formula 7",
+     "wavelength_range": "0.4047 4.586",
+     "coefficients": "1.81184032 0.0106621309 4.81119505e-05 -0.00316136547 -1.34328122e-05 -2.62059709e-07"
+    }
+   ]
+  },
+  "IRG7": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "IRG7: nd 1.564424, Vd 43.736647",
+   "DATA": [
+    {
+     "type": "formula 7",
+     "wavelength_range": "0.365 3.303",
+     "coefficients": "1.54828111 0.00547927828 -1.89907326e-05 -0.00272088985 -1.22679238e-05 -9.56555185e-07"
+    }
+   ]
+  },
+  "IRG9": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "IRG9: nd 1.486056, Vd 81.251965",
+   "DATA": [
+    {
+     "type": "formula 7",
+     "wavelength_range": "0.365 3.303",
+     "coefficients": "1.47846793 0.00272848051 -4.05081178e-05 -0.00176595173 -5.70474685e-06 -3.6422507e-07"
+    }
+   ]
+  },
+  "IRGN6": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "IRGN6: nd 1.589096, Vd 56.33564",
+   "DATA": [
+    {
+     "type": "formula 7",
+     "wavelength_range": "0.4047 4.258",
+     "coefficients": "1.57574696 0.00468056186 -5.25501605e-05 -0.00254947513 -2.84832471e-05 8.10936671e-08"
+    }
+   ]
+  },
+  "KBR": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "KBR: nd 1.559967, Vd 31.977241",
+   "DATA": [
+    {
+     "type": "formula 7",
+     "wavelength_range": "0.2 30.0",
+     "coefficients": "1.53607929 0.00762349321 -1.03487129e-05 -0.000118770682 5.21830686e-08 -6.33528443e-11"
+    }
+   ]
+  },
+  "KCL": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "KCL: nd 1.490213, Vd 43.33857",
+   "DATA": [
+    {
+     "type": "formula 7",
+     "wavelength_range": "0.2 30.0",
+     "coefficients": "1.47459644 0.00505460085 -2.57480693e-05 -0.000178283009 -4.49595045e-08 -2.07572994e-11"
+    }
+   ]
+  },
   "LIF": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "LIF: nd 1.392146, Vd 97.294682",
    "DATA": [
     {
@@ -135,7 +311,7 @@
    ]
   },
   "MGF2": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "MGF2: nd 1.377744, Vd 106.217612",
    "DATA": [
     {
@@ -146,7 +322,7 @@
    ]
   },
   "MGO": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "MGO: nd 1.737505, Vd 53.505455",
    "DATA": [
     {
@@ -156,8 +332,30 @@
     }
    ]
   },
+  "NACL": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "NACL: nd 1.0, Vd 0.0",
+   "DATA": [
+    {
+     "type": "formula 7",
+     "wavelength_range": "1.0 20.0",
+     "coefficients": "1.52622845 0.00603188287 -0.000120091689 -0.000303390814 -1.13982878e-07 -6.99966217e-11"
+    }
+   ]
+  },
+  "PBF2": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "PBF2: nd 1.766591, Vd 28.390315",
+   "DATA": [
+    {
+     "type": "formula 7",
+     "wavelength_range": "0.3 11.9",
+     "coefficients": "1.73040656 0.0115730841 9.1242913e-07 -0.000887446174 -8.8211947e-07 3.63237169e-09"
+    }
+   ]
+  },
   "SAPPHIRE": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "SAPPHIRE: nd 1.768234, Vd 72.237215",
    "DATA": [
     {
@@ -168,7 +366,7 @@
    ]
   },
   "SILICON": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "SILICON: nd 1.0, Vd 0.0",
    "DATA": [
     {
@@ -179,7 +377,7 @@
    ]
   },
   "SPINEL": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "SPINEL: nd 1.716226, Vd 60.607355",
    "DATA": [
     {
@@ -190,7 +388,7 @@
    ]
   },
   "SRF2": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "SRF2: nd 1.437925, Vd 91.593259",
    "DATA": [
     {
@@ -201,7 +399,7 @@
    ]
   },
   "SRTIO3": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "SRTIO3: nd 2.408917, Vd 12.715169",
    "DATA": [
     {
@@ -212,7 +410,7 @@
    ]
   },
   "TI_1173": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "TI_1173: nd 1.0, Vd 0.0",
    "DATA": [
     {
@@ -223,7 +421,7 @@
    ]
   },
   "ZBLA": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "ZBLA: nd 1.0, Vd 0.0",
    "DATA": [
     {
@@ -234,7 +432,7 @@
    ]
   },
   "ZBLAN": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "ZBLAN: nd 1.0, Vd 0.0",
    "DATA": [
     {
@@ -245,7 +443,7 @@
    ]
   },
   "ZNSE": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "ZNSE: nd 1.0, Vd 0.0",
    "DATA": [
     {
@@ -255,8 +453,30 @@
     }
    ]
   },
+  "ZNS_BROAD": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "ZNS_BROAD: nd 2.367247, Vd 15.304568",
+   "DATA": [
+    {
+     "type": "formula 7",
+     "wavelength_range": "0.42 18.2",
+     "coefficients": "2.25967042 0.0308908108 0.00104615832 -0.000567944951 -1.7888889e-07 -1.48598858e-09"
+    }
+   ]
+  },
+  "ZNS_IR": {
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
+   "COMMENTS": "ZNS_IR: nd 1.0, Vd 0.0",
+   "DATA": [
+    {
+     "type": "formula 7",
+     "wavelength_range": "4.0 18.0",
+     "coefficients": "2.25782977 0.0363264418 -0.00254894212 -0.000504871979 -7.67494675e-07 2.15389204e-10"
+    }
+   ]
+  },
   "ZNS_VIS": {
-   "REFERENCES": "Zemax INFRARED.AGF ()",
+   "REFERENCES": "Zemax INFRARED.AGF (Updated 2020-02-10)",
    "COMMENTS": "ZNS_VIS: nd 2.367356, Vd 15.554146",
    "DATA": [
     {

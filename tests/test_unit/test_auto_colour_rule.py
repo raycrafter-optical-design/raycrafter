@@ -10,7 +10,6 @@ from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.project_file import project_from_dict, project_to_dict
 from raycrafter.core.state import ColourRule
 from tests.act508 import act508_bench, act508_model
 
@@ -31,10 +30,6 @@ def add_beam(model: OpticalModel, **values: float) -> None:
 
 def rule_and_automatic(model: OpticalModel) -> tuple[ColourRule, bool]:
     return model.state.colour_rule, model.state.colour_rule_automatic
-
-
-def test_a_new_design_is_automatic_and_coloured_by_wavelength(model):
-    assert rule_and_automatic(model) == (ColourRule.WAVELENGTH, True)
 
 
 def test_a_second_angle_with_one_wavelength_colours_by_angle(model):
@@ -166,19 +161,6 @@ def test_the_flag_is_saved_in_a_project(model, tmp_path):
     other = act508_model()
     other.load_project(path)
     assert rule_and_automatic(other) == (ColourRule.ANGLE, False)
-
-
-def test_an_older_project_keeps_its_rule_and_does_not_switch(model):
-    add_beam(model, angle_deg=3.0)
-    data = project_to_dict(model.state)
-    data["format_version"] = 28
-    del data["colour_rule_automatic"]
-    data["colour_rule"] = "wavelength"
-    loaded = project_from_dict(data)
-    assert (loaded.colour_rule, loaded.colour_rule_automatic) == (ColourRule.WAVELENGTH, False)
-    model.state = loaded
-    model.set_field_value(1, "angle_deg", 5.0)
-    assert model.state.colour_rule == ColourRule.WAVELENGTH
 
 
 @pytest.mark.parametrize(

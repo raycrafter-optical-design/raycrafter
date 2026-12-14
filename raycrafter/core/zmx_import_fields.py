@@ -400,6 +400,7 @@ def fields_from_optic(
     source_medium: str = AIR,
     aim_at_pupil: bool = False,
     vignetting: list[VignettingFactors] | None = None,
+    real_aiming: bool = False,
 ) -> ImportedFields:
     """RayCrafter fields from the file's aperture, object, stop, field angles and wavelengths.
 
@@ -439,6 +440,9 @@ def fields_from_optic(
         in its order. Each beam gets those of the file's field at its angles (the wavelengths
         on axis, those of the first field on axis), as Zemax's fields do (#222). Left out when
         there are not as many as fields.
+    real_aiming : bool
+        True if the file asks for real ray aiming: the NA of a finite object is then that of the
+        real ray that reaches the stop's edge (#311).
 
     Returns
     -------
@@ -447,7 +451,13 @@ def fields_from_optic(
     """
     if has_finite_object(optic):
         return object_points_from_optic(
-            optic, first_lens_surface, notes, file_numbers, fields_fill_stop, source_medium
+            optic,
+            first_lens_surface,
+            notes,
+            file_numbers,
+            fields_fill_stop,
+            source_medium,
+            real_aiming,
         )
     surfaces = optic.surfaces.surfaces
     object_distance_mm = float(surfaces[0].thickness)

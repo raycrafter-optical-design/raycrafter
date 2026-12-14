@@ -11,7 +11,7 @@ from optiland.geometries import EvenAsphere
 from optiland.rays import RealRays
 
 from raycrafter.api import Bench
-from raycrafter.core import gaps
+from raycrafter.core import gaps, optic_builder
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.prescription import (
@@ -27,7 +27,6 @@ from raycrafter.core.project_file import (
     project_to_dict,
 )
 from raycrafter.core.state import state_from_dict, state_to_dict
-from raycrafter.core.user_parts import load_part, part_from_elements, save_part
 from raycrafter.core.zmx_export import write_aspheric_coefficients
 from raycrafter.core.zmx_import import ZmxImportError, load_zmx
 
@@ -229,6 +228,53 @@ def test_optiland_still_needs_the_asphere_intersection_workaround():
     assert np.any(surface_misses_mm(optic) > 1.0)
 
 
+def traced_through(part_number: str, angle_deg: float):
+    """Optiland's surface group after tracing ``steep_rays`` through one lens."""
+    model = bench_with(part_number)
+    lens = model.state.elements[0]
+    optic = build_optic(model.state)
+    optic.surfaces.trace(steep_rays(lens.z, lens.semi_aperture, angle_deg))
+    return optic.surfaces
+
+
+@pytest.mark.parametrize("part_number", ["ACL2520U-A", "85301"])
+def test_rays_that_miss_an_asphere_do_not_hold_the_others_in_the_iteration(
+    part_number, monkeypatch
+):
+    """#161: only the rays still on their way are iterated past the first few steps."""
+    from optiland.geometries.newton_raphson import NewtonRaphsonGeometry
+
+    solve = NewtonRaphsonGeometry._solve_distance_primal
+    passes = []  # (rays, steps taken) for each pass of the iteration
+
+    def counted(self, rays, aperture=None):
+        result = solve(self, rays, aperture=aperture)
+        passes.append((np.size(rays.x), result.iterations))
+        return result
+
+    monkeypatch.setattr(NewtonRaphsonGeometry, "_solve_distance_primal", counted)
+    traced_through(part_number, 24.0)
+
+    all_rays = max(rays for rays, _ in passes)
+    first_pass = optic_builder._FIRST_PASS_STEPS
+    # Some rays miss, so all of them would have gone to the last step in one pass (#161).
+    assert any(rays == all_rays and steps == first_pass for rays, steps in passes)
+    assert all(rays < 0.1 * all_rays for rays, steps in passes if steps > first_pass)
+
+
+@pytest.mark.parametrize("angle_deg", [0.0, 15.0, 24.0, 35.0])
+@pytest.mark.parametrize("part_number", ["ACL2520U-A", "85301"])
+def test_the_asphere_iteration_in_passes_gives_the_rays_of_one_pass(
+    part_number, angle_deg, monkeypatch
+):
+    in_passes = traced_through(part_number, angle_deg)
+    monkeypatch.setattr(optic_builder, "_FIRST_PASS_STEPS", 10**6)  # one pass of max_iter
+    in_one_pass = traced_through(part_number, angle_deg)
+
+    for name in ("x", "y", "z", "L", "M", "N", "intensity"):
+        np.testing.assert_array_equal(getattr(in_passes, name), getattr(in_one_pass, name))
+
+
 def test_facing_aspheres_are_not_allowed_to_overlap():
     model = bench_with(CONDENSER)  # its back is a plane
     model.add_lens(PRECISION)
@@ -253,16 +299,6 @@ def test_aspheres_are_kept_by_projects_and_by_the_window_link():
     assert sent.elements[0].surfaces == state.elements[0].surfaces
 
 
-def test_a_version_11_project_opens_with_spherical_surfaces():
-    state = OpticalModel().state
-    data = project_to_dict(state)
-    data["format_version"] = 11
-    for surface in data["elements"][0]["surfaces"]:
-        del surface["conic"], surface["aspheric_coefficients"]
-
-    assert project_from_dict(data).elements[0].surfaces == state.elements[0].surfaces
-
-
 def test_a_project_with_an_r_squared_term_is_refused():
     data = project_to_dict(OpticalModel().state)
     data["elements"][0]["surfaces"][0]["aspheric_coefficients"] = [1e-3]
@@ -275,18 +311,6 @@ def test_which_coefficients_can_be_modelled():
     assert unsupported_asphere_reason((0.0,) + (1e-9,) * 7) is None
     assert "r^2" in unsupported_asphere_reason((1e-3,))
     assert "r^16" in unsupported_asphere_reason((0.0,) * 8 + (1e-30,))
-
-
-def test_a_user_part_saved_before_aspheres_still_opens(tmp_path):
-    model = OpticalModel()
-    file_path = save_part(part_from_elements("old", model.state.elements), tmp_path)
-    data = json.loads(file_path.read_text())
-    data["format_version"] = 1
-    for surface in data["lenses"][0]["surfaces"]:
-        del surface["conic"], surface["aspheric_coefficients"]
-    file_path.write_text(json.dumps(data))
-
-    assert load_part(file_path).elements[0].surfaces == model.state.elements[0].surfaces
 
 
 # -------------------------------------------------------------------- Zemax files

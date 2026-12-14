@@ -271,6 +271,46 @@ def light_guide_relay() -> OpticalState:
     return state
 
 
+def paraxial_kohler_illumination() -> OpticalState:
+    """Köhler illumination with four ideal lenses: the lamp is the end of a light guide, 5 mm
+    across with an NA of 0.5 (``light_guide``).
+
+    The collector (20 mm) and the 60 mm field lens image the source on the aperture diaphragm, in the
+    front focal plane of the condenser (10 mm), so each point of the source lights the sample
+    plane (z = 180 mm) with a collimated beam. The field diaphragm is imaged on that plane. A
+    12.5 mm lens images the sample plane on the image plane. Both diaphragms start open.
+    """
+    collector = make_paraxial_lens(20.0, z=20.0)
+    collector.label = "Collector"
+    field_diaphragm = apertures.make_aperture(40.0)
+    field_diaphragm.label = "Field diaphragm"
+    aperture_diaphragm = apertures.make_aperture(160.0)
+    aperture_diaphragm.label = "Aperture diaphragm"
+    field_lens = make_paraxial_lens(60.0, z=100.0)
+    field_lens.label = "Field lens"
+    condenser = make_paraxial_lens(10.0, z=170.0)
+    condenser.label = "Condenser"
+    state = OpticalState(
+        elements=[
+            collector,
+            field_diaphragm,
+            field_lens,
+            aperture_diaphragm,
+            condenser,
+            make_paraxial_lens(12.5, z=192.5, diameter_mm=30.6),
+        ],
+        # The light left on the bench if the user removes the light guide.
+        fields=[ObjectPoint(numerical_aperture=0.1, wavelength_nm=555.0)],
+        source_z=0.0,
+        image_z=205.0,
+        rays_per_field=7,
+        colour_rule=ColourRule.ANGLE,  # tells the points of the source apart
+    )
+    light_guide.set_light_guide(state, 5.0, 0.5)
+    state.source_gap_locked = False
+    return state
+
+
 def _catalogue_lens(part_number: str, flipped: bool = False) -> PlacedLens:
     """A catalogue lens at FIRST_LENS_Z_MM, turned round if ``flipped``."""
     lens = make_lens(thorlabs.load_lenses()[part_number], FIRST_LENS_Z_MM)
@@ -311,4 +351,5 @@ EXAMPLES: dict[str, Callable[[], OpticalState]] = {
     "Basic microscope": basic_microscope,
     "Relay imaging a tissue phantom": phantom_relay,
     "Relay imaging an optical fibre": light_guide_relay,
+    "Paraxial Kohler illumination": paraxial_kohler_illumination,
 }

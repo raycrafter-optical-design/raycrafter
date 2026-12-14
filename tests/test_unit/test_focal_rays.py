@@ -68,13 +68,24 @@ def test_the_view_covers_the_image_plane_and_every_focus_and_the_rays_are_straig
     assert z.size == y.size == 3 * FAN_RAYS and np.isnan(y[2])
 
 
-def test_the_view_is_half_as_long_again_as_the_foci_need(monkeypatch):
-    model = lens_with_colours("LB1471")
-    wide = compute_focal_rays(model.state).z_range_mm
-    monkeypatch.setattr(focal_rays, "VIEW_WIDENING", 1.0)
-    narrow = compute_focal_rays(model.state).z_range_mm
-    assert wide[1] - wide[0] == pytest.approx(1.5 * (narrow[1] - narrow[0]))
-    assert sum(wide) == pytest.approx(sum(narrow))  # about the same middle
+def test_a_slow_beam_is_shown_about_a_depth_of_focus_either_side():
+    model = act508_model()  # a 10 mm beam into f = 200 mm: NA 0.025, depth of focus ~0.9 mm
+    model.autofocus()
+    start, end = compute_focal_rays(model.state).z_range_mm
+    assert -1.2 < start < -0.8 and 0.8 < end < 1.2
+
+
+def test_an_aberrated_caustic_is_shown_whole():
+    # Strong spherical aberration: the 588 nm fan's rays cross over about 1 mm.
+    model = lens_with_colours("LA1050-A", diameter_mm=20.0)
+    start, end = compute_focal_rays(model.state).z_range_mm
+    assert start < -0.5 and end > 1.0  # the old view, 3 depths of focus, was +-0.36 mm
+
+
+def test_a_sharp_focus_still_leaves_room_to_drag_the_image_plane():
+    model = lens_with_colours("AL5040-A", diameter_mm=10.0)  # depth of focus ~0.03 mm
+    start, end = compute_focal_rays(model.state).z_range_mm
+    assert start <= -focal_rays.SMALLEST_MARGIN_MM and end >= focal_rays.SMALLEST_MARGIN_MM
 
 
 def test_the_view_never_reaches_back_past_the_last_lens():

@@ -7,6 +7,7 @@ and magnification.
 """
 
 import warnings
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -443,3 +444,38 @@ def test_a_file_optiland_cannot_trace_gets_an_on_axis_point_and_a_default_na_wit
     assert state.fields[0].numerical_aperture == 0.1
     assert any("numerical aperture could not be worked out" in note for note in notes)
     assert any("could not be traced to the object" in note for note in notes)
+
+
+# ------------------------------------------------------------- a high NA (#311)
+
+OLYMPUS_20X_WATER = (
+    Path(__file__).parent.parent / "data" / "zemax" / "olympus_20x_water_us6501603_gauss_stop.zmx"
+)
+
+
+def test_a_high_na_water_objective_is_read_with_the_na_of_the_real_marginal_ray():
+    # The file asks for real ray aiming, and its 10.43 mm stop is far from the paraxial pupil:
+    # the ray aimed by the paraxial pupil has NA 0.725. A real ray from the object reaches the
+    # stop's 5.215 mm edge at NA 0.9411 (a bisection on the launch angle gave the same, #311).
+    state, notes = load_state(str(OLYMPUS_20X_WATER))
+
+    assert state.fields[0].numerical_aperture == pytest.approx(0.941, abs=0.005)
+    assert not any("numerical aperture" in note for note in notes)
+
+
+def test_a_high_na_bench_comes_back_from_zmx_with_its_na(tmp_path):
+    original = basic_microscope()
+    # fields_fill_stop makes save_zmx write real ray aiming, which the import then uses.
+    original = replace(
+        original,
+        fields_fill_stop=True,
+        fields=[replace(point, numerical_aperture=0.9) for point in original.fields],
+    )
+    path = str(tmp_path / "high_na.zmx")
+    save_zmx(original, path)
+
+    state, _ = load_state(path)
+
+    assert [point.numerical_aperture for point in state.fields] == pytest.approx(
+        [0.9] * len(original.fields), abs=0.005
+    )

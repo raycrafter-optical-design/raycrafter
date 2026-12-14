@@ -28,11 +28,13 @@ Dates: YYMMDD. `(?)` marks a statement not checked against the code.
 
 | Topic | Owns | Read for |
 |---|---|---|
-| `optics.md` | `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.light_guide` `c.beam_profile` `c.fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass` `c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes` `c.aberrated_lens` `c.aberrated_lens_fit` | building the OL system, build errors (decentre, tilt, wedge) for tolerancing, launching rays, fields, the scan mirror, the light guide (fibre end), the beam profile, glass, materials offered by name, wavelengths, the paraxial lens with aberrations |
-| `analyses.md` | `c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays` `c.glass_path` `c.transmission` `c.collection` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path` `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image` `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map` `c.encircled_energy` `c.telecentricity` `c.footprint_diagram` `c.pupil_density` `c.tolerancing` `c.tolerance_analyses` `c.tolerance_advice` `c.tissue_scattering` `c.ray_export` `c.scattered_collection` `c.scattered_rays_at` `c.scattered_paths` `c.phantom_footprint` | spot, through-focus, MTF, ray fan, field curvature, f-number, distortion, footprint, back aperture, RMS against field angle, collimation, rays through focus, teaching overlays, transmission, light delivered (collection paths), pulse dispersion, vignetting and relative illumination, wavefront (RMS over a cut pupil), PSF and Strehl ratio, all wavelengths together (spot, MTF, focus shift), where scanned beams cross, image simulation, which analyses mean anything for a design, Seidel coefficients, wavefront map and OPD fan, encircled energy, angle of incidence on the image (telecentricity), footprint diagram on any surface, the pupil amplitude that conserves energy (PSF and MTF weights), tolerance analysis (sensitivity, holder spec, Monte Carlo), tissue phantoms (scattering, light from them through the optics); adding an analysis |
+| `optics.md` | `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.light_guide` `c.beam_profile` `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass` `c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes` `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_optiland` | building the OL system, build errors (decentre, tilt, wedge) for tolerancing, launching rays, fields, the scan mirror, the light guide (fibre end), the beam profile, glass, materials offered by name, wavelengths, the paraxial lens with aberrations, the datasheet objective |
+| `analyses.md` | `c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays` `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path` `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image` `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map` `c.encircled_energy` `c.telecentricity` `c.footprint_diagram` `c.pupil_density` `c.height_colours` | spot, through-focus, MTF, ray fan, field curvature, f-number, distortion, footprint, back aperture, RMS against field angle, collimation, rays through focus, teaching overlays, transmission, pulse dispersion, vignetting and relative illumination, wavefront (RMS over a cut pupil), PSF and Strehl ratio, all wavelengths together (spot, MTF, focus shift), where scanned beams cross, image simulation, which analyses mean anything for a design, Seidel coefficients, wavefront map and OPD fan, encircled energy, angle of incidence on the image (telecentricity), footprint diagram on any surface, the pupil amplitude that conserves energy (PSF and MTF weights), rays coloured by pupil height (spot rings, fan points), adding an analysis |
+| `tolerancing.md` | `c.tolerancing` `c.tolerance_analyses` `c.tolerance_advice` | tolerance analysis: sensitivity, holder spec, Monte Carlo |
+| `collection.md` | `c.collection` `c.ray_export` `c.tissue_scattering` `c.scattered_collection` `c.scattered_rays_at` `c.scattered_paths` `c.phantom_footprint` | light delivered to a detector (collection paths), tissue phantoms: scattering and the light from them through the optics, ray export |
 | `bench.md` | `c.__init__` `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.windows` `c.media` `c.immersion` `c.phantom_settings` `c.detector` `c.image_surface` `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples` `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` | any edit to the bench: place, move, gaps, locks, windows, immersion media, autofocus, planes on focal points, the evaluation plane (EP), asm, Plossl, replace, optimise gap, undo, names of elements and asm, the design's tolerance set |
 | `catalog.md` | `l.*` `c.lens_support` `c.user_parts` `scripts/make_catalogs.py` | lens catalogue, lens selection, user parts |
-| `files.md` | `c.project_file` `c.project_upgrades` `c.zmx_import` `c.zmx_import_surfaces` `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object` `c.zmx_media` `c.zmx_unfold` `c.zmx_fold_outline` `c.zmx_errors` `c.zmx_folds` `c.zmx_galvo` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export` `c.zmx_left_out` `c.zmx_toroid` `c.zmx_reimport` | `.raycrafter` project files, ZMX import (with fold mirrors unfolded, a galvo's angles as fields, a tilted flat plate untilted) and export (with them folded) |
+| `files.md` | `c.project_file` `c.zmx_import` `c.zmx_import_surfaces` `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object` `c.zmx_media` `c.zmx_unfold` `c.zmx_fold_outline` `c.zmx_errors` `c.zmx_folds` `c.zmx_galvo` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export` `c.zmx_left_out` `c.zmx_toroid` `c.zmx_reimport` | `.raycrafter` project files, ZMX import (with fold mirrors unfolded, a galvo's angles as fields, a tilted flat plate untilted) and export (with them folded) |
 | `cad.md` | `c.step_export` `c.step_kernel` | STEP files for CAD tools, the optional CAD library |
 | `gui.md` | `g.*` `raycrafter.palette` `raycrafter.__main__` | anything in the window |
 | `report3d.md` | `r.*` `c.scene` `c.plot_geometry` `c.fold_path` `c.folded_drawing` `c.phantom_layout` | HTML report, live report, 3D scene, drawing geometry shared by GUI and report, the side view drawn folded |
@@ -50,6 +52,8 @@ file lists its own tests.
 | New bench edit (e.g. a new lock rule) | bench, then scripting (Bench/MCP wrappers), gui (menu/tool) |
 | New bench component or design setting | the checklist below, then bench, files, gui, scripting, report3d |
 | New analysis or metric | analyses, optics, then gui (panel), report3d (figure), scripting |
+| Tolerancing | tolerancing, then analyses (wavefront), bench (`c.tolerance_set`) |
+| Detector light, tissue phantom, scattering | collection, then bench (`c.phantom_settings`), optics |
 | New field property | the checklist below, then optics, bench, files, gui, scripting, report3d |
 | GUI-only change | gui |
 | New MCP tool / Bench method | scripting, plus the topic that owns the logic |
@@ -68,8 +72,8 @@ What is left unsupported and matters gets a `known problem` issue (CLAUDE.md).
    what changes no optics). Undo needs nothing (`UndoHistory` copies the whole OS).
 2. Rules: a function in a `c.<topic>` module; a one-line OM wrapper.
 3. Project file (files.md): `DESIGN_KEYS`, `_design_to_dict`, `_design_from_dict`; an element
-   also `element_to_dict` / `element_from_dict` (shared with `c.user_parts`); bump
-   `FORMAT_VERSION` and add `_upgrade_from_version_N` to `c.project_upgrades.UPGRADES`.
+   also `element_to_dict` / `element_from_dict` (shared with `c.user_parts`); a new
+   key needs a line in `ADDED_DESIGN_KEYS`, not a new `FORMAT_VERSION` (files.md Rules).
 4. ZMX: `c.zmx_export.save_zmx` and `c.zmx_import.load_zmx`.
 5. Optics and analyses: `build_optic`, `launch_rays`, `trace_fast`; time the fast path.
 6. Window (gui.md): `Tool`, `TOOL_DETAILS`, `tool_icons`, `ToolActions.choose_tool`, a
@@ -126,14 +130,17 @@ before parallel work starts.
   never copy them here.
 - Point to code by module, class or function name, which can be grepped. No line numbers or
   line counts: they go stale. Renaming or removing a named function -> grep `agent_docs/`.
-- Update the topic file in the same commit as the code: map, rules, and a log entry if a
-  decision was made. New module -> add it to exactly one topic table above and that topic's map;
+- Each topic file is the map and rules, read for every task in its area. Its decision log is
+  `log/<topic>.md`: read it only before changing or reversing a decision.
+- Update the topic file in the same commit as the code: map, rules, and a log entry (in
+  `log/<topic>.md`) if a decision was made. New module -> add it to exactly one topic table above and that topic's map;
   `tests/test_unit/test_agent_docs.py` fails until you do. It also fails on a backticked name
   or file that is no longer in the code (logs excepted).
-- Log entries: append only, newest last, <= ~5 lines:
-  `### YYMMDD Title (#N)` then `D:` / `W:` / optional `X:` (supersedes, cite date+title),
-  `N:` for a later note on an old entry. A decision spanning topics: log it in the main one,
-  one-line pointer in the others.
+- Log entries: newest last, <= ~5 lines: `### YYMMDD Title (#N)` then `D:` / `W:`, `N:` for a
+  later note. The log states the current decisions only: a reversed or changed decision edits
+  or removes the old entry in the same commit (an old choice worth knowing goes in `W:` as
+  rejected); a removed feature's entries go. No `X:` lines in new entries. A decision spanning
+  topics: log it in the main one, one-line pointer in the others.
 - Ask Rob before logging a decision he has not made or agreed to.
 - Full original decision log (human prose, to 261126): `git show 3722753:log.md`.
 
@@ -142,3 +149,14 @@ before parallel work starts.
 One worktree (folder) per agent, each on its own feature branch from `dev`, outside Dropbox,
 with its own venv. Details for humans: `AGENT_WORKFLOW.md`. Before starting, check the hot files
 above and agree any OS change with Rob.
+
+Implementation sub-agents default to Sonnet; Opus is for orchestration, review and physics.
+Brief Sonnet explicitly: name the files and functions, the exact behaviour wanted and the tests;
+leave it no design choices it could make differently from you.
+
+A brief to a sub-agent says, in a few lines each:
+- Goal and done-when; the issue number.
+- Files it may change (others: ask); any interface already agreed.
+- Topic files to read (by name), and the facts already found, so it need not rediscover them.
+- Tests to run; what not to do (push, touch `main`, other repos).
+- Report: files changed, decisions made, test results, anything left or unsure.

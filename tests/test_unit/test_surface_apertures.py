@@ -7,7 +7,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from raycrafter.core import OpticalModel, user_parts
+from raycrafter.core import OpticalModel
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.back_aperture import clear_radius_mm
 from raycrafter.core.gaps import closest_sag_difference_mm
@@ -100,26 +100,6 @@ def test_surface_apertures_survive_a_project_file_and_the_agent_link(model):
     saved = json.loads(json.dumps(project_to_dict(model.state)))
     assert project_from_dict(saved) == model.state
     assert state_from_dict(json.loads(json.dumps(state_to_dict(model.state)))) == model.state
-
-
-def test_a_version_11_project_loads_with_no_surface_apertures():
-    state = OpticalModel().state
-    data = project_to_dict(state)
-    data["format_version"] = 11
-    for surface in data["elements"][0]["surfaces"]:
-        del surface["semi_aperture_mm"], surface["is_own_stop"]
-    assert project_from_dict(data) == state
-
-
-def test_a_version_1_user_part_still_loads(tmp_path):
-    lens = OpticalModel().state.elements[0]
-    file_path = user_parts.save_part(user_parts.part_from_elements("old", [lens]), tmp_path)
-    data = json.loads(file_path.read_text(encoding="utf-8"))
-    data["format_version"] = 1
-    for surface in data["lenses"][0]["surfaces"]:
-        del surface["semi_aperture_mm"], surface["is_own_stop"]
-    file_path.write_text(json.dumps(data), encoding="utf-8")
-    assert user_parts.load_part(file_path).elements[0].surfaces == lens.surfaces
 
 
 def test_zmx_export_gives_each_surface_its_aperture(model, tmp_path):
@@ -250,41 +230,6 @@ def test_without_a_filled_stop_the_optic_s_pupil_stays_at_the_front():
 # Version 12 of release 0.0.7 has aspheres only. Development versions wrote 12 and 13 with a
 # clear aperture, and a stop, but no aspheres.
 ASPHERE_KEYS = ["conic", "aspheric_coefficients"]
-
-
-@pytest.mark.parametrize(
-    "version, lacks",
-    [
-        (12, ["semi_aperture_mm", "is_own_stop"]),
-        (12, ["is_own_stop", *ASPHERE_KEYS]),
-        (13, ASPHERE_KEYS),
-        (13, ["is_own_stop"]),
-    ],
-)
-def test_projects_of_versions_12_and_13_still_open(version, lacks):
-    state = OpticalModel().state
-    data = project_to_dict(state)
-    data["format_version"] = version
-    for surface in data["elements"][0]["surfaces"]:
-        for key in lacks:
-            del surface[key]
-    assert project_from_dict(data) == state
-
-
-@pytest.mark.parametrize(
-    "version, lacks",
-    [(2, ["semi_aperture_mm", "is_own_stop"]), (3, ASPHERE_KEYS)],
-)
-def test_user_parts_of_versions_2_and_3_still_load(tmp_path, version, lacks):
-    lens = OpticalModel().state.elements[0]
-    file_path = user_parts.save_part(user_parts.part_from_elements("old", [lens]), tmp_path)
-    data = json.loads(file_path.read_text(encoding="utf-8"))
-    data["format_version"] = version
-    for surface in data["lenses"][0]["surfaces"]:
-        for key in lacks:
-            del surface[key]
-    file_path.write_text(json.dumps(data), encoding="utf-8")
-    assert user_parts.load_part(file_path).elements[0].surfaces == lens.surfaces
 
 
 def test_an_aspheric_surface_keeps_its_own_aperture_and_shape_when_flipped():

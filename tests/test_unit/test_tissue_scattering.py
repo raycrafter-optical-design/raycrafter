@@ -12,6 +12,7 @@ from raycrafter.core.tissue_scattering import (
     ZINTER_2011_LS75,
     ZINTER_2011_LS100,
     Emitter,
+    EscapedPhotons,
     TissuePhantom,
     _emit,
     escaping_photons,
@@ -591,3 +592,85 @@ def test_layers_above_are_checked():
     ):
         with pytest.raises(ValueError, match=message):
             escaping_photons(ZINTER_2011_LS50, Emitter(), 10, layers_above=layers)
+
+
+def test_every_escaped_photon_carries_where_it_was_emitted():
+    """#339: an unscattered photon left the top where a straight line from its own origin
+    reaches it; the origins lie in the emitter, and scattered photons keep theirs too."""
+    depth_um = 200.0
+    emitter = Emitter("disc", radius_um=1000.0, depth_um=depth_um, thickness_um=0.0)
+    result = escaping_photons(ZINTER_2011_LS100, emitter, 20_000, layers_above=GLASS_ABOVE, seed=3)
+    assert result.origin_x_mm.shape == result.x_mm.shape == result.origin_y_mm.shape
+    assert np.all(np.hypot(result.origin_x_mm, result.origin_y_mm) <= 1.0 + 1e-12)
+    straight = result.scatter_count == 0
+    assert straight.sum() > 100
+    run_mm = 1.0e-3 * depth_um / result.N[straight]
+    assert result.x_mm[straight] == pytest.approx(
+        result.origin_x_mm[straight] + run_mm * result.L[straight], abs=1e-9
+    )
+    assert result.y_mm[straight] == pytest.approx(
+        result.origin_y_mm[straight] + run_mm * result.M[straight], abs=1e-9
+    )
+    assert np.hypot(result.origin_x_mm[~straight], result.origin_y_mm[~straight]).std() > 0.1
+
+
+def test_a_set_made_without_origins_has_nan_origins():
+    photons = EscapedPhotons(*(np.zeros(3),) * 5, np.zeros(3, dtype=int), 3, 3, 0, 0, 0, 0)
+    assert np.isnan(photons.origin_x_mm).all() and photons.origin_y_mm.shape == (3,)
+
+
+# ---- scaling a preset to another wavelength (2p_tissue_phantom #37)
+
+
+def test_scaling_to_520_nm_returns_the_preset_unchanged():
+    from raycrafter.core.phantom_settings import preset_at_wavelength
+    from raycrafter.core.tissue_scattering import ZINTER_2011_LS100
+
+    assert preset_at_wavelength("ZINTER_2011_LS100", 520.0) == ZINTER_2011_LS100
+
+
+def test_scaled_scattering_follows_the_reduced_scattering_power_law():
+    """Worked from mu_s' = mu_s (1 - g) falling as (lambda / 520)^-1.611 (Jacques 2013, brain)."""
+    from raycrafter.core.phantom_settings import preset_at_wavelength
+    from raycrafter.core.tissue_scattering import ZINTER_2011_LS100
+
+    preset = ZINTER_2011_LS100
+    reduced_per_mm_520 = (1000.0 / 97.90) * (1 - 0.9254)
+    reduced_per_mm_650 = reduced_per_mm_520 * (650.0 / 520.0) ** -1.611
+    expected_length_um = 1000.0 * (1 - 0.9254) / reduced_per_mm_650
+
+    scaled = preset_at_wavelength("ZINTER_2011_LS100", 650.0)
+
+    assert scaled.scattering_length_um == pytest.approx(expected_length_um)
+    assert scaled.scattering_length_um == pytest.approx(140.25, abs=0.01)
+    assert scaled.wavelength_nm == 650.0
+    assert "ZINTER_2011_LS100" not in scaled.name and "650 nm" in scaled.name
+    # g, index and absorption are held as the preset has them
+    assert scaled.anisotropy_g == preset.anisotropy_g
+    assert scaled.refractive_index == preset.refractive_index
+    assert scaled.absorption_length_um == preset.absorption_length_um
+
+
+def test_scaling_to_shorter_wavelength_scatters_more():
+    from raycrafter.core.phantom_settings import preset_at_wavelength
+
+    assert (
+        preset_at_wavelength("ZINTER_2011_LS50", 450.0).scattering_length_um
+        < preset_at_wavelength("ZINTER_2011_LS50", 520.0).scattering_length_um
+    )
+
+
+def test_scaling_refuses_a_wavelength_outside_the_fitted_range():
+    from raycrafter.core.phantom_settings import preset_at_wavelength
+
+    for wavelength_nm in (399.0, 1301.0):
+        with pytest.raises(ValueError, match="400 to 1300 nm"):
+            preset_at_wavelength("ZINTER_2011_LS75", wavelength_nm)
+    preset_at_wavelength("ZINTER_2011_LS75", 400.0)
+    preset_at_wavelength("ZINTER_2011_LS75", 1300.0)
+
+
+def test_scaling_keeps_a_non_scattering_phantom_non_scattering():
+    from raycrafter.core.phantom_settings import preset_at_wavelength
+
+    assert math.isinf(preset_at_wavelength("NON_SCATTERING", 700.0).scattering_length_um)

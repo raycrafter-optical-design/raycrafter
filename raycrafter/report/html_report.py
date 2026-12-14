@@ -72,6 +72,7 @@ from raycrafter.core.plot_geometry import (
     rms_radius_text,
     scan_mirror_text,
     stop_warnings,
+    strehl_text,
     unaimable_sweep_text,
     vignetting_notes,
     vignetting_text,
@@ -109,7 +110,6 @@ from raycrafter.report.polychromatic_figures import (
     draw_colour_spot,
     draw_focal_shift,
 )
-from raycrafter.report.report_sections import card_key
 from raycrafter.report.theme import report_css
 from raycrafter.report.viewer_3d import json_for_script
 from raycrafter.report.wavefront_figures import draw_psf, draw_wavefront_vs_field
@@ -218,25 +218,11 @@ def _colour_card(key: str, title: str, subtitle: str, figure: Figure, notes: lis
     return card_html(key, title, html.escape(subtitle), body, "span-2")
 
 
-# The cards whose key is not the name of their plot (``figures.PLOT_KINDS``).
-CARD_PLOT_KINDS = {"spot": "spot_diagram", "field": "field_curvature"}
 LIGHT_GUIDE_NOTE = (
     "A light guide is an extended source, not one field: the analyses that follow one field "
     "(MTF, PSF, ray fan, aberrations, ...) do not apply to it and are left out. The spot "
     "diagram is the image of its whole core."
 )
-
-
-def cards_for_light_guide(state: OpticalState, cards: list[str]) -> list[str]:
-    """The cards that apply to the design's light guide (all of them if it has none): those of
-    the analyses that follow one field are left out, as the window greys them out (#331)."""
-    return [
-        card
-        for card in cards
-        if not availability.light_guide_reason(
-            state, CARD_PLOT_KINDS.get(card_key(card), card_key(card))
-        )
-    ]
 
 
 def spot_card(
@@ -505,6 +491,11 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     # A collimated output has no image, so no Airy radius. A system that is afocal, or nearly,
     # has no focal length or f-number worth quoting.
     has_image = not collimation.is_collimated
+    phantom_run = phantom_report.phantom_result(state)  # its scattered light replaces the
+    phantom_light = phantom_run if phantom_report.usable(phantom_run) else None  # ballistic
+    # A collimated design imaging a phantom (#335): no image to judge, the phantom's light only.
+    # The window greys its tabs by the same test (#348).
+    afocal_phantom = availability.is_afocal_phantom(state, collimation.is_collimated)
     # RMS radius, image height and Airy radius follow the evaluation plane while it is separate
     # (#283), saying so; the image plane's are then in the section on that plane.
     at_plane = " (at the evaluation plane)" if evaluated_trace is not None else ""
@@ -524,9 +515,13 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             core_rms_um = model_with_plane.compute_core_image().rms_radius_um
         label = "Core image RMS radius" + at_plane
         plane_chips = {"rms": chip_html(label, f"{core_rms_um:.4g} µm")}
-    evaluation_section = evaluation_plane_section(
-        model_with_plane.state,
-        ", ".join(f"{label} {value}" for label, value in image_plane_readouts),
+    evaluation_section = (
+        ""
+        if afocal_phantom
+        else evaluation_plane_section(
+            model_with_plane.state,
+            ", ".join(f"{label} {value}" for label, value in image_plane_readouts),
+        )
     )
 
     chips = [
@@ -568,8 +563,6 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     if off_axis and not footprint.unavailable_reason:
         chips.append(chip_html("Field of view", html.escape(field_of_view_text(footprint))))
     detector_light = None if state.detector is None else model.compute_detector()
-    phantom_run = phantom_report.phantom_result(state)  # its scattered light replaces the
-    phantom_light = phantom_run if phantom_report.usable(phantom_run) else None  # ballistic
     if detector_light is not None and phantom_light is None:  # -only tiles (#334)
         selected_fraction = detector_light[state.selected_field_index].fraction
         chips.append(
@@ -614,7 +607,16 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             "rays",
             "Ray diagram",
             ray_subtitle,
-            figures.figure_to_inline_svg(ray_diagram_figures.draw_ray_diagram(state, fast_trace)),
+            figures.figure_to_inline_svg(
+                ray_diagram_figures.draw_ray_diagram(
+                    state,
+                    fast_trace,
+                    scattered=phantom_report.scattered_light_paths(state)
+                    if phantom_light is not None
+                    else None,
+                    collimated=collimation.is_collimated,
+                )
+            ),
             "span-6",
             with_help=False,
         ),
@@ -656,11 +658,12 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             ),
             "span-2",
         ),
-        card_html(
+        analysis_card_html(
             "ray_fan",
             "Ray fan",
+            ray_fan.unavailable_reason,
             angle_text,
-            chart_specs.plot_html(
+            lambda: chart_specs.plot_html(
                 chart_specs.ray_fan_chart(ray_fan), lambda: figures.draw_ray_fan(ray_fan)
             ),
             "span-3",
@@ -798,16 +801,18 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
                 figures.figure_to_inline_svg(figures.draw_back_aperture(state, back_aperture)),
                 "span-3",
             ),
-            card_html(
+            analysis_card_html(
                 "pupil_walk",
                 "Beam centre on the back aperture",
+                back_aperture.unavailable_reason,  # nothing scanned (e.g. a light guide)
                 " &middot; ".join(walk_notes),
-                figures.figure_to_inline_svg(figures.draw_pupil_walk(back_aperture)),
+                lambda: figures.figure_to_inline_svg(figures.draw_pupil_walk(back_aperture)),
                 "span-3",
             ),
         ]
-    # The power off a scan mirror needs no back aperture to be marked.
-    if back_aperture_index(state) is not None or back_aperture.mirror_share.size:
+    # The power off a scan mirror needs no back aperture to be marked; with nothing scanned
+    # (e.g. a light guide) there is no card.
+    if back_aperture.angles_deg.size or back_aperture.mirror_share.size:
         cards.append(
             card_html(
                 "pupil_power",
@@ -848,15 +853,20 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         ]
 
     collected = collection_card(collection)
+    phantom_density_card = False  # the phantom's photons drawn on the detector (replaces its card)
     if phantom_light is not None:
         cards.append(card_html(**phantom_report.phantom_card(phantom_light)))
-        cards += [card_html(**card) for card in phantom_report.comparison_cards(phantom_light)]
+        comparison = phantom_report.comparison_cards(phantom_light, state, afocal_phantom)
+        phantom_density_card = any(card["key"] == "phantom-detector" for card in comparison)
+        cards += [card_html(**card) for card in comparison]
     elif phantom_run is not None:
         cards.append(card_html(**phantom_report.unavailable_card(phantom_run)))
     if phantom_light is None and collected is not None:
         cards.append(card_html(**collected))
 
-    if state.detector is not None and detector_light is not None:
+    # With a phantom its photons are drawn on the detector ("phantom-detector"); the ballistic
+    # rays' card stays only where those could not be followed there.
+    if state.detector is not None and detector_light is not None and not phantom_density_card:
         shares = " &middot; ".join(
             f'<span style="color:{colours[index]}">{field_name(index)}: '
             f"{html.escape(detector_fraction_text(light.fraction))}</span>"
@@ -865,7 +875,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         cards.append(
             card_html(
                 "detector",
-                "Detector",
+                "Ballistic rays on the detector" if phantom_light is not None else "Detector",
                 with_orientation(
                     state,
                     f"{html.escape(state.detector.size_text)} &middot; "
@@ -881,7 +891,8 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         )
 
     cards += [card_html(**card) for card in glass_cards(model)]
-    cards = cards_for_light_guide(state, cards)
+    if afocal_phantom:
+        cards = phantom_report.without_left_out_cards(cards)
 
     explanation_data = {
         key: {"title": title, "paragraphs": paragraphs}
@@ -890,7 +901,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     explanation_json = json_for_script(explanation_data)
 
     collimated_note = ""
-    if collimation.is_collimated:
+    if afocal_phantom:
+        collimated_note = f'<p class="when">{html.escape(phantom_report.AFOCAL_NOTE)}</p>'
+    elif collimation.is_collimated:
         collimated_note = (
             '<p class="when">The output is collimated, so image-plane plots say little: see '
             "Output in the Specification.</p>"
@@ -906,13 +919,14 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     )
     readings = {
         "layout": f"{len(state.elements)} elements, {len(state.fields)} fields",
-        "image": f"{field_name(state.selected_field_index)}: RMS radius {rms_radius_text(spot, 'µm')}",
+        "rays": f"{field_name(state.selected_field_index)}: RMS radius {rms_radius_text(spot, 'µm')}",
     }
     if core_rms_um is not None:
-        readings["image"] = f"Image of the core: RMS radius {core_rms_um:.4g} µm"
+        readings["rays"] = f"Image of the core: RMS radius {core_rms_um:.4g} µm"
     # No word of a PSF that does not apply (Rob 261206), nor of one for a light guide (#331).
     if not psf.unavailable_reason and core_rms_um is None:
-        readings["wavefront"] = html.unescape(psf_text(psf)).replace("   ", ", ")
+        readings["wavefront"] = f"RMS wavefront {psf.rms_wavefront_waves:.3f} waves"
+        readings["image"] = f"Strehl {strehl_text(psf.strehl)}"
     if off_axis and not footprint.unavailable_reason:
         readings["field"] = field_of_view_text(footprint)
     ideal_only = report_header.ideal_lenses_only(state)
@@ -937,6 +951,8 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         spots=chip_trace.spots,
         field_names=field_names,
         light_guide=state.light_guide is not None,
+        phantom=phantom_run is not None,
+        afocal_phantom=afocal_phantom,
     )
     judged_spot, judged_name = report_header.judged_spot(facts)
     parts, part_names = report_sections.parts_html(cards, readings, evaluation_section)
@@ -963,6 +979,8 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
                 else collection_tile(collection)
             ),
             core_rms_um=core_rms_um,
+            ballistic=phantom_run is not None,
+            afocal_phantom=afocal_phantom,
         ),
         report_header.indicators(facts),
         "".join(chips),

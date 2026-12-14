@@ -10,7 +10,6 @@ from raycrafter.control.tools import EDITING_TOOL_NAMES, DesignTools
 from raycrafter.core import examples
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.project_file import (
-    FORMAT_VERSION,
     ProjectFileError,
     load_project,
     project_to_dict,
@@ -45,17 +44,6 @@ def test_a_project_keeps_the_plane_separate_and_its_z(tmp_path):
     assert not loaded.evaluation_plane_separate and loaded.evaluation_z == 250.0
 
 
-def test_an_older_file_evaluates_at_the_image_plane(tmp_path):
-    data = project_to_dict(focused_model().state)
-    assert data["format_version"] == FORMAT_VERSION >= 26
-    data["format_version"] = 25
-    del data["evaluation_plane_separate"], data["evaluation_z_mm"], data["tolerances"]
-    path = tmp_path / "old.raycrafter"
-    path.write_text(json.dumps(data))
-    loaded = load_project(path)
-    assert not loaded.evaluation_plane_separate and loaded.evaluation_z is None
-
-
 def test_a_separate_plane_without_a_z_is_refused(tmp_path):
     data = project_to_dict(focused_model().state)
     data["evaluation_plane_separate"] = True
@@ -69,19 +57,6 @@ def test_the_state_crosses_to_another_process():
     model = separated(focused_model(), 250.0)
     again = state_from_dict(json.loads(json.dumps(state_to_dict(model.state))))
     assert again == model.state and again.evaluation_z == 250.0
-
-
-def test_undo_takes_the_plane_back():
-    model = focused_model()
-    model.record_undo_step()
-    model.set_evaluation_plane(250.0)
-    model.record_undo_step()
-    model.couple_evaluation_plane()
-    model.record_undo_step()
-    model.undo()
-    assert model.evaluation_z() == 250.0
-    model.undo()
-    assert model.evaluation_z() is None
 
 
 # ----------------------------------------------------------------------------- scripting

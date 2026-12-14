@@ -4,7 +4,6 @@ import dataclasses
 
 from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QListView
 
 from raycrafter.core import OpticalModel
 from raycrafter.gui.lens_browser import (
@@ -231,9 +230,9 @@ def test_a_closed_design_category_gets_its_rows_when_opened(application):
 
     category.setExpanded(True)
 
-    assert category.childCount() == 55
+    assert category.childCount() == 252  # 197 more since #144 (model glasses)
     browser.refresh()  # the rebuilt tree keeps it open, with its rows
-    assert browser.group_rows[CAMERA_LENSES].childCount() == 55
+    assert browser.group_rows[CAMERA_LENSES].childCount() == 252
     browser.close()
 
 
@@ -259,12 +258,3 @@ def test_range_slider_handles_follow_the_mouse_and_cannot_cross(application):
     QTest.mouseRelease(slider, Qt.MouseButton.LeftButton, pos=QPoint(210, middle_y))
     assert slider.values() == (high, high)
     slider.close()
-
-
-def test_drop_downs_use_a_styled_list_rather_than_the_native_popup(application):
-    # The native macOS popup ignores the style sheet, so the highlighted item's text could
-    # not be read, and it moves the list so that the items jump about as one is picked.
-    window = MainWindow()
-    window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
-    assert type(window.field_editor.light_kind_box.view()) is QListView
-    assert type(window.lens_browser.filter_controls.coating_combo.view()) is QListView

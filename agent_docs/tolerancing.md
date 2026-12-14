@@ -1,0 +1,56 @@
+# tolerancing: holder specs and Monte Carlo from a design
+
+## Scope
+`c.tolerancing` `c.tolerance_analyses` `c.tolerance_advice`; the tolerance set itself (`c.tolerance_set`) is bench.md.
+Tests: unit `test_tolerancing` (+ `tests/scan_lenses.py`, #252's scan lenses D and original) `test_tolerance_analyses`;
+integration `test_tolerance_run` (Monte Carlo, report).
+
+## Map
+- `c.tolerancing` (#252): one build and its criterion. `field_grid` -> `FieldGrid` (13 points:
+  axis, +-x/+-y at half and full field, 4 diagonals at full, from the largest fld; criterion
+  wavelengths); `tolerancing_unavailable_reason`; `evaluate_build(OS, grid, errors, gaps)` ->
+  `BuildResult` (judged at the EP when it is separate, #253; `image_z_mm` and `refocus_mm` are of
+  that plane; `_plane_moved` keeps the EP in its gap): the shimmed gaps set first (`_set_gap`: parabolic search of the fields' mean
+  wavefront variance at their common focus, within +-`GAP_SEARCH_SPAN_MM` and
+  `MIN_COMPENSATOR_GAP_MM` above touching), then the IP refocused on the build's own focus
+  (`_best_common_focus`: minimax of the Marechal estimate over the fields, from each wave's
+  exact variance parabola in defocus), then the PSF-peak Strehl ratio of each field
+  (`STREHL_PUPIL_SAMPLES`, refined at `FINE_PUPIL_SAMPLES` where steep) and the focal surface
+  (tilt, P-V, flatness), axis image shift and angle, field scale, and `refocus_mm` (focus
+  travel: from where `perturbed` put the IP, which gap/thickness errors and the shim move with the
+  rear; the EP goes with the lens behind it). The refocus steps go on until one is under
+  `REFOCUS_TOLERANCE_MM` (cap `REFOCUS_MOST_STEPS`, then `BuildResult.refocus_converged` False, and a
+  note and `MonteCarloResult.unconverged_builds`, #281). Grid points off the y axis are beams leaning their way, swung by `swung_to_angle` to the
+  whole angle (pivot and vignetting as in y). Source errors move the grid's light per build
+  (`moved_light`).
+- `c.tolerance_analyses` (#252): `run_tolerance_analysis(OS, progress, monte_carlo)` ->
+  `ToleranceResult` (`to_dict` for Bench/MCP): sensitivity refocus-only and compensated
+  (`SensitivityRow`, x/y twins of a round design computed once, `is_round`), auto-pick of a
+  gap to shim (`AUTO_PICK_GAIN`), holder spec / inverse sensitivity (`HolderLimit`: the size
+  at which the worst Strehl drops by `strehl_drop`, log-log bracket search to
+  `MOST_LIMIT_FACTOR` x tolerance), seeded Monte Carlo (`MonteCarloResult`, uniform in each
+  +-tolerance, with a refocus-only twin when gaps are shimmed). `error_terms` (the source's
+  first, element index `SOURCE_INDEX` = -1: name it with `ToleranceResult.name_of`, never
+  `element_names[i]`);
+  `evaluate_errors` = what-if of one set of errors against the design. With a separate EP:
+  `ToleranceResult.evaluation_z_mm` (in `to_dict` only then), `EVALUATION_PLANE_NOTE` in `notes`,
+  and the report, GUI tooltip and summary name the EP as the refocused plane.
+- `c.tolerance_advice` (#252): `advise(ToleranceResult)` -> `ToleranceAdvice`, the verdict:
+  quality of a build (Monte Carlo p10/p50, else estimated from the sensitivities), each
+  error's `HolderAdvice` status (`MUST` limit < tolerance, `CARE` within `CARE_FACTOR`,
+  `RELAXED`), `ShimAdvice` (gap change covering 90/95 % of builds), focal tilt and edge
+  defocus, image shift, refocus travel. `result_and_advice` = every number for Bench/MCP.
+
+## Rules and pitfalls
+- **Tolerancing (#252)** takes minutes: never on the fast or slow path, only on request, in a
+  worker (`r.tolerance_process`) or a background tool. It judges each build at the IP, or at a
+  separate EP (`evaluated_state` of the build, #253: the EP is the plane refocused, the IP stays
+  put, lenses behind the EP score 0 unless a stop behind it sets the pupil). A new kind of build error goes in `c.perturbation.ERROR_KINDS` (applied in
+  `perturbed` or `misalign`), a tolerance for it in `c.tolerance_set.TOLERANCE_NAMES` and
+  `ERRORS_OF_TOLERANCE`, its default in `c.tolerances.lens_tolerances`, its words in
+  `c.tolerance_analyses.ERROR_WORDS` and the report's `TOLERANCE_WORDS` / `ERROR_OF_COLUMN`.
+  The source (#254) is "element -1" in terms and errors: never index a list with a term's
+  `element_index` (-1 is the last element); `ToleranceResult.name_of`.
+
+## Log
+In `log/tolerancing.md`: read it only before changing or reversing a decision; add new entries there.

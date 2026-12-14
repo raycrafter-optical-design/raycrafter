@@ -1,7 +1,8 @@
 """Edmund Optics lenses.
 
-The packaged file ``data/edmund_optics.json.gz`` holds the spherical singlets, achromats and
-aspheres of Edmund Optics' Zemax catalogue that RayCrafter can model. It is made by
+The packaged file ``data/edmund_optics.json.gz`` holds the spherical singlets, achromats,
+aspheres, ball, half-ball and drum lenses and eyepieces of Edmund Optics' Zemax catalogue that
+RayCrafter can model. It is made by
 ``scripts/make_catalogs.py``. This module says which records are offered, and turns them
 into ``CatalogEntry`` objects: it maps Edmund product families onto RayCrafter's categories
 and coating codes onto readable names, ranges and reflectances.
@@ -26,8 +27,11 @@ from raycrafter.lenscatalog.catalog import (
     ACHROMATS,
     AIR_SPACED_DOUBLETS,
     ASPHERES,
+    BALL_LENSES,
     COATING_NOT_STATED,
+    EYEPIECES,
     MATCHED_ACHROMATIC_PAIRS,
+    ROD_LENSES,
     SPHERICAL_LENSES,
     UNCOATED,
     CatalogEntry,
@@ -41,18 +45,22 @@ VENDOR_CODE = "EO"  # the short name shown on the bench, e.g. "EO, Ø75, f=120"
 PER_SURFACE_APERTURES = False  # singlets and doublets: one clear aperture each
 BUILD_INPUT_PATH = "edmund_optics/edmund_optics_zmx.json"  # within the full catalogues
 
-# The Edmund categories RayCrafter lists. The rest (balls and rods, eyepieces and relay
-# lenses, unclassified parts) are left out.
+# The Edmund categories RayCrafter lists. The rest (cylindrical lenses, mirrors, ..., and the
+# parts lens-vault could not classify, "Other") are left out.
 VENDOR_CATEGORY_TO_CATEGORY = {
     "Spherical singlets": SPHERICAL_LENSES,
     "Achromats": ACHROMATS,
     "Aspheres": ASPHERES,
+    "Ball, rod and drum lenses": BALL_LENSES,
+    "Eyepieces and relay lenses": EYEPIECES,
 }
 FAMILY_TO_CATEGORY = {
     "Air-spaced doublets": AIR_SPACED_DOUBLETS,
     "Hastings achromatic triplets": ACHROMATIC_TRIPLETS,
     "Steinheil achromatic triplets": ACHROMATIC_TRIPLETS,
+    "Air-spaced achromatic triplets": ACHROMATIC_TRIPLETS,
     "Matched achromatic pairs": MATCHED_ACHROMATIC_PAIRS,
+    "Rod and drum lenses": ROD_LENSES,
 }
 # A stock number ending in this is the same lens with blackened edges: optically identical.
 INKED_SUFFIX = "INK"
@@ -115,6 +123,24 @@ COATINGS: dict[str, Coating] = {
     "RAR-SW": ("RAR-SW coating", None, ()),
     "RAR-LW": ("RAR-LW coating", None, ()),
     "2000NM": ("2000 nm coating", None, ()),
+    # Broadband coatings of the infrared and some newly offered lenses (#144): the range is the
+    # one the code names; no reflectance was looked for, so their surfaces are treated as
+    # uncoated.
+    **{
+        code: (f"{code[:-2]} {'µm' if code.endswith('UM') else 'nm'} coating", range_nm, ())
+        for code, range_nm in {
+            "350-700NM": (350.0, 700.0),
+            "600-1050NM": (600.0, 1050.0),
+            "600-1060NM": (600.0, 1060.0),
+            "1050-1600NM": (1050.0, 1600.0),
+            "1.75-3UM": (1750.0, 3000.0),
+            "2-6UM": (2000.0, 6000.0),
+            "3-5UM": (3000.0, 5000.0),
+            "3-12UM": (3000.0, 12000.0),
+            "7-14UM": (7000.0, 14000.0),
+            "8-12UM": (8000.0, 12000.0),
+        }.items()
+    },
     # Coatings of the aspheres, whose files give no range.
     "UV": ("UV coating", None, ()),
     "VIS": ("VIS coating", None, ()),
@@ -147,6 +173,8 @@ def exclusion_reason(part_number: str, lens_record: dict) -> str | None:
         return "wrong centre thickness in the lens file"
     if lens_record["category"] not in VENDOR_CATEGORY_TO_CATEGORY:
         return f"category not listed: {lens_record['category']}"
+    if re.search(r"\bRELAY\b", lens_record["description"], re.IGNORECASE):
+        return "relay lens (a finite-conjugate design, not an eyepiece)"
     return None
 
 

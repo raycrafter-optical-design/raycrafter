@@ -18,7 +18,6 @@ from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focus_curves import (
-    FIELD_CURVATURE_MAX_ANGLE,
     FieldCurvatureResult,
     ThroughFocusResult,
     compute_field_curvature,
@@ -81,7 +80,7 @@ def through_focus_chart(result: ThroughFocusResult) -> Chart | None:
         y_maximum_um = max(curve_maximum_um, min(airy_um, 3.0 * curve_maximum_um))
     return Chart(
         "image plane offset (mm)",
-        "RMS radius (um)",
+        "RMS radius (µm)",
         (float(result.offsets[0]), float(result.offsets[-1])),
         (0.0, y_maximum_um * 1.08),
         [Series("RMS radius", result.offsets, rms_um, palette.TANGENTIAL)],
@@ -128,7 +127,7 @@ def ray_fan_chart(fan) -> Chart:
     sagittal_pupil = fan.pupil if fan.sagittal_pupil is None else fan.sagittal_pupil
     return Chart(
         "pupil coordinate",
-        "image plane error (um)",
+        "image plane error (µm)",
         (-1.02, 1.02),
         (-limit_um, limit_um),
         [
@@ -154,7 +153,7 @@ def field_curvature_chart(curvature: FieldCurvatureResult, current_angle: float)
         f"focus shift from image plane ({unit})",
         "field angle (deg)",
         (-half_range, half_range),
-        (0.0, FIELD_CURVATURE_MAX_ANGLE * 1.02),
+        (0.0, curvature.max_angle_deg * 1.02),
         [
             Series(
                 "tangential",
@@ -228,7 +227,7 @@ def rms_vs_field_chart(result) -> Chart | None:
         label = f"{wavelength:g} nm"
         if np.isfinite(airy_um[row]):
             kind = f"{result.airy_note} " if result.airy_note else ""
-            label += f" ({kind}Airy {airy_um[row]:.2f} um)"
+            label += f" ({kind}Airy {airy_um[row]:.2f} µm)"
             references.append(Reference(airy_um[row], False, colour, DASHED, 1.1))
         series.append(
             Series(
@@ -243,7 +242,7 @@ def rms_vs_field_chart(result) -> Chart | None:
         )
     return Chart(
         "field angle (deg)",
-        "RMS spot radius (um)",
+        "RMS spot radius (µm)",
         (0.0, float(result.angles_deg[-1]) * 1.02),
         (0.0, (largest_magnitude(rms_um, airy_um) or 1.0) * 1.1),
         series,
@@ -349,7 +348,7 @@ def encircled_energy_chart(result, view_um: float) -> Chart | None:
             Reference(result.airy_radius_um, True, palette.AIRY, DOTTED, 1.0, "Airy radius")
         )
     return Chart(
-        "radius (um)",
+        "radius (µm)",
         "share of the light",
         (0.0, view_um),
         (0.0, 1.02),

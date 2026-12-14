@@ -375,18 +375,6 @@ def test_a_large_picture_is_shrunk():
     assert as_picture(np.ones((3000, 6000), dtype=np.uint8) * 255).shape == (1000, 2000, 3)
 
 
-def test_a_photograph_is_turned_the_way_up_it_was_taken(tmp_path):
-    from PIL import Image
-
-    path = tmp_path / "turned.jpg"
-    stored = Image.new("L", (64, 32), 255)
-    exif = stored.getexif()
-    exif[274] = 6  # to be shown turned a quarter clockwise
-    stored.save(path, exif=exif)
-
-    assert load_picture(path).shape == (64, 32, 3)
-
-
 def test_an_empty_bench_with_object_points_says_there_is_no_lens():
     bench = Bench(empty=True)
     bench.set_finite_object()

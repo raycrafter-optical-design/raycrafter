@@ -77,6 +77,7 @@ MIN_DISTORTION_LIMIT_PERCENT = 0.1
 MAPPING_NAMES = {"f-tan": "f-tan θ", "f-theta": "f-θ"}  # the ideal rules for beams
 
 DETECTOR_VIEW_MARGIN = 1.15  # a detector plot reaches this far beyond what it must hold
+FOOTPRINT_VIEW_MARGIN = 0.04  # of its span, around what the field of view plot must hold
 MAX_DETECTOR_VIEW_FACTOR = 3.0  # but no further than this many detector sizes
 
 
@@ -212,6 +213,8 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
     point_count : int
         How many points each surface is drawn with.
     """
+    if lens.is_objective:
+        return _objective_outline(lens)
     if lens.is_black_box:
         # What is inside is not known: the body is drawn as a box that narrows towards its
         # output side (the focus or the sample, as an objective does), so that which way round
@@ -314,6 +317,28 @@ def black_box_side_text(lens: PlacedLens) -> str | None:
     return facing if facing is None or not lens.flipped else f"reversed: {facing}"
 
 
+def element_stamp(lens: PlacedLens) -> BoxStamp | None:
+    """The name stamped across a black box or a datasheet objective, or None for any other
+    lens."""
+    return objective_stamp(lens) or black_box_stamp(lens)
+
+
+def objective_stamp(lens: PlacedLens) -> BoxStamp | None:
+    """The stamp of a datasheet objective ("f 9 mm NA 0.8"), as big as its drawn body; None for
+    any other lens (#355)."""
+    if lens.objective is None:
+        return None
+    shape = objective_shape(lens)
+    objective = lens.objective
+    return BoxStamp(
+        f"f {objective.focal_length_mm:g} mm  NA {objective.numerical_aperture:g}",
+        0.5 * (shape.front_z + shape.back_z),
+        0.0,
+        shape.back_z - shape.front_z,
+        2.0 * shape.barrel_radius,
+    )
+
+
 def black_box_stamp(lens: PlacedLens) -> BoxStamp | None:
     """The stamp for a lens, or None if it is not a black box.
 
@@ -370,6 +395,62 @@ def _box_body_outline(lens: PlacedLens) -> LensOutline:
     outline_y = np.concatenate([half_widths, -half_widths[::-1]])
     closed = (np.append(outline_z, outline_z[0]), np.append(outline_y, outline_y[0]))
     lines = [closed, (np.full(2, z[1]), np.array([-width, width]))]  # z[1]: where it narrows
+    return LensOutline([closed], lines)
+
+
+# A datasheet objective is drawn as a snout from its front (the working distance from the object
+# plane), widening to the barrel at ``OBJECTIVE_SHOULDER`` of its length, up to the back aperture.
+OBJECTIVE_SHOULDER = 0.4
+OBJECTIVE_BARREL_OVER_PUPIL = 1.2  # the barrel's radius over the back aperture's
+OBJECTIVE_FRONT_MIN_OVER_BARREL = 0.15  # the front face is at least this fraction of the barrel
+# The front is drawn at this fraction of the longest working distance the NA allows, where the
+# datasheet gives none.
+OBJECTIVE_UNSTATED_WORKING_DISTANCE = 0.25
+
+
+@dataclass(frozen=True)
+class ObjectiveShape:
+    """Where a datasheet objective is drawn (mm): the front face and the barrel's start, the
+    back aperture's plane, and the radius of the front face and of the barrel."""
+
+    front_z: float
+    shoulder_z: float
+    back_z: float
+    front_radius: float
+    barrel_radius: float
+
+
+def objective_shape(lens: PlacedLens) -> ObjectiveShape:
+    """How a datasheet objective is drawn (``ObjectiveShape``): the front is at the working
+    distance from the object plane (``n f`` in front of the lens), the front face is as wide as
+    the NA cone is there and at least a visible tip."""
+    objective = lens.objective
+    assert objective is not None
+    working_distance = objective.working_distance_mm
+    if working_distance is None:
+        working_distance = OBJECTIVE_UNSTATED_WORKING_DISTANCE * objective.front_limit_distance_mm
+    front_z = lens.z - objective.object_sphere_radius_mm + working_distance
+    back_z = lens.z + objective.pupil_plane_distance_mm
+    barrel_radius = OBJECTIVE_BARREL_OVER_PUPIL * objective.back_aperture_diameter_mm / 2.0
+    sin_theta = objective.sin_theta_max
+    cone_radius = working_distance * sin_theta / math.sqrt(1.0 - sin_theta**2)
+    front_radius = min(
+        max(cone_radius, OBJECTIVE_FRONT_MIN_OVER_BARREL * barrel_radius), barrel_radius
+    )
+    shoulder_z = front_z + OBJECTIVE_SHOULDER * (back_z - front_z)
+    return ObjectiveShape(front_z, shoulder_z, back_z, front_radius, barrel_radius)
+
+
+def _objective_outline(lens: PlacedLens) -> LensOutline:
+    """A datasheet objective's body: a snout widening from the front face to the barrel, then
+    the barrel up to the back aperture, with a line across where the barrel starts."""
+    shape = objective_shape(lens)
+    along = np.array([shape.front_z, shape.shoulder_z, shape.back_z])
+    half_widths = np.array([shape.front_radius, shape.barrel_radius, shape.barrel_radius])
+    outline_z = np.concatenate([along, along[::-1]])
+    outline_y = np.concatenate([half_widths, -half_widths[::-1]])
+    closed = (np.append(outline_z, outline_z[0]), np.append(outline_y, outline_y[0]))
+    lines = [closed, (np.full(2, shape.shoulder_z), np.array([-1.0, 1.0]) * shape.barrel_radius)]
     return LensOutline([closed], lines)
 
 
@@ -746,6 +827,60 @@ def footprint_view_half_width_mm(result: FootprintResult, detector: Detector | N
     return DETECTOR_VIEW_MARGIN * (reach or 1.0)  # no light and no detector: any range will do
 
 
+def footprint_view_ranges_mm(
+    result: FootprintResult, detector: Detector | None
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    """The x and y ranges (mm) of a face-on plot of the footprint: just around the grid, the
+    spots and the detector, with a small margin, so that the field fills the plot (#345: the
+    square range of ``footprint_view_half_width_mm`` left a fifth of a small window empty).
+    The plot keeps x and y to one scale, so it widens one of them to fit its shape."""
+    spots = [*result.field_spots, *result.scan_spots]
+    xs = [result.grid_chief_ray_points[..., 0].ravel(), *[s.position_x for s in spots]]
+    ys = [result.grid_chief_ray_points[..., 1].ravel(), *[s.position_y for s in spots]]
+    if detector is not None:
+        xs.append(np.array([-detector.half_width_mm, detector.half_width_mm]))
+        ys.append(np.array([-detector.half_height_mm, detector.half_height_mm]))
+    ranges = []
+    for values in (xs, ys):
+        joined = np.concatenate([np.ravel(v) for v in values]) if values else np.empty(0)
+        joined = joined[np.isfinite(joined)]
+        if joined.size == 0:
+            ranges.append((-1.0, 1.0))  # no light and no detector: any range will do
+            continue
+        low, high = float(joined.min()), float(joined.max())
+        margin = FOOTPRINT_VIEW_MARGIN * max(high - low, 1e-3)
+        ranges.append((low - margin, high + margin))
+    return ranges[0], ranges[1]
+
+
+def field_of_view_title(result: FootprintResult, distortions: list[DistortionResult]) -> str:
+    """The field of view tab's title in one short line, to fit a narrow pane (#345): the field
+    of view, and its largest distortion by each rule given, e.g. "3.59 × 3.65 mm, ±4° ·
+    distortion -2.43% f-tan θ, -1.62% f-θ"; where a distortion has no plain value (none to
+    show, or measured on output angles) its own title, ``distortion_title``. A field of view
+    blocked at an end, or not available, is said as ``field_of_view_text`` says it."""
+    sizes = [result.field_of_view_x_mm, result.field_of_view_y_mm]
+    if result.unavailable_reason or not np.isfinite(sizes).all():
+        title = field_of_view_text(result)
+    else:
+        title = f"{sizes[0]:.3g} × {sizes[1]:.3g} mm, ±{result.max_angle_deg:.3g}°"
+    if not distortions:
+        return title
+    plain = all(
+        d.has_grid and not d.output_angles and np.isfinite(d.max_distortion_percent)
+        for d in distortions
+    )
+    if not plain:
+        return f"{title} · {distortion_title(distortions[0])}"
+    values = []
+    for result_of_rule in distortions:
+        value = f"{round(result_of_rule.max_distortion_percent, 2) + 0.0:+.2f}%"
+        if result_of_rule.is_angle_field:
+            value += f" {MAPPING_NAMES[result_of_rule.mapping]}"
+        values.append(value)
+    return f"{title} · distortion {', '.join(values)}"
+
+
 def field_of_view_text(result: FootprintResult) -> str:
     """The field of view for display, e.g. "x 3.492, y 3.492 mm over ±2 deg", or why there
     is none. A direction whose chief ray is blocked at an end says "blocked"."""
@@ -938,7 +1073,7 @@ def image_point_text(image_x_mm: float, image_y_mm: float) -> str:
     return f"image x={image_x_mm:.3f}, y={image_y_mm:.3f} mm"
 
 
-def rms_radius_text(spot: SpotResult, micrometre_symbol: str = "um") -> str:
+def rms_radius_text(spot: SpotResult, micrometre_symbol: str = "µm") -> str:
     """The spot's RMS radius for display, e.g. "1.23 um", or "no light" if no ray arrives."""
     if not spot.has_light:
         return "no light"
@@ -1098,7 +1233,7 @@ def field_curvature_axis(largest_shift_mm: float) -> tuple[float, str, float]:
     symmetric about zero, 20% beyond the data, and never narrower than +-5 um.
     """
     if largest_shift_mm < 1.0:
-        scale, unit, floor = 1000.0, "um", FIELD_CURVATURE_MIN_HALF_SPAN_UM
+        scale, unit, floor = 1000.0, "µm", FIELD_CURVATURE_MIN_HALF_SPAN_UM
     else:
         scale, unit, floor = 1.0, "mm", 0.0  # the padded data is already wider than 5 um
     return scale, unit, max(largest_shift_mm * scale * FIELD_CURVATURE_PADDING, floor)
@@ -1188,7 +1323,7 @@ def psf_text(result: PsfResult) -> str:
     return (
         f"Strehl {strehl_text(result.strehl)}   RMS wavefront "
         f"{result.rms_wavefront_waves:.3f} waves   "
-        f"{airy_name(result.airy_note)} {result.airy_radius_um:.2f} um"
+        f"{airy_name(result.airy_note)} {result.airy_radius_um:.2f} µm"
     )
 
 
@@ -1197,9 +1332,9 @@ def colour_spot_text(result: PolychromaticSpotResult) -> str:
     colour 0.64 um"."""
     if result.unavailable_reason:
         return result.unavailable_reason
-    text = f"Combined RMS radius {result.rms_radius_um:.2f} um"
+    text = f"Combined RMS radius {result.rms_radius_um:.2f} µm"
     if len(result.wavelengths) > 1:
-        text += f", lateral colour {result.lateral_colour_um:.2f} um"
+        text += f", lateral colour {result.lateral_colour_um:.2f} µm"
     return text
 
 

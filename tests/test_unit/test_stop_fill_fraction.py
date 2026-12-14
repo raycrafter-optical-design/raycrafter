@@ -103,15 +103,10 @@ def test_the_fraction_must_be_from_one_twentieth_to_one_and_a_refusal_changes_no
     assert model.state.stop_fill_fraction == 0.05
 
 
-def test_the_fraction_is_saved_and_older_files_fill_the_whole_stop():
+def test_the_fraction_is_saved():
     model = lens_and_iris(fraction=0.4)
     assert state_from_dict(state_to_dict(model.state)) == model.state
     assert project_from_dict(project_to_dict(model.state)).stop_fill_fraction == 0.4
-
-    data = project_to_dict(model.state)
-    data["format_version"] = 22
-    del data["stop_fill_fraction"]
-    assert project_from_dict(data).stop_fill_fraction == 1.0
 
     data = project_to_dict(model.state)
     data["stop_fill_fraction"] = 2.0

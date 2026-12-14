@@ -1,12 +1,15 @@
-"""The "Footprint diagram" tab (#238): every field's rays on one surface, as Zemax's.
+"""The "Footprints" tab (#238): every field's rays on one surface, as Zemax's.
 
-A drop-down above the plot lists every element, each surface of a lens and the image plane;
-the plot shows the rim rays of every field (an outline of its beam, as Zemax's) in its colour
-and marker (hollow where the surface cuts them off; "Fill beams" adds the rays over each beam's
-area), the surface's clear aperture as a circle and a legend, and two lines of text give
-Zemax's numbers. ``FootprintDiagramPanel.refresh`` computes ``raycrafter.core.footprint_diagram``
-on the model and draws it, as the report does (``raycrafter.report.footprint_figures``); the
-main window calls it only while the tab shows, once changes have settled.
+A drop-down above the plot lists every element, each surface of a lens and the image plane; the
+plot shows the rim rays of every field (an outline of its beam, as Zemax's) in its colour and
+marker (hollow where the surface cuts them off; "Fill beams" adds the rays over each beam's
+area), the surface's clear aperture as a circle and a legend over the plot; Zemax's numbers
+are in the plot's tooltip. Footprints that are tiny dots far apart, as at an image, are each
+drawn magnified in place, the title saying by how much
+(``core.footprint_diagram.footprint_magnification``). ``FootprintDiagramPanel.refresh``
+computes ``raycrafter.core.footprint_diagram`` on the model and draws it, as the report does
+(``raycrafter.report.footprint_figures``); the main window calls it only while the tab shows,
+once changes have settled.
 
 With a tissue phantom in the design the plot shows its photons on the surface instead, as a
 density image (``gui.phantom_density``), worked out on a thread; the object points' rays are
@@ -28,8 +31,8 @@ from raycrafter.core.footprint_diagram import (
     IMAGE_PLANE,
     FootprintDiagramResult,
     FootprintSurface,
-    compact_summary_lines,
     default_surface,
+    footprint_magnification,
     footprint_surfaces,
     headline_text,
     legend_label,
@@ -45,6 +48,7 @@ from raycrafter.core.phantom_footprint import (
 from raycrafter.core.phantom_footprint import view_half_width_mm as phantom_view_half_width_mm
 from raycrafter.core.plot_geometry import circle_outline
 from raycrafter.core.state import OpticalState
+from raycrafter.gui.analysis_panels import LEGEND_OFFSET_PX, corner_away_from_data
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.phantom_density import (
     COMPUTING_TEXT,
@@ -56,17 +60,12 @@ from raycrafter.gui.phantom_density import (
     run_on_copy,
     share_text,
 )
-from raycrafter.gui.style import style_plot
+from raycrafter.gui.style import LEGEND_MARGINS_PX, add_legend, colour_with_alpha, style_plot
 
 # One pyqtgraph symbol for each field, in turn, as Zemax gives each its own.
 FIELD_SYMBOLS = ("o", "s", "t", "d", "t1", "star", "x")
 RAY_SIZE_PX = 4
-SUMMARY_FONT_SCALE = 0.9
-LEGEND_MIN_WIDTH_PX = 120  # the legend's column beside the plot: as wide as its text, within
-LEGEND_MAX_WIDTH_PX = 360  # these bounds, and at most this share of the panel's width, so
-LEGEND_MAX_SHARE = 0.45  # the plot keeps room (an extreme legend is then cut off at the right)
-LEGEND_MARGIN_PX = 8
-LEGEND_LEAST_HEIGHT_PX = 50  # below this the view is not laid out yet: one column
+LEGEND_ROW_HEIGHT_PX = 20  # pyqtgraph's: the height of its symbol samples
 
 
 def surface_key(state: OpticalState, surface: FootprintSurface) -> str:
@@ -110,30 +109,19 @@ class FootprintDiagramPanel(QWidget):
         style_plot(self.plot_widget, "x (mm)", "y (mm)")
         plot = self.plot_widget.getPlotItem()
         plot.setAspectLocked(True)
-        # The legend sits beside the plot, not over it: with many fields it would hide the rays
-        # and the aperture.
-        self.legend_view = pg.GraphicsView()
-        self.legend_view.setBackground(palette.PAPER)
-        self.legend_view.setFixedWidth(LEGEND_MIN_WIDTH_PX)
-        self.legend_view.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Ignored)
-        self.legend = pg.LegendItem(offset=(0, 0), labelTextSize="8pt")
-        self.legend_view.setCentralItem(self.legend)
+        # Over the plot, as the focus rays' (Rob 261214): beside it, it took too much room. A
+        # pale backing keeps it readable over the rays.
+        self.legend = add_legend(
+            plot,
+            offset=(LEGEND_OFFSET_PX, LEGEND_OFFSET_PX),
+            brush=colour_with_alpha(palette.PAPER, 220),
+            labelTextSize="8pt",
+        )
+        plot.getViewBox().sigResized.connect(self.fit_legend)
+        self.drawn_points: list[tuple[np.ndarray, np.ndarray]] = []  # for the legend's corner
         self.plots = (self.plot_widget,)
-        # The summary below wraps, so this panel's height depends on its width and the window's
-        # layout asks for it. A plot widget and a graphics view each ask for ~480 px, which
-        # then pushed the bottom row up and squeezed the side view away (#288): ignore both.
+        # A plot widget asks for ~480 px of height, which squeezed the side view away (#288).
         self.plot_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
-        self.summary = QLabel()
-        self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        font = self.summary.font()
-        font.setPointSizeF(font.pointSizeF() * SUMMARY_FONT_SCALE)
-        self.summary.setFont(font)
-        # Wraps rather than being cut off (several wavelengths are long); three lines high
-        # whatever it says, so the plot does not jump as the surface changes.
-        self.summary.setWordWrap(True)
-        self.summary.setMinimumHeight(3 * self.summary.fontMetrics().lineSpacing())
-        self.summary.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Surface"))
         controls.addWidget(self.surface_box, stretch=1)
@@ -142,12 +130,7 @@ class FootprintDiagramPanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
         layout.addLayout(controls)
-        plot_row = QHBoxLayout()
-        plot_row.setSpacing(2)
-        plot_row.addWidget(self.plot_widget, stretch=1)
-        plot_row.addWidget(self.legend_view)
-        layout.addLayout(plot_row, stretch=1)
-        layout.addWidget(self.summary)
+        layout.addWidget(self.plot_widget, stretch=1)
 
     def refresh(self, model: OpticalModel) -> None:
         """List the design's surfaces, and trace and draw the chosen one's footprint."""
@@ -178,21 +161,30 @@ class FootprintDiagramPanel(QWidget):
         plot = self.plot_widget.getPlotItem()
         plot.clear()
         self.legend.clear()
-        plot.setTitle(result.label, size="10pt")
-        lines = compact_summary_lines(result)
-        self.summary.setText("<br>".join(lines))
-        self.plot_widget.setToolTip(headline_text(result))
+        self.drawn_points = []
+        magnified = footprint_magnification(result)
+        title = result.label
+        if magnified is not None:
+            title += f" · footprints ×{magnified.factor}"
+        plot.setTitle(title, size="10pt")
+        self.plot_widget.setToolTip(headline_text(result))  # the numbers, on hover
         if result.unavailable_reason:
+            plot.setTitle(f"{result.label}: no light (hover for why)", size="10pt")
             return
 
         if result.radius_mm is not None:
             plot.plot(*circle_outline(result.radius_mm), pen=pg.mkPen(palette.APERTURE, width=2))
         colours = field_colours(state)
         several_wavelengths = len(result.wavelengths_nm) > 1
-        for footprint in result.footprints:
+        for number, footprint in enumerate(result.footprints):
             colour = colours[footprint.field_index]
             symbol = FIELD_SYMBOLS[footprint.field_index % len(FIELD_SYMBOLS)]
             x, y, inside = rays_drawn(footprint, self.fill_beams_box.isChecked())
+            chief_x, chief_y = footprint.chief_ray_point
+            if magnified is not None:  # about its own centre, which stays put
+                factor, (middle_x, middle_y) = magnified.factor, magnified.centres_mm[number]
+                x, y = middle_x + factor * (x - middle_x), middle_y + factor * (y - middle_y)
+            self.drawn_points.append((x, y))
             drawn = pg.ScatterPlotItem(
                 x=x[inside], y=y[inside], symbol=symbol, size=RAY_SIZE_PX, pen=None, brush=colour
             )
@@ -210,11 +202,12 @@ class FootprintDiagramPanel(QWidget):
                         brush=None,
                     )
                 )
-            if np.isfinite(footprint.chief_ray_point).all():
+            # A magnified footprint has no cross: it would hide the little shape.
+            if magnified is None and np.isfinite((chief_x, chief_y)).all():
                 plot.addItem(
                     pg.ScatterPlotItem(
-                        x=[footprint.chief_ray_point[0]],
-                        y=[footprint.chief_ray_point[1]],
+                        x=[chief_x],
+                        y=[chief_y],
                         symbol="+",
                         size=11,
                         pen=pg.mkPen(colour, width=1.5),
@@ -227,22 +220,25 @@ class FootprintDiagramPanel(QWidget):
 
     def request_phantom(self, state: OpticalState, surface: FootprintSurface, key: str) -> None:
         """Start tracing the phantom's photons to the surface, unless they are shown already;
-        the picture shown stays (faded by its caption) until they come."""
+        the picture shown stays with a title saying so, until they come."""
         work = run_on_copy(state, lambda copied: design_phantom_on_surface(copied, surface))
         if self.phantom_job.request(design_key(state, key), work):
-            self.summary.setText(COMPUTING_TEXT)
+            self.plot_widget.getPlotItem().setTitle(COMPUTING_TEXT, size="10pt")
 
     def show_phantom(self, result: PhantomOnSurface | Exception) -> None:
         """Draw the phantom's photons on the surface as a density image, with its aperture."""
         plot = self.plot_widget.getPlotItem()
         plot.clear()
         self.legend.clear()
+        self.drawn_points = []
         if isinstance(result, Exception):
-            self.summary.setText(f"Tissue phantom: {result}")
+            plot.setTitle("Tissue phantom: failed (hover for why)", size="10pt")
+            self.plot_widget.setToolTip(f"Tissue phantom: {result}")
             return
         plot.setTitle(f"{result.surface.label}: tissue phantom", size="10pt")
         if result.unavailable_reason:
-            self.summary.setText(f"Tissue phantom: {result.unavailable_reason}")
+            plot.setTitle(f"{result.surface.label}: no photons (hover for why)", size="10pt")
+            self.plot_widget.setToolTip(f"Tissue phantom: {result.unavailable_reason}")
             return
         half_width = phantom_view_half_width_mm(result.radius_mm, result.x_mm, result.y_mm)
         self.density.show(density_image(result.x_mm, result.y_mm, result.photons, half_width))
@@ -257,35 +253,24 @@ class FootprintDiagramPanel(QWidget):
             )
         else:
             inside = "no clear aperture"
-        self.summary.setText(
+        self.plot_widget.setToolTip(
             f"Tissue phantom photons ({SCALE_TEXT}): {share_text(result.fraction_arriving)} of "
             f"those emitted reach this surface, {inside}"
         )
-        self.plot_widget.setToolTip("")
         plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
         self.fit_legend()
 
     def fit_legend(self) -> None:
-        """Give the legend as many columns as its height needs to fit beside the plot, and its
-        view the width of the text (long labels, with wavelengths, are not cut off)."""
+        """Give the legend as many columns as its height needs to fit in the plot, and put it
+        in the corner with the fewest rays under it."""
+        view_box = self.plot_widget.getViewBox()
         self.legend.setColumnCount(1)
-        height_px = self.legend_view.height()
-        if height_px >= LEGEND_LEAST_HEIGHT_PX:
-            needed = math.ceil(self.legend_text_size().height() / height_px)
-            self.legend.setColumnCount(max(1, needed))
-        width_px = self.legend_text_size().width() + LEGEND_MARGIN_PX
-        widest_px = min(LEGEND_MAX_WIDTH_PX, LEGEND_MAX_SHARE * self.width())
-        self.legend_view.setFixedWidth(int(max(min(width_px, widest_px), LEGEND_MIN_WIDTH_PX)))
-
-    def legend_text_size(self):
-        """The size its entries need (QSizeF, px): the legend item itself is stretched to fill
-        its view."""
-        return self.legend.layout.effectiveSizeHint(Qt.SizeHint.PreferredSize)
-
-    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt's name)
-        """Re-fit the legend's columns to the new height."""
-        super().resizeEvent(event)
-        self.fit_legend()
+        height_px = view_box.height() - 2 * LEGEND_OFFSET_PX - 2 * LEGEND_MARGINS_PX[1]
+        rows = int(height_px // LEGEND_ROW_HEIGHT_PX)
+        if rows > 1:  # fewer: the plot is not laid out yet
+            self.legend.setColumnCount(max(1, math.ceil(len(self.legend.items) / rows)))
+        x_range, y_range = view_box.viewRange()
+        self.legend.setOffset(corner_away_from_data(self.drawn_points, x_range, y_range))
 
     def _on_surface_chosen(self, position: int) -> None:
         key = self.surface_box.itemData(position, Qt.ItemDataRole.UserRole)

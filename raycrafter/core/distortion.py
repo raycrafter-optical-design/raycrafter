@@ -10,8 +10,8 @@ image of a pair of angles is a focal length times their projection:
 
 The grid's field of view is set by the design's fields: its corners are as far out as the
 farthest object point, or the most oblique beam (as in Zemax and Optiland). A beam's angle in
-x or y is that of its slope in that direction (see ``ray_launch.TiltedBeam``), and the grid
-has equal steps of angle. The distortion of a point, in percent, is
+x or y is that of its slope in that direction (``BeamField.angle_x_deg`` and ``angle_deg``), and
+the grid has equal steps of angle. The distortion of a point, in percent, is
 
     100 (r_image - r_ideal) / r_ideal
 
@@ -51,7 +51,12 @@ from optiland.optic import Optic
 
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.availability import has_afocal_output
-from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm, source_to_lens_mm
+from raycrafter.core.fields import (
+    field_height_mm,
+    largest_field_angle_deg,
+    source_to_lens_mm,
+)
+from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -352,11 +357,13 @@ def _field_of_view_radius_mm(state: OpticalState) -> float:
 
 def _field_of_view_angle_deg(state: OpticalState) -> float:
     """The angle to the axis (degrees) of the design's most oblique beam."""
-    return max(abs(chief_ray_angle_deg(state, light)) for light in state.fields)
+    return largest_field_angle_deg(state)
 
 
 def _why_unavailable(state: OpticalState) -> str:
     """Why the design has no grid to image, in a few words for a plot title ("" if it has)."""
+    if light_guide_reason(state, "distortion"):
+        return light_guide_reason(state, "distortion")
     if not state.lenses:
         return "No lens on the bench"
     if not state.has_finite_object:

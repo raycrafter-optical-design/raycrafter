@@ -15,7 +15,8 @@ Most designs come from www.lens-designs.com. Unless a file's notes say otherwise
 under the MIT License (see ``LICENCE_NOTICE``); each design's notes stay in its ``zmx`` text.
 The others are water-immersion microscope objectives modelled from patents (lens-vault's
 "patent objectives", #318). Each has a ``patent_objective`` record: the stated numerical
-aperture, working distance and immersion medium, the caveats and its own licence notice, which
+aperture, working distance and immersion medium, the ``provenance`` (by the patent's filing
+date; lens-vault works it out), the caveats and its own licence notice, which
 ``licence_notice`` gives (cleared for publication, 2026-12-07). Their clear apertures are
 derived from ray traces, not from the patents. A design's object medium (the water) is not
 part of the lens on the bench: fill the gap on its front with it (in front, or after it if
@@ -62,6 +63,16 @@ VENDOR_CATEGORY_TO_CATEGORY = {
 # on the axis and worse than with no asphere at every angle. With 1 less, -0.0513, it is 6 um, so
 # the file is taken to hold the patent's number, which is 1 for a sphere, not Zemax's, 0.
 WRONG_CONIC_PARTS = frozenset({"US07777974-2"})
+
+# An underwater camera lens (Nikonos): its file puts the object in water (a model glass on
+# SURF 0), which its record does not state (``stated_immersion``). The bench's immersion is
+# meant for objectives, so it is left out rather than offered with water in front (#144).
+UNDERWATER_PARTS = frozenset({"JP1989-031113_Example05P"})
+
+# Two designs from one patent whose model glasses have a dPgF of 0.748 and 0.06, far beyond any
+# real glass's (a few hundredths at most): likely slips in the file. Their colour results could
+# not be checked, so they are left out (Rob, 2026-12-13, #144).
+IMPLAUSIBLE_MODEL_GLASS_PARTS = frozenset({"US08773783-1", "US08773783-3"})
 
 # Designs that pass the checks only since the glass work of 2026-12-03 (#216, #213), not yet
 # reviewed or given short names (#319). Left out so that the designs shipped stay as they were.
@@ -140,6 +151,10 @@ def exclusion_reason(part_number: str, lens_record: dict) -> str | None:
         return "wrong conic constant in the design file"
     if part_number in NOT_YET_REVIEWED_PARTS:
         return "not yet reviewed (#319)"
+    if part_number in UNDERWATER_PARTS:
+        return "an underwater lens: its object is in water"
+    if part_number in IMPLAUSIBLE_MODEL_GLASS_PARTS:
+        return "model glass with an implausible dPgF"
     return None
 
 
@@ -171,10 +186,12 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
 
 def stated_immersion(lens_record: dict) -> str:
     """What a design's record says its object is in, e.g. "water (n_d 1.333, V_d 55.79)";
-    empty if it says nothing (``scripts/make_catalogs.py`` refuses a design whose file puts its
-    object in a medium its record does not state)."""
+    empty if it says nothing, or the object is in air (a dry design). ``scripts/make_catalogs.py``
+    refuses a design whose file puts its object in a medium its record does not state."""
     stated = lens_record.get("patent_objective")
     if stated is None:
+        return ""
+    if stated["immersion_n_d"] == 1.0:
         return ""
     liquid = "water" if "water" in lens_record["tags"] else "immersion liquid"
     return f"{liquid} (n_d {stated['immersion_n_d']:g}, V_d {stated['immersion_abbe_v_d']:g})"
@@ -191,6 +208,7 @@ def _stated_values(lens_record: dict) -> dict:
         "working_distance_mm": stated["working_distance_mm"],
         "immersion": stated_immersion(lens_record),
         "apertures_derived": stated["apertures_derived"],
+        "provenance": stated.get("provenance", ""),
         "notes": f"{stated['caveats']}\nSource/licence: {licence_notice(lens_record)}",
     }
 

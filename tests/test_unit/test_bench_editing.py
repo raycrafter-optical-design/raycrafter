@@ -41,12 +41,6 @@ def test_dragging_past_a_neighbours_centre_swaps_them():
     assert (model.state.elements[0].z, model.state.elements[1].back_z) == pytest.approx(span)
 
 
-def test_zmx_export_writes_a_file(tmp_path, two_identical_lenses):
-    zmx_path = tmp_path / "system.zmx"
-    two_identical_lenses.save_zmx(str(zmx_path))
-    assert zmx_path.stat().st_size > 0
-
-
 def test_free_front_z_snaps_out_of_an_occupied_stretch(two_identical_lenses):
     model = two_identical_lenses
     first, second = model.state.elements

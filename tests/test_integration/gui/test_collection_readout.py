@@ -76,11 +76,7 @@ def test_the_phantom_line_shows_only_while_the_design_has_one(application):
     window.model.set_emitter(depth_um=300.0)
     window.update_slow_plots()
     assert readout.isVisible() and readout.text() == "Tissue phantom: Zinter 2011 l_s 100"
-    assert "scattering length 97.9 um" in readout.toolTip()
-    assert "300 um deep" in readout.toolTip()
-    assert "no coverslip; the light leaves the tissue into Air" in readout.toolTip()
-    # The fields took the phantom's wavelength, so there is no warning of a difference.
-    assert "differs from the fields'" not in readout.toolTip()
+    assert readout.toolTip() == "Zinter 2011 l_s 100"  # a brief label, not the details
 
     window.model.clear_tissue_phantom()
     window.update_slow_plots()

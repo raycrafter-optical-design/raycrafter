@@ -54,6 +54,7 @@ import numpy as np
 
 from raycrafter.core import (
     aberrated_lens_fit,
+    all_fields,
     analysis,
     apertures,
     assemblies,
@@ -107,6 +108,7 @@ from raycrafter.core import (
     user_parts,
     vignetting,
     wavefront,
+    wavefront_map,
     windows,
     zmx_export,
     zmx_import,
@@ -114,6 +116,7 @@ from raycrafter.core import (
     zmx_reimport,
 )
 from raycrafter.core.history import UndoHistory, same_design
+from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
     FIRST_ELEMENT_MIN_Z,
     INITIAL_LENS_Z,
@@ -252,6 +255,17 @@ class OpticalModel:
         """An ideal thin lens at ``z``, with aberrations if given
         (see ``placement.make_paraxial_lens``)."""
         return placement.make_paraxial_lens(focal_length_mm, z, diameter_mm, aberrations)
+
+    @staticmethod
+    def make_objective(
+        objective: AplanaticObjective, z: float = INITIAL_LENS_Z, label: str = ""
+    ) -> PlacedLens:
+        """A datasheet objective with its principal plane at ``z`` (``placement.make_objective``)."""
+        return placement.make_objective(objective, z, label)
+
+    def set_objective(self, element_index: int, objective: AplanaticObjective) -> None:
+        """Change a datasheet objective's values (``placement.set_objective``)."""
+        placement.set_objective(self.state, element_index, objective)
 
     def set_paraxial_lens(
         self, element_index: int, focal_length_mm: float, diameter_mm: float
@@ -609,6 +623,13 @@ class OpticalModel:
         fields.set_field_value(self.state, field_index, attribute, value)
 
     @_edits_fields
+    def set_all_fields(
+        self, attribute: str, value: float, spread: all_fields.FieldSpread | None = None
+    ) -> None:
+        """Change one value of every field at once (see ``all_fields.set_all_fields``)."""
+        all_fields.set_all_fields(self.state, attribute, value, spread)
+
+    @_edits_fields
     def set_field_wavelengths(self, wavelengths_nm: list[float]) -> None:
         """Give every angle (or object point) every one of these wavelengths (see
         ``fields.set_wavelengths``)."""
@@ -667,10 +688,13 @@ class OpticalModel:
 
     @_edits_fields
     def set_light_guide(
-        self, diameter_mm: float | None = None, numerical_aperture: float | None = None
+        self,
+        diameter_mm: float | None = None,
+        numerical_aperture: float | None = None,
+        rays: str | None = None,
     ) -> None:
         """Give the design a light guide, or change it (see ``light_guide.set_light_guide``)."""
-        light_guide.set_light_guide(self.state, diameter_mm, numerical_aperture)
+        light_guide.set_light_guide(self.state, diameter_mm, numerical_aperture, rays)
 
     @_edits_fields
     def clear_light_guide(self) -> None:
@@ -695,10 +719,17 @@ class OpticalModel:
         width_mm: float | None = None,
         height_mm: float | None = None,
         acceptance_na: float | None = None,
+        acceptance_half_angle_deg: float | None = None,
     ) -> Detector:
         """Add or change the image plane's detector (see ``detector.set_detector``)."""
         return detector.set_detector(
-            self.state, shape, diameter_mm, width_mm, height_mm, acceptance_na
+            self.state,
+            shape,
+            diameter_mm,
+            width_mm,
+            height_mm,
+            acceptance_na,
+            acceptance_half_angle_deg,
         )
 
     def remove_detector(self) -> None:
@@ -785,9 +816,13 @@ class OpticalModel:
         """Where the source plane is imaged (see ``focusing.source_image_z``)."""
         return focusing.source_image_z(self.state)
 
-    def trace_fast(self, detector_ray_count: int = 0) -> analysis.FastTrace:
+    def trace_fast(
+        self, detector_ray_count: int = 0, ray_count: int | None = None
+    ) -> analysis.FastTrace:
         """Every field's spot and rays, and the first-order summary (``analysis.trace_fast``)."""
-        return analysis.trace_fast(self.state, detector_ray_count, self.aim_memory)
+        return analysis.trace_fast(
+            self.state, detector_ray_count, self.aim_memory, ray_count=ray_count
+        )
 
     def trace_at_evaluation_plane(
         self, spot_rings: int = analysis.SPOT_RINGS
@@ -878,9 +913,11 @@ class OpticalModel:
         """Grid distortion of points or beam angles (``distortion.compute_distortion``)."""
         return distortion.compute_distortion(self.evaluated_state(), reference, mapping=mapping)
 
-    def compute_focal_rays(self, field_index: int | None = None) -> focal_rays.FocalRaysResult:
+    def compute_focal_rays(
+        self, field_index: int | None = None, fan_rays: int = focal_rays.FAN_RAYS
+    ) -> focal_rays.FocalRaysResult:
         """The rays near the image plane by wavelength (``focal_rays.compute_focal_rays``)."""
-        return focal_rays.compute_focal_rays(self.evaluated_state(), field_index)
+        return focal_rays.compute_focal_rays(self.evaluated_state(), field_index, fan_rays)
 
     def compute_annotations(self) -> overlays.Annotations:
         """The teaching overlays (see ``overlays.compute_annotations``)."""
@@ -929,6 +966,14 @@ class OpticalModel:
         """Strehl and wavefront error across the field
         (``wavefront.compute_wavefront_vs_field``)."""
         return wavefront.compute_wavefront_vs_field(self.evaluated_state(), max_angle_deg, points)
+
+    def compute_wavefront_map(self) -> wavefront_map.WavefrontMapResult:
+        """The selected field's OPD across its pupil (``wavefront_map.compute_wavefront_map``)."""
+        return wavefront_map.compute_wavefront_map(self.evaluated_state())
+
+    def compute_opd_fan(self) -> wavefront_map.OpdFanResult:
+        """The selected field's OPD fans (``wavefront_map.compute_opd_fan``)."""
+        return wavefront_map.compute_opd_fan(self.evaluated_state())
 
     def compute_polychromatic_spot(
         self, field_index: int | None = None

@@ -19,7 +19,6 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import set_lens_aberrations
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
-from raycrafter.core.project_upgrades import UPGRADES
 from raycrafter.core.ray_launch import launch_from_point
 from raycrafter.core.state import BeamProfile, LensAberrations, LightGuide, ObjectPoint
 from raycrafter.core.stop import filled_stop
@@ -128,19 +127,6 @@ def test_object_points_come_back_as_object_points_and_beams_as_beams():
     assert model.state.fields == points
 
 
-def test_a_guide_from_a_version_34_file_leaves_its_centre_points():
-    model = guide_model()
-    model.set_field_wavelengths([500.0, 600.0])
-    model.state.light_guide = LightGuide(0.4, 0.22)  # as read from a file: nothing kept aside
-    model.select_field(3)  # the rim above at 600 nm
-    model.clear_light_guide()
-    assert [(light.height_y_mm, light.wavelength_nm) for light in model.state.fields] == [
-        (0.0, 500.0),
-        (0.0, 600.0),
-    ]
-    assert model.state.selected_field_index == 1
-
-
 def test_its_points_are_gaussian_across_the_pupil_other_object_points_uniform():
     model = guide_model()
     x, y = np.array([0.0, 1.0, 0.6]), np.array([0.0, 0.0, 0.8])
@@ -164,12 +150,6 @@ def test_a_project_keeps_the_guide_and_refuses_points_that_are_not_its_own():
     assert kept["fields"][0]["kind"] == "beam" and kept["beam_profile"] == "uniform"
     loaded = project_from_dict(data)
     assert loaded.light_guide == model.state.light_guide and loaded.fields == model.state.fields
-    assert (
-        UPGRADES[34]({"light_guide": {"diameter_mm": 1.0, "numerical_aperture": 0.2}})[
-            "light_guide"
-        ]["light_before"]
-        is None
-    )
     data["light_guide"]["light_before"]["selected_field_index"] = 5
     with pytest.raises(ProjectFileError, match="selected_field_index"):
         project_from_dict(data)
@@ -177,8 +157,6 @@ def test_a_project_keeps_the_guide_and_refuses_points_that_are_not_its_own():
     data["fields"][1]["height_y_mm"] = 0.3
     with pytest.raises(ProjectFileError, match="not the points it makes"):
         project_from_dict(data)
-    upgraded = UPGRADES[32]({"elements": []})
-    assert upgraded["light_guide"] is None
 
 
 def test_the_emission_is_even_or_gaussian_in_the_direction_sine_and_cut_at_the_na():
@@ -234,6 +212,7 @@ def test_a_script_and_an_agent_set_the_guide():
     assert bench._call("get_design")["light_guide"] == {
         "diameter_mm": 0.4,
         "numerical_aperture": 0.39,
+        "rays": "points",
     }
     assert fields.source_to_lens_mm(bench._state()) > 0.0
     bench.set_light_guide(False)
@@ -344,3 +323,112 @@ def test_nothing_switches_fill_the_stop_on_under_a_guide():
     relay = examples.light_guide_relay()
     set_lens_aberrations(relay, 0, LensAberrations(w040_um=0.5))
     assert not fit_beams_to_lens(relay, 0) and not relay.fields_fill_stop
+
+
+# ------------------------------------------------------- the beams-across-the-core view (#96)
+
+
+def kohler_trace(rays: str):
+    """The Köhler example with the guide drawing ``rays``, and its trace."""
+    model = OpticalModel()
+    model.state = examples.paraxial_kohler_illumination()
+    model.set_light_guide(rays=rays)
+    return model, model.trace_fast(ray_count=7)
+
+
+def y_at(paths, ray: int, z_mm: float) -> float:
+    """Where one drawn ray crosses the plane at z (mm): the paths have a point at each lens, and
+    the rays run straight between them."""
+    return float(np.interp(z_mm, paths.z[:, ray], paths.y[:, ray]))
+
+
+def test_each_beam_is_focused_to_a_point_on_the_field_diaphragm_and_the_sample_plane():
+    model, trace = kohler_trace("directions")
+    edge = math.asin(0.5)
+    for field_number, expected_lean in enumerate([0.0, 1.0, -1.0]):
+        paths = trace.paths[field_number]
+        for z_mm, height_mm in ((40.0, 20.0 * math.tan(edge)), (180.0, None)):
+            heights = np.array([y_at(paths, ray, z_mm) for ray in range(paths.y.shape[1])])
+            assert heights.max() - heights.min() < 1e-6  # all rays of the beam meet
+            if height_mm is not None:  # the collector's back focal plane
+                assert heights[0] == pytest.approx(expected_lean * height_mm)
+
+
+def test_the_cones_view_does_not_focus_each_direction_to_a_point():
+    _, trace = kohler_trace("points")
+    paths = trace.paths[1]
+    heights = [y_at(paths, ray, 40.0) for ray in range(paths.y.shape[1])]
+    assert max(heights) - min(heights) > 1.0
+
+
+def test_the_beams_start_across_the_whole_core_and_the_lean_follows_the_cones_edge():
+    model, trace = kohler_trace("directions")
+    paths = trace.paths[2]  # downward
+    guide = model.state.light_guide
+    source_heights = [y_at(paths, ray, model.state.source_z) for ray in range(paths.y.shape[1])]
+    assert max(abs(h - source_heights[3]) for h in source_heights) <= guide.diameter_mm / 2 + 1e-9
+
+
+def test_what_the_guide_draws_does_not_change_the_light_it_delivers_or_its_points():
+    model = guide_model()
+    points = copy.deepcopy(model.state.fields)
+    model.set_light_guide(rays="directions")
+    assert model.state.fields == points and fields_match_guide(model.state)
+    model.set_light_guide(0.8)  # changing the core keeps the choice
+    assert model.state.light_guide.rays == "directions"
+
+
+def test_beams_change_only_the_rays_drawn_not_any_analysis():
+    """#96: spots, detector, core image and light delivered are those of ``points``."""
+    from raycrafter.core.analysis import trace_fast, trace_ray_bundles
+    from raycrafter.core.light_guide_image import compute_core_image
+
+    results = {}
+    for rays in ("points", "directions"):
+        bench = Bench()
+        bench.add_lens("ACT508-200-A")
+        bench.set_light_guide(diameter_mm=2.0, numerical_aperture=0.3, rays=rays)
+        bench.set_detector(diameter_mm=1.0)
+        state = bench._state()
+        fast = trace_fast(state)
+        results[rays] = dict(
+            detector=bench.detector_fractions(),
+            spots=[spot.rms_radius for spot in fast.spots],
+            summary_spots=bench.summary().rms_spot_radius_um,
+            image=compute_core_image(state).rms_radius_um,
+            delivered=bench.light_delivered().delivered,
+            paths=fast.paths[0].y,
+            bundle=trace_ray_bundles(state, 2)[0].y,
+        )
+    points, beams = results["points"], results["directions"]
+    for name in ("detector", "spots", "summary_spots", "image", "delivered"):
+        assert beams[name] == points[name], name
+    for name in ("paths", "bundle"):  # what is drawn does differ
+        assert not np.allclose(beams[name], points[name], equal_nan=True), name
+
+
+def test_the_choice_is_kept_in_a_project_and_an_older_file_without_it_draws_points():
+    model = guide_model()
+    model.set_light_guide(rays="directions")
+    data = json.loads(json.dumps(project_to_dict(model.state)))
+    assert data["light_guide"]["rays"] == "directions"
+    assert project_from_dict(data).light_guide == model.state.light_guide
+    del data["light_guide"]["rays"]
+    assert project_from_dict(data).light_guide.rays == "points"
+    data["light_guide"]["rays"] = "cubes"
+    with pytest.raises(ProjectFileError, match="rays"):
+        project_from_dict(data)
+
+
+def test_the_choice_is_refused_if_unknown_and_changes_nothing():
+    model = guide_model()
+    with pytest.raises(ValueError):
+        model.set_light_guide(rays="cubes")
+    assert model.state.light_guide.rays == "points"
+
+
+def test_the_bench_and_the_agent_tool_choose_it():
+    bench = Bench()
+    bench.add_lens("ACT508-200-A")
+    bench.set_light_guide(rays="directions")
+    assert bench.light_guide.rays == "directions"

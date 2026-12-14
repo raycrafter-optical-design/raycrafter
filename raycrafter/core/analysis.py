@@ -37,6 +37,7 @@ from raycrafter.core.image_surface import (
     inside_image_aperture,
     on_shifted_image,
 )
+from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import (
     build_optic,
@@ -44,6 +45,7 @@ from raycrafter.core.optic_builder import (
 )
 from raycrafter.core.ray_launch import (
     AimMemory,
+    draws_guide_beams,
     join_rays,
     launch_fields,
     launch_fields_reporting,
@@ -125,6 +127,10 @@ class SpotResult:
     image_index: float = 1.0  # of the medium at the image plane (#188)
     image_shape: ImageShape = FLAT_IMAGE  # of the image surface (#191)
     pattern_rays_through: int = 0  # drawn rays of the pattern over the whole beam
+    # The normalised pupil radius of each ray in ``x`` and ``y`` in its spot pattern (for a
+    # refitted spot, before the pattern was fitted to the light), which tells its ring; known
+    # for ``trace_fast``'s spots, None for others (#360).
+    drawn_pupil_radius: np.ndarray | None = None
 
     @property
     def depth_of_focus_mm(self) -> float:
@@ -253,6 +259,7 @@ class RayFanResult:
     tangential_error: np.ndarray  # y offset from the chief ray against pupil y
     sagittal_error: np.ndarray  # x offset from the chief ray against pupil x
     sagittal_pupil: np.ndarray | None = None  # None: the same as ``pupil``
+    unavailable_reason: str = ""  # with a reason the arrays are empty
 
 
 # ------------------------------------------------------------------------- helpers
@@ -267,6 +274,7 @@ def spot_from_rays(
     drawn: np.ndarray,
     image_index: float = 1.0,
     image_shape: ImageShape = FLAT_IMAGE,
+    pupil_radius: np.ndarray | None = None,
 ) -> SpotResult:
     """Build a SpotResult from the transmitted Optiland rays traced to the image plane.
 
@@ -274,7 +282,9 @@ def spot_from_rays(
     light each of those stands for (``SpotPupil.weights``) and ``drawn`` marks those of the
     spot diagram (``SpotPupil.drawn``). ``image_index`` is the
     index of the medium the image is in (``media.image_index``), which the NA includes, and
-    ``image_shape`` the shape of the image surface (``image_surface``).
+    ``image_shape`` the shape of the image surface (``image_surface``). ``pupil_radius``, if
+    given, is the normalised pupil radius each of the spot's rays was launched at; the drawn
+    ones' are kept (``SpotResult.drawn_pupil_radius``).
     """
     keep = np.zeros(np.size(rays.x), dtype=bool)
     keep[which] = transmitted(rays)[which]
@@ -333,6 +343,11 @@ def spot_from_rays(
         image_index=image_index,
         image_shape=image_shape,
         pattern_rays_through=int(is_drawn.sum()),
+        drawn_pupil_radius=(
+            None
+            if pupil_radius is None
+            else np.asarray(pupil_radius, dtype=float)[arrived_among_them][is_drawn]
+        ),
     )
 
 
@@ -404,6 +419,9 @@ def refit_sparse_spots(
                     drawn=pattern.drawn,
                     image_index=spot.image_index,
                     image_shape=spot.image_shape,
+                    pupil_radius=None
+                    if spot.drawn_pupil_radius is None
+                    else np.hypot(pattern.x, pattern.y),
                 )
                 if fit_is_better(spot.pattern_rays_through, new.x.size, rings):
                     whole = pattern.weights(state, light).sum()
@@ -495,6 +513,29 @@ def _start_on_mirror(
         paths.y[0] = face.face_y + light.offset_mm
         paths.z[0] = face.face_z
     return paths
+
+
+def _guide_beam_paths(
+    state: OpticalState, optic: Optic, fan_x: np.ndarray, fan_y: np.ndarray
+) -> list[RayPaths] | None:
+    """Each field's drawn fan as the light guide's beams (``GuideRays.DIRECTIONS``, #96), or
+    None if the guide is not drawn as beams. One extra trace, which the analyses never see."""
+    if not draws_guide_beams(state):
+        return None
+    launched, _ = launch_fields_reporting(
+        state, state.fields, optic, fan_x, fan_y, draw_guide_beams=True
+    )
+    trace_rays(optic, join_rays(launched))
+    return [
+        _start_on_mirror(
+            state,
+            _ray_paths(state, optic, slice(n * fan_x.size, (n + 1) * fan_x.size)),
+            light,
+            fan_x,
+            fan_y,
+        )
+        for n, light in enumerate(state.fields)
+    ]
 
 
 def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
@@ -631,11 +672,13 @@ def trace_fast(
     detector_ray_count: int = 0,
     memory: AimMemory | None = None,
     spot_rings: int = SPOT_RINGS,
+    ray_count: int | None = None,
 ) -> FastTrace:
     """Trace what the GUI redraws on every change: one system build and one trace.
 
     Each field gets a spot (``spot_pupil``) and a fan of ``state.rays_per_field`` rays for the
-    side view. All of them are traced together (see ``ray_launch.join_rays``), then shared out again by field.
+    side view, or of ``ray_count`` if given (an odd number; "Colour by height", #360). All of
+    them are traced together (see ``ray_launch.join_rays``), then shared out again by field.
 
     With ``detector_ray_count`` above 0 and a detector on the image plane, each field also
     gets that many rays to count the light on it (``FastTrace.detector_light``).
@@ -647,10 +690,14 @@ def trace_fast(
     optic = build_optic(state)
     pattern = spot_pupil(spot_rings)
     spot_x, spot_y = pattern.x, pattern.y
-    fan_x, fan_y = pupil_points("line_y", state.rays_per_field)
+    fan_ray_count = state.rays_per_field if ray_count is None else ray_count
+    fan_x, fan_y = pupil_points("line_y", fan_ray_count)
     if state.detector is None:
         detector_ray_count = 0
     detector_x, detector_y = detector.pupil_points(detector_ray_count)
+    # A light guide drawn as beams (#96): they are traced first, for the paths only; everything
+    # else comes from the trace below, whose rays are the points' as for any analysis.
+    beam_paths = _guide_beam_paths(state, optic, fan_x, fan_y)
     # Each field's rays are its spot's, then its fan's, then its detector's (if any).
     pupil_x = np.concatenate([spot_x, fan_x, detector_x])
     pupil_y = np.concatenate([spot_y, fan_y, detector_y])
@@ -688,12 +735,16 @@ def trace_fast(
                 drawn=pattern.drawn,
                 image_index=index,
                 image_shape=image_shape(state),
+                pupil_radius=np.hypot(spot_x, spot_y),
             )
         )
-        paths.append(
-            _start_on_mirror(state, _ray_paths(state, optic, fan_rays), beam, fan_x, fan_y)
-        )
-        chief_ray = spot_rays.stop + state.rays_per_field // 2  # the middle of the fan
+        if beam_paths is None:
+            paths.append(
+                _start_on_mirror(state, _ray_paths(state, optic, fan_rays), beam, fan_x, fan_y)
+            )
+        else:
+            paths.append(beam_paths[field_number])
+        chief_ray = spot_rays.stop + fan_ray_count // 2  # the middle of the fan
         if getting_through[chief_ray]:
             chief_ray_image_points.append((float(rays.x[chief_ray]), float(rays.y[chief_ray])))
         else:
@@ -788,7 +839,10 @@ def trace_ray_bundles(state: OpticalState, rings: int) -> list[RayPaths]:
     """
     optic = build_optic(state)
     pupil_x, pupil_y = pupil_points("hexapolar", rings)
-    trace_rays(optic, join_rays(launch_fields(state, state.fields, optic, pupil_x, pupil_y)))
+    launched, _ = launch_fields_reporting(
+        state, state.fields, optic, pupil_x, pupil_y, draw_guide_beams=True
+    )
+    trace_rays(optic, join_rays(launched))
     paths = []
     for number, light in enumerate(state.fields):
         first = number * pupil_x.size
@@ -821,8 +875,13 @@ def compute_ray_fan(state: OpticalState) -> RayFanResult:
     image_semi_aperture_mm``) is left out of the fan, as Zemax's ray fan leaves it out (its
     tangential fans of twinkle_collection end at the rays landing at the opening's edge, to
     0.3 um, #228). The spots and the other analyses keep such rays; see
-    ``image_surface.inside_image_aperture``.
+    ``image_surface.inside_image_aperture``. A light guide has no ray fan
+    (``light_guide.light_guide_reason``): the arrays are then empty and ``unavailable_reason``
+    says why.
     """
+    reason = light_guide_reason(state, "ray_fan")
+    if reason:
+        return RayFanResult(np.empty(0), np.empty(0), np.empty(0), unavailable_reason=reason)
     optic = build_optic(state)
     beam = state.selected_field
     fans = {

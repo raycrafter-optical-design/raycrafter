@@ -80,8 +80,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
 
     Fold mirrors are left out of the system Optiland writes, and put into its text last
     (``zmx_fold_export``). A design that cannot be written (a mirror turning the light in a
-    direction other than up, down, towards or away, or a black box) raises ``ValueError``,
-    and no file is written.
+    direction other than up, down, towards or away, a black box, or a datasheet objective)
+    raises ``ValueError``, and no file is written.
 
     Parameters
     ----------
@@ -96,6 +96,13 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         raise ValueError(
             f"{', '.join(boxes)} cannot be written to a ZMX file: Zemax would need the "
             "vendor's own black-box file, which RayCrafter does not have"
+        )
+    objectives = [lens.name for lens in state.lenses if lens.is_objective]
+    if objectives:
+        raise ValueError(
+            f"{', '.join(objectives)} cannot be written to a ZMX file: a datasheet objective has "
+            "no prescription (a paraxial lens would change its rays: a tangent, not a sine "
+            "mapping)"
         )
     straight = without_mirrors(state)  # a mirror changes no distance; it is added to the text
     optic = _optic_for_export(straight)
@@ -425,9 +432,10 @@ def glass_catalogues(state: OpticalState) -> list[str]:
     """The Zemax glass catalogues the bench's lenses and windows need, each once, in bench order.
 
     They are those named (``GCAT``) in the vendors' own files for the lenses, and those that
-    hold a window's material (``zmx_media.window_catalogues``). A lens with no vendor's file
-    (imported from a ZMX file, or a user's own part) adds the catalogue each of its glasses is
-    found in (``glass_catalogues.find_glass``, as the bench looks them up). A bench with none of
+    hold a window's material (``zmx_media.window_catalogues``). Every lens adds, after its
+    vendor's, the catalogue each of its glasses is found in (``glass_catalogues.find_glass``, as
+    the bench looks them up), as a vendor's list may not name it (#358); a lens with no vendor's
+    file (imported from a ZMX file, or a user's own part) has only these. A bench with none of
     these gets ``DEFAULT_GLASS_CATALOGUE``.
     """
     catalog = vendors.load_catalog()
@@ -436,12 +444,13 @@ def glass_catalogues(state: OpticalState) -> list[str]:
         if not isinstance(element, PlacedLens) or element.is_paraxial or element.is_black_box:
             continue
         entry = None if element.vendor is None else catalog.get(element.part_number, element.vendor)
-        if entry is None:  # imported, or a user's own part: the catalogues of its glasses
-            names += _lens_glass_catalogues(element)
-            continue
-        for line in entry.zmx_text.splitlines():
-            if line.startswith("GCAT "):
-                names += line.split()[1:]
+        if entry is not None:
+            for line in entry.zmx_text.splitlines():
+                if line.startswith("GCAT "):
+                    names += line.split()[1:]
+        # The catalogues its glasses are found in: all there is for an imported or user's own
+        # part, and after the vendor's own for others, whose list may not hold a glass (#358).
+        names += _lens_glass_catalogues(element)
     names += window_catalogues(state)
     return list(dict.fromkeys(names)) or [DEFAULT_GLASS_CATALOGUE]
 

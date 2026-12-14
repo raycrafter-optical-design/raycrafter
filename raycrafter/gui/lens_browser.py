@@ -64,10 +64,12 @@ EXPAND_ALL_BELOW = 40  # with fewer lenses shown than this, every group is opene
 # with more, only the categories are, as building so many rows would be slow.
 AUTO_OPEN_AT_MOST = 500
 SLIDER_STEPS = 1000  # resolution of the range sliders
-RANGE_SLIDER_WIDTH_PX = 100  # the filters must fit a narrow window's context bar
+RANGE_SLIDER_WIDTH_PX = 80  # the filters must fit a narrow window's context bar
 RANGE_SLIDER_HANDLE_PX = 6  # small handles, like the context bar's other sliders
-RANGE_TEXT_WIDTH_PX = 84  # room for "4.0-2500 mm"
-COATING_COMBO_WIDTH_PX = 190  # room for "Suits the beams (555 nm)"
+RANGE_TEXT_WIDTH_PX = 96  # room for "4.0-2500 mm", with room for Linux's wider serif
+COATING_COMBO_WIDTH_PX = (
+    204  # room for "Suits the beams (555 nm)", with room for Linux's wider serif
+)
 VENDOR_COMBO_WIDTH_PX = 130  # room for "Edmund Optics"
 SEARCH_TO_TREE_PX = 6
 TREE_TO_COUNT_PX = 11
@@ -104,6 +106,14 @@ def immersion_line(entry: CatalogEntry) -> str:
         "turned round (focusing into a sample), with the Immersion tool (its Water will do "
         "for water)."
     )
+
+
+def provenance_line(entry: CatalogEntry) -> str:
+    """How far a design can be trusted, for the tooltip, e.g. "Provenance: patent-pre-2010. A
+    prescription transcribed from ..."; empty if it has no provenance."""
+    if not entry.provenance:
+        return ""
+    return f"Provenance: {entry.provenance}. {entry.provenance_meaning}"
 
 
 # ---------------------------------------------------------------------- range sliders
@@ -703,6 +713,7 @@ class LensBrowser(QWidget):
         lines = [f"{entry.vendor} {entry.part_number}", entry.description, entry.coating]
         lines.append(stated_values_line(entry))
         lines.append(textwrap.fill(immersion_line(entry), TOOLTIP_NOTES_WIDTH))
+        lines.append(textwrap.fill(provenance_line(entry), TOOLTIP_NOTES_WIDTH))
         if entry.per_surface_apertures:
             lines.append(
                 DERIVED_APERTURES_NOTE if entry.apertures_derived else DESIGN_APERTURES_NOTE

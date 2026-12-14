@@ -60,9 +60,8 @@ def test_a_report_built_from_data_takes_its_title_from_the_request(focused_model
 
 def test_the_page_has_one_look_and_defines_every_variable_the_style_uses(page):
     css = theme_css()
-    # Rob 261206: always the warm paper, whatever the browser's dark setting; no theme button.
+    # Rob 261206: always the warm paper, whatever the browser's dark setting.
     assert "prefers-color-scheme" not in page and "data-theme" not in page
-    assert 'id="theme-toggle"' not in page and "raycrafter-theme" not in page
     defined = set(SHEET_VARIABLES) | set(DESK)
     assert css.startswith(":root")
     style = resources.files("raycrafter.report").joinpath("assets", "report.css").read_text("utf-8")
@@ -143,3 +142,16 @@ def test_every_header_link_of_a_focal_design_finds_its_card(focused_model):
     page = build_report_html(focused_model)
     assert _dangling_links(page) == set()
     assert len(re.findall(r'<li class="indicator"[^>]*><a href="#card-', page)) == 6
+
+
+def test_sections_follow_rays_field_wavefront_image_and_list_their_cards_in_order(page):
+    parts = re.findall(r'<section class="part" id="sec-([a-z]+)"', page)
+    assert parts[:5] == ["layout", "rays", "field", "wavefront", "image"]  # #346
+    image = page[page.index('id="sec-image"') :]
+    image = (
+        image[: image.index('<section class="part"', 1)]
+        if '<section class="part"' in image[1:]
+        else image
+    )
+    keys = re.findall(r'data-card="([^"]+)"', image)
+    assert keys.index("psf") < keys.index("mtf")

@@ -288,7 +288,10 @@ def _left_out(state: OpticalState) -> list[str]:
     aperture_count = sum(isinstance(element, PlacedAperture) for element in state.elements)
     notes = []
     if paraxial:
-        notes.append(f"Paraxial lenses have no glass, so were left out: {', '.join(paraxial)}.")
+        notes.append(
+            f"Paraxial lenses and datasheet objectives have no glass, so were left out: "
+            f"{', '.join(paraxial)}."
+        )
     if aperture_count:
         notes.append(f"Apertures were left out ({aperture_count}).")
     if state.detector is not None:

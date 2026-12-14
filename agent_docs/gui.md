@@ -6,14 +6,14 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
   per-tool pages + "Lock focus"; on macOS drawn in the title bar).
-- Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus/focus rays/detector/PSF,
-  MTF/ray fan/footprint diagram/field of view/RMS against field/vignetting, and `MW.bottom_right` (a stack: field
-  curvature/distortion/back aperture/Strehl against field/colour tabs, or the active tool's
+- Top 2/5: SV. Bottom 3/5: three panes (`MW.left_tabs` `middle_tabs` `right_tabs`, of `MW.panes`,
+  `g.analysis_modes`) whose tabs the analysis mode chooses (Summary | Rays | Field | Wavefront buttons at the
+  right of the EP bar's row); the right pane sits in `MW.bottom_right` (a stack: the right pane, or the active tool's
   panel:
   `LensBrowser` or `FieldEditor` (which holds `PhantomEditor`); switched by `MW.show_in_bottom_right`).
 - Status bar: `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
@@ -67,6 +67,16 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   status bar, the bar then shows the window as it is). `material_choice`: `MaterialChoice`,
   the material drop-down with "Custom (n, V)" boxes (index, Abbe number, d or e line) shared
   by windows and media.
+- `objective_settings`: the context bar's page for a datasheet objective (#355;
+  `ObjectiveSettings`: f, NA, medium drop-down with its index box, working distance, back
+  aperture diameter, and a "Limits…" button for `ObjectiveLimitsDialog`: back aperture
+  distance and the field limit). A size of 0 is "not given" (None). Tool `ADD_OBJECTIVE`
+  (key O, Lens button's menu); `ToolActions.on_objective_changed` applies it with
+  `dataclasses.replace` on the objective (refusal to the status bar). The objective's body is
+  drawn out in front of its z, so picking, the drag region, the hover tag and the ghost's tag use
+  `lens_shapes.drawn_extent_z`, not `z..back_z` (`ElementGraphics.front_offset_mm` keeps a drag
+  moving the principal plane). It is not an ideal thin lens (`is_ideal_thin_lens`): no
+  Aberrations panel, no Replace/Plossl/user-part/Aperture stop/Flip in its menu.
 - `medium_settings`: the context bar's page for an immersion medium (`MediumSettings`): the
   Immersion tool's next medium ("Fill with"), or a selected gap's ("Gap medium"). Air is not
   offered (`FILLING_MEDIA`): Delete empties a selected gap (`MW.delete_under_pointer` ->
@@ -113,14 +123,19 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 - `role_markers`: the SV's "stop" and "back aperture" tags (`RoleMarkers`). Both roles are
   chosen from the element menu (`MW.set_stop`, `MW.set_back_aperture`); the "Fields fill the
   stop" box and greyed sliders are in `field_editor` (`show_stop`).
-- `focal_rays_panel`: the "Focus rays" tab (`FocalRaysPanel`): entry drop-down (selects the
-  fld through `MW.select_field`), zoomable plot (`style_plot(zoomable=True)`).
-- `status_readouts`: the status bar's line (`StatusReadouts.show_trace`).
-- `glass_readout`: `GlassReadout`, the button at the right of the status bar (glass and coating transmission and
+- `focal_rays_panel`: the "Focus rays" tab (`FocalRaysPanel`): best foci dashed (the solid line is the draggable image plane); rays are redrawn out to the view's edges on zoom or pan (`fill_view_with_rays`, `c.focal_rays.extended_rays`, never back past the last lens); entry drop-down (selects the
+  fld through `MW.select_field`), zoomable plot (`style_plot(zoomable=True)`; a user zoom is kept
+  across updates until reset (round-arrow button, `reset_button`) or another field; `zoom_out_button` /
+  `zoom_in_button` zoom 2x about the image plane, `FocalRaysPanel.zoom`). Default length:
+  `c.focal_rays` margins (the caustic, 1 depth of focus, at least 0.5 mm either side). Its image-plane line (`image_line`) can be
+  dragged for fine focus (#360): `image_dragged` -> `MW.on_focal_image_dragged` (clamped as in
+  the side view); the frame stays still during the drag (`frame_shift_mm`); counts in
+  `MW.is_dragging`; not movable when `side_view.image_line_fixed`.
+- `status_readouts`: the status bar's line (`StatusReadouts.show_trace`). `text()` is the whole line; `paintEvent` draws only the whole readouts that fit (`fitted_readouts`, ends " …"), so with the phantom and glass readouts at 1150 px no word is cut in half (#332).
+- `glass_readout`: `GlassReadout` the button at the right of the status bar (glass and coating transmission and
   GDD of the selected fld; slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).
 - `phantom_readout`: `PhantomReadout`, "Tissue phantom: <name>" left of the light delivered, only while the design has
-  one (2p_tissue_phantom #16; read only, text from `c.phantom_settings.phantom_summary`, tooltip `phantom_details` with
-  its warnings; slow path). The phantom is chosen in the field editor's "Light" drop-down (`phantom_editor`).
+  one (2p_tissue_phantom #16; read only, text from `c.phantom_settings.phantom_summary`, tooltip just the phantom's name; slow path). The phantom is chosen in the field editor's "Light" drop-down (`phantom_editor`).
 - `phantom_editor`: `PhantomEditor`, the phantom's controls (2p_tissue_phantom #71), a page of `FieldEditor.values_stack`
   shown while "Light" is "Tissue phantom (beta)" (`PHANTOM_LIGHT`; brief tooltips on the values, CLAUDE.md "Tooltips are
   brief labels"). `FieldEditor.on_light_kind_changed` calls `switch_on` (preset shown, default `DEFAULT_PRESET`) + object
@@ -130,7 +145,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   (one size row: radius or x × y); 0 in a length's box = none (inf). Values always shown as the model has them
   (`show_value` widens a box's range and decimals for a script's value; never clamps). Edits only through OM `set_tissue_phantom`
   `clear_tissue_phantom` `set_emitter` (the agent tools' calls); `changed(undo key)` -> `MW.request_update`;
-  `refused`/`note` -> status bar. `phantom_warnings` one elided line each (`ElidedLines`, whole text in the tooltip).
+  `refused`/`note` -> status bar. `phantom_warnings` one word-wrapped paragraph each, whole (`WrappedLines`: a label in a scroll area capped at `MAX_WARNING_LINES` lines; `warnings_label` is the label, no tooltip).
   Refreshed on `showEvent` and `MW.update_slow_plots` (`refresh_if_shown`). `phantom_sketch`: `PhantomSketch`, the
   drawing beside it (objective, gap and medium, coverslip or a dashed "no coverslip" line, tissue, emitter at its
   depth; "not to scale"; ink from the widget palette, translucent washes; labels elided, `label_boxes` for tests).
@@ -170,10 +185,25 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   Stop meanwhile); marked
   stale when the design changes (`MW.update_slow_plots`), stopped when MW closes. Imaged at the EP
   while it is separate; the notes under the picture say so (#249).
-- `polychromatic_panel`: `ColourPanel`, the bottom-right "Colour" tab: radio buttons for
-  `COLOUR_VIEWS` (spot, MTF, focus shift at all wavelengths); computes only the chosen one (#89).
-- `wavefront_panels`: `PsfPanel` (bottom-left "PSF" tab, linear/log) and
-  `WavefrontVsFieldPanel` (bottom-right "Strehl/field" tab) (#47, #49).
+- `analysis_modes` (#345, #346): `Mode`, `PANES` (each mode's tabs by key per pane; Summary = one stage per
+  pane, `STAGE_OF`), `AnalysisPanes` (`MW.panes`: the three `QTabWidget`s, `set_mode` takes every tab out and adds
+  the mode's, the remembered front per mode and pane; quiet while filling or greying (`quiet`: no
+  `front_changed`, the caller updates each pane once); `front_changed` -> `MW.update_pane`; only a tab the user
+  clicks is remembered (`tabBarClicked`), not one moved forward by greying or `show_tab`; `set_availability`
+  keeps reasons and notes for tabs of other modes; `mode_reason` for a mode whose every tab is greyed;
+  double-click in Summary on an enabled tab -> that tab's stage (unless all greyed), it in front), `ModeButtons` (joined `QPushButton#modeButton`,
+  style sheet). Panes are `QTabWidget#analysisPane` (narrower tabs, short labels: Summary's six middle tabs fit at
+  1450 px). Mode and fronts in `QSettings` via `window_settings` (GUI tests: a file per test, conftest).
+  View menu "<mode> plots", Cmd/Ctrl+1-4 (`MODE_SHORTCUTS`, `MW.mode_actions`). Never switches by itself
+  but for a lesson step (`mode_for_plots`: the current mode if it shows every plot named at once, else the first of
+  Summary/Rays/Field/Wavefront that does, else the one showing most); `MW.show_tab` (back aperture, detector placed)
+  brings a tab forward only if the mode shows it.
+- `wavefront_panels`: `PsfPanel` ("PSF" tab, linear/log) (#49); `QualityVsFieldPanel` (the
+  "Quality" tab, #345: buttons RMS spot / RMS wavefront / Strehl over a stack of
+  `sweep_panels.RmsVsFieldPanel` and `WavefrontVsFieldPanel`; `refresh` computes only the analysis
+  shown, switching to a stale one emits `settings_changed`) (#47); `OpdFanPanel` (tangential and
+  sagittal plots, y linked, every wavelength; title: largest P-V of a fan) and `WavefrontMapPanel`
+  (`RdBu_r` image, NaN transparent, colour bar; title RMS and P-V, tooltip RMS without tilt) (#346).
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, Update, ⋯, Compare;
   Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW). Choosing
   one switches "Lock focus" off if it would move its image plane, and back on at the next it
@@ -185,8 +215,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   elided or hidden, then this bar collapses to one button with a menu (`DesignBar.set_compact`).
 - `teaching_overlays`: `TeachingOverlays` on the SV (View > Teaching overlays; `GROUP_NAMES`);
   `MW.show_teaching_group`, `MW.update_teaching_overlays` (fast path, only while one is on).
-- `lesson_actions`: Help > Optics tutorials (`LessonActions`: server, signals for the page's
-  requests, "Switch to lesson", `show_plots`); MW's `analysis_tab_widgets`,
+- `lesson_actions`: Teaching > Optics tutorials (`LessonActions`: server, signals for the page's
+  requests, "Switch to lesson", `show_plots`, which may switch the mode; the lesson's end puts the
+  mode back); MW's `analysis_tab_widgets`,
   `set_teaching_groups`. "Lock focus" is off during a lesson; File actions that replace the
   design go through `FileActions.ready_to_replace`, which ends the lesson first.
 - `lesson_bar`: `LessonBar` over the SV while a lesson is on. `window_switching`:
@@ -194,18 +225,22 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 - `element_menu`: the context menu of an element (`build_element_menu`): "Name…" for every
   element (`ask_element_name`, #109), "Name assembly…" in an asm (`ask_assembly_name`).
   `user_part_dialog`: `UserPartDialog`, name, vendor and part number of a lens saved on its own.
-- `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan),
-  `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
-- `footprint_diagram_panel`: `FootprintDiagramPanel`, the "Footprint diagram" tab (#238): a
+- `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan, and the
+  distortion, #345: the faint chief-ray grid alone, its bending shows the distortion (no undistorted grid, Rob
+  261213); no controls, axes fitted to the grid (`c.plot_geometry.footprint_view_ranges_mm`), one
+  title line with the largest distortion by both rules (`c.plot_geometry.field_of_view_title`), so the
+  plot gets the room on a laptop (Rob 261213); its distortion's "Spot centroid" is the Curv./dist.
+  tab's), `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
+- `footprint_diagram_panel`: `FootprintDiagramPanel`, the "Footprints" tab (#238): a
   `CurrentFirstComboBox` of every surface (`c.footprint_diagram.footprint_surfaces`), the rays of
-  every fld, aperture circle, legend (`legend_view`, a `pg.LegendItem` in its own view beside the
-  plot, not over it; `fit_legend` sizes it to its text, in as many columns as its height needs,
-  at most `LEGEND_MAX_SHARE` of the panel), two lines of Zemax's numbers. With a phantom: its photons as a density image
-  (`request_phantom`/`show_phantom`, on a thread), aperture circle over a pale band, caption with the shares; "Fill beams" greyed. The user's choice is kept by
+  every fld, aperture circle, legend over the plot (Rob 261214; `fit_legend`: columns by height,
+  the emptiest corner). No text under the plot (Rob 261214): Zemax's numbers in its tooltip, messages in its title. Tiny footprints far apart are each magnified
+  in place, "×N" in the title, without chief-ray crosses (`c.footprint_diagram.footprint_magnification`;
+  window only, not the report). With a phantom: its photons as a density image
+  (`request_phantom`/`show_phantom`, on a thread), aperture circle over a pale band, the shares in the tooltip; "Fill beams" greyed. The user's choice is kept by
   element id (`surface_key`) until the element goes; before that it follows `default_surface`.
-  `choice_changed` makes MW recompute. Rule (#288): its plot and legend views have vertical size
-  policy Ignored; the wrapped summary makes the panel height-for-width, so any child asking ~480 px
-  (a `PlotWidget`, a `GraphicsView`) pushes the window's bottom row up and squeezes SV to nothing.
+  `choice_changed` makes MW recompute. Rule (#288): its plot has vertical size
+  policy Ignored: a child asking ~480 px (e.g. a `PlotWidget`) pushes the window's bottom row up and squeezes SV to nothing.
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
   typed-gap box (`GapEditor`).
 - `safety_net`: `run_guarded` wraps `MW.recompute_and_redraw` and `update_slow_plots`: an error is logged
@@ -218,9 +253,13 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   `SourceOffFocusError`: the reason and "Put scanner on F of ..", kept until the SP is on F or
   Dismiss (#279). The same action is in the source gap's menu while there is a scanner or
   object plane (`MW.build_gap_menu`, `MW.put_source_on_focus`). The source gap label's off-F warning with a scanner is `c.focal_links.gap_notes`.
-- `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`, whose
-  `settings_changed` asks for a recompute: centroid box, and for beams the f-tan/f-theta box).
-- `field_editor` (the Field tool's panel, `MW.field_editor`): "Light" switch (beams, object points, light guide `GUIDE_LIGHT` with its own sliders `GUIDE_CONTROLS` -> `set_guide_value`, #330, and under them `fibre_sketch.FibreSketch`, its wavelengths in `guide_wavelength_list` in the list's place (`list_stack`, `show_guide`); tissue phantom), value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray
+- `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `FieldCurvaturePanel`);
+  `FieldCurvatureDistortionPanel` (the "Curv./dist." tab, #345: the curvature and
+  `DistortionCurvePanel` side by side, y linked while both are against field angle, as Zemax;
+  above them "Spot centroid", whose `settings_changed` recomputes this tab and the field of view).
+  `make_tabs`, `grey_out_tabs`, `note_on_tabs`.
+- `field_settings`: `FieldSettings`, the context bar's page for the fields (Rob 261214), shown with Move while nothing is selected and with Add field (`add_field_page`; a selected thing with no settings gets `show_empty_page`, see `ToolActions.show_unselected_page`). Beams: fld drop-down ("All fields" or one, the selected fld), width/angle/offset; points: height y, NA; guide: profile, core, NA; phantom: l_s, thickness, depth (made through `PhantomEditor`). "All fields" rules in `c.all_fields`. Changes -> `MW.on_bar_fields_changed`.
+- `field_editor` (the Field tool's panel, `MW.field_editor`): with a light guide the list is its wavelengths, and "+", "-" (`ask_for_new_wavelength`) and λ edit them. must fit a 13" screen (`test_field_editor_fit`: no box outside a parent). Boxes are `BOX_HEIGHT_PX`; the values are held at `VALUES_HEIGHT_PX` (5 rows), the list and settings take the rest; `MW.showEvent` gives the pane the editor's least height. A new row must fit this. "Light" switch (beams, object points, light guide `GUIDE_LIGHT` with its own sliders `GUIDE_CONTROLS` -> `set_guide_value`, #330, and under them `fibre_sketch.FibreSketch`, its wavelengths in `guide_wavelength_list` in the list's place (`list_stack`, `show_guide`); tissue phantom), value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray
   settings ("Colour by" has an "Automatic" entry, text "Automatic (by angle)" while on, #284);
   emits `fields_changed` and `drag_finished`, and `refused` (to the status bar) for an
   edit the model refuses, e.g. a wavelength a black box has no data for (the form then shows the
@@ -237,7 +276,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar:
   signs, |f|, diameter, vendor, the vendor's coatings). Emits `CatalogEntry` objects. A complete
   design's row shows its `short_name` and type; its part number is in the tooltip, with what
-  its source states (`stated_values_line`: NA, WD; `immersion_line`) and its `notes` (#318). A diameter
+  its source states (`stated_values_line`: NA, WD; `immersion_line`), its `provenance_line` (catalog.md) and its `notes` (#318). A diameter
   group's rows are built when it is first opened (`_fill_group`; `shown_entries` is the list,
   `_lens_items` only the rows built). Make every group row before any lens row: with thousands of
   rows `setFirstColumnSpanned` costs ~10 ms a call. A slider's free end never limits the other's
@@ -262,7 +301,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 - `agent_link`: window end of the agent link (server is `ct.link`); runs agent and connected
   Bench calls on the window's OM, on the Qt thread, except slow analyses, which go to
   `ct.tool_process` (scripting.md). `agent_activity`: `AgentActivity`, the moving bar in the
-  status bar while one of those runs.
+  status bar while one of those runs. It also serves Open in RayCrafter (#292): `open_from_browser`, and
+  `MW.agent_link` (set by `AgentLink.start`) so Help > Comparison with Zemax (web) can put the port and browser token
+  in the URL fragment (`about_dialog.evaluation_url_with_link`); without the link (`--no-agent-link`) it opens the plain
+  address. Test: `test_open_from_browser`.
 - `aberration_settings`: `AberrationPanel` (#323), framed, at the right of SV in the top row
   (`IPythonMode.add_beside_view`; SV shrinks, its axes are not refitted): header row: tick box (terms on/off),
   full field, wavelength, close (the lens name is the panel's tooltip); per term name and
@@ -279,6 +321,14 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   greyed and given back on ticking (`switched_off`); `fill_lens` is the only path to
   `OM.fit_beams_to_lens`. Refreshed on the slow path while open (note, wavelength; ~6 ms). Test
   `test_aberrated_lens_editor` (toggle moves nothing, stays open, fits at 1150x750 and up).
+  "Colour by height" (#360; box in the Fill/Petzval row, `show_colour_by_height`): `AberrationActions.colour_by_height`
+  (ticked, panel open, `c.height_colours.colour_by_height_reason` empty) and `drawn_ray_count` feed MW's fast path
+  (`trace_fast` ray count, `SV.colour_by_height`: a curve per height class, `SpotPanel.show_result(by_height)`,
+  `RayFanPanel.height_dots`, `FocalRaysPanel.refresh(by_height)`: 7 rays, a line per height); ticking -> Rays
+  mode, spot, ray fan and focus rays in front; `FieldEditor.set_drawn_ray_count`
+  greys the rays box at 7. Not in the file or undo; closing the panel or a 2nd fld unticks it (on the slow path).
+  Ray fan and focus rays live (#360, Rob: always): drawn on the fast path whenever in front (~1 ms each),
+  never faded during drags; also on the slow path.
 - `bar_controls`: the context bar's building blocks: `number_box`, `drop_down` (both
   `BOX_HEIGHT_PX`, text right-aligned), `group` (a label `LABEL_GAP_PX` from its controls),
   `page_row` (groups `GROUP_GAP_PX` apart). Every page is built from them (tested).
@@ -288,7 +338,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   on top, the rest in their usual order; read and set it by data. Every drop-down is one
   (CLAUDE.md "GUI conventions"; `test_gui_conventions`).
 - `style`: style sheet (`$name` colours filled in from `raycrafter.palette`), `app_palette`,
-  app icon, `style_plot`, `force_light_colour_scheme`. `style_plot` also switches off pyqtgraph's SI-prefix rescaling (no "(x0.001)" in labels); put the unit in the label. A new colour goes in `palette`, not here.
+  app icon, `style_plot`, `force_light_colour_scheme`. `style_plot` also switches off pyqtgraph's SI-prefix rescaling (no "(x0.001)" in labels); put the unit in the label. `label_axes_inside` puts the axes' names inside the plot at the axis ends (Spot, Field of view; Rob 261213: more room for the plot). A new colour goes in `palette`, not here.
   `app`: `main()`, `fit_to_screen`. `splash` (`StartupProgress`: each start-up step is printed and shown on a splash drawn over `gui/assets/splash_bench.png`, a picture of the default bench; regenerate it with `scripts/make_splash_image.py`).
   `about_dialog`, `compile_notice` (tells the user numba is compiling), `update_notice` (`UpdateChecker`,
   `UpdateNotice`, `close_and_run`: new-release line in the status bar and Help entries, #329; logic in `raycrafter.updates`),
@@ -314,9 +364,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
    collimation (`StatusReadouts.show_settled`; at once only for a new design), focus notice, SV
    rays antialiased, live report, 3D view, plots that mean nothing greyed out
    (`MW.update_tab_availability` -> `analysis_panels.grey_out_tabs`, the reason as the tab's
-   tooltip; 4-10 ms), and the tab showing in the middle
-   (MTF, ray fan, footprint diagram, field of view, RMS against field, vignetting), bottom left (focus rays or PSF)
-   and bottom right (field curvature, distortion, back aperture, Strehl against field, colour);
+   tooltip; 4-10 ms), and the plot in front of each pane (`MW.update_pane`, via `MW.plot_updates`; the right
+   pane only while no tool panel covers it, `MW.is_in_front`);
    the design bar, glass readout and the image window's "stale" mark. Footprint, RMS against
    field and back aperture take ~7-9 ms each on a small design (M-series Mac); Strehl against
    field about 200 ms on the telescope examples.
@@ -331,7 +380,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   it needs a `DesignTools` tool, nothing here.
 - Anything visible: first read `visual_design_templates.md` (Rob's look rules).
 - An analysis plot: panel class in `analysis_panels`; slow path unless the user watches it
-  while dragging; compute only the visible tab; fade it during drags (`slow_plot_fades`).
+  while dragging; a key in `AnalysisPanes`' tabs (`MW._build_widgets`) and in one stage of
+  `g.analysis_modes.STAGE_PANES` (Summary follows); its update in `MW.plot_updates` (computed only
+  while in front); fade it during drags (`slow_plot_fades`); its reason in `MW.update_tab_availability`.
 - A context bar page: `bar_controls` (`page_row`, `group`, `number_box`, `drop_down`); show
   or hide whole groups. Pills and the style's colours come from the style sheet.
 - A bench action: OM method first (bench.md), then a menu entry (`MW.build_element_menu` /
@@ -372,410 +423,4 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   what belongs to the old design (side-view element selection, last placement, status text).
 
 ## Log
-### 261206 A black box is stamped with its short name
-D: the side view (straight and folded) and the report's ray diagram stamp each black box with its
-short name (`whitebox.short_name`: "SL50-2P2", "Cousa"), 25% opaque, across its middle, as big as
-fits (`c.plot_geometry.stamp_font_px`), left out below 9 px. Rob asked for it, 2026-12-06. Folded:
-only a box square to the page (a 90 degree turn is square).
-W: `StampLabel` is made only for a black box, so other lenses pay nothing (30 drags: 0.41 s before,
-0.40 s after). Tests: `test_black_box_stamp.py` (unit and GUI).
-
-### 261123 pyqtgraph, not matplotlib, for the GUI (pilot)
-D: GUI = PyQt6 + pyqtgraph; matplotlib only for the static report.
-W: pilot draw ~1 ms vs ~6 ms (full update ~26 vs ~65 ms); items can be dragged directly.
-
-### 261123 Fast and slow update paths (pilot)
-D: SV, spot, through-focus, status bar on every change (~17 ms). MTF, ray fan, field curvature
-120 ms after the last change, visible tab only.
-W: smooth dragging while still showing costlier analyses.
-
-### 261123 GUI in the plain install; Qt Designer later
-D: `pip install raycrafter` installs PyQt6 + pyqtgraph; layout stays in code.
-W: simplest install for colleagues. `c` has no Qt, so a `[gui]` extra can be split out later;
-`.ui` files when someone wants to edit the layout by hand.
-
-### 261124 Lens picker design (#1)
-D: "Add lens" -> category -> diameter -> lens tree, part-number search, filters for coating
-(default all), |f| range (log slider, on magnitude) and sign (hide +/-). After Insert a ghost
-follows the pointer and snaps to the nearest gap the lens fits.
-W: an "Uncoated" default hid every achromat. Log scale suits 4 mm-2.5 m. Snapping = no overlap.
-N: picker is now the in-window `LensBrowser` (#70).
-
-### 261124 Responsiveness first: only essential work on every frame
-D: work on every change must be something the user watches; the rest after settling or once
-nothing is dragged. First case: f-number only computed then.
-X: 261124 "f-number from the transmitted beam" (its ~3.5 ms per fast update).
-W: OL is much slower on some machines (Rob's Windows PC); nobody reads f/# while dragging.
-
-### 261124 Slow plots fade during a drag, update on release
-D: while a lens, the IP or a slider handle is dragged, MTF, ray fan, field curvature are faded
-(40%) and not recomputed; recomputed on release. f-number keeps its last value.
-X: pilot slow path's "after changes settle" (drags only; others still wait SLOW_PLOT_DELAY_MS);
-hiding f/# in "Responsiveness first".
-W: a pause mid-drag triggered the slow plots -> stutter on slow machines.
-
-### 261124 Fields replace the beam sliders (#7)
-D: a list of flds (diameter, angle, vergence, offset, wavelength, colour) edited live. Beam
-sliders and "Reset beam" removed. Spot and SV show every fld; through-focus, MTF, ray fan,
-field curvature, f-number, autofocus use the selected fld.
-W: sliders were a one-beam prototype; Rob chose one way of setting a beam.
-N: the fld window is now the in-window `FieldEditor` (#70).
-
-### 261124 SV fits the design (#17)
-D: SV and report keep 0-450 mm x ±32 mm if the design fits, else reach 10% beyond IP (and above
-the tallest lens). Refit after each update, never during a drag.
-W: fixed axes cut off long systems (SMOD4.5, 760 mm). Fitting to rays rejected: they diverge
-without limit after the last lens.
-
-### 261128 Rays 1 px wide; 3-51 drawn per field (#84)
-D: ray pen 1.3 -> 1.0 px; highlighted rays stay 3 px but aliased. `OS.rays_per_field`, odd, 3-51,
-default 5. Rob agreed.
-W: painting, not tracing, limits ray count: 12 lenses x 9 flds, 51 rays: 254 ms to paint at 1.3 px,
-under 11 ms now (offscreen, M-series Mac; 1x and 2x scale).
-
-### 261128 Rays aliased during changes, antialiased 1.3 px once settled (#84)
-D: Rob asked for aliased rays during interaction and 1.3 px antialiased ones after.
-X: 261128 "Rays 1 px wide; 3-51 drawn per field" (ray width and highlight; the range stands).
-W: keeps the old look at rest; painting stays under 12 ms during changes (12 lenses x 9 flds).
-
-### 261128 At most 31 rays per field; above 50 in total, settled rays are 1 px (#84)
-D: `MAX_RAYS_PER_FIELD` 31. `MAX_SMOOTH_THICK_RAYS` 50 (fields x rays). Rob's choice.
-W: more rays only clutter the drawing. Antialiasing 459 rays at 1.3 px took 0.25-0.8 s per
-repaint, which later repaints (hover) would repeat.
-X: the 3-51 range of 261128 "Rays 1 px wide; 3-51 drawn per field".
-
-### 261128 Up to 15 rays are always antialiased (#84)
-D: `MAX_ALWAYS_SMOOTH_RAYS` 15 (fields x rays), during changes too. Rob's choice.
-W: no change of look in simple designs; a frame stays near 25 ms in a 2500 px window at 2x (M-series
-Mac, offscreen; slow Windows PC not measured). Counted in total: paint time follows it, not rays/fld.
-
-### 261128 A catalogue lens is placed once, then back to Move
-D: after placing a catalogue lens the tool goes back to Move with it selected. (The paraxial
-lens tool stayed active until 261209, when Rob made it the same: empty context bar while the
-ghost follows the pointer, the lens's settings once placed.)
-W: the next ghost, snapped beside the new lens, looked like a second lens placed by mistake.
-Keeping the browser open with no ghost rejected.
-X: #70's add tools staying active until another tool.
-
-### 261128 Every drop-down opens with the selected entry on top
-D: all drop-downs are `CurrentFirstComboBox`; the other entries keep their usual order. A test
-refuses a plain `QComboBox`. Rob's rule.
-W: otherwise the highlight jumps as the list opens. A rule for the context bar only was my too
-narrow reading.
-
-### 261129 Panels for the field sweeps; collimation in the status bar (#39, #44, #45, #46)
-D: footprint, RMS against field and back aperture are plot tabs, computed on the slow path only
-while shown; the collimated output readout shows in the status bar only while collimated.
-X: "No GUI panel at this stage" in 261129 "Field sweeps" (analyses.md). Rob chose panels.
-
-### 261129 A collimated output takes the place of the image readouts in the status bar (#39)
-D: while collimated, the status bar swaps RMS, magnification, EFL, BFL, f/# and Airy radius for
-divergence, diameter and angular magnification; measured when nothing is dragged, as f/# is.
-X: the status bar part of 261129 "Panels for the field sweeps" (a second readout beside them).
-W: the second readout filled the status bar. Rob chose this over a box on the SV or a tag.
-
-### 261129 Vintage look: sepia inks and round icons
-D: warm paper + sepia ink; colours named in `palette` and filled into the style sheet; tool and
-context-bar icons are medallions drawn in code, lettering serif; palette 68 px.
-W: must not look like a vanilla Qt app or other optical software (Rob). No circular context
-menu yet. N: details open, e.g. bar height (52 px, Rob's notes ask for the palette's width).
-
-### 261130 Choosing a named design switches Lock focus off if it would move the image (#81)
-D: only then; the design shows as it was kept, with a message. Rob's choice.
-W: refocusing hid a deliberately defocused design and Update would have overwritten its image
-plane. Keeping the lock on and ignoring the image plane when comparing designs rejected.
-
-### 261130 Lock focus comes back after a named design switched it off (#81)
-D: at the next chosen design whose image plane it would not move, unless the button was used in
-between. Rob's choice.
-X: adds to 261130 "Choosing a named design switches Lock focus off if it would move the image".
-W: leaving it off meant turning it on by hand each time; the status message was easy to miss.
-
-### 261201 f-number and collimation on the slow path (#13)
-D: computed once changes settle, with the focus notice, which needs the collimation; before, on
-every change that was no drag. The stop check stays on the fast path.
-W: spin-box auto-repeat paid for them at every tick. Counting auto-repeat as a drag rejected
-(Rob). The stop check names an element, which a change may remove before it is refreshed.
-X: 261124 "Responsiveness first" (f-number computed at once when nothing is dragged).
-
-### 261202 Windows and immersion share the Lens button (#187)
-D: the Lens button holds three tools (catalogue lens, window, immersion), chosen by its
-right-click menu, each with its own icon and corner triangle. Media are drawn as a wash in
-their gap, following the lens faces; the Immersion tool stays active; a filled gap can be
-selected with Move and edited in the context bar. Rob asked for the menu and the context bar.
-W: three more buttons would crowd the palette; a medium is set per gap, not placed.
-
-### 261202 A medium is removed with Delete, not by choosing Air (#187)
-D: neither the bar's drop-down nor the gap menu offers Air; select the gap with Move, then
-Delete. Rob's choice.
-W: choosing Air made the medium vanish, and with it the selection: surprising, and unlike
-removing anything else.
-
-### 261202 A narrow context bar gives way in a set order (#128)
-D: title elided, then hidden; then the design controls collapse to one button with a menu
-(Update included); catalogue range sliders 10 px shorter. Tool settings and focus lock stay.
-W: Rob chose this over a separate design strip (costs plot height) or an always-compact button.
-
-### 261202 The image radius shows only while the image plane is selected (#191)
-D: click the image (line, curve or caption) with Move: the context bar then has "Image R".
-It is no longer beside Lock focus whatever the tool. Rob's choice.
-W: a permanent box was unexpected, and pushed Lock focus into the overflow at 1150 px (#128).
-
-### 261203 One look for the context bar's controls (visual_design notes)
-D: number boxes and drop-downs 22 px (was 28), text right-aligned, arrows inside the border;
-a label 3 px from its control, groups 12 px apart; all built with `g.bar_controls`. Serif kept
-for now. Bench viewer: rules, alternate rows, red cross for Delete. Rob's choices.
-W: the bar looked uneven (heights, alignment, labels nearer the wrong box, clipped arrows).
-
-### 261203 Folded side view: to look at only, from the View menu (#156)
-D: View > Folded side view shows a read-only folded drawing in the SV's place; editing tools
-switch back to the straight view. No dragging, labels or markers on the folded legs. Rob's choice.
-W: #156 as written (editing along each leg) was L in the hot SV for little gain; the 3D view
-already shows the layout. Editing in it can be added later if needed.
-
-### 261203 The iPython prompt runs in its own process (#227)
-D: qtconsole over an ipykernel in a second process, both now core dependencies; rc is a connected
-`Bench` over a private `AgentLink`. Rob agreed.
-W: a kernel inside the window's process would freeze the window during a loop, with no way to
-interrupt it.
-
-### 261204 "Footprint diagram" tab beside the other plots; "Footprint" renamed "Field of view" (#238)
-D: the diagram is the third tab of `MW.mtf_tabs` (after MTF and ray fan, so `setCurrentIndex(1)` is
-still the ray fan); the old image-plane "Footprint" tab is "Field of view". The tab bar now scrolls
-at narrow widths (6 tabs). Right-click "Back aperture" and its tab are unchanged.
-W: Rob: footprint plots "not hidden via right click". Where plots belong is still open (#230).
-
-### 261204 A design switch keeps the selected fld and the panels' choices (#247)
-D: choosing a named design carries the selected fld over by angle/height (then number, then 0), in
-`named_designs.design_for_bench`. Tabs, footprint surface (by key, default if absent), plot options kept.
-Reset: element selection and placement (design-specific), focus-rays zoom (reset on every redraw anyway).
-W: the selection lives in `OpticalState`, so each design brought its own, usually 0 (comparing designs at
-an off-axis fld was impossible). N: opening a project file still takes the file's saved selection.
-
-### 261204 The f-number tooltip is one short line (#248)
-D: `plot_geometry.F_NUMBER_HELP` (status bar tooltip, report chip hover) is one line pointing to the docs; the
-full explanation (Zemax comparison, clipped beams) is the `SystemSummary.f_number` docstring and a warning box
-in the user docs. W: Rob: a four-line tooltip is not appropriate. X: the long text of #5 (261204).
-
-### 261204 The evaluation plane's controls sit in a row above the plots (#245)
-D: "Evaluation plane" box, z box and "Nearest focus" in a slim row above the bottom tabs; the EP a dashed
-indigo line on the SV, draggable, snapping to focal points and foci; every follow plot captioned. While the EP
-is dragged the plots in view (focus tab, middle tab, bottom right) follow live; other drags keep the fast-path rules.
-W: the IP's context-bar page shows only while the IP is selected, too hidden for the switch (#245 asked for
-"somewhere obvious"). Timing, scan relay (M-series Mac): fast path 5.2 ms coupled, 8.2 ms separate, 16.9 ms
-while dragging the EP with MTF and field curvature live.
-
-### 261204 Live plots during an EP drag only within a time budget (#245, review)
-D: while the EP is dragged, the plots in view follow it live only if `update_shown_plots` took <=
-`LIVE_PLOTS_BUDGET_MS` (40) the last time; else they fade and wait for the release.
-W: Strehl against field takes 90-840 ms (scan relay, AC254 objective): recomputed on every drag event it
-made the drag stutter. A budget adapts to slow machines; a fixed list of "slow" plots would not.
-
-### 261204 Tolerance reports saved beside the design, named with the time (#252)
-D: `<design>_tolerance_YYMMDD_HHMM.html` beside the `.raycrafter` file (start of the run); a design
-never saved writes to a temp folder and the status bar says to save it. View > Open saved tolerance
-report opens one. Dialog labels say "Max decentre", "Max tilt", "Max gap error".
-W: Rob asked for it: reports take minutes, so they are kept and found again by name and date.
-
-### 261204 An Analyse menu; slim boxes slim in dialogs too
-D: Analyse (after View): Web report (no shortcut), Tolerance analysis, Saved tolerance reports (a
-submenu of this design's, greyed out with none), iPython console. `drop_down` / `number_box` set the
-`slim` property; the style sheet gives it the toolbar's 0 px vertical padding anywhere.
-W: Rob asked for both. In a dialog the general 4 px padding of a 22 px box clipped descenders (g, µ).
-
-### 261205 GUI tests: no modifier key left held between tests (#251)
-D: `tests/test_integration/gui/conftest.py::release_held_modifiers` (autouse) releases Shift/Ctrl/Alt
-after each test; `test_isolation.py` runs the bad order. Also fixed two stale tests (f-number
-tooltip in test_sweeps, Analyse menu in test_files).
-W: `QTest.keyClick(widget, key, modifiers)` leaves the modifiers in `QGuiApplication` state; the
-bench-viewer test's `setCurrentItem` then extended the selection (Shift, ExtendedSelection), two
-rows selected, Del did nothing. Only after test_undo's Ctrl+Shift+Z. Test-only; no app leak.
-
-### 261205 A refused placement says why (#268)
-D: `MainWindow.start_element_placement` refuses a black box (Whitebox part) with no data for a beam
-(`c.black_box.check_black_box_wavelengths`): no ghost, the reason in the status bar. A click whose
-`insert_elements` raises `ValueError` emits `message_requested` and keeps the ghost.
-W: the default beam is 555 nm and boxes cover 750-1070 nm (hidden by "Suits the beams", but shown
-under "All coatings"). The ghost came up red (`fits` False: its key-plane build raised) and the click
-did nothing; the error was lost. Test: `test_placing.py::test_a_whitebox_part_...`. A project file
-with such a box and beam is refused on loading (`ProjectFileError`), as it would stop every trace.
-
-### 261206 A box beside an immersion medium is refused (#270)
-D: a black box needs air on both sides (surrogate fitted in air). `check_black_box_media` refuses it
-in `insert_elements` (the click keeps the ghost and shows the reason in the status bar),
-`set_gap_medium` (`ToolActions.fill_gap` shows it), a drag or "Move to" that would leave the box
-beside a filled gap (`SideView.on_element_dragged` asks `moving.box_move_refusal`, which tries the
-move on a copy: a swap, or a move past an iris that parts two media), replacing a lens,
-deleting the element between a box and a filled gap (`MW.delete_element` shows it; a held
-aperture that would leave one stays put), and opening a file or named design (the usual "Open
-failed" dialog). Before, every trace raised
-and the window silently stopped updating. Tests: `test_black_box_media.py` (unit and GUI).
-D: `field_editor._keep_wide_enough` and the fill-factor box set their minimum width to the larger
-of the least width and the size hint: with `setMinimumWidth(least)` alone the layout squeezed a
-Fixed box 6 px below its hint on Linux when the scan mirror was on (#262 review).
-
-### 261206 A safety net around the update path (#277)
-D: `MW.recompute_and_redraw` and `update_slow_plots` catch `Exception` (`g.safety_net.run_guarded`): traceback to the log
-(`raycrafter.gui`), last drawing kept, status bar "This design cannot be traced or drawn (...). Undo
-(Ctrl+Z) to go back." for 15 s. `g.app.main` also installs a `sys.excepthook` that does the same for any slot.
-Specific refusals stay as they were. Tests: `MW.reraise_errors` is True in the GUI `conftest`
-(autouse), so the net reports and then re-raises and a bug still fails the test; the hook is never
-installed in tests. `test_safety_net.py` sets it False to check the app behaviour.
-W: #268 and #270 were silent freezes (Rob agreed the fallback).
-N: 261206 review: the excepthook's status text is generic ("Something went wrong (...)"), not the
-design wording, as a menu action's bug says nothing of the design; the text says "Edit > Undo" (Cmd+Z on
-the Mac, not Ctrl+Z); `_recompute_and_redraw` records the undo step in a `finally`, so a failing
-refocus does not make Undo skip a step.
-
-### 261206 Footprint diagram legend and summary never overlap (#238)
-D: with 15 fields the report figure's legend ran into the Zemax summary text, and the window's in-plot
-legend hid the rays and aperture. Report: summary at the bottom right, legend measured and widened into
-columns until clear (`footprint_figures.place_legend`). Window: legend in its own `legend_view` beside the
-plot. Tests: `test_footprint_diagram.py` (bounding boxes, 1 to 20 fields) and the GUI file.
-N: 261206 review: labels with wavelengths ran off the right of the figure (now smaller fonts are
-tried too) and off the fixed 150 px window column (now `fit_legend`); the report figure keeps its
-canvas (no `FigureCanvasAgg` swapped in). One colour for many fields is the colour rule, not a bug.
-
-### 261206 The evaluation-plane controls stay put, greyed (#280)
-D: the z box and "Nearest focus" button are always in the row and disabled unless "Evaluation plane" is ticked
-(was: hidden, so ticking moved the panels). "Nearest focus" text was clipped; it is now an icon-only button, a
-red riflescope ring and cross-hairs (open at the centre) with an italic f (`tool_icons.nearest_focus_icon`).
-W: Rob (#280).
-
-### 261206 Status bar and report chips follow the evaluation plane (#283)
-D: while the EP is separate, the status bar's and the report's RMS, image height and Airy radius are the EP's
-(status bar "at EP"; chips "(at the evaluation plane)"); coupled again they are the IP's. The status bar reuses
-`evaluated_trace` that `recompute_and_redraw` already makes for the spot panel. First-order readouts unchanged.
-W: Rob 261206 ("Yes. Follow. They should switch to image plane when eval closes."), so the numbers beside the
-spot panel and `Bench.summary()` agree. Tests: `test_status_at_evaluation_plane.py`.
-
-### 261206 Lenses snap onto the source plane of angled beams (#286)
-D: pointer only; the rule is logged in bench.md ("Beams at several angles: the source plane is built on like a scanner"). `PlaneGuide` needed no change: it takes `key_planes.targets`.
-
-### 261206 Lenses snap onto a point source (#300)
-D: pointer only; the rule is logged in bench.md ("The source gap's lock holds on an empty bench only where the source plane is placeless"). `PlaneGuide` needed no change: it takes `key_planes.targets`.
-
-### 261206 Elements are made draggable only through `ElementGraphics.set_movable` (#287)
-D: never `region.setMovable`: pyqtgraph's `LinearRegionItem.setMovable` also makes its two edge lines movable, and
-those show a red hover line on either side of the element and take its clicks.
-W: after any placement ended, a paraxial lens showed two pale red lines on mouse-over and could not be clicked.
-Test: `test_side_view.py::test_clicking_a_paraxial_lens_after_placing_one_opens_its_editor`.
-
-### 261206 Footprint diagram tab no longer squeezes the side view away (#288); Help link (#291)
-D: the panel's wrapped summary made it height-for-width, and its plot and legend asked ~480 px, so the
-window's bottom row took nearly all the height (SV 19 px at 1436x754). Both views now ignore their
-vertical size hint. Test: `test_footprint_diagram.py` (every middle tab keeps SV's height).
-D: Help > "Comparison with Zemax (web)" opens `about_dialog.EVALUATION_URL` (the evaluation page).
-
-### 261206 Field curvature axis in um, range follows the data (#290)
-D: `style_plot` switches off pyqtgraph's SI-prefix rescaling for every plot (the per-panel copies are gone). Field
-curvature plots um below 1 mm of shift, else mm (`plot_geometry.field_curvature_axis`): symmetric, 20% beyond the data,
-at least +-5 um. The HTML report's field curvature figure and chart use the same helper (Rob, 261206).
-W: the plot showed "(mm) (x0.001)" on a fixed +-0.5 mm minimum range, so a well corrected design's curves looked flat.
-
-### 261206 The glass readout and dialog with a black box (#289)
-D: the button reads "Transmission - (black box)   GDD 4,908 fs²" (GDD from the surrogate, analyses.md), its tooltip the reasons of whichever number is "-". The dialog lists each lens's GDD with "-" for transmission and the reason under its heading; `glass_report` leaves out the card without numbers (and its tile; dev rule of 261206), lists the box in the GDD table and puts the wavelength range in the notes. Tests: `test_black_box_readouts`, `test_black_box_gdd`.
-W: the button gave "-" for both while the reason sat only in the dialog's heading, and the glass path refused the whole design.
-
-### 261206 A black box with a measured transmission in the glass readout (#289)
-D: with the Cousa the button reads "Transmission 86 %   GDD ..." and its tooltip adds "Cousa: 86 % (measured at 910 nm, ..., flat over 800-1300 nm assumed)"; the dialog has a row for the box; the report card and `get_transmission` (`black_boxes`) carry the source. See analyses.md.
-
-### 261206 No evaluation-plane text on the plots; plots never clip (#297)
-D: the blue "at the evaluation plane, z = .." caption on the plots is gone (`EvaluationCaptions` removed). The ticked "Evaluation plane" row above them and "at EP" in the status bar (#283) say the readouts follow it. The MTF panel's unavailable reason is a tooltip with a short title ("No MTF (hover for why)"), as field curvature's. `style_plot` leaves `PLOT_RIGHT_GAP_PX` right of every plot (the last tick label, e.g. "8", was half cut) and `TitleWidthCap` stops a long title widening the plot past its panel. Tests: `test_plot_clipping`, `test_evaluation_plane`.
-W: Rob's call (#297). The long MTF title made the plot wider than the panel, so the legend text (at the right) was out of view.
-
-### 261208 The tissue phantom is edited in a tab of the Field tool's panel (2p_tissue_phantom #71)
-D: Rob asked for it "as an option in the fields" with a drawing beside it. The panel became tabs, "Fields" (as before)
-and "Tissue phantom": the field editor has no room for ten more rows at 1150 px. A box turns it on (off by default);
-edits use the agent tools' OM calls, so undo, unsaved changes and named designs need nothing new. Warnings one line
-each (tooltip whole) so the panel never grows. W: a separate window or a context-bar page would hide it from "the fields".
-
-### 261208 The aberrations panel is docked beside the side view; ticking changes only the lens (#323)
-D: the paraxial lens's aberrations moved from a drop-down under the context bar to a panel at the
-right of SV, open until closed (`aberration_settings`, `aberration_actions`). Ticking the box, placing
-or editing changes only the lens's terms; only "Fill this lens" fits the beams (and `fill=True` in
-`Bench`/agent tools, now default False). Tooltips a few words; explanation in the docs.
-W: Rob (261208): the drop-down closed on every click outside it, ticking moved the bench (it made the
-lens the stop and refilled the beams), long tooltips, text cut off. X: 261208 Fit the beams to the
-aberrated lens (#323) (optics.md), for when the fit happens.
-
-### 261208 The aberrations panel is in waves only; its line gives the field in degrees (#323)
-D: the panel's S I-V (mm) column is gone (it restated the five sliders in Zemax's units); the sliders
-take its width. `brief_scale_note`: "Beam fills N % of the lens", "Largest field X.X° (full field Y°)",
-or both in one line; no field while every field is on the axis (the analysis then takes its own 10°).
-The side view's role tags step below a plane's caption they would cover (`RoleMarkers._overlap_px`).
-W: Rob (261208) asked what "Sums (mm)" meant and said it took a lot of space; orchestrator review:
-"field 434 % of full" read badly, and "stop" sat on "source" when both were at one z.
-
-### 261208 Review: the panel no longer opens on a click; tidy Seidel tables (#323)
-D: selecting a lens with aberrations no longer opens the panel; deleting the shown lens shows none
-(it used to show the lens that took its index); New/Open forget it. The report's Seidel tables are
-`seidel-table`: fixed layout, equal right-aligned term columns; waves with 4 decimals, never -0.
-W: review (261208): opening on the mouse press narrowed SV under the pointer as a drag started, and
-reopened a panel the user had closed; the waves table's columns sat at uneven x.
-
-### 261209 Aberrations panel one row shorter for a 13-inch screen (#323)
-D: the lens-name line is gone (the box says aberrated or paraxial; the name is the panel's tooltip). Full field and
-wavelength moved into the header row; "Fill this lens" sits in the Petzval row, "Petzval" beside its value. The panel
-needs 202 px, was 226: it stops scrolling at a window height of ~680 px, was ~740.
-W: Rob's call: the panel scrolled on a 13-inch MacBook. The note line keeps its own row, as it can be ~280 px long.
-
-### 261209 The tissue phantom is an option of the Light drop-down, not a tab (2p_tissue_phantom #71)
-D: Rob: a tab is misleading. "Light" has a third entry, "Tissue phantom (beta)"; choosing it puts the phantom
-(preset) under the design and makes the fields object points (the phantom's light needs them: `c.collection`), as
-one undo step; beams or object points clear it. The tick box is gone, and the field list and settings are hidden
-while it is chosen. X: 261208 The tissue phantom is edited in a tab of the Field tool's panel.
-W: it is another kind of light. Open (Rob decides): the tool is still called "Fields"; object heights and NAs
-cannot be edited while the phantom is chosen (choosing object points clears it; undo brings it back); no
-memory of the last phantom's values.
-
-### 261209 Field editor: room kept for what comes and goes; taller drop-downs and boxes (Rob)
-D: the profile drop-down and the fill factor keep their room while hidden (`_keep_room`: `setRetainSizeWhenHidden`),
-so a Gaussian profile or object points move and resize nothing. "Fill N % of the stop" moved from the values to the
-settings, under "Fields fill the stop", in the row the scan mirror's first box has (the two are never both on).
-The "Light"/profile drop-downs are `COMBO_HEIGHT_PX` (32) high, every number box `SPIN_BOX_HEIGHT_PX` (26). The phantom
-page's vertical policy is Ignored, so its height is not in the stack's least. Least height of the editor 398 px
-(412 before). CLAUDE.md: "A control appearing or disappearing moves nothing else". Test: `test_fields`
-(`test_a_gaussian_profile_brings_its_fill_in_and_moves_nothing`).
-W: Rob (261209): text cut at the bottom of the drop-downs, boxes tight around their digits, and the panel
-reconfigured whenever "fill =" came or went (its width was only reserved while it showed).
-
-### 261209 Field editor number boxes drawn by the style sheet on macOS (Rob)
-D: `_size_box` marks its boxes `sized` (styled in `gui.style` as the aberrations panel's) and lays them out by their own outline (`WA_LayoutUsesWidgetRect`, also on the sliders' tracks); settings rows 6 px apart.
-W: the native macOS box is ~21 px and was cut off at 26 px, text off-centre (Rob's screenshot; offscreen renders did not show it). Measured natively: the editor's least height fell from 445 px to 394, inside the 438 it gets at the default size.
-
-### 261209 The light guide and the phantom are kept when switched away from (Rob)
-D: the field editor keeps the guide and its profile (`guide_set_aside`), the phantom editor the phantom and emitter (`set_aside`), when another light is chosen, and puts them back when theirs is chosen again; for the session only (not in the file, not for scripts). The footprint diagram traces 3x the back aperture's rays (`footprint_diagram.FOOTPRINT_RAYS`).
-W: Rob: switching to beams and back lost what he had typed. Kept in the window, not in `OpticalState`: it is the window's memory of a choice, not part of the design, and needs no file format change before his demo.
-
-### 261209 The phantom's light is computed live in a thread (demo)
-D: `g.phantom_results` runs the phantom Monte Carlo on every settled change in a daemon `threading.Thread` (as
-`update_notice`), quick pass then full; the status bar's "Light delivered" shows the image-plane share while there
-is a phantom; the table sits under the sketch, which gives up the height.
-W: Rob changed l_s and nothing changed. A thread, not `ct.tool_process`, so the core's kept Stage A is shared.
-Beside the form the table squeezed the boxes at 1150x750. The GIL costs the UI pauses of up to ~0.1-0.3 s at l_s 30.
-### 261209 Phantom density images computed on a thread, log scale
-D: the phantom's photons in the Footprint diagram and Detector tabs (`g.phantom_density`) are traced on a plain thread
-(`PhantomJob`, latest request only, "tracing its photons…" meanwhile, the old picture kept), on the slow path only; drawn as
-a log-scale density over 3 decades with inferno reversed (faint = pale on PAPER, densest dark), aperture/detector outline
-over a pale band. W: 0.1-4 s per run (l_s 1000-30 um); a ballistic core and the scattered halo differ by decades, so linear
-hides the halo. Bins ~sqrt(n)/2: a few photons each where the light is.
-
-### 261209 Scattered light worked out in a thread, not a worker process (demo)
-D: `g.scattered_light` runs `c.scattered_paths` in a `threading.Thread` on a copy of the OS, newest result only; drawn under the ballistic rays.
-W: 0.1-4 s (l_s 1000 to 30 um) is too slow for the slow path; a worker process (`agent_link`) would not share `c.scattered_collection._kept` (Stage A) with the light delivered. Risk: Optiland run in two threads at once (main thread traces meanwhile); not seen in tests. Agent's choice, open to change.
-
-### 261209 Phantom panel: numbers under the sketch, angle histogram out (Rob)
-D: the merged demo branches put both the results table and the angle histogram under the sketch; at 1150x750 they did not fit
-(overlap). The histogram is removed from the window (`g.scatter_angle_plot` deleted); its data stays in `c.scattered_paths`.
-W: Rob: "The histogram can go on the web report potentially."
-
-### 261209 The window fits 1150 px on Linux again (release CI)
-D: the field editor's Light row has no extra gaps (it was 484 px, the window 1155 on CI's Linux font); `PhantomSketch` may
-shrink to 80 px wide (the phantom page, though hidden, sets the values stack's least width). macOS least width now 1134.
-W: v0.0.12's tag CI failed every 1150-px fit test on ubuntu (1155 px). The scattered-light test no longer asserts a run is
-still going after settle (at l_s 1000 um it can finish first).
-
-### 261210 Start-up splash screen
-D: `g.app.main` creates the `QApplication` first and opens `g.splash.StartupProgress`, so a desktop icon on Windows shows the version and each step (Qt, Optiland, the window, numba compiling) instead of nothing. Every step is still printed. `g.splash` imports no pyqtgraph/numpy (it covers that import).
-W: the shortcut runs `pythonw`, with no terminal, and start-up takes seconds (minutes while numba compiles). The picture is a screenshot of the default bench, faded under a card; it is stored at 2x width and drawn at the screen's pixel ratio.
+In `log/gui.md`: read it only before changing or reversing a decision; add new entries there.

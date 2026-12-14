@@ -31,6 +31,7 @@ from raycrafter import palette
 # Serif faces for lettering that should look printed; the first one installed is used.
 SERIF_FAMILIES = ("EB Garamond", "Baskerville", "Palatino Linotype", "Palatino", "Georgia")
 PLOT_BOTTOM_GAP_PX = 5  # space between each plot's bottom axis label and its border
+LEGEND_MARGINS_PX = (3, 1, 3, 1)  # inside a legend's border: left, top, right, bottom
 PLOT_RIGHT_GAP_PX = 16  # space right of each plot, so a tick label on its right edge is not cut
 PLOT_MIN_SIZE_PX = (280, 260)  # smallest size of each analysis plot
 CONTEXT_BAR_BOX_HEIGHT_PX = 22  # the context bar's number boxes, drop-downs and word buttons
@@ -61,6 +62,17 @@ QPushButton#slimButton { padding: 0px 10px; border-radius: 6px; }
 QPushButton { background: $paper; border: 1px solid $border; border-radius: 4px; padding: 6px 10px; }
 QPushButton:hover { background: $accent_tint; }
 QPushButton:disabled { color: $text_disabled; background: $window; }
+/* The analysis modes (gui.analysis_modes): joined buttons, the outer ends rounded, the mode in
+   use latched. */
+QPushButton#modeButton { padding: 0px 9px; border-radius: 0px; border-left-width: 0px;
+    background: $panel; color: $text_secondary; }
+QPushButton#modeButton[position="first"] { border-left-width: 1px;
+    border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+QPushButton#modeButton[position="last"] { border-top-right-radius: 6px;
+    border-bottom-right-radius: 6px; }
+QPushButton#modeButton:hover { background: $accent_tint; color: $text; }
+QPushButton#modeButton:checked { background: $pressed; color: $text; }
+QPushButton#modeButton:disabled { background: $window; color: $text_disabled; }
 QFrame#lessonBar { background: $accent_tint; border: 1px solid $accent; border-radius: 6px; }
 QFrame#lessonBar QLabel { background: transparent; font-weight: 600; color: $accent_dark; }
 QPushButton#switchToLessonButton { background: $accent; color: $paper;
@@ -99,6 +111,8 @@ QTabWidget::tab-bar { alignment: left; }
 QTabBar { font-size: 11px; }
 QTabBar::tab { background: transparent; color: $text_muted; padding: 1px 7px 2px 7px; min-width: 64px;
                margin-right: 2px; border-bottom: 2px solid transparent; }
+/* The analysis panes: Summary's middle pane has six tabs to fit side by side (#345). */
+QTabWidget#analysisPane QTabBar::tab { min-width: 28px; padding: 1px 5px 2px 5px; }
 QTabBar::tab:hover { color: $text; }
 QTabBar::tab:selected { color: $text; border-bottom: 2px solid $accent; }
 QTabBar::tab:disabled { color: $text_disabled; }
@@ -125,8 +139,10 @@ QToolBar#contextBar QComboBox, QToolBar#contextBar QDoubleSpinBox,
 QToolBar#contextBar QCheckBox {
     font-family: "$serif_family"; font-size: 13px; }
 QToolBar#contextBar QLabel, QToolBar#contextBar QCheckBox { color: $text_secondary; }
+/* The min-height is room for the f's tail: where the font lacks the glyph (Linux) another draws
+   it, deeper than the label would be, and its foot was cut off. */
 QToolBar#contextBar QLabel#italicF { font-family: 'Times New Roman'; font-style: italic;
-                                     font-size: 20px; color: $text; }
+                                     font-size: 20px; color: $text; min-height: 34px; }
 QToolBar#contextBar QLabel#diameterSign { font-size: 15px; color: $text; }
 QToolBar#contextBar QLabel#documentTitle { font-size: 15px; font-style: italic;
                                            color: $text_muted; padding: 0px 4px; }
@@ -443,6 +459,16 @@ def style_plot(
         widget.viewport().installEventFilter(WheelIgnorer(widget.viewport()))
 
 
+def add_legend(plot: pg.PlotItem, **options) -> pg.LegendItem:
+    """A plot's legend (``PlotItem.addLegend`` and its options) with a tight border.
+
+    Every legend is made here: pyqtgraph's own pads it by 12 px all round (Rob 261214).
+    """
+    legend = plot.addLegend(**options)
+    legend.layout.setContentsMargins(*LEGEND_MARGINS_PX)
+    return legend
+
+
 def scaled_font(font, scale: float):
     """A copy of a QFont, scaled in whichever unit (pixels or points) it is specified in."""
     scaled = type(font)(font)
@@ -451,3 +477,70 @@ def scaled_font(font, scale: float):
     else:
         scaled.setPointSizeF(scaled.pointSizeF() * scale)
     return scaled
+
+
+class SquareView(QObject):
+    """Event filter that keeps a plot's inside square, centred, with the axes against it: for a
+    square picture drawn with its aspect locked, which would otherwise leave gaps to the axes."""
+
+    def __init__(self, widget: pg.PlotWidget) -> None:
+        super().__init__(widget)
+        self.widget = widget
+        widget.installEventFilter(self)
+        for axis_name in ("left", "bottom"):  # their tick labels change their size
+            widget.getPlotItem().getAxis(axis_name).geometryChanged.connect(self.fit)
+
+    def eventFilter(self, watched_object: QObject, event: QEvent) -> bool:
+        """Fit again when the plot is resized; never swallow events."""
+        if event.type() == QEvent.Type.Resize:
+            self.fit()
+        return False
+
+    def fit(self) -> None:
+        """Share the room the square does not take between the margins round it."""
+        plot = self.widget.getPlotItem()
+        inside = self.widget.contentsRect()
+        title_px = plot.titleLabel.maximumHeight() if plot.titleLabel.isVisible() else 0
+        room_x = inside.width() - plot.getAxis("left").width() - PLOT_RIGHT_GAP_PX
+        room_y = inside.height() - plot.getAxis("bottom").height() - PLOT_BOTTOM_GAP_PX - title_px
+        side = max(1, min(room_x, room_y))
+        spare_x, spare_y = max(0, room_x - side), max(0, room_y - side)
+        margins = (
+            spare_x // 2,
+            spare_y // 2,
+            PLOT_RIGHT_GAP_PX + spare_x - spare_x // 2,
+            PLOT_BOTTOM_GAP_PX + spare_y - spare_y // 2,
+        )
+        if plot.layout.getContentsMargins() != margins:
+            plot.layout.setContentsMargins(*margins)
+
+
+def label_axes_inside(
+    widget: pg.PlotWidget,
+    x_label: str,
+    y_label: str,
+    colour: str = palette.TEXT,
+    fill: str | None = palette.PAPER,
+) -> None:
+    """Put the axes' names inside the plot, at the far end of each axis (x bottom right, y top
+    left, turned along its axis), in place of the usual labels beside the axes, so that the plot gains their room
+    (Rob 261213, for the field of view plot). They stay at the corners as the plot is resized."""
+    plot = widget.getPlotItem()
+    for axis_name in ("bottom", "left"):
+        plot.getAxis(axis_name).showLabel(False)
+    view = plot.getViewBox()
+    x_text = pg.TextItem(x_label, color=colour, anchor=(1, 1), fill=fill)
+    # The y name turned a quarter turn anticlockwise, along its axis, so it reads bottom to top
+    # as usual (Rob 261213). Its anchor is its own top right (its end), so it hangs down inside.
+    y_text = pg.TextItem(y_label, color=colour, anchor=(1, 0), fill=fill, angle=90)
+    for text in (x_text, y_text):
+        text.setParentItem(view)  # in the view's pixels, not the data: it does not pan or zoom
+        text.setZValue(10)
+
+    def place() -> None:
+        rect = view.boundingRect()
+        x_text.setPos(rect.right() - 2, rect.bottom() - 2)
+        y_text.setPos(rect.left() + 2, rect.top() + 2)
+
+    view.sigResized.connect(place)
+    place()

@@ -6,7 +6,6 @@ import pytest
 
 from raycrafter.core import key_planes, project_file, user_parts
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.project_upgrades import UPGRADES
 from raycrafter.core.state import ImportedSource
 from raycrafter.report.html_report import element_html
 
@@ -82,19 +81,6 @@ def test_labels_are_saved_and_opened_with_the_project(model, tmp_path):
     file_path = model.save_project(tmp_path / "named.raycrafter")
     opened = project_file.load_project(file_path)
     assert [element.label for element in opened.elements] == ["Scan lens", "Tube lens"]
-
-
-def test_a_version_20_file_opens_with_no_labels_but_the_mirrors(model):
-    model.add_mirror(label="Periscope")
-    data = project_file.project_to_dict(model.state)
-    for element in data["elements"]:  # as version 20 wrote them: only mirrors had a label
-        if element["type"] != "fold_mirror":
-            del element["label"]
-    data["format_version"] = 20
-    upgraded = UPGRADES[20](copy.deepcopy(data))
-    upgraded["format_version"] = 21
-    state = project_file.project_from_dict(upgraded)
-    assert [element.label for element in state.elements] == ["", "", "Periscope"]
 
 
 def test_a_user_part_keeps_its_labels(model):

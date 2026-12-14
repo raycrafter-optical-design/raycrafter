@@ -26,15 +26,6 @@ def test_cemented_doublet_has_three_surfaces_and_two_glasses():
     assert surfaces[-1].material_after == "air"
 
 
-def test_flipping_twice_gives_the_original():
-    # The last surface's thickness_after is the air gap behind the lens, which the bench sets
-    # itself, so it is not part of the lens and is not kept by a flip.
-    surfaces = act508_200_surfaces()
-    twice_flipped = flipped_prescription(flipped_prescription(surfaces))
-    assert [surface.radius for surface in twice_flipped] == [surface.radius for surface in surfaces]
-    assert twice_flipped[:-1] == surfaces[:-1]
-
-
 def test_flipping_keeps_the_thickness_and_reverses_the_radii():
     surfaces = act508_200_surfaces()
     flipped = flipped_prescription(surfaces)

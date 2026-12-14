@@ -188,15 +188,6 @@ def test_the_tilt_and_offset_in_x_survive_the_project_file():
     assert state_from_dict(state_to_dict(state)).fields[0] == tilted()
 
 
-def test_a_version_23_project_loads_with_no_tilt_in_x():
-    data = project_to_dict(act508_model().state)
-    data["format_version"] = 23
-    for field_data in data["fields"]:
-        del field_data["angle_x_deg"], field_data["offset_x_mm"]
-    loaded = project_from_dict(data)
-    assert (loaded.fields[0].angle_x_deg, loaded.fields[0].offset_x_mm) == (0.0, 0.0)
-
-
 def test_a_zmx_file_keeps_the_fields_angles_in_x_and_y(tmp_path):
     model = act508_model()
     model.add_lens("AC254-100-A")
