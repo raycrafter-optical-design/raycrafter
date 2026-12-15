@@ -225,6 +225,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
 - `element_menu`: the context menu of an element (`build_element_menu`): "Name…" for every
   element (`ask_element_name`, #109), "Name assembly…" in an asm (`ask_assembly_name`).
   `user_part_dialog`: `UserPartDialog`, name, vendor and part number of a lens saved on its own.
+  `singlet_dialog`: `SingletDialog` (#368), opened by "New…" on the user part page
+  (`ToolActions.make_singlet_part`): designs a glass singlet (`c.singlet_design`) as the boxes
+  change, OK saves it as a user part (stays open with the reason if refused), then it is placed
+  like any part. Thickness boxes at 0 read "Auto".
 - `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan, and the
   distortion, #345: the faint chief-ray grid alone, its bending shows the distortion (no undistorted grid, Rob
   261213); no controls, axes fitted to the grid (`c.plot_geometry.footprint_view_ranges_mm`), one
@@ -287,8 +291,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
   icons; settings of a selected paraxial lens or aperture (`aperture_slider`). The paraxial page's
   checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The user part
-  page has Rename and Delete (`ToolActions.rename_chosen_user_part`,
-  `delete_chosen_user_part`).
+  page has Rename, Delete and New (`ToolActions.rename_chosen_user_part`,
+  `delete_chosen_user_part`, `make_singlet_part`).
 - `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (check box per graph, hover thumbnail, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus

@@ -27,6 +27,10 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   (`c.aberrated_lens_fit`, optics.md; "Fill this lens"); the reply has `filled`.
   Bench side: `raycrafter.aberrated_lens_methods` (`ElementInfo.aberrations`: full field and um).
 - `ct.objective_tools` (#355): `DesignTools` mixin: `add_objective(focal_length_mm, numerical_aperture, immersion_index, working_distance_mm, pupil_diameter_mm, pupil_distance_mm, field_limit, front_z_mm, label)`, `set_objective` (null keeps; `remove_field_limit`, `reset_pupil`). `get_design` elements have `objective` (datasheet values) and `provenance`. Bench side: `raycrafter.objective_methods` (`ElementInfo.is_objective`, `.objective`, `.provenance`).
+- `ct.singlet_tools` (#368): `DesignTools` mixin: `make_singlet_part` (designs a glass singlet,
+  `c.singlet_design`, saves it as a user part; `wavelength_nm` defaults to the selected field's;
+  the reply has `name`, `file`, `design`). Bench side: `raycrafter.assembly_methods`
+  `make_singlet_part` (returns the part's name).
 - `ct.label_tools`: `DesignTools` mixin: `set_label`, `rename_assembly` (#109). Bench side:
   `raycrafter.label_methods`. `get_design` gives every element's `name` and `label`.
 - `ct.window_tools`: `DesignTools` mixin: `add_window`, `set_window` (None keeps a setting),

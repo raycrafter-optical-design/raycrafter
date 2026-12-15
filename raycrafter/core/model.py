@@ -101,6 +101,7 @@ from raycrafter.core import (
     scattered_collection,
     scattered_rays_at,
     scene,
+    singlet_design,
     step_export,
     stop,
     svg_export,
@@ -125,6 +126,7 @@ from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
 )
 from raycrafter.core.plossl import PLOSSL_GAP_MM  # noqa: F401  (imported from here too)
 from raycrafter.core.ray_launch import AimMemory
+from raycrafter.core.singlet_design import SingletDesign, SingletSpec
 from raycrafter.core.state import (
     AnyElement,
     AnyField,
@@ -563,6 +565,14 @@ class OpticalModel:
     def delete_user_part(self, name: str) -> None:
         """Delete a user part's file, for good (``user_parts.delete_part``)."""
         user_parts.delete_part(name, self.parts_folder)
+
+    def make_singlet_part(
+        self, spec: SingletSpec, name: str | None = None, overwrite: bool = False
+    ) -> tuple[SingletDesign, UserPart]:
+        """Design a glass singlet; save it as a user part (``singlet_design.save_singlet_part``)."""
+        return singlet_design.save_singlet_part(
+            spec, self.parts_folder, name, overwrite, self.catalog
+        )
 
     # ---------------------------------------------------------------- fields
 

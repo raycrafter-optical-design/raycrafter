@@ -1,0 +1,211 @@
+"""The dialog that designs a glass singlet and saves it as a user part (#368).
+
+Opened by "New…" on the user part page of the context bar. Every value is read into a
+``SingletSpec`` (``raycrafter.core.singlet_design``) and the design shown below the boxes as it
+changes; OK saves it through the callback the dialog is given, and stays open with the reason
+if the part cannot be saved (a name already taken, say).
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+
+from PyQt6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
+    QFormLayout,
+    QLabel,
+    QLineEdit,
+    QWidget,
+)
+
+from raycrafter.core.materials import material_label
+from raycrafter.core.singlet_design import (
+    ASPHERE_LABELS,
+    BEST_FORM,
+    DEFAULT_MENISCUS_SHAPE_FACTOR,
+    MENISCUS,
+    NO_ASPHERE,
+    SHAPE_LABELS,
+    SINGLET_GLASSES,
+    SingletDesign,
+    SingletSpec,
+    design_singlet,
+)
+from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+
+BOX_MIN_WIDTH_PX = 260
+AUTO = "Auto"  # what a thickness box shows at 0: set by the rule
+DEFAULT_FOCAL_LENGTH_MM = 100.0
+DEFAULT_DIAMETER_MM = 25.4
+
+
+class SingletDialog(QDialog):
+    """Asks for a singlet's focal length, size, glass, shape and asphere, shows the design,
+    and saves it.
+
+    Parameters
+    ----------
+    parent : QWidget or None
+        The window the dialog belongs to.
+    wavelength_nm : float
+        The design wavelength to start with (the selected field's).
+    save : callable
+        Called with the spec and the name (None for the design's own) on OK; raises
+        ``ValueError`` with a reason if the part cannot be saved.
+    """
+
+    def __init__(
+        self,
+        parent: QWidget | None,
+        wavelength_nm: float,
+        save: Callable[[SingletSpec, str | None], object],
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("New lens")
+        self.save = save
+        self.design: SingletDesign | None = None
+
+        self.name_box = QLineEdit()
+        self.name_box.setMinimumWidth(BOX_MIN_WIDTH_PX)
+        self.focal_length_box = _number_box(-1e5, 1e5, DEFAULT_FOCAL_LENGTH_MM, " mm")
+        self.focal_length_box.setToolTip("Negative for a diverging lens")
+        self.diameter_box = _number_box(0.1, 1000.0, DEFAULT_DIAMETER_MM, " mm")
+        self.glass_box = CurrentFirstComboBox()
+        for glass in SINGLET_GLASSES:
+            self.glass_box.addItem(material_label(glass), glass)
+        self.wavelength_box = _number_box(100.0, 20000.0, wavelength_nm, " nm", decimals=1)
+        self.wavelength_box.setToolTip("Where the focal length is meant")
+        self.shape_box = CurrentFirstComboBox()
+        for shape, label in SHAPE_LABELS.items():
+            self.shape_box.addItem(label, shape)
+        self.shape_box.setCurrentIndex(self.shape_box.findData(BEST_FORM))
+        self.shape_factor_box = _number_box(-100.0, 100.0, DEFAULT_MENISCUS_SHAPE_FACTOR, "")
+        self.shape_factor_box.setToolTip("Coddington shape factor q, |q| > 1")
+        self.asphere_box = CurrentFirstComboBox()
+        for asphere, label in ASPHERE_LABELS.items():
+            self.asphere_box.addItem(label, asphere)
+        self.asphere_box.setToolTip("Aspheric front face")
+        self.min_thickness_box = _thickness_box()
+        self.min_thickness_box.setToolTip("Thinnest glass anywhere: Auto is 8 % of the diameter")
+        self.centre_thickness_box = _thickness_box()
+        self.centre_thickness_box.setToolTip("Auto: from the minimum thickness")
+        self.result_label = QLabel()
+        self.result_label.setWordWrap(True)
+
+        self.buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        self.buttons.accepted.connect(self.save_and_close)
+        self.buttons.rejected.connect(self.reject)
+
+        layout = QFormLayout(self)
+        layout.addRow("Name", self.name_box)
+        layout.addRow("Focal length", self.focal_length_box)
+        layout.addRow("Diameter", self.diameter_box)
+        layout.addRow("Glass", self.glass_box)
+        layout.addRow("Wavelength", self.wavelength_box)
+        layout.addRow("Shape", self.shape_box)
+        layout.addRow("Shape factor", self.shape_factor_box)
+        layout.addRow("Asphere", self.asphere_box)
+        layout.addRow("Min. thickness", self.min_thickness_box)
+        layout.addRow("Centre thickness", self.centre_thickness_box)
+        layout.addRow(self.result_label)
+        layout.addRow(self.buttons)
+
+        for box in (
+            self.focal_length_box,
+            self.diameter_box,
+            self.wavelength_box,
+            self.shape_factor_box,
+            self.min_thickness_box,
+            self.centre_thickness_box,
+        ):
+            box.valueChanged.connect(self.update_design)
+        for drop_down in (self.glass_box, self.shape_box, self.asphere_box):
+            drop_down.currentIndexChanged.connect(self.update_design)
+        self.update_design()
+
+    def spec(self) -> SingletSpec:
+        """The singlet the boxes ask for."""
+        shape = self.shape_box.currentData()
+        return SingletSpec(
+            focal_length_mm=self.focal_length_box.value(),
+            diameter_mm=self.diameter_box.value(),
+            glass=self.glass_box.currentData(),
+            wavelength_nm=self.wavelength_box.value(),
+            shape=shape,
+            shape_factor=self.shape_factor_box.value() if shape == MENISCUS else None,
+            asphere=self.asphere_box.currentData() or NO_ASPHERE,
+            min_thickness_mm=self.min_thickness_box.value() or None,  # 0 is "Auto"
+            centre_thickness_mm=self.centre_thickness_box.value() or None,
+        )
+
+    def update_design(self) -> None:
+        """Design the singlet the boxes ask for, and show it, or why it cannot be made."""
+        # Enabled, not shown or hidden, so that nothing else moves (CLAUDE.md).
+        self.shape_factor_box.setEnabled(self.shape_box.currentData() == MENISCUS)
+        try:
+            self.design = design_singlet(self.spec())
+        except ValueError as error:
+            self.design = None
+            self.result_label.setText(str(error))
+        else:
+            self.result_label.setText(design_text(self.design))
+            self.name_box.setPlaceholderText(self.design.name)
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(self.design is not None)
+
+    def save_and_close(self) -> None:
+        """Save the part; close if it was saved, else show why not."""
+        try:
+            self.save(self.spec(), self.name_box.text().strip() or None)
+        except ValueError as error:
+            self.result_label.setText(f"Not saved: {error}")
+            return
+        self.accept()
+
+
+def design_text(design: SingletDesign) -> str:
+    """The design's numbers, in a few lines."""
+    front, back = design.surfaces
+    lines = [
+        f"R1 = {_radius_text(front.radius)}, R2 = {_radius_text(back.radius)}, "
+        f"n = {design.refractive_index:.4f}, q = {design.shape_factor:.3f}",
+        f"Centre {design.centre_thickness_mm:.2f} mm, edge {design.edge_thickness_mm:.2f} mm, "
+        f"back focal length {design.back_focal_length_mm:.2f} mm",
+    ]
+    if not front.is_spherical:
+        lines.append(f"Front conic k = {front.conic:.4f}")
+    if math.isfinite(design.rms_spot_um):
+        spot = "< 0.001" if design.rms_spot_um < 0.001 else f"{design.rms_spot_um:.3g}"
+        lines.append(f"On-axis RMS spot at the paraxial focus: {spot} µm")
+    else:
+        lines.append("Rays near the rim are lost: the lens is too strong for its diameter")
+    return "\n".join(lines)
+
+
+def _radius_text(radius_mm: float) -> str:
+    """A radius in mm, or "flat"."""
+    return "flat" if math.isinf(radius_mm) else f"{radius_mm:.2f} mm"
+
+
+def _number_box(
+    minimum: float, maximum: float, value: float, suffix: str, decimals: int = 2
+) -> QDoubleSpinBox:
+    """A number box that applies its value once typing is done."""
+    box = QDoubleSpinBox()
+    box.setRange(minimum, maximum)
+    box.setDecimals(decimals)
+    box.setValue(value)
+    box.setSuffix(suffix)
+    box.setKeyboardTracking(False)
+    return box
+
+
+def _thickness_box() -> QDoubleSpinBox:
+    """A thickness box that shows "Auto" at 0: set by the rule."""
+    box = _number_box(0.0, 500.0, 0.0, " mm")
+    box.setSpecialValueText(AUTO)
+    return box

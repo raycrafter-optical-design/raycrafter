@@ -186,6 +186,8 @@ class ContextBar(QToolBar):
         A user part was chosen from the drop-down (even the one already shown).
     user_part_rename_requested, user_part_delete_requested
         Rename or Delete was pressed, for the part the drop-down shows.
+    user_part_new_requested
+        New was pressed: design a glass singlet as a new part.
     aperture_changed(object)
         The user set the selected aperture's diameter (mm), or opened it (None).
     aperture_drag_finished
@@ -195,6 +197,7 @@ class ContextBar(QToolBar):
     paraxial_changed = pyqtSignal(float, float)
     user_part_activated = pyqtSignal(str)
     user_part_rename_requested = pyqtSignal()
+    user_part_new_requested = pyqtSignal()
     user_part_delete_requested = pyqtSignal()
     aperture_changed = pyqtSignal(object)
     aperture_drag_finished = pyqtSignal()
@@ -349,7 +352,8 @@ class ContextBar(QToolBar):
         self.paraxial_changed.emit(*self.paraxial_values_mm())
 
     def _build_user_part_page(self) -> QHBoxLayout:
-        """A drop-down of the saved user parts (see ``set_user_parts``), Rename and Delete."""
+        """A drop-down of the saved user parts (see ``set_user_parts``), Rename, Delete, and New
+        (a glass singlet, ``singlet_dialog``)."""
         layout = self._new_page()
         self.user_part_box = drop_down(USER_PART_BOX_WIDTH_PX)
         self.user_part_box.setToolTip(
@@ -371,9 +375,13 @@ class ContextBar(QToolBar):
         self.delete_part_button.clicked.connect(
             lambda _checked: self.user_part_delete_requested.emit()
         )
-        for button in (self.rename_part_button, self.delete_part_button):
+        self.new_part_button = QPushButton("New…")
+        self.new_part_button.setToolTip("Design a glass singlet")
+        self.new_part_button.clicked.connect(lambda _checked: self.user_part_new_requested.emit())
+        buttons = (self.rename_part_button, self.delete_part_button, self.new_part_button)
+        for button in buttons:
             button.setFixedSize(USER_PART_BUTTON_WIDTH_PX, BOX_HEIGHT_PX)
-        layout.addWidget(group(self.rename_part_button, self.delete_part_button))
+        layout.addWidget(group(*buttons))
         return layout
 
     def _build_aperture_page(self) -> QHBoxLayout:

@@ -12,6 +12,7 @@ Choosing a tool shows its settings in the context bar and starts it:
 - Add user part: a ghost of the part chosen in the context bar's drop-down follows the
   pointer; a click places it. Rename and Delete beside the drop-down act on the saved part
   it shows (``rename_chosen_user_part``, ``delete_chosen_user_part``); Delete asks first.
+  New designs a glass singlet and saves it as a part (``make_singlet_part``, #368).
 - Add aperture: the same, for an open aperture. While an aperture is selected with Move, the
   context bar shows its diameter slider.
 - Add fold mirror: the same, for a fold mirror of the shape, size and angles in the context
@@ -55,7 +56,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from PyQt6.QtWidgets import QInputDialog, QMessageBox
+from PyQt6.QtWidgets import QDialog, QInputDialog, QMessageBox
 
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
@@ -65,6 +66,7 @@ from raycrafter.core.image_surface import image_shape
 from raycrafter.core.materials import AIR, material_label
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
+from raycrafter.core.singlet_design import SingletSpec
 from raycrafter.core.state import (
     AnyElement,
     Detector,
@@ -74,6 +76,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.windows import is_window
 from raycrafter.gui.medium_settings import FILLING_MEDIA
+from raycrafter.gui.singlet_dialog import SingletDialog
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.gui.window_settings import window_settings_of
 from raycrafter.lenscatalog.catalog import CatalogEntry
@@ -128,6 +131,7 @@ class ToolActions:
         self.bar.user_part_activated.connect(lambda _name: self.start_user_part_placement())
         self.bar.user_part_rename_requested.connect(self.rename_chosen_user_part)
         self.bar.user_part_delete_requested.connect(self.delete_chosen_user_part)
+        self.bar.user_part_new_requested.connect(self.make_singlet_part)
         self.bar.aperture_changed.connect(self.on_aperture_changed)
         self.bar.mirror_settings.settings_changed.connect(self.on_mirror_changed)
         self.bar.detector_settings.settings_changed.connect(self.on_detector_changed)
@@ -693,6 +697,21 @@ class ToolActions:
             self._refresh_user_parts(f"Could not delete the part: {error}")
             return
         self._refresh_user_parts(f"Deleted user part {name!r}")
+
+    def make_singlet_part(self) -> None:
+        """Design a glass singlet in the "New lens" dialog and save it as a user part, which
+        is then shown in the drop-down and follows the pointer."""
+        saved_names: list[str] = []
+
+        def save(spec: SingletSpec, name: str | None) -> None:
+            _design, part = self.window.model.make_singlet_part(spec, name)
+            saved_names.append(part.name)
+
+        wavelength_nm = self.window.model.state.selected_field.wavelength_nm
+        dialog = SingletDialog(self.window, wavelength_nm, save)
+        if dialog.exec() != QDialog.DialogCode.Accepted or not saved_names:
+            return
+        self._refresh_user_parts(f"Saved user part {saved_names[-1]!r}", saved_names[-1])
 
     def _refresh_user_parts(self, message: str, chosen_name: str | None = None) -> None:
         """Read the saved parts again, restart the ghost, then show ``message``."""

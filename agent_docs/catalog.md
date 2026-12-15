@@ -4,11 +4,12 @@
 `l.catalog` `l.vendors` `l.thorlabs` `l.edmund_optics` `l.other` `l.whitebox` `l.selection`
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`),
-`c.lens_support` `c.user_parts`, `scripts/make_catalogs.py`.
+`c.lens_support` `c.user_parts` `c.singlet_design`, `scripts/make_catalogs.py`.
 Tests: unit `test_lenscatalog` `test_lens_support` `test_lens_selection` `test_part_metadata`
-`test_user_parts` `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
+`test_user_parts` `test_singlet_design` (#368: f against the thick-lens formula and the trace,
+best form, third-order spherical aberration, asphere) `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
 ZMX round trips, transmission);
-gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
+gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in the wheel (dev.md).
 
 ## Map
 - `l.catalog`: `CatalogEntry` (incl. coating reflectances; for a design whose source states
@@ -50,6 +51,14 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   `delete_part`; inserted like a catalogue lens, two or more elements as an asm. A part keeps
   each element's stop and back-aperture marks (part format 13, #308); insertion hands them on
   only to a bench without one (`c.placement.insert_elements`). GUI: `g.user_part_dialog`.
+- `c.singlet_design` (#368): a real glass singlet from f (+/-), diameter, glass, wavelength and
+  shape (`SHAPES`: plano, equi, best form, meniscus by Coddington q), for an object at infinity;
+  centre thickness from a minimum-thickness rule (`default_min_thickness_mm`) or given; optional
+  conic or even-asphere front face solved by least squares on its own meridional trace for no
+  on-axis spherical aberration. `SingletSpec` -> `design_singlet` -> `SingletDesign` (`lens`: a
+  plain `PlacedLens`, so no OS change); `save_singlet_part` saves it as a user part (OM
+  `make_singlet_part`). Glass lenses only: mirrors wait for #373/#376, cylinders for #365.
+  GUI: `g.singlet_dialog` ("New…" on the user part page). Bench/MCP: `make_singlet_part`.
 - `scripts/make_catalogs.py`: builds each vendor's packaged file from its full catalogue (JSON),
   keeping what `unsupported_reason` accepts. `--vendor` remakes only the named ones. A tuple
   `BUILD_INPUT_PATH` names several full catalogues, merged (`merged_catalogs`; `l.other`). A

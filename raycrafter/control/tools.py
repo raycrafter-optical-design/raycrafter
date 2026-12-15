@@ -34,6 +34,7 @@ from raycrafter.control.objective_tools import ObjectiveTools
 from raycrafter.control.phantom_tools import PhantomTools, phantom_properties
 from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properties
 from raycrafter.control.polychromatic_tools import PolychromaticTools
+from raycrafter.control.singlet_tools import SingletTools
 from raycrafter.control.stop_tools import StopTools, stop_properties
 from raycrafter.control.sweep_tools import SweepTools
 from raycrafter.control.tolerance_tools import ToleranceTools
@@ -153,6 +154,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "insert_user_part",
     "rename_user_part",
     "delete_user_part",
+    "make_singlet_part",
     "set_field",
     "set_finite_object",
     "add_field",
@@ -355,6 +357,7 @@ class DesignTools(
     ImageTools,
     ToleranceTools,
     PhantomTools,
+    SingletTools,
 ):
     """What an agent can ask of one ``OpticalModel``.
 
