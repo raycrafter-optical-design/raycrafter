@@ -5,7 +5,8 @@
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
 `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit`
-`c.objective_optiland`.
+`c.objective_optiland` `c.mirror_optiland`.
+Tests (#373): unit `test_curved_mirror` (unfolded against OL's folded mirror, bit for bit; paraboloid on axis and its coma; a sphere's exact spherical aberration; f, f-number; the wavefront's reference sphere; rules).
 Tests (#355): unit `test_objective` (sine mapping, 2fNA in water, zero on-axis OPD, no linear coma against an ideal-lens control, telecentricity, limits), `test_objective_field_limit` (front aperture, fall-off, calibration against the Olympus table), `test_objective_optiland` (the surface and the prototype's known values, ~1e-9 mm), `test_objective_bench` (a bench with one: wavefront, Strehl, PSF, MTF, file, tools, refusals).
 Tests: unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
 workaround against an ideal lens, forwards and backwards), `test_black_box_part` (a packaged
@@ -34,6 +35,12 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   puts it on a paraxial-typed surface carrying f, so OL's paraxial tools see an ideal lens;
   `c.ideal_lens_path` leaves it out (its path is already right). The `PlacedLens` is paraxial
   (`objective` payload, `is_objective`); `c.placement.make_objective`, `set_objective`.
+- `c.mirror_optiland` (#373): a curved mirror traced unfolded. `UnfoldedMirrorModel` (OL
+  `BaseInteractionModel` on a conic of OL radius -`radius_mm`, in air): reflects at the real face,
+  then mirrors the ray through the vertex plane (z, N -> -z, -N); `give_curved_mirror` also makes the
+  surface type "paraxial" with `f` = R/2, so OL's first-order tools see a thin element (they never call
+  the model). Rays are recorded on the face's mirror image (`c.fold_mirrors.face_sag_mm`). Right in air
+  only (the paraxial f in a medium is not divided by n).
 - `c.aberrated_lens` (#323): the paraxial lens with aberrations, for teaching. A paraxial
   `PlacedLens` with `aberrations` (`c.state.LensAberrations`: `full_field_deg`, W040 W131 W222
   W220 W311 in um; None = plain). `AberratedThinLens` (OL's `ThinLensInteractionModel` subclass,
@@ -302,6 +309,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   terms stays a standard surface (exact, faster).
 - A fold mirror is a tilted `_MirrorFace` surface in air: `aperture.r_max` may not exist, and
   a surface's rays are not all near its vertex z. Rays that would meet its back get NaN.
+- A curved mirror (#373) is a conic surface whose recorded rays are unfolded: they lie on the
+  mirror image of OL's geometry (sag of the other sign). Code that reads a surface's geometry to
+  place rays (e.g. `c.analysis._ray_paths` for blocked rays) must use `c.fold_mirrors.face_sag_mm`.
 - A model glass (index and Abbe number, at the d or e line, and perhaps Zemax's dPgF: `MODEL nd=.. Vd=..`
   `[dPgF=..]` / `MODEL ne=.. Ve=..`) is a material name; `glass` makes a `c.model_glass.ZemaxModelGlass`
   for it (Zemax's formula, 1e-9 of Zemax's index; an e-line one is first turned into the d-line

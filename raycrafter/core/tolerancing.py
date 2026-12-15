@@ -289,7 +289,7 @@ def field_grid(state: OpticalState, wavelengths_nm: list[float] | None = None) -
 
 def tolerancing_unavailable_reason(state: OpticalState) -> str:
     """Why a design cannot be toleranced, from the design alone ("" if it may be)."""
-    if not state.lenses:
+    if not state.focusing_elements:
         return "No tolerance analysis: there is no lens on the bench"
     reason = why_no_sweep(state)
     if reason:

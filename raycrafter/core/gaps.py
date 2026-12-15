@@ -96,7 +96,7 @@ def source_gap(state: OpticalState) -> AirGap | None:
 
     Any apertures in between do not divide it.
     """
-    if not state.lenses:
+    if not state.focusing_elements:
         return None
     return AirGap(
         element_index=SOURCE_GAP_INDEX,

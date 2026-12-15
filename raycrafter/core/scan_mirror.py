@@ -194,7 +194,7 @@ def set_scan_mirror(
 def _move_off_first_lens(state: OpticalState) -> None:
     """With the source plane on the first lens (no source gap, as when the lens carried it
     there), move it to the start of the axis and unlock the gap: the mirror needs room."""
-    lenses = state.lenses
+    lenses = state.focusing_elements
     if lenses and lenses[0].z - state.source_z <= ON_LENS_TOLERANCE_MM:
         state.source_z = AXIS_START_Z
         state.source_gap_locked = False

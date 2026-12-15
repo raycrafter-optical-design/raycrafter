@@ -653,7 +653,7 @@ def trace_wavefronts(
     plane wave first (``PupilWave.against_plane_wave``): call ``with_quadrature`` on those.
     """
     waves = [PupilWave(light.wavelength_nm) for light in lights]
-    if not state.lenses:
+    if not state.focusing_elements:
         return [replace(wave, unavailable_reason="No lens on the bench") for wave in waves]
     optic = build_optic(state)
     grid_x, grid_y, row, column = pupil_grid(samples_across)
@@ -694,7 +694,7 @@ def trace_pupil_points(
     through): for fans of rays across the pupil. Each ray's ``row`` and ``column`` are its
     number in ``pupil_x``."""
     waves = [PupilWave(light.wavelength_nm) for light in lights]
-    if not state.lenses:
+    if not state.focusing_elements:
         return [replace(wave, unavailable_reason="No lens on the bench") for wave in waves]
     numbers = np.arange(np.size(pupil_x))
     return _trace_lights(
@@ -1220,7 +1220,7 @@ def compute_wavefront_vs_field(
     reason = (
         light_guide_reason(state, "wavefront_vs_field")
         or why_no_sweep(state)
-        or ("" if state.lenses else "No lens on the bench")
+        or ("" if state.focusing_elements else "No lens on the bench")
     )
     angles = np.empty(0) if reason else np.linspace(0.0, max_angle, points)
     wavelengths = [] if reason else sorted({light.wavelength_nm for light in state.fields})

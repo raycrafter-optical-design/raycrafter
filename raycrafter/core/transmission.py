@@ -45,6 +45,7 @@ from raycrafter.core.glass_path import (
     absorption_data,
     absorption_range_nm,
     central_ray_path,
+    mirrors_word,
     refractive_index,
     substitution_notes,
 )
@@ -297,7 +298,7 @@ def compute_transmission(
         notes.append(f"Paraxial lenses lose nothing: {', '.join(path.paraxial_lenses)}")
     notes += substitution_notes([piece.glass for piece in path.pieces])
     if any(isinstance(element, PlacedMirror) for element in state.elements):
-        notes.append("Fold mirrors are taken as perfect: they lose no light")
+        notes.append(f"{mirrors_word(state)} are taken as perfect: they lose no light")
     if media:
         notes.append(
             "A lens face against a medium reflects as bare glass against it; the medium's "

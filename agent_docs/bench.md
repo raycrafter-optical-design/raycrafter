@@ -6,7 +6,7 @@
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
+`test_apertures` `test_fold_mirrors` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
@@ -26,9 +26,14 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (`source_plane_problem`, `front_limits`, `keep_source_gap`, `FIRST_ELEMENT_MIN_Z`).
 - `c.apertures`: `make_aperture`, `set_aperture_diameter`, `open_diameter_mm` (drawn size of
   an open one).
-- `c.fold_mirrors`: flat fold mirrors (`PlacedMirror`, #150): `make_mirror`, `set_mirror`,
-  `face_axes`, `rim_points` (outline for drawing). Traced unfolded, as a tilted air surface with
-  the face's outline (`c.optic_builder`); `z` stays distance along the light.
+- `c.fold_mirrors`: mirrors (`PlacedMirror`): flat fold mirrors (#150) and curved ones (#373,
+  `radius_mm` + concave / None flat, `conic`; the sign is defined in `PlacedMirror`'s docstring).
+  `make_mirror`, `set_mirror` (a radius makes it curved: incidence 0, round; None flat again),
+  `curved_settings`, `flat_settings`, `face_axes`, `rim_points` (outline for drawing), `face_sag_mm`,
+  `face_profile_mm` (the curved face as the unfolded path sees it). Traced unfolded: a fold mirror as
+  a tilted air surface with the face's outline, a curved one by `c.mirror_optiland` (`c.optic_builder`);
+  `z` stays distance along the light. `c.state.is_fold_mirror` (flat), `is_focusing` (lens or curved
+  mirror), `OS.focusing_elements` (what "the first lens" and the "no lens" refusals use).
 - `c.windows`: flat plates (#185): `make_window`, `set_window` (placed as a replaced lens:
   locked gaps first, else centred; None keeps a setting), `named_coating`, `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
   is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set.
@@ -212,6 +217,11 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (`first_surface_z`).
 - Every edit that can move the first lens or put something in front of the SP checks
   `placement.source_plane_problem` (on a copy first) and refuses.
+- A curved mirror (#373) is at normal incidence and round only (tilted waits for #365's
+  two-section paraxial trace). It focuses: not a thin insert (placed as a paraxial lens is), it is
+  in `OS.focusing_elements` (so a mirror alone is a design to analyse, and the first one keeps the
+  source gap), may be the stop (`c.stop.stop_radius_mm`: its half diameter), never the back
+  aperture. Code that skips mirrors because they "bend nothing" must use `is_fold_mirror`.
 - A fold mirror is a "thin insert" (`c.state.is_thin_insert`) as an aperture is: the rules for
   placing, locked gaps and deleting test that, not `PlacedAperture`. It is never the stop or the
   back aperture, and an assembly holding one cannot be flipped. Its face reaches in front of and

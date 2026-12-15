@@ -132,7 +132,9 @@ def compute_polychromatic_spot(
         If there is no such field.
     """
     field_index = checked_field(state, field_index)
-    reason = light_guide_reason(state, "colour_spot") or ("" if state.lenses else NO_LENS)
+    reason = light_guide_reason(state, "colour_spot") or (
+        "" if state.focusing_elements else NO_LENS
+    )
     if reason:
         return PolychromaticSpotResult(field_index, unavailable_reason=reason)
 
@@ -206,7 +208,9 @@ def compute_focal_shift(
     field_index = checked_field(state, field_index)
     if not 2 <= points <= MOST_FOCAL_SHIFT_POINTS:
         raise ValueError(f"Choose from 2 to {MOST_FOCAL_SHIFT_POINTS} points, not {points}")
-    reason = light_guide_reason(state, "focal_shift") or ("" if state.lenses else NO_LENS)
+    reason = light_guide_reason(state, "focal_shift") or (
+        "" if state.focusing_elements else NO_LENS
+    )
     if reason:
         return FocalShiftResult(field_index, unavailable_reason=reason)
 

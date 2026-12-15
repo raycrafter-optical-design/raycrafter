@@ -197,7 +197,7 @@ def collimated_image_z(state: OpticalState) -> float | None:
 def source_may_go_to_first_lens(state: OpticalState) -> bool:
     """True if putting the source plane on the first lens would change no beam: the source gap
     is unlocked and every field is a collimated beam along the axis."""
-    if state.source_gap_locked or state.has_finite_object or not state.lenses:
+    if state.source_gap_locked or state.has_finite_object or not state.focusing_elements:
         return False
     return all(
         light.angle_to_axis_deg == 0.0
@@ -242,7 +242,7 @@ def source_image_z(state: OpticalState) -> float | None:
     None if that image is not a real one behind the last element (virtual, at infinity, or
     further than FURTHEST_IMAGE_MM).
     """
-    if not state.lenses:
+    if not state.focusing_elements:
         return None
     optic = build_optic(state)
     last_surface = optic.surfaces.num_surfaces - 2  # the one before the image surface

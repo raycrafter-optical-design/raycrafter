@@ -29,7 +29,7 @@ from optiland.rays import RealRays
 from raycrafter.core import detector, pupil_fit, scan_mirror
 from raycrafter.core.apertures import open_diameter_mm
 from raycrafter.core.beam_profile import ray_weights, weighted_mean
-from raycrafter.core.fold_mirrors import rim_points
+from raycrafter.core.fold_mirrors import face_sag_mm, rim_points
 from raycrafter.core.image_surface import (
     FLAT_IMAGE,
     ImageShape,
@@ -65,6 +65,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedMirror,
     VignettingFactors,
+    is_fold_mirror,
 )
 from raycrafter.core.stop import filled_stop
 
@@ -562,7 +563,14 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
     mirror_surfaces = {
         state.surface_range(index)[0]: rim_points(element)[:, 2] - element.z
         for index, element in enumerate(state.elements)
-        if isinstance(element, PlacedMirror)
+        if isinstance(element, PlacedMirror) and not element.is_curved
+    }
+    # A curved mirror's rays are recorded unfolded, on the mirror image of its face: its rim
+    # is a sag behind the vertex, not in front of it as Optiland's own geometry has it.
+    curved_mirror_rims = {
+        state.surface_range(index)[0]: float(face_sag_mm(element, element.half_width_mm))
+        for index, element in enumerate(state.elements)
+        if isinstance(element, PlacedMirror) and element.is_curved
     }
     for ray_index in range(intensity.shape[1]):
         blocked_at = np.flatnonzero(intensity[:, ray_index] <= 0)
@@ -581,6 +589,8 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
                 end_z = vertex_z + float(
                     np.clip(face_z if np.isfinite(face_z) else 0.0, rim.min(), rim.max())
                 )
+            elif surface_index in curved_mirror_rims:
+                end_z = vertex_z + curved_mirror_rims[surface_index]
             else:
                 end_z = vertex_z + float(surface.geometry.sag(0.0, surface.aperture.r_max))
             z_local[surface_index, ray_index] = end_z
@@ -641,7 +651,7 @@ def system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
     Optiland's ``f2`` is the image-side focal length n'/power, so it is divided by n' (#188).
     The back focal length is a distance, wherever the focus is.
     """
-    if not state.lenses:
+    if not state.focusing_elements:
         return None
     paraxial = optic.paraxial
     # An afocal system (e.g. two lenses a typed gap apart that makes a beam expander) has no
@@ -654,7 +664,7 @@ def system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
             state, state.selected_field.wavelength_nm
         )
         magnification = float(paraxial.magnification()) if state.has_finite_object else None
-    back_focal_length = float(back_focal_point_z - state.lenses[-1].back_z)
+    back_focal_length = float(back_focal_point_z - state.focusing_elements[-1].back_z)
     if is_afocal(effective_focal_length):
         effective_focal_length = back_focal_length = float("inf")
     return SystemSummary(
@@ -924,7 +934,7 @@ def compute_f_number(state: OpticalState) -> FNumberResult | None:
     with the image in a medium Optiland's image-side ``f2`` is divided by its index (#188).
     """
     beam = state.selected_field
-    if not state.lenses or not isinstance(beam, BeamField):
+    if not state.focusing_elements or not isinstance(beam, BeamField):
         return None
     optic = build_optic(state)
     probe = _probe_transmitted_beam(state, optic)
@@ -1000,11 +1010,9 @@ def _probe_transmitted_beam(state: OpticalState, optic: Optic) -> _BeamProbe:
         offset_x_mm=0.0,
         vignetting=VignettingFactors(),
     )
-    if any(isinstance(element, PlacedMirror) for element in state.elements):
+    if any(is_fold_mirror(element) for element in state.elements):
         spokes = _trace_spokes(state, optic, on_axis_beam)
-        bare_state = replace(
-            state, elements=[e for e in state.elements if not isinstance(e, PlacedMirror)]
-        )
+        bare_state = replace(state, elements=[e for e in state.elements if not is_fold_mirror(e)])
         bare = _trace_spokes(bare_state, build_optic(bare_state), on_axis_beam)
         if np.any(spokes.getting_through != bare.getting_through):
             return _probe_of_spokes(spokes)

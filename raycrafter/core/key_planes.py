@@ -35,7 +35,7 @@ from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.ray_launch import launch_rays, trace_rays
 from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.spot_pupil import quadrature_pupil
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, is_fold_mirror
 
 FRONT_FOCAL = "front focal point"
 REAR_FOCAL = "rear focal point"
@@ -177,12 +177,12 @@ def all_focal_planes(state: OpticalState) -> list[KeyPlane]:
 
 def foci(state: OpticalState) -> list[KeyPlane]:
     """Where the selected field's rays come to a focus, in each space after an element."""
-    # A fold mirror bends nothing: a focus is found in the whole space after a lens or aperture,
-    # up to the next of them, with any mirrors there looked through.
+    # A fold mirror bends nothing: a focus is found in the whole space after a lens, aperture or
+    # curved mirror, up to the next of them, with any fold mirrors there looked through.
     surfaced = [
         index
         for index, element in enumerate(state.elements)
-        if element.surface_count and not isinstance(element, PlacedMirror)
+        if element.surface_count and not is_fold_mirror(element)
     ]
     if not surfaced:
         return []
@@ -261,7 +261,7 @@ def evaluation_plane_targets(state: OpticalState) -> list[KeyPlane]:
     """The planes the evaluation plane (#245) snaps to as it is dragged: the focal points of
     every lens and assembly (in a 4f system, 1f behind the scan lens) and the selected field's
     foci, where the plane may go (``evaluation_plane.check_evaluation_z``)."""
-    if not state.lenses:
+    if not state.focusing_elements:
         return []
     return [
         plane
@@ -375,10 +375,10 @@ def source_planes(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> 
         return []
     tied_to: tuple[int, ...] = ()
     if placement.source_gap_holds(state):  # so there is a lens: this source has a place
-        first_lens = state.elements.index(state.lenses[0])
+        first_lens = state.elements.index(state.focusing_elements[0])
         if first_lens in moving_indices:
             return []
-        if owner == "source plane" and state.lenses[0].z - state.source_z <= NO_GAP_MM:
+        if owner == "source plane" and state.focusing_elements[0].z - state.source_z <= NO_GAP_MM:
             return []  # held on the first lens: not a plane anyone built on
         tied_to = (first_lens,)
     return [KeyPlane(source_z, SOURCE, tied_to, owner)]

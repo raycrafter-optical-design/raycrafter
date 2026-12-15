@@ -13,7 +13,8 @@ converging or diverging beam moves the object to a finite (possibly virtual) dis
 
 A set aperture is a flat surface; an open one is left out, as it blocks nothing. A fold mirror
 is a tilted flat surface, which blocks rays outside its outline and reflects none: the design is
-traced unfolded (see ``fold_mirrors``). Behind each element is the medium of its gap, air
+traced unfolded (see ``fold_mirrors``). A curved mirror is a conic surface in air that reflects
+and then unfolds the rays (``mirror_optiland``). Behind each element is the medium of its gap, air
 unless it is filled (``media``, #186), and the object surface is in the medium of the source
 plane.
 
@@ -58,6 +59,7 @@ from raycrafter.core.black_box_paraxial import use_black_box_paraxial
 from raycrafter.core.image_surface import (
     image_shape,
 )
+from raycrafter.core.mirror_optiland import give_curved_mirror
 from raycrafter.core.model_glass import ZemaxModelGlass, d_line_numbers_of_e_line_glass
 from raycrafter.core.objective_optiland import give_objective
 from raycrafter.core.perturbation import misalign
@@ -242,7 +244,9 @@ def build_optic_for_beam(
     optic = Optic()
     # The beam is described at the first lens; a set aperture in front of that lens is the
     # first surface, so the object is that much nearer to it.
-    lens_offset_mm = state.first_lens_z() - state.first_surface_z() if state.lenses else 0.0
+    lens_offset_mm = (
+        state.first_lens_z() - state.first_surface_z() if state.focusing_elements else 0.0
+    )
     object_to_surface_mm = object_distance_mm(beam.vergence_dioptres) - lens_offset_mm
     optic.surfaces.add(
         index=0,
@@ -318,7 +322,8 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
     """Add the surfaces of every lens and set aperture, then the image surface.
 
     Elements are chained left to right; a paraxial lens is a single Optiland paraxial
-    surface, a set aperture a flat surface in air and a fold mirror a tilted one. An open aperture blocks nothing and
+    surface, a set aperture a flat surface in air, a fold mirror a tilted one and a curved mirror a
+    conic carrying ``mirror_optiland``'s model. An open aperture blocks nothing and
     is left out. The last surface of each element is followed by air up to the next one (or
     the image plane). Each lens surface has its clear aperture (its own, or else the
     lens's), which blocks rays outside the rim. The stop is on the element the fields fill
@@ -361,6 +366,24 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
                 aperture=_opening(element),
                 **medium,
             )
+            surface_index += 1
+            continue
+
+        if isinstance(element, PlacedMirror) and element.is_curved:
+            # A curved mirror at normal incidence (#373): the real face as the incoming light
+            # sees it (Optiland's radius is -radius_mm), reflecting and unfolding the rays
+            # (``mirror_optiland``), clipped by its round outline.
+            assert element.radius_mm is not None
+            optic.surfaces.add(
+                index=surface_index,
+                radius=-element.radius_mm,
+                conic=element.conic,
+                thickness=gap_after,
+                is_stop=is_stop,
+                aperture=_face_outline(element),
+                **medium,
+            )
+            give_curved_mirror(optic.surfaces.surfaces[surface_index], element.focal_length_mm)
             surface_index += 1
             continue
 

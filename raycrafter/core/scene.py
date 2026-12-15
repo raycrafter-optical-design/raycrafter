@@ -626,7 +626,7 @@ def build_scene(state: OpticalState) -> Scene:
         )
 
     # A source plane lying on the first lens (the default for beams) would only hide it.
-    source_on_first_lens = bool(state.lenses) and state.source_z == state.first_lens_z()
+    source_on_first_lens = bool(state.focusing_elements) and state.source_z == state.first_lens_z()
     source_leg = sum(mirror.z < state.source_z for mirror in fold_path.mirrors_of(state))
     if state.scan_mirror.enabled:  # it stands where the source plane would be drawn
         objects += [in_space(each, legs_list, source_leg) for each in scan_mirror_objects(state)]

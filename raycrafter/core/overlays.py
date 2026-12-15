@@ -159,13 +159,13 @@ def compute_annotations(state: OpticalState) -> Annotations:
     result.unavailable_reason = light_guide_reason(state, "teaching")
     if result.unavailable_reason:
         return result
-    if not state.lenses:
+    if not state.focusing_elements:
         result.notes.append("No lens on the bench")
         return result
     stopped = with_stop_filled(state)
     result.stop_chosen = stop_index(state) is not None
     if not result.stop_chosen:
-        where = "front" if stop_surface_number(state.lenses[0]) == 0 else "own stop"
+        where = "front" if stop_surface_number(state.focusing_elements[0]) == 0 else "own stop"
         result.notes.append(f"No stop chosen: the {where} of the first lens stands in for it")
     _add_stop_rays_and_pupils(stopped, result)
     _add_cardinal_points(state, result)
@@ -185,7 +185,7 @@ def exit_pupil_distance_mm(state: OpticalState) -> float | None:
     (``compute_annotations`` reads two points of the drawn path, and aims at the first lens
     where no stop is chosen).
     """
-    if not state.lenses:
+    if not state.focusing_elements:
         return None
     optic = build_optic(state)
     on_axis = _on_axis(state.selected_field)
@@ -375,7 +375,7 @@ def _axis_crossing_z(line) -> float | None:
 
 def _add_cardinal_points(state: OpticalState, result: Annotations) -> None:
     """The cardinal points of the lenses taken together, and the lengths between them."""
-    lenses = state.lenses
+    lenses = state.focusing_elements
     first_index = next(i for i, element in enumerate(state.elements) if element is lenses[0])
     alone = lenses_alone(
         lenses, state.selected_field.wavelength_nm, state.medium_behind(first_index - 1)

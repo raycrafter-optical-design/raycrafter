@@ -1179,7 +1179,7 @@ class DesignTools(
         they cross (a 4f system's tube lens focal plane). Otherwise there is nowhere to
         focus, which is an error, and nothing is moved.
         """
-        if not self.model.state.lenses:
+        if not self.model.state.focusing_elements:
             raise ValueError("There are no lenses to focus")
         self.model.autofocus(criterion=criterion)
         return self.get_design()

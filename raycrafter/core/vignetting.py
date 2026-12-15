@@ -134,7 +134,7 @@ def compute_vignetting(
     reason = (
         light_guide_reason(state, "vignetting")
         or why_no_sweep(state)
-        or ("" if state.lenses else "No lens on the bench")
+        or ("" if state.focusing_elements else "No lens on the bench")
     )
     if reason:
         empty = np.empty(0)

@@ -24,6 +24,7 @@ from raycrafter.core.state import (
     ColourRule,
     ObjectPoint,
     OpticalState,
+    PlacedLens,
     VignettingFactors,
 )
 
@@ -520,8 +521,10 @@ def place_object_in_front(state: OpticalState) -> None:
     lens or a flat plate) gets the object DEFAULT_OBJECT_DISTANCE_MM in front instead. Either
     way the source plane stops at the start of the axis if there is not room.
     """
-    first_lens = state.lenses[0]
-    if first_lens.objective is not None:  # its focus is n f in front, in its own medium
+    first_lens = state.focusing_elements[0]
+    if (
+        isinstance(first_lens, PlacedLens) and first_lens.objective is not None
+    ):  # focus n f in front
         state.source_gap_locked = False
         state.source_z = max(
             first_lens.z - first_lens.objective.object_sphere_radius_mm, AXIS_START_Z

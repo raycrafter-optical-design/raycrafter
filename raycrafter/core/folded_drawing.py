@@ -178,7 +178,9 @@ def folded_drawing(
             _placed(legs_list, (outline_z, outline_y), source_leg)
             for outline_z, outline_y, _faint in scan_mirror_outlines(state)
         ]
-    elif state.has_finite_object or not (state.lenses and state.source_z == state.first_lens_z()):
+    elif state.has_finite_object or not (
+        state.focusing_elements and state.source_z == state.first_lens_z()
+    ):
         plane = (np.full(2, state.source_z), np.array([-1.0, 1.0]) * plane_half_height_mm)
         source = [_placed(legs_list, plane, source_leg)]
 

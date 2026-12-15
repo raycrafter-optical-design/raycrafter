@@ -364,7 +364,7 @@ def _why_unavailable(state: OpticalState) -> str:
     """Why the design has no grid to image, in a few words for a plot title ("" if it has)."""
     if light_guide_reason(state, "distortion"):
         return light_guide_reason(state, "distortion")
-    if not state.lenses:
+    if not state.focusing_elements:
         return "No lens on the bench"
     if not state.has_finite_object:
         return "" if _field_of_view_angle_deg(state) > 0.0 else "Tilt a beam off the axis"

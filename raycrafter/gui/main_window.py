@@ -1232,7 +1232,7 @@ class MainWindow(QMainWindow):
 
     def generate_report(self) -> None:
         """Open the report in the web browser (see ``raycrafter.gui.report_actions``)."""
-        if not self.model.state.lenses:
+        if not self.model.state.focusing_elements:
             self.statusBar().showMessage("Add a lens before generating a report", 5000)
             return
         self.reports.open_report()
@@ -1273,7 +1273,7 @@ class MainWindow(QMainWindow):
         (see ``core.focusing``), the image plane stays where it was.
         """
         state = self.model.state
-        if not state.lenses:
+        if not state.focusing_elements:
             return
 
         previous_image_z = state.image_z

@@ -78,7 +78,7 @@ NOT_FOR_AFOCAL_PHANTOM = (
 def focus_reason(state: OpticalState, spot: analysis.SpotResult) -> str:
     """Why a spot's light has no focus to analyse ("" if it comes to a real one, the test
     autofocus uses: ``focusing.real_focus_z``)."""
-    if not state.lenses:
+    if not state.focusing_elements:
         return "No lens on the bench"
     if not spot.has_light:
         return "No light reaches the image plane"
@@ -150,7 +150,7 @@ def images_at_infinity(state: OpticalState) -> bool:
     no power (windows) are not counted.
     """
     light = state.selected_field
-    if not isinstance(light, ObjectPoint) or not state.lenses:
+    if not isinstance(light, ObjectPoint) or not state.focusing_elements:
         return False
     if not compute_collimation(state).is_collimated:
         return False
@@ -163,7 +163,7 @@ def images_at_infinity(state: OpticalState) -> bool:
     )
     if not math.isfinite(offset_mm):
         return True  # exactly parallel rays: the image is at infinity
-    image_distance_mm = abs(state.image_z + offset_mm - state.lenses[-1].back_z)
+    image_distance_mm = abs(state.image_z + offset_mm - state.focusing_elements[-1].back_z)
     wavelength_nm = light.wavelength_um * 1000.0
     own_mm = [abs(focal_length_mm(lens, wavelength_nm)) for lens in state.lenses]
     longest_mm = max((length for length in own_mm if not is_afocal(length)), default=None)
@@ -196,7 +196,7 @@ def through_focus_reason(state: OpticalState, spot: analysis.SpotResult) -> str:
 def field_curvature_reason(state: OpticalState) -> str:
     """Why there is no field curvature: it needs a field off the axis to curve over, and the
     selected field, put on the axis, to come to a focus."""
-    if not state.lenses:
+    if not state.focusing_elements:
         return "No lens on the bench"
     reason = why_no_sweep(state)
     if reason:
@@ -217,7 +217,7 @@ def mtf_reason(state: OpticalState) -> str:
     """Why there is no MTF: with a collimated output there is no image (#126). A blocked
     beam, or an image plane far from any focus, is no reason here: the MTF itself reports
     them."""
-    if state.lenses and wavefront.output_is_collimated(state, state.selected_field):
+    if state.focusing_elements and wavefront.output_is_collimated(state, state.selected_field):
         return COLLIMATED_MTF_REASON
     return ""
 

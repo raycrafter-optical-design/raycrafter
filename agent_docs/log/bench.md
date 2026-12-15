@@ -359,3 +359,11 @@ W: Rob (261208): use the paper's 520 nm values, add a way to set other wavelengt
 
 ### 261213 A detector can have an acceptance half-angle (2p_tissue_phantom #27)
 D: `Detector.acceptance_half_angle_deg` (None: any angle), beside `acceptance_na`, tested in `detector.within_acceptance` so `accepted` and every caller get it (`compute_detector`, `c.collection` loss `OUTSIDE_DETECTOR_NA`, `c.phantom_footprint._delivered`; `contains` callers are all paired with it). Normal = +z (the image-plane axis, facing the light); the angle is geometric (no index); a ray moving away never counts; it combines with the NA. No format bump: the issue asked for one, but files.md (#341) says a new key goes in a table of added keys: `ADDED_DETECTOR_KEYS`, so format stays 35 and no files need re-saving. GUI: "Half-angle =" box in the detector bar ("any" at 0). Tools: `set_detector(acceptance_half_angle_deg=)`, in `get_design`.
+
+### 261215 Curved mirrors: a PlacedMirror with a radius, traced unfolded (#373)
+D: a curved mirror (sphere, paraboloid, any conic) is a `PlacedMirror` with `radius_mm` (None =
+flat) and `conic`. It stays on the straight path: reflected at the real face, then mirrored
+through its vertex plane (`c.mirror_optiland`); paraxially a thin element of f = R/2 (OL's
+"paraxial" surface type). Normal incidence only until #365. Rob, 261215.
+W: as #150, every length rule and analysis carries over; OL's folded paraxial trace is wrong or
+refuses (evaluation 1, 2, 8). Stage 0: equal to OL's own folded mirror to the last bit.

@@ -206,7 +206,7 @@ def source_tolerances(state: OpticalState) -> LensTolerances:
             values[name], basis[name] = 0.0, STOP_FILLED_BASIS
     if not is_beam:
         values["tilt_deg"], basis["tilt_deg"] = 0.0, OBJECT_TILT_BASIS
-    if state.lenses and state.first_lens_z() - state.source_z <= 0.0:
+    if state.focusing_elements and state.first_lens_z() - state.source_z <= 0.0:
         values["gap_mm"], basis["gap_mm"] = 0.0, SOURCE_ON_LENS_BASIS
     return LensTolerances(**values, basis=basis)
 

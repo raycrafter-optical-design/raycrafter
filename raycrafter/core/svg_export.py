@@ -381,7 +381,9 @@ def _draw_planes(drawing: _Drawing, state: OpticalState, half_height: float) -> 
         )
         return layer
 
-    if state.lenses:  # with none there is no gap to the source plane, and the window hides it
+    if (
+        state.focusing_elements
+    ):  # with none there is no gap to the source plane, and the window hides it
         plane(f"Plane: {source_caption(state)}", state.source_z, palette.SOURCE)
     separate_z = evaluation_z(state)
     if separate_z is not None:

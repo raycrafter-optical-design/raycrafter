@@ -118,7 +118,7 @@ def compute_focal_rays(
         field_index = state.selected_field_index
     if not 0 <= field_index < len(state.fields):
         raise IndexError(f"There is no field {field_index}")
-    reason = light_guide_reason(state, "focal_rays") or ("" if state.lenses else NO_LENS)
+    reason = light_guide_reason(state, "focal_rays") or ("" if state.focusing_elements else NO_LENS)
     if reason:
         return _nothing(field_index, reason)
 

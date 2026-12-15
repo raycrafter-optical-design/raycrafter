@@ -88,9 +88,9 @@ from raycrafter.core.state import (
     BeamProfile,
     EvaluatedState,
     OpticalState,
-    PlacedMirror,
     ScanMirror,
     VignettingFactors,
+    is_fold_mirror,
 )
 from raycrafter.core.stop import set_stop, stop_holder, stop_index, with_stop_filled
 from raycrafter.core.vignetting import light_from_scene
@@ -371,7 +371,7 @@ def prepare_image_simulation(
         pixels = max(PIXEL_RANGE[0], int(round(pixels / aspect)))
     finite = state.has_finite_object
     reason = light_guide_reason(state, "image_simulation") or (
-        why_no_sweep(state) if state.lenses else "No lens on the bench"
+        why_no_sweep(state) if state.focusing_elements else "No lens on the bench"
     )
     if width is None:
         width = float("nan") if reason else default_picture_width(state, aspect)
@@ -556,7 +556,7 @@ def _with_limiting_aperture_filled(state: OpticalState) -> OpticalState:
         return with_stop_filled(state)
     candidates = []
     for index, element in enumerate(state.elements):
-        if element.surface_count and not isinstance(element, PlacedMirror):  # never the stop
+        if element.surface_count and not is_fold_mirror(element):  # never the stop
             candidate = copy.deepcopy(_replaced(state, imported_from=None))
             set_stop(candidate, index)
             candidate.fields_fill_stop = True
@@ -576,7 +576,7 @@ def _mirror_clipping_reason(
     the field itself and that of a filled aperture (which weights the shading). With no mirror
     on the bench, or none that cuts anything, the picture is that of the bench without them.
     """
-    if not any(isinstance(element, PlacedMirror) for element in state.elements):
+    if not any(is_fold_mirror(element) for element in state.elements):
         return ""
     for variant in (state, with_stop_filled(state)):
         lights = _scene_lights(variant, angles_deg, wavelength_nm)
@@ -595,7 +595,7 @@ def _without_mirrors(state: OpticalState) -> OpticalState:
     one, which aims the light)."""
 
     def unmirrored(design: OpticalState) -> list:
-        return [each for each in design.elements if not isinstance(each, PlacedMirror)]
+        return [each for each in design.elements if not is_fold_mirror(each)]
 
     changes: dict = {"elements": unmirrored(state)}
     if isinstance(state, EvaluatedState) and state.whole_design is not None:

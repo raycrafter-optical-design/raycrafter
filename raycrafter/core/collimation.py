@@ -71,7 +71,7 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
     Elements behind the last lens (apertures) only cut rays off.
     """
     number = state.selected_field_index
-    if not state.lenses:
+    if not state.focusing_elements:
         return CollimationResult(number, unavailable_reason="No lens on the bench")
     light = state.selected_field
     optic = build_optic(state)
@@ -117,7 +117,7 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
     divergence_urad = rms_divergence_urad(direction, weights)
 
     # Carry the straight rays back from the image plane to the back of the last lens.
-    back_mm = state.lenses[-1].back_z - state.image_z
+    back_mm = state.focusing_elements[-1].back_z - state.image_z
     at_lens = np.column_stack([rays.x, rays.y])[through]
     at_lens = at_lens + back_mm * direction[:, :2] / direction[:, 2:]
     output_diameter_mm = _diameter_mm(at_lens, direction)

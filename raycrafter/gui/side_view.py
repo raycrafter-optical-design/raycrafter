@@ -780,7 +780,7 @@ class SideView(pg.PlotWidget):
         """Put the source line and caption at the source plane; draggable unless its gap is
         locked. Hidden with no lenses, when there is no gap to set."""
         state = self.model.state
-        has_lenses = bool(state.lenses)
+        has_lenses = bool(state.focusing_elements)
         self.source_line.setVisible(has_lenses)
         self.source_label.setVisible(has_lenses)
         self.source_label.set_caption(source_caption(state))
@@ -796,7 +796,7 @@ class SideView(pg.PlotWidget):
         """The source line was dragged: keep it between the axis start and the first lens."""
         self.close_gap_editor()
         state = self.model.state
-        if not state.lenses or state.source_gap_locked:
+        if not state.focusing_elements or state.source_gap_locked:
             return
         highest_z = self.model.highest_source_z()
         assert self.guide is not None  # made with the plot

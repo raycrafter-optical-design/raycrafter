@@ -56,6 +56,7 @@ from raycrafter.core.state import (
     LensSurface,
     OpticalState,
     PlacedLens,
+    is_focusing,
     is_thin_insert,
     new_element_id,
 )
@@ -260,7 +261,7 @@ def source_gap_mm(state: OpticalState) -> float:
 def keep_source_gap(state: OpticalState, gap_mm: float) -> None:
     """After the first lens may have changed: with the source gap locked, put the source
     plane ``gap_mm`` in front of the first lens (if there is one)."""
-    lenses = state.lenses
+    lenses = state.focusing_elements
     if state.source_gap_locked and lenses:
         state.source_z = lenses[0].z - gap_mm
 
@@ -274,14 +275,16 @@ def source_gap_holds(state: OpticalState) -> bool:
     one angle): any other source (scanner, beams at several angles, a point source, an object
     plane) stays where it is and the first lens goes where it is put (#265, #286, #300).
     """
-    return state.source_gap_locked and (bool(state.lenses) or source_plane_is_placeless(state))
+    return state.source_gap_locked and (
+        bool(state.focusing_elements) or source_plane_is_placeless(state)
+    )
 
 
 def source_plane_problem(state: OpticalState) -> str | None:
     """Why the source plane cannot be where it is, in words for the user; None if it can."""
     if state.source_z < AXIS_START_Z - Z_TOLERANCE_MM:
         return "The source plane cannot be in front of the start of the axis"
-    lenses = state.lenses
+    lenses = state.focusing_elements
     if lenses and state.source_z > lenses[0].z + Z_TOLERANCE_MM:
         return "A lens cannot go in front of the source plane"
     if (
@@ -349,7 +352,7 @@ def front_limits(
 
 def highest_source_z(state: OpticalState) -> float:
     """The largest z (mm) the source plane can be moved to (infinite on an empty bench)."""
-    lenses = state.lenses
+    lenses = state.focusing_elements
     highest_z = lenses[0].z if lenses else np.inf
     if state.has_finite_object and state.elements:
         highest_z = min(highest_z, state.elements[0].z)
@@ -517,7 +520,7 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
         elements.append(new_element)
         _split_locked_gap(state, len(elements) - 1)
         return
-    first_lens = isinstance(new_element, PlacedLens) and not state.lenses
+    first_lens = is_focusing(new_element) and not state.focusing_elements
     holds = source_gap_holds(state)
     if elements:
         new_element.z = elements[-1].back_z + spacing_mm

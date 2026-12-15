@@ -56,7 +56,11 @@ def evaluation_z(state: OpticalState) -> float | None:
     """z (mm) of the evaluation plane in use, or None while it is the image plane (not
     separate, never placed, or no lens on the bench). See ``allowed_evaluation_z`` for where it
     goes when an edit has left its own z where it may not be."""
-    if not state.evaluation_plane_separate or state.evaluation_z is None or not state.lenses:
+    if (
+        not state.evaluation_plane_separate
+        or state.evaluation_z is None
+        or not state.focusing_elements
+    ):
         return None
     return allowed_evaluation_z(state, state.evaluation_z)
 
@@ -65,7 +69,7 @@ def allowed_evaluation_z(state: OpticalState, z_mm: float) -> float:
     """The nearest z (mm) to ``z_mm`` where the evaluation plane may be: not in front of the
     back of the first lens and not inside a lens (it goes to the nearer face). The bench must
     have a lens."""
-    z_mm = max(z_mm, state.lenses[0].back_z)
+    z_mm = max(z_mm, state.focusing_elements[0].back_z)
     lens = lens_around(state, z_mm)
     if lens is not None:
         z_mm = lens.z if z_mm - lens.z <= lens.back_z - z_mm else lens.back_z
@@ -89,7 +93,7 @@ def check_evaluation_z(state: OpticalState, z_mm: float) -> None:
         With the reason: no lens on the bench, z not a number, in front of the back of the first
         lens or inside a lens.
     """
-    if not state.lenses:
+    if not state.focusing_elements:
         raise ValueError("Put a lens on the bench first: the evaluation plane goes behind one")
     if not math.isfinite(z_mm):
         raise ValueError(f"The evaluation plane needs a z in mm, not {z_mm}")
@@ -99,7 +103,7 @@ def check_evaluation_z(state: OpticalState, z_mm: float) -> None:
             f"z = {z_mm:.2f} mm is inside {lens.name} (from {lens.z:.2f} to {lens.back_z:.2f} "
             "mm): the evaluation plane must be in a gap between elements"
         )
-    first_back_z = state.lenses[0].back_z
+    first_back_z = state.focusing_elements[0].back_z
     if z_mm < first_back_z - ON_PLANE_TOLERANCE_MM:
         raise ValueError(
             f"The evaluation plane must be behind the first lens (z at least {first_back_z:.2f} "
@@ -135,10 +139,10 @@ def separate_evaluation_plane(state: OpticalState) -> float:
     ValueError
         If there is no lens on the bench.
     """
-    if not state.lenses:
+    if not state.focusing_elements:
         raise ValueError("Put a lens on the bench first: the evaluation plane goes behind one")
     if state.evaluation_z is None:
-        middle_z = 0.5 * (state.lenses[0].back_z + state.image_z)
+        middle_z = 0.5 * (state.focusing_elements[0].back_z + state.image_z)
         state.evaluation_z = allowed_evaluation_z(state, middle_z)
     state.evaluation_plane_separate = True
     z_mm = evaluation_z(state)

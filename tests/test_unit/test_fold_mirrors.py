@@ -216,7 +216,7 @@ def test_bad_settings_are_refused_and_change_nothing(settings):
 
 
 def test_set_mirror_needs_a_mirror():
-    with pytest.raises(ValueError, match="not a fold mirror"):
+    with pytest.raises(ValueError, match="not a mirror"):
         fold_mirrors.set_mirror(bench(), 0, turn_deg=0.0)
 
 

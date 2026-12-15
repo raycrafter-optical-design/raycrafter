@@ -40,7 +40,7 @@ class CollectionReadout(QLabel):
         state = model.state
         if state.tissue_phantom is not None:
             return
-        if not state.lenses or not state.fields or not state.has_finite_object:
+        if not state.focusing_elements or not state.fields or not state.has_finite_object:
             self.hide()
             return
         result = model.compute_collection(window_replicates(model))

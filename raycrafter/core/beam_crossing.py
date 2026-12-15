@@ -158,7 +158,7 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
     It applies to beams at two or more angles that leave the system collimated; otherwise the
     result only says why not, in ``unavailable_reason``.
     """
-    if not state.lenses:
+    if not state.focusing_elements:
         return BeamCrossingResult(unavailable_reason="No lens on the bench")
     if state.has_finite_object or has_one_beam_angle(state):
         return BeamCrossingResult(unavailable_reason="It takes beams at two or more angles")
@@ -222,7 +222,7 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
         ),
         field_angles_deg=tuple(sorted(float(angle) for angle in field_angles)),
         image_z_mm=state.image_z,
-        last_lens_z_mm=state.lenses[-1].back_z,
+        last_lens_z_mm=state.focusing_elements[-1].back_z,
         on_axis=spots[0],
         pivot_name="Aperture stop" if filled_stop(state) else "Source plane",
         offsets=offsets,

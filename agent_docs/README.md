@@ -28,7 +28,7 @@ Dates: YYMMDD. `(?)` marks a statement not checked against the code.
 
 | Topic | Owns | Read for |
 |---|---|---|
-| `optics.md` | `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.light_guide` `c.beam_profile` `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass` `c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes` `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_optiland` | building the OL system, build errors (decentre, tilt, wedge) for tolerancing, launching rays, fields, the scan mirror, the light guide (fibre end), the beam profile, glass, materials offered by name, wavelengths, the paraxial lens with aberrations, the datasheet objective |
+| `optics.md` | `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.light_guide` `c.beam_profile` `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass` `c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes` `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_optiland` `c.mirror_optiland` | building the OL system, build errors (decentre, tilt, wedge) for tolerancing, launching rays, fields, the scan mirror, the light guide (fibre end), the beam profile, glass, materials offered by name, wavelengths, the paraxial lens with aberrations, the datasheet objective, the curved mirror traced unfolded |
 | `analyses.md` | `c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays` `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path` `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image` `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map` `c.encircled_energy` `c.telecentricity` `c.footprint_diagram` `c.pupil_density` `c.height_colours` | spot, through-focus, MTF, ray fan, field curvature, f-number, distortion, footprint, back aperture, RMS against field angle, collimation, rays through focus, teaching overlays, transmission, pulse dispersion, vignetting and relative illumination, wavefront (RMS over a cut pupil), PSF and Strehl ratio, all wavelengths together (spot, MTF, focus shift), where scanned beams cross, image simulation, which analyses mean anything for a design, Seidel coefficients, wavefront map and OPD fan, encircled energy, angle of incidence on the image (telecentricity), footprint diagram on any surface, the pupil amplitude that conserves energy (PSF and MTF weights), rays coloured by pupil height (spot rings, fan points), adding an analysis |
 | `tolerancing.md` | `c.tolerancing` `c.tolerance_analyses` `c.tolerance_advice` | tolerance analysis: sensitivity, holder spec, Monte Carlo |
 | `collection.md` | `c.collection` `c.ray_export` `c.tissue_scattering` `c.scattered_collection` `c.scattered_rays_at` `c.scattered_paths` `c.phantom_footprint` | light delivered to a detector (collection paths), tissue phantoms: scattering and the light from them through the optics, ray export |
@@ -88,7 +88,8 @@ What is left unsupported and matters gets a `known problem` issue (CLAUDE.md).
    `draw_named_plot`, the `get_plot` docstring in `m.server`.
 
 Assumptions to check:
-- Is every element a lens? `OS.elements` vs `OS.lenses` / `isinstance(e, PlacedLens)`;
+- Is every element a lens? `OS.elements` vs `OS.lenses` / `isinstance(e, PlacedLens)`; what focuses
+  is `OS.focusing_elements` (lenses and curved mirrors); a flat mirror is `is_fold_mirror`;
   `first_lens_z` vs `first_surface_z`; `surface_range` (an element may have no surface).
 - Front-of-bench rules: `source_plane_problem`, `keep_source_gap`, `free_front_z`, used by
   `c.moving` `c.assemblies` `c.plossl` `c.replacement`.
@@ -101,7 +102,7 @@ Assumptions to check:
 
 - Lengths mm; z along the optical axis from the start of the axis; light travels to +z; y up.
 - Angles degrees; vergence dioptres (1/m, + converging); wavelengths nm (OL wants um).
-- Elements (lenses, apertures and fold mirrors together, `OS.elements`) numbered from 0 left to right; flds
+- Elements (lenses, apertures and mirrors together, `OS.elements`) numbered from 0 left to right; flds
   from 0 in creation order; gaps by the index of the element in front (SP gap:
   `c.gaps.SOURCE_GAP_INDEX`).
 - All editing rules are functions of an OS in a `c.<topic>` module; OM methods are one-line

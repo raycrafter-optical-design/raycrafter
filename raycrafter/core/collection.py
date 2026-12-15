@@ -219,7 +219,7 @@ class _Traced:
 
 def unavailable_reason(state: OpticalState) -> str:
     """Why the light delivered means nothing for this design ("" if it does)."""
-    if not state.lenses:
+    if not state.focusing_elements:
         return "No lens on the bench"
     if not state.fields or not state.has_finite_object:
         return "Needs an object (object points as the fields): a beam comes from no emitter"

@@ -70,7 +70,7 @@ def compute_incident_angles(
     result = IncidentAngleResult(state.selected_field_index)
     max_angle = checked_max_angle(state, max_angle_deg, points)
     reason = why_no_sweep(state) or (AFOCAL_REASON if has_afocal_output(state) else "")
-    if not state.lenses:
+    if not state.focusing_elements:
         reason = "No lens on the bench"
     reason = light_guide_reason(state, "incident_angles") or reason
     if reason:

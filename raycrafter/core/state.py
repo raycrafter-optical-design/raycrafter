@@ -376,11 +376,24 @@ class MirrorShape(StrEnum):
 
 @dataclass
 class PlacedMirror:
-    """A flat fold mirror on the light path (#150), perfectly reflecting.
+    """A mirror on the light path, perfectly reflecting: a flat fold mirror (#150) or a curved
+    mirror (#373).
 
     The design stays a straight path: z is distance along the light, and the mirror has no
-    thickness along it. It is traced unfolded, as a tilted flat surface in air that blocks rays
-    outside its outline; ``fold_path`` says where the folded path is in space.
+    thickness along it. It is traced unfolded: a flat mirror as a tilted flat surface in air that
+    blocks rays outside its outline, a curved one as a conic surface in air that reflects each
+    ray at the real face and then mirrors it through the vertex plane (``mirror_optiland``).
+    ``fold_path`` says where the folded path is in space.
+
+    "Fold mirror" in RayCrafter means a flat one (``is_fold_mirror``). A curved mirror is, for
+    now, at normal incidence only (``incidence_deg`` 0), so it sends the light back along the
+    axis; a tilted one needs a paraxial trace with two sections (#365).
+
+    The sign of ``radius_mm`` (the one place it is defined): positive for a **concave** mirror,
+    which makes light converge, as a positive lens does. In the unfolded path its centre of
+    curvature is on the side the light goes on to (+z), as for ``OpticalState``'s image radii;
+    its focal length is ``radius_mm / 2``. Negative is convex. Zemax and Optiland, with the light
+    along +z, write a concave mirror's radius as negative: ``-radius_mm``.
 
     Light meets the mirror along +z and is turned towards the transverse direction
     t = (cos(turn), sin(turn)) in x and y. With angle of incidence i, the mirror's unit normal is
@@ -404,12 +417,19 @@ class PlacedMirror:
     width_mm, length_mm : float
         Of a rectangular face: across the tilt and along it. The sizes of the other shapes are
         kept, so that changing back restores them.
+    radius_mm : float or None
+        The radius of curvature at the vertex (mm; sign as above); None for a flat mirror.
+    conic : float
+        The conic constant of a curved face: 0 a sphere, -1 a paraboloid, below -1 a
+        hyperboloid, between -1 and 0 a prolate ellipsoid, above 0 an oblate one. 0 if flat.
     label : str
         As for ``PlacedLens``: the user's name for the mirror, or "".
     assembly_id, locked_to_next, element_id, medium_after
         As for ``PlacedLens``.
-    is_stop, is_back_aperture : bool
-        Always False: a mirror takes neither role. Here so that every element has them.
+    is_stop : bool
+        True if it is the aperture stop: only a curved mirror may be (``stop.set_stop``).
+    is_back_aperture : bool
+        Always False: a mirror is never the back aperture. Here so that every element has it.
     """
 
     z: float
@@ -419,6 +439,8 @@ class PlacedMirror:
     diameter_mm: float = 25.4
     width_mm: float = 25.4
     length_mm: float = 36.0
+    radius_mm: float | None = None
+    conic: float = 0.0
     label: str = ""
     assembly_id: int | None = None
     locked_to_next: bool = False
@@ -435,8 +457,28 @@ class PlacedMirror:
 
     @property
     def usual_name(self) -> str:
-        """What the mirror is called when the user has not named it."""
-        return "Fold mirror"
+        """What the mirror is called when the user has not named it: "Fold mirror", or for a
+        curved one its kind and focal length, e.g. "Parabolic mirror f 500 mm"."""
+        if self.radius_mm is None:
+            return "Fold mirror"
+        if self.conic == -1.0:
+            kind = "Parabolic"
+        elif self.conic != 0.0:
+            kind = "Conic"
+        else:
+            kind = "Concave" if self.radius_mm > 0 else "Convex"
+        return f"{kind} mirror f {self.focal_length_mm:g} mm"
+
+    @property
+    def is_curved(self) -> bool:
+        """True for a curved mirror (a radius is set), False for a flat fold mirror."""
+        return self.radius_mm is not None
+
+    @property
+    def focal_length_mm(self) -> float:
+        """Its focal length (mm): ``radius_mm / 2``, positive for a concave mirror; infinite
+        for a flat one."""
+        return math.inf if self.radius_mm is None else 0.5 * self.radius_mm
 
     @property
     def surface_count(self) -> int:
@@ -471,13 +513,28 @@ class PlacedMirror:
 AnyElement = PlacedLens | PlacedAperture | PlacedMirror
 
 
+def is_fold_mirror(element: AnyElement) -> bool:
+    """True for a flat fold mirror, which bends no light: it only folds the path (and may
+    block light outside its outline). False for a curved mirror, which focuses."""
+    return isinstance(element, PlacedMirror) and element.radius_mm is None
+
+
+def is_focusing(element: AnyElement) -> bool:
+    """True for an element that focuses light: a lens or a curved mirror."""
+    return isinstance(element, PlacedLens) or (
+        isinstance(element, PlacedMirror) and element.radius_mm is not None
+    )
+
+
 def is_thin_insert(element: AnyElement) -> bool:
-    """True for an element with no thickness that bends no light: an aperture or a fold mirror.
+    """True for an element with no thickness that bends no light: an aperture or a flat fold
+    mirror.
 
     Unlike a lens it may be put into a locked gap or an assembly, and taken out again, without
-    disturbing what is around it (see ``placement`` and ``moving``).
+    disturbing what is around it (see ``placement`` and ``moving``). A curved mirror focuses,
+    so it is placed as a (paraxial) lens is.
     """
-    return isinstance(element, (PlacedAperture, PlacedMirror))
+    return isinstance(element, PlacedAperture) or is_fold_mirror(element)
 
 
 class BeamProfile(StrEnum):
@@ -1078,6 +1135,22 @@ class OpticalState:
         """The lenses among the elements, left to right (a new list: do not edit it)."""
         return [element for element in self.elements if isinstance(element, PlacedLens)]
 
+    @property
+    def focusing_elements(self) -> list[PlacedLens | PlacedMirror]:
+        """The elements that focus light (``is_focusing``): the lenses and the curved mirrors,
+        left to right (a new list). The same as ``lenses`` on a bench with no curved mirror.
+
+        The rules about "the first lens" (the source gap, object points aimed at it) and the
+        analyses that need something to focus the light use these, so that a curved mirror
+        alone (a telescope's primary, #373) is a design to analyse.
+        """
+        return [
+            element
+            for element in self.elements
+            if isinstance(element, PlacedLens)
+            or (isinstance(element, PlacedMirror) and element.radius_mm is not None)
+        ]
+
     def medium_behind(self, element_index: int) -> str:
         """What fills the gap behind an element (``medium_after``); for -1 (the gap from the
         source plane, ``gaps.SOURCE_GAP_INDEX``) or an empty bench, ``source_medium``."""
@@ -1104,21 +1177,21 @@ class OpticalState:
         return self.elements[-1].back_z if self.elements else AXIS_START_Z
 
     def last_back_z_ignoring_mirrors(self) -> float:
-        """z of the back of the rightmost element that is not a fold mirror (0 if none).
+        """z of the back of the rightmost element that is not a (flat) fold mirror (0 if none).
 
         A fold mirror bends nothing and the design is traced unfolded, so the light is straight
         behind the last lens, as seen from there and not from a mirror behind it. The same as
-        ``last_back_z`` on a bench with no mirror.
+        ``last_back_z`` on a bench with no fold mirror. A curved mirror counts: it focuses.
         """
-        flat = [element for element in self.elements if not isinstance(element, PlacedMirror)]
+        flat = [element for element in self.elements if not is_fold_mirror(element)]
         return flat[-1].back_z if flat else AXIS_START_Z
 
     def first_surface_z_ignoring_mirrors(self) -> float:
         """z of the front of the leftmost element with a surface that is not a fold mirror (the
         start of the axis if none): where the light first meets something that is not a fold.
-        ``first_surface_z`` on a bench with no mirror."""
+        ``first_surface_z`` on a bench with no fold mirror. A curved mirror counts."""
         for element in self.elements:
-            if element.surface_count and not isinstance(element, PlacedMirror):
+            if element.surface_count and not is_fold_mirror(element):
                 return element.z
         return AXIS_START_Z
 
@@ -1200,12 +1273,13 @@ class OpticalState:
         return self.source_z
 
     def first_lens_z(self) -> float:
-        """z of the front vertex of the first lens (mm), or the start of the axis with none.
+        """z of the front vertex of the first lens or curved mirror (``focusing_elements``),
+        in mm, or the start of the axis with none.
 
         Object points are aimed at it, and the source plane keeps its gap to it.
         """
-        lenses = self.lenses
-        return lenses[0].z if lenses else AXIS_START_Z
+        focusing = self.focusing_elements
+        return focusing[0].z if focusing else AXIS_START_Z
 
     def first_surface_z(self) -> float:
         """z of the optical system's first surface (mm), where Optiland's z is anchored.

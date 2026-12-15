@@ -259,11 +259,11 @@ def _slide_or_swap(
 
     shift_min = lowest_front_z - block[0].z
     shift_max = highest_front_z - block[0].z
-    has_first_lens = bool(state.lenses) and _contains(block, state.lenses[0])
+    has_first_lens = bool(state.focusing_elements) and _contains(block, state.focusing_elements[0])
     if has_first_lens and state.source_gap_locked:
         shift_min = max(shift_min, -state.source_z)  # the source plane moves too
     elif has_first_lens:
-        shift_min = max(shift_min, state.source_z - state.lenses[0].z)
+        shift_min = max(shift_min, state.source_z - state.focusing_elements[0].z)
     if shift_max < shift_min:
         return
     shift = float(np.clip(shift_wanted, shift_min, shift_max))
@@ -444,7 +444,11 @@ def _step_clear_of(
             element.z += shift
         if image_moves:
             state.image_z += shift
-        if state.source_gap_locked and state.lenses and _contains(moved, state.lenses[0]):
+        if (
+            state.source_gap_locked
+            and state.lenses
+            and _contains(moved, state.focusing_elements[0])
+        ):
             state.source_z += shift
         return
 

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import copy
 import functools
+from collections.abc import Sequence
 from dataclasses import astuple, fields, replace
 
 import numpy as np
@@ -40,6 +41,7 @@ from raycrafter.core.state import (
     BeamField,
     OpticalState,
     PlacedLens,
+    PlacedMirror,
     new_element_id,
 )
 from raycrafter.core.stop import take_up_own_stop
@@ -51,9 +53,9 @@ REMEMBERED_FOCAL_LENGTHS = 1000  # of different lenses and wavelengths (``focal_
 
 
 def lenses_alone(
-    lenses: list[PlacedLens], wavelength_nm: float, medium_in_front: str = "air"
+    lenses: Sequence[PlacedLens | PlacedMirror], wavelength_nm: float, medium_in_front: str = "air"
 ) -> OpticalState:
-    """A bench holding only copies of these lenses, traced at one wavelength.
+    """A bench holding only copies of these lenses (or curved mirrors), traced at one wavelength.
 
     Each copy keeps the medium behind it (``medium_after``); ``medium_in_front`` fills the
     space in front of the first (#188).

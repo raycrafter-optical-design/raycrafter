@@ -61,7 +61,7 @@ NAMES = [row.name for row in ROWS]
 def design_metrics(state: OpticalState) -> dict[str, float]:
     """The table's numbers for one design, by row name; a number the design has none of is
     left out (an afocal system has no focal length, a design with no lens has nothing)."""
-    if not state.lenses:
+    if not state.focusing_elements:
         return {}
     model = OpticalModel(empty=True)
     model.state = state

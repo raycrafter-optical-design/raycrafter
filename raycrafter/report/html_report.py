@@ -461,7 +461,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     str
         A complete, self-contained HTML document. With no lens on the bench it only says so.
     """
-    if not model.state.lenses:
+    if not model.state.focusing_elements:
         return message_html("There is no lens on the bench: add one to see its report.")
     # The report is of the image plane; a separate evaluation plane gets its own section (#245).
     evaluation_plane_z = evaluation_z(model.state)

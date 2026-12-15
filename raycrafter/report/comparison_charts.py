@@ -57,7 +57,7 @@ def overlay_charts(names: list[str], states: list[OpticalState]) -> list[tuple[s
     through: list[tuple[str, Chart | None]] = []
     fields: list[tuple[str, Chart | None]] = []
     for name, state in zip(names, states):
-        if not state.lenses:
+        if not state.focusing_elements:
             through.append((name, None))
             fields.append((name, None))
             continue

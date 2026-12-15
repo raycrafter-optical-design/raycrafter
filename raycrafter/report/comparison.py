@@ -165,7 +165,7 @@ def summary_rows(state: OpticalState) -> dict[str, str]:
     The two focal lengths share a row, as do the RMS and Airy radii of the selected field's
     spot, so that each number says what it is (e.g. "BFL = 12.00, EFL = 50.00 mm").
     """
-    if not state.lenses:
+    if not state.focusing_elements:
         return {"Elements": "no lens"}
     fast_trace = analysis.trace_fast(state)
     rows = {"Elements": ", ".join(element.name for element in state.elements)}

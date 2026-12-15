@@ -1,15 +1,26 @@
-"""Flat fold mirrors on the bench: making them, setting them, and the face in path coordinates.
+"""Mirrors on the bench: making them, setting them, and the face in path coordinates.
 
-A fold mirror (``state.PlacedMirror``) is an element of the bench with no thickness along the
-light path. The design stays a straight path: the mirror is traced as a tilted flat surface in
-air that blocks rays outside its outline (``optic_builder``), so no reflection is traced and
-every distance and result is as it would be without it, but for the light it blocks: what
-misses the face, or would meet its back.
+A mirror (``state.PlacedMirror``) is an element of the bench with no thickness along the light
+path. It is flat (a fold mirror, #150) or curved (a sphere, paraboloid or other conic, #373).
+
+The design stays a straight path. A flat fold mirror is traced as a tilted flat surface in air
+that blocks rays outside its outline (``optic_builder``), so no reflection is traced and every
+distance and result is as it would be without it, but for the light it blocks: what misses the
+face, or would meet its back. A curved mirror is traced unfolded too: it reflects each ray at
+the real face and then mirrors the ray through its vertex plane (``mirror_optiland``), so every
+ray after it is the mirror image of the real reflected ray, with the same optical path.
 Where the folded path is in space is worked out apart from the tracing, for drawing and files.
 
-It is placed and moved as an aperture is (``state.is_thin_insert``): it may go into a locked gap
-or an assembly. It is never the aperture stop or the back aperture, and an assembly that holds
-one cannot be turned round. Nothing keeps a tilted face clear of its neighbours.
+A flat mirror is placed and moved as an aperture is (``state.is_thin_insert``): it may go into
+a locked gap or an assembly. It is never the aperture stop or the back aperture, and an
+assembly that holds one cannot be turned round. Nothing keeps a tilted face clear of its
+neighbours.
+
+A curved mirror is for now at normal incidence only (``incidence_deg`` 0: it sends the light
+straight back) and round: a tilted one has different focal lengths in its two sections, which
+the paraxial trace (one section) cannot hold (#365). It focuses, so it is placed as a lens is,
+and may be the aperture stop (the primary of a telescope), but not the back aperture. The sign
+of its radius is defined in ``PlacedMirror`` (positive = concave, converging).
 
 It has no Qt code.
 """
@@ -30,18 +41,28 @@ INCIDENCE_RANGE_DEG = (5.0, 85.0)
 SIZE_RANGE_MM = (0.1, 1000.0)
 SIZE_NAMES = ("diameter_mm", "width_mm", "length_mm")
 RIM_POINTS = 64  # of a round or elliptical face
+PROFILE_POINTS = 41  # along a curved face's profile, for drawing
+RADIUS_RANGE_MM = (1.0, 1.0e6)  # of a curved mirror's radius, either sign
+CONIC_RANGE = (-1.0e3, 1.0e3)
+DEFAULT_CURVED_RADIUS_MM = 200.0  # a new curved mirror's (concave, f = 100 mm)
+DEFAULT_FOLD_INCIDENCE_DEG = 45.0  # a mirror made flat again
 
 
 def check_mirror(mirror: PlacedMirror) -> None:
     """Raise ValueError, with a reason for the user, unless the mirror's settings are valid."""
     if not math.isfinite(mirror.z):
         raise ValueError("A position must be a finite number of mm")
-    lowest, highest = INCIDENCE_RANGE_DEG
-    if not lowest <= mirror.incidence_deg <= highest:  # also refuses NaN
-        raise ValueError(
-            f"A mirror's angle of incidence must be from {lowest:g} to {highest:g} degrees, "
-            f"not {mirror.incidence_deg!r}"
-        )
+    if mirror.is_curved:
+        _check_curved(mirror)
+    else:
+        lowest, highest = INCIDENCE_RANGE_DEG
+        if not lowest <= mirror.incidence_deg <= highest:  # also refuses NaN
+            raise ValueError(
+                f"A fold mirror's angle of incidence must be from {lowest:g} to {highest:g} "
+                f"degrees, not {mirror.incidence_deg!r}"
+            )
+        if mirror.conic != 0.0:
+            raise ValueError("A flat mirror has no conic constant: give it a radius first")
     if not math.isfinite(mirror.turn_deg):
         raise ValueError("The direction a mirror turns the light must be a finite angle")
     smallest, largest = SIZE_RANGE_MM
@@ -53,16 +74,45 @@ def check_mirror(mirror: PlacedMirror) -> None:
             )
 
 
+def _check_curved(mirror: PlacedMirror) -> None:
+    """Raise ValueError unless a curved mirror's settings are valid (see the module docstring)."""
+    assert mirror.radius_mm is not None
+    smallest, largest = RADIUS_RANGE_MM
+    if not smallest <= abs(mirror.radius_mm) <= largest:  # also refuses NaN
+        raise ValueError(
+            f"A curved mirror's radius must be from {smallest:g} to {largest:g} mm (either "
+            f"sign: + concave, - convex), not {mirror.radius_mm!r}; None makes it flat"
+        )
+    lowest, highest = CONIC_RANGE
+    if not lowest <= mirror.conic <= highest:
+        raise ValueError(f"A conic constant must be from {lowest:g} to {highest:g}")
+    if mirror.incidence_deg != 0.0:
+        raise ValueError(
+            "A curved mirror is used at normal incidence for now (incidence_deg 0): a tilted "
+            "one needs a paraxial trace in two sections (#365)"
+        )
+    if mirror.shape != MirrorShape.ROUND:
+        raise ValueError("A curved mirror is round for now")
+    if not math.isfinite(face_sag_mm(mirror, 0.5 * mirror.diameter_mm)):
+        raise ValueError(
+            f"A conic of radius {mirror.radius_mm:g} mm and conic constant {mirror.conic:g} "
+            f"does not reach a diameter of {mirror.diameter_mm:g} mm"
+        )
+
+
 def make_mirror(z: float, **settings: Any) -> PlacedMirror:
-    """A fold mirror at ``z`` (mm), not yet on the bench.
+    """A mirror at ``z`` (mm), not yet on the bench: a fold mirror, or a curved one if a
+    ``radius_mm`` is given.
 
     Parameters
     ----------
     z : float
-        Where the axis meets its face.
+        Where the axis meets its face (its vertex).
     **settings
         Any of ``incidence_deg``, ``turn_deg``, ``shape`` (a ``MirrorShape`` or its value),
-        ``diameter_mm``, ``width_mm``, ``length_mm`` and ``label`` (see ``PlacedMirror``).
+        ``diameter_mm``, ``width_mm``, ``length_mm``, ``radius_mm`` (None = flat), ``conic`` and
+        ``label`` (see ``PlacedMirror``). A curved mirror is at incidence 0 and round unless
+        told otherwise (which is then refused).
 
     Raises
     ------
@@ -70,12 +120,35 @@ def make_mirror(z: float, **settings: Any) -> PlacedMirror:
         As ``check_mirror``, or for a shape or setting that does not exist.
     """
     mirror = PlacedMirror(z=float(z))
+    if settings.get("radius_mm") is not None:
+        settings = {"incidence_deg": 0.0, "shape": MirrorShape.ROUND, **settings}
     _apply(mirror, settings)
     return mirror
 
 
+def curved_settings(radius_mm: float, conic: float = 0.0) -> dict[str, Any]:
+    """The settings (for ``set_mirror``) that make a mirror curved, with this radius (mm, +
+    concave) and conic constant: at normal incidence and round, as a curved mirror is for now."""
+    return {
+        "radius_mm": radius_mm,
+        "conic": conic,
+        "incidence_deg": 0.0,
+        "shape": MirrorShape.ROUND,
+    }
+
+
+def flat_settings() -> dict[str, Any]:
+    """The settings (for ``set_mirror``) that make a curved mirror a flat fold mirror at
+    ``DEFAULT_FOLD_INCIDENCE_DEG``."""
+    return {"radius_mm": None, "conic": 0.0, "incidence_deg": DEFAULT_FOLD_INCIDENCE_DEG}
+
+
 def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None:
     """Change some settings of a mirror on the bench (as for ``make_mirror``).
+
+    Giving a flat mirror a radius makes it curved: unless also given, its incidence becomes 0
+    and its shape round (``curved_settings``). A radius of None makes a curved mirror flat: its
+    conic constant becomes 0 and, unless given, its incidence ``DEFAULT_FOLD_INCIDENCE_DEG``.
 
     Raises
     ------
@@ -88,19 +161,26 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
         raise IndexError(f"There is no element {element_index}")
     element = state.elements[element_index]
     if not isinstance(element, PlacedMirror):
-        raise ValueError(f"Element {element_index} ({element.name}) is not a fold mirror")
+        raise ValueError(f"Element {element_index} ({element.name}) is not a mirror")
+    if "radius_mm" in settings:
+        if settings["radius_mm"] is not None and not element.is_curved:
+            settings = {"incidence_deg": 0.0, "shape": MirrorShape.ROUND, **settings}
+        elif settings["radius_mm"] is None and element.is_curved:
+            settings = {"incidence_deg": DEFAULT_FOLD_INCIDENCE_DEG, "conic": 0.0, **settings}
     _apply(copy.copy(element), settings)  # tried on a copy first
     _apply(element, settings)
 
 
 def mirror_settings(mirror: PlacedMirror) -> dict[str, Any]:
-    """The mirror's shape, angles and sizes (not its name) as keyword arguments for
+    """The mirror's shape, angles, sizes and curvature (not its name) as keyword arguments for
     ``make_mirror``, e.g. to make another like it."""
     return {
         "shape": mirror.shape,
         "incidence_deg": mirror.incidence_deg,
         "turn_deg": mirror.turn_deg,
         **{name: getattr(mirror, name) for name in SIZE_NAMES},
+        "radius_mm": mirror.radius_mm,
+        "conic": mirror.conic,
     }
 
 
@@ -115,7 +195,9 @@ def _apply(mirror: PlacedMirror, settings: dict[str, Any]) -> None:
                 raise ValueError(f"A mirror's shape is one of {names}, not {value!r}") from None
         elif name == "label":
             mirror.label = "" if value is None else str(value).strip()
-        elif name in ("incidence_deg", "turn_deg", *SIZE_NAMES):
+        elif name == "radius_mm" and value is None:
+            mirror.radius_mm = None
+        elif name in ("incidence_deg", "turn_deg", "radius_mm", "conic", *SIZE_NAMES):
             try:
                 setattr(mirror, name, float(value))
             except (TypeError, ValueError):
@@ -154,8 +236,34 @@ def face_axes(mirror: PlacedMirror) -> np.ndarray:
     return about_z @ about_x
 
 
+def face_sag_mm(mirror: PlacedMirror, height_mm: float | np.ndarray) -> float | np.ndarray:
+    """How far along the unfolded path (mm, + towards +z) a curved mirror's face is from its
+    vertex plane at a height from the axis: 0 for a flat mirror, NaN where the conic does not
+    reach.
+
+    This is the face as the unfolded path sees it, the mirror image of the real face through the
+    vertex plane, and the surface the traced rays are recorded on (``mirror_optiland``): a
+    concave mirror (+ radius) curves towards +z, its centre of curvature at ``z + radius_mm``.
+    """
+    if mirror.radius_mm is None:
+        return 0.0 * np.asarray(height_mm, dtype=float)
+    curvature = 1.0 / mirror.radius_mm
+    squared = np.asarray(height_mm, dtype=float) ** 2
+    with np.errstate(invalid="ignore"):
+        root = np.sqrt(1.0 - (1.0 + mirror.conic) * curvature**2 * squared)
+    return curvature * squared / (1.0 + root)
+
+
+def face_profile_mm(mirror: PlacedMirror) -> tuple[np.ndarray, np.ndarray]:
+    """The z and y (mm) of a curved mirror's face in the y-z plane of the unfolded path (see
+    ``face_sag_mm``), from the bottom of its rim to the top."""
+    heights = np.linspace(-0.5, 0.5, PROFILE_POINTS) * mirror.diameter_mm
+    return mirror.z + face_sag_mm(mirror, heights), heights
+
+
 def rim_points(mirror: PlacedMirror) -> np.ndarray:
-    """The outline of the face in path coordinates (mm): n x 3 points, closed."""
+    """The outline of the face in path coordinates (mm): n x 3 points, closed. A curved
+    mirror's rim is at its sag behind the vertex plane (``face_sag_mm``)."""
     if mirror.shape == MirrorShape.RECTANGLE:
         across = np.array([-1.0, 1.0, 1.0, -1.0, -1.0])
         along = np.array([-1.0, -1.0, 1.0, 1.0, -1.0])
@@ -165,4 +273,5 @@ def rim_points(mirror: PlacedMirror) -> np.ndarray:
     on_face = np.column_stack(
         [across * mirror.half_width_mm, along * mirror.half_length_mm, np.zeros_like(across)]
     )
-    return on_face @ face_axes(mirror).T + np.array([0.0, 0.0, mirror.z])
+    rim_sag_mm = float(face_sag_mm(mirror, mirror.half_width_mm)) if mirror.is_curved else 0.0
+    return on_face @ face_axes(mirror).T + np.array([0.0, 0.0, mirror.z + rim_sag_mm])

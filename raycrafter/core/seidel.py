@@ -42,7 +42,8 @@ the asphere's term as on any other; the r^6 and higher terms are beyond third or
 r^2 term is a change of curvature that the paraxial rays do not see.
 
 Optiland's ideal (paraxial) lens is not given Seidel terms of its own, and a black box has no
-surfaces to give terms, so a design with either in front of the evaluation plane (or with no
+surfaces to give terms, so a design with either (or a curved mirror, which Optiland's paraxial
+trace sees as an ideal element) in front of the evaluation plane (or with no
 plane, where every lens is in front) is refused. A paraxial lens with aberrations (#323) is not:
 its row is the terms dialled on it, as the design's paraxial rays meet it
 (``aberrated_lens.seidel_terms_mm``), so the stop shift mixes them as it would a real
@@ -101,6 +102,9 @@ OBJECTIVE_REASON = (
     "Seidel coefficients need real surfaces: this design has a datasheet objective (#355)"
 )
 AFOCAL_REASON = "Seidel coefficients need an image: this design's output is collimated"
+# Optiland sees a curved mirror (traced unfolded, ``mirror_optiland``) as an ideal thin element,
+# which it gives no Seidel terms; a mirror's own terms are not worked out here yet (#373).
+CURVED_MIRROR_REASON = "Seidel coefficients are not worked out for a curved mirror yet"
 NO_LENS_REASON = "No lens on the bench"
 
 
@@ -456,7 +460,7 @@ def _unavailable_reason(state: OpticalState, cut: OpticalState | None = None) ->
     """Why the design has no Seidel coefficients ("" if it has). Only the lenses in front of
     the evaluation plane (in ``cut``) must be real: an ideal lens, a datasheet objective or a black box behind it does
     not matter to the rows kept (#276)."""
-    if not state.lenses:
+    if not state.focusing_elements:
         return NO_LENS_REASON
     kept = None if cut is None else {id(element) for element in cut.elements}
     in_front = [lens for lens in state.lenses if kept is None or id(lens) in kept]
@@ -467,6 +471,13 @@ def _unavailable_reason(state: OpticalState, cut: OpticalState | None = None) ->
         return IDEAL_LENS_REASON
     if any(lens.is_black_box for lens in in_front):
         return BLACK_BOX_REASON
+    if any(
+        isinstance(element, PlacedMirror)
+        and element.is_curved
+        and (kept is None or id(element) in kept)
+        for element in state.elements
+    ):
+        return CURVED_MIRROR_REASON
     if has_afocal_output(state):
         return AFOCAL_REASON
     return why_no_sweep(state)

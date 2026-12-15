@@ -478,7 +478,7 @@ def trace_to_surface(
     of each light are spread over its pupil's area (and ``BACK_APERTURE_RIM_RAYS`` round its rim).
     """
     if element_index is not None and isinstance(state.elements[element_index], PlacedMirror):
-        raise ValueError("A fold mirror cannot be the back aperture")
+        raise ValueError("A mirror cannot be the back aperture")
     optic = build_optic(state)
     # Half the points and their reflections through the centre, so that an even beam's
     # centroid is exactly its centre.

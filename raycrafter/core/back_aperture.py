@@ -53,6 +53,6 @@ def set_back_aperture(state: OpticalState, element_index: int | None) -> None:
     if element_index is not None and not 0 <= element_index < len(state.elements):
         raise IndexError(f"There is no element {element_index}")
     if element_index is not None and isinstance(state.elements[element_index], PlacedMirror):
-        raise ValueError("A fold mirror cannot be the back aperture")
+        raise ValueError("A mirror cannot be the back aperture")
     for index, element in enumerate(state.elements):
         element.is_back_aperture = index == element_index
