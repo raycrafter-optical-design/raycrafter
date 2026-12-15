@@ -18,9 +18,12 @@ The others are water-immersion microscope objectives modelled from patents (lens
 aperture, working distance and immersion medium, the ``provenance`` (by the patent's filing
 date; lens-vault works it out), the caveats and its own licence notice, which
 ``licence_notice`` gives (cleared for publication, 2026-12-07). Their clear apertures are
-derived from ray traces, not from the patents. A design's object medium (the water) is not
-part of the lens on the bench: fill the gap on its front with it (in front, or after it if
-turned round); ``raycrafter.core.immersion`` warns until then.
+derived from ray traces, not from the patents. Six eyepieces from expired patents (US 4,286,844
+and US 4,747,675, #386) have a ``patent_eyepiece`` record instead: provenance, caveats and licence
+only (the eye is the stop, the object is at infinity, light enters from the eye side).
+An objective's object medium (the water) is not part of the lens on the bench: fill the gap on
+its front with it (in front, or after it if turned round); ``raycrafter.core.immersion`` warns
+until then.
 
 Example
 -------
@@ -51,6 +54,7 @@ PER_SURFACE_APERTURES = True  # these are complete designs
 BUILD_INPUT_PATH = (
     "lens_designs/lens_designs_zmx.json",
     "patent_objectives/patent_objectives_zmx.json",
+    "patent_eyepieces/patent_eyepieces_zmx.json",
 )
 
 VENDOR_CATEGORY_TO_CATEGORY = {
@@ -101,6 +105,10 @@ NOT_YET_REVIEWED_PARTS = frozenset(
     }
 )
 
+# The record a patent design carries: objectives state NA, working distance and immersion;
+# eyepieces (#386) state an eye relief and half field instead, and have no such values.
+PATENT_RECORD_NAMES = ("patent_objective", "patent_eyepiece")
+
 # The type a design is listed as where the catalogue names none.
 USUAL_TYPE = {
     MICROSCOPE_OBJECTIVES: "Microscope objective",
@@ -134,11 +142,17 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN 
 """
 
 
+# The sentence of an eyepiece's caveats that says its apertures are ours. lens-vault's record has
+# no field for it; a proposal to add one is in #386.
+DERIVED_APERTURES_CAVEAT = "Lens apertures are derived by us."
+
+
 def licence_notice(lens_record: dict) -> str:
-    """The licence notice that goes with a design: its own if it is a patent objective, else
-    lens-designs.com's (``LICENCE_NOTICE``)."""
-    if "patent_objective" in lens_record:
-        return lens_record["patent_objective"]["licence"]
+    """The licence notice that goes with a design: its own if it is a patent objective or
+    eyepiece, else lens-designs.com's (``LICENCE_NOTICE``)."""
+    for record_name in PATENT_RECORD_NAMES:
+        if record_name in lens_record:
+            return lens_record[record_name]["licence"]
     return LICENCE_NOTICE
 
 
@@ -199,7 +213,17 @@ def stated_immersion(lens_record: dict) -> str:
 
 def _stated_values(lens_record: dict) -> dict:
     """The ``CatalogEntry`` fields of a patent objective's record: what its patent states, and
-    notes with the caveats and licence; empty for any other design."""
+    notes with the caveats and licence; empty for any other design. A patent eyepiece's record
+    (#386) gives only provenance and notes: no NA, working distance or immersion. Its apertures
+    are derived for US 4,286,844 and the patent's own for US 4,747,675, which only its caveats
+    say, so ``apertures_derived`` is read from them (``DERIVED_APERTURES_CAVEAT``)."""
+    eyepiece = lens_record.get("patent_eyepiece")
+    if eyepiece is not None:
+        return {
+            "apertures_derived": DERIVED_APERTURES_CAVEAT in eyepiece["caveats"],
+            "provenance": eyepiece.get("provenance", ""),
+            "notes": f"{eyepiece['caveats']}\nSource/licence: {licence_notice(lens_record)}",
+        }
     stated = lens_record.get("patent_objective")
     if stated is None:
         return {}

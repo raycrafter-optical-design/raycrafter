@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from optiland.fileio import load_zemax_file
 
+from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel, optic_builder
 from raycrafter.core.collection import compute_collection
@@ -26,6 +27,7 @@ from raycrafter.lenscatalog.catalog import (
     CATEGORY_ORDER,
     COATING_NOT_STATED,
     DESIGN_CATEGORIES,
+    EYEPIECES,
     MICROSCOPE_OBJECTIVES,
     PROVENANCE_MEANINGS,
     SCAN_LENSES,
@@ -66,8 +68,8 @@ def test_the_package_holds_the_other_designs_that_can_be_modelled():
     designs = other.load_lenses()
 
     # 74 from lens-designs.com, 9 patent objectives (#318); 197 of model glasses and 4 whose
-    # glasses are judged by their GCAT, not Optiland's reading (#144)
-    assert len(designs) == 284
+    # glasses are judged by their GCAT, not Optiland's reading (#144); 4 patent eyepieces (#386)
+    assert len(designs) == 288
     assert not other.NOT_YET_REVIEWED_PARTS & designs.keys()  # #319
     # Scan lenses are so far only black boxes (``whitebox``)
     assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES - {SCAN_LENSES}
@@ -82,8 +84,8 @@ def test_designs_have_short_names_and_types():
     named = [
         design.list_name for design in designs.values() if design.short_name != design.part_number
     ]
-    assert len(named) == 92  # with 4 designs offered since #144, 2 left out
-    assert max(len(name) for name in named) <= 26
+    assert len(named) == 96  # with 4 designs offered since #144, 2 left out; 4 eyepieces (#386)
+    assert max(len(name) for name in named) <= 27  # "Ultra-wide eyepiece Tab III"
     assert not any(name.startswith(("#", "Note")) for name in named)
     nikkors = [design for design in designs.values() if "Nikkor" in design.short_name]
     assert len(nikkors) == 23 and {design.family for design in nikkors} == {"SLR lens"}
@@ -480,6 +482,9 @@ def test_every_patent_objective_is_tagged_pre_2010_with_the_year_its_patent_was_
     filed_by_patent = {}
     designs = other.load_lenses()
     for part_number, record in records.items():
+        if "patent_eyepiece" in record:  # tagged too, checked below
+            assert designs[part_number].provenance == "patent-pre-2010", part_number
+            continue
         if "patent_objective" not in record:
             assert designs[part_number].provenance == ""  # lens-designs.com: no tier
             continue
@@ -526,3 +531,46 @@ def test_the_tooltip_and_the_agent_summary_show_the_provenance():
     summary = DesignTools._lens_summary(design)
     assert summary["provenance"] == "patent-pre-2010"
     assert "provenance" not in DesignTools._lens_summary(other.load_lenses()["Note60-Fig1"])
+
+
+# ------------------------------------------------------------------ patent eyepieces (#386)
+
+PATENT_EYEPIECES = ("US4747675-T1", "US4747675-T2", "US4747675-T3", "US4747675-T4")
+
+
+def test_the_patent_eyepieces_are_listed_with_their_provenance_and_licence():
+    """Their record is ``patent_eyepiece``: no NA, working distance or immersion, but the
+    caveats and the licence reach the notes. US 4,286,844's two (apertures derived by lens-vault,
+    wider than their spheres) are left out by ``unsupported_reason``."""
+    records = read_packaged_catalog(other.CATALOG_FILE_NAME)["lenses"]
+    designs = other.load_lenses()
+
+    eyepieces = {part for part, design in designs.items() if design.category == EYEPIECES}
+    assert set(PATENT_EYEPIECES) <= eyepieces
+    assert not {"US4286844-T1", "US4286844-T2"} & designs.keys()
+    for part_number in PATENT_EYEPIECES:
+        design = designs[part_number]
+        licence = records[part_number]["patent_eyepiece"]["licence"]
+        assert other.licence_notice(records[part_number]) == licence
+        assert "Source/licence: " + licence in design.notes
+        assert "Eye side first" in design.notes  # the caveats
+        assert design.provenance == "patent-pre-2010"
+        assert design.family == "Eyepiece"
+        assert design.vendor == "Other"
+        assert design.numerical_aperture is None
+        assert design.working_distance_mm is None
+        assert design.immersion == ""
+        assert not design.apertures_derived  # US 4,747,675 prints its apertures
+        assert "Tele Vue" not in design.short_name and "Nagler" not in design.short_name
+
+
+@pytest.mark.parametrize("part_number", PATENT_EYEPIECES)
+def test_a_patent_eyepiece_has_the_focal_length_its_patent_states(part_number):
+    """Light from the eye side, the stop the eye's 2 mm pupil: 10 mm to 0.1 % (lens-vault's own
+    check, repeated on the bench)."""
+    bench = Bench(empty=True)
+    bench.add_lens(part_number, vendor="Other")
+    bench.set_field_wavelengths([587.5618])
+
+    assert bench.elements[0].is_stop
+    assert bench.summary().effective_focal_length_mm == pytest.approx(10.0, rel=1e-3)

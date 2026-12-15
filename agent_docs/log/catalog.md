@@ -119,3 +119,13 @@ D: the 143 fibre collimation packages (F028-F671) are not offered. Each file is 
 already offered (F220APC-1064 is C220TMD) plus the fibre-to-lens gap for one wavelength and connector.
 W: Rob's choice (2026-12-13). Rejected: a part with a fixed object distance (new part kind, 143
 near-duplicates); a cross-reference from each asphere to its collimators and gaps.
+
+### 261215 Patent eyepieces from lens-vault: four of six (#386)
+D: `l.other` reads `patent_eyepieces/patent_eyepieces_zmx.json` (lens-vault#13): own record branch
+(`patent_eyepiece`) for provenance, notes and licence, none of NA/WD/immersion. Other 284 -> 288.
+`apertures_derived` is read from the caveats' sentence (the JSON has no field; lens-vault is shared,
+so a field is only proposed). US 4,286,844 Tables I, II stay out: their derived apertures exceed
+the spheres (`unsupported_reason`), by lens-vault's doing. Names stay neutral (trademarks).
+W: Rob cleared publication (2026-12-15). Rejected: cutting the apertures here (they would be ours,
+not the patent's or lens-vault's). On the bench the patent apertures of US 4,747,675 clip the 40 deg
+half field beyond 3 to 9 deg (reported in #386).
