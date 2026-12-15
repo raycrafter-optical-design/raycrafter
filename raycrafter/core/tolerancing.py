@@ -14,7 +14,9 @@ their angle); a point off the y axis is a beam leaning in its direction, swung t
 angle, so a pivot and the vignetting apply in x as in y. Object points are moved across the
 object plane (a diagonal point's components each the full angle over sqrt(2)). The grid is traced at each criterion
 wavelength (by default, that of the largest field). A build whose source is off (#254) has the
-grid's light moved and turned with it (``perturbation.moved_light``).
+grid's light moved and turned with it (``perturbation.moved_light``). Scan positions of
+scanning mirrors part way along the path (#375) take y from the first scanner's angle and x
+from the second's (with one scanner, from the beam tilted in front of it).
 
 **Criterion.** Each field's Strehl ratio comes from RayCrafter's own wavefront
 (``wavefront.trace_wavefronts``, the peak of the PSF, ``PupilWave.strehl``), as the window's
@@ -67,7 +69,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from raycrafter.core import gaps
+from raycrafter.core import gaps, scanners
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
@@ -303,6 +305,16 @@ def _grid_light(
     """The field swung to one point of the grid (see the module docstring)."""
     angle_x_deg, angle_y_deg = point[0] * max_angle_deg, point[1] * max_angle_deg
     on_axis = swung_to_angle(state, _straight(light), 0.0)
+    if scanners.is_scanned(state, on_axis):
+        # Scan positions (#375): y is the first scanner's angle, x the second's; with one
+        # scanner, x tilts the beam (or moves the point) in front of it.
+        swung = scanners.with_swept_angle(on_axis, angle_y_deg)
+        if len(swung.scan_angles_deg) > 1:
+            return scanners.with_scan_angle(swung, 1, angle_x_deg)
+        if isinstance(swung, BeamField):
+            return replace(swung, angle_x_deg=angle_x_deg)
+        height_x_mm = -source_to_lens_mm(state) * float(np.tan(np.radians(angle_x_deg)))
+        return replace(swung, height_x_mm=height_x_mm)
     if isinstance(on_axis, BeamField):
         if point[0] == 0.0:  # along y: swung as the window's sweeps swing it
             return swung_to_angle(state, on_axis, angle_y_deg)

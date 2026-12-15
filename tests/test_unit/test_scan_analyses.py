@@ -329,3 +329,16 @@ def test_what_is_refused_with_a_scanner():
     behind.elements = [behind.elements[1], behind.elements[0]]
     assert scanners.scanner_behind_lens(behind)
     assert compute_seidel(behind).unavailable_reason == scanners.NOT_BEHIND_LENS_REASON
+
+
+def test_the_tolerance_grid_of_two_scanners_is_their_angles():
+    """The tolerance analysis's field grid (``tolerancing._grid_light``): y from the first
+    scanner, x from the second; the light in front of them is kept."""
+    from raycrafter.core.tolerancing import _grid_light
+
+    state = _galvo_pair(12.0, image_z=MIRROR_Z + 242.0)
+    light = state.fields[0]
+    assert _grid_light(state, light, (0.5, -1.0), 8.0).scan_angles_deg == (-8.0, 4.0)
+    corner = _grid_light(state, light, (1.0, 1.0), 8.0)
+    assert corner.scan_angles_deg == (8.0, 8.0)
+    assert (corner.angle_deg, corner.angle_x_deg) == (0.0, 0.0)
