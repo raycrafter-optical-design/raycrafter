@@ -4,13 +4,14 @@ A drop-down of the flat shapes and the curved faces (a sphere, paraboloid or oth
 #373: round, for now), the boxes of the shape's sizes, and then either a flat fold mirror's
 angle of incidence and the direction it turns the light, or a curved mirror's radius and conic
 constant. The two sets share one slot (a stack as wide as the wider), so changing the face
-moves nothing else. The limits are those of ``raycrafter.core.fold_mirrors``.
+moves nothing else. A flat mirror's "Scan" button opens its scan (``scan_settings``, #375). The
+limits are those of ``raycrafter.core.fold_mirrors``.
 """
 
 from __future__ import annotations
 
-from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QDoubleSpinBox, QLabel, QStackedWidget, QWidget
+from PyQt6.QtCore import QPoint, pyqtSignal
+from PyQt6.QtWidgets import QDoubleSpinBox, QLabel, QPushButton, QStackedWidget, QWidget
 
 from raycrafter.core.fold_mirrors import (
     CONIC_RANGE,
@@ -22,8 +23,9 @@ from raycrafter.core.fold_mirrors import (
     flat_settings,
 )
 from raycrafter.core.plot_geometry import TURN_DIRECTIONS, mirror_turn_text
-from raycrafter.core.state import MirrorShape, PlacedMirror
-from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
+from raycrafter.core.state import MirrorShape, PlacedMirror, ScanPattern
+from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, drop_down, group, number_box, page_row
+from raycrafter.gui.scan_settings import ScanSettings
 
 SHAPE_BOX_WIDTH_PX = 130
 SIZE_BOX_WIDTH_PX = 106  # holds "1000.0 mm", with room for Linux's wider serif
@@ -32,6 +34,7 @@ DIRECTION_BOX_WIDTH_PX = 116
 OTHER_DIRECTION = "other"  # the direction drop-down's data for an angle that has no name
 RADIUS_BOX_WIDTH_PX = 112  # holds "-10000.0 mm", with room for Linux's wider serif
 CONIC_BOX_WIDTH_PX = 74
+SCAN_BUTTON_WIDTH_PX = 92  # holds "Scanning", so the text changes and nothing moves
 # The curved faces in the shape drop-down: its data and text, after the flat shapes. A sphere
 # and a paraboloid set the conic constant; an "other conic" leaves it to the box beside it.
 SPHERE, PARABOLA, OTHER_CONIC = "sphere", "parabola", "conic"
@@ -77,10 +80,14 @@ class MirrorSettings(QWidget):
     Signals
     -------
     settings_changed(dict)
-        The user changed a setting: keyword arguments for ``OpticalModel.set_mirror``.
+        The user changed a setting: keyword arguments for ``OpticalModel.set_mirror`` (a scan
+        is ``{"scan": MirrorScan or None}``).
+    pattern_changed(str)
+        The user chose another scan pattern for two or more scanners (a ``ScanPattern`` value).
     """
 
     settings_changed = pyqtSignal(dict)
+    pattern_changed = pyqtSignal(str)
 
     def __init__(self) -> None:
         super().__init__()
@@ -152,6 +159,18 @@ class MirrorSettings(QWidget):
             "180° towards the viewer and 270° down"
         )
         fold_row.addWidget(group("turns", self.direction_box, self.direction_angle_box))
+
+        # A scanning mirror (#375): its settings are in a popup, as the bar has no room.
+        self.scan_button = QPushButton("Scan")
+        self.scan_button.setFixedSize(SCAN_BUTTON_WIDTH_PX, BOX_HEIGHT_PX)
+        self.scan_button.setToolTip("Scanning mirror settings")
+        self.scan_settings = ScanSettings(self)
+        self.scan_settings.scan_changed.connect(
+            lambda scan: self.settings_changed.emit({"scan": scan})
+        )
+        self.scan_settings.pattern_changed.connect(self.pattern_changed)
+        self.scan_button.clicked.connect(self._open_scan_settings)
+        fold_row.addWidget(self.scan_button)
         fold_row.addStretch(1)
 
     def _spin_box(
@@ -186,8 +205,22 @@ class MirrorSettings(QWidget):
         else:
             self.direction_angle_box.setFocus()
 
-    def show_mirror(self, mirror: PlacedMirror) -> None:
-        """Show a mirror's settings, without emitting ``settings_changed``."""
+    def _open_scan_settings(self) -> None:
+        """Open the scan's popup under the "Scan" button."""
+        corner = self.scan_button.mapToGlobal(QPoint(0, self.scan_button.height()))
+        self.scan_settings.move(corner)
+        self.scan_settings.show()
+
+    def show_mirror(
+        self,
+        mirror: PlacedMirror,
+        scan_pattern: ScanPattern = ScanPattern.LINES_AND_OUTLINE,
+        scanner_count: int = 0,
+    ) -> None:
+        """Show a mirror's settings, without emitting ``settings_changed``; ``scan_pattern``
+        and ``scanner_count`` are the design's, for the scan's popup."""
+        self.scan_button.setText("Scanning" if mirror.scan is not None else "Scan")
+        self.scan_settings.show_scan(mirror.scan, scan_pattern, scanner_count)
         choice = face_of(mirror) if mirror.is_curved else mirror.shape
         self.shape_box.setCurrentIndex(self.shape_box.findData(choice))
         for key, per_shape in SIZE_CONTROLS:

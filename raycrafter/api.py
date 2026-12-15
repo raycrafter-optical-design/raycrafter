@@ -244,6 +244,9 @@ class ElementInfo:
         ``field_limit``; None where not stated). None for every other element.
     provenance : str or None
         How far the part can be trusted: "datasheet-only" for a datasheet objective, else None.
+    scan : dict or None
+        Of a scanning mirror (#375, ``Bench.set_mirror_scan``): ``max_angle_deg``,
+        ``angle_count`` and ``pivot_depth_mm``; None for anything else.
     medium_after : str
         What fills the gap behind the element (#186): "air", or a medium's name (see
         ``Bench.available_media``). Behind the last element it is what the image is in.
@@ -298,6 +301,7 @@ class ElementInfo:
     is_objective: bool = False
     objective: dict | None = None
     provenance: str | None = None
+    scan: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -348,6 +352,9 @@ class FieldInfo:
         set by another colour rule (see ``Bench.colour_rule``).
     selected : bool
         True for the field that autofocus and the single-field analyses use.
+    scan_angles_deg : tuple of float
+        The optical angle of each scanning mirror part way along the path, in the order the
+        light meets them (#375, ``Bench.set_mirror_scan``); empty without one.
     """
 
     index: int
@@ -366,6 +373,7 @@ class FieldInfo:
     colour: str
     colour_follows_wavelength: bool
     selected: bool
+    scan_angles_deg: tuple[float, ...] = ()
 
 
 class Bench(
@@ -1022,6 +1030,7 @@ class Bench(
                 length_mm=float(element.length_mm),
                 radius_mm=element.radius_mm,
                 conic=float(element.conic),
+                scan=None if element.scan is None else asdict(element.scan),
                 **common,
             )
         if element.is_paraxial:
@@ -1081,4 +1090,5 @@ class Bench(
             colour_follows_wavelength=state.colour_rule == ColourRule.WAVELENGTH
             or (state.colour_rule == ColourRule.CUSTOM and light.colour is None),
             selected=index == state.selected_field_index,
+            scan_angles_deg=tuple(light.scan_angles_deg),
         )

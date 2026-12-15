@@ -2,6 +2,7 @@
 
 ## Scope
 `g.*`, `raycrafter.palette` (colours shared with the report), `raycrafter.__main__`.
+Tests (#375): gui `test_scanning_mirror` (the Scan popup, flds and list, pattern of two).
 Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_3d` `test_gui_conventions`
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
@@ -44,8 +45,12 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   also offers the curved faces Sphere / Parabola / Other conic (#373; `face_of`), the sizes of that
   shape, then one slot (`face_settings`, a stack) holding either angle of incidence, direction the
   light turns, free angle, or a curved mirror's R (+ concave) and K; the slot keeps its width, so
-  the face changes nothing else's place); limits are
-  `c.fold_mirrors`' (never repeat them). Shown for the Mirror tool and for a selected mirror;
+  the face changes nothing else's place), then a fixed-width "Scan" pill ("Scanning" while it
+  scans, #375) opening `g.scan_settings.ScanSettings` (a popup: the bar has no room at 1150 px):
+  Scans box, max optical angle, count, pivot depth, and the design's pattern (enabled with 2+
+  scanners; `pattern_changed` -> `ToolActions.on_scan_pattern_changed`); limits are
+  `c.fold_mirrors`' and `c.scanners`' (never repeat them). The field list names a scan field
+  "Field n  scan a°, b°" (`field_editor._list_name`); + and - are off while scanners make the flds. Shown for the Mirror tool and for a selected mirror;
   `ToolActions.on_mirror_changed` applies it (a refusal goes to the status bar), and a run of
   edits of one box is one undo step. `fold_tags`: `FoldTags`, the "fold, turns up" tag by each
   mirror saying that the side view is drawn straight (View > Folded side view draws it folded). The element menu

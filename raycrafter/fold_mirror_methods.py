@@ -220,6 +220,59 @@ class FoldMirrorMethods:
         self._call("set_mirror", element=plain_reference(element), **settings)
         return self.element(element)
 
+    def set_mirror_scan(
+        self,
+        element: int | str,
+        scanning: bool = True,
+        max_angle_deg: float | None = None,
+        angle_count: int | None = None,
+        pivot_depth_mm: float | None = None,
+    ) -> ElementInfo:
+        """Make a flat mirror scan (a galvo part way along the path, #375), change its scan, or
+        stop it (``scanning=False``), and return its snapshot.
+
+        It scans in its own plane of incidence: the light after it turns towards the mirror's
+        ``turn_deg``. ``max_angle_deg`` is the optical angle each way (twice the mirror's
+        turn), ``angle_count`` the number of angles, ``pivot_depth_mm`` how far behind the
+        face it turns; left out, kept. The fields become every input beam at every scan
+        position at every wavelength (``FieldInfo.scan_angles_deg``).
+
+        Raises
+        ------
+        ValueError
+            If the element is not a flat mirror, a setting is out of range, the design has the
+            scan mirror on the source plane or a light guide, or there would be more than 100
+            fields. Nothing changes then.
+
+        Example
+        -------
+        >>> bench = Bench(empty=True)
+        >>> index = bench.add_mirror(z_mm=60.0).index
+        >>> bench.set_mirror_scan(index, max_angle_deg=4.0).scan["angle_count"]
+        3
+        >>> [field.scan_angles_deg for field in bench.fields]
+        [(-4.0,), (0.0,), (4.0,)]
+        """
+        settings = {
+            name: value
+            for name, value in (
+                ("max_angle_deg", max_angle_deg),
+                ("angle_count", angle_count),
+                ("pivot_depth_mm", pivot_depth_mm),
+            )
+            if value is not None
+        }
+        self._call(
+            "set_mirror_scan", element=plain_reference(element), scanning=scanning, **settings
+        )
+        return self.element(element)
+
+    def set_scan_pattern(self, pattern: str) -> None:
+        """Choose which combinations of two or more scanning mirrors' angles are fields:
+        "lines_and_outline" (the default), "lines_and_corners" or "grid"; the corners are
+        always there (see ``set_mirror_scan``)."""
+        self._call("set_scan_pattern", pattern=pattern)
+
     def position_in_space(
         self, z_mm: float, x_mm: float = 0.0, y_mm: float = 0.0
     ) -> tuple[float, float, float]:

@@ -58,6 +58,7 @@ from typing import TYPE_CHECKING
 
 from PyQt6.QtWidgets import QDialog, QInputDialog, QMessageBox
 
+from raycrafter.core import scanners
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.detector import changed_detector
@@ -134,6 +135,7 @@ class ToolActions:
         self.bar.user_part_new_requested.connect(self.make_singlet_part)
         self.bar.aperture_changed.connect(self.on_aperture_changed)
         self.bar.mirror_settings.settings_changed.connect(self.on_mirror_changed)
+        self.bar.mirror_settings.pattern_changed.connect(self.on_scan_pattern_changed)
         self.bar.detector_settings.settings_changed.connect(self.on_detector_changed)
         self.bar.detector_settings.remove_requested.connect(window.remove_detector)
         self.bar.window_settings.settings_changed.connect(self.on_window_changed)
@@ -363,9 +365,11 @@ class ToolActions:
         """Bring the context bar up to date with the selected fold mirror, if one is."""
         index = self.selected_mirror_index()
         if index is not None:
-            mirror = self.window.model.state.elements[index]
+            state = self.window.model.state
+            mirror = state.elements[index]
             assert isinstance(mirror, PlacedMirror)  # as selected_mirror_index found
-            self.bar.mirror_settings.show_mirror(mirror)
+            count = len(scanners.scanning_mirrors(state))
+            self.bar.mirror_settings.show_mirror(mirror, state.scan_pattern, count)
 
     def on_mirror_changed(self, settings: dict) -> None:
         """The context bar's shape, size or angle: change the mirror being placed, or the
@@ -391,6 +395,16 @@ class ToolActions:
             return
         # A run of small steps (arrow presses) in one box is one undo step.
         self.window.request_update(undo_merge_key=("mirror", index, *settings))
+
+    def on_scan_pattern_changed(self, pattern: str) -> None:
+        """The scan's popup chose another pattern for two or more scanners (#375)."""
+        try:
+            self.window.model.set_scan_pattern(pattern)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            self._restore_mirror_settings()
+            return
+        self.window.request_update()
 
     def _restore_mirror_settings(self) -> None:
         """Show again what the mirror being placed or selected really has."""

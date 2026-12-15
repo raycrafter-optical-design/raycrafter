@@ -75,6 +75,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from raycrafter.core import scanners
 from raycrafter.core.analysis import StopSetValues
 from raycrafter.core.beam_profile import FILL_FACTOR_RANGE, is_gaussian
 from raycrafter.core.field_colours import (
@@ -877,7 +878,7 @@ class FieldEditor(QWidget):
         self.field_list.blockSignals(True)
         self.field_list.clear()
         for index in range(len(state.fields)):
-            self.field_list.addItem(QListWidgetItem(field_name(index)))
+            self.field_list.addItem(QListWidgetItem(_list_name(state, index)))
         self.field_list.setCurrentRow(state.selected_field_index)
         self.field_list.blockSignals(False)
 
@@ -1008,6 +1009,14 @@ class FieldEditor(QWidget):
         self.colour_rule_box.setCurrentIndex(self.colour_rule_box.findData(shown))
         self.colour_rule_box.blockSignals(False)
 
+    def _scan_labels_changed(self) -> bool:
+        """True if the list's names no longer show the fields' scan angles (#375)."""
+        state = self.model.state
+        return any(
+            self.field_list.item(index).text() != _list_name(state, index)
+            for index in range(len(state.fields))
+        )
+
     def update_remove_button(self) -> None:
         """ "-" works only when something is selected and at least one would remain: a field,
         or with a light guide a wavelength."""
@@ -1018,7 +1027,8 @@ class FieldEditor(QWidget):
         else:
             selected_count = len(self.field_list.selectedIndexes())
             count = len(state.fields)
-        mirrored = state.scan_mirror.enabled  # it makes the fields
+        # The scan mirror, or scanning mirrors part way along the path, make the fields.
+        mirrored = state.scan_mirror.enabled or scanners.has_scanners(state)
         self.remove_button.setEnabled(0 < selected_count < count and not mirrored)
 
     def is_dragging(self) -> bool:
@@ -1058,8 +1068,8 @@ class FieldEditor(QWidget):
         """Show the rows and settings that go with the scan mirror, on or off. Cheap enough
         for every redraw."""
         state = self.model.state
-        if self.field_list.count() != len(state.fields):  # the scan made or removed beams
-            self.refresh()
+        if self.field_list.count() != len(state.fields) or self._scan_labels_changed():
+            self.refresh()  # the scan made or removed beams, or turned them
             return
         if self.field_list.currentRow() != state.selected_field_index:
             self.field_list.blockSignals(True)
@@ -1108,7 +1118,7 @@ class FieldEditor(QWidget):
         self.laser_box.blockSignals(True)
         self.laser_box.setValue(mirror.laser_diameter_mm)
         self.laser_box.blockSignals(False)
-        self.add_button.setEnabled(not mirror.enabled)
+        self.add_button.setEnabled(not mirror.enabled and not scanners.has_scanners(state))
         guide = state.light_guide is not None
         self.add_button.setToolTip(
             "Add a wavelength" if guide else "Add a field: a copy of the selected one"
@@ -1444,3 +1454,10 @@ class FieldEditor(QWidget):
         self.model.set_field_colour(self.model.state.selected_field_index, colour)
         self.show_colours()
         self.fields_changed.emit(None)
+
+
+def _list_name(state: OpticalState, index: int) -> str:
+    """A field's name in the list; with scanning mirrors part way along the path (#375) a
+    field is a scan position, and its angles follow the name."""
+    scan = scanners.scan_label(state, state.fields[index])
+    return f"{field_name(index)}  {scan}" if scan else field_name(index)

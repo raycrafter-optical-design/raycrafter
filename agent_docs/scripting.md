@@ -53,10 +53,12 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
 - `ct.fold_mirror_tools`: `DesignTools` mixin: `add_mirror`, `insert_mirror`, `set_mirror` (fold
   mirrors and curved ones: `radius_mm` + concave, `conic`; in `set_mirror` a radius of 0 makes it
-  flat, #373; `c.fold_mirrors`), `get_position_in_space` (`c.fold_path`). `get_design` and
+  flat, #373; `c.fold_mirrors`), `set_mirror_scan`, `set_scan_pattern` (#375, `c.scanners`;
+  `get_design`: a mirror's `scan`, a fld's `scan_angles_deg`, the design's `scan_pattern`;
+  `ElementInfo.scan`, `FieldInfo.scan_angles_deg`), `get_position_in_space` (`c.fold_path`). `get_design` and
   `ElementInfo.kind`: "curved_mirror" for a curved one, with `radius_mm`, `conic`, `focal_length_mm`. Bench side:
   `raycrafter.fold_mirror_methods` (`add_mirror` also takes a `z_mm`, `insert_mirror`,
-  `set_mirror`, `position_in_space`).
+  `set_mirror`, `set_mirror_scan`, `set_scan_pattern`, `position_in_space`).
 - `ct.mirror_tools`: the scan mirror, not a fold mirror. `DesignTools` mixin: `set_scan_mirror`, `set_light_guide` (#330; `get_design["light_guide"]`, `Bench.light_guide`), `set_beam_profile` (also its `fill_factor`; Bench side:
   `field_methods`). The colour rule (#284, optics.md): `get_design` and `Bench.colour_rule_automatic` say if
   it follows the fields; `set_colour_rule("auto")` turns that on. `set_field_wavelengths([nm, ...])` (Bench and MCP, #137) crosses every

@@ -131,6 +131,8 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "add_mirror",
     "insert_mirror",
     "set_mirror",
+    "set_mirror_scan",
+    "set_scan_pattern",
     "move_element",
     "move_element_to",
     "set_gap",
@@ -278,6 +280,7 @@ def _element_properties(element: AnyElement) -> dict:
             "radius_mm": element.radius_mm,  # null for a flat mirror
             "conic": element.conic,
             "focal_length_mm": json_number(element.focal_length_mm),  # null for a flat one
+            "scan": None if element.scan is None else asdict(element.scan),  # a galvo, #375
         }
     return {
         "type": "lens",
@@ -307,6 +310,7 @@ def _field_properties(light: AnyField) -> dict:
             "height_y_mm": light.height_y_mm,
             "numerical_aperture": light.numerical_aperture,
             "wavelength_nm": light.wavelength_nm,
+            "scan_angles_deg": list(light.scan_angles_deg),
         }
     properties = {
         "kind": "beam",
@@ -318,6 +322,7 @@ def _field_properties(light: AnyField) -> dict:
         "offset_x_mm": light.offset_x_mm,
         "wavelength_nm": light.wavelength_nm,
         "round_across_beam": light.round_across_beam,
+        "scan_angles_deg": list(light.scan_angles_deg),  # one per scanning mirror (#375)
     }
     if not light.vignetting.is_default:  # Zemax's factors, from a ZMX import: read only
         properties["vignetting"] = asdict(light.vignetting)
@@ -516,6 +521,7 @@ class DesignTools(
             "detector": detector_properties(state.detector),
             "stop": stop_properties(state),
             "scan_mirror": mirror_properties(self.model),
+            "scan_pattern": str(state.scan_pattern),
             "light_guide": light_guide_properties(self.model),
             "beam_profile": str(state.beam_profile),
             "gaussian_fill_factor": state.gaussian_fill_factor,

@@ -165,6 +165,48 @@ class FoldMirrorTools:
         self.model.set_mirror(element_index, **settings)
         return self.get_design()
 
+    def set_mirror_scan(
+        self,
+        element: int | str,
+        scanning: bool = True,
+        max_angle_deg: float | None = None,
+        angle_count: int | None = None,
+        pivot_depth_mm: float | None = None,
+    ) -> dict:
+        """Make a flat mirror a scanner (a galvo part way along the path), change its scan, or
+        stop it (``scanning`` false).
+
+        The mirror turns about the line in its face across the tilt, so it scans in its own
+        plane of incidence: unfolded, the light after it turns towards the mirror's
+        ``turn_deg`` direction (90: up). ``max_angle_deg`` is the optical angle each way (twice
+        the mirror's turn; 0 to 45, default 5), ``angle_count`` the number of angles from
+        -max to +max (1 to 11, default 3), ``pivot_depth_mm`` how far behind the face it turns
+        (0 to 50, default 0). Left out: kept (or the default).
+
+        Scan positions are fields: while a mirror scans, the fields are every input beam at
+        every scan position at every wavelength, and each field's ``scan_angles_deg`` gives
+        every scanner's optical angle (in the order the light meets them). Analyses of one
+        field use the selected one; those "against field" are against scan angle. Fields
+        cannot then be added or removed; a value set on a field (``set_field``) is set at
+        every scan position of its beam. At most 100 fields. Not with the scan mirror on the
+        source plane or a light guide; a design with one cannot be saved as ZMX yet.
+        """
+        element_index = self._element_index(element)
+        settings = _given(
+            max_angle_deg=max_angle_deg, angle_count=angle_count, pivot_depth_mm=pivot_depth_mm
+        )
+        self.model.set_mirror_scan(element_index, bool(scanning), **settings)
+        return self.get_design()
+
+    def set_scan_pattern(self, pattern: str) -> dict:
+        """Choose which combinations of two or more scanning mirrors' angles are fields:
+        "lines_and_outline" (the default: each mirror swept with the others at 0, and the
+        outline of the scan, its whole perimeter for two), "lines_and_corners" (the lines and
+        the corners only) or "grid" (every combination). The corners are always there. With
+        5 angles each, two mirrors give 21, 13 or 25 positions."""
+        self.model.set_scan_pattern(pattern)
+        return self.get_design()
+
     def get_position_in_space(self, z_mm: float, x_mm: float = 0.0, y_mm: float = 0.0) -> dict:
         """Where a point of the straight design is in space once the fold mirrors bend the path.
 
