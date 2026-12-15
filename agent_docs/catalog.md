@@ -27,11 +27,12 @@ gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in
   lens-designs.com (MIT, `LICENCE_NOTICE`) and lens-vault's patent objectives (#318; water, and one dry 10x whose `stated_immersion` is empty because its object is in air), whose
   `patent_objective` record gives the stated NA/WD/immersion, caveats, licence
   (`licence_notice`, per record) and `provenance` for `CatalogEntry` (`_stated_values`); and
-  four of lens-vault's six patent eyepieces (#386, US 4,747,675 Tables I-IV; light enters from
-  the eye side, the stop is the eye's pupil) whose own `patent_eyepiece` record gives only
-  provenance, notes (caveats + licence) and `apertures_derived` (read from the caveats,
-  `DERIVED_APERTURES_CAVEAT`): no NA/WD/immersion. US 4,286,844's two are left out: their
-  derived apertures are wider than their spheres (`unsupported_reason`).
+  lens-vault's six patent eyepieces (#386, US 4,286,844 Tables I-II, US 4,747,675 Tables I-IV;
+  light enters from the eye side, the stop is the eye's pupil) whose own `patent_eyepiece` record
+  gives provenance, notes (caveats + the field used, `_field_used_note`: lens-vault searched
+  `clear_half_field_deg` and `eye_relief_mm` so that 95 % of the pupil passes, narrower than the
+  patent's stated field + licence) and `apertures_derived` (read from the caveats,
+  `DERIVED_APERTURES_CAVEAT`; the JSON has no key): no NA/WD/immersion.
 - `l.whitebox` (`short_name`: the name without its maker, for the stamp on the drawings; `BOX_TRANSMISSION` / `transmission`: a box's measured whole-box transmission, #289; `BOX_INPUT_STOP_MM` / `input_stop` / `input_stop_diameter_mm`: the vendor file's stop on a box's input plane, put on `surrogate(...)`, #294, optics.md): vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
   black-box lenses as fitted surrogates (`c.black_box`), listed by maker and part number
   ("Thorlabs LSM54-850"), category `SCAN_LENSES`, or `MICROSCOPE_OBJECTIVES` for "Pacific Optica

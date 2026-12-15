@@ -222,7 +222,10 @@ def _stated_values(lens_record: dict) -> dict:
         return {
             "apertures_derived": DERIVED_APERTURES_CAVEAT in eyepiece["caveats"],
             "provenance": eyepiece.get("provenance", ""),
-            "notes": f"{eyepiece['caveats']}\nSource/licence: {licence_notice(lens_record)}",
+            "notes": (
+                f"{eyepiece['caveats']}{_field_used_note(eyepiece)}"
+                f"\nSource/licence: {licence_notice(lens_record)}"
+            ),
         }
     stated = lens_record.get("patent_objective")
     if stated is None:
@@ -235,6 +238,22 @@ def _stated_values(lens_record: dict) -> dict:
         "provenance": stated.get("provenance", ""),
         "notes": f"{stated['caveats']}\nSource/licence: {licence_notice(lens_record)}",
     }
+
+
+def _field_used_note(eyepiece: dict) -> str:
+    """A sentence for the notes if lens-vault's search left the field narrower than the
+    patent's, or the eye relief shorter than its nominal one; empty if neither."""
+    narrower = eyepiece["clear_half_field_deg"] < eyepiece["half_field_deg"]
+    shorter = eyepiece["eye_relief_mm"] < eyepiece["eye_relief_nominal_mm"]
+    if not (narrower or shorter):
+        return ""
+    return (
+        f"\nField used: half-field {eyepiece['clear_half_field_deg']:g} deg"
+        f" (the patent's: {eyepiece['half_field_deg']:g} deg), eye relief"
+        f" {eyepiece['eye_relief_mm']:g} mm (nominal {eyepiece['eye_relief_nominal_mm']:g} mm):"
+        f" at least {eyepiece['share_passing_at_edge']:.0%} of the pupil's rays pass at that"
+        " field's edge; beyond it the lens apertures vignette."
+    )
 
 
 def load_lenses() -> dict[str, CatalogEntry]:
