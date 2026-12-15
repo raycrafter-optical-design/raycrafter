@@ -253,7 +253,7 @@ def medium_for_glass(glass_name: str) -> str | None:
     Parameters
     ----------
     glass_name : str
-        What ``zmx_import._material_name`` gives: "air", a model glass's name
+        What ``zmx_import_catalogue.material_name`` gives: "air", a model glass's name
         (``prescription.model_glass_name``) or a catalogue glass's name.
 
     Returns

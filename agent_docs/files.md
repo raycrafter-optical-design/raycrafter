@@ -3,7 +3,7 @@
 ## Scope
 `c.project_file` `c.zmx_import` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object`
-`c.zmx_media` `c.zmx_errors` `c.zmx_fold_outline` `c.zmx_galvo` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export`
+`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export`
 `c.zmx_curved_mirror` `c.zmx_toroid` `c.zmx_reimport`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
@@ -38,10 +38,14 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `flipped`, #299; an `objective` element (#355): `front_z_mm` and an `objective` dict of the datasheet values, `field_limit` typed `FrontAperture` or `FieldFalloff`; no format bump, not in the added-keys tables) and `aberrated_paraxial` (a paraxial lens with `aberrations`
   {`ABERRATION_KEYS`: full field, W terms in um}, #323; ZMX export writes it as a plain paraxial
   lens and `c.zmx_left_out` says so).
-- `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: reading the file, lenses,
-  catalogue matching. OL reads the UNFOLDED text (`_read_optic_of_text`, a temporary file), so
+- `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: reading the file, lenses.
+  OL reads the UNFOLDED text (`_read_optic_of_text`, a temporary file), so
   `read_surface_extras` and every surface index are the unfolded text's; messages to the user
   use the file's numbers (`file_numbers`). `ImportedSource` keeps the original bytes.
+- `c.zmx_import_catalogue` (split from `zmx_import`, #380): glasses (`material_name`: air, own
+  material, model glass, or a catalogue glass via `read_catalogues`/`catalogue_glass_name`, #213,
+  #358) and catalogue lens matching (`match_catalogue`: curvature key, then prescription and
+  apertures, either orientation; tolerances `RADIUS_TOLERANCE` etc.).
 - `c.zmx_import_surfaces`: what OL does not read (OL workaround: SQAP, COMM, non-stop DIAM; see
   `optiland_fix.md`): `SurfaceExtras`, `read_surface_extras`; the shared records `ClearAperture`, `MediumFace`,
   `AirAperture`, `SurfaceGrouping`; `FIRST_SURFACE_Z`, `first_surface_z` (surface 1's z: further on
@@ -92,7 +96,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `unfold_zmx_text` -> `UnfoldedZmx` (text, `ZmxFold` list, file surface
   numbers); `needs_unfolding`; re-exports `ZmxImportError` (defined in `c.zmx_errors` with
   `number_from_file`); a fold mirror's outline from its aperture lines is `c.zmx_fold_outline.read_outline`
-  (split off to keep `zmx_unfold` under 1000 lines). A stop on a fold mirror is refused unless
+  and its incidence and turn from the break's tilt `c.zmx_fold_angles.incidence_and_turn` (both
+  split off to keep `zmx_unfold` under 1000 lines). A stop on a fold mirror is refused unless
   its place moves no ray (`_stop_position_is_free`: ENPD, object at infinity, XFLN/YFLN all 0,
   RAIM word 2 is 0; #205): then the STOP goes to the first surface after the object and the
   fold's `notes` say so. Text in, text out, no OL, no Qt. The
@@ -252,7 +257,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   CLAP/FLAP/SQAP) has it as its own `semi_aperture_mm`, else None; `PlacedLens.semi_aperture` is the widest: max of the file's
   apertures and the DIAM of surfaces with none (default 12.7 if neither). Never narrower than
   a surface's own, and a surface with none blocks no more than the old min() rule did. A
-  catalogue lens keeps its catalogue sizes (`_same_apertures` compares per surface).
+  catalogue lens keeps its catalogue sizes (`zmx_import_catalogue._same_apertures` compares per surface).
 - ZMX import is lossy and reports every simplification as a note; it refuses tilts,
   decentres, mirrors that are not simple folds (COORDBRK, flat MIRROR, COORDBRK with equal tilt
   about x or y only) or on-axis curved mirrors (a bare curved MIRROR, #380) and surfaces other than spheres, conics and even aspheres without an r^2

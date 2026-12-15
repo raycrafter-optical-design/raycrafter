@@ -81,10 +81,10 @@ import math
 import re
 from dataclasses import dataclass, field
 
-from raycrafter.core.fold_mirrors import INCIDENCE_RANGE_DEG
 from raycrafter.core.state import MirrorShape
 from raycrafter.core.zmx_curved_mirror import ZmxCurvedMirror, check_curved_mirror
 from raycrafter.core.zmx_errors import ZmxImportError, number_from_file
+from raycrafter.core.zmx_fold_angles import incidence_and_turn
 from raycrafter.core.zmx_fold_outline import read_outline
 from raycrafter.core.zmx_plate import (
     ZmxTiltedPlate,
@@ -94,7 +94,6 @@ from raycrafter.core.zmx_plate import (
 )
 
 ZERO_TOLERANCE = 1e-9  # tilts, decentres and thicknesses this small count as zero
-ANGLE_DIGITS = 9  # decimals kept when an angle is worked out from a tilt
 
 _HAS_FOLD_ELEMENT = re.compile(
     r"^\s*(TYPE\s+COORDBRK|GLAS\s+MIRROR)\b", re.MULTILINE | re.IGNORECASE
@@ -574,10 +573,10 @@ class _Unfolder:
         if along_path < -ZERO_TOLERANCE:
             if mirrors_passed % 2 == 1:
                 position = (
-                    f"after {mirrors_passed} fold mirror(s), where Zemax counts distance backwards"
+                    f"after {mirrors_passed} mirror(s), where Zemax counts distance backwards"
                 )
             else:
-                position = "before any fold mirror, or after an even number of them"
+                position = "before any mirror, or after an even number of them"
             raise ZmxImportError(
                 f"Surface {surface.number} has a thickness of {thickness:g} mm {position}: it "
                 "would put the next surface behind it, which RayCrafter cannot represent."
@@ -839,7 +838,7 @@ class _Unfolder:
     def _make_fold(
         self, first: _Surface, mirror: _Surface, tilt_x: float, tilt_y: float
     ) -> ZmxFold:
-        incidence, turn = _incidence_and_turn(tilt_x, tilt_y, self.mirrors_passed, first.number)
+        incidence, turn = incidence_and_turn(tilt_x, tilt_y, self.mirrors_passed, first.number)
         fold = ZmxFold(
             file_surface_number=first.number,
             mirror_surface_number=mirror.number,
@@ -969,40 +968,3 @@ def _with_thickness(block: list[str], thickness_mm: float) -> list[str]:
             return block
     block.append(f"  DISZ {text}")
     return block
-
-
-# --------------------------------------------------------------------------- the geometry
-
-
-def _incidence_and_turn(
-    tilt_x_deg: float, tilt_y_deg: float, mirrors_passed: int, surface_number: int
-) -> tuple[float, float]:
-    """The angle of incidence and turn direction (degrees) of a mirror from the file's tilt.
-
-    See the module docstring for the conventions. ``mirrors_passed`` is how many fold mirrors
-    are in front of this one.
-    """
-    if abs(tilt_x_deg) > ZERO_TOLERANCE:
-        angle = math.radians(tilt_x_deg)
-        axis_in_zemax = (0.0, -math.sin(angle), math.cos(angle))  # R_x(angle) applied to z
-    else:
-        angle = math.radians(tilt_y_deg)
-        axis_in_zemax = (math.sin(angle), 0.0, math.cos(angle))  # R_y(angle) applied to z
-    sign = -1.0 if mirrors_passed % 2 == 1 else 1.0  # Zemax's z points back after a fold
-    normal = [axis_in_zemax[0], axis_in_zemax[1], sign * axis_in_zemax[2]]
-    if normal[2] > 0.0:
-        normal = [-component for component in normal]
-    if abs(normal[2]) <= ZERO_TOLERANCE:
-        raise ZmxImportError(
-            f"The fold at surface {surface_number} is tilted by 90 degrees: the light would "
-            "graze the mirror."
-        )
-    incidence = round(math.degrees(math.acos(-normal[2])), ANGLE_DIGITS)
-    lowest, highest = INCIDENCE_RANGE_DEG
-    if not lowest <= incidence <= highest:
-        raise ZmxImportError(
-            f"The fold at surface {surface_number} has an angle of incidence of {incidence:g} "
-            f"degrees; RayCrafter handles {lowest:g} to {highest:g}."
-        )
-    turn = round(math.degrees(math.atan2(normal[1], normal[0])), ANGLE_DIGITS) % 360.0
-    return incidence, turn

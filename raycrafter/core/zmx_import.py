@@ -5,9 +5,9 @@ read by Optiland, then its surfaces are grouped into lenses: a lens is a run of 
 with glass between them, ending at the first surface followed by air. A paraxial surface
 becomes a paraxial lens. Each glass lens is looked up in the catalogue, so a lens saved by
 RayCrafter (or a vendor lens from any Zemax file) comes back with its part number,
-orientation and catalogue data; a lens that is not found keeps its prescription and is
-named "Imported lens N", with each surface's own clear aperture from the file
-(``zmx_import_lenses``). A flat plate of a window material becomes a window.
+orientation and catalogue data (``zmx_import_catalogue``, which also names the glasses); a
+lens that is not found keeps its prescription and is named "Imported lens N", with each
+surface's own clear aperture from the file (``zmx_import_lenses``). A flat plate of a window material becomes a window.
 
 Media (#189, #181): a glass that fills a gap and that RayCrafter can hold as a medium (a model
 glass, or water: ``zmx_media``) is not a lens, if the surface in front of it says so: our own
@@ -61,11 +61,9 @@ from __future__ import annotations
 
 import math
 import os
-import re
 import tempfile
 import warnings
 from dataclasses import dataclass, field, replace
-from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -74,22 +72,14 @@ from optiland.optic import Optic
 
 from raycrafter.core.field_colours import start_automatic_rule
 from raycrafter.core.glass_catalogues import (
-    DEFAULT_CATALOGUES,
     file_catalogues,
-    find_glass,
-    index_difference,
-    read_catalogue,
-    unknown_glass_message,
 )
 from raycrafter.core.image_surface import FLAT_IMAGE, SMALLEST_IMAGE_RADIUS_MM, ImageShape
-from raycrafter.core.materials import AIR, WATER, optiland_source
+from raycrafter.core.materials import AIR
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.prescription import (
     LensSurface,
-    flipped_prescription,
     lens_surface_from_geometry,
-    model_glass_name,
-    prescription_from_zmx_text,
 )
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -97,7 +87,6 @@ from raycrafter.core.state import (
     BeamField,
     ImportedSource,
     OpticalState,
-    PlacedLens,
     raycrafter_version,
 )
 from raycrafter.core.zmx_curved_mirror import add_curved_mirror, give_power, size_curved_mirrors
@@ -117,6 +106,7 @@ from raycrafter.core.zmx_import_apertures import (
     traced_ray_extent,
     with_galvo_beams,
 )
+from raycrafter.core.zmx_import_catalogue import match_catalogue, material_name, read_catalogues
 from raycrafter.core.zmx_import_fields import (
     aiming_notes,
     apply_apodization,
@@ -144,11 +134,9 @@ from raycrafter.core.zmx_import_surfaces import (
     surface_z_values,
 )
 from raycrafter.core.zmx_media import (
-    ZEMAX_WATER_NAMES,
     is_known_medium,
     medium_for_glass,
     medium_name_in_text,
-    named_material,
     window_from_plate,
 )
 from raycrafter.core.zmx_plate import plate_problem
@@ -161,11 +149,6 @@ from raycrafter.core.zmx_unfold import (
     unfold_zmx_text,
 )
 from raycrafter.lenscatalog.catalog import LensCatalog
-
-RADIUS_TOLERANCE = 1e-6  # relative; radii match the catalogue when this close
-ASPHERE_TOLERANCE = 1e-6  # as above, for conic constants and aspheric coefficients
-THICKNESS_TOLERANCE_MM = 1e-3
-SEMI_APERTURE_TOLERANCE_MM = 0.01
 
 
 @dataclass
@@ -237,7 +220,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         notes: list[str] = [] if scan is not None else _configuration_notes(text)
         if unfolded is not None:
             notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
-        catalogues = _read_catalogues(file_catalogues(text), notes)
+        catalogues = read_catalogues(file_catalogues(text), notes)
         grouping = _lenses_from_surfaces(
             surfaces,
             surface_extras,
@@ -609,7 +592,7 @@ def _lenses_from_surfaces(
     unmatched_count = 0
     last_number = len(surfaces) - 2  # the last surface before the image
     glasses = {
-        number: _material_name(
+        number: material_name(
             surfaces[number], surface_extras[number], file_numbers[number], notes, catalogues
         )
         for number in range(1, last_number + 1)
@@ -619,7 +602,7 @@ def _lenses_from_surfaces(
         """Make a lens of the surfaces collected (with ``medium_after`` behind it), and start
         afresh."""
         nonlocal unmatched_count
-        matched = _match_catalogue(current_surfaces, current_apertures, lens_front_z, catalog)
+        matched = match_catalogue(current_surfaces, current_apertures, lens_front_z, catalog)
         extras = [surface_extras[number] for number in current_numbers]
         if matched is None:
             matched = window_from_plate(current_surfaces, current_apertures, extras, lens_front_z)
@@ -763,7 +746,7 @@ def _source_medium(
                 "the angles of its beams are angles in air."
             )
         return AIR
-    glass = _material_name(object_surface, extras, file_number, [], catalogues)
+    glass = material_name(object_surface, extras, file_number, [], catalogues)
     if glass == AIR:
         return AIR
     medium = medium_for_glass(glass)
@@ -845,117 +828,6 @@ def _surface_shape(surface, surface_number: int) -> LensSurface:
         raise ZmxImportError(f"Surface {surface_number}: {error}.") from error
 
 
-def _material_name(
-    surface,
-    extras: SurfaceExtras,
-    surface_number: int,
-    notes: list[str],
-    catalogues: tuple[str, ...] = (),
-) -> str:
-    """The glass after a surface, or "air".
-
-    Air is any material with a refractive index of 1. A glass with a catalogue name keeps
-    it, if the catalogues the file lists (``catalogues``) have it (``_catalogue_glass_name``). A
-    model glass (index, Abbe number and partial dispersion offset) is named by its numbers
-    (``model_glass_name``), and the user is told so.
-
-    Raises
-    ------
-    ZmxImportError
-        For a glass with neither: one no catalogue has, or a model glass whose numbers
-        describe no glass.
-    """
-    material = surface.material_post
-    index = float(np.asarray(material.n(0.555)).ravel()[0])
-    if abs(index - 1.0) < 1e-6:
-        return "air"
-    if extras.model_glass is not None:
-        material_name = named_material(extras.named_material)
-        if material_name is not None:  # zmx_export's fit of one of our own materials (#241)
-            return material_name
-        index_d, abbe_d, partial_offset = extras.model_glass
-        try:
-            model_name = model_glass_name(index_d, abbe_d, partial_offset=partial_offset)
-        except ValueError as error:
-            raise ZmxImportError(f"The glass after surface {surface_number}: {error}.") from error
-        note = (
-            f"The file has a model glass (index {index_d:g}, Abbe number {abbe_d:g}"
-            + (f", partial dispersion offset {partial_offset:g}" if partial_offset else "")
-            + "). Its index at other wavelengths follows Zemax's model glass formula."
-        )
-        if note not in notes:
-            notes.append(note)
-        return model_name
-    name = extras.glass_name or getattr(material, "name", None)
-    if not isinstance(name, str) or not name:
-        raise ZmxImportError(
-            f"The glass after surface {surface_number} has no catalogue name (an unknown glass?)."
-        )
-    return _catalogue_glass_name(name, surface_number, catalogues, notes)
-
-
-# Two catalogues' glasses of one name whose indices differ by more than this are not one glass.
-# Makers' versions of one glass (BAF10) differ by about 1e-5; F2 of Schott and CDGM by 7e-3.
-SAME_NAME_SAME_GLASS = 2e-4
-
-
-def _read_catalogues(names: tuple[str, ...], notes: list[str]) -> tuple[str, ...]:
-    """The file's catalogues, a renamed one of a maker read as the maker's (``read_catalogue``,
-    #358), with a note for each."""
-    read = []
-    for name in names:
-        maker = read_catalogue(name)
-        if maker != name:
-            note = f"The file's catalogue {name} was read as {maker}."
-            if note not in notes:
-                notes.append(note)
-        if maker not in read:
-            read.append(maker)
-    return tuple(read)
-
-
-def _catalogue_glass_name(
-    name: str, surface_number: int, catalogues: tuple[str, ...], notes: list[str]
-) -> str:
-    """The name of a glass the file names, as its catalogue spells it, if RayCrafter has the
-    glass of this exact name in the file's catalogues (``glass_catalogues``).
-
-    The bench keeps only the name, and finds it in ``DEFAULT_CATALOGUES`` order. A glass whose
-    name means another glass there than in the file's order is refused too (#213), and one whose
-    data differ a little (another maker's version of it) is said to (``notes``).
-
-    Raises
-    ------
-    ZmxImportError
-        If no catalogue the file lists has the glass, or the bench would read the name as
-        another glass.
-    """
-    if name.upper() in ZEMAX_WATER_NAMES:
-        return WATER
-    if optiland_source(name) is not None:
-        return name.upper()  # glycerol, oils, ...: data RayCrafter chose, whatever the catalogues
-    searched = catalogues or DEFAULT_CATALOGUES
-    found = find_glass(name, searched)
-    if found is None:
-        raise ZmxImportError(f"Surface {surface_number}: {unknown_glass_message(name, searched)}.")
-    on_bench = find_glass(found.name)
-    difference = 0.0 if on_bench is None else index_difference(found, on_bench)
-    if on_bench is None or difference > SAME_NAME_SAME_GLASS:
-        raise ZmxImportError(
-            f"Surface {surface_number}: the glass {name} of the catalogue {found.catalogue} would "
-            f"be read as the glass of that name in {on_bench.catalogue if on_bench else 'none'}, "
-            "which has other data: a bench keeps only a glass's name, not its catalogue."
-        )
-    if difference > 1e-6:
-        note = (
-            f"The glass {found.name} is {found.catalogue}'s in the file; RayCrafter uses "
-            f"{on_bench.catalogue}'s, whose index differs by up to {difference:.1e}."
-        )
-        if note not in notes:
-            notes.append(note)
-    return found.name
-
-
 def _image_surface_aperture(
     surfaces: list, surface_extras: list[SurfaceExtras], file_numbers: list[int]
 ) -> AirAperture | None:
@@ -1003,114 +875,3 @@ def floating_aperture(surface, extras: SurfaceExtras) -> ClearAperture | None:
     if getattr(surface, "is_stop", False):
         return None
     return ClearAperture(float(extras.semi_diameter_mm))
-
-
-# ------------------------------------------------------------------ catalogue matching
-
-
-def _match_catalogue(
-    surfaces: list[LensSurface],
-    apertures: list[ClearAperture | None],
-    front_z: float,
-    catalog: LensCatalog,
-) -> PlacedLens | None:
-    """The catalogue lens with this prescription, in either orientation, or None.
-
-    Only entries with the same curvatures (read cheaply from their ZMX text) are parsed and
-    compared in full, since parsing every entry with Optiland would take seconds. The clear
-    apertures must match too, surface by surface, where the file gives them.
-    """
-    curvature_key = _curvature_key([surface.radius for surface in surfaces])
-    known_apertures = [aperture.semi_aperture_mm for aperture in apertures if aperture]
-    for part_number, entry in catalog.items():
-        if not entry.zmx_text:
-            continue  # a black box (``lenscatalog.whitebox``) has no prescription to match
-        if _catalogue_curvature_key(entry.zmx_text) != curvature_key:
-            continue
-        widest_mm = entry.semi_aperture + SEMI_APERTURE_TOLERANCE_MM
-        if any(aperture > widest_mm for aperture in known_apertures):
-            continue  # no surface of the entry is this wide: not worth parsing it
-        catalogue_surfaces = prescription_from_zmx_text(entry.zmx_text, entry.per_surface_apertures)
-        for flipped in (False, True):
-            oriented = flipped_prescription(catalogue_surfaces) if flipped else catalogue_surfaces
-            if _same_prescription(oriented, surfaces) and _same_apertures(
-                oriented, apertures, entry.semi_aperture
-            ):
-                return PlacedLens(
-                    part_number=part_number,
-                    surfaces=catalogue_surfaces,
-                    semi_aperture=entry.semi_aperture,
-                    z=front_z,
-                    flipped=flipped,
-                    is_negative=entry.is_negative,
-                    vendor=entry.vendor,
-                    mount_type=entry.mount_type,
-                )
-    return None
-
-
-def _same_apertures(
-    expected: list[LensSurface], found: list[ClearAperture | None], lens_semi_aperture_mm: float
-) -> bool:
-    """True if every aperture the file gives is that of the catalogue surface it is on."""
-    for surface, aperture in zip(expected, found):
-        if aperture is None:
-            continue
-        own_mm = surface.semi_aperture_mm
-        expected_mm = lens_semi_aperture_mm if own_mm is None else own_mm
-        if abs(aperture.semi_aperture_mm - expected_mm) > SEMI_APERTURE_TOLERANCE_MM:
-            return False
-    return True
-
-
-def _curvature_key(radii: list[float]) -> tuple[float, ...]:
-    """Sorted magnitudes of the non-zero curvatures (1/mm), rounded so tiny errors match."""
-    curvatures = [abs(1.0 / radius) for radius in radii if np.isfinite(radius) and radius != 0]
-    return tuple(sorted(round(curvature, 7) for curvature in curvatures))
-
-
-_CURV_PATTERN = re.compile(r"^\s*CURV\s+(\S+)", re.MULTILINE)
-
-
-@lru_cache(maxsize=None)
-def _catalogue_curvature_key(zmx_text: str) -> tuple[float, ...]:
-    """The curvature key of a catalogue ZMX text, from its CURV lines (cached per text)."""
-    curvatures = [float(value) for value in _CURV_PATTERN.findall(zmx_text)]
-    return _curvature_key([1.0 / curvature for curvature in curvatures if curvature != 0.0])
-
-
-def _same_prescription(expected: list[LensSurface], found: list[LensSurface]) -> bool:
-    """True if two prescriptions have the same shapes, glass thicknesses and glasses."""
-    if len(expected) != len(found):
-        return False
-    for index, (one, other) in enumerate(zip(expected, found)):
-        if np.isinf(one.radius) != np.isinf(other.radius):
-            return False
-        if np.isfinite(one.radius) and not np.isclose(
-            one.radius, other.radius, rtol=RADIUS_TOLERANCE
-        ):
-            return False
-        if not _same_asphere(one, other):
-            return False
-        if one.material_after.upper() != other.material_after.upper():
-            return False
-        is_last = index == len(expected) - 1  # its thickness is the gap after the lens
-        if (
-            not is_last
-            and abs(one.thickness_after - other.thickness_after) > THICKNESS_TOLERANCE_MM
-        ):
-            return False
-    return True
-
-
-def _same_asphere(one: LensSurface, other: LensSurface) -> bool:
-    """True if two surfaces have the same conic constant and aspheric coefficients."""
-    if len(one.aspheric_coefficients) != len(other.aspheric_coefficients):
-        return False
-    if not np.isclose(one.conic, other.conic, rtol=ASPHERE_TOLERANCE, atol=ASPHERE_TOLERANCE):
-        return False
-    # The coefficients can be tiny (1e-20), so they are only compared relative to themselves.
-    return all(
-        np.isclose(first, second, rtol=ASPHERE_TOLERANCE, atol=0.0)
-        for first, second in zip(one.aspheric_coefficients, other.aspheric_coefficients)
-    )

@@ -333,7 +333,10 @@ def test_a_mirror_with_only_a_semi_diameter_is_sized_to_the_rays(tmp_path):
             [surface(-500, -0.001, MIRROR_GLASS, "SCBD 1 0 0 0 0 5 0 0")],
             "curved mirror at surface 1 is tilted or decentred",
         ),
-        ([surface(500, -0.001, MIRROR_GLASS)], "Surface 1 has a thickness of 500 mm after 1"),
+        (
+            [surface(500, -0.001, MIRROR_GLASS)],
+            "Surface 1 has a thickness of 500 mm after 1 mirror",
+        ),
         (
             [surface(10, 0.0, "GLAS N-BK7"), surface(-500, -0.001, MIRROR_GLASS)],
             "mirror at surface 2 is inside glass",

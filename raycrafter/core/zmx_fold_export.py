@@ -392,7 +392,7 @@ def _with_negated_word(line: str, word_position: int) -> str:
 
 def _tilt(mirror: PlacedMirror, number: int, mirrors_passed: int) -> tuple[str, float]:
     """The axis (``x`` or ``y``) and angle (degrees) of the breaks that fold the path at this
-    mirror: the inverse of ``zmx_unfold._incidence_and_turn``.
+    mirror: the inverse of ``zmx_fold_angles.incidence_and_turn``.
 
     The mirror's normal in the path's axes is ``n = sin(i) t - cos(i) z``. The file's axes
     differ from the path's by the sign of z after an odd number of mirrors, so the tilted z

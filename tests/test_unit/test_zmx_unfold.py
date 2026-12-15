@@ -494,7 +494,7 @@ def folded_with(
             folded_with(first=coordbrk(tilt_x=2.0), second=coordbrk(tilt_x=2.0, disz=-50.0)),
             "angle of incidence of 2 ",
         ),
-        (folded_with(second=coordbrk(tilt_x=45.0, disz=50.0)), "thickness of 50 mm after 1 fold"),
+        (folded_with(second=coordbrk(tilt_x=45.0, disz=50.0)), "thickness of 50 mm after 1 mirror"),
         (
             folded_with(tail=[plain(30, 0.0, kind="BICONICX")]),
             "surface 5 is of type BICONICX after a fold",
