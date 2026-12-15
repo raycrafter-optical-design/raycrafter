@@ -174,7 +174,14 @@ FOLD_MIRROR_KEYS = [
     "diameter_mm",
     "width_mm",
     "length_mm",
+    "radius_mm",
+    "conic",
 ]
+# Mirror keys added without a new format version (#373, a curved mirror: as
+# ``ADDED_DESIGN_KEYS``): key -> its value in a file that lacks it, a flat mirror. Never change a
+# value here. A curved mirror is still of type "fold_mirror", with ``radius_mm`` set (+ concave,
+# ``PlacedMirror``).
+ADDED_FOLD_MIRROR_KEYS: dict[str, object] = {"radius_mm": None, "conic": 0.0}
 DETECTOR_SIZE_KEYS = ["diameter_mm", "width_mm", "height_mm"]
 DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS, "acceptance_na", "acceptance_half_angle_deg"]
 # Detector keys added without a new format version (#341, as ``ADDED_DESIGN_KEYS``): key -> its
@@ -499,6 +506,8 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "diameter_mm": element.diameter_mm,
             "width_mm": element.width_mm,
             "length_mm": element.length_mm,
+            "radius_mm": element.radius_mm,  # null for a flat mirror
+            "conic": element.conic,
         }
     elif element.objective is not None:
         data = {
@@ -921,12 +930,14 @@ def _read_scan_mirror(state: OpticalState, data: object, where: str) -> None:
 def _check_stop(elements: list[AnyElement], prefix: str) -> None:
     """At most one element is the stop, and an aperture that is has a set diameter.
 
-    A fold mirror is neither the stop nor the back aperture.
+    A mirror is never the back aperture, and only a curved one may be the stop.
     """
     for element in elements:
-        if isinstance(element, PlacedMirror) and (element.is_stop or element.is_back_aperture):
+        if isinstance(element, PlacedMirror) and (
+            element.is_back_aperture or (element.is_stop and not element.is_curved)
+        ):
             raise ProjectFileError(
-                f"The {prefix}design has a fold mirror as its stop or back aperture."
+                f"The {prefix}design has a fold mirror as its stop or a mirror as its back aperture."
             )
         if isinstance(element, PlacedLens) and element.objective is not None and element.is_stop:
             raise ProjectFileError(
@@ -1039,6 +1050,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         expected = ", ".join(f'"{name}"' for name in keys_of_type)
         raise ProjectFileError(f"{where} has type {element_type!r}; expected one of {expected}.")
     expected_keys = keys_of_type[element_type] + ["medium_after", "label"]
+    if element_type == "fold_mirror":
+        data = {**ADDED_FOLD_MIRROR_KEYS, **data}
     _check_keys(data, expected_keys + (BENCH_KEYS if on_bench else ROLE_KEYS), where)
     element: AnyElement
     if element_type == "aperture":
@@ -1133,12 +1146,15 @@ def _number_list(value: list, where: str) -> list[float]:
 def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
     numbers = {
         key: _number(data[key], f"{where} {key}")
-        for key in ("incidence_deg", "turn_deg", *fold_mirrors.SIZE_NAMES)
+        for key in ("incidence_deg", "turn_deg", "conic", *fold_mirrors.SIZE_NAMES)
     }
+    radius = data["radius_mm"]
+    radius_mm = None if radius is None else _number(radius, f"{where} radius_mm")
     try:
         return fold_mirrors.make_mirror(
             _number(data["front_z_mm"], f"{where} front_z_mm"),
             shape=_text(data["shape"], f"{where} shape"),
+            radius_mm=radius_mm,
             **numbers,
         )
     except ValueError as error:

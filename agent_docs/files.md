@@ -32,7 +32,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (`c.phantom_settings`, 2p_tissue_phantom #13), `light_guide` (checked by `fields_match_guide`,
   #330) with its `light_before` (`_read_light_before`), the detector's `acceptance_na` and
   `acceptance_half_angle_deg` (null for any angle; the second is in `ADDED_DETECTOR_KEYS`, added at
-  format 35, #27, so older files load with null). Element types include `black_box` (by part number, rebuilt from `l.whitebox`, #266;
+  format 35, #27, so older files load with null). A `fold_mirror` element has `radius_mm` (null = flat; a
+  curved mirror, #373) and `conic`, in `ADDED_FOLD_MIRROR_KEYS` (older files: flat). Element types include `black_box` (by part number, rebuilt from `l.whitebox`, #266;
   `flipped`, #299; an `objective` element (#355): `front_z_mm` and an `objective` dict of the datasheet values, `field_limit` typed `FrontAperture` or `FieldFalloff`; no format bump, not in the added-keys tables) and `aberrated_paraxial` (a paraxial lens with `aberrations`
   {`ABERRATION_KEYS`: full field, W terms in um}, #323; ZMX export writes it as a plain paraxial
   lens and `c.zmx_left_out` says so).

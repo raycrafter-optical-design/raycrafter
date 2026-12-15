@@ -21,6 +21,13 @@ from raycrafter.control.tools import DesignTools
 from raycrafter.core import fold_mirrors
 from raycrafter.core.mirror_optiland import give_curved_mirror
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.project_file import (
+    ProjectFileError,
+    load_project,
+    project_from_dict,
+    project_to_dict,
+    save_project,
+)
 from raycrafter.core.seidel import compute_seidel
 from raycrafter.core.state import BeamField, MirrorShape, is_focusing, is_thin_insert
 
@@ -265,3 +272,38 @@ def test_face_sag_is_the_unfolded_face():
     )
     z, y = fold_mirrors.face_profile_mm(mirror)
     assert y[0] == -25.0 and y[-1] == 25.0 and z.min() == pytest.approx(0.0)
+
+
+# ------------------------------------------------------------------ files
+
+
+def test_project_file_round_trip(tmp_path):
+    model = mirror_bench(conic=-1.2)
+    model.add_mirror()  # and a flat fold mirror behind it
+    path = tmp_path / "primary.raycrafter"
+    save_project(model.state, path)
+    loaded = load_project(path)
+    assert loaded.elements == model.state.elements
+    curved = loaded.elements[0]
+    assert (curved.radius_mm, curved.conic, curved.is_stop) == (RADIUS_MM, -1.2, True)
+    assert loaded.elements[1].radius_mm is None
+
+
+def test_a_file_without_the_mirror_keys_has_a_flat_mirror():
+    """Files written before #373 have no radius_mm or conic: their mirrors are flat."""
+    model = OpticalModel(empty=True)
+    model.add_mirror()
+    data = project_to_dict(model.state)
+    for key in ("radius_mm", "conic"):
+        del data["elements"][0][key]
+    mirror = project_from_dict(data).elements[0]
+    assert (mirror.radius_mm, mirror.conic) == (None, 0.0)
+
+
+def test_a_flat_mirror_as_the_stop_is_refused_in_a_file():
+    model = mirror_bench(conic=0.0)
+    data = project_to_dict(model.state)
+    data["elements"][0]["radius_mm"] = None
+    data["elements"][0]["incidence_deg"] = 45.0
+    with pytest.raises(ProjectFileError, match="fold mirror as its stop"):
+        project_from_dict(data)
