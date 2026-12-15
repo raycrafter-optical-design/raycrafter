@@ -28,6 +28,9 @@ file's text first, so Optiland reads a straight system (its surfaces are the tex
 design stays a straight path, as RayCrafter traces it. The mirror's outline comes from its
 aperture in the file (``zmx_unfold``); with none, it is round and just large enough for the
 file's own rays.
+A curved mirror at normal incidence (one mirror surface with a curvature, the surfaces behind it
+at negative thicknesses) becomes a curved ``PlacedMirror`` (#380, ``zmx_curved_mirror``); the
+unfolded text keeps its surface, which then traces as the bench's mirror does.
 Surfaces Zemax is set to ignore are left out the same way (``zmx_unfold``).
 Surface numbers in messages are always the file's, whatever Optiland's are.
 
@@ -97,6 +100,7 @@ from raycrafter.core.state import (
     PlacedLens,
     raycrafter_version,
 )
+from raycrafter.core.zmx_curved_mirror import add_curved_mirror, give_power, size_curved_mirrors
 from raycrafter.core.zmx_folds import (
     in_path_order,
     mirror_faces,
@@ -221,6 +225,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         warnings.simplefilter("ignore")
         as_written = unfolded is None and image_toroid is None
         optic = _read_optic(file_path) if as_written else _read_optic_of_text(straight_text)
+        curved_mirrors = unfolded.curved_mirrors if unfolded is not None else []
+        give_power(optic, curved_mirrors)  # before anything traces the system
 
         surfaces = optic.surfaces.surfaces
         file_numbers = _file_surface_numbers(unfolded, len(surfaces))
@@ -233,7 +239,13 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
         catalogues = _read_catalogues(file_catalogues(text), notes)
         grouping = _lenses_from_surfaces(
-            surfaces, surface_extras, catalog, notes, file_numbers, catalogues
+            surfaces,
+            surface_extras,
+            catalog,
+            notes,
+            file_numbers,
+            catalogues,
+            {mirror.surface_number for mirror in curved_mirrors},
         )
         source_medium = _source_medium(optic, surface_extras[0], file_numbers[0], notes, catalogues)
         shape = _image_shape(surfaces[-1], image_toroid, grouping, notes)
@@ -241,6 +253,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         faces = mirror_faces(folds, surface_z)
 
         ray_extent = traced_ray_extent(optic, faces)
+        reach = None if ray_extent is None else ray_extent.radius
+        size_curved_mirrors(grouping.unsized_mirrors, reach, notes)
         fields_fill_stop = mark_stop(optic, grouping, notes, file_numbers)
         air_stop = stop_in_air(optic, grouping, surface_extras, ray_extent, notes, file_numbers)
         if air_stop is not None:
@@ -267,9 +281,11 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
                     "an element."
                 )
                 air_stop = None
-        # The beam is defined at the stop or the first lens; with none, just on axis.
-        first_lens_z = grouping.lenses[0].z if grouping.lenses else grouping.image_z
-        first_lens_surface = grouping.lens_surface_numbers[0][0] if grouping.lenses else None
+        # The beam is defined at the stop or the first lens (or curved mirror); with none, just
+        # on axis.
+        first = grouping.first_element()
+        first_lens_z = grouping.image_z if first is None else first[0]
+        first_lens_surface = None if first is None else first[1]
         imported_fields = fields_from_optic(
             optic,
             first_lens_z,
@@ -282,7 +298,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             file_vignetting_factors(text, len(optic.fields.fields)),
             ray_aiming_kind(text) == "real",
         )
-        source_z = imported_fields.source_z if grouping.lenses else AXIS_START_Z
+        source_z = imported_fields.source_z if first is not None else AXIS_START_Z
         if not fields_fill_stop:
             # A scanning mirror's beam meets the mirror where the source plane will be.
             narrowing_z = source_z
@@ -327,8 +343,9 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
 
     reach_mm = None if ray_extent is None else ray_extent.fold_radius_mm
     mirrors = placed_mirrors(folds, faces, reach_mm, notes)
-    elements: list[AnyElement] = list(grouping.lenses)
+    elements: list[AnyElement] = [*grouping.lenses, *grouping.curved_mirrors]
     first_surfaces = [numbers[0] for numbers in grouping.lens_surface_numbers]
+    first_surfaces += grouping.curved_mirror_surface_numbers
     if air_stop is not None:
         elements.append(air_stop.aperture)
         first_surfaces.append(air_stop.surface_number)
@@ -569,6 +586,7 @@ def _lenses_from_surfaces(
     notes: list[str],
     file_numbers: list[int],
     catalogues: tuple[str, ...] = (),
+    curved_mirror_numbers: set[int] | frozenset[int] = frozenset(),
 ) -> SurfaceGrouping:
     """Group the file's surfaces (object first, image last) into lenses, windows, media faces.
 
@@ -580,6 +598,7 @@ def _lenses_from_surfaces(
 
     ``file_numbers`` gives each surface's number in the file, for what the user is told.
     ``catalogues`` are the glass catalogues the file lists, searched for its glasses in order.
+    ``curved_mirror_numbers`` are the surfaces that are curved mirrors (``zmx_curved_mirror``).
     """
     grouping = SurfaceGrouping()
     current_surfaces: list[LensSurface] = []  # the lens being collected
@@ -632,7 +651,11 @@ def _lenses_from_surfaces(
             material, glasses.get(surface_number + 1), surface_number == last_number, extras
         )
 
-        if getattr(surface, "surface_type", "") == "paraxial":
+        if surface_number in curved_mirror_numbers:
+            # The unfolder has refused a mirror in glass, so no lens is being collected.
+            numbers = (surface_number, file_number)
+            add_curved_mirror(grouping, surface, z, aperture, extras, numbers, notes)
+        elif getattr(surface, "surface_type", "") == "paraxial":
             if current_surfaces:
                 raise ZmxImportError(f"Surface {file_number} is a paraxial surface inside glass.")
             paraxial_lens = paraxial_lens_from_file(surface, z, aperture, [extras], notes)

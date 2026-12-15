@@ -4,12 +4,13 @@
 `c.project_file` `c.zmx_import` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object`
 `c.zmx_media` `c.zmx_errors` `c.zmx_fold_outline` `c.zmx_galvo` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export`
-`c.zmx_toroid` `c.zmx_reimport`; the Bench file methods are
+`c.zmx_curved_mirror` `c.zmx_toroid` `c.zmx_reimport`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
 `test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object`
-`test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`; gui `test_files`.
+`test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`
+`test_zmx_curved_mirror`; gui `test_files`.
 
 ## Map
 - `core/default_design.raycrafter` (package data): the design every new `OpticalModel` starts with
@@ -71,6 +72,17 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   surface 0 is refused, OL ignores it). Notes: chief ray misses the first lens centre. Its
   rays go to the entrance pupil (first lens front) as Zemax's, so an off-axis marginal ray equals
   OL's (#220); the export (Object Space NA) is unchanged.
+- `c.zmx_curved_mirror` (#380): a bare MIRROR (no breaks) with CURV != 0, STANDARD, no SCBD,
+  in air (`check_curved_mirror`, called by `zmx_unfold._curved_mirror`; else refused) stays in the
+  unfolded text as the surface the light meets (GLAS line dropped, turned back after an odd number
+  of mirrors; the path behind it unfolded as after a fold) -> `UnfoldedZmx.curved_mirrors`
+  (`ZmxCurvedMirror`). `give_power` gives OL's surface `mirror_optiland`'s model right after
+  reading (so every trace of the import is the bench's); `_lenses_from_surfaces` ->
+  `add_curved_mirror` (round `PlacedMirror`, radius = -OL radius, conic, COMM label; size from the
+  file's aperture, else `size_curved_mirrors`: max(DIAM, rays x 1.05), note) into
+  `SurfaceGrouping.curved_mirrors`. A stop on it makes it the stop (`mark_stop`); the beam is
+  described at the first lens or curved mirror (`SurfaceGrouping.first_element`). Tilted (between
+  breaks) or off axis: refused by `zmx_unfold._check_mirror`.
 - `c.zmx_folds`: the folds as bench elements: `mirror_faces` (z, face axes), `placed_mirrors`
   (outline from the file, else round and sized to the file's rays, `radius_on_face`),
   `in_path_order`.
@@ -188,14 +200,17 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   afocal (`c.availability.has_afocal_output`). With beams that fill no stop and a source
   plane in front of the first surface, the file's stop is a new surface in air at the source
   plane (`source_plane_stop_gap_mm`, `put_stop_at_source_plane`). The system written has no
-  mirrors (`without_mirrors`); their folds are inserted last (below). Writes to a scratch file
+  fold mirrors (`without_fold_mirrors`); their folds are inserted last (below). Writes to a scratch file
   first, so a refusal leaves no file.
 - `c.zmx_fold_export`: `insert_folds` puts each fold mirror (COORDBRK, MIRROR, COORDBRK) into
   the text from its path z and the path z of the text's surfaces (so it works with and without
   the stop surface at the source plane; ties in z follow the bench's order). The inverse of
   `c.zmx_unfold`: signs reversed after an odd number of mirrors, tilt from `turn_deg` for the
-  file's axes there; turn 0/90/180/270 only, and no curved mirror yet, #373 (`check_foldable`,
-  `ValueError`; the importer refuses a bare MIRROR, `zmx_unfold.run`). A flat dummy
+  file's axes there; turn 0/90/180/270 only (`check_foldable`, `ValueError`). A curved mirror
+  (#380) stays in the system OL writes (`without_fold_mirrors` drops flat ones only), which
+  writes it STANDARD (CURV = -1/radius_mm, CONI, air); `_as_curved_mirror` adds the MIRROR glass
+  and its label, and counts it as a mirror passed (turned back itself after an odd number, then
+  what follows reversed). A mirror (flat or curved) in a medium is refused. A flat dummy
   surface at the start of the axis goes before a mirror in front of the first surface of an
   infinite object. Only the SURF lines are renumbered: Optiland's text has no other numbered
   reference (STOP is inside its block). Zemax's own folds pick the second break's tilt up from
@@ -229,7 +244,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   lens vault repos, the project folder's examples) and drop the step after it. Never reset the number to 1.
 - Fold export is checked two ways, never against its own reader alone: Optiland's surface
   positions and real-ray hits in the written file against the straight system's
-  (`test_zmx_fold_export`) and the importer's unfolder.
+  (`test_zmx_fold_export`) and the importer's unfolder. Curved mirrors: OL's reader traces the
+  file natively (real reflection, negative thicknesses) to the bench's unfolded image hits, 1e-9
+  mm (`test_zmx_curved_mirror`; paraboloid, sphere, Newtonian, Cassegrain).
 - Imported lens sizes (unmatched lenses, #148): a surface with a file aperture (or a floating one,
   `zmx_import.floating_aperture`, #223: a lens face whose DIAM has 1 as its second word and no
   CLAP/FLAP/SQAP) has it as its own `semi_aperture_mm`, else None; `PlacedLens.semi_aperture` is the widest: max of the file's
@@ -238,7 +255,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   catalogue lens keeps its catalogue sizes (`_same_apertures` compares per surface).
 - ZMX import is lossy and reports every simplification as a note; it refuses tilts,
   decentres, mirrors that are not simple folds (COORDBRK, flat MIRROR, COORDBRK with equal tilt
-  about x or y only) and surfaces other than spheres, conics and even aspheres without an r^2
+  about x or y only) or on-axis curved mirrors (a bare curved MIRROR, #380) and surfaces other than spheres, conics and even aspheres without an r^2
   term. ZMX files carry no detector or back aperture.
 - Zemax's local z points AGAINST the light after an odd number of mirrors, and its tilts are
   in that frame: the second fold's turn is not the first's. Never "fix" a sign in

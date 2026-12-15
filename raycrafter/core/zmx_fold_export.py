@@ -1,10 +1,20 @@
-"""Write a design's fold mirrors into the text of a Zemax file (#153).
+"""Write a design's mirrors into the text of a Zemax file: fold mirrors (#153) and curved
+mirrors (#380).
 
-``zmx_export`` builds and writes the system WITHOUT its mirrors (a mirror changes no distance
-along the path, see ``fold_mirrors``) and corrects Optiland's text. This module then puts the
-folds into that text, as the last step, from each mirror's path z and the path z of the text's
-surfaces. It is the inverse of ``zmx_unfold``, whose docstring has the conventions: what the
-file says is what that module reads, and the tests check it against Optiland's own positions.
+``zmx_export`` builds and writes the system WITHOUT its flat fold mirrors (a fold mirror
+changes no distance along the path, see ``fold_mirrors``) and corrects Optiland's text. This
+module then puts the folds into that text, as the last step, from each mirror's path z and the
+path z of the text's surfaces. It is the inverse of ``zmx_unfold``, whose docstring has the
+conventions: what the file says is what that module reads, and the tests check it against
+Optiland's own positions and rays.
+
+A curved mirror (at normal incidence) stays in the system Optiland writes, as the surface the
+incoming light sees (``optic_builder``: radius ``-radius_mm`` and the conic, in air): Optiland
+writes it as an ordinary ``STANDARD`` surface. This module makes it Zemax's mirror, by giving
+it the glass ``MIRROR`` (and the mirror's label as its comment), and folds back everything
+behind it, as after a fold mirror. Zemax's concave mirror met by light along +z has a negative
+radius, as Optiland's surface does, so the curvature is written as it is, or reversed after an
+odd number of mirrors, as any other surface's.
 
 A fold is written as Zemax writes it::
 
@@ -62,6 +72,7 @@ from raycrafter.core.state import (
     MirrorShape,
     OpticalState,
     PlacedMirror,
+    is_fold_mirror,
 )
 
 DIRECTIONS_DEG = (0.0, 90.0, 180.0, 270.0)  # the turns that can be written
@@ -72,43 +83,31 @@ BREAK_COMMENT_LINES = ["  HIDE 0 0 0 0 0 0 0 0 0 0 0 0 0", "  MIRR 2 0"]
 SIGN_FLIPPED_TYPES = ("STANDARD", "EVENASPH", "PARAXIAL", "TOROIDAL")
 
 
-def mirrors_of(state: OpticalState) -> list[PlacedMirror]:
-    """The fold mirrors of the bench, in order along the path."""
-    return [element for element in state.elements if isinstance(element, PlacedMirror)]
-
-
-def without_mirrors(state: OpticalState) -> OpticalState:
-    """The bench with its fold mirrors taken out: the system Optiland writes."""
+def without_fold_mirrors(state: OpticalState) -> OpticalState:
+    """The bench with its flat fold mirrors taken out: the system Optiland writes. Curved
+    mirrors stay: they are surfaces with power."""
     elements: list[AnyElement] = [
-        element for element in state.elements if not isinstance(element, PlacedMirror)
+        element for element in state.elements if not is_fold_mirror(element)
     ]
     return dataclasses.replace(state, elements=elements)
 
 
 def check_foldable(state: OpticalState) -> None:
-    """Raise ValueError unless every mirror is flat, its direction can be written to a ZMX file,
-    and none stands in a medium (the mirror's gap in front of it and behind it must be air).
-
-    A curved mirror (#373) is refused for now: writing it needs its power in the system that
-    Optiland writes (which has no mirrors) and the surfaces behind it folded back.
-    """
+    """Raise ValueError unless the direction of every fold mirror can be written to a ZMX file
+    and no mirror (flat or curved) stands in a medium (the gap in front of it and behind it
+    must be air)."""
     number = 0
     for index, element in enumerate(state.elements):
         if not isinstance(element, PlacedMirror):
             continue
         number += 1
-        if element.is_curved:
-            label = f' "{element.label}"' if element.label else ""
-            raise ValueError(
-                f"Mirror {number}{label} is curved: a ZMX file of a curved mirror cannot be "
-                "written yet."
-            )
-        direction_deg(element, number)
+        if not element.is_curved:
+            direction_deg(element, number)
         for medium in (state.medium_behind(index - 1), element.medium_after):
             if medium != AIR:
                 label = f' "{element.label}"' if element.label else ""
                 raise ValueError(
-                    f"Fold mirror {number}{label} stands in {material_label(medium).lower()}. "
+                    f"Mirror {number}{label} stands in {material_label(medium).lower()}. "
                     "A ZMX file of a mirror in a medium cannot be written yet: put it in air."
                 )
 
@@ -153,12 +152,14 @@ class _Surface:
 
 
 def insert_folds(lines: list[str], state: OpticalState) -> list[str]:
-    """The file's lines with the bench's fold mirrors written into them.
+    """The file's lines with the bench's mirrors written into them: each fold mirror as a
+    fold, each curved mirror's surface made a mirror, and the surfaces behind an odd number of
+    mirrors turned back.
 
     Parameters
     ----------
     lines : list of str
-        The file as ``zmx_export`` has corrected it, written from ``without_mirrors(state)``
+        The file as ``zmx_export`` has corrected it, written from ``without_fold_mirrors(state)``
         (with or without the extra stop surface at the source plane).
     state : OpticalState
         The whole bench, with its mirrors.
@@ -174,14 +175,16 @@ def insert_folds(lines: list[str], state: OpticalState) -> list[str]:
         For a direction that cannot be written, a mirror in front of a finite object or behind
         the image, in glass, or after a surface of a type that cannot be turned back.
     """
-    mirrors = [
+    all_mirrors = [
         (index, element)
         for index, element in enumerate(state.elements)
         if isinstance(element, PlacedMirror)
     ]
-    if not mirrors:
+    if not all_mirrors:
         return lines
     check_foldable(state)
+    mirrors = [(index, element) for index, element in all_mirrors if is_fold_mirror(element)]
+    curved = {float(index): element for index, element in all_mirrors if element.is_curved}
     blocks = _blocks(lines)
     header, surface_blocks = blocks[0], blocks[1:]
     surfaces = _place_surfaces(surface_blocks, state)
@@ -189,7 +192,8 @@ def insert_folds(lines: list[str], state: OpticalState) -> list[str]:
     if any(gap == 0 for gap in placements.values()) and math.isinf(surfaces[0].thickness_mm):
         surfaces, placements = _with_dummy_surface(surfaces, mirrors)
 
-    mirror_numbers = {index: number for number, (index, _) in enumerate(mirrors, start=1)}
+    # Numbered among all the bench's mirrors, for messages.
+    mirror_numbers = {index: number for number, (index, _) in enumerate(all_mirrors, start=1)}
     written: list[list[str]] = []
     mirrors_passed = 0
     for position, surface in enumerate(surfaces):
@@ -197,6 +201,10 @@ def insert_folds(lines: list[str], state: OpticalState) -> list[str]:
         block = surface.lines
         if mirrors_passed % 2 == 1:
             block = _turned_back(block)
+        if surface.order in curved:
+            # A curved mirror: its surface as the light meets it, then the light goes back.
+            block = _as_curved_mirror(block, curved[surface.order])
+            mirrors_passed += 1
         if not in_gap:
             if mirrors_passed % 2 == 1 and surface.thickness_mm != 0.0:
                 block = _with_thickness(block, -surface.thickness_mm)
@@ -266,10 +274,10 @@ def _place_surfaces(blocks: list[list[str]], state: OpticalState) -> list[_Surfa
     the first element (the stop at the source plane, or the one Optiland adds for a bench with
     no surfaces), then each element's surfaces.
     """
-    plain = without_mirrors(state)
+    plain = without_fold_mirrors(state)
     owners: list[float] = []
     for index, element in enumerate(state.elements):
-        if not isinstance(element, PlacedMirror):
+        if not is_fold_mirror(element):
             owners += [float(index)] * element.surface_count
     middle = len(blocks) - 2
     leading = middle - len(owners)
@@ -419,6 +427,22 @@ def _coordinate_break(axis: str, tilt_deg: float, thickness_mm: float) -> list[s
         '  DIAM 0 0 0 0 1 ""',
         '  MEMA 0 0 0 0 1 ""',
     ]
+
+
+def _as_curved_mirror(block: list[str], mirror: PlacedMirror) -> list[str]:
+    """A curved mirror's surface as Optiland wrote it (curvature and conic as the light meets
+    it, aperture, stop), made Zemax's mirror: the glass ``MIRROR`` after its thickness, and its
+    label as the comment if it has none."""
+    block = [line for line in block if line.split()[:1] != ["GLAS"]]
+    position = next(
+        (number + 1 for number, line in enumerate(block) if line.split()[:1] == ["DISZ"]),
+        len(block),
+    )
+    block = [*block[:position], MIRROR_GLASS_LINE, *block[position:]]
+    comment = ascii_comment(mirror.label)
+    if comment and not any(line.split()[:1] == ["COMM"] for line in block):
+        block = [block[0], f"  COMM {comment}", *block[1:]]
+    return block
 
 
 def _mirror_block(mirror: PlacedMirror, axis: str) -> list[str]:

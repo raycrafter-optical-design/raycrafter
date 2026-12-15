@@ -37,7 +37,6 @@ from raycrafter.core.state import (
     is_focusing,
     is_thin_insert,
 )
-from raycrafter.core.zmx_export import save_zmx
 from raycrafter.report import build_report_html
 
 RADIUS_MM = 2000.0  # concave (RayCrafter's sign), so f = 1000 mm
@@ -370,12 +369,6 @@ def test_the_folded_drawing_and_the_3d_scene_turn_the_light_back_off_the_real_fa
 def test_the_report_draws_a_curved_mirror_as_the_stop():
     html = build_report_html(mirror_bench())
     assert "curved mirror" in html
-
-
-def test_a_curved_mirror_is_refused_by_the_zmx_export_with_a_clear_message(tmp_path):
-    with pytest.raises(ValueError, match="curved: a ZMX file of a curved mirror cannot be written"):
-        save_zmx(mirror_bench().state, str(tmp_path / "mirror.zmx"))
-    assert not (tmp_path / "mirror.zmx").exists()
 
 
 def test_an_object_at_the_centre_of_curvature_is_imaged_onto_itself_turned_round():

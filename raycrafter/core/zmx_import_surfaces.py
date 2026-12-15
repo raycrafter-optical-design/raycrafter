@@ -13,7 +13,7 @@ import math
 import re
 from dataclasses import dataclass, field
 
-from raycrafter.core.state import PlacedLens
+from raycrafter.core.state import PlacedLens, PlacedMirror
 from raycrafter.core.zmx_unfold import ZmxImportError
 
 FIRST_SURFACE_Z = 100.0  # mm; a Zemax file has no axis start, so its surface 1 is put here
@@ -255,6 +255,13 @@ class SurfaceGrouping:
     medium_faces : list of MediumFace
         The flat surfaces behind which a medium begins and that no lens holds; they become
         apertures in the same way (``zmx_import_apertures.apertures_from_air``).
+    curved_mirrors : list of PlacedMirror
+        The curved mirrors (#380, ``zmx_curved_mirror``), each one surface.
+    curved_mirror_surface_numbers : list of int
+        For each curved mirror, the number of its surface.
+    unsized_mirrors : list of tuple
+        The curved mirrors the file gives no aperture, with their surface numbers (Optiland's
+        and the file's) and semi-diameter, for ``zmx_curved_mirror.size_curved_mirrors``.
     image_z : float
         z of the image plane.
     """
@@ -264,8 +271,23 @@ class SurfaceGrouping:
     lens_surface_has_file_aperture: list[list[bool]] = field(default_factory=list)
     air_apertures: list[AirAperture] = field(default_factory=list)
     medium_faces: list[MediumFace] = field(default_factory=list)
+    curved_mirrors: list[PlacedMirror] = field(default_factory=list)
+    curved_mirror_surface_numbers: list[int] = field(default_factory=list)
+    unsized_mirrors: list[tuple[PlacedMirror, int, int, float | None]] = field(default_factory=list)
     image_z: float = 0.0
     image_in_glass: bool = False
+
+    def first_element(self) -> tuple[float, int] | None:
+        """The z (mm) and surface number of the front of the first lens or curved mirror (the
+        elements the beam is described at); None if there are neither."""
+        fronts = [
+            (lens.z, numbers[0]) for lens, numbers in zip(self.lenses, self.lens_surface_numbers)
+        ]
+        fronts += [
+            (mirror.z, number)
+            for mirror, number in zip(self.curved_mirrors, self.curved_mirror_surface_numbers)
+        ]
+        return min(fronts, key=lambda front: front[1]) if fronts else None
 
     def add(
         self,

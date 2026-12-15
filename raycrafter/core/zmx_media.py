@@ -133,7 +133,7 @@ def medium_surface_numbers(state: OpticalState) -> list[int]:
     behind which a medium begins: the object surface if the object is in a medium, and the last
     surface of each element whose gap holds one.
 
-    ``state`` is the bench without its mirrors (``zmx_fold_export.without_mirrors``).
+    ``state`` is the bench without its fold mirrors (``zmx_fold_export.without_fold_mirrors``).
     """
     surfaced = [element for element in state.elements if element.surface_count]
     if not surfaced:

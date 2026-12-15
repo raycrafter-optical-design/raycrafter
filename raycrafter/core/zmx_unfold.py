@@ -16,6 +16,10 @@ A fold is, in the file, a coordinate break, a mirror and a second coordinate bre
     MIRROR    a flat standard surface with glass MIRROR, thickness 0
     COORDBRK  the same tilt a, then the thickness to the next surface
 
+A curved mirror (#380), one mirror surface with a curvature and no breaks, stays in the text as
+the surface the light meets, in air; behind it the path is unfolded as after a fold
+(``zmx_curved_mirror``, ``UnfoldedZmx.curved_mirrors``).
+
 Zero-tilt, zero-decentre, zero-thickness breaks between them are dropped (Zemax files made by
 the "element tilt" tool have them). Any other zero-tilt break has its thickness added to the
 surface before it. Anything else with a coordinate break or a mirror is refused with
@@ -79,6 +83,7 @@ from dataclasses import dataclass, field
 
 from raycrafter.core.fold_mirrors import INCIDENCE_RANGE_DEG
 from raycrafter.core.state import MirrorShape
+from raycrafter.core.zmx_curved_mirror import ZmxCurvedMirror, check_curved_mirror
 from raycrafter.core.zmx_errors import ZmxImportError, number_from_file
 from raycrafter.core.zmx_fold_outline import read_outline
 from raycrafter.core.zmx_plate import (
@@ -209,6 +214,8 @@ class UnfoldedZmx:
     plates : list of ZmxTiltedPlate
         The flat plates the file tilts by SCBD and back (#206), imported untilted; the caller
         checks that the light on them is collimated (``zmx_plate``).
+    curved_mirrors : list of ZmxCurvedMirror
+        The curved mirrors (#380), each a surface of ``text`` in air.
     """
 
     text: str
@@ -217,6 +224,7 @@ class UnfoldedZmx:
     ignored_surface_numbers: list[int] = field(default_factory=list)
     galvo: ZmxGalvo | None = None
     plates: list[ZmxTiltedPlate] = field(default_factory=list)
+    curved_mirrors: list[ZmxCurvedMirror] = field(default_factory=list)
 
 
 def needs_unfolding(text: str) -> bool:
@@ -465,6 +473,7 @@ def unfold_zmx_text(text: str) -> UnfoldedZmx:
         ignored_surface_numbers=unfolder.ignored,
         galvo=unfolder.galvo,
         plates=unfolder.plates,
+        curved_mirrors=unfolder.curved_mirrors,
     )
 
 
@@ -482,6 +491,7 @@ class _Unfolder:
         self.ignored: list[int] = []  # file numbers of the surfaces Zemax ignores
         self.mirrors_passed = 0
         self.galvo: ZmxGalvo | None = None
+        self.curved_mirrors: list[ZmxCurvedMirror] = []
 
     # --- the walk
 
@@ -510,12 +520,8 @@ class _Unfolder:
             elif is_break:
                 index = self._fold(index)
             elif is_mirror:
-                raise ZmxImportError(
-                    f"Surface {surface.number} is a mirror that is not between two coordinate "
-                    "breaks with the same tilt, so it is not a fold RayCrafter can import. "
-                    "A mirror that sends the light straight back (a curved mirror) cannot be "
-                    "imported yet."
-                )
+                self._curved_mirror(surface)
+                index += 1
             else:
                 if _has_surface_tilt(surface):
                     self._take_plate(index)
@@ -545,6 +551,20 @@ class _Unfolder:
         if not is_last:
             surface.thickness_mm = self._forward(file_thickness, self.mirrors_passed, surface)
         surface.thickness_changed = odd and not is_last and file_thickness != 0.0
+        self.kept.append(surface)
+        self.waiting.clear()
+
+    def _curved_mirror(self, surface: _Surface) -> None:
+        """Keep a curved mirror as the surface the light meets, in air (``zmx_curved_mirror``)."""
+        check_curved_mirror(surface, self.kept[-1].glass, _has_surface_tilt(surface))
+        surface.lines = [line for line in surface.lines if line.split()[:1] != ["GLAS"]]
+        if self.mirrors_passed % 2 == 1:
+            self._turn_back(surface)
+        self.mirrors_passed += 1
+        file_thickness = surface.thickness_mm
+        surface.thickness_mm = self._forward(file_thickness, self.mirrors_passed, surface)
+        surface.thickness_changed = surface.thickness_mm != file_thickness
+        self.curved_mirrors.append(ZmxCurvedMirror(surface.number, len(self.kept)))
         self.kept.append(surface)
         self.waiting.clear()
 
@@ -773,8 +793,9 @@ class _Unfolder:
             )
         if abs(mirror.number_after("CURV")) > 0.0 or abs(mirror.number_after("CONI")) > 0.0:
             raise ZmxImportError(
-                f"The mirror at surface {number} is curved (a powered mirror); RayCrafter "
-                "fold mirrors are flat."
+                f"The mirror at surface {number} is curved and tilted between coordinate breaks "
+                "(an off-axis curved mirror); RayCrafter's fold mirrors are flat, and its curved "
+                "mirrors are at normal incidence."
             )
         if abs(mirror.thickness_mm) > ZERO_TOLERANCE:
             raise ZmxImportError(

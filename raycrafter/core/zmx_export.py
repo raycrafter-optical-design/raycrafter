@@ -27,11 +27,13 @@ the beam's edge.
 A gap's medium is the glass of the surface in front of it, and is written as a model glass
 (``zmx_media``, which says how a window's material and the image's medium are written too).
 
-Fold mirrors are not in the system Optiland writes (a mirror changes no distance). Their
+Fold mirrors are not in the system Optiland writes (a fold mirror changes no distance). Their
 folds are put into the corrected text as the last step, by ``zmx_fold_export``: a coordinate
 break, the mirror and a second break for each, with the signs of the surfaces behind an odd
-number of them reversed. A mirror that turns the light in a direction a file cannot hold is
-refused with ``ValueError`` before anything is written, so there is never a partial file.
+number of them reversed. A curved mirror is in the system Optiland writes, as the surface the
+light meets; ``zmx_fold_export`` makes it a Zemax mirror and folds back what is behind it (#380).
+A mirror that turns the light in a direction a file cannot hold is refused with ``ValueError``
+before anything is written, so there is never a partial file.
 """
 
 from __future__ import annotations
@@ -60,7 +62,7 @@ from raycrafter.core.optic_builder import (
 )
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
 from raycrafter.core.stop import filled_stop
-from raycrafter.core.zmx_fold_export import check_foldable, insert_folds, without_mirrors
+from raycrafter.core.zmx_fold_export import check_foldable, insert_folds, without_fold_mirrors
 from raycrafter.core.zmx_import_surfaces import MATERIAL_MARKER, MEDIUM_MARKER
 from raycrafter.core.zmx_media import (
     medium_surface_numbers,
@@ -79,9 +81,10 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     """Write the system to a Zemax .zmx file (see this module's docstring for what is kept).
 
     Fold mirrors are left out of the system Optiland writes, and put into its text last
-    (``zmx_fold_export``). A design that cannot be written (a mirror turning the light in a
-    direction other than up, down, towards or away, a black box, or a datasheet objective)
-    raises ``ValueError``, and no file is written.
+    (``zmx_fold_export``), which also makes each curved mirror's surface a mirror. A design
+    that cannot be written (a mirror turning the light in a direction other than up, down,
+    towards or away, a mirror in a medium, a black box, or a datasheet objective) raises
+    ``ValueError``, and no file is written.
 
     Parameters
     ----------
@@ -104,7 +107,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
             "no prescription (a paraxial lens would change its rays: a tangent, not a sine "
             "mapping)"
         )
-    straight = without_mirrors(state)  # a mirror changes no distance; it is added to the text
+    # A fold mirror changes no distance; it is added to the text. Curved mirrors stay.
+    straight = without_fold_mirrors(state)
     optic = _optic_for_export(straight)
     with tempfile.TemporaryDirectory() as folder:
         scratch = Path(folder) / "design.zmx"

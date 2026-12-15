@@ -115,9 +115,15 @@ def mark_stop(optic, grouping: SurfaceGrouping, notes: list[str], file_numbers: 
     pupil instead (``launches_at_paraxial_pupil``, #204). At the front surface of the first
     lens the beam is the file's entrance pupil as it is.
 
-    A stop in air is not on any lens (see ``stop_in_air``).
+    A stop on a curved mirror (#380) makes it the stop in the same way. A stop in air is not on
+    any lens (see ``stop_in_air``).
     """
     stop_number = int(optic.surfaces.stop_index)
+    first = grouping.first_element()
+    for mirror, number in zip(grouping.curved_mirrors, grouping.curved_mirror_surface_numbers):
+        if number == stop_number:
+            mirror.is_stop = True
+            return first is not None and stop_number > first[1]
     for lens, numbers in zip(grouping.lenses, grouping.lens_surface_numbers):
         if stop_number not in numbers:
             continue
@@ -127,7 +133,7 @@ def mark_stop(optic, grouping: SurfaceGrouping, notes: list[str], file_numbers: 
             # The file's surfaces run front to back; a flipped catalogue lens is stored the other way.
             stored = len(lens.surfaces) - 1 - position if lens.flipped else position
             lens.surfaces[stored] = replace(lens.surfaces[stored], is_own_stop=True)
-        return stop_number > grouping.lens_surface_numbers[0][0]
+        return first is not None and stop_number > first[1]
     return False
 
 
@@ -196,7 +202,9 @@ def stop_in_air(
     number = int(optic.surfaces.stop_index)
     from_file = False
     on_a_lens = any(number in numbers for numbers in grouping.lens_surface_numbers)
-    if on_a_lens or not grouping.lenses or number <= grouping.lens_surface_numbers[0][0]:
+    on_a_lens = on_a_lens or number in grouping.curved_mirror_surface_numbers
+    first = grouping.first_element()
+    if on_a_lens or first is None or number <= first[1]:
         return None
     file_number = file_numbers[number]
     own = next(
