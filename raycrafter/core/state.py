@@ -374,6 +374,38 @@ class MirrorShape(StrEnum):
     ELLIPSE = "ellipse"  # made for 45 degrees: seen along the beam there, it is round
 
 
+@dataclass(frozen=True)
+class MirrorScan:
+    """How a flat fold mirror scans: a galvo or resonant scanner part way along the path (#375).
+
+    The mirror turns about the line in its face across the tilt, so it scans in its own plane of
+    incidence: unfolded, the light after it turns towards the mirror's ``turn_deg`` direction (up
+    in the side view for a mirror that turns the light to +y). The scan's angles are carried by
+    the fields (``BeamField.scan_angles_deg``), which ``scanners`` makes.
+
+    Attributes
+    ----------
+    max_angle_deg : float
+        The scan reaches this optical angle (the light's, twice the mirror's turn) to each side.
+    angle_count : int
+        How many angles the scan has, from -``max_angle_deg`` to +``max_angle_deg``.
+    pivot_depth_mm : float
+        How far behind the face the mirror turns (mm); 0 puts the pivot on the face.
+    """
+
+    max_angle_deg: float = 5.0
+    angle_count: int = 3
+    pivot_depth_mm: float = 0.0
+
+
+class ScanPattern(StrEnum):
+    """Which combinations of the angles of two or more scanners are made fields (#375)."""
+
+    LINES_AND_CORNERS = "lines_and_corners"  # each scanner swept alone, and the corners
+    LINES_AND_OUTLINE = "lines_and_outline"  # each swept alone, and the edges of the scan
+    GRID = "grid"  # every combination
+
+
 @dataclass
 class PlacedMirror:
     """A mirror on the light path, perfectly reflecting: a flat fold mirror (#150) or a curved
@@ -430,6 +462,9 @@ class PlacedMirror:
         True if it is the aperture stop: only a curved mirror may be (``stop.set_stop``).
     is_back_aperture : bool
         Always False: a mirror is never the back aperture. Here so that every element has it.
+    scan : MirrorScan or None
+        Set for a flat mirror that scans (a galvo part way along the path, #375); None for
+        one that stands still.
     """
 
     z: float
@@ -448,6 +483,7 @@ class PlacedMirror:
     is_back_aperture: bool = False
     element_id: str = field(default_factory=new_element_id, compare=False)
     medium_after: str = "air"
+    scan: MirrorScan | None = None
 
     @property
     def name(self) -> str:
@@ -457,10 +493,11 @@ class PlacedMirror:
 
     @property
     def usual_name(self) -> str:
-        """What the mirror is called when the user has not named it: "Fold mirror", or for a
+        """What the mirror is called when the user has not named it: "Fold mirror" ("Scanning
+        mirror" if it scans), or for a
         curved one its kind and focal length, e.g. "Parabolic mirror f 500 mm"."""
         if self.radius_mm is None:
-            return "Fold mirror"
+            return "Fold mirror" if self.scan is None else "Scanning mirror"
         if self.conic == -1.0:
             kind = "Parabolic"
         elif self.conic != 0.0:
@@ -660,6 +697,10 @@ class BeamField(_FieldWavelength):
         -(``pivot_z_mm`` - source z) tan(angle)). ``fields.swung_to_angle`` keeps it, so a
         sweep of angles pivots there (#224). None (the default): the offset is kept as it is.
         Editing the offset clears it.
+    scan_angles_deg : tuple of float
+        The optical angle (degrees) of each scanning mirror part way along the path for this
+        field (#375), in the order the light meets them (``scanners.scanning_mirrors``); empty
+        without one. Made by ``scanners``, as is every field while there is a scanner.
     """
 
     diameter_mm: float = 10.0
@@ -673,6 +714,7 @@ class BeamField(_FieldWavelength):
     offset_x_mm: float = 0.0
     vignetting: VignettingFactors = field(default_factory=VignettingFactors)
     pivot_z_mm: float | None = None
+    scan_angles_deg: tuple[float, ...] = ()
 
     @property
     def angle_to_axis_deg(self) -> float:
@@ -713,6 +755,8 @@ class ObjectPoint(_FieldWavelength):
     colour : str or None
         The user's own hex colour for the point's rays, or None for the colour of their
         wavelength. Used only under ``ColourRule.CUSTOM``.
+    scan_angles_deg : dict
+        As for ``BeamField``.
     """
 
     height_x_mm: float = 0.0
@@ -720,6 +764,7 @@ class ObjectPoint(_FieldWavelength):
     numerical_aperture: float = 0.1
     wavelength_nm: float = DEFAULT_WAVELENGTH_NM
     colour: str | None = None
+    scan_angles_deg: tuple[float, ...] = ()
 
 
 # Either kind of field. Every field of one design is of the same kind.
@@ -1082,6 +1127,9 @@ class OpticalState:
         The end of a light guide on the source plane, which then makes the fields (object
         points across its core, ``raycrafter.core.light_guide``); None (the default) if the
         fields are the user's own.
+    scan_pattern : ScanPattern
+        Which combinations of the angles of two or more scanning mirrors are fields (#375,
+        ``scanners``); unused with fewer.
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -1119,6 +1167,7 @@ class OpticalState:
     source_medium_before_phantom: str | None = None
     source_gap_tissue: str | None = None
     light_guide: LightGuide | None = None
+    scan_pattern: ScanPattern = ScanPattern.LINES_AND_OUTLINE
 
     @property
     def selected_field(self) -> AnyField:
@@ -1332,7 +1381,14 @@ def state_to_dict(state: OpticalState) -> dict:
 def _element_from_dict(data: dict) -> AnyElement:
     """One element of ``state_to_dict`` output, whose kind its keys tell."""
     if "incidence_deg" in data:
-        return PlacedMirror(**{**data, "shape": MirrorShape(data["shape"])})
+        scan = data.get("scan")
+        return PlacedMirror(
+            **{
+                **data,
+                "shape": MirrorShape(data["shape"]),
+                "scan": None if scan is None else MirrorScan(**scan),
+            }
+        )
     if "diameter_mm" in data:
         return PlacedAperture(**data)
     surfaces = [LensSurface(**surface) for surface in data["surfaces"]]
@@ -1354,13 +1410,21 @@ def _element_from_dict(data: dict) -> AnyElement:
 
 def _beam_from_dict(data: dict) -> BeamField:
     """A ``BeamField`` from ``asdict`` output, whose vignetting factors are a nested dict."""
-    return BeamField(**{**data, "vignetting": VignettingFactors(**data["vignetting"])})
+    return BeamField(
+        **{
+            **data,
+            "vignetting": VignettingFactors(**data["vignetting"]),
+            "scan_angles_deg": tuple(data.get("scan_angles_deg", ())),
+        }
+    )
 
 
 def _field_from_dict(data: dict) -> AnyField:
     """A field from ``asdict`` output: it does not record the class, but only an object point
     has an NA."""
-    return ObjectPoint(**data) if "numerical_aperture" in data else _beam_from_dict(data)
+    if "numerical_aperture" in data:
+        return ObjectPoint(**{**data, "scan_angles_deg": tuple(data.get("scan_angles_deg", ()))})
+    return _beam_from_dict(data)
 
 
 def _light_guide_from_dict(data: dict) -> LightGuide:
@@ -1421,5 +1485,6 @@ def state_from_dict(data: dict) -> OpticalState:
             "imported_from": imported_from,
             "colour_rule": ColourRule(data["colour_rule"]),
             "tolerances": tolerance_set_from_dict(data["tolerances"]),
+            "scan_pattern": ScanPattern(data.get("scan_pattern", ScanPattern.LINES_AND_OUTLINE)),
         },
     )

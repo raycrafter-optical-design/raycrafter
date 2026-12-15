@@ -324,3 +324,15 @@ Conrady (5) and Sellmeier 4 (9) are converted to refractiveindex.info formulas 7
 `DEFAULT_CATALOGUES`: no name known before resolves differently (checked over all 3299 AGF names).
 W: Rob (2026-12-13), to offer the catalogue lenses made of them. Crystals as their ordinary index,
 as Zemax does on a surface that is not birefringent.
+
+### 261215 Scanning mirrors part way along the path; scan positions are fields (#375)
+D: (Rob, 2026-12-15) a scanner is a flat fold mirror that turns in its plane of incidence
+(`PlacedMirror.scan`), traced unfolded: per ray, reflect at the turned face, then mirror through the
+face at rest (`c.scanner_optiland`). Each fld = input light + every scanner's optical angle (as #79);
+defaults 3 angles, +-5 deg, pivot on the face; at most 11 angles and 100 flds. 2+ scanners: a design
+setting, corners always: lines and corners, lines and outline (default), grid. Drawn at rest. Not with
+#79's mirror or a light guide (the light before is a laser); no ZMX yet.
+W: stays on the straight path (#60). Stage 0 (issue comment): exact against a vector reflection, 2.4 ms
+per scan position against 14.6 ms per rebuild; per-ray angles keep joined traces (21 flds: 5.1 ms with,
+5.2 ms at rest). Angles are a tuple in path order, not keyed by element id: ids are not saved, so
+reloaded designs would never equal (named designs, history).

@@ -70,6 +70,7 @@ from raycrafter.core.prescription import (
     model_glass_numbers,
     model_glass_offset,
 )
+from raycrafter.core.scanner_optiland import give_scanning_mirror
 from raycrafter.core.state import (
     AXIS_START_Z,
     BeamField,
@@ -402,6 +403,10 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
             )
             mirror_surface = optic.surfaces.surfaces[surface_index]
             mirror_surface.geometry = _MirrorFace(mirror_surface.geometry.cs)
+            if element.scan is not None:  # a scanning mirror (#375): turned ray by ray
+                give_scanning_mirror(
+                    mirror_surface, element.element_id, element.scan.pivot_depth_mm
+                )
             surface_index += 1
             continue
 

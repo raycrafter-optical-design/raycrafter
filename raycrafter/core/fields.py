@@ -12,7 +12,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import light_guide, media, scan_mirror
+from raycrafter.core import light_guide, media, scan_mirror, scanners
 from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import (
@@ -348,7 +348,8 @@ def set_field_value(
     """Set one value of a field, e.g. its ``angle_deg`` (or ``round_across_beam``, a flag).
 
     Under a scan mirror a wavelength changes at every angle and a vergence in every beam
-    (``scan_mirror.fields_sharing``); under a light guide a wavelength at each of its points
+    (``scan_mirror.fields_sharing``); with scanning mirrors part way along the path a value
+    changes at every scan point (``scanners.fields_sharing``); under a light guide a wavelength at each of its points
     (``light_guide.fields_sharing``).
 
     Raises
@@ -363,6 +364,8 @@ def set_field_value(
     if attribute in ("angle_deg", "angle_x_deg"):
         check_field_angle(float(value))
     sharing = light_guide.fields_sharing(state, field_index, attribute)
+    if sharing is None:
+        sharing = scanners.fields_sharing(state, field_index, attribute)
     if sharing is None:
         sharing = scan_mirror.fields_sharing(state, field_index, attribute)
     old_values = [getattr(light, attribute) for light in sharing]
@@ -417,6 +420,7 @@ def set_wavelengths(state: OpticalState, wavelengths_nm: list[float]) -> None:
             scan_mirror.set_wavelengths(state, wavelengths)
         else:
             _cross_with_wavelengths(state, wavelengths)
+        scanners.check_field_count(state)
         media.check_numerical_apertures(state)
     except ValueError:
         state.fields, state.selected_field_index = old_fields, old_selected

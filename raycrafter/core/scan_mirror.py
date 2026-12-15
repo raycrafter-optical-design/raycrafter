@@ -55,6 +55,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+from raycrafter.core import scanners
 from raycrafter.core.state import (
     AXIS_START_Z,
     BeamField,
@@ -145,12 +146,17 @@ def set_scan_mirror(
     Raises
     ------
     ValueError
-        If a value is out of range, or it is switched on for object points. Nothing is
-        changed then.
+        If a value is out of range, or it is switched on for object points or with a scanning
+        mirror part way along the path (#375). Nothing is changed then.
     """
     mirror = state.scan_mirror
     switching_on = bool(enabled) and not mirror.enabled
     if switching_on:
+        if scanners.has_scanners(state):
+            raise ValueError(
+                "A mirror part way along the path scans: stop it to use the scan mirror on the "
+                "source plane"
+            )
         if state.has_finite_object:
             raise ValueError("A scan mirror turns beams: this design has object points")
         found_diameter_mm, found_angle_deg, found_count = _scan_of_fields(state)

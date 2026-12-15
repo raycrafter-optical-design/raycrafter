@@ -98,6 +98,7 @@ from raycrafter.core import (
     ray_export,
     replacement,
     scan_mirror,
+    scanners,
     scattered_collection,
     scattered_rays_at,
     scene,
@@ -328,10 +329,12 @@ class OpticalModel:
         """Nearest front z where new elements fit (see ``placement.free_front_z``)."""
         return placement.free_front_z(self.state, new_elements, requested_front_z, max_back_z)
 
+    @_edits_fields
     def insert_element(self, new_element: AnyElement, max_image_z: float = np.inf) -> int:
         """Put one element on the bench at its own z; its index (``placement.insert_elements``)."""
         return placement.insert_elements(self.state, [new_element], max_image_z)[0]
 
+    @_edits_fields
     def insert_elements(
         self,
         new_elements: list[AnyElement],
@@ -341,6 +344,7 @@ class OpticalModel:
         """Put a run of elements on the bench as one block (see ``placement.insert_elements``)."""
         return placement.insert_elements(self.state, new_elements, max_image_z, assembly_name)
 
+    @_edits_fields
     def delete_element(self, element_index: int) -> None:
         """Remove one element and the locks either side of it (``placement.delete_element``)."""
         placement.delete_element(self.state, element_index)
@@ -371,15 +375,31 @@ class OpticalModel:
         """A fold mirror not yet on the bench (see ``fold_mirrors.make_mirror``)."""
         return fold_mirrors.make_mirror(z, **settings)
 
+    @_edits_fields
     def add_mirror(self, **settings: Any) -> PlacedMirror:
         """Put a fold mirror just behind the last element (see ``placement.append_element``)."""
         new_mirror = fold_mirrors.make_mirror(0.0, **settings)
         placement.append_element(self.state, new_mirror)
         return new_mirror
 
+    @_edits_fields
     def set_mirror(self, element_index: int, **settings: Any) -> None:
         """Change a fold mirror's settings (see ``fold_mirrors.set_mirror``)."""
         fold_mirrors.set_mirror(self.state, element_index, **settings)
+
+    @_edits_fields
+    def set_mirror_scan(self, element_index: int, scanning: bool = True, **settings: Any) -> None:
+        """Make a flat mirror scan, change its scan or stop it (see ``scanners.set_scan``)."""
+        mirror = self.state.elements[element_index]
+        old_scan = getattr(mirror, "scan", None)
+        scan = scanners.make_scan(settings, old_scan) if scanning else None
+        scanners.set_scan(self.state, element_index, scan)
+
+    @_edits_fields
+    def set_scan_pattern(self, pattern: str) -> None:
+        """Choose which combinations of the scanners' angles are fields (see
+        ``scanners.set_scan_pattern``)."""
+        scanners.set_scan_pattern(self.state, pattern)
 
     # ---------------------------------------------------------------- replacing lenses
 
@@ -591,6 +611,7 @@ class OpticalModel:
         """
         scan_mirror.check_may_add_or_remove(self.state)
         light_guide.check_may_add_or_remove(self.state)
+        scanners.check_may_add_or_remove(self.state)
         new_field = replace(self.state.selected_field, colour=None)
         self.state.fields.append(new_field)
         self.state.selected_field_index = len(self.state.fields) - 1
@@ -610,6 +631,7 @@ class OpticalModel:
         """
         scan_mirror.check_may_add_or_remove(self.state)
         light_guide.check_may_add_or_remove(self.state)
+        scanners.check_may_add_or_remove(self.state)
         all_fields = self.state.fields
         for field_index in field_indices:
             if not 0 <= field_index < len(all_fields):
@@ -1142,6 +1164,8 @@ class OpticalModel:
 
     def record_undo_step(self, merge_key: Hashable | None = None) -> None:
         """Make the changes since the last step undoable as one (see ``UndoHistory.record``)."""
+        # The fields follow the scanners, also after an edit that only reordered them.
+        scanners.sync_fields(self.state)
         self.history.record(self.state, merge_key, self.chosen_design)
 
     def amend_undo_step(self) -> None:
@@ -1284,8 +1308,10 @@ class OpticalModel:
         """Export the system to a Zemax .zmx file; return what the file leaves out.
 
         This does not count as saving the design. The list is ``zmx_left_out.left_out_of_zmx``
-        (empty if the file holds the whole design).
+        (empty if the file holds the whole design). A scanning mirror part way along the path
+        is refused (``scanners.check_may_save_zmx``).
         """
+        scanners.check_may_save_zmx(self.state)
         zmx_export.save_zmx(self.state, file_path)
         return zmx_left_out.left_out_of_zmx(self.state, self.named_designs)
 

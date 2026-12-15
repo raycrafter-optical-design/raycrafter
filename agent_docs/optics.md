@@ -5,7 +5,8 @@
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
 `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit`
-`c.objective_optiland` `c.mirror_optiland`.
+`c.objective_optiland` `c.mirror_optiland` `c.scanners` `c.scanner_optiland`.
+Tests (#375): unit `test_scanning_mirror` (against a 3D vector reflection of the turned face, unfolded: points, directions, optical paths to 1e-10; at rest bit for bit the fold mirror; clip at the turned face; ideal 4f: no walk, slope x f1/f2; pivot walk = t (1 - cos phi) / cos(45 + phi); zero wavefront behind an ideal lens; scanned beam = beam tilted about the mirror; joined = alone), `test_scanners` (patterns and counts, wavelengths, shared edits, refusals, caps, undo, files, user parts, fast trace, aiming through a scanner).
 Tests (#373): unit `test_curved_mirror` (unfolded against OL's folded mirror, bit for bit; paraboloid on axis and its coma; a sphere's exact spherical aberration; f, f-number; the wavefront's reference sphere; rules).
 Tests (#355): unit `test_objective` (sine mapping, 2fNA in water, zero on-axis OPD, no linear coma against an ideal-lens control, telecentricity, limits), `test_objective_field_limit` (front aperture, fall-off, calibration against the Olympus table), `test_objective_optiland` (the surface and the prototype's known values, ~1e-9 mm), `test_objective_bench` (a bench with one: wavefront, Strehl, PSF, MTF, file, tools, refusals).
 Tests: unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
@@ -41,6 +42,22 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   surface type "paraxial" with `f` = R/2, so OL's first-order tools see a thin element (they never call
   the model). Rays are recorded on the face's mirror image (`c.fold_mirrors.face_sag_mm`). Right in air
   only (the paraxial f in a medium is not divided by n).
+- `c.scanner_optiland` (#375): a scanning mirror traced unfolded. `ScanningMirrorModel` (OL
+  `BaseInteractionModel` on the fold mirror's tilted `_MirrorFace`, which loses its aperture to the
+  model): per ray, on to the turned face (+ n s to the path), clip by the outline there, reflect, mirror
+  through the face at rest. Exact rigid motion: no path correction, tau (pivot behind the face) comes
+  out by itself. Angle per ray from `rays.scan_angles_deg` (`SCAN_ANGLES_ATTRIBUTE`: element_id ->
+  array), set by `ray_launch.give_scan_angles` (in `_launch_as_described` and `_Aim._rays`) and kept by
+  `join_rays`; rays without it (probes) see the mirror at rest. Paraxial: identity (at rest).
+- `c.scanners` (#375): the rules. `PlacedMirror.scan` (`MirrorScan`: optical max angle, count,
+  pivot depth); fields carry `scan_angles_deg` (tuple, one optical angle per scanner in path order,
+  `scanning_mirrors`). `scan_points` (one scanner: its angles; 2+: `OS.scan_pattern`, lines and corners,
+  lines and outline (default), grid), `make_scan_fields` (position x point x wavelength; position =
+  field less wavelength, colour, angles), `sync_fields` (called by `placement` insert/append/delete,
+  `set_scan`, `set_scan_pattern`, `OM.record_undo_step`), `set_scan`, `make_scan`, guards
+  (`check_may_scan`, `check_design_may_scan`, `check_may_add_or_remove`, `fields_sharing`,
+  `check_field_count`: `MAX_ANGLE_COUNT` 11, `MAX_FIELD_COUNT` 100, `check_may_save_zmx`),
+  `ray_angles_by_mirror`, `scan_label`. OM `set_mirror_scan`, `set_scan_pattern`.
 - `c.aberrated_lens` (#323): the paraxial lens with aberrations, for teaching. A paraxial
   `PlacedLens` with `aberrations` (`c.state.LensAberrations`: `full_field_deg`, W040 W131 W222
   W220 W311 in um; None = plain). `AberratedThinLens` (OL's `ThinLensInteractionModel` subclass,
@@ -337,6 +354,10 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   a face's shape out to the element's edge (drawing: report3d.md). Designs get it from
   a catalogue (catalog.md), and ZMX import of lenses not in the catalogue from the file's
   apertures (files.md, #148).
+- With a scanning mirror part way along the path (#375) the flds are its scan (`c.scanners`):
+  never set `scan_angles_deg` by hand, and launch rays only through `launch_fields*` (or call
+  `give_scan_angles`), or the scanner traces them at rest. Code that builds its own `RealRays` from a
+  fld (collection paths from tissue) sees the scanners at rest.
 - With the scan mirror on, the flds are its scan (every angle x every wavelength, ordered by
   angle then wavelength) and `launch_beam` takes only a fld's angle and vergence: the rays fill
   the mirror's outline. Edit flds only through `c.fields.set_field_value` and the model's

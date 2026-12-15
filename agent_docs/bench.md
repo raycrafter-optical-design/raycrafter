@@ -34,6 +34,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   a tilted air surface with the face's outline, a curved one by `c.mirror_optiland` (`c.optic_builder`);
   `z` stays distance along the light. `c.state.is_fold_mirror` (flat), `is_focusing` (lens or curved
   mirror), `OS.focusing_elements` (what "the first lens" and the "no lens" refusals use).
+  A flat mirror may scan (`PlacedMirror.scan`, #375; rules in `c.scanners`, optics.md):
+  `set_mirror(scan=...)` hands to `scanners.set_scan`; a scanning mirror cannot be made curved.
+  `placement.append_element` / `insert_elements` / `delete_element` make the scan's flds again.
 - `c.windows`: flat plates (#185): `make_window`, `set_window` (placed as a replaced lens:
   locked gaps first, else centred; None keeps a setting), `named_coating`, `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
   is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set.

@@ -33,7 +33,8 @@ from typing import Any
 
 import numpy as np
 
-from raycrafter.core.state import MirrorShape, OpticalState, PlacedMirror
+from raycrafter.core import scanners
+from raycrafter.core.state import MirrorScan, MirrorShape, OpticalState, PlacedMirror
 
 # The axis meets the face at (lowest, highest); nearly along the normal, the light would go
 # back the way it came, and nearly along the face it would miss it.
@@ -53,6 +54,8 @@ def check_mirror(mirror: PlacedMirror) -> None:
     if not math.isfinite(mirror.z):
         raise ValueError("A position must be a finite number of mm")
     if mirror.is_curved:
+        if mirror.scan is not None:
+            raise ValueError("A scanning mirror is flat: stop its scan to make it curved")
         _check_curved(mirror)
     else:
         lowest, highest = INCIDENCE_RANGE_DEG
@@ -146,6 +149,9 @@ def flat_settings() -> dict[str, Any]:
 def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None:
     """Change some settings of a mirror on the bench (as for ``make_mirror``).
 
+    A ``scan`` (a ``MirrorScan``, or None to stop) is set by ``scanners.set_scan``, which
+    makes the fields again.
+
     Giving a flat mirror a radius makes it curved: unless also given, its incidence becomes 0
     and its shape round (``curved_settings``). A radius of None makes a curved mirror flat: its
     conic constant becomes 0 and, unless given, its incidence ``DEFAULT_FOLD_INCIDENCE_DEG``.
@@ -167,8 +173,20 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
             settings = {"incidence_deg": 0.0, "shape": MirrorShape.ROUND, **settings}
         elif settings["radius_mm"] is None and element.is_curved:
             settings = {"incidence_deg": DEFAULT_FOLD_INCIDENCE_DEG, "conic": 0.0, **settings}
+    settings = dict(settings)
+    scan_given = "scan" in settings
+    scan = settings.pop("scan", None)
+    if scan_given and scan is None:
+        scanners.set_scan(state, element_index, None)  # first, so it may become curved
     _apply(copy.copy(element), settings)  # tried on a copy first
+    before = copy.copy(element)
     _apply(element, settings)
+    if scan_given and scan is not None:
+        try:
+            scanners.set_scan(state, element_index, scan)
+        except ValueError:
+            element.__dict__.update(before.__dict__)
+            raise
 
 
 def mirror_settings(mirror: PlacedMirror) -> dict[str, Any]:
@@ -181,6 +199,7 @@ def mirror_settings(mirror: PlacedMirror) -> dict[str, Any]:
         **{name: getattr(mirror, name) for name in SIZE_NAMES},
         "radius_mm": mirror.radius_mm,
         "conic": mirror.conic,
+        "scan": mirror.scan,
     }
 
 
@@ -197,6 +216,10 @@ def _apply(mirror: PlacedMirror, settings: dict[str, Any]) -> None:
             mirror.label = "" if value is None else str(value).strip()
         elif name == "radius_mm" and value is None:
             mirror.radius_mm = None
+        elif name == "scan":  # a MirrorScan or None (``scanners.set_scan`` sets it on the bench)
+            if value is not None and not isinstance(value, MirrorScan):
+                raise ValueError(f"A mirror's scan is a MirrorScan or None, not {value!r}")
+            mirror.scan = value
         elif name in ("incidence_deg", "turn_deg", "radius_mm", "conic", *SIZE_NAMES):
             try:
                 setattr(mirror, name, float(value))

@@ -367,3 +367,6 @@ through its vertex plane (`c.mirror_optiland`); paraxially a thin element of f =
 "paraxial" surface type). Normal incidence only until #365. Rob, 261215.
 W: as #150, every length rule and analysis carries over; OL's folded paraxial trace is wrong or
 refuses (evaluation 1, 2, 8). Stage 0: equal to OL's own folded mirror to the last bit.
+
+### 261215 A flat mirror may scan (#375)
+D: `PlacedMirror.scan`; adding, removing or changing one makes the flds again. See optics.md 261215.

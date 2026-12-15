@@ -51,7 +51,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import scan_mirror
+from raycrafter.core import scan_mirror, scanners
 from raycrafter.core.beam_profile import gaussian_intensity, is_gaussian
 from raycrafter.core.media import check_numerical_apertures, medium_index
 from raycrafter.core.state import (
@@ -160,12 +160,15 @@ def set_light_guide(
     ------
     ValueError
         If the diameter or NA is out of range (``check_settings``), or the NA is not less than
-        the index of the medium at the source plane; nothing is changed then.
+        the index of the medium at the source plane, or a mirror part way along the path
+        scans (#375); nothing is changed then.
     """
     # The field rules check this module's guards, so they are imported here, not at the top.
     from raycrafter.core.fields import set_finite_object
 
     switching_on = state.light_guide is None
+    if switching_on and scanners.has_scanners(state):
+        raise ValueError("A scanning mirror needs a laser beam, not a light guide")
     old = state.light_guide or LightGuide(light_before=_light_before(state))
     guide = replace(
         old,

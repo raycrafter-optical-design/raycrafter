@@ -63,9 +63,10 @@ from optiland.distribution import create_distribution
 from optiland.optic import Optic
 from optiland.rays import RealRays
 
-from raycrafter.core import aiming, scan_mirror
+from raycrafter.core import aiming, scan_mirror, scanners
 from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.scanner_optiland import SCAN_ANGLES_ATTRIBUTE
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyField,
@@ -401,10 +402,25 @@ def _launch_as_described(
     pupil_y: np.ndarray,
     draw_guide_beams: bool = False,
 ) -> RealRays:
-    """One field's rays as the field describes them, whatever the stop."""
+    """One field's rays as the field describes them, whatever the stop, with the field's scan
+    angles (``give_scan_angles``)."""
     if isinstance(light, ObjectPoint):
-        return launch_from_point(state, light, optic, pupil_x, pupil_y, draw_guide_beams)
-    return launch_beam(state, light, optic, pupil_x, pupil_y)
+        rays = launch_from_point(state, light, optic, pupil_x, pupil_y, draw_guide_beams)
+    else:
+        rays = launch_beam(state, light, optic, pupil_x, pupil_y)
+    give_scan_angles(rays, state, [light], np.zeros(np.size(rays.x), dtype=int))
+    return rays
+
+
+def give_scan_angles(
+    rays: RealRays, state: OpticalState, lights: list[AnyField], rows: np.ndarray
+) -> None:
+    """Give launched rays the scan angles of their fields (#375): ``rows`` says which of
+    ``lights`` each ray belongs to. A scanning mirror reads them while the rays are traced
+    (``scanner_optiland``); fields with none leave the rays without them."""
+    angles = scanners.ray_angles_by_mirror(state, lights, rows)
+    if angles:
+        setattr(rays, SCAN_ANGLES_ATTRIBUTE, angles)
 
 
 def launch_beam(
@@ -1001,7 +1017,16 @@ class _Aim:
         self, unknowns: np.ndarray, rows: np.ndarray, height_shifts: np.ndarray | None = None
     ) -> RealRays:
         """The rays with these unknowns; ``rows`` says which field each belongs to. An object
-        point's rays can start ``height_shifts`` (n x 2, mm) away from the point."""
+        point's rays can start ``height_shifts`` (n x 2, mm) away from the point. They carry
+        their fields' scan angles, so a scanning mirror in front of the stop turns them."""
+        rays = self._rays_at_rest(unknowns, rows, height_shifts)
+        give_scan_angles(rays, self.state, self.lights, rows)
+        return rays
+
+    def _rays_at_rest(
+        self, unknowns: np.ndarray, rows: np.ndarray, height_shifts: np.ndarray | None = None
+    ) -> RealRays:
+        """``_rays`` without the scan angles."""
         wavelengths_um = self.wavelengths_um[rows]
         if not self.beams:
             heights = np.array(
@@ -1102,7 +1127,7 @@ def join_rays(bundles: list[RealRays]) -> RealRays:
     """
     names = ("x", "y", "z", "L", "M", "N", "i", "w")
     joined = {name: np.concatenate([getattr(rays, name) for rays in bundles]) for name in names}
-    return RealRays(
+    together = RealRays(
         x=joined["x"],
         y=joined["y"],
         z=joined["z"],
@@ -1112,6 +1137,26 @@ def join_rays(bundles: list[RealRays]) -> RealRays:
         intensity=joined["i"],
         wavelength=joined["w"],
     )
+    _join_scan_angles(together, bundles)
+    return together
+
+
+def _join_scan_angles(together: RealRays, bundles: list[RealRays]) -> None:
+    """Give the joined rays the scan angles of the bundles (0, at rest, where one has none)."""
+    tagged = [getattr(rays, SCAN_ANGLES_ATTRIBUTE, None) or {} for rays in bundles]
+    element_ids = sorted({key for angles in tagged for key in angles})
+    if not element_ids:
+        return
+    joined = {
+        element_id: np.concatenate(
+            [
+                angles.get(element_id, np.zeros(np.size(rays.x)))
+                for angles, rays in zip(tagged, bundles, strict=True)
+            ]
+        )
+        for element_id in element_ids
+    }
+    setattr(together, SCAN_ANGLES_ATTRIBUTE, joined)
 
 
 def trace_rays(optic: Optic, rays: RealRays) -> RealRays:

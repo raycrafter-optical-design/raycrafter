@@ -28,10 +28,10 @@ import os
 import stat
 import tempfile
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from raycrafter.core import fold_mirrors, media, windows
+from raycrafter.core import fold_mirrors, media, scanners, windows
 from raycrafter.core.aberrated_lens import check_aberrations
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import set_beam_profile, set_fill_factor
@@ -76,6 +76,7 @@ from raycrafter.core.state import (
     PlacedLens,
     PlacedMirror,
     ScanMirror,
+    ScanPattern,
     VignettingFactors,
     raycrafter_version,
 )
@@ -122,10 +123,11 @@ DESIGN_KEYS = [
     "source_medium_before_phantom",
     "source_gap_tissue",
     "light_guide",
+    "scan_pattern",
 ]
 # Design keys added without a new format version (#341): key -> its value in a file that lacks
 # it. Never change a value here, even if the default for new designs changes.
-ADDED_DESIGN_KEYS: dict[str, object] = {}
+ADDED_DESIGN_KEYS: dict[str, object] = {"scan_pattern": "lines_and_outline"}
 TOP_LEVEL_KEYS = [
     "format",
     "format_version",
@@ -176,12 +178,15 @@ FOLD_MIRROR_KEYS = [
     "length_mm",
     "radius_mm",
     "conic",
+    "scan",
 ]
+# A scanning mirror's "scan" (#375): null for a mirror that stands still, else these keys.
+MIRROR_SCAN_KEYS = ["max_angle_deg", "angle_count", "pivot_depth_mm"]
 # Mirror keys added without a new format version (#373, a curved mirror: as
 # ``ADDED_DESIGN_KEYS``): key -> its value in a file that lacks it, a flat mirror. Never change a
 # value here. A curved mirror is still of type "fold_mirror", with ``radius_mm`` set (+ concave,
 # ``PlacedMirror``).
-ADDED_FOLD_MIRROR_KEYS: dict[str, object] = {"radius_mm": None, "conic": 0.0}
+ADDED_FOLD_MIRROR_KEYS: dict[str, object] = {"radius_mm": None, "conic": 0.0, "scan": None}
 DETECTOR_SIZE_KEYS = ["diameter_mm", "width_mm", "height_mm"]
 DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS, "acceptance_na", "acceptance_half_angle_deg"]
 # Detector keys added without a new format version (#341, as ``ADDED_DESIGN_KEYS``): key -> its
@@ -236,6 +241,7 @@ FIELD_KEYS = {
         "offset_x_mm",
         "vignetting",
         "pivot_z_mm",
+        "scan_angles_deg",
     ],
     "object_point": [
         "kind",
@@ -244,8 +250,13 @@ FIELD_KEYS = {
         "numerical_aperture",
         "wavelength_nm",
         "colour",
+        "scan_angles_deg",
     ],
 }
+# Field keys added without a new format version (as ``ADDED_DESIGN_KEYS``). A field's
+# "scan_angles_deg" (#375) lists the optical angle of each scanning mirror, in the order the
+# light meets them (empty without one). Never change a value here.
+ADDED_FIELD_KEYS: dict[str, object] = {"scan_angles_deg": []}
 VIGNETTING_KEYS = ["decenter_x", "decenter_y", "compress_x", "compress_y", "angle_deg"]
 SOURCE_KEYS = [
     "format",
@@ -391,6 +402,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         "source_medium_before_phantom": state.source_medium_before_phantom,
         "source_gap_tissue": state.source_gap_tissue,
         "light_guide": _light_guide_to_dict(state.light_guide),
+        "scan_pattern": str(state.scan_pattern),
     }
 
 
@@ -508,6 +520,11 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "length_mm": element.length_mm,
             "radius_mm": element.radius_mm,  # null for a flat mirror
             "conic": element.conic,
+            "scan": (
+                None
+                if element.scan is None
+                else {key: getattr(element.scan, key) for key in MIRROR_SCAN_KEYS}
+            ),
         }
     elif element.objective is not None:
         data = {
@@ -588,6 +605,8 @@ def _lens_to_dict(lens: PlacedLens) -> dict:
 
 
 def _field_to_dict(light: AnyField) -> dict:
+    """One field as the file has it."""
+    scan_angles = list(light.scan_angles_deg)
     if isinstance(light, ObjectPoint):
         return {
             "kind": "object_point",
@@ -596,6 +615,7 @@ def _field_to_dict(light: AnyField) -> dict:
             "numerical_aperture": light.numerical_aperture,
             "wavelength_nm": light.wavelength_nm,
             "colour": light.colour,
+            "scan_angles_deg": scan_angles,
         }
     return {
         "kind": "beam",
@@ -610,6 +630,7 @@ def _field_to_dict(light: AnyField) -> dict:
         "offset_x_mm": light.offset_x_mm,
         "vignetting": {key: getattr(light.vignetting, key) for key in VIGNETTING_KEYS},
         "pivot_z_mm": light.pivot_z_mm,
+        "scan_angles_deg": scan_angles,
     }
 
 
@@ -847,6 +868,7 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
     if tissue is not None:
         state.source_gap_tissue = _medium(tissue, f"{prefix}source_gap_tissue")
     _read_light_guide(state, data["light_guide"], f"{prefix}light_guide")
+    _read_scanners(state, data["scan_pattern"], prefix)
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
     problem = source_plane_problem(state)
@@ -925,6 +947,26 @@ def _read_scan_mirror(state: OpticalState, data: object, where: str) -> None:
     )
     if enabled and (state.fields_fill_stop or not fields_match_mirror(state)):
         raise ProjectFileError(f"{where} is enabled, but the fields are not the beams it makes.")
+
+
+def _read_scanners(state: OpticalState, pattern: object, prefix: str) -> None:
+    """Set the scan pattern, and check that the fields are those the scanning mirrors make."""
+    try:
+        state.scan_pattern = ScanPattern(_text(pattern, f"{prefix}scan_pattern"))
+    except ValueError as error:
+        raise ProjectFileError(f"{prefix}scan_pattern: {error}.") from error
+    if not scanners.has_scanners(state):
+        if any(light.scan_angles_deg for light in state.fields):
+            raise ProjectFileError(f"The {prefix}fields have scan angles, but nothing scans.")
+        return
+    try:
+        scanners.check_design_may_scan(state)
+    except ValueError as error:
+        raise ProjectFileError(f"{prefix}elements: {error}.") from error
+    if scanners.make_scan_fields(state) != state.fields:
+        raise ProjectFileError(
+            f"The {prefix}design has scanning mirrors, but its fields are not those they make."
+        )
 
 
 def _check_stop(elements: list[AnyElement], prefix: str) -> None:
@@ -1150,11 +1192,21 @@ def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
     }
     radius = data["radius_mm"]
     radius_mm = None if radius is None else _number(radius, f"{where} radius_mm")
+    scan_data = data["scan"]
     try:
+        scan = None
+        if scan_data is not None:
+            if not isinstance(scan_data, dict):
+                raise ValueError("its scan is not a JSON object")
+            _check_keys(scan_data, MIRROR_SCAN_KEYS, f"{where} scan")
+            scan = scanners.make_scan(
+                {key: _number(scan_data[key], f"{where} scan {key}") for key in MIRROR_SCAN_KEYS}
+            )
         return fold_mirrors.make_mirror(
             _number(data["front_z_mm"], f"{where} front_z_mm"),
             shape=_text(data["shape"], f"{where} shape"),
             radius_mm=radius_mm,
+            scan=scan,
             **numbers,
         )
     except ValueError as error:
@@ -1245,16 +1297,22 @@ def _surface_from_dict(data: object, where: str) -> LensSurface:
 
 
 def _field_from_dict(data: object, where: str) -> AnyField:
+    """One field from the file."""
     if not isinstance(data, dict):
         raise ProjectFileError(f"{where} is not a JSON object.")
+    data = {**ADDED_FIELD_KEYS, **data}
     kind = data.get("kind")
     if kind not in FIELD_KEYS:
         raise ProjectFileError(
             f"{where} has kind {kind!r}; it must be one of {', '.join(map(repr, FIELD_KEYS))}."
         )
     _check_keys(data, FIELD_KEYS[kind], where)
+    scan_angles = tuple(
+        _number(angle, f"{where} scan_angles_deg")
+        for angle in _list(data["scan_angles_deg"], f"{where} scan_angles_deg")
+    )
     if kind == "object_point":
-        return _object_point_from_dict(data, where)
+        return replace(_object_point_from_dict(data, where), scan_angles_deg=scan_angles)
     diameter_mm = _number(data["diameter_mm"], f"{where} diameter_mm")
     wavelength_nm = _number(data["wavelength_nm"], f"{where} wavelength_nm")
     if diameter_mm <= 0 or wavelength_nm <= 0:
@@ -1275,6 +1333,7 @@ def _field_from_dict(data: object, where: str) -> AnyField:
             if data["pivot_z_mm"] is None
             else _number(data["pivot_z_mm"], f"{where} pivot_z_mm")
         ),
+        scan_angles_deg=scan_angles,
     )
 
 
