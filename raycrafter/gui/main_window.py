@@ -1219,6 +1219,7 @@ class MainWindow(QMainWindow):
             return
         if self.files.confirm_discard_changes("quitting"):
             self.reports.stop()
+            self.files.stop()
             self.tolerancing.stop()
             if self.image_window is not None:
                 self.image_window.stop()

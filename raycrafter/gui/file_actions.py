@@ -1,5 +1,5 @@
 """The File menu of the main window: New, New from Example, Open, Open Recent, Save, Save As,
-Import ZMX, and Export > ZMX, STEP and the bench as SVG.
+Import ZMX, and Export > ZMX, STEP and SVG.
 
 A design is saved as a RayCrafter project (``raycrafter.core.project_file``), which keeps
 everything. A Zemax file is a lossy exchange format: Import ZMX replaces the design with the
@@ -12,7 +12,7 @@ An imported design keeps the original ZMX file and the bench as imported, in its
 file too. "Save Without Original ZMX" saves the project without them, so from then on the
 design is no longer an import.
 
-Export Bench as SVG draws the bench for a drawing program (``raycrafter.core.svg_export``).
+Export SVG writes the bench and the plots as SVG files (``raycrafter.gui.svg_export_dialog``).
 
 Export STEP writes the lenses' shapes, and if wanted the rays, for CAD tools. It needs the optional CAD library, and
 offers to install it (and restart) if it is missing.
@@ -43,12 +43,13 @@ from raycrafter.core.step_export import (
     StepExportError,
     step_available,
 )
-from raycrafter.core.svg_export import SVG_SUFFIX
 from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.core.zmx_left_out import left_out_message
 from raycrafter.gui import recent_files
 from raycrafter.gui.cad_install import offer_cad_install
 from raycrafter.gui.step_export_dialog import StepExportDialog
+from raycrafter.gui.svg_export_dialog import SvgExportDialog
+from raycrafter.report.report_process import ReportProcess
 
 if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
@@ -56,7 +57,6 @@ if TYPE_CHECKING:
 PROJECT_FILTER = f"RayCrafter projects (*{FILE_EXTENSION})"
 ZMX_FILTER = "Zemax files (*.zmx)"
 STEP_FILTER = "STEP files (*.step *.stp)"
-SVG_FILTER = f"SVG drawings (*{SVG_SUFFIX})"
 UNTITLED_NAME = "Untitled"
 STATUS_MESSAGE_MS = 5000
 
@@ -76,6 +76,7 @@ class FileActions:
         self.reimport_zmx_action: QAction | None = None  # set by build_menu
         self.recent_menu: QMenu | None = None  # set by build_menu
         self.step_ray_rings = 0  # the last choice of rays for a STEP file
+        self.svg_process: ReportProcess | None = None  # writes SVG files; started when first used
 
     def build_menu(self, file_menu: QMenu) -> None:
         """Fill the window's File menu with these actions."""
@@ -107,7 +108,7 @@ class FileActions:
         for text, slot in (
             ("Export ZMX...", self.export_zmx),
             ("Export STEP...", self.export_step),
-            ("Export Bench as SVG...", self.export_svg),
+            ("Export SVG...", self.export_svg),
         ):
             export_menu.addAction(text).triggered.connect(slot)
 
@@ -435,29 +436,17 @@ class FileActions:
             )
         return True
 
-    def export_svg(self) -> bool:
-        """File > Export > Export Bench as SVG: the bench as a drawing to edit elsewhere.
+    def export_svg(self) -> None:
+        """File > Export > Export SVG: choose graphs and write each as an SVG file."""
+        if self.svg_process is None:
+            self.svg_process = ReportProcess()
+        SvgExportDialog(self.window, self.svg_process.write_svgs).exec()
 
-        Returns
-        -------
-        bool
-            True if the file was written.
-        """
-        suggested = Path(self._suggested_path()).with_suffix(SVG_SUFFIX)
-        file_path, _selected_filter = QFileDialog.getSaveFileName(
-            self.window, "Export bench as SVG", str(suggested), SVG_FILTER
-        )
-        if not file_path:
-            return False  # dialog cancelled
-        try:
-            written = self.model.save_svg(file_path)
-        except Exception as error:  # show any export problem instead of crashing the GUI
-            QMessageBox.critical(
-                self.window, "Export failed", f"Could not export {file_path}:\n{error}"
-            )
-            return False
-        self._show_status(f"Exported {written}")
-        return True
+    def stop(self) -> None:
+        """Stop the process that writes SVG files, if one was started (the window is closing)."""
+        if self.svg_process is not None:
+            self.svg_process.close()
+            self.svg_process = None
 
     # ------------------------------------------------------------------- CAD files
 
