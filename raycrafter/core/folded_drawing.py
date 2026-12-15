@@ -11,10 +11,10 @@ this way. ``folded_drawing`` says when a design has others, and the window shows
 
 Which leg each thing is on follows ``raycrafter.core.scene``, so the 3D view and this drawing
 agree: an element is on the leg after the mirrors in front of it in the order of the elements
-(never decided by its z); a mirror's face is drawn on the leg in front of it (it is the same
-seen from both legs); a ray's row k is on the leg after the mirrors with a lower surface
-number; the source plane is on the leg after the mirrors with ``z < source_z``; the image
-plane and detector are on the last leg.
+(never decided by its z); a fold mirror's face is drawn on the leg in front of it (it is the same
+seen from both legs), a curved mirror's (unfolded) face on the leg after it; a ray's row k is on
+the leg after the mirrors with a lower surface number; the source plane is on the leg after the
+mirrors with ``z < source_z``; the image plane and detector are on the last leg.
 
 The drawing's coordinates are those of space seen from the same side as the straight view:
 horizontal is the space Z (the first leg's z, to the right) and vertical is the space Y (up).
@@ -151,8 +151,11 @@ def folded_drawing(
     for index, element in enumerate(state.elements):
         drawn = _element_drawing(index, element, open_diameters_mm.get(index))
         straight_body = drawn.bodies[0] if drawn.bodies else None
-        drawn.bodies = [_placed(legs_list, piece, mirrors_before) for piece in drawn.bodies]
-        drawn.lines = [_placed(legs_list, piece, mirrors_before) for piece in drawn.lines]
+        # A curved mirror's outline is its face as the unfolded path sees it (the mirror image
+        # of the real face), so it is the real face put on the leg after the mirror.
+        leg = mirrors_before + (isinstance(element, PlacedMirror) and element.is_curved)
+        drawn.bodies = [_placed(legs_list, piece, leg) for piece in drawn.bodies]
+        drawn.lines = [_placed(legs_list, piece, leg) for piece in drawn.lines]
         if drawn.stamp is not None and straight_body is not None:
             drawn.stamp = _stamp_in_drawing(drawn.stamp, drawn.bodies[0], straight_body)
         elements.append(drawn)

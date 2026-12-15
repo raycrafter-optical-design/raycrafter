@@ -1,15 +1,26 @@
-"""The context bar's controls for a fold mirror, selected or being placed.
+"""The context bar's controls for a mirror, selected or being placed.
 
-A shape drop-down, the boxes of that shape's sizes, the angle of incidence, and the direction
-the mirror turns the light. The limits are those of ``raycrafter.core.fold_mirrors``.
+A drop-down of the flat shapes and the curved faces (a sphere, paraboloid or other conic,
+#373: round, for now), the boxes of the shape's sizes, and then either a flat fold mirror's
+angle of incidence and the direction it turns the light, or a curved mirror's radius and conic
+constant. The two sets share one slot (a stack as wide as the wider), so changing the face
+moves nothing else. The limits are those of ``raycrafter.core.fold_mirrors``.
 """
 
 from __future__ import annotations
 
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QDoubleSpinBox, QLabel, QWidget
+from PyQt6.QtWidgets import QDoubleSpinBox, QLabel, QStackedWidget, QWidget
 
-from raycrafter.core.fold_mirrors import INCIDENCE_RANGE_DEG, SIZE_RANGE_MM
+from raycrafter.core.fold_mirrors import (
+    CONIC_RANGE,
+    DEFAULT_CURVED_RADIUS_MM,
+    INCIDENCE_RANGE_DEG,
+    RADIUS_RANGE_MM,
+    SIZE_RANGE_MM,
+    curved_settings,
+    flat_settings,
+)
 from raycrafter.core.plot_geometry import TURN_DIRECTIONS, mirror_turn_text
 from raycrafter.core.state import MirrorShape, PlacedMirror
 from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
@@ -19,6 +30,17 @@ SIZE_BOX_WIDTH_PX = 106  # holds "1000.0 mm", with room for Linux's wider serif
 ANGLE_BOX_WIDTH_PX = 74  # holds "359.9°", with room for Linux's wider serif
 DIRECTION_BOX_WIDTH_PX = 116
 OTHER_DIRECTION = "other"  # the direction drop-down's data for an angle that has no name
+RADIUS_BOX_WIDTH_PX = 112  # holds "-10000.0 mm", with room for Linux's wider serif
+CONIC_BOX_WIDTH_PX = 74
+# The curved faces in the shape drop-down: its data and text, after the flat shapes. A sphere
+# and a paraboloid set the conic constant; an "other conic" leaves it to the box beside it.
+SPHERE, PARABOLA, OTHER_CONIC = "sphere", "parabola", "conic"
+FACE_LABELS = {
+    SPHERE: "Sphere",
+    PARABOLA: "Parabola",
+    OTHER_CONIC: "Other conic",
+}
+FACE_CONICS = {SPHERE: 0.0, PARABOLA: -1.0}
 SHAPE_LABELS = {
     MirrorShape.ROUND: "Round",
     MirrorShape.RECTANGLE: "Rectangular",
@@ -50,7 +72,7 @@ SIZE_CONTROLS = (
 
 
 class MirrorSettings(QWidget):
-    """The settings of one fold mirror.
+    """The settings of one mirror, flat or curved.
 
     Signals
     -------
@@ -67,10 +89,10 @@ class MirrorSettings(QWidget):
         self.shape_box = drop_down(SHAPE_BOX_WIDTH_PX)
         for shape, text in SHAPE_LABELS.items():
             self.shape_box.addItem(text, shape)
-        self.shape_box.setToolTip("The outline of the mirror's face")
-        self.shape_box.activated.connect(
-            lambda row: self.settings_changed.emit({"shape": self.shape_box.itemData(row)})
-        )
+        for face, text in FACE_LABELS.items():
+            self.shape_box.addItem(text, face)
+        self.shape_box.setToolTip("Flat outline, or curved face")
+        self.shape_box.activated.connect(self._shape_chosen)
         layout.addWidget(group("Mirror", self.shape_box))
 
         # Per size: its label and box, in a group; the labels change with the shape (see
@@ -84,6 +106,25 @@ class MirrorSettings(QWidget):
             self.size_groups[key] = group(self.size_labels[key], self.size_boxes[key])
             layout.addWidget(self.size_groups[key])
 
+        # A fold mirror's angles and a curved mirror's radius and conic take turns in one slot.
+        self.face_settings = QStackedWidget()
+        fold_page, curved_page = QWidget(), QWidget()
+        fold_row, curved_row = page_row(fold_page), page_row(curved_page)
+        self.face_settings.addWidget(fold_page)
+        self.face_settings.addWidget(curved_page)
+        layout.addWidget(self.face_settings)
+
+        self.radius_box = self._spin_box(
+            "radius_mm", (-RADIUS_RANGE_MM[1], RADIUS_RANGE_MM[1]), " mm", RADIUS_BOX_WIDTH_PX
+        )
+        self.radius_box.setToolTip("Radius of curvature: + concave, - convex; f = R / 2")
+        self.conic_box = self._spin_box("conic", CONIC_RANGE, "", CONIC_BOX_WIDTH_PX)
+        self.conic_box.setDecimals(3)
+        self.conic_box.setToolTip("Conic constant: 0 sphere, -1 parabola")
+        curved_row.addWidget(group("R =", self.radius_box))
+        curved_row.addWidget(group("K =", self.conic_box))
+        curved_row.addStretch(1)
+
         self.incidence_box = self._spin_box(
             "incidence_deg", INCIDENCE_RANGE_DEG, "°", ANGLE_BOX_WIDTH_PX
         )
@@ -91,7 +132,7 @@ class MirrorSettings(QWidget):
             "Angle of incidence: between the light's direction and the mirror's normal. "
             "The light path turns by 180° minus twice this."
         )
-        layout.addWidget(group("angle =", self.incidence_box))
+        fold_row.addWidget(group("angle =", self.incidence_box))
 
         self.direction_box = drop_down(DIRECTION_BOX_WIDTH_PX)
         for angle_deg, _name in TURN_DIRECTIONS:
@@ -110,7 +151,8 @@ class MirrorSettings(QWidget):
             "The direction as an angle: 0° is away from the viewer, 90° up, "
             "180° towards the viewer and 270° down"
         )
-        layout.addWidget(group("turns", self.direction_box, self.direction_angle_box))
+        fold_row.addWidget(group("turns", self.direction_box, self.direction_angle_box))
+        fold_row.addStretch(1)
 
     def _spin_box(
         self, key: str, limits: tuple[float, float], suffix: str, width_px: int
@@ -119,6 +161,22 @@ class MirrorSettings(QWidget):
         box = number_box(width_px, limits, 1, suffix)
         box.valueChanged.connect(lambda value, key=key: self.settings_changed.emit({key: value}))
         return box
+
+    def _shape_chosen(self, row: int) -> None:
+        """A flat shape (a curved mirror becomes flat); or a curved face: a sphere or parabola
+        (its conic constant), or another conic, whose constant the box beside it sets. A flat
+        mirror made curved gets the default radius."""
+        choice = self.shape_box.itemData(row)
+        is_curved = self.face_settings.currentIndex() == 1
+        if isinstance(choice, MirrorShape):
+            flat = flat_settings() if is_curved else {}
+            self.settings_changed.emit({**flat, "shape": choice})
+            return
+        radius_mm = self.radius_box.value() if is_curved else DEFAULT_CURVED_RADIUS_MM
+        conic = FACE_CONICS.get(choice, self.conic_box.value())
+        self.settings_changed.emit(curved_settings(radius_mm, conic))
+        if choice == OTHER_CONIC:
+            self.conic_box.setFocus()
 
     def _direction_chosen(self, row: int) -> None:
         """A named direction sets its angle; "Other angle" leaves it to the box beside it."""
@@ -130,7 +188,8 @@ class MirrorSettings(QWidget):
 
     def show_mirror(self, mirror: PlacedMirror) -> None:
         """Show a mirror's settings, without emitting ``settings_changed``."""
-        self.shape_box.setCurrentIndex(self.shape_box.findData(mirror.shape))
+        choice = face_of(mirror) if mirror.is_curved else mirror.shape
+        self.shape_box.setCurrentIndex(self.shape_box.findData(choice))
         for key, per_shape in SIZE_CONTROLS:
             shown = mirror.shape in per_shape
             self.size_groups[key].setVisible(shown)
@@ -139,6 +198,10 @@ class MirrorSettings(QWidget):
                 self.size_labels[key].setText(text)
                 self.size_boxes[key].setToolTip(tooltip)
                 self._set_value(self.size_boxes[key], getattr(mirror, key))
+        self.face_settings.setCurrentIndex(1 if mirror.is_curved else 0)
+        if mirror.radius_mm is not None:
+            self._set_value(self.radius_box, mirror.radius_mm)
+            self._set_value(self.conic_box, mirror.conic)
         self._set_value(self.incidence_box, mirror.incidence_deg)
         self._set_value(self.direction_angle_box, mirror.turn_deg)
         row = self.direction_box.findData(OTHER_DIRECTION)
@@ -155,3 +218,9 @@ class MirrorSettings(QWidget):
             box.blockSignals(True)
             box.setValue(value)
             box.blockSignals(False)
+
+
+def face_of(mirror: PlacedMirror) -> str:
+    """The shape drop-down's choice for a curved mirror: sphere (conic 0), parabola (-1), or
+    other conic."""
+    return next((face for face, conic in FACE_CONICS.items() if mirror.conic == conic), OTHER_CONIC)

@@ -55,7 +55,7 @@ from raycrafter.core import fold_path
 from raycrafter.core.analysis import RayPaths, trace_fast, trace_ray_bundles
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.fold_mirrors import face_axes, rim_points
+from raycrafter.core.fold_mirrors import face_axes, face_sag_mm, rim_points
 from raycrafter.core.image_surface import (
     FLAT_IMAGE,
     ImageShape,
@@ -390,12 +390,16 @@ def aperture_object(aperture: PlacedAperture, open_diameter_mm: float) -> SceneO
 
 
 def mirror_object(mirror: PlacedMirror) -> SceneObject:
-    """A fold mirror: a plate of MIRROR_THICKNESS_MM, its reflecting face towards the light.
+    """A mirror: a plate of MIRROR_THICKNESS_MM, its reflecting face towards the light.
 
     In the path's own coordinates, on the leg in front of the mirror. The face is the outline
     of ``rim_points``; the plate lies on its far side, the way the light goes on unfolded
     (the third axis of ``face_axes``), the side away from the incoming and the outgoing light.
+    A curved mirror's front is its real face (the mirror image of the unfolded one), its back
+    flat.
     """
+    if mirror.is_curved:
+        return _curved_mirror_object(mirror)
     front = rim_points(mirror)[:-1]  # the outline, closed: drop the repeated first point
     back_step = MIRROR_THICKNESS_MM * face_axes(mirror)[:, 2]
     mesh, lines = _plate(front, np.array([0.0, 0.0, mirror.z]), back_step)
@@ -406,6 +410,28 @@ def mirror_object(mirror: PlacedMirror) -> SceneObject:
         opacity=MIRROR_OPACITY,
         meshes=(mesh,),
         lines=lines,
+    )
+
+
+def _curved_mirror_object(mirror: PlacedMirror) -> SceneObject:
+    """A curved mirror (#373) as a solid of revolution, on the leg in front of it: the real
+    face (towards the light, the mirror image of ``fold_mirrors.face_sag_mm``) and a flat back
+    MIRROR_THICKNESS_MM behind its furthest point."""
+    radius = mirror.half_width_mm
+    radii = np.linspace(0.0, radius, RADIAL_STEPS + 1)
+    face_z = mirror.z - np.asarray(face_sag_mm(mirror, radii))
+    back_z = max(float(face_z.max()), mirror.z) + MIRROR_THICKNESS_MM
+    mesh = _revolve(
+        np.concatenate([radii, [radius], radii[::-1]]),
+        np.concatenate([face_z, [back_z], np.full(radii.size, back_z)]),
+    )
+    return SceneObject(
+        name=mirror.name,
+        kind=MIRROR,
+        colour=palette.MIRROR,
+        opacity=MIRROR_OPACITY,
+        meshes=(mesh,),
+        lines=(circle(radius, float(face_z[-1])), circle(radius, back_z)),
     )
 
 
@@ -495,6 +521,14 @@ def rays_in_space(state: OpticalState, legs_list: list[fold_path.Leg], paths: Ra
     ]
     rows = np.arange(paths.z.shape[0])
     leg_of_row = np.searchsorted(mirror_surfaces, rows, side="left")
+    # A curved mirror's rows are recorded unfolded, on the mirror image of its face: seen from
+    # the leg after the mirror they are on the real face.
+    curved_rows = [
+        state.surface_range(index)[0]
+        for index, element in enumerate(state.elements)
+        if isinstance(element, PlacedMirror) and element.is_curved
+    ]
+    leg_of_row = leg_of_row + np.isin(rows, curved_rows)
     X, Y, Z = fold_path.to_space(legs_list, paths.x, paths.y, paths.z, leg=leg_of_row[:, None])
     return RayPaths(z=Z, y=Y, x=X)
 

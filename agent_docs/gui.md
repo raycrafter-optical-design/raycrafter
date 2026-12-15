@@ -40,8 +40,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   region and picking are a band round z and the neighbourhood of the drawn face
   (`MirrorDragRegion`, `mirror_is_at`), not the plot's height, so a lens behind the face can
   still be grabbed.
-- `mirror_settings`: the context bar's page for a fold mirror (`MirrorSettings`: shape, the
-  sizes of that shape, angle of incidence, direction the light turns, free angle); limits are
+- `mirror_settings`: the context bar's page for a mirror (`MirrorSettings`: shape drop-down, which
+  also offers the curved faces Sphere / Parabola / Other conic (#373; `face_of`), the sizes of that
+  shape, then one slot (`face_settings`, a stack) holding either angle of incidence, direction the
+  light turns, free angle, or a curved mirror's R (+ concave) and K; the slot keeps its width, so
+  the face changes nothing else's place); limits are
   `c.fold_mirrors`' (never repeat them). Shown for the Mirror tool and for a selected mirror;
   `ToolActions.on_mirror_changed` applies it (a refusal goes to the status bar), and a run of
   edits of one box is one undo step. `fold_tags`: `FoldTags`, the "fold, turns up" tag by each

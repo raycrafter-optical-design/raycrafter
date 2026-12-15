@@ -1,0 +1,90 @@
+"""GUI tests: a curved mirror (#373) made and edited from the mirror tool's context bar, drawn
+with its curved face, and turned back by 180 degrees in the folded view."""
+
+import numpy as np
+import pytest
+from PyQt6.QtWidgets import QApplication
+
+from raycrafter.core.plot_geometry import mirror_outline_mm
+from raycrafter.core.state import MirrorShape, PlacedMirror
+from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.mirror_settings import OTHER_CONIC, PARABOLA, SPHERE
+from raycrafter.gui.tool_palette import Tool
+from tests.act508 import act508_model
+
+from .helpers import FakeClick, scene_point_on_axis
+
+
+def window_with_a_placed_mirror(application, z_mm: float = 200.0) -> MainWindow:
+    """A window whose bench (the default lens, then) has a mirror placed with the tool, which
+    selects it."""
+    window = MainWindow(act508_model())
+    window.show()
+    application.processEvents()
+    window.tool_palette.tool_actions[Tool.ADD_MIRROR].trigger()
+    side_view = window.side_view
+    side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, z_mm)))
+    window.recompute_and_redraw()
+    return window
+
+
+def choose(window: MainWindow, box, data) -> None:
+    box.setCurrentIndex(box.findData(data))
+    box.activated.emit(box.currentIndex())
+    window.recompute_and_redraw()
+    QApplication.processEvents()  # lay the bar out again
+
+
+def test_the_shape_drop_down_makes_a_mirror_curved_and_its_boxes_edit_it(application):
+    window = window_with_a_placed_mirror(application)
+    settings = window.context_bar.mirror_settings
+    mirror = window.model.state.elements[1]
+    assert isinstance(mirror, PlacedMirror)
+    others = [settings.shape_box, *settings.size_groups.values()]
+    choose(window, settings.shape_box, MirrorShape.ROUND)  # flat, so only the face changes next
+    before = [widget.geometry() for widget in others]
+    slot_before = settings.face_settings.geometry()
+    choose(window, settings.shape_box, SPHERE)
+    assert (mirror.radius_mm, mirror.conic, mirror.incidence_deg) == (200.0, 0.0, 0.0)
+    assert mirror.shape == MirrorShape.ROUND
+    assert settings.face_settings.currentIndex() == 1  # radius and conic in place of the angles
+    # Changing the face moves and resizes nothing else.
+    assert [widget.geometry() for widget in others] == before
+    assert settings.face_settings.geometry() == slot_before
+
+    settings.radius_box.setValue(500.0)
+    assert mirror.radius_mm == 500.0
+    choose(window, settings.shape_box, PARABOLA)
+    assert (mirror.radius_mm, mirror.conic) == (500.0, -1.0)
+    settings.conic_box.setValue(-2.0)
+    window.recompute_and_redraw()
+    assert mirror.conic == -2.0
+    assert settings.shape_box.currentData() == OTHER_CONIC
+
+    choose(window, settings.shape_box, MirrorShape.RECTANGLE)
+    assert (mirror.radius_mm, mirror.conic, mirror.incidence_deg) == (None, 0.0, 45.0)
+    assert mirror.shape == MirrorShape.RECTANGLE
+    assert settings.face_settings.currentIndex() == 0
+    window.close()
+
+
+def test_a_curved_mirror_is_drawn_curved_and_folded_back(application):
+    window = window_with_a_placed_mirror(application)
+    model = window.model
+    model.set_mirror(1, radius_mm=400.0)
+    window.recompute_and_redraw()
+    mirror = model.state.elements[1]
+    outline_z, outline_y = window.side_view.element_graphics[1].shape.outline.getData()
+    expected_z, expected_y = mirror_outline_mm(mirror)
+    np.testing.assert_allclose(outline_z, expected_z)
+    assert outline_z.max() > mirror.z  # a concave face curves towards the light going on
+
+    window.folded.action.setChecked(True)
+    window.recompute_and_redraw()
+    view = window.folded.view
+    axis_horizontal, axis_vertical = view.axis_curve.getData()
+    drawn = np.isfinite(axis_horizontal)
+    # The light comes back along the axis: the image is in front of the mirror.
+    assert axis_horizontal[drawn][-1] == pytest.approx(2 * mirror.z - model.state.image_z, abs=1e-6)
+    assert np.allclose(axis_vertical[drawn], 0.0)
+    window.close()

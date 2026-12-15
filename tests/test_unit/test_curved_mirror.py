@@ -19,7 +19,7 @@ from optiland.optic import Optic
 
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import fold_mirrors
+from raycrafter.core import fold_mirrors, fold_path, folded_drawing, scene
 from raycrafter.core.mirror_optiland import give_curved_mirror
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.project_file import (
@@ -31,6 +31,7 @@ from raycrafter.core.project_file import (
 )
 from raycrafter.core.seidel import compute_seidel
 from raycrafter.core.state import BeamField, MirrorShape, is_focusing, is_thin_insert
+from raycrafter.report import build_report_html
 
 RADIUS_MM = 2000.0  # concave (RayCrafter's sign), so f = 1000 mm
 FOCAL_LENGTH_MM = RADIUS_MM / 2
@@ -331,3 +332,34 @@ def test_bench_and_tools_make_and_set_a_curved_mirror():
     assert (element["type"], element["focal_length_mm"]) == ("curved_mirror", -250.0)
     with pytest.raises(ValueError, match="normal incidence"):
         tools.set_mirror(0, incidence_deg=30.0)
+
+
+# ------------------------------------------------------------------ drawings
+
+
+def test_the_folded_drawing_and_the_3d_scene_turn_the_light_back_off_the_real_face():
+    """The rays meet the real face (in front of the vertex for a concave mirror) and come back
+    along the axis; the folded drawing draws the face there too."""
+    model = mirror_bench()
+    state = model.state
+    mirror = state.elements[0]
+    paths = model.trace_fast().paths[0]
+    in_space = scene.rays_in_space(state, fold_path.legs(state), paths)
+    row = state.surface_range(0)[0]
+    rim_height = 0.5 * APERTURE_MM
+    hit_heights = np.hypot(in_space.x[row], in_space.y[row])
+    real_face_z = mirror.z - fold_mirrors.face_sag_mm(mirror, hit_heights)
+    np.testing.assert_allclose(in_space.z[row], real_face_z, atol=1e-9)
+    assert np.nanmax(in_space.z[-1]) == pytest.approx(mirror.z - FOCAL_LENGTH_MM, abs=1e-6)
+
+    drawing = folded_drawing.folded_drawing(state, [paths])
+    face_z, face_y = drawing.elements[0].lines[0]
+    assert face_z.min() == pytest.approx(mirror.z - fold_mirrors.face_sag_mm(mirror, rim_height))
+    assert face_z.max() == pytest.approx(mirror.z)
+    mirror_object = next(each for each in scene.build_scene(state).objects if each.kind == "mirror")
+    assert mirror_object.meshes[0].vertices[:, 2].min() == pytest.approx(face_z.min())
+
+
+def test_the_report_draws_a_curved_mirror_as_the_stop():
+    html = build_report_html(mirror_bench())
+    assert "curved mirror" in html

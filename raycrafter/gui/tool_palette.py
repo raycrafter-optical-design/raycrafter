@@ -84,7 +84,7 @@ TOOL_DETAILS: dict[Tool, tuple] = {
     ),
     Tool.ADD_USER_PART: (user_part_icon, "My parts", "Add user part", "U"),
     Tool.ADD_APERTURE: (aperture_icon, "Aperture", "Add aperture", "A"),
-    Tool.ADD_MIRROR: (fold_mirror_icon, "Mirror", "Add fold mirror", "M"),
+    Tool.ADD_MIRROR: (fold_mirror_icon, "Mirror", "Add mirror", "M"),
     Tool.ADD_DETECTOR: (detector_icon, "Detector", "Add detector to the image plane", "D"),
     Tool.ADD_FIELD: (field_icon, "Fields", "Add field", "R"),
 }

@@ -296,4 +296,6 @@ def _left_out(state: OpticalState) -> list[str]:
         notes.append(f"Apertures were left out ({aperture_count}).")
     if state.detector is not None:
         notes.append("The detector was left out.")
+    if any(isinstance(element, PlacedMirror) and element.is_curved for element in state.elements):
+        notes.append("Curved mirrors are flat plates in the file: their faces are not curved.")
     return notes

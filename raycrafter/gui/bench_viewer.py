@@ -74,6 +74,12 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
         if element.is_open:
             return ["open"]
         return [f"Ø{element.diameter_mm:g} mm"]
+    if isinstance(element, PlacedMirror) and element.is_curved:
+        conic = f", K {element.conic:g}" if element.conic != 0.0 else ""
+        return [
+            f"{mirror_size_text(element)}, R {element.radius_mm:g} mm{conic}",
+            "sends light back",
+        ]
     if isinstance(element, PlacedMirror):
         return [
             f"{element.shape.value}, {mirror_size_text(element)}",

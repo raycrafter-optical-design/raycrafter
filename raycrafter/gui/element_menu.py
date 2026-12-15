@@ -114,6 +114,14 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
 
     add_move_to_menu(menu, window.model.state, element_index, window.move_element_to)
 
+    if isinstance(element, PlacedMirror) and element.is_curved:  # it may be the stop (#373)
+        menu.addSeparator()
+        stop_action = menu.addAction("Aperture stop")
+        stop_action.setCheckable(True)
+        stop_action.setChecked(element.is_stop)
+        stop_action.triggered.connect(
+            lambda chosen: window.set_stop(element_index if chosen else None)
+        )
     if not isinstance(element, PlacedMirror):  # which is neither the stop nor a back aperture
         menu.addSeparator()
         if not is_objective:  # its back aperture is the limit; it is not the stop

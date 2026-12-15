@@ -27,7 +27,7 @@ def element_kind(element) -> str:
     if isinstance(element, PlacedAperture):
         return "aperture"
     if isinstance(element, PlacedMirror):
-        return "fold mirror"
+        return "curved mirror" if element.is_curved else "fold mirror"
     if element.is_black_box:
         return "black box"
     if element.is_objective:
@@ -60,6 +60,8 @@ def row_values(element, wavelength_nm: float) -> dict[str, str]:
     if isinstance(element, PlacedLens):
         length = focal_length_mm(element, wavelength_nm)
         focal = "" if math.isinf(length) else focal_length_text(length)
+    elif isinstance(element, PlacedMirror) and element.is_curved:
+        focal = focal_length_text(element.focal_length_mm)
     diameter = clear_diameter_mm(element)
     notes = []
     if isinstance(element, PlacedLens):
@@ -69,6 +71,8 @@ def row_values(element, wavelength_nm: float) -> dict[str, str]:
             notes.append("flipped")
         if element.is_stop:
             notes.append("aperture stop")
+    elif isinstance(element, PlacedMirror) and element.is_curved and element.is_stop:
+        notes.append("aperture stop")
     return {
         "name": element.name,
         "kind": element_kind(element),

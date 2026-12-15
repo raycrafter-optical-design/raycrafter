@@ -15,7 +15,7 @@ Choosing a tool shows its settings in the context bar and starts it:
   New designs a glass singlet and saves it as a part (``make_singlet_part``, #368).
 - Add aperture: the same, for an open aperture. While an aperture is selected with Move, the
   context bar shows its diameter slider.
-- Add fold mirror: the same, for a fold mirror of the shape, size and angles in the context
+- Add mirror: the same, for a mirror of the shape, size, face and angles (or curvature) in the context
   bar. While a mirror is selected with Move, the bar shows its settings. The side view stays
   straight: the mirror is drawn at its true angle and the path carries on past it.
 - Add detector: the context bar shows the shape and size of the detector to be placed, and

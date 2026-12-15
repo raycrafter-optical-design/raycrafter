@@ -24,7 +24,7 @@ from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.focal_rays import WavelengthRays
-from raycrafter.core.fold_mirrors import rim_points
+from raycrafter.core.fold_mirrors import face_profile_mm, rim_points
 from raycrafter.core.gaps import SOURCE_GAP_INDEX, facing_surface
 from raycrafter.core.materials import (
     CARGILLE_FF,
@@ -607,8 +607,12 @@ TURN_DIRECTIONS: tuple[tuple[float, str], ...] = (
 
 
 def mirror_outline_mm(mirror: PlacedMirror) -> tuple[np.ndarray, np.ndarray]:
-    """The z and y (mm) of a fold mirror's face as the side view draws it, at true size and
-    angle, closed."""
+    """The z and y (mm) of a mirror's face as the side view draws it, at true size: a fold
+    mirror's outline at its true angle, closed; a curved mirror's profile as the unfolded path
+    sees it (``fold_mirrors.face_profile_mm``: a concave one curves towards +z, where the rays
+    go on)."""
+    if mirror.is_curved:
+        return face_profile_mm(mirror)
     rim = rim_points(mirror)
     return rim[:, 2], rim[:, 1]
 
@@ -637,14 +641,20 @@ def mirror_size_text(mirror: PlacedMirror) -> str:
 
 
 def mirror_text(mirror: PlacedMirror) -> str:
-    """A fold mirror's name and what the unfolded drawing leaves out, e.g.
-    "Fold mirror: 45\u00b0, turns light up"."""
+    """A mirror's name and what the unfolded drawing leaves out, e.g.
+    "Fold mirror: 45\u00b0, turns light up", or for a curved one "Concave mirror f 100 mm: R
+    200 mm, sends light back"."""
+    if mirror.is_curved:
+        conic = f", K {mirror.conic:g}" if mirror.conic != 0.0 else ""
+        return f"{mirror.name}: R {mirror.radius_mm:g} mm{conic}, sends light back"
     return f"{mirror.name}: {mirror.incidence_deg:g}\u00b0, turns light {mirror_turn_text(mirror.turn_deg)}"
 
 
 def mirror_tag_text(mirror: PlacedMirror) -> str:
-    """The short tag the side view puts by a fold mirror to say that the path is drawn
-    straight past it, e.g. "fold, turns up"."""
+    """The short tag the side view puts by a mirror to say that the path is drawn straight past
+    it, e.g. "fold, turns up", or "mirror, light back" for a curved one."""
+    if mirror.is_curved:
+        return "mirror, light back"
     return f"fold, turns {mirror_turn_text(mirror.turn_deg, short=True)}"
 
 

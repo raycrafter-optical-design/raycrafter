@@ -13,8 +13,9 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `lens_outline` -> `LensOutline` (a black box: narrowing to its output end, so which way round it is shows, and with a vendor stop its blades on the input plane, #294, #299), `black_box_stamp` -> `BoxStamp` + `stamp_font_px` (the name across a black box, window and report), `medium_regions`/`gap_outline` (media, #187), `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
   `back_aperture_view_half_width_mm`, `circle_outline`, `collimation_text`, `focal_length_text`, `overlay_plane_labels`, `length_line_heights_mm`,
   `stop_warnings`, `ray_polylines`, readout text
-  such as `f_number_text`). Change a drawing here once. A fold mirror's drawing: `mirror_outline_mm`
-  (the face seen from the side, true angle and size; `axis_ranges` counts its height and reach),
+  such as `f_number_text`). Change a drawing here once. A mirror's drawing: `mirror_outline_mm`
+  (the face seen from the side, true angle and size; a curved one's profile as the unfolded path
+  sees it, `c.fold_mirrors.face_profile_mm`; `axis_ranges` counts its height and reach),
   its texts `mirror_text` `mirror_tag_text` `mirror_size_text` `mirror_turn_text`, and
   `TURN_DIRECTIONS` (0 deg is away from the viewer of the side view, 90 up). The report draws a
   mirror with `ray_diagram_figures.draw_fold_mirror` (same look and the same tag as the window).
@@ -47,8 +48,11 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `rays_in_space`); not changed without mirrors. Rules: an element is on the leg given by its
   place in `elements` (mirrors before it), never by z; the source plane is on the leg after the
   mirrors with `z < source_z`, image plane and detector on the last leg. A ray's row r is on the
-  leg of the mirror surfaces below r (row = surface number; a mirror's row is its face point,
-  same on both legs); row 0 is the source's leg. The axis bends at each mirror's axis point.
+  leg of the mirror surfaces below r (row = surface number; a fold mirror's row is its face point,
+  same on both legs; a curved mirror's row is recorded unfolded, so it goes on the leg after, #373);
+  row 0 is the source's leg. The folded drawing puts a curved mirror's (unfolded) profile on the leg
+  after it too; 3D draws its real face on the leg in front (`_curved_mirror_object`, a solid of
+  revolution); STEP writes it as a flat plate and says so (`left_out`). The axis bends at each mirror's axis point.
   A curved image (#191) is a cap of its sphere in 3D and a solid curve with a faint vertex line
   in the ray diagram (`image_profile`, `image_half_height_mm`). The detector follows the
   surface in 3D (`scene.detector_object`), the ray diagram and the SV.

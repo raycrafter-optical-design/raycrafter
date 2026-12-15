@@ -374,17 +374,21 @@ def draw_ray_diagram(
             _inner, top_mm = aperture_blade_mm(
                 aperture_radius_mm(element, fast_trace.aperture_open_diameters_mm[stop])
             )
+        elif isinstance(element, PlacedMirror):  # a curved one (#373), whose own tag is on top
+            top_mm = element.half_width_mm
         else:
-            assert isinstance(element, PlacedLens)  # a mirror is never the stop
             top_mm = element.semi_aperture
+        below = isinstance(element, PlacedMirror)
         axes.text(
             0.5 * (element.z + element.back_z),
-            min(top_mm + 1.0, y_range[1] * 0.95),
+            max(-top_mm - 1.0, y_range[0] * 0.95)
+            if below
+            else min(top_mm + 1.0, y_range[1] * 0.95),
             "stop",
             color="white",
             fontsize=9.0,
             ha="center",
-            va="bottom",
+            va="top" if below else "bottom",
             zorder=6,
             bbox={"boxstyle": "round,pad=0.25", "facecolor": palette.STOP, "edgecolor": "none"},
         )
