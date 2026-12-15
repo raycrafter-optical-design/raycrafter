@@ -17,6 +17,7 @@ import optiland.backend as be
 import pytest
 from optiland.optic import Optic
 
+from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import fold_mirrors
 from raycrafter.core.mirror_optiland import give_curved_mirror
@@ -307,3 +308,26 @@ def test_a_flat_mirror_as_the_stop_is_refused_in_a_file():
     data["elements"][0]["incidence_deg"] = 45.0
     with pytest.raises(ProjectFileError, match="fold mirror as its stop"):
         project_from_dict(data)
+
+
+# ------------------------------------------------------------------ scripts and agents
+
+
+def test_bench_and_tools_make_and_set_a_curved_mirror():
+    bench = Bench(empty=True)
+    mirror = bench.add_mirror(z_mm=200.0, radius_mm=800.0, conic=-1.0, diameter_mm=100.0)
+    assert (mirror.kind, mirror.focal_length_mm, mirror.radius_mm, mirror.conic) == (
+        "curved_mirror",
+        400.0,
+        800.0,
+        -1.0,
+    )
+    assert (mirror.incidence_deg, mirror.shape) == (0.0, "round")
+    flat = bench.set_mirror(mirror.index, radius_mm=0.0)
+    assert (flat.kind, flat.radius_mm, flat.incidence_deg) == ("fold_mirror", None, 45.0)
+    tools = DesignTools(OpticalModel(empty=True))
+    tools.add_mirror(radius_mm=-500.0)
+    element = tools.get_design()["elements"][0]
+    assert (element["type"], element["focal_length_mm"]) == ("curved_mirror", -250.0)
+    with pytest.raises(ValueError, match="normal incidence"):
+        tools.set_mirror(0, incidence_deg=30.0)

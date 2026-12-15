@@ -259,7 +259,8 @@ def first_sentence(text: str) -> str:
 
 
 def _element_properties(element: AnyElement) -> dict:
-    """An element's type ("lens", "aperture" or "fold_mirror") and the properties of that type."""
+    """An element's type ("lens", "aperture", "fold_mirror" or "curved_mirror") and the
+    properties of that type."""
     if isinstance(element, PlacedAperture):
         return {
             "type": "aperture",
@@ -267,13 +268,16 @@ def _element_properties(element: AnyElement) -> dict:
         }
     if isinstance(element, PlacedMirror):
         return {
-            "type": "fold_mirror",
+            "type": "curved_mirror" if element.is_curved else "fold_mirror",
             "incidence_deg": element.incidence_deg,
             "turn_deg": element.turn_deg,
             "shape": str(element.shape),
             "diameter_mm": element.diameter_mm,
             "width_mm": element.width_mm,
             "length_mm": element.length_mm,
+            "radius_mm": element.radius_mm,  # null for a flat mirror
+            "conic": element.conic,
+            "focal_length_mm": json_number(element.focal_length_mm),  # null for a flat one
         }
     return {
         "type": "lens",
@@ -396,7 +400,10 @@ class DesignTools(
         variable apertures (``type`` "aperture"; ``diameter_mm`` is null while it is open
         and blocks nothing, see ``set_aperture``) and flat fold mirrors (``type``
         "fold_mirror", with ``incidence_deg``, ``turn_deg``, ``shape``, ``diameter_mm``,
-        ``width_mm``, ``length_mm`` and ``label``; see ``add_mirror``, and ``folded`` below).
+        ``width_mm``, ``length_mm`` and ``label``; see ``add_mirror``, and ``folded`` below) and
+        curved mirrors (``type`` "curved_mirror", the same keys with ``radius_mm``, + concave,
+        ``conic`` and ``focal_length_mm``; at normal incidence, they send the light back, and the
+        design goes on straight behind them as for a fold mirror).
         Every position and gap here (``front_z_mm``, ``back_z_mm``, ``gap_after_mm``,
         ``image_z_mm``, the source) is a distance along the light path, which the design keeps
         straight: behind a fold mirror it is not a position in space (see

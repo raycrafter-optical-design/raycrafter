@@ -1,4 +1,5 @@
-"""The agent tools for fold mirrors: flat mirrors that bend the light path.
+"""The agent tools for mirrors: flat fold mirrors that bend the light path, and curved mirrors
+(#373) that also focus it.
 
 ``DesignTools`` (``raycrafter.control.tools``) inherits it. It is kept apart from that
 module to keep it a manageable size. The rules and limits are those of
@@ -17,7 +18,7 @@ from raycrafter.core.state import OpticalState
 
 
 class FoldMirrorTools:
-    """Adding, setting and locating fold mirrors, for ``DesignTools`` to inherit."""
+    """Adding, setting and locating mirrors, for ``DesignTools`` to inherit."""
 
     model: OpticalModel
 
@@ -38,8 +39,10 @@ class FoldMirrorTools:
         width_mm: float | None = None,
         length_mm: float | None = None,
         label: str | None = None,
+        radius_mm: float | None = None,
+        conic: float | None = None,
     ) -> dict:
-        """Put a flat fold mirror just after the last element. Use ``insert_mirror`` for a place.
+        """Put a mirror (flat, or curved with ``radius_mm``) after the last element; see insert_mirror.
 
         The design stays a straight line: ``z`` is the distance along the light, and a mirror
         does not change any distance, focal length or result, except that its edge blocks the
@@ -59,9 +62,19 @@ class FoldMirrorTools:
         one; each is 0.1 to 1000 mm (defaults 25.4, 25.4 and 36). Settings left out keep their
         defaults. ``label`` names the mirror.
 
-        A mirror is not the aperture stop and not the back aperture. Like an aperture it has no
-        thickness, so it may go into a locked gap or inside an assembly. The result includes
+        A flat mirror is not the aperture stop and not the back aperture. Like an aperture it has
+        no thickness, so it may go into a locked gap or inside an assembly. The result includes
         ``new_element_index``.
+
+        A curved mirror (#373): give ``radius_mm``, the radius of curvature at the vertex,
+        positive for a concave mirror (it focuses the light, focal length radius_mm / 2),
+        negative for a convex one, and ``conic`` its conic constant (0 a sphere, the default;
+        -1 a paraboloid; below -1 a hyperboloid). It is round and at normal incidence (it sends
+        the light straight back: tilted curved mirrors are not supported yet), traced exactly,
+        and the design stays straight: z goes on increasing along the light behind it, as if
+        the light passed through, so a concave mirror is to the analyses a lens of focal length
+        radius_mm / 2 with a mirror's aberrations. It may be the aperture stop (a telescope's
+        primary), and is placed as a lens is (not into a locked gap).
         """
         settings = _given(
             incidence_deg=incidence_deg,
@@ -71,6 +84,8 @@ class FoldMirrorTools:
             width_mm=width_mm,
             length_mm=length_mm,
             label=label,
+            radius_mm=radius_mm,
+            conic=conic,
         )
         self.model.add_mirror(**settings)
         return {**self.get_design(), "new_element_index": len(self.model.state.elements) - 1}
@@ -85,6 +100,8 @@ class FoldMirrorTools:
         width_mm: float | None = None,
         length_mm: float | None = None,
         label: str | None = None,
+        radius_mm: float | None = None,
+        conic: float | None = None,
     ) -> dict:
         """Put a flat fold mirror where the axis meets its face at ``z_mm``, along the light.
 
@@ -102,6 +119,8 @@ class FoldMirrorTools:
             width_mm=width_mm,
             length_mm=length_mm,
             label=label,
+            radius_mm=radius_mm,
+            conic=conic,
         )
         new_mirror = self.model.make_mirror(z_mm, **settings)
         return self._place(new_mirror, float(z_mm), "A fold mirror does not fit anywhere")
@@ -116,12 +135,18 @@ class FoldMirrorTools:
         width_mm: float | None = None,
         length_mm: float | None = None,
         label: str | None = None,
+        radius_mm: float | None = None,
+        conic: float | None = None,
     ) -> dict:
         """Change a fold mirror's settings; the ones left out (null) stay as they are.
 
         ``element`` is the mirror's index or id. The settings, and their limits, are those of
         ``add_mirror``. The sizes of the shapes not in use are kept, so changing the shape back
         restores them. ``label`` "" removes the name. Nothing changes if a setting is refused.
+
+        ``radius_mm`` makes a flat mirror curved (at normal incidence and round, unless the
+        request says otherwise, which is refused) or changes a curved one's radius; 0 makes a
+        curved mirror flat again (at 45 degrees unless ``incidence_deg`` is given).
         """
         element_index = self._element_index(element)
         settings = _given(
@@ -132,7 +157,11 @@ class FoldMirrorTools:
             width_mm=width_mm,
             length_mm=length_mm,
             label=label,
+            radius_mm=radius_mm,
+            conic=conic,
         )
+        if settings.get("radius_mm") == 0.0:
+            settings["radius_mm"] = None  # flat
         self.model.set_mirror(element_index, **settings)
         return self.get_design()
 

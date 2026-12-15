@@ -134,9 +134,10 @@ class ElementInfo:
     """A snapshot of one element on the bench, as returned by ``Bench.elements``.
 
     An element is a lens (``kind`` "lens"), a variable aperture, an iris (``kind``
-    "aperture") or a flat fold mirror (``kind`` "fold_mirror"). The properties only a lens
-    has are None (or False) for the others, and the mirror's own properties (``incidence_deg``
-    to ``length_mm``) are None for the others. Every z is a distance along the light path, which a
+    "aperture"), a flat fold mirror (``kind`` "fold_mirror") or a curved mirror (``kind``
+    "curved_mirror", #373). The properties only a lens has are None (or False) for the others,
+    and the mirror's own properties (``incidence_deg`` to ``length_mm``, ``radius_mm`` and
+    ``conic``) are None for the others. Every z is a distance along the light path, which a
     fold mirror bends in space but not in the design (see ``Bench.position_in_space``).
 
     Attributes
@@ -147,7 +148,7 @@ class ElementInfo:
     id : str
         Names this element wherever it is moved to (see ``Bench.element``).
     kind : str
-        "lens", "aperture" or "fold_mirror".
+        "lens", "aperture", "fold_mirror" or "curved_mirror".
     part_number : str or None
         Catalogue part number, e.g. ``"AC254-100-A"``. A paraxial lens is called e.g.
         ``"Paraxial f=+100 mm"``; a lens loaded from a ZMX file that matched no catalogue
@@ -163,7 +164,8 @@ class ElementInfo:
         None for a mirror: see its own sizes.
     focal_length_mm : float or None
         Effective focal length (negative for a diverging lens), from the catalogue or the
-        paraxial lens; None for an imported lens that is not in the catalogue.
+        paraxial lens; None for an imported lens that is not in the catalogue. Of a curved
+        mirror, ``radius_mm / 2``.
     flipped : bool
         True if the lens is turned round relative to the catalogue.
     assembly : int or None
@@ -202,6 +204,11 @@ class ElementInfo:
         Of a mirror: the diameter of a round face (of an ellipse, its minor diameter, across
         the tilt) and the width (across the tilt) and length (along it) of a rectangular one.
         All three are given whatever the shape; the shape says which counts.
+    radius_mm : float or None
+        Of a curved mirror: its radius of curvature at the vertex, positive for a concave
+        (focusing) mirror; None for a flat one and for anything else.
+    conic : float or None
+        Of a mirror: its conic constant (0 a sphere, -1 a paraboloid; 0 for a flat one).
     label : str or None
         The name the user gave the element (#109), "" if none; it is then called by its usual
         name (a lens's part number). None only for an ``ElementInfo`` made by hand.
@@ -275,6 +282,8 @@ class ElementInfo:
     diameter_mm: float | None = None
     width_mm: float | None = None
     length_mm: float | None = None
+    radius_mm: float | None = None
+    conic: float | None = None
     label: str | None = None
     is_window: bool = False
     window_material: str | None = None
@@ -997,10 +1006,10 @@ class Bench(
             )
         if isinstance(element, PlacedMirror):
             return ElementInfo(
-                kind="fold_mirror",
+                kind="curved_mirror" if element.is_curved else "fold_mirror",
                 part_number=None,
                 clear_diameter_mm=None,
-                focal_length_mm=None,
+                focal_length_mm=element.focal_length_mm if element.is_curved else None,
                 flipped=False,
                 is_paraxial=False,
                 vendor=None,
@@ -1011,6 +1020,8 @@ class Bench(
                 diameter_mm=float(element.diameter_mm),
                 width_mm=float(element.width_mm),
                 length_mm=float(element.length_mm),
+                radius_mm=element.radius_mm,
+                conic=float(element.conic),
                 **common,
             )
         if element.is_paraxial:
