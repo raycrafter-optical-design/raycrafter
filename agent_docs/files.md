@@ -194,7 +194,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   the text from its path z and the path z of the text's surfaces (so it works with and without
   the stop surface at the source plane; ties in z follow the bench's order). The inverse of
   `c.zmx_unfold`: signs reversed after an odd number of mirrors, tilt from `turn_deg` for the
-  file's axes there; turn 0/90/180/270 only (`check_foldable`, `ValueError`). A flat dummy
+  file's axes there; turn 0/90/180/270 only, and no curved mirror yet, #373 (`check_foldable`,
+  `ValueError`; the importer refuses a bare MIRROR, `zmx_unfold.run`). A flat dummy
   surface at the start of the axis goes before a mirror in front of the first surface of an
   infinite object. Only the SURF lines are renumbered: Optiland's text has no other numbered
   reference (STOP is inside its block). Zemax's own folds pick the second break's tilt up from

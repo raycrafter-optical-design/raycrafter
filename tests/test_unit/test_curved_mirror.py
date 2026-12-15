@@ -30,7 +30,14 @@ from raycrafter.core.project_file import (
     save_project,
 )
 from raycrafter.core.seidel import compute_seidel
-from raycrafter.core.state import BeamField, MirrorShape, is_focusing, is_thin_insert
+from raycrafter.core.state import (
+    BeamField,
+    MirrorShape,
+    ObjectPoint,
+    is_focusing,
+    is_thin_insert,
+)
+from raycrafter.core.zmx_export import save_zmx
 from raycrafter.report import build_report_html
 
 RADIUS_MM = 2000.0  # concave (RayCrafter's sign), so f = 1000 mm
@@ -363,3 +370,24 @@ def test_the_folded_drawing_and_the_3d_scene_turn_the_light_back_off_the_real_fa
 def test_the_report_draws_a_curved_mirror_as_the_stop():
     html = build_report_html(mirror_bench())
     assert "curved mirror" in html
+
+
+def test_a_curved_mirror_is_refused_by_the_zmx_export_with_a_clear_message(tmp_path):
+    with pytest.raises(ValueError, match="curved: a ZMX file of a curved mirror cannot be written"):
+        save_zmx(mirror_bench().state, str(tmp_path / "mirror.zmx"))
+    assert not (tmp_path / "mirror.zmx").exists()
+
+
+def test_an_object_at_the_centre_of_curvature_is_imaged_onto_itself_turned_round():
+    """A sphere images its centre of curvature onto itself, perfectly and at magnification -1:
+    unfolded, the image is 2 R behind the mirror."""
+    model = mirror_bench(conic=0.0)
+    model.set_finite_object(True)
+    state = model.state
+    state.source_z = state.elements[0].z - RADIUS_MM
+    state.fields = [ObjectPoint(0.0, 0.0, 0.01, 550.0), ObjectPoint(0.0, 20.0, 0.01, 550.0)]
+    model.autofocus()
+    assert state.image_z == pytest.approx(state.elements[0].z + RADIUS_MM, abs=1e-6)
+    spots = DesignTools(model).get_summary()["spots"]
+    assert spots[0]["rms_radius_um"] < 1e-6
+    assert spots[1]["chief_ray_image_mm"] == pytest.approx([0.0, -20.0], abs=1e-9)

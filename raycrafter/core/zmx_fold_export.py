@@ -86,13 +86,23 @@ def without_mirrors(state: OpticalState) -> OpticalState:
 
 
 def check_foldable(state: OpticalState) -> None:
-    """Raise ValueError unless every mirror's direction can be written to a ZMX file, and none
-    stands in a medium (the mirror's gap in front of it and behind it must be air)."""
+    """Raise ValueError unless every mirror is flat, its direction can be written to a ZMX file,
+    and none stands in a medium (the mirror's gap in front of it and behind it must be air).
+
+    A curved mirror (#373) is refused for now: writing it needs its power in the system that
+    Optiland writes (which has no mirrors) and the surfaces behind it folded back.
+    """
     number = 0
     for index, element in enumerate(state.elements):
         if not isinstance(element, PlacedMirror):
             continue
         number += 1
+        if element.is_curved:
+            label = f' "{element.label}"' if element.label else ""
+            raise ValueError(
+                f"Mirror {number}{label} is curved: a ZMX file of a curved mirror cannot be "
+                "written yet."
+            )
         direction_deg(element, number)
         for medium in (state.medium_behind(index - 1), element.medium_after):
             if medium != AIR:

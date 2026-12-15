@@ -512,7 +512,9 @@ class _Unfolder:
             elif is_mirror:
                 raise ZmxImportError(
                     f"Surface {surface.number} is a mirror that is not between two coordinate "
-                    "breaks with the same tilt, so it is not a fold RayCrafter can import."
+                    "breaks with the same tilt, so it is not a fold RayCrafter can import. "
+                    "A mirror that sends the light straight back (a curved mirror) cannot be "
+                    "imported yet."
                 )
             else:
                 if _has_surface_tilt(surface):
