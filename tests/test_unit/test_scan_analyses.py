@@ -1,0 +1,331 @@
+"""The analyses against scan angle (#375): each sweep turns the first scanning mirror, and
+gives what it gives for beams tilted about the mirror's centre, the equivalent design without
+a scanner (so no analysis traces a scanned field at rest by mistake). Also #136's check: the
+beam walk on a back aperture behind two mirrors a distance apart, against the hand formula.
+"""
+
+from __future__ import annotations
+
+import copy
+import functools
+import math
+
+import numpy as np
+import pytest
+
+from raycrafter.core import fold_mirrors, placement, scanners
+from raycrafter.core.analysis import compute_ray_fan, trace_fast
+from raycrafter.core.beam_crossing import compute_beam_crossing
+from raycrafter.core.distortion import compute_distortion
+from raycrafter.core.encircled_energy import compute_encircled_energy
+from raycrafter.core.field_sweep import (
+    compute_back_aperture,
+    compute_footprint,
+    compute_rms_vs_field,
+)
+from raycrafter.core.fields import chief_ray_angle_deg, largest_field_angle_deg
+from raycrafter.core.focal_rays import compute_focal_rays
+from raycrafter.core.focus_curves import compute_field_curvature, compute_through_focus
+from raycrafter.core.image_simulation import compute_image_simulation
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.mtf import compute_mtf
+from raycrafter.core.polychromatic import compute_polychromatic_spot
+from raycrafter.core.seidel import compute_seidel
+from raycrafter.core.state import BeamField, MirrorScan, OpticalState, PlacedAperture
+from raycrafter.core.telecentricity import compute_incident_angles
+from raycrafter.core.vignetting import compute_vignetting
+from raycrafter.core.wavefront import compute_psf, compute_wavefront_vs_field
+from raycrafter.core.wavefront_map import compute_opd_fan, compute_wavefront_map
+
+MIRROR_Z = 40.0
+MAX_ANGLE_DEG = 8.0
+BEAM_MM = 6.0
+
+
+@functools.cache
+def _model() -> OpticalModel:
+    return OpticalModel()
+
+
+def _achromat(front_z_mm: float):
+    """A real (aberrated) catalogue achromat, so that every curve has something to show."""
+    return _model().make_lens("AC254-100-A", front_z_mm)
+
+
+def _designs(turn_deg: float = 90.0, image_z: float | None = None, elements=()):
+    """The scanned design (a scanner at MIRROR_Z, then ``elements``) and its equivalent: beams
+    tilted about the mirror's centre at the scan angles."""
+    mirror = fold_mirrors.make_mirror(MIRROR_Z, turn_deg=turn_deg, diameter_mm=40.0)
+    mirror.scan = MirrorScan(MAX_ANGLE_DEG, 3, 0.0)
+    scanned = OpticalState(
+        elements=[mirror, *elements],
+        fields=[BeamField(diameter_mm=BEAM_MM)],
+        source_z=0.0,
+        source_gap_locked=False,
+    )
+    scanners.sync_fields(scanned)
+    scanned.selected_field_index = len(scanned.fields) - 1  # the scan's +max
+    direction_x, direction_y = scanners.scan_direction(mirror)
+    tilted_fields = []
+    for angle in (-MAX_ANGLE_DEG, 0.0, MAX_ANGLE_DEG):
+        slope = math.tan(math.radians(angle))
+        tilted_fields.append(
+            BeamField(
+                diameter_mm=BEAM_MM,
+                angle_deg=math.degrees(math.atan(slope * direction_y)),
+                angle_x_deg=math.degrees(math.atan(slope * direction_x)),
+                round_across_beam=True,  # a turned laser beam stays round across itself
+            )
+        )
+    # The source plane at the mirror's centre, where the scanned beams pivot; the mirror, too
+    # large to clip, is left out.
+    tilted = OpticalState(
+        elements=[copy.deepcopy(element) for element in elements],
+        fields=tilted_fields,
+        source_z=MIRROR_Z,
+        source_gap_locked=False,
+        selected_field_index=2,
+    )
+    for state in (scanned, tilted):
+        state.image_z = image_z if image_z is not None else state.image_z
+    return scanned, tilted
+
+
+def _focusing(turn_deg: float = 90.0):
+    lens = _achromat(60.0)
+    return _designs(turn_deg, image_z=lens.back_z + 97.1, elements=[lens])  # the back focus
+
+
+def test_a_scan_field_has_its_scan_angle_as_its_field_angle():
+    scanned, _tilted = _focusing()
+    assert [chief_ray_angle_deg(scanned, light) for light in scanned.fields] == [-8.0, 0.0, 8.0]
+    assert largest_field_angle_deg(scanned) == MAX_ANGLE_DEG
+
+
+@pytest.mark.parametrize("turn_deg", [90.0, 0.0])
+def test_field_curvature_against_scan_angle(turn_deg):
+    """Tangential and sagittal as for the tilted beams, also when the mirror turns the light
+    to the side: the scan plane is then x, the tangential one, which the fans in x give."""
+    scanned, tilted = _focusing(turn_deg)
+    by_scan, by_tilt = compute_field_curvature(scanned), compute_field_curvature(tilted)
+    assert not by_scan.unavailable_reason
+    np.testing.assert_allclose(by_scan.angles, by_tilt.angles)
+    # The tilted beams' curves take the fans in y as tangential whichever way they lean.
+    in_y, in_x = by_tilt.tangential_shift, by_tilt.sagittal_shift
+    tangential, sagittal = (in_y, in_x) if turn_deg == 90.0 else (in_x, in_y)
+    np.testing.assert_allclose(by_scan.tangential_shift, tangential, atol=1e-6)
+    np.testing.assert_allclose(by_scan.sagittal_shift, sagittal, atol=1e-6)
+    # Off the axis the tangential focus falls behind the sagittal one (astigmatism).
+    assert by_scan.tangential_shift[-1] < by_scan.sagittal_shift[-1] - 0.5
+
+
+def test_rms_footprint_vignetting_and_wavefront_against_scan_angle():
+    scanned, tilted = _focusing()
+    rms_scan, rms_tilt = compute_rms_vs_field(scanned), compute_rms_vs_field(tilted)
+    np.testing.assert_allclose(rms_scan.rms_radius, rms_tilt.rms_radius, rtol=1e-6)
+    assert rms_scan.rms_radius[0, -1] != pytest.approx(rms_scan.rms_radius[0, 0], rel=0.1)
+
+    foot_scan, foot_tilt = compute_footprint(scanned), compute_footprint(tilted)
+    np.testing.assert_allclose(
+        foot_scan.scan_chief_ray_points, foot_tilt.scan_chief_ray_points, atol=1e-9
+    )
+    # Near f tan(8 degrees) from the axis at the edge of the scan (the plane is a little off
+    # the focus, and the pivot in front of the lens).
+    assert abs(foot_scan.scan_chief_ray_points[-1, 1]) == pytest.approx(
+        100.0 * math.tan(math.radians(8.0)), rel=0.1
+    )
+    assert foot_scan.grid_angles_deg.size == 0  # one scanner scans a line
+
+    vignetting_scan, vignetting_tilt = compute_vignetting(scanned), compute_vignetting(tilted)
+    np.testing.assert_allclose(vignetting_scan.transmitted, vignetting_tilt.transmitted)
+    np.testing.assert_allclose(
+        vignetting_scan.relative_illumination, vignetting_tilt.relative_illumination, rtol=1e-4
+    )
+
+    wave_scan, wave_tilt = compute_wavefront_vs_field(scanned), compute_wavefront_vs_field(tilted)
+    # To 1e-4: the reference sphere is found from rays that start on different planes.
+    np.testing.assert_allclose(wave_scan.rms_waves, wave_tilt.rms_waves, rtol=1e-3)
+
+    angles_scan, angles_tilt = compute_incident_angles(scanned), compute_incident_angles(tilted)
+    np.testing.assert_allclose(angles_scan.angles_deg, angles_tilt.angles_deg, atol=1e-6)
+
+
+def test_distortion_against_scan_angle():
+    """The f-tan curve along the scan, and its scale, as for the tilted beams; the grid is the
+    scan's line."""
+    scanned, tilted = _focusing()
+    by_scan, by_tilt = compute_distortion(scanned), compute_distortion(tilted)
+    assert not by_scan.unavailable_reason
+    np.testing.assert_allclose(by_scan.angles_deg, by_tilt.angles_deg)
+    np.testing.assert_allclose(by_scan.f_tan_percent, by_tilt.f_tan_percent, atol=1e-6)
+    assert by_scan.magnification == pytest.approx(by_tilt.magnification, rel=1e-9)
+    assert by_scan.object_y.shape == (by_scan.object_y.shape[0], 1)
+    assert by_scan.object_y[-1, 0] == pytest.approx(MAX_ANGLE_DEG)
+
+
+def _relay():
+    """A 4f relay of two ideal lenses behind the scanner: the beams cross at F' of the second
+    when the mirror is at F of the first."""
+    first = placement.make_paraxial_lens(50.0, z=MIRROR_Z + 50.0, diameter_mm=60.0)
+    second = placement.make_paraxial_lens(50.0, z=MIRROR_Z + 150.0, diameter_mm=60.0)
+    return _designs(image_z=MIRROR_Z + 250.0, elements=[first, second])
+
+
+def test_beam_crossing_against_scan_angle():
+    """The beams swing about the scanner, which is imaged by the relay onto F' of the second
+    lens: no walk there."""
+    scanned, tilted = _relay()
+    by_scan, by_tilt = compute_beam_crossing(scanned), compute_beam_crossing(tilted)
+    assert not by_scan.unavailable_reason
+    np.testing.assert_allclose(by_scan.centre_mm, by_tilt.centre_mm, atol=1e-9)
+    assert by_scan.pivot_name == "Scanning mirror"
+    assert by_scan.offsets[0].z_mm == MIRROR_Z
+    assert by_scan.least_shift_z_mm == pytest.approx(MIRROR_Z + 200.0, abs=0.01)
+
+
+def _galvo_pair(gap_mm: float, image_z: float):
+    """#136: x and y scanning mirrors ``gap_mm`` apart, the second at F of a 4f relay's first
+    lens, a back aperture at F' of the second."""
+    first_z = MIRROR_Z
+    second_z = MIRROR_Z + gap_mm
+    x_mirror = fold_mirrors.make_mirror(first_z, turn_deg=0.0, diameter_mm=30.0)
+    y_mirror = fold_mirrors.make_mirror(second_z, turn_deg=90.0, diameter_mm=30.0)
+    x_mirror.scan = MirrorScan(MAX_ANGLE_DEG, 5, 0.0)
+    y_mirror.scan = MirrorScan(MAX_ANGLE_DEG, 5, 0.0)
+    first = placement.make_paraxial_lens(50.0, z=second_z + 50.0, diameter_mm=80.0)
+    second = placement.make_paraxial_lens(50.0, z=second_z + 150.0, diameter_mm=80.0)
+    back_aperture = PlacedAperture(z=second_z + 200.0, diameter_mm=40.0)
+    state = OpticalState(
+        elements=[x_mirror, y_mirror, first, second, back_aperture],
+        fields=[BeamField(diameter_mm=2.0)],
+        source_z=0.0,
+        source_gap_locked=False,
+        image_z=image_z,
+    )
+    scanners.sync_fields(state)
+    return state
+
+
+def test_galvo_pair_walk_on_the_back_aperture_matches_the_hand_formula():
+    """#136: the second mirror is imaged onto the back aperture, so its scan does not walk
+    there; the first mirror, a distance d in front, walks the beam by d tan(angle) at the
+    second, which the 4f relay of unit magnification carries to the aperture."""
+    gap_mm = 12.0
+    state = _galvo_pair(gap_mm, image_z=MIRROR_Z + gap_mm + 230.0)
+    aperture_index = len(state.elements) - 1
+    # Sweep the first scanner (x), the second at rest: the field (angle, 0).
+    state.selected_field_index = state.fields.index(
+        next(light for light in state.fields if light.scan_angles_deg == (MAX_ANGLE_DEG, 0.0))
+    )
+    result = compute_back_aperture(state, aperture_index)
+    assert not result.unavailable_reason
+    centres = result.scan_centres
+    expected = gap_mm * np.tan(np.radians(result.angles_deg))
+    walk = np.hypot(centres[:, 0], centres[:, 1])
+    np.testing.assert_allclose(walk, np.abs(expected), atol=1e-6)
+    assert result.max_walk_mm == pytest.approx(gap_mm * math.tan(math.radians(8.0)), rel=1e-6)
+
+    # The second mirror is at F of the relay's first lens, so it is imaged onto the aperture:
+    # the fields scanned by it alone do not walk there; those of the first walk by the formula.
+    for light, footprint in zip(state.fields, result.field_footprints):
+        first_deg, _second_deg = light.scan_angles_deg
+        assert math.hypot(*footprint.centre) == pytest.approx(
+            gap_mm * abs(math.tan(math.radians(first_deg))), abs=1e-6
+        )
+
+
+def test_galvo_pair_distortion_is_the_hand_formula():
+    """Two mirrors scanning x then y, and an ideal lens: the slopes leaving them are
+    tan(a) / cos(b) in x and tan(b) in y, so the x lines bow (the pincushion of a galvo pair),
+    whatever the gap between the mirrors."""
+    state = _galvo_pair(12.0, image_z=0.0)
+    lens = placement.make_paraxial_lens(100.0, z=MIRROR_Z + 40.0, diameter_mm=200.0)
+    state.elements[2:] = [lens]
+    state.image_z = lens.z + 100.0
+    result = compute_distortion(state)
+    assert not result.unavailable_reason
+    first, second = np.radians(result.object_x), np.radians(result.object_y)  # x, then y
+    focal_length = abs(result.magnification)
+    np.testing.assert_allclose(
+        np.abs(result.image_x), focal_length * np.abs(np.tan(first)) / np.cos(second), atol=1e-6
+    )
+    np.testing.assert_allclose(
+        np.abs(result.image_y), focal_length * np.abs(np.tan(second)), atol=1e-6
+    )
+    assert focal_length == pytest.approx(100.0, rel=1e-6)
+    # Largest at the corners: r = f sqrt(tan^2 a / cos^2 b + tan^2 b) for f sqrt(2 tan^2 a).
+    expected = math.sqrt((1.0 / math.cos(math.radians(MAX_ANGLE_DEG)) ** 2 + 1.0) / 2.0) - 1.0
+    assert result.grid_distortion_percent[0, 0] == pytest.approx(100.0 * expected, rel=1e-4)
+
+    footprint = compute_footprint(state)  # the two-dimensional scan is the two mirrors'
+    assert footprint.grid_chief_ray_points.shape == (11, 11, 2)
+
+
+def _numbers(result) -> dict[str, np.ndarray]:
+    """Every number of a result (its numeric attributes, arrays included), by name."""
+    numbers = {}
+    for name, value in vars(result).items():
+        if isinstance(value, (int, float, np.ndarray)) and not isinstance(value, bool):
+            array = np.asarray(value)
+            if array.dtype.kind in "fc" or (array.dtype.kind == "i" and array.size == 1):
+                numbers[name] = array
+    return numbers
+
+
+SINGLE_FIELD_ANALYSES = {
+    "mtf": lambda state: compute_mtf(state),
+    "psf": lambda state: compute_psf(state),
+    "ray fan": lambda state: compute_ray_fan(state),
+    "OPD fan": lambda state: compute_opd_fan(state),
+    "wavefront map": lambda state: compute_wavefront_map(state),
+    "encircled energy": lambda state: compute_encircled_energy(state),
+    "focal rays": lambda state: compute_focal_rays(state),
+    "polychromatic spot": lambda state: compute_polychromatic_spot(state),
+    "through focus": lambda state: compute_through_focus(state, trace_fast(state)),
+}
+
+
+@pytest.mark.parametrize("name", SINGLE_FIELD_ANALYSES)
+def test_every_analysis_of_one_field_traces_its_scan_angle(name):
+    """No analysis traces a scanned field at rest by mistake: each gives for the field at
+    +8 degrees of scan what it gives for the beam tilted by 8 degrees about the mirror, and
+    not what it gives on the axis."""
+    analysis = SINGLE_FIELD_ANALYSES[name]
+    scanned, tilted = _focusing()
+    on_axis = copy.deepcopy(scanned)
+    on_axis.selected_field_index = 1  # the scan at 0
+    by_scan, by_tilt, at_rest = analysis(scanned), analysis(tilted), analysis(on_axis)
+    scan_numbers, tilt_numbers, rest_numbers = (
+        _numbers(by_scan),
+        _numbers(by_tilt),
+        _numbers(at_rest),
+    )
+    assert scan_numbers
+    differs_from_rest = False
+    for key, value in scan_numbers.items():
+        # To a thousandth of the largest value: the wavefront's reference differs by ~1e-4.
+        finite = np.abs(tilt_numbers[key][np.isfinite(tilt_numbers[key])])
+        scale = float(finite.max(initial=0.0))
+        np.testing.assert_allclose(
+            value, tilt_numbers[key], rtol=1e-3, atol=1e-3 * scale + 1e-9, err_msg=key
+        )
+        if value.shape == rest_numbers[key].shape and not np.allclose(
+            value, rest_numbers[key], rtol=1e-3, atol=1e-7, equal_nan=True
+        ):
+            differs_from_rest = True
+    assert differs_from_rest
+
+
+def test_what_is_refused_with_a_scanner():
+    """The image simulation (a scene of beam angles in front of the lenses) and, for a scanner
+    behind a lens, the Seidel sums (whose field is the angle in front of the lenses)."""
+    scanned, _tilted = _focusing()
+    assert compute_image_simulation(scanned).unavailable_reason == (
+        scanners.IMAGE_SIMULATION_REASON
+    )
+    assert compute_seidel(scanned).unavailable_reason != scanners.NOT_BEHIND_LENS_REASON
+    behind = copy.deepcopy(scanned)
+    behind.elements[0].z = behind.elements[1].back_z + 5.0
+    behind.elements = [behind.elements[1], behind.elements[0]]
+    assert scanners.scanner_behind_lens(behind)
+    assert compute_seidel(behind).unavailable_reason == scanners.NOT_BEHIND_LENS_REASON

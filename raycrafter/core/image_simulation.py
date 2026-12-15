@@ -63,6 +63,7 @@ from optiland.optic import Optic
 from PIL import Image
 from scipy.ndimage import map_coordinates
 
+from raycrafter.core import scanners
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
@@ -370,8 +371,11 @@ def prepare_image_simulation(
     if aspect > 1.0:  # the number of pixels bounds the longer side
         pixels = max(PIXEL_RANGE[0], int(round(pixels / aspect)))
     finite = state.has_finite_object
-    reason = light_guide_reason(state, "image_simulation") or (
-        why_no_sweep(state) if state.focusing_elements else "No lens on the bench"
+    reason = (
+        light_guide_reason(state, "image_simulation")
+        # Its scene is a field of beam angles in front of the lenses, not a scan (#375).
+        or (scanners.IMAGE_SIMULATION_REASON if scanners.has_scanners(state) else "")
+        or (why_no_sweep(state) if state.focusing_elements else "No lens on the bench")
     )
     if width is None:
         width = float("nan") if reason else default_picture_width(state, aspect)

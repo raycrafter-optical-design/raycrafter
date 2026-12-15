@@ -13,7 +13,11 @@ detector; its outline is that of a ring of rays round the rim of the pupil.
 
 A field has one angle, in y, so the spots and RMS are swept along y. The footprint also
 makes a two-dimensional scan, of the chief ray over a square grid of x and y angles (each
-the angle of the ray's slope in that direction, as Zemax's field angles are). As elsewhere,
+the angle of the ray's slope in that direction, as Zemax's field angles are).
+
+With scanning mirrors part way along the path (#375) the sweeps turn the first scanner
+(``scanners.with_swept_angle``), and the two-dimensional scan is of the first two scanners'
+angles (rows the first, columns the second); with one scanner there is none. As elsewhere,
 a field that cannot fill the stop is launched as described; the results say where that
 happened.
 
@@ -27,7 +31,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from optiland.optic import Optic
 
-from raycrafter.core import detector
+from raycrafter.core import detector, scanners
 from raycrafter.core.analysis import (
     SpotResult,
     airy_radius,
@@ -273,12 +277,15 @@ def why_no_sweep(state: OpticalState) -> str:
 
 
 def _grid_lights(state: OpticalState, light: AnyField, angles_deg: np.ndarray) -> list[AnyField]:
-    """The field at every pair of x and y angles: row by row, y angle changing last."""
+    """The field at every pair of x and y angles: row by row, y angle changing last. A scanned
+    field takes the first scanner's angle for y and the second's for x."""
     lights: list[AnyField] = []
     for angle_y in angles_deg:
         swung = swung_to_angle(state, light, angle_y)
         for angle_x in angles_deg:
-            if isinstance(swung, BeamField):
+            if scanners.is_scanned(state, swung):
+                lights.append(scanners.with_scan_angle(swung, 1, angle_x))
+            elif isinstance(swung, BeamField):
                 lights.append(replace(swung, angle_x_deg=float(angle_x)))
             else:  # an object point moves in x as it does in y
                 height_x_mm = -source_to_lens_mm(state) * float(np.tan(np.radians(angle_x)))
@@ -374,8 +381,12 @@ def compute_footprint(
     optic = build_optic(state)
     spots, chief_points, unaimable = _trace_spots(state, optic, [*state.fields, *scanned])
 
+    # One scanning mirror scans a line only: no two-dimensional scan (#375).
+    one_scanner = len(scanners.scanning_mirrors(state)) == 1
     grid_angles = (
-        np.empty(0) if reason else np.linspace(-max_angle, max_angle, FOOTPRINT_GRID_POINTS)
+        np.empty(0)
+        if reason or one_scanner
+        else np.linspace(-max_angle, max_angle, FOOTPRINT_GRID_POINTS)
     )
     grid_points = np.empty((0, 0, 2))
     unaimable_grid: list[int] = []

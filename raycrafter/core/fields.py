@@ -106,7 +106,12 @@ def chief_ray_angle_deg(state: OpticalState, light: AnyField) -> float:
     point to the centre of the first lens (its chief ray, see ``ray_launch``). Its size comes
     from the point's distance from the axis, and its sign from the height in y: positive
     (rising) for a point below the axis. It is 0 for a point on the lens's vertex plane.
+
+    A scan position of scanning mirrors part way along the path (#375) has the angle of the
+    first scanner instead (``scanners.swept_angle_deg``): its field angle is the scan angle.
     """
+    if scanners.is_scanned(state, light):
+        return scanners.swept_angle_deg(light)
     if isinstance(light, BeamField):
         if light.angle_x_deg == 0.0:
             return light.angle_deg
@@ -220,7 +225,13 @@ def swung_to_angle(state: OpticalState, light: AnyField, angle_deg: float) -> An
     -d tan(angle) at a distance d in front of the first lens, so that its chief ray rises at
     that angle (see ``chief_ray_angle_deg``); with the object on the first lens (d = 0) every
     angle gives the point on the axis.
+
+    A scan position (#375) is swept by its first scanner instead: the light before the
+    scanners is kept, and that scanner is turned to the (optical) angle
+    (``scanners.with_swept_angle``).
     """
+    if scanners.is_scanned(state, light):
+        return scanners.with_swept_angle(light, angle_deg)
     if isinstance(light, BeamField):
         if light.angle_x_deg == 0.0:
             swung = replace(light, angle_deg=float(angle_deg))

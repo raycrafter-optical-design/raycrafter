@@ -9,7 +9,7 @@
 Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
-`test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
+`test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_scan_analyses`
 `test_wavefront_map` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_height_colours`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -309,6 +309,26 @@ so with one that clips nothing every result equals the bench without it
   (`draw_named_plot` footnote, `ORIENTED_PLOTS`), report subtitles (`with_orientation`),
   `image_orientation` key of the tools, `ImageSimulationResult.image_orientation`, tab tooltips.
 - Transmission and dispersion notes say mirrors are perfect and add no GDD.
+
+## Scanning mirrors part way along the path (#375)
+Flds are scan positions (`c.scanners`). Every launch gives rays their flds' scan angles
+(`ray_launch.give_scan_angles`), so single-fld analyses trace the selected fld's scan; sweeps
+"against fld angle" are against the **first** scanner's optical angle: `fields.swung_to_angle`
+turns it (`scanners.with_swept_angle`, others kept), `fields.chief_ray_angle_deg` returns it.
+Rules:
+- The plane a sweep moves in is `scanners.sweep_direction` (the scanner's turn, unfolded; y
+  otherwise). Field curvature swaps the x/y fans when it is nearer x; beam crossing measures the
+  centre along it and pivots on the first scanner (`beam_crossing._pivot`).
+- Distortion with scanners: grid of the first two scanners' angles (u rows, v columns, each
+  along its direction, the scan square; one scanner: a (n, 1) line); ideal = f proj(u) d1 +
+  f proj(v) d2, scale along d1 (`distortion._ScanGrid`). Galvo-pair pincushion is the result.
+- Footprint 2D grid: first x second scanner; none with one scanner. Back aperture walk = #136.
+- Vignetting's relative illumination: the side step tilts the beam across the scan about the
+  first scanner by tan(step) cos(scan) (exact for a beam meeting it along the axis).
+- Refused: image simulation (`scanners.IMAGE_SIMULATION_REASON`), Seidel with a scanner behind
+  a lens (`NOT_BEHIND_LENS_REASON`), distortion of object points.
+- `test_scan_analyses` checks each sweep against the equivalent design (beams tilted about the
+  mirror's centre, source plane there) and that every single-fld analysis uses the scan.
 
 ## Selected fld vs all flds
 Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,

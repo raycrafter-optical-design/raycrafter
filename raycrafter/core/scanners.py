@@ -31,6 +31,12 @@ What a scanner cannot be with: the scan mirror on the source plane (#79), a ligh
 light before a scanner is a laser beam, Rob) or a curved mirror. A ZMX
 file cannot hold it yet (``check_may_save_zmx``).
 
+**Sweeps against scan angle.** The analyses that swing the selected field through a range of
+field angles (``fields.swung_to_angle``) swing the angle of the **first** scanner the light
+meets instead (``with_swept_angle``), the others keeping the field's angles; a scanned field's
+field angle (``fields.chief_ray_angle_deg``) is that scanner's angle, and the plane it scans in
+(``sweep_direction``: its turn direction, unfolded) is the analyses' tangential plane.
+
 It has no Qt code.
 """
 
@@ -370,6 +376,55 @@ def scan_label(state: OpticalState, light: AnyField) -> str:
     if not has_scanners(state):
         return ""
     return "scan " + ", ".join(f"{angle:g}\N{DEGREE SIGN}" for angle in light.scan_angles_deg)
+
+
+def is_scanned(state: OpticalState, light: AnyField) -> bool:
+    """True if the field is a scan position: scanning mirrors are on the bench and the field
+    carries their angles."""
+    return bool(light.scan_angles_deg) and has_scanners(state)
+
+
+def swept_angle_deg(light: AnyField) -> float:
+    """The optical angle (degrees) of the scanner a sweep turns, the first the light meets."""
+    return float(light.scan_angles_deg[0])
+
+
+def with_scan_angle(light: AnyField, number: int, angle_deg: float) -> AnyField:
+    """A copy of a scanned field with scanner ``number`` (0 the first the light meets) at
+    ``angle_deg`` (optical, degrees) and the others where the field has them."""
+    angles = list(light.scan_angles_deg)
+    angles[number] = round(float(angle_deg), ANGLE_DECIMALS) + 0.0  # + 0.0: no -0
+    return replace(light, scan_angles_deg=tuple(angles))
+
+
+def with_swept_angle(light: AnyField, angle_deg: float) -> AnyField:
+    """A copy of a scanned field with the first scanner at ``angle_deg`` (``with_scan_angle``):
+    what a sweep against scan angle traces."""
+    return with_scan_angle(light, 0, angle_deg)
+
+
+def sweep_direction(state: OpticalState, light: AnyField) -> tuple[float, float]:
+    """The unit (x, y) direction, unfolded, in which a sweep moves the field: the first
+    scanner's (``scan_direction``) for a scanned field, else y (0, 1), as for any field."""
+    if not is_scanned(state, light):
+        return 0.0, 1.0
+    return scan_direction(scanning_mirrors(state)[0])
+
+
+# Why the analyses that need it refuse a design with a scanner (#375).
+NOT_BEHIND_LENS_REASON = "Not yet with a scanning mirror behind a lens"
+IMAGE_SIMULATION_REASON = "Not yet with scanning mirrors part way along the path"
+
+
+def scanner_behind_lens(state: OpticalState) -> bool:
+    """True if a scanning mirror is behind a lens (or curved mirror), where its angle is not
+    the angle of the light in front of the first lens."""
+    mirrors = scanning_mirrors(state)
+    return (
+        bool(mirrors)
+        and bool(state.focusing_elements)
+        and (max(mirror.z for mirror in mirrors) > state.focusing_elements[0].z)
+    )
 
 
 def ray_angles_by_mirror(

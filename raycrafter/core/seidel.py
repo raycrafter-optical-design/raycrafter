@@ -62,6 +62,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from optiland.geometries import EvenAsphere, OddAsphere
 
+from raycrafter.core import scanners
 from raycrafter.core.aberrated_lens import TERM_NAMES as WAVE_TERM_NAMES
 from raycrafter.core.aberrated_lens import paraxial_field_slope, seidel_terms_mm
 from raycrafter.core.availability import has_afocal_output
@@ -462,6 +463,9 @@ def _unavailable_reason(state: OpticalState, cut: OpticalState | None = None) ->
     not matter to the rows kept (#276)."""
     if not state.focusing_elements:
         return NO_LENS_REASON
+    # The field is the angle in front of the lenses; a scanner's is that only in front (#375).
+    if scanners.scanner_behind_lens(state):
+        return scanners.NOT_BEHIND_LENS_REASON
     kept = None if cut is None else {id(element) for element in cut.elements}
     in_front = [lens for lens in state.lenses if kept is None or id(lens) in kept]
     if any(lens.is_objective for lens in in_front):

@@ -336,3 +336,13 @@ W: stays on the straight path (#60). Stage 0 (issue comment): exact against a ve
 per scan position against 14.6 ms per rebuild; per-ray angles keep joined traces (21 flds: 5.1 ms with,
 5.2 ms at rest). Angles are a tuple in path order, not keyed by element id: ids are not saved, so
 reloaded designs would never equal (named designs, history).
+
+### 261215 Analyses against scan angle: the sweeps turn the first scanner (#375, #136)
+D: (Rob, 2026-12-15: field sweep, distortion, field curvature, beam crossing, vignetting, #136 walk
+in this branch) a scanned fld's field angle is the first scanner's optical angle; every sweep turns
+that scanner, the others kept (`fields.swung_to_angle`). Distortion of 2 scanners is over the scan
+square of their angles with ideal f tan(a) d1 + f tan(b) d2, so a galvo pair's pincushion shows.
+X: an angle per scanner on every plot (a choice of scanner per sweep): later, if wanted.
+W: one place changes every sweep; checked against the equivalent tilted-beam design. Image
+simulation refused (its scene is beam angles before the lenses); Seidel refused for a scanner behind
+a lens; plot axes still say "field angle".

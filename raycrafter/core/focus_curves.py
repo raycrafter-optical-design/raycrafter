@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from raycrafter.core import availability, focusing
+from raycrafter.core import availability, focusing, scanners
 from raycrafter.core.analysis import FastTrace, airy_radius, rms_through_focus
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.fields import largest_field_angle_deg, swung_to_angle
@@ -150,6 +150,10 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     version gave, mixes in spherical aberration and coma (#215).
     Optiland's ``FieldCurvature`` class is not used (see agent_docs/analyses.md).
 
+    With scanning mirrors part way along the path (#375) the first scanner is turned instead,
+    and the tangential plane is the one it scans in: where that is nearer x than y (a mirror
+    turning the light to the side), the fans in x and y swap roles.
+
     An object point is moved instead, below the axis, so that its chief ray rises through
     the same angles (see ``fields.swung_to_angle``). There is a result only for a design with
     a field off the axis whose light comes to a focus
@@ -186,12 +190,15 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     # Where the chief ray itself is blocked or lost there is no light to curve over (the plot
     # would run off to huge values where a lens or mirror cuts the beam off).
     chief_found = per_angle(transmitted(rays))[:, 0].astype(bool) & np.isfinite(chief_z)
-    tangential = _crossing_shift(y[:, 1], slope_y[:, 1], z[:, 1], y[:, 2], slope_y[:, 2], z[:, 2])
-    sagittal = _crossing_shift(x[:, 3], slope_x[:, 3], z[:, 3], x[:, 4], slope_x[:, 4], z[:, 4])
+    in_y = _crossing_shift(y[:, 1], slope_y[:, 1], z[:, 1], y[:, 2], slope_y[:, 2], z[:, 2])
+    in_x = _crossing_shift(x[:, 3], slope_x[:, 3], z[:, 3], x[:, 4], slope_x[:, 4], z[:, 4])
     # Along z from the chief ray's own point on the surface (the crossing is measured from the
     # first of its two rays, which are a hair either side of it).
-    tangential = tangential + z[:, 1] - chief_z
-    sagittal = sagittal + z[:, 3] - chief_z
+    in_y = in_y + z[:, 1] - chief_z
+    in_x = in_x + z[:, 3] - chief_z
+    # The tangential plane is the plane of the sweep: y, unless a scanner sweeps nearer x.
+    sweep_x, sweep_y = scanners.sweep_direction(state, state.selected_field)
+    tangential, sagittal = (in_x, in_y) if abs(sweep_x) > abs(sweep_y) else (in_y, in_x)
     return FieldCurvatureResult(
         angles,
         np.where(chief_found, tangential, np.nan),

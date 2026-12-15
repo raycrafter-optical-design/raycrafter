@@ -30,6 +30,11 @@ the other field sweeps), and at each angle two things are found:
   the distance over which the brightness changes, and gives nothing where there is no image
   (a collimated output) or for a beam that converges or diverges.
 
+With scanning mirrors part way along the path (#375) the sweep turns the first scanner, and
+the relative illumination is that of a scan at an even rate: the light of the laser beam that
+gets through per area of the image plane the scan covers, compared with on the axis. The
+step to the side is the beam tilted across the scan about the first scanner.
+
 Losses in the glass and at surfaces (``transmission``) are not included.
 
 It has no Qt code.
@@ -43,11 +48,12 @@ from typing import Any
 import numpy as np
 from optiland.optic import Optic
 
+from raycrafter.core import scanners
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
-from raycrafter.core.fields import swung_to_angle, tilted_across
+from raycrafter.core.fields import pivoted, swung_to_angle, tilted_across
 from raycrafter.core.image_surface import inside_image_aperture
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic
@@ -322,7 +328,7 @@ def _image_area_per_patch(state: OpticalState, optic: Optic, angles_deg: np.ndar
             steps_up.append(up.height_y_mm - down.height_y_mm)
             steps_side.append(across_mm)
         else:  # measured by the slopes (dx/dz, dy/dz) of the beam
-            side = tilted_across(here, FIELD_STEP_DEG)
+            side = _turned_to_the_side(state, here)
             slopes = np.tan(np.radians([angle - FIELD_STEP_DEG, angle + FIELD_STEP_DEG]))
             steps_up.append(slopes[1] - slopes[0])
             steps_side.append(np.tan(np.radians(FIELD_STEP_DEG)))
@@ -344,6 +350,31 @@ def _image_area_per_patch(state: OpticalState, optic: Optic, angles_deg: np.ndar
     for number in unaimable:
         area[number // 4] = np.nan
     return area
+
+
+def _turned_to_the_side(state: OpticalState, beam: BeamField) -> BeamField:
+    """The beam turned FIELD_STEP_DEG to the side: across the way it leans
+    (``fields.tilted_across``), or for a scanned beam across the scan, pivoting on the first
+    scanner (#375) as the scan does.
+
+    A scanner at angle a turns a beam that meets it along the axis about the line across the
+    scan, which stretches a slope s across it to s / cos(a); the beam is tilted by
+    tan(step) cos(a) so that it leaves the scanner tilted by tan(step), as a beam at that angle
+    is. (For a beam meeting the scanner at an angle of its own this is not exact.)"""
+    if not scanners.is_scanned(state, beam):
+        return tilted_across(beam, FIELD_STEP_DEG)
+    scan_x, scan_y = scanners.sweep_direction(state, beam)
+    scan_angle = np.radians(scanners.swept_angle_deg(beam))
+    step = float(np.tan(np.radians(FIELD_STEP_DEG)) * np.cos(scan_angle))
+    slope_x = float(np.tan(np.radians(beam.angle_x_deg))) - step * scan_y
+    slope_y = float(np.tan(np.radians(beam.angle_deg))) + step * scan_x
+    turned = replace(
+        beam,
+        angle_x_deg=float(np.degrees(np.arctan(slope_x))),
+        angle_deg=float(np.degrees(np.arctan(slope_y))),
+        pivot_z_mm=scanners.scanning_mirrors(state)[0].z,
+    )
+    return pivoted(state, turned)
 
 
 def covered_area(
