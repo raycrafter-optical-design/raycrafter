@@ -263,7 +263,23 @@ def test_galvo_pair_walk_on_the_back_aperture_matches_the_hand_formula():
 
 @pytest.mark.parametrize("offset_y_mm, offset_x_mm", [(3.0, 0.0), (-3.0, 0.0), (0.0, 3.0)])
 def test_laser_off_the_middle_of_the_scanner_walks_by_the_hand_formula(offset_y_mm, offset_x_mm):
-    """#136: a laser beam off the middle of a scanning mirror that turns about its face (the
+    _laser_off_the_middle_walks(90.0, offset_y_mm, offset_x_mm)
+
+
+@pytest.mark.parametrize("offset_y_mm, offset_x_mm", [(0.0, 3.0), (0.0, -3.0), (3.0, 0.0)])
+def test_laser_off_the_middle_of_a_sideways_scanner_walks_by_its_offset_in_x(
+    offset_y_mm, offset_x_mm
+):
+    """#399: the mirror turns the light to the side (the scan plane is x-z), so the offset in x
+    is the one in the plane of the scan, and walks as the hand formula says; one in y lies along
+    the pivot and does not."""
+    _laser_off_the_middle_walks(0.0, offset_y_mm, offset_x_mm)
+
+
+def _laser_off_the_middle_walks(turn_deg, offset_y_mm, offset_x_mm):
+    """Hand check for #136 and #399 (see the tests above).
+
+    A laser beam off the middle of a scanning mirror that turns about its face (the
     field's offset). Scan lens f1 with the mirror at its front focus, tube lens f2, the back
     aperture at the tube lens's back focus.
 
@@ -281,7 +297,9 @@ def test_laser_off_the_middle_of_the_scanner_walks_by_the_hand_formula(offset_y_
     tube_lens = placement.make_paraxial_lens(focal_2, z=tube_z, diameter_mm=80.0)
     back_aperture = PlacedAperture(z=tube_z + focal_2, diameter_mm=40.0)
     scanned, _tilted = _designs(
-        image_z=back_aperture.z + 30.0, elements=[scan_lens, tube_lens, back_aperture]
+        turn_deg,
+        image_z=back_aperture.z + 30.0,
+        elements=[scan_lens, tube_lens, back_aperture],
     )
     scanned.fields = [
         replace(light, offset_mm=offset_y_mm, offset_x_mm=offset_x_mm) for light in scanned.fields
@@ -290,13 +308,20 @@ def test_laser_off_the_middle_of_the_scanner_walks_by_the_hand_formula(offset_y_
     assert not result.unavailable_reason
     angles = np.radians(result.angles_deg)
     magnification = -focal_2 / focal_1
-    np.testing.assert_allclose(
-        result.scan_centres[:, 1], magnification * offset_y_mm / np.cos(angles), atol=1e-9
+    # The scan plane is y-z for a mirror turning the light up (90 degrees), x-z for sideways (0)
+    in_plane_mm, along_pivot_mm = (
+        (offset_y_mm, offset_x_mm) if turn_deg == 90.0 else (offset_x_mm, offset_y_mm)
     )
-    np.testing.assert_allclose(result.scan_centres[:, 0], magnification * offset_x_mm, atol=1e-9)
-    expected_walk = (focal_2 / focal_1) * abs(offset_y_mm) * (1.0 / math.cos(angles[-1]) - 1.0)
+    in_plane, along = (1, 0) if turn_deg == 90.0 else (0, 1)
+    np.testing.assert_allclose(
+        result.scan_centres[:, in_plane], magnification * in_plane_mm / np.cos(angles), atol=1e-9
+    )
+    np.testing.assert_allclose(
+        result.scan_centres[:, along], magnification * along_pivot_mm, atol=1e-9
+    )
+    expected_walk = (focal_2 / focal_1) * abs(in_plane_mm) * (1.0 / math.cos(angles[-1]) - 1.0)
     assert result.max_walk_mm == pytest.approx(expected_walk, rel=1e-9, abs=1e-12)
-    if offset_y_mm:
+    if in_plane_mm:
         assert result.max_walk_mm == pytest.approx(0.058965435, rel=1e-8)
 
 

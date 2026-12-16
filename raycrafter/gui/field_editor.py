@@ -234,6 +234,9 @@ BEAM_CONTROLS = [
     ValueControl("angle_deg", "Angle (deg)", (-10.0, 10.0), (-45.0, 45.0), 0.1, 1),
     ValueControl("vergence_dioptres", "Vergence (D)", (-5.0, 5.0), (-50.0, 50.0), 0.05, 2),
     ValueControl("offset_mm", "Offset (mm)", (-25.0, 25.0), (-100.0, 100.0), 0.5, 1),
+    # No row of its own: its box (no slider) sits beside the offset in y's, in the same row
+    # (``_add_offset_x_box``), so that the panel is no taller (#399)
+    ValueControl("offset_x_mm", "Offset x (mm)", (-25.0, 25.0), (-100.0, 100.0), 0.5, 1),
     WAVELENGTH_CONTROL,
 ]
 OBJECT_POINT_CONTROLS = [
@@ -557,14 +560,17 @@ class FieldEditor(QWidget):
             slider.drag_finished.connect(self.drag_finished.emit)
             _size_slider(slider)
             self.value_sliders[control.attribute] = slider
-            self.form.addRow(control.label, slider)
+            if control.attribute == "offset_x_mm":
+                self._add_offset_x_box(slider)
+            else:
+                self.form.addRow(control.label, slider)
             if control.attribute in MIRROR_CONTROLS:
                 self._add_mirror_slider(MIRROR_CONTROLS[control.attribute])
         self.value_boxes = {name: slider.box for name, slider in self.value_sliders.items()}
-        # Tilt and offset in x, which a ZMX import's galvo beams have: shown, not edited here.
+        # Tilt in x, which a ZMX import's galvo beams have: shown, not edited here.
         self.tilt_x_label = QLabel()
         self.tilt_x_label.setToolTip(
-            "The beam also leans or sits to the side (x), out of the side view. It comes from an\n"
+            "The beam also leans to the side (x), out of the side view. It comes from an\n"
             "imported ZMX file (a tilted galvo's beams). Set it from a script: set_field."
         )
         self.form.addRow(self.tilt_x_label)
@@ -689,6 +695,21 @@ class FieldEditor(QWidget):
         for widget in (label, slider):  # a ScaledSlider passes it to its parts
             widget.setToolTip(control.tip)
         self.form.addRow(label, slider)
+
+    def _add_offset_x_box(self, offset_x: ScaledSlider) -> None:
+        """Put the offset in x's box in the offset in y's row, after its box, each marked "y" or
+        "x" (#399). The slider of ``offset_x`` is not used: the box is all of it that shows."""
+        offset_y = self.value_sliders["offset_mm"]
+        row_layout = offset_y.layout()
+        assert isinstance(row_layout, QHBoxLayout)
+        offset_x.slider.hide()
+        offset_x.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        offset_y.box.setToolTip("Offset in y")
+        offset_x.box.setToolTip("Offset in x")
+        for box, name in ((offset_y.box, "y"), (offset_x.box, "x")):
+            box.setPrefix(f"{name} ")
+        row_layout.addWidget(offset_x)
+        self.form.labelForField(offset_y).setToolTip("Offset of the beam, in mm")
 
     def _build_fill_group(self) -> QWidget:
         """The fill factor of a Gaussian beam, a label and its box, shown and hidden together."""
@@ -906,7 +927,8 @@ class FieldEditor(QWidget):
         shown = controls_of(light, state)
         shown_attributes = {control.attribute for control in shown}
         for attribute, slider in self.value_sliders.items():
-            self.form.setRowVisible(slider, attribute in shown_attributes)
+            if attribute != "offset_x_mm":  # in the offset in y's row
+                self.form.setRowVisible(slider, attribute in shown_attributes)
         for control in shown:
             slider = self.value_sliders[control.attribute]
             show_slider_value(slider, control, control_value(control, light, state))
@@ -1097,9 +1119,12 @@ class FieldEditor(QWidget):
             if not slider.is_dragging():
                 show_slider_value(slider, control, getattr(mirror, control.attribute))
         if mirror.enabled:
-            offset_slider = self.value_sliders["offset_mm"]
-            offset_slider.set_value(0.0)
-            offset_slider.setEnabled(False)
+            for attribute in ("offset_mm", "offset_x_mm"):  # the mirror's beams are centred
+                self.value_sliders[attribute].set_value(0.0)
+                self.value_sliders[attribute].setEnabled(False)
+        else:
+            # (the offset in y is enabled by the stop code above, as the stop may set it)
+            self.value_sliders["offset_x_mm"].setEnabled(True)
         self.show_round_across_beam()
         self.show_tilt_in_x()
         self.show_vignetting()
@@ -1129,15 +1154,12 @@ class FieldEditor(QWidget):
         self.update_remove_button()
 
     def show_tilt_in_x(self) -> None:
-        """Say so when the selected beam leans or sits to the side (x); the sliders are for y."""
+        """Say so when the selected beam leans to the side (x); the angle slider is for y. Its
+        offset in x has a row of its own."""
         light = self.model.state.selected_field
-        leans = isinstance(light, BeamField) and (
-            light.angle_x_deg != 0.0 or light.offset_x_mm != 0.0
-        )
+        leans = isinstance(light, BeamField) and light.angle_x_deg != 0.0
         if isinstance(light, BeamField) and leans:
-            self.tilt_x_label.setText(
-                f"Also in x: angle {light.angle_x_deg:+.3f}°, offset {light.offset_x_mm:+.2f} mm"
-            )
+            self.tilt_x_label.setText(f"Also in x: angle {light.angle_x_deg:+.3f}°")
         self.form.setRowVisible(self.tilt_x_label, leans)
 
     def show_vignetting(self) -> None:
