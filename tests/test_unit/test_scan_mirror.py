@@ -9,7 +9,7 @@ from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
 from raycrafter.core.analysis import transmitted_beam_diameter
 from raycrafter.core.field_sweep import compute_back_aperture
-from raycrafter.core.image_simulation import _lighting
+from raycrafter.core.image_simulation import scene_lighting
 from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.plot_geometry import axis_ranges, scan_mirror_outlines
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
@@ -198,7 +198,7 @@ def test_nothing_is_lost_at_the_mirror():
 
 def test_a_picture_is_imaged_without_the_mirror():
     model = model_with_mirror()
-    lit, _notes = _lighting(model.state)
+    lit, _notes = scene_lighting(model.state)
     assert not lit.scan_mirror.enabled and model.state.scan_mirror.enabled
 
 

@@ -20,7 +20,8 @@ from raycrafter.report.figures import PLOT_KINDS, draw_named_plot
 BENCH_KIND = "2D_bench"
 
 # Not offered: the ray diagram, as the bench drawing shows the same rays and parts (and is
-# editable); and plots Rob judged of little use as a picture on their own (#364).
+# editable); plots Rob judged of little use as a picture on their own (#364); and the star
+# pictures (#379), pictures of pixels with nothing for a vector drawing to add.
 LEFT_OUT_KINDS = (
     "ray_diagram",
     "pupil_walk",
@@ -28,6 +29,8 @@ LEFT_OUT_KINDS = (
     "teaching",
     "incident_angles",
     "seidel",
+    "star_field",
+    "star_test",
 )
 
 # What the dialog lists, in order: the bench first, then the report's plots.

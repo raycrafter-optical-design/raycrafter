@@ -784,6 +784,8 @@ PLOT_KINDS = (
     "encircled_energy",
     "incident_angles",
     "seidel",
+    "star_field",
+    "star_test",
 )
 
 
@@ -911,6 +913,12 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figu
         from raycrafter.report import image_figures  # here: it imports this module
 
         return image_figures.draw_selected_image_simulation(state)
+    if kind in ("star_field", "star_test"):
+        from raycrafter.report import star_figures
+
+        if kind == "star_field":
+            return star_figures.draw_selected_star_field(state)
+        return star_figures.draw_selected_star_test(state)
     if kind == "focal_rays":
         return draw_selected_focal_rays(state)
     if kind in ("transmission", "dispersion"):

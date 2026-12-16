@@ -98,6 +98,8 @@ NOT_FOR_LIGHT_GUIDE = (
     "encircled_energy",
     "incident_angles",
     "seidel",
+    "star_field",
+    "star_test",
 )
 
 

@@ -34,7 +34,7 @@ from dataclasses import replace
 
 from optiland.optic import Optic
 
-from raycrafter.core import analysis, focusing, wavefront
+from raycrafter.core import analysis, focusing, star_field, wavefront
 from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.collimation import CollimationResult, compute_collimation
 from raycrafter.core.cylinders import (
@@ -50,6 +50,8 @@ from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.phantom_settings import design_phantom
 from raycrafter.core.replacement import focal_length_mm
 from raycrafter.core.scattered_collection import phantom_unavailable_reason
+from raycrafter.core.star_field import star_field_reason
+from raycrafter.core.star_test import star_test_reason
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
 
 # With a collimated output, an effective focal length more than this many times the longest of
@@ -78,6 +80,8 @@ NOT_FOR_AFOCAL_PHANTOM = (
     "colour_spot",
     "colour_mtf",
     "focal_shift",
+    "star_field",
+    "star_test",
 )
 
 
@@ -273,6 +277,11 @@ def unavailable_reasons(state: OpticalState) -> dict[str, str]:
         "psf": psf_reason(state),
         "mtf": mtf_reason(state),
     }
+    # The star pictures' own rules, then those of the PSF and of an image at all (#379).
+    reasons["star_field"] = star_field_reason(state) or (
+        star_field.COLLIMATED_REASON if reasons["mtf"] == COLLIMATED_MTF_REASON else ""
+    )
+    reasons["star_test"] = star_test_reason(state) or reasons["psf"]
     if is_afocal_phantom(state):
         reasons.update({kind: AFOCAL_PHANTOM_REASON for kind in NOT_FOR_AFOCAL_PHANTOM})
     if has_cylinders(state):  # #365: what assumes one focus or symmetry about the axis

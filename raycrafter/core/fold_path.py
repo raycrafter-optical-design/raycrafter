@@ -121,6 +121,8 @@ ORIENTED_PLOTS = (
     "back_aperture",
     "footprint_diagram",
     "colour_spot",
+    "star_field",
+    "star_test",
 )
 
 

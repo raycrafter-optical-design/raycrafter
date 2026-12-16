@@ -22,7 +22,7 @@ from raycrafter.core.beam_profile import (
 )
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import compute_back_aperture, compute_rms_vs_field
-from raycrafter.core.image_simulation import _lighting
+from raycrafter.core.image_simulation import scene_lighting
 from raycrafter.core.plot_geometry import beam_profile_text, power_curves
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.spot_pupil import spot_pupil
@@ -379,7 +379,7 @@ def test_a_gaussian_beam_changes_the_psf_and_a_perfect_one_stays_perfect():
 
 def test_a_scene_is_imaged_with_uniform_light():
     model = paraxial_model()
-    lit, _notes = _lighting(model.state)
+    lit, _notes = scene_lighting(model.state)
     assert lit.beam_profile == BeamProfile.UNIFORM
     assert model.state.beam_profile == BeamProfile.GAUSSIAN
 

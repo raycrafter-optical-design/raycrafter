@@ -59,6 +59,7 @@ NOT_FOR_CYLINDERS = (
     "grid_distortion",
     "distortion",
     "teaching",
+    "star_test",
 )
 # Below this |cos| a section is taken as flat: the cylinder is seen along its axis.
 FLAT_SECTION_COSINE = 1e-12

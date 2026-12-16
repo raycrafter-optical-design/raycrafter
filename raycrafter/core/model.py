@@ -109,6 +109,8 @@ from raycrafter.core import (
     scattered_rays_at,
     scene,
     singlet_design,
+    star_field,
+    star_test,
     step_export,
     stop,
     svg_export,
@@ -1109,6 +1111,18 @@ class OpticalModel:
     def compute_psf(self) -> wavefront.PsfResult:
         """The selected field's PSF (see ``wavefront.compute_psf``)."""
         return wavefront.compute_psf(self.evaluated_state())
+
+    def compute_star_field(
+        self, width_deg: float | None = None, magnification: float | None = None
+    ) -> star_field.StarFieldResult:
+        """A field of stars as the design images them (``star_field.compute_star_field``)."""
+        return star_field.compute_star_field(self.state, width_deg, magnification)
+
+    def compute_star_test(
+        self, largest_defocus_waves: float = star_test.DEFAULT_LARGEST_DEFOCUS_WAVES
+    ) -> star_test.StarTestResult:
+        """One star in and out of focus, from the PSF (``star_test.compute_star_test``)."""
+        return star_test.compute_star_test(self.state, largest_defocus_waves)
 
     def compute_wavefront_vs_field(
         self, max_angle_deg: float | None = None, points: int = wavefront.WAVEFRONT_POINTS

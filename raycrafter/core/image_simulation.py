@@ -78,7 +78,7 @@ from raycrafter.core.fields import (
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.glass_path import formula_range_notes
 from raycrafter.core.light_guide import light_guide_reason
-from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.optic_builder import build_optic, obstructions_seen_through
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields_reporting,
@@ -402,7 +402,7 @@ def prepare_image_simulation(
     if reason:
         return ImagePlan(replace(result, unavailable_reason=reason))
 
-    lit, notes = _lighting(state)
+    lit, notes = scene_lighting(state)
     result.notes = notes + formula_range_notes(state, list(wavelengths))
     result.image_orientation = image_orientation_text(state)
     if _output_is_collimated(lit):
@@ -494,8 +494,12 @@ def _stop_of(state: OpticalState) -> tuple[OpticalState, int | None]:
     return holder, stop_index(holder)
 
 
-def _lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
-    """A copy of the bench whose one field is the selected field's light on the axis."""
+def scene_lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
+    """A copy of the bench whose one field is the selected field's light on the axis, as a
+    distant scene (or an object point) sends it: centred, with no vergence, beams pivoting at
+    the stop (or the first surface), and filling the aperture that limits it if the field is
+    wider. Also the notes that say what of the field is not used. For the image simulation and
+    the star pictures (``star_field``, ``star_test``)."""
     light = state.selected_field
     notes = []
     centred: AnyField
@@ -544,15 +548,18 @@ def _lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
 
 
 def _share_through_on_axis(state: OpticalState) -> float:
-    """The share of the selected field's rays, on the axis, that reach the image plane."""
+    """The share of the selected field's rays, on the axis, that reach the image plane past
+    every rim. An obstruction's shadow is not counted: it says nothing of the field being
+    wider than the aperture (#379)."""
     optic = build_optic(state)
-    traced = _trace_radii(
-        state,
-        optic,
-        np.zeros(1),
-        (state.selected_field.wavelength_nm,),
-        pupil_points(PROBE_RAYS),
-    )
+    with obstructions_seen_through(optic):
+        traced = _trace_radii(
+            state,
+            optic,
+            np.zeros(1),
+            (state.selected_field.wavelength_nm,),
+            pupil_points(PROBE_RAYS),
+        )
     return float(traced.arrived.mean())
 
 
@@ -927,7 +934,7 @@ def render_image(
                 * (illumination[inner] + share * (illumination[inner + 1] - illumination[inner]))
                 / rays
             )
-            _add_light(image[:, :, channel], image_x, image_y, weight, plan.pixel_mm)
+            add_light(image[:, :, channel], image_x, image_y, weight, plan.pixel_mm)
         if progress is not None and not progress((done + 1) / len(pieces)):
             return None
 
@@ -937,7 +944,7 @@ def render_image(
     return replace(plan.result, image=image)
 
 
-def _add_light(
+def add_light(
     pixels: np.ndarray, x_mm: np.ndarray, y_mm: np.ndarray, weight: np.ndarray, pixel_mm: float
 ) -> None:
     """Add each ray's light to the four pixels nearest where it lands, shared between them

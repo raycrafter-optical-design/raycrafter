@@ -337,7 +337,7 @@ class AnalysisMethods:
             ``"psf"``, ``"wavefront_vs_field"``, ``"back_aperture"``,
             ``"pupil_walk"``, ``"pupil_power"``, ``"focal_rays"``, ``"teaching"``, ``"transmission"``,
             ``"dispersion"``, ``"colour_spot"``, ``"colour_mtf"``, ``"focal_shift"``,
-            ``"image_simulation"`` (``PLOT_KINDS``).
+            ``"image_simulation"``, ``"star_field"``, ``"star_test"`` (``PLOT_KINDS``).
         field_index : int, optional
             The field for the single-field plots; the selected one if left out.
         fill_beams : bool

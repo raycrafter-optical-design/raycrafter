@@ -356,7 +356,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   slopes are tan(angle). `set_field_value` and the ZMX import refuse others; the GUI caps 45.
 - A fld's diameter is read in one place, `launch_beam`. Anything that makes beams from a beam
   (`replace`, `beam_at_first_lens`) keeps `round_across_beam`; on axis
-  it changes nothing (`_probe_transmitted_beam`, f-number). `image_simulation._lighting` turns
+  it changes nothing (`_probe_transmitted_beam`, f-number). `image_simulation.scene_lighting` turns
   it off: a scene fills a round pupil. Gaussian weights use pupil coordinates, so stay round
   across the beam.
 - A surface is more than its radius: use `surface_sag(surface, h)`, `LensSurface.is_flat`

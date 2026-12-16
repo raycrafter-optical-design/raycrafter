@@ -5,12 +5,13 @@
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.seidel` `c.wavefront_map`
-`c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.height_colours`.
+`c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.height_colours`
+`c.star_field` `c.star_test`.
 Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_scan_analyses`
-`test_wavefront_map` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_height_colours`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_height_colours` `test_star_pictures`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -299,7 +300,26 @@ choose, as Zemax's plot, else -1 to 1) and
   `g.image_simulation_window`; plot `r.image_figures`. Not in the report (too slow to keep live).
   Follows the EP (#249): `prepare_image_simulation` cuts the design (`evaluated_state`); a copy of a
   cut design must be made with `_replaced` (changes `whole_design` too, which aims the light);
-  `ImageSimulationResult.evaluation_plane` is the caption.
+  `ImageSimulationResult.evaluation_plane` is the caption. `scene_lighting` (the selected fld as a
+  scene lights it; an obstruction's shadow is not taken for a field wider than the aperture, #379)
+  and `add_light` are shared with the star pictures.
+
+- `c.star_field` (#379): `compute_star_field` -> `StarFieldResult`: `synthetic_stars` (fixed seed,
+  nine placed at the middle, corners and edges) at infinity, each star traced by itself
+  (`trace_stars`, beams at angle x and y filling the aperture, `RAYS_PER_STAR` at C, d, F), so
+  vanes, offsets, clipping folds and cylinders count (no symmetry assumed, unlike
+  `c.image_simulation`). Geometric. Each star's image drawn enlarged about its centre
+  (`magnification`, automatic from the largest blur); light = beam area across its direction that
+  gets through. Default width `default_width_deg`: the farthest fld, or with all on the axis
+  `half_light_angle_deg` (vignetting takes half). `star_field_reason` (cheap rules).
+- `c.star_test` (#379): `compute_star_test` -> `StarTestResult` of `StarTestFrame`s: the star on
+  the axis (and the selected fld's angle if off it), from `trace_wavefronts` at `PUPIL_SAMPLES`
+  (401, so 1 mm vanes on 200 mm are resolved; the PSF tab's 65 are not), steps in waves of
+  defocus about the on-axis best focus (`t N` added to the phases, as `focus_parabola`), summed
+  as a matrix Fourier transform with the wavelets' cosines fitted as even steps (a note if the
+  rest could exceed 0.1 wave). `StarTestFrame.shown`: linear out of focus, log in focus (spikes).
+  GUI `g.star_panels` ("Stars" and "Star test" tabs, Wavefront stage, on a thread); report
+  `r.star_figures` (`PLOT_KINDS` only, not a card).
 
 ## Fold mirrors (#157)
 A mirror (`PlacedMirror`) bends nothing and is traced as a tilted flat air surface that only clips,
@@ -365,7 +385,8 @@ strips, Strehl 1 (normalised to the same pupil unaberrated), peak per watt launc
   (TIR, a non-convex cut) are filled in as before. EE limit: the Airy curve of the NA, uniformly
   lit; with an obstruction's hole, the PSF of the pupil as lit (vignetting, apodisation) unaberrated.
 - `c.image_simulation` refuses unless every obstruction is a centred disc with no vanes
-  (`obstructions.image_simulation_reason`). A ray fan along a vane is empty (the default vanes at
+  (`obstructions.image_simulation_reason`); `c.star_field` traces each star and needs no such
+  rule. The PSF tab's grid (65 rays across) does not resolve thin vanes; `c.star_test` does (401). A ray fan along a vane is empty (the default vanes at
   45 degrees leave the x and y fans clear).
 
 ## Selected fld vs all flds
