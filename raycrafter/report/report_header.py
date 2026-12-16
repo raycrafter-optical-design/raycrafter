@@ -20,6 +20,7 @@ import numpy as np
 
 from raycrafter.core.analysis import SpotResult, airy_radius
 from raycrafter.core.availability import AFOCAL_PHANTOM
+from raycrafter.core.cylinder_focus import SectionSummaries
 from raycrafter.core.plot_geometry import f_number_text, focal_length_text
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
 
@@ -503,6 +504,34 @@ def field_of_view_tile(footprint) -> tuple[str, str]:
     if x == y:
         return value, f"{x} mm image field"
     return value, f"x {x} × y {y} mm image field"
+
+
+def focal_length_chips(
+    summary, sections: SectionSummaries | None, has_image: bool
+) -> list[tuple[str, str]]:
+    """The focal length chips, as (label, value): "EFL" and "BFL" of the design, shown if it
+    has an image or a finite focal length (``has_image``: an image or a finite object).
+
+    With a cylindrical lens (#365, ``sections``) they are those of both sections, labelled
+    "(y section)" and "(x section)", or one chip giving the reason there are none (a cylinder
+    turned off 0 and 90 degrees)."""
+    if sections is not None and sections.unavailable_reason:
+        return [("EFL", f"n/a ({sections.unavailable_reason})")]
+    if sections is not None and sections.y is not None and sections.x is not None:
+        return [
+            (f"{label} ({name} section)", focal_length_text(value))
+            for name, values in (("y", sections.y), ("x", sections.x))
+            for label, value in (
+                ("EFL", values.effective_focal_length),
+                ("BFL", values.back_focal_length),
+            )
+        ]
+    if summary is None or not (has_image or math.isfinite(summary.effective_focal_length)):
+        return []
+    return [
+        ("EFL", focal_length_text(summary.effective_focal_length)),
+        ("BFL", focal_length_text(summary.back_focal_length)),
+    ]
 
 
 def key_numbers(

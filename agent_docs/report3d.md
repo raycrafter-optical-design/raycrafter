@@ -89,7 +89,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   image plane's have the same keys). `report.js`: folding (kept in `sessionStorage`, so the live report keeps it; any
   link into a folded part opens it), scroll-spy, print (every part open, the 3D canvas as an image). Title: `build_report_html(model, title)`, default the project file's name; `Bench.write_report` and the live
   report (`LiveReport.set_design(state, title)` -> `report_title` in the request) pass it.
-- Header (stage 3): `r.report_header` (`key_numbers` = the large numbers, `indicators` = 6 statements each with its
+- Header (stage 3): `r.report_header` (`key_numbers` = the large numbers, `focal_length_chips` = EFL/BFL
+  chips, per section with a cylinder or why none (#365), `indicators` = 6 statements each with its
   status (within / near / beyond / not assessed), one sentence giving the number and the rule, and a link to its card
   (none if the card is left out: `header_html(card_ids=report_sections.card_ids(parts))`, so no link dangles);
   thresholds are named constants at the top of the module; no advice wording, a test checks). The chips are the

@@ -9,9 +9,8 @@ those of the same design with every cylindrical lens turned a further 90 degrees
 (``cylinders.lens_section``).
 
 A cylinder turned to an angle other than 0 or 90 degrees couples x and y: a ray in the y-z
-section leaves it. Each section's numbers are then those of the curvature along that section
-alone (the cylinder's section there, ``cylinders.section_surface``), as for any astigmatic
-surface; the real trace, which the spots and fans use, is exact.
+section leaves it, so neither section has paraxial numbers; ``section_summaries`` then gives
+only the reason (``cylinders.turned_cylinder_reason``).
 
 It has no Qt code.
 """
@@ -22,7 +21,7 @@ import math
 from dataclasses import dataclass, replace
 
 from raycrafter.core.analysis import SystemSummary, system_summary
-from raycrafter.core.cylinders import has_cylinders
+from raycrafter.core.cylinders import has_cylinders, turned_cylinder_reason
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import OpticalState, PlacedLens
 
@@ -33,18 +32,26 @@ class SectionSummaries:
 
     Attributes
     ----------
-    y : SystemSummary
-        Of the y-z section, the one the side view shows; the design's single numbers.
-    x : SystemSummary
-        Of the x-z section.
+    y : SystemSummary or None
+        Of the y-z section, the one the side view shows; the design's single numbers. None if
+        there are none (``unavailable_reason``).
+    x : SystemSummary or None
+        Of the x-z section; None as ``y``.
+    unavailable_reason : str
+        Why neither section has paraxial numbers (a cylinder turned off 0 and 90 degrees),
+        else "".
     """
 
-    y: SystemSummary
-    x: SystemSummary
+    y: SystemSummary | None
+    x: SystemSummary | None
+    unavailable_reason: str = ""
 
     @property
     def differ(self) -> bool:
-        """True if the two sections have different focal lengths: the design is astigmatic."""
+        """True if the two sections have different focal lengths, or have none (turned
+        cylinders): the design is astigmatic."""
+        if self.y is None or self.x is None:
+            return True
         return not all(
             _same_mm(getattr(self.y, name), getattr(self.x, name))
             for name in ("effective_focal_length", "back_focal_length")
@@ -75,9 +82,13 @@ def x_section_state(state: OpticalState) -> OpticalState:
 
 def section_summaries(state: OpticalState) -> SectionSummaries | None:
     """The first-order properties of both sections of a design with a cylindrical lens; None
-    for a design with none, or with no lens. Builds two systems: not for the fast path."""
+    for a design with none, or with no lens. With a cylinder turned off 0 and 90 degrees, only
+    the reason there are none. Builds two systems: not for the fast path."""
     if not has_cylinders(state):
         return None
+    reason = turned_cylinder_reason(state)
+    if reason:
+        return SectionSummaries(y=None, x=None, unavailable_reason=reason)
     y = system_summary(state, build_optic(state))
     turned = x_section_state(state)
     x = system_summary(turned, build_optic(turned))

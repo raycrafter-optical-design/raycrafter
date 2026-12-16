@@ -55,5 +55,15 @@ class CylinderMethods:
         """The effective and back focal lengths (mm; None if infinite) of the design's y-z
         and x-z sections, under "y" and "x", and whether they differ, under "differ"; None for
         a design with no cylindrical lens. The single numbers of ``summary`` are the y-z
-        section's, the one the side view shows."""
-        return self._call("get_summary").get("sections")
+        section's, the one the side view shows.
+
+        Raises
+        ------
+        ValueError
+            If a cylinder is turned to an angle other than 0 or 90 degrees: x and y are then
+            coupled, and neither section has paraxial focal lengths (``summary`` gives None).
+        """
+        sections = self._call("get_summary").get("sections")
+        if sections is not None and "unavailable_reason" in sections:
+            raise ValueError(f"No section focal lengths: {sections['unavailable_reason']}")
+        return sections

@@ -635,6 +635,8 @@ class DesignTools(
         With a cylindrical lens (#365) the focal lengths and f-number are those of the y-z
         section, the one the side view shows, and ``sections`` gives the effective and back
         focal lengths of the y-z (``y``) and x-z (``x``) sections, and whether they differ.
+        With a cylinder turned off 0 and 90 degrees there are none: the focal lengths and
+        f-number are null and ``sections`` has only ``unavailable_reason``.
         """
         state = self.model.state
         fast_trace = self.model.trace_fast()

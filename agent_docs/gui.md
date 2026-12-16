@@ -97,9 +97,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   by windows and media.
 - `lens_turn_settings` (#365): the context bar's page for a selected cylindrical or rectangular
   lens (`LensTurnSettings`: "turned =" in degrees, wrapping at 180, and the power's direction);
-  `ToolActions.on_lens_rotation_changed` -> OM `set_lens_rotation`. The status bar shows
-  "EFL y=.. x=.." and "BFL y=.. x=.." when the sections differ (x as last settled,
-  `compute_section_summaries`) and marks the f-number "(y)".
+  `ToolActions.on_lens_rotation_changed` -> OM `set_lens_rotation`. With any cylinder the status
+  bar shows "EFL y=.. x=.." and "BFL y=.. x=.." (x as last settled, `compute_section_summaries`)
+  and marks the f-number "(y)"; with a turned one, "EFL: n/a (turned cylinders)" and no f-number.
 - `objective_settings`: the context bar's page for a datasheet objective (#355;
   `ObjectiveSettings`: f, NA, medium drop-down with its index box, working distance, back
   aperture diameter, and a "Limits…" button for `ObjectiveLimitsDialog`: back aperture

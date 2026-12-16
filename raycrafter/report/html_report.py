@@ -30,7 +30,6 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
-import numpy as np
 from matplotlib.figure import Figure
 
 import raycrafter
@@ -63,7 +62,6 @@ from raycrafter.core.plot_geometry import (
     field_name,
     field_of_view_text,
     field_position_text,
-    focal_length_text,
     focal_shift_text,
     image_point_text,
     magnification_text,
@@ -532,22 +530,11 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         chips.append(chip_html("Evaluation plane", f"z = {evaluation_plane_z:.1f} mm"))
     chips.append(plane_chips["rms"])
     summary, f_number = availability.first_order(state, summary, collimation)
-    if summary is not None and (
-        state.has_finite_object or has_image or np.isfinite(summary.effective_focal_length)
-    ):
-        chips += [
-            chip_html("EFL", focal_length_text(summary.effective_focal_length)),
-            chip_html("BFL", focal_length_text(summary.back_focal_length)),
-        ]
     sections = model.compute_section_summaries()  # a cylindrical lens: both sections (#365)
-    if sections is not None and sections.differ:
+    if summary is not None or sections is not None:
+        shown = has_image or state.has_finite_object
         chips += [
-            chip_html(f"{label} ({section} section)", focal_length_text(value))
-            for section, values in (("y", sections.y), ("x", sections.x))
-            for label, value in (
-                ("EFL", values.effective_focal_length),
-                ("BFL", values.back_focal_length),
-            )
+            chip_html(*each) for each in report_header.focal_length_chips(summary, sections, shown)
         ]
     if summary is not None and summary.magnification is not None:
         chips.append(chip_html("Magnification", magnification_text(summary.magnification)))
@@ -993,7 +980,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             core_rms_um=core_rms_um,
             ballistic=phantom_run is not None,
             afocal_phantom=afocal_phantom,
-            section_note="of the y-z section" if sections is not None else "",
+            section_note="of the y-z section" if sections is not None else "",  # (#365)
         ),
         report_header.indicators(facts),
         "".join(chips),

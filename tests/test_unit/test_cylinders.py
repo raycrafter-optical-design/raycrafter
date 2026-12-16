@@ -14,18 +14,21 @@ import numpy as np
 import pytest
 from optiland.rays import RealRays
 
-from raycrafter.core import optic_builder
+from raycrafter.core import availability, focusing, optic_builder
 from raycrafter.core.analysis import system_summary, trace_fast, trace_spot
+from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.cylinder_focus import section_summaries, x_section_state
 from raycrafter.core.cylinders import (
     CYLINDER_REASON,
     NOT_FOR_CYLINDERS,
+    TURNED_CYLINDERS_REASON,
     cylinder_reason,
     lens_section,
     power_angle_deg,
     section_surface,
     set_lens_rotation,
     side_section,
+    turned_cylinder_reason,
 )
 from raycrafter.core.prescription import LensSurface, surface_sag
 from raycrafter.core.replacement import lenses_alone
@@ -181,14 +184,49 @@ def test_turned_by_45_degrees_the_power_is_along_the_135_degree_line():
     assert math.hypot(rays.L[1], rays.M[1]) == pytest.approx(-upright.M[0], rel=1e-12)
 
 
-def test_the_paraxial_sections_of_a_turned_cylinder_follow_its_curvature():
-    """Each section's paraxial power is c cos^2 of the angle to the power: half at 45 degrees."""
+def test_a_turned_cylinder_has_no_paraxial_focal_length_to_show():
+    """A cylinder at 45 degrees: a ray in y crosses the axis plane 2 f behind it (c cos^2 of
+    the section), but the light comes to its line focus at f. No single focal length or
+    f-number is given, so none can be taken for a spherical lens's (review of #365)."""
     state = bench(plano_convex(cylinder=True, rotation_deg=45.0))
     both = section_summaries(state)
-    sphere = bench(plano_convex(cylinder=False))
-    full = system_summary(sphere, optic_builder.build_optic(sphere)).effective_focal_length
-    assert both.y.effective_focal_length == pytest.approx(2.0 * full, rel=1e-9)
-    assert both.x.effective_focal_length == pytest.approx(2.0 * full, rel=1e-9)
+    assert both.y is None and both.x is None and both.differ
+    assert both.unavailable_reason == TURNED_CYLINDERS_REASON
+    collimation = compute_collimation(state)
+    assert availability.first_order(state, trace_fast(state).summary, collimation) == (None, None)
+
+    # Square to the axes there are numbers, even for crossed cylinders whose focal lengths
+    # happen to agree; any cylinder marks them as the sections'.
+    assert turned_cylinder_reason(bench(plano_convex(True, 90.0))) == ""
+    assert turned_cylinder_reason(bench(plano_convex(True, 0.0))) == ""
+    assert turned_cylinder_reason(state) == TURNED_CYLINDERS_REASON
+
+
+def test_separated_turned_cylinders_show_no_wrong_paraxial_focus():
+    """Two cylinders at 45 and 135 degrees, 50 mm apart, couple x and y: the section's
+    paraxial trace said BFL 28.54 mm, the real ray crosses the axis plane 20.06 mm behind
+    (the reviewer's case). Neither is shown now."""
+    first = plano_convex(True, 45.0, z=10.0)
+    second = plano_convex(True, 135.0, z=first.back_z + 50.0)
+    state = bench(first, second)
+    real_y_mm = axis_crossing_behind_lens_mm(state, 0.0, SMALL_HEIGHT_MM)
+    assert real_y_mm == pytest.approx(20.06, abs=0.01)
+    assert section_summaries(state).y is None
+    collimation = compute_collimation(state)
+    summary, f_number = availability.first_order(state, trace_fast(state).summary, collimation)
+    assert summary is None and f_number is None
+
+
+def test_autofocus_finds_the_line_focus_of_a_cylinder():
+    """A line focus narrows the RMS radius only to about 1/sqrt(2): it still counts as a focus
+    with a cylinder (review of #365), at the power section's focus."""
+    state = bench(plano_convex(cylinder=True))
+    state.fields = [BeamField(diameter_mm=1.0, wavelength_nm=WAVELENGTH_NM)]
+    behind_mm = focusing.focus_z(state) - state.lenses[-1].back_z
+    assert behind_mm == pytest.approx(BACK_FOCAL_LENGTH_MM, abs=0.05)
+    turned = bench(plano_convex(cylinder=True, rotation_deg=30.0))
+    turned.fields = state.fields
+    assert focusing.focus_z(turned) - turned.lenses[-1].back_z == pytest.approx(behind_mm)
 
 
 # ------------------------------------------------------------ crossed

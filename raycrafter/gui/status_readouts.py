@@ -13,6 +13,7 @@ from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.cylinder_focus import SectionSummaries
+from raycrafter.core.cylinders import has_cylinders, turned_cylinder_reason
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.light_guide import POINT_HEIGHTS
 from raycrafter.core.light_guide_image import core_image_from_spots, guide_point_shares
@@ -147,7 +148,7 @@ class StatusReadouts(QLabel):
         self._output = model.compute_collimation()
         self._f_number = None
         self._sections = model.compute_section_summaries()
-        if not self._output.is_collimated:
+        if not self._output.is_collimated and not turned_cylinder_reason(model.state):
             f_number = model.compute_f_number()
             self._f_number = None if f_number is None else f_number_text(f_number)
             if self._f_number is not None and self._sections is not None:
@@ -193,13 +194,17 @@ class StatusReadouts(QLabel):
 
         summary = fast_trace.summary
         sections = self._sections
-        if summary is not None and sections is not None and sections.differ:
+        turned_reason = turned_cylinder_reason(state)  # cheap: looks at the lenses only
+        if summary is not None and turned_reason:
+            readouts.append(f"EFL: n/a ({turned_reason})")  # x and y coupled (#365)
+        elif summary is not None and has_cylinders(state):
             # Two sections (#365): y live, as the side view; x as last settled.
+            x = None if sections is None else sections.x
+            x_efl = "…" if x is None else focal_length_text(x.effective_focal_length)
+            x_bfl = "…" if x is None else focal_length_text(x.back_focal_length)
             readouts += [
-                f"EFL y={focal_length_text(summary.effective_focal_length)} "
-                f"x={focal_length_text(sections.x.effective_focal_length)}",
-                f"BFL y={focal_length_text(summary.back_focal_length)} "
-                f"x={focal_length_text(sections.x.back_focal_length)}",
+                f"EFL y={focal_length_text(summary.effective_focal_length)} x={x_efl}",
+                f"BFL y={focal_length_text(summary.back_focal_length)} x={x_bfl}",
             ]
         elif summary is not None:
             readouts += [

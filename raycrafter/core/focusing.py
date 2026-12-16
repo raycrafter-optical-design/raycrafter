@@ -30,6 +30,11 @@ The image plane is moved only to somewhere that means something (#57):
    then says why where it can (``no_source_image_error``): a scanner or object plane off the
    first lens's front focal point, which ``focal_links.put_source_on_focus`` cures (#279).
 
+With a cylindrical lens (#365) a line focus counts too: there the light narrows across the
+line to less than FOCUS_SHRINK of what it is across the same direction as it leaves the last
+element, though its RMS radius shrinks only to about 1/sqrt(2) (``_narrows_to_a_line``). The
+place is still where the RMS radius is smallest.
+
 A real focus counts only up to FURTHEST_FOCUS_MM behind the last lens, collimated or not
 (#167): far enough for a narrow beam through the longest catalogue lens (f = 2500 mm). It is
 measured from the lens, not the image plane, so that whether there is a focus does not depend
@@ -56,6 +61,7 @@ from raycrafter.core.collimation import (
 )
 from raycrafter.core.cylinders import CYLINDER_REASON, has_cylinders
 from raycrafter.core.fields import has_one_beam_angle
+from raycrafter.core.image_surface import on_shifted_image
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
@@ -328,7 +334,39 @@ def real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None
     # The light is straight behind the last lens: a mirror after it does not change the test.
     offsets = [last_lens_z - state.image_z, best_z - state.image_z]
     at_lens, at_best = analysis.rms_through_focus(spot, offsets)
-    return best_z if at_best < FOCUS_SHRINK * at_lens else None
+    if at_best < FOCUS_SHRINK * at_lens:
+        return best_z
+    if has_cylinders(state) and _narrows_to_a_line(spot, offsets):
+        return best_z
+    return None
+
+
+def _narrows_to_a_line(spot: analysis.SpotResult, offsets: list[float]) -> bool:
+    """True if the light at the second offset (mm from the image plane) is narrower, across
+    the direction in which it is narrowest there, than FOCUS_SHRINK of its width across the
+    same direction at the first offset: a line focus of a cylindrical lens (#365).
+
+    The widths are RMS about the centroid, from the 2 x 2 covariance of the ray positions."""
+    xs, ys, _rate_x, _rate_y = on_shifted_image(
+        spot.image_shape,
+        spot.position_x[None, :],
+        spot.position_y[None, :],
+        spot.slope_x[None, :],
+        spot.slope_y[None, :],
+        np.asarray(offsets, dtype=float)[:, None],
+    )
+    share = spot.weight / spot.weight.sum()
+    covariances = []
+    for row in range(len(offsets)):
+        across = np.vstack([xs[row] - xs[row] @ share, ys[row] - ys[row] @ share])
+        covariances.append((across * share) @ across.T)
+    at_lens, at_line = covariances
+    if not (np.all(np.isfinite(at_lens)) and np.all(np.isfinite(at_line))):
+        return False
+    variances, directions = np.linalg.eigh(at_line)  # ascending: the narrowest first
+    narrowest = directions[:, 0]
+    width_at_lens_sq = float(narrowest @ at_lens @ narrowest)
+    return bool(variances[0] < FOCUS_SHRINK**2 * width_at_lens_sq)
 
 
 def is_collimated(spot: analysis.SpotResult) -> bool:

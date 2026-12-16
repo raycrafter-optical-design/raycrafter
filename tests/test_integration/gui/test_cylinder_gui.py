@@ -49,6 +49,29 @@ def test_the_status_line_gives_both_sections(application):
     assert "EFL y=" in readouts.text() and "x=∞" in readouts.text()
 
 
+def test_a_turned_cylinder_shows_no_focal_length_and_no_f_number(application):
+    """At 45 degrees the y section's "EFL" was 100 mm in both sections, so it was shown plain,
+    as a spherical lens's, with the line focus at 46.7 mm (review of #365)."""
+    model = cylinder_model()
+    model.set_lens_rotation(0, 45.0)
+    readouts = StatusReadouts()
+    readouts.show_trace(model, model.trace_fast(), dragging=False)
+    text = readouts.text()
+    assert "EFL: n/a (turned cylinders)" in text
+    assert "EFL=" not in text and "BFL" not in text and "f/" not in text
+
+
+def test_the_report_gives_the_sections_or_why_there_are_none(application):
+    from raycrafter.report.html_report import build_report_html
+
+    model = cylinder_model()
+    page = build_report_html(model)
+    assert "EFL (y section)" in page and "BFL (x section)" in page
+    model.set_lens_rotation(0, 45.0)
+    page = build_report_html(model)
+    assert "n/a (turned cylinders)" in page and "EFL (y section)" not in page
+
+
 def test_a_selected_cylinder_is_turned_from_the_context_bar(application):
     window = MainWindow(cylinder_model())
     window.show()

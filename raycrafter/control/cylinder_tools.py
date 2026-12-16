@@ -61,10 +61,14 @@ class CylinderTools:
 
     def _section_summary(self) -> dict:
         """For ``get_summary`` of a design with a cylindrical lens: the first-order properties
-        of its y-z section (the single numbers given) and of its x-z section."""
+        of its y-z section (the single numbers given) and of its x-z section; with a cylinder
+        turned off 0 and 90 degrees, only ``unavailable_reason`` (the single numbers are then
+        null too)."""
         sections = self.model.compute_section_summaries()
         if sections is None:
             return {}
+        if sections.y is None or sections.x is None:
+            return {"sections": {"unavailable_reason": sections.unavailable_reason}}
         return {
             "sections": {
                 "y": _section(sections.y),

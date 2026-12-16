@@ -19,7 +19,14 @@ what assumes one focus or symmetry about the axis (MTF, PSF, wavefront, image si
 Seidel, distortion, ...) is refused with ``CYLINDER_REASON`` (``NOT_FOR_CYLINDERS``,
 ``cylinder_reason``), until it works with two sections. A single paraxial number (the
 effective focal length, f-number, focal points, pupils) is that of the y-z section, the one the
-side view shows.
+side view shows, and is always marked as such.
+
+**Turned cylinders.** A cylinder turned to an angle other than 0 or 90 degrees couples x and y:
+a ray in the y-z section leaves it, so no paraxial trace of one section is right (two turned
+cylinders 50 mm apart: 28.5 mm against 20.1 mm by a real ray), and even a lone turned
+cylinder's "focal length" in y is not where its line focus is. Such a design has no paraxial
+focal length, back focal length or f-number (``turned_cylinder_reason``); the real trace, which
+the spots and fans use, is exact.
 
 It has no Qt code and does not use Optiland.
 """
@@ -33,6 +40,9 @@ from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import OpticalState, PlacedLens
 
 CYLINDER_REASON = "Not yet for cylindrical lenses"
+TURNED_CYLINDERS_REASON = "turned cylinders"  # why there is no paraxial focal length
+# A cylinder turned less than this (degrees) from 0 or 90 counts as square to the axes.
+SQUARE_TOLERANCE_DEG = 1e-9
 # The analyses (plot names, ``report.figures.PLOT_KINDS``) that assume one focus or symmetry
 # about the axis, so are refused for a design with a cylindrical lens.
 NOT_FOR_CYLINDERS = (
@@ -65,6 +75,18 @@ def cylinder_reason(state: OpticalState, kind: str) -> str:
     ``NOT_FOR_CYLINDERS`` asks it, so that every front end agrees."""
     if kind in NOT_FOR_CYLINDERS and has_cylinders(state):
         return CYLINDER_REASON
+    return ""
+
+
+def turned_cylinder_reason(state: OpticalState) -> str:
+    """Why the design has no paraxial focal lengths or f-number: ``TURNED_CYLINDERS_REASON``
+    if a cylindrical lens is turned to an angle other than 0 or 90 degrees (see the module
+    docstring), else "". Cheap: it only looks at the lenses."""
+    for lens in state.lenses:
+        if lens.is_cylindrical:
+            off_square = lens.rotation_deg % 90.0
+            if SQUARE_TOLERANCE_DEG < off_square < 90.0 - SQUARE_TOLERANCE_DEG:
+                return TURNED_CYLINDERS_REASON
     return ""
 
 

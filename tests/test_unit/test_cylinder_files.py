@@ -164,12 +164,14 @@ def test_the_3d_cylinder_is_flat_along_its_axis_and_turned_with_it():
 def test_the_model_turns_a_cylinder_and_refuses_the_mtf():
     model = OpticalModel(empty=True)
     model.state = bench_of(cylinder())
-    model.set_lens_rotation(0, 200.0)
-    assert model.state.lenses[0].rotation_deg == pytest.approx(20.0)
+    model.set_lens_rotation(0, 270.0)
+    assert model.state.lenses[0].rotation_deg == pytest.approx(90.0)
     assert model.compute_mtf().unavailable_reason
     sections = model.compute_section_summaries()
     assert sections is not None and sections.differ
-    assert sections.y.back_focal_length < sections.x.back_focal_length
+    assert sections.x.back_focal_length < sections.y.back_focal_length
+    model.set_lens_rotation(0, 20.0)
+    assert model.compute_section_summaries().unavailable_reason == "turned cylinders"
 
 
 def test_a_script_makes_a_cylinder_and_turns_it(tmp_path):
@@ -191,7 +193,13 @@ def test_a_script_makes_a_cylinder_and_turns_it(tmp_path):
     sections = bench.section_focal_lengths()
     assert sections["x"]["effective_focal_length_mm"] == pytest.approx(focal_length_mm)
     assert sections["y"]["effective_focal_length_mm"] is None
+
     design = bench._tools.get_design()
     lens = design["elements"][0]
     assert lens["is_cylindrical"] and lens["power_angle_deg"] == 0.0
     assert lens["rectangle_mm"] == [30.0, 20.0]
+
+    bench.set_lens_rotation(0, 45.0)  # x and y coupled: no section focal lengths
+    with pytest.raises(ValueError, match="turned cylinders"):
+        bench.section_focal_lengths()
+    assert bench.summary().effective_focal_length_mm is None

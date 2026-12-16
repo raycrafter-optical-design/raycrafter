@@ -199,11 +199,15 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   for a round lens of revolution). Refusals: `NOT_FOR_CYLINDERS` -> `CYLINDER_REASON`
   (`cylinder_reason`, asked by each compute function after `light_guide_reason`;
   `availability.unavailable_reasons`), plus tolerancing (`tolerancing_unavailable_reason`) and
-  autofocus on the wavefront (`focusing.focus_z`).
+  autofocus on the wavefront (`focusing.focus_z`). A cylinder turned off 0/90 deg couples x and
+  y: no paraxial EFL, BFL or f-number at all (`turned_cylinder_reason`, `TURNED_CYLINDERS_REASON`;
+  `availability.first_order` gives None, None; status bar "EFL: n/a (turned cylinders)"). With a
+  cylinder, autofocus on the spot also takes a line focus (`focusing._narrows_to_a_line`).
 - `c.cylinder_focus` (#365): both sections' first order. OL's paraxial trace is y-only and reads
   only `geometry.radius`, so `c.optic_builder` sets each cylinder's to its y section (`_paraxial_section`,
   OL workaround): every single paraxial number is the y-z section's. `x_section_state` (cylinders
-  turned 90 more), `section_summaries` -> `SectionSummaries` (`y`, `x`, `differ`). Slow path only
+  turned 90 more), `section_summaries` -> `SectionSummaries` (`y`, `x`, `differ`,
+  `unavailable_reason` for turned cylinders, `y`/`x` then None). Slow path only
   (two builds): status bar, report chips, `get_summary`'s `sections`.
 - `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
 - `c.scan_mirror`: the mirror on SP, over- (#79) or underfilled (`ScanMirror.underfilled`, #208): `set_scan_mirror` (rules: the scan it
