@@ -295,3 +295,12 @@ D: each grew by what an element type needs in it; none was split for #374.
 - `c.plot_geometry` 1367 -> 1396: `ObstructionLines`. `raycrafter.api` 1094 -> 1133: `ElementInfo`'s obstruction fields (methods in `obstruction_methods`).
 - `raycrafter.control.tools` 1423 -> 1445: obstruction properties and the tools' registration. `g.side_view` 1144 -> 1164: picking, colour and hover.
 W: CLAUDE.md asks the reason for a file over ~1000 lines to be in its topic's log; the others point here.
+
+### 261216 Files over the ~1000-line limit that grew with live instruments (#377)
+D: each grew by the wrappers, fields or keys instruments need in it; none was split for #377.
+- `c.model` 1383 -> 1470: the instrument wrappers and the guard `_keeps_instruments` (on every element edit).
+- `c.state` 1629 -> 1665: `Instrument`, `OS.instruments`, its `state_from_dict` line.
+- `c.project_file` 1521 -> 1531: the `instruments` key (read and written by `c.instruments`); splitting is #389.
+- `g.main_window` 1717 -> 1733: the Instruments menu and refusals of the guard to the status bar.
+- `r.html_report` 998 -> 1000: the instrument chip.
+W: CLAUDE.md asks the reason for a file over ~1000 lines to be in its topic's log; the others point here.

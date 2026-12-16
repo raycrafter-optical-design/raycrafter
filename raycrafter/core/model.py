@@ -47,6 +47,7 @@ from __future__ import annotations
 import copy
 import functools
 from collections.abc import Callable, Hashable, Mapping, Sequence
+from dataclasses import fields as dataclass_fields
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, TypeVar
@@ -181,10 +182,13 @@ def _keeps_instruments(method: _Edit) -> _Edit:
         result = method(self, *args, **kwargs)
         problem = instruments.edit_problem(before, self.state)
         if problem is not None:
-            self.state = before
+            # In place, so that whatever holds the state object sees it as it was.
+            for state_field in dataclass_fields(before):
+                setattr(self.state, state_field.name, getattr(before, state_field.name))
             raise ValueError(problem)
         return result
 
+    edit_then_check.keeps_instruments = True  # type: ignore[attr-defined]  # (a test checks)
     return edit_then_check  # type: ignore[return-value]
 
 
@@ -346,6 +350,7 @@ class OpticalModel:
         """Fill a gap with a medium, or "air" to empty it (``media.set_gap_medium``)."""
         media.set_gap_medium(self.state, gap_index, medium)
 
+    @_keeps_instruments
     def add_lens(self, part_number: str, vendor: str | None = None) -> PlacedLens:
         """Place a catalogue lens just after the last one and return it (``placement.append_element``)."""
         new_lens = self.make_lens(part_number, vendor=vendor)
@@ -395,6 +400,7 @@ class OpticalModel:
         """An aperture not yet on the bench (see ``apertures.make_aperture``)."""
         return apertures.make_aperture(z, diameter_mm)
 
+    @_keeps_instruments
     def add_aperture(self, diameter_mm: float | None = None) -> PlacedAperture:
         """Put an aperture just behind the last element (see ``placement.append_element``)."""
         new_aperture = apertures.make_aperture(0.0, diameter_mm)
@@ -412,6 +418,7 @@ class OpticalModel:
         """An obstruction not yet on the bench (see ``obstructions.make_obstruction``)."""
         return obstructions.make_obstruction(z, **settings)
 
+    @_keeps_instruments
     def add_obstruction(self, **settings: Any) -> PlacedObstruction:
         """Put an obstruction just behind the last element (see ``placement.append_element``)."""
         new_obstruction = obstructions.make_obstruction(0.0, **settings)
@@ -430,6 +437,7 @@ class OpticalModel:
         return fold_mirrors.make_mirror(z, **settings)
 
     @_edits_fields
+    @_keeps_instruments
     def add_mirror(self, **settings: Any) -> PlacedMirror:
         """Put a fold mirror just behind the last element (see ``placement.append_element``)."""
         new_mirror = fold_mirrors.make_mirror(0.0, **settings)
@@ -535,6 +543,7 @@ class OpticalModel:
         """
         self.state.source_gap_locked = locked
 
+    @_keeps_instruments
     def set_source_z(self, source_z: float) -> None:
         """Move the source plane to ``source_z`` mm (see ``placement.set_source_z``)."""
         placement.set_source_z(self.state, source_z)

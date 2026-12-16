@@ -232,11 +232,12 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 ## Rules and pitfalls
 - Instruments (#377, Rob 261215): their elements change only through their inputs. OM methods that
   can change elements carry `_keeps_instruments` (model.py): with an instrument on the bench they
-  deep-copy OS (~0.3 ms), run, and put it back with a `ValueError` if `instruments.edit_problem`
-  objects (the elements compared relative to the first; z, names, stop/back-aperture marks and the
-  gap behind are free). A new OM method that edits elements needs the decorator. Moving the whole
+  deep-copy OS (~0.3 ms), run, and put it back in place (the same OS object) with a `ValueError`
+  if `instruments.edit_problem` objects (the elements compared relative to the first; z, names, stop/back-aperture marks and the
+  gap behind are free). A new OM method that edits elements needs the decorator, or a place with
+  its reason in `test_instruments.UNGUARDED_METHODS` (the test fails until it has one). Moving the whole
   instrument is allowed; a rebuild keeps its front, moves what is behind by its change in length,
-  and hands ids, names and marks on by position. Opening a file does not rebuild.
+  and hands ids, names and marks on by position; an EP inside it keeps its fraction of the length. Opening a file does not rebuild.
 - Every element has an `element_id` (`c.state.new_element_id`): not compared, not saved in
   files, kept by moves, flips, undo and the link. Core functions take indices;
   `OS.element_index` turns an index or id into one at the edge (agent tools, `Bench`). A new

@@ -2,6 +2,7 @@
 kind, the 4f relay (``raycrafter.core.relay_4f``)."""
 
 import copy
+import inspect
 import json
 
 import numpy as np
@@ -340,3 +341,105 @@ def test_the_report_line_names_the_kind_and_inputs():
     )
     state.assembly_names[1] = "Relay"
     assert instruments.describe(state, 1).startswith("Relay (4f relay): ")
+
+
+# Every public method of OpticalModel that is not guarded by ``_keeps_instruments``, with why it
+# cannot change an instrument's elements. A new method must be guarded or listed here.
+UNGUARDED_METHODS = {
+    # It reads the bench, or works on a copy of it, and changes nothing.
+    **dict.fromkeys(
+        [
+            "air_gaps", "assembly_indices", "assembly_name", "block_indices", "build_scene",
+            "can_reimport_original_zmx", "current_design", "design_is_edited",
+            "designs_as_shown", "evaluated_state", "evaluation_z", "free_front_z",
+            "has_unsaved_changes", "highest_source_z", "in_plossl_pair", "lens_focal_length_mm",
+            "optimise_gap", "reason_no_plossl", "source_gap", "source_image_z",
+            "stop_clipped_by", "trace_at_evaluation_plane", "trace_fast",
+            "unavailable_analyses", "user_part", "user_parts", "export_scattered_rays",
+            "save_project", "save_step", "save_svg", "save_zmx", "mark_saved",
+        ],
+        "reads only",
+    ),
+    # It makes an element that is not yet on the bench.
+    **dict.fromkeys(
+        ["make_aperture", "make_lens", "make_mirror", "make_objective", "make_obstruction",
+         "make_paraxial_lens", "make_window"],
+        "not on the bench",
+    ),
+    # It changes the fields, light, planes, detector, phantom or tolerances: no element.
+    **dict.fromkeys(
+        [
+            "add_field", "remove_fields", "select_field", "set_all_fields", "set_field_value",
+            "set_field_wavelengths", "set_field_colour", "set_colour_rule", "set_rays_per_field",
+            "set_finite_object", "set_beam_profile", "set_gaussian_fill_factor",
+            "set_scan_mirror", "set_scan_pattern", "set_light_guide", "clear_light_guide",
+            "set_fields_fill_stop", "set_stop_fill_fraction", "set_detector", "place_detector",
+            "remove_detector", "set_image_radius", "set_image_semi_aperture",
+            "set_evaluation_plane", "separate_evaluation_plane", "couple_evaluation_plane",
+            "move_evaluation_plane_to_nearest_focus", "set_tissue_phantom",
+            "clear_tissue_phantom", "set_emitter", "set_tolerances", "set_source_gap_locked",
+            "autofocus", "put_source_on_focus",
+        ],
+        "no element",
+    ),
+    # It changes only what an instrument's elements may change: names, marks, tolerances, or
+    # the stop the fields fill (the stop mark and the fields).
+    **dict.fromkeys(
+        ["set_label", "rename_assembly", "set_back_aperture", "set_element_tolerances",
+         "fit_beams_to_lens"],
+        "free attributes",
+    ),
+    # It replaces the whole design (with its instruments), or keeps designs and parts aside.
+    **dict.fromkeys(
+        [
+            "new_design", "new_design_from_example", "load_project", "load_zmx",
+            "reimport_original_zmx", "undo", "redo", "record_undo_step", "amend_undo_step",
+            "clear_undo_history", "add_named_design", "update_named_design",
+            "edit_named_design", "remove_named_design", "delete_named_design",
+            "choose_named_design", "keep_bench_in_design", "save_user_part",
+            "rename_user_part", "delete_user_part", "make_singlet_part",
+        ],
+        "whole design or none",
+    ),
+    # The instrument framework itself: these are the edits that may change its elements.
+    **dict.fromkeys(
+        ["add_instrument", "set_instrument_inputs", "detach_instrument", "remove_instrument"],
+        "instruments",
+    ),
+}  # fmt: skip
+
+
+def test_every_model_method_that_can_edit_elements_is_guarded():
+    """A method that edits elements must carry ``_keeps_instruments`` (model.py) or be listed
+    in ``UNGUARDED_METHODS`` with its reason, so that none can skip the guard unnoticed."""
+    unclassified = []
+    for name, member in inspect.getmembers(OpticalModel):
+        static = inspect.getattr_static(OpticalModel, name)
+        if name.startswith("_") or isinstance(static, property) or not callable(member):
+            continue
+        if name.startswith("compute_"):  # an analysis: it reads the bench only
+            continue
+        guarded = getattr(member, "keeps_instruments", False)
+        if guarded == (name in UNGUARDED_METHODS):  # neither, or both
+            unclassified.append(name)
+    assert unclassified == []
+
+
+def test_a_refused_edit_restores_the_state_object_in_place():
+    model = model_with_relay()
+    held = model.state
+    before = copy.deepcopy(held)
+    with pytest.raises(ValueError, match="Detach"):
+        model.delete_element(1)
+    assert model.state is held and held == before
+
+
+def test_an_evaluation_plane_inside_the_relay_keeps_its_place_in_it():
+    """The Fourier plane of a relay of 50 and 100 mm (100 to 250 mm) stays its Fourier plane."""
+    model = model_with_relay()
+    front_z = model.state.elements[0].z
+    model.set_evaluation_plane(front_z + 50.0)
+    lens_behind_z = model.state.elements[2].z
+    model.set_instrument_inputs(0, {"f1_mm": 10.0, "f2_mm": 10.0})
+    assert model.state.evaluation_z == pytest.approx(front_z + 20.0 / 3.0)
+    assert model.state.elements[2].z == pytest.approx(lens_behind_z - 130.0)

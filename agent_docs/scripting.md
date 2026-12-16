@@ -211,7 +211,10 @@ needs something on the bench must be set up in them.
   straight); only `get_position_in_space` / `Bench.position_in_space` gives space. A tool that
   edits settings takes them as explicit keyword parameters, None = leave as it is (not
   `**kwargs`: docstrings and MCP schemas need the names). The MCP SDK ignores an unknown
-  argument name, so a misspelt one does nothing; `Bench` raises `TypeError`.
+  argument name, so a misspelt one does nothing; `Bench` raises `TypeError`. The exception is an
+  instrument's inputs (`add_instrument`, `set_instrument_inputs`, #377): one dict by name, as each
+  kind has its own inputs; `list_instrument_kinds` gives their schema, and an unknown name raises
+  `ValueError` (`InstrumentKind.checked_inputs`).
 - `ElementInfo` fields only a mirror has (`incidence_deg` ... `length_mm`) are None for other
   elements; `get_design` gives a mirror's keys by `_element_properties` and a top-level `folded`.
 - Only `m.server` imports the `mcp` library (a default dependency); `ct` never imports `m`.

@@ -21,7 +21,9 @@ The rules (Rob, 2026-12-15):
   edited as any other and never rebuilds.
 - **Rebuilding keeps its place.** Its front stays where it is; everything behind it (the
   elements, the image plane, the evaluation plane) moves by the change in its length, so the
-  gaps behind it are kept. Each new element takes the id, name and stop or back-aperture mark
+  gaps behind it are kept. An evaluation plane inside the instrument keeps its place as a
+  fraction of the instrument's length (the Fourier plane of a relay stays its Fourier plane).
+  Each new element takes the id, name and stop or back-aperture mark
   of the old one at the same position (so selections and per-element tolerances survive), and
   the last keeps the lock and medium of the gap behind the instrument.
 - A design file keeps both the recipe and the elements (``instruments_to_file``); opening it
@@ -219,12 +221,27 @@ def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, ob
     state.elements[first : last + 1] = new_elements
     state.source_z = trial.source_z
     state.image_z += shift_mm  # the image plane is always behind the last element
-    if state.evaluation_z is not None and state.evaluation_z > old_elements[-1].back_z:
-        state.evaluation_z += shift_mm
+    if state.evaluation_z is not None:
+        state.evaluation_z = _moved_with_instrument(
+            state.evaluation_z, old_elements, new_elements[-1].back_z
+        )
     if lost_stop:
         state.fields_fill_stop = False  # the stop has gone, and with it what was to be filled
     state.instruments[assembly_id] = Instrument(kind.name, inputs)
     scanners.sync_fields(state)
+
+
+def _moved_with_instrument(z_mm: float, old_elements: list[AnyElement], new_back_z: float) -> float:
+    """Where a plane at ``z_mm`` goes when the instrument ``old_elements`` is rebuilt with its
+    front kept and its back at ``new_back_z``: in front of it, nowhere; inside it, to the same
+    fraction of its length; behind it, by the change in its length."""
+    front_z, old_back_z = old_elements[0].z, old_elements[-1].back_z
+    if z_mm <= front_z:
+        return z_mm
+    if z_mm >= old_back_z:
+        return z_mm + new_back_z - old_back_z
+    fraction = (z_mm - front_z) / (old_back_z - front_z)  # the instrument has length here
+    return front_z + fraction * (new_back_z - front_z)
 
 
 def _take_over(
