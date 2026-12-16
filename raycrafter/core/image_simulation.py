@@ -65,6 +65,7 @@ from scipy.ndimage import map_coordinates
 
 from raycrafter.core import obstructions, scanners
 from raycrafter.core.analysis import transmitted
+from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
 from raycrafter.core.field_sweep import default_max_angle_deg, why_no_sweep
@@ -374,6 +375,8 @@ def prepare_image_simulation(
     finite = state.has_finite_object
     reason = (
         light_guide_reason(state, "image_simulation")
+        # It traces one radius of the picture and turns it: a cylinder is not round (#400).
+        or cylinder_reason(state, "image_simulation")
         # Its scene is a field of beam angles in front of the lenses, not a scan (#375).
         or (scanners.IMAGE_SIMULATION_REASON if scanners.has_scanners(state) else "")
         or obstructions.image_simulation_reason(state)  # #374

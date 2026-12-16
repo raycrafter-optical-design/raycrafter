@@ -81,11 +81,20 @@ choose, as Zemax's plot, else -1 to 1) and
   moving with the plane) and the MTF's pupil follow the sphere; `focus_ratio` across the
   narrowest direction (`narrowest_ratio`: a line focus is an image). MTF: `QuadraticPart`
   (defocus and astigmatism put back exactly, the rest interpolated), `_is_sampled` asks
-  `largest_phase_curvature_waves` <= `LARGEST_PHASE_CURVATURE_WAVES` instead of `is_resolved`,
-  each frequency checked by `resolved_shift_count` (NaN beyond, `MtfResult.notes`). PSF and
-  Strehl still need `is_resolved`; EE's limit is the unaberrated pupil (an ellipse). Checks:
-  RMS = Zemax's to 2e-5 (cylinder_pcx, crossed_pair), tangential MTF at a line focus = an
-  independent Snell trace to 0.003 and Zemax's to 0.01, a stretched Airy pattern.
+  `largest_phase_curvature_waves` (rows, columns, diagonals) <= `LARGEST_PHASE_CURVATURE_WAVES`
+  instead of `is_resolved`, each frequency checked by `resolved_shift_count` (NaN beyond,
+  `MtfResult.notes`; g `MtfPanel.note` one line, `stopped_short_note`; for all designs: #440).
+  `PupilWave.has_cylinder` picks these rules; `laid_on_sphere` only when the sphere is usable
+  (`meets_sphere`: finite, nonzero, every ray meets it), else the rays' own directions (an
+  exit pupil at infinity). `PupilWave.fresnel_number` (`fresnel_number`, the smaller section's
+  a theta / lambda): below `MIN_FRESNEL_NUMBER` (10) the Debye sum is wrong ->
+  `NOT_FOCUSED_REASON` for PSF, MTF, colour MTF (`wavefront.diffraction_reason`), NaN Strehl
+  in the sweep with a note, EE geometric only (`limit` empty). PSF and Strehl still need
+  `is_resolved`; EE's limit is the unaberrated pupil (an ellipse). A line focus's own profile
+  (light sheet) is #439. Image simulation stays refused (one radius, rotated). Checks: RMS =
+  Zemax's to 2e-5 (cylinder_pcx, crossed_pair), tangential MTF at a line focus = an
+  independent Snell trace to 0.003 and Zemax's to 0.01, a stretched Airy pattern, refused
+  within 0.5 mm of the telecentric lens place (z = 50) and the same MTF 1 mm either side.
 - `c.mtf`: `compute_mtf(state, field_index)` -> `MtfResult` (#174): RaCr's own wavefronts
   (`trace_wavefronts`), the autocorrelation of the pupil on direction cosines (`_resampled_pupil`,
   `_transfer`; `mtf_of_waves` shares them with `c.polychromatic`); the pupil's amplitude is

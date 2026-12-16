@@ -30,6 +30,8 @@ from raycrafter.core import obstructions
 from raycrafter.core.availability import COLLIMATED_MTF_REASON
 from raycrafter.core.cylinder_wavefront import (
     LARGEST_PHASE_CURVATURE_WAVES,
+    MIN_FRESNEL_NUMBER,
+    NOT_FOCUSED_REASON,
     QuadraticPart,
     largest_phase_curvature_waves,
     resolved_shift_count,
@@ -114,7 +116,10 @@ def mtf_of_waves(traced: list[PupilWave], obstructed: bool = False) -> MtfResult
         return MtfResult(unavailable_reason=traced[0].unavailable_reason)
     if not any(wave.focus_ratio < FOCUS_SHRINK for wave in waves):
         return MtfResult(unavailable_reason=NO_IMAGE_REASON)
-    on_sphere = waves[0].laid_on_sphere  # a cylindrical lens: sampled frequency by frequency
+    if any(wave.fresnel_number < MIN_FRESNEL_NUMBER for wave in waves):  # a cylinder's
+        return MtfResult(unavailable_reason=NOT_FOCUSED_REASON)
+    # A cylindrical lens: sampled frequency by frequency (#400; for every design: #440).
+    on_sphere = waves[0].has_cylinder
     steep = [f"{wave.wavelength_nm:g} nm" for wave in waves if not _is_sampled(wave, on_sphere)]
     if steep:
         reason = (
@@ -147,10 +152,14 @@ def mtf_of_waves(traced: list[PupilWave], obstructed: bool = False) -> MtfResult
             resolved = min(_resolved_frequencies(pupil, axis) for pupil in pupils)
             modulation[resolved:] = np.nan
             if resolved < MTF_FREQUENCIES:
+                where = (
+                    "not shown"  # only at 0, where it is 1 by definition
+                    if resolved <= 1
+                    else f"beyond {frequency[resolved - 1]:.3g} cycles/mm not shown"
+                )
                 result.notes.append(
-                    f"{name.capitalize()} MTF beyond {frequency[max(resolved - 1, 0)]:.3g} "
-                    "cycles/mm not shown: the wavefront changes too fast across the pupil "
-                    "there (a line focus or astigmatism)"
+                    f"{name.capitalize()} MTF {where}: the wavefront changes too fast across "
+                    "the pupil (a line focus or astigmatism)"
                 )
         setattr(result, name, modulation)
         setattr(result, f"limit_{name}", np.abs(limit))
@@ -234,7 +243,7 @@ def _resampled_pupil(
     phase_mm = phase_mm + shift_x * cosine_l + shift_y * cosine_m
     # On the reference sphere (a cylindrical lens) the phase's quadratic part, many waves of
     # defocus or astigmatism, is put back exactly; only the rest is interpolated.
-    quadratic = QuadraticPart(cosine_l, cosine_m, phase_mm, wave.laid_on_sphere)
+    quadratic = QuadraticPart(cosine_l, cosine_m, phase_mm, wave.has_cylinder)
     amplitude = np.concatenate([wave.cosine_amplitude, np.zeros(shaded.phase_mm.size)])
     interpolate = LinearNDInterpolator(
         np.column_stack([cosine_l, cosine_m]),

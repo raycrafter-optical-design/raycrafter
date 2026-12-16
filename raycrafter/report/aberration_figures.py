@@ -180,14 +180,15 @@ def draw_encircled_energy(result: EncircledEnergyResult) -> Figure:
         linestyle="--",
         label="geometric (rays)",
     )
-    axes.plot(
-        radius,
-        result.limit,
-        color=palette.AIRY,
-        linewidth=1.2,
-        linestyle="-.",
-        label="diffraction limit",
-    )
+    if result.limit.size:  # none for a cylinder's unfocused section (#400)
+        axes.plot(
+            radius,
+            result.limit,
+            color=palette.AIRY,
+            linewidth=1.2,
+            linestyle="-.",
+            label="diffraction limit",
+        )
     if np.isfinite(result.airy_radius_um) and result.airy_radius_um <= radius[-1]:
         axes.axvline(result.airy_radius_um, color=palette.AIRY, linestyle=":", linewidth=1.0)
     axes.set_xlim(0.0, encircled_energy_view_um(result))

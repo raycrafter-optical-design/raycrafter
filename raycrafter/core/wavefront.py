@@ -90,7 +90,13 @@ from raycrafter.core.beam_profile import (
     share,
 )
 from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD, rms_divergence_urad
-from raycrafter.core.cylinder_wavefront import narrowest_ratio
+from raycrafter.core.cylinder_wavefront import (
+    MIN_FRESNEL_NUMBER,
+    NOT_FOCUSED_REASON,
+    fresnel_number,
+    meets_sphere,
+    narrowest_ratio,
+)
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.ideal_lens_path import path_correction
 from raycrafter.core.media import image_index, medium_index
@@ -234,6 +240,11 @@ class PupilWave:
     # True if ``cosine_l`` and ``cosine_m`` are the wavelets' and not the rays' own: with a
     # cylindrical lens, the pupil is laid out on the reference sphere (``cylinder_wavefront``).
     laid_on_sphere: bool = False
+    # True for a design with a cylindrical lens (``cylinder_wavefront``): the MTF's own rules.
+    has_cylinder: bool = False
+    # With a cylindrical lens, the smaller of the two sections' Fresnel numbers seen from the image
+    # (``cylinder_wavefront.fresnel_number``); infinite otherwise.
+    fresnel_number: float = float("inf")
     # Its place in the grid across the pupil.
     row: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
     column: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
@@ -926,7 +937,7 @@ def _trace_lights(
     # The rays are straight behind the last lens; a fold mirror there bends nothing.
     to_last_mm = state.last_back_z_ignoring_mirrors() - state.image_z
     source_medium = state.medium_at_source()
-    on_sphere = has_cylinders(state)
+    with_cylinder = has_cylinders(state)
 
     for number, light in enumerate(lights):
         wave = waves[number]
@@ -972,23 +983,26 @@ def _trace_lights(
             if chief
             else (directions[0, 2] if chief_traced else directions[1:, 2][through].mean())
         )
-        to_sphere_mm = _to_reference_sphere_mm(
-            point, positions, directions, pupil_mm / abs(chief_cosine)
-        )
+        radius_mm = pupil_mm / abs(chief_cosine)  # the reference sphere's
+        to_sphere_mm = _to_reference_sphere_mm(point, positions, directions, radius_mm)
         phase = at_start + path[own] + index * to_sphere_mm
         reference = (
             chief.phase_mm if chief else (phase[0] if chief_traced else phase[1:][through].mean())
         )
         wave.chief_point_mm = (float(point[0]), float(point[1]))
         wave.phase_mm = (phase[1:] - reference)[through]
-        wave_directions = _directions_from_sphere(
-            point, positions, directions, pupil_mm / abs(chief_cosine)
+        wave_directions = _directions_from_sphere(point, positions, directions, radius_mm)
+        # With a cylindrical lens the pupil is laid out on the reference sphere where every ray
+        # meets it (#400); where the sphere is a plane (an exit pupil at infinity) or some miss
+        # it, in the rays' own directions, all alike.
+        laid_on_sphere = with_cylinder and meets_sphere(
+            point, positions[1:][through], directions[1:][through], radius_mm
         )
-        # With a cylindrical lens the pupil is laid out on the reference sphere (#400).
-        pupil_directions = wave_directions if on_sphere else directions
+        pupil_directions = wave_directions if laid_on_sphere else directions
         wave.cosine_l = index * pupil_directions[1:, 0][through]
         wave.cosine_m = index * pupil_directions[1:, 1][through]
-        wave.laid_on_sphere = on_sphere
+        wave.laid_on_sphere = laid_on_sphere
+        wave.has_cylinder = with_cylinder
         wave.wavelet_l = index * wave_directions[1:, 0][through]
         wave.wavelet_m = index * wave_directions[1:, 1][through]
         wave.image_index = index
@@ -1045,8 +1059,11 @@ def _trace_lights(
         wave.image_mm = on_image
         wave.spot_rms_mm = _rms_spread(on_image)
         wave.focus_ratio = wave.spot_rms_mm / max(_rms_spread(at_last), 1e-12)
-        if on_sphere:  # a line focus is an image too (#400)
+        if with_cylinder:  # a line focus is an image too (#400)
             wave.focus_ratio = min(wave.focus_ratio, narrowest_ratio(on_image, at_last))
+            wave.fresnel_number = fresnel_number(
+                wave, radius_mm if laid_on_sphere else float("inf"), at_last
+            )
     return waves
 
 
@@ -1207,7 +1224,16 @@ def selected_wave(state: OpticalState) -> PupilWave:
 def psf_unavailable_reason(state: OpticalState, wave: PupilWave | None = None) -> str:
     """Why the selected field has no PSF ("" if it has one). ``wave``: its
     ``selected_wave``, if the caller has it; else it is traced."""
-    return no_image_reason(selected_wave(state) if wave is None else wave)
+    return diffraction_reason(selected_wave(state) if wave is None else wave)
+
+
+def diffraction_reason(wave: PupilWave) -> str:
+    """Why a pupil wave has no diffraction image to try ("" if it has): ``no_image_reason``,
+    or with a cylindrical lens a section whose light the sum over the pupil cannot focus
+    (``cylinder_wavefront.NOT_FOCUSED_REASON``)."""
+    return no_image_reason(wave) or (
+        NOT_FOCUSED_REASON if wave.fresnel_number < MIN_FRESNEL_NUMBER else ""
+    )
 
 
 def no_image_reason(wave: PupilWave) -> str:

@@ -1,5 +1,6 @@
 """GUI tests for cylindrical and rectangular lenses (#365): the singlet dialog makes one, the
-context bar turns a selected one, and the status line gives both sections' focal lengths."""
+context bar turns a selected one, the status line gives both sections' focal lengths, and the
+MTF panel says where a curve stops short (#400)."""
 
 import math
 
@@ -7,6 +8,7 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.state import BeamField, PlacedLens
+from raycrafter.gui.analysis_panels import MtfPanel
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.singlet_dialog import SingletDialog
 from raycrafter.gui.status_readouts import StatusReadouts
@@ -95,3 +97,19 @@ def test_a_turned_rectangle_is_as_tall_in_the_side_view_as_its_section(applicati
     assert drawn_half_height_mm(lens) == 10.0
     lens.rotation_deg = 90.0
     assert drawn_half_height_mm(lens) == 15.0  # half its width now
+
+
+def test_the_mtf_panel_says_in_one_line_where_a_curve_stops(application):
+    """At a line focus the sagittal MTF stops short (#400): one short line in the plot's
+    corner says so, and the tooltip stays empty (tooltips are labels)."""
+    model = cylinder_model()
+    panel = MtfPanel()
+    mtf = model.compute_mtf()
+    assert not mtf.unavailable_reason and mtf.notes
+    panel.show_result(mtf, "0 deg")
+    assert panel.note.toPlainText() == "Sagittal not resolved further: wavefront too steep"
+    assert panel.toolTip() == ""
+
+    model.set_lens_rotation(0, 90.0)  # still a line focus, the other way round
+    panel.show_result(model.compute_mtf(), "0 deg")
+    assert panel.note.toPlainText().startswith("Tangential not resolved")

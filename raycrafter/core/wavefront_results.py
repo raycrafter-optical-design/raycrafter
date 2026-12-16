@@ -14,6 +14,7 @@ import numpy as np
 
 from raycrafter.core import obstructions, scanners, wavefront
 from raycrafter.core.beam_profile import airy_note
+from raycrafter.core.cylinder_wavefront import MIN_FRESNEL_NUMBER, NOT_FOCUSED_REASON
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.light_guide import light_guide_reason
@@ -117,7 +118,9 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
     # For the RMS only; the PSF is of the grid.
     wave = with_edge_rays(state, light, wave)
     (wave,) = wavefront.with_quadrature(state, [light], [wave])
-    if not wave.is_resolved:  # the sum over so few rays would be noise, not a picture
+    unfocused = wave.fresnel_number < MIN_FRESNEL_NUMBER  # a cylinder's (#400)
+    # The sum over so few rays would be noise, not a picture.
+    if not wave.is_resolved or unfocused:
         return PsfResult(
             number,
             light.wavelength_nm,
@@ -126,7 +129,11 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
             airy_note=airy_note(state),
             fraction_through=wave.fraction_through,
             unavailable_reason=(
-                TOO_ABERRATED_PSF_REASON if wave.has_image else OUT_OF_FOCUS_PSF_REASON
+                NOT_FOCUSED_REASON
+                if unfocused
+                else TOO_ABERRATED_PSF_REASON
+                if wave.has_image
+                else OUT_OF_FOCUS_PSF_REASON
             ),
         )
 
@@ -242,17 +249,21 @@ def compute_wavefront_vs_field(
             waves[number] = _against_plane_wave(wave) if collimated else wave
     # The RMS wavefront of an uncut pupil is integrated over its own points, not the grid's.
     waves = wavefront.with_quadrature(state, swept, waves)
-    unresolved = False
+    unresolved = unfocused = False
     for number, wave in enumerate(waves):
         if wave.unavailable_reason:
             continue
         place = np.unravel_index(number, shape)
         result.rms_waves[place] = wave.rms_waves
         result.vignetted[place] = wave.some_rays_cut
-        if wave.is_resolved:
+        if wave.fresnel_number < MIN_FRESNEL_NUMBER:  # a cylinder's (#400)
+            unfocused = True
+        elif wave.is_resolved:
             result.strehl[place] = wave.strehl()[0]
         else:
             unresolved = True
+    if unfocused:
+        result.notes.append(f"No Strehl ratio where: {NOT_FOCUSED_REASON.split('. ')[0]}")
     if unresolved:
         result.notes.append(
             "No Strehl ratio where the aberrations are too large for the calculation (far "

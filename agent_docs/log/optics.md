@@ -411,3 +411,24 @@ something Zemax's aiming fills. The disc assumes light from the focus (focusing:
 D: tests pin that a paraboloid focuses a collimated beam along its parent axis perfectly, so the
 paper's "RFL > 15 beam diameters" rule (Fig. 5) is not RayCrafter's; its Fig. 6 rule (RFL > 25 D,
 light from the focus) is. Fig. 5's spots are consistent with its 2 m point source. Rob, 261216.
+
+### 261216 A cylinder design's exit pupil and reference sphere are the y-z section's (#400)
+D: (Rob, 261216) the wavefront of a design with a cylindrical lens is referred to the usual sphere
+(centred on the chief ray's image), its radius the y-z section's exit pupil distance, as Zemax's
+paraxial data (its trace is in y-z). RMS = Zemax's to 2e-5 on cylinder_pcx and crossed_pair.
+W: a per-section pupil is #404; an astigmatic design then just shows its astigmatism, as in Zemax.
+
+### 261216 With cylinders the pupil is laid on the reference sphere; a line focus is an image (#400)
+D: (Rob, 261216) for designs with a cylindrical lens only, `PupilWave.cosine_l/m` are the wavelets'
+cosines on the reference sphere (`laid_on_sphere`; the rays' own where the sphere is a plane), and
+a light narrowed across one direction is an image (`cylinder_wavefront.narrowest_ratio`). Autofocus
+on the wavefront is allowed with cylinders.
+W: behind a lone cylinder every ray has one x cosine, so the pupil had no width; for all designs it
+would change existing numbers by ~1% out of focus.
+
+### 261216 With cylinders the MTF is checked frequency by frequency (#400, #440)
+D: (Rob, 261216) with a cylindrical lens the MTF puts the quadratic part of the phase back exactly
+(`QuadraticPart`) and stops each curve (NaN, a note) at the first frequency whose product's phase
+is not resolved (`resolved_shift_count`), instead of refusing it all (`is_resolved`).
+W: at a line focus the unfocused section has hundreds of waves; the focused one's MTF is exact.
+N: cylinder-only for now; #440 considers it for every design.

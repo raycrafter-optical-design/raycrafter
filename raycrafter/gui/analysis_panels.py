@@ -314,6 +314,10 @@ class MtfPanel(pg.PlotWidget):
             pen=pg.mkPen(palette.TANGENTIAL, width=2), name="tangential"
         )
         self.sagittal_curve = plot.plot(pen=pg.mkPen(palette.SAGITTAL, width=2), name="sagittal")
+        # A curve that stops short says so in the bottom left corner (#400); MtfResult.notes
+        # say where and why, in the report and the docs.
+        self.note = pg.TextItem(color=palette.TEXT, anchor=(0, 1))
+        plot.addItem(self.note, ignoreBounds=True)
 
     def show_result(self, mtf: MtfResult, field_position: str) -> None:
         """Draw the MTF curves (or say why there are none).
@@ -344,10 +348,25 @@ class MtfPanel(pg.PlotWidget):
         _show_availability(
             self, f"MTF at {field_position}", mtf.unavailable_reason, "No MTF (hover for why)"
         )
+        self.note.setText("" if mtf.unavailable_reason else stopped_short_note(mtf))
+        self.note.setPos(0.0, 0.0)
         if mtf.unavailable_reason:
             return
-        self.setToolTip("\n".join(mtf.notes))  # where a curve stops short (#400)
         plot.setXRange(0, mtf.frequency[-1], padding=0)
+
+
+def stopped_short_note(mtf: MtfResult) -> str:
+    """One short line naming the MTF curves that stop short (NaN, a cylindrical lens's, #400);
+    "" if none do."""
+    names = [
+        name
+        for name, curve in (("Tangential", mtf.tangential), ("sagittal", mtf.sagittal))
+        if np.isnan(curve).any()
+    ]
+    if not names:
+        return ""
+    names[0] = names[0].capitalize()
+    return f"{' and '.join(names)} not resolved further: wavefront too steep"
 
 
 class RayFanPanel(pg.PlotWidget):

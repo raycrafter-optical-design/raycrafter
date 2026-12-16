@@ -337,10 +337,13 @@ def encircled_energy_chart(result, view_um: float) -> Chart | None:
     series = []
     if result.diffraction.size:
         series.append(Series("diffraction", radius, result.diffraction, palette.TANGENTIAL))
-    series += [
-        Series("geometric (rays)", radius, result.geometric, palette.SAGITTAL, DASHED, 1.6),
-        Series("diffraction limit", radius, result.limit, palette.AIRY, DASH_DOT, 1.2),
-    ]
+    series.append(
+        Series("geometric (rays)", radius, result.geometric, palette.SAGITTAL, DASHED, 1.6)
+    )
+    if result.limit.size:  # none for a cylinder's unfocused section (#400)
+        series.append(
+            Series("diffraction limit", radius, result.limit, palette.AIRY, DASH_DOT, 1.2)
+        )
     references = []
     if np.isfinite(result.airy_radius_um) and result.airy_radius_um <= radius[-1]:
         references.append(

@@ -17,7 +17,8 @@ Three curves, for the selected field at its wavelength:
   1 - J0(v)^2 - J1(v)^2 with v = 2 pi NA r / lambda (Born and Wolf, 8.5). Where the light has
   a hole in it (an obstruction and its vanes, #374), or a cylindrical lens may make the pupil
   an ellipse (#400, ``cylinder_wavefront``), it is instead the curve of the same pupil with no
-  aberrations, worked out as the diffraction curve is.
+  aberrations, worked out as the diffraction curve is. Where a cylinder's light is not focused
+  across a section (``cylinder_wavefront.NOT_FOCUSED_REASON``) there is none (an empty array).
 
 A collimated output has no image, so none. Where the wavefront is too steep for the sum over
 the rays (``wavefront.TOO_ABERRATED_PSF_REASON``) only the geometric curve is given, which is
@@ -35,6 +36,7 @@ from scipy.special import j0, j1
 
 from raycrafter.core import obstructions
 from raycrafter.core.beam_profile import airy_note
+from raycrafter.core.cylinder_wavefront import MIN_FRESNEL_NUMBER, NOT_FOCUSED_REASON
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.pupil_density import grid_holes
 from raycrafter.core.state import OpticalState
@@ -64,7 +66,7 @@ class EncircledEnergyResult:
     radius_um: np.ndarray = field(default_factory=lambda: np.empty(0))
     diffraction: np.ndarray = field(default_factory=lambda: np.empty(0))  # empty if none
     geometric: np.ndarray = field(default_factory=lambda: np.empty(0))
-    limit: np.ndarray = field(default_factory=lambda: np.empty(0))  # the perfect lens
+    limit: np.ndarray = field(default_factory=lambda: np.empty(0))  # the perfect lens, if any
     airy_radius_um: float = float("nan")
     airy_note: str = ""  # see ``beam_profile.airy_note``
     notes: list[str] = field(default_factory=list)
@@ -93,6 +95,10 @@ def compute_encircled_energy(state: OpticalState) -> EncircledEnergyResult:
         return result
     if not wave.is_resolved:
         (wave,) = trace_wavefronts(state, [light], FINE_PUPIL_SAMPLES, vane_shares=True)
+    # A cylinder's section that the sum over the pupil cannot focus (#400) has no diffraction
+    # curve, as a wavefront too steep for the rays has none.
+    unfocused = wave.fresnel_number < MIN_FRESNEL_NUMBER
+    diffracts = wave.is_resolved and not unfocused
 
     result.airy_radius_um = wave.airy_radius_mm * 1000.0
     result.airy_note = airy_note(state)
@@ -101,7 +107,7 @@ def compute_encircled_energy(state: OpticalState) -> EncircledEnergyResult:
     distances_mm = np.hypot(*(wave.image_mm - centroid).T)
 
     reach_mm = max(REACH_AIRY_RADII * wave.airy_radius_mm, REACH_SPOT_RADII * wave.spot_rms_mm)
-    if wave.is_resolved:
+    if diffracts:
         reach_mm = min(reach_mm, widest_without_aliasing_mm(wave))
     else:
         reach_mm = max(reach_mm, float(distances_mm.max()))
@@ -120,10 +126,14 @@ def compute_encircled_energy(state: OpticalState) -> EncircledEnergyResult:
     holes = wave.open_share.size or grid_holes(wave.row, wave.column).any()
     # A pupil on the reference sphere (a cylindrical lens, #400) may be an ellipse: the two
     # sections' NAs differ, and the Airy curve of the larger would be no limit.
-    anamorphic = wave.laid_on_sphere and wave.is_resolved
+    anamorphic = wave.has_cylinder and diffracts
     if (obstructions.has_obstructions(state) and holes) or anamorphic:
         result.limit = _from_psf(_without_aberrations(wave), radius_mm)
-    if wave.is_resolved:
+    if unfocused:  # no lens of its NA would be a limit: not drawn
+        result.limit = np.empty(0)
+        why = NOT_FOCUSED_REASON.split(". ")[0]
+        result.notes.append(f"{why}: the geometric curve alone is given")
+    elif diffracts:
         result.diffraction = _from_psf(wave, radius_mm)
         if result.diffraction[-1] < 0.98:
             result.notes.append(

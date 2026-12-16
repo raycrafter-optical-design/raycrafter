@@ -8,6 +8,8 @@ Three designs, all in N-BK7 at 587.56 nm:
   by Snell's law.
 - ``cylinder_crossed_pair`` of the evaluation: the same lens twice, 10 mm apart, the second
   turned 90 degrees; the image plane on the y focus, 13 mm in front of the x focus.
+- ``cylinder_pcx`` moved until its y section is telecentric (its exit pupil at infinity): no
+  diffraction image, and the same MTF either side.
 - Crossed cylinders whose two sections focus together, against closed forms: the pupil on the
   reference sphere is an ellipse, so the PSF is an Airy pattern stretched and the MTF along each
   axis is that of a round pupil of that section's NA.
@@ -20,7 +22,7 @@ import numpy as np
 import pytest
 from scipy.optimize import brentq
 
-from raycrafter.core import focusing, optic_builder, wavefront
+from raycrafter.core import cylinder_wavefront, focusing, optic_builder, wavefront
 from raycrafter.core.cylinder_focus import section_summaries
 from raycrafter.core.encircled_energy import compute_encircled_energy
 from raycrafter.core.mtf import compute_mtf
@@ -193,6 +195,71 @@ def test_the_colour_mtf_passes_the_notes_on():
     result = compute_polychromatic_mtf(cylinder_pcx())
     assert not result.unavailable_reason
     assert any(note.startswith("Sagittal MTF") for note in result.notes)
+
+
+# ------------------------------------- a line focus with its exit pupil at infinity (telecentric)
+
+TELECENTRIC_Z_MM = 50.0  # the lens's front focus on the source plane, which is the stop
+
+
+def pcx_on_its_line_focus(lens_z_mm: float):
+    """``cylinder_pcx`` with the lens at ``lens_z_mm`` and the image plane on its line focus."""
+    lens = plano_convex(lens_z_mm)
+    state = bench([lens], 300.0)
+    state.image_z = lens.back_z + section_summaries(state).y.back_focal_length
+    return state
+
+
+@pytest.mark.parametrize("lens_z_mm", [49.9, TELECENTRIC_Z_MM, 50.1])
+def test_a_line_focus_with_its_exit_pupil_at_infinity_has_no_diffraction_image(lens_z_mm):
+    """With the stop at the cylinder's front focus, the y section is telecentric: its exit
+    pupil, so the reference sphere's radius, is infinite (or, beside it, 25 m away). The x
+    section's light reaches the image parallel; the sum over the pupil would focus it to a
+    diffraction-limited line many times narrower than the beam (Fresnel number about 0 or
+    1.7). So the PSF, MTF and Strehl ratio are refused, and the encircled energy is geometric
+    alone. The RMS wavefront is still given."""
+    state = pcx_on_its_line_focus(lens_z_mm)
+    (wave,) = wavefront.trace_wavefronts(state, [state.fields[0]], 33)
+    assert wave.fresnel_number < cylinder_wavefront.MIN_FRESNEL_NUMBER
+    if lens_z_mm == TELECENTRIC_Z_MM:  # no sphere: laid out in the rays' directions
+        assert wavefront.exit_pupil_distance_mm(state) is None
+        assert not wave.laid_on_sphere
+
+    reason = cylinder_wavefront.NOT_FOCUSED_REASON
+    assert compute_mtf(state).unavailable_reason == reason
+    assert compute_polychromatic_mtf(state).unavailable_reason == reason
+    psf = compute_psf(state)
+    assert psf.unavailable_reason == reason and 0.4 < psf.rms_wavefront_waves < 0.6
+    energy = compute_encircled_energy(state)
+    assert not energy.unavailable_reason
+    assert energy.diffraction.size == 0 and energy.limit.size == 0
+    assert energy.geometric[-1] == pytest.approx(1.0)
+    sweep = compute_wavefront_vs_field(state, 1.0, 3)
+    assert np.isfinite(sweep.rms_waves).all() and np.isnan(sweep.strehl).all()
+    assert any("No diffraction image" in note for note in sweep.notes)
+
+
+def test_the_mtf_is_the_same_either_side_of_the_telecentric_point():
+    """1 mm either side the exit pupil is 2.5 m in front or behind: the Fresnel number (17) is
+    large enough, and the two give the same MTF (their y sections are mirror images in
+    the pupil's place)."""
+    before, after = (pcx_on_its_line_focus(TELECENTRIC_Z_MM + step) for step in (-1.0, 1.0))
+    waves = [wavefront.trace_wavefronts(s, [s.fields[0]], 33)[0] for s in (before, after)]
+    assert all(wave.laid_on_sphere for wave in waves)
+    assert waves[0].fresnel_number == pytest.approx(waves[1].fresnel_number, rel=1e-3)
+    assert waves[0].fresnel_number > cylinder_wavefront.MIN_FRESNEL_NUMBER
+    first, second = compute_mtf(before), compute_mtf(after)
+    assert not first.unavailable_reason and not second.unavailable_reason
+    lit = first.frequency < 0.9 * first.frequency[-1]
+    assert np.allclose(first.tangential[lit], second.tangential[lit], atol=0.01)
+    assert np.interp(50.0, first.frequency, first.tangential) > 0.25  # a curve, not noise
+
+
+def test_the_note_says_when_no_frequency_is_resolved():
+    """At 1.7 m (lens at 48.3 mm) the sagittal MTF is resolved at 0 alone."""
+    result = compute_mtf(pcx_on_its_line_focus(48.3))
+    assert np.isnan(result.sagittal[1:]).all()
+    assert result.notes[0].startswith("Sagittal MTF not shown:")
 
 
 # --------------------------------------------- two sections focusing together: closed forms
