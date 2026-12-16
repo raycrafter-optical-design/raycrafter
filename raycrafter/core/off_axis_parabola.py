@@ -274,6 +274,12 @@ def stop_radius_mm(mirror: PlacedMirror) -> float:
     OAP is met by light from the focus, which sees the rim as an off-centre ellipse in the
     plane at P (the rim is a plane curve, and seen from a point a plane curve is a conic):
     the disc is the smallest about the axis that holds it, so that the whole face is lit.
+    Rays inside the disc but outside the rim are cut by the rim: about 28% of an on-axis
+    point's at 90 degrees, by design. The numbers the stop sets (``stop.filled_stop``: a
+    point's "set by stop" NA, a beam's diameter) describe the disc, not the light the face
+    takes. The disc assumes the light comes from the focus (a focusing OAP's: from
+    infinity, along the parent's axis); from elsewhere the rim is seen otherwise, and the
+    disc may leave part of the face unlit or cut more.
     """
     if not mirror.collimates:
         return mirror.half_width_mm

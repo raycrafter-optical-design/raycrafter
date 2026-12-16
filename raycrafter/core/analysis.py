@@ -495,23 +495,25 @@ def quickly_refit_spots(
     lights: list[AnyField],
     spots: list[SpotResult],
     rings: int,
-    only_obstructed: list[bool],
+    keep_pattern: list[bool],
     memory: AimMemory | None = None,
 ) -> list[SpotResult]:
     """The spots as ``refit_sparse_spots`` gives them, but quicker and less exactly: for while
     something is dragged (``trace_fast``'s ``exact_lit_pupil``), as before #410 and #412.
 
     A cut spot is drawn and measured by the pattern fitted to its light (``pupil_fit``), to
-    within about 1 % on its RMS radius, unless ``only_obstructed`` says that only obstructions
-    cut it (#374): its light then spans the whole pupil, and it is measured by the rings of
-    ``spot_pupil``, which may be about 1 % off as well (#410). No grid is traced.
+    within about 1 % on its RMS radius, unless ``keep_pattern`` says that only obstructions
+    cut it (#374), or only the rim of an off-axis parabola's filled stop, inside its disc
+    (``pupil_fit.cut_only_inside_oap_stop``, #406): its light then spans (most of) the whole
+    pupil, and it is measured by the rings of ``spot_pupil``, which may be about 1 % off as
+    well (#410). No grid is traced.
 
     ``memory`` speeds up aiming their fields at the stop (``ray_launch.AimMemory``). This
     traces again, which overwrites what ``optic`` holds of its last trace.
     """
     refitted = []
-    for light, spot, obstructed in zip(lights, spots, only_obstructed, strict=True):
-        if pattern_is_cut(spot.pattern_rays_through, rings) and not obstructed:
+    for light, spot, keep in zip(lights, spots, keep_pattern, strict=True):
+        if pattern_is_cut(spot.pattern_rays_through, rings) and not keep:
             spot = _fitted_spot(state, optic, light, spot, rings, memory)
         refitted.append(spot)
     return refitted
@@ -907,6 +909,10 @@ def trace_fast(
         state, joined, np.concatenate([chief_rays, grid_rays, drawn_rays]).astype(int)
     )
     rays = trace_rays(optic, joined)
+    keep_pattern = [False] * len(state.fields)
+    if not exact_lit_pupil:  # read from this trace, before anything traces again
+        drawn = field_starts[:, None] + np.flatnonzero(pattern.drawn)[None, :]
+        keep_pattern = pupil_fit.cut_only_inside_oap_stop(state, optic, drawn)
     stop_values: list[StopSetValues | None] = []
     if filled_stop(state) is not None:
         fan = slice(spot_x.size, spot_x.size + fan_x.size)
@@ -954,7 +960,6 @@ def trace_fast(
     summary = system_summary(state, optic)
     open_diameters = _aperture_open_diameters(state, optic, grid_rays)
     grids = None
-    only_obstructed = [False] * len(state.fields)
     if reference is not None:  # read after the paths and diameters above, as it traces again
         # Traced with the rims seen through as well, for the grids; the chief rays are still
         # stopped by them, as an ordinary reference trace would (``trace_reference_rays``).
@@ -976,13 +981,15 @@ def trace_fast(
             grids = shadow_quadrature.grid_traces(reference, crossings, field_count, field_count)
         else:
             drawn_through = reference_through[field_count:].reshape(field_count, -1)
-            only_obstructed = [bool(row.all()) for row in drawn_through]
+            keep_pattern = [
+                keep or bool(row.all()) for keep, row in zip(keep_pattern, drawn_through)
+            ]
     # Last: it traces again, and the paths and diameters above are read from the trace above.
     if exact_lit_pupil:
         spots = refit_sparse_spots(state, optic, state.fields, spots, spot_rings, grids, memory)
     else:
         spots = quickly_refit_spots(
-            state, optic, state.fields, spots, spot_rings, only_obstructed, memory
+            state, optic, state.fields, spots, spot_rings, keep_pattern, memory
         )
     return FastTrace(
         spots,

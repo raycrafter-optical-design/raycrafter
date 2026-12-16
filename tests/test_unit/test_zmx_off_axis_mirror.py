@@ -16,11 +16,12 @@ import numpy as np
 import pytest
 from optiland.fileio import load_zemax_file
 
-from raycrafter.core import fold_mirrors, off_axis_parabola, zmx_off_axis_mirror
+from raycrafter.core import fold_mirrors, off_axis_parabola, pupil_fit, zmx_off_axis_mirror
+from raycrafter.core.analysis import PATTERN, SPOT_RINGS, spot_pupil, trace_fast
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
+from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays, transmitted
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedMirror
 from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_export import save_zmx
@@ -371,6 +372,37 @@ def test_a_smaller_oap_stop_disc_is_read_as_part_filled(tmp_path, collimates):
     path.write_text(path.read_text().replace(f"DIAM {radius!r} ", f"DIAM {0.8 * radius!r} ", 1))
     back = load_zmx(path, CATALOG).state
     assert back.fields_fill_stop and back.stop_fill_fraction == pytest.approx(0.8)
+
+
+@pytest.mark.parametrize("turn_deg", [0.0, 90.0, 270.0])
+@pytest.mark.parametrize("collimates", [False, True])
+def test_a_drag_keeps_the_pattern_of_a_filled_oap_stop(collimates, turn_deg):
+    """While dragged, a spot that only the OAP's own rim cuts inside its filled disc keeps
+    its pattern, without the fit's probing (6x the drag's cost on dev's, #406 review), and
+    is within 1 % of the settled spot."""
+    state = filled_oap_bench(collimates, turn_deg)
+    settled = trace_fast(state).spots
+    dragged = trace_fast(state, exact_lit_pupil=False).spots
+    for exact, quick in zip(settled, dragged):
+        assert quick.measured_by == PATTERN
+        assert quick.rms_radius == pytest.approx(exact.rms_radius, rel=0.01, abs=1e-9)
+
+
+def test_only_a_filled_oap_stop_skips_the_fit():
+    """The rays the rim cuts are told apart in the trace the optic holds; with the fields not
+    filling the stop, the fit is not skipped."""
+    state = filled_oap_bench(True)
+    optic = build_optic(state)
+    pattern = spot_pupil(SPOT_RINGS)
+    pupil_x, pupil_y = pattern.x, pattern.y
+    for light in state.fields:
+        drawn = np.flatnonzero(pattern.drawn)[None, :]
+        rays = trace_rays(optic, launch_rays(state, light, optic, pupil_x, pupil_y))
+        assert not transmitted(rays)[drawn].all()
+        assert pupil_fit.cut_only_inside_oap_stop(state, optic, drawn) == [True]
+        state.fields_fill_stop = False
+        assert pupil_fit.cut_only_inside_oap_stop(state, optic, drawn) == [False]
+        state.fields_fill_stop = True
 
 
 def test_optiland_traces_a_filled_focusing_oap_stop_as_the_bench(tmp_path):

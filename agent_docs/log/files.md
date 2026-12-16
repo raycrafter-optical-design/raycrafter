@@ -335,3 +335,12 @@ surfaces must be in order. The apertures lost are usually wider than the lenses 
 N: `c.zmx_unfold` 1024 -> 1111 (the plate and out-of-order steps keep the unfolder's state, so they are
 methods; the readings are in `c.zmx_plate` and `c.zmx_out_of_order`). Splitting the unfolder is the
 way back under the limit (see the #376 note above).
+
+### 261216 Save ZMX puts STOP on an OAP's surface where the beams pivot in its vertex plane (#406)
+D: (Rob agreed, 261216) with the beams pivoting in a focusing OAP's parent vertex plane (as imported
+from Thorlabs' files) and the OAP the first element, not filled, `off_axis_blocks` writes STOP on the
+mirror surface itself (`stop_on_the_face`), as Thorlabs' files do; otherwise a flat STOP disc at P.
+W: Zemax's paraxial trace ignores the decentre, so its pupil (aiming off) is then the vertex plane: the
+pivot, which the stop at the source plane loses (MPD129 1 deg: 145.960 um, Zemax 144.804). Other
+pivots stay listed as left out (a known problem: a virtual stop at the pivot plane).
+N: `c.zmx_import` 996 -> 1003: reading back a filled OAP stop disc (`zmx_curved_mirror.stop_disc`). `load_zmx` is the part to split if it grows again.

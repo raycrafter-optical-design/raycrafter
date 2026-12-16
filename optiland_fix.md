@@ -368,6 +368,29 @@ Gaps RayCrafter does not work around, but refuses.
 - **When released:** collimating and 45 deg OAPs may join those tests' native traces.
 
 
+### A decentred first surface moves the entrance pupil with it (tests of OAP stop files only)
+- **Tracked in:** RayCrafter [#406](https://github.com/raycrafter-optical-design/raycrafter/issues/406)
+  (a note: no upstream report drafted, as Optiland documents it as intended).
+- **Where:** no workaround in RayCrafter's code: its own ZMX import finds the pupil itself
+  (`zmx_curved_mirror.pivot_at_zemax_pupil`). Only Optiland's native trace of a file with the stop
+  on a decentred mirror meets it, which no test makes: such files are checked by round trip
+  (`tests/test_unit/test_zmx_off_axis_mirror.py`).
+- **Problem (0.6.3):** with the first physical surface decentred (an off-axis parabola's mirror,
+  behind a COORDBRK that moves its vertex off the path, the stop on it, as Thorlabs' files and
+  Save ZMX write it where the beams pivot in the parent's vertex plane), `SurfaceGroup._entry_frame`
+  anchors the object-space axis at that vertex, so the beam is launched centred on the decentred
+  stop. Zemax (ray aiming off) keeps the object-space axis and puts the paraxial pupil on it,
+  ignoring the decentre. Reproduction: `load_zemax_file` of evaluation
+  `designs/from_raycrafter/oap_stop_pivot_MPD129/oap_stop_pivot_MPD129.zmx` and an on-axis
+  trace: the rays start at y -62.1 to -39.5 mm (centred on the vertex at -50.8), not -11.4 to
+  11.4, and miss the face (a spot of about 54 mm; Zemax: a point). The docstring of
+  `_entry_frame` says this is meant ("a decentered first vertex shifts the pupil line with it"),
+  for a system moved off the z axis as a whole.
+- **Upstream status:** not reported. A Zemax file differs from such a system: only the mirror is
+  decentred. Rob may raise it as a question (an option to keep Zemax's object-space axis).
+- **When changed:** a native-trace test of `oap_stop_pivot_MPD129` may join the OAP tests.
+
+
 ### Zemax reader ignores SCBD
 - **Temporary:** remove this patch once the upstream fix is released.
 - **Tracked in:** [evaluation#23](https://github.com/raycrafter-optical-design/evaluation/issues/23).
