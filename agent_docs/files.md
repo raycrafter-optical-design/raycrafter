@@ -4,13 +4,15 @@
 `c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object`
 `c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export` `c.zmx_obstructions`
-`c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order`; the Bench file methods are
+`c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order`
+`c.zmx_plate_export`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
 `test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object`
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`
-`test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_scanner` `test_zmx_out_of_order`, `test_obstructions` (ZMX section); gui `test_files`.
+`test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_scanner` `test_zmx_out_of_order`
+`test_plate_tilt_files`, `test_obstructions` (ZMX section); gui `test_files`.
 
 ## Map
 - `core/default_design.raycrafter` (package data): the design every new `OpticalModel` starts with
@@ -153,14 +155,22 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   them back (`write_vignetting_factors`; unchanged while no beam has any, `exported_tilts`
   makes the field order) and `RAIM` (`zmx_export.
   set_ray_aiming`): `0 2 ...` (real) when `fields_fill_stop`, else `0 0 ...`, so a save reloads alike.
-- `c.zmx_plate` (#206, #151): `read_tilted_plate` (the exact SCBD pattern: front `SCBD 1 0 0 dx dy tx ty tz`
+- `c.zmx_plate` (#206, #151, #425): `read_tilted_plate` (the exact SCBD pattern: front `SCBD 1 0 0 dx dy tx ty tz`
   tilting about x or y, back `SCBD 2 0 0 0 0 -tx -ty 0`; flat, glass in air), `read_break_plate` (the same
   plate tilted by a COORDBRK, the two faces, a COORDBRK tilting back; called by the unfolder before a break
-  is read as a fold, `_Unfolder._take_break_plate`; `ZmxTiltedPlate.tilted_by`), `plate_problem` (run by
-  `zmx_import._check_plates` once the bench exists: traces every field to the plate, the marginal rays'
-  angle to the chief ray gives the astigmatism the tilt would add, `astigmatism_waves`; the note says it is
-  negligible, up to `NEGLIGIBLE_ASTIGMATISM_WAVES` = 0.01, or how much is left out; refused only past
-  `MAX_INCIDENCE_DEG`), the notes (`plate_shift_mm`, `shift_left_over_mm`).
+  is read as a fold, `_Unfolder._take_break_plate`; `ZmxTiltedPlate.tilted_by`; the break behind may
+  also decentre the axis back onto the one in front, as our export writes it: `recentred`,
+  `along_axis_mm`), `tilt_imported_plates` (run by `zmx_import._tilt_plates` once the bench exists:
+  tilts each plate, `c.plate_tilt`; moves it back so that its faces, turned about its centre, lie in the
+  file's planes, and the elements behind up by `t - through_mm`; refused as `tilt_problem` refuses), the
+  note (`plate_shift_mm`, `shift_left_over_mm`: where the file's own axis went, 0 when recentred; a
+  decentre is left out). `astigmatism_waves` is the third-order formula the tests check tracing by.
+- `c.zmx_plate_export` (#425): the file is written with the plates untilted (`untilted_plates`), each
+  front face marked (`mark_plates`, `MARKER`); after `insert_folds`, `write_plate_tilts` puts a
+  COORDBRK of the tilt in front (thickness 0, the surface in front shortened so the front vertex is where
+  the bench's front face crosses the axis), the back face's thickness 0, and a COORDBRK behind that
+  decentres back onto the axis then tilts back (`recentring_decentre_mm`) and carries the distance on.
+  Behind an odd number of mirrors the tilts and thicknesses change sign. Plates tilt about one axis only.
 - `c.zmx_out_of_order` (#151): a flat dummy surface in air that the file reaches by a step backwards
   (or that steps back itself) is left out, its distances merged into its neighbour's (`is_dummy_in_air`,
   `left_out_note`; the walk is `_Unfolder._keep`, `UnfoldedZmx.out_of_order_notes`). Unfolded files only.

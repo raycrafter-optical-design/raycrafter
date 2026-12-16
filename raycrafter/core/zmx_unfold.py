@@ -427,7 +427,7 @@ def refuse_surface_tilts(text: str) -> list[ZmxTiltedPlate]:
     Returns
     -------
     list of ZmxTiltedPlate
-        The plates found (the caller checks the light on them: ``zmx_plate.plate_problem``).
+        The plates found (the caller tilts them: ``zmx_plate.tilt_imported_plates``).
 
     Raises
     ------

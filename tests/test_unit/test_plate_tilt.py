@@ -185,15 +185,15 @@ def test_a_tilted_first_plate_leaves_optilands_z_anchored_where_the_bench_has_it
 # ------------------------------------------------------------------------------------ rules
 
 
-def test_only_a_flat_plate_can_be_tilted_and_by_at_most_the_limit():
+def test_only_a_flat_plate_can_be_tilted_about_one_axis_and_by_at_most_the_limit():
     model = bench()
     lens, plate = model.state.elements
     assert "Only a flat plate" in tilt_problem(lens, 10.0, 0.0)
     assert tilt_problem(lens, 0.0, 0.0) == ""  # straight is always fine
     assert tilt_problem(plate, 45.0, 0.0) == ""
     assert "at most" in tilt_problem(plate, MAX_PLATE_TILT_DEG + 1.0, 0.0)
-    assert tilt_problem(plate, 45.0, 45.0) == ""  # exactly 60 deg in all
-    assert "at most" in tilt_problem(plate, 45.0, 46.0)
+    assert tilt_problem(plate, 0.0, -MAX_PLATE_TILT_DEG) == ""
+    assert "not both" in tilt_problem(plate, 10.0, 5.0)
     assert "finite" in tilt_problem(plate, math.nan, 0.0)
     with pytest.raises(ValueError, match="Only a flat plate"):
         set_plate_tilt(model.state, 0, 5.0, 0.0)

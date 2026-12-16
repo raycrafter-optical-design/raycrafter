@@ -26,20 +26,33 @@ Optiland's z is anchored on the first surface (``ray_launch.local_z``); turning 
 element moves its front vertex along the axis, so the anchor is taken from the untilted plate
 (``first_vertex_local_z``).
 
+**Paraxial analyses** (focal lengths, the f-number, aiming seeds) treat the plate as
+untilted: Optiland's scalar paraxial trace takes every surface as centred and normal to the
+axis, and says so with a ``ParaxialDomainWarning``. A flat plate has no power, so this is the
+approximation wanted, and that one warning is silenced here (``_PARAXIAL_IGNORES_TILTS``).
+
 It has no Qt code.
 """
 
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Mapping
 
 import numpy as np
 from optiland.optic import Optic
+from optiland.paraxial_path import ParaxialDomainWarning
 
 from raycrafter.core.state import OpticalState, PlacedLens
 
 MAX_PLATE_TILT_DEG = 60.0  # beyond it the light grazes the plate; a cube's dichroic is at 45
+
+# Optiland's warning that its scalar paraxial results ignore surface tilts and decentres. On a
+# straight bench those come only from tilted flat plates, which have no power, and from a
+# tolerance analysis's misalignments, whose paraxial values have always been taken centred.
+_PARAXIAL_IGNORES_TILTS = ".*scalar first-order results ignore surface tilts"
+warnings.filterwarnings("ignore", _PARAXIAL_IGNORES_TILTS, ParaxialDomainWarning)
 
 
 def is_flat_plate(element: object) -> bool:
@@ -63,6 +76,10 @@ def tilt_problem(element: object, tilt_x_deg: float, tilt_y_deg: float) -> str:
         return ""
     if not is_flat_plate(element):
         return "Only a flat plate (a window, filter or dichroic) can be tilted"
+    if tilt_x_deg != 0.0 and tilt_y_deg != 0.0:
+        # As a dichroic or a tilted filter is; a ZMX file would need its breaks' order flags,
+        # which Optiland does not read as Zemax does (#425).
+        return "A plate is tilted about x or about y, not both"
     if total_tilt_deg(tilt_x_deg, tilt_y_deg) > MAX_PLATE_TILT_DEG:
         return f"A plate is tilted by at most {MAX_PLATE_TILT_DEG:g}°"
     return ""

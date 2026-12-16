@@ -150,7 +150,7 @@ from raycrafter.core.zmx_media import (
     window_from_plate,
 )
 from raycrafter.core.zmx_obstructions import obstructions_from_air
-from raycrafter.core.zmx_plate import plate_problem
+from raycrafter.core.zmx_plate import tilt_imported_plates
 from raycrafter.core.zmx_scanner import apply_scanners
 from raycrafter.core.zmx_toroid import (
     ImageToroid,
@@ -213,7 +213,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         raise ZmxImportError(f"The file could not be read: {error}") from error
     text = _decode(content)
     unfolded = unfold_zmx_text(text) if needs_unfolding(text) else None
-    # A flat plate tilted by SCBD and back is imported untilted if the light on it is collimated.
+    # A flat plate tilted by SCBD and back is imported, and tilted on the bench (#425).
     plates = refuse_surface_tilts(text) if unfolded is None else unfolded.plates
     folds = unfolded.folds if unfolded else []
     straight_text = unfolded.text if unfolded else text
@@ -418,7 +418,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         refine_image_height_angles(optic, state, notes)
     make_room_for_image(state, notes)
     if plates:
-        _check_plates(plates, optic, file_numbers, surface_z, state, notes)
+        _tilt_plates(plates, optic, file_numbers, surface_z, state, notes)
     apply_scanners(state, text, scanning, mirrors, notes)  # scanners part way along (#387)
     notes += vignetting_factor_notes(text, state, len(optic.fields.fields))
     notes += aiming_notes(text, optic, state, galvo=scan is not None, aimed_at_pupil=aim_at_pupil)
@@ -459,9 +459,9 @@ def _check_galvo_beam(optic) -> None:
         )
 
 
-def _check_plates(plates, optic, file_numbers, surface_z, state, notes) -> None:
-    """Refuse the file if a plate it tilts cannot be imported untilted (``zmx_plate``); else
-    add the notes on the plates."""
+def _tilt_plates(plates, optic, file_numbers, surface_z, state, notes) -> None:
+    """Tilt the plates the file tilts (``zmx_plate.tilt_imported_plates``), with a note on
+    each; refuse the file if one cannot be."""
     wavelength_um = float(optic.wavelengths.primary_wavelength.value)
     surfaces = optic.surfaces.surfaces
     positions = [file_numbers.index(plate.front_number) for plate in plates]
@@ -469,7 +469,7 @@ def _check_plates(plates, optic, file_numbers, surface_z, state, notes) -> None:
         float(np.ravel(surfaces[position].material_post.n(wavelength_um))[0])
         for position in positions
     ]
-    problem = plate_problem(
+    problem = tilt_imported_plates(
         state, plates, [surface_z[position] for position in positions], indices, notes
     )
     if problem is not None:

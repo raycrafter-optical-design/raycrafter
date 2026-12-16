@@ -384,3 +384,10 @@ X: Zemax's convention (tilt about the front vertex, axis carried on through the 
 everything behind `t sin(i)` to the side): the same light, but it puts the parts behind where no
 lens tube would. Documented, not modelled.
 W: checked against the shift formula and Coddington's astigmatism of a converging beam (1 %).
+D: a plate tilts about x or about y, not both: a dichroic or tilted filter does, and a ZMX file of a
+turn about both needs a break's order flag (`PARM 6`), which Optiland's reader does not follow as
+Zemax does (its trace of such a file differed by 0.03 % in spot size). Paraxial analyses take the
+plate untilted (it has no power); Optiland's `ParaxialDomainWarning` saying so is silenced in
+`c.plate_tilt` and in pytest's settings.
+D: ZMX export writes a tilted plate as breaks round it that turn it about the bench's planes and bring
+the axis back (`c.zmx_plate_export`), so a file holds the hardware; it reads back exactly.

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import copy
 import functools
+import math
 from collections.abc import Sequence
 from dataclasses import astuple, fields, replace
 
@@ -81,6 +82,8 @@ def focal_length_mm(lens: PlacedLens, wavelength_nm: float) -> float:
         # surrogate's
         surrogate = whitebox.surrogate(lens.black_box)
         return surrogate.paraxial(wavelength_nm / 1000.0)["effective_focal_length_mm"]
+    if all(surface.is_flat for surface in lens.surfaces_in_use()):
+        return math.inf  # a window or filter: Optiland's paraxial trace would divide by zero
     surfaces = tuple(astuple(surface) for surface in lens.surfaces_in_use())
     return _focal_length_of_surfaces_mm(surfaces, wavelength_nm)
 

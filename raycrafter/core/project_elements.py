@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 
-from raycrafter.core import cylinders, fold_mirrors, obstructions, scanners, windows
+from raycrafter.core import cylinders, fold_mirrors, obstructions, plate_tilt, scanners, windows
 from raycrafter.core.aberrated_lens import check_aberrations
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.objective import AplanaticObjective
@@ -45,13 +45,25 @@ PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
 # "part". On the bench it has the keys that join it to its neighbours, which an element in a
 # user part does not.
 COMMON_LENS_KEYS = ["type", "part", "front_z_mm"]
-GLASS_LENS_KEYS = ["flipped", "surfaces", "rotation_deg", "rectangle_mm"]
+GLASS_LENS_KEYS = [
+    "flipped",
+    "surfaces",
+    "rotation_deg",
+    "rectangle_mm",
+    "tilt_x_deg",
+    "tilt_y_deg",
+]
 
 
-# Glass lens keys added without a new format version (#365, cylinders; as
+# Glass lens keys added without a new format version (#365, cylinders; #425, tilted plates; as
 # ``ADDED_DESIGN_KEYS``): key -> its value in a file that lacks it, a round lens as made. Never
 # change a value here. "rectangle_mm" is [width, height] or null.
-ADDED_GLASS_LENS_KEYS: dict[str, object] = {"rotation_deg": 0.0, "rectangle_mm": None}
+ADDED_GLASS_LENS_KEYS: dict[str, object] = {
+    "rotation_deg": 0.0,
+    "rectangle_mm": None,
+    "tilt_x_deg": 0.0,
+    "tilt_y_deg": 0.0,
+}
 PARAXIAL_LENS_KEYS = ["focal_length_mm"]
 
 
@@ -93,7 +105,18 @@ OBSTRUCTION_KEYS = [
     "vane_width_mm",
     "vane_angle_deg",
 ]
-WINDOW_KEYS = ["type", "front_z_mm", "diameter_mm", "thickness_mm", "material", "coating"]
+WINDOW_KEYS = [
+    "type",
+    "front_z_mm",
+    "diameter_mm",
+    "thickness_mm",
+    "material",
+    "coating",
+    "tilt_x_deg",
+    "tilt_y_deg",
+]
+# Window keys added without a new format version (#425): as ``ADDED_GLASS_LENS_KEYS``.
+ADDED_WINDOW_KEYS: dict[str, object] = {"tilt_x_deg": 0.0, "tilt_y_deg": 0.0}
 
 
 BLACK_BOX_KEYS = ["type", "front_z_mm", "part_number", "flipped"]
@@ -218,6 +241,8 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "thickness_mm": element.window.thickness_mm,
             "material": element.window.material,
             "coating": element.window.coating,
+            "tilt_x_deg": element.tilt_x_deg,
+            "tilt_y_deg": element.tilt_y_deg,
         }
     else:
         data = _lens_to_dict(element)
@@ -273,6 +298,8 @@ def _lens_to_dict(lens: PlacedLens) -> dict:
     ]
     data["rotation_deg"] = lens.rotation_deg
     data["rectangle_mm"] = None if lens.rectangle_mm is None else list(lens.rectangle_mm)
+    data["tilt_x_deg"] = lens.tilt_x_deg
+    data["tilt_y_deg"] = lens.tilt_y_deg
     return data
 
 
@@ -306,6 +333,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         data = {**ADDED_FOLD_MIRROR_KEYS, **data}
     elif element_type == "lens":
         data = {**ADDED_GLASS_LENS_KEYS, **data}
+    elif element_type == "window":
+        data = {**ADDED_WINDOW_KEYS, **data}
     check_keys(data, expected_keys + (BENCH_KEYS if on_bench else ROLE_KEYS), where)
     element: AnyElement
     if element_type == "aperture":
@@ -363,7 +392,7 @@ def _obstruction_from_dict(data: dict, where: str) -> PlacedObstruction:
 
 def _window_from_dict(data: dict, where: str) -> PlacedLens:
     try:
-        return windows.make_window(
+        window = windows.make_window(
             diameter_mm=read_number(data["diameter_mm"], f"{where} diameter_mm"),
             thickness_mm=read_number(data["thickness_mm"], f"{where} thickness_mm"),
             material=read_text(data["material"], f"{where} material"),
@@ -372,6 +401,8 @@ def _window_from_dict(data: dict, where: str) -> PlacedLens:
         )
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
+    window.tilt_x_deg, window.tilt_y_deg = _plate_tilt_from_dict(window, data, where)
+    return window
 
 
 def _black_box_from_dict(data: dict, where: str) -> PlacedLens:
@@ -496,6 +527,7 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
         if len(lens.surfaces) < 2:
             raise ProjectFileError(f"{where} has {len(lens.surfaces)} surface(s); a lens needs 2.")
         lens.rotation_deg, lens.rectangle_mm = _lens_shape_from_dict(data, where)
+        lens.tilt_x_deg, lens.tilt_y_deg = _plate_tilt_from_dict(lens, data, where)
     # Not stored, as it follows from the prescription.
     lens.is_negative = is_diverging(lens)
     return lens
@@ -517,6 +549,17 @@ def _lens_shape_from_dict(data: dict, where: str) -> tuple[float, tuple[float, f
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
     return rotation_deg, None if sizes is None else (sizes[0], sizes[1])
+
+
+def _plate_tilt_from_dict(lens: PlacedLens, data: dict, where: str) -> tuple[float, float]:
+    """A flat plate's tilts about x and y (degrees, #425); refused for any other lens, or
+    beyond what ``plate_tilt`` allows."""
+    tilt_x_deg = read_number(data["tilt_x_deg"], f"{where} tilt_x_deg")
+    tilt_y_deg = read_number(data["tilt_y_deg"], f"{where} tilt_y_deg")
+    problem = plate_tilt.tilt_problem(lens, tilt_x_deg, tilt_y_deg)
+    if problem:
+        raise ProjectFileError(f"{where}: {problem}.")
+    return tilt_x_deg, tilt_y_deg
 
 
 def _aberrations_from_dict(data: object, where: str) -> LensAberrations:
