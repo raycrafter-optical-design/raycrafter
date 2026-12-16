@@ -102,7 +102,12 @@ RIM_TOLERANCE_MM = 1e-9
 
 class _InclusiveRim:
     """Mixin for an Optiland aperture that keeps its nominal size (which the ZMX export and
-    the drawings read) but tests rays against one ``RIM_TOLERANCE_MM`` wider (#390)."""
+    the drawings read) but tests rays against one ``RIM_TOLERANCE_MM`` wider (#390).
+
+    RayCrafter rebuilds its Optiland systems rather than scaling or serialising them, so these
+    subclasses do not support Optiland's ``scale``, ``to_dict`` or ``from_dict``: scaling would
+    leave the widened copy at the old size, and ``from_dict`` would call the wrong constructor.
+    """
 
     _widened: BaseAperture
 
