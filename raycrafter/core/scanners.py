@@ -27,9 +27,10 @@ diameter, angle, offset, ...) is changed in all its fields at once (``fields_sha
 are not added or removed one by one (``check_may_add_or_remove``). At most
 ``MAX_ANGLE_COUNT`` angles per scanner and ``MAX_FIELD_COUNT`` fields in all.
 
-What a scanner cannot be with: the scan mirror on the source plane (#79), a light guide (the
-light before a scanner is a laser beam, Rob) or a curved mirror. A ZMX
-file holds it as configurations (``zmx_scanner``, #387).
+What a scanner cannot be with: the scan mirror on the source plane (#79) or a light guide (the
+light before a scanner is a laser beam, Rob). The scanning mirror itself is flat; curved mirrors
+elsewhere on the bench are allowed. A ZMX file holds it as configurations (``zmx_scanner``,
+#387).
 
 **Sweeps against scan angle.** The analyses that swing the selected field through a range of
 field angles (``fields.swung_to_angle``) swing the angle of the **first** scanner the light
