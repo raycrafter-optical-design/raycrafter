@@ -214,17 +214,17 @@ def insert_folds(lines: list[str], state: OpticalState) -> list[str]:
             block = _turned_back(block)
         if surface.order in curved and curved[surface.order].is_off_axis:
             # An off-axis parabola (#376): breaks round the mirror, in the place of its surface.
+            # Fold mirrors behind it, before the next surface (a scanner relay's second
+            # scanner, #367), split the distance behind it, as they split a surface's.
             mirror = curved[surface.order]
+            after_mm = surface.thickness_mm
             if in_gap:
-                raise ValueError(
-                    "A ZMX file with a fold mirror right behind an off-axis parabola cannot be "
-                    "written yet."
-                )
+                after_mm = _distance(in_gap[0][1].z - surface.z_mm, surface, in_gap[0][1])
             is_stop = any(line.split()[:1] == ["STOP"] for line in block)
             written_mirror = off_axis_blocks(
                 mirror,
                 mirrors_passed,
-                surface.thickness_mm,
+                after_mm,
                 is_stop,
                 ascii_comment(mirror.label),
                 MIRROR_GLASS_LINE,
@@ -234,6 +234,8 @@ def insert_folds(lines: list[str], state: OpticalState) -> list[str]:
             )
             written += written_mirror.blocks
             mirrors_passed += 1
+            folds, mirrors_passed = _folds(in_gap, surface, mirror_numbers, mirrors_passed)
+            written += folds
             continue
         if surface.order in curved:
             # A curved mirror: its surface as the light meets it, then the light goes back.
@@ -252,21 +254,36 @@ def insert_folds(lines: list[str], state: OpticalState) -> list[str]:
         before_mm = _distance(in_gap[0][1].z - surface.z_mm, surface, in_gap[0][1])
         block = _with_thickness(block, _flipped(before_mm, mirrors_passed))
         written.append(block)
-        for number_in_gap, (index, mirror) in enumerate(in_gap):
-            axis, tilt_deg = _tilt(mirror, mirror_numbers[index], mirrors_passed)
-            if number_in_gap + 1 < len(in_gap):
-                next_z_mm = in_gap[number_in_gap + 1][1].z
-            else:
-                next_z_mm = surface.z_mm + surface.thickness_mm
-            after_mm = _distance(next_z_mm - mirror.z, surface, mirror)
-            mirrors_passed += 1
-            written += [
-                _coordinate_break(axis, tilt_deg, 0.0),
-                _mirror_block(mirror, axis),
-                _coordinate_break(axis, tilt_deg, _flipped(after_mm, mirrors_passed)),
-            ]
+        folds, mirrors_passed = _folds(in_gap, surface, mirror_numbers, mirrors_passed)
+        written += folds
     numbered = [[f"SURF {number}", *block[1:]] for number, block in enumerate(written)]
     return header + [line for block in numbered for line in block]
+
+
+def _folds(
+    in_gap: list[tuple[int, PlacedMirror]],
+    surface: _Surface,
+    mirror_numbers: dict[int, int],
+    mirrors_passed: int,
+) -> tuple[list[list[str]], int]:
+    """The breaks and mirror surfaces of the fold mirrors in the gap behind ``surface`` (each
+    with the distance to the next fold, or to the next surface), and the number of mirrors
+    passed behind them."""
+    blocks: list[list[str]] = []
+    for number_in_gap, (index, mirror) in enumerate(in_gap):
+        axis, tilt_deg = _tilt(mirror, mirror_numbers[index], mirrors_passed)
+        if number_in_gap + 1 < len(in_gap):
+            next_z_mm = in_gap[number_in_gap + 1][1].z
+        else:
+            next_z_mm = surface.z_mm + surface.thickness_mm
+        after_mm = _distance(next_z_mm - mirror.z, surface, mirror)
+        mirrors_passed += 1
+        blocks += [
+            _coordinate_break(axis, tilt_deg, 0.0),
+            _mirror_block(mirror, axis),
+            _coordinate_break(axis, tilt_deg, _flipped(after_mm, mirrors_passed)),
+        ]
+    return blocks, mirrors_passed
 
 
 def _blocks(lines: list[str]) -> list[list[str]]:

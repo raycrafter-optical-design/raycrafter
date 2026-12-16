@@ -191,3 +191,159 @@ def test_the_export_says_the_pivot_of_an_imported_oap_is_left_out(tmp_path):
     back = load_zmx(path, CATALOG).state
     assert bench_spot_um(back, 1.0) == pytest.approx(145.960, rel=1e-4)
     assert not any("where the beams pivot" in part for part in left_out_of_zmx(back))
+
+
+# ------------------------------------------------------- scanners behind an OAP (#367)
+
+
+def _parsed_zmx(path: Path) -> tuple[list[dict], dict[int, dict[tuple[int, int], float]]]:
+    """The surfaces of a written file (type, PARM values, curvature, conic, thickness, mirror,
+    aperture decentre) and its configurations' PARM values ({config: {(surface, parm): v}})."""
+    surfaces: list[dict] = []
+    configurations: dict[int, dict[tuple[int, int], float]] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        words = line.split()
+        if not words:
+            continue
+        if words[0] == "SURF":
+            surfaces.append({"type": "STANDARD", "parm": {}, "curv": 0.0, "coni": 0.0})
+            surfaces[-1].update({"disz": 0.0, "mirror": False, "obdc": (0.0, 0.0)})
+        elif words[0] == "PRAM":
+            configuration = configurations.setdefault(int(words[2]), {})
+            configuration[(int(words[1]), int(words[5]))] = float(words[3])
+        elif surfaces and words[0] in ("TYPE", "PARM", "CURV", "CONI", "DISZ", "GLAS", "OBDC"):
+            surface = surfaces[-1]
+            if words[0] == "TYPE":
+                surface["type"] = words[1]
+            elif words[0] == "PARM":
+                surface["parm"][int(words[1])] = float(words[2])
+            elif words[0] == "DISZ":
+                infinite = words[1].upper().startswith("INF")
+                surface["disz"] = math.inf if infinite else float(words[1])
+            elif words[0] == "GLAS":
+                surface["mirror"] = words[1] == "MIRROR"
+            elif words[0] == "OBDC":
+                surface["obdc"] = (float(words[1]), float(words[2]))
+            else:
+                surface[words[0].lower()] = float(words[1])
+    return surfaces, configurations
+
+
+def _rotation(axis: int, angle_deg: float) -> np.ndarray:
+    """A right-handed turn about x (0), y (1) or z (2)."""
+    cosine, sine = math.cos(math.radians(angle_deg)), math.sin(math.radians(angle_deg))
+    first, second = [(1, 2), (2, 0), (0, 1)][axis]
+    matrix = np.eye(3)
+    matrix[first, first] = matrix[second, second] = cosine
+    matrix[first, second], matrix[second, first] = -sine, sine
+    return matrix
+
+
+def trace_written_file(
+    path: Path, configuration: int, points: np.ndarray, directions: np.ndarray
+) -> tuple[dict[int, np.ndarray], np.ndarray]:
+    """An independent sequential trace of a written file, as Zemax reads it: coordinate breaks
+    of order 0 (decentre, then turns about x, y and z), standard conic surfaces (the crossing
+    nearer the aperture's decentre), mirrors reflecting. Rays (rows) start in surface 1's axes.
+    Returns where the rays meet each surface, by number (global axes), and their directions
+    behind the last."""
+    surfaces, configurations = _parsed_zmx(path)
+    for (number, parm), value in configurations.get(configuration, {}).items():
+        surfaces[number]["parm"][parm] = value
+    origin, axes = np.zeros(3), np.eye(3)
+    points, directions = np.array(points, dtype=float), np.array(directions, dtype=float)
+    hits = {}
+    for number, surface in enumerate(surfaces[1:], start=1):
+        if surface["type"] == "COORDBRK":
+            parm = surface["parm"]
+            assert parm.get(6, 0.0) == 0.0
+            origin = origin + axes @ np.array([parm.get(1, 0.0), parm.get(2, 0.0), 0.0])
+            for axis in range(3):
+                axes = axes @ _rotation(axis, parm.get(3 + axis, 0.0))
+        else:
+            local, heading = (points - origin) @ axes, directions @ axes
+            curvature, conic = surface["curv"], surface["coni"]
+            if curvature == 0.0:
+                distance = -local[:, 2] / heading[:, 2]
+                normal = np.tile([0.0, 0.0, 1.0], (len(local), 1))
+            else:
+                # c (x^2 + y^2 + (1 + k) z^2) - 2 z = 0 along the ray: a quadratic in distance.
+                scale = np.array([1.0, 1.0, 1.0 + conic])
+                a = curvature * np.sum(scale * heading * heading, axis=1)
+                b = 2.0 * curvature * np.sum(scale * local * heading, axis=1) - 2.0 * heading[:, 2]
+                c = curvature * np.sum(scale * local * local, axis=1) - 2.0 * local[:, 2]
+                root = np.sqrt(np.maximum(b * b - 4.0 * a * c, 0.0))
+                q = -0.5 * (b + np.copysign(root, b))
+                linear = np.abs(a) < 1e-12
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    roots = [np.where(linear, -c / b, q / a), np.where(linear, np.inf, c / q)]
+                centre = np.array(surface["obdc"])
+                reach = [
+                    np.hypot(*(local[:, :2] + root[:, None] * heading[:, :2] - centre).T)
+                    for root in roots
+                ]
+                distance = np.where(reach[0] <= reach[1], roots[0], roots[1])
+                on_face = local + distance[:, None] * heading
+                normal = scale * on_face * 2.0 * curvature - np.array([0.0, 0.0, 2.0])
+                normal /= np.linalg.norm(normal, axis=1)[:, None]
+            local = local + distance[:, None] * heading
+            if surface["mirror"]:
+                heading = heading - 2.0 * np.sum(heading * normal, axis=1)[:, None] * normal
+            points, directions = origin + local @ axes.T, heading @ axes.T
+            hits[number] = points
+        if math.isfinite(surface["disz"]):
+            origin = origin + axes @ np.array([0.0, 0.0, surface["disz"]])
+    return hits, directions
+
+
+@pytest.mark.parametrize("arrangement", ["Z", "U"])
+def test_a_scanner_right_behind_an_oap_is_written(tmp_path, arrangement):
+    """The OAP scanner relay (#367): its second scanner is in the gap right behind OAP 2. The
+    written file, traced independently configuration by configuration, walks the chief ray on
+    the second scanner as the bench does, and spreads the beam's directions as the bench does;
+    read back, it is the same bench."""
+    model = OpticalModel(empty=True)
+    model.add_instrument(
+        "oap_scanner_relay",
+        {"arrangement": arrangement, "scanner_1_max_angle_deg": 8.0, "rfl2_mm": 101.6},
+    )
+    state = model.state
+    state.source_gap_locked = False
+    state.source_z = state.elements[0].z - 40.0  # the stop in front of the first scanner
+    path = tmp_path / "oap_relay.zmx"
+    save_zmx(state, path)
+
+    rim = np.linspace(0.0, 2.0 * np.pi, 9)[:-1]
+    pupil_x, pupil_y = np.concatenate([[0.0], np.cos(rim)]), np.concatenate([[0.0], np.sin(rim)])
+    optic = build_optic(state)
+    rays = [launch_rays(state, light, optic, pupil_x, pupil_y) for light in state.fields]
+    second = state.surface_range(3)[0]
+    surfaces, _configurations = _parsed_zmx(path)
+    written_second = [number for number, surface in enumerate(surfaces) if surface["mirror"]][-1]
+    radius = 0.5 * state.fields[0].diameter_mm
+    starts = np.column_stack([radius * pupil_x, radius * pupil_y, np.zeros(len(pupil_x))])
+    along = np.tile([0.0, 0.0, 1.0], (len(pupil_x), 1))
+    at_rest = [light.scan_angles_deg for light in state.fields].index((0.0, 0.0))
+
+    bench, written = [], []
+    for number, launched in enumerate(rays, start=1):
+        trace_rays(optic, launched)
+        at = np.array([np.asarray(getattr(optic.surfaces, name))[second][0] for name in "xyz"])
+        heading = np.column_stack([np.asarray(getattr(optic.surfaces, n))[-1] for n in "LMN"])
+        bench.append((at, heading))
+        hits, directions = trace_written_file(path, number, starts, along)
+        written.append((hits[written_second][0], directions))
+    for (at, heading), (hit, direction) in zip(bench, written):
+        assert np.linalg.norm(hit - written[at_rest][0]) == pytest.approx(
+            np.linalg.norm(at - bench[at_rest][0]), abs=1e-9
+        )
+        np.testing.assert_allclose(direction @ direction[0], heading @ heading[0], atol=1e-12)
+    assert max(np.linalg.norm(at - bench[at_rest][0]) for at, _ in bench) > 0.5  # it walks
+
+    back = load_zmx(path, CATALOG).state
+    assert [(type(e), e.turn_deg) for e in back.elements] == [
+        (type(e), e.turn_deg) for e in state.elements
+    ]
+    assert [light.scan_angles_deg for light in back.fields] == [
+        light.scan_angles_deg for light in state.fields
+    ]

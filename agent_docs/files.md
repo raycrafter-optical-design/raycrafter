@@ -104,7 +104,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   1-degree spots. Write (`off_axis_blocks`, from `zmx_fold_export.insert_folds`): COORDBRK to the
   vertex, MIRROR (CURV, CONI -1, CLAP + OBDC at P), COORDBRK onto the path; a stop on it is a flat
   STOP surface at P in front (its DIAM fixed), read back onto the mirror (`kept_lines`). `zmx_export._plain_off_axis_mirrors` gives OL's writer a plane there.
-  Turn 0/90/180/270 only; no fold mirror in the gap right behind it. Imported beams pivoting at
+  Turn 0/90/180/270 only. Fold mirrors in the gap behind it split the distance after its last
+  break, as behind any surface (`_folds`; #367's second scanner). Imported beams pivoting at
   Zemax's pupil are not written (`c.zmx_left_out` says so; #406).
 - `c.zmx_folds`: the folds as bench elements: `mirror_faces` (z, face axes), `placed_mirrors`
   (outline from the file, else round and sized to the file's rays, `radius_on_face`),
