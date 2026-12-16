@@ -51,7 +51,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   only (the paraxial f in a medium is not divided by n).
   Off-axis parabola (#376, `PlacedMirror.is_off_axis`): `give_off_axis_parabola` puts
   `OffAxisParabolaGeometry` (the parent paraboloid in `c.off_axis_parabola`'s `ParentFrame`; its
-  own nearest-to-P root, as OL's conic root choice fails in a turned frame), `OffAxisOutline`
+  own root: the first crossing ahead inside the rim, else the nearer behind inside it (a source plane
+  on the mirror), else the first ahead; `face_z_mm` (sag) takes the one nearer P), `OffAxisOutline`
   (round about P, across the parent axis) and `UnfoldedOffAxisModel` (reflect, then mirror through
   the tangent plane at P) on a plain surface at P; paraxial f = RFL (checked against real rays:
   both sections, finite conjugates, chief ray).

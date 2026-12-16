@@ -43,6 +43,7 @@ from raycrafter.core.state import PlacedMirror
 OFF_AXIS_RANGE_DEG = (0.5, 150.0)
 RIM_POINTS = 64
 FACE_RINGS = 12  # rings of the face mesh in the 3D view, out to the rim
+AHEAD_MM = 1e-9  # a crossing more than this far along a ray is ahead of it
 
 
 def reflected_focal_length_mm(parent_focal_length_mm: float, off_axis_deg: float) -> float:
@@ -137,29 +138,62 @@ def face_z_mm(frame: ParentFrame, x: np.ndarray, y: np.ndarray) -> np.ndarray:
     x, y = np.broadcast_arrays(np.asarray(x, dtype=float), np.asarray(y, dtype=float))
     start = np.stack([x, y, np.zeros_like(x)], axis=-1).reshape(-1, 3)
     direction = np.broadcast_to(np.array([0.0, 0.0, 1.0]), start.shape)
-    return line_crossing(frame, start, direction).reshape(x.shape)
+    roots = _roots(frame, start, direction)
+    nearness = [_squared_length(start + root[:, None] * direction) for root in roots]
+    return np.where(nearness[0] <= nearness[1], *roots).reshape(x.shape)
 
 
-def line_crossing(frame: ParentFrame, start: np.ndarray, direction: np.ndarray) -> np.ndarray:
-    """The distance along each line (start + s direction, local axes, n x 3) to the crossing
-    of the paraboloid nearest the point where the axis meets the face; NaN where there is
-    none.
+def line_crossing(
+    frame: ParentFrame,
+    start: np.ndarray,
+    direction: np.ndarray,
+    rim_radius_mm: float = math.inf,
+) -> np.ndarray:
+    """The distance along each ray (start + s direction, local axes, n x 3) to where it meets
+    the face; NaN where the line misses the paraboloid.
 
-    In parent axes the paraboloid is x^2 + y^2 + 4 f_p z = 0, a quadratic in s. Of its two
-    roots the one whose point is nearer the local origin is the used face (the other is on the
-    far side of the parent)."""
+    In parent axes the paraboloid is x^2 + y^2 + 4 f_p z = 0, a quadratic in s with two roots.
+    The ray meets the first crossing ahead of it (s > 0) that is inside the rim (within
+    ``rim_radius_mm`` of P's line along the parent axis). If none ahead is, a crossing inside
+    the rim behind the start is taken, the nearer one: a ray that starts on a plane through P
+    (a source plane on the mirror) meets half the face behind that plane, as the unfolded path
+    sees it. With neither, the first crossing ahead (outside the rim, so the outline blocks
+    it), else the nearer behind.
+    """
+    start = np.asarray(start, dtype=float)
+    direction = np.asarray(direction, dtype=float)
+    roots = np.column_stack(_roots(frame, start, direction))  # n x 2, NaN where none
+    hit = frame.hit_point
+    inside = np.zeros(roots.shape, dtype=bool)
+    for column in range(2):
+        points = frame.to_parent(start + np.nan_to_num(roots[:, column])[:, None] * direction)
+        reach = np.hypot(points[:, 0] - hit[0], points[:, 1] - hit[1])
+        inside[:, column] = np.isfinite(roots[:, column]) & (reach <= rim_radius_mm)
+    ahead = np.isfinite(roots) & (roots > AHEAD_MM)
+    behind = np.isfinite(roots) & ~ahead
+    choices = [
+        np.where(ahead & inside, roots, np.inf).min(axis=1),
+        np.where(behind & inside, roots, -np.inf).max(axis=1),
+        np.where(ahead, roots, np.inf).min(axis=1),
+        np.where(behind, roots, -np.inf).max(axis=1),
+    ]
+    result = np.full(len(roots), np.nan)
+    for choice in reversed(choices):  # the first rule that gives a crossing wins
+        result = np.where(np.isfinite(choice), choice, result)
+    return result
+
+
+def _roots(
+    frame: ParentFrame, start: np.ndarray, direction: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Both roots s of the line start + s direction (local axes) with the paraboloid
+    (numerically stable form; a single root, and NaN, where the quadratic is linear)."""
     point = frame.to_parent(start)
     heading = np.asarray(direction, dtype=float) @ frame.axes.T
     four_f = 4.0 * frame.focal_length_mm
     a = heading[:, 0] ** 2 + heading[:, 1] ** 2
     b = 2.0 * (point[:, 0] * heading[:, 0] + point[:, 1] * heading[:, 1]) + four_f * heading[:, 2]
     c = point[:, 0] ** 2 + point[:, 1] ** 2 + four_f * point[:, 2]
-    return _nearest_root(a, b, c, np.asarray(start, dtype=float), np.asarray(direction, float))
-
-
-def _nearest_root(a, b, c, start, direction):
-    """The root of a s^2 + b s + c = 0 whose point is nearer the origin (numerically stable
-    form; a single root where a is 0)."""
     with np.errstate(invalid="ignore", divide="ignore"):
         discriminant = b * b - 4.0 * a * c
         root = np.sqrt(np.where(discriminant >= 0.0, discriminant, np.nan))
@@ -167,11 +201,12 @@ def _nearest_root(a, b, c, start, direction):
         linear = np.abs(a) <= 1e-12 * np.maximum(np.abs(b), 1e-300)
         first = np.where(linear, -c / b, q / a)
         second = np.where(linear, np.nan, c / q)
-    distances = []
-    for s in (first, second):
-        ends = start + s[:, None] * direction
-        distances.append(np.where(np.isfinite(s), np.einsum("ij,ij->i", ends, ends), np.inf))
-    return np.where(distances[0] <= distances[1], first, second)
+    return first, second
+
+
+def _squared_length(vectors: np.ndarray) -> np.ndarray:
+    lengths = np.einsum("ij,ij->i", vectors, vectors)
+    return np.where(np.isfinite(lengths), lengths, np.inf)
 
 
 def surface_normal(frame: ParentFrame, points: np.ndarray) -> np.ndarray:

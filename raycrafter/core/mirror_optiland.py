@@ -127,13 +127,17 @@ class OffAxisParabolaGeometry(StandardGeometry):
     the face.
 
     Optiland's own conic is centred on the surface's axes; this one works in the parent's
-    axes and chooses, of a ray's two crossings, the one nearer the used face. ``radius`` and
+    axes and chooses, of a ray's two crossings, the first ahead of it inside the rim
+    (``off_axis_parabola.line_crossing``; ``rim_radius_mm`` as the outline's). ``radius`` and
     ``k`` are the parent's (-2 f_p and -1), for code that reads them.
     """
 
-    def __init__(self, coordinate_system: Any, frame: ParentFrame) -> None:
+    def __init__(
+        self, coordinate_system: Any, frame: ParentFrame, rim_radius_mm: float = np.inf
+    ) -> None:
         super().__init__(coordinate_system, -2.0 * frame.focal_length_mm, -1.0)
         self.frame = frame
+        self.rim_radius_mm = rim_radius_mm
 
     def __str__(self) -> str:
         return "Off-axis parabola"
@@ -146,7 +150,7 @@ class OffAxisParabolaGeometry(StandardGeometry):
         """How far each ray travels to the face (NaN if it misses it)."""
         start = np.column_stack([np.ravel(rays.x), np.ravel(rays.y), np.ravel(rays.z)])
         direction = np.column_stack([np.ravel(rays.L), np.ravel(rays.M), np.ravel(rays.N)])
-        return off_axis_parabola.line_crossing(self.frame, start, direction)
+        return off_axis_parabola.line_crossing(self.frame, start, direction, self.rim_radius_mm)
 
     def surface_normal(self, rays: Any) -> tuple[Any, Any, Any]:
         """The face's unit normal at each ray's point."""
@@ -258,7 +262,8 @@ def give_off_axis_parabola(surface: Any, mirror: Any, rim_tolerance_mm: float) -
     meets the face, the off-axis parabola ``mirror`` (a ``PlacedMirror``), traced unfolded,
     with its outline."""
     frame = off_axis_parabola.parent_frame(mirror)
-    surface.geometry = OffAxisParabolaGeometry(surface.geometry.cs, frame)
+    rim_radius_mm = mirror.half_width_mm + rim_tolerance_mm
+    surface.geometry = OffAxisParabolaGeometry(surface.geometry.cs, frame, rim_radius_mm)
     surface.aperture = OffAxisOutline(frame, mirror.half_width_mm, rim_tolerance_mm)
     surface.interaction_model = UnfoldedOffAxisModel(
         surface, mirror.focal_length_mm, off_axis_parabola.tangent_normal(mirror)

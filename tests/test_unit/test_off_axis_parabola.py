@@ -354,3 +354,60 @@ def test_the_drawings_show_the_true_cut_out():
     assert drawing.elements
     assert fold_path.legs(state)
     assert "off-axis parabola" in build_report_html(_model(state))
+
+
+@pytest.mark.parametrize("collimates", [False, True])
+@pytest.mark.parametrize(
+    "theta_deg, parent_mm, diameter_mm",
+    [(90.0, 25.4, 100.0), (120.0, 5.0, 25.4), (150.0, 5.0, 100.0)],
+)
+def test_a_ray_meets_the_first_crossing_ahead_inside_the_rim(
+    theta_deg, parent_mm, diameter_mm, collimates
+):
+    """Wide cut-outs (several f_p across) at large angles, rays up to 30 degrees off the axis:
+    the crossing taken is the first ahead of the ray inside the rim, not the one nearer P
+    (which could be the second crossing, one behind the start, or one outside the rim). The
+    reference finds both crossings with numpy's polynomial roots."""
+    reflected_mm = off_axis_parabola.reflected_focal_length_mm(parent_mm, theta_deg)
+    mirror = oap(
+        reflected_mm, theta_deg, 90.0, z=0.0, collimates=collimates, diameter_mm=diameter_mm
+    )
+    frame = off_axis_parabola.parent_frame(mirror)
+    rim_mm = 0.5 * diameter_mm
+    generator = np.random.default_rng(0)
+    count = 400
+    starts = np.column_stack(
+        [
+            generator.uniform(-diameter_mm, diameter_mm, (count, 2)),
+            np.full(count, -max(reflected_mm, 20.0)),
+        ]
+    )
+    tilt = np.radians(generator.uniform(0.0, 30.0, count))
+    azimuth = generator.uniform(0.0, 2.0 * np.pi, count)
+    directions = np.column_stack(
+        [np.sin(tilt) * np.cos(azimuth), np.sin(tilt) * np.sin(azimuth), np.cos(tilt)]
+    )
+    taken = off_axis_parabola.line_crossing(frame, starts, directions, rim_mm)
+
+    hit = frame.hit_point
+    checked = 0
+    for start, direction, distance in zip(starts, directions, taken):
+        point, heading = frame.to_parent(start[None])[0], direction @ frame.axes.T
+        four_f = 4.0 * parent_mm
+        coefficients = [
+            heading[0] ** 2 + heading[1] ** 2,
+            2.0 * (point[0] * heading[0] + point[1] * heading[1]) + four_f * heading[2],
+            point[0] ** 2 + point[1] ** 2 + four_f * point[2],
+        ]
+        roots = [root.real for root in np.roots(coefficients) if abs(root.imag) < 1e-9]
+        ahead_inside = [
+            root
+            for root in roots
+            if root > 1e-9
+            and np.hypot(*(frame.to_parent((start + root * direction)[None])[0][:2] - hit[:2]))
+            <= rim_mm
+        ]
+        if ahead_inside:
+            checked += 1
+            assert distance == pytest.approx(min(ahead_inside), rel=1e-6, abs=1e-6)
+    assert checked > 20
