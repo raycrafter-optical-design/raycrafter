@@ -74,6 +74,7 @@ from raycrafter.core.state import (
     PlacedMirror,
     is_fold_mirror,
 )
+from raycrafter.core.zmx_off_axis_mirror import off_axis_blocks
 
 DIRECTIONS_DEG = (0.0, 90.0, 180.0, 270.0)  # the turns that can be written
 ANGLE_TOLERANCE_DEG = 1e-9
@@ -93,7 +94,8 @@ def without_fold_mirrors(state: OpticalState) -> OpticalState:
 
 
 def check_foldable(state: OpticalState) -> None:
-    """Raise ValueError unless the direction of every fold mirror can be written to a ZMX file,
+    """Raise ValueError unless the direction of every fold mirror (and off-axis parabola) can
+    be written to a ZMX file,
     no mirror (flat or curved) stands in a medium (the gap in front of it and behind it must be
     air) and none is off centre on its face (``PlacedMirror.offset_mm``, not written yet)."""
     number = 0
@@ -101,7 +103,7 @@ def check_foldable(state: OpticalState) -> None:
         if not isinstance(element, PlacedMirror):
             continue
         number += 1
-        if not element.is_curved:
+        if not element.is_curved or element.is_off_axis:
             direction_deg(element, number)
         if element.offset_mm != 0.0:
             label = f' "{element.label}"' if element.label else ""
@@ -130,8 +132,9 @@ def direction_deg(mirror: PlacedMirror, number: int) -> float:
         if abs(turn_deg - direction) <= ANGLE_TOLERANCE_DEG:
             return direction % 360.0
     label = f' "{mirror.label}"' if mirror.label else ""
+    kind = "Off-axis parabola, mirror" if mirror.is_off_axis else "Fold mirror"
     raise ValueError(
-        f"Fold mirror {number}{label} turns the light {mirror.turn_deg:g} degrees round the "
+        f"{kind} {number}{label} turns the light {mirror.turn_deg:g} degrees round the "
         "axis; only up, down, towards and away (a turn of 0, 90, 180 or 270 degrees) can be "
         "written to a ZMX file."
     )
@@ -209,6 +212,29 @@ def insert_folds(lines: list[str], state: OpticalState) -> list[str]:
         block = surface.lines
         if mirrors_passed % 2 == 1:
             block = _turned_back(block)
+        if surface.order in curved and curved[surface.order].is_off_axis:
+            # An off-axis parabola (#376): breaks round the mirror, in the place of its surface.
+            mirror = curved[surface.order]
+            if in_gap:
+                raise ValueError(
+                    "A ZMX file with a fold mirror right behind an off-axis parabola cannot be "
+                    "written yet."
+                )
+            is_stop = any(line.split()[:1] == ["STOP"] for line in block)
+            written_mirror = off_axis_blocks(
+                mirror,
+                mirrors_passed,
+                surface.thickness_mm,
+                is_stop,
+                ascii_comment(mirror.label),
+                MIRROR_GLASS_LINE,
+            )
+            written[-1] = _with_thickness(
+                written[-1], _thickness_of(written[-1]) + written_mirror.in_front_mm
+            )
+            written += written_mirror.blocks
+            mirrors_passed += 1
+            continue
         if surface.order in curved:
             # A curved mirror: its surface as the light meets it, then the light goes back.
             block = _as_curved_mirror(block, curved[surface.order])

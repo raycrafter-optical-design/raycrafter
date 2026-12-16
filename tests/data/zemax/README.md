@@ -50,3 +50,10 @@ lenses, object in water 2.05 mm away, a floating 10.43 mm stop in the rear group
 aiming), written for `2p_tissue_phantom`. Its marginal ray has NA 0.941 (a real ray reaching the
 stop's edge: Optiland's iterative aiming and a bisection on the launch angle agree); it tests the
 object NA read in `test_zmx_import_object.py` (#311).
+
+`thorlabs_MPD129-G01.zmx` and `thorlabs_MPD269-G01.zmx` are Thorlabs' own Zemax files of two 90
+degree off-axis parabolic mirrors (public downloads from thorlabs.com), as in the `evaluation`
+repo (`designs/from_zemax/thorlabs_oap_MPD129-G01/MPD129-G01-Zemax-ZMX.zmx` and the MPD269-G01
+one, UTF-16, as saved): the parent paraboloid decentred by `SCBD`, its aperture by `OBDC`, then a
+-90 degree coordinate break. Zemax's 1-degree RMS spot radii (evaluation#196, same rays: 144.804
+and 287.605 um) are in `test_zmx_off_axis_mirror.py` (#376).

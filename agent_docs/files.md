@@ -4,13 +4,13 @@
 `c.project_file` `c.zmx_import` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object`
 `c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export` `c.zmx_obstructions`
-`c.zmx_curved_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport`; the Bench file methods are
+`c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
 `test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object`
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`
-`test_zmx_curved_mirror` `test_zmx_scanner`, `test_obstructions` (ZMX section); gui `test_files`.
+`test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_scanner`, `test_obstructions` (ZMX section); gui `test_files`.
 
 ## Map
 - `core/default_design.raycrafter` (package data): the design every new `OpticalModel` starts with
@@ -92,7 +92,19 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   file's aperture, else `size_curved_mirrors`: max(DIAM, rays x 1.05), note) into
   `SurfaceGrouping.curved_mirrors`. A stop on it makes it the stop (`mark_stop`); the beam is
   described at the first lens or curved mirror (`SurfaceGrouping.first_element`). Tilted (between
-  breaks) or off axis: refused by `zmx_unfold._check_mirror`.
+  breaks) or off axis: refused by `zmx_unfold._check_mirror`, except an off-axis parabola:
+- `c.zmx_off_axis_mirror` (#376): an OAP in a file. Read (`is_off_axis_group`,
+  `read_off_axis_mirror`, from `zmx_unfold._off_axis_mirror`): a CONI -1 MIRROR decentred by its
+  SCBD (mode 1, Thorlabs) or a COORDBRK in front, then a COORDBRK; follows Zemax's axes (`_Axes`),
+  finds P on the path's axis, needs light along the parent axis or from its focus and the last break
+  onto the reflected path; kept as a flat surface at P (`ZmxCurvedMirror.off_axis`; `give_power`
+  gives it the OAP). Size from CLAP + OBDC at P, else from the rays. A stop on it with aiming
+  not real: beams pivot at Zemax's paraxial pupil, the mirror surface's own plane
+  (`zmx_curved_mirror.pivot_at_zemax_pupil`, note); Thorlabs MPD129/MPD269 then give Zemax's
+  1-degree spots. Write (`off_axis_blocks`, from `zmx_fold_export.insert_folds`): COORDBRK to the
+  vertex, MIRROR (CURV, CONI -1, CLAP + OBDC at P), COORDBRK onto the path; a stop on it is a flat
+  STOP surface at P in front (its DIAM fixed), read back onto the mirror (`kept_lines`). `zmx_export._plain_off_axis_mirrors` gives OL's writer a plane there.
+  Turn 0/90/180/270 only; no fold mirror in the gap right behind it.
 - `c.zmx_folds`: the folds as bench elements: `mirror_faces` (z, face axes), `placed_mirrors`
   (outline from the file, else round and sized to the file's rays, `radius_on_face`),
   `in_path_order`.
@@ -292,7 +304,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   positions and real-ray hits in the written file against the straight system's
   (`test_zmx_fold_export`) and the importer's unfolder. Curved mirrors: OL's reader traces the
   file natively (real reflection, negative thicknesses) to the bench's unfolded image hits, 1e-9
-  mm (`test_zmx_curved_mirror`; paraboloid, sphere, Newtonian, Cassegrain).
+  mm (`test_zmx_curved_mirror`; paraboloid, sphere, Newtonian, Cassegrain). OAPs (#376,
+  `test_zmx_off_axis_mirror`): OL's native trace of the written file against the bench, the round
+  trip, Thorlabs' MPD129/MPD269 (tests/data/zemax) against Zemax's spots. OL 0.6.3's native trace
+  of a collimating OAP's file gives NaN (its conic root choice, as in stage 0 of #376), so that
+  is checked by the round trip and an independent trace only.
 - Imported lens sizes (unmatched lenses, #148): a surface with a file aperture (or a floating one,
   `zmx_import.floating_aperture`, #223: a lens face whose DIAM has 1 as its second word and no
   CLAP/FLAP/SQAP) has it as its own `semi_aperture_mm`, else None; `PlacedLens.semi_aperture` is the widest: max of the file's

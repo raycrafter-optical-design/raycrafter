@@ -18,7 +18,9 @@ A fold is, in the file, a coordinate break, a mirror and a second coordinate bre
 
 A curved mirror (#380), one mirror surface with a curvature and no breaks, stays in the text as
 the surface the light meets, in air; behind it the path is unfolded as after a fold
-(``zmx_curved_mirror``, ``UnfoldedZmx.curved_mirrors``).
+(``zmx_curved_mirror``, ``UnfoldedZmx.curved_mirrors``). An off-axis parabola (#376), a
+parabolic mirror decentred by breaks or its own SCBD, then a break, is read by
+``zmx_off_axis_mirror`` and kept as a flat surface where the path meets it.
 
 Zero-tilt, zero-decentre, zero-thickness breaks between them are dropped (Zemax files made by
 the "element tilt" tool have them). Any other zero-tilt break has its thickness added to the
@@ -87,6 +89,11 @@ from raycrafter.core.zmx_curved_mirror import ZmxCurvedMirror, check_curved_mirr
 from raycrafter.core.zmx_errors import ZmxImportError, number_from_file
 from raycrafter.core.zmx_fold_angles import incidence_and_turn
 from raycrafter.core.zmx_fold_outline import read_outline
+from raycrafter.core.zmx_off_axis_mirror import (
+    is_off_axis_group,
+    kept_lines,
+    read_off_axis_mirror,
+)
 from raycrafter.core.zmx_plate import (
     ZmxTiltedPlate,
     has_tilt,
@@ -520,7 +527,9 @@ class _Unfolder:
                     f"{'coordinate break' if is_break else 'mirror'}; RayCrafter needs an "
                     "object and an image surface."
                 )
-            if is_break and _is_null_break(surface):
+            if is_off_axis_group(self.surfaces, index) and 0 < index:
+                index = self._off_axis_mirror(index)
+            elif is_break and _is_null_break(surface):
                 self._refuse_stop(surface, "a coordinate break")
                 self._add_thickness(surface, self.mirrors_passed)
                 index += 1
@@ -574,6 +583,34 @@ class _Unfolder:
         self.curved_mirrors.append(ZmxCurvedMirror(surface.number, len(self.kept)))
         self.kept.append(surface)
         self.waiting.clear()
+
+    def _off_axis_mirror(self, index: int) -> int:
+        """Keep an off-axis parabola (``zmx_off_axis_mirror``) as a flat surface in air where
+        the path meets its face; return the index after its breaks."""
+        reading, after = read_off_axis_mirror(self.surfaces, index, self.mirrors_passed, _parm)
+        group = self.surfaces[index:after]
+        for surface in group:
+            if surface.kind == "COORDBRK":
+                self._refuse_stop(surface, "a coordinate break")
+        mirror = next(surface for surface in group if surface.is_mirror)
+        check_curved_mirror(mirror, self.kept[-1].glass, has_tilt=False)  # its type, the glass
+        in_front = self.kept[-1]
+        if in_front.thickness_mm + reading.in_front_mm < -ZERO_TOLERANCE:
+            raise ZmxImportError(
+                f"The off-axis parabola at surface {mirror.number} is behind the surface in "
+                "front of it, which RayCrafter cannot represent."
+            )
+        in_front.thickness_mm = max(in_front.thickness_mm + reading.in_front_mm, 0.0)
+        in_front.thickness_changed = True
+        for fold in self.waiting:
+            fold.distance_to_next_mm += reading.in_front_mm
+        lines = kept_lines(mirror, in_front, reading)
+        kept = _Surface(mirror.number, lines, reading.after_mm, thickness_changed=True)
+        self.curved_mirrors.append(ZmxCurvedMirror(mirror.number, len(self.kept), reading))
+        self.kept.append(kept)
+        self.waiting.clear()
+        self.mirrors_passed += 1
+        return after
 
     def _forward(self, thickness: float, mirrors_passed: int, surface: _Surface) -> float:
         """A file thickness as distance along the path, refusing one that goes backwards."""

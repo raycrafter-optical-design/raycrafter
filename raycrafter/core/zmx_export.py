@@ -52,7 +52,7 @@ from pathlib import Path
 
 import numpy as np
 from optiland.fileio import save_zemax_file
-from optiland.geometries import EvenAsphere
+from optiland.geometries import EvenAsphere, Plane
 from optiland.optic import Optic
 
 from raycrafter.core import ray_launch
@@ -62,6 +62,7 @@ from raycrafter.core.glass_catalogues import find_glass
 from raycrafter.core.image_surface import (
     image_shape,
 )
+from raycrafter.core.mirror_optiland import OffAxisParabolaGeometry
 from raycrafter.core.model_glass import ZemaxModelGlass
 from raycrafter.core.optic_builder import (
     build_optic_for_beam,
@@ -236,7 +237,17 @@ def _optic_for_export(state: OpticalState) -> Optic:
     for wavelength_nm in sorted({field.wavelength_nm for field in state.fields}):
         if wavelength_nm != selected.wavelength_nm:
             optic.wavelengths.add(wavelength_nm / 1000.0)
+    _plain_off_axis_mirrors(optic)
     return optic
+
+
+def _plain_off_axis_mirrors(optic: Optic) -> None:
+    """Make each off-axis parabola's surface a flat one with no aperture, which Optiland can
+    write: ``zmx_fold_export`` puts the mirror and its breaks in its place (#376)."""
+    for surface in optic.surfaces.surfaces:
+        if isinstance(surface.geometry, OffAxisParabolaGeometry):
+            surface.geometry = Plane(surface.geometry.cs)
+            surface.aperture = None
 
 
 def source_plane_stop_gap_mm(state: OpticalState) -> float | None:

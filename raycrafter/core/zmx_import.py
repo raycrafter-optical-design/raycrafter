@@ -92,7 +92,13 @@ from raycrafter.core.state import (
     PlacedObstruction,
     raycrafter_version,
 )
-from raycrafter.core.zmx_curved_mirror import add_curved_mirror, give_power, size_curved_mirrors
+from raycrafter.core.zmx_curved_mirror import (
+    ZmxCurvedMirror,
+    add_curved_mirror,
+    give_power,
+    pivot_at_zemax_pupil,
+    size_curved_mirrors,
+)
 from raycrafter.core.zmx_folds import (
     in_path_order,
     mirror_faces,
@@ -234,7 +240,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             notes,
             file_numbers,
             catalogues,
-            {mirror.surface_number for mirror in curved_mirrors},
+            {mirror.surface_number: mirror for mirror in curved_mirrors},
         )
         source_medium = _source_medium(optic, surface_extras[0], file_numbers[0], notes, catalogues)
         shape = _image_shape(surfaces[-1], image_toroid, grouping, notes)
@@ -288,6 +294,10 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             ray_aiming_kind(text) == "real",
         )
         source_z = imported_fields.source_z if first is not None else AXIS_START_Z
+        if not fields_fill_stop and ray_aiming_kind(text) != "real":  # a stop on an OAP (#376)
+            imported_fields.fields = pivot_at_zemax_pupil(
+                imported_fields.fields, grouping, curved_mirrors, source_z, notes
+            )
         if not fields_fill_stop:
             # A scanning mirror's beam meets the mirror where the source plane will be.
             narrowing_z = source_z
@@ -589,7 +599,7 @@ def _lenses_from_surfaces(
     notes: list[str],
     file_numbers: list[int],
     catalogues: tuple[str, ...] = (),
-    curved_mirror_numbers: set[int] | frozenset[int] = frozenset(),
+    curved_mirror_numbers: dict[int, ZmxCurvedMirror] | None = None,
 ) -> SurfaceGrouping:
     """Group the file's surfaces (object first, image last) into lenses, windows, media faces.
 
@@ -601,8 +611,10 @@ def _lenses_from_surfaces(
 
     ``file_numbers`` gives each surface's number in the file, for what the user is told.
     ``catalogues`` are the glass catalogues the file lists, searched for its glasses in order.
-    ``curved_mirror_numbers`` are the surfaces that are curved mirrors (``zmx_curved_mirror``).
+    ``curved_mirror_numbers`` are the surfaces that are curved mirrors (``zmx_curved_mirror``),
+    with what was read of each.
     """
+    curved_mirror_numbers = curved_mirror_numbers or {}
     grouping = SurfaceGrouping()
     current_surfaces: list[LensSurface] = []  # the lens being collected
     current_numbers: list[int] = []  # its file surface numbers
@@ -657,7 +669,8 @@ def _lenses_from_surfaces(
         if surface_number in curved_mirror_numbers:
             # The unfolder has refused a mirror in glass, so no lens is being collected.
             numbers = (surface_number, file_number)
-            add_curved_mirror(grouping, surface, z, aperture, extras, numbers, notes)
+            off_axis = curved_mirror_numbers[surface_number].off_axis
+            add_curved_mirror(grouping, surface, z, aperture, extras, numbers, notes, off_axis)
         elif getattr(surface, "surface_type", "") == "paraxial":
             if current_surfaces:
                 raise ZmxImportError(f"Surface {file_number} is a paraxial surface inside glass.")

@@ -16,22 +16,28 @@ positive for a concave mirror) and ``conic`` (``add_curved_mirror``), sized as
 Refused with ``ZmxImportError``: a mirror of another type than a standard surface (sphere or
 conic), a flat one at normal incidence (it would send the light straight back), one tilted or
 decentred, one in glass. A curved mirror between two coordinate breaks (tilted, or off axis)
-is refused by ``zmx_unfold``.
+is refused by ``zmx_unfold``, unless it is an off-axis parabola (#376): that is read by
+``zmx_off_axis_mirror``, kept in the straight text as a flat surface where the path meets its
+face, and given its own geometry and model here (``ZmxCurvedMirror.off_axis``).
 
 This module has no Qt code.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from raycrafter.core.mirror_optiland import give_curved_mirror
-from raycrafter.core.state import MirrorShape, PlacedMirror
+from raycrafter.core.fold_mirrors import SIZE_RANGE_MM
+from raycrafter.core.mirror_optiland import give_curved_mirror, give_off_axis_parabola
+from raycrafter.core.optic_builder import RIM_TOLERANCE_MM
+from raycrafter.core.state import BeamField, MirrorShape, PlacedMirror
 from raycrafter.core.zmx_errors import ZmxImportError
+from raycrafter.core.zmx_off_axis_mirror import ZmxOffAxisMirror
 
 if TYPE_CHECKING:  # not at run time: zmx_import_surfaces imports zmx_unfold, which imports this
     from raycrafter.core.zmx_import_surfaces import ClearAperture, SurfaceExtras, SurfaceGrouping
@@ -50,10 +56,13 @@ class ZmxCurvedMirror:
         Its number in the file.
     surface_number : int
         Its number in the straight text (and in the system Optiland reads from it).
+    off_axis : ZmxOffAxisMirror or None
+        For an off-axis parabola (#376), what was read of it; None for a mirror on axis.
     """
 
     file_surface_number: int
     surface_number: int
+    off_axis: ZmxOffAxisMirror | None = None
 
 
 def check_curved_mirror(surface: Any, glass_before: str | None, has_tilt: bool) -> None:
@@ -96,9 +105,18 @@ def check_curved_mirror(surface: Any, glass_before: str | None, has_tilt: bool) 
 
 def give_power(optic: Any, mirrors: list[ZmxCurvedMirror]) -> None:
     """Make each curved mirror's surface of the straight system reflect, unfolded, as the
-    bench's does (``mirror_optiland``): its focal length is minus half Optiland's radius."""
+    bench's does (``mirror_optiland``): its focal length is minus half Optiland's radius; an
+    off-axis parabola as it was read."""
     for mirror in mirrors:
         surface = optic.surfaces.surfaces[mirror.surface_number]
+        if mirror.off_axis is not None:
+            # Its outline is the file's, else none (as Zemax's with no aperture) until it is
+            # sized from the rays.
+            placed = mirror.off_axis.mirror
+            if not mirror.off_axis.has_aperture:
+                placed = dataclasses.replace(placed, diameter_mm=SIZE_RANGE_MM[1])
+            give_off_axis_parabola(surface, placed, RIM_TOLERANCE_MM)
+            continue
         radius_mm = -float(surface.geometry.radius)
         give_curved_mirror(surface, 0.5 * radius_mm)
 
@@ -111,6 +129,7 @@ def add_curved_mirror(
     extras: SurfaceExtras,
     numbers: tuple[int, int],
     notes: list[str],
+    off_axis: ZmxOffAxisMirror | None = None,
 ) -> None:
     """Add the bench's mirror for a surface ``give_power`` has made a mirror to the grouping.
 
@@ -133,8 +152,13 @@ def add_curved_mirror(
         Its surface's number in the system Optiland read, and in the file.
     notes : list of str
         Notes for the user are appended here.
+    off_axis : ZmxOffAxisMirror, optional
+        For an off-axis parabola, what was read of it.
     """
     surface_number, file_number = numbers
+    if off_axis is not None:
+        _add_off_axis_mirror(grouping, off_axis, z, numbers, notes)
+        return
     conic = float(np.ravel(getattr(surface.geometry, "k", 0.0))[0])
     mirror = PlacedMirror(
         z=z,
@@ -162,6 +186,29 @@ def add_curved_mirror(
         grouping.unsized_mirrors.append(
             (mirror, surface_number, file_number, extras.semi_diameter_mm)
         )
+
+
+def _add_off_axis_mirror(
+    grouping: SurfaceGrouping,
+    off_axis: ZmxOffAxisMirror,
+    z: float,
+    numbers: tuple[int, int],
+    notes: list[str],
+) -> None:
+    """Add an off-axis parabola read from the file (``add_curved_mirror``)."""
+    surface_number, file_number = numbers
+    mirror = dataclasses.replace(off_axis.mirror, z=z)
+    if not off_axis.has_aperture:
+        mirror.diameter_mm = UNSIZED_DIAMETER_MM
+        grouping.unsized_mirrors.append((mirror, surface_number, file_number, None))
+    if off_axis.aperture_note:
+        notes.append(
+            f"The off-axis parabola at surface {file_number} has {off_axis.aperture_note}; "
+            "RayCrafter's are round about where the light meets them, so it was sized from "
+            "the file's rays."
+        )
+    grouping.curved_mirrors.append(mirror)
+    grouping.curved_mirror_surface_numbers.append(surface_number)
 
 
 def size_curved_mirrors(
@@ -193,3 +240,49 @@ def size_curved_mirrors(
             f"round, {mirror.diameter_mm:g} mm across (its semi-diameter in the file, or the "
             "reach of the file's own rays, whichever is larger)."
         )
+
+
+def pivot_at_zemax_pupil(
+    fields: list[Any],
+    grouping: SurfaceGrouping,
+    mirrors: list[ZmxCurvedMirror],
+    source_z: float,
+    notes: list[str],
+) -> list[Any]:
+    """The beams aimed as Zemax aims them (ray aiming off) at a stop on an off-axis parabola.
+
+    Zemax's paraxial trace ignores the decentre, so its entrance pupil is the mirror surface's
+    own plane, the parent's vertex plane in Thorlabs' files (``ZmxOffAxisMirror``), not where
+    the path meets the face. Each beam's centre goes through the axis there, and it pivots
+    there (``BeamField.pivot_z_mm``), with a note. Other fields are returned as they are.
+    """
+    readings = {mirror.surface_number: mirror.off_axis for mirror in mirrors}
+    for mirror, number in zip(grouping.curved_mirrors, grouping.curved_mirror_surface_numbers):
+        reading = readings.get(number)
+        if not mirror.is_stop or reading is None or reading.pupil_offset_mm is None:
+            continue
+        pupil_z = mirror.z + reading.pupil_offset_mm
+        notes.append(
+            f"The stop is on the off-axis parabola at surface {reading.file_surface_number}. "
+            "Zemax puts the paraxial entrance pupil of such a stop in the surface's own plane, "
+            f"{reading.pupil_offset_mm:.4g} mm beyond the mirror along the light, and aims each "
+            "beam's centre there (ray aiming off); the beams pivot there, as in Zemax."
+        )
+        aimed = []
+        for light in fields:
+            if isinstance(light, BeamField):
+                light = dataclasses.replace(
+                    light,
+                    offset_mm=_through(pupil_z, source_z, light.angle_deg),
+                    offset_x_mm=_through(pupil_z, source_z, light.angle_x_deg),
+                    pivot_z_mm=pupil_z,
+                )
+            aimed.append(light)
+        return aimed
+    return fields
+
+
+def _through(pupil_z: float, source_z: float, angle_deg: float) -> float:
+    """The offset (mm) in the source plane of a beam at this angle through the axis at
+    ``pupil_z``."""
+    return round(-(pupil_z - source_z) * math.tan(math.radians(angle_deg)), 9) + 0.0
