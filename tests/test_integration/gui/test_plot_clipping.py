@@ -82,3 +82,17 @@ def test_wide_lettering_does_not_push_the_plot_past_its_panel(application, size)
         assert scene_right_edge(panel.getPlotItem().vb) <= panel.viewport().width() - 10
     finally:
         application.setFont(normal_font)
+
+
+def test_capping_the_title_of_a_plot_being_torn_down_does_nothing(application):
+    """#388 review: the y axis's geometryChanged reaches ``TitleWidthCap.cap_title`` also
+    while the plot is torn down, after Qt has deleted the axis; it must not raise then."""
+    from PyQt6 import sip
+
+    from raycrafter.gui.style import TitleWidthCap
+
+    panel = FieldCurvaturePanel()
+    cap = panel.findChild(TitleWidthCap)
+    assert cap is not None
+    sip.delete(panel.getPlotItem().getAxis("left"))
+    cap.cap_title()  # no RuntimeError

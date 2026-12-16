@@ -11,6 +11,7 @@ from string import Template
 
 import numpy as np
 import pyqtgraph as pg
+from PyQt6 import sip
 from PyQt6.QtCore import QEvent, QObject, QPointF, QRectF, Qt
 from PyQt6.QtGui import (
     QBrush,
@@ -419,7 +420,12 @@ class TitleWidthCap(QObject):
     def cap_title(self) -> None:
         """Limit the title's width to the panel's inside width less the y axis and right gap."""
         plot = self.widget.getPlotItem()
-        beside_title = plot.getAxis("left").width() + PLOT_RIGHT_GAP_PX
+        axis = plot.getAxis("left")
+        # The axis's geometryChanged also fires while the plot is being torn down, after Qt has
+        # deleted the axis or the plot: there is nothing to cap then.
+        if sip.isdeleted(axis) or sip.isdeleted(plot.titleLabel):
+            return
+        beside_title = axis.width() + PLOT_RIGHT_GAP_PX
         room = max(1, self.widget.contentsRect().width() - beside_title)
         if plot.titleLabel.maximumWidth() != room:
             plot.titleLabel.setMaximumWidth(room)
