@@ -300,8 +300,10 @@ def trace_written_file(
 def test_a_scanner_right_behind_an_oap_is_written(tmp_path, arrangement):
     """The OAP scanner relay (#367): its second scanner is in the gap right behind OAP 2. The
     written file, traced independently configuration by configuration, walks the chief ray on
-    the second scanner as the bench does, and spreads the beam's directions as the bench does;
-    read back, it is the same bench."""
+    the second scanner as the bench does and spreads each beam's directions as the bench does.
+    The chief rays leave in the bench's directions: the file's axes are the bench's turned
+    (and perhaps mirrored) once for all, so the angle between the chief rays of every two
+    configurations is the bench's. Read back, it is the same bench."""
     model = OpticalModel(empty=True)
     model.add_instrument(
         "oap_scanner_relay",
@@ -339,6 +341,12 @@ def test_a_scanner_right_behind_an_oap_is_written(tmp_path, arrangement):
         )
         np.testing.assert_allclose(direction @ direction[0], heading @ heading[0], atol=1e-12)
     assert max(np.linalg.norm(at - bench[at_rest][0]) for at, _ in bench) > 0.5  # it walks
+    bench_chiefs = np.array([heading[0] for _, heading in bench])
+    written_chiefs = np.array([direction[0] for _, direction in written])
+    np.testing.assert_allclose(
+        written_chiefs @ written_chiefs.T, bench_chiefs @ bench_chiefs.T, atol=1e-12
+    )
+    assert np.min(bench_chiefs @ bench_chiefs.T) < math.cos(math.radians(10.0))  # it scans
 
     back = load_zmx(path, CATALOG).state
     assert [(type(e), e.turn_deg) for e in back.elements] == [
