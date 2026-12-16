@@ -63,7 +63,9 @@ class WavelengthSpot:
     """One wavelength's part of the combined spot."""
 
     wavelength_nm: float
-    x_um: np.ndarray  # of the rays that reach the image plane, from the combined centroid
+    # The drawn rays that reach the image plane (``SpotResult.drawn``), from the combined
+    # centroid. The measuring rays, some of whose weights are negative, are not drawn.
+    x_um: np.ndarray
     y_um: np.ndarray
     rms_radius_um: float  # about this wavelength's own centroid; NaN with no light
     centroid_um: tuple[float, float]  # from the combined centroid; NaN with no light
@@ -165,8 +167,8 @@ def compute_polychromatic_spot(
         result.wavelengths.append(
             WavelengthSpot(
                 wavelength,
-                (spot.position_x - centre[0]) * 1000.0,
-                (spot.position_y - centre[1]) * 1000.0,
+                (spot.drawn_position_x - centre[0]) * 1000.0,
+                (spot.drawn_position_y - centre[1]) * 1000.0,
                 spot.rms_radius * 1000.0,
                 centroid,
             )

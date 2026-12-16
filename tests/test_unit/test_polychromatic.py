@@ -194,3 +194,24 @@ def test_scripts_agents_and_the_report_have_the_colour_analyses():
     one_colour = colour_bench("AC254-100-A", 4.0, wavelengths=(D_LINE_NM,))
     model.state = one_colour.state()
     assert 'data-key="colour_mtf"' not in build_report_html(model)
+
+
+def test_the_colour_spot_plots_only_the_drawn_rays():
+    """#414: with spider vanes, a spot's measuring rays include points with negative weights
+    over the vanes' shadows. The colour spot plots only its drawn rays, none of them in that
+    shadow (72 of 450 plotted points were), and its numbers still come from the measuring
+    rays."""
+    from tests.vane_references import vaned_bench
+
+    bench = vaned_bench("off-centre hub")
+    spot = bench.spots()[0]
+    assert (spot.weight < 0.0).any()  # the vanes' shadows are taken off
+    result = bench.polychromatic_spot()
+    (only,) = result.wavelengths
+    assert only.x_um.size == only.y_um.size == int(spot.drawn.sum())
+    assert (spot.weight[spot.drawn] >= 0.0).all()
+    plotted_from_centre = np.column_stack([only.x_um, only.y_um])
+    drawn = np.column_stack([spot.drawn_position_x, spot.drawn_position_y]) * 1000.0
+    offset = drawn - plotted_from_centre  # the combined centroid, the same for every ray
+    assert np.allclose(offset, offset[0])
+    assert result.rms_radius_um == pytest.approx(spot.rms_radius * 1000.0, rel=1e-9)

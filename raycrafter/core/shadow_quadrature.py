@@ -65,6 +65,18 @@ from optiland.rays import RealRays
 from raycrafter.core import obstructions
 from raycrafter.core.beam_profile import ray_weights, weighted_mean
 from raycrafter.core.optic_builder import RIM_TOLERANCE_MM, ObstructionAperture
+from raycrafter.core.pupil_grid_map import (
+    ALONG_NODES,
+    GRID_RINGS,
+    SPOKES,
+    chebyshev_basis,
+    chebyshev_nodes,
+    spoke_angles,
+    unit_nodes,
+    values_along_spokes,
+    values_at,
+    values_on_spokes,
+)
 from raycrafter.core.ray_launch import (
     AimMemory,
     join_rays,
@@ -76,13 +88,10 @@ from raycrafter.core.state import AnyField, OpticalState, PlacedObstruction
 if TYPE_CHECKING:  # ``analysis`` imports this module
     from raycrafter.core.analysis import SpotResult
 
-SPOKES = 36  # equal steps of angle round the pupil; even, so that spokes pair into diameters
-GRID_RINGS = 6  # Gauss-Legendre rings (in r^2) of the traced grid
 RINGS = 6  # Gauss-Legendre points (in r^2) along each lit stretch of a spoke
 EDGE_SAMPLES = 65  # points along each spoke at which the edges of the light are looked for
 EDGE_HALVINGS = 10  # bisections that then place each edge (to 1.5e-5 of the spoke's length)
 CORNER_HALVINGS = 8  # bisections that place each corner (to 0.04 degrees)
-ALONG_NODES = 17  # points along a spoke at which the grid is interpolated (``_Light._sampled``)
 CORNER_SPOKES = 3  # the fewest Gauss-Legendre spokes between two corners
 VANE_LINES = 4  # Gauss-Legendre lines across each vane's width (``_Light.vane_points``)
 NEWTON_STEPS = 8  # at most, to find the pupil point whose ray meets a point of a vane
@@ -158,8 +167,8 @@ class ShadowRays:
 def grid_pupil() -> tuple[np.ndarray, np.ndarray]:
     """The traced grid's normalised pupil points: spoke by spoke, ``GRID_RINGS`` from the
     middle out on each. Spoke s + SPOKES / 2 is opposite spoke s."""
-    radius = np.sqrt(_unit_nodes(GRID_RINGS))
-    angle = _spoke_angles()
+    radius = np.sqrt(unit_nodes(GRID_RINGS))
+    angle = spoke_angles()
     x = (np.cos(angle)[:, None] * radius[None, :]).ravel()
     y = (np.sin(angle)[:, None] * radius[None, :]).ravel()
     x.flags.writeable = False
@@ -263,7 +272,7 @@ def complete_grids(
     disc of the pupil inside its rings that all did (``GridTrace.radius``); None for one with
     a ray of its innermost ring that did not. It overwrites what ``optic`` holds of its last
     trace. ``memory``: as for ``trace_grids``."""
-    ring_radii = np.sqrt(_unit_nodes(GRID_RINGS))
+    ring_radii = np.sqrt(unit_nodes(GRID_RINGS))
     completed = list(grids)
     for number, (light, grid) in enumerate(zip(lights, grids, strict=True)):
         if grid is None or grid.complete:
@@ -298,7 +307,7 @@ def shadow_rays(
     first, grid_spokes = light.stretches_on_grid_spokes()
     if first is None:
         return None
-    x, y, share = _stretch_points(np.zeros(2), _spoke_angles(), _equal_steps(SPOKES), first)
+    x, y, share = _stretch_points(np.zeros(2), spoke_angles(), _equal_steps(SPOKES), first)
     centre = np.array([weighted_mean(x, share), weighted_mean(y, share)])
     if np.hypot(*centre) < OFF_MIDDLE:
         centre = np.zeros(2)
@@ -316,7 +325,7 @@ def shadow_rays(
     x, y, share = (np.concatenate(pair) for pair in zip((x, y, share), vanes, strict=True))
     if not light.agrees_with_drawn(drawn_x / grid.radius, drawn_y / grid.radius, drawn_through):
         return None
-    image_x, image_y, direction_x, direction_y, direction_z = _values_at(grid.image, x, y)
+    image_x, image_y, direction_x, direction_y, direction_z = values_at(grid.image, x, y)
     return ShadowRays(
         pupil_x=grid.radius * x,
         pupil_y=grid.radius * y,
@@ -406,7 +415,7 @@ class _Light:
         """What stops the light at each point: ``_LIT`` for nothing, ``_DISC`` outside the
         grid's disc, else the number (in ``cutting``) of the first rim or obstruction body
         that does."""
-        positions = _values_at(_crossing_values(self.cutting), x, y)
+        positions = values_at(_crossing_values(self.cutting), x, y)
         return self._first_stopper(positions, np.hypot(x, y) > 1.0 + 1e-12)
 
     def _first_stopper(self, positions: np.ndarray, outside: np.ndarray | bool) -> np.ndarray:
@@ -424,7 +433,7 @@ class _Light:
         is lit), and those spokes as sampled. Here every rim and obstruction is tested, and
         those that stop no point are left out of ``cutting`` from now on."""
         radii = np.linspace(0.0, 1.0, EDGE_SAMPLES)
-        positions = _values_on_spokes(_crossing_values(self.cutting), radii)
+        positions = values_on_spokes(_crossing_values(self.cutting), radii)
         stops = [
             ~_lets_through(crossing, positions[2 * n], positions[2 * n + 1], with_vanes=False)
             for n, crossing in enumerate(self.cutting)
@@ -434,18 +443,18 @@ class _Light:
         stopper = np.full((SPOKES, EDGE_SAMPLES), _LIT)
         for new_number, number in reversed(list(enumerate(kept))):
             stopper = np.where(stops[number], new_number, stopper)
-        spokes = _Spokes(np.zeros(2), _spoke_angles(), np.ones(SPOKES), stopper, None)
+        spokes = _Spokes(np.zeros(2), spoke_angles(), np.ones(SPOKES), stopper, None)
         return self._stretches(spokes), spokes
 
     def spokes_round(
         self, centre: np.ndarray, spokes: _Spokes | None = None
     ) -> tuple[np.ndarray, np.ndarray, _Stretches | None]:
         """Spokes round ``centre``: their angles and weights (adding up to 2 pi) and their lit
-        stretches (None if none is lit). ``SPOKES`` equal steps at ``_spoke_angles``, or with
+        stretches (None if none is lit). ``SPOKES`` equal steps at ``spoke_angles``, or with
         corners of the light (module docstring) Gauss-Legendre angles between them.
         ``spokes``: those equal steps as sampled, if they have been."""
         if spokes is None:
-            spokes = self._sampled(centre, _spoke_angles())
+            spokes = self._sampled(centre, spoke_angles())
         corners = self._corners(spokes)
         if corners.size == 0:
             return spokes.angles, _equal_steps(SPOKES), self._stretches(spokes)
@@ -488,20 +497,20 @@ class _Light:
         ``ALONG_NODES`` Chebyshev points along it, and from those to every other point along
         it (``_Spokes.positions``): along a line through the pupil it is that smooth."""
         length = _spoke_lengths(centre, angles)
-        distance = length[:, None] * _chebyshev_nodes()[None, :]
+        distance = length[:, None] * chebyshev_nodes()[None, :]
         x = centre[0] + distance * np.cos(angles)[:, None]
         y = centre[1] + distance * np.sin(angles)[:, None]
-        nodes = _values_at(_crossing_values(self.cutting), x.ravel(), y.ravel())
+        nodes = values_at(_crossing_values(self.cutting), x.ravel(), y.ravel())
         nodes = nodes.reshape(-1, angles.size, ALONG_NODES)
-        samples = nodes @ _chebyshev_basis(np.linspace(0.0, 1.0, EDGE_SAMPLES)).T
+        samples = nodes @ chebyshev_basis(np.linspace(0.0, 1.0, EDGE_SAMPLES)).T
         return _Spokes(centre, angles, length, self._first_stopper(samples, False), nodes)
 
     def _stopper_along(self, spokes: _Spokes, spoke: np.ndarray, distance: np.ndarray):
         """``stopper`` at ``distance`` along each ``spoke`` (index) of ``spokes``."""
         if spokes.nodes is None:  # the grid's own spokes: along the diameter alone
-            positions = _values_along_spokes(_crossing_values(self.cutting), spoke, distance)
+            positions = values_along_spokes(_crossing_values(self.cutting), spoke, distance)
             return self._first_stopper(positions, distance > 1.0 + 1e-12)
-        basis = _chebyshev_basis(distance / spokes.length[spoke])
+        basis = chebyshev_basis(distance / spokes.length[spoke])
         positions = np.einsum("pm,qpm->qp", basis, spokes.nodes[:, spoke, :])
         return self._first_stopper(positions, False)
 
@@ -577,7 +586,7 @@ class _Light:
         lines, start, end = lines.subset(in_disc), start[in_disc], end[in_disc]
 
         # The pupil points at the Chebyshev points along each line: (2, lines, nodes).
-        along = start[:, None] + (end - start)[:, None] * _chebyshev_nodes()[None, :]
+        along = start[:, None] + (end - start)[:, None] * chebyshev_nodes()[None, :]
         target_x, target_y = lines.point(along)
         found = _pupil_points(maps, np.repeat(lines.crossing, ALONG_NODES), target_x, target_y)
         if found is None:
@@ -586,12 +595,12 @@ class _Light:
         # Where those cross every rim and obstruction, and between them by the polynomial
         # through them, as along a spoke (``_sampled``).
         rows = np.vstack([_crossing_values(self.cutting), maps])
-        node_values = _values_at(rows, *found).reshape(-1, lines.crossing.size, ALONG_NODES)
+        node_values = values_at(rows, *found).reshape(-1, lines.crossing.size, ALONG_NODES)
 
         def lit(line: np.ndarray, at: np.ndarray) -> np.ndarray:
             """Whether the light would get through at ``at`` (0 to 1 from start to end) along
             each ``line`` (index) but for this vane."""
-            basis = _chebyshev_basis(at)
+            basis = chebyshev_basis(at)
             x, y = np.einsum("pk,cpk->cp", basis, nodes[:, line, :])
             values = np.einsum("pk,cpk->cp", basis, node_values[:, line, :])
             return self._lit_beside_vanes(vaned, lines.vane[line], x, y, values)
@@ -624,7 +633,7 @@ class _Light:
         gauss_nodes, gauss_weights = np.polynomial.legendre.leggauss(RINGS)
         at = (low[:, None] + (high - low)[:, None] * (gauss_nodes[None, :] + 1.0) / 2.0).ravel()
         point_line = np.repeat(stretch_line, RINGS)
-        x, y = np.einsum("pk,cpk->cp", _chebyshev_basis(at), nodes[:, point_line, :])
+        x, y = np.einsum("pk,cpk->cp", chebyshev_basis(at), nodes[:, point_line, :])
         length_mm = (end - start)[point_line] * np.repeat(high - low, RINGS)
         area = length_mm * np.tile(gauss_weights, low.size) / 2.0 * lines.weight[point_line]
         determinant = _map_slopes(maps, lines.crossing[point_line], x, y)[2]
@@ -674,7 +683,7 @@ class _Light:
             for crossing in self.grid.crossings
             if crossing.is_obstruction and all(crossing is not cut for cut in self.cutting)
         )
-        positions = _values_at(_crossing_values(checked), x, y)
+        positions = values_at(_crossing_values(checked), x, y)
         lit = np.hypot(x, y) <= 1.0 + 1e-12
         for number, crossing in enumerate(checked):
             where_x, where_y = positions[2 * number], positions[2 * number + 1]
@@ -752,7 +761,7 @@ def _vane_line_ends(lines: _VaneLines, maps: np.ndarray) -> tuple[np.ndarray, np
     further out each way, and never before the vane's start. A line that misses the disc
     starts after it ends."""
     turn = 2.0 * np.pi * np.arange(DISC_OUTLINE) / DISC_OUTLINE
-    outline = _values_at(maps, np.cos(turn), np.sin(turn))  # (rows, points)
+    outline = values_at(maps, np.cos(turn), np.sin(turn))  # (rows, points)
     x = outline[2 * lines.crossing] - lines.start_x[:, None]
     y = outline[2 * lines.crossing + 1] - lines.start_y[:, None]
     along = x * lines.cos[:, None] + y * lines.sin[:, None]
@@ -776,7 +785,7 @@ def _map_slopes(
     y, by rows), from steps of ``FINITE_STEP``."""
     count = x.size
     shifted_x = np.concatenate([x, x + FINITE_STEP, x])
-    values = _values_at(maps, shifted_x, np.concatenate([y, y, y + FINITE_STEP]))
+    values = values_at(maps, shifted_x, np.concatenate([y, y, y + FINITE_STEP]))
     columns = np.arange(count)[None, :] + count * np.arange(3)[:, None]  # unshifted, x, y
     on_x, on_y = values[2 * which[None, :], columns], values[2 * which[None, :] + 1, columns]
     slopes = np.array([on_x[1:] - on_x[0], on_y[1:] - on_y[0]]).reshape(4, count) / FINITE_STEP
@@ -850,27 +859,6 @@ def _spoke_lengths(centre: np.ndarray, angles: np.ndarray) -> np.ndarray:
     return -along + np.sqrt(np.maximum(along**2 + 1.0 - centre @ centre, 0.0))
 
 
-@lru_cache(maxsize=1)
-def _chebyshev_nodes() -> np.ndarray:
-    """``ALONG_NODES`` Chebyshev points (of the second kind) on 0..1, ends included."""
-    return (1.0 - np.cos(np.pi * np.arange(ALONG_NODES) / (ALONG_NODES - 1))) / 2.0
-
-
-def _chebyshev_basis(points: np.ndarray) -> np.ndarray:
-    """For each of ``points`` on 0..1, the weights that interpolate values at
-    ``_chebyshev_nodes`` there (the polynomial through them, in barycentric form)."""
-    nodes = _chebyshev_nodes()
-    weights = (-1.0) ** np.arange(ALONG_NODES)
-    weights[[0, -1]] *= 0.5
-    differences = np.asarray(points, dtype=float)[:, None] - nodes[None, :]
-    on_node = differences == 0.0
-    terms = weights[None, :] / np.where(on_node, 1.0, differences)
-    basis = terms / terms.sum(axis=1, keepdims=True)
-    hit = on_node.any(axis=1)
-    basis[hit] = on_node[hit].astype(float)
-    return basis
-
-
 def _sample_steps(length: np.ndarray) -> np.ndarray:
     """The distances of ``EDGE_SAMPLES`` samples along spokes of ``length``: (spokes, samples)."""
     return np.linspace(0.0, 1.0, EDGE_SAMPLES)[None, :] * length[:, None]
@@ -907,110 +895,13 @@ def _crossing_values(crossings: tuple[Crossing, ...]) -> np.ndarray:
     return np.array(rows).reshape(len(rows), grid_pupil()[0].size)
 
 
-# -------------------------------------------------------------------------- interpolation
-
-
-def _values_on_spokes(values: np.ndarray, radii: np.ndarray) -> np.ndarray:
-    """``values`` of the grid rays (rows, each in ``grid_pupil``'s order) interpolated at
-    ``radii`` along every spoke from the middle of the pupil: (rows, spokes, radii)."""
-    basis = _interpolation_basis(np.asarray(radii, dtype=float))  # (radii, rays on a diameter)
-    diameters = _on_diameters(values)  # (rows, diameters, rays on a diameter)
-    outward = diameters @ basis.T  # spokes 0 to SPOKES / 2 - 1
-    # On the spoke opposite, the signed radius is -r, and the Lagrange polynomial of node j
-    # at -r is that of the mirrored node at r: the nodes are symmetric about 0.
-    opposite = diameters @ basis[:, ::-1].T
-    return np.concatenate([outward, opposite], axis=1)
-
-
-def _values_along_spokes(values: np.ndarray, spoke: np.ndarray, radius: np.ndarray) -> np.ndarray:
-    """``values`` of the grid rays (rows, each in ``grid_pupil``'s order) interpolated at
-    points ``radius`` along the grid's ``spoke`` (one each): (rows, points)."""
-    half = SPOKES // 2
-    signed = np.where(spoke < half, radius, -radius)  # along the diameter of spoke % half
-    diameters = _on_diameters(values)[:, spoke % half, :]  # (rows, points, rays on a diameter)
-    return np.einsum("pk,qpk->qp", _interpolation_basis(signed), diameters)
-
-
-def _values_at(values: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    """``values`` of the grid rays (rows, each in ``grid_pupil``'s order) interpolated at each
-    point (x, y): along every spoke at the point's radius, then round the pupil at its angle
-    (``_angle_basis``). (rows, points)."""
-    on_spokes = _values_on_spokes(values, np.hypot(x, y))  # (rows, spokes, points)
-    return np.einsum("qsp,ps->qp", on_spokes, _angle_basis(np.arctan2(y, x)))
-
-
-def _on_diameters(values: np.ndarray) -> np.ndarray:
-    """``values`` of the grid rays (rows) as (rows, diameter, signed radius from -1 to 1):
-    diameter d is spoke d + SPOKES / 2 (inwards) then spoke d (outwards)."""
-    per_spoke = values.reshape(values.shape[0], SPOKES, GRID_RINGS)
-    half = SPOKES // 2
-    return np.concatenate([per_spoke[:, half:, ::-1], per_spoke[:, :half]], axis=2)
-
-
-def _angle_basis(angles: np.ndarray) -> np.ndarray:
-    """For each angle (radians), the weights that interpolate values on the spokes
-    (``_spoke_angles``) there: the trigonometric polynomial through them, (angles, spokes).
-
-    For an even number N of equally spaced spokes it is sin(N h) cos(h) / (N sin(h)), h half
-    the angle from each spoke: 1 on its own spoke and 0 on every other. Spoke k is at
-    (k + 1/2) 2 pi / N, so sin(N h) is -(-1)^k cos(N a) (a half the angle), and the sine and
-    cosine of h follow from those of a and of the spokes' half angles, with no more sines."""
-    half_angle = 0.5 * np.asarray(angles, dtype=float)[:, None]
-    sin_a, cos_a = np.sin(half_angle), np.cos(half_angle)
-    spoke_half = 0.5 * _spoke_angles()[None, :]
-    sin_b, cos_b = np.sin(spoke_half), np.cos(spoke_half)
-    sin_h = sin_a * cos_b - cos_a * sin_b
-    cos_h = cos_a * cos_b + sin_a * sin_b
-    alternating = np.where(np.arange(SPOKES) % 2 == 0, -1.0, 1.0)[None, :]
-    sin_n_h = alternating * np.cos(SPOKES * half_angle)
-    on_spoke = np.abs(sin_h) < 1e-12
-    weights = sin_n_h * cos_h / (SPOKES * np.where(on_spoke, 1.0, sin_h))
-    return np.where(on_spoke, 1.0, weights)
-
-
-@lru_cache(maxsize=1)
-def _diameter_nodes() -> tuple[np.ndarray, np.ndarray]:
-    """The signed radii of the grid's rays along a diameter, from -1 to 1, and their
-    barycentric weights for interpolation."""
-    radius = np.sqrt(_unit_nodes(GRID_RINGS))
-    nodes = np.concatenate([-radius[::-1], radius])
-    differences = nodes[:, None] - nodes[None, :]
-    np.fill_diagonal(differences, 1.0)
-    return nodes, 1.0 / differences.prod(axis=1)
-
-
-def _interpolation_basis(points: np.ndarray) -> np.ndarray:
-    """For each of ``points`` (signed radii), the weights that interpolate values on a
-    diameter's grid rays (``_diameter_nodes``) there: the Lagrange polynomials through them,
-    in barycentric form."""
-    nodes, weights = _diameter_nodes()
-    differences = points[:, None] - nodes[None, :]
-    on_node = differences == 0.0
-    differences[on_node] = 1.0
-    terms = weights[None, :] / differences
-    basis = terms / terms.sum(axis=1, keepdims=True)
-    hit = on_node.any(axis=1)
-    basis[hit] = on_node[hit].astype(float)
-    return basis
-
-
 # --------------------------------------------------------------------------------- helpers
-
-
-def _unit_nodes(count: int) -> np.ndarray:
-    """Gauss-Legendre nodes moved from -1..1 onto 0..1."""
-    return (np.polynomial.legendre.leggauss(count)[0] + 1.0) / 2.0
 
 
 @lru_cache(maxsize=1)
 def _ring_nodes() -> tuple[np.ndarray, np.ndarray]:
     """The ``RINGS`` Gauss-Legendre nodes on 0..1 and their weights (adding up to 2)."""
-    return _unit_nodes(RINGS), np.polynomial.legendre.leggauss(RINGS)[1]
-
-
-def _spoke_angles() -> np.ndarray:
-    """The spokes' angles (radians), half a step off the x axis."""
-    return (np.arange(SPOKES) + 0.5) * (2.0 * np.pi / SPOKES)
+    return unit_nodes(RINGS), np.polynomial.legendre.leggauss(RINGS)[1]
 
 
 def _equal_steps(count: int) -> np.ndarray:

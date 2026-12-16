@@ -168,8 +168,10 @@ class AnalysisMethods:
 
         Positions are in mm: ``x`` and ``y`` (the rays drawn) relative to the spot's centroid,
         ``position_x`` and ``position_y`` absolute, of all the rays, the drawn ones marked by
-        ``drawn``; the others give ``rms_radius`` (mm) and the centroid. Blocked rays are left
-        out.
+        ``drawn``; the others (the measuring rays) give ``rms_radius`` (mm) and the centroid.
+        Blocked rays are left out of the drawn rays. A measuring ray's ``weight`` can be
+        negative (it takes a spider vane's shadow off), so use the measuring rays only in sums
+        weighted by ``weight`` (centroids, moments), never plot or count them as light.
 
         Example
         -------

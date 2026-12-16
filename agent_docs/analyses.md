@@ -4,7 +4,7 @@
 `c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image`
-`c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.seidel` `c.wavefront_map`
+`c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.seidel` `c.wavefront_map`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.height_colours`
 `c.star_field` `c.star_test`.
 Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
@@ -49,6 +49,9 @@ choose, as Zemax's plot, else -1 to 1) and
   `c.gap_optimisation`, `c.collimation`, `c.distortion`, `c.key_planes`, `c.beam_crossing`
   (own patterns: their sums still drop blocked rays).
   `SpotResult.x`/`y` are the drawn rays; `position_*`, `slope_*`, `weight` all, `drawn` marks.
+- `c.pupil_grid_map`: interpolation through `c.shadow_quadrature`'s grid (`SPOKES` x `GRID_RINGS`):
+  `values_at` (along diameters, then round by `angle_basis`), `values_on_spokes`, `values_along_spokes`;
+  `chebyshev_nodes` / `chebyshev_basis` (`ALONG_NODES`) carry values along a line.
 - `c.rim_quadrature`: `lit_triangles` -> `LitTriangles`: the lit part of a lattice cut by a rim as
   triangles with the crossings found on the lattice sides (#261; no ray tracing in it: `locate` is given).
 - `c.pupil_fit`: `trace_fitted` -> `FittedTrace`: a pattern squeezed into the part of the pupil
@@ -431,6 +434,9 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   fitted pattern, or the rings for a spot only obstructions cut; up to about 1 % off, no grid traced), at dev's drag cost.
   The redraw on release, and every other caller (Bench, report, scripting, agent tools), uses the default `True`: the
   lit-pupil rays of `c.shadow_quadrature`. Never show or export a number from the drag route as final.
+- **Measuring rays are not light to draw (#414).** A spot's measuring rays (`~SpotResult.drawn`) may have
+  negative `weight` (`c.shadow_quadrature` takes vanes' shadows off that way): use them only in sums weighted by
+  `weight` (centroid, RMS, focus). Plot, count or histogram only the drawn rays (`drawn_position_*`).
 - **A vignetted ray fan is not compared with Zemax's at its low end (#258).** Zemax draws a fan
   point only if its ray and the one before it (0.02 lower in the pupil) both get through, so its
   window loses its first open point; RayCrafter's `compute_ray_fan` window is the true one.
