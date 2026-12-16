@@ -47,6 +47,19 @@ class FanOffsets:
     sagittal: float = 0.0  # the x fan, moved along y
     note: str = ""
 
+    def pupil_points(
+        self, along: np.ndarray
+    ) -> tuple[tuple[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]]:
+        """The pupil x and y of the y fan's rays, then the x fan's, for the places ``along``
+        each line (-1 to +1). A moved fan spans the chord of the pupil at its offset, so that
+        its end rays are still inside a pupil the beam fills (its ends are then a fraction
+        offset^2 / 2 of the radius short of the rim)."""
+        chords = [np.sqrt(1.0 - offset**2) for offset in (self.tangential, self.sagittal)]
+        return (
+            (np.full_like(along, self.tangential), along * chords[0]),
+            (along * chords[1], np.full_like(along, self.sagittal)),
+        )
+
 
 def fan_offsets(
     state: OpticalState, optic: Optic, light: AnyField, pupil: np.ndarray

@@ -1055,13 +1055,8 @@ def compute_ray_fan(state: OpticalState) -> RayFanResult:
     # A fan along a spider vane runs just beside it instead (#394; nothing for no vanes).
     offsets = ray_fan_vanes.fan_offsets(state, optic, beam, nominal)
     fans = {
-        "line_y": trace_rays(
-            optic,
-            launch_rays(state, beam, optic, np.full_like(nominal, offsets.tangential), nominal),
-        ),
-        "line_x": trace_rays(
-            optic, launch_rays(state, beam, optic, nominal, np.full_like(nominal, offsets.sagittal))
-        ),
+        distribution: trace_rays(optic, launch_rays(state, beam, optic, *points))
+        for distribution, points in zip(("line_y", "line_x"), offsets.pupil_points(nominal))
     }
 
     def errors_from_chief_ray(fan, coordinate: str) -> np.ndarray:

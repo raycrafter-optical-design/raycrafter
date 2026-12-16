@@ -82,3 +82,23 @@ def test_a_fan_crossing_a_vane_at_a_slant_is_not_moved():
         state, build_optic(state), state.selected_field, np.linspace(-1, 1, RAY_FAN_RAYS)
     )
     assert offsets == ray_fan_vanes.FanOffsets()
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"vane_count": 3, "vane_angle_deg": 90.0},  # one vane along +y: half the y fan
+        {"vane_count": 3, "vane_angle_deg": 90.0, "centre_x_mm": 0.03},  # the body off centre
+        {"vane_count": 3, "vane_angle_deg": 0.0, "centre_y_mm": 0.04},
+        {"vane_count": 4, "vane_angle_deg": 0.0, "centre_x_mm": -0.04, "centre_y_mm": 0.02},
+    ],
+)
+def test_a_moved_fan_keeps_its_end_rays_where_the_beam_fills_the_lens(settings):
+    """The lens is the beam's width (``perfect_lens`` with aberrations): a fan moved sideways
+    runs along the chord, so its end rays are not cut by the rim."""
+    state = perfect_lens(EPS, ABERRATIONS, vane_width_mm=VANE_WIDTH_MM, **settings)
+    fan = compute_ray_fan(state)
+    assert fan.note
+    for errors in (fan.tangential_error, fan.sagittal_error):
+        assert np.isfinite(rays_outside_the_body(errors, fan.pupil)).all()
+        assert np.isfinite(errors[[0, -1]]).all()
