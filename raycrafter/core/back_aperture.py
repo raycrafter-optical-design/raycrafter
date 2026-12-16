@@ -6,9 +6,8 @@ angle. One lens or aperture, or none (the default), is marked as that place
 ``field_sweep.compute_back_aperture`` looks at. It can be the objective itself, or an
 aperture (even an open one, which blocks nothing) put where the back aperture is. An open
 one marks a position only: it has no size (``has_no_size``), and is drawn as a plane (#138).
-A curved mirror centred on the axis may be it too (#385): its face is square to the path, and
-the beams are looked at where they meet it. A fold mirror or an off-axis parabola, whose face
-is tilted to the path, and an obstruction may not (``back_aperture_problem``).
+A mirror (fold, curved or off-axis parabola) or an obstruction never is
+(``back_aperture_problem``; Rob, #373 and #385: a curved mirror never needs to be).
 
 It has no Qt code.
 """
@@ -35,9 +34,10 @@ def clear_radius_mm(element: AnyElement, surface_number: int = 0) -> float | Non
     """How far from the axis (mm) light gets through the element; None for an open aperture.
 
     For a lens it is the clear radius of one surface, counted from its front (the front one by
-    default, where the beams are looked at as the back aperture); for a curved mirror centred
-    on the axis, half its diameter. A fold mirror or an off-axis parabola is never the back
-    aperture, and has no one radius about the axis: None.
+    default, where the beams are looked at as the back aperture). A curved mirror centred on
+    the axis has half its diameter, for the footprint diagrams (#385), though no mirror is ever
+    the back aperture; a fold mirror or an off-axis parabola has no one radius about the axis:
+    None.
     """
     if isinstance(element, PlacedAperture):
         return None if element.diameter_mm is None else 0.5 * element.diameter_mm
@@ -54,13 +54,12 @@ def has_no_size(element: AnyElement) -> bool:
 
 
 def back_aperture_problem(element: AnyElement) -> str:
-    """Why this element cannot be the back aperture; "" if it can (module docstring)."""
+    """Why this element cannot be the back aperture; "" if it can: a lens or an aperture
+    (module docstring)."""
     if isinstance(element, PlacedObstruction):
         return "An obstruction cannot be the back aperture"
-    if isinstance(element, PlacedMirror) and not element.is_curved:
-        return "A fold mirror cannot be the back aperture: its face is tilted to the path"
-    if isinstance(element, PlacedMirror) and element.is_off_axis:
-        return "An off-axis parabola cannot be the back aperture: its face is tilted to the path"
+    if isinstance(element, PlacedMirror):
+        return "A mirror cannot be the back aperture"
     return ""
 
 
@@ -72,8 +71,7 @@ def set_back_aperture(state: OpticalState, element_index: int | None) -> None:
     IndexError
         If there is no such element.
     ValueError
-        If it cannot be (``back_aperture_problem``): a fold mirror, an off-axis parabola or an
-        obstruction.
+        If it cannot be (``back_aperture_problem``): a mirror or an obstruction.
     """
     if element_index is not None and not 0 <= element_index < len(state.elements):
         raise IndexError(f"There is no element {element_index}")

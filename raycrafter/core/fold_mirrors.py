@@ -20,8 +20,8 @@ A curved mirror is for now at normal incidence only (``incidence_deg`` 0: it sen
 straight back) and round: a tilted one has different focal lengths in its two sections, which
 the paraxial trace (one section) cannot hold (#365). It focuses, so it is placed as a lens is,
 with its face kept clear of its neighbours (``gaps.facing_surface``, #384), and may be the
-aperture stop (the primary of a telescope) and, centred on the axis, the back aperture
-(#385). It is coated on one side and never turned round (#383); the gaps either side of it hold
+aperture stop (the primary of a telescope), but not the back aperture (Rob, #385: it never
+needs to be). It is coated on one side and never turned round (#383); the gaps either side of it hold
 one medium (``media``, #382). The sign of its radius is defined in ``PlacedMirror`` (positive =
 concave, converging).
 
@@ -41,7 +41,7 @@ from typing import Any
 
 import numpy as np
 
-from raycrafter.core import back_aperture, media, off_axis_parabola, scanners, stop
+from raycrafter.core import media, off_axis_parabola, scanners, stop
 from raycrafter.core.off_axis_parabola import OFF_AXIS_RANGE_DEG
 from raycrafter.core.state import MirrorScan, MirrorShape, OpticalState, PlacedMirror
 
@@ -278,8 +278,8 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     Giving a flat mirror a radius makes it curved: unless also given, its incidence becomes 0
     and its shape round (``curved_settings``). A radius of None makes a curved mirror flat: its
     conic constant becomes 0, it is no longer off axis and, unless given, its incidence is
-    ``DEFAULT_FOLD_INCIDENCE_DEG``. A mirror made flat stops being the stop, and one made flat
-    or off axis the back aperture (``_drop_refused_roles``).
+    ``DEFAULT_FOLD_INCIDENCE_DEG``. A mirror made flat stops being the stop
+    (``_drop_refused_roles``).
 
     An off-axis angle (``off_axis_deg`` > 0) makes the mirror an off-axis parabola (a flat one
     gets ``DEFAULT_CURVED_RADIUS_MM``): conic -1, round, centred, incidence half the angle, the
@@ -343,13 +343,10 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
 
 
 def _drop_refused_roles(state: OpticalState, mirror: PlacedMirror) -> None:
-    """Take from a mirror the roles its new settings refuse (#385): made flat, it is no
-    longer the stop (and the fields stop filling one, ``stop.set_stop``); made flat or off
-    axis, no longer the back aperture (``back_aperture.back_aperture_problem``)."""
+    """Take from a mirror the role its new settings refuse (#385): made flat, it is no longer
+    the stop (and the fields stop filling one, ``stop.set_stop``)."""
     if mirror.is_stop and not mirror.is_curved:
         stop.set_stop(state, None)
-    if mirror.is_back_aperture and back_aperture.back_aperture_problem(mirror):
-        mirror.is_back_aperture = False
 
 
 def mirror_settings(mirror: PlacedMirror) -> dict[str, Any]:

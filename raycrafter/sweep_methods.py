@@ -191,16 +191,14 @@ class SweepMethods:
         return compute_vignetting(self._evaluated(field_index), max_angle_deg, points)
 
     def set_back_aperture(self, element: int | str | None) -> None:
-        """Mark the lens, aperture or centred curved mirror the beams are looked at on, or none
-        (None).
+        """Mark the lens or aperture the beams are looked at on, or none (None).
 
         It changes no optics. It is saved with the design.
 
         Raises
         ------
         ValueError
-            If there is no such element, or it is a fold mirror, an off-axis parabola or an
-            obstruction.
+            If there is no such element, or it is a mirror or an obstruction.
         """
         self._call(
             "set_back_aperture",

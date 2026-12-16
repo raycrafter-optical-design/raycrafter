@@ -592,8 +592,8 @@ def compute_back_aperture(
     state : OpticalState
         The bench.
     element_index : int, optional
-        The lens, aperture or centred curved mirror to look at; if not given, the one marked
-        as the back aperture (with none marked, the result only says so).
+        The lens or aperture to look at; if not given, the one marked as the back aperture
+        (with none marked, the result only says so).
     max_angle_deg : float, optional
         As for ``compute_footprint``.
     points : int

@@ -508,8 +508,7 @@ class PlacedMirror:
     is_stop : bool
         True if it is the aperture stop: only a curved mirror may be (``stop.set_stop``).
     is_back_aperture : bool
-        True if the beams are looked at on its face (``back_aperture``): only a curved mirror
-        centred on the axis may be (#385).
+        Always False: a mirror is never the back aperture. Here so that every element has it.
     scan : MirrorScan or None
         Set for a flat mirror that scans (a galvo part way along the path, #375); None for
         one that stands still.

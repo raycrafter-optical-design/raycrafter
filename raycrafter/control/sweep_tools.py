@@ -43,9 +43,8 @@ class SweepTools:
         def get_design(self) -> dict: ...
 
     def set_back_aperture(self, element: int | str | None = None) -> dict:
-        """Mark the lens, aperture or centred curved mirror the beams are looked at on
-        (get_back_aperture), or none (leave element out). It changes no optics. A fold mirror,
-        an off-axis parabola or an obstruction is refused."""
+        """Mark the lens or aperture the beams are looked at on (get_back_aperture), or none
+        (leave element out). It changes no optics. A mirror or an obstruction is refused."""
         self.model.set_back_aperture(
             None if element is None else self.model.state.element_index(element)
         )

@@ -124,11 +124,12 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
 
     add_move_to_menu(menu, window.model.state, element_index, window.move_element_to)
 
-    # A curved mirror may be the stop (#373); a fold mirror or an obstruction may not.
+    # A curved mirror may be the stop (#373), never the back aperture; a fold mirror or an
+    # obstruction is neither.
     may_be_stop = isinstance(element, PlacedMirror) and element.is_curved
     may_be_stop = may_be_stop or not isinstance(element, (PlacedMirror, PlacedObstruction))
     may_be_stop = may_be_stop and not is_objective  # its back aperture is the limit
-    may_be_back_aperture = not back_aperture_problem(element)  # a centred curved mirror too
+    may_be_back_aperture = not back_aperture_problem(element)  # a lens or an aperture
     if may_be_stop or may_be_back_aperture:
         menu.addSeparator()
     if may_be_stop:

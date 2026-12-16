@@ -684,9 +684,8 @@ def _drop_fold_mirror_stop(state: OpticalState, prefix: str, notes: list[str] | 
 def _check_stop(elements: list[AnyElement], prefix: str) -> None:
     """At most one element is the stop, and an aperture that is has a set diameter.
 
-    Only a curved mirror centred on the axis may be the back aperture
-    (``back_aperture.back_aperture_problem``); a fold mirror has lost the stop already
-    (``_drop_fold_mirror_stop``).
+    No mirror or obstruction is the back aperture (``back_aperture.back_aperture_problem``);
+    a fold mirror has lost the stop already (``_drop_fold_mirror_stop``).
     """
     for element in elements:
         if isinstance(element, PlacedMirror) and element.is_back_aperture:
