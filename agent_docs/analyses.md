@@ -4,7 +4,7 @@
 `c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.wavefront_results` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image`
-`c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.seidel` `c.wavefront_map`
+`c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.wavefront_map`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.height_colours`
 `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes`.
 Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
@@ -55,6 +55,11 @@ choose, as Zemax's plot, else -1 to 1) and
   `c.gap_optimisation`, `c.collimation`, `c.distortion`, `c.key_planes`, `c.beam_crossing`
   (own patterns: their sums still drop blocked rays).
   `SpotResult.x`/`y` are the drawn rays; `position_*`, `slope_*`, `weight` all, `drawn` marks.
+- `c.light_cut_policy` (Rob 261216): within `quick_light_cuts` (a ContextVar, so per thread; the
+  window's redraws, slow plots and panes) a spot with >= `QUICK_THROUGH_SHARE` (0.9) of its drawn
+  rays through and no obstruction keeps its pattern (`analysis.refit_sparse_spots`; RMS within
+  1.4 % on every cut field of the evaluation designs); `analysis.has_kept_patterns` says one was.
+  The report (own process), `Bench`, MCP: default, exact. `g.exact_spots` measures them exactly later.
 - `c.pupil_grid_map`: interpolation through `c.shadow_quadrature`'s grid (`SPOKES` x `GRID_RINGS`):
   `values_at` (along diameters, then round by `angle_basis`), `values_on_spokes`, `values_along_spokes`;
   `chebyshev_nodes` / `chebyshev_basis` (`ALONG_NODES`) carry values along a line.

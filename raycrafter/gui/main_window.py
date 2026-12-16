@@ -73,6 +73,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import dataclasses
 import sys
 import time
 import webbrowser
@@ -119,6 +120,7 @@ from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
 from raycrafter.core.image_surface import image_shape
+from raycrafter.core.light_cut_policy import quick_light_cuts
 from raycrafter.core.light_guide import POINT_HEIGHTS
 from raycrafter.core.light_guide_image import (
     core_image_from_spots,
@@ -167,6 +169,7 @@ from raycrafter.gui.evaluation_plane_view import (
     set_separate,
     set_z,
 )
+from raycrafter.gui.exact_spots import ExactSpots
 from raycrafter.gui.field_editor import GUIDE_RAYS, GUIDE_RAYS_LONG_NAMES, FieldEditor
 from raycrafter.gui.field_settings import FieldSettings
 from raycrafter.gui.file_actions import FileActions
@@ -302,6 +305,9 @@ class MainWindow(QMainWindow):
         self.slow_timer = QTimer(self)
         self.slow_timer.setSingleShot(True)
         self.slow_timer.timeout.connect(self.update_slow_plots)
+        # Lightly cut spots, measured exactly once the bench is still (``gui.exact_spots``).
+        self.exact_spots = ExactSpots(self.model.evaluated_state, self.show_exact_spots)
+        self.drawn_traces: tuple[FastTrace, FastTrace] | None = None  # the last redraw's
         self.shown_plots_ms = 0.0  # how long ``update_shown_plots`` took the last time
 
         if focus_on_start:
@@ -1357,11 +1363,15 @@ class MainWindow(QMainWindow):
         """Re-trace the system; refresh the side view, spot, through-focus and readouts.
 
         An error is logged and shown in the status bar, and the last drawing stays (#277).
+        Lightly cut spots keep their pattern (``light_cut_policy``): ``exact_spots`` measures
+        them exactly once the bench has been still a while.
         """
-        run_guarded(self, self._recompute_and_redraw)
+        with quick_light_cuts():
+            run_guarded(self, self._recompute_and_redraw)
 
     def _recompute_and_redraw(self) -> None:
         state = self.model.state
+        self.exact_spots.changed()
         start = time.perf_counter()
         try:
             self.apply_image_gap_lock()
@@ -1392,6 +1402,7 @@ class MainWindow(QMainWindow):
         self.settled_trace = (
             (copy.deepcopy(self.model.evaluated_state()), evaluated_trace) if exact else None
         )
+        self.drawn_traces = (fast_trace, evaluated_trace)
         trace_ms = (time.perf_counter() - start) * 1000
 
         start = time.perf_counter()
@@ -1474,6 +1485,33 @@ class MainWindow(QMainWindow):
                 panel.graphicsEffect().setEnabled(False)  # up to date: drawn above
         else:
             self.slow_timer.start(SLOW_PLOT_DELAY_MS)
+            self.exact_spots.settled(evaluated_trace)
+
+    def show_exact_spots(self, evaluated: OpticalState, exact: FastTrace) -> None:
+        """Redraw the spot, through-focus and readouts with every cut spot measured exactly
+        (``exact_spots``, on the design as it still is); the side view's rays stay."""
+        if self.drawn_traces is None:
+            return
+        fast_trace, evaluated_trace = self.drawn_traces
+        exact_evaluated = dataclasses.replace(evaluated_trace, spots=exact.spots)
+        exact_fast = exact_evaluated if evaluated_trace is fast_trace else fast_trace
+        self.drawn_traces = (exact_fast, exact_evaluated)
+        self.settled_trace = (evaluated, exact_evaluated)
+        state = self.model.state
+        if state.light_guide is None:  # a guide's core image is the slow path's
+            self.spot_panel.show_result(
+                exact_evaluated,
+                field_colours(state),
+                airy_note(state),
+                self.aberrations.colour_by_height(),
+            )
+        self.through_focus_panel.show_result(self.model.compute_through_focus(exact_evaluated))
+        self.status_label.show_trace(
+            self.model,
+            exact_fast,
+            False,
+            None if exact_evaluated is exact_fast else exact_evaluated,
+        )
 
     def detector_ray_count(self) -> int:
         """How many rays per field to count the detector's light with: none unless its tab
@@ -1561,9 +1599,10 @@ class MainWindow(QMainWindow):
     def update_slow_plots(self) -> None:
         """Recompute the slower plots (run once changes have settled) and un-fade them.
 
-        Guarded like ``recompute_and_redraw`` (#277).
+        Guarded like ``recompute_and_redraw`` (#277), and quick for lightly cut spots as it is.
         """
-        run_guarded(self, self._update_slow_plots)
+        with quick_light_cuts():
+            run_guarded(self, self._update_slow_plots)
 
     def _update_slow_plots(self) -> None:
         if self.is_dragging():
@@ -1744,7 +1783,8 @@ class MainWindow(QMainWindow):
         if panel is not None and self.is_in_front(panel):
             update = self.plot_updates.get(panel)
             if update is not None:
-                update()
+                with quick_light_cuts():  # as the redraws (``recompute_and_redraw``)
+                    update()
 
     def refresh_star_picture(self, panel: StarFieldPanel | StarTestPanel) -> None:
         """Work out a star picture (#379) for the design, unless something is being dragged:

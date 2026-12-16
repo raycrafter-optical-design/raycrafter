@@ -192,6 +192,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `fibre_sketch`: `FibreSketch`, the light guide's end from the side in the field editor (fibre, core band not to
   scale, cone at the true half-angle in the SP medium, edges per wavelength colour; labels to its right, so it reads
   at ~56 px high: NA and angle, core; tooltip `description`).
+- `exact_spots`: `ExactSpots` (`MW.exact_spots`): after a settled redraw that kept a cut spot's
+  pattern (`c.light_cut_policy`), `STILL_MS` (5 s) of no change starts `trace_fast` on a copy of
+  `evaluated_state` in a thread (exact); `MW.show_exact_spots` redraws spot, through-focus and
+  readouts (and `settled_trace`) if the design is unchanged. `changed` (each redraw) drops it.
+  The sweeps (RMS against field, footprint) keep the quick spots until the next settle.
 - `phantom_results`: `PhantomResults` (`MW.phantom_results`), the phantom's light live: `refresh` on the slow path
   starts `c.scattered_collection` in one daemon thread on a copy of the design (only if it changed), a quick pass
   (1/`QUICK_SHARE` of the photons) then the full default sampling (shares Stage A and OBA rays with the other phantom
