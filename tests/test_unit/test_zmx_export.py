@@ -1,5 +1,6 @@
 """What an exported ZMX file says to Zemax, line by line."""
 
+import math
 import warnings
 from pathlib import Path
 
@@ -47,9 +48,14 @@ def test_every_surface_with_an_aperture_has_a_fixed_semi_diameter(make_example, 
     assert with_aperture
     for block in with_aperture:
         radius_mm = float(values(block, "CLAP")[1])
+        # An off-axis parabola's aperture is decentred (OBDC) to where the light meets it: the
+        # semi-diameter about the parent's vertex reaches its far edge (#367's example).
+        decentre = values(block, "OBDC")
+        if decentre:
+            radius_mm += math.hypot(float(decentre[0]), float(decentre[1]))
         for operand, is_fixed in (("DIAM", "1"), ("MEMA", "0")):
             written = values(block, operand)
-            assert float(written[0]) == radius_mm
+            assert float(written[0]) == pytest.approx(radius_mm, rel=1e-12)
             assert written[1:] == [is_fixed, "0", "0", "1", '""']
     # The object and image surfaces are sized by Zemax.
     assert values(blocks[0], "DIAM") is None
