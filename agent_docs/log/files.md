@@ -305,3 +305,4 @@ D: each grew by the wrappers, fields or keys instruments need in it; none was sp
 - `g.main_window` 1717 -> 1733: the Instruments menu and refusals of the guard to the status bar.
 - `r.html_report` 998 -> 1000: the instrument chip.
 W: CLAUDE.md asks the reason for a file over ~1000 lines to be in its topic's log; the others point here.
+N: the Newtonian's diagonal offset (#369) added `PlacedMirror.offset_mm` to `c.state` (1665 -> 1671), its file key to `c.project_file` (1531 -> 1538, #389), its hover text to `c.plot_geometry` (1403 -> 1405) and its `get_design` line to `raycrafter.control.tools` (1455 -> 1457).

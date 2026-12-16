@@ -90,45 +90,82 @@ def lost_at_diagonal(model: OpticalModel, angle_x_deg: float, angle_y_deg: float
 # ------------------------------------------------------------------ the diagonal by hand
 
 
-def test_the_minor_axis_is_the_cones_width_by_hand():
+def test_the_cones_width_by_hand():
     """d + (D - d) L / f: the ray from the rim of the primary (100 mm up, 1000 mm from the
     focus) to the top of the field (6.35 mm up) is 6.35 + 93.65 x 150 / 1000 = 20.3975 mm up
     150 mm in front of the focus."""
-    exact_mm = newtonian.exact_minor_axis_mm(DIAMETER_MM, FOCAL_LENGTH_MM, FIELD_MM, TO_FOCUS_MM)
-    assert exact_mm == pytest.approx(2 * 20.3975, abs=1e-12)
+    width_mm = newtonian.cone_width_mm(DIAMETER_MM, FOCAL_LENGTH_MM, FIELD_MM, TO_FOCUS_MM)
+    assert width_mm == pytest.approx(2 * 20.3975, abs=1e-12)
     # A point field: the cone to the focus, D L / f.
-    assert newtonian.exact_minor_axis_mm(300.0, 1200.0, 0.0, 200.0) == pytest.approx(50.0)
+    assert newtonian.cone_width_mm(300.0, 1200.0, 0.0, 200.0) == pytest.approx(50.0)
     # A field as wide as the primary: a cylinder of light, d wide everywhere.
-    assert newtonian.exact_minor_axis_mm(100.0, 500.0, 100.0, 120.0) == pytest.approx(100.0)
+    assert newtonian.cone_width_mm(100.0, 500.0, 100.0, 120.0) == pytest.approx(100.0)
 
 
-def test_the_200_mm_f5_example():
-    """200 mm f/5, 1.25 inch barrel, L = 150 mm: a point field needs 30 mm, a half-inch fully
-    illuminated field (the default d) 40.8 mm, which stock rounds up to 1.83 inch (46.48 mm).
-    Worked by hand; no published calculator was used."""
-    point_field = telescope(illuminated_field_mm=0.0, diagonal=newtonian.EXACT)
-    assert shown(point_field)["minor_axis_mm"] == pytest.approx(30.0)
-    exact = telescope(diagonal=newtonian.EXACT)
-    assert shown(exact)["minor_axis_mm"] == pytest.approx(40.795, abs=1e-9)
-    stock = telescope()
-    assert shown(stock)["minor_axis_mm"] == pytest.approx(1.83 * 25.4)
-    assert shown(stock)["diagonal_to_focus_mm"] == TO_FOCUS_MM
+# By hand, D = 200 mm, d = 12.7 mm and L = 150 mm. The rim is F = f - 200^2 / (16 f) from the
+# focus (997.5 mm at f/5, 595.833 mm at f/3); w = 12.7 + 187.3 x 150 / F, b = 187.3 / (2 F);
+# the minor axis w / (1 - b^2) offset, w / (1 - b) centred; stock rounds up (1.83, 2.6, 3.1 in).
+F5, F3 = 997.5, 600.0 - 200.0**2 / 9600.0
+W5, B5 = 12.7 + 187.3 * 150 / F5, 187.3 / (2 * F5)
+W3, B3 = 12.7 + 187.3 * 150 / F3, 187.3 / (2 * F3)
+HAND_DIAGONALS = [
+    # (N, offset, exact mm, stock mm)
+    (5.0, "on", W5 / (1 - B5**2), 1.83 * 25.4),  # 41.23 mm
+    (5.0, "off", W5 / (1 - B5), 1.83 * 25.4),  # 45.10 mm
+    (3.0, "on", W3 / (1 - B3**2), 2.6 * 25.4),  # 61.37 mm
+    (3.0, "off", W3 / (1 - B3), 3.1 * 25.4),  # 71.01 mm
+]
+
+
+@pytest.mark.parametrize(("focal_ratio", "offset", "exact_mm", "stock_mm"), HAND_DIAGONALS)
+def test_the_200_mm_examples(focal_ratio, offset, exact_mm, stock_mm):
+    """200 mm, 1.25 inch barrel, L = 150 mm, the default d of half an inch. At f/5: 41.23 mm
+    offset, 45.10 mm centred, both 1.83 inch in stock; at f/3: 61.37 and 71.01 mm, 2.6 and 3.1
+    inch. Worked by hand; no published calculator was used."""
+    inputs = {"focal_ratio": focal_ratio, "offset": offset}
+    exact = shown(telescope(diagonal=newtonian.EXACT, **inputs))
+    assert exact["minor_axis_mm"] == pytest.approx(exact_mm, rel=1e-12)
+    stock = shown(telescope(**inputs))
+    assert stock["minor_axis_mm"] == pytest.approx(stock_mm)
+    assert stock["diagonal_to_focus_mm"] == TO_FOCUS_MM
+
+
+def test_the_minor_axis_holds_the_cones_section_on_the_face():
+    """The section of the cone by the 45 degree face, seen along the axis: points y, z with
+    y^2 + z^2 = (h + b y)^2, sampled round. Its furthest point from the axis is h / (1 - b)
+    (the centred minor axis / 2); from the section's centre h b / (1 - b^2) it is
+    h / (1 - b^2) (the offset one)."""
+    half_mm, slope = W5 / 2, B5
+    angle = np.linspace(0.0, 2 * np.pi, 100001)
+    # On the ray at angle a from the axis, r = h + b r sin(a): r = h / (1 - b sin(a)).
+    radius = half_mm / (1 - slope * np.sin(angle))
+    y, z = radius * np.sin(angle), radius * np.cos(angle)
+    inputs = {**newtonian.KIND.default_inputs(), "illuminated_field_mm": FIELD_MM}
+    centred = newtonian.exact_minor_axis_mm({**inputs, "offset": "off"}) / 2
+    assert np.hypot(y, z).max() == pytest.approx(centred, rel=1e-9)
+    offset = newtonian.exact_minor_axis_mm(inputs) / 2
+    centre = newtonian.offset_across_mm(inputs)
+    assert np.hypot(y - centre, z).max() == pytest.approx(offset, rel=1e-9)
 
 
 def test_the_offset_centres_the_cone_on_the_diagonal_by_hand():
-    """h = 20.3975 mm (half the exact minor axis), b = (200 - 12.7) / 2000 = 0.09365:
-    h b / (1 - b^2) = 1.910226 / 0.991230 = 1.927127 mm across the axis, away from the
+    """h = 20.43271 mm (half the cone's width), b = (200 - 12.7) / 1995 = 0.0938847:
+    h b / (1 - b^2) = 1.918327 / 0.991186 = 1.935387 mm across the axis, away from the
     focuser, and as far towards the primary; along the 45 degree face, sqrt(2) times that."""
     model = telescope()
     shadow, _primary, diagonal = parts(model)
-    assert shown(model)["offset_across_mm"] == pytest.approx(1.927127, abs=1e-6)
-    assert diagonal.offset_mm == pytest.approx(math.sqrt(2) * 1.927127, abs=1e-6)
+    assert shown(model)["offset_across_mm"] == pytest.approx(1.935378, abs=1e-6)
+    assert diagonal.offset_mm == pytest.approx(math.sqrt(2) * 1.935378, abs=1e-6)
     # The diagonal turns the light up (+y): its centre, and so its shadow, moves down.
-    assert (shadow.centre_x_mm, shadow.centre_y_mm) == (0.0, pytest.approx(-1.927127, abs=1e-6))
-    # A point field: the rule of thumb minor / (4 N), to within 1 / (1 - b^2), b = 1 / (2 N).
+    assert (shadow.centre_x_mm, shadow.centre_y_mm) == (0.0, pytest.approx(-1.935378, abs=1e-6))
+    # A point field: the rule of thumb w / (4 N) with w = D L / F, to within 1 / (1 - b^2) and
+    # F / f (b = D / (2 F)).
     point_field = shown(telescope(illuminated_field_mm=0.0, diagonal=newtonian.EXACT))
-    rule_of_thumb_mm = 30.0 / (4 * FOCAL_RATIO)
-    assert point_field["offset_across_mm"] == pytest.approx(rule_of_thumb_mm / (1 - 0.1**2))
+    width_mm, slope = DIAMETER_MM * TO_FOCUS_MM / F5, DIAMETER_MM / (2 * F5)
+    rule_of_thumb_mm = width_mm / (4 * FOCAL_RATIO)
+    assert point_field["offset_across_mm"] == pytest.approx(
+        rule_of_thumb_mm * (FOCAL_LENGTH_MM / F5) / (1 - slope**2)
+    )
     off = telescope(offset="off")
     assert shown(off)["offset_across_mm"] == 0.0
     assert parts(off)[2].offset_mm == 0.0 and parts(off)[0].centre_y_mm == 0.0
@@ -136,7 +173,7 @@ def test_the_offset_centres_the_cone_on_the_diagonal_by_hand():
 
 @pytest.mark.parametrize(
     ("exact_mm", "stock_mm"),
-    [(30.0, 1.3 * 25.4), (33.02, 1.3 * 25.4), (40.795, 1.83 * 25.4), (200.0, 200.0)],
+    [(30.0, 1.3 * 25.4), (33.02, 1.3 * 25.4), (41.23, 1.83 * 25.4), (200.0, 200.0)],
 )
 def test_stock_sizes_round_up(exact_mm, stock_mm):
     assert newtonian.stock_minor_axis_mm(exact_mm) == pytest.approx(stock_mm)
@@ -219,16 +256,48 @@ def test_the_fully_illuminated_field_is_fully_lit_to_its_edge(direction):
     assert lost_at_diagonal(model, angle_x, angle_y) > 0.01
 
 
-def test_the_offset_is_what_keeps_an_exact_diagonal_lit_to_the_field_edge():
-    """At the edge of the field nearest the focuser's side of the cone, a centred diagonal of
-    the exact size loses 4 % of the light; offset, it loses at most 0.3 % in any direction (the
-    formula's minor axis is the cone's width at the axis, a little under its section's)."""
-    edge_deg = math.degrees(math.atan(FIELD_MM / 2 / FOCAL_LENGTH_MM))
-    centred = telescope(diagonal=newtonian.EXACT, offset="off")
-    assert lost_at_diagonal(centred, 0.0, -edge_deg) > 0.03
+# Round the edge of the field, and on the axis.
+EDGE_DIRECTIONS = [(0.0, 0.0)] + [
+    (math.cos(angle), math.sin(angle)) for angle in np.radians(np.arange(0, 360, 45))
+]
+
+
+def worst_loss_at_field_edge(model: OpticalModel) -> float:
+    """The most light the diagonal stops anywhere on the edge of the fully illuminated field."""
+    inputs = model.state.instruments[1].inputs
+    focal = newtonian.focal_length_mm(inputs)
+    edge_deg = math.degrees(math.atan(float(inputs["illuminated_field_mm"]) / 2 / focal))
+    return max(
+        lost_at_diagonal(model, edge_deg * across, edge_deg * up) for across, up in EDGE_DIRECTIONS
+    )
+
+
+@pytest.mark.parametrize("focal_ratio", [3.0, 4.0, 5.0])
+@pytest.mark.parametrize("offset", ["on", "off"])
+def test_an_exact_diagonal_is_just_big_enough(focal_ratio, offset):
+    """At its exact size the diagonal stops no light at the edge of the field, to the rays'
+    sampling and the paraboloid's coma there (which bend a few rays at most 0.1 mm), and one
+    3 % smaller does."""
+    model = telescope(diagonal=newtonian.EXACT, offset=offset, focal_ratio=focal_ratio)
+    assert worst_loss_at_field_edge(model) < 1e-3
+    model.state.elements[2].diameter_mm *= 0.97
+    assert worst_loss_at_field_edge(model) > 1e-3
+
+
+def test_without_the_offset_an_exact_diagonal_must_be_larger():
+    """The offset one, centred, stops light at the edge of the field on the focuser's side."""
     offset = telescope(diagonal=newtonian.EXACT)
-    for angle_x, angle_y in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)]:
-        assert lost_at_diagonal(offset, angle_x * edge_deg, angle_y * edge_deg) < 0.004
+    centred = telescope(diagonal=newtonian.EXACT, offset="off")
+    assert parts(centred)[2].diameter_mm > parts(offset)[2].diameter_mm
+    parts(centred)[2].diameter_mm = parts(offset)[2].diameter_mm
+    assert worst_loss_at_field_edge(centred) > 0.01
+
+
+@pytest.mark.parametrize("focal_ratio", [3.0, 4.0, 5.0, 6.0, 8.0])
+@pytest.mark.parametrize("offset", ["on", "off"])
+def test_the_stock_default_never_vignettes_its_field(focal_ratio, offset):
+    """To the rays' sampling and the paraboloid's coma at the field's edge (both under 1e-3)."""
+    assert worst_loss_at_field_edge(telescope(offset=offset, focal_ratio=focal_ratio)) < 1e-3
 
 
 # ------------------------------------------------------------------ the rules
@@ -341,6 +410,7 @@ def test_scripts_build_and_change_one():
     built = bench.add_instrument(NEWTONIAN, primary_diameter_mm=150.0, focal_ratio=6.0)
     assert built.results["focal_length_mm"] == pytest.approx(900.0)
     changed = bench.set_instrument_inputs(0, diagonal=newtonian.EXACT)
-    assert changed.results["minor_axis_mm"] == pytest.approx(
-        newtonian.exact_minor_axis_mm(150.0, 900.0, 12.7, 125.0)
-    )
+    rim_to_focus_mm = 900.0 - 150.0**2 / (16 * 900.0)
+    width_mm = newtonian.cone_width_mm(150.0, rim_to_focus_mm, 12.7, 125.0)
+    slope = (150.0 - 12.7) / (2 * rim_to_focus_mm)
+    assert changed.results["minor_axis_mm"] == pytest.approx(width_mm / (1 - slope**2))

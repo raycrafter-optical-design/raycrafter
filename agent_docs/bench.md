@@ -173,13 +173,17 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   results M = -f2/f1, length 2 (f1 + f2)). Physics test in `test_instruments`.
 - `c.newtonian` (#369): `KIND` "newtonian", prime focus. Unfolded: the diagonal's shadow
   (`PlacedObstruction`, ⌀ = minor axis, vanes) at 0, the paraboloid primary (the stop) f - L behind,
-  the 45 degree elliptical diagonal f - L behind that, the focus L behind it. Minor axis
-  d + (D - d) L / f (`exact_minor_axis_mm`), rounded up to `STOCK_MINOR_AXES_INCH` unless "exact";
+  the 45 degree elliptical diagonal f - L behind that, the focus L behind it. Cone width
+  w = d + (D - d) L / F (`cone_width_mm`; F = f less the rim's sag, `rim_to_focus_mm`), slope
+  b = (D - d) / (2 F); the minor axis holds the cone's oblique section on the face
+  (`exact_minor_axis_mm`): w / (1 - b^2) offset, w / (1 - b) centred, then rounded up to
+  `STOCK_MINOR_AXES_INCH` unless "exact". Never use the textbook w alone: it vignettes the field.
   d is capped by the barrel's field stop (`BARREL_FIELD_STOPS_MM`); L = 0 means D / 2 + 50 mm.
-  Offset "on": `offset_across_mm` = h b / (1 - b^2) (derivation in its docstring), the diagonal's
-  `offset_mm` that times sqrt 2, the shadow's `centre_y_mm` minus it (the light turns to +y).
-  Physics tests in `test_newtonian` (diagonal and offset by hand, on-axis spot, coma, obstruction,
-  full field); the offset face's clipping in `test_fold_mirrors`.
+  Offset "on": `offset_across_mm` = h b / (1 - b^2), h = w / 2 (derivations in the docstrings), the
+  diagonal's `offset_mm` that times sqrt 2, the shadow's `centre_y_mm` minus it (light turns to +y).
+  Physics tests in `test_newtonian` (cone, minor axis and offset by hand, the field lit to its edge
+  at f/3 to f/8 with the offset on and off, on-axis spot, coma, obstruction); the offset face's
+  clipping in `test_fold_mirrors`.
 - `c.plossl`: `make_plossl` (from one lens), `face_as_plossl`, `replace_plossl_pair`.
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.
 - `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; a heavily cut beam is

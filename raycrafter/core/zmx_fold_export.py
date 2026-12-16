@@ -107,8 +107,9 @@ def check_foldable(state: OpticalState) -> None:
             label = f' "{element.label}"' if element.label else ""
             raise ValueError(
                 f"Mirror {number}{label} is off centre on its face ({element.offset_mm:g} mm). "
-                "A ZMX file of an offset mirror cannot be written yet: set its offset to 0 "
-                '(a Newtonian\'s input "offset" off).'
+                "A ZMX file of an offset mirror cannot be written yet. In a Newtonian, set its "
+                'input "offset" to off; a detached diagonal keeps its offset, so undo the '
+                "Detach first, or remove the instrument and build it again with the offset off."
             )
         for medium in (state.medium_behind(index - 1), element.medium_after):
             if medium != AIR:

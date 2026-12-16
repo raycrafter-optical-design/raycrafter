@@ -137,32 +137,38 @@ class InstrumentActions:
         self.window.context_bar.show_instrument_page()
         return True
 
-    def rebuild_selected(self, values: dict[str, InstrumentInput]) -> None:
+    def rebuild_selected(self, values: dict[str, InstrumentInput]) -> bool:
         """Rebuild the selected instrument from the inputs in the bar (one undo step), or say
-        why not and show its inputs as they are."""
+        why not and show its inputs as they are. True if it was rebuilt."""
         index = self.selected_index()
         if index is None:
-            return
+            return False
         try:
             self.window.model.set_instrument_inputs(index, values)
         except ValueError as error:
             self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             self.show_for(index)
-            return
+            return False
         self._redraw_with_selected(index)
+        return True
 
     def edit_selected_inputs(self) -> None:
         """Open the selected instrument's inputs in a dialog (for a kind with more inputs than
-        the bar has room for) and rebuild it from them on OK."""
+        the bar has room for) and rebuild it from them on OK. If they are refused, the reason
+        is in the status bar and the dialog opens again with the values the user gave."""
         index = self.selected_index()
         if index is None:
             return
         instrument = instruments.instrument_of(self.window.model.state, index)
-        dialog = InstrumentDialog(
-            self.window, instruments.kind_of(instrument.kind), instrument.inputs
-        )
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.rebuild_selected(dialog.input_values())
+        kind = instruments.kind_of(instrument.kind)
+        values = dict(instrument.inputs)
+        while True:
+            dialog = InstrumentDialog(self.window, kind, values)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            values = dialog.input_values()
+            if self.rebuild_selected(values):
+                return
 
     def detach_selected(self) -> None:
         """Make the selected instrument a plain assembly; the bar then shows the element's own

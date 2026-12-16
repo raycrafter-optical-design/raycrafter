@@ -5,8 +5,9 @@ The boxes are made for the instrument's kind (``raycrafter.core.instrument_kinds
 box for a number, a drop-down for a choice. Changed inputs are applied by Rebuild, which builds
 the instrument again from them; Detach makes it a plain assembly. A kind with more inputs than
 the bar has room for (``MAX_INPUTS_ON_BAR``, e.g. the Newtonian telescope) shows an "Inputs…"
-pill instead, which opens them in a dialog that rebuilds on OK, and gives its results the room. The rules are those of
-``raycrafter.core.instruments``; ``gui.instrument_actions`` carries the requests out.
+pill instead, which opens them in a dialog that rebuilds on OK, and gives its results the
+room. The rules are those of ``raycrafter.core.instruments``; ``gui.instrument_actions``
+carries the requests out.
 """
 
 from __future__ import annotations

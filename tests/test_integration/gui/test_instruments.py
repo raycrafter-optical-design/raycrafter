@@ -171,3 +171,24 @@ def test_the_newtonian_inputs_dialog_rebuilds_it(application, accept_dialogs, mo
     window.undo()
     assert model.state.elements[1].radius_mm == pytest.approx(2000.0)
     window.close()
+
+
+def test_refused_inputs_reopen_the_dialog_with_the_users_values(
+    application, accept_dialogs, monkeypatch
+):
+    window = window_with_newtonian(application)
+    seen = []
+
+    def give_too_wide_a_field_then_cancel(dialog):
+        seen.append(dialog.input_values()["illuminated_field_mm"])
+        if len(seen) == 1:
+            dialog.boxes["illuminated_field_mm"].setValue(30.0)  # over the 27 mm field stop
+            return QDialog.DialogCode.Accepted
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(InstrumentDialog, "exec", give_too_wide_a_field_then_cancel)
+    window.context_bar.instrument_settings.inputs_button.click()
+    assert seen == [12.7, 30.0]
+    assert "field stops up to 27" in window.statusBar().currentMessage()
+    assert window.model.state.instruments[1].inputs["illuminated_field_mm"] == 12.7
+    window.close()

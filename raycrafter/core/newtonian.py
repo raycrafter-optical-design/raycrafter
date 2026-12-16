@@ -6,18 +6,23 @@ L from the diagonal to the focal plane, and the spider. The builder works out th
 
 - **The primary**: a paraboloid (conic -1) of focal length f = N D, the aperture stop.
 - **The diagonal**: an elliptical flat at 45 degrees, f - L in front of the focus, which turns
-  the light to the focuser (up in the side view). Its minor axis is the width, at the diagonal,
-  of the cone of light that fully lights a field of diameter d:
+  the light to the focuser (up in the side view). Its major axis is minor x sqrt(2), as for
+  any diagonal cut at 45 degrees, so seen along the axis it is a circle of the minor axis.
+  The cone of light that fully lights a field of diameter d is, at the diagonal,
 
-      minor = d + (D - d) L / f
+      w = d + (D - d) L / F
 
-  (the rays from the rim of the primary to the far edge of the field, by similar triangles),
-  rounded up to the next stock size unless the exact value is asked for. Its major axis is
-  minor x sqrt(2), as for any diagonal cut at 45 degrees, which seen along the axis is round.
+  wide (the rays from the rim of the primary to the far edge of the field, by similar
+  triangles; F is f less the paraboloid's sag at the rim, ``rim_to_focus_mm``), the textbook
+  minor axis with F = f. But the 45 degree face cuts the cone obliquely, in an ellipse that
+  seen along the axis is larger than w; the minor axis is the smallest circle that holds it
+  (``exact_minor_axis_mm``): w / (1 - b^2) with the offset, w / (1 - b) without,
+  b = (D - d) / (2 F). It is rounded up to the next stock size unless the exact value
+  is asked for.
 - **Its offset** (optional, on by default): the cone of light meets the 45 degree face further
   out on the side towards the primary than on the side towards the focuser, so a diagonal
-  centred on the axis is short on one side. Offset, its centre moves towards the primary and
-  away from the focuser so that the cone's section is centred on it (``offset_mm``).
+  centred on the axis must be larger. Offset, its centre moves towards the primary and away
+  from the focuser so that the cone's section is centred on it (``offset_mm``).
 - **The obstruction**: the diagonal's shadow on the light coming in, a disc of the minor axis
   (the round outline the diagonal has seen along the axis), off the axis by the diagonal's
   offset across it, and the spider vanes that hold it.
@@ -94,17 +99,70 @@ def diagonal_to_focus_mm(inputs: Mapping[str, InstrumentInput]) -> float:
     return 0.5 * float(inputs["primary_diameter_mm"]) + TUBE_CLEARANCE_MM + FOCUSER_HEIGHT_MM
 
 
-def exact_minor_axis_mm(
-    primary_diameter_mm: float, focal_length: float, field_mm: float, to_focus_mm: float
+def cone_width_mm(
+    primary_diameter_mm: float, rim_to_focus: float, field_mm: float, to_focus_mm: float
 ) -> float:
-    """The diagonal's minor axis that just passes the cone of light fully lighting a field of
-    diameter ``field_mm``, ``to_focus_mm`` (L) in front of the focus: d + (D - d) L / f (mm).
+    """The width of the cone of light fully lighting a field of diameter ``field_mm``,
+    ``to_focus_mm`` (L) in front of the focus, across the axis: d + (D - d) L / F (mm), with F
+    ``rim_to_focus`` (``rim_to_focus_mm``; the textbook formula takes F = f).
 
-    The cone's edge is the ray from the rim of the primary (D / 2 off the axis, f from the
+    The cone's edge is the ray from the rim of the primary (D / 2 off the axis, F from the
     focus) to the far edge of the field (d / 2 on the same side); at L from the focus it is
-    d / 2 + (D - d) L / (2 f) off the axis.
+    d / 2 + (D - d) L / (2 F) off the axis.
     """
-    return field_mm + (primary_diameter_mm - field_mm) * to_focus_mm / focal_length
+    return field_mm + (primary_diameter_mm - field_mm) * to_focus_mm / rim_to_focus
+
+
+def rim_to_focus_mm(inputs: Mapping[str, InstrumentInput]) -> float:
+    """F, how far the primary's rim is from the focus along the axis (mm): f less the
+    paraboloid's sag at the rim, D^2 / (16 f). The rim is that much nearer the focus than the
+    vertex, so the cone is a little wider than with f (0.7 % at f/3, enough to vignette)."""
+    focal = focal_length_mm(inputs)
+    diameter_mm = float(inputs["primary_diameter_mm"])
+    return focal - diameter_mm**2 / (16.0 * focal)
+
+
+def cone_slope(inputs: Mapping[str, InstrumentInput]) -> float:
+    """b = (D - d) / (2 F): how fast the cone's edge moves off the axis per mm along it
+    (F from ``rim_to_focus_mm``)."""
+    diameter_mm = float(inputs["primary_diameter_mm"])
+    field_mm = float(inputs["illuminated_field_mm"])
+    return (diameter_mm - field_mm) / (2.0 * rim_to_focus_mm(inputs))
+
+
+def _half_cone_width_mm(inputs: Mapping[str, InstrumentInput]) -> float:
+    """h, half of ``cone_width_mm`` at the diagonal (mm)."""
+    return 0.5 * cone_width_mm(
+        float(inputs["primary_diameter_mm"]),
+        rim_to_focus_mm(inputs),
+        float(inputs["illuminated_field_mm"]),
+        diagonal_to_focus_mm(inputs),
+    )
+
+
+def exact_minor_axis_mm(inputs: Mapping[str, InstrumentInput]) -> float:
+    """The smallest minor axis whose diagonal holds the whole cone of light fully lighting
+    the field d (mm): w / (1 - b^2) with the offset on, w / (1 - b) with it off, w the cone's
+    width (``cone_width_mm``) and b its slope (``cone_slope``).
+
+    In the plane of the tilt, put the focus at the origin with x towards the primary and y
+    away from the focuser; z runs across the tilt. The cone has radius h + b (x - L) about
+    the axis, h = w / 2, and the 45 degree face is x = L + y, so on the face
+
+        y^2 + z^2 = (h + b y)^2,   that is   (1 - b^2) (y - y0)^2 + z^2 = h^2 / (1 - b^2)
+
+    with y0 = h b / (1 - b^2): an ellipse centred y0 away from the axis, of half-widths
+    h / (1 - b^2) in y and h / sqrt(1 - b^2) in z. The diagonal (minor m, major m sqrt(2) along
+    the tilt) seen along the axis is a circle of radius m / 2 in y and z. Centred on the
+    ellipse (the offset), it holds it if m / 2 >= h / (1 - b^2). Centred on the axis, the
+    furthest point of the ellipse from the axis is h + b y at the largest y, h / (1 - b), so
+    m / 2 >= h / (1 - b).
+    """
+    half_mm = _half_cone_width_mm(inputs)
+    slope = cone_slope(inputs)
+    if inputs["offset"] == OFF:
+        return 2.0 * half_mm / (1.0 - slope)
+    return 2.0 * half_mm / (1.0 - slope**2)
 
 
 def stock_minor_axis_mm(exact_mm: float) -> float:
@@ -118,12 +176,7 @@ def stock_minor_axis_mm(exact_mm: float) -> float:
 
 def minor_axis_mm(inputs: Mapping[str, InstrumentInput]) -> float:
     """The diagonal's minor axis as built (mm): exact, or rounded up to stock."""
-    exact_mm = exact_minor_axis_mm(
-        float(inputs["primary_diameter_mm"]),
-        focal_length_mm(inputs),
-        float(inputs["illuminated_field_mm"]),
-        diagonal_to_focus_mm(inputs),
-    )
+    exact_mm = exact_minor_axis_mm(inputs)
     return exact_mm if inputs["diagonal"] == EXACT else stock_minor_axis_mm(exact_mm)
 
 
@@ -134,25 +187,19 @@ def offset_across_mm(inputs: Mapping[str, InstrumentInput]) -> float:
 
     In the plane of the tilt, put the focus at the origin with x towards the primary and y
     away from the focuser. The cone that fully lights the field has edges
-    y = +-(d / 2 + b x), with b = (D - d) / (2 f), and the 45 degree face through the axis at
+    y = +-(d / 2 + b x), with b = (D - d) / (2 F) (``cone_slope``), and the 45 degree face through the axis at
     x = L is x = L + y. They meet at y = h / (1 - b) and y = -h / (1 + b), with
-    h = d / 2 + b L (half the exact minor axis), so the section's centre is at
+    h = d / 2 + b L (half the cone's width, ``cone_width_mm``), so the section's centre is at
 
         y = h b / (1 - b^2)
 
-    and as far towards the primary. For a point field (d = 0, b = 1 / (2 N)) this is the
-    familiar rule of thumb offset = minor / (4 N), to within the 1 / (1 - b^2).
+    and as far towards the primary. For a point field (d = 0, b about 1 / (2 N)) this is the
+    familiar rule of thumb offset = w / (4 N), to within the 1 / (1 - b^2).
     """
     if inputs["offset"] == OFF:
         return 0.0
-    diameter_mm = float(inputs["primary_diameter_mm"])
-    field_mm = float(inputs["illuminated_field_mm"])
-    focal = focal_length_mm(inputs)
-    slope = (diameter_mm - field_mm) / (2.0 * focal)
-    half_minor_mm = 0.5 * exact_minor_axis_mm(
-        diameter_mm, focal, field_mm, diagonal_to_focus_mm(inputs)
-    )
-    return half_minor_mm * slope / (1.0 - slope**2)
+    slope = cone_slope(inputs)
+    return _half_cone_width_mm(inputs) * slope / (1.0 - slope**2)
 
 
 def offset_mm(inputs: Mapping[str, InstrumentInput]) -> float:
@@ -244,9 +291,12 @@ def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
         InstrumentResult("minor_axis_mm", "diagonal", minor_mm, "mm"),
         InstrumentResult("obstruction_percent", "obstruction", 100.0 * minor_mm / diameter_mm, "%"),
         InstrumentResult("offset_across_mm", "offset", offset_across_mm(inputs), "mm"),
-        InstrumentResult("illuminated_field_mm", "field", field_mm, "mm"),
+        InstrumentResult("illuminated_field_mm", "field ⌀", field_mm, "mm"),
         InstrumentResult(
-            "illuminated_field_arcmin", "field", ARCMIN_PER_RADIAN * field_mm / focal, "arcmin"
+            "illuminated_field_arcmin",
+            "field angle",
+            ARCMIN_PER_RADIAN * field_mm / focal,
+            "arcmin",
         ),
         InstrumentResult("focal_length_mm", "f", focal, "mm"),
         InstrumentResult("focal_ratio", "f-ratio", float(inputs["focal_ratio"])),
