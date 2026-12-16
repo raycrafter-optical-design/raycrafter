@@ -85,14 +85,14 @@ choose, as Zemax's plot, else -1 to 1) and
   edge cuts. `trace_wavefronts(vane_shares=True)` (`compute_psf`, `compute_mtf`, `c.polychromatic`
   MTF, `c.encircled_energy`; not the sweep, map, tolerancing, star test, fans, rim or quadrature
   rays) traces the grid within `obstructions_recorded` (each `ObstructionAperture.clip` swapped:
-  nothing stops, crossings kept); `open_shares` maps each ray's cell onto the obstruction's plane by
+  nothing stops, crossings kept, none for one seen through); `open_shares` maps each ray's cell onto the obstruction's plane by
   `grid_derivative` of the crossings over rows and columns and counts `SUBSAMPLES`^2 points over
-  cells near a vane or the body's edge (deeper inside the body: 0) -> `PupilWave.open_share` (empty
+  cells within reach of a vane or the body's edge (twice that for an ellipse; deeper inside: 0) -> `PupilWave.open_share` (empty
   without an obstruction: byte-identical). It multiplies the field weights (`psf_ray_weights`,
   `cosine_amplitude`, `nodes`), the light (`ray_light`: `fraction_through`, geometric EE) and the
   Parseval total once; the MTF's zero-shift term is the light, not |phasor|^2
   (`ResampledPupil.power`). A cell covered whole is dropped (a hole) but kept as
-  `PupilWave.shaded`, which `c.mtf._resampled_pupil` adds with no light, so the pupil falls to 0
+  `PupilWave.shaded` (only those next to a lit ray), which `c.mtf._resampled_pupil` adds with no light, so the pupil falls to 0
   across a cell at the body's edge, not at a step. Accuracy on 200 mm f/5, 4 x 1 mm vanes: vanes'
   effect on MTF within 0.002 of an exact mask (0.0003 beyond the first steps), EE within 0.001; a
   spike blurred by the cell's sinc far out (0.7 of its intensity at 50 um on the 65 grid). Annulus
@@ -101,7 +101,7 @@ choose, as Zemax's plot, else -1 to 1) and
   (1 - eps)/2 rounded over a cell. EE is ~0.005 off at any grid, obstructed or not.
 - `c.ray_fan_vanes` (#394): a ray fan along a spider vane (within `ANGLE_TOLERANCE_DEG`, inside its
   width, found by tracing the fans within `obstructions_recorded`) is moved across the pupil just
-  past the vane's edge (`fan_offsets`); `RayFanResult.note` says so (GUI panel, report figure). No
+  past the vane's edge (`fan_offsets`), along the pupil's chord there (`FanOffsets.pupil_points`); `RayFanResult.note` says so (GUI panel, report figure). No
   trace without vanes.
 - `c.focus_curves`: `compute_through_focus` -> `ThroughFocusResult` (window spans the IP and
   the focus), `compute_field_curvature` -> `FieldCurvatureResult` (Zemax's definition, #215: the

@@ -253,3 +253,20 @@ def test_the_vanes_stop_rays_again_after_the_weighed_trace():
     (again,) = wavefront.trace_wavefronts(state, state.fields, 65)
     assert again.phase_mm.size == first.phase_mm.size
     assert again.fraction_through == first.fraction_through
+
+
+def test_obstructions_seen_through_are_not_recorded():
+    """Within ``obstructions_seen_through`` an obstruction is not there: no crossing is kept,
+    so nothing would be weighed."""
+    from raycrafter.core.optic_builder import build_optic, obstructions_seen_through
+    from raycrafter.core.ray_launch import launch_rays, trace_rays
+
+    state = perfect_lens(0.3, vane_count=4, vane_width_mm=0.5)
+    optic = build_optic(state)
+    pupil = np.linspace(-1.0, 1.0, 11)
+    with obstructions_seen_through(optic), vane_shares.obstructions_recorded(optic) as crossings:
+        trace_rays(optic, launch_rays(state, state.fields[0], optic, 0.0 * pupil, pupil))
+    assert crossings == []
+    with vane_shares.obstructions_recorded(optic) as crossings:
+        trace_rays(optic, launch_rays(state, state.fields[0], optic, 0.0 * pupil, pupil))
+    assert len(crossings) == 1

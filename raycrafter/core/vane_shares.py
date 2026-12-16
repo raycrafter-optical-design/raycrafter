@@ -39,7 +39,7 @@ from optiland.rays import RealRays
 from raycrafter.core import obstructions
 from raycrafter.core.optic_builder import ObstructionAperture
 from raycrafter.core.pupil_density import grid_derivative
-from raycrafter.core.state import PlacedObstruction
+from raycrafter.core.state import ObstructionShape, PlacedObstruction
 
 SUBSAMPLES = 16  # points along each side of a cell, where the vanes' share of it is counted
 
@@ -63,7 +63,8 @@ def has_obstruction_surfaces(optic: Optic) -> bool:
 def obstructions_recorded(optic: Optic) -> Iterator[list[VaneCrossing]]:
     """Within this block the obstructions stop no ray, and each keeps where every trace's
     rays crossed it: the list given, one ``VaneCrossing`` for each obstruction met in each
-    trace.
+    trace (none for one seen through, ``optic_builder.obstructions_seen_through``, which then
+    weighs nothing either).
 
     Optiland stops a ray by its surface's ``aperture.clip`` (``optic_builder``
     ``ObstructionAperture``); that method is replaced on each obstruction's aperture for the
@@ -73,6 +74,8 @@ def obstructions_recorded(optic: Optic) -> Iterator[list[VaneCrossing]]:
 
     def recorder(aperture: ObstructionAperture):
         def clip(rays: RealRays) -> None:
+            if aperture.seen_through:  # ``optic_builder.obstructions_seen_through``: not there
+                return
             x, y = np.array(rays.x, dtype=float), np.array(rays.y, dtype=float)
             crossings.append(VaneCrossing(aperture.obstruction, x, y))
 
@@ -145,11 +148,16 @@ def _open_share(
         along = from_centre_x * np.cos(angle) + from_centre_y * np.sin(angle)
         across = -from_centre_x * np.sin(angle) + from_centre_y * np.cos(angle)
         near |= (along >= -reach) & (np.abs(across) <= 0.5 * obstruction.vane_width_mm + reach)
-    # Growing or shrinking the body's half widths by twice the reach takes in every point
-    # near its edge, whatever its shape.
-    inside = obstructions.in_body(obstruction, x, y, shrink_mm=2.0 * reach)
+    # Every point of a cell is within ``reach`` of its ray, so a cell meets the body's edge only
+    # if its ray is within ``reach`` of it. For a disc or a rectangle, growing and shrinking its
+    # half widths by the reach marks that band exactly; an ellipse's band is wider than that
+    # where it is most curved (its sides do not move out evenly), so it takes twice the reach.
+    band = reach if obstruction.half_width_mm == obstruction.half_height_mm else 2.0 * reach
+    if obstruction.shape == ObstructionShape.RECTANGLE:
+        band = reach
+    inside = obstructions.in_body(obstruction, x, y, shrink_mm=band)
     if obstruction.has_body:
-        near |= obstructions.in_body(obstruction, x, y, shrink_mm=-2.0 * reach) & ~inside
+        near |= obstructions.in_body(obstruction, x, y, shrink_mm=-band) & ~inside
     finite = np.isfinite(x) & np.isfinite(y)
     near &= finite
 

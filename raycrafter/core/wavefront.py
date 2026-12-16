@@ -245,8 +245,9 @@ class PupilWave:
     # every ray stands for one cell.
     rim: PupilWave | None = None
     # Where obstructions are weighed into the cells (``open_share``): the rays whose cells they
-    # cover whole (phase_mm, cosines, row and column only), so that the MTF's resampled pupil
-    # falls to nothing across a cell at a body's edge, not at a step (#395). None: no such ray.
+    # cover whole, next to a lit one (phase_mm, cosines, row and column only), so that the MTF's
+    # resampled pupil falls to nothing across a cell at a body's edge, not at a step (#395).
+    # None: no such ray.
     shaded: PupilWave | None = None
     # For an uncut pupil, the same field traced at the points of ``pupil_quadrature`` and the
     # share of the pupil's area each stands for: ``nodes`` integrates over them instead of the
@@ -902,6 +903,7 @@ def _trace_lights(
             open_share = open_shares(crossings, slice(own.start + 1, own.stop), row, column)
             shaded = through & (open_share == 0.0)
             through = through & (open_share > 0.0)  # a cell covered whole is a hole
+            shaded &= _beside(through, shaded, row, column)  # the MTF needs only the edge
         wave.some_rays_cut = not bool(through.all())
         if number in unaimable:
             wave.unavailable_reason = CANNOT_FILL_STOP
@@ -994,6 +996,18 @@ def _trace_lights(
         wave.spot_rms_mm = _rms_spread(on_image)
         wave.focus_ratio = wave.spot_rms_mm / max(_rms_spread(at_last), 1e-12)
     return waves
+
+
+def _beside(lit: np.ndarray, rays: np.ndarray, row: np.ndarray, column: np.ndarray) -> np.ndarray:
+    """For each grid ray, True if it is one of ``rays`` and a ray of ``lit`` is next to it
+    (one of its eight neighbours in the grid)."""
+    grid = np.zeros((int(row.max()) + 3, int(column.max()) + 3), dtype=bool)
+    grid[row[lit] + 1, column[lit] + 1] = True
+    near = np.zeros_like(grid)
+    for step_row in (-1, 0, 1):
+        for step_column in (-1, 0, 1):
+            near |= np.roll(grid, (step_row, step_column), axis=(0, 1))
+    return rays & near[row + 1, column + 1]
 
 
 def _exit_pupil_to_image_mm(state: OpticalState) -> float:
