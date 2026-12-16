@@ -31,6 +31,7 @@ from raycrafter.core.plot_geometry import (
     lens_outline,
     medium_regions,
     mirror_outline_mm,
+    mirror_swing_outlines_mm,
     mirror_tag_text,
     objective_shape,
     obstruction_lines_mm,
@@ -143,10 +144,20 @@ def stamp_black_box(axes, lens: PlacedLens, colour: str) -> None:
 
 def draw_fold_mirror(axes, mirror: PlacedMirror, y_range: tuple[float, float]) -> None:
     """A fold mirror: its tilted face at true angle and size, with a tag saying that the path
-    is drawn straight past it (as the window's side view does)."""
+    is drawn straight past it (as the window's side view does); a scanning mirror's face also
+    faint at the ends of its scan."""
     colour = palette.ASSEMBLY if mirror.assembly_id is not None else palette.FOLD_MIRROR
     outline_z, outline_y = mirror_outline_mm(mirror)
     axes.plot(outline_z, outline_y, color=colour, linewidth=2.4, zorder=4, solid_capstyle="butt")
+    for swing_z, swing_y in mirror_swing_outlines_mm(mirror):  # a scanning mirror's swing
+        axes.plot(
+            swing_z,
+            swing_y,
+            color=colour,
+            linewidth=1.4,
+            alpha=palette.FAINT_MIRROR_ALPHA,
+            zorder=4,
+        )
     axes.text(
         mirror.z,
         min(float(outline_y.max()) + 1.0, y_range[1] * 0.95),

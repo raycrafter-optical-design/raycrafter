@@ -221,3 +221,53 @@ def test_fast_trace_and_aiming_carry_the_scan():
     stop_surface = optic.surfaces.surfaces[3]
     assert np.allclose(np.asarray(stop_surface.y), 0.0, atol=1e-6)
     assert np.ptp(np.asarray(rays.M)) > 0.1  # and they leave at their own angles
+
+
+def test_the_drawings_show_each_scanners_swing(tmp_path):
+    """#388: the side view (straight and folded), the report's ray diagram, the SVG and the 3D
+    scene show a scanning mirror's face at rest and faint at the two ends of its scan
+    (``fold_mirrors.swing_rims``); a mirror that does not scan has none."""
+    from matplotlib.figure import Figure
+
+    from raycrafter.core import fold_mirrors
+    from raycrafter.core.folded_drawing import folded_drawing
+    from raycrafter.core.plot_geometry import mirror_swing_outlines_mm
+    from raycrafter.core.scene import build_scene
+    from raycrafter.core.svg_export import save_svg
+    from raycrafter.report.ray_diagram_figures import draw_fold_mirror
+
+    model = scanner_model(90.0)
+    model.add_lens("AC254-100-A")
+    state = model.state
+    mirror = state.elements[0]
+    outlines = mirror_swing_outlines_mm(mirror)
+    assert len(outlines) == 2
+    rims = fold_mirrors.swing_rims(mirror)
+    for (outline_z, outline_y), rim in zip(outlines, rims, strict=True):
+        np.testing.assert_array_equal(outline_z, rim[:, 2])
+        np.testing.assert_array_equal(outline_y, rim[:, 1])
+    # Turned by -2.5 and +2.5 degrees about the face's centre, the 45 degree face leans
+    # 42.5 and 47.5 degrees to the axis.
+    leans = sorted(np.degrees(np.arctan2(np.ptp(rim[:, 1]), np.ptp(rim[:, 2]))) for rim in rims)
+    np.testing.assert_allclose(leans, [42.5, 47.5], atol=1e-9)
+
+    drawing = folded_drawing(state, trace_fast(state).paths)
+    assert len(drawing.elements[0].thin_lines) == 2
+
+    figure = Figure()
+    axes = figure.add_subplot()
+    draw_fold_mirror(axes, mirror, (-20.0, 20.0))
+    assert len(axes.lines) == 3  # the face, then its two ends faint
+    assert {line.get_alpha() for line in axes.lines[1:]} == {0.45}
+
+    svg = save_svg(state, tmp_path / "bench.svg").read_text()
+    assert svg.count('stroke-opacity="0.450"') == 2
+
+    names = [item.name for item in build_scene(state).objects]
+    assert sum(name.startswith(f"{mirror.name} at ") for name in names) == 2
+
+    model.set_mirror_scan(0, scanning=False)
+    assert mirror_swing_outlines_mm(mirror) == []
+    assert folded_drawing(state, trace_fast(state).paths).elements[0].thin_lines == []
+    names = [item.name for item in build_scene(state).objects]
+    assert not any(name.startswith(f"{mirror.name} at ") for name in names)

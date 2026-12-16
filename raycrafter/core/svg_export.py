@@ -37,6 +37,7 @@ from raycrafter.core.plot_geometry import (
     lens_outline,
     medium_regions,
     mirror_outline_mm,
+    mirror_swing_outlines_mm,
     obstruction_lines_mm,
     ray_polylines,
     scan_mirror_outlines,
@@ -323,6 +324,15 @@ def _draw_element(
         colour = palette.ASSEMBLY if element.assembly_id is not None else palette.FOLD_MIRROR
         outline_z, outline_y = mirror_outline_mm(element)
         drawing.path(layer, outline_z, outline_y, stroke=colour, width_px=2.4)
+        for swing_z, swing_y in mirror_swing_outlines_mm(element):  # a scanning mirror's swing
+            drawing.path(
+                layer,
+                swing_z,
+                swing_y,
+                stroke=colour,
+                width_px=1.4,
+                stroke_alpha=palette.FAINT_MIRROR_ALPHA,
+            )
         return
 
     if isinstance(element, PlacedAperture):

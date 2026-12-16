@@ -114,6 +114,42 @@ def test_trace_matches_a_vector_reflection(turn_deg, incidence_deg, depth_mm):
         np.testing.assert_allclose(np.array(rays.opd, dtype=float), path, atol=1e-10)
 
 
+@pytest.mark.parametrize("turn_deg", [90.0, 0.0, 45.0])
+@pytest.mark.parametrize("depth_mm", [0.0, 6.0])
+def test_the_drawn_turned_face_is_the_one_traced(turn_deg, depth_mm):
+    """#388: the face the drawings show at the ends of the scan (``fold_mirrors.turned_face``
+    and ``swing_rims``) is the face the trace reflects off: rays reflected off the drawn face
+    and unfolded through the face at rest land where the traced rays do."""
+    state, _element_id = _bench(turn_deg, depth_mm=depth_mm)
+    mirror = state.elements[0]
+    rest_rim = fold_mirrors.rim_points(mirror)
+    rims = fold_mirrors.swing_rims(mirror)
+    assert len(rims) == 2
+    pupil_x, pupil_y = pupil_points("hexapolar", 19)
+    for angle_deg, rim in zip((-10.0, 10.0), rims, strict=True):
+        rotation, pivot = fold_mirrors.turned_face(mirror, angle_deg)
+        np.testing.assert_allclose(rim, (rest_rim - pivot) @ rotation.T + pivot, atol=1e-12)
+        beam = BeamField(diameter_mm=6.0, offset_mm=1.0, scan_angles_deg=(angle_deg,))
+        optic, start, heading, rays = _traced(state, [beam], pupil_x, pupil_y)
+        # The drawn face in the optic's frame (its z differs from the bench's by a shift).
+        shift = np.array([0.0, 0.0, local_z(state, optic, MIRROR_Z) - MIRROR_Z])
+        normal = fold_mirrors.face_axes(mirror)[:, 2]
+        turned_normal = rotation @ normal
+        on_face = rim[0] + shift
+        step = ((on_face - start) @ turned_normal) / (heading @ turned_normal)
+        hit = start + step[:, None] * heading
+        reflected = heading - 2.0 * (heading @ turned_normal)[:, None] * turned_normal
+        centre = np.array([0.0, 0.0, MIRROR_Z]) + shift
+        point = hit - 2.0 * ((hit - centre) @ normal)[:, None] * normal
+        direction = reflected - 2.0 * (reflected @ normal)[:, None] * normal
+        image_z = local_z(state, optic, IMAGE_Z)
+        landed = point + ((image_z - point[:, 2]) / direction[:, 2])[:, None] * direction
+        traced = np.column_stack([np.array(getattr(rays, n), dtype=float) for n in "xyz"])
+        np.testing.assert_allclose(traced, landed, atol=1e-9)
+    state.elements[0].scan = None
+    assert fold_mirrors.swing_rims(state.elements[0]) == []
+
+
 def test_positive_angle_turns_the_light_the_mirrors_way():
     """A positive optical angle turns the light towards the mirror's turn direction, by that
     angle."""

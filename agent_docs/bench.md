@@ -29,7 +29,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.fold_mirrors`: mirrors (`PlacedMirror`): flat fold mirrors (#150) and curved ones (#373,
   `radius_mm` + concave / None flat, `conic`; the sign is defined in `PlacedMirror`'s docstring).
   `make_mirror`, `set_mirror` (a radius makes it curved: incidence 0, round; None flat again),
-  `curved_settings`, `flat_settings`, `face_axes`, `rim_points` (outline for drawing), `face_sag_mm`,
+  `curved_settings`, `flat_settings`, `face_axes`, `rim_points` (outline for drawing), `turned_face` and `swing_rims` (a scanner's
+  face at the ends of its scan, for drawing, #388), `face_sag_mm`,
   `face_profile_mm` (the curved face as the unfolded path sees it). Traced unfolded: a fold mirror as
   a tilted air surface with the face's outline, a curved one by `c.mirror_optiland` (`c.optic_builder`);
   `z` stays distance along the light. `c.state.is_fold_mirror` (flat), `is_focusing` (lens or curved

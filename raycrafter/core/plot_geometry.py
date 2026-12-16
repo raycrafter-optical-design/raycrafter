@@ -25,7 +25,7 @@ from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.focal_rays import WavelengthRays
-from raycrafter.core.fold_mirrors import face_profile_mm, rim_points
+from raycrafter.core.fold_mirrors import face_profile_mm, rim_points, swing_rims
 from raycrafter.core.gaps import SOURCE_GAP_INDEX, facing_surface
 from raycrafter.core.materials import (
     CARGILLE_FF,
@@ -621,6 +621,13 @@ def mirror_outline_mm(mirror: PlacedMirror) -> tuple[np.ndarray, np.ndarray]:
         return face_profile_mm(mirror)
     rim = rim_points(mirror)
     return rim[:, 2], rim[:, 1]
+
+
+def mirror_swing_outlines_mm(mirror: PlacedMirror) -> list[tuple[np.ndarray, np.ndarray]]:
+    """The z and y (mm) of a scanning mirror's face turned to each end of its scan
+    (``fold_mirrors.swing_rims``), which the drawings show faint beside the face at rest (as
+    the scan mirror's, ``scan_mirror_poses``). Empty for a mirror that does not scan."""
+    return [(rim[:, 2], rim[:, 1]) for rim in swing_rims(mirror)]
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,8 @@
 """GUI tests: a scanning mirror part way along the path (#375): the mirror bar's "Scan" popup,
 the fields it makes and the pattern of two scanners."""
 
+from PyQt6.QtCore import Qt
+
 from raycrafter.core.state import ScanPattern
 from raycrafter.gui.tool_palette import Tool
 
@@ -62,15 +64,14 @@ def test_two_scanners_offer_the_pattern(application):
 def test_sweep_plots_name_their_axis_scan_angle(application):
     """#388: the window's plots against the swept angle say "scan angle" when the sweep turns
     the first scanner, and "field angle" again once it no longer scans."""
-    from raycrafter.gui.analysis_panels import DistortionCurvePanel, FieldCurvaturePanel
-    from raycrafter.gui.sweep_panels import RmsVsFieldPanel, VignettingPanel
-    from raycrafter.gui.wavefront_panels import WavefrontVsFieldPanel
-
     window = window_with_a_placed_mirror(application)
     model = window.model
+    # The window's own panels.
+    quality = window.quality_panel
+    curvature = window.curvature_distortion_panel
     panels = {
-        "bottom": [RmsVsFieldPanel(), VignettingPanel(), WavefrontVsFieldPanel()],
-        "left": [FieldCurvaturePanel(), DistortionCurvePanel()],
+        "bottom": [quality.rms_panel, quality.wavefront_panel, window.vignetting_panel],
+        "left": [curvature.field_curvature, curvature.distortion],
     }
 
     def labels() -> set[str]:
@@ -97,7 +98,24 @@ def test_sweep_plots_name_their_axis_scan_angle(application):
             ("left", panels["left"][0]),
         ]
     } == {"field angle (deg)"}
-    for panel in [*panels["bottom"], *panels["left"]]:
-        panel.deleteLater()
-    application.processEvents()
+    window.close()
+
+
+def test_the_side_view_shows_the_scanners_swing(application):
+    """#388: the side view draws a scanning mirror's face faint at the two ends of its scan
+    (``MirrorGraphics``), and stops when it no longer scans."""
+    window = window_with_a_placed_mirror(application)
+    shapes = window.side_view.mirror.shapes
+
+    def shown() -> int:
+        return sum(shape.isVisible() for shape in shapes)
+
+    assert shown() == 0
+    window.model.set_mirror_scan(1)
+    window.recompute_and_redraw()
+    assert shown() == 2
+    assert all(shape.brush().style() == Qt.BrushStyle.NoBrush for shape in shapes[:2])
+    window.model.set_mirror_scan(1, scanning=False)
+    window.recompute_and_redraw()
+    assert shown() == 0
     window.close()

@@ -259,6 +259,46 @@ def face_axes(mirror: PlacedMirror) -> np.ndarray:
     return about_z @ about_x
 
 
+def turned_face(mirror: PlacedMirror, angle_deg: float) -> tuple[np.ndarray, np.ndarray]:
+    """A scanning mirror's face turned for an optical angle (degrees): the rotation (3x3) of
+    path coordinates that turns the face at rest, and the point (mm) it turns about.
+
+    The face turns by half the angle about its own first axis (across the tilt, ``face_axes``),
+    through the pivot ``scan.pivot_depth_mm`` behind the face's centre, as
+    ``scanner_optiland`` turns it. Turn a point p of the face at rest to
+    ``rotation @ (p - pivot) + pivot``.
+    """
+    axes = face_axes(mirror)
+    depth_mm = mirror.scan.pivot_depth_mm if mirror.scan is not None else 0.0
+    pivot = np.array([0.0, 0.0, mirror.z]) + depth_mm * axes[:, 2]
+    phi = math.radians(0.5 * angle_deg)
+    about_across = np.array(
+        [
+            [1.0, 0.0, 0.0],
+            [0.0, math.cos(phi), -math.sin(phi)],
+            [0.0, math.sin(phi), math.cos(phi)],
+        ]
+    )
+    return axes @ about_across @ axes.T, pivot
+
+
+def swing_rims(mirror: PlacedMirror) -> list[np.ndarray]:
+    """The outline of a scanning mirror's face (``rim_points``) turned to each end of its
+    scan, -max then +max: what the drawings show faint to give its swing. Empty for a mirror
+    that does not scan, or scans one angle."""
+    if mirror.scan is None:
+        return []
+    angles = scanners.scan_angles(mirror.scan)
+    if angles.size < 2:
+        return []
+    rim = rim_points(mirror)
+    rims = []
+    for angle_deg in (angles[0], angles[-1]):
+        rotation, pivot = turned_face(mirror, float(angle_deg))
+        rims.append((rim - pivot) @ rotation.T + pivot)
+    return rims
+
+
 def face_sag_mm(mirror: PlacedMirror, height_mm: float | np.ndarray) -> float | np.ndarray:
     """How far along the unfolded path (mm, + towards +z) a curved mirror's face is from its
     vertex plane at a height from the axis: 0 for a flat mirror, NaN where the conic does not

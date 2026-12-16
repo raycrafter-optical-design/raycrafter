@@ -51,11 +51,16 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter import palette
-from raycrafter.core import fold_path, obstructions
+from raycrafter.core import fold_path, obstructions, scanners
 from raycrafter.core.analysis import RayPaths, trace_fast, trace_ray_bundles
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.fold_mirrors import face_axes, face_sag_mm, rim_points
+from raycrafter.core.fold_mirrors import (
+    face_axes,
+    face_sag_mm,
+    rim_points,
+    turned_face,
+)
 from raycrafter.core.image_surface import (
     FLAT_IMAGE,
     ImageShape,
@@ -450,6 +455,35 @@ def mirror_object(mirror: PlacedMirror) -> SceneObject:
     )
 
 
+def swing_objects(mirror: PlacedMirror) -> list[SceneObject]:
+    """A scanning mirror's plate turned to each end of its scan, faint, as the side view draws
+    its face there (``fold_mirrors.turned_face``). Empty for a mirror that does not scan."""
+    if mirror.scan is None:
+        return []
+    angles = scanners.scan_angles(mirror.scan)
+    if angles.size < 2:
+        return []
+    rim = rim_points(mirror)[:-1]  # the outline, closed: drop the repeated first point
+    objects = []
+    for angle_deg in (angles[0], angles[-1]):
+        rotation, pivot = turned_face(mirror, float(angle_deg))
+        front = (rim - pivot) @ rotation.T + pivot
+        centre = rotation @ (np.array([0.0, 0.0, mirror.z]) - pivot) + pivot
+        back_step = MIRROR_THICKNESS_MM * (rotation @ face_axes(mirror)[:, 2])
+        mesh, _lines = _plate(front, centre, back_step)
+        objects.append(
+            SceneObject(
+                name=f"{mirror.name} at {angle_deg:+g} deg",
+                kind=MIRROR,
+                colour=palette.MIRROR,
+                opacity=palette.FAINT_MIRROR_ALPHA * MIRROR_OPACITY,
+                meshes=(mesh,),
+                lines=(),  # lines are always drawn solid
+            )
+        )
+    return objects
+
+
 def _curved_mirror_object(mirror: PlacedMirror) -> SceneObject:
     """A curved mirror (#373) as a solid of revolution, on the leg in front of it: the real
     face (towards the light, the mirror image of ``fold_mirrors.face_sag_mm``) and a flat back
@@ -672,6 +706,9 @@ def build_scene(state: OpticalState) -> Scene:
         if isinstance(element, PlacedMirror):
             # The face, which both legs of the mirror agree on, is drawn on the leg in front.
             objects.append(in_space(mirror_object(element), legs_list, mirrors_before))
+            objects += [
+                in_space(each, legs_list, mirrors_before) for each in swing_objects(element)
+            ]
             mirrors_before += 1
             continue
         if isinstance(element, PlacedObstruction):

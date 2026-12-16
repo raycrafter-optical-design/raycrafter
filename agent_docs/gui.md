@@ -114,7 +114,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
   image) that stop at the plot edge (`PlaneLabel`).
 - `mirror_graphics`: the scan mirror's cross-section on SV (`MirrorGraphics`; geometry from
-  `c.plot_geometry.scan_mirror_outlines`).
+  `c.plot_geometry.scan_mirror_outlines`), and each scanning mirror's face faint at the ends of
+  its scan (`mirror_swing_outlines_mm`, #388; its face at rest is `lens_shapes`'). The folded view
+  draws the same as the mirror's `thin_lines` ("swing", faint).
 - `evaluation_plane_view`: the EP (#245; rules in `c.evaluation_plane`, bench.md):
   `SideEvaluationPlane` (`SV.evaluation_plane`: dashed `palette.EVALUATION_PLANE` line + "evaluation"
   caption, shown only while separate; dragged like the IP, snapping through `PlaneGuide`; ghost rays

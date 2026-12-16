@@ -64,7 +64,10 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   (`mirror_object`, `MIRROR_THICKNESS_MM` behind its face, away from the light), `palette.MIRROR`.
   The scan mirror is a `MIRROR` plate too (`scan_mirror_objects`, in the poses of
   `plot_geometry.scan_mirror_poses`: at rest and faint at the ends of the scan, as the side view),
-  in place of the source plane's disc.
+  in place of the source plane's disc. A scanning mirror part way along the path (#388) is drawn at
+  rest with its face faint at the ends of its scan (`swing_objects`; ray diagram
+  `draw_fold_mirror`, SVG, folded drawing's `thin_lines`: `plot_geometry.mirror_swing_outlines_mm`),
+  not at the selected fld's angle.
   Viewers fit the camera to `Scene.bounds` (app) and the scene's bounding box (report), so the folded design is framed. The data
   format is unchanged (v1): "mirror" is only a new `kind`, which the viewers treat as any other.
 - EP (#245): `r.figures.EVALUATION_PLANE_PLOTS` are drawn by `draw_named_plot` on `evaluated_state`, captioned at

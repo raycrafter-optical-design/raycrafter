@@ -39,6 +39,7 @@ from raycrafter.core.plot_geometry import (
     element_stamp,
     lens_outline,
     mirror_outline_mm,
+    mirror_swing_outlines_mm,
     obstruction_lines_mm,
     scan_mirror_outlines,
 )
@@ -78,7 +79,8 @@ class ElementDrawing:
         Lines to draw: surfaces and edges, blades, a paraxial lens's line, a mirror's face or
         an obstruction's body.
     thin_lines : list of Polyline
-        Lines to draw thin: an obstruction's vanes.
+        Lines to draw thin: an obstruction's vanes; a scanning mirror's face turned to the
+        ends of its scan, drawn faint (``plot_geometry.mirror_swing_outlines_mm``).
     stamp : BoxStamp or None
         For a black box drawn square to the page (not turned by a mirror before it), the name
         to stamp across it, in the drawing's coordinates; None otherwise.
@@ -226,7 +228,12 @@ def _element_drawing(
 ) -> ElementDrawing:
     """An element's outlines in path coordinates (z, y), as the straight side view draws it."""
     if isinstance(element, PlacedMirror):
-        return ElementDrawing(index, "mirror", lines=[mirror_outline_mm(element)])
+        return ElementDrawing(
+            index,
+            "mirror",
+            lines=[mirror_outline_mm(element)],
+            thin_lines=mirror_swing_outlines_mm(element),
+        )
     if isinstance(element, PlacedAperture):
         if has_no_size(element):
             reach = NO_SIZE_PLANE_HALF_HEIGHT_MM
