@@ -294,6 +294,7 @@ D: each grew by what an element type needs in it; none was split for #374.
 - `c.model` 1367 -> 1385: the one-line obstruction wrappers. `c.ray_launch` 1169 -> 1199: `trace_reference_rays`, `reference_copy`.
 - `c.plot_geometry` 1367 -> 1396: `ObstructionLines`. `raycrafter.api` 1094 -> 1133: `ElementInfo`'s obstruction fields (methods in `obstruction_methods`).
 - `raycrafter.control.tools` 1423 -> 1445: obstruction properties and the tools' registration. `g.side_view` 1144 -> 1164: picking, colour and hover.
+- `c.plot_geometry` 1396 -> 1403 (#388): `mirror_swing_outlines_mm`, a scanning mirror's face at the ends of its scan.
 W: CLAUDE.md asks the reason for a file over ~1000 lines to be in its topic's log; the others point here.
 
 ### 261216 Files over the ~1000-line limit that grew with live instruments (#377)

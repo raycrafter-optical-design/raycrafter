@@ -29,7 +29,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.fold_mirrors`: mirrors (`PlacedMirror`): flat fold mirrors (#150) and curved ones (#373,
   `radius_mm` + concave / None flat, `conic`; the sign is defined in `PlacedMirror`'s docstring).
   `make_mirror`, `set_mirror` (a radius makes it curved: incidence 0, round; None flat again),
-  `curved_settings`, `flat_settings`, `face_axes`, `rim_points` (outline for drawing), `turned_face` and `swing_rims` (a scanner's
+  `curved_settings`, `flat_settings`, `face_axes`, `rim_points` (outline for drawing),
+  `turned_face` and `swing_rims` (a scanner's
   face at the ends of its scan, for drawing, #388), `face_sag_mm`,
   `face_profile_mm` (the curved face as the unfolded path sees it). Traced unfolded: a fold mirror as
   a tilted air surface with the face's outline, a curved one by `c.mirror_optiland` (`c.optic_builder`);
@@ -172,7 +173,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   focus; else for a collimated output `collimated_image_z` (scanners turning 2+ angles: the first
   scanner's image, `scanner_image_z`, #388; one beam angle: just behind the
   last element; else `source_image_z`); else refused. `autofocus` also puts SP on the first
-  lens where `source_may_go_to_first_lens` (never with scanners: the lens may be behind one). `gap_optimisation.apply_optimisation` does the same
+  lens where `source_may_go_to_first_lens` (never with scanners: the lens may be behind one).
+  `gap_optimisation.apply_optimisation` does the same
   after collimating the system (#57). Its tests `real_focus_z` and `is_collimated` are also
   those of `c.availability` (analyses.md), and `real_focus_z` also of rays through focus and the
   focal shift. A real focus: behind the last lens, within `FURTHEST_FOCUS_MM` (3000) of it,
