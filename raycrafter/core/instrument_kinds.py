@@ -54,9 +54,13 @@ class InputSpec:
         For a choice input, what the window shows for each choice, in the same order, e.g.
         "ROSS-CC-F4, designed for f/4"; empty to show the choices themselves.
     may_be_absent : bool
-        True for an input added to the kind after files were saved with it: a project file
-        that lacks it opens with its default, which must build what the kind built before.
-        Any other input missing from a file is refused.
+        True for an input added to the kind after files were saved with it: a file or part
+        that lacks it opens with ``value_when_absent``, which must build what the kind built
+        before. Any other input missing from a file is refused.
+    when_absent : float or str or None
+        For an input that ``may_be_absent``, the value a file that lacks it opens with, where
+        that is not the default (new instruments get a new default, older files keep what they
+        were built with); None to open with the default.
     """
 
     name: str
@@ -71,6 +75,13 @@ class InputSpec:
     minimum_text: str = ""
     choice_labels: tuple[str, ...] = ()
     may_be_absent: bool = False
+    when_absent: InstrumentInput | None = None
+
+    @property
+    def value_when_absent(self) -> InstrumentInput:
+        """The value a file or user part that lacks this input opens with (``when_absent``, else
+        the default)."""
+        return self.default if self.when_absent is None else self.when_absent
 
     @property
     def is_choice(self) -> bool:

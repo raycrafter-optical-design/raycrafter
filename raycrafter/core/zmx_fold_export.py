@@ -74,7 +74,8 @@ from raycrafter.core.state import (
     PlacedMirror,
     is_fold_mirror,
 )
-from raycrafter.core.zmx_off_axis_mirror import off_axis_blocks
+from raycrafter.core.stop import filled_stop
+from raycrafter.core.zmx_off_axis_mirror import WrittenStop, off_axis_blocks, stop_on_the_face
 
 DIRECTIONS_DEG = (0.0, 90.0, 180.0, 270.0)  # the turns that can be written
 ANGLE_TOLERANCE_DEG = 1e-9
@@ -225,7 +226,7 @@ def insert_folds(lines: list[str], state: OpticalState) -> list[str]:
                 mirror,
                 mirrors_passed,
                 after_mm,
-                is_stop,
+                _written_stop(state, mirror) if is_stop else None,
                 ascii_comment(mirror.label),
                 MIRROR_GLASS_LINE,
             )
@@ -258,6 +259,15 @@ def insert_folds(lines: list[str], state: OpticalState) -> list[str]:
         written += folds
     numbered = [[f"SURF {number}", *block[1:]] for number, block in enumerate(written)]
     return header + [line for block in numbered for line in block]
+
+
+def _written_stop(state: OpticalState, mirror: PlacedMirror) -> WrittenStop:
+    """How the file's stop is written on an off-axis parabola that carries it (#406): on its
+    surface where the beams pivot in the parent's vertex plane, else a flat disc at P, of the
+    radius the fields fill if they fill it (``zmx_off_axis_mirror``)."""
+    filled = filled_stop(state)
+    radius_mm = mirror.half_width_mm if filled is None else filled.radius_mm
+    return WrittenStop(on_face=stop_on_the_face(state) is mirror, radius_mm=radius_mm)
 
 
 def _folds(

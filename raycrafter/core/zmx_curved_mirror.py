@@ -33,9 +33,10 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from raycrafter.core.fold_mirrors import SIZE_RANGE_MM
+from raycrafter.core.media import medium_index
 from raycrafter.core.mirror_optiland import give_curved_mirror, give_off_axis_parabola
 from raycrafter.core.optic_builder import RIM_TOLERANCE_MM
-from raycrafter.core.state import BeamField, MirrorShape, PlacedMirror
+from raycrafter.core.state import BeamField, MirrorShape, ObjectPoint, PlacedMirror
 from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_off_axis_mirror import ZmxOffAxisMirror
 
@@ -280,6 +281,49 @@ def pivot_at_zemax_pupil(
             aimed.append(light)
         return aimed
     return fields
+
+
+def stop_disc(
+    grouping: SurfaceGrouping, mirrors: list[ZmxCurvedMirror]
+) -> tuple[float, float] | None:
+    """The z (mm) and semi-diameter (mm) of the flat stop disc a file puts where the light
+    meets an off-axis parabola that is the stop, as Save ZMX writes a stop the fields fill
+    (``zmx_off_axis_mirror.off_axis_blocks``, #406); None for any other stop.
+
+    With real aiming Zemax fills that disc, so the importer fills the stop: RayCrafter's own
+    disc for the mirror (``off_axis_parabola.stop_radius_mm``), to the fraction this one is of
+    it (``set_fill_fraction_to_the_pupil``).
+    """
+    readings = {mirror.surface_number: mirror.off_axis for mirror in mirrors}
+    for mirror, number in zip(grouping.curved_mirrors, grouping.curved_mirror_surface_numbers):
+        reading = readings.get(number)
+        if mirror.is_stop and reading is not None and reading.stop_disc_radius_mm is not None:
+            return mirror.z, reading.stop_disc_radius_mm
+    return None
+
+
+def cones_through_disc(
+    fields: list[Any], disc: tuple[float, float], source_z: float, source_medium: str
+) -> list[Any]:
+    """The object points with the numerical aperture of the cone from the axis that just
+    fills the stop disc (``stop_disc``: its z and radius, mm), n sin(theta) in the medium
+    the object is in. The fields fill the stop, so this only matters once they no longer do;
+    Optiland's paraxial aim at a stop on a decentred mirror gives a wrong one. Other fields
+    are returned as they are."""
+    disc_z, radius_mm = disc
+    distance_mm = disc_z - source_z
+    if distance_mm <= 0.0:
+        return fields
+    sine = radius_mm / math.hypot(radius_mm, distance_mm)
+    return [
+        dataclasses.replace(
+            light,
+            numerical_aperture=round(sine * medium_index(source_medium, light.wavelength_nm), 9),
+        )
+        if isinstance(light, ObjectPoint)
+        else light
+        for light in fields
+    ]
 
 
 def _through(pupil_z: float, source_z: float, angle_deg: float) -> float:

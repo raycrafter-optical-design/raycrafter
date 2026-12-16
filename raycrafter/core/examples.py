@@ -18,9 +18,12 @@ from raycrafter.core import (
     focusing,
     gap_optimisation,
     gaps,
+    instruments,
     light_guide,
+    oap_scanner_relay,
     phantom_settings,
     plossl,
+    scanners,
 )
 from raycrafter.core.back_aperture import set_back_aperture
 from raycrafter.core.overlays import compute_annotations
@@ -32,6 +35,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
     PlacedLens,
+    ScanPattern,
 )
 from raycrafter.lenscatalog import thorlabs
 
@@ -311,6 +315,64 @@ def paraxial_kohler_illumination() -> OpticalState:
     return state
 
 
+# The parabolic scan engine of ``parabolic_scan_engine`` (Holdsworth et al. 2011, Section 2).
+PSE_BEAM_DIAMETER_MM = 5.0
+PSE_WAVELENGTH_NM = 790.0
+PSE_REFLECTED_FOCAL_LENGTH_MM = 100.0
+PSE_OAP_DIAMETER_MM = 50.8  # 2 in.: the scan needs 2 (2 x 100 sin 5 deg) + 7 = 41.9 mm
+PSE_MIRROR_MM = 7.0  # the smallest whole millimetre that clips none of the scan (6 clips)
+PSE_SCAN_DEG = 10.0  # optical, each way: the mirrors turn 5 degrees
+PSE_BACK_APERTURE_MM = 20.0
+PSE_BACK_APERTURE_GAP_MM = 15.0  # behind the second scanner
+
+
+def parabolic_scan_engine() -> OpticalState:
+    """The parabolic scan engine (PSE) of Holdsworth, Sharafutdinova, Sanderson and van
+    Helden, "Off-axis parabolic optical relays: almost perfect imaging", Proc. SPIE 8011,
+    80112D (2011), doi:10.1117/12.903430, as a live OAP scanner relay
+    (``oap_scanner_relay``, layout at the foci, in a U).
+
+    Two 90 degree OAPs of RFL 100 mm (parent focal length 50 mm), 2 in. across, relay a 5 mm
+    beam at 790 nm (f/20) from the first scanner to the second. The first scans across the
+    OAPs' plane (x), the second in it (y), each 10 degrees each way (optical; the mirrors
+    turn 5), 5 angles, every combination: 25 scan points. The beam pivots on the first
+    scanner, where the paper has its stop (a flat mirror cannot be the stop here: the beam's
+    width sets the light instead); the source plane is 40 mm in front of it. An aperture 20 mm
+    across, 15 mm behind the second scanner, marked as the back aperture, stands for the scan
+    lens's entrance (the paper's image aperture).
+    """
+    state = OpticalState(
+        fields=[BeamField(diameter_mm=PSE_BEAM_DIAMETER_MM, wavelength_nm=PSE_WAVELENGTH_NM)],
+        source_gap_locked=False,  # the source plane stays in front of the first scanner
+    )
+    instruments.add_instrument(
+        state,
+        oap_scanner_relay.KIND.name,
+        {
+            "layout": oap_scanner_relay.AT_FOCI,
+            "arrangement": "U",
+            "rfl1_mm": PSE_REFLECTED_FOCAL_LENGTH_MM,
+            "rfl2_mm": PSE_REFLECTED_FOCAL_LENGTH_MM,
+            "oap_diameter_mm": PSE_OAP_DIAMETER_MM,
+            "mirror_diameter_mm": PSE_MIRROR_MM,
+            "scanner_1_axis": "x",
+            "scanner_2_axis": "y",
+            "scanner_1_max_angle_deg": PSE_SCAN_DEG,
+            "scanner_2_max_angle_deg": PSE_SCAN_DEG,
+            "scanner_1_angle_count": 5.0,
+            "scanner_2_angle_count": 5.0,
+        },
+        front_z=FIRST_LENS_Z_MM,
+    )
+    state.source_z = FIRST_LENS_Z_MM - 40.0
+    scanners.set_scan_pattern(state, ScanPattern.GRID.value)
+    aperture_z = state.elements[-1].z + PSE_BACK_APERTURE_GAP_MM
+    state.elements.append(apertures.make_aperture(aperture_z, PSE_BACK_APERTURE_MM))
+    set_back_aperture(state, len(state.elements) - 1)
+    state.image_z = aperture_z + gaps.MIN_IMAGE_GAP_MM
+    return state
+
+
 def _catalogue_lens(part_number: str, flipped: bool = False) -> PlacedLens:
     """A catalogue lens at FIRST_LENS_Z_MM, turned round if ``flipped``."""
     lens = make_lens(thorlabs.load_lenses()[part_number], FIRST_LENS_Z_MM)
@@ -348,6 +410,7 @@ EXAMPLES: dict[str, Callable[[], OpticalState]] = {
     "Galilean telescope": galilean_telescope,
     "Keplerian telescope": keplerian_telescope,
     "4f scan system": scan_relay,
+    "Parabolic scan engine (OAP relay)": parabolic_scan_engine,
     "Basic microscope": basic_microscope,
     "Relay imaging a tissue phantom": phantom_relay,
     "Relay imaging an optical fibre": light_guide_relay,

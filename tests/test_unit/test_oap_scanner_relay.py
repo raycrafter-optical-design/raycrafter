@@ -1,4 +1,6 @@
-"""The OAP scanner relay instrument (#367, ``raycrafter.core.oap_scanner_relay``).
+"""The OAP scanner relay instrument (#367, ``raycrafter.core.oap_scanner_relay``), with the
+scanners on the OAPs' axes (``layout`` "on_axes"); the parabolic scan engine, with them at the
+foci, and the checks against the paper both follow are in ``test_oap_scanner_relay_paper``.
 
 Physics: on the axis the two off-axis parabolas relay a collimated beam perfectly (a paraboloid
 focuses a beam along its parent axis to a point, and the second sends it out collimated), in
@@ -25,6 +27,7 @@ import pytest
 from raycrafter.core import fold_path, instruments, oap_scanner_relay
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.project_file import project_from_dict, project_to_dict
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.state import BeamField, OpticalState, PlacedMirror
 from raycrafter.core.wavefront import trace_wavefronts
@@ -33,15 +36,26 @@ RELAY = oap_scanner_relay.KIND.name
 BEAM_MM = 5.0  # smaller than the 10 mm scanners, so that no scanned ray is clipped
 SECOND_SCANNER = 3  # the element index of the second scanner on an empty bench
 WAVEFRONT_SAMPLES = 33
+# The relay these tests were written for, before the PSE became the default (#367): the
+# scanners on the axes, in a Z, of two Thorlabs MPD129 (RFL 50.8 mm, 1 in. across).
+ON_AXES_RELAY = {
+    "layout": oap_scanner_relay.ON_AXES,
+    "arrangement": "Z",
+    "rfl1_mm": 50.8,
+    "rfl2_mm": 50.8,
+    "oap_diameter_mm": 25.4,
+}
 
 
 def relay_state(angle_deg: float = 4.0, **inputs) -> OpticalState:
-    """An empty bench with an OAP scanner relay whose first scanner reaches +/- ``angle_deg``
-    (3 angles) and whose second stands still; the beams are BEAM_MM across, at 550 nm."""
+    """An empty bench with an OAP scanner relay (``ON_AXES_RELAY`` unless ``inputs`` say
+    otherwise) whose first scanner reaches +/- ``angle_deg`` (3 angles) and whose second
+    stands still; the beams are BEAM_MM across, at 550 nm."""
     model = OpticalModel(empty=True)
     model.add_instrument(
         RELAY,
         {
+            **ON_AXES_RELAY,
             "scanner_1_max_angle_deg": angle_deg,
             "scanner_2_angle_count": 1.0,
             **inputs,
@@ -287,10 +301,11 @@ def test_it_is_two_oaps_where_the_lenses_of_a_4f_relay_would_be(arrangement, sec
     assert results["length_mm"] == pytest.approx(304.8)
     assert results["parent_focal_length_1_mm"] == pytest.approx(25.4)
     assert results["parent_focal_length_2_mm"] == pytest.approx(50.8)
-    # 2 RFL1 tan(4 deg) + 12 mm x 2: the first scanner's scan on OAP 1, the beam on OAP 2.
-    assert results["oap_diameter_needed_mm"] == pytest.approx(
-        2.0 * 50.8 * math.tan(math.radians(4.0)) + 24.0
-    )
+    # Twice the chief ray's reach on OAP 1 (a little under RFL1 tan(4 deg), the face curving
+    # up to meet it; test_oap_scanner_relay_paper traces it) + 12 mm x 2, the beam on OAP 2.
+    reach_mm = oap_scanner_relay.chief_ray_offset_mm(state.instruments[1].inputs)
+    assert 3.54 < reach_mm < 50.8 * math.tan(math.radians(4.0))
+    assert results["oap_diameter_needed_mm"] == pytest.approx(2.0 * reach_mm + 24.0)
     # The second scanner follows the beam: RFL2/RFL1 = 2 times the first (#408).
     assert (first.diameter_mm, second.diameter_mm) == (12.0, 24.0)
     assert results["mirror_2_diameter_mm"] == 24.0
@@ -301,28 +316,72 @@ def test_an_oap_too_small_for_the_scan_is_a_warning():
     beams names the OAP that loses their rim; with OAPs large enough, neither."""
     state = relay_state(angle_deg=8.0, oap_diameter_mm=12.0)
     results = instruments.instrument_results(state, 0)
-    needed_mm = 2.0 * 50.8 * math.tan(math.radians(8.0)) + 12.0  # the 12 mm scanners
-    assert results[0].text() == f"OAP ⌀ needed = {needed_mm:.4g} mm, more than its 12 mm"
+    assert results[0].text() == "OAP ⌀ needed = 26.14 mm, more than its 12 mm"
     warnings = [result.text() for result in results if result.warning]
     assert "OAP 1 clips the beam" in warnings
     assert "OAP 1 clips the beam" in instruments.describe(state, 1)
 
-    state = relay_state(angle_deg=8.0, oap_diameter_mm=50.8)  # 26.3 mm needed
+    state = relay_state(angle_deg=8.0, oap_diameter_mm=50.8)  # 26.1 mm needed
     assert not any(result.warning for result in instruments.instrument_results(state, 0))
 
 
-def test_its_defaults_are_a_thorlabs_pair_in_a_z():
+def test_its_defaults_are_a_thorlabs_pair_as_a_parabolic_scan_engine():
+    """Two MPD269 (RFL 152.4 mm, 2 in. across) with the scanners at their foci, in a U."""
     inputs = oap_scanner_relay.KIND.default_inputs()
-    assert (inputs["rfl1_mm"], inputs["rfl2_mm"], inputs["off_axis_deg"]) == (50.8, 50.8, 90.0)
-    assert (inputs["oap_diameter_mm"], inputs["arrangement"]) == (25.4, "Z")
+    assert (inputs["rfl1_mm"], inputs["rfl2_mm"], inputs["off_axis_deg"]) == (152.4, 152.4, 90.0)
+    assert (inputs["oap_diameter_mm"], inputs["arrangement"]) == (50.8, "U")
+    assert inputs["layout"] == oap_scanner_relay.AT_FOCI
 
 
-def test_a_rebuild_changes_the_arrangement_in_place():
+def test_a_rebuild_changes_the_arrangement_and_the_layout_in_place():
     model = OpticalModel(empty=True)
     model.add_instrument(RELAY)
     front_z = model.state.elements[0].z
-    model.set_instrument_inputs(0, {"arrangement": "U", "rfl2_mm": 76.2})
+    _first, oap_1, oap_2, _second = model.state.elements
+    assert (oap_1.collimates, oap_2.collimates, oap_2.turn_deg) == (True, False, 270.0)
+    model.set_instrument_inputs(0, {"arrangement": "Z", "rfl2_mm": 76.2, "layout": "on_axes"})
     first, oap_1, oap_2, second = model.state.elements
     assert first.z == front_z
-    assert oap_2.turn_deg == 270.0 and oap_2.focal_length_mm == pytest.approx(76.2)
-    assert second.z - first.z == pytest.approx(2.0 * (50.8 + 76.2))
+    assert oap_2.turn_deg == 90.0 and oap_2.focal_length_mm == pytest.approx(76.2)
+    assert (oap_1.collimates, oap_2.collimates) == (False, True)
+    assert second.z - first.z == pytest.approx(2.0 * (152.4 + 76.2))
+
+
+def test_a_file_saved_before_the_layout_input_opens_with_the_scanners_on_the_axes():
+    """Files saved before the PSE (#367) hold the relay with the scanners on the axes and no
+    "layout": it opens as that (``InputSpec.when_absent``), not as the new default, and a
+    rebuild leaves its elements as they were."""
+    state = relay_state()
+    data = project_to_dict(state)
+    (entry,) = data["instruments"]
+    del entry["inputs"]["layout"]
+    opened = project_from_dict(data)
+    assert opened.instruments[1].inputs["layout"] == oap_scanner_relay.ON_AXES
+    assert opened.elements == state.elements
+    model = OpticalModel(empty=True)
+    model.state = opened
+    model.set_instrument_inputs(0, {"oap_diameter_mm": 25.4})  # a rebuild, changing nothing
+    assert model.state.elements[1].collimates is False  # OAP 1 focuses: on the axes
+    assert [element.z for element in model.state.elements] == [
+        element.z for element in state.elements
+    ]
+    spec = oap_scanner_relay.KIND.input_spec("layout")
+    assert spec.may_be_absent and spec.default == oap_scanner_relay.AT_FOCI
+
+
+def test_the_pse_layout_and_its_results():
+    """Scanners at the foci: OAP 1 collimates (its focus on the first scanner) and OAP 2
+    focuses (on the second), at the same places as on the axes. The OAPs need twice the
+    farthest a chief ray meets OAP 1 from its middle (2 RFL1 sin(a / 2) across the OAPs'
+    plane, for 90 degree OAPs) and the beam; an OAP smaller warns."""
+    state = relay_state(layout=oap_scanner_relay.AT_FOCI, arrangement="U", rfl2_mm=101.6)
+    first, oap_1, oap_2, second = state.elements
+    assert (oap_1.collimates, oap_2.collimates) == (True, False)
+    assert (oap_1.turn_deg, oap_2.turn_deg) == (90.0, 270.0)
+    assert [oap_1.z - first.z, oap_2.z - oap_1.z, second.z - oap_2.z] == pytest.approx(
+        [50.8, 152.4, 101.6]
+    )
+    results = {result.name: result for result in instruments.instrument_results(state, 0)}
+    needed_mm = 2.0 * 2.0 * 50.8 * math.sin(math.radians(2.0)) + 12.0 * 2.0
+    assert results["oap_diameter_needed_mm"].value == pytest.approx(needed_mm)
+    assert results["oap_diameter_needed_mm"].warning  # 31.1 mm, more than 25.4

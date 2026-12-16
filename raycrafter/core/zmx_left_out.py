@@ -14,19 +14,20 @@ from collections.abc import Sequence
 
 from raycrafter.core import zmx_obstructions
 from raycrafter.core.beam_profile import is_gaussian
+from raycrafter.core.fields import pivoted
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.state import (
     BeamField,
     ColourRule,
     ObjectPoint,
     OpticalState,
-    PlacedMirror,
 )
-from raycrafter.core.zmx_export import writes_gaussian_apodization
+from raycrafter.core.zmx_export import file_pivot_z_mm, writes_gaussian_apodization
 from raycrafter.core.zmx_media import has_coated_window, uses_named_medium
 
 # A difference smaller than this between two fields' widths, vergences or offsets is none.
 _SAME = 1e-9
+_SAME_PLACE_MM = 1e-6  # two places (a pivot, an offset worked out from one) this close are one
 
 
 def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = ()) -> list[str]:
@@ -119,8 +120,9 @@ def _fields_left_out(state: OpticalState) -> list[str]:
         )
     if _pivots_off_the_written_pupil(state):
         left_out.append(
-            "where the beams pivot (as imported, in Zemax's pupil of a stop on an off-axis "
-            "parabola, its parent's vertex plane; the file's beams pivot at its stop instead)"
+            "where the beams pivot (as imported, in the paraxial entrance pupil of the file "
+            "they came from; the file written aims them through its stop at the source plane "
+            "instead)"
         )
     if len(fields) < 2 and not _uses_custom_colours(state):
         return left_out  # one field is held whole, bar its offset and its roundness
@@ -131,7 +133,7 @@ def _fields_left_out(state: OpticalState) -> list[str]:
             left_out.append("the widths of the fields other than the selected one")
         if any(abs(beam.vergence_dioptres - selected.vergence_dioptres) > _SAME for beam in beams):
             left_out.append("the vergences of the fields other than the selected one")
-    if any(abs(beam.offset_mm) > _SAME or abs(beam.offset_x_mm) > _SAME for beam in beams):
+    if any(_has_own_offset(state, beam) for beam in beams):
         left_out.append("the fields' offsets")
     if _uses_custom_colours(state):
         left_out.append("the fields' colours")
@@ -144,18 +146,30 @@ def _fields_left_out(state: OpticalState) -> list[str]:
 
 
 def _pivots_off_the_written_pupil(state: OpticalState) -> bool:
-    """True if beams pivot (``BeamField.pivot_z_mm``) in a bench with an off-axis parabola
-    (#376) elsewhere than the source plane, where the file's stop goes: a file read back gives
-    them their pivot in its own pupil, which is then not theirs."""
-    if not any(
-        isinstance(element, PlacedMirror) and element.is_off_axis for element in state.elements
-    ):
+    """True if a beam pivots (``BeamField.pivot_z_mm``, set by a ZMX import with ray aiming
+    off) elsewhere than where the file's beams pivot (``zmx_export.file_pivot_z_mm``): a file
+    read back gives them their pivot in its own pupil, which is then not theirs."""
+    pivot_z = file_pivot_z_mm(state)
+    if pivot_z is None:
         return False
     return any(
         isinstance(light, BeamField)
         and light.pivot_z_mm is not None
-        and abs(light.pivot_z_mm - state.source_z) > _SAME
+        and abs(light.pivot_z_mm - pivot_z) > _SAME_PLACE_MM
         for light in state.fields
+    )
+
+
+def _has_own_offset(state: OpticalState, beam: BeamField) -> bool:
+    """True if a beam is offset other than by its pivot (``fields.pivoted``), which the file
+    keeps where it keeps the pivot (``_pivots_off_the_written_pupil`` says when not)."""
+    expected_y = expected_x = 0.0
+    if beam.pivot_z_mm is not None:
+        expected = pivoted(state, beam)
+        expected_y, expected_x = expected.offset_mm, expected.offset_x_mm
+    return (
+        abs(beam.offset_mm - expected_y) > _SAME_PLACE_MM
+        or abs(beam.offset_x_mm - expected_x) > _SAME_PLACE_MM
     )
 
 

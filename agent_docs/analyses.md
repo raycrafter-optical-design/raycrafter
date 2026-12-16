@@ -67,7 +67,7 @@ choose, as Zemax's plot, else -1 to 1) and
   triangles with the crossings found on the lattice sides (#261; no ray tracing in it: `locate` is given).
 - `c.pupil_fit`: `trace_fitted` -> `FittedTrace`: a pattern squeezed into the part of the pupil
   that gets through, found by two probe grids (#129) and a finer patch at each side of the box,
-  to within about 0.5% of its radius (#197); one `ChiefMemory` per field, so its chief ray is solved once (#293). `analysis.refit_sparse_spots` uses it for
+  to within about 0.5% of its radius (#197); one `ChiefMemory` per field, so its chief ray is solved once (#293). `cut_only_inside_oap_stop` (drag only): fields cut only by an OAP stop's rim inside its filled disc keep the pattern (#406). `analysis.refit_sparse_spots` uses it for
   the drawn rays of spots with any drawn ray stopped (their measuring rays: `c.shadow_quadrature`, unless it fails), `analysis.pattern_is_cut` (#4; fast trace, `trace_spot`,
   `c.polychromatic`, `c.field_sweep`, `c.focal_rays`), and `c.collimation` likewise. Gap
   optimisation still fits only below `MIN_SPOT_RAYS` (19) drawn rays.
@@ -477,7 +477,8 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 ## Rules and pitfalls
 - **The spot of a cut beam is approximate while dragged, exact once settled (#412).** `trace_fast(exact_lit_pupil=False)`
   (the GUI's redraw while `MainWindow.is_dragging`) measures cut spots as before #410/#412 (`quickly_refit_spots`: the
-  fitted pattern, or the rings for a spot only obstructions cut; up to about 1 % off, no grid traced), at dev's drag cost.
+  fitted pattern, or the rings for a spot only obstructions cut, or only an OAP stop's rim inside its filled disc,
+  `c.pupil_fit.cut_only_inside_oap_stop`, #406; up to about 1 % off, no grid traced), at dev's drag cost.
   The redraw on release, and every other caller (Bench, report, scripting, agent tools), uses the default `True`: the
   lit-pupil rays of `c.shadow_quadrature`. Never show or export a number from the drag route as final.
 - **Measuring rays are not light to draw (#414).** A spot's measuring rays (`~SpotResult.drawn`) may have

@@ -8,6 +8,9 @@ one aperture, one lens or nothing (the default): ``is_stop`` on the element.
 - A lens that is the stop limits the light at one of its surfaces, to that surface's clear
   aperture: at a complete design's own stop (``LensSurface.is_own_stop``), which may be inside
   it; otherwise at its front surface.
+- A curved mirror that is the stop limits the light at its rim; an off-axis parabola's stop is
+  a disc across the path where the axis meets the face (``off_axis_parabola.stop_radius_mm``,
+  as a Zemax file holds it, #406), which the face's rim trims.
 
 With ``OpticalState.fields_fill_stop`` on, every field is launched so that its rays fill the
 stop, or ``stop_fill_fraction`` of its radius (``ray_launch`` aims them): a beam keeps its
@@ -30,6 +33,7 @@ import copy
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
+from raycrafter.core import off_axis_parabola
 from raycrafter.core.evaluation_plane import cut_off
 from raycrafter.core.state import (
     AnyElement,
@@ -128,6 +132,8 @@ def stop_radius_mm(element: AnyElement) -> float:
         assert element.diameter_mm is not None  # a stop aperture is never open
         return 0.5 * element.diameter_mm
     if isinstance(element, PlacedMirror):  # only a curved one is ever the stop
+        if element.is_off_axis:
+            return off_axis_parabola.stop_radius_mm(element)  # a disc across the path (#406)
         return element.half_width_mm
     assert not isinstance(element, PlacedObstruction)  # never the stop (``set_stop``)
     return element.surface_semi_apertures_mm()[stop_surface_number(element)]
