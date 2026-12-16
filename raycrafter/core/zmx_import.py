@@ -361,6 +361,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             where=", at that surface's vertex",
         )
         obstructions += [(each, number + 0.25 * sides[number]) for each, number in on_faces]
+        face_obstructions_in_front = [each for each, number in on_faces if sides[number] < 0]
         air_apertures = apertures_from_air(grouping, surface_z, source_z, ray_extent, notes)
         for element, surface_number in elements_for_media(
             grouping, surface_z, source_z, ray_extent, notes
@@ -402,6 +403,11 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         fields_fill_stop=fields_fill_stop,
         selected_field_index=selected_field_index,
     )
+    # One in front of a lens face or mirror stands in the gap in front of it, in its medium
+    # (water in front of a lens, say), which it must not change (#396).
+    for index, element in enumerate(state.elements):
+        if any(element is obstruction for obstruction in face_obstructions_in_front):
+            element.medium_after = state.medium_behind(index - 1)
     if air_stop is not None:
         settle_stop_in_air(state, air_stop, notes)
     if scan is None:

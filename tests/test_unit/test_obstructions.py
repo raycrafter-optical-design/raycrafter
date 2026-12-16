@@ -19,6 +19,7 @@ from raycrafter.core.materials import WATER
 from raycrafter.core.optic_builder import RIM_TOLERANCE_MM, ObstructionAperture, build_optic
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.state import (
+    OpticalState,
     PlacedAperture,
     PlacedLens,
     PlacedObstruction,
@@ -407,3 +408,31 @@ def test_an_obstruction_in_a_medium_comes_back_from_a_zmx_file(tmp_path):
         trace_fast(loaded.state).spots[0].pattern_rays_through
         == model.trace_fast().spots[0].pattern_rays_through
     )
+
+
+def test_an_obscuration_on_a_lens_face_in_water_keeps_the_water_in_front(tmp_path):
+    """The obstruction in front of a lens stands in the gap's medium: in air it would make the
+    lens's front face refract from air, not water (f2 354 -> 170 mm before the fix, #396)."""
+    model = act508_model()
+    lens = model.state.elements[0]
+    model.insert_element(model.make_paraxial_lens(1000.0, lens.z - 30.0, 50.8))
+    model.set_gap_medium(0, WATER)
+    path = tmp_path / "water.zmx"
+    model.save_zmx(str(path))
+    blocks = path.read_text().split("\nSURF ")
+    number = 3  # the doublet's front face (after SURF 0, the paraxial lens and its back)
+    assert "N-BK7" in blocks[number]
+    lines = [line for line in blocks[number].split("\n") if line and not line.startswith("  CLAP")]
+
+    def focal_length_mm(obscuration: str) -> tuple[float, OpticalState]:
+        changed = list(blocks)
+        changed[number] = "\n".join([*lines, obscuration] if obscuration else lines)
+        path.write_text("\nSURF ".join(changed))
+        loaded = load_zmx(str(path), model.catalog)
+        return float(build_optic(loaded.state).paraxial.f2()), loaded.state
+
+    plain_mm, _ = focal_length_mm("")
+    obscured_mm, state = focal_length_mm("  OBSC 0 0.001 0")
+    (obstruction,) = [e for e in state.elements if isinstance(e, PlacedObstruction)]
+    assert obstruction.medium_after == WATER
+    assert obscured_mm == pytest.approx(plain_mm, rel=1e-9)
