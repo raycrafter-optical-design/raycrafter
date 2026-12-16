@@ -60,7 +60,7 @@ from typing import TYPE_CHECKING
 
 from PyQt6.QtWidgets import QDialog, QInputDialog, QMessageBox
 
-from raycrafter.core import scanners
+from raycrafter.core import instruments, scanners
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.detector import changed_detector
@@ -74,11 +74,13 @@ from raycrafter.core.singlet_design import SingletSpec
 from raycrafter.core.state import (
     AnyElement,
     Detector,
+    Instrument,
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
 )
+from raycrafter.core.user_parts import UserPart
 from raycrafter.core.windows import is_window
 from raycrafter.gui.medium_settings import FILLING_MEDIA
 from raycrafter.gui.singlet_dialog import SingletDialog
@@ -112,6 +114,8 @@ class ToolActions:
         # True while a placement is replaced by a new one: the side view then reports the
         # old one as cancelled, which must not end the tool.
         self.restarting_placement = False
+        # The user parts as last read from disk (``read_user_parts``), for the part page.
+        self.user_parts_read: list[UserPart] = []
         # The focal length and diameter (mm) of the next paraxial lens to be placed.
         # (Changed only here: the context bar shows no settings while one is being placed.)
         self.next_paraxial_mm = (DEFAULT_PARAXIAL_FOCAL_LENGTH_MM, DEFAULT_PARAXIAL_DIAMETER_MM)
@@ -200,8 +204,13 @@ class ToolActions:
         if tool == Tool.ADD_PARAXIAL_LENS:
             self.start_paraxial_lens_placement()
         elif tool == Tool.ADD_USER_PART:
+            problems = self.read_user_parts()
             self.bar.set_user_parts(self.user_part_labels())
             self.start_user_part_placement()
+            if problems:  # e.g. an instrument this version cannot build (#398)
+                hint = window.statusBar().currentMessage()  # how to place the part, if any
+                count = f"{len(problems)} part{'s' if len(problems) > 1 else ''} unreadable"
+                window.statusBar().showMessage(f"{hint}  {count}: {problems[0]}".strip())
         elif tool == Tool.ADD_APERTURE:
             self.start_aperture_placement()
         elif tool == Tool.ADD_MIRROR:
@@ -748,21 +757,34 @@ class ToolActions:
         elif self.bar.is_showing_image_page():  # else another selection has its page up
             self.show_unselected_page()
 
+    def read_user_parts(self) -> list[str]:
+        """Read the saved user parts from disk, once for the drop-down and the ghost
+        (``user_parts_read``), and return why each unreadable part file was refused. (Reading
+        builds each instrument part again: a few ms for some.)"""
+        self.user_parts_read, problems = self.window.model.user_parts_and_problems()
+        return problems
+
     def user_part_labels(self) -> list[tuple[str, str]]:
-        """(label, name) of each saved user part, read afresh from disk for the drop-down."""
-        return [
-            (f"{part.name}  ({part.length_mm:.1f} mm)", part.name)
-            for part in self.window.model.user_parts()
-        ]
+        """(label, name) of each user part last read, for the drop-down. A live instrument's
+        names its kind."""
+        labels = []
+        for part in self.user_parts_read:
+            details = f"{part.length_mm:.1f} mm"
+            if part.instrument is not None:
+                details = f"{instruments.kind_of(part.instrument.kind).title}, {details}"
+            labels.append((f"{part.name}  ({details})", part.name))
+        return labels
 
     def start_user_part_placement(self) -> None:
-        """The part chosen in the context bar follows the pointer, as one assembly."""
+        """The part chosen in the context bar follows the pointer, as one assembly (a live
+        instrument, if it holds one)."""
         name = self.bar.chosen_user_part()
-        parts = {part.name: part for part in self.window.model.user_parts()}
+        parts = {part.name: part for part in self.user_parts_read}
         if name not in parts:
             self._replace_placement(None)
             return
-        self._replace_placement(parts[name].elements_at(0.0), name)
+        part = parts[name]
+        self._replace_placement(part.elements_at(0.0), name, part.instrument)
 
     def rename_chosen_user_part(self) -> None:
         """Ask for a new name for the part shown in the context bar, and rename it."""
@@ -821,6 +843,7 @@ class ToolActions:
 
     def _refresh_user_parts(self, message: str, chosen_name: str | None = None) -> None:
         """Read the saved parts again, restart the ghost, then show ``message``."""
+        self.read_user_parts()
         self.bar.set_user_parts(self.user_part_labels(), chosen_name)
         self.start_user_part_placement()
         self.window.statusBar().showMessage(message, STATUS_MESSAGE_MS)
@@ -865,13 +888,19 @@ class ToolActions:
         if lens is not None and replace_with is not None:
             replace_with(lens, entry)
 
-    def _replace_placement(self, new_lenses, assembly_name: str | None = None) -> None:
-        """End any placement without ending the tool, then start placing ``new_lenses``."""
+    def _replace_placement(
+        self,
+        new_lenses,
+        assembly_name: str | None = None,
+        instrument: Instrument | None = None,
+    ) -> None:
+        """End any placement without ending the tool, then start placing ``new_lenses`` (with
+        ``instrument``, the recipe they are a live instrument of)."""
         self.restarting_placement = True
         try:
             self.window.side_view.cancel_placement()
             if new_lenses:
-                self.window.start_element_placement(new_lenses, assembly_name)
+                self.window.start_element_placement(new_lenses, assembly_name, instrument)
             else:
                 self.window.statusBar().clearMessage()
         finally:

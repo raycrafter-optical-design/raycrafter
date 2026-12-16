@@ -350,6 +350,24 @@ Gaps RayCrafter does not work around, but refuses.
 - **When released:** an ideal lens behind one mirror may join those tests' benches.
 
 
+### Zemax reader turns coordinate breaks in the wrong order (tests of OAP files only)
+- **Tracked in:** [evaluation#202](https://github.com/raycrafter-optical-design/evaluation/issues/202);
+  RayCrafter [#407](https://github.com/raycrafter-optical-design/raycrafter/issues/407).
+- **Where:** no workaround in RayCrafter's code: its own ZMX import reads coordinate breaks
+  itself. Only tests that read an exported off-axis parabola file with Optiland's own reader
+  meet it; they use focusing OAPs turned by right angles only
+  (`tests/test_unit/test_zmx_off_axis_mirror.py`). Collimating OAPs are checked by round trip.
+- **Problem (0.6.3):** `ZemaxToOpticConverter._consume_coordinate_break` gives a break's tilts
+  to `CoordinateSystem`, which turns by Rz.Ry.Rx; Zemax's order-0 break turns by Rx.Ry.Rz
+  (confirmed in Zemax: evaluation `coordbrk_tilt_order`, to 6e-16). They differ for a break
+  tilted about more than one axis: a collimating OAP gives NaN, a focusing OAP turned 45 deg
+  misses its focus by 1.2e5 um. Our files are right: Zemax collimates `oap_collimating_90deg`
+  to 5e-8 urad.
+- **Upstream status:** not yet reported; the draft and a ~25-line fix (suggested as a PR) are
+  in evaluation#202, for Rob to file. Same on Optiland `master` ba55d86a.
+- **When released:** collimating and 45 deg OAPs may join those tests' native traces.
+
+
 ### Zemax reader ignores SCBD
 - **Temporary:** remove this patch once the upstream fix is released.
 - **Tracked in:** [evaluation#23](https://github.com/raycrafter-optical-design/evaluation/issues/23).

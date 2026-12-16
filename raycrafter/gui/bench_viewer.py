@@ -3,10 +3,10 @@
 Scripts and AI agents refer to elements and fields by index (``bench.elements[0]``, ``element=0``),
 so the user needs a way to see which number is which. This small, non-modal window lists the
 lenses and apertures (index, name, where they sit on the axis, and details such as a lens's
-vendor, diameter and focal length), the fields and the image plane, and keeps the positions up
-to date while elements are dragged. Clicking a row highlights that item in the side view. The selected
-element or fields can be deleted from here, and an element named by double-clicking its name
-(#109); nothing else is edited.
+vendor, diameter, focal length and the assembly or live instrument it is in), the fields and
+the image plane, and keeps the positions up to date while elements are dragged. Clicking a row
+highlights that item in the side view. The selected element or fields can be deleted from here,
+and an element named by double-clicking its name (#109); nothing else is edited.
 
 The window shows the model; it does not change it. Highlighting, deleting and naming are
 requested with signals, which the main window carries out.
@@ -31,7 +31,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core import obstructions
+from raycrafter.core import instruments, obstructions
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
@@ -109,6 +109,18 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
     return [detail for detail in details if detail is not None]
 
 
+def assembly_text(state: OpticalState, assembly_id: int) -> str:
+    """Which assembly an element is in, e.g. "in Plossl (2)"; for a live instrument's, that it
+    is one and, if renamed, its kind: "in instrument My scope (3, Newtonian telescope)" (#398)."""
+    name = state.assembly_names[assembly_id]
+    instrument = state.instruments.get(assembly_id)
+    if instrument is None:
+        return f"in {name} ({assembly_id})"
+    title = instruments.kind_of(instrument.kind).title
+    kind_note = "" if name == title else f", {title}"
+    return f"in instrument {name} ({assembly_id}{kind_note})"
+
+
 def element_rows(
     state: OpticalState, focal_lengths_mm: dict[int, float]
 ) -> list[tuple[str, int, list[str]]]:
@@ -129,8 +141,7 @@ def element_rows(
         elif isinstance(element, PlacedLens) and element.flipped:
             details.append("flipped")
         if element.assembly_id is not None:
-            name = state.assembly_names[element.assembly_id]
-            details.append(f"in {name} ({element.assembly_id})")
+            details.append(assembly_text(state, element.assembly_id))
         if isinstance(element, PlacedLens) and element.is_objective:
             details.append(f"datasheet objective ({element.provenance})")
         elif isinstance(element, PlacedLens) and element.is_paraxial:

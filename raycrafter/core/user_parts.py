@@ -11,7 +11,15 @@ available in every design, until it is renamed (``rename_part``) or deleted
 (``raycrafter.core.project_file.element_to_dict``), with the first element's front at
 z = 0. A part keeps which of its elements is the stop and which the back aperture (an
 objective's, say); inserted, it hands those on only to a design that has none
-(``placement.insert_elements``, #308). It has no Qt code.
+(``placement.insert_elements``, #308).
+
+A part saved from a live instrument (``raycrafter.core.instruments``, #398) keeps its recipe,
+the kind and inputs, beside its elements. A part is one lens or one whole assembly, and an
+instrument is a whole assembly, so a part holds one instrument and nothing else, or none.
+Reading it builds the elements again from the recipe (keeping the saved names and marks), and
+placing it (``instruments.insert_instrument``) makes a live instrument again, as the
+Instruments menu does. A part whose recipe this RayCrafter cannot build (an unknown kind, an
+input it does not allow) is refused when read, with the reason. It has no Qt code.
 """
 
 from __future__ import annotations
@@ -24,10 +32,12 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from raycrafter.core import instruments
 from raycrafter.core.assemblies import assembly_indices
 from raycrafter.core.project_file import ProjectFileError, element_from_dict, element_to_dict
 from raycrafter.core.state import (
     AnyElement,
+    Instrument,
     OpticalState,
     PlacedLens,
     new_element_id,
@@ -41,6 +51,9 @@ FORMAT_NAME = "raycrafter-part"
 FORMAT_VERSION = 13
 # The elements are listed under "lenses", the name they had before apertures (#71).
 PART_FILE_KEYS = ["format", "format_version", "written_by", "name", "lenses"]
+# Keys added since the format version, which older parts lack (files.md "File format versions").
+# "instrument": the recipe of a part saved from a live instrument (#398), written only then.
+ADDED_PART_KEYS = ["instrument"]
 
 
 class UserPartError(ValueError):
@@ -60,11 +73,14 @@ class UserPart:
         and have no locks; inserting two or more makes them an assembly.
     file_path : Path or None
         The file the part was read from or saved to.
+    instrument : Instrument or None
+        The recipe of the live instrument the elements are (#398), or None for plain elements.
     """
 
     name: str
     elements: list[AnyElement] = field(default_factory=list)
     file_path: Path | None = None
+    instrument: Instrument | None = None
 
     @property
     def length_mm(self) -> float:
@@ -129,6 +145,8 @@ def part_from_bench(
 ) -> UserPart:
     """A part made from the assembly this element is in, or from the lens alone if in none.
 
+    An instrument's assembly gives a part that keeps its recipe (#398).
+
     Parameters
     ----------
     state : OpticalState
@@ -157,6 +175,8 @@ def part_from_bench(
     if not in_assembly and not isinstance(element, PlacedLens):
         raise UserPartError("Only a lens or an assembly can be saved as a user part")
     part = part_from_elements(name, [state.elements[index] for index in members])
+    if element.assembly_id in state.instruments:
+        part.instrument = copy.deepcopy(state.instruments[element.assembly_id])
     if vendor is None and part_number is None:
         return part
 
@@ -207,6 +227,8 @@ def save_part(part: UserPart, folder: Path, overwrite: bool = False) -> Path:
         "name": part.name,
         "lenses": [element_to_dict(element, on_bench=False) for element in part.elements],
     }
+    if part.instrument is not None:
+        data["instrument"] = instruments.recipe_to_file(part.instrument)
     folder.mkdir(parents=True, exist_ok=True)
     _write_part_data(data, file_path)
     part.file_path = file_path
@@ -245,8 +267,11 @@ def load_part(file_path: Path) -> UserPart:
                 else "Open and save it with RayCrafter 0.0.15 first."
             )
         )
-    if sorted(data) != sorted(PART_FILE_KEYS):
-        raise UserPartError(f"{file_path.name} should have exactly the keys {PART_FILE_KEYS}")
+    if not set(PART_FILE_KEYS) <= set(data) <= set(PART_FILE_KEYS + ADDED_PART_KEYS):
+        raise UserPartError(
+            f"{file_path.name} should have the keys {PART_FILE_KEYS}, and may have "
+            f"{ADDED_PART_KEYS}"
+        )
     element_list = data["lenses"]
     if not isinstance(data["name"], str) or not isinstance(element_list, list) or not element_list:
         raise UserPartError(f"{file_path.name} needs a name and at least one element")
@@ -257,7 +282,43 @@ def load_part(file_path: Path) -> UserPart:
         ]
     except ProjectFileError as error:
         raise UserPartError(f"{file_path.name}: {error}") from error
-    return UserPart(name=data["name"], elements=elements, file_path=file_path)
+    part = UserPart(name=data["name"], elements=elements, file_path=file_path)
+    if "instrument" in data:
+        _rebuild_instrument(part, data["instrument"])
+    return part
+
+
+def _rebuild_instrument(part: UserPart, recipe_data: object) -> None:
+    """Give a part read from a file its instrument's recipe, and the elements that recipe builds
+    now, each with the name and marks of the saved element at its place (#398), if the saved
+    elements are as many and of the same types; else with none.
+
+    Building again, rather than keeping the saved elements, makes the part the instrument its
+    inputs give, so changing an input after placing it never makes it jump.
+
+    Raises
+    ------
+    UserPartError
+        If this RayCrafter cannot build the recipe.
+    """
+    assert part.file_path is not None  # it was read from a file
+    try:
+        part.instrument = instruments.recipe_from_file(recipe_data)
+        kind = instruments.kind_of(part.instrument.kind)
+        built = instruments.built_elements(kind, part.instrument.inputs, 0.0)
+    except ValueError as error:
+        raise UserPartError(
+            f"{part.file_path.name} holds an instrument that this RayCrafter cannot build: {error}"
+        ) from error
+    same_kinds = [type(element) for element in part.elements] == [
+        type(element) for element in built
+    ]
+    if same_kinds:  # else the builder has changed since: the saved names may fit other elements
+        for saved, element in zip(part.elements, built, strict=True):
+            element.label = saved.label
+            element.is_stop = saved.is_stop
+            element.is_back_aperture = saved.is_back_aperture
+    part.elements = part_from_elements(part.name, built).elements
 
 
 def load_parts(folder: Path) -> tuple[list[UserPart], list[str]]:

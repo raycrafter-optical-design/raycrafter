@@ -75,6 +75,7 @@ from raycrafter.core.plot_geometry import (
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
+    Instrument,
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
@@ -893,18 +894,24 @@ class SideView(pg.PlotWidget):
     # ------------------------------------------------------------ placing a new lens
 
     def start_placement(
-        self, new_lenses: list[AnyElement], assembly_name: str | None = None
+        self,
+        new_lenses: list[AnyElement],
+        assembly_name: str | None = None,
+        instrument: Instrument | None = None,
     ) -> None:
         """Let the user put new lenses on the axis: their ghost follows the pointer.
 
         ``new_lenses`` is one lens, or the lenses of a user part (``assembly_name`` is then
-        the part's name), which are placed together as one assembly. They are not in the
+        the part's name), which are placed together as one assembly: a live instrument if
+        ``instrument``, the part's recipe, is given (#398). They are not in the
         model until the user clicks. Lenses on the bench cannot be dragged meanwhile, so a
         click near one places the new lenses rather than moving it.
         """
         self.cancel_placement()  # in case a previous placement is still going on
         self.close_gap_editor()
-        placement = Placement(elements=new_lenses, assembly_name=assembly_name)
+        placement = Placement(
+            elements=new_lenses, assembly_name=assembly_name, instrument=instrument
+        )
         for element in new_lenses:
             ghost = shape_for(self.getPlotItem(), element)
             ghost.set_z_value(GHOST_Z_VALUE)
@@ -1004,11 +1011,19 @@ class SideView(pg.PlotWidget):
         if not (placement.fits and placement.is_visible()):
             return
         try:
-            self.model.insert_elements(
-                placement.elements,
-                max_image_z=self.image_max_z(),
-                assembly_name=placement.assembly_name,
-            )
+            if placement.instrument is None:
+                self.model.insert_elements(
+                    placement.elements,
+                    max_image_z=self.image_max_z(),
+                    assembly_name=placement.assembly_name,
+                )
+            else:
+                self.model.insert_instrument(
+                    placement.instrument,
+                    placement.elements,
+                    max_image_z=self.image_max_z(),
+                    assembly_name=placement.assembly_name,
+                )
         except ValueError as error:  # e.g. a black box with no data for a beam (#268)
             self.message_requested.emit(str(error))
             return  # the ghost stays, so the user can change the beam or Escape

@@ -40,7 +40,10 @@ The rules (Rob, 2026-12-15):
   that clips the bench's beams for a kind that names its elements (``instrument_clipping``,
   #405): a warning, never a refusal.
 - A design file keeps both the recipe and the elements (``instruments_to_file``); opening it
-  does not rebuild, so the elements are exactly those saved.
+  does not rebuild, so the elements are exactly those saved. A user part saved from an
+  instrument keeps the recipe too (``recipe_to_file``, #398): it is built again when the part
+  is read, and placing it (``insert_instrument``) makes a live instrument, as the Instruments
+  menu does. A ZMX file holds only the elements (Save ZMX says the recipe is left out).
 
 This module has no Qt code.
 """
@@ -50,6 +53,8 @@ from __future__ import annotations
 import copy
 from collections.abc import Mapping
 from dataclasses import fields, replace
+
+import numpy as np
 
 from raycrafter.core import (
     assemblies,
@@ -196,13 +201,78 @@ def add_instrument(
             raise ValueError(f"There is no room for a {kind.title} on the bench")
     for element in new_elements:
         element.z += front_z
+    new_indices = insert_instrument(state, Instrument(kind.name, checked), new_elements)
+    assembly_id = state.elements[new_indices[0]].assembly_id
+    assert assembly_id is not None  # two or more elements become an assembly
+    return assembly_id
+
+
+def insert_instrument(
+    state: OpticalState,
+    instrument: Instrument,
+    new_elements: list[AnyElement],
+    max_image_z: float = np.inf,
+    assembly_name: str | None = None,
+) -> list[int]:
+    """Put the elements an instrument's recipe builds on the bench at their own z, as that
+    live instrument: how ``add_instrument`` and placing a user part that holds one (#398) end.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench to change.
+    instrument : Instrument
+        The recipe: its kind and inputs.
+    new_elements : list of AnyElement
+        What the recipe builds (``built_elements``), anywhere along the axis, as one run; the
+        caller chooses a free place (``placement.free_front_z``). Their names and marks may
+        differ: a user part keeps those. A stop mark is dropped for a kind that brings its
+        own stop (``InstrumentKind.stop_index``), whose element then becomes the stop as when
+        the instrument is built from the Instruments menu.
+    max_image_z : float
+        As in ``placement.insert_elements``.
+    assembly_name : str, optional
+        The name of the new assembly; by default the kind's title.
+
+    Returns
+    -------
+    list of int
+        The indices of the new elements.
+
+    Raises
+    ------
+    ValueError
+        If the kind or an input is unknown or not allowed, the elements are not those the
+        recipe builds, they do not fit there (``placement.insert_elements``), or they scan
+        and the design cannot have their scanners (``_check_scanners``). Nothing is changed
+        then.
+    """
+    kind = kind_of(instrument.kind)
+    checked = kind.checked_inputs(instrument.inputs)
+    if not new_elements or not _same_instrument(
+        built_elements(kind, checked, new_elements[0].z), new_elements, ignore_marks=True
+    ):
+        raise ValueError(f"These elements are not the {kind.title} that its inputs build")
     _check_scanners(state, replace(state, elements=state.elements + new_elements), new_elements)
-    new_indices = placement.insert_elements(state, new_elements, assembly_name=kind.title)
+    stop_marks = [element.is_stop for element in new_elements]
+    if kind.stop_index is not None:
+        for element in new_elements:
+            element.is_stop = (
+                False  # the kind's own stop rule decides (``_take_up_stop_and_focus``)
+            )
+    try:
+        new_indices = placement.insert_elements(
+            state, new_elements, max_image_z, assembly_name or kind.title
+        )
+    except ValueError:
+        for element, was_stop in zip(new_elements, stop_marks):
+            element.is_stop = was_stop  # refused: the caller's elements are as they were
+        raise
     assembly_id = state.elements[new_indices[0]].assembly_id
     assert assembly_id is not None  # two or more elements become an assembly
     state.instruments[assembly_id] = Instrument(kind.name, checked)
     _take_up_stop_and_focus(state, kind, checked, new_indices)
-    return assembly_id
+    return new_indices
 
 
 def _take_up_stop_and_focus(
@@ -476,9 +546,13 @@ def edit_problem(before: OpticalState, after: OpticalState) -> str | None:
     return None
 
 
-def _same_instrument(old_elements: list[AnyElement], new_elements: list[AnyElement]) -> bool:
+def _same_instrument(
+    old_elements: list[AnyElement], new_elements: list[AnyElement], ignore_marks: bool = False
+) -> bool:
     """True if the two runs are the same elements in the same places relative to the first,
-    allowing for whatever ``_FREE_ATTRIBUTES`` and the gap behind may change."""
+    allowing for whatever ``_FREE_ATTRIBUTES`` and the gap behind may change; with
+    ``ignore_marks``, for any locks and medium inside the run too (a run not yet placed has
+    none)."""
     if len(old_elements) != len(new_elements) or not old_elements:
         return False
     old_front_z, new_front_z = old_elements[0].z, new_elements[0].z
@@ -488,7 +562,7 @@ def _same_instrument(old_elements: list[AnyElement], new_elements: list[AnyEleme
         if abs((old.z - old_front_z) - (new.z - new_front_z)) > Z_TOLERANCE_MM:
             return False
         ignored = _FREE_ATTRIBUTES
-        if position == len(old_elements) - 1:
+        if ignore_marks or position == len(old_elements) - 1:
             ignored = ignored | _GAP_BEHIND_ATTRIBUTES
         for attribute in fields(old):
             if attribute.compare and attribute.name not in ignored:
@@ -510,6 +584,27 @@ def instruments_to_file(state: OpticalState) -> list[dict]:
 
 
 INSTRUMENT_KEYS = ["assembly", "kind", "inputs"]
+RECIPE_KEYS = ["kind", "inputs"]  # a user part's instrument (#398)
+
+
+def recipe_to_file(instrument: Instrument) -> dict:
+    """An instrument's recipe as a user part file holds it: its kind and inputs."""
+    return {"kind": instrument.kind, "inputs": dict(instrument.inputs)}
+
+
+def recipe_from_file(data: object) -> Instrument:
+    """The recipe from a user part file (``recipe_to_file``), checked as
+    ``instruments_from_file`` checks a project file's.
+
+    Raises
+    ------
+    ValueError
+        Saying what is wrong, if anything is: an unknown kind (say, of a newer RayCrafter),
+        missing or unknown inputs, or values the kind does not allow.
+    """
+    if not isinstance(data, dict) or sorted(data) != sorted(RECIPE_KEYS):
+        raise ValueError(f"its instrument must be an object with the keys {', '.join(RECIPE_KEYS)}")
+    return _checked_recipe(data["kind"], data["inputs"], "its instrument")
 
 
 def instruments_from_file(data: object, assembly_names: Mapping[int, str]) -> dict[int, Instrument]:
@@ -541,20 +636,25 @@ def instruments_from_file(data: object, assembly_names: Mapping[int, str]) -> di
             raise ValueError(f"{where}: there is no assembly {assembly_id}")
         if assembly_id in instruments:
             raise ValueError(f"{where}: assembly {assembly_id} is already an instrument")
-        kind = kind_of(str(entry["kind"]))
-        inputs = entry["inputs"]
-        if not isinstance(inputs, dict):
-            raise ValueError(f"{where}: inputs must be an object")
-        expected = [spec.name for spec in kind.inputs]
-        # An input the kind gained after the file was saved (``InputSpec.may_be_absent``, the
-        # Newtonian's coma corrector, #411) may be missing: it takes its default, which builds
-        # what the file holds. Any other missing input means the file is broken.
-        may_be_absent = {spec.name for spec in kind.inputs if spec.may_be_absent}
-        if not set(expected) - may_be_absent <= set(inputs) <= set(expected):
-            raise ValueError(f"{where}: a {kind.title} has the inputs {', '.join(expected)}")
-        try:
-            checked = kind.checked_inputs(inputs)
-        except ValueError as error:
-            raise ValueError(f"{where}: {error}") from error
-        instruments[assembly_id] = Instrument(kind.name, checked)
+        instruments[assembly_id] = _checked_recipe(entry["kind"], entry["inputs"], where)
     return instruments
+
+
+def _checked_recipe(kind_name: object, inputs: object, where: str) -> Instrument:
+    """The recipe of a known kind with every input it needs and allows, from a file; a
+    ValueError, starting with ``where``, saying what is wrong."""
+    kind = kind_of(str(kind_name))
+    if not isinstance(inputs, dict):
+        raise ValueError(f"{where}: inputs must be an object")
+    expected = [spec.name for spec in kind.inputs]
+    # An input the kind gained after the file was saved (``InputSpec.may_be_absent``, the
+    # Newtonian's coma corrector, #411) may be missing: it takes its default, which builds
+    # what the file holds. Any other missing input means the file is broken.
+    may_be_absent = {spec.name for spec in kind.inputs if spec.may_be_absent}
+    if not set(expected) - may_be_absent <= set(inputs) <= set(expected):
+        raise ValueError(f"{where}: a {kind.title} has the inputs {', '.join(expected)}")
+    try:
+        checked = kind.checked_inputs(inputs)
+    except ValueError as error:
+        raise ValueError(f"{where}: {error}") from error
+    return Instrument(kind.name, checked)

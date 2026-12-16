@@ -121,7 +121,8 @@ class AssemblyMethods:
 
         Parts are kept in the user's parts folder (see
         ``raycrafter.core.user_parts.default_parts_folder``) and can be inserted in any
-        design with ``insert_user_part``.
+        design with ``insert_user_part``. A live instrument's part keeps its recipe: inserted,
+        it is a live instrument again.
 
         Parameters
         ----------
@@ -268,7 +269,8 @@ class AssemblyMethods:
     def insert_user_part(self, name: str, front_z_mm: float) -> list[ElementInfo]:
         """Place a user part with its front as near ``front_z_mm`` as fits.
 
-        A part of several elements goes in as one assembly.
+        A part of several elements goes in as one assembly; one saved from a live instrument
+        goes in as that instrument, with its inputs.
 
         Returns
         -------

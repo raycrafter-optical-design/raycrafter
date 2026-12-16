@@ -142,6 +142,7 @@ from raycrafter.core.state import (
     AnyField,
     Detector,
     ElementRef,
+    Instrument,
     LensAberrations,
     OpticalState,
     PlacedAperture,
@@ -659,6 +660,21 @@ class OpticalModel:
         return instruments.add_instrument(self.state, kind_name, inputs, front_z)
 
     @_edits_fields
+    @_keeps_instruments
+    def insert_instrument(
+        self,
+        instrument: Instrument,
+        new_elements: list[AnyElement],
+        max_image_z: float = np.inf,
+        assembly_name: str | None = None,
+    ) -> list[int]:
+        """Put elements a recipe built (a user part's) on the bench as a live instrument; their
+        indices (``instruments.insert_instrument``)."""
+        return instruments.insert_instrument(
+            self.state, instrument, new_elements, max_image_z, assembly_name
+        )
+
+    @_edits_fields
     def set_instrument_inputs(self, element_index: int, changes: Mapping[str, object]) -> None:
         """Change an instrument's inputs and rebuild it in place (``instruments.set_inputs``)."""
         instruments.set_inputs(self.state, element_index, changes)
@@ -692,6 +708,11 @@ class OpticalModel:
     def user_parts(self) -> list[UserPart]:
         """The user parts in ``parts_folder``, sorted by name (unreadable files are skipped)."""
         return user_parts.load_parts(self.parts_folder)[0]
+
+    def user_parts_and_problems(self) -> tuple[list[UserPart], list[str]]:
+        """The user parts, and why each part file that could not be read was refused, from one
+        reading of ``parts_folder`` (``user_parts.load_parts``)."""
+        return user_parts.load_parts(self.parts_folder)
 
     def user_part(self, name: str) -> UserPart:
         """The user part with this name (``user_parts.find_part``)."""

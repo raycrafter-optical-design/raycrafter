@@ -6,13 +6,17 @@ import pytest
 from PyQt6.QtWidgets import QDialog
 
 from raycrafter import palette
-from raycrafter.core import newtonian, scanner_relay
+from raycrafter.core import newtonian, scanner_relay, user_parts
 from raycrafter.core.model import OpticalModel
+from raycrafter.gui.bench_viewer import assembly_text
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.instrument_actions import InstrumentDialog
 from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
+
+from .helpers import FakeClick, scene_point_on_axis
 
 NARROW_SCREEN_PX = 1150
 
@@ -347,3 +351,104 @@ def test_the_default_relays_place_with_no_warning(application, accept_dialogs, t
     assert "clips" not in label.toolTip()
     assert label.styleSheet() == ""
     window.close()
+
+
+# ------------------------------------------------------------------ user parts and the viewer (#398)
+
+
+def test_a_relay_saved_as_a_user_part_is_placed_as_a_live_relay(
+    application, accept_dialogs, monkeypatch, tmp_path
+):
+    window = window_with_relay(application)
+    window.model.parts_folder = tmp_path
+    window.instruments.settings.boxes["f2_mm"].setValue(150.0)
+    window.instruments.settings.rebuild_button.click()
+    monkeypatch.setattr(
+        "raycrafter.gui.main_window.QInputDialog.getText", lambda *_args, **_kw: ("Relay", True)
+    )
+    window.save_as_user_part(1)
+    window.close()
+
+    window = MainWindow(OpticalModel(empty=True))
+    window.model.parts_folder = tmp_path
+    window.show()
+    application.processEvents()
+    window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()
+    assert window.tools.user_part_labels() == [("Relay  (4f relay, 250.0 mm)", "Relay")]
+    window.side_view.on_scene_clicked(FakeClick(scene_point_on_axis(window.side_view, 60.0)))
+    model = window.model
+    (instrument,) = model.state.instruments.values()
+    assert instrument.inputs["f2_mm"] == 150.0
+    assert window.tool_palette.current_tool() == Tool.MOVE
+    assert window.context_bar.instrument_settings.title_label.text() == "Relay"  # selected, live
+    window.recompute_and_redraw()  # the placing is its own undo step
+    window.undo()
+    assert model.state.elements == [] and model.state.instruments == {}
+    window.redo()
+    assert len(model.state.instruments) == 1
+    window.close()
+
+
+def test_unreadable_parts_are_counted_after_the_placing_hint_and_read_once(
+    application, monkeypatch, tmp_path
+):
+    model = OpticalModel(empty=True)
+    model.parts_folder = tmp_path
+    model.add_instrument("relay_4f")
+    for name in ("Broken 1", "Broken 2"):
+        file_path = model.save_user_part(0, name)
+        file_path.write_text(file_path.read_text().replace('"relay_4f"', '"periscope"'))
+    model.save_user_part(0, "Relay")
+    window = MainWindow(OpticalModel(empty=True))
+    window.model.parts_folder = tmp_path
+    readings = []
+    load_parts = user_parts.load_parts
+    monkeypatch.setattr(
+        user_parts, "load_parts", lambda folder: readings.append(folder) or load_parts(folder)
+    )
+    window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()
+    assert len(readings) == 1  # one reading for the drop-down, the ghost and the problems
+    message = window.statusBar().currentMessage()
+    assert message.startswith("Click on the axis to place Relay.")
+    assert "2 parts unreadable: Broken 1.raycrafter-part holds an instrument" in message
+    assert message.count("cannot build") == 1  # only the first reason
+    window.close()
+
+
+def test_the_bench_viewer_shows_the_instrument_and_nothing_moves_when_it_goes(
+    application, accept_dialogs
+):
+    window = window_with_relay(application)
+    window.open_bench_viewer()
+    application.processEvents()
+    viewer = window.bench_viewer
+    rows = [viewer.element_section.child(index) for index in range(3)]
+    instrument_id = window.model.state.elements[1].assembly_id
+    assert f"in instrument 4f relay ({instrument_id})" in rows[1].text(3)
+    assert "instrument" not in rows[0].text(3)  # the lens in front is in none
+
+    def geometry():
+        tree = viewer.tree
+        return (
+            [tree.columnWidth(column) for column in range(tree.columnCount())],
+            [tree.visualItemRect(row) for row in rows],
+            viewer.delete_button.geometry(),
+            tree.geometry(),
+        )
+
+    before = geometry()
+    window.instruments.detach(1)
+    window.refresh_bench_viewer()
+    application.processEvents()
+    assert f"in 4f relay ({instrument_id})" in rows[1].text(3)
+    assert geometry() == before
+    window.close()
+
+
+def test_a_renamed_instrument_is_listed_with_its_kind():
+    model = OpticalModel(empty=True)
+    instrument_id = model.add_instrument("newtonian")
+    model.rename_assembly(0, "My scope")
+    assert assembly_text(model.state, instrument_id) == (
+        f"in instrument My scope ({instrument_id}, Newtonian telescope)"
+    )

@@ -63,7 +63,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.media`: a medium in a gap (#186): `set_gap_medium` (with `joined_gaps` across open
   apertures, obstructions and curved mirrors), `open_aperture_problem`, `curved_mirror_problem`
   (#382), `join_gap_media` (after every `_keeps_instruments` edit of OM: joined gaps take the
-  medium of the gap in front, so moves and deletions never leave them two media), `check_numerical_apertures`, `medium_index`. Kept as
+  medium of the gap in front, so moves and deletions never leave them two media; nothing joins
+  across a live instrument's edge, so its inside keeps its built air, #398), `check_numerical_apertures`, `medium_index`. Kept as
   `medium_after` of the element in front (`OS.source_medium` for the SP gap); the reorder
   rules are in its docstring and in `c.placement`, `c.moving`, `c.assemblies`, `c.replacement`.
 - `c.immersion` (#318): a catalogue design's front (object-side) medium (`object_medium`, its
@@ -166,10 +167,12 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.instruments` (#377): live instruments. `OS.instruments` = assembly id -> `Instrument` (`c.state`:
   `kind`, `inputs` by name); the elements are a plain asm (2+ elements). `KINDS` (registry), `kind_of`,
   `instrument_id` / `instrument_of` (by element index), `add_instrument` (behind the last element or at
-  `front_z`, asm named after the kind), `set_inputs` (rebuild in place), `detach`, `remove_instrument`,
+  `front_z`, asm named after the kind), `insert_instrument` (elements a recipe built, placed live: how
+  `add_instrument` and a user part's placing end, #398), `set_inputs` (rebuild in place), `detach`, `remove_instrument`,
   `instrument_results` (the kind's results plus `c.instrument_clipping`'s warnings, warnings first; traces: not for
   the fast path), `describe` (report line), `edit_problem` (the guard), `instruments_to_file` /
-  `instruments_from_file` (files.md). Rules in its docstring. A kind's `stop_index` element becomes the
+  `instruments_from_file` (files.md), `recipe_to_file` / `recipe_from_file` (a user part's, catalog.md).
+  Save ZMX writes plain elements and lists the recipe as left out (`c.zmx_left_out`). Rules in its docstring. A kind's `stop_index` element becomes the
   stop (filled) when placed on a bench with none; with `focus_behind_mm` the IP goes to its focus when it
   is placed last, and a rebuild of the last instrument keeps the IP's distance from that focus (unless
   the IP gap is locked).

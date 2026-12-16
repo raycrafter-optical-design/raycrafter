@@ -90,3 +90,15 @@ def test_a_gaussian_profile_of_object_points_is_not_left_out():
     model.state = basic_microscope()
     model.set_beam_profile("gaussian")
     assert not any("Gaussian" in item for item in left_out_of_zmx(model.state))
+
+
+def test_an_instruments_recipe_is_listed_only_while_it_is_live():
+    """#398: Save ZMX writes an instrument as plain elements, and says its recipe is lost."""
+    model = act508_model()
+    model.add_instrument("relay_4f")
+    assert any("instrument's recipe" in item for item in left_out_of_zmx(model.state))
+    model.add_instrument("relay_4f")
+    assert any("instruments' recipes" in item for item in left_out_of_zmx(model.state))
+    for last_index in (len(model.state.elements) - 1, len(model.state.elements) - 3):
+        model.detach_instrument(last_index)  # each relay is two lenses
+    assert not any("recipe" in item for item in left_out_of_zmx(model.state))
