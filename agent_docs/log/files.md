@@ -113,11 +113,11 @@ step. Project file, named designs and undo stay; refused if modified since impor
 W: copying Import ZMX (fresh, saved, no project) silently lost a project's named designs.
 
 ### 261202 Imported lenses keep each surface's clear aperture (#148)
-D: an unmatched lens: each surface with a file aperture (CLAP/FLAP; SQAP its inscribed circle)
-gets it as `semi_aperture_mm`, others None; lens size = max(file apertures, DIAM of surfaces with
+D: an unmatched lens: each surface with a file aperture (CLAP/FLAP) gets it as `semi_aperture_mm`, others None; lens size = max(file apertures, DIAM of surfaces with
 none), default 12.7. Annular, off-centre and obscured lens surfaces: outer circle / left out, with
 a note (they were silent). Notes on blocking are per surface. Matching complete designs dropped
 (Rob, #173: an export is not meant to come back).
+N: a SQAP on any face now makes the lens rectangular (`rectangle_mm`, `zmx_import_lenses.file_rectangle`, #416); faces then have no size of their own.
 W: the old size was min(file apertures): it blocked more than Zemax at wider surfaces. Max keeps
 `PlacedLens.semi_aperture` the widest (its documented meaning, used for outlines and the edge).
 Lens-building code moved to `c.zmx_import_lenses` to keep `zmx_import` under 800 lines.
@@ -346,3 +346,4 @@ W: Zemax's paraxial trace ignores the decentre, so its pupil (aiming off) is the
 pivot, which the stop at the source plane loses (MPD129 1 deg: 145.960 um, Zemax 144.804). Other
 pivots stay listed as left out (a known problem: a virtual stop at the pivot plane).
 N: `c.zmx_import` 996 -> 1003: reading back a filled OAP stop disc (`zmx_curved_mirror.stop_disc`). `load_zmx` is the part to split if it grows again.
+N: ZMX gaps (#416, #418) grew `c.zmx_import` 1003 -> 1019 (`_clear_aperture` reads OBDC beside SQAP; `finish_lens` turns a cylinder before sizing its rectangle) and `c.zmx_unfold` 1128 -> 1156 (`_spider_turn`, `_take_turned_spider`; the pattern itself is read in `c.zmx_obstructions`). Splitting the unfolder's fold, galvo and scanner steps is the way back under the limit.

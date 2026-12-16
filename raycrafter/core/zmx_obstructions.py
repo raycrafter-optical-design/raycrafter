@@ -16,7 +16,7 @@ the spider's surface is put between two breaks that turn the axes about z, by th
 and back (``turn_spiders``, #418)::
 
     COORDBRK  tilt t about z (PARM 5), thickness 0
-    (spider)  a flat surface in air: SPID, and OBDC turned into the turned axes; thickness 0
+    (spider)  a flat surface (air or the gap's medium): SPID, OBDC in the turned axes; thickness 0
     COORDBRK  tilt -t about z, then the thickness to the next surface
 
 with t the vanes' turn from Zemax's directions, at most half the angle between two vanes
@@ -269,9 +269,9 @@ def read_turned_spider(
     """The turn (degrees) of a spider that the file turns with coordinate breaks about z, if the
     surfaces from ``index`` are one (``turn_spiders`` writes it); None if they are not.
 
-    That is a break that only turns about z, by t; a flat ``STANDARD`` surface in air (also in
-    front: ``glass_in_front`` is None) with a spider (``SPID``) and no other aperture but its
-    decentre; and a break that only turns by -t. ``surfaces`` are ``zmx_unfold``'s, ``parm``
+    That is a break that only turns about z, by t; a flat ``STANDARD`` surface with the same
+    medium behind it as in front (``glass_in_front``: None for air) with a spider (``SPID``) and
+    no other aperture but its decentre; and a break that only turns by -t. ``surfaces`` are ``zmx_unfold``'s, ``parm``
     reads a break's ``PARM``.
 
     Raises
@@ -303,8 +303,9 @@ def read_turned_spider(
         "ELAP",
     }
     flat = abs(spider.number_after("CURV")) == 0.0
-    in_air = spider.glass is None and glass_in_front is None and not spider.is_mirror
-    if spider.kind != "STANDARD" or not flat or not in_air or apertures != {SPIDER}:
+    # In air or in a medium, the same on both sides (the spider sits inside a gap).
+    one_medium = spider.glass == glass_in_front and not spider.is_mirror
+    if spider.kind != "STANDARD" or not flat or not one_medium or apertures != {SPIDER}:
         return None
     for surface in (first, second):
         if surface.words("STOP") is not None:

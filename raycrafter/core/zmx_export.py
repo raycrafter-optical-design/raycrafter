@@ -29,7 +29,8 @@ the beam's edge.
 
 An obstruction is a flat surface with Zemax's obscuration of its body's shape (``OBSC``,
 ``ELOB`` or ``SQOB``, decentred by ``OBDC``); its spider vanes are Zemax's spider (``SPID``) on
-a second surface where Zemax's arm directions allow (``zmx_obstructions``, #374, #393).
+a second surface, turned by coordinate breaks about z where they are off Zemax's arm directions
+(``zmx_obstructions``, #374, #393, #418).
 
 A gap's medium is the glass of the surface in front of it, and is written as a model glass
 (``zmx_media``, which says how a window's material and the image's medium are written too).

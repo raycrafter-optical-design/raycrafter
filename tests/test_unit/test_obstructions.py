@@ -398,6 +398,25 @@ def test_optiland_puts_a_turned_spiders_first_arm_where_the_bench_has_it(tmp_pat
     np.testing.assert_allclose(local_x, vane, atol=1e-12)
 
 
+def test_a_turned_spider_in_a_medium_comes_back(tmp_path):
+    """Found in review: in water the turned spider was refused as a break about z on import."""
+    model = act508_model()
+    model.set_gap_medium(0, WATER)
+    z_mm = model.state.elements[0].back_z + 20.0
+    model.insert_element(model.make_obstruction(z_mm, diameter_mm=0.0, vane_angle_deg=30.0))
+    path = tmp_path / "water_spider.zmx"
+    model.save_zmx(str(path))
+    assert "PARM 5 30.0" in path.read_text()
+    loaded = load_zmx(str(path), model.catalog)
+    (obstruction,) = [e for e in loaded.state.elements if isinstance(e, PlacedObstruction)]
+    assert (obstruction.vane_count, obstruction.vane_angle_deg) == (4, pytest.approx(30.0))
+    assert obstruction.medium_after == WATER
+    assert (
+        trace_fast(loaded.state).spots[0].pattern_rays_through
+        == model.trace_fast().spots[0].pattern_rays_through
+    )
+
+
 def test_a_turned_spider_behind_a_fold_comes_back(tmp_path):
     """Read back turned by our reader too, behind one mirror (its breaks' distances reversed)."""
     from tests.test_unit.test_zmx_fold_export import bench, lens, mirror
