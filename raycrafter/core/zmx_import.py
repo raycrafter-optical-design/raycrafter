@@ -405,9 +405,9 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     )
     # One in front of a lens face or mirror stands in the gap in front of it, in its medium
     # (water in front of a lens, say), which it must not change (#396).
-    for index, element in enumerate(state.elements):
-        if any(element is obstruction for obstruction in face_obstructions_in_front):
-            element.medium_after = state.medium_behind(index - 1)
+    for index, placed in enumerate(state.elements):
+        if any(placed is obstruction for obstruction in face_obstructions_in_front):
+            placed.medium_after = state.medium_behind(index - 1)
     if air_stop is not None:
         settle_stop_in_air(state, air_stop, notes)
     if scan is None:

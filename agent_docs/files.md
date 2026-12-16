@@ -293,7 +293,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   finite object). `OBSC` with r_min > 0 (a ring) is left out with a note. On a lens's outer face,
   a paraxial lens or a centred curved mirror (#396, `zmx_import._take_face_obscuration` ->
   `SurfaceGrouping.face_obscurations`) it becomes an obstruction at the surface's vertex, in
-  front (behind a back face in air), path key surface number -/+ 0.25; on an inner cemented
+  front (in the medium of the gap there) or behind a back face in air, path key surface number
+  -/+ 0.25; on an inner cemented
   face, behind a lens into a medium or on an off-axis mirror it is only noted. A spider turned by
   coordinate breaks about z is refused on import, as any such break.
 - An `obstruction` element in a project file: `OBSTRUCTION_KEYS` (shape, sizes, centre, vanes); no
