@@ -42,7 +42,23 @@ def quick_light_cuts() -> Iterator[None]:
         _quick.reset(token)
 
 
+@contextlib.contextmanager
+def exact_light_cuts() -> Iterator[None]:
+    """Within this block every cut spot is refitted, even inside ``quick_light_cuts``: for
+    what changes the design itself, such as a refocus that moves the image plane."""
+    token = _quick.set(False)
+    try:
+        yield
+    finally:
+        _quick.reset(token)
+
+
+def lightly_cut(drawn_rays_through: int, drawn_rays: int) -> bool:
+    """Whether few enough of a spot's drawn rays are stopped for its pattern to be kept."""
+    return drawn_rays_through >= QUICK_THROUGH_SHARE * drawn_rays
+
+
 def keeps_pattern(drawn_rays_through: int, drawn_rays: int) -> bool:
     """Whether a spot with ``drawn_rays_through`` of its ``drawn_rays`` through keeps its
-    pattern: only within ``quick_light_cuts``, and only if few enough are stopped."""
-    return _quick.get() and drawn_rays_through >= QUICK_THROUGH_SHARE * drawn_rays
+    pattern: only within ``quick_light_cuts``, and only if it is ``lightly_cut``."""
+    return _quick.get() and lightly_cut(drawn_rays_through, drawn_rays)

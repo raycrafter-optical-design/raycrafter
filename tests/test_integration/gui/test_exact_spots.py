@@ -60,4 +60,6 @@ def test_a_change_drops_the_exact_pass(application, monkeypatch, discard_unsaved
     window.model.state.image_z += 0.5
     window.recompute_and_redraw()
     assert window.exact_spots.generation > generation  # a result still on its way is dropped
+    assert window.exact_spots.timer.isActive()
     window.close()
+    assert not window.exact_spots.timer.isActive()  # no pass after the window has gone

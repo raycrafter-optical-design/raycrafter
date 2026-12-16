@@ -497,11 +497,15 @@ def refit_sparse_spots(
 
 
 def has_kept_patterns(spots: list[SpotResult], rings: int = SPOT_RINGS) -> bool:
-    """Whether a rim cuts a spot that is still measured by its pattern: one that
-    ``light_cut_policy.quick_light_cuts`` kept (or, rarely, one that nothing better could
-    be found for), which an exact pass may measure better."""
+    """Whether a rim cuts a spot that is still measured by its pattern although it is
+    ``light_cut_policy.lightly_cut``: one that ``quick_light_cuts`` kept, which an exact
+    pass measures better. A spot cut more than that, or with no light, is left out: the exact
+    pass would give it nothing better."""
+    drawn_rays = int(spot_pupil(rings).drawn.sum())
     return any(
-        spot.measured_by == PATTERN and pattern_is_cut(spot.pattern_rays_through, rings)
+        spot.measured_by == PATTERN
+        and pattern_is_cut(spot.pattern_rays_through, rings)
+        and light_cut_policy.lightly_cut(spot.pattern_rays_through, drawn_rays)
         for spot in spots
     )
 

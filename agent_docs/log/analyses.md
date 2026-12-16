@@ -568,4 +568,4 @@ W: the refit costs 0.3 to 0.8 s per settle on objectives of ~30 surfaces; above 
 pattern's RMS was within 1.4 % of the refitted one on every cut field of the evaluation designs
 (78 % through: 3.5 %; 48 %: 32 %; a beam nearly all stopped: no spot). Rejected: refitting only
 in the report (the window's numbers would stay off).
-N: the sweeps (RMS against field, footprint) keep the quick spots until the next settle.
+N: the sweeps (RMS against field, footprint) stay quick in the window; a refocus is exact.

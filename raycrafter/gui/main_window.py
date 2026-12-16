@@ -120,7 +120,7 @@ from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
 from raycrafter.core.image_surface import image_shape
-from raycrafter.core.light_cut_policy import quick_light_cuts
+from raycrafter.core.light_cut_policy import exact_light_cuts, quick_light_cuts
 from raycrafter.core.light_guide import POINT_HEIGHTS
 from raycrafter.core.light_guide_image import (
     core_image_from_spots,
@@ -1268,6 +1268,7 @@ class MainWindow(QMainWindow):
             self.design_bar.stop()
             self.lessons.stop()
             self.ipython.stop()
+            self.exact_spots.changed()  # no exact pass after the window has gone
             event.accept()
         else:
             event.ignore()
@@ -1348,7 +1349,8 @@ class MainWindow(QMainWindow):
         if state.elements and state.image_gap_locked:  # the lock cannot apply to this design
             return ""
         kept_z = state.image_z
-        self.refocus_if_focus_in_view()
+        with exact_light_cuts():  # as the refocus itself is
+            self.refocus_if_focus_in_view()
         moves = abs(state.image_z - kept_z) > IMAGE_Z_TOLERANCE_MM
         state.image_z = kept_z
         if moves != locked:
@@ -1376,7 +1378,8 @@ class MainWindow(QMainWindow):
         try:
             self.apply_image_gap_lock()
             if self.lock_focus_button.isChecked():
-                self.refocus_if_focus_in_view()
+                with exact_light_cuts():  # it moves the image plane: measured exactly
+                    self.refocus_if_focus_in_view()
         finally:
             # After any refocus, which is part of the same step; recorded even if the refocus
             # failed, so that Edit > Undo goes back one step, not two (#277).
@@ -1485,7 +1488,10 @@ class MainWindow(QMainWindow):
                 panel.graphicsEffect().setEnabled(False)  # up to date: drawn above
         else:
             self.slow_timer.start(SLOW_PLOT_DELAY_MS)
-            self.exact_spots.settled(evaluated_trace)
+            # Not with a light guide: its spot and RMS readout are the slow path's whole-core
+            # ones, which the exact spots would only replace by the guide points' (#435).
+            if self.model.state.light_guide is None:
+                self.exact_spots.settled(evaluated_trace)
 
     def show_exact_spots(self, evaluated: OpticalState, exact: FastTrace) -> None:
         """Redraw the spot, through-focus and readouts with every cut spot measured exactly
@@ -1498,13 +1504,12 @@ class MainWindow(QMainWindow):
         self.drawn_traces = (exact_fast, exact_evaluated)
         self.settled_trace = (evaluated, exact_evaluated)
         state = self.model.state
-        if state.light_guide is None:  # a guide's core image is the slow path's
-            self.spot_panel.show_result(
-                exact_evaluated,
-                field_colours(state),
-                airy_note(state),
-                self.aberrations.colour_by_height(),
-            )
+        self.spot_panel.show_result(
+            exact_evaluated,
+            field_colours(state),
+            airy_note(state),
+            self.aberrations.colour_by_height(),
+        )
         self.through_focus_panel.show_result(self.model.compute_through_focus(exact_evaluated))
         self.status_label.show_trace(
             self.model,
@@ -1796,7 +1801,8 @@ class MainWindow(QMainWindow):
     def update_panel_if_shown(self, panel: QWidget) -> None:
         """Bring one plot up to date if it is in front (its settings changed)."""
         if self.is_in_front(panel):
-            self.plot_updates[panel]()
+            with quick_light_cuts():  # as at every settle (light_cut_policy)
+                self.plot_updates[panel]()
 
     def show_in_bottom_right(self, widget: QWidget) -> None:
         """Show the right pane's plots, or a tool's panel, bottom right."""

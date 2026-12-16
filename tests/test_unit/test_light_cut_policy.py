@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from raycrafter.core.analysis import LIT_PUPIL, PATTERN, has_kept_patterns, trace_fast
-from raycrafter.core.light_cut_policy import QUICK_THROUGH_SHARE, keeps_pattern, quick_light_cuts
+from raycrafter.core.light_cut_policy import (
+    QUICK_THROUGH_SHARE,
+    exact_light_cuts,
+    keeps_pattern,
+    quick_light_cuts,
+)
 from raycrafter.core.placement import make_lens
 from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import BeamField, OpticalState
@@ -52,4 +59,18 @@ def test_the_rule_applies_only_within_the_block():
     assert not keeps_pattern(127, 127)
     with quick_light_cuts():
         assert keeps_pattern(115, 127) and not keeps_pattern(113, 127)
+        with exact_light_cuts():  # a refocus inside the window's redraw (#435 review)
+            assert not keeps_pattern(120, 127)
+        assert keeps_pattern(120, 127)
     assert not keeps_pattern(120, 127)
+
+
+def test_a_spot_kept_only_because_nothing_better_was_found_starts_no_exact_pass():
+    """A spot cut heavily (or with no light) measured by its pattern: the exact pass would
+    give nothing better, so none is started (#435 review)."""
+    state = lightly_cut_bench(diameter_mm=25.0)
+    (spot,) = trace_fast(state).spots
+    heavily_cut = dataclasses.replace(spot, measured_by=PATTERN)
+    assert not has_kept_patterns([heavily_cut])
+    dark = dataclasses.replace(spot, measured_by=PATTERN, pattern_rays_through=0)
+    assert not has_kept_patterns([dark])

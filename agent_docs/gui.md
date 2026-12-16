@@ -196,7 +196,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   pattern (`c.light_cut_policy`), `STILL_MS` (5 s) of no change starts `trace_fast` on a copy of
   `evaluated_state` in a thread (exact); `MW.show_exact_spots` redraws spot, through-focus and
   readouts (and `settled_trace`) if the design is unchanged. `changed` (each redraw) drops it.
-  The sweeps (RMS against field, footprint) keep the quick spots until the next settle.
+  The sweeps (RMS against field, footprint) stay quick in the window (also when a plot's setting
+  changes, `update_panel_if_shown`); a refocus (Lock focus) is exact (`exact_light_cuts`), as it
+  moves the image plane. No pass with a light guide (its readouts are the slow path's).
 - `phantom_results`: `PhantomResults` (`MW.phantom_results`), the phantom's light live: `refresh` on the slow path
   starts `c.scattered_collection` in one daemon thread on a copy of the design (only if it changed), a quick pass
   (1/`QUICK_SHARE` of the photons) then the full default sampling (shares Stage A and OBA rays with the other phantom
