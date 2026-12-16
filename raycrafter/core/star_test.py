@@ -71,9 +71,10 @@ LARGEST_DIRECTION_ERROR_WAVES = 0.1
 # How a frame is shown (``StarTestFrame.shown``): out of focus linearly, this percentile of its
 # pixels white (the bright spot in the middle of an obstruction's shadow saturates); in focus on
 # a log scale from the peak (white) down LOG_DECADES, so that the core, the rings and the vanes'
-# spikes all show, each as bright against the others as it is.
+# spikes all show, each as bright against the others as it is. Five decades: at the frame's edge
+# (20 Airy radii) the rings and spikes are about 1e-5 of the peak.
 SHOWN_PERCENTILE = 99.5
-LOG_DECADES = 3.0
+LOG_DECADES = 5.0
 NOT_AT_INFINITY_REASON = (
     "A star is at infinity, and this design images an object at a finite distance"
 )
@@ -169,17 +170,19 @@ class StarTestResult:
 
 
 def frame_title(frame: StarTestFrame) -> str:
-    """What a frame is called where it is drawn, e.g. "-8 waves, inside", "in focus (log, 3
-    decades)"."""
+    """What a frame is called where it is drawn, e.g. "-8 waves, inside", "in focus" (its
+    scale is under it, ``frame_width_text``)."""
     if frame.is_in_focus:
-        return f"in focus (log, {LOG_DECADES:g} decades)"
+        return "in focus"
     side = "inside" if frame.defocus_waves < 0.0 else "outside"
     return f"{frame.defocus_waves:+.3g} waves, {side}".replace("-", "\u2212")
 
 
 def frame_width_text(frame: StarTestFrame) -> str:
-    """The width of a frame, e.g. "228 um" (with a micro sign)."""
-    return f"{np.ptp(frame.x_um):.3g} \u00b5m"
+    """The width of a frame, e.g. "228 um" (with a micro sign), and in focus its scale: "136 um,
+    log 5 decades"."""
+    width = f"{np.ptp(frame.x_um):.3g} \u00b5m"
+    return f"{width}, log {LOG_DECADES:g} decades" if frame.is_in_focus else width
 
 
 def star_test_reason(state: OpticalState) -> str:

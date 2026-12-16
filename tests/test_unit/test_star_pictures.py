@@ -288,8 +288,8 @@ def test_a_rim_bright_inside_focus_is_undercorrected_spherical_aberration():
 
 def test_the_in_focus_frame_keeps_the_core_brighter_than_the_first_ring():
     """In focus the frame is shown on a log scale from its peak: the core is white and the
-    first bright ring (0.0175 of the peak for a clear pupil) is LOG_DECADES below it as it
-    should be, not clipped white too."""
+    first bright ring (0.0175 of the peak for a clear pupil) is as far below it on the log
+    scale as it should be, not clipped white too."""
     result = star_test.compute_star_test(perfect_lens(0.0))
     focus = result.rows[0][2]
     shown = focus.shown
@@ -307,7 +307,8 @@ def test_the_in_focus_frame_keeps_the_core_brighter_than_the_first_ring():
     expected = 1.0 + np.log10(0.0175) / star_test.LOG_DECADES
     assert shown[on_ring].max() < 0.9
     assert shown[on_ring].mean() == pytest.approx(expected, abs=0.05)
-    assert star_test.frame_title(focus) == "in focus (log, 3 decades)"
+    assert star_test.frame_title(focus) == "in focus"
+    assert star_test.frame_width_text(focus).endswith(", log 5 decades")
 
 
 def test_a_frame_too_wide_for_the_pupil_grid_says_it_is_cropped(monkeypatch):
