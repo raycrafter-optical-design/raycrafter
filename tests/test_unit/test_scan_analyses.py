@@ -478,3 +478,25 @@ def test_the_tolerance_grid_of_one_scanner_is_its_scan_line():
     assert math.isfinite(build.focal_tilt_mrad) and math.isfinite(build.focal_flatness_um)
     # Half the distance between the images of the scan's ends: about f tan(8 degrees).
     assert build.half_field_mm == pytest.approx(100.0 * math.tan(math.radians(8.0)), rel=0.1)
+
+
+@pytest.mark.parametrize("scanner_count", [1, 2])
+def test_the_tolerance_half_field_is_along_the_scan_also_in_x(scanner_count):
+    """#388 review: the half field of a tolerance build (the scale error's and the edge
+    defocus's length) is measured along the first scanner's scan, also when it scans in x:
+    f tan(8 degrees) either way, not 0."""
+    from raycrafter.core.tolerance_analyses import _scale_change_percent
+    from raycrafter.core.tolerancing import evaluate_build, field_grid
+
+    if scanner_count == 1:
+        state, _tilted = _focusing(turn_deg=0.0)  # scans in x
+    else:
+        state = _galvo_pair(12.0, image_z=0.0)  # the first mirror scans x
+        lens = placement.make_paraxial_lens(100.0, z=MIRROR_Z + 40.0, diameter_mm=200.0)
+        state.elements[2:] = [lens]
+        state.image_z = lens.z + 100.0
+    grid = field_grid(state)
+    build = evaluate_build(state, grid, {})
+    expected = 100.0 * math.tan(math.radians(MAX_ANGLE_DEG))
+    assert build.half_field_mm == pytest.approx(expected, rel=0.1)
+    assert _scale_change_percent(build, build) == 0.0

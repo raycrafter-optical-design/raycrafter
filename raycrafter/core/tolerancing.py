@@ -203,7 +203,8 @@ class BuildResult:
     axis_angle_deg : float
         The angle of that chief ray to the axis.
     half_field_mm : float
-        Half the distance between the images of the full field in +y and -y.
+        Half the distance between the images of the full field in +y and -y (with scanners,
+        the ends of the first scanner's scan, in whichever direction it scans).
     """
 
     strehl: np.ndarray
@@ -554,7 +555,11 @@ def _measured(
     if FULL_PLUS_Y in grid.points and FULL_MINUS_Y in grid.points:
         plus = first[grid.points.index(FULL_PLUS_Y)]
         minus = first[grid.points.index(FULL_MINUS_Y)]
-        result.half_field_mm = 0.5 * (plus.chief_point_mm[1] - minus.chief_point_mm[1])
+        # The distance, not its y part: a scanner's "y" points are along its scan, which may
+        # be in x (#388).
+        result.half_field_mm = 0.5 * float(
+            np.hypot(*np.subtract(plus.chief_point_mm, minus.chief_point_mm))
+        )
     return result
 
 
