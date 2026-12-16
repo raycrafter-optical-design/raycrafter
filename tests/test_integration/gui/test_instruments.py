@@ -201,8 +201,9 @@ def test_refused_inputs_reopen_the_dialog_with_the_users_values(
 # ------------------------------------------------------------------ the scanner relay (#366)
 
 
-def window_with_scanner_relay(application) -> MainWindow:
-    """A window with an empty bench and a scanner relay placed from the Instruments menu."""
+def window_with_scanner_relay(application, title: str = "Scanner relay") -> MainWindow:
+    """A window with an empty bench and a scanner relay (or the kind ``title``) placed from
+    the Instruments menu."""
     window = MainWindow(OpticalModel(empty=True))
     window.resize(NARROW_SCREEN_PX, 800)
     window.show()
@@ -210,7 +211,7 @@ def window_with_scanner_relay(application) -> MainWindow:
     menu = next(
         action.menu() for action in window.menuBar().actions() if action.text() == "Instruments"
     )
-    [action] = [action for action in menu.actions() if action.text() == "Scanner relay…"]
+    [action] = [action for action in menu.actions() if action.text() == f"{title}…"]
     action.trigger()
     window.recompute_and_redraw()
     return window
@@ -237,10 +238,9 @@ def test_the_scanner_relay_page_fits_and_its_rebuild_makes_the_scan_fields(
     assert len(model.state.fields) == 9  # the two scanners' 3 x 3 angles
     settings = bar.instrument_settings
     assert settings.inputs_in_dialog
-    # The 10 mm beam on the 10 mm mirrors spills over their edges at the 5 degree scan (#405).
-    assert settings.results_label.toolTip().startswith(
-        "mirror 1 clips the beam, mirror 2 clips the beam, beam × = 1, scan 1 at mirror 2 = 5 °"
-    )
+    # The default 12 mm mirrors hold the 10 mm beam over the 5 degree scan: no warning (#405).
+    assert settings.results_label.toolTip().startswith("beam × = 1, scan 1 at mirror 2 = 5 °")
+    assert settings.results_label.styleSheet() == ""
     application.processEvents()
     assert settings.inputs_button.isVisible()
     assert bar.lock_focus_button.isVisible()  # the page fits a small laptop's bar
@@ -294,12 +294,16 @@ def test_the_results_warn_of_clipping_and_follow_the_beam(application, accept_di
     results are worked out again once a change of the beam has settled."""
     window = window_with_scanner_relay(application)
     model, label = window.model, window.context_bar.instrument_settings.results_label
-    assert label.toolTip().startswith("mirror 1 clips the beam")
+    assert label.toolTip().startswith("beam × = 1")
+    assert label.styleSheet() == ""
+
+    model.state.fields = [replace(light, diameter_mm=14.0) for light in model.state.fields]
+    window.update_slow_plots()
+    assert label.toolTip().startswith("mirror 1 clips the beam")  # wider than the 12 mm mirror
     assert palette.WARNING_TEXT in label.styleSheet()
 
-    model.state.fields = [replace(light, diameter_mm=5.0) for light in model.state.fields]
+    model.state.fields = [replace(light, diameter_mm=10.0) for light in model.state.fields]
     window.update_slow_plots()
-    assert label.toolTip().startswith("beam × = 1")
     assert label.styleSheet() == ""
     window.close()
 
@@ -332,4 +336,14 @@ def test_the_aberrations_panel_is_greyed_for_an_instruments_lens(application, ac
     panel.enabled_box.setChecked(True)
     assert window.model.state.elements[1].aberrations is not None
     assert all(slider.isEnabled() for slider in panel.sliders.values())
+    window.close()
+
+
+@pytest.mark.parametrize("title", ["Scanner relay", "OAP scanner relay"])
+def test_the_default_relays_place_with_no_warning(application, accept_dialogs, title):
+    window = window_with_scanner_relay(application, title)
+    label = window.context_bar.instrument_settings.results_label
+    assert label.toolTip().startswith("beam × = 1")
+    assert "clips" not in label.toolTip()
+    assert label.styleSheet() == ""
     window.close()

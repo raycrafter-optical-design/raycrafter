@@ -50,6 +50,10 @@ SHORTEST_FOCAL_LENGTH_MM = 1.0
 LONGEST_FOCAL_LENGTH_MM = 10000.0
 SMALLEST_MIRROR_MM = 0.5
 LARGEST_MIRROR_MM = 200.0
+# The first mirror's default size: the smallest round size that holds the empty bench's 10 mm
+# beam over the default 5 degree scan in both relays, which tilts the face against the beam
+# (11.5 mm still clips on the OAP relay's second mirror; ``test_the_default_relays_clip_nothing``).
+DEFAULT_MIRROR_MM = 12.0
 
 # The direction each scan axis turns the light, as a mirror's ``turn_deg``.
 TURN_BY_AXIS_DEG = {"x": 0.0, "y": 90.0}
@@ -172,7 +176,7 @@ def mirror_input() -> InputSpec:
     return InputSpec(
         "mirror_diameter_mm",
         "mirror 1 ⌀",
-        10.0,
+        DEFAULT_MIRROR_MM,
         "mm",
         SMALLEST_MIRROR_MM,
         LARGEST_MIRROR_MM,

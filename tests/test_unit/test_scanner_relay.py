@@ -204,15 +204,15 @@ def test_it_is_two_scanners_at_the_relays_focal_planes():
     assert [lens_1.z - first.z, lens_2.z - lens_1.z, second.z - lens_2.z] == [50.0, 150.0, 100.0]
     assert (first.turn_deg, second.turn_deg) == (0.0, 90.0)  # x then y
     assert first.scan == second.scan == scanners.MirrorScan(MAX_ANGLE_DEG, 3, 0.0)
-    assert (first.diameter_mm, second.diameter_mm) == (10.0, 20.0)  # the second follows the beam
-    # Wide enough for the whole scan: 2 f1 tan(8 deg) + 10 mm x 2, with 10 % to spare.
-    expected_mm = 1.1 * (2.0 * 50.0 * math.tan(math.radians(8.0)) + 20.0)
+    assert (first.diameter_mm, second.diameter_mm) == (12.0, 24.0)  # the second follows the beam
+    # Wide enough for the whole scan: 2 f1 tan(8 deg) + 12 mm x 2, with 10 % to spare.
+    expected_mm = 1.1 * (2.0 * 50.0 * math.tan(math.radians(8.0)) + 24.0)
     assert 2.0 * lens_1.semi_aperture == 2.0 * lens_2.semi_aperture == pytest.approx(expected_mm)
     results = {
         result.name: result.value for result in scanner_relay.results(state.instruments[1].inputs)
     }
     assert results["length_mm"] == 300.0
-    assert results["mirror_2_diameter_mm"] == 20.0
+    assert results["mirror_2_diameter_mm"] == 24.0
     assert results["scan_angle_at_second_mirror_deg"] == pytest.approx(
         math.degrees(math.atan(0.5 * math.tan(math.radians(8.0))))
     )
@@ -339,3 +339,14 @@ def test_a_kind_that_names_no_elements_is_not_traced():
     model = OpticalModel(empty=True)
     model.add_instrument("relay_4f", {"diameter_mm": 2.0})
     assert not any(result.warning for result in instruments.instrument_results(model.state, 0))
+
+
+@pytest.mark.parametrize("kind", ["scanner_relay", "oap_scanner_relay"])
+def test_the_default_relays_clip_nothing(kind):
+    """Placed with its defaults on an empty bench (a 10 mm beam), neither relay warns: the 12 mm
+    first mirror holds the beam over the 5 degree scan (``DEFAULT_MIRROR_MM``)."""
+    model = OpticalModel(empty=True)
+    model.add_instrument(kind)
+    assert model.state.fields[0].diameter_mm == 10.0
+    assert model.state.elements[0].diameter_mm == scanner_relay.DEFAULT_MIRROR_MM == 12.0
+    assert clip_warnings(model.state) == []

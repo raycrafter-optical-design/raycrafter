@@ -214,8 +214,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (`TURN_BY_AXIS_DEG`), so one axis twice folds in a Z.
   Lenses auto-sized (`lens_diameter_mm`: 1.1 (2 f1 tan a + mirror max(1, f2/f1))). Results: beam
   f2/f1, scan 1 at mirror 2 atan((f1/f2) tan a), length 2 (f1 + f2), mirror 2 ⌀, lens ⌀; elements that
-  clip the beams (`element_roles`, `c.instrument_clipping`): a warning, not a refusal. The defaults (10 mm
-  beam on 10 mm mirrors, 5 degrees) clip at both mirrors: the scan tilts the face against the beam. Ideal lenses only
+  clip the beams (`element_roles`, `c.instrument_clipping`): a warning, not a refusal. Mirror 1 defaults to
+  `DEFAULT_MIRROR_MM` (12): the smallest round size with no clip of the empty bench's 10 mm beam at the 5 degree
+  scan in both relays (the scan tilts the face against the beam; 10 clips, 11.5 clips the OAP relay's mirror 2). Ideal lenses only
   (catalogue lenses need the bench's wavelength in `build`). Physics tests in `test_scanner_relay`
   (no walk on scanner 2 nor on a back aperture behind scan + tube lens, beam and slopes scaled,
   close-coupled d tan a for contrast; with f2 = 2 f1 the doubled mirror 2 loses nothing where one the
