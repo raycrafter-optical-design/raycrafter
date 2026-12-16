@@ -209,7 +209,8 @@ def collimated_image_z(state: OpticalState) -> float | None:
 
 def source_may_go_to_first_lens(state: OpticalState) -> bool:
     """True if putting the source plane on the first lens would change no beam: the source gap
-    is unlocked and every field is a collimated beam along the axis."""
+    is unlocked, every field is a collimated beam along the axis, and no mirror scans (the
+    first lens may be behind it, #388)."""
     if state.source_gap_locked or state.has_finite_object or not state.focusing_elements:
         return False
     if scanners.has_scanners(state):  # the first lens may be behind a scanner
