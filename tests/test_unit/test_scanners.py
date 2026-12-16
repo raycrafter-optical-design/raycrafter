@@ -132,8 +132,6 @@ def test_what_cannot_go_with_a_scanner():
         model.set_light_guide()
     with pytest.raises(ValueError, match="flat"):
         model.set_mirror(0, radius_mm=200.0)
-    with pytest.raises(ValueError, match="ZMX"):
-        model.save_zmx("never_written.zmx")
     plain = OpticalModel(empty=True)
     plain.add_mirror()
     plain.set_scan_mirror(enabled=True)

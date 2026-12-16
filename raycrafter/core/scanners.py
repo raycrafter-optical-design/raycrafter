@@ -29,7 +29,7 @@ are not added or removed one by one (``check_may_add_or_remove``). At most
 
 What a scanner cannot be with: the scan mirror on the source plane (#79), a light guide (the
 light before a scanner is a laser beam, Rob) or a curved mirror. A ZMX
-file cannot hold it yet (``check_may_save_zmx``).
+file holds it as configurations (``zmx_scanner``, #387).
 
 **Sweeps against scan angle.** The analyses that swing the selected field through a range of
 field angles (``fields.swung_to_angle``) swing the angle of the **first** scanner the light
@@ -359,15 +359,6 @@ def fields_sharing(state: OpticalState, field_index: int, attribute: str) -> lis
     if attribute == "wavelength_nm":
         return [light for light in state.fields if light.wavelength_nm == chosen.wavelength_nm]
     return [light for light in state.fields if _position(light) == _position(chosen)]
-
-
-def check_may_save_zmx(state: OpticalState) -> None:
-    """ValueError if the design has a scanning mirror part way along the path, which a ZMX file
-    cannot hold yet (it needs Zemax's configurations)."""
-    if has_scanners(state):
-        raise ValueError(
-            "A scanning mirror part way along the path cannot be written to a ZMX file yet"
-        )
 
 
 def scan_label(state: OpticalState, light: AnyField) -> str:

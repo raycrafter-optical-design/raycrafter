@@ -36,7 +36,8 @@ pair of breaks inside it (#168)::
 
 The mirror is kept at rest (the fold alone) and the galvo is recorded (``ZmxGalvo``); its
 angles become fields (``zmx_galvo``). Only one galvo is accepted, as the first thing the light
-meets from an object at infinity; anything else with a tilted mirror is still refused. A pair
+meets from an object at infinity. A mirror turned by breaks of its own anywhere else, or marked
+as RayCrafter's, is a scanning mirror part way along the path (``zmx_scanner``, #387). A pair
 of untilted breaks in that place (a galvo saved at 0 degrees) is recorded too, without being
 required: the file's configurations say whether it turns (``zmx_galvo``).
 
@@ -92,6 +93,7 @@ from raycrafter.core.zmx_plate import (
     read_tilted_plate,
     take_off_tilt_lines,
 )
+from raycrafter.core.zmx_scanner import ZmxScanner, read_scanner
 
 ZERO_TOLERANCE = 1e-9  # tilts, decentres and thicknesses this small count as zero
 
@@ -215,6 +217,8 @@ class UnfoldedZmx:
         checks that the light on them is collimated (``zmx_plate``).
     curved_mirrors : list of ZmxCurvedMirror
         The curved mirrors (#380), each a surface of ``text`` in air.
+    scanners : list of ZmxScanner
+        The scanning mirrors part way along the path (#387, ``zmx_scanner``), in path order.
     """
 
     text: str
@@ -224,6 +228,7 @@ class UnfoldedZmx:
     galvo: ZmxGalvo | None = None
     plates: list[ZmxTiltedPlate] = field(default_factory=list)
     curved_mirrors: list[ZmxCurvedMirror] = field(default_factory=list)
+    scanners: list[ZmxScanner] = field(default_factory=list)
 
 
 def needs_unfolding(text: str) -> bool:
@@ -465,12 +470,19 @@ def unfold_zmx_text(text: str) -> UnfoldedZmx:
         surface.thickness_mm = _file_thickness(surface)
     unfolder = _Unfolder(surfaces, stop_position_is_free=_stop_position_is_free(header, surfaces))
     unfolder.run()
+    if unfolder.galvo is not None and unfolder.scanners:
+        raise ZmxImportError(
+            f"The file has a scanning mirror first in collimated light (surface "
+            f"{unfolder.galvo.break_surface_number}) and others part way along the path; "
+            "RayCrafter imports either, not both."
+        )
     return UnfoldedZmx(
         text="\n".join([*header, *unfolder.output_lines(), *tail]),
         folds=unfolder.folds,
         file_surface_numbers=[surface.number for surface in unfolder.kept],
         ignored_surface_numbers=unfolder.ignored,
         galvo=unfolder.galvo,
+        scanners=unfolder.scanners,
         plates=unfolder.plates,
         curved_mirrors=unfolder.curved_mirrors,
     )
@@ -490,6 +502,7 @@ class _Unfolder:
         self.ignored: list[int] = []  # file numbers of the surfaces Zemax ignores
         self.mirrors_passed = 0
         self.galvo: ZmxGalvo | None = None
+        self.scanners: list[ZmxScanner] = []
         self.curved_mirrors: list[ZmxCurvedMirror] = []
 
     # --- the walk
@@ -613,10 +626,23 @@ class _Unfolder:
                 f"Surface {first.number}, a coordinate break that starts a fold, has a "
                 f"thickness of {first.thickness_mm:g} mm before its mirror; it must be 0."
             )
-        index = self._skip_null_breaks(
-            start + 1, f"between the break at surface {first.number} and its mirror"
+        # A scanning mirror part way along the path (#387) has breaks of its own round the mirror.
+        scanner = read_scanner(
+            surfaces,
+            start,
+            (tilt_x, tilt_y),
+            self.mirrors_passed,
+            self._galvo_position_problem() is None,
+            len(self.folds),
         )
-        resting_galvo = self._resting_galvo_break(start)
+        if scanner is None:
+            index = self._skip_null_breaks(
+                start + 1, f"between the break at surface {first.number} and its mirror"
+            )
+        else:
+            index = scanner.mirror_index
+            self.scanners.append(scanner)
+        resting_galvo = self._resting_galvo_break(start) if scanner is None else None
         mirror = surfaces[index]
         galvo_break = None
         if mirror.kind == "COORDBRK":
@@ -641,9 +667,12 @@ class _Unfolder:
                 f"The mirror at surface {mirror.number} is inside glass ({glass_before}); "
                 "RayCrafter fold mirrors are in air."
             )
-        index = self._skip_null_breaks(
-            index + 1, f"between the mirror at surface {mirror.number} and its second break"
-        )
+        if scanner is not None:
+            index = scanner.second_index
+        else:
+            index = self._skip_null_breaks(
+                index + 1, f"between the mirror at surface {mirror.number} and its second break"
+            )
         returning = surfaces[index]
         if galvo_break is not None:
             index = self._galvo_return(galvo_break, mirror, index)

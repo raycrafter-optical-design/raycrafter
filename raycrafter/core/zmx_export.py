@@ -36,6 +36,8 @@ folds are put into the corrected text as the last step, by ``zmx_fold_export``: 
 break, the mirror and a second break for each, with the signs of the surfaces behind an odd
 number of them reversed. A curved mirror is in the system Optiland writes, as the surface the
 light meets; ``zmx_fold_export`` makes it a Zemax mirror and folds back what is behind it (#380).
+A scanning mirror part way along the path gets breaks of its own round its mirror, and the
+file one configuration per scan position (``zmx_scanner``, #387).
 A mirror that turns the light in a direction a file cannot hold is refused with ``ValueError``
 before anything is written, so there is never a partial file.
 """
@@ -75,6 +77,7 @@ from raycrafter.core.zmx_media import (
     window_catalogues,
 )
 from raycrafter.core.zmx_obstructions import write_obscurations
+from raycrafter.core.zmx_scanner import write_scanners
 from raycrafter.core.zmx_toroid import write_image_toroid
 from raycrafter.lenscatalog import vendors
 
@@ -149,6 +152,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         distance_mm = object_distance_mm(beam.vergence_dioptres)
         lines = put_stop_at_source_plane(lines, gap_mm, distance_mm)
     lines = insert_folds(lines, state)  # last: it renumbers the surfaces
+    lines = write_scanners(lines, state)  # then the scanners' own breaks, and configurations
     Path(file_path).write_text("\n".join(lines), encoding="utf-8")
 
 

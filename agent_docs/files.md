@@ -3,14 +3,14 @@
 ## Scope
 `c.project_file` `c.zmx_import` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object`
-`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export` `c.zmx_obstructions`
+`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_toroid` `c.zmx_reimport`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
 `test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object`
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`
-`test_zmx_curved_mirror`, `test_obstructions` (ZMX section); gui `test_files`.
+`test_zmx_curved_mirror` `test_zmx_scanner`, `test_obstructions` (ZMX section); gui `test_files`.
 
 ## Map
 - `core/default_design.raycrafter` (package data): the design every new `OpticalModel` starts with
@@ -37,8 +37,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   curved mirror, #373) and `conic`, in `ADDED_FOLD_MIRROR_KEYS` (older files: flat), and `scan`
   (null, or `MIRROR_SCAN_KEYS`, #375). Fields have `scan_angles_deg` (a list, one per scanning mirror in
   path order; `ADDED_FIELD_KEYS`), the design `scan_pattern` (`ADDED_DESIGN_KEYS`); `_read_scanners`
-  refuses fields that are not the scan (`scanners.make_scan_fields`). ZMX export of a design with a
-  scanning mirror is refused (`scanners.check_may_save_zmx`, in `OM.save_zmx`; a follow-up). Element types include `black_box` (by part number, rebuilt from `l.whitebox`, #266;
+  refuses fields that are not the scan (`scanners.make_scan_fields`). ZMX: `c.zmx_scanner` (#387). Element types include `black_box` (by part number, rebuilt from `l.whitebox`, #266;
   `flipped`, #299; an `objective` element (#355): `front_z_mm` and an `objective` dict of the datasheet values, `field_limit` typed `FrontAperture` or `FieldFalloff`; no format bump, not in the added-keys tables) and `aberrated_paraxial` (a paraxial lens with `aberrations`
   {`ABERRATION_KEYS`: full field, W terms in um}, #323; ZMX export writes it as a plain paraxial
   lens and `c.zmx_left_out` says so).
@@ -151,6 +150,19 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (`GalvoBeams.directions`, `with_galvo_beams`, #214); a note says at which mirror tilts. FLAP
   counts as a file aperture (Zemax clips at it too), so TWINKLE's tube lens gets no note. `PRAM`/`PPAR` word order inferred
   (TWINKLE files have surface = parameter = 3), so both numbers must match.
+- `c.zmx_scanner` (#387): scanning mirrors part way along the path both ways. Export
+  (`write_scanners`, after `zmx_fold_export.insert_folds`): the fold's breaks keep the mirror at rest;
+  inside them `[pivot break, DISZ p]`, the scanner's break (tilt `galvo_tilt_deg` = sign(fold tilt) x
+  angle/2 about the fold's own axis, DISZ -p, COMM `SCANNER_MARKER`), MIRROR, `[pivot break, DISZ p]`,
+  return break (-g, DISZ -p); p = +depth before an even number of mirrors, -depth after an odd one.
+  `MNUM` = `scanners.scan_points` (active: nearest rest), `PRAM` rows for both breaks. Import:
+  `zmx_unfold._fold` calls `read_scanner` (marked, or with pivot breaks, or a turned mirror anywhere but
+  where `zmx_galvo` may take it as beams; must turn about the fold's own axis: a TWINKLE-kind galvo turns
+  across it and is refused part way along) -> `UnfoldedZmx.scanners`; `zmx_import` calls
+  `apply_scanners` (configurations -> `MirrorScan`s and `ScanPattern`, `sync_fields`; uneven angles,
+  other operands, a pattern not ours: `ZmxImportError`). A first galvo (fields) and scanners together:
+  refused. Tests: `test_zmx_scanner` (Optiland's native trace of each configuration against the scanned
+  fields, 1e-13 mm; round trips).
 - `c.zmx_toroid`: a toroidal IMG in ZMX text, both ways (OL workaround, `optiland_fix.md`):
   `take_out_image_toroid` before OL reads, `write_image_toroid` over what OL wrote.
 - A model glass (`GLAS ___BLANK`) is read from the file text and named by its numbers, dPgF
@@ -263,6 +275,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   or a changed meaning, at most once per release, with one upgrade step that lasts until the
   next release; re-save every file we hold (this repo, the evaluation, tissue phantom and
   lens vault repos, the project folder's examples) and drop the step after it. Never reset the number to 1.
+- Optiland's native trace of a PARAXIAL surface behind an odd number of mirrors acts as if its
+  focal length were reversed (2.9 mm off the straight file in a test); which of Optiland or our
+  export matches Zemax is not known (#387 report). `test_zmx_scanner` keeps ideal lenses behind an
+  even number of mirrors.
 - Fold export is checked two ways, never against its own reader alone: Optiland's surface
   positions and real-ray hits in the written file against the straight system's
   (`test_zmx_fold_export`) and the importer's unfolder. Curved mirrors: OL's reader traces the
@@ -287,7 +303,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   round and sized to the file's rays. Surface numbers shown to the user are the file's.
 - A fold never moves the source plane: beams are defined at the stop or first lens as ever,
   and mirrors may stand in front of them (`placement.source_plane_problem`). Several
-  configurations (MNUM): the saved one is imported, with a note.
+  configurations (MNUM): the saved one is imported, with a note, unless they turn a galvo
+  (`zmx_galvo`) or scanners (`zmx_scanner`).
 - A spherical or toroidal image surface is imported as the two image radii (`_image_shape`,
   #191); an aspheric or conic one, or one inside glass, is made flat with a note.
 - A user part keeps each element's role (`ROLE_KEYS`: `is_stop`, `is_back_aperture`, written

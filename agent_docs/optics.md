@@ -56,7 +56,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   field less wavelength, colour, angles), `sync_fields` (called by `placement` insert/append/delete,
   `set_scan`, `set_scan_pattern`, `OM.record_undo_step`), `set_scan`, `make_scan`, guards
   (`check_may_scan`, `check_design_may_scan`, `check_may_add_or_remove`, `fields_sharing`,
-  `check_field_count`: `MAX_ANGLE_COUNT` 11, `MAX_FIELD_COUNT` 100, `check_may_save_zmx`),
+  `check_field_count`: `MAX_ANGLE_COUNT` 11, `MAX_FIELD_COUNT` 100), ZMX both ways in `c.zmx_scanner` (files.md),
   `ray_angles_by_mirror`, `scan_label`. OM `set_mirror_scan`, `set_scan_pattern`.
 - `c.aberrated_lens` (#323): the paraxial lens with aberrations, for teaching. A paraxial
   `PlacedLens` with `aberrations` (`c.state.LensAberrations`: `full_field_deg`, W040 W131 W222

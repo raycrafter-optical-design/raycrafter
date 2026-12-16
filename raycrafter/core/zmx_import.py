@@ -35,8 +35,9 @@ Surfaces Zemax is set to ignore are left out the same way (``zmx_unfold``).
 Surface numbers in messages are always the file's, whatever Optiland's are.
 
 Some things a Zemax file can describe have no place in RayCrafter yet. Tilts, decentres,
-mirrors that are neither simple folds nor one scanning mirror in collimated light (see
-``zmx_unfold``; the scanning mirror's angles become fields, ``zmx_galvo``), and surfaces other
+mirrors that are neither simple folds nor scanning mirrors (see ``zmx_unfold``: one first in
+collimated light, whose angles become fields, ``zmx_galvo``; or scanning mirrors part way along
+the path, ``zmx_scanner``, #387), and surfaces other
 than spheres, conics and even aspheres without an r^2 term make the import fail with
 ``ZmxImportError``;
 so does a surface tilted or decentred by SCBD, which Optiland does not read.
@@ -143,6 +144,7 @@ from raycrafter.core.zmx_media import (
 )
 from raycrafter.core.zmx_obstructions import obstructions_from_air
 from raycrafter.core.zmx_plate import plate_problem
+from raycrafter.core.zmx_scanner import apply_scanners
 from raycrafter.core.zmx_toroid import ImageToroid, take_out_image_toroid
 from raycrafter.core.zmx_unfold import (
     UnfoldedZmx,
@@ -220,7 +222,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         # A galvo's configurations become fields (zmx_galvo), and say so themselves.
         galvo = unfolded.galvo if unfolded is not None else None
         scan = read_galvo_scan(text, galvo) if galvo is not None else None
-        notes: list[str] = [] if scan is not None else _configuration_notes(text)
+        scanning = unfolded.scanners if unfolded is not None else []
+        notes: list[str] = [] if scan is not None or scanning else _configuration_notes(text)
         if unfolded is not None:
             notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
         catalogues = read_catalogues(file_catalogues(text), notes)
@@ -375,6 +378,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     make_room_for_image(state, notes)
     if plates:
         _check_plates(plates, optic, file_numbers, surface_z, state, notes)
+    apply_scanners(state, text, scanning, mirrors, notes)  # scanners part way along (#387)
     notes += vignetting_factor_notes(text, state, len(optic.fields.fields))
     notes += aiming_notes(text, optic, state, galvo=scan is not None, aimed_at_pupil=aim_at_pupil)
     start_automatic_rule(state)  # an import starts automatic, as a new design does (#284)

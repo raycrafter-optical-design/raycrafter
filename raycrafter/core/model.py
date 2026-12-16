@@ -1326,10 +1326,8 @@ class OpticalModel:
         """Export the system to a Zemax .zmx file; return what the file leaves out.
 
         This does not count as saving the design. The list is ``zmx_left_out.left_out_of_zmx``
-        (empty if the file holds the whole design). A scanning mirror part way along the path
-        is refused (``scanners.check_may_save_zmx``).
+        (empty if the file holds the whole design).
         """
-        scanners.check_may_save_zmx(self.state)
         zmx_export.save_zmx(self.state, file_path)
         return zmx_left_out.left_out_of_zmx(self.state, self.named_designs)
 

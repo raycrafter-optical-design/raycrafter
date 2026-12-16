@@ -81,7 +81,7 @@ def read_galvo_scan(text: str, galvo: ZmxGalvo) -> GalvoScan | None:
     <configuration> <value> <?> <parameter> ...``: that order is inferred from the TWINKLE
     files, whose surface and parameter are both 3, so both must match.
     """
-    count, rows = _configuration_rows(text)
+    count, rows = configuration_rows(text)
     galvo_rows = [row for row in rows if _sets(row, galvo.break_surface_number)]
     return_rows = [row for row in rows if _sets(row, galvo.return_surface_number)]
     parameters = {row[4] for row in galvo_rows}
@@ -120,7 +120,7 @@ def read_galvo_scan(text: str, galvo: ZmxGalvo) -> GalvoScan | None:
     return GalvoScan(tilts, galvo.tilt_deg, axis, [note])
 
 
-def _configuration_rows(text: str) -> tuple[int, list[tuple[str, int, int, float, int]]]:
+def configuration_rows(text: str) -> tuple[int, list[tuple[str, int, int, float, int]]]:
     """The number of configurations (MNUM) and the editor's rows, each as (operand, first
     argument, configuration, value, fifth word as a number or -1).
 
