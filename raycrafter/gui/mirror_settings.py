@@ -158,10 +158,7 @@ class MirrorSettings(QWidget):
         self.incidence_box = self._spin_box(
             "incidence_deg", INCIDENCE_RANGE_DEG, "°", ANGLE_BOX_WIDTH_PX
         )
-        self.incidence_box.setToolTip(
-            "Angle of incidence: between the light's direction and the mirror's normal. "
-            "The light path turns by 180° minus twice this."
-        )
+        self.incidence_box.setToolTip("Angle of incidence")
         fold_row.addWidget(group("angle =", self.incidence_box))
 
         self.direction_box, self.direction_angle_box = self._direction_boxes()
@@ -187,16 +184,10 @@ class MirrorSettings(QWidget):
             text = mirror_turn_text(angle_deg, short=True).capitalize()
             direction_box.addItem(text, angle_deg)
         direction_box.addItem("Other angle", OTHER_DIRECTION)
-        direction_box.setToolTip(
-            "Which way the light turns, as the side view is seen: up or down the screen, away "
-            "from the viewer or towards the viewer. The drawing stays straight."
-        )
+        direction_box.setToolTip("Direction the light turns")
         angle_box = self._spin_box("turn_deg", (0.0, 359.9), "°", ANGLE_BOX_WIDTH_PX)
         angle_box.setWrapping(True)
-        angle_box.setToolTip(
-            "The direction as an angle: 0° is away from the viewer, 90° up, "
-            "180° towards the viewer and 270° down"
-        )
+        angle_box.setToolTip("Turn direction (0° away, 90° up)")
         direction_box.activated.connect(
             lambda row, boxes=(direction_box, angle_box): self._direction_chosen(row, *boxes)
         )
