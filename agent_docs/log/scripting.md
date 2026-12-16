@@ -70,3 +70,6 @@ W: the web docs' paste instructions were too hard. Not hidden once connected (Ro
 ### 261210 Connect to Claude desktop edits the config (#340)
 D: `raycrafter connect-claude-desktop` (dispatched at the top of `gui.app.main`, no Qt) runs `claude_connect.connect_claude_desktop`: adds or corrects only the `raycrafter` entry's `command`/`args`, keeps all else, `.bak` once, refuses a file that is not a JSON object. The page leads with this command; the hand edit is a fallback. Claude Code stays read-only (one `claude mcp add` line).
 W: the nested JSON was too easy to break by hand for a first-time user.
+
+### 261216 File sizes after the obstruction (#374)
+N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".

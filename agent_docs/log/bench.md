@@ -370,3 +370,6 @@ refuses (evaluation 1, 2, 8). Stage 0: equal to OL's own folded mirror to the la
 
 ### 261215 A flat mirror may scan (#375)
 D: `PlacedMirror.scan`; adding, removing or changing one makes the flds again. See optics.md 261215.
+
+### 261216 File sizes after the obstruction (#374)
+N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".

@@ -164,3 +164,6 @@ of the Strehl indicator. Release reviewer's fix for v0.0.11; Rob confirmed ("Tha
 ### 261208 Seidel card: mm or waves for the whole card, and a line when an aberrated lens is read scaled (#323)
 D: a "mm | waves" segmented button (`.seidel-units`, `report.js`, sessionStorage) sets the whole card: in mm the chart and table are S1-S5, CL, CT (Zemax's, default); in waves W040, W131, W222, W220, W311 at the selected field's wavelength, in the colours of the S they come from, with no colour terms (they have no wave form here). The full report follows it too (per surface in waves, `waves_by_surface`; `draw_seidel_waves(sum_only=False)`). Each view is in the page (`.seidel-view`; offline; the button is hidden in print); the page has four Seidel SVGs. Under the card, one line per paraxial lens with aberrations whose terms are read scaled (`SeidelResult.lens_notes`).
 W: Rob wanted the Seidel terms in the chart; a toggle keeps mm for the Zemax comparison rather than a second card. Rob (261208): "keep mm available ... but never show both units at once".
+
+### 261216 File sizes after the obstruction (#374)
+N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".

@@ -346,3 +346,6 @@ X: an angle per scanner on every plot (a choice of scanner per sweep): later, if
 W: one place changes every sweep; checked against the equivalent tilted-beam design. Image
 simulation refused (its scene is beam angles before the lenses); Seidel refused for a scanner behind
 a lens; plot axes still say "field angle".
+
+### 261216 File sizes after the obstruction (#374)
+N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".

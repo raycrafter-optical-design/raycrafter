@@ -464,3 +464,6 @@ D: superseded same day (Rob: +-6 mm too wide for the ACT508, +-0.3 too narrow fo
 widening; the view spans the rays' crossings with their central ray (caustic) and the foci, plus the largest of
 1 depth of focus, half the caustic and 0.5 mm (room to drag). -, round-arrow reset, + buttons beside a drop-down
 sized to its entries; zoom 2x about the image plane.
+
+### 261216 File sizes after the obstruction (#374)
+N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".

@@ -285,3 +285,13 @@ for a rename, restructure or new meaning, at most once per release. Release v0.1
 older files with v0.0.15 first.
 W: 34 bumps, 31 only adding keys, because strict loading needed an upgrade step per key. Counting
 on from 35, not from 1, so an older RaCr refuses newer files rather than misreading them.
+
+### 261216 Files over the ~1000-line limit that grew with the obstruction (#374)
+D: each grew by what an element type needs in it; none was split for #374.
+- `c.state` 1490 -> 1629: `PlacedObstruction`, `ObstructionShape`, its defaults, `bends_nothing`, its `element_from_dict` branch (every element type lives there).
+- `c.project_file` 1467 -> 1521: `OBSTRUCTION_KEYS` and its element branch; splitting the elements' (de)serialisation out is #389.
+- `c.analysis` 1119 -> 1189: the see-through check that skips `pupil_fit` for a spot cut only by obstructions (fast path).
+- `c.model` 1367 -> 1385: the one-line obstruction wrappers. `c.ray_launch` 1169 -> 1199: `trace_reference_rays`, `reference_copy`.
+- `c.plot_geometry` 1367 -> 1396: `ObstructionLines`. `raycrafter.api` 1094 -> 1133: `ElementInfo`'s obstruction fields (methods in `obstruction_methods`).
+- `raycrafter.control.tools` 1423 -> 1445: obstruction properties and the tools' registration. `g.side_view` 1144 -> 1164: picking, colour and hover.
+W: CLAUDE.md asks the reason for a file over ~1000 lines to be in its topic's log; the others point here.
