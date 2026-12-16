@@ -325,7 +325,9 @@ Rules:
 - Distortion with scanners: grid of the first two scanners' angles (u rows, v columns, each
   along its direction, the scan square; one scanner: a (n, 1) line); ideal = f proj(u) d1 +
   f proj(v) d2, scale along d1 (`distortion._ScanGrid`). Galvo-pair pincushion is the result.
-- Footprint 2D grid: first x second scanner; none with one scanner. Back aperture walk = #136.
+- Footprint 2D grid: first x second scanner; none with one scanner. Back aperture walk = #136:
+  two mirrors a gap apart, and a laser off the middle of the mirror (the fld's `offset_mm` /
+  `offset_x_mm`: (f2/f1) h (1/cos a - 1) in the scan plane, none along the pivot).
 - Axis names (#388): the sweep results (rms, vignetting, wavefront, field curvature,
   distortion) carry `angle_label` = `scanners.sweep_angle_label` ("scan angle (deg)" for a
   scanned fld, else "field angle (deg)"); GUI panels, report figures and charts draw it.

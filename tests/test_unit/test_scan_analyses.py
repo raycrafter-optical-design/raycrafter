@@ -1,7 +1,8 @@
 """The analyses against scan angle (#375): each sweep turns the first scanning mirror, and
 gives what it gives for beams tilted about the mirror's centre, the equivalent design without
-a scanner (so no analysis traces a scanned field at rest by mistake). Also #136's check: the
-beam walk on a back aperture behind two mirrors a distance apart, against the hand formula.
+a scanner (so no analysis traces a scanned field at rest by mistake). Also #136's checks: the
+beam walk on a back aperture behind two mirrors a distance apart, and of a laser off the middle
+of a mirror, against hand formulas.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from __future__ import annotations
 import copy
 import functools
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -257,6 +259,45 @@ def test_galvo_pair_walk_on_the_back_aperture_matches_the_hand_formula():
         assert math.hypot(*footprint.centre) == pytest.approx(
             gap_mm * abs(math.tan(math.radians(first_deg))), abs=1e-6
         )
+
+
+@pytest.mark.parametrize("offset_y_mm, offset_x_mm", [(3.0, 0.0), (-3.0, 0.0), (0.0, 3.0)])
+def test_laser_off_the_middle_of_the_scanner_walks_by_the_hand_formula(offset_y_mm, offset_x_mm):
+    """#136: a laser beam off the middle of a scanning mirror that turns about its face (the
+    field's offset). Scan lens f1 with the mirror at its front focus, tube lens f2, the back
+    aperture at the tube lens's back focus.
+
+    Hand calculation: unfolded, the turned mirror turns the light after it by the scan angle a
+    about the pivot, the line across the scan through the mirror's centre on the axis. The
+    beam, h off that line in the plane of the scan, stays h from the pivot, so it crosses the
+    pivot's plane (which the relay images onto the back aperture) at h / cos(a); the relay
+    magnifies by -f2/f1. So the beam's centre there is -(f2/f1) h / cos(a), a walk of
+    (f2/f1) h (1/cos(a) - 1): 58.97 um for h = 3 mm, f2/f1 = 2 at 8 degrees. An offset along
+    the pivot (across the scan) lies on it and does not walk.
+    """
+    focal_1, focal_2 = 50.0, 100.0
+    scan_lens = placement.make_paraxial_lens(focal_1, z=MIRROR_Z + focal_1, diameter_mm=80.0)
+    tube_z = MIRROR_Z + 2.0 * focal_1 + focal_2
+    tube_lens = placement.make_paraxial_lens(focal_2, z=tube_z, diameter_mm=80.0)
+    back_aperture = PlacedAperture(z=tube_z + focal_2, diameter_mm=40.0)
+    scanned, _tilted = _designs(
+        image_z=back_aperture.z + 30.0, elements=[scan_lens, tube_lens, back_aperture]
+    )
+    scanned.fields = [
+        replace(light, offset_mm=offset_y_mm, offset_x_mm=offset_x_mm) for light in scanned.fields
+    ]
+    result = compute_back_aperture(scanned, len(scanned.elements) - 1, points=9)
+    assert not result.unavailable_reason
+    angles = np.radians(result.angles_deg)
+    magnification = -focal_2 / focal_1
+    np.testing.assert_allclose(
+        result.scan_centres[:, 1], magnification * offset_y_mm / np.cos(angles), atol=1e-9
+    )
+    np.testing.assert_allclose(result.scan_centres[:, 0], magnification * offset_x_mm, atol=1e-9)
+    expected_walk = (focal_2 / focal_1) * abs(offset_y_mm) * (1.0 / math.cos(angles[-1]) - 1.0)
+    assert result.max_walk_mm == pytest.approx(expected_walk, rel=1e-9, abs=1e-12)
+    if offset_y_mm:
+        assert result.max_walk_mm == pytest.approx(0.058965435, rel=1e-8)
 
 
 def test_galvo_pair_distortion_is_the_hand_formula():

@@ -50,7 +50,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   array), set by `ray_launch.give_scan_angles` (in `_launch_as_described` and `_Aim._rays`) and kept by
   `join_rays`; rays without it (probes) see the mirror at rest. Paraxial: identity (at rest).
 - `c.scanners` (#375): the rules. `PlacedMirror.scan` (`MirrorScan`: optical max angle, count,
-  pivot depth); fields carry `scan_angles_deg` (tuple, one optical angle per scanner in path order,
+  pivot depth); a laser off the mirror's middle is the fld's offset (#136); fields carry `scan_angles_deg` (tuple, one optical angle per scanner in path order,
   `scanning_mirrors`). `scan_points` (one scanner: its angles; 2+: `OS.scan_pattern`, lines and corners,
   lines and outline (default), grid), `make_scan_fields` (position x point x wavelength; position =
   field less wavelength, colour, angles), `sync_fields` (called by `placement` insert/append/delete,
