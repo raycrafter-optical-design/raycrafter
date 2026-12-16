@@ -12,8 +12,10 @@ catalogue changes, or RayCrafter learns to model more kinds of lens:
 
 Add ``--vendor NAME`` (more than once if need be) to remake only those vendors' files.
 Where each vendor's file is within that folder is set by ``BUILD_INPUT_PATH`` in its module;
-a tuple of paths names several full catalogues, which are merged (``other``: lens-designs.com
-and the patent objectives).
+a tuple of paths names several full catalogues, which are merged (``other``: lens-designs.com,
+the patent objectives, the eyepieces and the coma correctors). A vendor module may also have
+``packaged_record`` (the record to ship in place of the full catalogue's) and
+``needs_own_stop`` (False for a design that works behind another part's stop).
 A vendor module with a ``package`` function (black boxes: ``whitebox``) is given that path,
 a folder of its own files, instead.
 The script prints how many lenses it left out, and why.
@@ -45,11 +47,19 @@ def make_packaged_catalog(full_catalog: dict, vendor: ModuleType) -> tuple[dict,
     lenses = {}
     left_out: Counter = Counter()
     for part_number, record in full_catalog["lenses"].items():
+        # A vendor may ship a record otherwise than the full catalogue holds it (``other``: a
+        # coma corrector without the mirror it is designed for, #397).
+        if hasattr(vendor, "packaged_record"):
+            record = vendor.packaged_record(record)
+        needs_own_stop = (
+            vendor.needs_own_stop(record) if hasattr(vendor, "needs_own_stop") else True
+        )
         reason = vendor.exclusion_reason(part_number, record) or unsupported_reason(
             record["zmx"],
             record["efl_mm"],
             record["max_clear_diameter_mm"] / 2.0,
             vendor.PER_SURFACE_APERTURES,
+            needs_own_stop,
         )
         if reason is None:
             _check_immersion_stated(part_number, record, vendor)

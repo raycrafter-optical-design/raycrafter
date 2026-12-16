@@ -5,7 +5,8 @@
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`),
 `c.lens_support` `c.user_parts` `c.singlet_design`, `scripts/make_catalogs.py`.
-Tests: unit `test_lenscatalog` `test_lens_support` `test_lens_selection` `test_part_metadata`
+Tests: unit `test_lenscatalog` `test_coma_corrector` (#397: lens-vault's EFL, coma and on-axis
+wavefront behind its paraboloid) `test_lens_support` `test_lens_selection` `test_part_metadata`
 `test_user_parts` `test_singlet_design` (#368: f against the thick-lens formula and the trace,
 best form, third-order spherical aberration, asphere) `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
 ZMX round trips, transmission);
@@ -34,7 +35,14 @@ gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in
   field used, `_field_used_note`: lens-vault searched `clear_half_field_deg` and `eye_relief_mm` so
   that 95 % of the pupil passes, narrower than the stated field + a patent's licence) and
   `apertures_derived` (a generic record's key, else read from the caveats,
-  `DERIVED_APERTURES_CAVEAT`): no NA/WD/immersion.
+  `DERIVED_APERTURES_CAVEAT`): no NA/WD/immersion. And lens-vault's Ross-type coma corrector f/4
+  (#397, category `COMA_CORRECTORS`; `coma_corrector` record: provenance `published-design`, no
+  licence, no source named): lens-vault's file is the whole folded system (paraboloid = stop,
+  corrector, image); `packaged_record` -> `corrector_lenses_record` ships the two lenses alone,
+  unfolded (CURV and DISZ behind the mirror change sign), with no stop (`needs_own_stop` False),
+  EFL the lenses' own (`c.lens_support.paraxial_focal_length_mm`). Notes (`_coma_corrector_values`):
+  the mirror it needs and where it goes (first surface 52.5 mm before the focus, image 46.2 mm
+  behind), then the caveats. The user places the mirror (or a Newtonian) and the corrector.
 - `l.whitebox` (`short_name`: the name without its maker, for the stamp on the drawings; `BOX_TRANSMISSION` / `transmission`: a box's measured whole-box transmission, #289; `BOX_INPUT_STOP_MM` / `input_stop` / `input_stop_diameter_mm`: the vendor file's stop on a box's input plane, put on `surrogate(...)`, #294, optics.md): vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
   black-box lenses as fitted surrogates (`c.black_box`), listed by maker and part number
   ("Thorlabs LSM54-850"), category `SCAN_LENSES`, or `MICROSCOPE_OBJECTIVES` for "Pacific Optica
@@ -47,7 +55,8 @@ gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in
   each named in `KNOWN_BLACK_BOXES` (maker, category, family).
 - `l.selection`: filtering and grouping for the lens browser: `LensFilter`, `matches_search`,
   `search_catalog` (scripts and agents), vendors, coatings, |f| and diameter spans, tree order.
-- `c.lens_support`: `unsupported_reason`: can RaCr model a lens file faithfully? In `c` as it
+- `c.lens_support`: `unsupported_reason`: can RaCr model a lens file faithfully? (`needs_own_stop` False: a
+  design with no stop of its own, the coma corrector); `paraxial_focal_length_mm`. In `c` as it
   needs the prescription reader and glass data. A model glass on `SURF 0` is the object's
   medium, allowed; the focal length check starts in it (`c.immersion.object_medium`, #318); one
   it cannot hold is a reason, not a crash. A model glass in the lens is held by its numbers
@@ -72,10 +81,13 @@ gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in
   keeping what `unsupported_reason` accepts. `--vendor` remakes only the named ones. A tuple
   `BUILD_INPUT_PATH` names several full catalogues, merged (`merged_catalogs`; `l.other`). A
   vendor module with `package` (`l.whitebox`) is given its `BUILD_INPUT_PATH` folder instead.
+  Optional vendor hooks: `packaged_record` (the record shipped in place of the full catalogue's)
+  and `needs_own_stop` (`l.other`, for the coma corrector).
 
 ## Provenance (2p_tissue_phantom#1, #9)
 `CatalogEntry.provenance` says how far a design can be trusted; the keys and meanings are
-`PROVENANCE_MEANINGS` (an unknown one raises). Set today: the patent objectives and eyepieces of `l.other`, and its generic eyepieces (`generic`)
+`PROVENANCE_MEANINGS` (an unknown one raises). Set today: the patent objectives and eyepieces of `l.other`, its generic eyepieces (`generic`), its
+coma corrector (`published-design`)
 (`patent-pre-2010`: filed before 2010-01-01; lens-vault works the tag out from the patent's
 filing date, `patent_filed`, both in the record's `patent_objective`) and every black box of
 `l.whitebox` (`black-box`). Left empty: lens-designs.com designs, Thorlabs and Edmund lens files
@@ -139,7 +151,7 @@ files.md Rules).
   only): each surface gets the file's `DIAM` (read from its text, as OL keeps only the stop's),
   `semi_aperture` is the widest. The file's STOP is marked and kept wherever it is, except one
   listed a negative distance in front of the glass (a pupil, not a part); designs left with no
-  stop are not offered. On a bench with no stop a design becomes it, filled (bench.md).
+  stop are not offered, except a coma corrector, whose stop is its telescope's mirror. On a bench with no stop a design becomes it, filled (bench.md).
   Designs whose surfaces cross within those sizes are left out. Many `DIAM`s are real sizes,
   others only what the design's own fields need (the browser's tooltip says so, #146).
 - Coating variants share prescriptions (hence the heavy compression).

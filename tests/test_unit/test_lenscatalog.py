@@ -69,8 +69,9 @@ def test_the_package_holds_the_other_designs_that_can_be_modelled():
     designs = other.load_lenses()
 
     # 74 from lens-designs.com, 9 patent objectives (#318); 197 of model glasses and 4 whose
-    # glasses are judged by their GCAT, not Optiland's reading (#144); 10 patent and 7 generic eyepieces (#386)
-    assert len(designs) == 301
+    # glasses are judged by their GCAT, not Optiland's reading (#144); 10 patent and 7 generic eyepieces (#386);
+    # a coma corrector (#397)
+    assert len(designs) == 302
     assert not other.NOT_YET_REVIEWED_PARTS & designs.keys()  # #319
     # Scan lenses are so far only black boxes (``whitebox``)
     assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES - {SCAN_LENSES}
@@ -85,8 +86,9 @@ def test_designs_have_short_names_and_types():
     named = [
         design.list_name for design in designs.values() if design.short_name != design.part_number
     ]
-    assert len(named) == 109  # with 4 designs offered since #144, 2 left out; 17 eyepieces (#386)
-    assert max(len(name) for name in named) <= 27  # "Ultra-wide eyepiece Tab III"
+    # with 4 designs offered since #144, 2 left out; 17 eyepieces (#386); a coma corrector (#397)
+    assert len(named) == 110
+    assert max(len(name) for name in named) <= 28  # "Ross-type coma corrector f/4"
     assert not any(name.startswith(("#", "Note")) for name in named)
     nikkors = [design for design in designs.values() if "Nikkor" in design.short_name]
     assert len(nikkors) == 23 and {design.family for design in nikkors} == {"SLR lens"}
@@ -485,6 +487,8 @@ def test_every_patent_objective_is_tagged_pre_2010_with_the_year_its_patent_was_
     for part_number, record in records.items():
         if "patent_eyepiece" in record or "generic_eyepiece" in record:  # checked below
             continue
+        if "coma_corrector" in record:  # test_coma_corrector
+            continue
         if "patent_objective" not in record:
             assert designs[part_number].provenance == ""  # lens-designs.com: no tier
             continue
@@ -515,6 +519,7 @@ def test_every_provenance_has_a_meaning_and_an_unknown_one_is_refused():
         "patent-post-2010",
         "full-prescription",
         "generic",
+        "published-design",
         "measured",
         "black-box",
     }

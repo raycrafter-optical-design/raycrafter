@@ -1,4 +1,4 @@
-"""Complete lens designs from other sources: microscope objectives, eyepieces, camera lenses.
+"""Complete lens designs from other sources: objectives, eyepieces, coma correctors, cameras.
 
 The packaged file ``data/other.json.gz`` holds the designs that RayCrafter can model. It is
 made by ``scripts/make_catalogs.py``. These are published designs (from patents and books) to
@@ -25,6 +25,12 @@ Ten eyepieces from expired patents (US 4,286,844, US 4,747,675, US 1,159,233, #3
 licence): provenance, caveats and the field used only. The eye is the stop, the object is at
 infinity and light enters from the eye side.
 
+A coma corrector (#397) has a ``coma_corrector`` record (no licence, no source named). lens-vault
+stores it with the paraboloid it was designed for, which is the stop; the catalogue cannot hold a
+mirror, so it ships the corrector's lenses alone (``packaged_record``), with no stop of their own.
+Its notes say which mirror it needs and where it goes: the user puts the mirror on the bench
+(a Newtonian, say) and the corrector in front of the mirror's focus.
+
 An objective's object medium (the water) is not part of the lens on the bench: fill the gap on
 its front with it (in front, or after it if turned round); ``raycrafter.core.immersion`` warns
 until then.
@@ -40,10 +46,12 @@ Example
 from __future__ import annotations
 
 import math
+import re
 
 from raycrafter.lenscatalog.catalog import (
     CAMERA_LENSES,
     COATING_NOT_STATED,
+    COMA_CORRECTORS,
     EYEPIECES,
     MICROSCOPE_OBJECTIVES,
     CatalogEntry,
@@ -60,12 +68,14 @@ BUILD_INPUT_PATH = (
     "patent_objectives/patent_objectives_zmx.json",
     "patent_eyepieces/patent_eyepieces_zmx.json",
     "generic_eyepieces/generic_eyepieces_zmx.json",
+    "coma_correctors/coma_correctors_zmx.json",
 )
 
 VENDOR_CATEGORY_TO_CATEGORY = {
     "Microscope objectives": MICROSCOPE_OBJECTIVES,
     "Eyepieces": EYEPIECES,
     "Photographic primes": CAMERA_LENSES,
+    "Coma correctors": COMA_CORRECTORS,
 }
 
 # The file of this macro lens gives a conic constant of 0.9487, with which its spot is 26 um RMS
@@ -110,6 +120,9 @@ NOT_YET_REVIEWED_PARTS = frozenset(
     }
 )
 
+# The record a coma corrector carries (#397): the mirror it needs and where, no licence.
+COMA_CORRECTOR_RECORD_NAME = "coma_corrector"
+
 # The record a patent design carries: objectives state NA, working distance and immersion;
 # eyepieces (#386) state an eye relief and half field instead, and have no such values.
 PATENT_RECORD_NAMES = ("patent_objective", "patent_eyepiece")
@@ -123,6 +136,7 @@ USUAL_TYPE = {
     MICROSCOPE_OBJECTIVES: "Microscope objective",
     EYEPIECES: "Eyepiece",
     CAMERA_LENSES: "Camera lens",
+    COMA_CORRECTORS: "Coma corrector",
 }
 
 # A design names no coating. It is traced uncoated (with a note), and is not a coated part
@@ -158,14 +172,112 @@ DERIVED_APERTURES_CAVEAT = "Lens apertures are derived by us."
 
 def licence_notice(lens_record: dict) -> str:
     """The licence notice that goes with a design: its own if it is a patent objective or
-    eyepiece, else lens-designs.com's (``LICENCE_NOTICE``); empty for a generic eyepiece, which
-    has none."""
-    if "generic_eyepiece" in lens_record:
+    eyepiece, else lens-designs.com's (``LICENCE_NOTICE``); empty for a generic eyepiece or a
+    coma corrector, which have none."""
+    if "generic_eyepiece" in lens_record or COMA_CORRECTOR_RECORD_NAME in lens_record:
         return ""
     for record_name in PATENT_RECORD_NAMES:
         if record_name in lens_record:
             return lens_record[record_name]["licence"]
     return LICENCE_NOTICE
+
+
+def packaged_record(lens_record: dict) -> dict:
+    """The record ``scripts/make_catalogs.py`` ships for a design of the full catalogues: a
+    coma corrector's lenses alone (``corrector_lenses_record``), any other design as it is."""
+    if COMA_CORRECTOR_RECORD_NAME in lens_record:
+        return corrector_lenses_record(lens_record)
+    return lens_record
+
+
+def needs_own_stop(lens_record: dict) -> bool:
+    """False for a coma corrector, whose stop is its telescope's mirror; True for any other
+    design (``raycrafter.core.lens_support.unsupported_reason``)."""
+    return COMA_CORRECTOR_RECORD_NAME not in lens_record
+
+
+def corrector_lenses_record(lens_record: dict) -> dict:
+    """A coma corrector's record with its lenses alone, unfolded, as the catalogue ships it.
+
+    lens-vault's file is the whole system in Zemax's convention: the paraboloid (``GLAS
+    MIRROR``, the stop), then the corrector, which the light crosses going towards -z (negative
+    thicknesses, and radii signed in the global frame), then the image. Unfolded, so that the
+    light goes on towards +z as on the bench, every curvature and thickness behind the mirror
+    changes sign; a conic constant does not. The mirror is dropped, and with it the stop: the
+    file keeps the object, the lenses, the gap from the last lens to the design's image and the
+    image. The aperture is the width of the paraboloid's cone where the corrector starts.
+
+    The focal length is the lenses' own (``lens_support.paraxial_focal_length_mm``); the
+    ``coma_corrector`` block, kept as it is, gives the whole system's and says where the lenses
+    go.
+
+    Raises
+    ------
+    ValueError
+        If the file has no mirror, or a surface behind it this cannot turn round (not
+        ``STANDARD``, or a stop).
+    """
+    from raycrafter.core.lens_support import paraxial_focal_length_mm  # ``core`` imports us
+
+    stated = lens_record[COMA_CORRECTOR_RECORD_NAME]
+    header, *blocks = re.split(r"(?m)^(?=SURF\s+\d+\s*$)", lens_record["zmx"])
+    mirror = next(
+        (n for n, block in enumerate(blocks) if re.search(r"(?m)^\s*GLAS\s+MIRROR\b", block)),
+        None,
+    )
+    if mirror is None:
+        raise ValueError(f"{lens_record['part_number']}: no mirror in the coma corrector's file")
+    lens_blocks = [_unfolded(block) for block in blocks[mirror + 1 : -1]]
+    surfaces = [blocks[0], *lens_blocks, blocks[-1]]
+    surfaces = [
+        re.sub(r"(?m)^SURF\s+\d+", f"SURF {number}", block) for number, block in enumerate(surfaces)
+    ]
+    cone_diameter_mm = (
+        stated["mirror_diameter_mm"]
+        * stated["corrector_to_mirror_focus_mm"]
+        / stated["mirror_focal_length_mm"]
+    )
+    header = re.sub(r"(?m)^ENPD\s+\S+", f"ENPD {cone_diameter_mm:g}", header)
+    zmx_text = header + "".join(surfaces)
+
+    semi_diameters_mm = [
+        float(value)
+        for block in lens_blocks
+        for value in re.findall(r"(?m)^\s*DIAM\s+(\S+)", block)
+    ]
+    glasses = sorted(
+        {name for block in lens_blocks for name in re.findall(r"(?m)^\s*GLAS\s+(\S+)", block)}
+    )
+    return {
+        **lens_record,
+        "zmx": zmx_text,
+        "description": (
+            f"Coma corrector for a {stated['mirror_diameter_mm']:g} mm"
+            f" f/{stated['design_f_ratio']:g} paraboloid (the lenses only)"
+        ),
+        "tags": [tag for tag in lens_record["tags"] if tag != "mirror"],
+        "efl_mm": paraxial_focal_length_mm(zmx_text),
+        "entrance_pupil_diameter_mm": cone_diameter_mm,
+        "max_clear_diameter_mm": 2.0 * max(semi_diameters_mm),
+        "materials": glasses,
+        "n_surfaces": len(surfaces),
+    }
+
+
+def _unfolded(surface_block: str) -> str:
+    """One surface of a ``.zmx`` file behind a mirror, turned to face the light going on along
+    +z: its curvature (``CURV``) and the thickness after it (``DISZ``) change sign."""
+    surface_type = re.search(r"(?m)^\s*TYPE\s+(\S+)", surface_block)
+    if surface_type is not None and surface_type.group(1) != "STANDARD":
+        raise ValueError(f"cannot turn round a {surface_type.group(1)} surface")
+    if re.search(r"(?m)^\s*STOP\b", surface_block):
+        raise ValueError("a stop behind the mirror")
+
+    def negated(match: re.Match) -> str:
+        value = -float(match.group(2))
+        return f"{match.group(1)}{value + 0.0:.16E}"  # + 0.0: no "-0" for a flat surface
+
+    return re.sub(r"(?m)^(\s*(?:CURV|DISZ)\s+)(\S+)", negated, surface_block)
 
 
 def exclusion_reason(part_number: str, lens_record: dict) -> str | None:
@@ -225,10 +337,14 @@ def stated_immersion(lens_record: dict) -> str:
 
 def _stated_values(lens_record: dict) -> dict:
     """The ``CatalogEntry`` fields of a patent objective's record: what its patent states, and
-    notes with the caveats and licence; empty for any other design. A patent eyepiece's record
-    (#386) gives only provenance and notes: no NA, working distance or immersion. Its apertures
+    notes with the caveats and licence; empty for any other design. A coma corrector's
+    (``_coma_corrector_values``) gives provenance, notes and ``apertures_derived``. A patent
+    eyepiece's record (#386) gives only provenance and notes: no NA, working distance or
+    immersion. Its apertures
     are derived for US 4,286,844 and the patent's own for US 4,747,675, which only its caveats
     say, so ``apertures_derived`` is read from them (``DERIVED_APERTURES_CAVEAT``)."""
+    if COMA_CORRECTOR_RECORD_NAME in lens_record:
+        return _coma_corrector_values(lens_record[COMA_CORRECTOR_RECORD_NAME])
     for record_name in EYEPIECE_RECORD_NAMES:
         eyepiece = lens_record.get(record_name)
         if eyepiece is None:
@@ -254,6 +370,30 @@ def _stated_values(lens_record: dict) -> dict:
         "apertures_derived": stated["apertures_derived"],
         "provenance": stated.get("provenance", ""),
         "notes": f"{stated['caveats']}\nSource/licence: {licence_notice(lens_record)}",
+    }
+
+
+def _coma_corrector_values(stated: dict) -> dict:
+    """A coma corrector's ``CatalogEntry`` fields: its provenance, whether its apertures are
+    derived, and notes that say first which mirror it needs and where it goes, then the
+    caveats. It has no licence and names no source."""
+    mirror_to_corrector_mm = (
+        stated["mirror_focal_length_mm"] - stated["corrector_to_mirror_focus_mm"]
+    )
+    placing = (
+        f"The corrector's lenses only. Place them behind a {stated['mirror_diameter_mm']:g} mm"
+        f" f/{stated['design_f_ratio']:g} paraboloid (focal length"
+        f" {stated['mirror_focal_length_mm']:g} mm, conic {stated['mirror_conic']:g}), which is"
+        f" the stop: the first lens surface {stated['corrector_to_mirror_focus_mm']:g} mm in front"
+        f" of the mirror's focus ({mirror_to_corrector_mm:g} mm from the mirror), the image"
+        f" {stated['back_focus_mm']:g} mm behind the last surface. Design f-ratio"
+        f" f/{stated['design_f_ratio']:g}; with the mirror the focal length is"
+        f" {stated['stated_efl_mm']:g} mm, over a {stated['half_field_deg']:g} deg half-field."
+    )
+    return {
+        "apertures_derived": stated["apertures_derived"],
+        "provenance": stated["provenance"],
+        "notes": f"{placing}\n{stated['caveats']}",
     }
 
 
