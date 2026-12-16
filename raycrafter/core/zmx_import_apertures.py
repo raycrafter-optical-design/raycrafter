@@ -583,9 +583,11 @@ def elements_for_media(
         else:
             kept.append((element, face.surface_number))
             if isinstance(element, PlacedObstruction):
+                kind = "a spider" if element.has_vanes else "an obscuration"
+                made_of = "its vanes" if element.has_vanes else "no spider vanes"
                 notes.append(
-                    f"{name} {what} and an obscuration; it was imported as an obstruction with "
-                    "no spider vanes that holds the medium."
+                    f"{name} {what} and {kind}; it was imported as an obstruction of {made_of} "
+                    "that holds the medium."
                 )
             else:
                 notes.append(

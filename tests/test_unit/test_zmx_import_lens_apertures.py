@@ -15,7 +15,7 @@ from optiland.fileio import load_zemax_file
 
 from raycrafter.core import OpticalModel
 from raycrafter.core.analysis import trace_spot
-from raycrafter.core.state import PlacedLens
+from raycrafter.core.state import PlacedLens, PlacedObstruction
 from raycrafter.core.zmx_import import floating_aperture, load_zmx
 from raycrafter.core.zmx_import_surfaces import SurfaceExtras
 from tests.test_unit.test_zmx_import import SCANNER_ZMX
@@ -138,12 +138,14 @@ def test_an_annular_aperture_on_a_lens_surface_is_reported_not_silently_opened(t
     )
 
 
-def test_an_obscuration_on_a_lens_surface_is_reported_as_left_out(tmp_path):
-    loaded, lens = load_lens(tmp_path, front="CLAP 0 3 0\nOBSC 0 1 0")
-    assert any(
-        "has a circular obscuration, which RayCrafter cannot import" in n for n in loaded.notes
-    )
+def test_an_obscuration_on_a_lens_surface_becomes_an_obstruction_in_front(tmp_path):
+    """#396 (it was only reported as left out before)."""
+    loaded, obstruction = load_lens(tmp_path, front="CLAP 0 3 0\nOBSC 0 1 0")
+    assert not any("obscuration, which RayCrafter cannot import" in n for n in loaded.notes)
+    lens = loaded.state.elements[1]
     assert isinstance(lens, PlacedLens)
+    assert isinstance(obstruction, PlacedObstruction)
+    assert obstruction.diameter_mm == 2.0 and obstruction.z == lens.z
 
 
 # ------------------------------------------------- floating apertures from a fixed DIAM (#223)

@@ -57,10 +57,10 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         )
     if state.detector is not None:
         left_out.append("the detector")
-    if zmx_obstructions.has_vanes(state):
+    if zmx_obstructions.vanes_left_out(state):
         left_out.append(
-            "the spider vanes of obstructions (each body is written as Zemax's obscuration; "
-            "the vanes are not, so Zemax lets through the light they block)"
+            "spider vanes whose first is not at a multiple of 360/n degrees from +x (Zemax's "
+            "spider turns only with coordinate breaks, so Zemax lets through the light they block)"
         )
     if any(element.is_back_aperture for element in state.elements):
         left_out.append("the back aperture mark")

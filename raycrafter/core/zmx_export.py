@@ -25,8 +25,8 @@ that gives its fill factor (``set_gaussian_apodization``), where the file's entr
 the beam's edge.
 
 An obstruction is a flat surface with Zemax's obscuration of its body's shape (``OBSC``,
-``ELOB`` or ``SQOB``, decentred by ``OBDC``); its spider vanes are left out
-(``zmx_obstructions``, #374).
+``ELOB`` or ``SQOB``, decentred by ``OBDC``); its spider vanes are Zemax's spider (``SPID``) on
+a second surface where Zemax's arm directions allow (``zmx_obstructions``, #374, #393).
 
 A gap's medium is the glass of the surface in front of it, and is written as a model glass
 (``zmx_media``, which says how a window's material and the image's medium are written too).
@@ -80,7 +80,7 @@ from raycrafter.core.zmx_media import (
     named_model_glasses,
     window_catalogues,
 )
-from raycrafter.core.zmx_obstructions import write_obscurations
+from raycrafter.core.zmx_obstructions import separate_spiders, write_obscurations
 from raycrafter.core.zmx_scanner import write_scanners
 from raycrafter.core.zmx_toroid import write_image_toroid, write_lens_toroids
 from raycrafter.lenscatalog import vendors
@@ -160,7 +160,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         assert isinstance(beam, BeamField)  # an object point gets no stop there
         distance_mm = object_distance_mm(beam.vergence_dioptres)
         lines = put_stop_at_source_plane(lines, gap_mm, distance_mm)
-    lines = insert_folds(lines, state)  # last: it renumbers the surfaces
+    lines = insert_folds(lines, state)  # it renumbers the surfaces
+    lines = separate_spiders(lines)  # a second surface for a spider beside a body
     lines = write_scanners(lines, state)  # then the scanners' own breaks, and configurations
     Path(file_path).write_text("\n".join(lines), encoding="utf-8")
 

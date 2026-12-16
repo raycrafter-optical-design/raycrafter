@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 from raycrafter.core.state import PlacedLens, PlacedMirror
 from raycrafter.core.zmx_obstructions import SHAPES as OBSCURATION_KEYWORDS
-from raycrafter.core.zmx_obstructions import ZmxObscuration, read_obscuration
+from raycrafter.core.zmx_obstructions import SPIDER, ZmxObscuration, read_obscuration
 from raycrafter.core.zmx_unfold import ZmxImportError
 
 FIRST_SURFACE_Z = 100.0  # mm; a Zemax file has no axis start, so its surface 1 is put here
@@ -90,7 +90,8 @@ class SurfaceExtras:
         on a flat surface in air becomes an obstruction (#374, ``obscuration``); anywhere else
         it is not imported.
     obscuration : ZmxObscuration or None
-        The surface's obscuration (``OBSC``, ``ELOB`` or ``SQOB``, decentred by ``OBDC``).
+        The surface's obscuration (``OBSC``, ``ELOB`` or ``SQOB``) or spider (``SPID``),
+        decentred by ``OBDC``.
     """
 
     comment: str = ""
@@ -121,6 +122,7 @@ UNSUPPORTED_APERTURES = {
     "SQOB": "a rectangular obscuration",
     "ELOB": "an elliptical obscuration",
     "ELAP": "an elliptical aperture",
+    SPIDER: "a spider",
 }
 
 _SURFACE_START = re.compile(r"^SURF\s+\d+", re.MULTILINE)
@@ -160,7 +162,7 @@ def read_surface_extras(text: str, surface_count: int) -> list[SurfaceExtras]:
                 if words[0] == "DIAM" and len(words) > 1:
                     surface.semi_diameter_mm = float(words[1])
                     surface.fixed_semi_diameter = len(words) > 2 and float(words[2]) == 1.0
-                elif words[0] in (*OBSCURATION_KEYWORDS, "OBDC"):
+                elif words[0] in (*OBSCURATION_KEYWORDS, SPIDER, "OBDC"):
                     surface.obscuration = read_obscuration(words, surface.obscuration)
                 elif words[0] == "SQAP" and len(words) > 2:
                     surface.square_half_widths_mm = (float(words[1]), float(words[2]))
@@ -276,6 +278,10 @@ class SurfaceGrouping:
         and the file's) and semi-diameter, for ``zmx_curved_mirror.size_curved_mirrors``.
     image_z : float
         z of the image plane.
+    face_obscurations : list of tuple
+        The obscurations and spiders on a lens's outer face, a paraxial lens or a curved mirror
+        (#396), each with the side of the surface its obstruction stands on (-1 in front, +1
+        behind): ``zmx_import`` makes them obstructions at the surface's vertex.
     """
 
     lenses: list[PlacedLens] = field(default_factory=list)
@@ -286,6 +292,7 @@ class SurfaceGrouping:
     curved_mirrors: list[PlacedMirror] = field(default_factory=list)
     curved_mirror_surface_numbers: list[int] = field(default_factory=list)
     unsized_mirrors: list[tuple[PlacedMirror, int, int, float | None]] = field(default_factory=list)
+    face_obscurations: list[tuple[AirAperture, int]] = field(default_factory=list)
     image_z: float = 0.0
     image_in_glass: bool = False
 

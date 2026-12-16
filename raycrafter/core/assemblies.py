@@ -240,7 +240,8 @@ def flip_lens(state: OpticalState, element_index: int) -> None:
     """Turn one lens around.
 
     Lenses in an assembly cannot be flipped on their own (see ``flip_assembly``). A
-    paraxial lens and an aperture are the same both ways round. None of those changes.
+    paraxial lens and an aperture are the same both ways round. None of those changes, nor
+    does any other element on its own (a lone obstruction is not mirrored, #396).
 
     Raises
     ------

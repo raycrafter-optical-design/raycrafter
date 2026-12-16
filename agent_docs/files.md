@@ -276,14 +276,26 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   infinite object. Only the SURF lines are renumbered: Optiland's text has no other numbered
   reference (STOP is inside its block). Zemax's own folds pick the second break's tilt up from
   the first (a PPAR line, by surface number); we write the same value twice instead.
-- `c.zmx_obstructions` (#374): obstructions both ways. Export: `write_obscurations` (in `save_zmx`,
-  before the folds) gives each obstruction's surface `OBSC 0 r` / `ELOB` / `SQOB` (half-widths) and
-  `OBDC` if off centre; vanes are left out (`has_vanes`, listed by `left_out_of_zmx`). Import:
-  `read_surface_extras` reads them into `SurfaceExtras.obscuration` (`ZmxObscuration`); a flat
-  surface in air passes it to `AirAperture.obscuration`, and `obstructions_from_air` (before
-  `apertures_from_air`) makes a `PlacedObstruction` with no vanes, kept also in front of the SP
-  (beams are traced back through it; not with a finite object). `OBSC` with r_min > 0 (a ring)
-  is left out with a note; on a lens surface an obscuration is still only noted.
+- `c.zmx_obstructions` (#374, #393): obstructions both ways. Export: `write_obscurations` (in
+  `save_zmx`, before the folds) gives each obstruction's surface `OBSC 0 r` / `ELOB` / `SQOB`
+  (half-widths) and `OBDC` if off centre, and `SPID width n 0` (Zemax's spider: full width,
+  half-lines from the centre, first arm along local +x, no hub; pinned in optiland#1014) where
+  `writes_vanes` (first vane at a multiple of 360/n degrees: Zemax turns a spider only with
+  coordinate breaks; others, incl. the default 45 degrees, are listed by `vanes_left_out` /
+  `left_out_of_zmx`). One aperture per surface: `separate_spiders` (after `insert_folds`, which
+  needs one surface per element; before `write_scanners`, which numbers its own) moves a spider
+  beside a body onto a new surface right behind it (body DISZ 0) and renumbers. Import:
+  `read_surface_extras` reads them (and `SPID`) into `SurfaceExtras.obscuration`
+  (`ZmxObscuration`); a flat surface in air passes it to `AirAperture.obscuration`, and
+  `obstructions_from_air` (before `apertures_from_air`) makes a `PlacedObstruction` (a spider:
+  vanes at 0 degrees, no body), joins a spider to a body at the same z and centre, and notes
+  each after joining; kept also in front of the SP (beams are traced back through it; not with a
+  finite object). `OBSC` with r_min > 0 (a ring) is left out with a note. On a lens's outer face,
+  a paraxial lens or a centred curved mirror (#396, `zmx_import._take_face_obscuration` ->
+  `SurfaceGrouping.face_obscurations`) it becomes an obstruction at the surface's vertex, in
+  front (behind a back face in air), path key surface number -/+ 0.25; on an inner cemented
+  face, behind a lens into a medium or on an off-axis mirror it is only noted. A spider turned by
+  coordinate breaks about z is refused on import, as any such break.
 - An `obstruction` element in a project file: `OBSTRUCTION_KEYS` (shape, sizes, centre, vanes); no
   format bump (a new element type).
 - `c.zmx_left_out`: `left_out_of_zmx` (what a design uses that ZMX cannot hold), `left_out_message`;

@@ -346,9 +346,21 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             _image_surface_aperture(surfaces, surface_extras, file_numbers), ray_extent, notes
         )
         finite_object = any(isinstance(light, ObjectPoint) for light in imported_fields.fields)
-        obstructions = obstructions_from_air(
+        obstructions: list[tuple[PlacedObstruction, float]] = []
+        obstructions += obstructions_from_air(
             grouping.air_apertures, surface_z, source_z, finite_object, notes
         )
+        # On a lens face or a mirror (#396): beside it, at the surface's vertex.
+        sides = {air.surface_number: side for air, side in grouping.face_obscurations}
+        on_faces = obstructions_from_air(
+            [air for air, _ in grouping.face_obscurations],
+            surface_z,
+            source_z,
+            finite_object,
+            notes,
+            where=", at that surface's vertex",
+        )
+        obstructions += [(each, number + 0.25 * sides[number]) for each, number in on_faces]
         air_apertures = apertures_from_air(grouping, surface_z, source_z, ray_extent, notes)
         for element, surface_number in elements_for_media(
             grouping, surface_z, source_z, ray_extent, notes
@@ -365,7 +377,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     reach_mm = None if ray_extent is None else ray_extent.fold_radius_mm
     mirrors = placed_mirrors(folds, faces, reach_mm, notes)
     elements: list[AnyElement] = [*grouping.lenses, *grouping.curved_mirrors]
-    first_surfaces = [numbers[0] for numbers in grouping.lens_surface_numbers]
+    first_surfaces: list[float] = [numbers[0] for numbers in grouping.lens_surface_numbers]
     first_surfaces += grouping.curved_mirror_surface_numbers
     if air_stop is not None:
         elements.append(air_stop.aperture)
@@ -373,9 +385,9 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     for aperture, surface_number in air_apertures:
         elements.append(aperture)
         first_surfaces.append(surface_number)
-    for obstruction, surface_number in obstructions:
+    for obstruction, place in obstructions:
         elements.append(obstruction)
-        first_surfaces.append(surface_number)
+        first_surfaces.append(place)
     state = OpticalState(
         elements=in_path_order(elements, first_surfaces, folds, mirrors),
         image_z=grouping.image_z,
@@ -654,6 +666,9 @@ def _lenses_from_surfaces(
         nonlocal unmatched_count
         cylindrical = any(surface.is_cylinder for surface in current_surfaces)
         matched = None
+        _take_face_obscuration(grouping, surface_extras, current_numbers[0], file_numbers, -1)
+        if medium_after == AIR:  # one in a medium behind the lens stays a note
+            _take_face_obscuration(grouping, surface_extras, current_numbers[-1], file_numbers, 1)
         extras = [surface_extras[number] for number in current_numbers]
         if not cylindrical:
             matched = match_catalogue(current_surfaces, current_apertures, lens_front_z, catalog)
@@ -700,10 +715,15 @@ def _lenses_from_surfaces(
             # The unfolder has refused a mirror in glass, so no lens is being collected.
             numbers = (surface_number, file_number)
             off_axis = curved_mirror_numbers[surface_number].off_axis
+            if off_axis is None:
+                _take_face_obscuration(grouping, surface_extras, surface_number, file_numbers, -1)
+                extras = surface_extras[surface_number]
             add_curved_mirror(grouping, surface, z, aperture, extras, numbers, notes, off_axis)
         elif getattr(surface, "surface_type", "") == "paraxial":
             if current_surfaces:
                 raise ZmxImportError(f"Surface {file_number} is a paraxial surface inside glass.")
+            _take_face_obscuration(grouping, surface_extras, surface_number, file_numbers, -1)
+            extras = surface_extras[surface_number]
             paraxial_lens = paraxial_lens_from_file(surface, z, aperture, [extras], notes)
             behind = medium_for_glass(material)
             if behind is not None and behind != AIR:
@@ -857,6 +877,27 @@ def _medium_if_one(
     if glass_after_next != AIR and is_known_medium(material):
         return medium
     return None
+
+
+def _take_face_obscuration(
+    grouping: SurfaceGrouping,
+    surface_extras: list[SurfaceExtras],
+    surface_number: int,
+    file_numbers: list[int],
+    side: int,
+) -> None:
+    """If the file gives this lens face or mirror an obscuration or a spider, keep it in
+    ``grouping.face_obscurations`` (to become an obstruction beside the surface, on ``side``,
+    #396) and take it out of the surface's extras, so that no note says it was left out."""
+    extras = surface_extras[surface_number]
+    obscuration = extras.obscuration
+    if obscuration is None or not obscuration.keyword:
+        return
+    face = AirAperture(
+        surface_number, file_numbers[surface_number], extras.comment, None, "", obscuration
+    )
+    grouping.face_obscurations.append((face, side))
+    surface_extras[surface_number] = replace(extras, unsupported_aperture="", obscuration=None)
 
 
 def _note_medium(notes: list[str], file_number: int, medium: str) -> None:

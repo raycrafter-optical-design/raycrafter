@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import math
+import tempfile
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -26,7 +28,7 @@ from raycrafter.core.state import (
 from raycrafter.core.user_parts import load_part, part_from_elements, save_part
 from raycrafter.core.zmx_import import load_zmx
 from raycrafter.core.zmx_left_out import left_out_of_zmx
-from raycrafter.core.zmx_obstructions import ZmxObscuration, obstruction_of
+from raycrafter.core.zmx_obstructions import ZmxObscuration, obstruction_of, read_obscuration
 from tests.act508 import act508_model
 
 
@@ -267,12 +269,118 @@ def test_a_zmx_file_keeps_the_body_and_reads_it_back(tmp_path, settings, keyword
     )
 
 
-def test_vanes_are_left_out_of_a_zmx_file_and_it_says_so(tmp_path):
-    model = model_with()  # 4 vanes
+def test_vanes_zemax_cannot_turn_are_left_out_of_a_zmx_file_and_it_says_so(tmp_path):
+    """Zemax's spider has its first arm along +x and turns only with coordinate breaks (#393):
+    the default vanes at 45 degrees are left out."""
+    model = model_with()  # 4 vanes at 45 degrees
     assert any("spider vanes" in item for item in left_out_of_zmx(model.state))
     path = tmp_path / "vanes.zmx"
     model.save_zmx(str(path))
     assert "OBSC" in path.read_text()
+    assert "SPID" not in path.read_text()
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"vane_count": 4, "vane_angle_deg": 0.0},
+        {"vane_count": 4, "vane_angle_deg": 90.0, "centre_x_mm": 1.0, "vane_width_mm": 0.5},
+        {"vane_count": 3, "vane_angle_deg": 240.0, "shape": "ellipse", "width_mm": 6.0},
+        {"vane_count": 2, "vane_angle_deg": 180.0, "diameter_mm": 0.0, "centre_y_mm": -1.5},
+    ],
+)
+def test_vanes_along_zemax_arms_are_its_spider_and_come_back(tmp_path, settings):
+    """``SPID width arms 0``: on a second surface behind the body's (Zemax gives a surface one
+    aperture), at its decentre; read back as the same obstruction, the vanes joined to it."""
+    model = act508_model()
+    model.insert_element(model.make_obstruction(50.0, **{"vane_width_mm": 2.0, **settings}))
+    original = model.state.elements[0]
+    assert left_out_of_zmx(model.state) == []
+    path = tmp_path / "spider.zmx"
+    model.save_zmx(str(path))
+    text = path.read_text()
+    blocks = text.split("SURF ")
+    (spider,) = [block for block in blocks if "SPID" in block]
+    assert f"SPID {original.vane_width_mm:.16E} {original.vane_count:.1f} 0" in spider
+    assert "OBSC" not in spider and "ELOB" not in spider
+    if original.has_body:
+        (body,) = [block for block in blocks if "OBSC" in block or "ELOB" in block]
+        assert "DISZ 0\n" in body  # the spider's surface is at the same place
+        assert spider.startswith(str(int(body.split()[0]) + 1))
+    if original.centre_x_mm or original.centre_y_mm:
+        assert "OBDC" in spider
+
+    loaded = load_zmx(str(path), model.catalog)
+    (obstruction,) = [e for e in loaded.state.elements if isinstance(e, PlacedObstruction)]
+    for name in ("shape", "centre_x_mm", "centre_y_mm", "vane_count", "vane_width_mm"):
+        assert getattr(obstruction, name) == pytest.approx(getattr(original, name))
+    assert obstruction.vane_angle_deg == 0.0  # the same vanes, counted from +x
+    assert not any("left out" in note for note in loaded.notes)
+    assert any("spider" in note for note in loaded.notes)
+    assert (
+        trace_fast(loaded.state).spots[0].pattern_rays_through
+        == model.trace_fast().spots[0].pattern_rays_through
+    )
+
+
+def test_a_spider_is_written_with_folds_and_read_back():
+    """The spider's surface is put in after the folds (they need one surface per element)."""
+    from tests.test_unit.test_star_pictures import newtonian
+
+    model = newtonian(offset="off")
+    index = next(n for n, e in enumerate(model.state.elements) if isinstance(e, PlacedObstruction))
+    obstructions.set_obstruction(model.state, index, vane_angle_deg=0.0)  # no such input
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "newtonian.zmx"
+        model.save_zmx(str(path))
+        loaded = load_zmx(str(path), model.catalog)
+    (obstruction,) = [e for e in loaded.state.elements if isinstance(e, PlacedObstruction)]
+    assert obstruction.vane_count == 4 and obstruction.has_body
+    assert (
+        trace_fast(loaded.state).spots[0].pattern_rays_through
+        == model.trace_fast().spots[0].pattern_rays_through
+    )
+
+
+def test_a_spider_that_cannot_be_vanes_is_said_so():
+    assert obstruction_of(ZmxObscuration("SPID", 1.0, 13.0), 10.0) == (
+        "has a spider of 13 arms (RayCrafter holds 1 to 12)"
+    )
+    vanes = obstruction_of(ZmxObscuration("SPID", 1.5, 3.0, 0.0, 2.0), 10.0)
+    assert isinstance(vanes, PlacedObstruction)
+    assert (vanes.has_body, vanes.vane_count, vanes.vane_width_mm) == (False, 3, 1.5)
+    assert vanes.centre_y_mm == 2.0
+    assert read_obscuration(["SPID", "2", "4.0", "0"], None) == ZmxObscuration("SPID", 2.0, 4.0)
+
+
+@pytest.mark.parametrize("face", ["front", "back"])
+def test_an_obscuration_on_a_lens_face_becomes_an_obstruction_beside_it(tmp_path, face):
+    """#396: on the stop (the lens's front face) or its back face, at the face's vertex."""
+    model = act508_model()
+    path = tmp_path / "lens.zmx"
+    model.save_zmx(str(path))
+    blocks = path.read_text().split("\nSURF ")
+    number = 2 if face == "front" else 4  # the doublet's front and back faces (after SURF 0)
+    lines = [line for line in blocks[number].split("\n") if line and not line.startswith("  CLAP")]
+    blocks[number] = "\n".join([*lines, "  OBSC 0 3 0"])
+    path.write_text("\nSURF ".join(blocks))
+    loaded = load_zmx(str(path), model.catalog)
+    elements = loaded.state.elements
+    (obstruction,) = [e for e in elements if isinstance(e, PlacedObstruction)]
+    (lens,) = loaded.state.lenses
+    assert obstruction.diameter_mm == pytest.approx(6.0)
+    if face == "front":
+        assert elements.index(obstruction) < elements.index(lens)
+        assert obstruction.z == pytest.approx(lens.z)
+    else:
+        assert elements.index(obstruction) > elements.index(lens)
+        assert obstruction.z == pytest.approx(lens.back_z)
+    assert not any("left out" in note or "cannot" in note for note in loaded.notes)
+    assert any("vertex" in note for note in loaded.notes)
+    # The middle of the beam is blocked.
+    assert trace_fast(loaded.state).spots[0].pattern_rays_through < (
+        model.trace_fast().spots[0].pattern_rays_through
+    )
 
 
 def test_a_ring_obscuration_cannot_be_an_obstruction():
