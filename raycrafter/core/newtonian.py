@@ -14,8 +14,13 @@ L from the diagonal to the focal plane, and the spider. The builder works out th
   (the rays from the rim of the primary to the far edge of the field, by similar triangles),
   rounded up to the next stock size unless the exact value is asked for. Its major axis is
   minor x sqrt(2), as for any diagonal cut at 45 degrees, which seen along the axis is round.
+- **Its offset** (optional, on by default): the cone of light meets the 45 degree face further
+  out on the side towards the primary than on the side towards the focuser, so a diagonal
+  centred on the axis is short on one side. Offset, its centre moves towards the primary and
+  away from the focuser so that the cone's section is centred on it (``offset_mm``).
 - **The obstruction**: the diagonal's shadow on the light coming in, a disc of the minor axis
-  (the round outline the diagonal has seen along the axis), and the spider vanes that hold it.
+  (the round outline the diagonal has seen along the axis), off the axis by the diagonal's
+  offset across it, and the spider vanes that hold it.
 
 RayCrafter traces one straight path (``fold_mirrors``): z is the distance along the light. The
 light first passes the diagonal on its way in, f - L in front of the primary, then reflects off
@@ -67,6 +72,7 @@ STOCK_MINOR_AXES_INCH = (0.75, 1.0, 1.3, 1.52, 1.83, 2.14, 2.6, 3.1, 3.5, 4.0, 4
 MM_PER_INCH = 25.4
 SIZE_TOLERANCE_MM = 1e-9  # an exact size this close to a stock one is that size
 STOCK, EXACT = "stock", "exact"
+ON, OFF = "on", "off"
 ARCMIN_PER_RADIAN = 60.0 * 180.0 / math.pi
 
 SMALLEST_DIAMETER_MM = 25.0
@@ -121,6 +127,40 @@ def minor_axis_mm(inputs: Mapping[str, InstrumentInput]) -> float:
     return exact_mm if inputs["diagonal"] == EXACT else stock_minor_axis_mm(exact_mm)
 
 
+def offset_across_mm(inputs: Mapping[str, InstrumentInput]) -> float:
+    """How far the diagonal's centre is moved, across the tube's axis, away from the focuser
+    (and as far along it, towards the primary), to centre the cone of light on it (mm); 0 if
+    the offset is off.
+
+    In the plane of the tilt, put the focus at the origin with x towards the primary and y
+    away from the focuser. The cone that fully lights the field has edges
+    y = +-(d / 2 + b x), with b = (D - d) / (2 f), and the 45 degree face through the axis at
+    x = L is x = L + y. They meet at y = h / (1 - b) and y = -h / (1 + b), with
+    h = d / 2 + b L (half the exact minor axis), so the section's centre is at
+
+        y = h b / (1 - b^2)
+
+    and as far towards the primary. For a point field (d = 0, b = 1 / (2 N)) this is the
+    familiar rule of thumb offset = minor / (4 N), to within the 1 / (1 - b^2).
+    """
+    if inputs["offset"] == OFF:
+        return 0.0
+    diameter_mm = float(inputs["primary_diameter_mm"])
+    field_mm = float(inputs["illuminated_field_mm"])
+    focal = focal_length_mm(inputs)
+    slope = (diameter_mm - field_mm) / (2.0 * focal)
+    half_minor_mm = 0.5 * exact_minor_axis_mm(
+        diameter_mm, focal, field_mm, diagonal_to_focus_mm(inputs)
+    )
+    return half_minor_mm * slope / (1.0 - slope**2)
+
+
+def offset_mm(inputs: Mapping[str, InstrumentInput]) -> float:
+    """The diagonal's offset along its face (``PlacedMirror.offset_mm``): ``offset_across_mm``
+    times the square root of 2, the face being at 45 degrees (mm)."""
+    return math.sqrt(2.0) * offset_across_mm(inputs)
+
+
 def _check(inputs: Mapping[str, InstrumentInput]) -> None:
     """Raise ValueError, with a reason for the user, unless the inputs make a telescope."""
     diameter_mm = float(inputs["primary_diameter_mm"])
@@ -164,6 +204,8 @@ def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
         diameter_mm=minor_mm,
         vane_count=int(round(float(inputs["vane_count"]))),
         vane_width_mm=float(inputs["vane_width_mm"]),
+        # The diagonal turns the light up (+y), so its centre is moved down.
+        centre_y_mm=-offset_across_mm(inputs),
         label="Diagonal's shadow",
     )
     primary = fold_mirrors.make_mirror(
@@ -179,6 +221,7 @@ def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
         turn_deg=90.0,
         shape=MirrorShape.ELLIPSE,
         diameter_mm=minor_mm,
+        offset_mm=offset_mm(inputs),
         label="Diagonal",
     )
     return [shadow, primary, diagonal]
@@ -190,8 +233,9 @@ def focus_behind_mm(inputs: Mapping[str, InstrumentInput]) -> float:
 
 
 def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
-    """The diagonal's minor axis, the obstruction ratio (by diameter), the fully illuminated
-    field in mm and arcmin, f, the focal ratio and L."""
+    """The diagonal's minor axis, the obstruction ratio (by diameter), its offset (across the
+    axis, and as much towards the primary), the fully illuminated field in mm and arcmin, f,
+    the focal ratio and L."""
     diameter_mm = float(inputs["primary_diameter_mm"])
     focal = focal_length_mm(inputs)
     field_mm = float(inputs["illuminated_field_mm"])
@@ -199,6 +243,7 @@ def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
     return [
         InstrumentResult("minor_axis_mm", "diagonal", minor_mm, "mm"),
         InstrumentResult("obstruction_percent", "obstruction", 100.0 * minor_mm / diameter_mm, "%"),
+        InstrumentResult("offset_across_mm", "offset", offset_across_mm(inputs), "mm"),
         InstrumentResult("illuminated_field_mm", "field", field_mm, "mm"),
         InstrumentResult(
             "illuminated_field_arcmin", "field", ARCMIN_PER_RADIAN * field_mm / focal, "arcmin"
@@ -268,6 +313,13 @@ KIND = InstrumentKind(
             STOCK,
             choices=(STOCK, EXACT),
             description="Minor axis: stock size or exact",
+        ),
+        InputSpec(
+            "offset",
+            "offset",
+            ON,
+            choices=(ON, OFF),
+            description="Diagonal offset from the axis",
         ),
         InputSpec(
             "vane_count",

@@ -28,7 +28,10 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   an open one).
 - `c.fold_mirrors`: mirrors (`PlacedMirror`): flat fold mirrors (#150) and curved ones (#373,
   `radius_mm` + concave / None flat, `conic`; the sign is defined in `PlacedMirror`'s docstring).
-  `make_mirror`, `set_mirror` (a radius makes it curved: incidence 0, round; None flat again),
+  `make_mirror`, `set_mirror` (a radius makes it curved: incidence 0, round, centred; None flat again),
+  `offset_mm` (#369: a flat face's centre moved back along the tilt, a Newtonian's diagonal; 0 for a
+  curved or scanning mirror; less than half the face's length; clipped in `optic_builder._face_outline`,
+  drawn by `rim_points`; ZMX export refuses it),
   `curved_settings`, `flat_settings`, `face_axes`, `rim_points` (outline for drawing),
   `turned_face` and `swing_rims` (a scanner's
   face at the ends of its scan, for drawing, #388), `face_sag_mm`,
@@ -173,7 +176,10 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   the 45 degree elliptical diagonal f - L behind that, the focus L behind it. Minor axis
   d + (D - d) L / f (`exact_minor_axis_mm`), rounded up to `STOCK_MINOR_AXES_INCH` unless "exact";
   d is capped by the barrel's field stop (`BARREL_FIELD_STOPS_MM`); L = 0 means D / 2 + 50 mm.
-  Physics tests in `test_newtonian` (diagonal by hand, on-axis spot, coma, obstruction, full field).
+  Offset "on": `offset_across_mm` = h b / (1 - b^2) (derivation in its docstring), the diagonal's
+  `offset_mm` that times sqrt 2, the shadow's `centre_y_mm` minus it (the light turns to +y).
+  Physics tests in `test_newtonian` (diagonal and offset by hand, on-axis spot, coma, obstruction,
+  full field); the offset face's clipping in `test_fold_mirrors`.
 - `c.plossl`: `make_plossl` (from one lens), `face_as_plossl`, `replace_plossl_pair`.
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.
 - `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; a heavily cut beam is

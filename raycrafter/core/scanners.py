@@ -279,6 +279,8 @@ def check_may_scan(state: OpticalState, element_index: int) -> None:
     mirror = state.elements[element_index]
     if not isinstance(mirror, PlacedMirror) or mirror.is_curved:
         raise ValueError("Only a flat mirror can scan")
+    if mirror.offset_mm != 0.0:
+        raise ValueError("A mirror off centre on its face cannot scan: set its offset to 0")
     check_design_may_scan(state)
 
 

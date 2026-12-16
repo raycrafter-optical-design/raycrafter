@@ -132,9 +132,11 @@ class _InclusiveRectangle(_InclusiveRim, RectangularAperture):
 
 
 class _InclusiveEllipse(_InclusiveRim, EllipticalAperture):
-    def __init__(self, a: float, b: float) -> None:
-        super().__init__(a=a, b=b)
-        self._widened = EllipticalAperture(a=a + RIM_TOLERANCE_MM, b=b + RIM_TOLERANCE_MM)
+    def __init__(self, a: float, b: float, offset_y: float = 0.0) -> None:
+        super().__init__(a=a, b=b, offset_y=offset_y)
+        self._widened = EllipticalAperture(
+            a=a + RIM_TOLERANCE_MM, b=b + RIM_TOLERANCE_MM, offset_y=offset_y
+        )
 
 
 def _radial_aperture(r_max_mm: float) -> RadialAperture:
@@ -787,12 +789,16 @@ class _MirrorFace(Plane):
 
 def _face_outline(mirror: PlacedMirror) -> BaseAperture:
     """Optiland's aperture for a fold mirror, in the face's own axes: x across the tilt and y
-    along it."""
+    along it (+y towards the side the light turns to, so an offset face's centre is at
+    -``offset_mm``, as in ``fold_mirrors.rim_points``)."""
     half_width, half_length = mirror.half_width_mm, mirror.half_length_mm
+    centre_y = -mirror.offset_mm
     if mirror.shape == MirrorShape.RECTANGLE:
-        return _InclusiveRectangle(-half_width, half_width, -half_length, half_length)
-    if mirror.shape == MirrorShape.ELLIPSE:
-        return _InclusiveEllipse(a=half_width, b=half_length)
+        return _InclusiveRectangle(
+            -half_width, half_width, centre_y - half_length, centre_y + half_length
+        )
+    if mirror.shape == MirrorShape.ELLIPSE or centre_y != 0.0:  # a round face off centre too
+        return _InclusiveEllipse(a=half_width, b=half_length, offset_y=centre_y)
     return _radial_aperture(half_width)
 
 

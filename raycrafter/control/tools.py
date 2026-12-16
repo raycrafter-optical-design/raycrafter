@@ -303,6 +303,7 @@ def _element_properties(element: AnyElement) -> dict:
             "length_mm": element.length_mm,
             "radius_mm": element.radius_mm,  # null for a flat mirror
             "conic": element.conic,
+            "offset_mm": element.offset_mm,  # a flat face off centre (#369)
             "focal_length_mm": json_number(element.focal_length_mm),  # null for a flat one
             "scan": None if element.scan is None else asdict(element.scan),  # a galvo, #375
         }
@@ -431,7 +432,8 @@ class DesignTools(
         variable apertures (``type`` "aperture"; ``diameter_mm`` is null while it is open
         and blocks nothing, see ``set_aperture``) and flat fold mirrors (``type``
         "fold_mirror", with ``incidence_deg``, ``turn_deg``, ``shape``, ``diameter_mm``,
-        ``width_mm``, ``length_mm`` and ``label``; see ``add_mirror``, and ``folded`` below) and
+        ``width_mm``, ``length_mm``, ``offset_mm`` (the face's centre off the axis along the tilt,
+        as a Newtonian's diagonal is) and ``label``; see ``add_mirror``, and ``folded`` below) and
         curved mirrors (``type`` "curved_mirror", the same keys with ``radius_mm``, + concave,
         ``conic`` and ``focal_length_mm``; at normal incidence, they send the light back, and the
         design goes on straight behind them as for a fold mirror) and obstructions (``type``

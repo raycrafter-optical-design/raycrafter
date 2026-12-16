@@ -200,6 +200,7 @@ FOLD_MIRROR_KEYS = [
     "radius_mm",
     "conic",
     "scan",
+    "offset_mm",
 ]
 # A scanning mirror's "scan" (#375): null for a mirror that stands still, else these keys.
 MIRROR_SCAN_KEYS = ["max_angle_deg", "angle_count", "pivot_depth_mm"]
@@ -207,7 +208,12 @@ MIRROR_SCAN_KEYS = ["max_angle_deg", "angle_count", "pivot_depth_mm"]
 # ``ADDED_DESIGN_KEYS``): key -> its value in a file that lacks it, a flat mirror. Never change a
 # value here. A curved mirror is still of type "fold_mirror", with ``radius_mm`` set (+ concave,
 # ``PlacedMirror``).
-ADDED_FOLD_MIRROR_KEYS: dict[str, object] = {"radius_mm": None, "conic": 0.0, "scan": None}
+ADDED_FOLD_MIRROR_KEYS: dict[str, object] = {
+    "radius_mm": None,
+    "conic": 0.0,
+    "scan": None,
+    "offset_mm": 0.0,  # a face off centre (#369)
+}
 DETECTOR_SIZE_KEYS = ["diameter_mm", "width_mm", "height_mm"]
 DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS, "acceptance_na", "acceptance_half_angle_deg"]
 # Detector keys added without a new format version (#341, as ``ADDED_DESIGN_KEYS``): key -> its
@@ -556,6 +562,7 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "length_mm": element.length_mm,
             "radius_mm": element.radius_mm,  # null for a flat mirror
             "conic": element.conic,
+            "offset_mm": element.offset_mm,
             "scan": (
                 None
                 if element.scan is None
@@ -1252,7 +1259,7 @@ def _number_list(value: list, where: str) -> list[float]:
 def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
     numbers = {
         key: _number(data[key], f"{where} {key}")
-        for key in ("incidence_deg", "turn_deg", "conic", *fold_mirrors.SIZE_NAMES)
+        for key in ("incidence_deg", "turn_deg", "conic", "offset_mm", *fold_mirrors.SIZE_NAMES)
     }
     radius = data["radius_mm"]
     radius_mm = None if radius is None else _number(radius, f"{where} radius_mm")

@@ -115,6 +115,25 @@ def test_the_200_mm_f5_example():
     assert shown(stock)["diagonal_to_focus_mm"] == TO_FOCUS_MM
 
 
+def test_the_offset_centres_the_cone_on_the_diagonal_by_hand():
+    """h = 20.3975 mm (half the exact minor axis), b = (200 - 12.7) / 2000 = 0.09365:
+    h b / (1 - b^2) = 1.910226 / 0.991230 = 1.927127 mm across the axis, away from the
+    focuser, and as far towards the primary; along the 45 degree face, sqrt(2) times that."""
+    model = telescope()
+    shadow, _primary, diagonal = parts(model)
+    assert shown(model)["offset_across_mm"] == pytest.approx(1.927127, abs=1e-6)
+    assert diagonal.offset_mm == pytest.approx(math.sqrt(2) * 1.927127, abs=1e-6)
+    # The diagonal turns the light up (+y): its centre, and so its shadow, moves down.
+    assert (shadow.centre_x_mm, shadow.centre_y_mm) == (0.0, pytest.approx(-1.927127, abs=1e-6))
+    # A point field: the rule of thumb minor / (4 N), to within 1 / (1 - b^2), b = 1 / (2 N).
+    point_field = shown(telescope(illuminated_field_mm=0.0, diagonal=newtonian.EXACT))
+    rule_of_thumb_mm = 30.0 / (4 * FOCAL_RATIO)
+    assert point_field["offset_across_mm"] == pytest.approx(rule_of_thumb_mm / (1 - 0.1**2))
+    off = telescope(offset="off")
+    assert shown(off)["offset_across_mm"] == 0.0
+    assert parts(off)[2].offset_mm == 0.0 and parts(off)[0].centre_y_mm == 0.0
+
+
 @pytest.mark.parametrize(
     ("exact_mm", "stock_mm"),
     [(30.0, 1.3 * 25.4), (33.02, 1.3 * 25.4), (40.795, 1.83 * 25.4), (200.0, 200.0)],
@@ -200,6 +219,18 @@ def test_the_fully_illuminated_field_is_fully_lit_to_its_edge(direction):
     assert lost_at_diagonal(model, angle_x, angle_y) > 0.01
 
 
+def test_the_offset_is_what_keeps_an_exact_diagonal_lit_to_the_field_edge():
+    """At the edge of the field nearest the focuser's side of the cone, a centred diagonal of
+    the exact size loses 4 % of the light; offset, it loses at most 0.3 % in any direction (the
+    formula's minor axis is the cone's width at the axis, a little under its section's)."""
+    edge_deg = math.degrees(math.atan(FIELD_MM / 2 / FOCAL_LENGTH_MM))
+    centred = telescope(diagonal=newtonian.EXACT, offset="off")
+    assert lost_at_diagonal(centred, 0.0, -edge_deg) > 0.03
+    offset = telescope(diagonal=newtonian.EXACT)
+    for angle_x, angle_y in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)]:
+        assert lost_at_diagonal(offset, angle_x * edge_deg, angle_y * edge_deg) < 0.004
+
+
 # ------------------------------------------------------------------ the rules
 
 
@@ -234,6 +265,7 @@ def test_inputs_that_make_no_telescope_are_refused(changes, message):
         {"illuminated_field_mm": 0.0},
         {"diagonal_to_focus_mm": 175.0},
         {"diagonal": newtonian.EXACT},
+        {"offset": "off"},
         {"vane_count": 3.0, "vane_width_mm": 2.0},
     ],
 )
@@ -249,6 +281,7 @@ def test_every_input_change_rebuilds_it_with_the_image_at_its_focus(changes):
     assert diagonal.z - primary.z == pytest.approx(focal - to_focus)
     assert diagonal.diameter_mm == shadow.diameter_mm == newtonian.minor_axis_mm(inputs)
     assert shadow.vane_count == int(inputs["vane_count"])
+    assert diagonal.offset_mm == pytest.approx(newtonian.offset_mm(inputs))
     assert model.state.image_z - diagonal.z == pytest.approx(to_focus)
     assert primary.is_stop
     model.autofocus()

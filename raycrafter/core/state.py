@@ -454,6 +454,11 @@ class PlacedMirror:
     conic : float
         The conic constant of a curved face: 0 a sphere, -1 a paraboloid, below -1 a
         hyperboloid, between -1 and 0 a prolate ellipsoid, above 0 an oblate one. 0 if flat.
+    offset_mm : float
+        How far the centre of a flat mirror's face is from where the axis meets it (mm), along
+        the tilt: positive moves it back towards the light coming in and away from the side
+        the light turns to, as a Newtonian's diagonal is offset (#369). 0 for a centred face,
+        and always 0 for a curved or scanning mirror.
     label : str
         As for ``PlacedLens``: the user's name for the mirror, or "".
     assembly_id, locked_to_next, element_id, medium_after
@@ -476,6 +481,7 @@ class PlacedMirror:
     length_mm: float = 36.0
     radius_mm: float | None = None
     conic: float = 0.0
+    offset_mm: float = 0.0
     label: str = ""
     assembly_id: int | None = None
     locked_to_next: bool = False

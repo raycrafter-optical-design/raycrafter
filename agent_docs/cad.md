@@ -32,7 +32,8 @@ installed, first import ~10 s, later ~0.4 s). Also in the `dev` extra, so tests 
   placed by `Part.origin_mm` + `Part.rotation`: OCC refuses a reflection, and a left-handed leg
   is one, so a lens gets the proper rotation with the same z axis (`_lens_placement`: y turned
   over; a lens is symmetric about its axis). Mirrors are named solid plates built directly in
-  space (`plate`, `MIRROR_THICKNESS_MM` of `c.scene`, behind the face), named by `mirror.name`.
+  space (`plate`, `MIRROR_THICKNESS_MM` of `c.scene`, behind the face, centred `offset_mm` back along the
+  tilt for an offset face), named by `mirror.name`.
   Rays use `rays_in_space`: they bend on the faces.
 - Rays: from `trace_ray_bundles`, cut where blocked (`ray_lines` in `c.scene`), written as
   solid cylinders (`rods`, `RAY_DIAMETER_MM`): online viewers drew nothing for bare STEP lines.

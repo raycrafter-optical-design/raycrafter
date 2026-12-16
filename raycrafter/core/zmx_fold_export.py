@@ -93,9 +93,9 @@ def without_fold_mirrors(state: OpticalState) -> OpticalState:
 
 
 def check_foldable(state: OpticalState) -> None:
-    """Raise ValueError unless the direction of every fold mirror can be written to a ZMX file
-    and no mirror (flat or curved) stands in a medium (the gap in front of it and behind it
-    must be air)."""
+    """Raise ValueError unless the direction of every fold mirror can be written to a ZMX file,
+    no mirror (flat or curved) stands in a medium (the gap in front of it and behind it must be
+    air) and none is off centre on its face (``PlacedMirror.offset_mm``, not written yet)."""
     number = 0
     for index, element in enumerate(state.elements):
         if not isinstance(element, PlacedMirror):
@@ -103,6 +103,13 @@ def check_foldable(state: OpticalState) -> None:
         number += 1
         if not element.is_curved:
             direction_deg(element, number)
+        if element.offset_mm != 0.0:
+            label = f' "{element.label}"' if element.label else ""
+            raise ValueError(
+                f"Mirror {number}{label} is off centre on its face ({element.offset_mm:g} mm). "
+                "A ZMX file of an offset mirror cannot be written yet: set its offset to 0 "
+                '(a Newtonian\'s input "offset" off).'
+            )
         for medium in (state.medium_behind(index - 1), element.medium_after):
             if medium != AIR:
                 label = f' "{element.label}"' if element.label else ""

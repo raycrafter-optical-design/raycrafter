@@ -75,6 +75,8 @@ def check_mirror(mirror: PlacedMirror) -> None:
                 f"A mirror's {name} must be from {smallest:g} to {largest:g} mm, "
                 f"not {getattr(mirror, name)!r}"
             )
+    if not mirror.is_curved:
+        _check_offset(mirror)
 
 
 def _check_curved(mirror: PlacedMirror) -> None:
@@ -96,10 +98,27 @@ def _check_curved(mirror: PlacedMirror) -> None:
         )
     if mirror.shape != MirrorShape.ROUND:
         raise ValueError("A curved mirror is round for now")
+    if mirror.offset_mm != 0.0:
+        raise ValueError("A curved mirror is centred on the axis: its offset must be 0")
     if not math.isfinite(face_sag_mm(mirror, 0.5 * mirror.diameter_mm)):
         raise ValueError(
             f"A conic of radius {mirror.radius_mm:g} mm and conic constant {mirror.conic:g} "
             f"does not reach a diameter of {mirror.diameter_mm:g} mm"
+        )
+
+
+def _check_offset(mirror: PlacedMirror) -> None:
+    """Raise ValueError unless a flat mirror's offset is allowed: finite, 0 for a scanning
+    mirror, and small enough that the axis still meets the face."""
+    if not math.isfinite(mirror.offset_mm):
+        raise ValueError("A mirror's offset must be a finite number of mm")
+    if mirror.offset_mm != 0.0 and mirror.scan is not None:
+        raise ValueError("A scanning mirror is centred on the axis: its offset must be 0")
+    if mirror.offset_mm != 0.0 and abs(mirror.offset_mm) >= mirror.half_length_mm:
+        raise ValueError(
+            f"A mirror's offset must be less than half its length along the tilt "
+            f"({mirror.half_length_mm:g} mm), so that the axis still meets its face, "
+            f"not {mirror.offset_mm:g} mm"
         )
 
 
@@ -113,8 +132,9 @@ def make_mirror(z: float, **settings: Any) -> PlacedMirror:
         Where the axis meets its face (its vertex).
     **settings
         Any of ``incidence_deg``, ``turn_deg``, ``shape`` (a ``MirrorShape`` or its value),
-        ``diameter_mm``, ``width_mm``, ``length_mm``, ``radius_mm`` (None = flat), ``conic`` and
-        ``label`` (see ``PlacedMirror``). A curved mirror is at incidence 0 and round unless
+        ``diameter_mm``, ``width_mm``, ``length_mm``, ``radius_mm`` (None = flat), ``conic``,
+        ``offset_mm`` (a flat mirror off centre on its face) and ``label`` (see
+        ``PlacedMirror``). A curved mirror is at incidence 0 and round unless
         told otherwise (which is then refused).
 
     Raises
@@ -137,6 +157,7 @@ def curved_settings(radius_mm: float, conic: float = 0.0) -> dict[str, Any]:
         "conic": conic,
         "incidence_deg": 0.0,
         "shape": MirrorShape.ROUND,
+        "offset_mm": 0.0,
     }
 
 
@@ -170,7 +191,12 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
         raise ValueError(f"Element {element_index} ({element.name}) is not a mirror")
     if "radius_mm" in settings:
         if settings["radius_mm"] is not None and not element.is_curved:
-            settings = {"incidence_deg": 0.0, "shape": MirrorShape.ROUND, **settings}
+            settings = {
+                "incidence_deg": 0.0,
+                "shape": MirrorShape.ROUND,
+                "offset_mm": 0.0,
+                **settings,
+            }
         elif settings["radius_mm"] is None and element.is_curved:
             settings = {"incidence_deg": DEFAULT_FOLD_INCIDENCE_DEG, "conic": 0.0, **settings}
     settings = dict(settings)
@@ -199,6 +225,7 @@ def mirror_settings(mirror: PlacedMirror) -> dict[str, Any]:
         **{name: getattr(mirror, name) for name in SIZE_NAMES},
         "radius_mm": mirror.radius_mm,
         "conic": mirror.conic,
+        "offset_mm": mirror.offset_mm,
         "scan": mirror.scan,
     }
 
@@ -220,7 +247,7 @@ def _apply(mirror: PlacedMirror, settings: dict[str, Any]) -> None:
             if value is not None and not isinstance(value, MirrorScan):
                 raise ValueError(f"A mirror's scan is a MirrorScan or None, not {value!r}")
             mirror.scan = value
-        elif name in ("incidence_deg", "turn_deg", "radius_mm", "conic", *SIZE_NAMES):
+        elif name in ("incidence_deg", "turn_deg", "radius_mm", "conic", "offset_mm", *SIZE_NAMES):
             try:
                 setattr(mirror, name, float(value))
             except (TypeError, ValueError):
@@ -326,7 +353,8 @@ def face_profile_mm(mirror: PlacedMirror) -> tuple[np.ndarray, np.ndarray]:
 
 def rim_points(mirror: PlacedMirror) -> np.ndarray:
     """The outline of the face in path coordinates (mm): n x 3 points, closed. A curved
-    mirror's rim is at its sag behind the vertex plane (``face_sag_mm``)."""
+    mirror's rim is at its sag behind the vertex plane (``face_sag_mm``); an offset face's
+    centre is ``offset_mm`` back along the tilt (``PlacedMirror.offset_mm``)."""
     if mirror.shape == MirrorShape.RECTANGLE:
         across = np.array([-1.0, 1.0, 1.0, -1.0, -1.0])
         along = np.array([-1.0, -1.0, 1.0, 1.0, -1.0])
@@ -334,7 +362,11 @@ def rim_points(mirror: PlacedMirror) -> np.ndarray:
         angle = np.linspace(0.0, 2.0 * np.pi, RIM_POINTS + 1)
         across, along = np.cos(angle), np.sin(angle)
     on_face = np.column_stack(
-        [across * mirror.half_width_mm, along * mirror.half_length_mm, np.zeros_like(across)]
+        [
+            across * mirror.half_width_mm,
+            along * mirror.half_length_mm - mirror.offset_mm,
+            np.zeros_like(across),
+        ]
     )
     rim_sag_mm = float(face_sag_mm(mirror, mirror.half_width_mm)) if mirror.is_curved else 0.0
     return on_face @ face_axes(mirror).T + np.array([0.0, 0.0, mirror.z + rim_sag_mm])

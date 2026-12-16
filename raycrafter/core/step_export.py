@@ -203,8 +203,9 @@ def _mirror_plate(
     kernel: ModuleType, legs_list: list[fold_path.Leg], leg: int, mirror: PlacedMirror
 ):
     """A fold mirror as a solid plate in space, on the leg in front of it (see ``plate``)."""
-    centre = np.array(fold_path.to_space(legs_list, 0.0, 0.0, mirror.z, leg=leg))
     across, along, back = (legs_list[leg].frame @ face_axes(mirror)).T
+    centre = np.array(fold_path.to_space(legs_list, 0.0, 0.0, mirror.z, leg=leg))
+    centre = centre - mirror.offset_mm * along  # an offset face (``PlacedMirror.offset_mm``)
     return kernel.plate(
         centre,
         across,

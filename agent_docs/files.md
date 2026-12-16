@@ -34,7 +34,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   #330) with its `light_before` (`_read_light_before`), the detector's `acceptance_na` and
   `acceptance_half_angle_deg` (null for any angle; the second is in `ADDED_DETECTOR_KEYS`, added at
   format 35, #27, so older files load with null). A `fold_mirror` element has `radius_mm` (null = flat; a
-  curved mirror, #373) and `conic`, in `ADDED_FOLD_MIRROR_KEYS` (older files: flat), and `scan`
+  curved mirror, #373), `conic` and `offset_mm` (a face off centre, #369), in `ADDED_FOLD_MIRROR_KEYS`
+  (older files: flat and centred), and `scan`
   (null, or `MIRROR_SCAN_KEYS`, #375). Fields have `scan_angles_deg` (a list, one per scanning mirror in
   path order; `ADDED_FIELD_KEYS`), the design `scan_pattern` (`ADDED_DESIGN_KEYS`); `instruments` (#377, `ADDED_DESIGN_KEYS`: []; a list of
   {assembly, kind, inputs}, `c.instruments.instruments_from_file` checks them; the elements are kept, not rebuilt); `_read_scanners`
@@ -231,7 +232,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   the text from its path z and the path z of the text's surfaces (so it works with and without
   the stop surface at the source plane; ties in z follow the bench's order). The inverse of
   `c.zmx_unfold`: signs reversed after an odd number of mirrors, tilt from `turn_deg` for the
-  file's axes there; turn 0/90/180/270 only (`check_foldable`, `ValueError`). A curved mirror
+  file's axes there; turn 0/90/180/270 only, and no offset face (`check_foldable`, `ValueError`). A curved mirror
   (#380) stays in the system OL writes (`without_fold_mirrors` drops flat ones only), which
   writes it STANDARD (CURV = -1/radius_mm, CONI, air); `_as_curved_mirror` adds the MIRROR glass
   and its label, and counts it as a mirror passed (turned back itself after an odd number, then
