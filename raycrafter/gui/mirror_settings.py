@@ -1,17 +1,25 @@
 """The context bar's controls for a mirror, selected or being placed.
 
 A drop-down of the flat shapes and the curved faces (a sphere, paraboloid or other conic,
-#373: round, for now), the boxes of the shape's sizes, and then either a flat fold mirror's
-angle of incidence and the direction it turns the light, or a curved mirror's radius and conic
-constant. The two sets share one slot (a stack as wide as the wider), so changing the face
-moves nothing else. A flat mirror's "Scan" button opens its scan (``scan_settings``, #375). The
-limits are those of ``raycrafter.core.fold_mirrors``.
+#373: round, for now; an off-axis parabola, #376), the boxes of the shape's sizes, and then
+either a flat fold mirror's angle of incidence and the direction it turns the light, or a
+curved mirror's radius and conic constant, or an off-axis parabola's reflected focal length
+(RFL), off-axis angle, direction and way round. The three sets share one slot (a stack as wide
+as the widest), so changing the face moves nothing else. A flat mirror's "Scan" button opens
+its scan (``scan_settings``, #375). The limits are those of ``raycrafter.core.fold_mirrors``.
 """
 
 from __future__ import annotations
 
 from PyQt6.QtCore import QPoint, pyqtSignal
-from PyQt6.QtWidgets import QDoubleSpinBox, QLabel, QPushButton, QStackedWidget, QWidget
+from PyQt6.QtWidgets import (
+    QDoubleSpinBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QStackedWidget,
+    QWidget,
+)
 
 from raycrafter.core.fold_mirrors import (
     CONIC_RANGE,
@@ -21,10 +29,13 @@ from raycrafter.core.fold_mirrors import (
     SIZE_RANGE_MM,
     curved_settings,
     flat_settings,
+    off_axis_settings,
 )
+from raycrafter.core.off_axis_parabola import OFF_AXIS_RANGE_DEG, parent_focal_length_mm
 from raycrafter.core.plot_geometry import TURN_DIRECTIONS, mirror_turn_text
 from raycrafter.core.state import MirrorShape, PlacedMirror, ScanPattern
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, drop_down, group, number_box, page_row
+from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.scan_settings import ScanSettings
 
 SHAPE_BOX_WIDTH_PX = 130
@@ -35,14 +46,21 @@ OTHER_DIRECTION = "other"  # the direction drop-down's data for an angle that ha
 RADIUS_BOX_WIDTH_PX = 112  # holds "-10000.0 mm", with room for Linux's wider serif
 CONIC_BOX_WIDTH_PX = 74
 SCAN_BUTTON_WIDTH_PX = 92  # holds "Scanning", so the text changes and nothing moves
+DEFAULT_OFF_AXIS_DEG = 90.0  # a new off-axis parabola's, the usual one
 # The curved faces in the shape drop-down: its data and text, after the flat shapes. A sphere
 # and a paraboloid set the conic constant; an "other conic" leaves it to the box beside it.
+# An off-axis parabola focuses a collimated beam, or (collimating) collimates light from its
+# focus; the choice is a face of its own, as the bar has no room for another control.
 SPHERE, PARABOLA, OTHER_CONIC = "sphere", "parabola", "conic"
+OFF_AXIS, OFF_AXIS_COLLIMATING = "off_axis", "off_axis_collimating"
 FACE_LABELS = {
     SPHERE: "Sphere",
     PARABOLA: "Parabola",
     OTHER_CONIC: "Other conic",
+    OFF_AXIS: "Off-axis parabola",
+    OFF_AXIS_COLLIMATING: "Collimating OAP",
 }
+FOLD_PAGE, CURVED_PAGE, OFF_AXIS_PAGE = 0, 1, 2  # the pages of the face's settings
 FACE_CONICS = {SPHERE: 0.0, PARABOLA: -1.0}
 SHAPE_LABELS = {
     MirrorShape.ROUND: "Round",
@@ -113,12 +131,15 @@ class MirrorSettings(QWidget):
             self.size_groups[key] = group(self.size_labels[key], self.size_boxes[key])
             layout.addWidget(self.size_groups[key])
 
-        # A fold mirror's angles and a curved mirror's radius and conic take turns in one slot.
+        # A fold mirror's angles, a curved mirror's radius and conic and an off-axis
+        # parabola's settings take turns in one slot.
         self.face_settings = QStackedWidget()
-        fold_page, curved_page = QWidget(), QWidget()
+        fold_page, curved_page, off_axis_page = QWidget(), QWidget(), QWidget()
         fold_row, curved_row = page_row(fold_page), page_row(curved_page)
+        off_axis_row = page_row(off_axis_page)
         self.face_settings.addWidget(fold_page)
         self.face_settings.addWidget(curved_page)
+        self.face_settings.addWidget(off_axis_page)
         layout.addWidget(self.face_settings)
 
         self.radius_box = self._spin_box(
@@ -132,6 +153,8 @@ class MirrorSettings(QWidget):
         curved_row.addWidget(group("K =", self.conic_box))
         curved_row.addStretch(1)
 
+        self._build_off_axis_page(off_axis_row)
+
         self.incidence_box = self._spin_box(
             "incidence_deg", INCIDENCE_RANGE_DEG, "°", ANGLE_BOX_WIDTH_PX
         )
@@ -141,23 +164,7 @@ class MirrorSettings(QWidget):
         )
         fold_row.addWidget(group("angle =", self.incidence_box))
 
-        self.direction_box = drop_down(DIRECTION_BOX_WIDTH_PX)
-        for angle_deg, _name in TURN_DIRECTIONS:
-            text = mirror_turn_text(angle_deg, short=True).capitalize()
-            self.direction_box.addItem(text, angle_deg)
-        self.direction_box.addItem("Other angle", OTHER_DIRECTION)
-        self.direction_box.setToolTip(
-            "Which way the light turns, as the side view is seen: up or down the screen, away "
-            "from the viewer or towards the viewer. The drawing stays straight."
-        )
-        self.direction_box.activated.connect(self._direction_chosen)
-
-        self.direction_angle_box = self._spin_box("turn_deg", (0.0, 359.9), "°", ANGLE_BOX_WIDTH_PX)
-        self.direction_angle_box.setWrapping(True)
-        self.direction_angle_box.setToolTip(
-            "The direction as an angle: 0° is away from the viewer, 90° up, "
-            "180° towards the viewer and 270° down"
-        )
+        self.direction_box, self.direction_angle_box = self._direction_boxes()
         fold_row.addWidget(group("turns", self.direction_box, self.direction_angle_box))
 
         # A scanning mirror (#375): its settings are in a popup, as the bar has no room.
@@ -173,6 +180,48 @@ class MirrorSettings(QWidget):
         fold_row.addWidget(self.scan_button)
         fold_row.addStretch(1)
 
+    def _direction_boxes(self) -> tuple[CurrentFirstComboBox, QDoubleSpinBox]:
+        """The drop-down of the directions the light may turn to, and the box of its angle."""
+        direction_box = drop_down(DIRECTION_BOX_WIDTH_PX)
+        for angle_deg, _name in TURN_DIRECTIONS:
+            text = mirror_turn_text(angle_deg, short=True).capitalize()
+            direction_box.addItem(text, angle_deg)
+        direction_box.addItem("Other angle", OTHER_DIRECTION)
+        direction_box.setToolTip(
+            "Which way the light turns, as the side view is seen: up or down the screen, away "
+            "from the viewer or towards the viewer. The drawing stays straight."
+        )
+        angle_box = self._spin_box("turn_deg", (0.0, 359.9), "°", ANGLE_BOX_WIDTH_PX)
+        angle_box.setWrapping(True)
+        angle_box.setToolTip(
+            "The direction as an angle: 0° is away from the viewer, 90° up, "
+            "180° towards the viewer and 270° down"
+        )
+        direction_box.activated.connect(
+            lambda row, boxes=(direction_box, angle_box): self._direction_chosen(row, *boxes)
+        )
+        return direction_box, angle_box
+
+    def _build_off_axis_page(self, row: QHBoxLayout) -> None:
+        """An off-axis parabola's settings: RFL, off-axis angle, direction, way round."""
+        self.reflected_box = number_box(RADIUS_BOX_WIDTH_PX, (0.5, RADIUS_RANGE_MM[1]), 1, " mm")
+        self.reflected_box.setToolTip("Reflected focal length (RFL)")
+        self.reflected_box.valueChanged.connect(lambda _value: self._emit_off_axis())
+        self.off_axis_box = number_box(ANGLE_BOX_WIDTH_PX, OFF_AXIS_RANGE_DEG, 1, "°")
+        self.off_axis_box.setToolTip("Off-axis angle")
+        self.off_axis_box.valueChanged.connect(lambda _value: self._emit_off_axis())
+        row.addWidget(group("RFL =", self.reflected_box))
+        row.addWidget(group("θ =", self.off_axis_box))
+        self.off_axis_direction_box, self.off_axis_angle_box = self._direction_boxes()
+        row.addWidget(group("turns", self.off_axis_direction_box, self.off_axis_angle_box))
+        row.addStretch(1)
+
+    def _emit_off_axis(self) -> None:
+        """The RFL or the off-axis angle: the parent's radius that keeps the RFL shown."""
+        angle_deg = self.off_axis_box.value()
+        parent_mm = parent_focal_length_mm(self.reflected_box.value(), angle_deg)
+        self.settings_changed.emit({"off_axis_deg": angle_deg, "radius_mm": 2.0 * parent_mm})
+
     def _spin_box(
         self, key: str, limits: tuple[float, float], suffix: str, width_px: int
     ) -> QDoubleSpinBox:
@@ -183,27 +232,46 @@ class MirrorSettings(QWidget):
 
     def _shape_chosen(self, row: int) -> None:
         """A flat shape (a curved mirror becomes flat); or a curved face: a sphere or parabola
-        (its conic constant), or another conic, whose constant the box beside it sets. A flat
-        mirror made curved gets the default radius."""
+        (its conic constant), or another conic, whose constant the box beside it sets, or an
+        off-axis parabola, focusing or collimating (90 degrees, with the focal length shown, or
+        the default; one already off axis keeps both). A flat mirror made curved gets the
+        default radius."""
         choice = self.shape_box.itemData(row)
-        is_curved = self.face_settings.currentIndex() == 1
+        page = self.face_settings.currentIndex()
         if isinstance(choice, MirrorShape):
-            flat = flat_settings() if is_curved else {}
+            flat = flat_settings() if page != FOLD_PAGE else {}
             self.settings_changed.emit({**flat, "shape": choice})
             return
+        if choice in (OFF_AXIS, OFF_AXIS_COLLIMATING):
+            reflected_mm = 0.5 * DEFAULT_CURVED_RADIUS_MM
+            angle_deg = DEFAULT_OFF_AXIS_DEG
+            if page == CURVED_PAGE:  # keeps the focal length
+                reflected_mm = 0.5 * self.radius_box.value()
+            elif page == OFF_AXIS_PAGE:  # keeps both: focusing or collimating changes
+                reflected_mm = self.reflected_box.value()
+                angle_deg = self.off_axis_box.value()
+            if reflected_mm <= 0.0:  # a convex mirror: an off-axis parabola is concave
+                reflected_mm = 0.5 * DEFAULT_CURVED_RADIUS_MM
+            collimates = choice == OFF_AXIS_COLLIMATING
+            self.settings_changed.emit(off_axis_settings(reflected_mm, angle_deg, collimates))
+            return
+        # An off-axis parabola keeps its parent's radius as it goes back on the axis.
+        is_curved = page != FOLD_PAGE
         radius_mm = self.radius_box.value() if is_curved else DEFAULT_CURVED_RADIUS_MM
         conic = FACE_CONICS.get(choice, self.conic_box.value())
         self.settings_changed.emit(curved_settings(radius_mm, conic))
         if choice == OTHER_CONIC:
             self.conic_box.setFocus()
 
-    def _direction_chosen(self, row: int) -> None:
+    def _direction_chosen(
+        self, row: int, direction_box: CurrentFirstComboBox, angle_box: QDoubleSpinBox
+    ) -> None:
         """A named direction sets its angle; "Other angle" leaves it to the box beside it."""
-        angle_deg = self.direction_box.itemData(row)
+        angle_deg = direction_box.itemData(row)
         if angle_deg != OTHER_DIRECTION:
             self.settings_changed.emit({"turn_deg": angle_deg})
         else:
-            self.direction_angle_box.setFocus()
+            angle_box.setFocus()
 
     def _open_scan_settings(self) -> None:
         """Open the scan's popup under the "Scan" button."""
@@ -231,17 +299,27 @@ class MirrorSettings(QWidget):
                 self.size_labels[key].setText(text)
                 self.size_boxes[key].setToolTip(tooltip)
                 self._set_value(self.size_boxes[key], getattr(mirror, key))
-        self.face_settings.setCurrentIndex(1 if mirror.is_curved else 0)
+        if mirror.is_off_axis:
+            self.face_settings.setCurrentIndex(OFF_AXIS_PAGE)
+            self._set_value(self.reflected_box, mirror.focal_length_mm)
+            self._set_value(self.off_axis_box, mirror.off_axis_deg)
+        else:
+            self.face_settings.setCurrentIndex(CURVED_PAGE if mirror.is_curved else FOLD_PAGE)
         if mirror.radius_mm is not None:
             self._set_value(self.radius_box, mirror.radius_mm)
             self._set_value(self.conic_box, mirror.conic)
-        self._set_value(self.incidence_box, mirror.incidence_deg)
-        self._set_value(self.direction_angle_box, mirror.turn_deg)
-        row = self.direction_box.findData(OTHER_DIRECTION)
-        for angle_deg, _name in TURN_DIRECTIONS:
-            if abs((mirror.turn_deg - angle_deg + 180.0) % 360.0 - 180.0) < 1e-9:
-                row = self.direction_box.findData(angle_deg)
-        self.direction_box.setCurrentIndex(row)
+        if not mirror.is_off_axis:
+            self._set_value(self.incidence_box, mirror.incidence_deg)
+        for direction_box, angle_box in (
+            (self.direction_box, self.direction_angle_box),
+            (self.off_axis_direction_box, self.off_axis_angle_box),
+        ):
+            self._set_value(angle_box, mirror.turn_deg)
+            row = direction_box.findData(OTHER_DIRECTION)
+            for angle_deg, _name in TURN_DIRECTIONS:
+                if abs((mirror.turn_deg - angle_deg + 180.0) % 360.0 - 180.0) < 1e-9:
+                    row = direction_box.findData(angle_deg)
+            direction_box.setCurrentIndex(row)
 
     @staticmethod
     def _set_value(box: QDoubleSpinBox, value: float) -> None:
@@ -254,6 +332,8 @@ class MirrorSettings(QWidget):
 
 
 def face_of(mirror: PlacedMirror) -> str:
-    """The shape drop-down's choice for a curved mirror: sphere (conic 0), parabola (-1), or
-    other conic."""
+    """The shape drop-down's choice for a curved mirror: sphere (conic 0), parabola (-1),
+    other conic, or off-axis parabola (focusing or collimating)."""
+    if mirror.is_off_axis:
+        return OFF_AXIS_COLLIMATING if mirror.collimates else OFF_AXIS
     return next((face for face, conic in FACE_CONICS.items() if mirror.conic == conic), OTHER_CONIC)

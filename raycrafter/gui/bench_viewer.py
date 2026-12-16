@@ -79,6 +79,13 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
         return [f"Ø{element.diameter_mm:g} mm"]
     if isinstance(element, PlacedObstruction):
         return [obstructions.description(element)]
+    if isinstance(element, PlacedMirror) and element.is_off_axis:  # (#376)
+        return [
+            f"{mirror_size_text(element)}, {element.off_axis_deg:g}\u00b0 off axis, "
+            f"parent f {element.parent_focal_length_mm:.4g} mm",
+            f"turns light {mirror_turn_text(element.turn_deg)}"
+            + (", collimates" if element.collimates else ""),
+        ]
     if isinstance(element, PlacedMirror) and element.is_curved:
         conic = f", K {element.conic:g}" if element.conic != 0.0 else ""
         return [

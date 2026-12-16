@@ -8,7 +8,13 @@ from PyQt6.QtWidgets import QApplication
 from raycrafter.core.plot_geometry import mirror_outline_mm
 from raycrafter.core.state import MirrorShape, PlacedMirror
 from raycrafter.gui.main_window import MainWindow
-from raycrafter.gui.mirror_settings import OTHER_CONIC, PARABOLA, SPHERE
+from raycrafter.gui.mirror_settings import (
+    OFF_AXIS,
+    OFF_AXIS_COLLIMATING,
+    OTHER_CONIC,
+    PARABOLA,
+    SPHERE,
+)
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 
@@ -87,4 +93,46 @@ def test_a_curved_mirror_is_drawn_curved_and_folded_back(application):
     # The light comes back along the axis: the image is in front of the mirror.
     assert axis_horizontal[drawn][-1] == pytest.approx(2 * mirror.z - model.state.image_z, abs=1e-6)
     assert np.allclose(axis_vertical[drawn], 0.0)
+    window.close()
+
+
+def test_the_shape_drop_down_makes_an_off_axis_parabola(application):
+    """#376: "Off-axis parabola" shows RFL, the off-axis angle and the turn in place of the
+    curved mirror's boxes, moving nothing else; "Collimating OAP" turns it round; it is drawn by
+    its true rim."""
+    window = window_with_a_placed_mirror(application)
+    settings = window.context_bar.mirror_settings
+    mirror = window.model.state.elements[1]
+    assert isinstance(mirror, PlacedMirror)
+    others = [settings.shape_box, *settings.size_groups.values()]
+    choose(window, settings.shape_box, MirrorShape.ROUND)
+    before = [widget.geometry() for widget in others]
+    slot_before = settings.face_settings.geometry()
+
+    choose(window, settings.shape_box, OFF_AXIS)
+    assert mirror.is_off_axis
+    assert (mirror.off_axis_deg, mirror.incidence_deg, mirror.conic) == (90.0, 45.0, -1.0)
+    assert settings.face_settings.currentIndex() == 2
+    assert [widget.geometry() for widget in others] == before
+    assert settings.face_settings.geometry() == slot_before
+
+    settings.reflected_box.setValue(150.0)
+    assert mirror.focal_length_mm == pytest.approx(150.0)
+    settings.off_axis_box.setValue(60.0)
+    assert (mirror.off_axis_deg, mirror.incidence_deg) == (60.0, 30.0)
+    assert mirror.focal_length_mm == pytest.approx(150.0)  # the RFL shown is kept
+    choose(window, settings.shape_box, OFF_AXIS_COLLIMATING)
+    assert mirror.collimates
+    assert (mirror.off_axis_deg, mirror.focal_length_mm) == (60.0, pytest.approx(150.0))
+    window.recompute_and_redraw()
+    outline_z, _ = window.side_view.element_graphics[1].shape.outline.getData()
+    expected_z, _ = mirror_outline_mm(mirror)
+    np.testing.assert_allclose(outline_z, expected_z)
+    window.folded.action.setChecked(True)
+    window.recompute_and_redraw()
+
+    parent_radius_mm = mirror.radius_mm
+    choose(window, settings.shape_box, PARABOLA)  # back on the axis, the same parent
+    assert (mirror.is_off_axis, mirror.collimates, mirror.incidence_deg) == (False, False, 0.0)
+    assert mirror.radius_mm == pytest.approx(parent_radius_mm)
     window.close()

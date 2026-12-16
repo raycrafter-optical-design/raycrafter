@@ -64,7 +64,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `mirror_settings`: the context bar's page for a mirror (`MirrorSettings`: shape drop-down, which
   also offers the curved faces Sphere / Parabola / Other conic (#373; `face_of`), the sizes of that
   shape, then one slot (`face_settings`, a stack) holding either angle of incidence, direction the
-  light turns, free angle, or a curved mirror's R (+ concave) and K; the slot keeps its width, so
+  light turns, free angle, or a curved mirror's R (+ concave) and K, or an off-axis parabola's (#376,
+  "Off-axis parabola", or "Collimating OAP": a face of its own, as the bar has no room for a toggle)
+  RFL, theta and turn (emits theta and the parent radius that keeps the RFL shown); the slot keeps its width, so
   the face changes nothing else's place), then a fixed-width "Scan" pill ("Scanning" while it
   scans, #375) opening `g.scan_settings.ScanSettings` (a popup: the bar has no room at 1150 px):
   Scans box, max optical angle, count, pivot depth, and the design's pattern (enabled with 2+
