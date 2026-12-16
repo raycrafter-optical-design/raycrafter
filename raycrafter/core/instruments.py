@@ -31,6 +31,10 @@ The rules (Rob, 2026-12-15):
   fields fill it; placed last, the image plane goes to the instrument's focus. A rebuild of
   the last instrument keeps the image plane where it was relative to that focus (a focus
   moved by hand stays as far off it), unless the image gap is locked.
+- **Scanning mirrors** in an instrument (#366) are checked as placing one is: building or
+  rebuilding it is refused if the design cannot have a scanner (the scan mirror on the source
+  plane, a light guide) or the scan would make too many fields, and the fields of the scan are
+  made again after each.
 - A design file keeps both the recipe and the elements (``instruments_to_file``); opening it
   does not rebuild, so the elements are exactly those saved.
 
@@ -43,12 +47,29 @@ import copy
 from collections.abc import Mapping
 from dataclasses import fields, replace
 
-from raycrafter.core import assemblies, gaps, newtonian, placement, relay_4f, scanners, stop
+from raycrafter.core import (
+    assemblies,
+    gaps,
+    newtonian,
+    placement,
+    relay_4f,
+    scanner_relay,
+    scanners,
+    stop,
+)
 from raycrafter.core.instrument_kinds import InstrumentKind, InstrumentResult
-from raycrafter.core.state import AnyElement, Instrument, InstrumentInput, OpticalState
+from raycrafter.core.state import (
+    AnyElement,
+    Instrument,
+    InstrumentInput,
+    OpticalState,
+    PlacedMirror,
+)
 
 # The kinds of instrument, by name, in the order the Instruments menu lists them.
-KINDS: dict[str, InstrumentKind] = {kind.name: kind for kind in (relay_4f.KIND, newtonian.KIND)}
+KINDS: dict[str, InstrumentKind] = {
+    kind.name: kind for kind in (relay_4f.KIND, newtonian.KIND, scanner_relay.KIND)
+}
 
 # Element attributes that an edit may change without changing the instrument: where it is
 # (the whole instrument moves), names, roles, and which assembly id it has (checked apart).
@@ -150,8 +171,9 @@ def add_instrument(
     Raises
     ------
     ValueError
-        If the kind or an input is unknown, an input is not allowed, or the instrument does
-        not fit there (``placement.insert_elements``). Nothing is changed then.
+        If the kind or an input is unknown, an input is not allowed, the instrument does
+        not fit there (``placement.insert_elements``), or it scans and the design cannot have
+        its scanners (``_check_scanners``). Nothing is changed then.
     """
     kind = kind_of(kind_name)
     checked = kind.checked_inputs(inputs or {})
@@ -167,6 +189,7 @@ def add_instrument(
             raise ValueError(f"There is no room for a {kind.title} on the bench")
     for element in new_elements:
         element.z += front_z
+    _check_scanners(state, replace(state, elements=state.elements + new_elements), new_elements)
     new_indices = placement.insert_elements(state, new_elements, assembly_name=kind.title)
     assembly_id = state.elements[new_indices[0]].assembly_id
     assert assembly_id is not None  # two or more elements become an assembly
@@ -206,9 +229,10 @@ def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, ob
     Raises
     ------
     ValueError
-        If the element is in no instrument, an input is unknown or not allowed, or the new
-        elements would overlap a neighbour or break the rules for the source plane. Nothing is
-        changed then.
+        If the element is in no instrument, an input is unknown or not allowed, the new
+        elements would overlap a neighbour or break the rules for the source plane, or they
+        scan and the design cannot have their scanners (``_check_scanners``). Nothing is
+        changed then. The fields of its scanners are made again (``scanners.sync_fields``).
     """
     assembly_id = instrument_id(state, element_index)
     if assembly_id is None:
@@ -234,6 +258,7 @@ def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, ob
         problem = _overlap_problem(state, trial, first, last, len(new_elements))
     if problem is not None:
         raise ValueError(f"The {instrument_name(state, assembly_id)} cannot be rebuilt. {problem}")
+    _check_scanners(state, trial, new_elements)
 
     lost_stop = any(element.is_stop for element in old_elements) and not any(
         element.is_stop for element in new_elements
@@ -266,6 +291,17 @@ def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, ob
         state.fields_fill_stop = False  # the stop has gone, and with it what was to be filled
     state.instruments[assembly_id] = Instrument(kind.name, inputs)
     scanners.sync_fields(state)
+
+
+def _check_scanners(
+    state: OpticalState, trial: OpticalState, new_elements: list[AnyElement]
+) -> None:
+    """ValueError if the new elements of an instrument scan and the design cannot have a
+    scanning mirror (``scanners.check_design_may_scan``), or the scanners of ``trial``, the
+    bench with them, would make too many fields (``scanners.check_field_count``)."""
+    if any(isinstance(element, PlacedMirror) and element.scan for element in new_elements):
+        scanners.check_design_may_scan(state)
+        scanners.check_field_count(trial)
 
 
 def _focus_z(

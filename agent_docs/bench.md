@@ -2,13 +2,13 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.scanner_relay` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
-`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_scanner_relay`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
 
 ## Map
@@ -165,6 +165,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   stop (filled) when placed on a bench with none; with `focus_behind_mm` the IP goes to its focus when it
   is placed last, and a rebuild of the last instrument keeps the IP's distance from that focus (unless
   the IP gap is locked).
+  Scanning mirrors in a kind (#366): `add_instrument` and `set_inputs` run
+  `scanners.check_design_may_scan` and `check_field_count` (`_check_scanners`); both remake the scan
+  fields (`scanners.sync_fields`).
 - `c.instrument_kinds`: `InputSpec` (number with unit and limits, or `choices`; `minimum_text`, e.g.
   "auto", for a minimum that means something else), `InstrumentResult`, `InstrumentKind`
   (`build(inputs)` -> elements from z = 0; `results(inputs)`; `checked_inputs`; optional `stop_index`,
@@ -184,6 +187,15 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   Physics tests in `test_newtonian` (cone, minor axis and offset by hand, the field lit to its edge
   at f/3 to f/8 with the offset on and off, on-axis spot, coma, obstruction); the offset face's
   clipping in `test_fold_mirrors`.
+- `c.scanner_relay` (#366): `KIND` "scanner_relay". Unfolded: scanner 1 (z = 0), ideal lens f1 (f1),
+  ideal lens f2 (2 f1 + f2), scanner 2 (2 f1 + 2 f2): a 4f relay imaging scanner 1 onto scanner 2.
+  Scanners: 45 degree elliptical flat mirrors (one ⌀ input for both) with `MirrorScan` (pivot on
+  the face); scan axis x/y = `turn_deg` 0/90 (`TURN_BY_AXIS_DEG`), so one axis twice folds in a Z.
+  Lenses auto-sized (`lens_diameter_mm`: 1.1 (2 f1 tan a + mirror max(1, f2/f1))). Results: beam
+  f2/f1, scan 1 at mirror 2 atan((f1/f2) tan a), length 2 (f1 + f2), lens ⌀. Ideal lenses only
+  (catalogue lenses need the bench's wavelength in `build`). Physics tests in `test_scanner_relay`
+  (no walk on scanner 2 nor on a back aperture behind scan + tube lens, beam and slopes scaled,
+  close-coupled d tan a for contrast).
 - `c.plossl`: `make_plossl` (from one lens), `face_as_plossl`, `replace_plossl_pair`.
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.
 - `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; a heavily cut beam is
