@@ -276,9 +276,8 @@ class SvgExportDialog(QDialog):
             self.status_label.setText(f"Could not write the files: {error}")
         else:
             count = len(written)
-            self.status_label.setText(
-                f"Wrote {count} file{'s' if count != 1 else ''} to {self.directory_box.text()}"
-            )
+            # Without the folder: a long path overflows onto the list of graphs.
+            self.status_label.setText(f"Wrote {count} file{'s' if count != 1 else ''}")
 
     def reject(self) -> None:
         """Close, unless files are being written (the Close button waits for them)."""

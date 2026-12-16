@@ -764,7 +764,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
                 figures.figure_to_inline_svg(
                     figures.draw_focal_rays(focal, figures.focus_label(state, focal))
                 ),
-                "span-6",
+                "span-3",
             )
         )
 
@@ -778,7 +778,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
                 figures.figure_to_inline_svg(
                     footprint_figures.draw_footprint_diagram(state, diagram)
                 ),
-                "span-6",
+                "span-3",
             )
         )
 

@@ -92,9 +92,8 @@ SQUARE_FIGURE_SIZE = (4.6, 4.4)  # inches; the three plots in the middle row of 
 WIDE_FIGURE_SIZE = (6.6, 3.9)  # the two plots in the bottom row
 SQUARE_MARGINS = dict(left=0.17, right=0.97, top=0.97, bottom=0.14)
 WIDE_MARGINS = dict(left=0.11, right=0.98, top=0.97, bottom=0.16)
+WIDE_TITLED_MARGINS = {**WIDE_MARGINS, "top": 0.92}  # room for a title
 GRID_MARGINS = dict(left=0.17, right=0.97, top=0.92, bottom=0.14)  # room for a title
-FOCUS_FIGURE_SIZE = (13.4, 3.9)  # inches: the full width of the page
-FOCUS_MARGINS = dict(left=0.06, right=0.99, top=0.92, bottom=0.15)
 LEGEND_ABOVE_MARGINS = dict(left=0.11, right=0.98, top=0.84, bottom=0.16)
 
 _figure_counter = 0  # gives each SVG its own id prefix, so inline SVGs on one page cannot clash
@@ -717,16 +716,19 @@ def draw_pupil_power(result: BackApertureResult) -> Figure:
 
 
 def draw_focal_rays(
-    result: FocalRaysResult, label: str, z_range_mm: tuple[float, float] | None = None
+    result: FocalRaysResult,
+    label: str,
+    z_range_mm: tuple[float, float] | None = None,
+    size: tuple[float, float] = WIDE_FIGURE_SIZE,
+    margins: dict[str, float] = WIDE_TITLED_MARGINS,
 ) -> Figure:
     """The rays near the image plane (green) for every wavelength, each in its colour
     (``FocalRaysResult.colours``: with one wavelength, the field's), with its best focus as a
     dashed line. ``label`` names the field. ``z_range_mm`` (from the image plane), if wider than
     the result's, draws the rays out to fill it (``extended_rays``), so that plots of several
-    designs sharing an axis are all filled (comparison)."""
-    figure, axes = new_axes(
-        FOCUS_FIGURE_SIZE, FOCUS_MARGINS, "distance from image plane (mm)", "height (µm)"
-    )
+    designs sharing an axis are all filled (comparison). ``size`` (inches) and ``margins`` are by
+    default those of the report's card, shaped as the ray fan's."""
+    figure, axes = new_axes(size, margins, "distance from image plane (mm)", "height (µm)")
     if result.unavailable_reason:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
         return figure
@@ -753,9 +755,12 @@ def focus_label(state: OpticalState, result: FocalRaysResult) -> str:
 
 
 def draw_focal_rays_of_field(state: OpticalState, field_index: int) -> Figure:
-    """Compute and draw the rays through focus of one field (``compute_focal_rays``)."""
+    """Compute and draw the rays through focus of one field (``compute_focal_rays``), near
+    square as the window's plot is (for the plot by name and the SVG export)."""
     result = compute_focal_rays(state, field_index)
-    return draw_focal_rays(result, focus_label(state, result))
+    return draw_focal_rays(
+        result, focus_label(state, result), size=SQUARE_FIGURE_SIZE, margins=GRID_MARGINS
+    )
 
 
 def draw_selected_focal_rays(state: OpticalState) -> Figure:
