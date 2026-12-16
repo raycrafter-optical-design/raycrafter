@@ -249,7 +249,8 @@ def room_problems(inputs: Mapping[str, InstrumentInput]) -> list[str]:
             )
             if in_beam.any() and Y_MIRROR_IN_BEAM not in problems:
                 problems.append(Y_MIRROR_IN_BEAM)
-    return problems
+    # A fixed order, so the list doesn't reorder as the user widens the gap.
+    return [problem for problem in (FACES_CROSS, Y_MIRROR_IN_BEAM) if problem in problems]
 
 
 def _crossings(path: np.ndarray, on_plane: np.ndarray, normal: np.ndarray) -> np.ndarray:
