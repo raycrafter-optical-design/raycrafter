@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from raycrafter.core import zmx_obstructions
 from raycrafter.core.beam_profile import is_gaussian
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.state import BeamField, ColourRule, ObjectPoint, OpticalState
@@ -50,6 +51,11 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         )
     if state.detector is not None:
         left_out.append("the detector")
+    if zmx_obstructions.has_vanes(state):
+        left_out.append(
+            "the spider vanes of obstructions (each body is written as Zemax's obscuration; "
+            "the vanes are not, so Zemax lets through the light they block)"
+        )
     if any(element.is_back_aperture for element in state.elements):
         left_out.append("the back aperture mark")
     if state.evaluation_plane_separate:

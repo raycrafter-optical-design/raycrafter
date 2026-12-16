@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from raycrafter.core import OpticalModel, obstructions
+from raycrafter.core.analysis import trace_fast
 from raycrafter.core.materials import WATER
 from raycrafter.core.optic_builder import ObstructionAperture, build_optic
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
@@ -22,6 +23,9 @@ from raycrafter.core.state import (
     state_to_dict,
 )
 from raycrafter.core.user_parts import load_part, part_from_elements, save_part
+from raycrafter.core.zmx_import import load_zmx
+from raycrafter.core.zmx_left_out import left_out_of_zmx
+from raycrafter.core.zmx_obstructions import ZmxObscuration, obstruction_of
 from tests.act508 import act508_model
 
 
@@ -222,3 +226,54 @@ def test_a_user_part_keeps_its_obstruction(tmp_path):
     part = part_from_elements("shadow", model_with(centre_x_mm=1.0, label="O").state.elements)
     loaded = load_part(save_part(part, tmp_path))
     assert loaded.elements == part.elements
+
+
+# ----------------------------------------------------------------------------------- ZMX
+
+
+@pytest.mark.parametrize(
+    "settings, keyword",
+    [
+        ({"diameter_mm": 3.0}, "OBSC 0.0000000000000000E+00 1.5000000000000000E+00"),
+        ({"shape": "ellipse", "width_mm": 4.0, "height_mm": 2.0, "centre_x_mm": 1.0}, "ELOB"),
+        ({"shape": "rectangle", "width_mm": 5.0, "height_mm": 3.0, "centre_y_mm": -0.5}, "SQOB"),
+    ],
+)
+def test_a_zmx_file_keeps_the_body_and_reads_it_back(tmp_path, settings, keyword):
+    model = act508_model()
+    model.insert_element(model.make_obstruction(50.0, vane_count=0, **settings))
+    path = tmp_path / "obstructed.zmx"
+    model.save_zmx(str(path))
+    assert keyword in path.read_text()
+    assert left_out_of_zmx(model.state) == []  # no vanes: the file holds it all
+    loaded = load_zmx(str(path), model.catalog)
+    (obstruction,) = [e for e in loaded.state.elements if isinstance(e, PlacedObstruction)]
+    original = model.state.elements[0]
+    lens = loaded.state.lenses[0]
+    assert lens.z - obstruction.z == pytest.approx(50.0)
+    for name in ("shape", "centre_x_mm", "centre_y_mm", "vane_count"):
+        assert getattr(obstruction, name) == getattr(original, name)
+    for name in ("diameter_mm",) if original.shape == "round" else ("width_mm", "height_mm"):
+        assert getattr(obstruction, name) == pytest.approx(getattr(original, name))
+    # The light through is the same (the obstruction is in front of the source plane: the
+    # beams are traced back through it).
+    assert loaded.state.elements[0] is obstruction
+    assert (
+        trace_fast(loaded.state).spots[0].pattern_rays_through
+        == model.trace_fast().spots[0].pattern_rays_through
+    )
+
+
+def test_vanes_are_left_out_of_a_zmx_file_and_it_says_so(tmp_path):
+    model = model_with()  # 4 vanes
+    assert any("spider vanes" in item for item in left_out_of_zmx(model.state))
+    path = tmp_path / "vanes.zmx"
+    model.save_zmx(str(path))
+    assert "OBSC" in path.read_text()
+
+
+def test_a_ring_obscuration_cannot_be_an_obstruction():
+    ring = obstruction_of(ZmxObscuration("OBSC", 1.0, 3.0), 10.0)
+    assert isinstance(ring, str) and "ring" in ring
+    disc = obstruction_of(ZmxObscuration("OBSC", 0.0, 3.0, 0.5, 0.0), 10.0)
+    assert isinstance(disc, PlacedObstruction) and disc.centre_x_mm == 0.5

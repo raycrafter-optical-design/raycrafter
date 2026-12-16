@@ -14,6 +14,8 @@ import re
 from dataclasses import dataclass, field
 
 from raycrafter.core.state import PlacedLens, PlacedMirror
+from raycrafter.core.zmx_obstructions import SHAPES as OBSCURATION_KEYWORDS
+from raycrafter.core.zmx_obstructions import ZmxObscuration, read_obscuration
 from raycrafter.core.zmx_unfold import ZmxImportError
 
 FIRST_SURFACE_Z = 100.0  # mm; a Zemax file has no axis start, so its surface 1 is put here
@@ -84,7 +86,11 @@ class SurfaceExtras:
         is ``zmx_export``'s fit of it; empty if none. The marker is taken out of ``comment``.
     unsupported_aperture : str
         What the surface has that RayCrafter cannot import and Optiland does not read, in
-        words ("an obscuration", "an elliptical aperture"); empty if nothing.
+        words ("an obscuration", "an elliptical aperture"); empty if nothing. An obscuration
+        on a flat surface in air becomes an obstruction (#374, ``obscuration``); anywhere else
+        it is not imported.
+    obscuration : ZmxObscuration or None
+        The surface's obscuration (``OBSC``, ``ELOB`` or ``SQOB``, decentred by ``OBDC``).
     """
 
     comment: str = ""
@@ -96,6 +102,7 @@ class SurfaceExtras:
     semi_diameter_mm: float | None = None
     fixed_semi_diameter: bool = False
     square_half_widths_mm: tuple[float, float] | None = None
+    obscuration: ZmxObscuration | None = None
 
 
 # The comment (COMM) of every surface where a medium starts: the glass written after it is a
@@ -153,6 +160,8 @@ def read_surface_extras(text: str, surface_count: int) -> list[SurfaceExtras]:
                 if words[0] == "DIAM" and len(words) > 1:
                     surface.semi_diameter_mm = float(words[1])
                     surface.fixed_semi_diameter = len(words) > 2 and float(words[2]) == 1.0
+                elif words[0] in (*OBSCURATION_KEYWORDS, "OBDC"):
+                    surface.obscuration = read_obscuration(words, surface.obscuration)
                 elif words[0] == "SQAP" and len(words) > 2:
                     surface.square_half_widths_mm = (float(words[1]), float(words[2]))
                 elif words[:2] == ["GLAS", MODEL_GLASS] and len(words) > 5:
@@ -214,6 +223,7 @@ class AirAperture:
     comment: str
     aperture: ClearAperture | None
     unsupported: str = ""
+    obscuration: ZmxObscuration | None = None  # becomes an obstruction (``zmx_obstructions``)
 
 
 @dataclass

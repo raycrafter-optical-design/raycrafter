@@ -86,6 +86,7 @@ from raycrafter.core.state import (
     AnyElement,
     BeamField,
     ImportedSource,
+    ObjectPoint,
     OpticalState,
     raycrafter_version,
 )
@@ -139,6 +140,7 @@ from raycrafter.core.zmx_media import (
     medium_name_in_text,
     window_from_plate,
 )
+from raycrafter.core.zmx_obstructions import obstructions_from_air
 from raycrafter.core.zmx_plate import plate_problem
 from raycrafter.core.zmx_toroid import ImageToroid, take_out_image_toroid
 from raycrafter.core.zmx_unfold import (
@@ -317,6 +319,10 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         image_semi_aperture_mm = image_surface_semi_aperture(
             _image_surface_aperture(surfaces, surface_extras, file_numbers), ray_extent, notes
         )
+        finite_object = any(isinstance(light, ObjectPoint) for light in imported_fields.fields)
+        obstructions = obstructions_from_air(
+            grouping.air_apertures, surface_z, source_z, finite_object, notes
+        )
         air_apertures = apertures_from_air(grouping, surface_z, source_z, ray_extent, notes)
         air_apertures += apertures_for_media(grouping, surface_z, source_z, ray_extent, notes)
 
@@ -334,6 +340,9 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         first_surfaces.append(air_stop.surface_number)
     for aperture, surface_number in air_apertures:
         elements.append(aperture)
+        first_surfaces.append(surface_number)
+    for obstruction, surface_number in obstructions:
+        elements.append(obstruction)
         first_surfaces.append(surface_number)
     state = OpticalState(
         elements=in_path_order(elements, first_surfaces, folds, mirrors),
@@ -694,6 +703,7 @@ def _lenses_from_surfaces(
                         extras.comment,
                         aperture,
                         extras.unsupported_aperture,
+                        extras.obscuration if shape.is_flat else None,
                     )
                 )
         z += thickness

@@ -24,6 +24,10 @@ A Gaussian beam profile is written as Zemax's Gaussian pupil apodization, with t
 that gives its fill factor (``set_gaussian_apodization``), where the file's entrance pupil is
 the beam's edge.
 
+An obstruction is a flat surface with Zemax's obscuration of its body's shape (``OBSC``,
+``ELOB`` or ``SQOB``, decentred by ``OBDC``); its spider vanes are left out
+(``zmx_obstructions``, #374).
+
 A gap's medium is the glass of the surface in front of it, and is written as a model glass
 (``zmx_media``, which says how a window's material and the image's medium are written too).
 
@@ -70,6 +74,7 @@ from raycrafter.core.zmx_media import (
     named_model_glasses,
     window_catalogues,
 )
+from raycrafter.core.zmx_obstructions import write_obscurations
 from raycrafter.core.zmx_toroid import write_image_toroid
 from raycrafter.lenscatalog import vendors
 
@@ -126,6 +131,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = take_out_image_glass(lines)
     lines = mark_media(lines, medium_surface_numbers(straight))
     lines = write_image_aperture(lines, straight.image_semi_aperture_mm)
+    lines = write_obscurations(lines, straight)
     lines = fix_semi_diameters(lines)
     lines = write_image_toroid(lines, image_shape(straight))
     lines = set_glass_catalogues(lines, glass_catalogues(straight))

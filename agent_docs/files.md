@@ -3,14 +3,14 @@
 ## Scope
 `c.project_file` `c.zmx_import` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object`
-`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export`
+`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_toroid` `c.zmx_reimport`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
 `test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object`
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`
-`test_zmx_curved_mirror`; gui `test_files`.
+`test_zmx_curved_mirror`, `test_obstructions` (ZMX section); gui `test_files`.
 
 ## Map
 - `core/default_design.raycrafter` (package data): the design every new `OpticalModel` starts with
@@ -189,8 +189,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   apertures behind the SP become set apertures, blocking or not (`apertures_from_air`, #22).
   At/in front of the SP such an aperture narrower than the beams narrows them when every
   fld is a collimated on-axis beam (`narrow_beams_to_front_aperture`, run before `galvo_fields`).
+  An obscuration on a flat surface in air becomes an obstruction (`c.zmx_obstructions`).
   Left out with a note: at/in front of the SP otherwise (incl. a stop in front, which sets the SP),
-  obscurations and elliptical (`SurfaceExtras.unsupported_aperture`), off-centre (OBDC), size 0,
+  elliptical (`SurfaceExtras.unsupported_aperture`), off-centre (OBDC), size 0,
   two at one z (the wider goes), or not fitting beside a lens (`gaps.touching_gap_mm`, a
   catalogue lens may be thicker than the file's). SQAP -> inscribed circle, CLAP r_min>0 ->
   outer circle, both noted. An aperture on the IMG surface: a round centred one is
@@ -224,6 +225,14 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   infinite object. Only the SURF lines are renumbered: Optiland's text has no other numbered
   reference (STOP is inside its block). Zemax's own folds pick the second break's tilt up from
   the first (a PPAR line, by surface number); we write the same value twice instead.
+- `c.zmx_obstructions` (#374): obstructions both ways. Export: `write_obscurations` (in `save_zmx`,
+  before the folds) gives each obstruction's surface `OBSC 0 r` / `ELOB` / `SQOB` (half-widths) and
+  `OBDC` if off centre; vanes are left out (`has_vanes`, listed by `left_out_of_zmx`). Import:
+  `read_surface_extras` reads them into `SurfaceExtras.obscuration` (`ZmxObscuration`); a flat
+  surface in air passes it to `AirAperture.obscuration`, and `obstructions_from_air` (before
+  `apertures_from_air`) makes a `PlacedObstruction` with no vanes, kept also in front of the SP
+  (beams are traced back through it; not with a finite object). `OBSC` with r_min > 0 (a ring)
+  is left out with a note; on a lens surface an obscuration is still only noted.
 - An `obstruction` element in a project file: `OBSTRUCTION_KEYS` (shape, sizes, centre, vanes); no
   format bump (a new element type).
 - `c.zmx_left_out`: `left_out_of_zmx` (what a design uses that ZMX cannot hold), `left_out_message`;
