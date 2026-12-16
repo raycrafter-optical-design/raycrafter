@@ -215,16 +215,18 @@ def in_body(
     obstruction: PlacedObstruction, x: np.ndarray, y: np.ndarray, shrink_mm: float = 0.0
 ) -> np.ndarray:
     """Boolean for each point (x, y in mm across the axis): True inside the body, whose edge
-    is pulled in by ``shrink_mm``."""
+    is pulled in by ``shrink_mm`` (one for all points, or one for each; negative pushes it
+    out)."""
     x_from_centre = np.asarray(x, dtype=float) - obstruction.centre_x_mm
     y_from_centre = np.asarray(y, dtype=float) - obstruction.centre_y_mm
     if not obstruction.has_body:
         return np.zeros(np.broadcast(x_from_centre, y_from_centre).shape, dtype=bool)
-    half_width = max(obstruction.half_width_mm - shrink_mm, 1e-300)
-    half_height = max(obstruction.half_height_mm - shrink_mm, 1e-300)
+    half_width = np.maximum(obstruction.half_width_mm - shrink_mm, 1e-300)
+    half_height = np.maximum(obstruction.half_height_mm - shrink_mm, 1e-300)
     if obstruction.shape == ObstructionShape.RECTANGLE:
         return (np.abs(x_from_centre) <= half_width) & (np.abs(y_from_centre) <= half_height)
-    return (x_from_centre / half_width) ** 2 + (y_from_centre / half_height) ** 2 <= 1.0
+    with np.errstate(over="ignore"):  # a body shrunk to nothing: inf, so outside
+        return (x_from_centre / half_width) ** 2 + (y_from_centre / half_height) ** 2 <= 1.0
 
 
 def on_vane(

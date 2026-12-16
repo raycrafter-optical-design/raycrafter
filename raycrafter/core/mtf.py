@@ -179,15 +179,24 @@ def _resampled_pupil(
     # A plane wave's phase at another point of the image plane differs by (offset) . direction.
     shift_x = common_point[0] - wave.chief_point_mm[0]
     shift_y = common_point[1] - wave.chief_point_mm[1]
-    phase_mm = wave.phase_mm + shift_x * wave.cosine_l + shift_y * wave.cosine_m
+    # The rays whose cells an obstruction covers whole go in with no light (#395): across the
+    # cells at a body's edge the pupil falls from each ray's open share to nothing, so its
+    # integral is the open area, not a staircase of whole cells.
+    shaded = wave.shaded if wave.shaded is not None else PupilWave(wave.wavelength_nm)
+    cosine_l, cosine_m, phase_mm, row, column = (
+        np.concatenate([getattr(wave, name), getattr(shaded, name)])
+        for name in ("cosine_l", "cosine_m", "phase_mm", "row", "column")
+    )
+    phase_mm = phase_mm + shift_x * cosine_l + shift_y * cosine_m
+    amplitude = np.concatenate([wave.cosine_amplitude, np.zeros(shaded.phase_mm.size)])
     interpolate = LinearNDInterpolator(
-        np.column_stack([wave.cosine_l, wave.cosine_m]),
-        np.column_stack([phase_mm, wave.cosine_amplitude, wave.row, wave.column]),
+        np.column_stack([cosine_l, cosine_m]),
+        np.column_stack([phase_mm, amplitude, row, column]),
     )
     spacing = wave.wavelength_mm * frequency_step / PUPIL_OVERSAMPLING
     along_l, along_m = (
         np.arange(cosines.min(), cosines.max() + 0.5 * spacing, spacing)
-        for cosines in (wave.cosine_l, wave.cosine_m)
+        for cosines in (cosine_l, cosine_m)
     )
     values = interpolate(*np.meshgrid(along_l, along_m))  # NaN outside the rays
     inside = np.isfinite(values[..., 0])
@@ -195,7 +204,7 @@ def _resampled_pupil(
     # obstruction's shadow, #374): a place whose nearest ray of the grid is in one is outside.
     # Only with an obstruction: rays lost inside the pupil for another reason (total internal
     # reflection, a cut that is not convex) are filled in, as before #374.
-    holes = grid_holes(wave.row, wave.column) if obstructed else np.zeros((1, 1), dtype=bool)
+    holes = grid_holes(row, column) if obstructed else np.zeros((1, 1), dtype=bool)
     if holes.any():
         row = np.clip(np.rint(np.nan_to_num(values[..., 2])).astype(int), 0, holes.shape[0] - 1)
         column = np.clip(np.rint(np.nan_to_num(values[..., 3])).astype(int), 0, holes.shape[1] - 1)

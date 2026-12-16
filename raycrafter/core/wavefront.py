@@ -113,7 +113,11 @@ from raycrafter.core.ray_launch import (
 )
 from raycrafter.core.rim_quadrature import lit_triangles
 from raycrafter.core.state import AnyField, BeamField, OpticalState
-from raycrafter.core.vane_shares import has_vanes, open_shares, vanes_recorded
+from raycrafter.core.vane_shares import (
+    has_obstruction_surfaces,
+    obstructions_recorded,
+    open_shares,
+)
 
 DIFFRACTION_LIMIT_STREHL = 0.8
 PSF_PUPIL_SAMPLES = 65  # rays across the pupil for the PSF
@@ -230,7 +234,7 @@ class PupilWave:
     image_mm: np.ndarray = field(default_factory=lambda: np.empty((0, 2)))
     # Of its wave: the square root of the ray's brightness (``beam_profile.ray_weights``).
     amplitude: np.ndarray = field(default_factory=lambda: np.empty(0))
-    # The share of its cell of the pupil that spider vanes leave open (``vane_shares``, #413),
+    # The share of its cell of the pupil that obstructions leave open (``vane_shares``, #413),
     # where the grid was traced with the vanes weighed that way; empty: every cell is whole.
     open_share: np.ndarray = field(default_factory=lambda: np.empty(0))
     fraction_through: float = 0.0  # of the light launched
@@ -240,6 +244,10 @@ class PupilWave:
     # the wavefront (``nodes``: RMS, map); the PSF and MTF use the grid alone. Empty / None:
     # every ray stands for one cell.
     rim: PupilWave | None = None
+    # Where obstructions are weighed into the cells (``open_share``): the rays whose cells they
+    # cover whole (phase_mm, cosines, row and column only), so that the MTF's resampled pupil
+    # falls to nothing across a cell at a body's edge, not at a step (#395). None: no such ray.
+    shaded: PupilWave | None = None
     # For an uncut pupil, the same field traced at the points of ``pupil_quadrature`` and the
     # share of the pupil's area each stands for: ``nodes`` integrates over them instead of the
     # grid, for an RMS wavefront that does not depend on the grid's staircase (#271).
@@ -632,9 +640,10 @@ def trace_wavefronts(
     for all the fields together. Not for a collimated output, whose waves are compared with a
     plane wave first (``PupilWave.against_plane_wave``): call ``with_quadrature`` on those.
 
-    With ``vane_shares`` the obstructions' spider vanes stop no ray of the grid: each ray is
-    weighed instead by the share of its cell they leave open (``vane_shares``, #413), so that
-    vanes narrower than a cell count as they should in the PSF, MTF and encircled energy.
+    With ``vane_shares`` the obstructions stop no ray of the grid: each ray is weighed instead
+    by the share of its cell their bodies and spider vanes leave open (``vane_shares``, #413,
+    #395), so that vanes narrower than a cell, and the cells a body's edge cuts, count as they
+    should in the PSF, MTF and encircled energy.
     """
     waves = [PupilWave(light.wavelength_nm) for light in lights]
     if not state.focusing_elements:
@@ -861,7 +870,7 @@ def _trace_lights(
     place ``row`` and ``column`` in it). ``pupil_mm`` is the distance from the exit pupil to
     the image plane (``_exit_pupil_to_image_mm``). Given ``chiefs`` (one for each field), the
     phases are measured from that wave's reference and not from the chief ray traced here.
-    With ``vane_shares`` the vanes are weighed, not traced (``trace_wavefronts``)."""
+    With ``vane_shares`` the obstructions are weighed, not traced (``trace_wavefronts``)."""
     waves = [PupilWave(light.wavelength_nm) for light in lights]
     # The chief ray (0, 0) goes first, then the grid.
     pupil_x, pupil_y = np.append(0.0, grid_x), np.append(0.0, grid_y)
@@ -870,8 +879,8 @@ def _trace_lights(
     # Read before the trace moves the rays on.
     start = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "xyz"])
     heading = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "LMN"])
-    weigh_vanes = vane_shares and has_vanes(optic)
-    with vanes_recorded(optic) if weigh_vanes else contextlib.nullcontext([]) as crossings:
+    weigh_cells = vane_shares and has_obstruction_surfaces(optic)
+    with obstructions_recorded(optic) if weigh_cells else contextlib.nullcontext([]) as crossings:
         trace_rays(optic, rays)
     arrived = transmitted(rays) & np.isfinite(np.asarray(rays.opd, dtype=float))
     end = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "xyz"])
@@ -888,10 +897,11 @@ def _trace_lights(
         own = groups[number]
         chief = chiefs[number] if chiefs else None
         through = arrived[own][1:]
-        open_share = None
+        open_share, shaded = None, np.zeros_like(through)
         if crossings:  # the grid's rays, after the chief ray
             open_share = open_shares(crossings, slice(own.start + 1, own.stop), row, column)
-            through = through & (open_share > 0.0)  # a cell the vanes cover whole is a hole
+            shaded = through & (open_share == 0.0)
+            through = through & (open_share > 0.0)  # a cell covered whole is a hole
         wave.some_rays_cut = not bool(through.all())
         if number in unaimable:
             wave.unavailable_reason = CANNOT_FILL_STOP
@@ -949,6 +959,15 @@ def _trace_lights(
         if open_share is not None:
             wave.open_share = open_share[through]
             wave.fraction_through = float(np.sum(wave.ray_light) / np.sum(brightness))
+        if shaded.any():
+            wave.shaded = PupilWave(
+                light.wavelength_nm,
+                phase_mm=(phase[1:] - reference)[shaded],
+                cosine_l=index * directions[1:, 0][shaded],
+                cosine_m=index * directions[1:, 1][shaded],
+                row=row[shaded],
+                column=column[shaded],
+            )
 
         wave.divergence_urad = rms_divergence_urad(directions[1:][through], brightness[through])
         chief_direction = (

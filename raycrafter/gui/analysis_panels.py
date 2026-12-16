@@ -370,6 +370,9 @@ class RayFanPanel(pg.PlotWidget):
         self.height_dots = pg.ScatterPlotItem(size=HEIGHT_DOT_SIZE_PX, pen=pg.mkPen("w"))
         self.height_dots.setZValue(10)
         plot.addItem(self.height_dots)
+        # A fan moved off a spider vane says so in the bottom left corner (#394).
+        self.note = pg.TextItem(color=palette.TEXT, anchor=(0, 1))
+        plot.addItem(self.note, ignoreBounds=True)
 
     def show_result(self, fan: RayFanResult, field_position: str, by_height: bool = False) -> None:
         """Draw the ray fan (micrometres) of the field at ``field_position`` (as for the MTF);
@@ -389,6 +392,8 @@ class RayFanPanel(pg.PlotWidget):
         largest_error_mm = largest_magnitude(fan.tangential_error, fan.sagittal_error)
         limit_um = ray_fan_limit_um(largest_error_mm)
         plot.setYRange(-limit_um, limit_um, padding=0)
+        self.note.setText(fan.note)
+        self.note.setPos(-1.0, -limit_um)
 
     def _show_height_dots(self, fan: RayFanResult | None) -> None:
         """Draw the dots of the rays coloured by height on a fan; none for None."""

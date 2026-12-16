@@ -6,12 +6,12 @@
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.seidel` `c.wavefront_map`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.height_colours`
-`c.star_field` `c.star_test` `c.vane_shares`.
+`c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes`.
 Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_scan_analyses`
-`test_wavefront_map` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_height_colours` `test_star_pictures` `test_vane_shares`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -81,20 +81,28 @@ choose, as Zemax's plot, else -1 to 1) and
   obstruction's shadow); `c.mtf._resampled_pupil` masks them (else the interpolation fills the
   hole), and `c.encircled_energy` then takes its limit numerically from the same pupil, unaberrated
   (also for vanes weighed in, `open_share`). `grid_derivative`: finite differences over a grid with holes.
-- `c.vane_shares` (#413): spider vanes narrower than a grid cell. `trace_wavefronts(vane_shares=True)`
-  (`compute_psf`, `compute_mtf`, `c.polychromatic` MTF, `c.encircled_energy`; not the sweep, map,
-  tolerancing, star test, fans, rim or quadrature rays) traces the grid within `vanes_recorded`
-  (each vaned `ObstructionAperture.clip` swapped: bodies still stop rays, vanes do not, crossings
-  kept); `open_shares` maps each ray's cell onto the obstruction's plane by `grid_derivative` of the
-  crossings over rows and columns and counts `SUBSAMPLES`^2 points (cells near a vane only; a vane
-  inside the body is not counted) -> `PupilWave.open_share` (empty without vanes: byte-identical).
-  It multiplies the field weights (`psf_ray_weights`, `cosine_amplitude`, `nodes`), the light
-  (`ray_light`: `fraction_through`, geometric EE) and the Parseval total once; the MTF's zero-shift
-  term is the light, not |phasor|^2 (`ResampledPupil.power`). A cell covered whole is dropped (a
-  hole). Accuracy on 200 mm f/5, 4 x 1 mm vanes: vanes' effect on MTF within 0.002 of an exact
-  mask (0.0003 beyond the first steps), EE within 0.001; a spike blurred by the cell's sinc far out
-  (0.7 of its intensity at 50 um on the 65 grid). The body's edge is not weighed (its staircase:
-  +0.5 % light at 65 rays).
+- `c.vane_shares` (#413, #395): spider vanes narrower than a grid cell, and the cells a body's
+  edge cuts. `trace_wavefronts(vane_shares=True)` (`compute_psf`, `compute_mtf`, `c.polychromatic`
+  MTF, `c.encircled_energy`; not the sweep, map, tolerancing, star test, fans, rim or quadrature
+  rays) traces the grid within `obstructions_recorded` (each `ObstructionAperture.clip` swapped:
+  nothing stops, crossings kept); `open_shares` maps each ray's cell onto the obstruction's plane by
+  `grid_derivative` of the crossings over rows and columns and counts `SUBSAMPLES`^2 points over
+  cells near a vane or the body's edge (deeper inside the body: 0) -> `PupilWave.open_share` (empty
+  without an obstruction: byte-identical). It multiplies the field weights (`psf_ray_weights`,
+  `cosine_amplitude`, `nodes`), the light (`ray_light`: `fraction_through`, geometric EE) and the
+  Parseval total once; the MTF's zero-shift term is the light, not |phasor|^2
+  (`ResampledPupil.power`). A cell covered whole is dropped (a hole) but kept as
+  `PupilWave.shaded`, which `c.mtf._resampled_pupil` adds with no light, so the pupil falls to 0
+  across a cell at the body's edge, not at a step. Accuracy on 200 mm f/5, 4 x 1 mm vanes: vanes'
+  effect on MTF within 0.002 of an exact mask (0.0003 beyond the first steps), EE within 0.001; a
+  spike blurred by the cell's sinc far out (0.7 of its intensity at 50 um on the 65 grid). Annulus
+  MTF at 129 rays (`test_obstruction_analyses`): 0.0042 off at eps 0.5, 0.0031 at 0.3 (0.0070 and
+  0.0046 as a staircase), against 0.0028 unobstructed (the outer rim); the rest is the kink at
+  (1 - eps)/2 rounded over a cell. EE is ~0.005 off at any grid, obstructed or not.
+- `c.ray_fan_vanes` (#394): a ray fan along a spider vane (within `ANGLE_TOLERANCE_DEG`, inside its
+  width, found by tracing the fans within `obstructions_recorded`) is moved across the pupil just
+  past the vane's edge (`fan_offsets`); `RayFanResult.note` says so (GUI panel, report figure). No
+  trace without vanes.
 - `c.focus_curves`: `compute_through_focus` -> `ThroughFocusResult` (window spans the IP and
   the focus), `compute_field_curvature` -> `FieldCurvatureResult` (Zemax's definition, #215: the
   focus of four rays 0.001 of the beam radius beside each swung chief ray, Coddington, not a
@@ -418,8 +426,8 @@ strips, Strehl 1 (normalised to the same pupil unaberrated), peak per watt launc
   (`obstructions.image_simulation_reason`); `c.star_field` traces each star and needs no such
   rule. The PSF tab's grid (65 rays across) and the MTF's (129) weigh thin vanes into their cells
   (`c.vane_shares`, #413); the PSF picture (5 Airy radii) is too narrow for the spikes
-  (`wavefront.VANES_PSF_NOTE` points to the Star test); `c.star_test` traces 401. A ray fan along a vane is empty (the default vanes at
-  45 degrees leave the x and y fans clear).
+  (`wavefront.VANES_PSF_NOTE` points to the Star test); `c.star_test` traces 401. A ray fan along a vane runs just beside it
+  (`c.ray_fan_vanes`, #394).
 
 ## Selected fld vs all flds
 Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,

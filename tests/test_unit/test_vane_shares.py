@@ -1,5 +1,6 @@
 """Spider vanes weighed into the cells of the pupil grid (#413): the PSF, MTF and encircled
-energy count vanes far narrower than the grid's step.
+energy count vanes far narrower than the grid's step. An obstruction's body is weighed into the
+cells its edge cuts the same way (#395).
 
 The bench is a perfect (ideal) lens of f = 1000 mm taking a 200 mm beam at 550 nm (f/5, as the
 default Newtonian), behind an obstruction of a quarter of the beam across held by 4 vanes of
@@ -115,6 +116,31 @@ def test_the_open_share_of_a_cell_is_the_part_the_vane_leaves():
     assert wide[5, 6] == pytest.approx(0.75)  # a quarter of the cell beside it
 
 
+@pytest.mark.parametrize("shape", ["round", "ellipse", "rectangle"])
+def test_the_cells_a_body_cuts_have_the_share_it_leaves_open(shape):
+    """A body over cells of 0.5 mm mapped straight onto its plane: the closed shares add up to
+    its area, cells inside it are closed and those beyond its edge open."""
+    column, row = (each.ravel() for each in np.meshgrid(np.arange(41), np.arange(41)))
+    x, y = 0.5 * (column - 20.0), 0.5 * (row - 20.0)
+    body = obstructions.make_obstruction(
+        0.0, shape=shape, diameter_mm=6.2, width_mm=7.3, height_mm=4.1, vane_count=0
+    )
+    shares = vane_shares._open_share(body, x, y, row, column)
+    if shape == "round":
+        area = math.pi * 3.1**2
+    elif shape == "ellipse":
+        area = math.pi * 7.3 * 4.1 / 4.0
+    else:
+        area = 7.3 * 4.1
+    # A side along the grid falls on the same SUBSAMPLES points in every cell it cuts, so the
+    # rectangle's area is counted to 1/32 of a cell along each side, not on average.
+    tolerance = 1e-2 if shape == "rectangle" else 2e-3
+    assert np.sum(1.0 - shares) * 0.25 == pytest.approx(area, rel=tolerance)
+    assert shares[(row == 20) & (column == 20)] == 0.0
+    assert shares[(row == 20) & (column == 40)] == 1.0
+    assert ((shares > 0.0) & (shares < 1.0)).any()
+
+
 # ------------------------------------------------------------------------- against a fine grid
 
 
@@ -202,10 +228,11 @@ def test_the_newtonians_psf_has_its_vanes_spikes_on_the_diagonals():
 # ----------------------------------------------------------------------- nothing else changes
 
 
-@pytest.mark.parametrize("eps", [0.0, 0.3])
-def test_designs_without_vanes_are_traced_as_before(eps):
-    """Without vanes nothing is weighed: the same rays, weights and PSF to the bit."""
-    state = perfect_lens(eps)
+@pytest.mark.parametrize("obstruction", [{}, {"diameter_mm": 0.0}])
+def test_designs_without_obstructions_are_traced_as_before(obstruction):
+    """Without an obstruction (or with one that blocks nothing) nothing is weighed: the same
+    rays, weights and PSF to the bit."""
+    state = perfect_lens(0.0, **obstruction)
     (before,) = wavefront.trace_wavefronts(state, state.fields, 65)
     (after,) = wavefront.trace_wavefronts(state, state.fields, 65, vane_shares=True)
     assert after.open_share.size == 0

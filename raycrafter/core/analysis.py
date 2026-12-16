@@ -27,7 +27,14 @@ import numpy as np
 from optiland.optic import Optic
 from optiland.rays import RealRays
 
-from raycrafter.core import detector, obstructions, pupil_fit, scan_mirror, shadow_quadrature
+from raycrafter.core import (
+    detector,
+    obstructions,
+    pupil_fit,
+    ray_fan_vanes,
+    scan_mirror,
+    shadow_quadrature,
+)
 from raycrafter.core.apertures import open_diameter_mm
 from raycrafter.core.beam_profile import ray_weights, weighted_mean
 from raycrafter.core.fold_mirrors import face_sag_mm, rim_points
@@ -276,6 +283,7 @@ class RayFanResult:
     sagittal_error: np.ndarray  # x offset from the chief ray against pupil x
     sagittal_pupil: np.ndarray | None = None  # None: the same as ``pupil``
     unavailable_reason: str = ""  # with a reason the arrays are empty
+    note: str = ""  # one line for the plot: a fan moved off a spider vane (#394)
 
 
 # ------------------------------------------------------------------------- helpers
@@ -1027,7 +1035,8 @@ def compute_ray_fan(state: OpticalState) -> RayFanResult:
     takes the chief ray's place the same way: at a field where the axis ray of the pupil is
     cut, the fan of the rays that get through is still drawn against it, #228). The fans run
     from -1 to +1 in the normalised pupil coordinate, or over the window the field's
-    vignetting factors choose (``RayFanResult.pupil``).
+    vignetting factors choose (``RayFanResult.pupil``). A fan along a spider vane is moved
+    just off it, and ``note`` says so (``ray_fan_vanes``, #394).
 
     A ray that lands outside the image surface's clear opening (``OpticalState.
     image_semi_aperture_mm``) is left out of the fan, as Zemax's ray fan leaves it out (its
@@ -1042,9 +1051,17 @@ def compute_ray_fan(state: OpticalState) -> RayFanResult:
         return RayFanResult(np.empty(0), np.empty(0), np.empty(0), unavailable_reason=reason)
     optic = build_optic(state)
     beam = state.selected_field
+    nominal = np.linspace(-1.0, 1.0, RAY_FAN_RAYS)
+    # A fan along a spider vane runs just beside it instead (#394; nothing for no vanes).
+    offsets = ray_fan_vanes.fan_offsets(state, optic, beam, nominal)
     fans = {
-        distribution: _trace_field(state, optic, beam, distribution, RAY_FAN_RAYS)
-        for distribution in ("line_y", "line_x")
+        "line_y": trace_rays(
+            optic,
+            launch_rays(state, beam, optic, np.full_like(nominal, offsets.tangential), nominal),
+        ),
+        "line_x": trace_rays(
+            optic, launch_rays(state, beam, optic, nominal, np.full_like(nominal, offsets.sagittal))
+        ),
     }
 
     def errors_from_chief_ray(fan, coordinate: str) -> np.ndarray:
@@ -1056,7 +1073,6 @@ def compute_ray_fan(state: OpticalState) -> RayFanResult:
         position = np.where(through, all_positions, np.nan)
         return position - all_positions[RAY_FAN_RAYS // 2]
 
-    nominal = np.linspace(-1.0, 1.0, RAY_FAN_RAYS)
     pupil, sagittal_pupil = nominal, nominal
     if isinstance(beam, BeamField):  # the places in the pupil the vignetting factors take them to
         pupil = vignetted_pupil(beam, np.zeros_like(nominal), nominal)[1]
@@ -1066,6 +1082,7 @@ def compute_ray_fan(state: OpticalState) -> RayFanResult:
         tangential_error=errors_from_chief_ray(fans["line_y"], "y"),
         sagittal_error=errors_from_chief_ray(fans["line_x"], "x"),
         sagittal_pupil=sagittal_pupil,
+        note=offsets.note,
     )
 
 

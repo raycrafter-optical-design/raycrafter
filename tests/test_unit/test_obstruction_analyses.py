@@ -148,10 +148,16 @@ def test_the_analytic_mtf_is_the_annulus_laid_over_itself():
 def test_mtf_of_a_perfect_lens_is_the_annular_pupils(eps):
     result = mtf.compute_mtf(perfect_lens(eps))
     expected = annular_mtf(result.frequency / CUTOFF_PER_MM, eps)
-    # The unobstructed lens is within 0.003 of its curve; the hole's staircase edge adds a little.
-    assert result.tangential == pytest.approx(expected, abs=0.01)
-    assert result.sagittal == pytest.approx(expected, abs=0.01)
-    assert result.limit_tangential == pytest.approx(expected, abs=0.01)
+    # The unobstructed lens is 0.0028 off its curve at most (the grid's outer rim). The cells
+    # the body's edge cuts are weighed by their open share (#395): the hole adds at most 0.0015
+    # (it added 0.004 when it was a staircase of whole cells, 0.007 off in all at eps 0.5).
+    unobstructed = mtf.compute_mtf(perfect_lens(0.0))
+    floor = np.max(
+        np.abs(unobstructed.tangential - annular_mtf(unobstructed.frequency / CUTOFF_PER_MM, 0.0))
+    )
+    assert floor < 0.003
+    for curve in (result.tangential, result.sagittal, result.limit_tangential):
+        assert curve == pytest.approx(expected, abs=floor + 0.0015)
     # Not the unobstructed curve: the obstruction lowers the middle frequencies.
     middle = np.abs(result.frequency / CUTOFF_PER_MM - 0.3).argmin()
     assert result.tangential[middle] < annular_mtf(np.array([0.3]), 0.0)[0] - 0.05
@@ -173,6 +179,7 @@ def test_holes_in_the_light_are_kept_only_with_an_obstruction(monkeypatch):
     said to have none, give the unobstructed curves."""
     state = perfect_lens(0.5)
     monkeypatch.setattr(obstructions, "has_obstructions", lambda _state: False)
+    monkeypatch.setattr(wavefront, "has_obstruction_surfaces", lambda _optic: False)  # not weighed
     filled = mtf.compute_mtf(state)
     unobstructed = annular_mtf(filled.frequency / CUTOFF_PER_MM, 0.0)
     assert filled.limit_tangential == pytest.approx(unobstructed, abs=0.01)

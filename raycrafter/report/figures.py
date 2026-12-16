@@ -362,6 +362,8 @@ def draw_ray_fan(fan: RayFanResult) -> Figure:
     axes.set_xlim(-1.02, 1.02)
     axes.set_ylim(-limit_um, limit_um)
     axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT)
+    if fan.note:  # a fan moved off a spider vane (#394)
+        axes.text(0.02, 0.02, fan.note, transform=axes.transAxes, color=palette.TEXT, fontsize=8)
     return figure
 
 
