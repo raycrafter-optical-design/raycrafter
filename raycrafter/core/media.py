@@ -28,7 +28,10 @@ mirror (#382): it sends the light back into the medium in front of it, so unfold
 behind it holds that medium too; a mirror between two different media cannot be made curved
 (``curved_mirror_problem``). An edit that would leave joined gaps with different media (a move
 or a deletion) is followed by ``join_gap_media``: the gap in front decides. A curved mirror's
-paraxial focal length allows for the index (``mirror_optiland``).
+paraxial focal length allows for the index (``mirror_optiland``). A live instrument's inside
+is its own (#398): the gaps inside it keep the media it was built with (air), so an aperture,
+obstruction or curved mirror at its front or back joins nothing across its edge, and filling
+the gaps around it, or an edit followed by ``join_gap_media``, never changes its inside.
 
 The numerical aperture of an object point is n sin(theta) in the medium it is in, so it must
 be less than that medium's index (``check_numerical_apertures``). Beam angles are angles in
@@ -69,13 +72,26 @@ def image_index(state: OpticalState, wavelength_nm: float) -> float:
 
 def _joins_gaps(state: OpticalState, element_index: int) -> bool:
     """True for an open aperture, an obstruction (#374) or a curved mirror (#382): none is an
-    interface between two media."""
+    interface between two media. Not for the first or last element of a live instrument
+    (#398): the gaps inside it keep the media it was built with, whatever is around it."""
     element = state.elements[element_index]
+    if element.assembly_id in state.instruments and _on_instrument_edge(state, element_index):
+        return False
     if isinstance(element, PlacedObstruction):
         return True
     if isinstance(element, PlacedMirror):
         return element.is_curved
     return isinstance(element, PlacedAperture) and element.diameter_mm is None
+
+
+def _on_instrument_edge(state: OpticalState, element_index: int) -> bool:
+    """True if this element of an instrument has a gap outside the instrument beside it."""
+    assembly_id = state.elements[element_index].assembly_id
+    neighbours = [element_index - 1, element_index + 1]
+    return any(
+        not 0 <= index < len(state.elements) or state.elements[index].assembly_id != assembly_id
+        for index in neighbours
+    )
 
 
 def joined_gaps(state: OpticalState, gap_index: int) -> list[int]:

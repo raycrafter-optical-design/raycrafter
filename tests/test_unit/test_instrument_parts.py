@@ -217,3 +217,73 @@ def test_reading_a_part_builds_its_elements_from_the_recipe(tmp_path):
     file_path.write_text(json.dumps(data))
     part = user_parts.load_part(file_path)
     assert part.elements[1].z - part.elements[0].z == pytest.approx(40.0 + 120.0)
+
+
+# ------------------------------------------------------------------ media around it
+
+
+def bench_in_water(parts_folder) -> OpticalModel:
+    """Two ideal lenses far apart with water between them, where an instrument can go."""
+    model = new_model(parts_folder)
+    model.insert_element(model.make_paraxial_lens(100.0, z=30.0))
+    model.insert_element(model.make_paraxial_lens(100.0, z=3000.0))
+    model.set_gap_medium(0, "WATER")
+    return model
+
+
+def gap_media(model: OpticalModel) -> list[str]:
+    return [element.medium_after for element in model.state.elements]
+
+
+@pytest.mark.parametrize("kind_name", sorted(INPUTS))
+def test_in_water_the_menu_and_the_part_give_the_same_media_and_the_bench_stays_editable(
+    kind_name, tmp_path
+):
+    """Its inside keeps the air it was built with, whatever is around it; edits around it are
+    not refused for changing it (#398)."""
+    source = new_model(tmp_path)
+    source.add_instrument(kind_name, INPUTS[kind_name])
+    source.save_user_part(0, "saved")
+
+    from_menu = bench_in_water(tmp_path)
+    from_menu.add_instrument(kind_name, INPUTS[kind_name], front_z=100.0)
+    from_part = bench_in_water(tmp_path)
+    place_part(from_part, "saved", 100.0)
+    assert gap_media(from_part) == gap_media(from_menu)
+    media = gap_media(from_menu)
+    assert media[0] == media[-2] == "WATER"  # around it
+    assert set(media[1:-2]) == {"air"}  # inside it
+
+    for model in (from_menu, from_part):
+        model.set_gap_medium(len(model.state.elements) - 2, "air")  # behind it
+        model.set_gap_medium(0, "WATER")  # in front of it, again
+        model.move_element(len(model.state.elements) - 1, 3100.0)
+        assert gap_media(model)[1:-2] == media[1:-2]
+        assert len(model.state.instruments) == 1
+
+
+def test_saved_names_go_only_to_elements_like_those_saved(tmp_path):
+    """A part whose saved elements are not those its recipe builds now keeps the built ones'
+    names and marks, not names meant for other elements."""
+    file_path, data = saved_relay_file(tmp_path)
+    data["lenses"][0]["label"] = "Scan lens"
+    data["lenses"].append(dict(data["lenses"][1], label="Extra"))
+    file_path.write_text(json.dumps(data))
+    part = user_parts.load_part(file_path)
+    assert [element.label for element in part.elements] == ["", ""]
+
+    del data["lenses"][-1]
+    file_path.write_text(json.dumps(data))
+    part = user_parts.load_part(file_path)
+    assert [element.label for element in part.elements] == ["Scan lens", ""]
+
+
+def test_a_refused_placing_leaves_the_parts_stop_mark(tmp_path):
+    model = new_model(tmp_path)
+    model.add_instrument("newtonian")
+    model.save_user_part(0, "scope")
+    elements = model.user_part("scope").elements_at(model.state.elements[0].z)  # on itself
+    assert elements[1].is_stop
+    with pytest.raises(ValueError):
+        model.insert_instrument(model.user_part("scope").instrument, elements)
+    assert elements[1].is_stop

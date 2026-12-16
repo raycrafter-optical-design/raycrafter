@@ -709,10 +709,10 @@ class OpticalModel:
         """The user parts in ``parts_folder``, sorted by name (unreadable files are skipped)."""
         return user_parts.load_parts(self.parts_folder)[0]
 
-    def user_part_problems(self) -> list[str]:
-        """Why each part file in ``parts_folder`` that could not be read was refused
-        (``user_parts.load_parts``)."""
-        return user_parts.load_parts(self.parts_folder)[1]
+    def user_parts_and_problems(self) -> tuple[list[UserPart], list[str]]:
+        """The user parts, and why each part file that could not be read was refused, from one
+        reading of ``parts_folder`` (``user_parts.load_parts``)."""
+        return user_parts.load_parts(self.parts_folder)
 
     def user_part(self, name: str) -> UserPart:
         """The user part with this name (``user_parts.find_part``)."""

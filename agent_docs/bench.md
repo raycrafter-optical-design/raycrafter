@@ -63,7 +63,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.media`: a medium in a gap (#186): `set_gap_medium` (with `joined_gaps` across open
   apertures, obstructions and curved mirrors), `open_aperture_problem`, `curved_mirror_problem`
   (#382), `join_gap_media` (after every `_keeps_instruments` edit of OM: joined gaps take the
-  medium of the gap in front, so moves and deletions never leave them two media), `check_numerical_apertures`, `medium_index`. Kept as
+  medium of the gap in front, so moves and deletions never leave them two media; nothing joins
+  across a live instrument's edge, so its inside keeps its built air, #398), `check_numerical_apertures`, `medium_index`. Kept as
   `medium_after` of the element in front (`OS.source_medium` for the SP gap); the reorder
   rules are in its docstring and in `c.placement`, `c.moving`, `c.assemblies`, `c.replacement`.
 - `c.immersion` (#318): a catalogue design's front (object-side) medium (`object_medium`, its

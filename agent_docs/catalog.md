@@ -74,7 +74,8 @@ gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in
   the optional part key in `ADDED_PART_KEYS`): reading it rebuilds the elements from the recipe
   (names and marks kept), placing it goes through `c.instruments.insert_instrument` (live again,
   as from the menu). A recipe this version cannot build refuses the part (`load_parts` problems;
-  OM `user_part_problems`, shown in the status bar and MCP `list_user_parts`).
+  OM `user_parts_and_problems`, read once per choice of the part tool (`ToolActions.read_user_parts`);
+  the hint then a count and the first reason in the status bar; MCP `list_user_parts` `unreadable`).
 - `c.singlet_design` (#368): a real glass singlet from f (+/-), diameter, glass, wavelength and
   shape (`SHAPES`: plano, equi, best form, meniscus by Coddington q), for an object at infinity;
   centre thickness from a minimum-thickness rule (`default_min_thickness_mm`) or given; optional

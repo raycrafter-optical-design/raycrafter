@@ -254,12 +254,20 @@ def insert_instrument(
     ):
         raise ValueError(f"These elements are not the {kind.title} that its inputs build")
     _check_scanners(state, replace(state, elements=state.elements + new_elements), new_elements)
+    stop_marks = [element.is_stop for element in new_elements]
     if kind.stop_index is not None:
         for element in new_elements:
-            element.is_stop = False
-    new_indices = placement.insert_elements(
-        state, new_elements, max_image_z, assembly_name or kind.title
-    )
+            element.is_stop = (
+                False  # the kind's own stop rule decides (``_take_up_stop_and_focus``)
+            )
+    try:
+        new_indices = placement.insert_elements(
+            state, new_elements, max_image_z, assembly_name or kind.title
+        )
+    except ValueError:
+        for element, was_stop in zip(new_elements, stop_marks):
+            element.is_stop = was_stop  # refused: the caller's elements are as they were
+        raise
     assembly_id = state.elements[new_indices[0]].assembly_id
     assert assembly_id is not None  # two or more elements become an assembly
     state.instruments[assembly_id] = Instrument(kind.name, checked)

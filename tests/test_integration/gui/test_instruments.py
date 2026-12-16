@@ -6,7 +6,7 @@ import pytest
 from PyQt6.QtWidgets import QDialog
 
 from raycrafter import palette
-from raycrafter.core import newtonian, scanner_relay
+from raycrafter.core import newtonian, scanner_relay, user_parts
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui.bench_viewer import assembly_text
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
@@ -389,16 +389,29 @@ def test_a_relay_saved_as_a_user_part_is_placed_as_a_live_relay(
     window.close()
 
 
-def test_a_part_that_cannot_be_read_is_named_in_the_status_bar(application, tmp_path):
+def test_unreadable_parts_are_counted_after_the_placing_hint_and_read_once(
+    application, monkeypatch, tmp_path
+):
     model = OpticalModel(empty=True)
     model.parts_folder = tmp_path
     model.add_instrument("relay_4f")
-    file_path = model.save_user_part(0, "Relay")
-    file_path.write_text(file_path.read_text().replace('"relay_4f"', '"periscope"'))
+    for name in ("Broken 1", "Broken 2"):
+        file_path = model.save_user_part(0, name)
+        file_path.write_text(file_path.read_text().replace('"relay_4f"', '"periscope"'))
+    model.save_user_part(0, "Relay")
     window = MainWindow(OpticalModel(empty=True))
     window.model.parts_folder = tmp_path
+    readings = []
+    load_parts = user_parts.load_parts
+    monkeypatch.setattr(
+        user_parts, "load_parts", lambda folder: readings.append(folder) or load_parts(folder)
+    )
     window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()
-    assert "cannot build" in window.statusBar().currentMessage()
+    assert len(readings) == 1  # one reading for the drop-down, the ghost and the problems
+    message = window.statusBar().currentMessage()
+    assert message.startswith("Click on the axis to place Relay.")
+    assert "2 parts unreadable: Broken 1.raycrafter-part holds an instrument" in message
+    assert message.count("cannot build") == 1  # only the first reason
     window.close()
 
 

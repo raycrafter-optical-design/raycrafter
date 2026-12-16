@@ -973,8 +973,9 @@ class DesignTools(
         """The user parts that can be inserted: name, element names, length (mm) and, for a
         part saved from a live instrument, ``instrument`` (its kind; else null). ``unreadable``
         says why each part file that could not be read was refused."""
+        parts, problems = self.model.user_parts_and_problems()
         return {
-            "unreadable": self.model.user_part_problems(),
+            "unreadable": problems,
             "user_parts": [
                 {
                     "name": part.name,
@@ -982,7 +983,7 @@ class DesignTools(
                     "length_mm": json_number(part.length_mm),
                     "instrument": None if part.instrument is None else part.instrument.kind,
                 }
-                for part in self.model.user_parts()
+                for part in parts
             ],
         }
 

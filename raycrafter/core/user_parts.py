@@ -290,7 +290,8 @@ def load_part(file_path: Path) -> UserPart:
 
 def _rebuild_instrument(part: UserPart, recipe_data: object) -> None:
     """Give a part read from a file its instrument's recipe, and the elements that recipe builds
-    now, each with the name and marks of the saved element at its place (#398).
+    now, each with the name and marks of the saved element at its place (#398), if the saved
+    elements are as many and of the same types; else with none.
 
     Building again, rather than keeping the saved elements, makes the part the instrument its
     inputs give, so changing an input after placing it never makes it jump.
@@ -309,9 +310,12 @@ def _rebuild_instrument(part: UserPart, recipe_data: object) -> None:
         raise UserPartError(
             f"{part.file_path.name} holds an instrument that this RayCrafter cannot build: {error}"
         ) from error
-    for saved, element in zip(part.elements, built):
-        element.label = saved.label
-        if type(saved) is type(element):
+    same_kinds = [type(element) for element in part.elements] == [
+        type(element) for element in built
+    ]
+    if same_kinds:  # else the builder has changed since: the saved names may fit other elements
+        for saved, element in zip(part.elements, built, strict=True):
+            element.label = saved.label
             element.is_stop = saved.is_stop
             element.is_back_aperture = saved.is_back_aperture
     part.elements = part_from_elements(part.name, built).elements
