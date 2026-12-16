@@ -453,3 +453,28 @@ def test_the_tolerance_grid_of_two_scanners_is_their_angles():
     corner = _grid_light(state, light, (1.0, 1.0), 8.0)
     assert corner.scan_angles_deg == (8.0, 8.0)
     assert (corner.angle_deg, corner.angle_x_deg) == (0.0, 0.0)
+
+
+def test_the_tolerance_grid_of_one_scanner_is_its_scan_line():
+    """#388: one scanner scans a line, so the tolerance grid is the five points along it (the
+    scan angles 0, +-half, +-full), with no beam tilted in x in front of it; a build is judged
+    on them, its focal surface fitted along the line."""
+    from raycrafter.core.tolerancing import LINE_POINTS, evaluate_build, field_grid
+
+    scanned, _tilted = _focusing()
+    grid = field_grid(scanned)
+    assert grid.points == list(LINE_POINTS) and len(grid.points) == 5
+    assert not grid.is_symmetric
+    assert [light.scan_angles_deg for light in grid.lights] == [
+        (0.0,),
+        (4.0,),
+        (-4.0,),
+        (8.0,),
+        (-8.0,),
+    ]
+    assert all(light.angle_x_deg == 0.0 and light.angle_deg == 0.0 for light in grid.lights)
+    build = evaluate_build(scanned, grid, {})
+    assert np.all(build.strehl > 0.0)
+    assert math.isfinite(build.focal_tilt_mrad) and math.isfinite(build.focal_flatness_um)
+    # Half the distance between the images of the scan's ends: about f tan(8 degrees).
+    assert build.half_field_mm == pytest.approx(100.0 * math.tan(math.radians(8.0)), rel=0.1)

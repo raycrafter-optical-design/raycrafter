@@ -22,7 +22,9 @@ integration `test_tolerance_run` (Monte Carlo, report).
   `REFOCUS_TOLERANCE_MM` (cap `REFOCUS_MOST_STEPS`, then `BuildResult.refocus_converged` False, and a
   note and `MonteCarloResult.unconverged_builds`, #281). Grid points off the y axis are beams leaning their way, swung by `swung_to_angle` to the
   whole angle (pivot and vignetting as in y). Source errors move the grid's light per build
-  (`moved_light`).
+  (`moved_light`). Scanners (#375): y = first scanner's angle, x = second's; one scanner: the 5
+  `LINE_POINTS` along its scan only (#388), the focal surface then fitted along the line
+  (`LINE_FOCI_SPREAD`), the half field from the +-y points wherever they are in the grid.
 - `c.tolerance_analyses` (#252): `run_tolerance_analysis(OS, progress, monte_carlo)` ->
   `ToleranceResult` (`to_dict` for Bench/MCP): sensitivity refocus-only and compensated
   (`SensitivityRow`, x/y twins of a round design computed once, `is_round`), auto-pick of a

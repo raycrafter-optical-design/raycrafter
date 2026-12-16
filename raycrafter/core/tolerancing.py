@@ -16,7 +16,8 @@ object plane (a diagonal point's components each the full angle over sqrt(2)). T
 wavelength (by default, that of the largest field). A build whose source is off (#254) has the
 grid's light moved and turned with it (``perturbation.moved_light``). Scan positions of
 scanning mirrors part way along the path (#375) take y from the first scanner's angle and x
-from the second's (with one scanner, from the beam tilted in front of it).
+from the second's. One scanner scans a line, so its grid is the five points along it
+(``LINE_POINTS``, #388): tilting the beam in front of it would judge fields it never scans.
 
 **Criterion.** Each field's Strehl ratio comes from RayCrafter's own wavefront
 (``wavefront.trace_wavefronts``, the peak of the PSF, ``PupilWave.strehl``), as the window's
@@ -105,7 +106,10 @@ GRID_POINTS = (
     (_DIAGONAL, -_DIAGONAL),
     (-_DIAGONAL, -_DIAGONAL),
 )
-AXIS_POINT, PLUS_Y_POINT, MINUS_Y_POINT = 0, 5, 6
+AXIS_POINT = 0
+# The points along the y line, all a single scanner scans (#388); the axis stays first.
+LINE_POINTS = tuple(point for point in GRID_POINTS if point[0] == 0.0)
+FULL_PLUS_Y, FULL_MINUS_Y = (0.0, 1.0), (0.0, -1.0)
 STREHL_PUPIL_SAMPLES = SWEEP_PUPIL_SAMPLES  # rays across the pupil, as the window's sweep
 SEARCH_PUPIL_SAMPLES = 25  # fewer while a gap is searched for: 1 to 2 % on the RMS
 REFOCUS_POINTS = 2001  # planes tried between the fields' own best foci
@@ -119,6 +123,9 @@ GAP_SEARCH_STEP_MM = 0.2  # the first steps either side of the gap's present len
 GAP_SEARCH_TOLERANCE_MM = 0.001
 GAP_SEARCH_MOST_STEPS = 6
 MIN_COMPENSATOR_GAP_MM = 0.1  # a shimmed gap stays this much wider than touching
+# Foci spread across their main direction by less than this share of their spread along it lie
+# on one line (``_measure_focal_surface``).
+LINE_FOCI_SPREAD = 1e-3
 # A field with no light, or a wavefront too steep even for the fine grid, scores this.
 NO_STREHL = 0.0
 
@@ -271,7 +278,12 @@ def field_grid(state: OpticalState, wavelengths_nm: list[float] | None = None) -
     field_index = int(np.argmax(angles))
     largest = state.fields[field_index]
     max_angle_deg = angles[field_index]
-    points = list(GRID_POINTS) if max_angle_deg > 0.0 else [GRID_POINTS[AXIS_POINT]]
+    if max_angle_deg == 0.0:
+        points = [GRID_POINTS[AXIS_POINT]]
+    elif len(scanners.scanning_mirrors(state)) == 1 and scanners.is_scanned(state, largest):
+        points = list(LINE_POINTS)
+    else:
+        points = list(GRID_POINTS)
     wavelengths = list(wavelengths_nm or [largest.wavelength_nm])
     lights = [
         _grid_light(state, replace(largest, wavelength_nm=wavelength), point, max_angle_deg)
@@ -306,15 +318,14 @@ def _grid_light(
     angle_x_deg, angle_y_deg = point[0] * max_angle_deg, point[1] * max_angle_deg
     on_axis = swung_to_angle(state, _straight(light), 0.0)
     if scanners.is_scanned(state, on_axis):
-        # Scan positions (#375): y is the first scanner's angle, x the second's; with one
-        # scanner, x tilts the beam (or moves the point) in front of it.
+        # Scan positions (#375): y is the first scanner's angle, x the second's (one scanner
+        # has no x points, ``field_grid``).
         swung = scanners.with_swept_angle(on_axis, angle_y_deg)
         if len(swung.scan_angles_deg) > 1:
             return scanners.with_scan_angle(swung, 1, angle_x_deg)
-        if isinstance(swung, BeamField):
-            return replace(swung, angle_x_deg=angle_x_deg)
-        height_x_mm = -source_to_lens_mm(state) * float(np.tan(np.radians(angle_x_deg)))
-        return replace(swung, height_x_mm=height_x_mm)
+        if angle_x_deg != 0.0:
+            raise ValueError("One scanning mirror scans no field in x")
+        return swung
     if isinstance(on_axis, BeamField):
         if point[0] == 0.0:  # along y: swung as the window's sweeps swing it
             return swung_to_angle(state, on_axis, angle_y_deg)
@@ -540,8 +551,9 @@ def _measured(
     if not axis.unavailable_reason:
         result.axis_image_um = (axis.chief_point_mm[0] * 1e3, axis.chief_point_mm[1] * 1e3)
         result.axis_angle_deg = _chief_angle_deg(axis)
-    if len(first) > MINUS_Y_POINT:
-        plus, minus = first[PLUS_Y_POINT], first[MINUS_Y_POINT]
+    if FULL_PLUS_Y in grid.points and FULL_MINUS_Y in grid.points:
+        plus = first[grid.points.index(FULL_PLUS_Y)]
+        minus = first[grid.points.index(FULL_MINUS_Y)]
         result.half_field_mm = 0.5 * (plus.chief_point_mm[1] - minus.chief_point_mm[1])
     return result
 
@@ -559,6 +571,19 @@ def _measure_focal_surface(
     if len(points) < 3:
         return
     foci = np.array(points)
+    across = foci[:, :2] - foci[:, :2].mean(axis=0)
+    spread = np.linalg.svd(across, compute_uv=False)
+    if spread[1] <= LINE_FOCI_SPREAD * spread[0]:
+        # The fields lie on one line (one scanner's scan, #388): a plane through them would
+        # take its tilt across the line from noise, so the tilt is along the line only.
+        along = np.linalg.svd(across)[2][0]
+        basis = np.column_stack([np.ones(len(foci)), across @ along])
+        line = np.linalg.lstsq(basis, foci[:, 2], rcond=None)[0]
+        left = foci[:, 2] - basis @ line
+        result.focal_tilt_mrad = float(abs(line[1]) * 1e3)
+        result.focal_pv_um = float(np.ptp(foci[:, 2]) * 1e3)
+        result.focal_flatness_um = float(np.ptp(left) * 1e3)
+        return
     basis = np.column_stack([np.ones(len(foci)), foci[:, 0], foci[:, 1]])
     plane = np.linalg.lstsq(basis, foci[:, 2], rcond=None)[0]
     left = foci[:, 2] - basis @ plane
