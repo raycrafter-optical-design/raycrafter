@@ -792,3 +792,13 @@ def test_a_refused_set_mirror_changes_nothing():
         model.set_mirror(0, radius_mm=500.0, scan=None)
     assert model.state.elements[0].scan == scan
     assert model.state.fields == fields
+
+
+def test_the_image_orientation_sentence_counts_a_curved_mirror():
+    """#385: a curved mirror alone mirrors the image as a fold mirror does, and the sentence
+    names curved mirrors; with a fold mirror too the two undo each other."""
+    state = mirror_bench().state
+    text = fold_path.image_orientation_text(state)
+    assert "fold or curved" in text and "mirrored" in text
+    state.elements.insert(0, fold_mirrors.make_mirror(50.0))
+    assert fold_path.image_orientation_text(state) == ""
