@@ -24,6 +24,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from raycrafter.core import obstructions
 from raycrafter.core.analysis import (
     SpotResult,
     airy_radius,
@@ -250,7 +251,7 @@ def compute_polychromatic_mtf(
     wavelengths = _design_wavelengths(state)
     lights = _at_wavelengths(state, field_index, wavelengths)
     traced = trace_wavefronts(state, lights, MTF_PUPIL_SAMPLES)
-    together = mtf_of_waves(traced)
+    together = mtf_of_waves(traced, obstructions.has_obstructions(state))
     if together.unavailable_reason:
         return PolychromaticMtfResult(field_index, unavailable_reason=together.unavailable_reason)
     notes = _colour_notes(state, wavelengths)

@@ -342,7 +342,10 @@ strips, Strehl 1 (normalised to the same pupil unaberrated), peak per watt launc
 (1 - eps^2)^2 of the unobstructed within 2%, RMS wavefront of W040 over the annulus. Rules:
 - Reference rays are not stopped by it (optics.md `trace_reference_rays`); the light is.
 - Weighted pupil sums (spot quadrature, wavefront RMS, PSF) need no change: a blocked ray has no
-  weight. Interpolated pupils must not fill the hole (`pupil_density.grid_holes`).
+  weight. Interpolated pupils must not fill the hole (`pupil_density.grid_holes`), only when the
+  design has an obstruction (`has_obstructions`): rays lost inside the pupil for another reason
+  (TIR, a non-convex cut) are filled in as before. EE limit: the Airy curve of the NA, uniformly
+  lit; with an obstruction's hole, the PSF of the pupil as lit (vignetting, apodisation) unaberrated.
 - `c.image_simulation` refuses unless every obstruction is a centred disc with no vanes
   (`obstructions.image_simulation_reason`). A ray fan along a vane is empty (the default vanes at
   45 degrees leave the x and y fans clear).

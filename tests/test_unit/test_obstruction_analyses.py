@@ -166,6 +166,21 @@ def test_encircled_energy_of_a_perfect_lens_is_the_annular_pupils(eps):
     assert result.limit == pytest.approx(expected, abs=0.01)  # the same pupil, perfect
 
 
+def test_holes_in_the_light_are_kept_only_with_an_obstruction(monkeypatch):
+    """Rays lost inside the pupil for another reason (total internal reflection, a cut that is
+    not convex) are filled in as before #374: here an obstruction's own holes, with the design
+    said to have none, give the unobstructed curves."""
+    state = perfect_lens(0.5)
+    monkeypatch.setattr(obstructions, "has_obstructions", lambda _state: False)
+    filled = mtf.compute_mtf(state)
+    unobstructed = annular_mtf(filled.frequency / CUTOFF_PER_MM, 0.0)
+    assert filled.limit_tangential == pytest.approx(unobstructed, abs=0.01)
+    energy = encircled_energy.compute_encircled_energy(state)
+    numerical_aperture = math.sin(math.atan(0.5 * BEAM_MM / FOCAL_MM))
+    v = 2.0 * math.pi * numerical_aperture * energy.radius_um * 1e-3 / (WAVELENGTH_NM * 1e-6)
+    assert energy.limit == pytest.approx(annular_encircled_energy(v, 0.0), abs=0.003)  # Airy
+
+
 @pytest.mark.parametrize("eps", [0.3, 0.5])
 def test_the_perfect_obstructed_lens_has_a_strehl_ratio_of_one_and_the_right_peak(eps):
     psf = wavefront.compute_psf(perfect_lens(eps))

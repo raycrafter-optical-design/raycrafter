@@ -32,6 +32,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from scipy.special import j0, j1
 
+from raycrafter.core import obstructions
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.pupil_density import grid_holes
@@ -109,9 +110,12 @@ def compute_encircled_energy(state: OpticalState) -> EncircledEnergyResult:
     order = np.argsort(distances_mm)
     shares = np.cumsum(weights[order]) / weights.sum()
     result.geometric = np.interp(radius_mm, distances_mm[order], shares, left=0.0)
+    # The limit is a perfect lens's. Without an obstruction it is the Airy curve of the wave's
+    # NA, uniformly lit. With one that leaves a hole in the light (#374) it is the pupil as
+    # it is lit, with the same hole, vignetting and apodisation, but no aberrations. Rays lost
+    # inside the pupil for another reason (total internal reflection) keep the Airy curve.
     result.limit = _perfect_lens(radius_mm, wave)
-    if grid_holes(wave.row, wave.column).any():
-        # A hole in the light (an obstruction, #374): the perfect lens has the same pupil.
+    if obstructions.has_obstructions(state) and grid_holes(wave.row, wave.column).any():
         result.limit = _from_psf(_without_aberrations(wave), radius_mm)
     if wave.is_resolved:
         result.diffraction = _from_psf(wave, radius_mm)

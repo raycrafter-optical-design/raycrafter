@@ -25,6 +25,7 @@ import numpy as np
 from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import QhullError
 
+from raycrafter.core import obstructions
 from raycrafter.core.availability import COLLIMATED_MTF_REASON
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.pupil_density import grid_holes
@@ -86,13 +87,16 @@ def compute_mtf(state: OpticalState, field_index: int | None = None) -> MtfResul
     (wave,) = trace_wavefronts(state, [state.fields[field_index]], MTF_PUPIL_SAMPLES)
     if not wave.unavailable_reason and wave.is_collimated and not wave.has_image:
         return MtfResult(unavailable_reason=COLLIMATED_MTF_REASON)
-    return mtf_of_waves([wave])
+    return mtf_of_waves([wave], obstructions.has_obstructions(state))
 
 
-def mtf_of_waves(traced: list[PupilWave]) -> MtfResult:
+def mtf_of_waves(traced: list[PupilWave], obstructed: bool = False) -> MtfResult:
     """The MTF of the waves of one field, one for each wavelength, together: the size of the
     mean of their OTFs. A wave with no light is left out (the result lists those included);
-    with none left the result says why not."""
+    with none left the result says why not.
+
+    ``obstructed`` says the design has an obstruction (#374): only then are the holes in the
+    light kept out of the resampled pupil (``_resampled_pupil``)."""
     waves = [wave for wave in traced if not wave.unavailable_reason]
     if not waves:
         return MtfResult(unavailable_reason=traced[0].unavailable_reason)
@@ -114,7 +118,7 @@ def mtf_of_waves(traced: list[PupilWave]) -> MtfResult:
     frequency = np.linspace(0.0, max(cutoffs), MTF_FREQUENCIES)
     common_point = waves[0].chief_point_mm
     try:
-        pupils = [_resampled_pupil(wave, common_point, frequency[1]) for wave in waves]
+        pupils = [_resampled_pupil(wave, common_point, frequency[1], obstructed) for wave in waves]
     except QhullError:  # the light left over fills no area
         return MtfResult(unavailable_reason="Too little light")
 
@@ -138,7 +142,10 @@ def checked_field(state: OpticalState, field_index: int | None) -> int:
 
 
 def _resampled_pupil(
-    wave: PupilWave, common_point: tuple[float, float], frequency_step: float
+    wave: PupilWave,
+    common_point: tuple[float, float],
+    frequency_step: float,
+    obstructed: bool = False,
 ) -> np.ndarray:
     """The pupil on an even grid of direction cosines (rows along m, columns along l): a
     phasor of the wave's amplitude, and of its phase at ``common_point``, inside the pupil,
@@ -164,7 +171,9 @@ def _resampled_pupil(
     inside = np.isfinite(values[..., 0])
     # The interpolation spans the rays' convex hull, so it would fill a hole in the light (an
     # obstruction's shadow, #374): a place whose nearest ray of the grid is in one is outside.
-    holes = grid_holes(wave.row, wave.column)
+    # Only with an obstruction: rays lost inside the pupil for another reason (total internal
+    # reflection, a cut that is not convex) are filled in, as before #374.
+    holes = grid_holes(wave.row, wave.column) if obstructed else np.zeros((1, 1), dtype=bool)
     if holes.any():
         row = np.clip(np.rint(np.nan_to_num(values[..., 2])).astype(int), 0, holes.shape[0] - 1)
         column = np.clip(np.rint(np.nan_to_num(values[..., 3])).astype(int), 0, holes.shape[1] - 1)
