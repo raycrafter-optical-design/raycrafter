@@ -228,8 +228,8 @@ class UnfoldedZmx:
     galvo : ZmxGalvo or None
         The scanning mirror, if the file has one.
     plates : list of ZmxTiltedPlate
-        The flat plates the file tilts by SCBD and back (#206), imported untilted; the caller
-        checks that the light on them is collimated (``zmx_plate``).
+        The flat plates the file tilts (by SCBD, #206, or coordinate breaks), unfolded straight
+        here; the caller tilts them on the bench (``zmx_plate.tilt_imported_plates``, #425).
     curved_mirrors : list of ZmxCurvedMirror
         The curved mirrors (#380), each a surface of ``text`` in air.
     out_of_order_notes : list of str
@@ -435,7 +435,7 @@ def refuse_surface_tilts(text: str) -> list[ZmxTiltedPlate]:
     Returns
     -------
     list of ZmxTiltedPlate
-        The plates found (the caller checks the light on them: ``zmx_plate.plate_problem``).
+        The plates found (the caller tilts them: ``zmx_plate.tilt_imported_plates``).
 
     Raises
     ------

@@ -119,6 +119,7 @@ from raycrafter.objective_methods import ObjectiveMethods
 from raycrafter.obstruction_methods import ObstructionMethods
 from raycrafter.phantom_methods import PhantomMethods
 from raycrafter.plane_methods import PlaneMethods
+from raycrafter.plate_tilt_methods import PlateTiltMethods
 from raycrafter.polychromatic_methods import PolychromaticMethods
 from raycrafter.report import build_report_html, figures
 from raycrafter.stop_methods import StopMethods
@@ -275,6 +276,9 @@ class ElementInfo:
     vane_count, vane_width_mm, vane_angle_deg : int, float, float or None
         Of an obstruction: its spider vanes, how wide they are and the first one's direction
         (from +x towards +y). None for the others.
+    tilt_x_deg, tilt_y_deg : float
+        Of a flat plate tilted by ``Bench.set_plate_tilt`` (#425): its tilt about x or about
+        y, about its centre (one of them is 0). 0 for everything else.
     """
 
     index: int
@@ -328,6 +332,8 @@ class ElementInfo:
     vane_count: int | None = None
     vane_width_mm: float | None = None
     vane_angle_deg: float | None = None
+    tilt_x_deg: float = 0.0
+    tilt_y_deg: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -430,6 +436,7 @@ class Bench(
     ToleranceMethods,
     PhantomMethods,
     CylinderMethods,
+    PlateTiltMethods,
 ):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.
 
@@ -1113,6 +1120,8 @@ class Bench(
             is_objective=element.objective is not None,
             objective=None if element.objective is None else element.objective.to_dict(),
             provenance=element.provenance or None,
+            tilt_x_deg=float(element.tilt_x_deg),
+            tilt_y_deg=float(element.tilt_y_deg),
             **common,
         )
 

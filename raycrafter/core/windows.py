@@ -199,4 +199,6 @@ def set_window(
         window.window.coating if coating is None else coating,
         window.z,
     )
+    # It keeps its tilt (#425); the overlap check then counts the new size's tilted rim.
+    new_window.tilt_x_deg, new_window.tilt_y_deg = window.tilt_x_deg, window.tilt_y_deg
     replacement.replace_lens(state, element_index, new_window)

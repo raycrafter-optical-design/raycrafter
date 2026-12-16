@@ -164,17 +164,18 @@ W: Zemax clips there: in the TWINKLE excitation file 270 of 331 pupil rays are v
 beams (0.0459, 0.1222), not 4.39 mm. Its `configurations.csv` RMS columns do NOT clip (they equal
 the RMS of all 331 rays): compare with the per-angle `spot.txt` / `wavefront_map.txt` instead.
 
-### 261203 A tilted flat plate is imported untilted (#206, #151)
+### 261203 A tilted flat plate in a ZMX file is imported (#206, #151, #425)
 D: SCBD front tilt (word 1 = before surface) and back tilt (word 2 = after), flat plate in air, is
-imported untilted. Tracing every field to the plate gives the astigmatism the tilt adds; up to 0.01
-waves the note calls the light collimated, above it the note says how much is left out (261216,
-Rob: import untilted until tilted plates can be held, #151; it was refused before). For
-the tilt: A = t (n^2-1) sin^2 i / (n^3 cos^3 i') (foci separation, checked to 1% against Optiland),
-RMS = A u^2 / (4 sqrt 6) for marginal rays u from the chief ray, at incidence tilt + chief angle.
-W: excitation dichroic: u = 0.03 degrees, 1e-5 waves. Zemax's decentre (-0.37 = the ray shift 0.365)
-does NOT restore the axis: its axis moves t sin 45 = 0.78 mm, so beams leave 0.78 mm off axis
-(Zemax's chief slope 0.108 at its f = 7.2 objective confirms); noted, not modelled (no effect on
-an ideal objective's spot).
+imported, and since #425 (261216) tilted on the bench (`tilt_imported_plates`); before, it was
+imported untilted with the astigmatism left out noted, and before #206 refused. The plate is placed
+so that its faces, turned about its centre (log/optics.md 261216), lie in the file's planes, and the
+elements behind keep the file's distances along the axis: the same light as Zemax's (spots to 1e-15
+mm against Optiland's trace of the file).
+W: Zemax's decentre (-0.37 = the ray shift 0.365) does NOT restore the axis: its axis moves
+t sin 45 = 0.78 mm, so beams leave 0.78 mm off axis (Zemax's chief slope 0.108 at its f = 7.2
+objective confirms). The bench keeps the objective on its axis (the hardware): the TWINKLE
+excitation wavefront then differs from Zemax's by up to 0.0031 waves at +10 degrees (0.0021
+untilted, and again with the objective decentred as the file has it).
 
 ### 261203 The TWINKLE excitation file is tested against Zemax (#175)
 D: `tests/data/zemax/twinkle_excitation.zmx`: chief ray, RMS spot (1.2 %, 2.5 % at +-10 deg)
@@ -323,9 +324,10 @@ N: an input whose meaning changed may set `when_absent`, the value a file withou
 ### 261216 A plate tilted by coordinate breaks is the same plate as an SCBD one (#151)
 D: COORDBRK (tilt about x or y, no thickness), a flat glass face, a flat air face of no thickness, and a
 COORDBRK tilting back exactly is read as a tilted plate (`read_break_plate`) and imported as the SCBD
-plate is (#206): untilted, with the note. Anything else after a tilted break is still a fold or refused.
+plate is (#206, #425). The break behind may also decentre the axis back onto the one in front (as our
+export writes a plate). Anything else after a tilted break is still a fold or refused.
 W: both forms put the faces and the axis behind in the same places. Met in a collection design (two
-dichroics in converging light: about 1 wave left out; Rob agreed to import untilted for now).
+dichroics in converging light, about 1 wave of astigmatism, which #425 now keeps).
 
 ### 261216 Flat dummy surfaces out of order along the path are left out (#151)
 D: in an unfolded file, a flat standard surface in air (no stop, obscuration, tilt) that steps back, or

@@ -30,7 +30,8 @@ installed, first import ~10 s, later ~0.4 s). Also in the `dev` extra, so tests 
 - Coordinates are the bench's (z = optical axis); with fold mirrors they are space, as in
   `c.scene` (leg by element order, `c.fold_path`). Each lens part's origin is its front vertex,
   placed by `Part.origin_mm` + `Part.rotation`: OCC refuses a reflection, and a left-handed leg
-  is one, so a lens gets the proper rotation with the same z axis (`_lens_placement`: y turned
+  is one, so a lens gets the proper rotation with the same z axis (`_lens_placement`; a tilted plate,
+  #425: `_tilted_placement`, turned about its centre by `plate_tilt.own_turn`: y turned
   over; a lens is symmetric about its axis). Mirrors are named solid plates built directly in
   space (`plate`, `MIRROR_THICKNESS_MM` of `c.scene`, behind the face, centred `offset_mm` back along the
   tilt for an offset face), named by `mirror.name`.

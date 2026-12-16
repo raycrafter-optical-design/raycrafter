@@ -44,7 +44,6 @@ has no Qt code.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 from typing import Any
@@ -52,6 +51,7 @@ from typing import Any
 import numpy as np
 from optiland.optic import Optic
 
+from raycrafter.core.plate_tilt import own_turn, place_turned, rotation_xy
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import (
     ON_PLANE_TOLERANCE_MM,
@@ -343,56 +343,25 @@ def misalign(optic: Optic, state: OpticalState) -> None:
     """Move and turn the surfaces of the misaligned lenses of a ``PerturbedState`` in its
     Optiland system (see the module docstring); nothing for any other design.
 
-    Optiland places each surface by its own coordinate system: rays are taken into it by
-    moving them by -(x, y, z) and turning them by -rz, -ry, then -rx, and back out by the
-    reverse. So a surface turned by the rotation Q = Rz Ry Rx and placed at p has its points
-    at p + Q (local point). A surface is not linked to the next, so each is set on its own.
-    Called by ``optic_builder`` once every surface is added.
+    Each lens is turned as one body about its centre (``plate_tilt.place_turned``): by its
+    tilt error, after the way it is placed on the bench (turned about the axis, a flat plate
+    tilted, ``plate_tilt.own_turn``); its back surface further by the wedge. Called by
+    ``optic_builder`` once every surface is added.
     """
     misalignments = getattr(state, "misalignments", None)
     if not misalignments:
         return
-    surfaces = optic.surfaces.surfaces
     for index, element in enumerate(state.elements):
         misalignment = misalignments.get(element.element_id)
         if misalignment is None:
             continue
         first, last = state.surface_range(index)
-        vertices_z = [float(surfaces[number].geometry.cs.z) for number in range(first, last + 1)]
-        # The lens turns about the middle of its thickness, on the axis.
-        pivot = np.array([0.0, 0.0, 0.5 * (vertices_z[0] + vertices_z[-1])])
-        offset = np.array([misalignment.decentre_x_mm, misalignment.decentre_y_mm, 0.0])
-        whole = _rotation(misalignment.tilt_x_deg, misalignment.tilt_y_deg)
-        for number, vertex_z in zip(range(first, last + 1), vertices_z, strict=True):
-            place = pivot + whole @ np.array([0.0, 0.0, vertex_z - pivot[2]]) + offset
-            turn = whole
-            if number == last:  # the wedge: the back surface turned about its own vertex
-                turn = whole @ _rotation(misalignment.wedge_x_deg, misalignment.wedge_y_deg)
-            angle_x, angle_y, angle_z = _optiland_angles(turn)
-            cs = surfaces[number].geometry.cs
-            # The first surface's z anchors where the rays are launched (``ray_launch``); a
-            # tilt moves it by T (1 - cos tilt) / 2, a nanometre for 3' and T = 10 mm.
-            cs.x, cs.y, cs.z = (float(value) for value in place)
-            cs.rx, cs.ry, cs.rz = angle_x, angle_y, angle_z
-
-
-def _rotation(angle_x_deg: float, angle_y_deg: float) -> np.ndarray:
-    """The rotation by ``angle_x_deg`` about x, then ``angle_y_deg`` about y (Ry Rx), each by
-    the right-hand rule, as Optiland turns a surface by ``rx`` and ``ry``."""
-    a, b = math.radians(angle_x_deg), math.radians(angle_y_deg)
-    about_x = np.array(
-        [[1.0, 0.0, 0.0], [0.0, math.cos(a), -math.sin(a)], [0.0, math.sin(a), math.cos(a)]]
-    )
-    about_y = np.array(
-        [[math.cos(b), 0.0, math.sin(b)], [0.0, 1.0, 0.0], [-math.sin(b), 0.0, math.cos(b)]]
-    )
-    return about_y @ about_x
-
-
-def _optiland_angles(rotation: np.ndarray) -> tuple[float, float, float]:
-    """Optiland's ``rx``, ``ry``, ``rz`` (radians) of a rotation matrix: those with
-    Rz(rz) Ry(ry) Rx(rx) equal to it (z-y-x Euler angles; the turns here are far from 90 deg)."""
-    angle_y = math.asin(max(-1.0, min(1.0, -float(rotation[2, 0]))))
-    angle_x = math.atan2(float(rotation[2, 1]), float(rotation[2, 2]))
-    angle_z = math.atan2(float(rotation[1, 0]), float(rotation[0, 0]))
-    return angle_x, angle_y, angle_z
+        placed = own_turn(element) if isinstance(element, PlacedLens) else np.eye(3)
+        place_turned(
+            optic,
+            first,
+            last,
+            rotation_xy(misalignment.tilt_x_deg, misalignment.tilt_y_deg) @ placed,
+            offset=np.array([misalignment.decentre_x_mm, misalignment.decentre_y_mm, 0.0]),
+            back_turn=rotation_xy(misalignment.wedge_x_deg, misalignment.wedge_y_deg),
+        )

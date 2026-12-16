@@ -18,6 +18,7 @@ from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.light_guide import POINT_HEIGHTS
 from raycrafter.core.light_guide_image import core_image_from_spots, guide_point_shares
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.plate_tilt import tilted_plates
 from raycrafter.core.plot_geometry import (
     F_NUMBER_HELP,
     collimation_status_texts,
@@ -217,9 +218,12 @@ class StatusReadouts(QLabel):
                 y_text = magnification_text(summary.magnification)
                 readouts.append(f"{y_text}{SECTION_MARKS['y']} {x_text}{SECTION_MARKS['x']}")
         elif summary is not None:
+            # Paraxial values take a tilted plate as straight (#425): it has no power, but it
+            # moves the focus a little along the axis, so the BFL says so.
+            untilted = " (plates straight)" if tilted_plates(state) else ""
             readouts += [
                 f"EFL={focal_length_text(summary.effective_focal_length)}",
-                f"BFL={focal_length_text(summary.back_focal_length)}",
+                f"BFL={focal_length_text(summary.back_focal_length)}{untilted}",
             ]
             if summary.magnification is not None:
                 readouts.append(magnification_text(summary.magnification))

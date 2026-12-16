@@ -48,6 +48,9 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   a cylindrical or rectangular lens is meshed over its own outline and turned (`_shaped_lens_parts`,
   #365). In 2D a cylinder is drawn as its y-z section (`c.cylinders.side_section` in `lens_outline`),
   stamped with its power's direction, "cyl y" or "cyl x" (`cylinder_stamp`, `cylinder_text`).
+  A tilted plate (#425) is turned about its centre in 3D (`_tilted`) and drawn in 2D by
+  `c.plate_tilt.plate_section`: far rims faint and dashed (`LensOutline.faint_lines`, also in
+  `r.ray_diagram_figures`, `c.svg_export` and `c.folded_drawing`'s `thin_lines`).
   (`raycrafter-scene` v1; a `SceneObject` has a kind, e.g. `LENS`, `MIRROR`, `DETECTOR`). Drawn by
   `g.view_3d` (pyqtgraph.opengl; `LINE_WIDTH_PX` per kind) and `r.viewer_3d` (three.js).
   With mirrors every mesh and line is put in space by `c.fold_path.to_space` (`in_space`,

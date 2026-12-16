@@ -70,6 +70,7 @@ from raycrafter.core.materials import AIR, material_label
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.obstructions import obstruction_settings
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
+from raycrafter.core.plate_tilt import is_flat_plate, tilt_angles_deg
 from raycrafter.core.singlet_design import SingletSpec
 from raycrafter.core.state import (
     AnyElement,
@@ -154,6 +155,8 @@ class ToolActions:
         self.bar.detector_settings.remove_requested.connect(window.remove_detector)
         self.bar.window_settings.settings_changed.connect(self.on_window_changed)
         self.bar.lens_turn_settings.rotation_changed.connect(self.on_lens_rotation_changed)
+        self.bar.plate_tilt_settings.tilt_changed.connect(self.on_plate_tilt_changed)
+        self.bar.window_settings.tilt.tilt_changed.connect(self.on_plate_tilt_changed)
         self.bar.objective_settings.settings_changed.connect(self.on_objective_changed)
         self.bar.medium_settings.medium_changed.connect(self.on_medium_changed)
         window.side_view.media.gap_clicked.connect(self.fill_gap)
@@ -303,6 +306,8 @@ class ToolActions:
             assert isinstance(element, PlacedLens)  # as is_window found
             self.bar.show_page(Tool.ADD_WINDOW)  # the same controls edit the selected window
             self.bar.window_settings.show_window(element)
+            self.bar.window_settings.tilt.show_plate(element)
+            self.bar.window_settings.tilt.setVisible(True)
         elif isinstance(element, PlacedLens) and element.is_objective:
             self.bar.show_page(Tool.ADD_OBJECTIVE)  # the same controls edit the selected one
             self.bar.objective_settings.show_objective(element)
@@ -315,6 +320,10 @@ class ToolActions:
         ):
             self.bar.lens_turn_settings.show_lens(element)  # how far it is turned (#365)
             self.bar.show_lens_turn_page()
+        elif is_flat_plate(element):  # an imported dichroic or filter, say (#425)
+            assert isinstance(element, PlacedLens)  # as is_flat_plate found
+            self.bar.plate_tilt_settings.show_plate(element)
+            self.bar.show_plate_tilt_page()
         else:
             self.show_unselected_page()
 
@@ -501,6 +510,7 @@ class ToolActions:
         """A ghost of a window with the context bar's settings follows the pointer."""
         new_window = self.window.model.make_window(**self.next_window_settings)
         self.bar.window_settings.show_window(new_window)
+        self.bar.window_settings.tilt.setVisible(False)  # a window is placed straight
         self._replace_placement([new_window])
 
     def selected_window_index(self) -> int | None:
@@ -558,6 +568,26 @@ class ToolActions:
         assert isinstance(turned, PlacedLens)  # it was a lens and still is
         self.bar.lens_turn_settings.show_lens(turned)
         self.window.request_update()
+
+    def on_plate_tilt_changed(self, tilt_deg: float, axis: str) -> None:
+        """The context bar's tilt: tilt the selected flat plate about x or y (#425). A refused
+        value is explained in the status bar, and the plate shown as it is."""
+        index = self.window.side_view.selected_index
+        model = self.window.model
+        plate = None if index is None else model.state.elements[index]
+        if index is None or not isinstance(plate, PlacedLens):
+            return
+        tilt_x_deg, tilt_y_deg = tilt_angles_deg(tilt_deg, axis)
+        try:
+            model.set_plate_tilt(index, tilt_x_deg, tilt_y_deg)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+        tilted = model.state.elements[index]
+        assert isinstance(tilted, PlacedLens)  # it was a lens and still is
+        for settings in (self.bar.plate_tilt_settings, self.bar.window_settings.tilt):
+            settings.show_plate(tilted)
+        # A run of small steps (arrow presses) is one undo step.
+        self.window.request_update(undo_merge_key=("plate tilt", index))
 
     def _restore_window_settings(self, index: int | None) -> None:
         """Show again what the window being placed or selected really has."""

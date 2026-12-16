@@ -44,6 +44,8 @@ A scanning mirror part way along the path gets breaks of its own round its mirro
 file one configuration per scan position (``zmx_scanner``, #387).
 A cylindrical lens is Zemax's ``TOROIDAL``, and a rectangular one has a rectangular aperture,
 turned by 0 or 90 degrees only (``zmx_cylinders``, #365).
+A tilted flat plate gets a coordinate break on each side, which turn it as the bench does and
+bring the axis behind back to the bench's (``zmx_plate_export``, #425).
 A mirror that turns the light in a direction a file cannot hold is refused with ``ValueError``
 before anything is written, so there is never a partial file.
 """
@@ -90,6 +92,7 @@ from raycrafter.core.zmx_obstructions import (
     write_obscurations,
 )
 from raycrafter.core.zmx_off_axis_mirror import stop_on_the_face, vertex_plane_z
+from raycrafter.core.zmx_plate_export import mark_plates, untilted_plates, write_plate_tilts
 from raycrafter.core.zmx_scanner import write_scanners
 from raycrafter.core.zmx_toroid import write_image_toroid, write_lens_toroids
 from raycrafter.lenscatalog import vendors
@@ -134,7 +137,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     straight = without_fold_mirrors(state)
     # Decided on the whole bench: a fold mirror in front of the mirror rules it out.
     stop_on_mirror = stop_on_the_face(state) is not None
-    optic = _optic_for_export(straight, stop_on_mirror)
+    # A tilted plate is written untilted, and its breaks put round it last (#425).
+    optic = _optic_for_export(untilted_plates(straight), stop_on_mirror)
     toroids, rectangles = take_out_turns(optic)
     with tempfile.TemporaryDirectory() as folder:
         scratch = Path(folder) / "design.zmx"
@@ -144,6 +148,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
             warnings.simplefilter("ignore")
             save_zemax_file(optic, str(scratch))
         lines = scratch.read_text(encoding="utf-8").split("\n")
+    lines = mark_plates(lines, straight)
     # First, as it numbers the surfaces as the optic does.
     lines = write_aspheric_coefficients(lines, aspheric_coefficients(optic))
     named_glasses = named_model_glasses(optic)
@@ -172,6 +177,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         distance_mm = object_distance_mm(beam.vergence_dioptres)
         lines = put_stop_at_source_plane(lines, gap_mm, distance_mm)
     lines = insert_folds(lines, state)  # it renumbers the surfaces
+    lines = write_plate_tilts(lines, state)  # breaks round each tilted plate; renumbers too
     lines = separate_spiders(lines)  # a second surface for a spider beside a body
     lines = turn_spiders(lines, straight)  # breaks about z round a spider turned off Zemax's arms
     lines = write_scanners(lines, state)  # then the scanners' own breaks, and configurations

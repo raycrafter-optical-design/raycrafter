@@ -68,6 +68,7 @@ from raycrafter.core import aiming, obstructions, scan_mirror, scanners
 from raycrafter.core.aim_maps import AimMap, fit_map
 from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic, obstructions_seen_through
+from raycrafter.core.plate_tilt import first_vertex_local_z
 from raycrafter.core.scanner_optiland import SCAN_ANGLES_ATTRIBUTE
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -1303,7 +1304,7 @@ def local_z(state: OpticalState, optic: Optic, bench_z: float) -> float:
     Optiland's z has its own origin, anchored on its first surface, which is at
     ``state.first_surface_z()`` on the bench.
     """
-    first_surface_local_z = float(optic.surfaces[1].geometry.cs.z)
+    first_surface_local_z = first_vertex_local_z(state, optic)
     return first_surface_local_z - (state.first_surface_z() - bench_z)
 
 

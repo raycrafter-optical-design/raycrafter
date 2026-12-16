@@ -1,6 +1,7 @@
 """The context bar's controls for a window (#185), selected or being placed.
 
-Its diameter, thickness, material (``MaterialChoice``) and coating. The limits on what can be
+Its diameter, thickness, material (``MaterialChoice``) and coating, and a selected window's tilt
+(``PlateTiltSettings``, #425). The limits on what can be
 made are those of ``raycrafter.core.windows``; a refused value is explained by the tool
 actions, which then show the window as it really is.
 """
@@ -15,6 +16,7 @@ from raycrafter.core.state import PlacedLens
 from raycrafter.core.windows import WINDOW_COATINGS
 from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
 from raycrafter.gui.material_choice import MaterialChoice
+from raycrafter.gui.plate_tilt_settings import PlateTiltSettings
 from raycrafter.lenscatalog.catalog import UNCOATED
 
 SIZE_BOX_WIDTH_PX = 106  # holds "500.00 mm", with room for Linux's wider serif
@@ -64,6 +66,13 @@ class WindowSettings(QWidget):
             lambda row: self.settings_changed.emit({"coating": self.coating_box.itemData(row)})
         )
         layout.addWidget(self.coating_box)
+
+        # A selected window's tilt (#425); hidden, keeping its room, while one is placed.
+        self.tilt = PlateTiltSettings()
+        policy = self.tilt.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.tilt.setSizePolicy(policy)
+        layout.addWidget(self.tilt)
 
     def _size_box(
         self, key: str, limits: tuple[float, float], layout: QHBoxLayout, label: str

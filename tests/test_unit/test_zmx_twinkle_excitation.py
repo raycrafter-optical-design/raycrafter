@@ -4,7 +4,7 @@ The file is ``tests/data/zemax/twinkle_excitation.zmx``, from the evaluation rep
 (``designs/from_zemax/twinkle_excitation/excitation_twinkle.ZMX``): a 4.39 mm beam through a
 2 mm aperture, a galvo (22 configurations, -10 to 10 degrees) on a fold, a 2x relay, a stop on
 a second fold, a 1.1 mm dichroic tilted 45 degrees by SCBD, and an ideal objective (f 7.2 mm).
-It needs #205 (stop on a fold), #206 (the tilted plate) and #207 (the 2 mm aperture).
+It needs #205 (stop on a fold), #206 and #425 (the tilted plate) and #207 (the 2 mm aperture).
 
 Zemax's numbers are from that design's ``Zemax_reference_output/as_authored``: the chief ray
 (``configurations.csv``) and, for the RMS spot and wavefront, each angle's own ``spot.txt`` and
@@ -75,8 +75,8 @@ def test_the_excitation_file_imports_with_a_note_for_each_thing_it_changed(excit
     notes = "\n".join(excitation.notes)
     assert "so the beams were made 2 mm wide" in notes
     assert "The file's stop is on this fold mirror (surface 21)" in notes  # #205
-    assert 'Surfaces 34 and 35 ("dichroic")' in notes and "imported untilted" in notes  # #206
-    assert "0.78 mm off the axis" in notes
+    assert 'Surfaces 34 and 35 ("dichroic")' in notes and "tilted on the bench too" in notes
+    assert "0.78 mm off the file's axis" in notes  # the objective stays on the bench's (#425)
 
 
 @pytest.mark.parametrize("tilt_deg", sorted(ZEMAX_EXCITATION))
@@ -120,7 +120,11 @@ def test_the_excitation_rms_wavefront_matches_zemax_to_a_few_thousandths_of_a_wa
     # not symmetric in the angle (0.0129 at -10 degrees, 0.0149 at +10) and RayCrafter's is not
     # either now. Why RayCrafter overshoots at +-6 and +-8 degrees (by 0.0011 to 0.0022) is
     # unexplained: not the grid (32 to 256), the beam width nor the focus (no single shift fits).
-    assert wave.rms_waves == pytest.approx(zemax_waves, abs=0.0025)
+    # With the dichroic tilted (#425) the largest difference is 0.0031 (at +10 degrees; 0.0021
+    # untilted): the bench keeps the objective on its axis behind the dichroic, as the hardware
+    # does, where Zemax's file leaves the beam 0.78 mm off the objective's axis. Moved as the
+    # file has it (a decentre of 0.41 or 0.78 mm, either way) the largest is 0.0021 to 0.0023.
+    assert wave.rms_waves == pytest.approx(zemax_waves, abs=0.0035)
 
 
 def test_tube_lens_rims_are_noted_for_the_galvo_beams_where_the_file_gives_them_no_aperture(

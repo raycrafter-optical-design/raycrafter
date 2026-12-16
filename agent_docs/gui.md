@@ -105,6 +105,12 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `ToolActions.on_lens_rotation_changed` -> OM `set_lens_rotation` (one undo step per choice). With
   any cylinder the status bar shows "EFL y=.. x=..", "BFL y=.. x=.." (x as last settled,
   `compute_section_summaries`), the magnification and each section's f-number marked "(y)"/"(x)".
+- `plate_tilt_settings` (#425): `PlateTiltSettings` ("tilt =" box to ±60°, then an x/y drop-down for its axis).
+  On the window page for a selected window (`WindowSettings.tilt`, room kept while hidden, as a new
+  window is placed straight) and on its own page ("Plate", `show_plate_tilt_page`) for another
+  flat plate (an imported dichroic). `ToolActions.on_plate_tilt_changed` -> OM `set_plate_tilt`
+  (a run of steps is one undo step; a refusal goes to the status bar). Side view: `lens_shapes`
+  draws `LensOutline.faint_lines` dashed (`FAINT_LINE_ALPHA`).
 - `objective_settings`: the context bar's page for a datasheet objective (#355;
   `ObjectiveSettings`: f, NA, medium drop-down with its index box, working distance, back
   aperture diameter, and a "Limits…" button for `ObjectiveLimitsDialog`: back aperture

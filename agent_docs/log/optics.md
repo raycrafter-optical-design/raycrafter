@@ -376,6 +376,28 @@ W: the linear start missed by ~0.5 mm in a 27-surface objective (8 traces a solv
 drag frame 274 -> 186 ms, settling after a fld deleted 8.1 -> 4.4 s (with availability tracing the
 selected fld's wavefront once, and its spot taken from the redraw).
 
+### 261216 Tilted flat plates follow the hardware (#425)
+D: (Rob, 261216) a tilted plate (`PlacedLens.tilt_x_deg`, `tilt_y_deg`, `c.plate_tilt`) turns about its
+centre, as in a cube or holder, and the elements behind stay on the axis: only the light is shifted
+(`plate_shift_mm`) and aberrated. Flat plates only.
+X: Zemax's convention (tilt about the front vertex, axis carried on through the tilted back vertex,
+everything behind `t sin(i)` to the side): the same light, but it puts the parts behind where no
+lens tube would. Documented, not modelled.
+W: checked against the shift formula and Coddington's astigmatism of a converging beam (1 %).
+D: a plate tilts about x or about y, not both: a dichroic or tilted filter does, and a ZMX file of a
+turn about both needs a break's order flag (`PARM 6`), which Optiland's reader does not follow as
+Zemax does (its trace of such a file differed by 0.03 % in spot size). Paraxial analyses take the
+plate untilted (it has no power); Optiland's `ParaxialDomainWarning` saying so is silenced in
+`c.plate_tilt` and in pytest's settings.
+D: ZMX export writes a tilted plate as breaks round it that turn it about the bench's planes and bring
+the axis back (`c.zmx_plate_export`), so a file holds the hardware; it reads back exactly.
+D: (Rob, 261216) the side view draws a plate tilted about y (across the view) as its cut through the
+centre, with the halves of its rims nearer the viewer solid and the far halves faint and dashed
+(`plate_section`), so which way it leans shows; tilted about x it is a slanted slab.
+D: (Rob, 261216) neighbours keep clear of a tilted plate's rim, not just its vertices: the rim's reach
+(`rim_reach_mm`) counts in the gap rules (`c.gaps`), and a tilt whose rim would reach a neighbour is
+refused. A 32 mm plate at 45 deg reaches ~11 mm further each side than its thickness.
+
 ### 261216 An OAP used as the stop is a disc across the path at P (#406)
 D: (Rob agreed, 261216) the stop of an OAP is a disc across the path at P, centred on the axis
 (`c.off_axis_parabola.stop_radius_mm`): a focusing one's is the mirror's circle; a collimating one's

@@ -369,6 +369,10 @@ def _draw_element(
         drawing.path(layer, body_z, body_y, fill=colour, fill_alpha=GLASS_ALPHA)
     for line_z, line_y in shapes.lines:
         drawing.path(layer, line_z, line_y, stroke=colour, width_px=1.8)
+    for line_z, line_y in shapes.faint_lines:  # a tilted plate's far rims (#425)
+        drawing.path(
+            layer, line_z, line_y, stroke=colour, width_px=1.0, stroke_alpha=0.45, dashed=True
+        )
 
 
 def _draw_thin_lens(

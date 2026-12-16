@@ -540,3 +540,26 @@ def test_mirrors_are_named_plates_and_rays_bend_at_them(tmp_path):
     assert max(high_corner[1] for _, _, high_corner in rods) == pytest.approx(
         60.0, abs=1.0
     )  # beam is narrow
+
+
+@pytest.mark.parametrize("tilt_x_deg, tilt_y_deg", [(30.0, 0.0), (0.0, -30.0)])
+def test_a_tilted_plate_is_turned_about_its_centre(empty_model, tmp_path, tilt_x_deg, tilt_y_deg):
+    radius_mm, thickness_mm, front_z = 12.5, 2.0, 40.0
+    empty_model.insert_element(
+        empty_model.make_window(diameter_mm=2 * radius_mm, thickness_mm=thickness_mm, z=front_z)
+    )
+    empty_model.state.image_z = 100.0
+    empty_model.set_plate_tilt(0, tilt_x_deg, tilt_y_deg)
+    exported = step_export.export_step(empty_model.state, tmp_path / "plate.step")
+    shape = read_back(exported.file_path)
+    low, high = bounding_box(shape)
+    angle = math.radians(30.0)
+    half_depth = radius_mm * math.sin(angle) + thickness_mm / 2 * math.cos(angle)
+    centre_z = front_z + thickness_mm / 2
+    assert (low[2] + high[2]) / 2 == pytest.approx(centre_z, abs=1e-3)
+    assert high[2] - low[2] == pytest.approx(2 * half_depth, abs=1e-3)
+    narrowed = 0 if tilt_y_deg else 1  # tilted about y, the plate narrows along x
+    half_width = radius_mm * math.cos(angle) + thickness_mm / 2 * math.sin(angle)
+    assert high[narrowed] - low[narrowed] == pytest.approx(2 * half_width, abs=1e-3)
+    assert high[1 - narrowed] - low[1 - narrowed] == pytest.approx(2 * radius_mm, abs=1e-3)
+    assert volume_mm3(shape) == pytest.approx(math.pi * radius_mm**2 * thickness_mm, rel=1e-6)

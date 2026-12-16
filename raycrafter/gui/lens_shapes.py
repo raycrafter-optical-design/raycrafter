@@ -52,6 +52,7 @@ from raycrafter.gui.style import colour_with_alpha, join_with_gaps
 
 LENS_FILL_ALPHA = 70  # fill opacity (0-255) of a lens on the bench
 GHOST_FILL_ALPHA = 35  # fill opacity of a lens being placed
+FAINT_LINE_ALPHA = 110  # opacity (0-255) of what is behind the view's plane: a far plate rim
 PARAXIAL_LINE_WIDTH_PX = 3  # a paraxial lens is drawn as a line this thick
 APERTURE_LINE_WIDTH_PX = 5  # an aperture's blades are drawn this thick
 MIRROR_LINE_WIDTH_PX = 3.5  # the outline of a fold mirror's face
@@ -181,7 +182,9 @@ class LensShape(ElementShape):
             # The fill is one path holding every glass body; the outline curve draws the lines.
             self.fill = QGraphicsPathItem()
             self.fill.setPen(pg.mkPen(None))
-            self.items = [self.fill, self.outline]
+            # The far rims of a plate tilted across the view (#425), faint and dashed.
+            self.faint = pg.PlotCurveItem(connect="finite")
+            self.items = [self.fill, self.faint, self.outline]
         for item in self.items:
             plot_item.addItem(item)
         self.stamp: StampLabel | None = None  # made when a black box is drawn
@@ -202,6 +205,12 @@ class LensShape(ElementShape):
         path.setFillRule(Qt.FillRule.WindingFill)
         self.fill.setPath(path)
         self.outline.setData(*_joined(shapes.lines))
+        if shapes.faint_lines:
+            self.faint.setData(*_joined(shapes.faint_lines))
+            faint_colour = colour_with_alpha(colour, FAINT_LINE_ALPHA)
+            self.faint.setPen(pg.mkPen(faint_colour, width=1.2, style=Qt.PenStyle.DashLine))
+        else:
+            self.faint.setData([], [])
 
         self.outline.setPen(pg.mkPen(colour, width=1.8, style=line_style))
         fill_alpha = GHOST_FILL_ALPHA if dashed else LENS_FILL_ALPHA
