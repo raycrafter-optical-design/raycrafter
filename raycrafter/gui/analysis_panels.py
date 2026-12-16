@@ -493,6 +493,7 @@ class FieldCurvaturePanel(pg.PlotWidget):
         )
         plot = self.getPlotItem()
         plot.setLabel("bottom", f"focus shift ({unit})")  # from the image surface
+        plot.setLabel("left", curvature.angle_label)
         plot.setXRange(-half_range, half_range, padding=0)
         if curvature.angles.size:  # 0 to the design's most oblique field, as Zemax's
             plot.setYRange(0, curvature.max_angle_deg, padding=0.02)
@@ -559,7 +560,7 @@ class DistortionCurvePanel(pg.PlotWidget):
         plot = self.getPlotItem()
         reason = "" if result.has_grid else result.unavailable_reason
         _show_availability(self, "Distortion", reason, "No distortion (hover for why)")
-        plot.setLabel("left", "field angle (deg)" if angle_field else "object height (mm)")
+        plot.setLabel("left", result.curve_label)
         limit = distortion_limit_percent(result)
         plot.setXRange(-limit, limit, padding=0)
         if result.has_grid:

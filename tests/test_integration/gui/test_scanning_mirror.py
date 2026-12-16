@@ -57,3 +57,47 @@ def test_two_scanners_offer_the_pattern(application):
     window.recompute_and_redraw()
     assert model.state.scan_pattern == ScanPattern.GRID
     window.close()
+
+
+def test_sweep_plots_name_their_axis_scan_angle(application):
+    """#388: the window's plots against the swept angle say "scan angle" when the sweep turns
+    the first scanner, and "field angle" again once it no longer scans."""
+    from raycrafter.gui.analysis_panels import DistortionCurvePanel, FieldCurvaturePanel
+    from raycrafter.gui.sweep_panels import RmsVsFieldPanel, VignettingPanel
+    from raycrafter.gui.wavefront_panels import WavefrontVsFieldPanel
+
+    window = window_with_a_placed_mirror(application)
+    model = window.model
+    panels = {
+        "bottom": [RmsVsFieldPanel(), VignettingPanel(), WavefrontVsFieldPanel()],
+        "left": [FieldCurvaturePanel(), DistortionCurvePanel()],
+    }
+
+    def labels() -> set[str]:
+        for panel in panels["bottom"]:
+            panel.refresh(model)
+        panels["left"][0].show_result(model.compute_field_curvature(), 0.0)
+        panels["left"][1].show_result(model.compute_distortion(), 0.0)
+        return {
+            panel.getPlotItem().getAxis(side).labelText
+            for side, side_panels in panels.items()
+            for panel in side_panels
+        }
+
+    model.set_mirror_scan(1)
+    model.state.selected_field_index = len(model.state.fields) - 1
+    assert labels() == {"scan angle (deg)"}
+    model.set_mirror_scan(1, scanning=False)
+    labels()
+    # The distortion of a beam on the axis is not shown, so its axis is left out here.
+    assert {
+        panel.getPlotItem().getAxis(side).labelText
+        for side, panel in [
+            *[("bottom", each) for each in panels["bottom"]],
+            ("left", panels["left"][0]),
+        ]
+    } == {"field angle (deg)"}
+    for panel in [*panels["bottom"], *panels["left"]]:
+        panel.deleteLater()
+    application.processEvents()
+    window.close()

@@ -79,6 +79,7 @@ from typing import NamedTuple
 import numpy as np
 from optiland.optic import Optic
 
+from raycrafter.core import scanners
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import (
     airy_note,
@@ -607,6 +608,7 @@ class WavefrontVsFieldResult:
     notes: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
     collimated: bool = False
+    angle_label: str = scanners.FIELD_ANGLE_LABEL  # the angle axis (``sweep_angle_label``)
 
 
 def pupil_grid(samples_across: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -1233,6 +1235,7 @@ def compute_wavefront_vs_field(
         strehl=np.full(shape, np.nan),
         vignetted=np.zeros(shape, dtype=bool),
         unavailable_reason=reason,
+        angle_label=scanners.sweep_angle_label(state),
     )
     if reason:
         return result

@@ -121,6 +121,8 @@ class DistortionResult:
     f_theta_percent: np.ndarray = field(default_factory=lambda: np.empty(0))
     # True if the output is collimated and the image was measured on the rays' directions.
     output_angles: bool = False
+    # The name of a beam curve's angle axis (``scanners.sweep_angle_label``).
+    angle_label: str = scanners.FIELD_ANGLE_LABEL
 
     @property
     def image_axis_labels(self) -> tuple[str, str]:
@@ -128,6 +130,11 @@ class DistortionResult:
         if not self.output_angles:
             return "image x (mm)", "image y (mm)"
         return "output slope x (tan θ)", "output slope y (tan θ)"
+
+    @property
+    def curve_label(self) -> str:
+        """The name (with unit) of what the curve is plotted against."""
+        return self.angle_label if self.is_angle_field else "object height (mm)"
 
     @property
     def is_angle_field(self) -> bool:
@@ -369,6 +376,7 @@ def _beam_distortion(
         f_tan_percent=curves["f-tan"],
         f_theta_percent=curves["f-theta"],
         output_angles=output_angles,
+        angle_label=scanners.sweep_angle_label(state),
     )
 
 

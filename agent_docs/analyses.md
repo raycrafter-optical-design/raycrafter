@@ -326,6 +326,9 @@ Rules:
   along its direction, the scan square; one scanner: a (n, 1) line); ideal = f proj(u) d1 +
   f proj(v) d2, scale along d1 (`distortion._ScanGrid`). Galvo-pair pincushion is the result.
 - Footprint 2D grid: first x second scanner; none with one scanner. Back aperture walk = #136.
+- Axis names (#388): the sweep results (rms, vignetting, wavefront, field curvature,
+  distortion) carry `angle_label` = `scanners.sweep_angle_label` ("scan angle (deg)" for a
+  scanned fld, else "field angle (deg)"); GUI panels, report figures and charts draw it.
 - Vignetting's relative illumination: the side step tilts the beam across the scan about the
   first scanner by tan(step) cos(scan) (exact for a beam meeting it along the axis).
 - Refused: image simulation (`scanners.IMAGE_SIMULATION_REASON`), Seidel with a scanner behind

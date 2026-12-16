@@ -378,7 +378,7 @@ def draw_field_curvature(
         WIDE_FIGURE_SIZE,
         WIDE_MARGINS,
         f"focus shift from image plane ({unit})",
-        "field angle (deg)",
+        curvature.angle_label,
     )
     if curvature.unavailable_reason:
         _say_why(axes, curvature.unavailable_reason)
@@ -440,8 +440,7 @@ def draw_distortion_grid(result: DistortionResult) -> Figure:
 def draw_distortion_curve(result: DistortionResult, current_value: float) -> Figure:
     """Distortion against object height, or for beams against field angle by both rules; a
     dashed line marks the current field (``plot_geometry.distortion_current_value``)."""
-    value_label = "field angle (deg)" if result.is_angle_field else "object height (mm)"
-    figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "distortion (%)", value_label)
+    figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "distortion (%)", result.curve_label)
     axes.axvline(0, color=palette.FAINT, linewidth=1)
     if result.has_grid:
         axes.axhline(current_value, color=palette.FAINT, linewidth=1, linestyle="--")
@@ -538,7 +537,7 @@ def draw_rms_vs_field(result: RmsVsFieldResult) -> Figure:
     dashed in the same colour. A hollow marker means part of the light is cut off at that
     angle."""
     figure, axes = new_axes(
-        WIDE_FIGURE_SIZE, LEGEND_ABOVE_MARGINS, "field angle (deg)", "RMS spot radius (µm)"
+        WIDE_FIGURE_SIZE, LEGEND_ABOVE_MARGINS, result.angle_label, "RMS spot radius (µm)"
     )
     if result.unavailable_reason:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
@@ -618,7 +617,7 @@ def draw_vignetting(result: VignettingResult) -> Figure:
     """The share of the light transmitted and the relative illumination against field angle,
     with what is lost at each rim or aperture."""
     figure, axes = new_axes(
-        VIGNETTING_FIGURE_SIZE, VIGNETTING_MARGINS, "field angle (deg)", "percent"
+        VIGNETTING_FIGURE_SIZE, VIGNETTING_MARGINS, result.angle_label, "percent"
     )
     if result.unavailable_reason:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)

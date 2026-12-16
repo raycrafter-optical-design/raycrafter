@@ -72,6 +72,7 @@ class FieldCurvatureResult:
     tangential_shift: np.ndarray
     sagittal_shift: np.ndarray
     unavailable_reason: str = ""
+    angle_label: str = scanners.FIELD_ANGLE_LABEL  # the angle axis (``sweep_angle_label``)
 
     @property
     def max_angle_deg(self) -> float:
@@ -212,4 +213,5 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
         angles,
         np.where(chief_found, tangential, np.nan),
         np.where(chief_found, sagittal, np.nan),
+        angle_label=scanners.sweep_angle_label(state),
     )

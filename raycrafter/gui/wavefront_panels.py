@@ -179,6 +179,7 @@ class WavefrontVsFieldPanel(pg.PlotWidget):
             return
         wavefront_error = self.wavefront_error
         plot.setLabel("left", "RMS wavefront (waves)" if wavefront_error else "Strehl ratio")
+        plot.setLabel("bottom", result.angle_label)
         if result.unavailable_reason:
             plot.setTitle("No diffraction image (hover for why)", size="10pt")
             self.setToolTip(result.unavailable_reason)

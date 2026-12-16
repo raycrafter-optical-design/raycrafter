@@ -161,6 +161,7 @@ class RmsVsFieldResult:
     unaimable_angles_deg: list[float] = field(default_factory=list)  # as in FootprintResult
     unavailable_reason: str = ""
     airy_note: str = ""  # see ``beam_profile.airy_note``
+    angle_label: str = scanners.FIELD_ANGLE_LABEL  # the angle axis (``sweep_angle_label``)
 
 
 @dataclass
@@ -461,6 +462,7 @@ def compute_rms_vs_field(
         airy_radius=np.full(len(wavelengths), np.nan),
         unavailable_reason=reason,
         airy_note=airy_note(state),
+        angle_label=scanners.sweep_angle_label(state),
     )
     if reason:
         return result

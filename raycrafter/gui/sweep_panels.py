@@ -177,6 +177,7 @@ class RmsVsFieldPanel(pg.PlotWidget):
         plot = self.getPlotItem()
         plot.clear()
         self.legend.clear()
+        plot.setLabel("bottom", result.angle_label)
         if result.unavailable_reason:
             plot.setTitle(result.unavailable_reason, size="10pt")
             self.setToolTip("")  # not that of the design before
@@ -230,6 +231,7 @@ class VignettingPanel(pg.PlotWidget):
         plot = self.getPlotItem()
         plot.clear()
         self.legend.clear()
+        plot.setLabel("bottom", result.angle_label)
         if result.unavailable_reason:
             plot.setTitle(result.unavailable_reason, size="10pt")
             self.setToolTip("")

@@ -104,6 +104,7 @@ class VignettingResult:
     illumination_note: str = ""
     unaimable_angles_deg: list[float] = field(default_factory=list)  # as in FootprintResult
     unavailable_reason: str = ""
+    angle_label: str = scanners.FIELD_ANGLE_LABEL  # the angle axis (``sweep_angle_label``)
 
     def blocked_at(self, angle_index: int) -> list[tuple[str, float]]:
         """(name, share) of what stops light at one angle, the largest share first."""
@@ -153,6 +154,7 @@ def compute_vignetting(
         angles,
         transmitted=np.zeros(points),
         relative_illumination=np.full(points, np.nan),
+        angle_label=scanners.sweep_angle_label(state),
     )
     _find_losses(state, result)
     _find_illumination(state, result)

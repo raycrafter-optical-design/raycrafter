@@ -395,6 +395,17 @@ def with_swept_angle(light: AnyField, angle_deg: float) -> AnyField:
     return with_scan_angle(light, 0, angle_deg)
 
 
+# What a plot against the swept angle names its axis (``sweep_angle_label``).
+FIELD_ANGLE_LABEL = "field angle (deg)"
+SCAN_ANGLE_LABEL = "scan angle (deg)"
+
+
+def sweep_angle_label(state: OpticalState) -> str:
+    """The name, with its unit, of the angle a sweep of the selected field is plotted against:
+    the first scanner's scan angle for a scanned field, else the field angle."""
+    return SCAN_ANGLE_LABEL if is_scanned(state, state.selected_field) else FIELD_ANGLE_LABEL
+
+
 def sweep_direction(state: OpticalState, light: AnyField) -> tuple[float, float]:
     """The unit (x, y) direction, unfolded, in which a sweep moves the field: the first
     scanner's (``scan_direction``) for a scanned field, else y (0, 1), as for any field."""

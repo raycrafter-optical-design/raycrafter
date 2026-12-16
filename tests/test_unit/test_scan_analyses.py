@@ -150,6 +150,31 @@ def test_rms_footprint_vignetting_and_wavefront_against_scan_angle():
     np.testing.assert_allclose(angles_scan.angles_deg, angles_tilt.angles_deg, atol=1e-6)
 
 
+def test_sweeps_are_plotted_against_scan_angle():
+    """#388: a sweep that turns the first scanner names its axis "scan angle", in the results
+    and so in the report's figures and charts; the tilted beams' axis stays "field angle"."""
+    from raycrafter.report.chart_specs import rms_vs_field_chart
+    from raycrafter.report.figures import draw_distortion_curve, draw_vignetting
+
+    scanned, tilted = _focusing()
+    sweeps = (
+        compute_rms_vs_field,
+        compute_vignetting,
+        compute_wavefront_vs_field,
+        compute_field_curvature,
+        compute_distortion,
+    )
+    for compute in sweeps:
+        assert compute(scanned).angle_label == scanners.SCAN_ANGLE_LABEL == "scan angle (deg)"
+        assert compute(tilted).angle_label == scanners.FIELD_ANGLE_LABEL
+    distortion = compute_distortion(scanned)
+    assert distortion.curve_label == "scan angle (deg)"
+    figure = draw_distortion_curve(distortion, 0.0)
+    assert figure.axes[0].get_ylabel() == "scan angle (deg)"
+    assert draw_vignetting(compute_vignetting(scanned)).axes[0].get_xlabel() == ("scan angle (deg)")
+    assert rms_vs_field_chart(compute_rms_vs_field(scanned)).x_label == "scan angle (deg)"
+
+
 def test_distortion_against_scan_angle():
     """The f-tan curve along the scan, and its scale, as for the tilted beams; the grid is the
     scan's line."""
