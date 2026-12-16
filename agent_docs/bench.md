@@ -189,7 +189,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `choice_labels`; `may_be_absent` for an input added after release, which older files lack, opening with `when_absent` if that is not the default (`value_when_absent`); `minimum_text`, e.g. "auto", for a minimum that means something else),
   `InstrumentResult` (`display`: words in place of "label = value"; `warning`: shown first), `InstrumentKind`
   (`build(inputs)` -> elements from z = 0; `results(inputs)`; `checked_inputs`; optional `stop_index`,
-  `focus_behind_mm`, `element_roles` (names its elements and turns on the clipping check)).
+  `focus_behind_mm`, `element_roles` (names its elements and turns on the clipping check), `is_telescope` (the window shows the star
+  tabs while one is on the bench: `instruments.has_telescope`)).
 - `c.relay_4f`: the first kind, `KIND` "relay_4f": two ideal lenses f1 + f2 apart (inputs f1, f2, ⌀;
   results M = -f2/f1, length 2 (f1 + f2)). Physics test in `test_instruments`.
 - `c.newtonian` (#369): `KIND` "newtonian", prime focus. Unfolded: the diagonal's shadow
@@ -321,7 +322,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
    A kind with more than `g.instrument_settings.MAX_INPUTS_ON_BAR` inputs has them in the dialog
    ("Inputs…" on its page). A new input type beyond number and choice needs
    `g.instrument_settings.input_box` and `InputSpec.checked`.
-4. Optional: `stop_index` (the element to make the stop, filled), `focus_behind_mm` (an image of its
+4. Optional: `is_telescope=True` (shows the "Stars" and "Star test" tabs), `stop_index` (the element to make the stop, filled), `focus_behind_mm` (an image of its
    own: the IP is put there), `InputSpec.minimum_text`, `element_roles` (names its elements; the results
    then warn of any that clips the bench's beams: only for a kind none of whose elements should block light).
 

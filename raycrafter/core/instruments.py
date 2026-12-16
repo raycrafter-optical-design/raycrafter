@@ -105,6 +105,13 @@ def kind_of(name: str) -> InstrumentKind:
     return KINDS[name]
 
 
+def has_telescope(state: OpticalState) -> bool:
+    """True if a live instrument of a telescope kind (``InstrumentKind.is_telescope``) is on the
+    bench. A detached one is a plain assembly, so it does not count. Cheap: safe on the fast
+    path."""
+    return any(KINDS[instrument.kind].is_telescope for instrument in state.instruments.values())
+
+
 def instrument_id(state: OpticalState, element_index: int) -> int | None:
     """The id of the instrument this element belongs to (its assembly's id), or None."""
     assembly_id = state.elements[element_index].assembly_id

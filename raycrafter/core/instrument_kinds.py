@@ -196,6 +196,9 @@ class InstrumentKind:
         What its elements are called, in order, e.g. ("mirror 1", "lens 1", ...), for a kind
         whose elements should pass all the light the bench sends through them: those that clip
         it are then named in its results (``instrument_clipping``). Empty: not checked.
+    is_telescope : bool
+        True for a telescope: while one is on the bench, the window shows the star pictures
+        (the "Stars" and "Star test" tabs) and the report includes them (``has_telescope``).
     """
 
     name: str
@@ -207,6 +210,7 @@ class InstrumentKind:
     stop_index: int | None = None
     focus_behind_mm: Callable[[Mapping[str, InstrumentInput]], float] | None = None
     element_roles: tuple[str, ...] = ()
+    is_telescope: bool = False
 
     def input_spec(self, name: str) -> InputSpec:
         """The input called ``name``.

@@ -120,6 +120,7 @@ from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
 from raycrafter.core.image_surface import image_shape
+from raycrafter.core.instruments import has_telescope
 from raycrafter.core.light_cut_policy import exact_light_cuts, quick_light_cuts
 from raycrafter.core.light_guide import POINT_HEIGHTS
 from raycrafter.core.light_guide_image import (
@@ -145,6 +146,7 @@ from raycrafter.gui.agent_activity import AgentActivity
 from raycrafter.gui.analysis_modes import (
     MODE_SHORTCUTS,
     MODE_TIPS,
+    TELESCOPE_TABS,
     AnalysisPanes,
     Mode,
     ModeButtons,
@@ -404,6 +406,7 @@ class MainWindow(QMainWindow):
             }
         )
         self.left_tabs, self.middle_tabs, self.right_tabs = self.panes.panes
+        self.show_telescope_tabs()
         self.mode_buttons = ModeButtons()
         self.mode_buttons.show_mode(self.panes.mode)
         # What brings each plot up to date while its tab is in front; the spot and the
@@ -1374,6 +1377,7 @@ class MainWindow(QMainWindow):
     def _recompute_and_redraw(self) -> None:
         state = self.model.state
         self.exact_spots.changed()
+        self.show_telescope_tabs()
         start = time.perf_counter()
         try:
             self.apply_image_gap_lock()
@@ -1643,8 +1647,16 @@ class MainWindow(QMainWindow):
         self.set_slow_plots_faded(False)
         self.shown_plots_ms = (time.perf_counter() - start) * 1000
 
+    def show_telescope_tabs(self) -> None:
+        """Show the star pictures' tabs only while a telescope is on the bench (cheap: it only
+        looks at the instruments), on every redraw. Quiet: the slow path updates the plots in
+        front (``update_shown_plots``)."""
+        self.panes.set_hidden(frozenset() if has_telescope(self.model.state) else TELESCOPE_TABS)
+
     def update_tab_availability(self) -> None:
-        """Grey out the plots that mean nothing for this design (``core.availability``)."""
+        """Show the star pictures' tabs only with a telescope on the bench, and grey out the
+        plots that mean nothing for this design (``core.availability``)."""
+        self.panes.set_hidden(frozenset() if has_telescope(self.model.state) else TELESCOPE_TABS)
         # The last exact redraw's spot, if it was of the design as it is now (an edit or a
         # newly opened design not yet redrawn traces it afresh).
         evaluated = self.model.evaluated_state()

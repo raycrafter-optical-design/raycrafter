@@ -141,3 +141,12 @@ def test_the_report_worker_ends_when_its_input_does():
         assert worker.wait(60.0) == 0
     finally:
         report_process.close()
+
+
+def test_the_report_has_no_star_pictures_with_or_without_a_telescope(focused_model):
+    """The star pictures (#379) are for the window's tabs only; the report never holds them."""
+    telescope = OpticalModel(empty=True)
+    telescope.add_instrument("newtonian", {})
+    for model in (focused_model, telescope):
+        page = build_report_html(model)
+        assert 'data-key="star_field"' not in page and 'data-key="star_test"' not in page

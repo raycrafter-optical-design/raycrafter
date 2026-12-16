@@ -23,6 +23,10 @@ the user last clicked in each pane. The mode and those tabs are
 window settings (``QSettings``), not part of the design: a fresh install starts in Summary,
 afterwards in the mode last used.
 
+The star pictures' two tabs (``TELESCOPE_TABS``) are there only while a telescope is on the
+bench (``AnalysisPanes.set_hidden``): without one they are left out of the panes, and nothing
+else moves.
+
 A mode whose every tab means nothing for the design (``core.availability``) has its button
 greyed, with the reason as its tooltip. If the mode in use becomes so, its panes simply show
 greyed tabs.
@@ -77,6 +81,8 @@ PANES: dict[Mode, tuple[tuple[str, ...], ...]] = {
     Mode.SUMMARY: tuple(sum(STAGE_PANES[stage], ()) for stage in STAGES),
     **STAGE_PANES,
 }
+# The tabs of the star pictures (#379), shown only with a telescope on the bench.
+TELESCOPE_TABS = frozenset({"star_field", "star_test"})
 STAGE_OF = {key: stage for stage in STAGES for pane in STAGE_PANES[stage] for key in pane}
 
 # QSettings keys
@@ -154,6 +160,7 @@ class AnalysisPanes(QObject):
         self.panes: list[QTabWidget] = [make_tabs([]) for _pane in range(3)]
         for pane in self.panes:
             pane.setObjectName("analysisPane")  # narrower tabs (style.py): six fit in Summary
+        self.hidden: frozenset[str] = frozenset()  # keys of the plots left out for now
         self.reasons: dict[QWidget, str] = {}  # why a plot means nothing ("" if it does)
         self.notes: dict[QWidget, str] = {}  # the tooltip of an enabled tab
         self.settings = window_settings()
@@ -194,10 +201,32 @@ class AnalysisPanes(QObject):
         for pane in self.panes:
             self.front_changed.emit(pane)
 
+    def set_hidden(self, keys: frozenset[str]) -> None:
+        """Leave the plots with these keys out of the panes (those of ``TELESCOPE_TABS`` while
+        no telescope is on the bench). Each pane keeps the tab in front, unless that is now
+        hidden: then its first tab comes to the front. Quiet, like ``set_availability``: the caller
+        brings the plots in front up to date (``MainWindow.update_shown_plots``)."""
+        if keys == self.hidden:
+            return
+        fronts = [pane.currentWidget() for pane in self.panes]
+        self.hidden = keys
+        self._fill_panes()
+        self.quiet = True
+        try:
+            for pane, front in zip(self.panes, fronts, strict=True):
+                if front is not None and pane.indexOf(front) >= 0:
+                    pane.setCurrentWidget(front)
+        finally:
+            self.quiet = False
+
+    def visible_keys(self, mode: Mode) -> tuple[tuple[str, ...], ...]:
+        """The plots of each pane in a mode, without the hidden ones."""
+        return tuple(tuple(key for key in keys if key not in self.hidden) for keys in PANES[mode])
+
     def pane_number(self, key: str, mode: Mode | None = None) -> int | None:
         """Which pane (0 left, 1 middle, 2 right) holds a plot (by key) in a mode (the current
         one by default); None if the mode does not show it."""
-        for number, keys in enumerate(PANES[mode or self.mode]):
+        for number, keys in enumerate(self.visible_keys(mode or self.mode)):
             if key in keys:
                 return number
         return None
@@ -235,7 +264,7 @@ class AnalysisPanes(QObject):
 
     def mode_reason(self, mode: Mode) -> str:
         """Why every tab of a mode means nothing for the design; "" if one of them does."""
-        keys = [key for pane in PANES[mode] for key in pane]
+        keys = [key for pane in self.visible_keys(mode) for key in pane]
         reasons = [self.reasons.get(self.tabs[key][1], "") for key in keys]
         return reasons[0] if all(reasons) else ""
 
@@ -262,7 +291,9 @@ class AnalysisPanes(QObject):
             for pane in self.panes:
                 while pane.count():
                     pane.removeTab(0)  # the panel is kept, only its tab goes
-            for number, (pane, keys) in enumerate(zip(self.panes, PANES[self.mode], strict=True)):
+            for number, (pane, keys) in enumerate(
+                zip(self.panes, self.visible_keys(self.mode), strict=True)
+            ):
                 for key in keys:
                     label, panel = self.tabs[key]
                     pane.addTab(panel, label)

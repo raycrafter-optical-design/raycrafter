@@ -374,7 +374,8 @@ choose, as Zemax's plot, else -1 to 1) and
   defocus about the on-axis best focus (`t N` added to the phases, as `focus_parabola`), summed
   as a matrix Fourier transform with the wavelets' cosines fitted as even steps (a note if the
   rest could exceed 0.1 wave). `StarTestFrame.shown`: linear out of focus, log in focus (spikes).
-  GUI `g.star_panels` ("Stars" and "Star test" tabs, Wavefront stage, on a thread); report
+  GUI `g.star_panels` ("Stars" and "Star test" tabs, Wavefront stage, on a thread, only with a telescope instrument on the bench:
+  `instruments.has_telescope`; `Bench.star_field`/`star_test` and the agents' tools work on any bench); report
   `r.star_figures` (`PLOT_KINDS` only, not a card).
 
 ## Fold mirrors (#157)
