@@ -28,6 +28,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   refused file written by another RayCrafter gets "update RayCrafter" added to the message.
   `save_project`/`load_project`, `project_to_dict`/`project_from_dict` (`_design_to_dict`,
   `_design_from_dict`, `DESIGN_KEYS`), `element_to_dict`/`element_from_dict`; `ProjectFileError`.
+  `Project.notes`: what was put right on reading (`_drop_fold_mirror_stop`: a flat mirror as the
+  stop, as pre-#385 edits left it, loses the role), returned by OM `load_project`, shown in the
+  status line and the `load_project` tool's `notes`.
   Holds `imported_from` (the embedded ZMX + bench as imported), the EP (`evaluation_plane_separate`,
   `evaluation_z_mm`, `_read_evaluation_plane`, #245), `tolerances` (`c.tolerance_set`, by element
   index as ids are not saved; null = the defaults, #252), `colour_rule_automatic` (#284),

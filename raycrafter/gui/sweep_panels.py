@@ -50,7 +50,7 @@ from raycrafter.core.state import Detector
 from raycrafter.core.vignetting import VignettingResult
 from raycrafter.gui.style import add_legend, label_axes_inside, style_plot
 
-NO_BACK_APERTURE_TITLE = "Right-click a lens or aperture: Back aperture"
+NO_BACK_APERTURE_TITLE = "Right-click a lens, aperture or curved mirror: Back aperture"
 CURVE_SYMBOLS = ("o", "s", "t1", "d", "t")  # one for each wavelength, in turn
 
 

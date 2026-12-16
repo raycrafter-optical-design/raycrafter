@@ -203,8 +203,8 @@ class DesignFileMethods:
         -------
         StepExport
             ``file_path`` (the file written), ``solid_count`` (glass solids), ``mirror_count``
-            (mirrors, flat and curved), ``ray_count``, and ``left_out``: a sentence for each kind of thing on
-            the bench that the file does not hold.
+            (mirrors, flat and curved), ``ray_count``, and ``left_out``: a sentence for each
+            kind of thing on the bench that the file does not hold.
 
         Raises
         ------

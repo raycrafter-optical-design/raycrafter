@@ -153,7 +153,7 @@ def test_the_menu_of_a_centred_curved_mirror_offers_the_back_aperture(applicatio
     ).trigger()
     assert window.model.state.elements[1].is_back_aperture
     choose(window, settings.shape_box, OFF_AXIS)
-    window.model.set_back_aperture(None)
+    assert not window.model.state.elements[1].is_back_aperture  # the shape change dropped it
     texts = [action.text() for action in window.build_element_menu(1).actions()]
     assert "Aperture stop" in texts and "Back aperture" not in texts
     window.close()

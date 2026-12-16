@@ -16,6 +16,7 @@ mirror in water; the reason a mirror is not turned round (#383); clearance of th
 from __future__ import annotations
 
 import copy
+import json
 import math
 
 import numpy as np
@@ -313,13 +314,28 @@ def test_a_file_without_the_mirror_keys_has_a_flat_mirror():
     assert (mirror.radius_mm, mirror.conic) == (None, 0.0)
 
 
-def test_a_flat_mirror_as_the_stop_is_refused_in_a_file():
+def test_a_file_with_a_flat_mirror_as_the_stop_opens_without_that_role(tmp_path):
+    """Before #385 a curved stop mirror made flat stayed the stop, and the file it was saved in
+    was refused. It opens now with the role dropped, the fields no longer filling a stop, and a
+    note that says so (in the window's status line and the agent tool's result)."""
     model = mirror_bench(conic=0.0)
     data = project_to_dict(model.state)
     data["elements"][0]["radius_mm"] = None
     data["elements"][0]["incidence_deg"] = 45.0
-    with pytest.raises(ProjectFileError, match="fold mirror as its stop"):
-        project_from_dict(data)
+    assert data["elements"][0]["is_stop"] and data["fields_fill_stop"]
+    path = tmp_path / "broken.raycrafter"
+    path.write_text(json.dumps(data))
+    opened = OpticalModel()
+    notes = opened.load_project(path)
+    mirror = opened.state.elements[0]
+    assert (mirror.is_curved, mirror.is_stop, opened.state.fields_fill_stop) == (
+        False,
+        False,
+        False,
+    )
+    assert len(notes) == 1 and "no longer the stop" in notes[0]
+    result = DesignTools(OpticalModel()).load_project(str(path))
+    assert result["notes"] == notes
 
 
 # ------------------------------------------------------------------ scripts and agents

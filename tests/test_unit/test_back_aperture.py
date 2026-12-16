@@ -16,6 +16,7 @@ from raycrafter.control.tools import DesignTools
 from raycrafter.core import fold_mirrors
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.field_sweep import compute_back_aperture
+from raycrafter.core.footprint_diagram import compute_footprint_diagram
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import back_aperture_text
 from raycrafter.core.project_file import (
@@ -275,3 +276,15 @@ def test_a_mirror_made_flat_or_off_axis_gives_up_the_roles_it_cannot_have(tmp_pa
     )
     save_project(model.state, tmp_path / "flat.raycrafter")
     load_project(tmp_path / "flat.raycrafter")
+
+
+def test_the_footprint_on_a_centred_curved_mirror_has_its_rim():
+    """#385: ``clear_radius_mm`` gives a centred curved mirror its half diameter, so the
+    footprint diagram (and the phantom footprint, and the scattered light's back aperture)
+    draw its rim and count the share of an even beam inside it: (12.7 / 15)^2 of a 30 mm beam
+    (the face is nearly flat: the hit heights are the beam's to 0.1%)."""
+    model = curved_mirror_model()
+    model.state.fields = [BeamField(diameter_mm=30.0, wavelength_nm=550.0)]
+    result = compute_footprint_diagram(model.state, 0)
+    assert result.radius_mm == 12.7
+    assert result.fraction_inside == pytest.approx((12.7 / 15.0) ** 2, abs=0.01)

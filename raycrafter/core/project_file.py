@@ -171,6 +171,9 @@ class Project:
 
     state: OpticalState
     named_designs: list[NamedDesign] = field(default_factory=list)
+    # What was put right as the file was read, one sentence each (e.g. a role a fold mirror
+    # cannot have, ``_drop_fold_mirror_stop``)
+    notes: list[str] = field(default_factory=list)
 
 
 # ------------------------------------------------------------------------------ saving
@@ -394,9 +397,11 @@ def project_contents_from_dict(data: object) -> Project:
     _check_version(data)
     try:
         check_keys(_with_added_keys(data), TOP_LEVEL_KEYS, "the project")
-        state = _design_from_dict(data, prefix="")
+        notes: list[str] = []
+        state = _design_from_dict(data, prefix="", notes=notes)
         state.imported_from = _source_from_dict(data["imported_from"])
-        return Project(state, _named_designs_from_list(data["named_designs"]))
+        designs = _named_designs_from_list(data["named_designs"], notes)
+        return Project(state, designs, notes)
     except ProjectFileError as error:
         written_by = data.get("written_by")
         if not isinstance(written_by, str) or written_by == raycrafter_version():
@@ -408,8 +413,8 @@ def project_contents_from_dict(data: object) -> Project:
         ) from error
 
 
-def _named_designs_from_list(data: object) -> list[NamedDesign]:
-    """The named designs, from the file's list of them."""
+def _named_designs_from_list(data: object, notes: list[str]) -> list[NamedDesign]:
+    """The named designs, from the file's list of them; what was put right goes in ``notes``."""
     designs: list[NamedDesign] = []
     for index, entry in enumerate(read_list(data, "named_designs")):
         where = f"named design {index}"
@@ -421,7 +426,7 @@ def _named_designs_from_list(data: object) -> list[NamedDesign]:
         if not isinstance(design_data, dict):
             raise ProjectFileError(f"{where} design is not a JSON object.")
         check_keys(_with_added_keys(design_data), DESIGN_KEYS, f"{where} design")
-        state = _design_from_dict(design_data, prefix=f"named design {name!r}: ")
+        state = _design_from_dict(design_data, prefix=f"named design {name!r}: ", notes=notes)
         try:
             add_design(designs, state, name, read_text(entry["note"], f"{where} note"))
         except ValueError as error:
@@ -429,8 +434,9 @@ def _named_designs_from_list(data: object) -> list[NamedDesign]:
     return designs
 
 
-def _design_from_dict(data: dict, prefix: str) -> OpticalState:
-    """The design in ``data`` (whose keys are already checked); ``prefix`` locates errors."""
+def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -> OpticalState:
+    """The design in ``data`` (whose keys are already checked); ``prefix`` locates errors.
+    What is put right as it is read is said in ``notes``, if given."""
     elements = [
         element_from_dict(element_data, f"{prefix}element {index}")
         for index, element_data in enumerate(read_list(data["elements"], f"{prefix}elements"))
@@ -550,6 +556,7 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
         state.instruments = instruments_from_file(data["instruments"], state.assembly_names)
     except ValueError as error:
         raise ProjectFileError(f"{prefix}instruments: {error}.") from error
+    _drop_fold_mirror_stop(state, prefix, notes)
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
     problem = source_plane_problem(state)
@@ -656,15 +663,32 @@ def _read_scanners(state: OpticalState, pattern: object, prefix: str) -> None:
         )
 
 
+def _drop_fold_mirror_stop(state: OpticalState, prefix: str, notes: list[str] | None) -> None:
+    """Take the stop from a fold mirror, which cannot be it, and say so in ``notes``.
+
+    Before #385, a curved mirror that was the stop and was made flat stayed the stop, and
+    such a file was then refused. It opens now with the role dropped, and the fields no
+    longer fill a stop (as ``stop.set_stop(state, None)``).
+    """
+    for element in state.elements:
+        if isinstance(element, PlacedMirror) and element.is_stop and not element.is_curved:
+            element.is_stop = False
+            state.fields_fill_stop = False
+            if notes is not None:
+                notes.append(
+                    f"The {prefix}design had the fold mirror {element.name} as its aperture "
+                    "stop, which a flat mirror cannot be: it is no longer the stop."
+                )
+
+
 def _check_stop(elements: list[AnyElement], prefix: str) -> None:
     """At most one element is the stop, and an aperture that is has a set diameter.
 
-    Only a curved mirror may be the stop, and only one centred on the axis the back aperture
-    (``back_aperture.back_aperture_problem``).
+    Only a curved mirror centred on the axis may be the back aperture
+    (``back_aperture.back_aperture_problem``); a fold mirror has lost the stop already
+    (``_drop_fold_mirror_stop``).
     """
     for element in elements:
-        if isinstance(element, PlacedMirror) and element.is_stop and not element.is_curved:
-            raise ProjectFileError(f"The {prefix}design has a fold mirror as its stop.")
         if isinstance(element, PlacedMirror) and element.is_back_aperture:
             if problem := back_aperture_problem(element):
                 raise ProjectFileError(f"The {prefix}design's back aperture is refused. {problem}.")

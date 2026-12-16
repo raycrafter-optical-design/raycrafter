@@ -1351,13 +1351,17 @@ class DesignTools(
         return {"saved_to": str(saved_path)}
 
     def load_project(self, file_path: str, discard_unsaved: bool = False) -> dict:
-        """Replace the design with a saved RayCrafter project (.raycrafter)."""
+        """Replace the design with a saved RayCrafter project (.raycrafter). Returns the
+        design, and ``notes`` on anything put right as the file was read (if any)."""
         self._check_nothing_to_lose(discard_unsaved)
         try:
-            self.model.load_project(file_path)
+            notes = self.model.load_project(file_path)
         except ProjectFileError as error:
             raise ValueError(f"Could not open {file_path}: {error}") from error
-        return self.get_design()
+        design = self.get_design()
+        if notes:
+            design["notes"] = notes
+        return design
 
     def load_zmx(self, file_path: str, discard_unsaved: bool = False) -> dict:
         """Import a Zemax .zmx file in place of the design. Returns the design and any notes.

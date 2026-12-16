@@ -218,7 +218,7 @@ class FileActions:
 
     def _load_project(self, file_path: str) -> None:
         try:
-            self.model.load_project(file_path)
+            notes = self.model.load_project(file_path)
         except ProjectFileError as error:
             QMessageBox.critical(
                 self.window, "Open failed", f"Could not open {file_path}:\n{error}"
@@ -226,7 +226,9 @@ class FileActions:
             return
         self._show_replaced_design()
         self._remember(file_path)
-        self._show_status(f"Opened {file_path}")
+        self._show_status(
+            " ".join([f"Opened {file_path}.", *notes]) if notes else f"Opened {file_path}"
+        )
 
     def open_downloaded_design(self, data: bytes, name: str) -> str:
         """Open a design that arrived as bytes, as File > Open would (#292).

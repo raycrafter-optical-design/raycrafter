@@ -68,7 +68,7 @@ from raycrafter.core.ray_launch import (
     trace_reference_rays,
 )
 from raycrafter.core.spot_pupil import spot_pupil
-from raycrafter.core.state import AnyField, BeamField, OpticalState, is_fold_mirror
+from raycrafter.core.state import AnyField, BeamField, OpticalState
 
 # The largest angle swept when none is asked for and every field is on the axis (degrees).
 DEFAULT_MAX_ANGLE_DEG = 10.0
@@ -506,12 +506,13 @@ def trace_to_surface(
 
     The surface is number ``surface_number`` of the element (counted from its front, 0 the
     front), or the image surface if ``element_index`` is None, whose clear opening is the
-    image's (none if unset). Not for a fold mirror, whose face is tilted (a curved mirror's is
-    not, #373). ``area_rays`` rays
-    of each light are spread over its pupil's area (and ``BACK_APERTURE_RIM_RAYS`` round its rim).
+    image's (none if unset). ``area_rays`` rays of each light are spread over its pupil's area
+    (and ``BACK_APERTURE_RIM_RAYS`` round its rim).
+
+    Not for a fold mirror, whose face is tilted: the callers refuse what they cannot look at
+    (``compute_back_aperture`` by ``back_aperture.back_aperture_problem``, the footprint
+    diagram a fold mirror alone, as it shows an off-axis parabola's face too).
     """
-    if element_index is not None and is_fold_mirror(state.elements[element_index]):
-        raise ValueError("A fold mirror cannot be the back aperture")
     optic = build_optic(state)
     # Half the points and their reflections through the centre, so that an even beam's
     # centroid is exactly its centre.

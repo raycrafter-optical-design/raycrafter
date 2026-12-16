@@ -9,12 +9,13 @@ import pytest
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
 from OCP.gp import gp_Pnt
 from OCP.GProp import GProp_GProps
 from OCP.STEPControl import STEPControl_Reader
-from OCP.TopAbs import TopAbs_SOLID
+from OCP.TopAbs import TopAbs_IN, TopAbs_OUT, TopAbs_SHELL, TopAbs_SOLID
 from OCP.TopExp import TopExp_Explorer
 
 from raycrafter.core import fold_mirrors, fold_path, step_export, step_kernel
@@ -574,6 +575,7 @@ def test_a_tilted_plate_is_turned_about_its_centre(empty_model, tmp_path, tilt_x
 # formula, and the real rays' hit points in space, traced apart from the CAD kernel, lie on it.
 
 CURVED_MIRROR_Z = 100.0
+FACE_STEP_MM = 0.05  # either side of a hit along the ray: out of the mirror before, in after
 
 
 def curved_mirror_state(kind, folded_first):
@@ -633,9 +635,22 @@ def curved_mirror_volume_mm3(mirror):
     return float(np.trapezoid(2.0 * math.pi * heights * (back - face), heights))
 
 
-def distance_mm(point, shape):
-    vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*(float(value) for value in point))).Vertex()
-    return BRepExtrema_DistShapeShape(vertex, shape).Value()
+def _point(point):
+    return gp_Pnt(*(float(value) for value in point))
+
+
+def distance_to_surface_mm(point, solid):
+    """How far a point is from the solid's surface (its shell): to the solid itself, a point
+    inside would be 0 away."""
+    shell = TopExp_Explorer(solid, TopAbs_SHELL).Current()
+    vertex = BRepBuilderAPI_MakeVertex(_point(point)).Vertex()
+    return BRepExtrema_DistShapeShape(vertex, shell).Value()
+
+
+def is_inside(point, solid):
+    state = BRepClass3d_SolidClassifier(solid, _point(point), 1e-7).State()
+    assert state in (TopAbs_IN, TopAbs_OUT)
+    return state == TopAbs_IN
 
 
 @pytest.mark.parametrize(
@@ -671,10 +686,19 @@ def test_a_curved_mirror_is_a_solid_with_its_real_face_where_the_rays_meet_it(
     paths = trace_ray_bundles(state, 3)[0]
     in_space = rays_in_space(state, fold_path.legs(state), paths)
     row = state.surface_range(len(state.elements) - 1)[0]
-    hits = np.column_stack([in_space.x[row], in_space.y[row], in_space.z[row]])
-    hits = hits[np.all(np.isfinite(hits), axis=1)]
+    hits, before = (
+        np.column_stack([in_space.x[number], in_space.y[number], in_space.z[number]])
+        for number in (row, row - 1)
+    )
+    arrived = np.all(np.isfinite(hits), axis=1)
+    hits, before = hits[arrived], before[arrived]
     assert len(hits) == 37
-    assert max(distance_mm(hit, solids[0]) for hit in hits) < 1e-4
+    incoming = (hits - before) / np.linalg.norm(hits - before, axis=1, keepdims=True)
+    for hit, direction in zip(hits, incoming):
+        # On the face: on the surface, outside just before it along the ray, inside just after
+        assert distance_to_surface_mm(hit, solids[0]) < 1e-4
+        assert not is_inside(hit - FACE_STEP_MM * direction, solids[0])
+        assert is_inside(hit + FACE_STEP_MM * direction, solids[0])
 
 
 def test_a_design_of_mirrors_alone_is_exported(tmp_path):

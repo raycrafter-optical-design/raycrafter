@@ -1469,8 +1469,9 @@ class OpticalModel:
         self.mark_saved()
         return target
 
-    def load_project(self, file_path: str | Path) -> None:
+    def load_project(self, file_path: str | Path) -> list[str]:
         """Replace the design with the one in a project file, clearing the undo history.
+        Returns what was put right as it was read (``project_file.Project.notes``).
 
         Raises
         ------
@@ -1486,6 +1487,7 @@ class OpticalModel:
         self.project_path = Path(file_path)
         self.mark_saved()
         self.clear_undo_history()
+        return project.notes
 
     def save_zmx(self, file_path: str) -> list[str]:
         """Export the system to a Zemax .zmx file; return what the file leaves out.
