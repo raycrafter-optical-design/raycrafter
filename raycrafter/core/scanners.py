@@ -421,6 +421,13 @@ def sweep_direction(state: OpticalState, light: AnyField) -> tuple[float, float]
 # Why the analyses that need it refuse a design with a scanner (#375).
 NOT_BEHIND_LENS_REASON = "Not yet with a scanning mirror behind a lens"
 IMAGE_SIMULATION_REASON = "Not yet with scanning mirrors part way along the path"
+# The light from tissue (``collection``, ``scattered_collection``) is launched by its own rays,
+# which carry no scan angles, and which scan angle would be wanted (the one that brings the
+# excitation to the emitter, descanning its light) is not modelled (#388).
+COLLECTION_REASON = (
+    "Not yet with scanning mirrors part way along the path: the light from the object would "
+    "be traced with every scanner at rest"
+)
 
 
 def scanner_behind_lens(state: OpticalState) -> bool:

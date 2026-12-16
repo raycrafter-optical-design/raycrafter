@@ -422,6 +422,26 @@ def test_what_is_refused_with_a_scanner():
     assert compute_seidel(behind).unavailable_reason == scanners.NOT_BEHIND_LENS_REASON
 
 
+def test_the_light_from_tissue_is_refused_with_a_scanner():
+    """#388: the collection paths launch their own rays from object points, which would see the
+    scanners at rest, so the light delivered and every tissue phantom analysis say why not."""
+    from raycrafter.core.collection import compute_collection
+    from raycrafter.core.scattered_collection import phantom_unavailable_reason
+    from raycrafter.core.state import ObjectPoint
+    from raycrafter.core.tissue_scattering import ZINTER_2011_LS100
+
+    scanned, _tilted = _focusing()
+    scanned.fields = [ObjectPoint(height_y_mm=0.5, numerical_aperture=0.05)]
+    scanned.selected_field_index = 0
+    scanners.sync_fields(scanned)
+    assert len(scanned.fields) == 3  # the object point at each scan angle
+    assert compute_collection(scanned).unavailable_reason == scanners.COLLECTION_REASON
+    assert phantom_unavailable_reason(scanned, ZINTER_2011_LS100) == scanners.COLLECTION_REASON
+    scanned.elements[0].scan = None
+    scanners.sync_fields(scanned)
+    assert compute_collection(scanned).unavailable_reason != scanners.COLLECTION_REASON
+
+
 def test_the_tolerance_grid_of_two_scanners_is_their_angles():
     """The tolerance analysis's field grid (``tolerancing._grid_light``): y from the first
     scanner, x from the second; the light in front of them is kept."""

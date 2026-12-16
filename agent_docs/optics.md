@@ -363,7 +363,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - With a scanning mirror part way along the path (#375) the flds are its scan (`c.scanners`):
   never set `scan_angles_deg` by hand, and launch rays only through `launch_fields*` (or call
   `give_scan_angles`), or the scanner traces them at rest. Code that builds its own `RealRays` from a
-  fld (collection paths from tissue) sees the scanners at rest.
+  fld would see the scanners at rest: the collection paths from tissue refuse scanners
+  (`scanners.COLLECTION_REASON`, in `collection.unavailable_reason`, #388).
 - With the scan mirror on, the flds are its scan (every angle x every wavelength, ordered by
   angle then wavelength) and `launch_beam` takes only a fld's angle and vergence: the rays fill
   the mirror's outline. Edit flds only through `c.fields.set_field_value` and the model's
