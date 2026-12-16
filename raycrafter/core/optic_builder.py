@@ -94,6 +94,48 @@ MAX_REMEMBERED_INDICES = 100  # sets of wavelengths a shared glass remembers (se
 CLOSED_INNER_RADIUS_MM = 1.0  # any value above 0 makes a closed aperture block every ray
 AFOCAL_FOCAL_LENGTH_MM = 1e9  # a focal length this long (1000 km) counts as infinite
 
+# Rims are inclusive, to this much (#390). A ray meant to sit exactly on a rim (a beam as wide
+# as the iris or mirror) can land one rounding error outside it (1e-14 mm for 100 cos t); it
+# must still pass. Far below anything physical, and above the rounding of any trace.
+RIM_TOLERANCE_MM = 1e-9
+
+
+class _InclusiveRim:
+    """Mixin for an Optiland aperture that keeps its nominal size (which the ZMX export and
+    the drawings read) but tests rays against one ``RIM_TOLERANCE_MM`` wider (#390)."""
+
+    _widened: BaseAperture
+
+    def contains(self, x, y):
+        """True for each point inside the rim, to ``RIM_TOLERANCE_MM``."""
+        return self._widened.contains(x, y)
+
+
+class _InclusiveRadial(_InclusiveRim, RadialAperture):
+    def __init__(self, r_max: float) -> None:
+        super().__init__(r_max=r_max)
+        self._widened = RadialAperture(r_max=r_max + RIM_TOLERANCE_MM)
+
+
+class _InclusiveRectangle(_InclusiveRim, RectangularAperture):
+    def __init__(self, x_min: float, x_max: float, y_min: float, y_max: float) -> None:
+        super().__init__(x_min, x_max, y_min, y_max)
+        tolerance = RIM_TOLERANCE_MM
+        self._widened = RectangularAperture(
+            x_min - tolerance, x_max + tolerance, y_min - tolerance, y_max + tolerance
+        )
+
+
+class _InclusiveEllipse(_InclusiveRim, EllipticalAperture):
+    def __init__(self, a: float, b: float) -> None:
+        super().__init__(a=a, b=b)
+        self._widened = EllipticalAperture(a=a + RIM_TOLERANCE_MM, b=b + RIM_TOLERANCE_MM)
+
+
+def _radial_aperture(r_max_mm: float) -> RadialAperture:
+    """An Optiland round opening of this radius, inclusive to ``RIM_TOLERANCE_MM``."""
+    return _InclusiveRadial(r_max_mm)
+
 
 def glass(name: str) -> BaseMaterial:
     """Optiland's material for a glass, loaded the first time it is asked for, then reused.
@@ -451,7 +493,7 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
                 f=element.paraxial_focal_length_mm,
                 thickness=gap_after,
                 is_stop=is_stop,
-                aperture=RadialAperture(r_max=element.semi_aperture),
+                aperture=_radial_aperture(element.semi_aperture),
                 **medium,
             )
             if element.aberrations is not None:  # a paraxial lens with aberrations (#323)
@@ -476,7 +518,7 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
                 index=surface_index,
                 thickness=gap_after if is_last_surface else surface.thickness_after,
                 is_stop=is_stop and surface_number == stop_surface,
-                aperture=RadialAperture(r_max=semi_apertures_mm[surface_number]),
+                aperture=_radial_aperture(semi_apertures_mm[surface_number]),
             )
             # Behind the last surface is the gap's medium.
             surface_settings.update(
@@ -743,10 +785,10 @@ def _face_outline(mirror: PlacedMirror) -> BaseAperture:
     along it."""
     half_width, half_length = mirror.half_width_mm, mirror.half_length_mm
     if mirror.shape == MirrorShape.RECTANGLE:
-        return RectangularAperture(-half_width, half_width, -half_length, half_length)
+        return _InclusiveRectangle(-half_width, half_width, -half_length, half_length)
     if mirror.shape == MirrorShape.ELLIPSE:
-        return EllipticalAperture(a=half_width, b=half_length)
-    return RadialAperture(r_max=half_width)
+        return _InclusiveEllipse(a=half_width, b=half_length)
+    return _radial_aperture(half_width)
 
 
 class ObstructionAperture(BaseAperture):
@@ -776,7 +818,11 @@ class ObstructionAperture(BaseAperture):
         """True for each point the light gets through: not on the body or a vane."""
         if self.seen_through:
             return np.ones(np.broadcast(np.asarray(x), np.asarray(y)).shape, dtype=bool)
-        return ~obstructions.blocked(self.obstruction, np.asarray(x), np.asarray(y))
+        # Inclusive like every rim: a ray exactly on the obstruction's edge passes, so the
+        # tolerance shrinks the obstruction (it widens the openings).
+        return ~obstructions.blocked(
+            self.obstruction, np.asarray(x), np.asarray(y), shrink_mm=RIM_TOLERANCE_MM
+        )
 
     def scale(self, scale_factor: float) -> None:
         """Not used: RayCrafter rebuilds the system rather than scaling it."""
@@ -814,4 +860,4 @@ def _opening(aperture: PlacedAperture) -> RadialAperture:
         # r_max=0 alone would let a ray exactly on the axis through; asking for a radius of at
         # least CLOSED_INNER_RADIUS_MM as well leaves no ray that qualifies.
         return RadialAperture(r_max=0.0, r_min=CLOSED_INNER_RADIUS_MM)
-    return RadialAperture(r_max=aperture.diameter_mm / 2.0)
+    return _radial_aperture(aperture.diameter_mm / 2.0)

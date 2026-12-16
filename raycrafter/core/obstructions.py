@@ -204,24 +204,31 @@ def vane_angles_deg(obstruction: PlacedObstruction) -> np.ndarray:
     return obstruction.vane_angle_deg + 360.0 * np.arange(count) / max(count, 1)
 
 
-def in_body(obstruction: PlacedObstruction, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    """Boolean for each point (x, y in mm across the axis): True inside the body."""
+def in_body(
+    obstruction: PlacedObstruction, x: np.ndarray, y: np.ndarray, shrink_mm: float = 0.0
+) -> np.ndarray:
+    """Boolean for each point (x, y in mm across the axis): True inside the body, whose edge
+    is pulled in by ``shrink_mm``."""
     x_from_centre = np.asarray(x, dtype=float) - obstruction.centre_x_mm
     y_from_centre = np.asarray(y, dtype=float) - obstruction.centre_y_mm
     if not obstruction.has_body:
         return np.zeros(np.broadcast(x_from_centre, y_from_centre).shape, dtype=bool)
-    half_width, half_height = obstruction.half_width_mm, obstruction.half_height_mm
+    half_width = max(obstruction.half_width_mm - shrink_mm, 1e-300)
+    half_height = max(obstruction.half_height_mm - shrink_mm, 1e-300)
     if obstruction.shape == ObstructionShape.RECTANGLE:
         return (np.abs(x_from_centre) <= half_width) & (np.abs(y_from_centre) <= half_height)
     return (x_from_centre / half_width) ** 2 + (y_from_centre / half_height) ** 2 <= 1.0
 
 
-def on_vane(obstruction: PlacedObstruction, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    """Boolean for each point (x, y in mm across the axis): True on a vane."""
+def on_vane(
+    obstruction: PlacedObstruction, x: np.ndarray, y: np.ndarray, shrink_mm: float = 0.0
+) -> np.ndarray:
+    """Boolean for each point (x, y in mm across the axis): True on a vane, whose sides are
+    pulled in by ``shrink_mm``."""
     x_from_centre = np.asarray(x, dtype=float) - obstruction.centre_x_mm
     y_from_centre = np.asarray(y, dtype=float) - obstruction.centre_y_mm
     hit = np.zeros(np.broadcast(x_from_centre, y_from_centre).shape, dtype=bool)
-    half_width = 0.5 * obstruction.vane_width_mm
+    half_width = 0.5 * obstruction.vane_width_mm - shrink_mm
     for angle in np.radians(vane_angles_deg(obstruction)):
         along = x_from_centre * math.cos(angle) + y_from_centre * math.sin(angle)
         across = -x_from_centre * math.sin(angle) + y_from_centre * math.cos(angle)
@@ -229,10 +236,13 @@ def on_vane(obstruction: PlacedObstruction, x: np.ndarray, y: np.ndarray) -> np.
     return hit
 
 
-def blocked(obstruction: PlacedObstruction, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+def blocked(
+    obstruction: PlacedObstruction, x: np.ndarray, y: np.ndarray, shrink_mm: float = 0.0
+) -> np.ndarray:
     """Boolean for each point (x, y in mm across the axis): True where the obstruction blocks
-    the light, on its body or a vane."""
-    return in_body(obstruction, x, y) | on_vane(obstruction, x, y)
+    the light, on its body or a vane. ``shrink_mm`` pulls every edge in by that much (see
+    ``optic_builder.RIM_TOLERANCE_MM``)."""
+    return in_body(obstruction, x, y, shrink_mm) | on_vane(obstruction, x, y, shrink_mm)
 
 
 def body_outline_mm(obstruction: PlacedObstruction) -> tuple[np.ndarray, np.ndarray]:

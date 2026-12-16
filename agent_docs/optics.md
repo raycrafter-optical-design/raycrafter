@@ -12,7 +12,7 @@ Tests (#355): unit `test_objective` (sine mapping, 2fNA in water, zero on-axis O
 Tests: unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
 workaround against an ideal lens, forwards and backwards), `test_black_box_part` (a packaged
 box on the bench: build, wavelength checks, warnings, refusals, project file), `test_black_box_stop` (the Cousa's 10 mm input stop, #294), `test_black_box_reversed` (a box turned round: the inverse, the round trip, collection from point sources, #299), `test_black_box_reversed_speed` (its work counted: polynomial evaluations, no Jacobian, Rob's collimate without warnings, #302), `test_black_box_bands` (a surrogate in separate wavelength bands, the packaged Cousa's visible and infrared, #299), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
-`test_stop` `test_rim_inset` `test_fields` `test_vignetting_factors` `test_field_colours` `test_finite_object` `test_paraxial_lens`
+`test_stop` `test_rim_inset` `test_rim_tolerance` `test_fields` `test_vignetting_factors` `test_field_colours` `test_finite_object` `test_paraxial_lens`
 `test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
 (materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`
 `test_overlapping_surfaces` `test_perturbation` (each build error against an exact result)
@@ -399,6 +399,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   is the stop has it there (`c.stop.stop_surface_number`, `stop_z_mm`), else at its front. OL's
   stop is there only while the flds fill it; flds launched as typed keep OL's pupil at the front
   of the first lens, where they are centred.
+- Rims are inclusive, to `RIM_TOLERANCE_MM` (1e-9 mm, `c.optic_builder`; #390): every rim built
+  there (iris, lens, mirror outlines) is that much wider, and an obstruction that much smaller,
+  so a beam as wide as an opening loses no rays to rounding. New rims use `_radial_aperture`.
 - Rim rays are aimed inside the stop by `STOP_FILL_FRACTION` (1e-7 of its radius); it must stay
   further inside than the coarsest aiming tolerance (`c.ray_launch.AIM_TOLERANCE`,
   `WARM_AIM_TOLERANCE`: 1e-8, 3e-8), or edge rays are blocked. Zemax's rim rays are at exactly 1,

@@ -14,7 +14,7 @@ import pytest
 from raycrafter.core import OpticalModel, obstructions
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.materials import WATER
-from raycrafter.core.optic_builder import ObstructionAperture, build_optic
+from raycrafter.core.optic_builder import RIM_TOLERANCE_MM, ObstructionAperture, build_optic
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.state import (
     PlacedAperture,
@@ -95,7 +95,9 @@ def test_its_surface_blocks_what_its_geometry_says():
     x = np.linspace(-10.0, 10.0, 41)
     x, y = np.meshgrid(x, x)
     obstruction = model.state.elements[0]
-    assert np.array_equal(aperture.contains(x, y), ~obstructions.blocked(obstruction, x, y))
+    # Its edges are pulled in by the rim tolerance, so a ray on an edge passes (#390).
+    shrunk = obstructions.blocked(obstruction, x, y, shrink_mm=RIM_TOLERANCE_MM)
+    assert np.array_equal(aperture.contains(x, y), ~shrunk)
 
 
 def test_outlines_for_drawing():
