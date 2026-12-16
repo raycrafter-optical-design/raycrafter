@@ -247,12 +247,17 @@ def _field_used_note(eyepiece: dict) -> str:
     shorter = eyepiece["eye_relief_mm"] < eyepiece["eye_relief_nominal_mm"]
     if not (narrower or shorter):
         return ""
+    share = eyepiece["share_passing_at_edge"]
+    passing = (
+        "all of the pupil's rays pass"
+        if share >= 1.0
+        else f"at least {int(share * 100 + 1e-9)}% of the pupil's rays pass"
+    )
     return (
         f"\nField used: half-field {eyepiece['clear_half_field_deg']:g} deg"
         f" (the patent's: {eyepiece['half_field_deg']:g} deg), eye relief"
         f" {eyepiece['eye_relief_mm']:g} mm (nominal {eyepiece['eye_relief_nominal_mm']:g} mm):"
-        f" at least {eyepiece['share_passing_at_edge']:.0%} of the pupil's rays pass at that"
-        " field's edge; beyond it the lens apertures vignette."
+        f" {passing} at that field's edge; beyond it the lens apertures vignette."
     )
 
 

@@ -573,6 +573,8 @@ def test_the_patent_eyepieces_are_listed_with_their_provenance_and_licence():
         assert "Tele Vue" not in design.short_name and "Nagler" not in design.short_name
     assert "narrower" not in designs["US4747675-T2"].notes
     assert "half-field 31.5 deg (the patent's: 45 deg)" in designs["US4286844-T1"].notes
+    assert "all of the pupil's rays pass" in designs["US4286844-T1"].notes
+    assert "at least 98% of the pupil's rays pass" in designs["US4747675-T4"].notes
 
 
 @pytest.mark.parametrize("part_number", PATENT_EYEPIECES)
