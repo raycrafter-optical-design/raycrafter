@@ -6,6 +6,7 @@ Each release also has a release message on
 
 ## Unreleased
 
+- X-Y galvo pair (#428), a new live instrument (Instruments menu; `add_instrument("galvo_pair")`): two scanning mirrors close together, the small x mirror first. You give the x mirror's size, the gap between the pivots and each scan; the y mirror is sized so that a beam filling the x mirror stays on it at every scan angle (rounded up to 0.5 mm), and the results give its size and the beam's walk across it, with a warning if either mirror clips the bench's beams.
 - OAP scanner relay (#367): `add_instrument("oap_scanner_relay")` without a `layout` now builds a parabolic scan engine (scanners at the OAP foci, one pivot; Holdsworth et al. 2011) with new defaults: a U, RFL 152.4 mm, 50.8 mm OAPs. Files and parts saved before keep the scanners on the OAP axes. New example: Parabolic scan engine.
 
 

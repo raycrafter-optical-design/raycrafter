@@ -6,7 +6,7 @@ import pytest
 from PyQt6.QtWidgets import QDialog
 
 from raycrafter import palette
-from raycrafter.core import newtonian, scanner_relay, user_parts
+from raycrafter.core import galvo_pair, newtonian, scanner_relay, user_parts
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui.bench_viewer import assembly_text
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
@@ -350,6 +350,35 @@ def test_the_default_relays_place_with_no_warning(application, accept_dialogs, t
     assert label.toolTip().startswith("beam × = 1")
     assert "clips" not in label.toolTip()
     assert label.styleSheet() == ""
+    window.close()
+
+
+def test_the_galvo_pair_places_from_the_menu_and_shows_the_y_mirror_and_walk(
+    application, accept_dialogs, monkeypatch
+):
+    """#428: its six inputs are in the dialog, which fits; its results give the y mirror's size
+    and the walk, with no warning for the default pair; a wider gap rebuilds a larger y."""
+    dialog = InstrumentDialog(None, galvo_pair.KIND)
+    size = dialog.sizeHint()
+    assert size.width() < NARROW_SCREEN_PX and size.height() < 700
+
+    window = window_with_scanner_relay(application, "X-Y galvo pair")
+    model, settings = window.model, window.context_bar.instrument_settings
+    assert [element.turn_deg for element in model.state.elements] == [0.0, 90.0]
+    assert settings.inputs_in_dialog
+    assert settings.results_label.toolTip() == "mirror 2 ⌀ = 15.5 mm, walk on mirror 2 = ±1.312 mm"
+    assert settings.results_label.styleSheet() == ""
+
+    def accept_with_a_wider_gap(dialog):
+        dialog.boxes["gap_mm"].setValue(30.0)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(InstrumentDialog, "exec", accept_with_a_wider_gap)
+    settings.inputs_button.click()
+    assert model.state.elements[1].z - model.state.elements[0].z == 30.0
+    assert model.state.elements[1].diameter_mm == 18.0
+    application.processEvents()
+    assert window.width() <= NARROW_SCREEN_PX
     window.close()
 
 

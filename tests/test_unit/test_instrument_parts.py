@@ -18,6 +18,7 @@ INPUTS = {
     "newtonian": {"primary_diameter_mm": 150.0, "focal_ratio": 4.0, "coma_corrector": "ROSS-CC-F4"},
     "scanner_relay": {"f1_mm": 40.0, "f2_mm": 80.0, "scanner_1_angle_count": 2.0},
     "oap_scanner_relay": {"rfl1_mm": 50.8, "rfl2_mm": 101.6, "arrangement": "U"},
+    "galvo_pair": {"mirror_diameter_mm": 8.0, "gap_mm": 11.0, "scanner_2_angle_count": 2.0},
 }
 
 

@@ -68,6 +68,12 @@ MIRROR_SIZE_STEP_MM = 0.5
 ROUNDING_MM = 1e-9  # a size that is a multiple of the step, give or take rounding, stays
 
 
+def rounded_up_mm(needed_mm: float) -> float:
+    """A mirror size (mm) rounded up to a multiple of ``MIRROR_SIZE_STEP_MM`` (one that is a
+    multiple already, give or take rounding, stays)."""
+    return math.ceil((needed_mm - ROUNDING_MM) / MIRROR_SIZE_STEP_MM) * MIRROR_SIZE_STEP_MM
+
+
 def second_mirror_diameter_mm(first_mm: float, beam_magnification: float) -> float:
     """The second scanner's mirror size (mm), for a beam as wide as the first mirror: the relay
     makes it ``beam_magnification`` times as wide, so the first mirror's size times that,
@@ -75,8 +81,7 @@ def second_mirror_diameter_mm(first_mm: float, beam_magnification: float) -> flo
     needed_mm = first_mm * beam_magnification
     if needed_mm <= first_mm + ROUNDING_MM:
         return first_mm
-    steps = math.ceil((needed_mm - ROUNDING_MM) / MIRROR_SIZE_STEP_MM)
-    return max(first_mm, steps * MIRROR_SIZE_STEP_MM)
+    return max(first_mm, rounded_up_mm(needed_mm))
 
 
 def scan_angle_at_second_mirror_deg(inputs: Mapping[str, InstrumentInput]) -> float:
