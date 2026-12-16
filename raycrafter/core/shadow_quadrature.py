@@ -342,7 +342,7 @@ def shadow_rays(
     if not light.agrees_with_drawn(drawn_x / grid.radius, drawn_y / grid.radius, drawn_through):
         return None
     pupil_x, pupil_y = grid.radius * x, grid.radius * y
-    traced = _traced_at(state, optic, light_field, pupil_x, pupil_y, memory)
+    traced = _traced_at(state, optic, light_field, pupil_x, pupil_y, _without_solutions(memory))
     if traced is None:
         return None
     image_x, image_y, direction_x, direction_y, direction_z = traced
@@ -380,6 +380,18 @@ def _traced_at(
     if not transmitted(rays).all():
         return None
     return np.array([np.asarray(getattr(rays, name), dtype=float) for name in "xyLMN"])
+
+
+def _without_solutions(memory: AimMemory | None) -> AimMemory | None:
+    """``memory``'s aiming maps and chief rays, without its last solutions: the rays laid out
+    differ from one redraw to the next, so a solution kept for them would never be used again,
+    and keyed by their number it could push out one that would (#434 review)."""
+    if memory is None:
+        return None
+    borrowed = AimMemory()
+    borrowed.maps = memory.maps
+    borrowed.chief_rays = memory.chief_rays
+    return borrowed
 
 
 def measured_spot(

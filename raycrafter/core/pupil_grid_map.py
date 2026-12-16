@@ -2,7 +2,7 @@
 
 The grid (``shadow_quadrature.grid_pupil``) has ``GRID_RINGS`` Gauss-Legendre rings (in r^2)
 on each of ``SPOKES`` spokes, at ``spoke_angles``; spoke s + SPOKES / 2 is opposite spoke s.
-A value of its rays (where each crosses a surface, or meets the image) is interpolated at any
+A value of its rays (where each crosses a rim or obstruction) is interpolated at any
 pupil point (``values_at``): along every diameter (a spoke and the one opposite) by the
 polynomial through its rays in the signed radius, then round the pupil by the trigonometric
 polynomial through the spokes. Along a line, the values at ``ALONG_NODES`` Chebyshev points
