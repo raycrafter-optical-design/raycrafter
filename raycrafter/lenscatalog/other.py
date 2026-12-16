@@ -18,9 +18,13 @@ The others are water-immersion microscope objectives modelled from patents (lens
 aperture, working distance and immersion medium, the ``provenance`` (by the patent's filing
 date; lens-vault works it out), the caveats and its own licence notice, which
 ``licence_notice`` gives (cleared for publication, 2026-12-07). Their clear apertures are
-derived from ray traces, not from the patents. Six eyepieces from expired patents (US 4,286,844
-and US 4,747,675, #386) have a ``patent_eyepiece`` record instead: provenance, caveats and licence
-only (the eye is the stop, the object is at infinity, light enters from the eye side).
+derived from ray traces, not from the patents.
+
+Ten eyepieces from expired patents (US 4,286,844, US 4,747,675, US 1,159,233, #386) have a
+``patent_eyepiece`` record instead, and seven generic ones a ``generic_eyepiece`` record (no
+licence): provenance, caveats and the field used only. The eye is the stop, the object is at
+infinity and light enters from the eye side.
+
 An objective's object medium (the water) is not part of the lens on the bench: fill the gap on
 its front with it (in front, or after it if turned round); ``raycrafter.core.immersion`` warns
 until then.
@@ -55,6 +59,7 @@ BUILD_INPUT_PATH = (
     "lens_designs/lens_designs_zmx.json",
     "patent_objectives/patent_objectives_zmx.json",
     "patent_eyepieces/patent_eyepieces_zmx.json",
+    "generic_eyepieces/generic_eyepieces_zmx.json",
 )
 
 VENDOR_CATEGORY_TO_CATEGORY = {
@@ -109,6 +114,10 @@ NOT_YET_REVIEWED_PARTS = frozenset(
 # eyepieces (#386) state an eye relief and half field instead, and have no such values.
 PATENT_RECORD_NAMES = ("patent_objective", "patent_eyepiece")
 
+# The generic eyepieces (classical forms, #386) have a ``generic_eyepiece`` record like a patent
+# eyepiece's, but no licence: such a design has no source to name or licence to carry.
+EYEPIECE_RECORD_NAMES = ("patent_eyepiece", "generic_eyepiece")
+
 # The type a design is listed as where the catalogue names none.
 USUAL_TYPE = {
     MICROSCOPE_OBJECTIVES: "Microscope objective",
@@ -149,7 +158,10 @@ DERIVED_APERTURES_CAVEAT = "Lens apertures are derived by us."
 
 def licence_notice(lens_record: dict) -> str:
     """The licence notice that goes with a design: its own if it is a patent objective or
-    eyepiece, else lens-designs.com's (``LICENCE_NOTICE``)."""
+    eyepiece, else lens-designs.com's (``LICENCE_NOTICE``); empty for a generic eyepiece, which
+    has none."""
+    if "generic_eyepiece" in lens_record:
+        return ""
     for record_name in PATENT_RECORD_NAMES:
         if record_name in lens_record:
             return lens_record[record_name]["licence"]
@@ -217,15 +229,20 @@ def _stated_values(lens_record: dict) -> dict:
     (#386) gives only provenance and notes: no NA, working distance or immersion. Its apertures
     are derived for US 4,286,844 and the patent's own for US 4,747,675, which only its caveats
     say, so ``apertures_derived`` is read from them (``DERIVED_APERTURES_CAVEAT``)."""
-    eyepiece = lens_record.get("patent_eyepiece")
-    if eyepiece is not None:
+    for record_name in EYEPIECE_RECORD_NAMES:
+        eyepiece = lens_record.get(record_name)
+        if eyepiece is None:
+            continue
+        # A generic eyepiece's record says whether its apertures are derived; a patent
+        # eyepiece's only its caveats do.
+        derived = eyepiece.get("apertures_derived", DERIVED_APERTURES_CAVEAT in eyepiece["caveats"])
+        notes = f"{eyepiece['caveats']}{_field_used_note(eyepiece)}"
+        if licence_notice(lens_record):
+            notes += f"\nSource/licence: {licence_notice(lens_record)}"
         return {
-            "apertures_derived": DERIVED_APERTURES_CAVEAT in eyepiece["caveats"],
+            "apertures_derived": derived,
             "provenance": eyepiece.get("provenance", ""),
-            "notes": (
-                f"{eyepiece['caveats']}{_field_used_note(eyepiece)}"
-                f"\nSource/licence: {licence_notice(lens_record)}"
-            ),
+            "notes": notes,
         }
     stated = lens_record.get("patent_objective")
     if stated is None:
@@ -242,7 +259,7 @@ def _stated_values(lens_record: dict) -> dict:
 
 def _field_used_note(eyepiece: dict) -> str:
     """A sentence for the notes if lens-vault's search left the field narrower than the
-    patent's, or the eye relief shorter than its nominal one; empty if neither."""
+    stated one, or the eye relief shorter than its nominal one; empty if neither."""
     narrower = eyepiece["clear_half_field_deg"] < eyepiece["half_field_deg"]
     shorter = eyepiece["eye_relief_mm"] < eyepiece["eye_relief_nominal_mm"]
     if not (narrower or shorter):
@@ -255,7 +272,7 @@ def _field_used_note(eyepiece: dict) -> str:
     )
     return (
         f"\nField used: half-field {eyepiece['clear_half_field_deg']:g} deg"
-        f" (the patent's: {eyepiece['half_field_deg']:g} deg), eye relief"
+        f" (stated: {eyepiece['half_field_deg']:g} deg), eye relief"
         f" {eyepiece['eye_relief_mm']:g} mm (nominal {eyepiece['eye_relief_nominal_mm']:g} mm):"
         f" {passing} at that field's edge; beyond it the lens apertures vignette."
     )

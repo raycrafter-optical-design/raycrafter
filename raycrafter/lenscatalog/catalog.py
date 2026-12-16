@@ -73,6 +73,7 @@ PROVENANCE_MEANINGS = {
         "The maker's own complete prescription (surfaces, glasses and apertures), not a "
         "reconstruction."
     ),
+    "generic": "A classical eyepiece form, from published prescription data.",
     "measured": "A pupil aberration map measured on the real objective (phase retrieval).",
     "black-box": (
         "Only what a vendor's black-box file gives (no prescription); a surrogate is "

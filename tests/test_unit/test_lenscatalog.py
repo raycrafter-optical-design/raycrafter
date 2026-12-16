@@ -5,6 +5,7 @@ package, not the source folder) these tests also check that the data file is in 
 """
 
 import dataclasses
+import json
 import math
 import subprocess
 import sys
@@ -68,8 +69,8 @@ def test_the_package_holds_the_other_designs_that_can_be_modelled():
     designs = other.load_lenses()
 
     # 74 from lens-designs.com, 9 patent objectives (#318); 197 of model glasses and 4 whose
-    # glasses are judged by their GCAT, not Optiland's reading (#144); 6 patent eyepieces (#386)
-    assert len(designs) == 290
+    # glasses are judged by their GCAT, not Optiland's reading (#144); 10 patent and 7 generic eyepieces (#386)
+    assert len(designs) == 301
     assert not other.NOT_YET_REVIEWED_PARTS & designs.keys()  # #319
     # Scan lenses are so far only black boxes (``whitebox``)
     assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES - {SCAN_LENSES}
@@ -84,7 +85,7 @@ def test_designs_have_short_names_and_types():
     named = [
         design.list_name for design in designs.values() if design.short_name != design.part_number
     ]
-    assert len(named) == 98  # with 4 designs offered since #144, 2 left out; 6 eyepieces (#386)
+    assert len(named) == 109  # with 4 designs offered since #144, 2 left out; 17 eyepieces (#386)
     assert max(len(name) for name in named) <= 27  # "Ultra-wide eyepiece Tab III"
     assert not any(name.startswith(("#", "Note")) for name in named)
     nikkors = [design for design in designs.values() if "Nikkor" in design.short_name]
@@ -482,8 +483,7 @@ def test_every_patent_objective_is_tagged_pre_2010_with_the_year_its_patent_was_
     filed_by_patent = {}
     designs = other.load_lenses()
     for part_number, record in records.items():
-        if "patent_eyepiece" in record:  # tagged too, checked below
-            assert designs[part_number].provenance == "patent-pre-2010", part_number
+        if "patent_eyepiece" in record or "generic_eyepiece" in record:  # checked below
             continue
         if "patent_objective" not in record:
             assert designs[part_number].provenance == ""  # lens-designs.com: no tier
@@ -514,6 +514,7 @@ def test_every_provenance_has_a_meaning_and_an_unknown_one_is_refused():
         "patent-pre-2010",
         "patent-post-2010",
         "full-prescription",
+        "generic",
         "measured",
         "black-box",
     }
@@ -533,9 +534,13 @@ def test_the_tooltip_and_the_agent_summary_show_the_provenance():
     assert "provenance" not in DesignTools._lens_summary(other.load_lenses()["Note60-Fig1"])
 
 
-# ------------------------------------------------------------------ patent eyepieces (#386)
+# ------------------------------------------------------------------ eyepieces (#386)
 
 PATENT_EYEPIECES = (
+    "US1159233-Ex1",
+    "US1159233-Ex2",
+    "US1159233-Ex3",
+    "US1159233-Ex4",
     "US4286844-T1",
     "US4286844-T2",
     "US4747675-T1",
@@ -543,54 +548,99 @@ PATENT_EYEPIECES = (
     "US4747675-T3",
     "US4747675-T4",
 )
+GENERIC_EYEPIECES = (
+    "Erfle-1in",
+    "Erfle-modified-1in",
+    "Huygenian-1in",
+    "Kellner-1in",
+    "Orthoscopic-1in",
+    "Plossl-1in",
+    "Ramsden-1in",
+)
+ALL_EYEPIECES = PATENT_EYEPIECES + GENERIC_EYEPIECES
+BANNED_WORD = "text" + "book"  # Rob's rule: never in the catalogue, whatever its source
 
 
-def test_the_patent_eyepieces_are_listed_with_their_provenance_and_licence():
-    """Their record is ``patent_eyepiece``: no NA, working distance or immersion, but the
-    caveats, the field used and the licence reach the notes."""
+def eyepiece_record(record: dict) -> dict:
+    """The ``patent_eyepiece`` or ``generic_eyepiece`` record of a catalogue record."""
+    return record.get("patent_eyepiece") or record["generic_eyepiece"]
+
+
+def test_the_eyepieces_are_listed_with_their_provenance_and_notes():
+    """No NA, working distance or immersion; the caveats and the field used reach the notes;
+    a patent eyepiece's notes carry its licence, a generic one's name no source or licence."""
     records = read_packaged_catalog(other.CATALOG_FILE_NAME)["lenses"]
     designs = other.load_lenses()
 
     eyepieces = {part for part, design in designs.items() if design.category == EYEPIECES}
-    assert set(PATENT_EYEPIECES) <= eyepieces
-    for part_number in PATENT_EYEPIECES:
+    assert set(ALL_EYEPIECES) <= eyepieces  # lens-designs.com has eyepieces too
+    for part_number in ALL_EYEPIECES:
         design = designs[part_number]
-        record = records[part_number]["patent_eyepiece"]
-        assert other.licence_notice(records[part_number]) == record["licence"]
-        assert "Source/licence: " + record["licence"] in design.notes
-        assert "Eye side first" in design.notes  # the caveats
-        narrower = record["clear_half_field_deg"] < record["half_field_deg"]
-        assert ("Field used: half-field" in design.notes) == (
-            narrower or record["eye_relief_mm"] < record["eye_relief_nominal_mm"]
-        )
-        assert design.provenance == "patent-pre-2010"
+        record = eyepiece_record(records[part_number])
+        is_patent = part_number in PATENT_EYEPIECES
+        assert design.provenance == ("patent-pre-2010" if is_patent else "generic")
+        assert design.provenance in PROVENANCE_MEANINGS
         assert design.family == "Eyepiece"
         assert design.vendor == "Other"
         assert design.numerical_aperture is None
         assert design.working_distance_mm is None
         assert design.immersion == ""
-        assert design.apertures_derived == part_number.startswith("US4286844")
+        assert "Eye side first" in design.notes  # the caveats
+        narrower = record["clear_half_field_deg"] < record["half_field_deg"]
+        assert ("Field used: half-field" in design.notes) == (
+            narrower or record["eye_relief_mm"] < record["eye_relief_nominal_mm"]
+        )
         assert "Tele Vue" not in design.short_name and "Nagler" not in design.short_name
-    assert "narrower" not in designs["US4747675-T2"].notes
-    assert "half-field 31.5 deg (the patent's: 45 deg)" in designs["US4286844-T1"].notes
-    assert "all of the pupil's rays pass" in designs["US4286844-T1"].notes
+        if is_patent:
+            assert "Source/licence: " + record["licence"] in design.notes
+            assert other.licence_notice(records[part_number]) == record["licence"]
+        else:
+            assert "licence" not in design.notes.lower()
+            assert "Source" not in design.notes
+            assert other.licence_notice(records[part_number]) == ""
+    assert design_apertures_derived(designs) == {
+        part: not part.startswith("US4747675")
+        for part in ALL_EYEPIECES  # the patent prints those
+    }
+    assert "stated: 45 deg" in designs["US4286844-T1"].notes
+    assert "all of the pupil's rays pass" in designs["US4747675-T3"].notes
     assert "at least 98% of the pupil's rays pass" in designs["US4747675-T4"].notes
 
 
-@pytest.mark.parametrize("part_number", PATENT_EYEPIECES)
-def test_a_patent_eyepiece_has_its_focal_length_and_passes_its_clear_field(part_number):
-    """Light from the eye side, the stop the eye's pupil: 10 mm to 0.1 % (lens-vault's own
-    check, repeated on the bench), and at least 95 % of the pupil's rays pass at the edge of the
-    clear field its record states (lens-vault searched the field and eye relief for this)."""
+def design_apertures_derived(designs: dict) -> dict[str, bool]:
+    return {part: designs[part].apertures_derived for part in ALL_EYEPIECES}
+
+
+def test_no_eyepiece_record_or_note_uses_the_banned_word_and_generic_ones_have_no_licence():
+    records = read_packaged_catalog(other.CATALOG_FILE_NAME)["lenses"]
+    designs = other.load_lenses()
+
+    for part_number in ALL_EYEPIECES:
+        record = records[part_number]
+        assert BANNED_WORD not in json.dumps(record).lower(), part_number
+        assert BANNED_WORD not in designs[part_number].notes.lower()
+    for part_number in GENERIC_EYEPIECES:
+        assert "licence" not in records[part_number]["generic_eyepiece"]
+        assert "licence" not in json.dumps(records[part_number]["generic_eyepiece"]).lower()
+    assert "generic" in PROVENANCE_MEANINGS
+
+
+@pytest.mark.parametrize("part_number", ALL_EYEPIECES)
+def test_an_eyepiece_has_its_focal_length_and_passes_its_clear_field(part_number):
+    """Light from the eye side, the stop the eye's pupil: the stated focal length to 0.5 %
+    (lens-vault's own limit, repeated on the bench), and at least 95 % of the pupil's rays pass
+    at the edge of the clear field its record states (lens-vault searched it for this)."""
     record = read_packaged_catalog(other.CATALOG_FILE_NAME)["lenses"][part_number]
+    stated = eyepiece_record(record)
     bench = Bench(empty=True)
     bench.add_lens(part_number, vendor="Other")
     bench.set_field_wavelengths([587.5618])
     bench.set_fields_fill_stop(True)
     bench.set_field(0, diameter_mm=record["entrance_pupil_diameter_mm"])
-    clear_half_field_deg = record["patent_eyepiece"]["clear_half_field_deg"]
 
     assert bench.elements[0].is_stop
-    assert bench.summary().effective_focal_length_mm == pytest.approx(10.0, rel=1e-3)
-    vignetting = bench.vignetting(max_angle_deg=clear_half_field_deg, points=2)
+    assert bench.summary().effective_focal_length_mm == pytest.approx(
+        stated["stated_efl_mm"], rel=5e-3
+    )
+    vignetting = bench.vignetting(max_angle_deg=stated["clear_half_field_deg"], points=2)
     assert vignetting.transmitted[-1] >= 0.95

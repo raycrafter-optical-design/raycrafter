@@ -122,10 +122,10 @@ near-duplicates); a cross-reference from each asphere to its collimators and gap
 
 ### 261215 Patent eyepieces from lens-vault (#386)
 D: `l.other` reads `patent_eyepieces/patent_eyepieces_zmx.json` (lens-vault#13): own record branch
-(`patent_eyepiece`) for provenance, notes and licence, none of NA/WD/immersion. Other 284 -> 290.
+(`patent_eyepiece`) for provenance, notes and licence, none of NA/WD/immersion. Other 284 -> 301 (ten patent eyepieces, seven generic ones).
 The notes say the field used (`clear_half_field_deg`, eye relief) where it is narrower than the
 patent's. `apertures_derived` is read from the caveats' sentence (the JSON has no key; lens-vault
-is shared, so a key is only proposed). Names stay neutral (trademarks).
+is shared, so a key is only proposed). Names stay neutral (trademarks). Generic eyepieces (provenance `generic`) carry no licence and name no source (Rob).
 W: Rob cleared publication (2026-12-15). lens-vault first gave apertures wider than their
 spheres (two designs refused) and ones that clipped most of the stated field; it now searches
 field and eye relief for 95 % passing. Rejected: cutting apertures here.
