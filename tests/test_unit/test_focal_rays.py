@@ -10,6 +10,7 @@ import math
 import numpy as np
 import pytest
 
+from raycrafter import palette
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import focal_rays
 from raycrafter.core.focal_rays import FAN_RAYS, compute_focal_rays, focus_groups
@@ -119,6 +120,18 @@ def test_the_chosen_beam_is_traced_at_wavelengths_no_field_of_its_shape_has():
     ]
     result = compute_focal_rays(model.state, 1)
     assert [each.wavelength_nm for each in result.wavelengths] == [555.0, 850.0]
+
+
+def test_one_wavelength_is_drawn_in_the_fields_colour_and_several_by_wavelength():
+    model = act508_model()
+    model.state.fields = [BeamField(), BeamField(angle_deg=2.0)]
+    model.set_field_colour(1, "#d90001")
+    assert compute_focal_rays(model.state, 1).colours == ("#d90001",)
+
+    model.state.fields[0].wavelength_nm = 850.0
+    assert compute_focal_rays(model.state, 1).colours == tuple(
+        palette.curve_colours([555.0, 850.0])
+    )
 
 
 @pytest.mark.parametrize(

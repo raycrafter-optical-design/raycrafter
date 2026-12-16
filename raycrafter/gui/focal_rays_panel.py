@@ -1,4 +1,5 @@
 """The "Rays at focus" tab: a close-up of the rays near the image plane, by wavelength (#82).
+With one wavelength the rays are in the field's colour.
 
 ``FocalRaysPanel.refresh`` computes ``raycrafter.core.focal_rays`` on the model and draws it,
 as the report does. The main window calls it while the tab shows, on every change (it takes
@@ -167,8 +168,7 @@ class FocalRaysPanel(QWidget):
             self._ranges = None
             return
         plot.setTitle(None)
-        colours = palette.curve_colours([each.wavelength_nm for each in result.wavelengths])
-        for rays, colour in zip(result.wavelengths, colours):
+        for rays, colour in zip(result.wavelengths, result.colours):
             if np.isfinite(rays.best_focus_mm):
                 pale = pg.mkColor(colour)
                 pale.setAlpha(FOCUS_LINE_ALPHA)

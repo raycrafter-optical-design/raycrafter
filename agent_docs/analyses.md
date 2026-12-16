@@ -216,7 +216,8 @@ choose, as Zemax's plot, else -1 to 1) and
   wavelength of the design near the IP, as straight lines, with each best focus (`real_focus_mm`
   = `focusing.real_focus_z`, so it agrees with autofocus, #167); `focus_groups` = flds alike but
   for wavelength and colour (#82). `fan_rays` (15; 7 for "Colour by height") and each ray's
-  `WavelengthRays.pupil_y` (#360).
+  `WavelengthRays.pupil_y` (#360). `FocalRaysResult.colours`: the fld's colour
+  (`field_colours`) with one wavelength, else by wavelength; window and report use it.
 - `c.best_focus`: where straight rays have their smallest RMS, from positions and slopes:
   `best_focus_offset` (flat), `best_offset_on_image` (curved IP). Used by `c.focusing`,
   `c.focal_rays`, `c.focus_curves`, `c.key_planes`; its own module so they import no cycle.

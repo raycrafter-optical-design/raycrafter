@@ -709,10 +709,11 @@ def draw_pupil_power(result: BackApertureResult) -> Figure:
 def draw_focal_rays(
     result: FocalRaysResult, label: str, z_range_mm: tuple[float, float] | None = None
 ) -> Figure:
-    """The rays near the image plane (green) for every wavelength, each in its colour, with
-    its best focus as a dashed line. ``label`` names the field. ``z_range_mm`` (from the image
-    plane), if wider than the result's, draws the rays out to fill it (``extended_rays``), so
-    that plots of several designs sharing an axis are all filled (comparison)."""
+    """The rays near the image plane (green) for every wavelength, each in its colour
+    (``FocalRaysResult.colours``: with one wavelength, the field's), with its best focus as a
+    dashed line. ``label`` names the field. ``z_range_mm`` (from the image plane), if wider than
+    the result's, draws the rays out to fill it (``extended_rays``), so that plots of several
+    designs sharing an axis are all filled (comparison)."""
     figure, axes = new_axes(
         FOCUS_FIGURE_SIZE, FOCUS_MARGINS, "distance from image plane (mm)", "height (µm)"
     )
@@ -721,8 +722,7 @@ def draw_focal_rays(
         return figure
     axes.set_title(label, fontsize=10, color=palette.TEXT)
     axes.axvline(0, color=palette.IMAGE, linewidth=2)
-    colours = palette.curve_colours([each.wavelength_nm for each in result.wavelengths])
-    for rays, colour in zip(result.wavelengths, colours):
+    for rays, colour in zip(result.wavelengths, result.colours):
         if np.isfinite(rays.best_focus_mm):
             axes.axvline(rays.best_focus_mm, color=colour, linewidth=1.5, linestyle="--", alpha=0.7)
         drawn_range = result.z_range_mm
