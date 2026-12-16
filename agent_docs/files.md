@@ -1,7 +1,7 @@
 # files: project files and Zemax ZMX import/export
 
 ## Scope
-`c.project_file` `c.zmx_import` `c.zmx_import_surfaces`
+`c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object`
 `c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport`; the Bench file methods are
@@ -43,6 +43,15 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `flipped`, #299; an `objective` element (#355): `front_z_mm` and an `objective` dict of the datasheet values, `field_limit` typed `FrontAperture` or `FieldFalloff`; no format bump, not in the added-keys tables) and `aberrated_paraxial` (a paraxial lens with `aberrations`
   {`ABERRATION_KEYS`: full field, W terms in um}, #323; ZMX export writes it as a plain paraxial
   lens and `c.zmx_left_out` says so).
+- `c.project_elements` (split from `project_file`, #389): the element types' file keys (`*_KEYS`,
+  `ADDED_*_KEYS`, `ABERRATION_KEYS`, `OBJECTIVE_*`, `FOLD_MIRROR_KEYS`, `MIRROR_SCAN_KEYS`, ...) and
+  `element_to_dict`/`element_from_dict` (+ `_lens_from_dict`, `_surface_from_dict`, ...; `c.user_parts`
+  imports the two). `c.project_fields`: `FIELD_KEYS`, `ADDED_FIELD_KEYS`, `field_to_dict`/
+  `field_from_dict`, the light guide (`light_guide_to_dict`, `read_light_guide`, `_read_light_before`,
+  `LIGHT_*_KEYS`). `c.project_values`: `ProjectFileError` and the value checks (`check_keys`,
+  `read_number`, `read_text`, ...). `project_file` keeps the header, `DESIGN_KEYS`, save/load, the
+  design, detector, scan mirror, scanners, stop/lock/assembly checks and the imported source, and
+  re-exports the public names (`element_*`, `ProjectFileError`); the new modules never import it.
 - `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: reading the file, lenses.
   OL reads the UNFOLDED text (`_read_optic_of_text`, a temporary file), so
   `read_surface_extras` and every surface index are the unfolded text's; messages to the user
