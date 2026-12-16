@@ -72,6 +72,7 @@ dragged (a lens, a plane or a slider of the field editor):
 from __future__ import annotations
 
 import contextlib
+import copy
 import sys
 import time
 import webbrowser
@@ -106,7 +107,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import claude_connect, palette
-from raycrafter.core.analysis import DetectorLight
+from raycrafter.core.analysis import DetectorLight, FastTrace
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
@@ -130,7 +131,7 @@ from raycrafter.core.plot_geometry import (
     distortion_current_value,
     field_position_text,
 )
-from raycrafter.core.state import AnyElement, PlacedLens
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
 from raycrafter.gui.aberration_actions import AberrationActions
 from raycrafter.gui.about_dialog import (
     DOCS_URL,
@@ -283,6 +284,8 @@ class MainWindow(QMainWindow):
         self.image_window: ImageSimulationWindow | None = None  # made when first asked for
         # Why analyses mean nothing for the design, by plot name (``update_tab_availability``)
         self.unavailable: dict[str, str] = {}
+        # The last exact redraw's trace (at the evaluation plane), with the state it traced.
+        self.settled_trace: tuple[OpticalState, FastTrace] | None = None
         self._build_widgets()
         self.aberrations = AberrationActions(self)  # the aberrations panel beside the side view
         self.instruments = InstrumentActions(self)  # the Instruments menu and page (#377)
@@ -1381,6 +1384,11 @@ class MainWindow(QMainWindow):
             else self.model.trace_at_evaluation_plane(exact_lit_pupil=exact)
         )
         through_focus = self.model.compute_through_focus(evaluated_trace)
+        # Its spots, as exact as ``analysis.trace_spot`` traces them, spare the slow path
+        # tracing the selected one again (``update_tab_availability``).
+        self.settled_trace = (
+            (copy.deepcopy(self.model.evaluated_state()), evaluated_trace) if exact else None
+        )
         trace_ms = (time.perf_counter() - start) * 1000
 
         start = time.perf_counter()
@@ -1590,7 +1598,13 @@ class MainWindow(QMainWindow):
 
     def update_tab_availability(self) -> None:
         """Grey out the plots that mean nothing for this design (``core.availability``)."""
-        reasons = self.unavailable = self.model.unavailable_analyses()
+        # The last exact redraw's spot, if it was of the design as it is now (an edit or a
+        # newly opened design not yet redrawn traces it afresh).
+        evaluated = self.model.evaluated_state()
+        selected_spot = None
+        if self.settled_trace is not None and self.settled_trace[0] == evaluated:
+            selected_spot = self.settled_trace[1].spots[evaluated.selected_field_index]
+        reasons = self.unavailable = self.model.unavailable_analyses(selected_spot)
         why = reasons.get  # a light guide greys out more than the usual few (#330)
 
         def both(first: str, second: str) -> str:

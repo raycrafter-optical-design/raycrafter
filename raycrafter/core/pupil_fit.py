@@ -28,7 +28,13 @@ from optiland.optic import Optic
 from optiland.rays import RealRays
 
 from raycrafter.core.beam_profile import ray_weights
-from raycrafter.core.ray_launch import ChiefMemory, launch_rays, trace_rays, transmitted
+from raycrafter.core.ray_launch import (
+    AimMemory,
+    ChiefMemory,
+    launch_rays,
+    trace_rays,
+    transmitted,
+)
 from raycrafter.core.state import AnyField, OpticalState
 
 PROBE_RAYS_ACROSS = 41  # each probe grid, along x and along y (odd: one is in the middle)
@@ -123,14 +129,18 @@ def trace_fitted(
     light: AnyField,
     pattern_x: np.ndarray,
     pattern_y: np.ndarray,
+    memory: AimMemory | None = None,
 ) -> FittedTrace | None:
     """Trace a pattern of pupil points (within the unit disc), squeezed into the part of the
     pupil whose light gets through; None if the probe finds no light.
 
     A point of the squeezed pattern that falls outside the pupil is not part of the beam, and
-    its ray is given no light.
+    its ray is given no light. ``memory`` (``ray_launch.AimMemory``) may hold the field's
+    aiming map from the redraw this is part of, which the first probe then starts from.
     """
-    chiefs = ChiefMemory()  # the field's chief ray is solved once for all its traces (#293)
+    # The field's chief ray is solved once for all its traces (#293), and its aiming map
+    # fitted once (``aim_maps``).
+    chiefs = ChiefMemory(memory)
     box = find_light_box(state, optic, light, chiefs)
     if box is None:
         return None

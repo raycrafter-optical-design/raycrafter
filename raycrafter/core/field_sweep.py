@@ -55,6 +55,7 @@ from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
+    AimMemory,
     join_rays,
     launch_fields_reporting,
     reference_copy,
@@ -319,9 +320,11 @@ def _trace_spots(
     """
     pattern = spot_pupil()
     spot_x, spot_y = pattern.x, pattern.y
-    # The chief ray (pupil point 0, 0) goes first, then the spot's rays.
+    # The chief ray (pupil point 0, 0) goes first, then the spot's rays. The memory keeps each
+    # light's aiming map, which the cut spots' refitting starts from (``aim_maps``).
     pupil_x, pupil_y = np.append(0.0, spot_x), np.append(0.0, spot_y)
-    launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
+    memory = AimMemory()
+    launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y, memory)
     joined = join_rays(launched)
     chiefs = np.arange(len(lights)) * pupil_x.size
     # The chief rays are references: an obstruction does not stop them (#374).
@@ -352,7 +355,7 @@ def _trace_spots(
         )
         if chief_through[number]:
             chief_points[number] = float(chief_x[number]), float(chief_y[number])
-    return refit_sparse_spots(state, optic, lights, spots), chief_points, unaimable
+    return refit_sparse_spots(state, optic, lights, spots, memory=memory), chief_points, unaimable
 
 
 # ---------------------------------------------------------------------------- analyses

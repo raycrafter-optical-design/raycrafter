@@ -363,3 +363,15 @@ the build's wavelength): OL's paraxial surface bends by u' = (n u - y/f)/n', whi
 u + 2yc whatever the index. Equal to OL's own folded mirror in water to 1e-9. Rob, 261216.
 N: n at one wavelength: in a dispersing medium the paraxial focus at other wavelengths is off by the
 index ratio (0.4 % in water); real rays are exact.
+
+### 261216 Aiming starts from a fitted map of the field's last aiming (speed)
+D: (Rob agreed to the speed fixes, 261216) each fld's solved aiming is fitted by a polynomial in stop
+position (`c.aim_maps`, degree <= 5, 2 rays a term) and kept in `AimMemory`; the next aiming of the
+fld, at any pupil points (a redraw, a cut spot's probes), starts from it; a ray a map's start leaves
+off target (a map of a system since changed a lot: undo, typed value) is aimed again from the linear
+start, so no ray is lost that it would find. Chief rays are reused only on the very same Optiland
+system. Answers unchanged: the solve still runs to its tolerance.
+W: the linear start missed by ~0.5 mm in a 27-surface objective (8 traces a solve); from the map,
+~0.002 mm (3-4). Cut spots re-solved their chief rays per probe. A design with such an objective:
+drag frame 274 -> 186 ms, settling after a fld deleted 8.1 -> 4.4 s (with availability tracing the
+selected fld's wavefront once, and its spot taken from the redraw).
