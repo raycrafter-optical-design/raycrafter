@@ -120,6 +120,9 @@ class ToolActions:
         self.last_detector = Detector()
         # The shape, size and angles of the next fold mirror (as ``mirror_settings`` gives them).
         self.next_mirror_settings = mirror_settings(window.model.make_mirror(0.0))
+        # Filled now, so that its page is never shown at first with every size box: as wide as
+        # that, it would push the named designs off a narrow bar for a moment (#128).
+        self.bar.mirror_settings.show_mirror(window.model.make_mirror(0.0))
         # The diameter, thickness, material and coating of the next window.
         self.next_window_settings = window_settings_of(window.model.make_window())
         # The values of the next datasheet objective: a 20x, NA 0.8 objective of a 180 mm tube lens.
