@@ -2,13 +2,13 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.scanner_relay` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.scanner_relay` `c.oap_scanner_relay` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
-`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_scanner_relay`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_scanner_relay` `test_oap_scanner_relay`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
 
 ## Map
@@ -200,7 +200,19 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   f2/f1, scan 1 at mirror 2 atan((f1/f2) tan a), length 2 (f1 + f2), lens ⌀. Ideal lenses only
   (catalogue lenses need the bench's wavelength in `build`). Physics tests in `test_scanner_relay`
   (no walk on scanner 2 nor on a back aperture behind scan + tube lens, beam and slopes scaled,
-  close-coupled d tan a for contrast).
+  close-coupled d tan a for contrast). `make_scanner` and `scanner_inputs` are shared with
+  `c.oap_scanner_relay`.
+- `c.oap_scanner_relay` (#367): `KIND` "oap_scanner_relay", the scanner relay with two OAPs
+  (`fold_mirrors.off_axis_settings`) where the lenses were, RFL as f: scanner 1 (0), OAP 1
+  focusing (RFL1), OAP 2 `collimates` (2 RFL1 + RFL2), scanner 2 (2 RFL1 + 2 RFL2). Inputs: the
+  scanners' (as `c.scanner_relay`), RFL1, RFL2 (50.8), OAP angle (90), OAP ⌀ (25.4, both),
+  `arrangement` Z (OAP 2 the same `turn_deg` as OAP 1, `OAP_TURN_DEG` 90) or U (+180). Results:
+  beam RFL2/RFL1, scan 1 at mirror 2 (paraxial), length, OAP ⌀ needed (no room added), parent
+  f's. A new kind rather than a choice on "scanner_relay", whose inputs and files stay as they
+  were. Physics tests in `test_oap_scanner_relay`: on axis perfect in both (the U's beam a few %
+  out of round: pupil distortion); scanned, the Z's walk grows as a^3 and its WFE as a^2, the
+  U's as a^2 and a (Z cancels coma and linear astigmatism); slopes -(RFL1/RFL2) tan a near the
+  axis; no chromatic shift. ZMX export: `test_zmx_off_axis_mirror`.
 - `c.plossl`: `make_plossl` (from one lens), `face_as_plossl`, `replace_plossl_pair`.
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.
 - `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; a heavily cut beam is

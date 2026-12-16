@@ -81,7 +81,7 @@ def lens_diameter_mm(inputs: Mapping[str, InstrumentInput]) -> float:
     return LENS_ROOM * needed_mm
 
 
-def _scanner(inputs: Mapping[str, InstrumentInput], number: int, z: float) -> AnyElement:
+def make_scanner(inputs: Mapping[str, InstrumentInput], number: int, z: float) -> AnyElement:
     """Scanner ``number`` (1 or 2): a 45 degree elliptical fold mirror at ``z`` that scans."""
     prefix = f"scanner_{number}"
     angle_count = float(inputs[f"{prefix}_angle_count"])
@@ -107,10 +107,10 @@ def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
     first_mm, second_mm = float(inputs["f1_mm"]), float(inputs["f2_mm"])
     diameter_mm = lens_diameter_mm(inputs)
     return [
-        _scanner(inputs, 1, 0.0),
+        make_scanner(inputs, 1, 0.0),
         make_paraxial_lens(first_mm, z=first_mm, diameter_mm=diameter_mm),
         make_paraxial_lens(second_mm, z=2.0 * first_mm + second_mm, diameter_mm=diameter_mm),
-        _scanner(inputs, 2, 2.0 * (first_mm + second_mm)),
+        make_scanner(inputs, 2, 2.0 * (first_mm + second_mm)),
     ]
 
 
@@ -131,7 +131,7 @@ def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
     ]
 
 
-def _scanner_inputs(number: int, axis: str) -> tuple[InputSpec, ...]:
+def scanner_inputs(number: int, axis: str) -> tuple[InputSpec, ...]:
     """The inputs of scanner ``number``: its scan axis, largest angle and number of angles."""
     lowest_deg, highest_deg = scanners.SCAN_ANGLE_RANGE_DEG
     return (
@@ -186,8 +186,8 @@ KIND = InstrumentKind(
         "The beam leaves f2/f1 as wide, and the first mirror's angles are scaled by f1/f2."
     ),
     inputs=(
-        *_scanner_inputs(1, "x"),
-        *_scanner_inputs(2, "y"),
+        *scanner_inputs(1, "x"),
+        *scanner_inputs(2, "y"),
         InputSpec(
             "mirror_diameter_mm",
             "mirror ⌀",

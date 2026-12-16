@@ -51,6 +51,7 @@ from raycrafter.core import (
     assemblies,
     gaps,
     newtonian,
+    oap_scanner_relay,
     placement,
     relay_4f,
     scanner_relay,
@@ -68,7 +69,8 @@ from raycrafter.core.state import (
 
 # The kinds of instrument, by name, in the order the Instruments menu lists them.
 KINDS: dict[str, InstrumentKind] = {
-    kind.name: kind for kind in (relay_4f.KIND, newtonian.KIND, scanner_relay.KIND)
+    kind.name: kind
+    for kind in (relay_4f.KIND, newtonian.KIND, scanner_relay.KIND, oap_scanner_relay.KIND)
 }
 
 # Element attributes that an edit may change without changing the instrument: where it is
