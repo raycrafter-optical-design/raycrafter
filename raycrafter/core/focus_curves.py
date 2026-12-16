@@ -80,6 +80,18 @@ class FieldCurvatureResult:
         """The last angle, the design's most oblique field (NaN with nothing to show)."""
         return float(self.angles[-1]) if self.angles.size else float("nan")
 
+    @property
+    def axial_shift_mm(self) -> float:
+        """Where both curves start: the on-axis focus of the thin pencil (the paraxial focus),
+        from the image surface. It differs from the best focus of the whole beam by the
+        spherical aberration. Where the chief ray is blocked on the axis, the first angle with a
+        value is used; 0 with no curves."""
+        both = np.concatenate([self.tangential_shift[:, None], self.sagittal_shift[:, None]], 1)
+        for at_angle in both:
+            if np.isfinite(at_angle).any():
+                return float(at_angle[np.isfinite(at_angle)].mean())
+        return 0.0
+
 
 def compute_through_focus(state: OpticalState, fast_trace: FastTrace) -> ThroughFocusResult:
     """RMS spot radius of the selected field for image planes either side of the current one.

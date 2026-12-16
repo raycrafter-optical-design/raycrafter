@@ -569,3 +569,10 @@ pattern's RMS was within 1.4 % of the refitted one on every cut field of the eva
 (78 % through: 3.5 %; 48 %: 32 %; a beam nearly all stopped: no spot). Rejected: refitting only
 in the report (the window's numbers would stay off).
 N: the sweeps (RMS against field, footprint) stay quick in the window; a refocus is exact.
+
+### 261216 Field curvature's optional zero is the curves' own axial focus (#443)
+D: "Zero on axial focus" subtracts the on-axis thin-pencil focus (`FieldCurvatureResult.axial_shift_mm`,
+paraxial focus), not the whole beam's RMS best focus, which the issue's "best-focus plane" might
+suggest. Window only; report, tools and `Bench` stay from the image surface (Zemax's plot).
+W: Rob agreed: the image plane is usually at RMS best focus already, so that zero would leave the
+spherical-aberration offset which hides the curvature.

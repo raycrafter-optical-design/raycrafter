@@ -453,9 +453,9 @@ def corner_away_from_data(
 
 
 class FieldCurvaturePanel(pg.PlotWidget):
-    """Best-focus shift against field angle, relative to the image plane. Narrow, beside the
-    distortion: its legend is T and S (tangential, sagittal), in the corner away from the
-    curves."""
+    """Best-focus shift against field angle, relative to the image plane, or with
+    ``set_zero_on_axis`` to where the curves start on the axis. Narrow, beside the distortion:
+    its legend is T and S (tangential, sagittal), in the corner away from the curves."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -463,7 +463,9 @@ class FieldCurvaturePanel(pg.PlotWidget):
         plot = self.getPlotItem()
         plot.setTitle("Field curvature", size=TITLE_SIZE)
         self.legend = add_legend(plot, offset=(-LEGEND_OFFSET_PX, LEGEND_OFFSET_PX))
-        plot.addLine(x=0, pen=pg.mkPen(palette.IMAGE, width=2))
+        self.image_line = plot.addLine(x=0, pen=pg.mkPen(palette.IMAGE, width=2))
+        self.zero_on_axis = False
+        self.result: FieldCurvatureResult | None = None  # the one drawn
         self.current_angle_line = plot.addLine(
             y=0, pen=pg.mkPen(palette.FAINT, style=Qt.PenStyle.DashLine)
         )
@@ -498,27 +500,42 @@ class FieldCurvaturePanel(pg.PlotWidget):
         )
         self.current_angle_line.setVisible(not curvature.unavailable_reason)
         self.current_angle_line.setValue(abs(field_angle))
-
-        largest_shift = largest_magnitude(curvature.tangential_shift, curvature.sagittal_shift)
-        scale, unit, half_range = field_curvature_axis(largest_shift)
-        # Angles with too little light are NaN; connect="finite" leaves gaps there.
-        self.tangential_curve.setData(
-            curvature.tangential_shift * scale, curvature.angles, connect="finite"
-        )
-        self.sagittal_curve.setData(
-            curvature.sagittal_shift * scale, curvature.angles, connect="finite"
-        )
+        self.result = curvature
+        self._draw_curves(curvature)
         plot = self.getPlotItem()
-        plot.setLabel("bottom", f"focus shift ({unit})")  # from the image surface
         plot.setLabel("left", curvature.angle_label)
-        plot.setXRange(-half_range, half_range, padding=0)
         if curvature.angles.size:  # 0 to the design's most oblique field, as Zemax's
             plot.setYRange(0, curvature.max_angle_deg, padding=0.02)
+
+    def set_zero_on_axis(self, zero_on_axis: bool) -> None:
+        """Measure the shifts from the on-axis focus (``axial_shift_mm``) instead of the image
+        plane, so that an offset from the image plane does not hide the curvature."""
+        self.zero_on_axis = zero_on_axis
+        if self.result is not None:
+            self._draw_curves(self.result)
+
+    def _draw_curves(self, curvature: FieldCurvatureResult) -> None:
+        """Draw a result's curves and image plane along the focus shift axis."""
+        zero_mm = curvature.axial_shift_mm if self.zero_on_axis else 0.0
+        tangential = curvature.tangential_shift - zero_mm
+        sagittal = curvature.sagittal_shift - zero_mm
+        largest_shift = largest_magnitude(tangential, sagittal)
+        scale, unit, half_range = field_curvature_axis(largest_shift)
+        self.image_line.setValue(-zero_mm * scale)  # may be off the plot
+        # Angles with too little light are NaN; connect="finite" leaves gaps there.
+        self.tangential_curve.setData(tangential * scale, curvature.angles, connect="finite")
+        self.sagittal_curve.setData(sagittal * scale, curvature.angles, connect="finite")
+        plot = self.getPlotItem()
+        # From the image surface, or from the on-axis focus.
+        name = "from axial focus" if self.zero_on_axis else "focus shift"
+        plot.setLabel("bottom", f"{name} ({unit})")
+        plot.setXRange(-half_range, half_range, padding=0)
+        if curvature.angles.size:
             self.legend.setOffset(
                 corner_away_from_data(
                     [
-                        (curvature.tangential_shift * scale, curvature.angles),
-                        (curvature.sagittal_shift * scale, curvature.angles),
+                        (tangential * scale, curvature.angles),
+                        (sagittal * scale, curvature.angles),
                     ],
                     (-half_range, half_range),
                     (0.0, curvature.max_angle_deg),
@@ -593,9 +610,11 @@ class FieldCurvatureDistortionPanel(QWidget):
     against field angle (beams) they share the y axis; for a finite object the distortion is
     against object height. Each plot says on its own if it has nothing to show.
 
-    Above the plots, "Spot centroid" locates the image points by spot centroid instead of chief
-    ray, for the distortion here and in the "Field of view" tab's title; ``settings_changed``
-    is emitted when it is used (the distortion must be computed again).
+    Above the curvature, "Zero on axial focus" measures its shifts from where its curves start
+    instead of from the image plane. Above the distortion, "Spot centroid" locates the image
+    points by spot centroid instead of chief ray, for the distortion here and in the "Field of
+    view" tab's title; ``settings_changed`` is emitted when it is used (the distortion must be
+    computed again).
     """
 
     settings_changed = pyqtSignal()
@@ -609,8 +628,13 @@ class FieldCurvatureDistortionPanel(QWidget):
         self.centroid_checkbox.setToolTip("Distortion of the spots' centroids, not chief rays")
         self.centroid_checkbox.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys stay with the bench
         self.centroid_checkbox.toggled.connect(lambda _checked: self.settings_changed.emit())
+        self.zero_checkbox = QCheckBox("Zero on axial focus")
+        self.zero_checkbox.setToolTip("Curvature from its on-axis focus, not the image plane")
+        self.zero_checkbox.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.zero_checkbox.toggled.connect(self.field_curvature.set_zero_on_axis)
         controls = QHBoxLayout()
         controls.setContentsMargins(0, 0, 0, 0)
+        controls.addWidget(self.zero_checkbox)
         controls.addStretch()
         controls.addWidget(self.centroid_checkbox)
         plots = QHBoxLayout()
