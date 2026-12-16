@@ -386,3 +386,11 @@ D: the Newtonian reads its correctors from `l.other.coma_correctors()` (Qt-free,
 `build(inputs)` receiving a catalogue. Rob, 261216.
 W: rejected for now: `build(inputs, context)` with the catalogue and wavelengths (#405), a larger
 framework change; revisit when a kind needs user parts or the bench's wavelengths.
+
+### 261216 Gaps joined across a curved mirror, open aperture or obstruction hold one medium (#382)
+D: a curved mirror sends light back into the medium in front, as light passes an open aperture or
+obstruction, so the gaps either side are one medium (`media.joined_gaps`). After every element edit
+(`model._keeps_instruments`) `media.join_gap_media` gives them the medium of the gap in front; a mirror
+cannot be made curved between two media. Rob, 261216.
+W: rejected: refusing every edit that would part them (moves and deletions then fail for a medium
+rule); one stored medium per joined run (changes `OpticalState`).

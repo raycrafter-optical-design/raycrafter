@@ -356,3 +356,10 @@ one of them, else refused, in files too). x and y then never mix: each section i
 revolution with exact EFL, BFL, magnification and f-number (`c.cylinder_focus`). Rob, 261216.
 W: any other angle couples x and y (two cylinders at 45/135 deg: paraxial BFL 28.5 against 20.1 mm
 real), needing a 4x4 paraxial matrix and ZMX coordinate breaks; the arbitrary-angle code was removed.
+
+### 261216 A curved mirror in a medium: paraxial f divided by n (#382)
+D: the unfolded mirror's thin paraxial element gets f/n (`mirror_optiland`, n of the medium in front at
+the build's wavelength): OL's paraxial surface bends by u' = (n u - y/f)/n', while reflection gives
+u + 2yc whatever the index. Equal to OL's own folded mirror in water to 1e-9. Rob, 261216.
+N: n at one wavelength: in a dispersing medium the paraxial focus at other wavelengths is off by the
+index ratio (0.4 % in water); real rays are exact.
