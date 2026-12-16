@@ -11,7 +11,9 @@ The star is the selected field's light as a distant scene sends it
 on the axis and, if the selected field is off the axis, one at its angle too (a row each). The
 pupil is traced ``PUPIL_SAMPLES`` rays across, much finer than the PSF tab's grid, so that
 spider vanes a few hundredths of the pupil wide block the rays they should and their spikes
-show. Rays blocked by a vane or the obstruction's body carry no light, as in every PSF here.
+show. Rays blocked by a vane or the obstruction's body carry no light. (The PSF tab weighs
+vanes into its coarser grid's cells instead, ``vane_shares``, but its picture is too narrow for
+the spikes.)
 
 **Defocus.** The steps are given in waves of defocus W (peak to valley, at the rim of the
 pupil against its centre) and are taken about the best focus of the star on the axis (the

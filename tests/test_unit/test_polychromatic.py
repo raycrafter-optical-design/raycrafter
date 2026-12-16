@@ -144,13 +144,13 @@ def test_two_wavelengths_landing_apart_cancel_where_their_fringes_are_out_of_ste
     (wave,) = polychromatic.trace_wavefronts(state, [state.selected_field], 129)
     apart_mm = 0.02
     frequency = np.linspace(0.0, 40.0, mtf_module.MTF_FREQUENCIES)
-    here = mtf_module._resampled_pupil(wave, wave.chief_point_mm, frequency[1])
+    here = mtf_module._resampled_pupil(wave, wave.chief_point_mm, frequency[1]).phasor
     # The same wavefront, but tilted so that its image is apart_mm further along y.
     wave.phase_mm = wave.phase_mm - apart_mm * wave.cosine_m
-    there = mtf_module._resampled_pupil(wave, wave.chief_point_mm, frequency[1])
+    there = mtf_module._resampled_pupil(wave, wave.chief_point_mm, frequency[1]).phasor
 
-    one = mtf_module._transfer(here, axis=0)
-    both = 0.5 * (one + mtf_module._transfer(there, axis=0))
+    one = mtf_module._transfer(here, None, axis=0)
+    both = 0.5 * (one + mtf_module._transfer(there, None, axis=0))
 
     assert np.abs(both) == pytest.approx(
         np.abs(one) * np.abs(np.cos(np.pi * frequency * apart_mm)), abs=0.005

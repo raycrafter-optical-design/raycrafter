@@ -72,6 +72,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import NamedTuple
@@ -79,7 +80,7 @@ from typing import NamedTuple
 import numpy as np
 from optiland.optic import Optic
 
-from raycrafter.core import scanners
+from raycrafter.core import obstructions, scanners
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import (
     airy_note,
@@ -118,6 +119,7 @@ from raycrafter.core.ray_launch import (
 )
 from raycrafter.core.rim_quadrature import lit_triangles
 from raycrafter.core.state import AnyField, BeamField, OpticalState
+from raycrafter.core.vane_shares import has_vanes, open_shares, vanes_recorded
 
 DIFFRACTION_LIMIT_STREHL = 0.8
 PSF_PUPIL_SAMPLES = 65  # rays across the pupil for the PSF
@@ -161,6 +163,9 @@ PLANE_WAVE_NOTE = (
     "The output is collimated: the wavefront is compared with a plane wave, and the Strehl "
     "ratio is that of a perfect lens focusing the output"
 )
+# The PSF's picture reaches a few Airy radii, where spider vanes' diffraction spikes are too
+# faint to see (on the 200 mm f/5 Newtonian they stand out from about 10 Airy radii, #413).
+VANES_PSF_NOTE = "Spider vanes' diffraction spikes lie beyond this picture: see the Star test tab"
 # A beam with less vergence than this is launched as a plane wave: its common point is too far
 # away to be found reliably, and it makes no difference to the wavefront.
 PLANE_BEAM_VERGENCE_DIOPTRES = 1e-6
@@ -231,6 +236,9 @@ class PupilWave:
     image_mm: np.ndarray = field(default_factory=lambda: np.empty((0, 2)))
     # Of its wave: the square root of the ray's brightness (``beam_profile.ray_weights``).
     amplitude: np.ndarray = field(default_factory=lambda: np.empty(0))
+    # The share of its cell of the pupil that spider vanes leave open (``vane_shares``, #413),
+    # where the grid was traced with the vanes weighed that way; empty: every cell is whole.
+    open_share: np.ndarray = field(default_factory=lambda: np.empty(0))
     fraction_through: float = 0.0  # of the light launched
     # Where the light is cut by a rim (``rim_quadrature``): the extra rays traced on the edge of
     # the light, and the triangles the lit part is cut into (corners: numbers of rays, this
@@ -310,23 +318,43 @@ class PupilWave:
             self.row, self.column, self.pupil_x, self.pupil_y, cosine_l, cosine_m
         )
 
+    def _times_open(self, values: np.ndarray) -> np.ndarray:
+        """``values`` (one for each ray) times the share of the ray's cell that the vanes leave
+        open (``open_share``), where there is one."""
+        return values * self.open_share if self.open_share.size else values
+
+    @property
+    def ray_light(self) -> np.ndarray:
+        """The light each ray stands for: its brightness (``amplitude`` squared) times the
+        share of its cell that the vanes leave open."""
+        return self._times_open(self.amplitude**2)
+
     @cached_property
+    def _whole_cell_weights(self) -> np.ndarray:
+        """``psf_ray_weights`` of whole cells, with no vane in them."""
+        cosine_n = cosine_along_axis(self.image_index, self.cosine_l, self.cosine_m)
+        return self.amplitude * psf_weight_factor(self._cosine_jacobian(False), cosine_n)
+
+    @property
     def psf_ray_weights(self) -> np.ndarray:
         """The factor on each ray's wave in the PSF sum: its amplitude (sqrt of its brightness)
         times sqrt(J / N), which makes the sum conserve energy where the rays spread unevenly
-        over direction cosine (``pupil_density``, #236). J and N are those of the ray itself:
+        over direction cosine (``pupil_density``, #236), times the share of its cell that the
+        vanes leave open (``open_share``, #413). J and N are those of the ray itself:
         its tube of light. (The wavelets' cosines differ by the transverse aberration over the
         pupil distance, which is already in the phases: their J gave a Strehl ratio 0.006 below
         Zemax's for the clipped fold relay, whose rays' J is even to 2 %.)"""
-        cosine_n = cosine_along_axis(self.image_index, self.cosine_l, self.cosine_m)
-        return self.amplitude * psf_weight_factor(self._cosine_jacobian(False), cosine_n)
+        return self._times_open(self._whole_cell_weights)
 
     @cached_property
     def cosine_amplitude(self) -> np.ndarray:
         """The amplitude of the pupil per unit area of the rays' own (L, M): the ray's
-        amplitude times (J N)^-1/2 (``pupil_density``, #236), for the MTF."""
+        amplitude times (J N)^-1/2 (``pupil_density``, #236), times the share of its cell
+        that the vanes leave open, for the MTF."""
         cosine_n = cosine_along_axis(self.image_index, self.cosine_l, self.cosine_m)
-        return self.amplitude * cosine_amplitude_factor(self._cosine_jacobian(False), cosine_n)
+        return self._times_open(
+            self.amplitude * cosine_amplitude_factor(self._cosine_jacobian(False), cosine_n)
+        )
 
     @cached_property
     def psf_total_over_peak_mm2(self) -> float:
@@ -334,11 +362,13 @@ class PupilWave:
         wavefront), by Parseval: each ray's plane wave stands for the area of (L, M) its cell
         covers, J times the cell's own area (J of the wavelets' cosines, which are what the PSF
         sums), and the squares of its weight over that area add: lambda^2 sum(w^2 / (J cell))
-        over the square of the sum of the weights."""
+        over the square of the sum of the weights. A cell the vanes cover in part (#413) adds
+        its whole cell's w^2 times the share left open: the light through it, all of which
+        reaches the plane somewhere (some far out, in the vanes' spikes)."""
         cell = pupil_cell_area(self.row, self.column, self.pupil_x, self.pupil_y)
         return float(
             self.wavelength_mm**2
-            * np.sum(self.psf_ray_weights**2 / self._cosine_jacobian(True))
+            * np.sum(self._times_open(self._whole_cell_weights**2) / self._cosine_jacobian(True))
             / (cell * np.sum(self.psf_ray_weights) ** 2)
         )
 
@@ -388,7 +418,7 @@ class PupilWave:
                 each.pupil_y,
                 each.amplitude * self.quadrature_share,
             )
-        weight = self.amplitude
+        weight = self._times_open(self.amplitude)
         if self.rim is None or not self.triangles.size:
             return Nodes(
                 self.phase_mm, self.cosine_l, self.cosine_m, self.pupil_x, self.pupil_y, weight
@@ -627,6 +657,7 @@ def trace_wavefronts(
     samples_across: int,
     edge_rays: bool = False,
     quadrature: bool = False,
+    vane_shares: bool = False,
 ) -> list[PupilWave]:
     """The pupil waves of several fields of one kind, traced together (see the module
     docstring). They need not be fields of the bench.
@@ -654,6 +685,10 @@ def trace_wavefronts(
     grid is 1 % short at 33 rays across (#271). It costs one more trace of a few hundred rays
     for all the fields together. Not for a collimated output, whose waves are compared with a
     plane wave first (``PupilWave.against_plane_wave``): call ``with_quadrature`` on those.
+
+    With ``vane_shares`` the obstructions' spider vanes stop no ray of the grid: each ray is
+    weighed instead by the share of its cell they leave open (``vane_shares``, #413), so that
+    vanes narrower than a cell count as they should in the PSF, MTF and encircled energy.
     """
     waves = [PupilWave(light.wavelength_nm) for light in lights]
     if not state.focusing_elements:
@@ -661,7 +696,9 @@ def trace_wavefronts(
     optic = build_optic(state)
     grid_x, grid_y, row, column = pupil_grid(samples_across)
     pupil_mm = _exit_pupil_to_image_mm(state)
-    waves = _trace_lights(state, optic, lights, grid_x, grid_y, row, column, pupil_mm)
+    waves = _trace_lights(
+        state, optic, lights, grid_x, grid_y, row, column, pupil_mm, vane_shares=vane_shares
+    )
     for number, (light, wave) in enumerate(zip(lights, waves)):
         if not wave.some_rays_cut or wave.unavailable_reason == CANNOT_FILL_STOP:
             continue
@@ -670,7 +707,15 @@ def trace_wavefronts(
             continue
         fitted_x, fitted_y, fitted_row, fitted_column = _box_grid(box, samples_across)
         (fitted,) = _trace_lights(
-            state, optic, [light], fitted_x, fitted_y, fitted_row, fitted_column, pupil_mm
+            state,
+            optic,
+            [light],
+            fitted_x,
+            fitted_y,
+            fitted_row,
+            fitted_column,
+            pupil_mm,
+            vane_shares=vane_shares,
         )
         if fitted.unavailable_reason:
             continue
@@ -679,7 +724,7 @@ def trace_wavefronts(
         # over that of the whole unit disc (pi times the mean brightness).
         cell_area = float(np.prod(2.0 * box.half_width / (samples_across - 1)))
         whole = np.pi * ray_weights(state, light, grid_x, grid_y).mean()
-        fitted.fraction_through = min(1.0, float(np.sum(fitted.amplitude**2)) * cell_area / whole)
+        fitted.fraction_through = min(1.0, float(np.sum(fitted.ray_light)) * cell_area / whole)
         fitted.some_rays_cut = True
         waves[number] = fitted
     if edge_rays:
@@ -864,11 +909,13 @@ def _trace_lights(
     column: np.ndarray,
     pupil_mm: float = float("inf"),
     chiefs: list[ChiefRay | None] | None = None,
+    vane_shares: bool = False,
 ) -> list[PupilWave]:
     """The pupil waves of fields, all traced with the same grid of pupil points (with their
     place ``row`` and ``column`` in it). ``pupil_mm`` is the distance from the exit pupil to
     the image plane (``_exit_pupil_to_image_mm``). Given ``chiefs`` (one for each field), the
-    phases are measured from that wave's reference and not from the chief ray traced here."""
+    phases are measured from that wave's reference and not from the chief ray traced here.
+    With ``vane_shares`` the vanes are weighed, not traced (``trace_wavefronts``)."""
     waves = [PupilWave(light.wavelength_nm) for light in lights]
     # The chief ray (0, 0) goes first, then the grid.
     pupil_x, pupil_y = np.append(0.0, grid_x), np.append(0.0, grid_y)
@@ -877,7 +924,9 @@ def _trace_lights(
     # Read before the trace moves the rays on.
     start = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "xyz"])
     heading = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "LMN"])
-    trace_rays(optic, rays)
+    weigh_vanes = vane_shares and has_vanes(optic)
+    with vanes_recorded(optic) if weigh_vanes else contextlib.nullcontext([]) as crossings:
+        trace_rays(optic, rays)
     arrived = transmitted(rays) & np.isfinite(np.asarray(rays.opd, dtype=float))
     end = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "xyz"])
     direction = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "LMN"])
@@ -893,6 +942,10 @@ def _trace_lights(
         own = groups[number]
         chief = chiefs[number] if chiefs else None
         through = arrived[own][1:]
+        open_share = None
+        if crossings:  # the grid's rays, after the chief ray
+            open_share = open_shares(crossings, slice(own.start + 1, own.stop), row, column)
+            through = through & (open_share > 0.0)  # a cell the vanes cover whole is a hole
         wave.some_rays_cut = not bool(through.all())
         if number in unaimable:
             wave.unavailable_reason = CANNOT_FILL_STOP
@@ -947,6 +1000,9 @@ def _trace_lights(
         brightness = ray_weights(state, light, pupil_x, pupil_y)[1:]
         wave.amplitude = np.sqrt(brightness[through])
         wave.fraction_through = share(through, brightness)
+        if open_share is not None:
+            wave.open_share = open_share[through]
+            wave.fraction_through = float(np.sum(wave.ray_light) / np.sum(brightness))
 
         wave.divergence_urad = rms_divergence_urad(directions[1:][through], brightness[through])
         chief_direction = (
@@ -1134,12 +1190,12 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
     reason = light_guide_reason(state, "psf") or cylinder_reason(state, "psf")
     if reason:
         return PsfResult(number, light.wavelength_nm, unavailable_reason=reason)
-    (wave,) = trace_wavefronts(state, [light], PSF_PUPIL_SAMPLES)
+    (wave,) = trace_wavefronts(state, [light], PSF_PUPIL_SAMPLES, vane_shares=True)
     reason = no_image_reason(wave)
     if reason:
         return PsfResult(number, light.wavelength_nm, unavailable_reason=reason)
     if not wave.is_resolved:
-        (wave,) = trace_wavefronts(state, [light], FINE_PUPIL_SAMPLES)
+        (wave,) = trace_wavefronts(state, [light], FINE_PUPIL_SAMPLES, vane_shares=True)
     # For the RMS only; the PSF is of the grid.
     wave = with_edge_rays(state, light, wave)
     (wave,) = with_quadrature(state, [light], [wave])
@@ -1178,6 +1234,8 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
     result.intensity = wave.intensity(x_mm, y_mm)
     if pixel_um is not None:
         result.strehl_on_grid = float(result.intensity.max())
+    if obstructions.has_spider_vanes(state):
+        result.notes.append(VANES_PSF_NOTE)
     return result
 
 

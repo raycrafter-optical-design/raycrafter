@@ -20,6 +20,7 @@ there is an image. It has no Qt code.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 import numpy as np
 from scipy.interpolate import LinearNDInterpolator
@@ -85,7 +86,9 @@ def compute_mtf(state: OpticalState, field_index: int | None = None) -> MtfResul
     reason = light_guide_reason(state, "mtf") or cylinder_reason(state, "mtf")
     if reason:
         return MtfResult(unavailable_reason=reason)
-    (wave,) = trace_wavefronts(state, [state.fields[field_index]], MTF_PUPIL_SAMPLES)
+    (wave,) = trace_wavefronts(
+        state, [state.fields[field_index]], MTF_PUPIL_SAMPLES, vane_shares=True
+    )
     if not wave.unavailable_reason and wave.is_collimated and not wave.has_image:
         return MtfResult(unavailable_reason=COLLIMATED_MTF_REASON)
     return mtf_of_waves([wave], obstructions.has_obstructions(state))
@@ -126,8 +129,10 @@ def mtf_of_waves(traced: list[PupilWave], obstructed: bool = False) -> MtfResult
     result = MtfResult(frequency=frequency, wavelengths_nm=[wave.wavelength_nm for wave in waves])
     # Tangential frequencies shift the pupil along m (the rows), sagittal along l.
     for name, axis in (("tangential", 0), ("sagittal", 1)):
-        transfer = np.mean([_transfer(pupil, axis) for pupil in pupils], axis=0)
-        limit = np.mean([_transfer(np.abs(pupil), axis) for pupil in pupils], axis=0)
+        transfer = np.mean([_transfer(*pupil, axis) for pupil in pupils], axis=0)
+        limit = np.mean(
+            [_transfer(np.abs(pupil.phasor), pupil.power, axis) for pupil in pupils], axis=0
+        )
         setattr(result, name, np.abs(transfer))
         setattr(result, f"limit_{name}", np.abs(limit))
     return result
@@ -142,18 +147,34 @@ def checked_field(state: OpticalState, field_index: int | None) -> int:
     return field_index
 
 
+class ResampledPupil(NamedTuple):
+    """A wave's pupil on an even grid of direction cosines (``_resampled_pupil``)."""
+
+    phasor: np.ndarray  # rows along m, columns along l; 0 outside the pupil
+    # The light through it, summed over the grid, where spider vanes are weighed into the cells
+    # (#413), for the transfer at zero frequency; None: the phasor's own |phasor|^2 summed.
+    power: float | None
+
+
 def _resampled_pupil(
     wave: PupilWave,
     common_point: tuple[float, float],
     frequency_step: float,
     obstructed: bool = False,
-) -> np.ndarray:
+) -> ResampledPupil:
     """The pupil on an even grid of direction cosines (rows along m, columns along l): a
     phasor of the wave's amplitude, and of its phase at ``common_point``, inside the pupil,
-    and 0 outside.
+    and 0 outside. A cell that spider vanes cover in part has the share they leave open
+    (``PupilWave.open_share``, #413).
 
     The grid's spacing is wavelength x ``frequency_step`` / PUPIL_OVERSAMPLING, so a shift of
     PUPIL_OVERSAMPLING samples is one step in frequency at this wavelength.
+
+    Vanes weighed into the cells are spread over a cell or two, so the phasor's |phasor|^2
+    summed falls short of the light through them; ``power`` is that light (the whole cells'
+    |amplitude|^2 times the share left open). Laid over itself shifted by more than a vane's
+    width, the spread vanes overlap as the sharp ones do: a strip crossing another, its
+    integral times the other's.
     """
     # A plane wave's phase at another point of the image plane differs by (offset) . direction.
     shift_x = common_point[0] - wave.chief_point_mm[0]
@@ -181,12 +202,21 @@ def _resampled_pupil(
         inside &= ~holes[row, column]
     phase, amplitude = np.nan_to_num(values[..., 0]), np.nan_to_num(values[..., 1])
     phasor = amplitude * np.exp(2j * np.pi * phase / wave.wavelength_mm)
-    return np.where(inside, phasor, 0.0)
+    phasor = np.where(inside, phasor, 0.0)
+    if not wave.open_share.size:
+        return ResampledPupil(phasor, None)
+    # The rays' light over what their weighed amplitudes squared make of it: the vanes are
+    # spread over the cells, so |phasor|^2 counts a cell they cover in part by the square of
+    # its share left open, where its light is the share itself.
+    light = wave.amplitude**2
+    shortfall = np.sum(light * wave.open_share) / np.sum(light * wave.open_share**2)
+    return ResampledPupil(phasor, float(np.sum(np.abs(phasor) ** 2) * shortfall))
 
 
-def _transfer(pupil: np.ndarray, axis: int) -> np.ndarray:
+def _transfer(pupil: np.ndarray, power: float | None, axis: int) -> np.ndarray:
     """The optical transfer function at each of MTF_FREQUENCIES: the pupil's autocorrelation
-    along one axis, 1 at zero frequency."""
+    along one axis, 1 at zero frequency. ``power``, if given, is the autocorrelation at zero
+    shift (``ResampledPupil.power``)."""
     along = np.moveaxis(pupil, axis, 0)
     values = np.zeros(MTF_FREQUENCIES, dtype=complex)
     for step in range(MTF_FREQUENCIES):
@@ -194,4 +224,6 @@ def _transfer(pupil: np.ndarray, axis: int) -> np.ndarray:
         if shift >= along.shape[0]:
             break  # shifted clean off itself: this wavelength's cutoff is passed
         values[step] = np.sum(along[shift:] * np.conj(along[: along.shape[0] - shift]))
+    if power is not None:
+        values[0] = power
     return values / values[0]

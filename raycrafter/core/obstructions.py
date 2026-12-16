@@ -162,6 +162,13 @@ def has_obstructions(state: OpticalState) -> bool:
     )
 
 
+def has_spider_vanes(state: OpticalState) -> bool:
+    """True if an obstruction on the bench has vanes that block light."""
+    return any(
+        isinstance(element, PlacedObstruction) and element.has_vanes for element in state.elements
+    )
+
+
 # Why the image simulation, which traces one radius of the scene and turns it round the axis,
 # refuses an obstruction that is not the same all round it.
 IMAGE_SIMULATION_REASON = (

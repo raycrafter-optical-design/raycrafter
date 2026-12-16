@@ -325,7 +325,7 @@ def test_a_frame_too_wide_for_the_pupil_grid_says_it_is_cropped(monkeypatch):
 
 def test_spider_vanes_put_spikes_at_right_angles_to_them():
     """Two vanes along x (one strip across the pupil) diffract light along y, in focus; the
-    star test's fine pupil resolves them (the PSF tab's grid of 65 rays does not, #379)."""
+    star test's fine pupil resolves them (#379; the PSF tab weighs them into its grid, #413)."""
     state = perfect_lens(0.3, vane_count=2, vane_width_mm=0.2, vane_angle_deg=0.0)
     result = star_test.compute_star_test(state)
     focus = result.rows[0][len(result.rows[0]) // 2]

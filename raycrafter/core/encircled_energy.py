@@ -88,17 +88,17 @@ def compute_encircled_energy(state: OpticalState) -> EncircledEnergyResult:
     )
     if result.unavailable_reason:
         return result
-    (wave,) = trace_wavefronts(state, [light], PSF_PUPIL_SAMPLES)
+    (wave,) = trace_wavefronts(state, [light], PSF_PUPIL_SAMPLES, vane_shares=True)
     reason = no_image_reason(wave)
     if reason:
         result.unavailable_reason = reason
         return result
     if not wave.is_resolved:
-        (wave,) = trace_wavefronts(state, [light], FINE_PUPIL_SAMPLES)
+        (wave,) = trace_wavefronts(state, [light], FINE_PUPIL_SAMPLES, vane_shares=True)
 
     result.airy_radius_um = wave.airy_radius_mm * 1000.0
     result.airy_note = airy_note(state)
-    weights = wave.amplitude**2
+    weights = wave.ray_light
     centroid = np.average(wave.image_mm, axis=0, weights=weights)
     distances_mm = np.hypot(*(wave.image_mm - centroid).T)
 
@@ -115,10 +115,12 @@ def compute_encircled_energy(state: OpticalState) -> EncircledEnergyResult:
     result.geometric = np.interp(radius_mm, distances_mm[order], shares, left=0.0)
     # The limit is a perfect lens's. Without an obstruction it is the Airy curve of the wave's
     # NA, uniformly lit. With one that leaves a hole in the light (#374) it is the pupil as
-    # it is lit, with the same hole, vignetting and apodisation, but no aberrations. Rays lost
-    # inside the pupil for another reason (total internal reflection) keep the Airy curve.
+    # it is lit, with the same hole, vignetting and apodisation, but no aberrations; vanes
+    # weighed into the cells (#413) count as a hole. Rays lost inside the pupil for another
+    # reason (total internal reflection) keep the Airy curve.
     result.limit = _perfect_lens(radius_mm, wave)
-    if obstructions.has_obstructions(state) and grid_holes(wave.row, wave.column).any():
+    holes = wave.open_share.size or grid_holes(wave.row, wave.column).any()
+    if obstructions.has_obstructions(state) and holes:
         result.limit = _from_psf(_without_aberrations(wave), radius_mm)
     if wave.is_resolved:
         result.diffraction = _from_psf(wave, radius_mm)

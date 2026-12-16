@@ -75,8 +75,8 @@ def cosine_jacobian(
         grid = np.full(shape, np.nan)
         grid[row, column] = values
         grids.append(grid)
-    dl_dx, dm_dx = (_derivative(grid, 1, step_x) for grid in grids)
-    dl_dy, dm_dy = (_derivative(grid, 0, step_y) for grid in grids)
+    dl_dx, dm_dx = (grid_derivative(grid, 1, step_x) for grid in grids)
+    dl_dy, dm_dy = (grid_derivative(grid, 0, step_y) for grid in grids)
     jacobian = np.abs(dl_dx * dm_dy - dl_dy * dm_dx)[row, column]
     known = np.isfinite(jacobian) & (jacobian > 0.0)
     if not known.any():
@@ -109,8 +109,10 @@ def _grid_step(index: np.ndarray, coordinate: np.ndarray, lines: int) -> float:
     return step if step > 0.0 else 1.0
 
 
-def _derivative(grid: np.ndarray, axis: int, step: float) -> np.ndarray:
-    """The derivative of a grid with NaN holes along an axis, as ``cosine_jacobian`` says."""
+def grid_derivative(grid: np.ndarray, axis: int, step: float) -> np.ndarray:
+    """The derivative of a grid with NaN holes along an axis (``step`` apart): central
+    differences where both neighbours are there, else second order one-sided ones, else first
+    order; NaN where a place has no neighbour along the axis."""
     values = np.moveaxis(grid, axis, 0)
     padded = np.pad(values, ((2, 2),) + ((0, 0),) * (values.ndim - 1), constant_values=np.nan)
     behind2, behind1, here, ahead1, ahead2 = (
