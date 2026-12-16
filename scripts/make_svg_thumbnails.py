@@ -29,7 +29,7 @@ from matplotlib.figure import Figure
 from raycrafter import palette
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import OpticalState
-from raycrafter.core.wavefront import compute_psf
+from raycrafter.core.wavefront_results import compute_psf
 from raycrafter.lenscatalog import thorlabs
 from raycrafter.report.figures import draw_named_plot
 from raycrafter.report.svg_figures import BENCH_KIND, SVG_KINDS

@@ -120,6 +120,7 @@ from raycrafter.core import (
     vignetting,
     wavefront,
     wavefront_map,
+    wavefront_results,
     windows,
     zmx_export,
     zmx_import,
@@ -1121,9 +1122,9 @@ class OpticalModel:
         """Light lost against field angle (see ``vignetting.compute_vignetting``)."""
         return vignetting.compute_vignetting(self.evaluated_state(), max_angle_deg, points)
 
-    def compute_psf(self) -> wavefront.PsfResult:
-        """The selected field's PSF (see ``wavefront.compute_psf``)."""
-        return wavefront.compute_psf(self.evaluated_state())
+    def compute_psf(self) -> wavefront_results.PsfResult:
+        """The selected field's PSF (see ``wavefront_results.compute_psf``)."""
+        return wavefront_results.compute_psf(self.evaluated_state())
 
     def compute_star_field(
         self, width_deg: float | None = None, magnification: float | None = None
@@ -1139,10 +1140,12 @@ class OpticalModel:
 
     def compute_wavefront_vs_field(
         self, max_angle_deg: float | None = None, points: int = wavefront.WAVEFRONT_POINTS
-    ) -> wavefront.WavefrontVsFieldResult:
+    ) -> wavefront_results.WavefrontVsFieldResult:
         """Strehl and wavefront error across the field
-        (``wavefront.compute_wavefront_vs_field``)."""
-        return wavefront.compute_wavefront_vs_field(self.evaluated_state(), max_angle_deg, points)
+        (``wavefront_results.compute_wavefront_vs_field``)."""
+        return wavefront_results.compute_wavefront_vs_field(
+            self.evaluated_state(), max_angle_deg, points
+        )
 
     def compute_wavefront_map(self) -> wavefront_map.WavefrontMapResult:
         """The selected field's OPD across its pupil (``wavefront_map.compute_wavefront_map``)."""

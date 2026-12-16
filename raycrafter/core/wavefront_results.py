@@ -3,8 +3,7 @@
 ``compute_psf`` gives one field's point spread function, Strehl ratio and RMS wavefront error;
 ``compute_wavefront_vs_field`` the RMS wavefront error and Strehl ratio against field angle.
 Split from ``wavefront``, which traces the rays and builds the ``PupilWave`` they are computed
-from (the physics is explained in its docstring). The names here stay importable from
-``wavefront``. It has no Qt code.
+from (the physics is explained in its docstring). It has no Qt code.
 """
 
 from __future__ import annotations

@@ -40,6 +40,7 @@ from raycrafter.core import (
     obstructions,
     vignetting,
     wavefront,
+    wavefront_results,
 )
 from raycrafter.core.analysis import compute_f_number, trace_fast
 from raycrafter.core.distortion import compute_distortion
@@ -183,7 +184,7 @@ def test_holes_in_the_light_are_kept_only_with_an_obstruction(monkeypatch):
 
 @pytest.mark.parametrize("eps", [0.3, 0.5])
 def test_the_perfect_obstructed_lens_has_a_strehl_ratio_of_one_and_the_right_peak(eps):
-    psf = wavefront.compute_psf(perfect_lens(eps))
+    psf = wavefront_results.compute_psf(perfect_lens(eps))
     assert psf.strehl == pytest.approx(1.0, abs=1e-6)
     assert psf.rms_wavefront_waves == pytest.approx(0.0, abs=1e-6)
     # Peak per watt launched, with and without the obstruction (see the module docstring).
@@ -221,7 +222,9 @@ def test_the_rms_wavefront_of_spherical_aberration_over_the_annulus():
         return 2.0 * (1.0 - eps ** (n + 2)) / ((n + 2) * (1.0 - eps**2))
 
     expected = edge_waves * math.sqrt(mean_power(8) - mean_power(4) ** 2)
-    assert wavefront.compute_psf(state).rms_wavefront_waves == pytest.approx(expected, rel=0.003)
+    assert wavefront_results.compute_psf(state).rms_wavefront_waves == pytest.approx(
+        expected, rel=0.003
+    )
 
 
 # ------------------------------------------------------------------ nothing blocked

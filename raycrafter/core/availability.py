@@ -8,7 +8,7 @@ reason in their result, and the window greys out the analysis's tab with it
 (``unavailable_reasons``), so the window, the report, scripts and agents agree.
 
 The wavefront error and Strehl ratio are given for a collimated output too, against a plane
-wave (``wavefront.compute_wavefront_vs_field``).
+wave (``wavefront_results.compute_wavefront_vs_field``).
 
 An afocal design imaging a tissue phantom (a phantom whose light the design can follow, a
 collimated output and a detector) has no image: the analyses that judge one

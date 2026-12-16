@@ -60,7 +60,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.vignetting import VignettingResult
-from raycrafter.core.wavefront import PsfResult
+from raycrafter.core.wavefront_results import PsfResult
 from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.vendors import vendor_code
 

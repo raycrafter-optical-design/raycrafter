@@ -36,8 +36,8 @@ from raycrafter.core.seidel import compute_seidel
 from raycrafter.core.state import BeamField, MirrorScan, OpticalState, PlacedAperture
 from raycrafter.core.telecentricity import compute_incident_angles
 from raycrafter.core.vignetting import compute_vignetting
-from raycrafter.core.wavefront import compute_psf, compute_wavefront_vs_field
 from raycrafter.core.wavefront_map import compute_opd_fan, compute_wavefront_map
+from raycrafter.core.wavefront_results import compute_psf, compute_wavefront_vs_field
 
 MIRROR_Z = 40.0
 MAX_ANGLE_DEG = 8.0

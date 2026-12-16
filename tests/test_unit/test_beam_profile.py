@@ -13,7 +13,7 @@ from raycrafter.core import (
     focus_curves,
     plot_geometry,
     polychromatic,
-    wavefront,
+    wavefront_results,
 )
 from raycrafter.core.beam_profile import (
     gaussian_diffraction_limit,
@@ -408,7 +408,7 @@ def test_with_a_gaussian_beam_the_airy_radius_is_said_to_be_that_of_a_uniform_pu
 
     results = [
         focus_curves.compute_through_focus(state, fast_trace),
-        wavefront.compute_psf(state),
+        wavefront_results.compute_psf(state),
         compute_rms_vs_field(state),
         polychromatic.compute_polychromatic_spot(state),
     ]

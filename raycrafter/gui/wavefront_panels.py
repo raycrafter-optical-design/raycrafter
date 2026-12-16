@@ -26,12 +26,9 @@ from PyQt6.QtWidgets import (
 from raycrafter import palette
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import circle_outline, field_name, psf_levels, psf_text
-from raycrafter.core.wavefront import (
-    DIFFRACTION_LIMIT_STREHL,
-    PsfResult,
-    WavefrontVsFieldResult,
-)
+from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
 from raycrafter.core.wavefront_map import OpdFanResult, WavefrontMapResult
+from raycrafter.core.wavefront_results import PsfResult, WavefrontVsFieldResult
 from raycrafter.gui.style import SquareView, add_legend, label_axes_inside, style_plot
 from raycrafter.gui.sweep_panels import RmsVsFieldPanel
 from raycrafter.report.wavefront_figures import DIFFRACTION_LIMIT_RMS_WAVES

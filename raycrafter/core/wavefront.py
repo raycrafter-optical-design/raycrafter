@@ -1133,22 +1133,3 @@ def widest_without_aliasing_mm(wave: PupilWave) -> float:
     if largest == 0.0:
         return float("inf")
     return 0.9 * LARGEST_PHASE_STEP_WAVES * wave.wavelength_mm / largest
-
-
-# The results live in ``wavefront_results``, which imports this module, so they are looked up
-# here on first use: ``from raycrafter.core.wavefront import compute_psf`` keeps working.
-_MOVED_TO_RESULTS = (
-    "PsfResult",
-    "WavefrontVsFieldResult",
-    "compute_psf",
-    "compute_wavefront_vs_field",
-)
-
-
-def __getattr__(name: str):
-    """The names that moved to ``wavefront_results`` (PEP 562)."""
-    if name in _MOVED_TO_RESULTS:
-        from raycrafter.core import wavefront_results
-
-        return getattr(wavefront_results, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -229,8 +229,8 @@ choose, as Zemax's plot, else -1 to 1) and
   point on the reference sphere to P, `_directions_from_sphere`, not the ray's own `cosine_l/m`,
   which RMS, tilt and MTF keep, #198), `strehl` (peak search). `compute_psf` -> `PsfResult`
   (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47): both and the two result classes
-  live in `c.wavefront_results` (split from `c.wavefront`; it imports `wavefront`, which re-exports
-  them by a module `__getattr__`; `with_quadrature` is called as `wavefront.with_quadrature` so that a
+  live in `c.wavefront_results` (split from `c.wavefront`; it imports `wavefront`, which does not
+  re-export them; `with_quadrature` is called as `wavefront.with_quadrature` so that a
   test's patch of it takes effect). Collimated output:
   `PupilWave.against_plane_wave` (`collimated` in the result; no PSF; phases on a plane across the
   chief ray, `_on_plane_across_chief_ray`, #219). IP far from any focus and

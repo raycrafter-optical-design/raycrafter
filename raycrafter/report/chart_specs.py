@@ -34,7 +34,8 @@ from raycrafter.core.plot_geometry import (
 from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import TransmissionSpectrum
 from raycrafter.core.vignetting import VignettingResult
-from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL, WavefrontVsFieldResult
+from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
+from raycrafter.core.wavefront_results import WavefrontVsFieldResult
 from raycrafter.report import figures
 from raycrafter.report.charts import (
     DASH_DOT,

@@ -81,7 +81,7 @@ from raycrafter.core.plot_geometry import (
 from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import compute_transmission_spectrum
 from raycrafter.core.vignetting import VignettingResult, compute_vignetting
-from raycrafter.core.wavefront import compute_psf, compute_wavefront_vs_field
+from raycrafter.core.wavefront_results import compute_psf, compute_wavefront_vs_field
 from raycrafter.report import linking
 
 # Keep text as text in the SVG, so the page's own font is used and stays crisp.

@@ -15,7 +15,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from raycrafter.core import encircled_energy, mtf, obstructions, vane_shares, wavefront
+from raycrafter.core import (
+    encircled_energy,
+    mtf,
+    obstructions,
+    vane_shares,
+    wavefront,
+    wavefront_results,
+)
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.state import BeamField, OpticalState
 
@@ -187,7 +194,7 @@ def test_the_newtonians_psf_has_its_vanes_spikes_on_the_diagonals():
         for each in distance_mm
     ]
     assert np.mean(diagonal) > 1.6 * np.mean(axis)
-    psf = wavefront.compute_psf(state)
+    psf = wavefront_results.compute_psf(state)
     assert wavefront.VANES_PSF_NOTE in psf.notes
     assert psf.strehl == pytest.approx(1.0, abs=1e-3)  # a perfect paraboloid on the axis
 
@@ -208,7 +215,7 @@ def test_designs_without_vanes_are_traced_as_before(eps):
     assert (
         after.intensity(offsets, offsets).tobytes() == before.intensity(offsets, offsets).tobytes()
     )
-    assert wavefront.VANES_PSF_NOTE not in wavefront.compute_psf(state).notes
+    assert wavefront.VANES_PSF_NOTE not in wavefront_results.compute_psf(state).notes
 
 
 def test_the_vanes_stop_rays_again_after_the_weighed_trace():

@@ -8,11 +8,8 @@ from matplotlib.figure import Figure
 
 from raycrafter import palette
 from raycrafter.core.plot_geometry import PSF_LOG_DECADES, psf_levels
-from raycrafter.core.wavefront import (
-    DIFFRACTION_LIMIT_STREHL,
-    PsfResult,
-    WavefrontVsFieldResult,
-)
+from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
+from raycrafter.core.wavefront_results import PsfResult, WavefrontVsFieldResult
 from raycrafter.report.figures import new_axes, note_airy, style_axes
 
 PSF_FIGURE_SIZE = (5.6, 4.2)  # inches

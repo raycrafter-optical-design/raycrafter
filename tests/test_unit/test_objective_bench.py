@@ -7,7 +7,7 @@ import pytest
 
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import OpticalModel, analysis, mtf, wavefront
+from raycrafter.core import OpticalModel, analysis, mtf, wavefront_results
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.objective_field_limit import FieldFalloff, FrontAperture
@@ -38,7 +38,7 @@ def microscope(objective: bool, field_height_mm: float = 0.3):
 def psf_of(state, field_index: int):
     state = copy.deepcopy(state)
     state.selected_field_index = field_index
-    return wavefront.compute_psf(state)
+    return wavefront_results.compute_psf(state)
 
 
 def test_the_objective_is_diffraction_limited_on_and_off_axis():
