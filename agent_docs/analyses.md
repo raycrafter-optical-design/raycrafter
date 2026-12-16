@@ -83,7 +83,9 @@ choose, as Zemax's plot, else -1 to 1) and
   (defocus and astigmatism put back exactly, the rest interpolated), `_is_sampled` asks
   `largest_phase_curvature_waves` (rows, columns, diagonals) <= `LARGEST_PHASE_CURVATURE_WAVES`
   instead of `is_resolved`, each frequency checked by `resolved_shift_count` (NaN beyond,
-  `MtfResult.notes`; g `MtfPanel.note` one line, `stopped_short_note`; for all designs: #440).
+  `MtfResult.notes`; g legend "(stops short)", `curve_name`; for all designs: #440). The
+  resampled grid is made finer along a narrow pupil (`ResampledPupil.finer`,
+  `FEWEST_SAMPLES_ACROSS`, cylinders only).
   `PupilWave.has_cylinder` picks these rules; `laid_on_sphere` only when the sphere is usable
   (`meets_sphere`: finite, nonzero, every ray meets it), else the rays' own directions (an
   exit pupil at infinity). `PupilWave.fresnel_number` (`fresnel_number`, the smaller section's
@@ -94,7 +96,8 @@ choose, as Zemax's plot, else -1 to 1) and
   (light sheet) is #439. Image simulation stays refused (one radius, rotated). Checks: RMS =
   Zemax's to 2e-5 (cylinder_pcx, crossed_pair), tangential MTF at a line focus = an
   independent Snell trace to 0.003 and Zemax's to 0.01, a stretched Airy pattern, refused
-  within 0.5 mm of the telecentric lens place (z = 50) and the same MTF 1 mm either side.
+  within 0.5 mm of the telecentric lens place (z = 50); just outside it the tangential MTF
+  equals z = 20's to 0.005, Strehl an independent trace's to 5%, EE limit a stretched Airy's.
 - `c.mtf`: `compute_mtf(state, field_index)` -> `MtfResult` (#174): RaCr's own wavefronts
   (`trace_wavefronts`), the autocorrelation of the pupil on direction cosines (`_resampled_pupil`,
   `_transfer`; `mtf_of_waves` shares them with `c.polychromatic`); the pupil's amplitude is

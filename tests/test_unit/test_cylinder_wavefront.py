@@ -20,6 +20,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from scipy import special
 from scipy.optimize import brentq
 
 from raycrafter.core import cylinder_wavefront, focusing, optic_builder, wavefront
@@ -253,6 +254,93 @@ def test_the_mtf_is_the_same_either_side_of_the_telecentric_point():
     lit = first.frequency < 0.9 * first.frequency[-1]
     assert np.allclose(first.tangential[lit], second.tangential[lit], atol=0.01)
     assert np.interp(50.0, first.frequency, first.tangential) > 0.25  # a curve, not noise
+
+
+@pytest.mark.parametrize("lens_z_mm", [48.0, 49.0, 49.4, 50.6])
+def test_the_tangential_mtf_holds_where_the_pupil_is_narrow(lens_z_mm):
+    """Near the telecentric place the pupil seen from the image is 40 to 100 times narrower in
+    x than in y: the grid is made finer across it (``mtf.FEWEST_SAMPLES_ACROSS``). The
+    tangential MTF, the y section's, is the same wherever the lens is."""
+    frequencies = np.array([10.0, 25.0, 50.0, 75.0])
+    reference = compute_mtf(pcx_on_its_line_focus(20.0))
+    result = compute_mtf(pcx_on_its_line_focus(lens_z_mm))
+    expected = np.interp(frequencies, reference.frequency, reference.tangential)
+    got = np.interp(frequencies, result.frequency, result.tangential)
+    assert got == pytest.approx(expected, abs=0.005)
+
+
+def _strehl_by_snells_law(lens_z_mm: float, image_z_mm: float, radius_mm: float) -> float:
+    """The Strehl ratio of ``pcx_on_its_line_focus`` by a trace of its own: each ray stays in
+    its plane x = constant through the cylinder (Snell's law there as in the y-z section), then
+    runs to the reference sphere of ``radius_mm`` centred on the axis on the image plane. The
+    Debye sum at the centre, each ray weighted by the square root of its patch of the sphere
+    (equal light in each), over the same sum with no aberration."""
+    index = float(optic_builder.glass("N-BK7").n(WAVELENGTH_NM / 1000.0)[0])
+
+    def y_section(heights):
+        centre_z = lens_z_mm + RADIUS_MM
+        z = centre_z - np.sqrt(RADIUS_MM**2 - heights**2)
+        normal_z, normal_y = (z - centre_z) / RADIUS_MM, heights / RADIUS_MM
+        ratio = 1.0 / index
+        bend = ratio * -normal_z - np.sqrt(1.0 - ratio**2 * (1.0 - normal_z**2))
+        inside_z, inside_y = ratio + bend * normal_z, bend * normal_y
+        length = (lens_z_mm + THICKNESS_MM - z) / inside_z
+        back_y = heights + length * inside_y
+        sine = index * inside_y
+        # Out of the flat back: (z, y) of the point, its direction, the optical path so far.
+        return back_y, np.sqrt(1.0 - sine**2), sine, z + index * length
+
+    def to_sphere(x, heights):
+        back_y, cosine, sine, path = y_section(heights)
+        offset_y, offset_z = -back_y, image_z_mm - (lens_z_mm + THICKNESS_MM)
+        along = offset_y * sine + offset_z * cosine
+        sideways = x**2 + offset_y**2 + offset_z**2 - along**2
+        distance = along - np.sign(radius_mm) * np.sqrt(radius_mm**2 - sideways)
+        return path + distance, back_y + distance * sine
+
+    grid = np.linspace(-5.0, 5.0, 801)
+    x, y = np.meshgrid(grid, grid)
+    lit = x**2 + y**2 <= 25.0
+    path, _ = to_sphere(x[lit], y[lit])
+    heights = np.linspace(-5.0, 5.0, 4001)
+    _, on_sphere_y = to_sphere(0.0 * heights, heights)
+    weight = np.sqrt(np.interp(y[lit], heights, np.abs(np.gradient(on_sphere_y, heights))))
+    phase = 2.0 * np.pi * (path - path.mean()) / (WAVELENGTH_NM * 1e-6)
+    return float(abs(np.sum(weight * np.exp(1j * phase))) ** 2 / np.sum(weight) ** 2)
+
+
+@pytest.mark.parametrize("lens_z_mm", [49.0, 49.4, 50.6])
+def test_the_psf_near_the_telecentric_place_has_an_independent_strehl_ratio(lens_z_mm):
+    """0.0058, 0.0086 and 0.0099: the x section's defocus against the sphere (5 to 8 waves)
+    with the y section's spherical aberration, whose signs differ either side."""
+    state = pcx_on_its_line_focus(lens_z_mm)
+    radius_mm = wavefront.exit_pupil_distance_mm(state)
+    psf = compute_psf(state)
+    assert not psf.unavailable_reason
+    expected = _strehl_by_snells_law(lens_z_mm, state.image_z, radius_mm)
+    assert psf.strehl == pytest.approx(expected, rel=0.05)
+
+
+def test_the_encircled_energy_limit_near_the_telecentric_place_is_a_stretched_airy_pattern():
+    """The pupil seen from the image is an ellipse of half-angles 5 mm / R (x, 1.2 mrad) and the
+    lens's NA (y): the limit is the stretched Airy pattern's share within each circle. Its x
+    width (0.5 mm) is far beyond the largest radius the rays resolve, so it ends near 0.5."""
+    state = pcx_on_its_line_focus(49.4)
+    (wave,) = wavefront.trace_wavefronts(state, [state.fields[0]], 65)
+    energy = compute_encircled_energy(state)
+    wavelength_mm = WAVELENGTH_NM * 1e-6
+    across_x = 5.0 / abs(wavefront.exit_pupil_distance_mm(state))
+    across_y = np.ptp(wave.cosine_m) / 2.0
+    for radius_um in (energy.radius_um[len(energy.radius_um) // 2], energy.radius_um[-1]):
+        grid = np.linspace(-radius_um, radius_um, 1201) / 1000.0
+        x, y = np.meshgrid(grid, grid)
+        v = 2.0 * np.pi / wavelength_mm * np.hypot(across_x * x, across_y * y)
+        airy = (2.0 * special.j1(np.maximum(v, 1e-12)) / np.maximum(v, 1e-12)) ** 2
+        within = np.hypot(x, y) <= radius_um / 1000.0
+        total = wavelength_mm**2 / (np.pi * across_x * across_y)  # the whole pattern's
+        share = airy[within].sum() * (grid[1] - grid[0]) ** 2 / total
+        limit = np.interp(radius_um, energy.radius_um, energy.limit)
+        assert limit == pytest.approx(share, abs=0.01)
 
 
 def test_the_note_says_when_no_frequency_is_resolved():

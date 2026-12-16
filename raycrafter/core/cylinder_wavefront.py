@@ -51,7 +51,10 @@ it, whose phase is the difference of the two: the defocus across that direction 
 So the MTF is worked out frequency by frequency, and stops (NaN) at the first frequency whose
 product's phase changes by more than ``wavefront.LARGEST_PHASE_STEP_WAVES`` between neighbouring
 samples (``resolved_shift_count``). Across a line focus that is near zero frequency; along it,
-nowhere below the cutoff. (This check is for cylindrical lenses only for now; #440 considers
+nowhere below the cutoff. Near a telecentric section the pupil seen from the image is far
+narrower one way than the other (1.2 mrad in x against 0.1 in y on ``cylinder_pcx`` 0.6 mm
+from it): the MTF's even grid is then made finer across it (``mtf.FEWEST_SAMPLES_ACROSS``), since
+the MTF along the wide way sums over the narrow one. (This check is for cylindrical lenses only for now; #440 considers
 it for every design.) The PSF and Strehl ratio sum the whole wavefront, so they still need
 it resolved by the rays (``PupilWave.is_resolved``); at a line focus it is not, and the Strehl
 ratio is far below the diffraction limit anyway (Zemax's Huygens PSF: 0.005 on

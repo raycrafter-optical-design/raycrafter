@@ -19,6 +19,7 @@ there is an image. It has no Qt code.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -49,6 +50,10 @@ from raycrafter.core.wavefront import (
 
 MTF_PUPIL_SAMPLES = 129  # rays across the pupil
 MTF_FREQUENCIES = 101  # from 0 to the highest cutoff
+# With a cylindrical lens the pupil seen from the image may be far narrower one way than the
+# other (near a telecentric section, ``cylinder_wavefront``): the resampled grid is then made finer
+# along the narrow way, to at least this many samples across it (``_resampled_pupil``).
+FEWEST_SAMPLES_ACROSS = 32
 # The pupil is resampled this many times more finely than the step between frequencies.
 PUPIL_OVERSAMPLING = 2
 LIMITS_AGREE = 0.005  # the largest difference of two diffraction limits drawn as one
@@ -143,9 +148,16 @@ def mtf_of_waves(traced: list[PupilWave], obstructed: bool = False) -> MtfResult
     result = MtfResult(frequency=frequency, wavelengths_nm=[wave.wavelength_nm for wave in waves])
     # Tangential frequencies shift the pupil along m (the rows), sagittal along l.
     for name, axis in (("tangential", 0), ("sagittal", 1)):
-        transfer = np.mean([_transfer(pupil.phasor, pupil.power, axis) for pupil in pupils], axis=0)
+        transfer = np.mean(
+            [_transfer(pupil.phasor, pupil.power, axis, pupil.finer[axis]) for pupil in pupils],
+            axis=0,
+        )
         limit = np.mean(
-            [_transfer(np.abs(pupil.phasor), pupil.power, axis) for pupil in pupils], axis=0
+            [
+                _transfer(np.abs(pupil.phasor), pupil.power, axis, pupil.finer[axis])
+                for pupil in pupils
+            ],
+            axis=0,
         )
         modulation = np.abs(transfer)
         if on_sphere:
@@ -183,7 +195,7 @@ def _is_sampled(wave: PupilWave, on_sphere: bool) -> bool:
 def _resolved_frequencies(pupil: ResampledPupil, axis: int) -> int:
     """How many of the MTF's frequencies, from 0, lay the pupil on itself with the
     product's phase resolved by the resampled grid (``cylinder_wavefront``)."""
-    shifts = np.arange(MTF_FREQUENCIES) * PUPIL_OVERSAMPLING
+    shifts = np.arange(MTF_FREQUENCIES) * PUPIL_OVERSAMPLING * pupil.finer[axis]
     return resolved_shift_count(
         pupil.phase_waves, pupil.inside, shifts, axis, LARGEST_PHASE_STEP_WAVES
     )
@@ -207,6 +219,9 @@ class ResampledPupil(NamedTuple):
     power: float | None
     phase_waves: np.ndarray  # the phase the phasor has, in waves (0 outside the pupil)
     inside: np.ndarray  # True inside the pupil
+    # Samples per PUPIL_OVERSAMPLING along the rows (m) and the columns (l): 1, or more where
+    # the grid is made finer across a narrow pupil (``FEWEST_SAMPLES_ACROSS``).
+    finer: tuple[int, int] = (1, 1)
 
 
 def _resampled_pupil(
@@ -221,7 +236,11 @@ def _resampled_pupil(
     (``PupilWave.open_share``, #413).
 
     The grid's spacing is wavelength x ``frequency_step`` / PUPIL_OVERSAMPLING, so a shift of
-    PUPIL_OVERSAMPLING samples is one step in frequency at this wavelength.
+    PUPIL_OVERSAMPLING samples is one step in frequency at this wavelength. With a cylindrical
+    lens it is a whole number of times finer along a way the pupil is narrow, so that it has at
+    least ``FEWEST_SAMPLES_ACROSS`` samples across (``ResampledPupil.finer``): a shift along it is
+    then that many times as many samples. The MTF along the wide way sums over the narrow one,
+    which a few samples would get wrong (#400).
 
     Vanes weighed into the cells are spread over a cell or two, so the phasor's |phasor|^2
     summed falls short of the light through them; ``power`` is that light (the whole cells'
@@ -250,9 +269,13 @@ def _resampled_pupil(
         np.column_stack([phase_mm - quadratic(cosine_l, cosine_m), amplitude, row, column]),
     )
     spacing = wave.wavelength_mm * frequency_step / PUPIL_OVERSAMPLING
-    along_l, along_m = (
-        np.arange(cosines.min(), cosines.max() + 0.5 * spacing, spacing)
+    finer_l, finer_m = (
+        _finer(np.ptp(cosines), spacing) if wave.has_cylinder else 1
         for cosines in (cosine_l, cosine_m)
+    )
+    along_l, along_m = (
+        np.arange(cosines.min(), cosines.max() + 0.5 * spacing / finer, spacing / finer)
+        for cosines, finer in ((cosine_l, finer_l), (cosine_m, finer_m))
     )
     grid_l, grid_m = np.meshgrid(along_l, along_m)
     values = interpolate(grid_l, grid_m)  # NaN outside the rays
@@ -271,25 +294,32 @@ def _resampled_pupil(
     phasor = amplitude * np.exp(2j * np.pi * phase / wave.wavelength_mm)
     phasor = np.where(inside, phasor, 0.0)
     phase_waves = np.where(inside, phase / wave.wavelength_mm, 0.0)
+    finer = (finer_m, finer_l)
     if not wave.open_share.size:
-        return ResampledPupil(phasor, None, phase_waves, inside)
+        return ResampledPupil(phasor, None, phase_waves, inside, finer)
     # The rays' light over what their weighed amplitudes squared make of it: the vanes are
     # spread over the cells, so |phasor|^2 counts a cell they cover in part by the square of
     # its share left open, where its light is the share itself.
     light = wave.amplitude**2
     shortfall = np.sum(light * wave.open_share) / np.sum(light * wave.open_share**2)
     power = float(np.sum(np.abs(phasor) ** 2) * shortfall)
-    return ResampledPupil(phasor, power, phase_waves, inside)
+    return ResampledPupil(phasor, power, phase_waves, inside, finer)
 
 
-def _transfer(pupil: np.ndarray, power: float | None, axis: int) -> np.ndarray:
+def _finer(width: float, spacing: float) -> int:
+    """How many times finer than ``spacing`` a grid must be to have ``FEWEST_SAMPLES_ACROSS``
+    samples across ``width`` (1 if it has them already)."""
+    return max(1, math.ceil(FEWEST_SAMPLES_ACROSS * spacing / width)) if width > 0.0 else 1
+
+
+def _transfer(pupil: np.ndarray, power: float | None, axis: int, finer: int = 1) -> np.ndarray:
     """The optical transfer function at each of MTF_FREQUENCIES: the pupil's autocorrelation
     along one axis, 1 at zero frequency. ``power``, if given, is the autocorrelation at zero
-    shift (``ResampledPupil.power``)."""
+    shift (``ResampledPupil.power``); ``finer``, ``ResampledPupil.finer`` along the axis."""
     along = np.moveaxis(pupil, axis, 0)
     values = np.zeros(MTF_FREQUENCIES, dtype=complex)
     for step in range(MTF_FREQUENCIES):
-        shift = step * PUPIL_OVERSAMPLING
+        shift = step * PUPIL_OVERSAMPLING * finer
         if shift >= along.shape[0]:
             break  # shifted clean off itself: this wavelength's cutoff is passed
         values[step] = np.sum(along[shift:] * np.conj(along[: along.shape[0] - shift]))

@@ -99,17 +99,20 @@ def test_a_turned_rectangle_is_as_tall_in_the_side_view_as_its_section(applicati
     assert drawn_half_height_mm(lens) == 15.0  # half its width now
 
 
-def test_the_mtf_panel_says_in_one_line_where_a_curve_stops(application):
-    """At a line focus the sagittal MTF stops short (#400): one short line in the plot's
-    corner says so, and the tooltip stays empty (tooltips are labels)."""
+def test_the_mtf_panel_says_in_its_legend_which_curve_stops(application):
+    """At a line focus the sagittal MTF stops short (#400): its name in the legend says so, not a
+    note over the curves, and the tooltip stays empty (tooltips are labels)."""
     model = cylinder_model()
     panel = MtfPanel()
+    legend = panel.getPlotItem().legend
     mtf = model.compute_mtf()
     assert not mtf.unavailable_reason and mtf.notes
     panel.show_result(mtf, "0 deg")
-    assert panel.note.toPlainText() == "Sagittal not resolved further: wavefront too steep"
+    assert legend.getLabel(panel.sagittal_curve).text == "sagittal (stops short)"
+    assert legend.getLabel(panel.tangential_curve).text == "tangential"
     assert panel.toolTip() == ""
 
     model.set_lens_rotation(0, 90.0)  # still a line focus, the other way round
     panel.show_result(model.compute_mtf(), "0 deg")
-    assert panel.note.toPlainText().startswith("Tangential not resolved")
+    assert legend.getLabel(panel.tangential_curve).text == "tangential (stops short)"
+    assert legend.getLabel(panel.sagittal_curve).text == "sagittal"
