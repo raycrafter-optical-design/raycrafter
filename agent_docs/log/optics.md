@@ -384,3 +384,8 @@ the rim cuts some rays (~28% on axis at 90 deg). Aimed in that plane (`_Aim.stop
 W: it is what a Zemax file holds (a flat STOP surface at P, filled by real aiming), so files round-trip
 exactly; the mirror's circle would leave part of a collimating face unlit, a non-round stop is not
 something Zemax's aiming fills. The disc assumes light from the focus (focusing: from infinity).
+
+### 261216 The OAP paper's Fig. 5 verdicts do not hold for light along the axis (#367)
+D: tests pin that a paraboloid focuses a collimated beam along its parent axis perfectly, so the
+paper's "RFL > 15 beam diameters" rule (Fig. 5) is not RayCrafter's; its Fig. 6 rule (RFL > 25 D,
+light from the focus) is. Fig. 5's spots are consistent with its 2 m point source. Rob, 261216.

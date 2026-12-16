@@ -301,10 +301,11 @@ def test_it_is_two_oaps_where_the_lenses_of_a_4f_relay_would_be(arrangement, sec
     assert results["length_mm"] == pytest.approx(304.8)
     assert results["parent_focal_length_1_mm"] == pytest.approx(25.4)
     assert results["parent_focal_length_2_mm"] == pytest.approx(50.8)
-    # 2 RFL1 tan(4 deg) + 12 mm x 2: the first scanner's scan on OAP 1, the beam on OAP 2.
-    assert results["oap_diameter_needed_mm"] == pytest.approx(
-        2.0 * 50.8 * math.tan(math.radians(4.0)) + 24.0
-    )
+    # Twice the chief ray's reach on OAP 1 (a little under RFL1 tan(4 deg), the face curving
+    # up to meet it; test_oap_scanner_relay_paper traces it) + 12 mm x 2, the beam on OAP 2.
+    reach_mm = oap_scanner_relay.chief_ray_offset_mm(state.instruments[1].inputs)
+    assert 3.54 < reach_mm < 50.8 * math.tan(math.radians(4.0))
+    assert results["oap_diameter_needed_mm"] == pytest.approx(2.0 * reach_mm + 24.0)
     # The second scanner follows the beam: RFL2/RFL1 = 2 times the first (#408).
     assert (first.diameter_mm, second.diameter_mm) == (12.0, 24.0)
     assert results["mirror_2_diameter_mm"] == 24.0
@@ -315,13 +316,12 @@ def test_an_oap_too_small_for_the_scan_is_a_warning():
     beams names the OAP that loses their rim; with OAPs large enough, neither."""
     state = relay_state(angle_deg=8.0, oap_diameter_mm=12.0)
     results = instruments.instrument_results(state, 0)
-    needed_mm = 2.0 * 50.8 * math.tan(math.radians(8.0)) + 12.0  # the 12 mm scanners
-    assert results[0].text() == f"OAP ⌀ needed = {needed_mm:.4g} mm, more than its 12 mm"
+    assert results[0].text() == "OAP ⌀ needed = 26.14 mm, more than its 12 mm"
     warnings = [result.text() for result in results if result.warning]
     assert "OAP 1 clips the beam" in warnings
     assert "OAP 1 clips the beam" in instruments.describe(state, 1)
 
-    state = relay_state(angle_deg=8.0, oap_diameter_mm=50.8)  # 26.3 mm needed
+    state = relay_state(angle_deg=8.0, oap_diameter_mm=50.8)  # 26.1 mm needed
     assert not any(result.warning for result in instruments.instrument_results(state, 0))
 
 

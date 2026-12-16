@@ -221,7 +221,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   f2/f1, scan 1 at mirror 2 atan((f1/f2) tan a), length 2 (f1 + f2), mirror 2 ⌀, lens ⌀; elements that
   clip the beams (`element_roles`, `c.instrument_clipping`): a warning, not a refusal. Mirror 1 defaults to
   `DEFAULT_MIRROR_MM` (12): the smallest round size with no clip of the empty bench's 10 mm beam at the 5 degree
-  scan in both relays (the scan tilts the face against the beam; 10 clips, 11 clips the OAP relay's mirror 2). Ideal lenses only
+  scan in both relays (the scan tilts the face against the beam; 10 clips, 11 clips the OAP relay's mirror 2, 11.5 just holds it). Ideal lenses only
   (catalogue lenses need the bench's wavelength in `build`). Physics tests in `test_scanner_relay`
   (no walk on scanner 2 nor on a back aperture behind scan + tube lens, beam and slopes scaled,
   close-coupled d tan a for contrast; with f2 = 2 f1 the doubled mirror 2 loses nothing where one the
@@ -235,13 +235,15 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   chief ray meets the scanner 2 pivot exactly; in the U the parents share one axis, so a scan
   across the OAPs' plane (scanner 1 x) leaves the beam unchanged; in their plane or in a Z it is
   aberrated. `ON_AXES` (the relay as first built, the paper's Fig. 9): scanners RFL out along the
-  parent axes, OAP 1 focuses, OAP 2 `collimates`; walks. Files without `layout` open `ON_AXES`
+  parent axes, OAP 1 focuses, OAP 2 `collimates`; walks. Files and parts without `layout` open `ON_AXES`
   (`when_absent`). Other inputs: the scanners' (as `c.scanner_relay`), RFL1, RFL2 (152.4: MPD269,
   f/15 for the empty bench's 10 mm beam; at 50.8 the PSE is 1.4 waves and clips), OAP angle (90),
   OAP ⌀ (50.8, both), `arrangement` Z (OAP 2 the same `turn_deg` as OAP 1, `OAP_TURN_DEG` 90) or
   U (+180, default). Results: beam RFL2/RFL1, scan 1 at mirror 2 (paraxial), length, mirror 2 ⌀
   (RFL2/RFL1, as the lens relay), OAP ⌀ needed (2 `chief_ray_offset_mm` + beam; no room added; a
-  warning when more than the OAP ⌀, #408), parent f's; clipping as the lens relay. A new kind
+  warning when more than the OAP ⌀, #408; the chief rays traced to the paraboloid), parent f's,
+  and in the PSE a warning when scanner 1 scans in the OAPs' plane (`scan_in_fold_plane_warning`);
+  clipping as the lens relay. A new kind
   rather than a choice on "scanner_relay", whose inputs and files stay as they were. Physics
   tests: `test_oap_scanner_relay` (on the axes: on axis perfect in both (the U's beam a few %
   out of round: pupil distortion); scanned, the Z's walk grows as a^3 and its WFE as a^2, the

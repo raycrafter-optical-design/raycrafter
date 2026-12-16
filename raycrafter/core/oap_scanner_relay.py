@@ -32,8 +32,9 @@ parent focal length.
   OAPs' plane (the paper's first mirror, turning about the input axis; here a first scanner of
   axis x) turns the light about that shared axis, which the whole relay is symmetric about: the
   beam leaves the same at every angle. A scan *in* that plane (axis y) loses the symmetry:
-  about 4 waves at 5 degrees for the same beam. In the Z the parents' axes are apart and OAP 1's
-  coma is not undone (0.23 waves on the axis for the same beam): the U is the PSE.
+  3.8 waves at 5 degrees optical for the same beam (``results`` warns of it). In the Z the
+  parents' axes are apart and OAP 1's coma is not undone (0.23 waves on the axis for the same
+  beam): the U is the PSE.
 - "on_axes", the layout of the paper's Figs. 4a and 9 (the relay as first built): each scanner
   is RFL from its OAP on the OAP's parent axis, as a lens relay's would be. OAP 1 focuses the
   collimated beam (along its parent axis), the focus is RFL1 behind it, and OAP 2
@@ -117,8 +118,8 @@ def oap_diameter_needed_mm(inputs: Mapping[str, InstrumentInput]) -> float:
     the scanning mirrors, without room to spare: twice the farthest the scan's chief rays meet
     OAP 1 from its middle (``chief_ray_offset_mm``), plus the beam, mirror x max(1, RFL2/RFL1),
     as the lens relay's lenses (``scanner_relay.lens_diameter_mm``). The chief rays meet OAP 2
-    as far out as OAP 1: between the OAPs they are parallel in the PSE, and on the axes they
-    cross near the parent focus, which the OAPs share."""
+    as far out as OAP 1: between the OAPs they are parallel (exactly in the PSE, paraxially on
+    the axes, where scanner 1 is in OAP 1's front focal plane)."""
     first_mm, second_mm = float(inputs["rfl1_mm"]), float(inputs["rfl2_mm"])
     mirror_mm = float(inputs["mirror_diameter_mm"])
     return 2.0 * chief_ray_offset_mm(inputs) + mirror_mm * max(1.0, second_mm / first_mm)
@@ -128,36 +129,59 @@ def chief_ray_offset_mm(inputs: Mapping[str, InstrumentInput]) -> float:
     """The farthest (mm) the first scanner's chief rays meet OAP 1 from its middle, measured
     across the parent axis (as its round cut-out is, ``off_axis_parabola.rim_local``).
 
-    On the axes, the chief ray at the optical angle a meets it RFL1 tan(a) out. In the PSE
-    it comes from the parent focus: in the direction u it meets the paraboloid at
-    2 f_p / (1 - u . w) from the focus, w along the parent axis away from the vertex. Across
-    the OAPs' plane (a first scanner of axis x) that is 2 RFL1 sin(a / 2) out for a 90 degree
-    OAP; in their plane, farther on one side than the other, and the farther one is taken.
+    Each chief ray is traced from the first scanner's pivot to the paraboloid: from its focus
+    in the PSE, from RFL1 out along the parent axis on the axes. Across the OAPs' plane (a
+    first scanner of axis x) that is 2 RFL1 sin(a / 2) out in the PSE for a 90 degree OAP, and
+    a little under RFL1 tan(a) on the axes (the face curves up to meet the ray). In their
+    plane the face is tilted to the ray, so the chief ray meets it farther out on one side than
+    the other (on the axes, 20.9 mm against RFL1 tan(a) = 17.6 for RFL 100 mm at 10 degrees),
+    and the farther one is taken.
     """
     first_mm = float(inputs["rfl1_mm"])
     angle = math.radians(float(inputs["scanner_1_max_angle_deg"]))
-    if inputs["layout"] == ON_AXES:
-        return first_mm * math.tan(angle)
     theta = math.radians(float(inputs["off_axis_deg"]))
     focal_mm = off_axis_parabola.parent_focal_length_mm(first_mm, float(inputs["off_axis_deg"]))
-    # Axes with the parent axis w along z and the OAPs' plane x-z; the axis of the path
-    # leaves the focus along u0, at theta to -w, and meets the face at P, RFL1 along it.
-    axis = np.array([0.0, 0.0, 1.0])
-    middle = np.array([math.sin(theta), 0.0, -math.cos(theta)])
+    # Axes with the parent's focus at the origin, its axis w along z (from the vertex to the
+    # focus) and the OAPs' plane x-z: the paraboloid is x^2 + y^2 = 4 f_p (z + f_p). The axis
+    # of the path meets the face at P, RFL1 from the focus along u0, at theta to -w.
+    middle = first_mm * np.array([math.sin(theta), 0.0, -math.cos(theta)])
+    if inputs["layout"] == AT_FOCI:
+        pivot, at_rest = np.zeros(3), middle / first_mm  # from the focus to P
+    else:
+        at_rest = np.array([0.0, 0.0, -1.0])  # along the parent axis, towards the vertex
+        pivot = middle - first_mm * at_rest
     if scanner_relay.TURN_BY_AXIS_DEG[str(inputs["scanner_1_axis"])] == OAP_TURN_DEG:
         # A scan in the OAPs' plane: the chief rays turn about y, either way.
-        directions = [
-            np.array([math.sin(theta + sign * angle), 0.0, -math.cos(theta + sign * angle)])
-            for sign in (-1.0, 1.0)
-        ]
-    else:  # across it: about the path's axis, towards y
-        directions = [math.cos(angle) * middle + np.array([0.0, math.sin(angle), 0.0])]
-    centre = first_mm * middle
+        directions = [_turned_about_y(at_rest, sign * angle) for sign in (-1.0, 1.0)]
+    else:  # across it: towards y
+        directions = [math.cos(angle) * at_rest + np.array([0.0, math.sin(angle), 0.0])]
     offsets = []
     for direction in directions:
-        hit = 2.0 * focal_mm / (1.0 - direction @ axis) * direction
-        offsets.append(math.hypot(hit[0] - centre[0], hit[1] - centre[1]))
+        hit = pivot + _distance_to_face(pivot, direction, middle, focal_mm) * direction
+        offsets.append(math.hypot(hit[0] - middle[0], hit[1] - middle[1]))
     return max(offsets)
+
+
+def _turned_about_y(direction: np.ndarray, angle: float) -> np.ndarray:
+    """A direction turned by ``angle`` (radians) about the y axis."""
+    cosine, sine = math.cos(angle), math.sin(angle)
+    x, y, z = direction
+    return np.array([cosine * x + sine * z, y, -sine * x + cosine * z])
+
+
+def _distance_to_face(
+    start: np.ndarray, direction: np.ndarray, middle: np.ndarray, focal_mm: float
+) -> float:
+    """How far along the ray ``start`` + s ``direction`` it meets the paraboloid
+    x^2 + y^2 = 4 f_p (z + f_p): the crossing nearer the face's middle."""
+    a = direction[0] ** 2 + direction[1] ** 2
+    b = 2.0 * (start[0] * direction[0] + start[1] * direction[1]) - 4.0 * focal_mm * direction[2]
+    c = start[0] ** 2 + start[1] ** 2 - 4.0 * focal_mm * (start[2] + focal_mm)
+    if abs(a) < 1e-12:
+        return -c / b
+    root = math.sqrt(b * b - 4.0 * a * c)
+    crossings = [(-b - root) / (2.0 * a), (-b + root) / (2.0 * a)]
+    return min(crossings, key=lambda s: float(np.linalg.norm(start + s * direction - middle)))
 
 
 def _oap(
@@ -204,13 +228,14 @@ def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
     """The beam's magnification RFL2/RFL1, the first scanner's largest angle at the second
     mirror (paraxial; exact for identical OAPs in the PSE's U), the relay's length from mirror
     to mirror, the second mirror's size, the OAP diameter the scan needs (saying so when it is
-    more than the OAPs have), and the OAPs' parent focal lengths."""
+    more than the OAPs have), and the OAPs' parent focal lengths. In the PSE, a first
+    scanner that scans in the OAPs' plane is a warning (`scan_in_fold_plane_warning`)."""
     first_mm, second_mm = float(inputs["rfl1_mm"]), float(inputs["rfl2_mm"])
     angle_deg = float(inputs["off_axis_deg"])
     needed_mm = oap_diameter_needed_mm(inputs)
     oap_mm = float(inputs["oap_diameter_mm"])
     too_small = needed_mm > oap_mm + scanner_relay.ROUNDING_MM
-    return [
+    return scan_in_fold_plane_warning(inputs) + [
         InstrumentResult("beam_magnification", "beam ×", second_mm / first_mm),
         InstrumentResult(
             "scan_angle_at_second_mirror_deg",
@@ -250,6 +275,30 @@ def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
             off_axis_parabola.parent_focal_length_mm(second_mm, angle_deg),
             "mm",
         ),
+    ]
+
+
+def scan_in_fold_plane_warning(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
+    """A warning, in the PSE, that the first scanner scans in the OAPs' plane; else nothing.
+
+    The PSE images well only when the first scanner turns the beam across the OAPs' plane: in
+    the U that is a turn about the shared parent axis, which the paraboloids are symmetric
+    about. In their plane each beamlet meets OAP 2 off its axis and is aberrated (3.8 waves
+    at 5 degrees optical for a 5 mm beam on RFL 100 mm OAPs, against 0.007 across).
+    The layout on the axes has no such preference, as its OAPs focus each beamlet from along
+    their axes.
+    """
+    in_plane = scanner_relay.TURN_BY_AXIS_DEG[str(inputs["scanner_1_axis"])] == OAP_TURN_DEG
+    if inputs["layout"] != AT_FOCI or not in_plane:
+        return []
+    return [
+        InstrumentResult(
+            "scan_in_fold_plane",
+            "scanner 1 in the OAPs' plane",
+            1.0,
+            display="scanner 1 scans in the OAPs' plane: the beam is aberrated",
+            warning=True,
+        )
     ]
 
 

@@ -12,9 +12,9 @@ SPIE 8011, 80112D (2011), doi:10.1117/12.903430 ("the paper").
   the parent). Light from the focus (Fig. 6, the PSE's beams): diffraction limited where the
   paper's rule, RFL at least 25 beam diameters, says, in all nine panels. Light along the parent
   axis (Fig. 5): a paraboloid focuses it perfectly, so RayCrafter does not find the aberrations
-  of Fig. 5 nor the paper's rule of RFL > 15 diameters. They are those of the paper's source, a
-  point 2 m away (Section 2): with it, the spots are as Fig. 5 draws them, panel (b)'s wider than
-  the Airy disc.
+  of Fig. 5 nor the paper's rule of RFL > 15 diameters. They are consistent with the paper's
+  source, a point 2 m away (Section 2): with it, the spots are as Fig. 5 draws them, panel (b)'s
+  wider than the Airy disc.
 - The PSE's beam (Fig. 10): at f/20 every one of the 25 scan points of the paper's +/-10 degree
   (mechanical) scan is diffraction limited, as are those of the example design, which is
   written to ZMX for the Zemax check.
@@ -175,7 +175,7 @@ def test_in_the_pse_every_chief_ray_meets_the_second_pivot():
 def test_with_the_scanners_on_the_axes_the_beam_walks(arrangement, miss_10_deg_mm, ratio_10_to_5):
     """The paper's Fig. 9: the same OAPs with the scanners on their axes, as the relay was
     built before. At the example's 10 degree scan across the OAPs' plane the chief ray misses
-    the second pivot by 3.19 mm in the U (the paper's figure) and 1.18 mm in the Z; at 5
+    the second pivot by 3.19 mm in the U and 1.18 mm in the Z; at 5
     degrees the U's miss is 4.1 times smaller (it grows as the square of the angle) and the
     Z's 8.6 (about as the cube). The independent trace agrees to 1e-9 mm."""
     state = example_with(layout=relay.ON_AXES, arrangement=arrangement)
@@ -202,11 +202,19 @@ def test_the_pse_beam_matches_the_independent_trace(angle_deg):
     assert by_hand_rms == pytest.approx(0.0074, abs=0.0001)
 
 
-def test_the_oap_size_the_pse_needs_matches_the_independent_trace():
+@pytest.mark.parametrize("layout", [relay.AT_FOCI, relay.ON_AXES])
+def test_the_oap_size_needed_matches_the_independent_trace(layout):
     """``chief_ray_offset_mm``: how far from OAP 1's middle (across its parent axis) the chief
-    ray of the largest angle meets it, as the trace by hand finds: 2 RFL sin(a / 2) across the
-    OAPs' plane, farther on one side in it."""
-    inputs = example_with().instruments[1].inputs
+    ray of the largest angle meets it, as the trace by hand finds. PSE: 2 RFL sin(a / 2) across
+    the OAPs' plane; on the axes a little under RFL tan(a) (17.37 mm, not 17.63). In the plane
+    the face is tilted to the ray, so it is met farther out on one side: on the axes 20.94 mm,
+    where RFL tan(a) would say 17.63."""
+    inputs = {**example_with().instruments[1].inputs, "layout": layout}
+    if layout == relay.AT_FOCI:  # the parent axis +x through the pivot, its focus
+        vertex, towards_focus = np.array([-0.5 * RFL_MM, 0.0, 0.0]), np.array([1.0, 0.0, 0.0])
+    else:  # the parent axis vertical, through the focus half way to OAP 2
+        vertex, towards_focus = np.array([RFL_MM, -1.5 * RFL_MM, 0.0]), np.array([0.0, 1.0, 0.0])
+    offsets = {}
     for axis in ("x", "y"):
         offset_mm = relay.chief_ray_offset_mm({**inputs, "scanner_1_axis": axis})
         angle = math.radians(inputs["scanner_1_max_angle_deg"])
@@ -219,16 +227,22 @@ def test_the_oap_size_the_pse_needs_matches_the_independent_trace():
         hits, _ = reflect_off_paraboloid(
             np.zeros((len(directions), 3)),
             np.array(directions),
-            np.array([-0.5 * RFL_MM, 0.0, 0.0]),
-            np.array([1.0, 0.0, 0.0]),
+            vertex,
+            towards_focus,
             0.5 * RFL_MM,
             np.array([0.0, -RFL_MM, 0.0]),
         )
-        by_hand = max(math.hypot(hit[1] + RFL_MM, hit[2]) for hit in hits)
+        across = [hit - np.array([0.0, -RFL_MM, 0.0]) for hit in hits]
+        by_hand = max(
+            float(np.linalg.norm(a - (a @ towards_focus) * towards_focus)) for a in across
+        )
         assert offset_mm == pytest.approx(by_hand, rel=1e-12)
-    assert relay.chief_ray_offset_mm(inputs) == pytest.approx(
-        2.0 * RFL_MM * math.sin(math.radians(5.0))
-    )
+        offsets[axis] = offset_mm
+    if layout == relay.AT_FOCI:
+        assert offsets["x"] == pytest.approx(2.0 * RFL_MM * math.sin(math.radians(5.0)))
+    else:
+        assert offsets["x"] == pytest.approx(17.3668, abs=1e-4)
+        assert offsets["y"] == pytest.approx(20.94, abs=0.01)
 
 
 # ------------------------------------------------- one 90 degree OAP (Figs. 5 and 6)
@@ -314,7 +328,8 @@ def test_light_from_the_focus_is_diffraction_limited_where_the_paper_says(rfl_mm
 def test_collimated_light_along_the_parent_axis_comes_to_a_perfect_focus(rfl_mm, radius_mm):
     """Fig. 5's light, as its caption describes it: a paraboloid brings a beam along its axis to
     a point, so all four panels are perfect, including (b) and (d), which the paper's rule (RFL
-    more than 15 beam diameters) calls not diffraction limited. The next test finds why."""
+    more than 15 beam diameters) calls not diffraction limited. The next test shows the paper's
+    spots are consistent with its 2 m source instead."""
     assert best_focus_rms_waves(single_oap(rfl_mm, radius_mm, from_focus=False)) < 1e-4
 
 
@@ -322,9 +337,9 @@ def test_collimated_light_along_the_parent_axis_comes_to_a_perfect_focus(rfl_mm,
     "panel, rfl_mm, radius_mm",
     [("a", 100.0, 2.5), ("b", 100.0, 5.0), ("c", 150.0, 2.5), ("d", 150.0, 5.0)],
 )
-def test_figure_5_spots_are_those_of_the_papers_source_2_m_away(panel, rfl_mm, radius_mm):
-    """With the paper's source, a point 2 m in front of the OAP (Section 2), the spots are as
-    Fig. 5 draws them against the Airy disc: (a) and (c) far inside it, (b) wider (12.8 um
+def test_figure_5_spots_are_consistent_with_the_papers_source_2_m_away(panel, rfl_mm, radius_mm):
+    """With the paper's source, a point 2 m in front of the OAP (Section 2), the spots are
+    consistent with Fig. 5 against the Airy disc: (a) and (c) far inside it, (b) wider (12.8 um
     against 9.6 um), (d) on its edge (13.1 against 14.5, at f/15, the rule's limit). Its rule
     is that of the spot inside the Airy disc: every panel is diffraction limited by the RMS
     wavefront (0.046 waves at most, for (b))."""
@@ -388,6 +403,22 @@ def test_the_example_is_diffraction_limited_and_clips_nothing():
     assert rms == pytest.approx([0.0073] * 25, abs=0.0001)
     smaller = example_with(mirror_diameter_mm=6.0)
     assert any(result.warning for result in instruments.instrument_results(smaller, 0))
+
+
+def test_a_pse_scanning_in_the_oaps_plane_is_aberrated_and_says_so():
+    """The PSE's first scanner turning the beam in the OAPs' plane (axis y) loses the U's
+    symmetry: 3.8 waves at 5 degrees optical, and the instrument warns of it. The layout on
+    the axes, and the PSE scanning across the plane (the example), do not warn."""
+    state = example_with(scanner_1_axis="y", scanner_2_axis="x")
+    warnings = [r.name for r in instruments.instrument_results(state, 0) if r.warning]
+    assert warnings == ["scan_in_fold_plane"]
+    rms = [wave.rms_waves for wave in pse_wavefronts(state)]
+    assert rms[field_at(state, 0.0)] == pytest.approx(0.0073, abs=0.0001)
+    assert rms[field_at(state, 5.0)] == pytest.approx(3.8, abs=0.05)
+    on_axes = example_with(scanner_1_axis="y", scanner_2_axis="x", layout=relay.ON_AXES)
+    assert "scan_in_fold_plane" not in [
+        r.name for r in relay.results(on_axes.instruments[1].inputs)
+    ]
 
 
 def test_the_example_is_written_to_zmx_with_its_scan_as_configurations(tmp_path):
