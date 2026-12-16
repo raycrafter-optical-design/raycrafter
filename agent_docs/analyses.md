@@ -2,7 +2,7 @@
 
 ## Scope
 `c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
+`c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.wavefront_results` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.seidel` `c.wavefront_map`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.height_colours`
@@ -228,7 +228,10 @@ choose, as Zemax's plot, else -1 to 1) and
   normalised pupil coordinates `pupil_x/y` for a collimated output (`tilt_in_pupil`), #243 #219), PSF (Debye sum, `intensity`, over the waves `psf_cosines`: each ray's wavelet from its
   point on the reference sphere to P, `_directions_from_sphere`, not the ray's own `cosine_l/m`,
   which RMS, tilt and MTF keep, #198), `strehl` (peak search). `compute_psf` -> `PsfResult`
-  (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47). Collimated output:
+  (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47): both and the two result classes
+  live in `c.wavefront_results` (split from `c.wavefront`; it imports `wavefront`, which re-exports
+  them by a module `__getattr__`; `with_quadrature` is called as `wavefront.with_quadrature` so that a
+  test's patch of it takes effect). Collimated output:
   `PupilWave.against_plane_wave` (`collimated` in the result; no PSF; phases on a plane across the
   chief ray, `_on_plane_across_chief_ray`, #219). IP far from any focus and
   not collimated (#218): the wavefront and RMS are given as Zemax's (defocus included); PSF and

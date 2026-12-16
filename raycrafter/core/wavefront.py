@@ -80,19 +80,13 @@ from typing import NamedTuple
 import numpy as np
 from optiland.optic import Optic
 
-from raycrafter.core import obstructions, scanners
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import (
-    airy_note,
     ray_weights,
     share,
 )
 from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD, rms_divergence_urad
-from raycrafter.core.cylinders import cylinder_reason
-from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
-from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.ideal_lens_path import path_correction
-from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index, medium_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.overlays import exit_pupil_distance_mm
@@ -592,54 +586,6 @@ def _fit_plane(
     weighted = basis * weights[:, None]
     coefficients = np.linalg.lstsq(weighted, values * weights, rcond=None)[0]
     return coefficients, values - basis @ coefficients
-
-
-@dataclass
-class PsfResult:
-    """The point spread function of one field on the image plane.
-
-    ``intensity`` has one row for each of ``y_um`` and one column for each of ``x_um``,
-    offsets from where the chief ray lands, and is 1 at the peak a perfect wavefront would
-    give. With nothing to give it is empty and ``unavailable_reason`` says why.
-    """
-
-    field_index: int
-    wavelength_nm: float
-    x_um: np.ndarray = field(default_factory=lambda: np.empty(0))
-    y_um: np.ndarray = field(default_factory=lambda: np.empty(0))
-    intensity: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
-    strehl: float = float("nan")  # NaN where the aberrations are too large to compute it
-    # The brightest pixel of ``intensity`` when it was asked for on a grid of a given pixel size
-    # (``compute_psf``'s ``pixel_um``), as Zemax's Huygens PSF reads its Strehl ratio; else NaN.
-    strehl_on_grid: float = float("nan")
-    rms_wavefront_waves: float = float("nan")
-    airy_radius_um: float = float("nan")
-    airy_note: str = ""  # see ``beam_profile.airy_note``
-    peak_um: tuple[float, float] = (float("nan"), float("nan"))
-    fraction_through: float = float("nan")  # of the light launched
-    notes: list[str] = field(default_factory=list)
-    unavailable_reason: str = ""
-
-
-@dataclass
-class WavefrontVsFieldResult:
-    """RMS wavefront error and Strehl ratio against field angle, for each wavelength.
-
-    The arrays have one row per wavelength and one column per angle. With nothing to give
-    they are empty and ``unavailable_reason`` says why. ``collimated`` is True where the
-    output is collimated, so the wavefronts are compared with plane waves.
-    """
-
-    field_index: int
-    angles_deg: np.ndarray
-    wavelengths_nm: list[float]
-    rms_waves: np.ndarray
-    strehl: np.ndarray  # NaN where the aberrations are too large to compute it
-    vignetted: np.ndarray  # True where some of the rays are cut off
-    notes: list[str] = field(default_factory=list)
-    unavailable_reason: str = ""
-    collimated: bool = False
-    angle_label: str = scanners.FIELD_ANGLE_LABEL  # the angle axis (``sweep_angle_label``)
 
 
 def pupil_grid(samples_across: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -1176,69 +1122,6 @@ def no_image_reason(wave: PupilWave) -> str:
     return COLLIMATED_PSF_REASON if wave.is_collimated else ""
 
 
-def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult:
-    """The PSF, Strehl ratio and RMS wavefront error of the selected field.
-
-    With ``pixel_um`` the picture is ``PSF_PIXELS`` pixels square of that size, the middle one
-    where the chief ray lands (Zemax's Huygens PSF grid), and ``strehl_on_grid`` is its brightest
-    pixel. ``strehl`` stays the peak of the PSF itself. A peak narrower than the pixels falls
-    between them: 0.133 against 0.172 on 2 um pixels for the 1 mm field of evaluation's
-    ``cut_cone_object_point`` (#198), where Zemax's Strehl ratio is the larger.
-    """
-    number = state.selected_field_index
-    light = state.selected_field
-    reason = light_guide_reason(state, "psf") or cylinder_reason(state, "psf")
-    if reason:
-        return PsfResult(number, light.wavelength_nm, unavailable_reason=reason)
-    (wave,) = trace_wavefronts(state, [light], PSF_PUPIL_SAMPLES, vane_shares=True)
-    reason = no_image_reason(wave)
-    if reason:
-        return PsfResult(number, light.wavelength_nm, unavailable_reason=reason)
-    if not wave.is_resolved:
-        (wave,) = trace_wavefronts(state, [light], FINE_PUPIL_SAMPLES, vane_shares=True)
-    # For the RMS only; the PSF is of the grid.
-    wave = with_edge_rays(state, light, wave)
-    (wave,) = with_quadrature(state, [light], [wave])
-    if not wave.is_resolved:  # the sum over so few rays would be noise, not a picture
-        return PsfResult(
-            number,
-            light.wavelength_nm,
-            rms_wavefront_waves=wave.rms_waves,
-            airy_radius_um=wave.airy_radius_mm * 1000.0,
-            airy_note=airy_note(state),
-            fraction_through=wave.fraction_through,
-            unavailable_reason=(
-                TOO_ABERRATED_PSF_REASON if wave.has_image else OUT_OF_FOCUS_PSF_REASON
-            ),
-        )
-
-    result = PsfResult(
-        number,
-        light.wavelength_nm,
-        rms_wavefront_waves=wave.rms_waves,
-        airy_radius_um=wave.airy_radius_mm * 1000.0,
-        airy_note=airy_note(state),
-        fraction_through=wave.fraction_through,
-    )
-    result.strehl, peak_mm = wave.strehl()
-    result.peak_um = (peak_mm[0] * 1000.0, peak_mm[1] * 1000.0)
-    half_width_mm = max(
-        PSF_HALF_WIDTH_AIRY * wave.airy_radius_mm, PSF_SPOT_MARGIN * wave.spot_rms_mm
-    )
-    half_width_mm = min(half_width_mm, widest_without_aliasing_mm(wave))
-    offsets = np.linspace(-half_width_mm, half_width_mm, PSF_PIXELS)
-    x_mm, y_mm = peak_mm[0] + offsets, peak_mm[1] + offsets
-    if pixel_um is not None:
-        x_mm = y_mm = (np.arange(PSF_PIXELS) - PSF_PIXELS // 2) * pixel_um * 1e-3
-    result.x_um, result.y_um = x_mm * 1000.0, y_mm * 1000.0
-    result.intensity = wave.intensity(x_mm, y_mm)
-    if pixel_um is not None:
-        result.strehl_on_grid = float(result.intensity.max())
-    if obstructions.has_spider_vanes(state):
-        result.notes.append(VANES_PSF_NOTE)
-    return result
-
-
 def widest_without_aliasing_mm(wave: PupilWave) -> float:
     """How far from the middle (mm) the sum over the rays holds: further out, the phase
     between neighbouring rays changes too fast and the pattern repeats."""
@@ -1252,111 +1135,20 @@ def widest_without_aliasing_mm(wave: PupilWave) -> float:
     return 0.9 * LARGEST_PHASE_STEP_WAVES * wave.wavelength_mm / largest
 
 
-def compute_wavefront_vs_field(
-    state: OpticalState, max_angle_deg: float | None = None, points: int = WAVEFRONT_POINTS
-) -> WavefrontVsFieldResult:
-    """RMS wavefront error and Strehl ratio for field angles from 0 to the largest, at every
-    wavelength of the design's fields.
-
-    The selected field is swung through the angles (``fields.swung_to_angle``). The image
-    plane stays where it is, so focus it first. With a collimated output there is nothing to
-    focus: each wavefront is compared with a plane wave (see the module docstring).
-
-    Parameters
-    ----------
-    state : OpticalState
-        The bench.
-    max_angle_deg : float, optional
-        The largest angle in front of the first lens; the default is as for
-        ``field_sweep.compute_footprint``.
-    points : int
-        Angles from 0 to the largest.
-
-    Raises
-    ------
-    ValueError
-        If the angle or the number of points is out of range.
-    """
-    max_angle = checked_max_angle(state, max_angle_deg, points)
-    reason = (
-        light_guide_reason(state, "wavefront_vs_field")
-        or cylinder_reason(state, "wavefront_vs_field")
-        or why_no_sweep(state)
-        or ("" if state.focusing_elements else "No lens on the bench")
-    )
-    angles = np.empty(0) if reason else np.linspace(0.0, max_angle, points)
-    wavelengths = [] if reason else sorted({light.wavelength_nm for light in state.fields})
-    shape = (len(wavelengths), angles.size)
-    result = WavefrontVsFieldResult(
-        state.selected_field_index,
-        angles,
-        wavelengths,
-        rms_waves=np.full(shape, np.nan),
-        strehl=np.full(shape, np.nan),
-        vignetted=np.zeros(shape, dtype=bool),
-        unavailable_reason=reason,
-        angle_label=scanners.sweep_angle_label(state),
-    )
-    if reason:
-        return result
-    swept = [
-        replace(swung_to_angle(state, state.selected_field, angle), wavelength_nm=wavelength)
-        for wavelength in wavelengths
-        for angle in angles
-    ]
-    waves = trace_wavefronts(state, swept, SWEEP_PUPIL_SAMPLES)
-    # Whether there is an image at all is judged on the axis; off it the field may curve far
-    # from the plane, which is just what the curves are to show.
-    on_axis = [waves[row * angles.size] for row in range(len(wavelengths))]
-    lit = [wave for wave in on_axis if not wave.unavailable_reason]
-    has_image = any(wave.has_image for wave in lit)
-    collimated = not has_image and any(wave.is_collimated for wave in lit)
-    if not lit:
-        return replace(
-            result,
-            angles_deg=np.empty(0),
-            wavelengths_nm=[],
-            rms_waves=np.empty((0, 0)),
-            strehl=np.empty((0, 0)),
-            vignetted=np.empty((0, 0), dtype=bool),
-            unavailable_reason=on_axis[0].unavailable_reason,
-        )
-    if not has_image and not collimated:  # far from focus: the RMS is that of this plane (#218)
-        result.notes.append(OUT_OF_FOCUS_NOTE)
-    if collimated:
-        waves = [_against_plane_wave(wave) for wave in waves]
-        result.collimated = True
-        result.notes.append(PLANE_WAVE_NOTE)
-    too_steep = [
-        number
-        for number, wave in enumerate(waves)
-        if not wave.unavailable_reason and not wave.is_resolved
-    ]
-    if too_steep:
-        finer = trace_wavefronts(state, [swept[n] for n in too_steep], FINE_PUPIL_SAMPLES)
-        for number, wave in zip(too_steep, finer):
-            waves[number] = _against_plane_wave(wave) if collimated else wave
-    # The RMS wavefront of an uncut pupil is integrated over its own points, not the grid's.
-    waves = with_quadrature(state, swept, waves)
-    unresolved = False
-    for number, wave in enumerate(waves):
-        if wave.unavailable_reason:
-            continue
-        place = np.unravel_index(number, shape)
-        result.rms_waves[place] = wave.rms_waves
-        result.vignetted[place] = wave.some_rays_cut
-        if wave.is_resolved:
-            result.strehl[place] = wave.strehl()[0]
-        else:
-            unresolved = True
-    if unresolved:
-        result.notes.append(
-            "No Strehl ratio where the aberrations are too large for the calculation (far "
-            "below the diffraction limit)"
-        )
-    return result
+# The results live in ``wavefront_results``, which imports this module, so they are looked up
+# here on first use: ``from raycrafter.core.wavefront import compute_psf`` keeps working.
+_MOVED_TO_RESULTS = (
+    "PsfResult",
+    "WavefrontVsFieldResult",
+    "compute_psf",
+    "compute_wavefront_vs_field",
+)
 
 
-def _against_plane_wave(wave: PupilWave) -> PupilWave:
-    """``PupilWave.against_plane_wave`` for a wave with light; one with none is left alone."""
-    return wave if wave.unavailable_reason else wave.against_plane_wave()
+def __getattr__(name: str):
+    """The names that moved to ``wavefront_results`` (PEP 562)."""
+    if name in _MOVED_TO_RESULTS:
+        from raycrafter.core import wavefront_results
+
+        return getattr(wavefront_results, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
