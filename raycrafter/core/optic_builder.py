@@ -67,7 +67,7 @@ from raycrafter.core.cylinders import section_surface
 from raycrafter.core.image_surface import (
     image_shape,
 )
-from raycrafter.core.mirror_optiland import give_curved_mirror
+from raycrafter.core.mirror_optiland import give_curved_mirror, give_off_axis_parabola
 from raycrafter.core.model_glass import ZemaxModelGlass, d_line_numbers_of_e_line_glass
 from raycrafter.core.objective_optiland import give_objective
 from raycrafter.core.perturbation import misalign
@@ -382,8 +382,8 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
     """Add the surfaces of every lens and set aperture, then the image surface.
 
     Elements are chained left to right; a paraxial lens is a single Optiland paraxial
-    surface, a set aperture a flat surface in air, a fold mirror a tilted one and a curved mirror a
-    conic carrying ``mirror_optiland``'s model. An open aperture blocks nothing and
+    surface, a set aperture a flat surface in air, a fold mirror a tilted one and a curved mirror
+    (on or off axis) a conic carrying ``mirror_optiland``'s model. An open aperture blocks nothing and
     is left out. The last surface of each element is followed by air up to the next one (or
     the image plane). Each lens surface has its clear aperture (its own, or else the
     lens's), which blocks rays outside the rim. The stop is on the element the fields fill
@@ -439,6 +439,19 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
                 is_stop=is_stop,
                 aperture=ObstructionAperture(element),
                 **medium,
+            )
+            surface_index += 1
+            continue
+
+        if isinstance(element, PlacedMirror) and element.is_off_axis:
+            # An off-axis parabola (#376): its axes' origin where the path's axis meets the
+            # face; the decentred parent, its round cut-out and the unfolding are
+            # ``mirror_optiland``'s.
+            optic.surfaces.add(
+                index=surface_index, radius=np.inf, thickness=gap_after, is_stop=is_stop, **medium
+            )
+            give_off_axis_parabola(
+                optic.surfaces.surfaces[surface_index], element, RIM_TOLERANCE_MM
             )
             surface_index += 1
             continue

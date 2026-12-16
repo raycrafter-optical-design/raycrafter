@@ -5,7 +5,7 @@
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
 `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit`
-`c.objective_optiland` `c.mirror_optiland` `c.scanners` `c.scanner_optiland` `c.cylinders`
+`c.objective_optiland` `c.mirror_optiland` `c.off_axis_parabola` `c.scanners` `c.scanner_optiland` `c.cylinders`
 `c.cylinder_focus`.
 Tests (#365): unit `test_cylinders` (a plano-convex cylinder's power section against the sphere's,
 BFL 46.70 mm; no bend in the other; crossed pair = each section's sphere with the other as a plate;
@@ -13,6 +13,7 @@ BFL 46.70 mm; no bend in the other; crossed pair = each section's sphere with th
 clipping; refusals; fast trace against a sphere), `test_cylinder_files` (project file, user part,
 ZMX lines and refusals, drawing, 3D, tools).
 Tests (#375): unit `test_scanning_mirror` (against a 3D vector reflection of the turned face, unfolded: points, directions, optical paths to 1e-10; at rest bit for bit the fold mirror; clip at the turned face; ideal 4f: no walk, slope x f1/f2; pivot walk = t (1 - cos phi) / cos(45 + phi); zero wavefront behind an ideal lens; scanned beam = beam tilted about the mirror; joined = alone), `test_scanners` (patterns and counts, wavelengths, shared edits, refusals, caps, undo, files, user parts, fast trace, aiming through a scanner).
+Tests (#376): unit `test_off_axis_parabola` (perfect focus at RFL on axis; real rays against an independent 3D reflection; paraxial f = RFL; a Z of two OAPs; rules, file, Bench, tools, scene).
 Tests (#373): unit `test_curved_mirror` (unfolded against OL's folded mirror, bit for bit; paraboloid on axis and its coma; a sphere's exact spherical aberration; f, f-number; the wavefront's reference sphere; rules).
 Tests (#355): unit `test_objective` (sine mapping, 2fNA in water, zero on-axis OPD, no linear coma against an ideal-lens control, telecentricity, limits), `test_objective_field_limit` (front aperture, fall-off, calibration against the Olympus table), `test_objective_optiland` (the surface and the prototype's known values, ~1e-9 mm), `test_objective_bench` (a bench with one: wavefront, Strehl, PSF, MTF, file, tools, refusals).
 Tests: unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
@@ -48,6 +49,16 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   surface type "paraxial" with `f` = R/2, so OL's first-order tools see a thin element (they never call
   the model). Rays are recorded on the face's mirror image (`c.fold_mirrors.face_sag_mm`). Right in air
   only (the paraxial f in a medium is not divided by n).
+  Off-axis parabola (#376, `PlacedMirror.is_off_axis`): `give_off_axis_parabola` puts
+  `OffAxisParabolaGeometry` (the parent paraboloid in `c.off_axis_parabola`'s `ParentFrame`; its
+  own nearest-to-P root, as OL's conic root choice fails in a turned frame), `OffAxisOutline`
+  (round about P, across the parent axis) and `UnfoldedOffAxisModel` (reflect, then mirror through
+  the tangent plane at P) on a plain surface at P; paraxial f = RFL (checked against real rays:
+  both sections, finite conjugates, chief ray).
+- `c.off_axis_parabola` (#376): the OAP's geometry, no OL: RFL = 2 f_p / (1 + cos theta),
+  `parent_frame` (local axes: origin P, z the incoming light; focusing: light along the parent axis;
+  `collimates`: light from the focus), `line_crossing`, `surface_normal`, `unfolded`, `rim_local`
+  (a cylinder along the parent axis, the cut-out), `face_grid_local` (3D mesh).
 - `c.scanner_optiland` (#375): a scanning mirror traced unfolded. `ScanningMirrorModel` (OL
   `BaseInteractionModel` on the fold mirror's tilted `_MirrorFace`, which loses its aperture to the
   model): per ray, on to the turned face (+ n s to the path), clip by the outline there, reflect, mirror

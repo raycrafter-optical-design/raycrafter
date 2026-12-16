@@ -22,6 +22,11 @@ the paraxial trace (one section) cannot hold (#365). It focuses, so it is placed
 and may be the aperture stop (the primary of a telescope), but not the back aperture. The sign
 of its radius is defined in ``PlacedMirror`` (positive = concave, converging).
 
+An off-axis parabola (#376, ``off_axis_deg`` > 0; its geometry is ``off_axis_parabola``) is a
+curved mirror that is concave, round and has conic -1. It turns the path by its off-axis angle,
+so its ``incidence_deg`` is always half that angle (these rules keep it so); its focal length
+about the path's axis is the same in both sections, so the paraxial trace holds it.
+
 It has no Qt code.
 """
 
@@ -33,7 +38,8 @@ from typing import Any
 
 import numpy as np
 
-from raycrafter.core import scanners
+from raycrafter.core import off_axis_parabola, scanners
+from raycrafter.core.off_axis_parabola import OFF_AXIS_RANGE_DEG
 from raycrafter.core.state import MirrorScan, MirrorShape, OpticalState, PlacedMirror
 
 # The axis meets the face at (lowest, highest); nearly along the normal, the light would go
@@ -66,6 +72,8 @@ def check_mirror(mirror: PlacedMirror) -> None:
             )
         if mirror.conic != 0.0:
             raise ValueError("A flat mirror has no conic constant: give it a radius first")
+        if mirror.off_axis_deg != 0.0 or mirror.collimates:
+            raise ValueError("A flat mirror is not off axis: give it a radius first")
     if not math.isfinite(mirror.turn_deg):
         raise ValueError("The direction a mirror turns the light must be a finite angle")
     smallest, largest = SIZE_RANGE_MM
@@ -91,6 +99,11 @@ def _check_curved(mirror: PlacedMirror) -> None:
     lowest, highest = CONIC_RANGE
     if not lowest <= mirror.conic <= highest:
         raise ValueError(f"A conic constant must be from {lowest:g} to {highest:g}")
+    if mirror.off_axis_deg != 0.0:
+        _check_off_axis(mirror)
+        return
+    if mirror.collimates:
+        raise ValueError("Only an off-axis parabola collimates: give it an off-axis angle")
     if mirror.incidence_deg != 0.0:
         raise ValueError(
             "A curved mirror is used at normal incidence for now (incidence_deg 0): a tilted "
@@ -100,11 +113,82 @@ def _check_curved(mirror: PlacedMirror) -> None:
         raise ValueError("A curved mirror is round for now")
     if mirror.offset_mm != 0.0:
         raise ValueError("A curved mirror is centred on the axis: its offset must be 0")
-    if not math.isfinite(face_sag_mm(mirror, 0.5 * mirror.diameter_mm)):
+    if not math.isfinite(face_sag_mm(mirror, 0.5 * mirror.diameter_mm)):  # on axis only
         raise ValueError(
             f"A conic of radius {mirror.radius_mm:g} mm and conic constant {mirror.conic:g} "
             f"does not reach a diameter of {mirror.diameter_mm:g} mm"
         )
+
+
+def _check_off_axis(mirror: PlacedMirror) -> None:
+    """Raise ValueError unless an off-axis parabola's settings are valid (module docstring)."""
+    assert mirror.radius_mm is not None
+    lowest, highest = OFF_AXIS_RANGE_DEG
+    if not lowest <= mirror.off_axis_deg <= highest:  # also refuses NaN
+        raise ValueError(
+            f"An off-axis parabola's off-axis angle must be from {lowest:g} to {highest:g} "
+            f"degrees (0 for a mirror on axis), not {mirror.off_axis_deg!r}"
+        )
+    if mirror.conic != -1.0:
+        raise ValueError("An off-axis mirror is a parabola: its conic constant must be -1")
+    if mirror.radius_mm <= 0.0:
+        raise ValueError("An off-axis parabola is concave: its radius must be positive")
+    if abs(mirror.incidence_deg - 0.5 * mirror.off_axis_deg) > 1e-9:
+        raise ValueError(
+            "An off-axis parabola's angle of incidence is half its off-axis angle "
+            f"({0.5 * mirror.off_axis_deg:g} degrees), not {mirror.incidence_deg:g}"
+        )
+    if mirror.shape != MirrorShape.ROUND:
+        raise ValueError("An off-axis parabola is round")
+    if mirror.offset_mm != 0.0:
+        raise ValueError("An off-axis parabola is centred on the axis: its offset must be 0")
+
+
+def off_axis_settings(
+    reflected_focal_length_mm: float, off_axis_deg: float, collimates: bool = False
+) -> dict[str, Any]:
+    """The settings (for ``set_mirror`` or ``make_mirror``) of an off-axis parabola of this
+    reflected focal length (mm) and off-axis angle (degrees): concave, conic -1, round, at
+    half the angle's incidence."""
+    parent_mm = off_axis_parabola.parent_focal_length_mm(reflected_focal_length_mm, off_axis_deg)
+    return {
+        "radius_mm": 2.0 * parent_mm,
+        "conic": -1.0,
+        "off_axis_deg": off_axis_deg,
+        "collimates": collimates,
+        "incidence_deg": 0.5 * off_axis_deg,
+        "shape": MirrorShape.ROUND,
+        "offset_mm": 0.0,
+    }
+
+
+def _with_off_axis_rules(mirror: PlacedMirror, settings: dict[str, Any]) -> dict[str, Any]:
+    """The settings with what goes with an off-axis angle or a reflected focal length added
+    (``set_mirror``'s docstring), for this mirror as it is now."""
+    settings = dict(settings)
+    angle_deg = settings.get("off_axis_deg", mirror.off_axis_deg if mirror.is_curved else 0.0)
+    try:
+        angle_deg = float(angle_deg)
+    except (TypeError, ValueError):
+        raise ValueError(f"A mirror's off_axis_deg must be a number, not {angle_deg!r}") from None
+    if "reflected_focal_length_mm" in settings:
+        reflected = settings.pop("reflected_focal_length_mm")
+        try:
+            reflected = float(reflected)
+        except (TypeError, ValueError):
+            raise ValueError(
+                f"A reflected focal length must be a number of mm, not {reflected!r}"
+            ) from None
+        settings["radius_mm"] = reflected * (1.0 + math.cos(math.radians(angle_deg)))
+    if "off_axis_deg" in settings or (mirror.is_off_axis and settings.get("radius_mm", 0)):
+        if angle_deg != 0.0:
+            settings.setdefault("radius_mm", mirror.radius_mm or DEFAULT_CURVED_RADIUS_MM)
+            settings.update(
+                conic=-1.0, incidence_deg=0.5 * angle_deg, shape=MirrorShape.ROUND, offset_mm=0.0
+            )
+        elif mirror.is_off_axis:  # back on axis: a parabolic mirror at normal incidence
+            settings.update(incidence_deg=0.0, collimates=False)
+    return settings
 
 
 def _check_offset(mirror: PlacedMirror) -> None:
@@ -133,9 +217,11 @@ def make_mirror(z: float, **settings: Any) -> PlacedMirror:
     **settings
         Any of ``incidence_deg``, ``turn_deg``, ``shape`` (a ``MirrorShape`` or its value),
         ``diameter_mm``, ``width_mm``, ``length_mm``, ``radius_mm`` (None = flat), ``conic``,
-        ``offset_mm`` (a flat mirror off centre on its face) and ``label`` (see
-        ``PlacedMirror``). A curved mirror is at incidence 0 and round unless
-        told otherwise (which is then refused).
+        ``offset_mm`` (a flat mirror off centre on its face), ``off_axis_deg`` and
+        ``collimates`` (an off-axis parabola), ``reflected_focal_length_mm`` (instead of a
+        radius) and ``label`` (see ``PlacedMirror``). A curved mirror is at incidence 0 and
+        round unless told otherwise (which is then refused); an off-axis parabola is round, of
+        conic -1, at half its off-axis angle's incidence.
 
     Raises
     ------
@@ -143,8 +229,10 @@ def make_mirror(z: float, **settings: Any) -> PlacedMirror:
         As ``check_mirror``, or for a shape or setting that does not exist.
     """
     mirror = PlacedMirror(z=float(z))
-    if settings.get("radius_mm") is not None:
+    if settings.get("radius_mm") is not None or settings.get("reflected_focal_length_mm"):
         settings = {"incidence_deg": 0.0, "shape": MirrorShape.ROUND, **settings}
+    if settings.get("off_axis_deg") or "reflected_focal_length_mm" in settings:
+        settings = _with_off_axis_rules(PlacedMirror(z=0.0), settings)
     _apply(mirror, settings)
     return mirror
 
@@ -158,13 +246,21 @@ def curved_settings(radius_mm: float, conic: float = 0.0) -> dict[str, Any]:
         "incidence_deg": 0.0,
         "shape": MirrorShape.ROUND,
         "offset_mm": 0.0,
+        "off_axis_deg": 0.0,
+        "collimates": False,
     }
 
 
 def flat_settings() -> dict[str, Any]:
     """The settings (for ``set_mirror``) that make a curved mirror a flat fold mirror at
     ``DEFAULT_FOLD_INCIDENCE_DEG``."""
-    return {"radius_mm": None, "conic": 0.0, "incidence_deg": DEFAULT_FOLD_INCIDENCE_DEG}
+    return {
+        "radius_mm": None,
+        "conic": 0.0,
+        "incidence_deg": DEFAULT_FOLD_INCIDENCE_DEG,
+        "off_axis_deg": 0.0,
+        "collimates": False,
+    }
 
 
 def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None:
@@ -175,7 +271,14 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
 
     Giving a flat mirror a radius makes it curved: unless also given, its incidence becomes 0
     and its shape round (``curved_settings``). A radius of None makes a curved mirror flat: its
-    conic constant becomes 0 and, unless given, its incidence ``DEFAULT_FOLD_INCIDENCE_DEG``.
+    conic constant becomes 0, it is no longer off axis and, unless given, its incidence is
+    ``DEFAULT_FOLD_INCIDENCE_DEG``.
+
+    An off-axis angle (``off_axis_deg`` > 0) makes the mirror an off-axis parabola (a flat one
+    gets ``DEFAULT_CURVED_RADIUS_MM``): conic -1, round, centred, incidence half the angle, the
+    radius (the parent's) kept. An angle of 0 puts an off-axis parabola back on axis, at
+    normal incidence. ``reflected_focal_length_mm`` sets the radius that gives that reflected
+    focal length at the (new or present) off-axis angle (``off_axis_settings``).
 
     Raises
     ------
@@ -198,7 +301,15 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
                 **settings,
             }
         elif settings["radius_mm"] is None and element.is_curved:
-            settings = {"incidence_deg": DEFAULT_FOLD_INCIDENCE_DEG, "conic": 0.0, **settings}
+            settings = {
+                "incidence_deg": DEFAULT_FOLD_INCIDENCE_DEG,
+                "conic": 0.0,
+                "off_axis_deg": 0.0,
+                "collimates": False,
+                **settings,
+            }
+    if settings.get("radius_mm", 0) is not None:
+        settings = _with_off_axis_rules(element, settings)
     settings = dict(settings)
     scan_given = "scan" in settings
     scan = settings.pop("scan", None)
@@ -227,6 +338,8 @@ def mirror_settings(mirror: PlacedMirror) -> dict[str, Any]:
         "conic": mirror.conic,
         "offset_mm": mirror.offset_mm,
         "scan": mirror.scan,
+        "off_axis_deg": mirror.off_axis_deg,
+        "collimates": mirror.collimates,
     }
 
 
@@ -247,7 +360,19 @@ def _apply(mirror: PlacedMirror, settings: dict[str, Any]) -> None:
             if value is not None and not isinstance(value, MirrorScan):
                 raise ValueError(f"A mirror's scan is a MirrorScan or None, not {value!r}")
             mirror.scan = value
-        elif name in ("incidence_deg", "turn_deg", "radius_mm", "conic", "offset_mm", *SIZE_NAMES):
+        elif name == "collimates":
+            if not isinstance(value, (bool, np.bool_)):
+                raise ValueError(f"A mirror's collimates is True or False, not {value!r}")
+            mirror.collimates = bool(value)
+        elif name in (
+            "incidence_deg",
+            "turn_deg",
+            "radius_mm",
+            "conic",
+            "offset_mm",
+            "off_axis_deg",
+            *SIZE_NAMES,
+        ):
             try:
                 setattr(mirror, name, float(value))
             except (TypeError, ValueError):
@@ -354,7 +479,13 @@ def face_profile_mm(mirror: PlacedMirror) -> tuple[np.ndarray, np.ndarray]:
 def rim_points(mirror: PlacedMirror) -> np.ndarray:
     """The outline of the face in path coordinates (mm): n x 3 points, closed. A curved
     mirror's rim is at its sag behind the vertex plane (``face_sag_mm``); an offset face's
-    centre is ``offset_mm`` back along the tilt (``PlacedMirror.offset_mm``)."""
+    centre is ``offset_mm`` back along the tilt (``PlacedMirror.offset_mm``); an off-axis
+    parabola's is its real rim mirrored through its tangent plane (``off_axis_parabola``),
+    where the traced rays are recorded."""
+    if mirror.is_off_axis:
+        # The real rim mirrored through the tangent plane, as the unfolded path sees it.
+        rim = off_axis_parabola.unfolded(mirror, off_axis_parabola.rim_local(mirror, RIM_POINTS))
+        return rim + np.array([0.0, 0.0, mirror.z])
     if mirror.shape == MirrorShape.RECTANGLE:
         across = np.array([-1.0, 1.0, 1.0, -1.0, -1.0])
         along = np.array([-1.0, -1.0, 1.0, 1.0, -1.0])

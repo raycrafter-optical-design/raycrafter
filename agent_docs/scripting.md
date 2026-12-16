@@ -68,7 +68,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   flat, #373; `c.fold_mirrors`), `set_mirror_scan`, `set_scan_pattern` (#375, `c.scanners`;
   `get_design`: a mirror's `scan`, a fld's `scan_angles_deg`, the design's `scan_pattern`;
   `ElementInfo.scan`, `FieldInfo.scan_angles_deg`), `get_position_in_space` (`c.fold_path`). `get_design` and
-  `ElementInfo.kind`: "curved_mirror" for a curved one, with `radius_mm`, `conic`, `focal_length_mm`; `get_design`
+  `ElementInfo.kind`: "curved_mirror" for a curved one, with `radius_mm`, `conic`, `focal_length_mm`
+  (an off-axis parabola, #376: `off_axis_deg`, `collimates`, set by `off_axis_deg`,
+  `reflected_focal_length_mm`, `collimates`; f is the RFL, `get_design` adds `parent_focal_length_mm`); `get_design`
   also gives a flat mirror's `offset_mm` (#369; set only by an instrument, not by `set_mirror`). Bench side:
   `raycrafter.fold_mirror_methods` (`add_mirror` also takes a `z_mm`, `insert_mirror`,
   `set_mirror`, `set_mirror_scan`, `set_scan_pattern`, `position_in_space`).

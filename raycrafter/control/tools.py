@@ -308,6 +308,9 @@ def _element_properties(element: AnyElement) -> dict:
             "offset_mm": element.offset_mm,  # a flat face off centre (#369)
             "focal_length_mm": json_number(element.focal_length_mm),  # null for a flat one
             "scan": None if element.scan is None else asdict(element.scan),  # a galvo, #375
+            "off_axis_deg": element.off_axis_deg,  # an off-axis parabola, #376
+            "parent_focal_length_mm": json_number(element.parent_focal_length_mm),
+            "collimates": element.collimates,
         }
     return {
         "type": "lens",
@@ -440,7 +443,10 @@ class DesignTools(
         as a Newtonian's diagonal is) and ``label``; see ``add_mirror``, and ``folded`` below) and
         curved mirrors (``type`` "curved_mirror", the same keys with ``radius_mm``, + concave,
         ``conic`` and ``focal_length_mm``; at normal incidence, they send the light back, and the
-        design goes on straight behind them as for a fold mirror) and obstructions (``type``
+        design goes on straight behind them as for a fold mirror; an off-axis parabola is one
+        with ``off_axis_deg`` above 0, turning the path by that angle towards ``turn_deg``, its
+        ``focal_length_mm`` the reflected focal length, with ``parent_focal_length_mm`` and
+        ``collimates``) and obstructions (``type``
         "obstruction", with ``shape``, ``diameter_mm``, ``width_mm``, ``height_mm``,
         ``centre_x_mm``, ``centre_y_mm``, ``vane_count``, ``vane_width_mm`` and
         ``vane_angle_deg``; see ``add_obstruction``).

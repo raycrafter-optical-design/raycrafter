@@ -603,14 +603,15 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
     mirror_surfaces = {
         state.surface_range(index)[0]: rim_points(element)[:, 2] - element.z
         for index, element in enumerate(state.elements)
-        if isinstance(element, PlacedMirror) and not element.is_curved
+        # An off-axis parabola's rim (recorded unfolded, ``fold_mirrors.rim_points``) too.
+        if isinstance(element, PlacedMirror) and (not element.is_curved or element.is_off_axis)
     }
     # A curved mirror's rays are recorded unfolded, on the mirror image of its face: its rim
     # is a sag behind the vertex, not in front of it as Optiland's own geometry has it.
     curved_mirror_rims = {
         state.surface_range(index)[0]: float(face_sag_mm(element, element.half_width_mm))
         for index, element in enumerate(state.elements)
-        if isinstance(element, PlacedMirror) and element.is_curved
+        if isinstance(element, PlacedMirror) and element.is_curved and not element.is_off_axis
     }
     for ray_index in range(intensity.shape[1]):
         blocked_at = np.flatnonzero(intensity[:, ray_index] <= 0)

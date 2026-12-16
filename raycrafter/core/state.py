@@ -428,8 +428,8 @@ class ScanPattern(StrEnum):
 
 @dataclass
 class PlacedMirror:
-    """A mirror on the light path, perfectly reflecting: a flat fold mirror (#150) or a curved
-    mirror (#373).
+    """A mirror on the light path, perfectly reflecting: a flat fold mirror (#150), a curved
+    mirror (#373) or an off-axis parabola (#376).
 
     The design stays a straight path: z is distance along the light, and the mirror has no
     thickness along it. It is traced unfolded: a flat mirror as a tilted flat surface in air that
@@ -440,6 +440,15 @@ class PlacedMirror:
     "Fold mirror" in RayCrafter means a flat one (``is_fold_mirror``). A curved mirror is, for
     now, at normal incidence only (``incidence_deg`` 0), so it sends the light back along the
     axis; a tilted one needs a paraxial trace with two sections (#365).
+
+    The exception is an off-axis parabola (OAP, ``off_axis_deg`` > 0): a piece of a concave
+    paraboloid cut away from its parent's axis (``off_axis_parabola``). ``radius_mm`` is then
+    the parent's vertex radius (twice the parent focal length) and ``conic`` -1. It turns the
+    path by the off-axis angle theta, as a fold mirror at ``incidence_deg`` = theta / 2 would,
+    towards ``turn_deg``; ``z`` is where the axis meets its face. It focuses collimated light
+    that arrives along the parent's axis (or, with ``collimates``, sends light from its focus
+    out along that axis) at its reflected focal length 2 f_p / (1 + cos theta), which is its
+    ``focal_length_mm`` both in real rays and in the paraxial trace.
 
     The sign of ``radius_mm`` (the one place it is defined): positive for a **concave** mirror,
     which makes light converge, as a positive lens does. In the unfolded path its centre of
@@ -490,6 +499,13 @@ class PlacedMirror:
     scan : MirrorScan or None
         Set for a flat mirror that scans (a galvo part way along the path, #375); None for
         one that stands still.
+    off_axis_deg : float
+        The off-axis angle of an off-axis parabola (degrees): the angle between its parent's
+        axis and the light it sends to (or takes from) its focus. 0 for any other mirror.
+    collimates : bool
+        For an off-axis parabola: True if its parent focus is on the side the light comes
+        from, so it collimates light from there (the second mirror of a pair); False (the
+        default) if it focuses a collimated beam. Always False for other mirrors.
     """
 
     z: float
@@ -510,6 +526,8 @@ class PlacedMirror:
     element_id: str = field(default_factory=new_element_id, compare=False)
     medium_after: str = "air"
     scan: MirrorScan | None = None
+    off_axis_deg: float = 0.0
+    collimates: bool = False
 
     @property
     def name(self) -> str:
@@ -521,9 +539,14 @@ class PlacedMirror:
     def usual_name(self) -> str:
         """What the mirror is called when the user has not named it: "Fold mirror" ("Scanning
         mirror" if it scans), or for a
-        curved one its kind and focal length, e.g. "Parabolic mirror f 500 mm"."""
+        curved one its kind and focal length, e.g. "Parabolic mirror f 500 mm"; an off-axis
+        parabola its angle and reflected focal length, e.g. "Off-axis parabola 90° RFL 50.8 mm"."""
         if self.radius_mm is None:
             return "Fold mirror" if self.scan is None else "Scanning mirror"
+        if self.is_off_axis:
+            return (
+                f"Off-axis parabola {self.off_axis_deg:g}\u00b0 RFL {self.focal_length_mm:.4g} mm"
+            )
         if self.conic == -1.0:
             kind = "Parabolic"
         elif self.conic != 0.0:
@@ -538,10 +561,26 @@ class PlacedMirror:
         return self.radius_mm is not None
 
     @property
+    def is_off_axis(self) -> bool:
+        """True for an off-axis parabola (#376)."""
+        return self.radius_mm is not None and self.off_axis_deg != 0.0
+
+    @property
+    def parent_focal_length_mm(self) -> float:
+        """The focal length of the parent mirror (mm): ``radius_mm / 2``; infinite if flat.
+        For a mirror on axis it is its ``focal_length_mm``."""
+        return math.inf if self.radius_mm is None else 0.5 * self.radius_mm
+
+    @property
     def focal_length_mm(self) -> float:
         """Its focal length (mm): ``radius_mm / 2``, positive for a concave mirror; infinite
-        for a flat one."""
-        return math.inf if self.radius_mm is None else 0.5 * self.radius_mm
+        for a flat one. For an off-axis parabola its reflected focal length (RFL), from the
+        face to the focus: 2 f_p / (1 + cos theta) with f_p the parent focal length."""
+        if self.radius_mm is None:
+            return math.inf
+        if self.is_off_axis:
+            return self.radius_mm / (1.0 + math.cos(math.radians(self.off_axis_deg)))
+        return 0.5 * self.radius_mm
 
     @property
     def surface_count(self) -> int:

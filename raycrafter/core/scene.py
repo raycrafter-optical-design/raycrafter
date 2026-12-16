@@ -51,7 +51,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter import palette
-from raycrafter.core import fold_path, obstructions, scanners
+from raycrafter.core import fold_path, obstructions, off_axis_parabola, scanners
 from raycrafter.core.analysis import RayPaths, trace_fast, trace_ray_bundles
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.field_colours import field_colours
@@ -511,6 +511,8 @@ def mirror_object(mirror: PlacedMirror) -> SceneObject:
     A curved mirror's front is its real face (the mirror image of the unfolded one), its back
     flat.
     """
+    if mirror.is_off_axis:
+        return _off_axis_mirror_object(mirror)
     if mirror.is_curved:
         return _curved_mirror_object(mirror)
     front = rim_points(mirror)[:-1]  # the outline, closed: drop the repeated first point
@@ -575,6 +577,58 @@ def _curved_mirror_object(mirror: PlacedMirror) -> SceneObject:
         meshes=(mesh,),
         lines=(circle(radius, float(face_z[-1])), circle(radius, back_z)),
     )
+
+
+def _off_axis_mirror_object(mirror: PlacedMirror) -> SceneObject:
+    """An off-axis parabola (#376) as its true cut-out, on the leg in front of it: the real
+    face (``off_axis_parabola.face_grid_local``), a round cylinder along the parent's axis and
+    a flat back across that axis, MIRROR_THICKNESS_MM behind the face's nearest point to the
+    parent's vertex, as vendors make them."""
+    frame = off_axis_parabola.parent_frame(mirror)
+    face = off_axis_parabola.face_grid_local(mirror, count=AROUND_STEPS)  # (rings, around, 3)
+    in_parent = frame.to_parent(face.reshape(-1, 3)).reshape(face.shape)
+    back_z = float(in_parent[..., 2].max()) + MIRROR_THICKNESS_MM
+    rim_back = in_parent[-1].copy()
+    rim_back[:, 2] = back_z
+    centre_back = np.repeat(frame.hit_point[None, :], AROUND_STEPS, axis=0)
+    centre_back[:, 2] = back_z
+    back = frame.from_parent(np.stack([rim_back, centre_back]).reshape(-1, 3)).reshape(2, -1, 3)
+    rings = np.concatenate([face, back]) + np.array([0.0, 0.0, mirror.z])
+    mesh = _ring_mesh(rings, degenerate=(0, rings.shape[0] - 1))
+    # Outwards at the face is towards the parent's focus side (the light), parent -z.
+    first = mesh.vertices[mesh.faces[0]]
+    outward = np.cross(first[1] - first[0], first[2] - first[0])
+    if outward @ frame.axes[2] > 0.0:
+        mesh = Mesh(mesh.vertices, mesh.faces[:, ::-1])
+    around_and_back = [*range(AROUND_STEPS), 0]  # each outline closed
+    rim_rings = (face.shape[0] - 1, face.shape[0])  # the face's rim and the back's
+    lines = tuple(rings[ring][around_and_back] for ring in rim_rings)
+    return SceneObject(
+        name=mirror.name,
+        kind=MIRROR,
+        colour=palette.MIRROR,
+        opacity=MIRROR_OPACITY,
+        meshes=(mesh,),
+        lines=lines,
+    )
+
+
+def _ring_mesh(rings: np.ndarray, degenerate: tuple[int, ...]) -> Mesh:
+    """Triangles joining each ring of points (rings x around x 3) to the next, as
+    ``_revolve`` does; the rings listed in ``degenerate`` are single points repeated (the
+    middle of a fan)."""
+    count, around = rings.shape[0], rings.shape[1]
+    numbers = np.arange(count * around).reshape(count, around)
+    next_around = np.roll(numbers, -1, axis=1)
+    faces = []
+    for ring in range(count - 1):
+        here, here_next = numbers[ring], next_around[ring]
+        there, there_next = numbers[ring + 1], next_around[ring + 1]
+        if ring not in degenerate:
+            faces.append(np.column_stack([here, here_next, there_next]))
+        if ring + 1 not in degenerate:
+            faces.append(np.column_stack([here, there_next, there]))
+    return Mesh(rings.reshape(-1, 3), np.concatenate(faces))
 
 
 def scan_mirror_objects(state: OpticalState) -> list[SceneObject]:

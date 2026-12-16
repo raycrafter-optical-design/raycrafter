@@ -39,6 +39,11 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   a tilted air surface with the face's outline, a curved one by `c.mirror_optiland` (`c.optic_builder`);
   `z` stays distance along the light. `c.state.is_fold_mirror` (flat), `is_focusing` (lens or curved
   mirror), `OS.focusing_elements` (what "the first lens" and the "no lens" refusals use).
+  Off-axis parabola (#376): `off_axis_deg` (theta, 0.5-150) and `collimates` on a curved mirror;
+  `radius_mm` is the parent's 2 f_p, conic -1, incidence theta/2, round, centred (`_check_off_axis`,
+  `off_axis_settings(rfl, theta)`; `set_mirror(reflected_focal_length_mm=...)` keeps theta).
+  `focal_length_mm` is RFL (paraxial about the path; Zemax's EFL is the parent f), `parent_focal_length_mm`.
+  `rim_points` is the unfolded true rim.
   A flat mirror may scan (`PlacedMirror.scan`, #375; rules in `c.scanners`, optics.md):
   `set_mirror(scan=...)` hands to `scanners.set_scan`; a scanning mirror cannot be made curved.
   `placement.append_element` / `insert_elements` / `delete_element` make the scan's flds again.

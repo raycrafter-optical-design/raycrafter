@@ -205,6 +205,8 @@ FOLD_MIRROR_KEYS = [
     "conic",
     "scan",
     "offset_mm",
+    "off_axis_deg",
+    "collimates",
 ]
 # A scanning mirror's "scan" (#375): null for a mirror that stands still, else these keys.
 MIRROR_SCAN_KEYS = ["max_angle_deg", "angle_count", "pivot_depth_mm"]
@@ -217,6 +219,8 @@ ADDED_FOLD_MIRROR_KEYS: dict[str, object] = {
     "conic": 0.0,
     "scan": None,
     "offset_mm": 0.0,  # a face off centre (#369)
+    "off_axis_deg": 0.0,  # an off-axis parabola (#376)
+    "collimates": False,  # (#376)
 }
 DETECTOR_SIZE_KEYS = ["diameter_mm", "width_mm", "height_mm"]
 DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS, "acceptance_na", "acceptance_half_angle_deg"]
@@ -571,6 +575,8 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "radius_mm": element.radius_mm,  # null for a flat mirror
             "conic": element.conic,
             "offset_mm": element.offset_mm,
+            "off_axis_deg": element.off_axis_deg,
+            "collimates": element.collimates,
             "scan": (
                 None
                 if element.scan is None
@@ -1272,8 +1278,18 @@ def _number_list(value: list, where: str) -> list[float]:
 def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
     numbers = {
         key: _number(data[key], f"{where} {key}")
-        for key in ("incidence_deg", "turn_deg", "conic", "offset_mm", *fold_mirrors.SIZE_NAMES)
+        for key in (
+            "incidence_deg",
+            "turn_deg",
+            "conic",
+            "offset_mm",
+            "off_axis_deg",
+            *fold_mirrors.SIZE_NAMES,
+        )
     }
+    collimates = data["collimates"]
+    if not isinstance(collimates, bool):
+        raise ProjectFileError(f"{where} collimates: {collimates!r} is not true or false.")
     radius = data["radius_mm"]
     radius_mm = None if radius is None else _number(radius, f"{where} radius_mm")
     scan_data = data["scan"]
@@ -1291,6 +1307,7 @@ def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
             shape=_text(data["shape"], f"{where} shape"),
             radius_mm=radius_mm,
             scan=scan,
+            collimates=collimates,
             **numbers,
         )
     except ValueError as error:

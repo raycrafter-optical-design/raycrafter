@@ -170,7 +170,7 @@ class ElementInfo:
     focal_length_mm : float or None
         Effective focal length (negative for a diverging lens), from the catalogue or the
         paraxial lens; None for an imported lens that is not in the catalogue. Of a curved
-        mirror, ``radius_mm / 2``.
+        mirror, ``radius_mm / 2`` (of an off-axis parabola, its reflected focal length).
     flipped : bool
         True if the lens is turned round relative to the catalogue.
     assembly : int or None
@@ -216,6 +216,11 @@ class ElementInfo:
         (focusing) mirror; None for a flat one and for anything else.
     conic : float or None
         Of a mirror: its conic constant (0 a sphere, -1 a paraboloid; 0 for a flat one).
+    off_axis_deg : float or None
+        Of a mirror: its off-axis angle if it is an off-axis parabola (#376), else 0. Its
+        ``focal_length_mm`` is then the reflected focal length and ``radius_mm`` the parent's.
+    collimates : bool
+        True for an off-axis parabola turned to collimate light from its focus (#376).
     label : str or None
         The name the user gave the element (#109), "" if none; it is then called by its usual
         name (a lens's part number). None only for an ``ElementInfo`` made by hand.
@@ -300,6 +305,8 @@ class ElementInfo:
     length_mm: float | None = None
     radius_mm: float | None = None
     conic: float | None = None
+    off_axis_deg: float | None = None
+    collimates: bool = False
     label: str | None = None
     is_window: bool = False
     window_material: str | None = None
@@ -1074,6 +1081,8 @@ class Bench(
                 length_mm=float(element.length_mm),
                 radius_mm=element.radius_mm,
                 conic=float(element.conic),
+                off_axis_deg=float(element.off_axis_deg),
+                collimates=element.collimates,
                 scan=None if element.scan is None else asdict(element.scan),
                 **common,
             )

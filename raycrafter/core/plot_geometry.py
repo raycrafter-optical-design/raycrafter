@@ -647,8 +647,9 @@ def mirror_outline_mm(mirror: PlacedMirror) -> tuple[np.ndarray, np.ndarray]:
     """The z and y (mm) of a mirror's face as the side view draws it, at true size: a fold
     mirror's outline at its true angle, closed; a curved mirror's profile as the unfolded path
     sees it (``fold_mirrors.face_profile_mm``: a concave one curves towards +z, where the rays
-    go on)."""
-    if mirror.is_curved:
+    go on); an off-axis parabola's rim as the unfolded path sees it, closed, as a fold
+    mirror's."""
+    if mirror.is_curved and not mirror.is_off_axis:
         return face_profile_mm(mirror)
     rim = rim_points(mirror)
     return rim[:, 2], rim[:, 1]
@@ -710,7 +711,16 @@ def mirror_size_text(mirror: PlacedMirror) -> str:
 def mirror_text(mirror: PlacedMirror) -> str:
     """A mirror's name and what the unfolded drawing leaves out, e.g.
     "Fold mirror: 45\u00b0, turns light up" (with ", offset 2.73 mm" for a face off centre),
-    or for a curved one "Concave mirror f 100 mm: R 200 mm, sends light back"."""
+    or for a curved one "Concave mirror f 100 mm: R 200 mm, sends light back", or for an
+    off-axis parabola "Off-axis parabola 90\u00b0 RFL 50.8 mm: parent f 25.4 mm, turns light
+    down"."""
+    if mirror.is_off_axis:
+        turns = mirror_turn_text(mirror.turn_deg)
+        way = ", collimates" if mirror.collimates else ""
+        return (
+            f"{mirror.name}: parent f {mirror.parent_focal_length_mm:.4g} mm{way}, "
+            f"turns light {turns}"
+        )
     if mirror.is_curved:
         conic = f", K {mirror.conic:g}" if mirror.conic != 0.0 else ""
         return f"{mirror.name}: R {mirror.radius_mm:g} mm{conic}, sends light back"
@@ -721,7 +731,10 @@ def mirror_text(mirror: PlacedMirror) -> str:
 
 def mirror_tag_text(mirror: PlacedMirror) -> str:
     """The short tag the side view puts by a mirror to say that the path is drawn straight past
-    it, e.g. "fold, turns up", or "mirror, light back" for a curved one."""
+    it, e.g. "fold, turns up", or "mirror, light back" for a curved one ("OAP, turns up" for an
+    off-axis parabola)."""
+    if mirror.is_off_axis:
+        return f"OAP, turns {mirror_turn_text(mirror.turn_deg, short=True)}"
     if mirror.is_curved:
         return "mirror, light back"
     return f"fold, turns {mirror_turn_text(mirror.turn_deg, short=True)}"

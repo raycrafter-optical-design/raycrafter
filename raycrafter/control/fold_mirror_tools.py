@@ -1,5 +1,5 @@
 """The agent tools for mirrors: flat fold mirrors that bend the light path, and curved mirrors
-(#373) that also focus it.
+(#373) and off-axis parabolas (#376) that also focus it.
 
 ``DesignTools`` (``raycrafter.control.tools``) inherits it. It is kept apart from that
 module to keep it a manageable size. The rules and limits are those of
@@ -41,6 +41,9 @@ class FoldMirrorTools:
         label: str | None = None,
         radius_mm: float | None = None,
         conic: float | None = None,
+        off_axis_deg: float | None = None,
+        reflected_focal_length_mm: float | None = None,
+        collimates: bool | None = None,
     ) -> dict:
         """Put a mirror (flat, or curved with ``radius_mm``) after the last element; see insert_mirror.
 
@@ -75,6 +78,15 @@ class FoldMirrorTools:
         the light passed through, so a concave mirror is to the analyses a lens of focal length
         radius_mm / 2 with a mirror's aberrations. It may be the aperture stop (a telescope's
         primary), and is placed as a lens is (not into a locked gap).
+
+        An off-axis parabola (OAP, #376): give ``off_axis_deg``, its off-axis angle (0.5 to
+        150; 90 for the usual OAP), and ``reflected_focal_length_mm`` (RFL, as vendors list it,
+        from the face to the focus) or ``radius_mm`` (the parent's vertex radius, twice the
+        parent focal length). It turns the path by the off-axis angle towards ``turn_deg``, as a
+        fold mirror at half that incidence would, and focuses collimated light at its RFL (its
+        focal length in ``get_design``; ``parent_focal_length_mm`` is listed too). It is round
+        (``diameter_mm``), conic -1, concave. ``collimates`` true turns it round: light from
+        its focus leaves along its parent's axis, collimated (the second OAP of a pair).
         """
         settings = _given(
             incidence_deg=incidence_deg,
@@ -86,6 +98,9 @@ class FoldMirrorTools:
             label=label,
             radius_mm=radius_mm,
             conic=conic,
+            off_axis_deg=off_axis_deg,
+            reflected_focal_length_mm=reflected_focal_length_mm,
+            collimates=collimates,
         )
         self.model.add_mirror(**settings)
         return {**self.get_design(), "new_element_index": len(self.model.state.elements) - 1}
@@ -102,6 +117,9 @@ class FoldMirrorTools:
         label: str | None = None,
         radius_mm: float | None = None,
         conic: float | None = None,
+        off_axis_deg: float | None = None,
+        reflected_focal_length_mm: float | None = None,
+        collimates: bool | None = None,
     ) -> dict:
         """Put a flat fold mirror where the axis meets its face at ``z_mm``, along the light.
 
@@ -121,6 +139,9 @@ class FoldMirrorTools:
             label=label,
             radius_mm=radius_mm,
             conic=conic,
+            off_axis_deg=off_axis_deg,
+            reflected_focal_length_mm=reflected_focal_length_mm,
+            collimates=collimates,
         )
         new_mirror = self.model.make_mirror(z_mm, **settings)
         return self._place(new_mirror, float(z_mm), "A fold mirror does not fit anywhere")
@@ -137,6 +158,9 @@ class FoldMirrorTools:
         label: str | None = None,
         radius_mm: float | None = None,
         conic: float | None = None,
+        off_axis_deg: float | None = None,
+        reflected_focal_length_mm: float | None = None,
+        collimates: bool | None = None,
     ) -> dict:
         """Change a fold mirror's settings; the ones left out (null) stay as they are.
 
@@ -147,6 +171,9 @@ class FoldMirrorTools:
         ``radius_mm`` makes a flat mirror curved (at normal incidence and round, unless the
         request says otherwise, which is refused) or changes a curved one's radius; 0 makes a
         curved mirror flat again (at 45 degrees unless ``incidence_deg`` is given).
+        ``off_axis_deg`` above 0 makes the mirror an off-axis parabola keeping its radius (the
+        parent's), 0 puts one back on the axis; ``reflected_focal_length_mm`` sets the radius
+        for that RFL at its (new) off-axis angle.
         """
         element_index = self._element_index(element)
         settings = _given(
@@ -159,6 +186,9 @@ class FoldMirrorTools:
             label=label,
             radius_mm=radius_mm,
             conic=conic,
+            off_axis_deg=off_axis_deg,
+            reflected_focal_length_mm=reflected_focal_length_mm,
+            collimates=collimates,
         )
         if settings.get("radius_mm") == 0.0:
             settings["radius_mm"] = None  # flat

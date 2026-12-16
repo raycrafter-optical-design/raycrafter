@@ -36,6 +36,8 @@ def element_kind(element) -> str:
     if isinstance(element, PlacedObstruction):
         return "obstruction"
     if isinstance(element, PlacedMirror):
+        if element.is_off_axis:
+            return "off-axis parabola"
         return "curved mirror" if element.is_curved else "fold mirror"
     if element.is_black_box:
         return "black box"

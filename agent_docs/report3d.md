@@ -58,7 +58,9 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   same on both legs; a curved mirror's row is recorded unfolded, so it goes on the leg after, #373);
   row 0 is the source's leg. The folded drawing puts a curved mirror's (unfolded) profile on the leg
   after it too; 3D draws its real face on the leg in front (`_curved_mirror_object`, a solid of
-  revolution); STEP writes it as a flat plate and says so (`left_out`). The axis bends at each mirror's axis point.
+  revolution; an off-axis parabola, #376: `_off_axis_mirror_object`, its true cut-out, the face grid of
+  `c.off_axis_parabola` and walls along the parent axis; side and folded views draw its unfolded rim,
+  `rim_points`); STEP writes it as a flat plate and says so (`left_out`). The axis bends at each mirror's axis point.
   A curved image (#191) is a cap of its sphere in 3D and a solid curve with a faint vertex line
   in the ray diagram (`image_profile`, `image_half_height_mm`). The detector follows the
   surface in 3D (`scene.detector_object`), the ray diagram and the SV.

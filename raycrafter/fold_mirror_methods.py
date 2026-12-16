@@ -64,6 +64,9 @@ class FoldMirrorMethods:
         label: str | None = None,
         radius_mm: float | None = None,
         conic: float | None = None,
+        off_axis_deg: float | None = None,
+        reflected_focal_length_mm: float | None = None,
+        collimates: bool | None = None,
     ) -> ElementInfo:
         """Put a mirror on the bench (a flat fold mirror, or a curved one with ``radius_mm``) and
         return its snapshot.
@@ -104,6 +107,17 @@ class FoldMirrorMethods:
             is placed as a lens is; it may be the aperture stop.
         conic : float, optional
             A curved mirror's conic constant: 0 a sphere (the default), -1 a paraboloid.
+        off_axis_deg : float, optional
+            Makes it an off-axis parabola (#376) with this off-axis angle (0.5 to 150; 90 is
+            the usual): round, conic -1, concave, turning the path by this angle towards
+            ``turn_deg``. Its focal length is the reflected focal length.
+        reflected_focal_length_mm : float, optional
+            Of an off-axis parabola: its reflected focal length (RFL, from the face to the
+            focus, as vendors list it), instead of ``radius_mm`` (the parent's radius,
+            RFL (1 + cos angle)).
+        collimates : bool, optional
+            True turns an off-axis parabola round: light from its focus leaves collimated
+            along the parent's axis (the second mirror of a pair).
 
         Raises
         ------
@@ -128,6 +142,9 @@ class FoldMirrorMethods:
             label,
             radius_mm,
             conic,
+            off_axis_deg,
+            reflected_focal_length_mm,
+            collimates,
         )
         if z_mm is None:
             result = self._call("add_mirror", **settings)
@@ -147,6 +164,9 @@ class FoldMirrorMethods:
         label: str | None = None,
         radius_mm: float | None = None,
         conic: float | None = None,
+        off_axis_deg: float | None = None,
+        reflected_focal_length_mm: float | None = None,
+        collimates: bool | None = None,
     ) -> ElementInfo:
         """Put a flat fold mirror where the axis meets its face at ``z_mm``, along the light.
 
@@ -169,6 +189,9 @@ class FoldMirrorMethods:
             label,
             radius_mm,
             conic,
+            off_axis_deg,
+            reflected_focal_length_mm,
+            collimates,
         )
         result = self._call("insert_mirror", z_mm=float(z_mm), **settings)
         return self.elements[result["new_element_index"]]
@@ -185,13 +208,18 @@ class FoldMirrorMethods:
         label: str | None = None,
         radius_mm: float | None = None,
         conic: float | None = None,
+        off_axis_deg: float | None = None,
+        reflected_focal_length_mm: float | None = None,
+        collimates: bool | None = None,
     ) -> ElementInfo:
         """Change a fold mirror's settings and return its snapshot.
 
         The settings left out (None) stay as they are; those are described in ``add_mirror``.
         The sizes of the shapes not in use are kept. A label of "" removes the name. A
         ``radius_mm`` makes a flat mirror curved (round, at incidence 0); a radius of 0 makes a
-        curved mirror flat again (at 45 degrees unless ``incidence_deg`` is given).
+        curved mirror flat again (at 45 degrees unless ``incidence_deg`` is given). An
+        ``off_axis_deg`` above 0 makes it an off-axis parabola, keeping its radius (the
+        parent's) unless ``reflected_focal_length_mm`` is given; 0 puts one back on the axis.
 
         Raises
         ------
@@ -216,6 +244,9 @@ class FoldMirrorMethods:
             label,
             radius_mm,
             conic,
+            off_axis_deg,
+            reflected_focal_length_mm,
+            collimates,
         )
         self._call("set_mirror", element=plain_reference(element), **settings)
         return self.element(element)
@@ -321,6 +352,9 @@ def _settings(
     label: str | None,
     radius_mm: float | None = None,
     conic: float | None = None,
+    off_axis_deg: float | None = None,
+    reflected_focal_length_mm: float | None = None,
+    collimates: bool | None = None,
 ) -> dict:
     """The mirror settings that were given, in plain Python (None means leave as it is)."""
     numbers = {
@@ -331,8 +365,12 @@ def _settings(
         "length_mm": length_mm,
         "radius_mm": radius_mm,
         "conic": conic,
+        "off_axis_deg": off_axis_deg,
+        "reflected_focal_length_mm": reflected_focal_length_mm,
     }
     settings: dict = {name: float(value) for name, value in numbers.items() if value is not None}
+    if collimates is not None:
+        settings["collimates"] = bool(collimates)
     if shape is not None:
         settings["shape"] = str(shape)
     if label is not None:
