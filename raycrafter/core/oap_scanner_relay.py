@@ -23,10 +23,17 @@ does not come back exactly to the second scanner's pivot. How much depends on th
 arrangement, the ``arrangement`` input:
 
 - "Z": both OAPs turn the light the same way in their own axes (the same ``turn_deg``), so
-  the path folds in a Z and leaves parallel to the way it came in. With two identical OAPs
-  the off-axis aberrations of the first are undone by the second, to first order.
+  the path folds in a Z and leaves parallel to the way it came in. With the same off-axis
+  angle the aberrations that grow linearly with the scan angle (coma and linear
+  astigmatism) of the first OAP are undone by the second, whether or not RFL1 = RFL2: the
+  wavefront error grows as the square of the angle. With identical OAPs the walk on the
+  second scanner grows as its cube (as its square if RFL1 and RFL2 differ). The Z bends the
+  scan line: a scan across the OAPs' plane leaves with a slope in that plane that grows as
+  the square of the angle (0.14, 0.56 and 2.3 degrees at 2, 4 and 8 for two 90 degree OAPs
+  of RFL 50.8 mm).
 - "U": OAP 2 turns the light the opposite way (``turn_deg`` + 180), so the path folds in a U
-  and leaves antiparallel. The aberrations add.
+  and leaves antiparallel. The linear aberrations add (the wavefront error grows as the
+  angle), and the walk grows as its square; with identical OAPs the scan line stays straight.
 
 Both OAPs fold the path in the plane of the side view (OAP 1 turns the light to +y,
 ``OAP_TURN_DEG``). They are round (the vendors' cut-out), of one diameter.

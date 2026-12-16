@@ -5,7 +5,9 @@ focuses a beam along its parent axis to a point, and the second sends it out col
 the Z and in the U, scaled by RFL2/RFL1. Scanned, the OAPs are not ideal lenses: the Z of two
 identical OAPs cancels the aberrations that grow linearly with the scan angle (coma and linear
 astigmatism) and the second-order walk, so its wavefront error grows as the square of the angle
-and its walk as the cube; in the U they add, and grow as the angle and its square. Mirrors have
+and its walk as the cube; in the U they add, and grow as the angle and its square. With RFL1 != RFL2
+the Z still cancels the linear aberrations, but walks as the square of the angle. The Z bends
+the scan line as the square of the angle; the U of identical OAPs does not. Mirrors have
 no dispersion, so the walk and the optical path differences are the same at every wavelength.
 The numbers pinned here (a 5 mm beam, RFL 50.8 mm, 90 degrees) are the ones proposed for the
 Zemax evaluation of #367. Then the layout and results.
@@ -191,6 +193,50 @@ def test_scanned_the_z_wavefront_grows_as_the_square_of_the_angle_and_the_u_line
     assert rms["Z"][2] == pytest.approx(0.3217, rel=1e-3)
     assert rms["U"][2] == pytest.approx(6.296, rel=1e-3)
     assert rms["Z"][1] < 0.072 < rms["U"][0]
+
+
+def test_the_z_bends_the_scan_line_as_the_square_of_the_angle_and_the_u_does_not():
+    """Scanner 1 scans across the OAPs' plane (x); the Z sends the beam out with a slope in
+    that plane (y) of 0.14, 0.56 and 2.3 degrees at 2, 4 and 8 degrees: a bow, as the square
+    of the angle. The U of identical OAPs has none."""
+    bows_deg = []
+    for angle in (2.0, 4.0, 8.0):
+        for arrangement in ("Z", "U"):
+            state = relay_state(angle, arrangement=arrangement)
+            _at, before = rays_at_second_scanner(
+                state, [field_at(state, angle)], np.zeros(1), np.zeros(1)
+            )
+            bow_deg = math.degrees(math.atan(before["M"][0, 0] / before["N"][0, 0]))
+            if arrangement == "Z":
+                bows_deg.append(bow_deg)
+            else:
+                assert bow_deg == pytest.approx(0.0, abs=1e-9)
+    assert bows_deg == pytest.approx([0.13991, 0.56307, 2.30822], rel=1e-4)
+    assert bows_deg[1] / bows_deg[0] == pytest.approx(4.0, rel=0.02)
+
+
+@pytest.mark.parametrize("rfl1_mm, rfl2_mm", [(50.8, 101.6), (101.6, 50.8)])
+def test_the_z_cancels_the_linear_aberrations_with_unequal_focal_lengths(rfl1_mm, rfl2_mm):
+    """With the same off-axis angle, the Z's wavefront error grows as the square of the scan
+    angle even with RFL1 != RFL2 (the U's linearly); the walk then grows as the square."""
+    rms = {}
+    for arrangement in ("Z", "U"):
+        rms[arrangement] = []
+        for angle in (0.5, 1.0):
+            state = relay_state(
+                angle,
+                arrangement=arrangement,
+                rfl1_mm=rfl1_mm,
+                rfl2_mm=rfl2_mm,
+                mirror_diameter_mm=15.0,
+            )
+            rms[arrangement].append(rms_wavefront_waves(state, field_at(state, angle)))
+    assert rms["Z"][1] / rms["Z"][0] == pytest.approx(4.0, rel=0.02)
+    assert rms["U"][1] / rms["U"][0] == pytest.approx(2.0, rel=0.02)
+    walks = [
+        walk_mm(relay_state(angle, rfl1_mm=rfl1_mm, rfl2_mm=rfl2_mm), angle) for angle in (0.5, 1.0)
+    ]
+    assert walks[1] / walks[0] == pytest.approx(4.0, rel=0.02)
 
 
 @pytest.mark.parametrize("arrangement", ["Z", "U"])
