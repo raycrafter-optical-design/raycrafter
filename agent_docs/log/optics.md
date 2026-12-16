@@ -349,3 +349,10 @@ a lens; plot axes still say "field angle".
 
 ### 261216 File sizes after the obstruction (#374)
 N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".
+
+### 261216 Cylindrical and rectangular lenses turn by 0 or 90 deg only (#403)
+D: `PlacedLens.rotation_deg` is 0 or 90 (`cylinders.checked_rotation_deg`; any multiple of 90 kept as
+one of them, else refused, in files too). x and y then never mix: each section is a system of
+revolution with exact EFL, BFL, magnification and f-number (`c.cylinder_focus`). Rob, 261216.
+W: any other angle couples x and y (two cylinders at 45/135 deg: paraxial BFL 28.5 against 20.1 mm
+real), needing a 4x4 paraxial matrix and ZMX coordinate breaks; the arbitrary-angle code was removed.
