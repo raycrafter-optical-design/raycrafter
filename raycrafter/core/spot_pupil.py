@@ -14,10 +14,9 @@ averages, and the quadrature rays, which are not drawn. Whatever only measures, 
 spot (foci, collimation, centroids, gap optimisation), traces the quadrature rays alone
 (``quadrature_pupil``).
 
-Where something cuts the beam, the rays along the cut still count in full, so the numbers of
-a cut beam are coarser (see ``analysis.refit_sparse_spots`` for a heavily cut one). Where only
-obstructions cut it, its numbers come from rays laid out over the lit part of the pupil
-instead (``shadow_quadrature``, #410).
+Where something cuts the beam, the rays along the cut would still count in full, so the
+numbers of a cut beam come from rays laid out over the lit part of the pupil instead
+(``analysis.refit_sparse_spots``, ``shadow_quadrature``, #410, #412).
 
 It has no Qt code.
 """

@@ -19,6 +19,7 @@ has no rays (``SpotResult.has_light`` is False) and the curves are NaN or empty.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
@@ -86,6 +87,10 @@ PUPIL_PROBE_RAYS = 401  # rays across the beam used to find how much of it gets 
 # the beam's middle, of so many rays, are used instead.
 MIRROR_PROBE_SPOKES = 36
 MIRROR_PROBE_RAYS = 201
+# ``SpotResult.measured_by``: which rays a spot's numbers come from.
+PATTERN = "pattern"
+LIT_PUPIL = shadow_quadrature.LIT_PUPIL
+FITTED_PATTERN = "fitted pattern"
 
 
 # ----------------------------------------------------------------------------- results
@@ -106,15 +111,19 @@ class SpotResult:
     the wavelength the rays were traced at, in vacuum (as everywhere in RayCrafter).
 
     Each ray counts by the light it stands for (``weight``, see ``SpotPupil.weights``) in the
-    centroid, the RMS radius and the best focus; a drawn ray counts for nothing. Where only
-    obstructions cut the light, the rays that count are those of ``shadow_quadrature`` (#410).
+    centroid, the RMS radius and the best focus; a drawn ray counts for nothing. Where rims or
+    obstructions cut the light, the rays that count are those of ``shadow_quadrature`` (#410,
+    #412). ``measured_by`` says which: ``PATTERN`` (``spot_pupil``'s), ``LIT_PUPIL``
+    (``shadow_quadrature``'s) or ``FITTED_PATTERN`` (``pupil_fit``'s, where those cannot be laid
+    out).
 
     Only rays that reach the image plane are included. If none do, the arrays are empty and
     ``rms_radius`` is NaN.
 
-    Where little of the beam gets through, the rays are those of a pattern fitted to that part
-    of it (``refit_sparse_spots``). ``pattern_rays_through`` still counts those of the pattern
-    over the whole beam: its drawn rays that get through. Use it to ask how much is cut off.
+    Where the measuring rays of a cut beam cannot be laid out over its light, they are those of
+    a pattern fitted to it (``refit_sparse_spots``). ``pattern_rays_through`` still counts
+    those of the pattern over the whole beam: its drawn rays that get through. Use it to ask
+    how much is cut off.
     """
 
     x: np.ndarray
@@ -136,6 +145,7 @@ class SpotResult:
     # refitted spot, before the pattern was fitted to the light), which tells its ring; known
     # for ``trace_fast``'s spots, None for others (#360).
     drawn_pupil_radius: np.ndarray | None = None
+    measured_by: str = PATTERN  # or LIT_PUPIL or FITTED_PATTERN (see above)
 
     @property
     def depth_of_focus_mm(self) -> float:
@@ -398,56 +408,89 @@ def refit_sparse_spots(
     lights: list[AnyField],
     spots: list[SpotResult],
     rings: int = SPOT_RINGS,
-    shadows: list[shadow_quadrature.ShadowRays | None] | None = None,
+    grids: Sequence[shadow_quadrature.GridTrace | None] | None = None,
+    memory: AimMemory | None = None,
 ) -> list[SpotResult]:
-    """The spots, with those of a cut beam traced again where its light gets through.
+    """The spots, drawn and measured again where rims or obstructions cut their light.
 
-    ``spots`` are the lights' spots (``spot_pupil``). One with any of its drawn rays stopped
-    (``pattern_is_cut``) is replaced by that of the pattern fitted to the part of the
-    pupil that gets through (``pupil_fit``), where that is better (``fit_is_better``); a spot
-    with no light that the fit finds none for stays as it is. The new spot's weights add up to the share of the
-    light that gets through, so spots can still be added together.
+    ``spots`` are the lights' spots (``spot_pupil``), drawn with ``rings`` hexapolar rings.
 
-    ``rings`` are the hexapolar rings the spots were drawn with (``spot_pupil``).
+    - Drawn: one with any of its drawn rays stopped (``pattern_is_cut``) is replaced by that
+      of the pattern fitted to the part of the pupil that gets through (``pupil_fit``, #129),
+      where that is better (``fit_is_better``): so that a beam cut to a small part of itself
+      still shows its spot. A spot with no light that the fit finds none for stays as it is.
+    - Measured: the measuring rays of a cut spot, or of any in a design with obstructions
+      (#374), are then those laid out over the part of the pupil that gets through
+      (``shadow_quadrature``, #410, #412): the edge of the light falls between the rings of
+      ``spot_pupil``, and the fitted pattern is an ellipse in the box about the light. Where
+      they cannot be, those of the fitted pattern stay (``SpotResult.measured_by``).
 
-    In a design with obstructions (#374), a spot whose light only they cut is not fitted: its
-    light spans the whole pupil. Its measuring rays are instead those laid out over the part of
-    the pupil the obstructions leave lit (``shadow_quadrature``, #410), as are those of an uncut
-    spot: a shadow's edge, or a vane, may fall between the rays of ``spot_pupil``. ``shadows``
-    are the lights' ``shadow_quadrature.trace_shadow_rays``, if the caller has traced them
-    already; else they are traced here.
+    Either way the new spot's weights add up to the share of the light that gets through, so
+    spots can still be added together. ``grids`` are the lights'
+    ``shadow_quadrature.GridTrace``, if the caller has traced them already (None for a light
+    that needs none); else they are traced here. ``memory`` speeds up aiming their fields at
+    the stop (``ray_launch.AimMemory``).
 
     This traces again, which overwrites what ``optic`` holds of its last trace.
     """
     pattern = spot_pupil(rings)
     cut = [pattern_is_cut(spot.pattern_rays_through, rings) for spot in spots]
-    if shadows is None:
-        shadows = shadow_quadrature.trace_shadow_rays(state, optic, lights)
+    if grids is None:
+        needed = [
+            number
+            for number, is_cut in enumerate(cut)
+            if is_cut or obstructions.has_obstructions(state)
+        ]
+        traced_grids: list[shadow_quadrature.GridTrace | None] = [None] * len(lights)
+        if needed:
+            needed_lights = [lights[number] for number in needed]
+            traced = shadow_quadrature.trace_grids(state, optic, needed_lights, memory=memory)
+            for number, traced_grid in zip(needed, traced, strict=True):
+                traced_grids[number] = traced_grid
+        grids = traced_grids
+    complete = shadow_quadrature.complete_grids(state, optic, lights, grids, memory)
+    drawn_x, drawn_y = pattern.x[pattern.drawn], pattern.y[pattern.drawn]
     refitted = []
-    for light, spot, is_cut, shadow in zip(lights, spots, cut, shadows, strict=True):
+    for light, spot, is_cut, grid in zip(lights, spots, cut, complete, strict=True):
+        shadow = None
+        if grid is not None:
+            shadow = shadow_quadrature.shadow_rays(
+                grid, drawn_x, drawn_y, spot.pattern_rays_through
+            )
+        # Only obstructions cut it: its light spans the whole pupil, as the pattern does.
+        if is_cut and (shadow is None or shadow.cut_by_rims):
+            spot = _fitted_spot(state, optic, light, spot, rings)
         if shadow is not None:
             spot = shadow_quadrature.measured_spot(state, light, spot, shadow)
-        elif is_cut:
-            fit = pupil_fit.trace_fitted(state, optic, light, pattern.x, pattern.y)
-            if fit is not None:
-                new = spot_from_rays(
-                    fit.rays,
-                    spot.wavelength_um,
-                    weights=pattern.weights(state, light, fit.pupil_x, fit.pupil_y),
-                    drawn=pattern.drawn,
-                    image_index=spot.image_index,
-                    image_shape=spot.image_shape,
-                    pupil_radius=None
-                    if spot.drawn_pupil_radius is None
-                    else np.hypot(pattern.x, pattern.y),
-                )
-                if fit_is_better(spot.pattern_rays_through, new.x.size, rings):
-                    whole = pattern.weights(state, light).sum()
-                    new.weight = new.weight * (fit.light_share * whole / new.weight.sum())
-                    new.pattern_rays_through = spot.pattern_rays_through
-                    spot = new
         refitted.append(spot)
     return refitted
+
+
+def _fitted_spot(
+    state: OpticalState, optic: Optic, light: AnyField, spot: SpotResult, rings: int
+) -> SpotResult:
+    """A cut ``spot`` measured by the pattern fitted to its light (``pupil_fit``), where that
+    is better (``fit_is_better``); else the spot as it is."""
+    pattern = spot_pupil(rings)
+    fit = pupil_fit.trace_fitted(state, optic, light, pattern.x, pattern.y)
+    if fit is None:
+        return spot
+    new = spot_from_rays(
+        fit.rays,
+        spot.wavelength_um,
+        weights=pattern.weights(state, light, fit.pupil_x, fit.pupil_y),
+        drawn=pattern.drawn,
+        image_index=spot.image_index,
+        image_shape=spot.image_shape,
+        pupil_radius=None if spot.drawn_pupil_radius is None else np.hypot(pattern.x, pattern.y),
+    )
+    if not fit_is_better(spot.pattern_rays_through, new.x.size, rings):
+        return spot
+    whole = pattern.weights(state, light).sum()
+    new.weight = new.weight * (fit.light_share * whole / new.weight.sum())
+    new.pattern_rays_through = spot.pattern_rays_through
+    new.measured_by = FITTED_PATTERN
+    return new
 
 
 def rms_through_focus(spot: SpotResult, offsets) -> np.ndarray:
@@ -708,7 +751,7 @@ def trace_fast(
     side view, or of ``ray_count`` if given (an odd number; "Colour by height", #360). All of
     them are traced together (see ``ray_launch.join_rays``), then shared out again by field.
     With obstructions, each field also launches the grid of ``shadow_quadrature``, traced with
-    them seen through, which measures its spot (``refit_sparse_spots``, #410).
+    them and the rims seen through, which measures its spot (``refit_sparse_spots``, #410).
 
     With ``detector_ray_count`` above 0 and a detector on the image plane, each field also
     gets that many rays to count the light on it (``FastTrace.detector_light``).
@@ -740,7 +783,7 @@ def trace_fast(
     )
     joined = join_rays(launched)
     # Each field's chief ray, the middle of its fan, which an obstruction does not stop (#374);
-    # and its grid rays, which the obstructions must not stop either (``shadow_quadrature``).
+    # and its grid rays, which nothing must stop (``shadow_quadrature``).
     field_starts = np.arange(len(state.fields)) * pupil_x.size
     chief_rays = field_starts + spot_x.size + fan_ray_count // 2
     grid_start = pupil_x.size - grid_x.size
@@ -793,11 +836,17 @@ def trace_fast(
             chief_ray_image_points.append((float("nan"), float("nan")))
     summary = system_summary(state, optic)
     open_diameters = _aperture_open_diameters(state, optic)
-    shadows = None
+    grids = None
     if reference is not None:  # read after the paths and diameters above, as it traces again
-        trace_reference_rays(optic, reference)
+        # Traced with the rims seen through as well, for the grids; the chief rays are still
+        # stopped by them, as an ordinary reference trace would (``trace_reference_rays``).
+        with shadow_quadrature.apertures_seen_through(optic) as crossings:
+            optic.surfaces.trace(reference)
         field_count = len(state.fields)
         reference_through = transmitted(reference)
+        reference_through[:field_count] &= ~shadow_quadrature.stopped_by_rims(
+            crossings, field_count
+        )
         chief_ray_image_points = [
             (float(x), float(y)) if through else (float("nan"), float("nan"))
             for x, y, through in zip(
@@ -807,17 +856,9 @@ def trace_fast(
                 strict=True,
             )
         ]
-        shadows = [
-            shadow_quadrature.shadow_rays(
-                state,
-                optic,
-                reference,
-                slice(field_count + number * grid_x.size, field_count + (number + 1) * grid_x.size),
-            )
-            for number in range(field_count)
-        ]
+        grids = shadow_quadrature.grid_traces(reference, crossings, field_count, field_count)
     # Last: it traces again, and the paths and diameters above are read from the trace above.
-    spots = refit_sparse_spots(state, optic, state.fields, spots, spot_rings, shadows)
+    spots = refit_sparse_spots(state, optic, state.fields, spots, spot_rings, grids, memory)
     return FastTrace(
         spots,
         paths,

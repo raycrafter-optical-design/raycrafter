@@ -1,8 +1,11 @@
-"""The RMS spot of a pupil that an obstruction shadows (#410, ``shadow_quadrature``).
+"""The RMS spot of a pupil that obstructions shadow or rims cut (#410, #412,
+``shadow_quadrature``).
 
 The spot's Gauss-Legendre rings (``spot_pupil``) are exact for a whole pupil, but a shadow's
-edge falls between two of them: the Newtonian's RMS spot read 0.84 % low. These check the rays
-laid out over the lit part of the pupil instead, against closed forms and dense traces.
+edge falls between two of them: the Newtonian's RMS spot read 0.84 % low. A rim's cut was
+measured by the pattern fitted to the light (``pupil_fit``), up to 1 % off. These check the
+rays laid out over the lit part of the pupil instead, against closed forms, integrals and
+dense traces.
 
 Defocus over an obstructed pupil, in closed form. A perfect (ideal) lens of focal length f
 takes a collimated beam of radius a; the image plane is delta behind the focus. A ray through
@@ -20,13 +23,15 @@ round hole of radius b centred at (0, d), with area A = pi (1 - b^2):
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from raycrafter import Bench
 from raycrafter.core import obstructions, shadow_quadrature
-from raycrafter.core.analysis import trace_fast
+from raycrafter.core.analysis import FITTED_PATTERN, LIT_PUPIL, PATTERN, trace_fast
+from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_paraxial_lens
@@ -166,3 +171,162 @@ def test_an_obstruction_that_misses_the_beam_changes_nothing():
     assert missed.spots()[0].measuring_ray_count == shadow_quadrature.SPOKES * (
         shadow_quadrature.RINGS
     )
+
+
+# ------------------------------------------------------------------------- rims (#412)
+
+RIM_DESIGNS = Path(__file__).parent.parent / "data" / "rim_vignetting"
+
+
+@pytest.mark.parametrize(
+    "design, field_index, reference_um",
+    [
+        # Copies of the evaluation repo's designs. The references are the RMS spot of an
+        # n x n Cartesian grid of rays over the pupil (n = 3000), which converges where the
+        # equal-area rings of ``dense_rms_mm`` do not quite (the edge of a rim's cut falls
+        # erratically between them); that of the clipped lens is the exact integral along
+        # chords of its lit pupil. What the pupil fit gave (#412): -0.73, -0.76, -0.32 and
+        # +1.17 %.
+        ("curved_mirror_parabola_f5", 1, 8.98515),
+        ("curved_mirror_parabola_f5", 2, 18.27364),
+        ("clipped_negative_lens", 0, 45135.513),
+        ("fold_clipping_mirror", 1, 33.57144),
+    ],
+)
+def test_a_beam_cut_by_a_rim_matches_a_dense_trace(design, field_index, reference_um):
+    bench = Bench.from_project(RIM_DESIGNS / f"{design}.raycrafter")
+    spot = bench.spots()[field_index]
+    assert spot.measured_by == LIT_PUPIL
+    assert spot.rms_radius * 1e3 == pytest.approx(reference_um, rel=3e-4)
+
+
+@pytest.mark.parametrize("rim", [0.99, 0.995])
+@pytest.mark.parametrize("hole_radius", [0.0, 0.25])
+def test_a_rim_just_inside_the_beam_is_seen(rim, hole_radius):
+    """A rim between the outermost ring of ``spot_pupil`` (r = 0.983) and the beam's edge.
+    Alone, no drawn ray saw it, and the spot read 0.20 % low; with an obstruction too, the
+    pupil fit read +0.95 % (rim 0.99) and +0.47 % (0.995). The spot is the lit annulus
+    scaled: RMS s sqrt((rim^2 + b^2) / 2)."""
+    state = defocused_lens(hole_radius, 0.0)
+    state.elements.insert(1, make_aperture(15.0, rim * BEAM_MM))
+    spot = trace_fast(state).spots[0]
+    scale_mm = BEAM_MM / 2.0 * DEFOCUS_MM / FOCAL_MM
+    expected = scale_mm * math.sqrt((rim**2 + hole_radius**2) / 2.0)
+    assert spot.measured_by == LIT_PUPIL
+    assert spot.rms_radius == pytest.approx(expected, rel=1e-4)
+    assert spot.weight.sum() == pytest.approx(rim**2 - hole_radius**2, rel=1e-4)
+
+
+def off_axis_stop(angle_deg: float, stop_diameter_mm: float) -> OpticalState:
+    """A beam ``BEAM_MM`` wide at ``angle_deg`` through a round stop at z = 50 mm, then a
+    perfect lens at z = 100 mm, the image plane ``DEFOCUS_MM`` behind its focus. The stop cuts
+    the beam off its middle: the lit pupil is where two circles overlap."""
+    light = BeamField(diameter_mm=BEAM_MM, wavelength_nm=500.0, angle_deg=angle_deg)
+    state = OpticalState(elements=[], fields=[light])
+    state.source_gap_locked = False
+    state.elements.append(make_aperture(50.0, stop_diameter_mm))
+    state.elements.append(make_paraxial_lens(FOCAL_MM, 100.0, 25.4))
+    state.image_z = 100.0 + FOCAL_MM + DEFOCUS_MM
+    return state
+
+
+def overlap_rms_mm(state: OpticalState, stop_radius_mm: float) -> tuple[float, float]:
+    """The RMS spot radius (mm) and the lit share of the pupil of ``off_axis_stop``, by direct
+    integration over the lit pupil.
+
+    Through a perfect lens, where a ray meets the stop and where it meets the image are affine
+    in its pupil coordinates; three traced rays give both maps. The stop is then a circle in
+    the pupil, and the lit pupil the overlap of two circles. Its moments are integrated
+    exactly along chords in x, and by the midpoint rule in y."""
+    optic = build_optic(state)
+    pupil_x, pupil_y = np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0])
+    rays = launch_rays(state, state.fields[0], optic, pupil_x, pupil_y)
+    with shadow_quadrature.apertures_seen_through(optic) as crossings:
+        trace_rays(optic, rays)
+    stop = crossings[0]
+    stop_scale = stop.x[1] - stop.x[0]  # mm of the stop per unit of pupil (no shear here)
+    assert stop.y[2] - stop.y[0] == pytest.approx(stop_scale, rel=1e-9)
+    centre_x, centre_y = -stop.x[0] / stop_scale, -stop.y[0] / stop_scale
+    radius = stop_radius_mm / stop_scale
+    image_x, image_y = np.asarray(rays.x), np.asarray(rays.y)
+    image_map = np.array(
+        [
+            [image_x[1] - image_x[0], image_x[2] - image_x[0]],
+            [image_y[1] - image_y[0], image_y[2] - image_y[0]],
+        ]
+    )
+
+    count = 200_000
+    step = 2.0 / count
+    y = -1.0 + (np.arange(count) + 0.5) * step
+    beam_half = np.sqrt(np.clip(1.0 - y**2, 0.0, None))
+    stop_half = np.sqrt(np.clip(radius**2 - (y - centre_y) ** 2, 0.0, None))
+    low = np.maximum(-beam_half, centre_x - stop_half)
+    high = np.maximum(np.minimum(beam_half, centre_x + stop_half), low)
+    area = np.sum(high - low) * step
+    mean = np.array([np.sum(high**2 - low**2) / 2.0, np.sum((high - low) * y)]) * step / area
+    second_xx = np.sum(high**3 - low**3) / 3.0 * step / area
+    second_xy = np.sum((high**2 - low**2) / 2.0 * y) * step / area
+    second_yy = np.sum((high - low) * y**2) * step / area
+    covariance = np.array([[second_xx, second_xy], [second_xy, second_yy]]) - np.outer(mean, mean)
+    return math.sqrt(np.trace(image_map @ covariance @ image_map.T)), area / math.pi
+
+
+@pytest.mark.parametrize(
+    "angle_deg, stop_diameter_mm",
+    [
+        (3.0, 9.0),  # the pupil fit read +1.0 %
+        (1.0, 6.0),
+        (6.0, 4.0),  # 6 % of the pupil lit
+    ],
+)
+def test_a_stop_cutting_the_beam_off_its_middle_matches_the_integral(angle_deg, stop_diameter_mm):
+    state = off_axis_stop(angle_deg, stop_diameter_mm)
+    spot = trace_fast(state).spots[0]
+    expected, share = overlap_rms_mm(state, stop_diameter_mm / 2.0)
+    assert 0.0 < share < 1.0
+    assert spot.measured_by == LIT_PUPIL
+    assert spot.rms_radius == pytest.approx(expected, rel=1e-4)
+    assert spot.weight.sum() == pytest.approx(share, rel=1e-4)
+
+
+def test_a_small_obstruction_in_an_aberrated_beam():
+    """A 2 mm obstruction centred on the chief ray of a 45 mm beam at 15 degrees through a
+    plano-convex lens (LA1050-A), 70 mm behind it: the shadow is small in a strongly aberrated
+    beam, so the cubic map of #410 failed its tolerance and the pupil fit read -0.60 %. The
+    reference is a 2000 x 2000 Cartesian grid of rays over the pupil."""
+    bench = Bench(empty=True)
+    bench.add_lens("LA1050-A", front_z_mm=100.0)
+    bench.set_field(0, diameter_mm=45.0, angle_deg=15.0, wavelength_nm=550.0)
+    bench.autofocus()
+    bench.add_obstruction(diameter_mm=2.0, vane_count=0)
+    bench.move_element(1, 170.0)
+    bench.set_obstruction(1, centre_x_mm=0.0, centre_y_mm=17.836)
+    spot = bench.spots()[0]
+    assert spot.measured_by == LIT_PUPIL
+    assert spot.rms_radius * 1e3 == pytest.approx(631.4897, rel=3e-4)
+
+
+def test_the_pupil_fit_measures_a_spot_the_rays_cannot_be_laid_out_for(monkeypatch):
+    """Where the lit pupil's rays cannot be laid out, the spot is measured by the pattern
+    fitted to the light (``pupil_fit``), as before #412; and a beam nothing cuts keeps the
+    pattern of ``spot_pupil``."""
+    bench = Bench.from_project(RIM_DESIGNS / "curved_mirror_parabola_f5.raycrafter")
+    spots = bench.spots()
+    assert spots[0].measured_by == PATTERN
+    monkeypatch.setattr(shadow_quadrature, "shadow_rays", lambda *arguments: None)
+    fitted = Bench.from_project(RIM_DESIGNS / "curved_mirror_parabola_f5.raycrafter").spots()
+    assert fitted[1].measured_by == FITTED_PATTERN
+    assert fitted[1].rms_radius == pytest.approx(spots[1].rms_radius, rel=1.5e-2)
+
+
+def test_an_incomplete_grid_is_not_laid_out():
+    """A grid with a ray that did not get through cannot be interpolated."""
+    grid_x, _grid_y = shadow_quadrature.grid_pupil()
+    image = np.zeros((5, grid_x.size))
+    image[4] = 1.0
+    through = np.ones(grid_x.size, dtype=bool)
+    through[3] = False
+    grid = shadow_quadrature.GridTrace(image=image, crossings=(), through=through)
+    assert not grid.complete
+    assert shadow_quadrature.shadow_rays(grid, np.zeros(1), np.zeros(1), 1) is None

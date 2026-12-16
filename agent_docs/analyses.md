@@ -27,16 +27,22 @@ choose, as Zemax's plot, else -1 to 1) and
   ones (`SPOT_RINGS` = 6 by default, 127; `spot_pupil(rings)` for another count, e.g. 10 = 331 as Zemax;
   `Bench.spots(rings=)`, `trace_fast(spot_rings=)`; ring r has 6r points from angle 0, area 0) then Gauss-Legendre rings in r^2 (`quadrature_pupil`, 126),
   which alone give centroid, RMS and focus; `SpotPupil.weights` = brightness x area.
-- `c.shadow_quadrature` (#410): a spot's measuring rays where only obstructions cut its light.
-  `grid_pupil` (6 Gauss rings in r^2 x 36 spokes) is launched with each fld (`trace_fast`, or
-  `trace_shadow_rays`) and traced with obstructions seen through; `fit_shadow_map` (cubic in
-  pupil coords) -> where rays cross each obstruction; `shadow_rays` -> `ShadowRays`: 6 Gauss points
-  in r^2 on each lit stretch of each spoke (body edges found on the fit), shares less the vanes'
-  cover of each point's step of angle, image positions and slopes interpolated along the
-  diameter through the grid (no extra trace). `analysis.refit_sparse_spots` swaps them in
-  (`measured_spot`); a grid ray stopped (a rim) -> None -> refit as before; poor fit or
-  no light -> no rays -> spot as `spot_pupil` measures it. 6 Gauss rings alone were 0.84 % low on
-  the Newtonian (innermost ring in the shadow); now within 0.05 % of a dense trace. Not used by
+- `c.shadow_quadrature` (#410, #412): a spot's measuring rays where rims or obstructions cut its
+  light. `grid_pupil` (6 Gauss rings in r^2 x 36 spokes) is launched with each fld (`trace_fast`,
+  or `trace_grids`) and traced within `apertures_seen_through` (every aperture's `clip` swapped
+  for a recorder: rays go on through rims and obstructions, their local x, y at each kept as
+  `Crossing`s) -> `GridTrace`. A grid ray missing a surface (beyond a rim) -> `complete_grids`
+  retraces over the disc inside the rings all through. `shadow_rays` -> `ShadowRays`: spokes
+  from the pupil's middle (or the light's centroid if >= `OFF_MIDDLE` off it), edges where
+  interpolated crossings leave an aperture (samples + bisection; along each spoke the grid is
+  interpolated only at 17 Chebyshev points), corners where the edges' sequence changes between
+  spokes (Gauss-Legendre spokes between corners), 6 Gauss points in r^2 on each lit stretch,
+  shares less the vanes' cover; image positions and slopes interpolated through the grid (no
+  extra trace). None (light past a shrunk grid's disc, none lit, drawn rays through not between
+  the counts expected) -> the fitted pattern's rays stay. `analysis.refit_sparse_spots` swaps
+  them in (`measured_spot`) for cut spots and any with obstructions; `SpotResult.measured_by`
+  says which rays measured it (`PATTERN`, `LIT_PUPIL`, `FITTED_PATTERN`; tests). Within 0.03 % of
+  dense traces (rims: the pupil fit was up to 3 % off), 1e-5 of closed forms. Not used by
   `c.gap_optimisation`, `c.collimation`, `c.distortion`, `c.key_planes`, `c.beam_crossing`
   (own patterns: their sums still drop blocked rays).
   `SpotResult.x`/`y` are the drawn rays; `position_*`, `slope_*`, `weight` all, `drawn` marks.
@@ -45,7 +51,7 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.pupil_fit`: `trace_fitted` -> `FittedTrace`: a pattern squeezed into the part of the pupil
   that gets through, found by two probe grids (#129) and a finer patch at each side of the box,
   to within about 0.5% of its radius (#197); one `ChiefMemory` per field, so its chief ray is solved once (#293). `analysis.refit_sparse_spots` uses it for
-  spots with any drawn ray stopped, `analysis.pattern_is_cut` (#4; fast trace, `trace_spot`,
+  the drawn rays of spots with any drawn ray stopped (their measuring rays: `c.shadow_quadrature`, unless it fails), `analysis.pattern_is_cut` (#4; fast trace, `trace_spot`,
   `c.polychromatic`, `c.field_sweep`, `c.focal_rays`), and `c.collimation` likewise. Gap
   optimisation still fits only below `MIN_SPOT_RAYS` (19) drawn rays.
   `find_light_box` -> `LightBox` is the probe alone: `c.wavefront` lays its grid over it (#174).

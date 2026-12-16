@@ -249,7 +249,9 @@ def test_a_cut_beam_is_probed_with_its_chief_ray_solved_once(monkeypatch):
     spot = model.trace_fast().spot
 
     assert 0 < spot.pattern_rays_through < spot.x.size  # the fitted pattern was taken
-    assert len(solved) == 2  # once for the redraw's launch, once for the probes
+    # Once for the redraw's launch, once for all the probes, once for the grid of rays the
+    # spot is measured by (``shadow_quadrature``, #412).
+    assert len(solved) == 3
 
 
 def test_chief_rays_kept_between_launches_give_the_same_rays():
