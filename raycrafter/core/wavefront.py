@@ -64,6 +64,10 @@ cosines -u / f and -v / f for the ray at (u, v) on the plane (see
 
 With aberrations too large for the grid to follow, the rays are traced more finely, and if
 that is still not enough no PSF or Strehl ratio is given (it is far below the limit).
+
+With a cylindrical lens the reference is the same, but the pupil is laid out on the reference
+sphere, not in the rays' own direction cosines, and a line focus counts as an image
+(``cylinder_wavefront``, #400).
 Optiland gives ideal (paraxial) lenses the wrong optical path off the axis, which
 ``ideal_lens_path`` puts right here.
 
@@ -86,6 +90,8 @@ from raycrafter.core.beam_profile import (
     share,
 )
 from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD, rms_divergence_urad
+from raycrafter.core.cylinder_wavefront import narrowest_ratio
+from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.ideal_lens_path import path_correction
 from raycrafter.core.media import image_index, medium_index
 from raycrafter.core.optic_builder import build_optic
@@ -225,6 +231,9 @@ class PupilWave:
     # True if the tilt is taken out as a plane in the pupil coordinates, not in the cosines: for a
     # collimated output (``against_plane_wave``), which has no image.
     tilt_in_pupil: bool = False
+    # True if ``cosine_l`` and ``cosine_m`` are the wavelets' and not the rays' own: with a
+    # cylindrical lens, the pupil is laid out on the reference sphere (``cylinder_wavefront``).
+    laid_on_sphere: bool = False
     # Its place in the grid across the pupil.
     row: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
     column: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
@@ -917,6 +926,7 @@ def _trace_lights(
     # The rays are straight behind the last lens; a fold mirror there bends nothing.
     to_last_mm = state.last_back_z_ignoring_mirrors() - state.image_z
     source_medium = state.medium_at_source()
+    on_sphere = has_cylinders(state)
 
     for number, light in enumerate(lights):
         wave = waves[number]
@@ -974,8 +984,11 @@ def _trace_lights(
         wave_directions = _directions_from_sphere(
             point, positions, directions, pupil_mm / abs(chief_cosine)
         )
-        wave.cosine_l = index * directions[1:, 0][through]
-        wave.cosine_m = index * directions[1:, 1][through]
+        # With a cylindrical lens the pupil is laid out on the reference sphere (#400).
+        pupil_directions = wave_directions if on_sphere else directions
+        wave.cosine_l = index * pupil_directions[1:, 0][through]
+        wave.cosine_m = index * pupil_directions[1:, 1][through]
+        wave.laid_on_sphere = on_sphere
         wave.wavelet_l = index * wave_directions[1:, 0][through]
         wave.wavelet_m = index * wave_directions[1:, 1][through]
         wave.image_index = index
@@ -1002,8 +1015,8 @@ def _trace_lights(
             wave.shaded = PupilWave(
                 light.wavelength_nm,
                 phase_mm=(phase[1:] - reference)[shaded],
-                cosine_l=index * directions[1:, 0][shaded],
-                cosine_m=index * directions[1:, 1][shaded],
+                cosine_l=index * pupil_directions[1:, 0][shaded],
+                cosine_m=index * pupil_directions[1:, 1][shaded],
                 row=row[shaded],
                 column=column[shaded],
             )
@@ -1032,6 +1045,8 @@ def _trace_lights(
         wave.image_mm = on_image
         wave.spot_rms_mm = _rms_spread(on_image)
         wave.focus_ratio = wave.spot_rms_mm / max(_rms_spread(at_last), 1e-12)
+        if on_sphere:  # a line focus is an image too (#400)
+            wave.focus_ratio = min(wave.focus_ratio, narrowest_ratio(on_image, at_last))
     return waves
 
 

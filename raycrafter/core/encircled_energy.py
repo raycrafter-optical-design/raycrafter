@@ -15,8 +15,9 @@ Three curves, for the selected field at its wavelength:
   centroid. Close to the diffraction curve once the spot is several Airy radii across.
 - **Diffraction limit**: a perfect lens of the same NA with a uniform pupil,
   1 - J0(v)^2 - J1(v)^2 with v = 2 pi NA r / lambda (Born and Wolf, 8.5). Where the light has
-  a hole in it (an obstruction and its vanes, #374) it is instead the curve of the same pupil
-  with no aberrations, worked out as the diffraction curve is.
+  a hole in it (an obstruction and its vanes, #374), or a cylindrical lens may make the pupil
+  an ellipse (#400, ``cylinder_wavefront``), it is instead the curve of the same pupil with no
+  aberrations, worked out as the diffraction curve is.
 
 A collimated output has no image, so none. Where the wavefront is too steep for the sum over
 the rays (``wavefront.TOO_ABERRATED_PSF_REASON``) only the geometric curve is given, which is
@@ -34,7 +35,6 @@ from scipy.special import j0, j1
 
 from raycrafter.core import obstructions
 from raycrafter.core.beam_profile import airy_note
-from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.pupil_density import grid_holes
 from raycrafter.core.state import OpticalState
@@ -83,9 +83,7 @@ def compute_encircled_energy(state: OpticalState) -> EncircledEnergyResult:
     """The encircled energy of the selected field (see the module docstring)."""
     light = state.selected_field
     result = EncircledEnergyResult(state.selected_field_index, light.wavelength_nm)
-    result.unavailable_reason = light_guide_reason(state, "encircled_energy") or cylinder_reason(
-        state, "encircled_energy"
-    )
+    result.unavailable_reason = light_guide_reason(state, "encircled_energy")
     if result.unavailable_reason:
         return result
     (wave,) = trace_wavefronts(state, [light], PSF_PUPIL_SAMPLES, vane_shares=True)
@@ -120,7 +118,10 @@ def compute_encircled_energy(state: OpticalState) -> EncircledEnergyResult:
     # reason (total internal reflection) keep the Airy curve.
     result.limit = _perfect_lens(radius_mm, wave)
     holes = wave.open_share.size or grid_holes(wave.row, wave.column).any()
-    if obstructions.has_obstructions(state) and holes:
+    # A pupil on the reference sphere (a cylindrical lens, #400) may be an ellipse: the two
+    # sections' NAs differ, and the Airy curve of the larger would be no limit.
+    anamorphic = wave.laid_on_sphere and wave.is_resolved
+    if (obstructions.has_obstructions(state) and holes) or anamorphic:
         result.limit = _from_psf(_without_aberrations(wave), radius_mm)
     if wave.is_resolved:
         result.diffraction = _from_psf(wave, radius_mm)

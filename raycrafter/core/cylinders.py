@@ -14,10 +14,12 @@ section along y (``optic_builder``) or, for the x section, the design turned by 
 paraxial numbers of its own; it is refused.
 
 **Analyses.** The bench is otherwise rotationally symmetric. With a cylinder on it, what is
-traced ray by ray (spots, ray fans, footprints, autofocus on the smallest spot, ...) is right;
-what assumes one focus or symmetry about the axis (MTF, PSF, wavefront, image simulation,
-Seidel, distortion, ...) is refused with ``CYLINDER_REASON`` (``NOT_FOR_CYLINDERS``,
-``cylinder_reason``), until it works with two sections. The effective and back focal lengths
+traced ray by ray (spots, ray fans, footprints, autofocus, ...) is right, and so are the
+wavefront, PSF, MTF, encircled energy and image simulation, with their pupil laid out on the
+reference sphere (``cylinder_wavefront``, #400). What assumes symmetry about the axis or one
+paraxial section (Seidel, field curvature, distortion, the teaching overlays) and the star test
+are refused with ``CYLINDER_REASON`` (``NOT_FOR_CYLINDERS``, ``cylinder_reason``), until they
+work with two sections. The effective and back focal lengths
 and the f-number are given for both sections (``cylinder_focus``); any other single paraxial
 number (focal points, pupils) is that of the y-z section, the one the side view shows.
 
@@ -36,18 +38,11 @@ CYLINDER_REASON = "Not yet for cylindrical lenses"
 QUARTER_TURN_DEG = 90.0
 # How far from a multiple of 90 degrees a turn may be and still count as one (rounding only).
 TURN_TOLERANCE_DEG = 1e-9
-# The analyses (plot names, ``report.figures.PLOT_KINDS``) that assume one focus or symmetry
-# about the axis, so are refused for a design with a cylindrical lens.
+# The analyses (plot names, ``report.figures.PLOT_KINDS``) that assume symmetry about the axis
+# or one paraxial section, so are refused for a design with a cylindrical lens (#401); the star
+# test, a telescope's, is left out too (its spots follow the rays' own directions).
 NOT_FOR_CYLINDERS = (
-    "mtf",
-    "psf",
-    "wavefront_vs_field",
-    "wavefront_map",
-    "opd_fan",
-    "encircled_energy",
-    "image_simulation",
     "seidel",
-    "colour_mtf",
     "field_curvature",
     "grid_distortion",
     "distortion",

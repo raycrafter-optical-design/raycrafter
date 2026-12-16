@@ -28,12 +28,18 @@ from scipy.spatial import QhullError
 
 from raycrafter.core import obstructions
 from raycrafter.core.availability import COLLIMATED_MTF_REASON
-from raycrafter.core.cylinders import cylinder_reason
+from raycrafter.core.cylinder_wavefront import (
+    LARGEST_PHASE_CURVATURE_WAVES,
+    QuadraticPart,
+    largest_phase_curvature_waves,
+    resolved_shift_count,
+)
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.pupil_density import grid_holes
 from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront import (
     FOCUS_SHRINK,
+    LARGEST_PHASE_STEP_WAVES,
     NO_IMAGE_REASON,
     PupilWave,
     trace_wavefronts,
@@ -63,6 +69,8 @@ class MtfResult:
     limit_sagittal: np.ndarray = field(default_factory=lambda: np.empty(0))
     unavailable_reason: str = ""
     wavelengths_nm: list[float] = field(default_factory=list)  # those included
+    # What the curves leave out, where a cylindrical lens's wavefront is too steep (#400).
+    notes: list[str] = field(default_factory=list)
 
     @property
     def limits_agree(self) -> bool:
@@ -83,7 +91,7 @@ def compute_mtf(state: OpticalState, field_index: int | None = None) -> MtfResul
         If there is no such field.
     """
     field_index = checked_field(state, field_index)
-    reason = light_guide_reason(state, "mtf") or cylinder_reason(state, "mtf")
+    reason = light_guide_reason(state, "mtf")
     if reason:
         return MtfResult(unavailable_reason=reason)
     (wave,) = trace_wavefronts(
@@ -106,7 +114,8 @@ def mtf_of_waves(traced: list[PupilWave], obstructed: bool = False) -> MtfResult
         return MtfResult(unavailable_reason=traced[0].unavailable_reason)
     if not any(wave.focus_ratio < FOCUS_SHRINK for wave in waves):
         return MtfResult(unavailable_reason=NO_IMAGE_REASON)
-    steep = [f"{wave.wavelength_nm:g} nm" for wave in waves if not wave.is_resolved]
+    on_sphere = waves[0].laid_on_sphere  # a cylindrical lens: sampled frequency by frequency
+    steep = [f"{wave.wavelength_nm:g} nm" for wave in waves if not _is_sampled(wave, on_sphere)]
     if steep:
         reason = (
             f"The aberrations at {', '.join(steep)} are too large for a diffraction MTF: "
@@ -129,13 +138,46 @@ def mtf_of_waves(traced: list[PupilWave], obstructed: bool = False) -> MtfResult
     result = MtfResult(frequency=frequency, wavelengths_nm=[wave.wavelength_nm for wave in waves])
     # Tangential frequencies shift the pupil along m (the rows), sagittal along l.
     for name, axis in (("tangential", 0), ("sagittal", 1)):
-        transfer = np.mean([_transfer(*pupil, axis) for pupil in pupils], axis=0)
+        transfer = np.mean([_transfer(pupil.phasor, pupil.power, axis) for pupil in pupils], axis=0)
         limit = np.mean(
             [_transfer(np.abs(pupil.phasor), pupil.power, axis) for pupil in pupils], axis=0
         )
-        setattr(result, name, np.abs(transfer))
+        modulation = np.abs(transfer)
+        if on_sphere:
+            resolved = min(_resolved_frequencies(pupil, axis) for pupil in pupils)
+            modulation[resolved:] = np.nan
+            if resolved < MTF_FREQUENCIES:
+                result.notes.append(
+                    f"{name.capitalize()} MTF beyond {frequency[max(resolved - 1, 0)]:.3g} "
+                    "cycles/mm not shown: the wavefront changes too fast across the pupil "
+                    "there (a line focus or astigmatism)"
+                )
+        setattr(result, name, modulation)
         setattr(result, f"limit_{name}", np.abs(limit))
     return result
+
+
+def _is_sampled(wave: PupilWave, on_sphere: bool) -> bool:
+    """True if the rays sample a wave finely enough for its MTF: its wavefront changes by
+    no more than ``wavefront.LARGEST_PHASE_STEP_WAVES`` from ray to ray
+    (``PupilWave.is_resolved``) or, for a pupil laid out on the reference sphere (a
+    cylindrical lens, ``cylinder_wavefront``), bends little enough between them for its phase
+    to be interpolated: each frequency is then checked on its own
+    (``_resolved_frequencies``)."""
+    if not on_sphere:
+        return wave.is_resolved
+    residual = QuadraticPart(wave.cosine_l, wave.cosine_m, wave.phase_mm).residual()
+    curvature = largest_phase_curvature_waves(residual / wave.wavelength_mm, wave.row, wave.column)
+    return curvature <= LARGEST_PHASE_CURVATURE_WAVES
+
+
+def _resolved_frequencies(pupil: ResampledPupil, axis: int) -> int:
+    """How many of the MTF's frequencies, from 0, lay the pupil on itself with the
+    product's phase resolved by the resampled grid (``cylinder_wavefront``)."""
+    shifts = np.arange(MTF_FREQUENCIES) * PUPIL_OVERSAMPLING
+    return resolved_shift_count(
+        pupil.phase_waves, pupil.inside, shifts, axis, LARGEST_PHASE_STEP_WAVES
+    )
 
 
 def checked_field(state: OpticalState, field_index: int | None) -> int:
@@ -154,6 +196,8 @@ class ResampledPupil(NamedTuple):
     # The light through it, summed over the grid, where spider vanes are weighed into the cells
     # (#413), for the transfer at zero frequency; None: the phasor's own |phasor|^2 summed.
     power: float | None
+    phase_waves: np.ndarray  # the phase the phasor has, in waves (0 outside the pupil)
+    inside: np.ndarray  # True inside the pupil
 
 
 def _resampled_pupil(
@@ -188,17 +232,22 @@ def _resampled_pupil(
         for name in ("cosine_l", "cosine_m", "phase_mm", "row", "column")
     )
     phase_mm = phase_mm + shift_x * cosine_l + shift_y * cosine_m
+    # On the reference sphere (a cylindrical lens) the phase's quadratic part, many waves of
+    # defocus or astigmatism, is put back exactly; only the rest is interpolated.
+    quadratic = QuadraticPart(cosine_l, cosine_m, phase_mm, wave.laid_on_sphere)
     amplitude = np.concatenate([wave.cosine_amplitude, np.zeros(shaded.phase_mm.size)])
     interpolate = LinearNDInterpolator(
         np.column_stack([cosine_l, cosine_m]),
-        np.column_stack([phase_mm, amplitude, row, column]),
+        np.column_stack([phase_mm - quadratic(cosine_l, cosine_m), amplitude, row, column]),
     )
     spacing = wave.wavelength_mm * frequency_step / PUPIL_OVERSAMPLING
     along_l, along_m = (
         np.arange(cosines.min(), cosines.max() + 0.5 * spacing, spacing)
         for cosines in (cosine_l, cosine_m)
     )
-    values = interpolate(*np.meshgrid(along_l, along_m))  # NaN outside the rays
+    grid_l, grid_m = np.meshgrid(along_l, along_m)
+    values = interpolate(grid_l, grid_m)  # NaN outside the rays
+    values[..., 0] += quadratic(grid_l, grid_m)
     inside = np.isfinite(values[..., 0])
     # The interpolation spans the rays' convex hull, so it would fill a hole in the light (an
     # obstruction's shadow, #374): a place whose nearest ray of the grid is in one is outside.
@@ -212,14 +261,16 @@ def _resampled_pupil(
     phase, amplitude = np.nan_to_num(values[..., 0]), np.nan_to_num(values[..., 1])
     phasor = amplitude * np.exp(2j * np.pi * phase / wave.wavelength_mm)
     phasor = np.where(inside, phasor, 0.0)
+    phase_waves = np.where(inside, phase / wave.wavelength_mm, 0.0)
     if not wave.open_share.size:
-        return ResampledPupil(phasor, None)
+        return ResampledPupil(phasor, None, phase_waves, inside)
     # The rays' light over what their weighed amplitudes squared make of it: the vanes are
     # spread over the cells, so |phasor|^2 counts a cell they cover in part by the square of
     # its share left open, where its light is the share itself.
     light = wave.amplitude**2
     shortfall = np.sum(light * wave.open_share) / np.sum(light * wave.open_share**2)
-    return ResampledPupil(phasor, float(np.sum(np.abs(phasor) ** 2) * shortfall))
+    power = float(np.sum(np.abs(phasor) ** 2) * shortfall)
+    return ResampledPupil(phasor, power, phase_waves, inside)
 
 
 def _transfer(pupil: np.ndarray, power: float | None, axis: int) -> np.ndarray:

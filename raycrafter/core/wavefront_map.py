@@ -25,7 +25,6 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront import (
@@ -77,9 +76,7 @@ def compute_wavefront_map(state: OpticalState) -> WavefrontMapResult:
     """The optical path difference of the selected field over a grid across its pupil."""
     light = state.selected_field
     result = WavefrontMapResult(state.selected_field_index, light.wavelength_nm)
-    result.unavailable_reason = light_guide_reason(state, "wavefront_map") or cylinder_reason(
-        state, "wavefront_map"
-    )
+    result.unavailable_reason = light_guide_reason(state, "wavefront_map")
     if result.unavailable_reason:
         return result
     (wave,) = trace_wavefronts(state, [light], MAP_PIXELS, edge_rays=True)
@@ -113,9 +110,7 @@ def compute_opd_fan(state: OpticalState) -> OpdFanResult:
     selected = state.selected_field
     wavelengths = sorted({light.wavelength_nm for light in state.fields})
     result = OpdFanResult(state.selected_field_index, wavelengths)
-    result.unavailable_reason = light_guide_reason(state, "opd_fan") or cylinder_reason(
-        state, "opd_fan"
-    )
+    result.unavailable_reason = light_guide_reason(state, "opd_fan")
     if result.unavailable_reason:
         return result
     result.pupil = np.linspace(-1.0, 1.0, FAN_RAYS)

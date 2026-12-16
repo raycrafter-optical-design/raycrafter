@@ -288,6 +288,6 @@ def unavailable_reasons(
     reasons["star_test"] = star_test_reason(state) or reasons["psf"]
     if is_afocal_phantom(state):
         reasons.update({kind: AFOCAL_PHANTOM_REASON for kind in NOT_FOR_AFOCAL_PHANTOM})
-    if has_cylinders(state):  # #365: what assumes one focus or symmetry about the axis
+    if has_cylinders(state):  # #365, #401: what assumes symmetry about the axis
         reasons.update({kind: CYLINDER_REASON for kind in NOT_FOR_CYLINDERS})
     return reasons

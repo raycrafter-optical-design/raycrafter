@@ -59,7 +59,7 @@ from raycrafter.core.collimation import (
     MIN_FOCUS_RAYS,
     rms_divergence_urad,
 )
-from raycrafter.core.cylinders import CYLINDER_REASON, has_cylinders
+from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import has_one_beam_angle
 from raycrafter.core.image_surface import on_shifted_image
 from raycrafter.core.optic_builder import build_optic
@@ -91,8 +91,6 @@ def focus_z(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
     """
     if criterion not in FOCUS_CRITERIA:
         raise ValueError(f"Focus on one of {', '.join(FOCUS_CRITERIA)}, not {criterion!r}")
-    if criterion == FOCUS_ON_WAVEFRONT and has_cylinders(state):  # #365
-        raise ValueError(f"Focus on the wavefront: {CYLINDER_REASON.lower()}; focus on the spot")
     spot = analysis.trace_spot(state)
     if not spot.has_light:
         return state.image_z

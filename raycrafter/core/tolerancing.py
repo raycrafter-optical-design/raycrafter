@@ -307,7 +307,7 @@ def tolerancing_unavailable_reason(state: OpticalState) -> str:
     """Why a design cannot be toleranced, from the design alone ("" if it may be)."""
     if not state.focusing_elements:
         return "No tolerance analysis: there is no lens on the bench"
-    if has_cylinders(state):  # its Strehl ratios need the wavefront (#365)
+    if has_cylinders(state):  # a cylinder needs a turn tolerance, kept by the builds (#402)
         return f"No tolerance analysis: {CYLINDER_REASON.lower()}"
     reason = why_no_sweep(state)
     if reason:

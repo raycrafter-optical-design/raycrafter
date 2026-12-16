@@ -10,6 +10,7 @@ from raycrafter.api import Bench
 from raycrafter.core import project_file, zmx_export
 from raycrafter.core.analysis import trace_spot
 from raycrafter.core.cylinder_focus import section_summaries
+from raycrafter.core.cylinders import CYLINDER_REASON
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import element_stamp, lens_label_text, lens_outline
 from raycrafter.core.prescription import LensSurface
@@ -361,12 +362,12 @@ def test_a_diverging_cylinder_turned_90_degrees_reads_as_diverging():
     assert read.rotation_deg == 90.0 and read.is_negative
 
 
-def test_the_model_turns_a_cylinder_and_refuses_the_mtf():
+def test_the_model_turns_a_cylinder_and_gives_its_mtf():
     model = OpticalModel(empty=True)
     model.state = bench_of(cylinder())
     model.set_lens_rotation(0, 270.0)
     assert model.state.lenses[0].rotation_deg == pytest.approx(90.0)
-    assert model.compute_mtf().unavailable_reason
+    assert model.compute_mtf().unavailable_reason != CYLINDER_REASON  # #400
     sections = model.compute_section_summaries()
     assert sections is not None and sections.differ
     assert sections.x.back_focal_length < sections.y.back_focal_length

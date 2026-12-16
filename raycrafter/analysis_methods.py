@@ -206,7 +206,9 @@ class AnalysisMethods:
         ``frequency`` (cycles/mm), ``tangential``, ``sagittal``, and the diffraction limits of
         the light that gets through along each axis, ``limit_tangential`` and
         ``limit_sagittal``. The arrays are empty if there is no MTF (no light gets through, the
-        output is collimated, ...), as ``unavailable_reason`` then says.
+        output is collimated, ...), as ``unavailable_reason`` then says. With a cylindrical
+        lens a curve may stop short (NaN beyond), where the wavefront changes too fast across
+        the pupil for it, e.g. across a line focus; ``notes`` then say so.
 
         Example
         -------

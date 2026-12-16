@@ -346,6 +346,7 @@ class MtfPanel(pg.PlotWidget):
         )
         if mtf.unavailable_reason:
             return
+        self.setToolTip("\n".join(mtf.notes))  # where a curve stops short (#400)
         plot.setXRange(0, mtf.frequency[-1], padding=0)
 
 

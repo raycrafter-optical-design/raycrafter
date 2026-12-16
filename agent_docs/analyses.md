@@ -6,12 +6,12 @@
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.wavefront_map`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.height_colours`
-`c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes`.
+`c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront`.
 Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_scan_analyses`
-`test_wavefront_map` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -73,6 +73,19 @@ choose, as Zemax's plot, else -1 to 1) and
   optimisation still fits only below `MIN_SPOT_RAYS` (19) drawn rays.
   `find_light_box` -> `LightBox` is the probe alone: `c.wavefront` lays its grid over it (#174).
   `SpotResult.pattern_rays_through` counts the whole-beam pattern: use it to ask what is cut off.
+- `c.cylinder_wavefront` (#400): the wavefront analyses with a cylindrical lens. Reference as
+  always (sphere on the chief ray's image, radius = the y-z section's exit pupil distance, as
+  Zemax's paraxial data). `_trace_lights` lays the pupil on the reference sphere
+  (`PupilWave.laid_on_sphere`: `cosine_l`/`cosine_m` are the wavelets', since behind a lone
+  cylinder every ray has one cosine along x), so tilt, `focus_parabola` (the sphere's radius
+  moving with the plane) and the MTF's pupil follow the sphere; `focus_ratio` across the
+  narrowest direction (`narrowest_ratio`: a line focus is an image). MTF: `QuadraticPart`
+  (defocus and astigmatism put back exactly, the rest interpolated), `_is_sampled` asks
+  `largest_phase_curvature_waves` <= `LARGEST_PHASE_CURVATURE_WAVES` instead of `is_resolved`,
+  each frequency checked by `resolved_shift_count` (NaN beyond, `MtfResult.notes`). PSF and
+  Strehl still need `is_resolved`; EE's limit is the unaberrated pupil (an ellipse). Checks:
+  RMS = Zemax's to 2e-5 (cylinder_pcx, crossed_pair), tangential MTF at a line focus = an
+  independent Snell trace to 0.003 and Zemax's to 0.01, a stretched Airy pattern.
 - `c.mtf`: `compute_mtf(state, field_index)` -> `MtfResult` (#174): RaCr's own wavefronts
   (`trace_wavefronts`), the autocorrelation of the pupil on direction cosines (`_resampled_pupil`,
   `_transfer`; `mtf_of_waves` shares them with `c.polychromatic`); the pupil's amplitude is
@@ -147,7 +160,7 @@ choose, as Zemax's plot, else -1 to 1) and
   power). The report, tools, `Bench` and plots by name only pass the reason on. An afocal design
   imaging a tissue phantom (`is_afocal_phantom`: a phantom whose light can be followed, collimated output, detector) has no image:
   `NOT_FOR_AFOCAL_PHANTOM` get `AFOCAL_PHANTOM_REASON` (`afocal_phantom_reason`); with a cylindrical
-  lens `c.cylinders.NOT_FOR_CYLINDERS` get `CYLINDER_REASON` (#365); the report's
+  lens `c.cylinders.NOT_FOR_CYLINDERS` get `CYLINDER_REASON` (#365, #401); the report's
   left-out cards and the window's greyed tabs alike (#335, #348). `first_order`: focal lengths and f-number worth
   quoting (none if `is_nearly_afocal`), for the summary and the reports (#130).
   `has_afocal_output`: beams by `is_nearly_afocal`, object points by `images_at_infinity`

@@ -652,8 +652,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             "MTF",
             mtf.unavailable_reason,
             angle_text,
-            lambda: chart_specs.plot_html(
-                chart_specs.mtf_chart(mtf), lambda: figures.draw_mtf(mtf)
+            lambda: (
+                chart_specs.plot_html(chart_specs.mtf_chart(mtf), lambda: figures.draw_mtf(mtf))
+                + figures.notes_html(mtf.notes)
             ),
             "span-2",
         ),
