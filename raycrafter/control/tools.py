@@ -22,6 +22,7 @@ from raycrafter.control.detector_tools import DetectorTools, detector_properties
 from raycrafter.control.fold_mirror_tools import FoldMirrorTools
 from raycrafter.control.glass_tools import GlassTools
 from raycrafter.control.image_tools import ImageTools
+from raycrafter.control.instrument_tools import InstrumentTools, instrument_properties
 from raycrafter.control.label_tools import LabelTools
 from raycrafter.control.medium_tools import MediumTools, medium_properties
 from raycrafter.control.mirror_tools import (
@@ -79,6 +80,7 @@ READ_ONLY_TOOL_NAMES = [
     "get_position_in_space",
     "list_media",
     "list_window_options",
+    "list_instrument_kinds",
     "search_lenses",
     "get_lens",
     "get_summary",
@@ -156,6 +158,10 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "split_assembly",
     "flip_assembly",
     "rename_assembly",
+    "add_instrument",
+    "set_instrument_inputs",
+    "detach_instrument",
+    "remove_instrument",
     "set_label",
     "save_user_part",
     "insert_user_part",
@@ -377,6 +383,7 @@ class DesignTools(
     PlaneTools,
     StopTools,
     LabelTools,
+    InstrumentTools,
     MediumTools,
     SweepTools,
     WavefrontTools,
@@ -444,7 +451,9 @@ class DesignTools(
         source plane, where every field's diameter, offset, angle and vergence are defined
         (see ``set_source_gap``). ``assembly`` is the id of the assembly the element is in
         (null if none), and ``assembly_name`` its name. ``folded`` is true if there is a fold
-        mirror.
+        mirror. ``instruments`` lists the live instruments (``add_instrument``): each one's
+        ``id`` (its assembly's), ``kind``, ``name``, ``element_indices``, ``inputs`` and
+        ``results``.
 
         A glass window (``add_window``) is a lens (``type`` "lens") with ``is_window`` true and
         its ``window`` spec (``diameter_mm``, ``thickness_mm``, ``material``,
@@ -544,6 +553,7 @@ class DesignTools(
             "stop": stop_properties(state),
             "scan_mirror": mirror_properties(self.model),
             "scan_pattern": str(state.scan_pattern),
+            "instruments": instrument_properties(state),
             "light_guide": light_guide_properties(self.model),
             "beam_profile": str(state.beam_profile),
             "gaussian_fill_factor": state.gaussian_fill_factor,

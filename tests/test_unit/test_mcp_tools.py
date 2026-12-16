@@ -484,3 +484,33 @@ def test_rays_at_the_oba_are_stepped_back_even_in_float32(tmp_path):
     step = exact.z_mm - dat.z_mm
     assert np.all(step > 0) and np.allclose(step, 1e-6 * exact.N, rtol=0.05)
     assert "at OBA" in dat.metadata["description"]
+
+
+# ------------------------------------------------------------------ instruments (#377)
+
+
+def test_agents_build_rebuild_detach_and_remove_an_instrument(tools):
+    kinds = tools.list_instrument_kinds()["kinds"]
+    relay = next(kind for kind in kinds if kind["kind"] == "relay_4f")
+    assert [spec["name"] for spec in relay["inputs"]] == ["f1_mm", "f2_mm", "diameter_mm"]
+    assert relay["inputs"][0]["minimum"] == 1.0 and relay["inputs"][0]["unit"] == "mm"
+    json.dumps(kinds)  # plain values, ready to send
+
+    design = tools.add_instrument("relay_4f", {"f1_mm": 40.0, "f2_mm": 80.0})
+    [instrument] = design["instruments"]
+    assert instrument["id"] == design["instrument"]
+    assert instrument["element_indices"] == [1, 2]
+    assert instrument["results"]["magnification"] == -2.0
+    json.dumps(design)
+
+    design = tools.set_instrument_inputs(1, {"f2_mm": 120.0})
+    lenses = design["elements"][1:3]
+    assert lenses[1]["front_z_mm"] - lenses[0]["front_z_mm"] == pytest.approx(160.0)
+    assert design["instruments"][0]["inputs"]["f2_mm"] == 120.0
+
+    with pytest.raises(ValueError, match="change only through its inputs"):
+        tools.delete_element(2)
+
+    assert tools.detach_instrument(design["elements"][1]["id"])["instruments"] == []
+    tools.add_instrument("relay_4f")
+    assert len(tools.remove_instrument(3)["elements"]) == 3

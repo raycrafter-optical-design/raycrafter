@@ -107,6 +107,7 @@ from raycrafter.fold_mirror_methods import FoldMirrorMethods
 from raycrafter.gap_methods import GapMethods
 from raycrafter.glass_methods import GlassMethods
 from raycrafter.image_methods import ImageMethods
+from raycrafter.instrument_methods import InstrumentMethods
 from raycrafter.label_methods import LabelMethods
 from raycrafter.lenscatalog import vendors, whitebox
 from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
@@ -401,6 +402,7 @@ class Bench(
     DesignFileMethods,
     ApertureMethods,
     AssemblyMethods,
+    InstrumentMethods,
     CollimationMethods,
     DetectorMethods,
     FoldMirrorMethods,
@@ -426,8 +428,9 @@ class Bench(
     instead, use ``Bench.connect()``; to start from a file, ``Bench.from_project(path)`` or
     ``Bench.from_zmx(path)``. Saving, opening, importing and exporting are described in
     ``raycrafter.design_files``; assemblies (such as Plossl pairs) and user parts in
-    ``raycrafter.assembly_methods``; the gaps, and the source plane where the beams are
-    defined, in ``raycrafter.gap_methods``; editing the fields in ``raycrafter.field_methods``;
+    ``raycrafter.assembly_methods``; live instruments (e.g. a 4f relay built from its focal
+    lengths) in ``raycrafter.instrument_methods``; the gaps, and the source plane where the
+    beams are defined, in ``raycrafter.gap_methods``; editing the fields in ``raycrafter.field_methods``;
     footprints, the back aperture and spot size across the field in ``raycrafter.sweep_methods``; transmission and pulse
     dispersion in ``raycrafter.glass_methods``; the PSF and Strehl ratio in
     ``raycrafter.wavefront_methods``; the analyses at all wavelengths together in
