@@ -29,6 +29,7 @@ from optiland.rays import RealRays
 
 from raycrafter.core import (
     detector,
+    light_cut_policy,
     obstructions,
     pupil_fit,
     ray_fan_vanes,
@@ -448,7 +449,13 @@ def refit_sparse_spots(
     This traces again, which overwrites what ``optic`` holds of its last trace.
     """
     pattern = spot_pupil(rings)
-    cut = [pattern_is_cut(spot.pattern_rays_through, rings) for spot in spots]
+    drawn_rays = int(pattern.drawn.sum())
+    # A light cut keeps its pattern within ``light_cut_policy.quick_light_cuts`` (the window).
+    cut = [
+        pattern_is_cut(spot.pattern_rays_through, rings)
+        and not light_cut_policy.keeps_pattern(spot.pattern_rays_through, drawn_rays)
+        for spot in spots
+    ]
     if grids is None:
         needed = [
             number
@@ -487,6 +494,20 @@ def refit_sparse_spots(
             spot = _fitted_spot(state, optic, light, spot, rings, memory)
         refitted.append(spot if measured is None else measured)
     return refitted
+
+
+def has_kept_patterns(spots: list[SpotResult], rings: int = SPOT_RINGS) -> bool:
+    """Whether a rim cuts a spot that is still measured by its pattern although it is
+    ``light_cut_policy.lightly_cut``: one that ``quick_light_cuts`` kept, which an exact
+    pass measures better. A spot cut more than that, or with no light, is left out: the exact
+    pass would give it nothing better."""
+    drawn_rays = int(spot_pupil(rings).drawn.sum())
+    return any(
+        spot.measured_by == PATTERN
+        and pattern_is_cut(spot.pattern_rays_through, rings)
+        and light_cut_policy.lightly_cut(spot.pattern_rays_through, drawn_rays)
+        for spot in spots
+    )
 
 
 def quickly_refit_spots(
