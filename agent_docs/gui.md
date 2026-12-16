@@ -7,7 +7,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -241,6 +241,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   shown, switching to a stale one emits `settings_changed`) (#47); `OpdFanPanel` (tangential and
   sagittal plots, y linked, every wavelength; title: largest P-V of a fan) and `WavefrontMapPanel`
   (`RdBu_r` image, NaN transparent, colour bar; title RMS and P-V, tooltip RMS without tilt) (#346).
+- `star_panels` (#379): `StarFieldPanel` ("Stars": RGB picture, zoomable, width box with "auto",
+  "stars drawn" drop-down) and `StarTestPanel` ("Star test": the frames as one mosaic of
+  `ImageItem`s with titles and widths, largest defocus box), both in the Wavefront stage; each works
+  out its picture with `phantom_density.PhantomJob` on a copy, only while in front (slow path); a
+  `note_line` under the picture keeps its room when empty.
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, ⋯ (rename,
   delete), Compare; Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW). Choosing
   one switches "Lock focus" off if it would move its image plane, and back on at the next it

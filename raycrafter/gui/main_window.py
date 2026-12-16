@@ -189,6 +189,7 @@ from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.safety_net import run_guarded
 from raycrafter.gui.scattered_light import ScatteredLight
 from raycrafter.gui.side_view import SideView
+from raycrafter.gui.star_panels import StarFieldPanel, StarTestPanel
 from raycrafter.gui.status_readouts import StatusReadouts
 from raycrafter.gui.style import style_sheet
 from raycrafter.gui.sweep_panels import BackAperturePanel, FootprintPanel, VignettingPanel
@@ -340,6 +341,9 @@ class MainWindow(QMainWindow):
         self.opd_fan_panel = OpdFanPanel()
         self.wavefront_map_panel = WavefrontMapPanel()
         self.back_aperture_panel = BackAperturePanel()
+        # The star pictures (#379), worked out on a thread of their own.
+        self.star_field_panel = StarFieldPanel()
+        self.star_test_panel = StarTestPanel()
 
         # The slower plots fade while a drag leaves them out of date. The effect is switched
         # off (not set to full opacity) when they are current, so it costs nothing then.
@@ -357,6 +361,8 @@ class MainWindow(QMainWindow):
             *self.curvature_distortion_panel.plots,
             *self.back_aperture_panel.plots,
             *self.focal_rays_panel.plots,
+            *self.star_field_panel.plots,
+            *self.star_test_panel.plots,
         )
         for panel in slow_plots:
             fade = QGraphicsOpacityEffect(panel)
@@ -384,6 +390,8 @@ class MainWindow(QMainWindow):
                 "wavefront_map": ("Wavefront map", self.wavefront_map_panel),
                 "psf": ("PSF", self.psf_panel),
                 "mtf": ("MTF", self.mtf_panel),
+                "star_field": ("Stars", self.star_field_panel),
+                "star_test": ("Star test", self.star_test_panel),
             }
         )
         self.left_tabs, self.middle_tabs, self.right_tabs = self.panes.panes
@@ -413,6 +421,8 @@ class MainWindow(QMainWindow):
             self.opd_fan_panel: lambda: self.opd_fan_panel.refresh(self.model),
             self.wavefront_map_panel: lambda: self.wavefront_map_panel.refresh(self.model),
             self.psf_panel: lambda: self.psf_panel.refresh(self.model),
+            self.star_field_panel: lambda: self.star_field_panel.refresh(self.model),
+            self.star_test_panel: lambda: self.star_test_panel.refresh(self.model),
             self.mtf_panel: lambda: self.mtf_panel.show_result(
                 self.model.compute_mtf(), self.field_position()
             ),
@@ -715,6 +725,10 @@ class MainWindow(QMainWindow):
         self.footprint_diagram_panel.choice_changed.connect(
             lambda: self.update_panel_if_shown(self.footprint_diagram_panel)
         )
+        for star_panel in (self.star_field_panel, self.star_test_panel):
+            star_panel.settings_changed.connect(
+                lambda panel=star_panel: self.update_panel_if_shown(panel)
+            )
 
     # --------------------------------------------------------------- controls
 
@@ -1596,6 +1610,8 @@ class MainWindow(QMainWindow):
             self.quality_panel: both("rms_vs_field", "wavefront_vs_field"),
             self.vignetting_panel: why("vignetting", ""),
             self.curvature_distortion_panel: both("field_curvature", "distortion"),
+            self.star_field_panel: why("star_field", ""),
+            self.star_test_panel: why("star_test", ""),
         }
         # Said on the tabs of the pictures of the image if folds mirror it (hover over a tab).
         note = image_orientation_text(self.model.state)
@@ -1606,6 +1622,8 @@ class MainWindow(QMainWindow):
             self.footprint_panel,
             self.footprint_diagram_panel,
             self.back_aperture_panel,
+            self.star_field_panel,
+            self.star_test_panel,
         )
         self.panes.set_availability(greyed, {panel: note for panel in oriented})
         mode_reasons = {mode: self.panes.mode_reason(mode) for mode in Mode}

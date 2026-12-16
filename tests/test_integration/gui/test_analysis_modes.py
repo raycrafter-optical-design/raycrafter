@@ -47,7 +47,7 @@ def test_a_fresh_window_starts_in_summary_with_one_pane_per_stage(application):
             "Vignetting",
             "Back aperture",
         ],
-        ["OPD fan", "Wavefront map", "PSF", "MTF"],
+        ["OPD fan", "Wavefront map", "PSF", "Star test", "MTF", "Stars"],
     ]
     for mode, button in window.mode_buttons.buttons.items():
         assert button.toolTip() == MODE_TIPS[mode]
@@ -66,7 +66,7 @@ def test_a_fresh_window_starts_in_summary_with_one_pane_per_stage(application):
                 ["Quality", "Vignetting", "Back aperture"],
             ],
         ),
-        (Mode.WAVEFRONT, [["OPD fan", "Wavefront map"], ["PSF"], ["MTF"]]),
+        (Mode.WAVEFRONT, [["OPD fan", "Wavefront map"], ["PSF", "Star test"], ["MTF", "Stars"]]),
     ],
 )
 def test_each_stage_puts_its_main_plots_side_by_side(application, mode, labels):

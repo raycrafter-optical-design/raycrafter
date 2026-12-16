@@ -3,8 +3,8 @@
 The plots follow a reading sequence in three stages: the rays (where they land: spot, ray
 fan, through focus), the field (how that changes across the field: field of view, field
 curvature and distortion, quality against field) and the wavefront (the wavefront and the
-image it makes: OPD fan, PSF, MTF). A mode chooses which tabs each of the three panes holds
-and which is in front:
+image it makes: OPD fan, PSF, the star test, MTF, a field of stars). A mode chooses which
+tabs each of the three panes holds and which is in front:
 
 - a stage mode (Rays, Field, Wavefront) puts the main plots of one stage side by side, e.g.
   the spot next to the ray fan;
@@ -70,7 +70,7 @@ STAGE_PANES: dict[Mode, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]
         ("curvature_distortion",),
         ("quality", "vignetting", "back_aperture"),
     ),
-    Mode.WAVEFRONT: (("opd_fan", "wavefront_map"), ("psf",), ("mtf",)),
+    Mode.WAVEFRONT: (("opd_fan", "wavefront_map"), ("psf", "star_test"), ("mtf", "star_field")),
 }
 # Summary: each pane holds every tab of one stage.
 PANES: dict[Mode, tuple[tuple[str, ...], ...]] = {
