@@ -356,8 +356,9 @@ def test_the_default_relays_place_with_no_warning(application, accept_dialogs, t
 def test_the_galvo_pair_places_from_the_menu_and_shows_the_y_mirror_and_walk(
     application, accept_dialogs, monkeypatch
 ):
-    """#428: its six inputs are in the dialog, which fits; its results give the y mirror's size
-    and the walk, with no warning for the default pair; a wider gap rebuilds a larger y."""
+    """#428: its six inputs are in the dialog, which fits; its results give the y mirror's width
+    and length and the walk, with no warning for the default pair; a wider gap rebuilds a wider
+    y mirror."""
     dialog = InstrumentDialog(None, galvo_pair.KIND)
     size = dialog.sizeHint()
     assert size.width() < NARROW_SCREEN_PX and size.height() < 700
@@ -366,7 +367,9 @@ def test_the_galvo_pair_places_from_the_menu_and_shows_the_y_mirror_and_walk(
     model, settings = window.model, window.context_bar.instrument_settings
     assert [element.turn_deg for element in model.state.elements] == [0.0, 90.0]
     assert settings.inputs_in_dialog
-    assert settings.results_label.toolTip() == "mirror 2 ⌀ = 15.5 mm, walk on mirror 2 = ±1.312 mm"
+    assert settings.results_label.toolTip() == (
+        "y mirror width = 15 mm, y mirror length = 18 mm, walk on y mirror = ±1.312 mm"
+    )
     assert settings.results_label.styleSheet() == ""
 
     def accept_with_a_wider_gap(dialog):
@@ -376,7 +379,7 @@ def test_the_galvo_pair_places_from_the_menu_and_shows_the_y_mirror_and_walk(
     monkeypatch.setattr(InstrumentDialog, "exec", accept_with_a_wider_gap)
     settings.inputs_button.click()
     assert model.state.elements[1].z - model.state.elements[0].z == 30.0
-    assert model.state.elements[1].diameter_mm == 18.0
+    assert (model.state.elements[1].width_mm, model.state.elements[1].length_mm) == (17.5, 18.0)
     application.processEvents()
     assert window.width() <= NARROW_SCREEN_PX
     window.close()

@@ -228,7 +228,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   close-coupled d tan a for contrast; with f2 = 2 f1 the doubled mirror 2 loses nothing where one the
   size of mirror 1 clips). `make_scanner`, `scanner_inputs`, `mirror_input` and
   `second_mirror_diameter_mm` are shared with `c.oap_scanner_relay`; `make_scanner`,
-  `scanner_inputs`, `mirror_input` and `rounded_up_mm` with `c.galvo_pair`.
+  `scanner_inputs`, `DEFAULT_MIRROR_MM` and `rounded_up_mm` with `c.galvo_pair`.
 - `c.oap_scanner_relay` (#367): `KIND` "oap_scanner_relay", the scanner relay with two OAPs
   (`fold_mirrors.off_axis_settings`) where the lenses were, RFL as f: scanner 1 (0), OAP 1
   (RFL1), OAP 2 (2 RFL1 + RFL2), scanner 2 (2 RFL1 + 2 RFL2). Input `layout` (Rob 261216):
@@ -254,17 +254,20 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   paper and an independent trace: one pivot, Fig. 9's walk, single-OAP Figs. 5 and 6, Fig. 10
   diffraction limited). ZMX export: `test_zmx_off_axis_mirror`.
 - `c.galvo_pair` (#428): `KIND` "galvo_pair", "X-Y galvo pair": close-coupled scanners, no relay.
-  Unfolded: x mirror (scanner 1, `turn_deg` 0; z = 0), y mirror (scanner 2, 90) the input `gap_mm`
-  (pivot to pivot) behind; axes fixed (`FIXED_AXES`, no axis inputs), pivots on the faces. Input
-  `mirror_diameter_mm` is x's (bought); y is sized from it (Rob 261216; `needed_second_mirror_mm`) in real
-  folded 3D space (`_Face`), not the unfolded trace: every ray of an axial collimated beam through
-  x's turned rim, at `SIZING_ANGLE_COUNT` angles of each scan, must land in y's turned ellipse,
-  D >= 2 sqrt(u^2 + v^2/2); rounded up to 0.5 mm (`second_mirror_diameter_mm`). With no scan
-  y = x; defaults 12 mm, 15 mm gap, 5 deg: 15.43 -> 15.5. Results: mirror 2 ⌀, walk d tan(a_x)
-  (`walk_mm`, along y's turning axis); clipping as the relays (`element_roles`). Sizing ~3 ms (slow
-  path only: build and results). Physics tests in `test_galvo_pair` (the unfolded Optiland trace
-  over the grid of both scans: rays just inside x's rim all pass y at the needed size + 1e-4, some
-  lost at -1e-4; chief rays d tan(a) on y).
+  Unfolded: x mirror (scanner 1, elliptical, `turn_deg` 0; z = 0), y mirror (scanner 2, RECTANGLE,
+  90) the input `gap_mm` (pivot to pivot) behind; axes fixed (`FIXED_AXES`), pivots on the faces.
+  Input `mirror_diameter_mm` ("x mirror ⌀") is bought; y is sized from it (Rob 261216, log) by
+  `needed_second_mirror_mm` in real folded 3D space (`_Face`), not the unfolded trace: the edge of
+  what the turned x face reflects of a round axial beam D wide (`_edge_of_reflected_beam`), at
+  `SIZING_ANGLE_COUNT` angles of each scan, on the turned y face: width 2 max|u|, length 2 max|v|,
+  each rounded up to 0.5 mm (`second_mirror_size_mm`). At rest D x D sqrt 2; defaults 12 mm, 15 mm
+  gap, 5 deg: 14.72 x 17.76 -> 15 x 18. `room_problems` (warnings, first): faces crossing (edge
+  crossings) or y in the incoming beam (grid over y; clear past d ~ D / sqrt 2); faces only, no
+  thickness. Results: y width, y length, walk d tan(a_x) (`walk_mm`, along y's turning axis);
+  clipping as the relays (`element_roles` "x mirror", "y mirror"). Results ~11 ms (slow path only).
+  Physics tests in `test_galvo_pair` (the unfolded Optiland trace over the grid of both scans: edge
+  rays all pass y at the needed size + 1e-4, some lost 1e-4 narrower or shorter; chief rays d tan(a)
+  on y; room thresholds).
 - `c.plossl`: `make_plossl` (from one lens), `face_as_plossl`, `replace_plossl_pair`.
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.
 - `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; a heavily cut beam is

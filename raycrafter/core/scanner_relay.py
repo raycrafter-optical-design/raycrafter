@@ -44,7 +44,7 @@ from collections.abc import Mapping
 from raycrafter.core import fold_mirrors, scanners
 from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind, InstrumentResult
 from raycrafter.core.placement import make_paraxial_lens
-from raycrafter.core.state import AnyElement, InstrumentInput, MirrorScan
+from raycrafter.core.state import AnyElement, InstrumentInput, MirrorScan, PlacedMirror
 
 SHORTEST_FOCAL_LENGTH_MM = 1.0
 LONGEST_FOCAL_LENGTH_MM = 10000.0
@@ -112,7 +112,7 @@ def lens_diameter_mm(inputs: Mapping[str, InstrumentInput]) -> float:
 
 def make_scanner(
     inputs: Mapping[str, InstrumentInput], number: int, z: float, diameter_mm: float
-) -> AnyElement:
+) -> PlacedMirror:
     """Scanner ``number`` (1 or 2): a 45 degree elliptical fold mirror at ``z``, ``diameter_mm``
     across the tilt, that scans."""
     prefix = f"scanner_{number}"

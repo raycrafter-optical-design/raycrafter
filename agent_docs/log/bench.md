@@ -401,3 +401,11 @@ pivot, exactly) is the default; "on_axes" (the relay as first built, its beam wa
 stays for comparison. A file or user part without `layout` opens "on_axes" (`InputSpec.when_absent`).
 New defaults: U (only the U undoes OAP 1's coma), RFL 152.4 and 50.8 mm OAPs (MPD269: at 50.8 mm
 the PSE clips mirror 2 and leaves 1.4 waves). PSE in-plane scan (~4 waves) warns. Rob, 261216.
+
+### 261216 The x-y galvo pair's y mirror is sized from the x mirror, a rectangle each way (#428)
+D: in the close-coupled "galvo_pair" the user buys the x mirror (scanner 1, fixed x then y); the y
+mirror is the smallest rectangle (width along the walk, length along the tilt, each rounded up to
+0.5 mm) on which a round beam as wide as the x mirror, clipped by it, never spills at any designed
+angle of both scans. Analyses sweep scanner 1. Rob, 261216.
+W: as real units are specified (a beam aperture; y long along its shaft). Rejected: the whole tilted
+x face's outline (over-sizes by up to ~1.4 mm at 20 deg), an ellipse (wastes length).
