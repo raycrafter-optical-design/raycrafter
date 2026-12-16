@@ -105,6 +105,13 @@ def kind_of(name: str) -> InstrumentKind:
     return KINDS[name]
 
 
+def has_telescope(state: OpticalState) -> bool:
+    """True if a live instrument of a telescope kind (``InstrumentKind.is_telescope``) is on the
+    bench. A detached one is a plain assembly, so it does not count. Cheap: safe on the fast
+    path."""
+    return any(KINDS[instrument.kind].is_telescope for instrument in state.instruments.values())
+
+
 def instrument_id(state: OpticalState, element_index: int) -> int | None:
     """The id of the instrument this element belongs to (its assembly's id), or None."""
     assembly_id = state.elements[element_index].assembly_id
@@ -612,7 +619,8 @@ def instruments_from_file(data: object, assembly_names: Mapping[int, str]) -> di
 
     Each must name an assembly of the design, once, a known kind, and every input of that kind
     with a value it allows, except that an input the kind gained later
-    (``InputSpec.may_be_absent``) may be missing and then takes its default. The elements are
+    (``InputSpec.may_be_absent``) may be missing and then takes the value that builds what the
+    file was saved with (``InputSpec.value_when_absent``). The elements are
     not rebuilt: the file's are kept.
 
     Raises
@@ -647,14 +655,20 @@ def _checked_recipe(kind_name: object, inputs: object, where: str) -> Instrument
     if not isinstance(inputs, dict):
         raise ValueError(f"{where}: inputs must be an object")
     expected = [spec.name for spec in kind.inputs]
-    # An input the kind gained after the file was saved (``InputSpec.may_be_absent``, the
-    # Newtonian's coma corrector, #411) may be missing: it takes its default, which builds
-    # what the file holds. Any other missing input means the file is broken.
+    # An input the kind gained after the file or part was saved (``InputSpec.may_be_absent``,
+    # the Newtonian's coma corrector, #411) may be missing: it takes the value that builds what
+    # was saved (``value_when_absent``: the OAP relay's old layout, #367, not the new default).
+    # Any other missing input means the file is broken.
     may_be_absent = {spec.name for spec in kind.inputs if spec.may_be_absent}
     if not set(expected) - may_be_absent <= set(inputs) <= set(expected):
         raise ValueError(f"{where}: a {kind.title} has the inputs {', '.join(expected)}")
+    absent = {
+        spec.name: spec.value_when_absent
+        for spec in kind.inputs
+        if spec.may_be_absent and spec.name not in inputs
+    }
     try:
-        checked = kind.checked_inputs(inputs)
+        checked = kind.checked_inputs({**absent, **inputs})
     except ValueError as error:
         raise ValueError(f"{where}: {error}") from error
     return Instrument(kind.name, checked)

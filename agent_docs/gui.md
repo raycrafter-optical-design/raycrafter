@@ -7,7 +7,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -198,6 +198,13 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `fibre_sketch`: `FibreSketch`, the light guide's end from the side in the field editor (fibre, core band not to
   scale, cone at the true half-angle in the SP medium, edges per wavelength colour; labels to its right, so it reads
   at ~56 px high: NA and angle, core; tooltip `description`).
+- `exact_spots`: `ExactSpots` (`MW.exact_spots`): after a settled redraw that kept a cut spot's
+  pattern (`c.light_cut_policy`), `STILL_MS` (5 s) of no change starts `trace_fast` on a copy of
+  `evaluated_state` in a thread (exact); `MW.show_exact_spots` redraws spot, through-focus and
+  readouts (and `settled_trace`) if the design is unchanged. `changed` (each redraw) drops it.
+  The sweeps (RMS against field, footprint) stay quick in the window (also when a plot's setting
+  changes, `update_panel_if_shown`); a refocus (Lock focus) is exact (`exact_light_cuts`), as it
+  moves the image plane. No pass with a light guide (its readouts are the slow path's).
 - `phantom_results`: `PhantomResults` (`MW.phantom_results`), the phantom's light live: `refresh` on the slow path
   starts `c.scattered_collection` in one daemon thread on a copy of the design (only if it changed), a quick pass
   (1/`QUICK_SHARE` of the photons) then the full default sampling (shares Stage A and OBA rays with the other phantom
@@ -252,7 +259,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (`RdBu_r` image, NaN transparent, colour bar; title RMS and P-V, tooltip RMS without tilt) (#346).
 - `star_panels` (#379): `StarFieldPanel` ("Stars": RGB picture, zoomable, width box with "auto",
   "stars drawn" drop-down) and `StarTestPanel` ("Star test": the frames as one mosaic of
-  `ImageItem`s with titles and widths, largest defocus box), both in the Wavefront stage; each works
+  `ImageItem`s with titles and widths, largest defocus box), both in the Wavefront stage, there only while a telescope is on the bench (`AnalysisPanes.set_hidden(TELESCOPE_TABS)`,
+  `MW.show_telescope_tabs` on every redraw; hidden tabs are left out of `_fill_panes`, so nothing is computed or moved); each works
   out its picture with `phantom_density.PhantomJob` on a copy, only while in front (slow path); a
   `NoteLine` under the picture keeps its room when empty and is cut to its width (`full_text`).
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, ⋯ (rename,

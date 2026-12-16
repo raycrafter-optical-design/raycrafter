@@ -394,3 +394,10 @@ obstruction, so the gaps either side are one medium (`media.joined_gaps`). After
 cannot be made curved between two media. Rob, 261216.
 W: rejected: refusing every edit that would part them (moves and deletions then fail for a medium
 rule); one stored medium per joined run (changes `OpticalState`).
+
+### 261216 The OAP scanner relay is a parabolic scan engine by default; old ones stay as saved (#367)
+D: a `layout` input: "at_foci" (the PSE of Holdsworth et al. 2011, scanners at the OAPs' foci: one
+pivot, exactly) is the default; "on_axes" (the relay as first built, its beam walking on scanner 2)
+stays for comparison. A file or user part without `layout` opens "on_axes" (`InputSpec.when_absent`).
+New defaults: U (only the U undoes OAP 1's coma), RFL 152.4 and 50.8 mm OAPs (MPD269: at 50.8 mm
+the PSE clips mirror 2 and leaves 1.4 waves). PSE in-plane scan (~4 waves) warns. Rob, 261216.

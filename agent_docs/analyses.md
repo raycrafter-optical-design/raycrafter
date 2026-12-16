@@ -4,7 +4,7 @@
 `c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.wavefront_results` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image`
-`c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.seidel` `c.wavefront_map`
+`c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.wavefront_map`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.height_colours`
 `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes`.
 Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
@@ -55,6 +55,11 @@ choose, as Zemax's plot, else -1 to 1) and
   `c.gap_optimisation`, `c.collimation`, `c.distortion`, `c.key_planes`, `c.beam_crossing`
   (own patterns: their sums still drop blocked rays).
   `SpotResult.x`/`y` are the drawn rays; `position_*`, `slope_*`, `weight` all, `drawn` marks.
+- `c.light_cut_policy` (Rob 261216): within `quick_light_cuts` (a ContextVar, so per thread; the
+  window's redraws, slow plots and panes) a spot with >= `QUICK_THROUGH_SHARE` (0.9) of its drawn
+  rays through and no obstruction keeps its pattern (`analysis.refit_sparse_spots`; RMS within
+  1.4 % on every cut field of the evaluation designs); `analysis.has_kept_patterns` says one was.
+  The report (own process), `Bench`, MCP: default, exact. `g.exact_spots` measures them exactly later.
 - `c.pupil_grid_map`: interpolation through `c.shadow_quadrature`'s grid (`SPOKES` x `GRID_RINGS`):
   `values_at` (along diameters, then round by `angle_basis`), `values_on_spokes`, `values_along_spokes`;
   `chebyshev_nodes` / `chebyshev_basis` (`ALONG_NODES`) carry values along a line.
@@ -62,7 +67,7 @@ choose, as Zemax's plot, else -1 to 1) and
   triangles with the crossings found on the lattice sides (#261; no ray tracing in it: `locate` is given).
 - `c.pupil_fit`: `trace_fitted` -> `FittedTrace`: a pattern squeezed into the part of the pupil
   that gets through, found by two probe grids (#129) and a finer patch at each side of the box,
-  to within about 0.5% of its radius (#197); one `ChiefMemory` per field, so its chief ray is solved once (#293). `analysis.refit_sparse_spots` uses it for
+  to within about 0.5% of its radius (#197); one `ChiefMemory` per field, so its chief ray is solved once (#293). `cut_only_inside_oap_stop` (drag only): fields cut only by an OAP stop's rim inside its filled disc keep the pattern (#406). `analysis.refit_sparse_spots` uses it for
   the drawn rays of spots with any drawn ray stopped (their measuring rays: `c.shadow_quadrature`, unless it fails), `analysis.pattern_is_cut` (#4; fast trace, `trace_spot`,
   `c.polychromatic`, `c.field_sweep`, `c.focal_rays`), and `c.collimation` likewise. Gap
   optimisation still fits only below `MIN_SPOT_RAYS` (19) drawn rays.
@@ -369,7 +374,8 @@ choose, as Zemax's plot, else -1 to 1) and
   defocus about the on-axis best focus (`t N` added to the phases, as `focus_parabola`), summed
   as a matrix Fourier transform with the wavelets' cosines fitted as even steps (a note if the
   rest could exceed 0.1 wave). `StarTestFrame.shown`: linear out of focus, log in focus (spikes).
-  GUI `g.star_panels` ("Stars" and "Star test" tabs, Wavefront stage, on a thread); report
+  GUI `g.star_panels` ("Stars" and "Star test" tabs, Wavefront stage, on a thread, only with a telescope instrument on the bench:
+  `instruments.has_telescope`; `Bench.star_field`/`star_test` and the agents' tools work on any bench); report
   `r.star_figures` (`PLOT_KINDS` only, not a card).
 
 ## Fold mirrors (#157)
@@ -472,7 +478,8 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 ## Rules and pitfalls
 - **The spot of a cut beam is approximate while dragged, exact once settled (#412).** `trace_fast(exact_lit_pupil=False)`
   (the GUI's redraw while `MainWindow.is_dragging`) measures cut spots as before #410/#412 (`quickly_refit_spots`: the
-  fitted pattern, or the rings for a spot only obstructions cut; up to about 1 % off, no grid traced), at dev's drag cost.
+  fitted pattern, or the rings for a spot only obstructions cut, or only an OAP stop's rim inside its filled disc,
+  `c.pupil_fit.cut_only_inside_oap_stop`, #406; up to about 1 % off, no grid traced), at dev's drag cost.
   The redraw on release, and every other caller (Bench, report, scripting, agent tools), uses the default `True`: the
   lit-pupil rays of `c.shadow_quadrature`. Never show or export a number from the drag route as final.
 - **Measuring rays are not light to draw (#414).** A spot's measuring rays (`~SpotResult.drawn`) may have

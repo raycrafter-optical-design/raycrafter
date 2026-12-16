@@ -733,18 +733,23 @@ def vignetting_factor_notes(text: str, state: OpticalState, field_count: int) ->
     return [note]
 
 
-def set_fill_fraction_to_the_pupil(optic, state: OpticalState, notes: list[str]) -> None:
+def set_fill_fraction_to_the_pupil(
+    optic, state: OpticalState, notes: list[str], pupil_radius_mm: float | None = None
+) -> None:
     """Where the fields fill a stop whose rim is wider than the file's pupil there, fill only
     the pupil: ``stop_fill_fraction`` = h / R (#204).
 
-    h is the on-axis real marginal ray's height at the stop for the file's aperture
-    (``marginal_ray_radius_at_stop_mm``), which is the radius Zemax's real aiming fills; R is
+    h is ``pupil_radius_mm`` if given (the stop disc on an off-axis parabola,
+    ``zmx_curved_mirror.stop_disc``), else the on-axis real marginal ray's height at the stop
+    for the file's aperture (``marginal_ray_radius_at_stop_mm``), which is the radius Zemax's
+    real aiming fills; R is
     the radius of the stop RayCrafter has (a lens face's rim, or an aperture). With h at or
     above R (a pupil bigger than the rim) the fraction stays 1 and ``aiming_notes`` says the
     rim is the smaller. A fraction below the least RayCrafter holds is set to that.
     """
     index = stop_index(state)
-    pupil_radius_mm = marginal_ray_radius_at_stop_mm(optic)
+    if pupil_radius_mm is None:
+        pupil_radius_mm = marginal_ray_radius_at_stop_mm(optic)
     if not state.fields_fill_stop or index is None or pupil_radius_mm is None:
         return
     rim_radius_mm = stop_radius_mm(state.elements[index])

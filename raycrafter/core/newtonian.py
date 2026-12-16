@@ -527,4 +527,5 @@ KIND = InstrumentKind(
     results=results,
     stop_index=1,
     focus_behind_mm=focus_behind_mm,
+    is_telescope=True,
 )

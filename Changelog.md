@@ -4,6 +4,11 @@ Each release also has a release message on
 [GitHub](https://github.com/raycrafter-optical-design/raycrafter/releases).
 
 
+## Unreleased
+
+- OAP scanner relay (#367): `add_instrument("oap_scanner_relay")` without a `layout` now builds a parabolic scan engine (scanners at the OAP foci, one pivot; Holdsworth et al. 2011) with new defaults: a U, RFL 152.4 mm, 50.8 mm OAPs. Files and parts saved before keep the scanners on the OAP axes. New example: Parabolic scan engine.
+
+
 ## [0.1.0](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.0) (2026-12-14)
 
 - A light guide can draw **beams across the core** instead of cones from points (Rays box in the context bar and the Field panel, or right-click the source label > Fibre rays; `set_light_guide(rays="directions")`; saved in projects without a new format version). Three beams, each from across the whole core: one straight ahead, two at the cone's edge up and down. Each beam's rays are parallel, so a lens focuses it to a point, which shows the second set of conjugate planes in Köhler illumination (the field diaphragm and the sample), while the cones show the first (the lamp, the aperture diaphragm). Only the drawn rays change: spots, the core image, the detector and the light delivered are as with cones ([#96](https://github.com/raycrafter-optical-design/raycrafter/issues/96)).

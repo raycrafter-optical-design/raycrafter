@@ -63,7 +63,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - `c.off_axis_parabola` (#376): the OAP's geometry, no OL: RFL = 2 f_p / (1 + cos theta),
   `parent_frame` (local axes: origin P, z the incoming light; focusing: light along the parent axis;
   `collimates`: light from the focus), `line_crossing`, `surface_normal`, `unfolded`, `rim_local`
-  (a cylinder along the parent axis, the cut-out), `face_grid_local` (3D mesh).
+  (a cylinder along the parent axis, the cut-out), `face_grid_local` (3D mesh), `stop_radius_mm`
+  (the disc the flds fill as the stop, #406: the mirror's radius focusing; collimating, the disc about
+  the axis holding the rim seen from the focus, which is a plane curve, so an off-centre ellipse).
 - `c.scanner_optiland` (#375): a scanning mirror traced unfolded. `ScanningMirrorModel` (OL
   `BaseInteractionModel` on the fold mirror's tilted `_MirrorFace`, which loses its aperture to the
   model): per ray, on to the turned face (+ n s to the path), clip by the outline there, reflect, mirror
@@ -162,7 +164,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `trace_reference_rays`, which sees through obstructions, as Zemax traces them through an
   obscuration (#374); `reference_copy` keeps the chief rays traced together with the light.
   `launch_fields` is the entry point: when the flds fill the stop it aims them together
-  (`_Aim`; `unaimable_fields`). A design cut off at the EP (`c.state.EvaluatedState`, bench.md)
+  (`_Aim`; `unaimable_fields`). An OAP stop is aimed on the plane across the path at P, before the
+  face (`_Aim.stop_is_plane`, #406), the disc `c.off_axis_parabola.stop_radius_mm`; its outline trims the rest. A design cut off at the EP (`c.state.EvaluatedState`, bench.md)
   is aimed by its whole design when the stop is behind the EP (`_aiming`, `c.stop.aiming_design`),
   the rays then traced through the cut one. `AimMemory` (OM's `aim_memory`, used by `trace_fast`) starts
   each redraw from the last solution. `ChiefMemory` (`launch_rays(..., chiefs)`) keeps a field's

@@ -40,7 +40,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (older files: flat and centred), and `scan`
   (null, or `MIRROR_SCAN_KEYS`, #375). Fields have `scan_angles_deg` (a list, one per scanning mirror in
   path order; `ADDED_FIELD_KEYS`), the design `scan_pattern` (`ADDED_DESIGN_KEYS`); `instruments` (#377, `ADDED_DESIGN_KEYS`: []; a list of
-  {assembly, kind, inputs}, `c.instruments.instruments_from_file` checks them; an input marked `InputSpec.may_be_absent` (added later, e.g. the Newtonian's `coma_corrector`, #411) may be missing and takes its default, any other missing one is refused; the elements are kept, not rebuilt); `_read_scanners`
+  {assembly, kind, inputs}, `c.instruments.instruments_from_file` checks them (with `_checked_recipe`, as for a user part's recipe); an input marked `InputSpec.may_be_absent` (added later, e.g. the Newtonian's `coma_corrector`, #411) may be missing and takes `value_when_absent` (its default, or `when_absent`: the OAP relay's `layout` opens "on_axes" in old files and parts, #367), any other missing one is refused; the elements are kept, not rebuilt); `_read_scanners`
   refuses fields that are not the scan (`scanners.make_scan_fields`). ZMX: `c.zmx_scanner` (#387). Element types include `black_box` (by part number, rebuilt from `l.whitebox`, #266;
   `flipped`, #299; an `objective` element (#355): `front_z_mm` and an `objective` dict of the datasheet values, `field_limit` typed `FrontAperture` or `FieldFalloff`; no format bump, not in the added-keys tables) and `aberrated_paraxial` (a paraxial lens with `aberrations`
   {`ABERRATION_KEYS`: full field, W terms in um}, #323; ZMX export writes it as a plain paraxial
@@ -113,11 +113,20 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   not real: beams pivot at Zemax's paraxial pupil, the mirror surface's own plane
   (`zmx_curved_mirror.pivot_at_zemax_pupil`, note); Thorlabs MPD129/MPD269 then give Zemax's
   1-degree spots. Write (`off_axis_blocks`, from `zmx_fold_export.insert_folds`): COORDBRK to the
-  vertex, MIRROR (CURV, CONI -1, CLAP + OBDC at P), COORDBRK onto the path; a stop on it is a flat
-  STOP surface at P in front (its DIAM fixed), read back onto the mirror (`kept_lines`). `zmx_export._plain_off_axis_mirrors` gives OL's writer a plane there.
+  vertex, MIRROR (CURV, CONI -1, CLAP + OBDC at P), COORDBRK onto the path; a stop on it
+  (`WrittenStop`, `zmx_fold_export._written_stop`) is a flat STOP surface at P in front (DIAM fixed:
+  the disc the flds fill, `c.off_axis_parabola.stop_radius_mm`, else the mirror's), read back onto the
+  mirror (`kept_lines`, keeping the disc's DIAM in `ZmxOffAxisMirror.stop_disc_radius_mm`; a backward
+  DISZ to it, a collimating OAP's, is taken by `_off_axis_mirror`; with real aiming the import fills
+  the stop, `zmx_curved_mirror.stop_disc`, fraction = DIAM / RC's disc, object pts' NA the cone
+  filling the disc, `cones_through_disc`: OL's paraxial aim at the decentred stop is wrong), or,
+  where the beams pivot in the parent's vertex plane (`stop_on_the_face` of the whole bench: not
+  filled, a focusing OAP as element 0, all flds beams pivoting at `vertex_plane_z`), STOP on the MIRROR
+  itself, as Thorlabs' files, so Zemax's paraxial pupil (aiming off) is that pivot (#406; `save_zmx`
+  passes it as `stop_on_mirror` to `zmx_export.source_plane_stop_gap_mm`, which then gives None). `zmx_export._plain_off_axis_mirrors` gives OL's writer a plane there.
   Turn 0/90/180/270 only. Fold mirrors in the gap behind it split the distance after its last
-  break, as behind any surface (`_folds`; #367's second scanner). Imported beams pivoting at
-  Zemax's pupil are not written (`c.zmx_left_out` says so; #406).
+  break, as behind any surface (`_folds`; #367's second scanner). OL 0.6.3 puts the pupil of a stop
+  on the decentred MIRROR at its decentre, so it cannot trace such a file natively.
 - `c.zmx_folds`: the folds as bench elements: `mirror_faces` (z, face axes), `placed_mirrors`
   (outline from the file, else round and sized to the file's rays, `radius_on_face`),
   `in_path_order`.
@@ -316,7 +325,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - An `obstruction` element in a project file: `OBSTRUCTION_KEYS` (shape, sizes, centre, vanes); no
   format bump (a new element type).
 - `c.zmx_left_out`: `left_out_of_zmx` (what a design uses that ZMX cannot hold), `left_out_message`;
-  a tilted beam with `round_across_beam` (when it has an effect) is listed (#208).
+  a tilted beam with `round_across_beam` (when it has an effect) is listed (#208); beams pivoting
+  (`pivot_z_mm`) off `zmx_export.file_pivot_z_mm` are (#406), offsets only beyond their pivot's.
 - `c.zmx_reimport`: Re-import Original ZMX (#61): `reimport_original_zmx(state, catalog,
   discard_changes)` writes `imported_from`'s bytes under their file name (`original.zmx` if it
   has none) to a temp folder, runs `c.zmx_import.load_zmx`; `ValueError` if not a ZMX import or
@@ -352,7 +362,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   file natively (real reflection, negative thicknesses) to the bench's unfolded image hits, 1e-9
   mm (`test_zmx_curved_mirror`; paraboloid, sphere, Newtonian, Cassegrain). OAPs (#376,
   `test_zmx_off_axis_mirror`): OL's native trace of the written file against the bench, the round
-  trip, Thorlabs' MPD129/MPD269 (tests/data/zemax) against Zemax's spots. OL 0.6.3's native trace
+  trip, Thorlabs' MPD129/MPD269 (tests/data/zemax) against Zemax's spots, also after a round trip
+  (#406), and a stop the flds fill (OL natively for a focusing OAP). OL 0.6.3's native trace
   of a collimating OAP's file gives NaN (its conic root choice, as in stage 0 of #376), so that
   is checked by the round trip and an independent trace only.
 - Imported lens sizes (unmatched lenses, #148): a surface with a file aperture (or a floating one,

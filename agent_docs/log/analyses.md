@@ -2,6 +2,7 @@
 
 Decisions behind `analyses.md` (format: README "Maintaining these docs").
 
+
 ### 261123 Modelling choices in the analyses (pilot)
 D: through-focus and the spot autofocus propagate traced image-plane rays in straight lines (no
 re-trace). Airy radius uses NA from the traced rays.
@@ -558,3 +559,13 @@ W: the hex grid's rim points hold ~0.61/19 of the area, the centre and inner rin
 
 ### 261216 File sizes after the obstruction (#374)
 N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".
+
+### 261216 The window keeps the pattern of a lightly cut spot; exact after 5 s still (#129, #412)
+D: `c.light_cut_policy`: in the window, a spot with 90 % or more of its drawn rays through (no
+obstruction) keeps its pattern instead of being refitted to its light; `g.exact_spots` measures
+it exactly once the bench has been still 5 s. The report, scripts and MCP always refit. Rob agreed.
+W: the refit costs 0.3 to 0.8 s per settle on objectives of ~30 surfaces; above 90 % through, the
+pattern's RMS was within 1.4 % of the refitted one on every cut field of the evaluation designs
+(78 % through: 3.5 %; 48 %: 32 %; a beam nearly all stopped: no spot). Rejected: refitting only
+in the report (the window's numbers would stay off).
+N: the sweeps (RMS against field, footprint) stay quick in the window; a refocus is exact.

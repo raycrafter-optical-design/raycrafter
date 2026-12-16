@@ -152,12 +152,13 @@ def test_the_note_line_comes_and_goes_without_moving_anything(application, panel
 
 
 def test_a_near_object_greys_both_tabs_with_the_reason(application):
-    model = OpticalModel()
+    model = OpticalModel(empty=True)
+    model.add_instrument("newtonian", {})  # the star tabs are there only with a telescope
     model.state.selected_field_index = 0
     model.state.fields = [
         ObjectPoint(height_y_mm=0.0, numerical_aperture=0.05, wavelength_nm=550.0)
     ]
-    model.state.source_z = model.state.lenses[0].z - 100.0
+    model.state.source_z = model.state.elements[0].z - 100.0
     window = MainWindow(model)
     window.show()
     window.set_analysis_mode(Mode.WAVEFRONT)

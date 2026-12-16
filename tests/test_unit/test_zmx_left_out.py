@@ -102,3 +102,23 @@ def test_an_instruments_recipe_is_listed_only_while_it_is_live():
     for last_index in (len(model.state.elements) - 1, len(model.state.elements) - 3):
         model.detach_instrument(last_index)  # each relay is two lenses
     assert not any("recipe" in item for item in left_out_of_zmx(model.state))
+
+
+def test_a_pivot_in_the_imported_files_pupil_is_listed_not_its_offsets():
+    """US08964096-2 (aiming off) is imported with its beams pivoting in its paraxial entrance
+    pupil, inside the lens (#224); a file written from it has its stop at the first lens, so
+    the pivot is lost, and Save ZMX says so (#406). The beams' offsets are the pivot's, so they
+    are not listed again."""
+    from pathlib import Path
+
+    from raycrafter.core.model import OpticalModel
+    from raycrafter.core.zmx_import import load_zmx
+
+    path = Path(__file__).parents[1] / "data" / "zemax" / "US08964096-2_patent_lens.zmx"
+    state = load_zmx(str(path), OpticalModel(empty=True).catalog).state
+    assert state.fields[1].pivot_z_mm is not None and state.fields[1].offset_mm != 0.0
+    left_out = left_out_of_zmx(state)
+    assert any("where the beams pivot" in part for part in left_out)
+    assert not any("offsets" in part for part in left_out)
+    state.fields[1].offset_mm += 0.5  # offset by hand as well
+    assert any("offsets" in part for part in left_out_of_zmx(state))

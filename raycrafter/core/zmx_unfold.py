@@ -545,8 +545,12 @@ class _Unfolder:
             surface = self.surfaces[index]
             pending = self.backward
             is_break, is_mirror = surface.kind == "COORDBRK", surface.is_mirror
+            off_axis = is_off_axis_group(self.surfaces, index) and 0 < index
+            # Only a dummy surface can follow a backward step, or an off-axis parabola, whose
+            # point P may be ahead (a stop written at P in front of a collimating one, #406).
             if pending is not None and (is_break or is_mirror or surface.is_ignored):
-                raise self._refuse_backward_step()  # only a dummy surface can follow it
+                if not off_axis:
+                    raise self._refuse_backward_step()
             if surface.is_ignored and 0 < index < last:
                 self._refuse_stop(surface, "a surface Zemax ignores")
                 self.ignored.append(surface.number)
@@ -559,7 +563,7 @@ class _Unfolder:
                     f"{'coordinate break' if is_break else 'mirror'}; RayCrafter needs an "
                     "object and an image surface."
                 )
-            if is_off_axis_group(self.surfaces, index) and 0 < index:
+            if off_axis:
                 index = self._off_axis_mirror(index)
             elif is_break and (plate := self._break_plate(index)):
                 index = self._take_break_plate(index, plate)
@@ -709,6 +713,8 @@ class _Unfolder:
             )
         in_front.thickness_mm = max(in_front.thickness_mm + reading.in_front_mm, 0.0)
         in_front.thickness_changed = True
+        if self.backward is in_front:
+            self.backward = None  # its step back ends at P, not behind the surface in front
         for fold in self.waiting:
             fold.distance_to_next_mm += reading.in_front_mm
         lines = kept_lines(mirror, in_front, reading)

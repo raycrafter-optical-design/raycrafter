@@ -95,9 +95,11 @@ from raycrafter.core.state import (
 from raycrafter.core.zmx_curved_mirror import (
     ZmxCurvedMirror,
     add_curved_mirror,
+    cones_through_disc,
     give_power,
     pivot_at_zemax_pupil,
     size_curved_mirrors,
+    stop_disc,
 )
 from raycrafter.core.zmx_cylinders import cylinder_turn_deg
 from raycrafter.core.zmx_folds import (
@@ -267,6 +269,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         air_stop = stop_in_air(optic, grouping, surface_extras, ray_extent, notes, file_numbers)
         if air_stop is not None:
             fields_fill_stop = True  # an interior stop
+        disc = stop_disc(grouping, curved_mirrors)  # a filled stop on an OAP, as written (#406)
+        fields_fill_stop |= disc is not None and ray_aiming_kind(text) == "real"
         # Real aiming fills an interior stop. Aiming off or paraxial aims each beam at the centre
         # of the paraxial entrance pupil instead, as Zemax does (#204). Not with a folded file
         # (its beams are described after the unfolding) or a galvo.
@@ -307,6 +311,9 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             ray_aiming_kind(text) == "real",
         )
         source_z = imported_fields.source_z if first is not None else AXIS_START_Z
+        if fields_fill_stop and disc is not None:
+            fields = cones_through_disc(imported_fields.fields, disc, source_z, source_medium)
+            imported_fields.fields = fields
         if not fields_fill_stop and ray_aiming_kind(text) != "real":  # a stop on an OAP (#376)
             imported_fields.fields = pivot_at_zemax_pupil(
                 imported_fields.fields, grouping, curved_mirrors, source_z, notes
@@ -412,7 +419,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     if air_stop is not None:
         settle_stop_in_air(state, air_stop, notes)
     if scan is None:
-        set_fill_fraction_to_the_pupil(optic, state, notes)
+        set_fill_fraction_to_the_pupil(optic, state, notes, disc[1] if disc else None)
     apply_apodization(text, optic, state, notes, aim_at_pupil)
     if scan is None:
         refine_image_height_angles(optic, state, notes)

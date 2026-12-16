@@ -397,3 +397,17 @@ centre, with the halves of its rims nearer the viewer solid and the far halves f
 D: (Rob, 261216) neighbours keep clear of a tilted plate's rim, not just its vertices: the rim's reach
 (`rim_reach_mm`) counts in the gap rules (`c.gaps`), and a tilt whose rim would reach a neighbour is
 refused. A 32 mm plate at 45 deg reaches ~11 mm further each side than its thickness.
+
+### 261216 An OAP used as the stop is a disc across the path at P (#406)
+D: (Rob agreed, 261216) the stop of an OAP is a disc across the path at P, centred on the axis
+(`c.off_axis_parabola.stop_radius_mm`): a focusing one's is the mirror's circle; a collimating one's
+the smallest disc about the axis holding the rim seen from the focus, so the whole face is lit and
+the rim cuts some rays (~28% on axis at 90 deg). Aimed in that plane (`_Aim.stop_is_plane`).
+W: it is what a Zemax file holds (a flat STOP surface at P, filled by real aiming), so files round-trip
+exactly; the mirror's circle would leave part of a collimating face unlit, a non-round stop is not
+something Zemax's aiming fills. The disc assumes light from the focus (focusing: from infinity).
+
+### 261216 The OAP paper's Fig. 5 verdicts do not hold for light along the axis (#367)
+D: tests pin that a paraboloid focuses a collimated beam along its parent axis perfectly, so the
+paper's "RFL > 15 beam diameters" rule (Fig. 5) is not RayCrafter's; its Fig. 6 rule (RFL > 25 D,
+light from the focus) is. Fig. 5's spots are consistent with its 2 m point source. Rob, 261216.

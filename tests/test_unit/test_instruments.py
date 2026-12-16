@@ -490,3 +490,22 @@ def test_an_evaluation_plane_inside_the_relay_keeps_its_place_in_it():
     model.set_instrument_inputs(0, {"f1_mm": 10.0, "f2_mm": 10.0})
     assert model.state.evaluation_z == pytest.approx(front_z + 20.0 / 3.0)
     assert model.state.elements[2].z == pytest.approx(lens_behind_z - 130.0)
+
+
+def test_only_a_live_telescope_counts_as_one():
+    """The star pictures follow ``has_telescope``: a lens, a relay or a detached Newtonian is
+    none."""
+    from raycrafter.core import instruments
+    from raycrafter.core.model import OpticalModel
+
+    model = OpticalModel(empty=True)
+    assert not instruments.has_telescope(model.state)
+    model.record_undo_step()
+    model.add_instrument("newtonian", {})
+    model.record_undo_step()
+    assert instruments.has_telescope(model.state)
+    model.undo()
+    assert not instruments.has_telescope(model.state)
+    model.redo()
+    model.detach_instrument(0)  # the Newtonian's first element
+    assert not instruments.has_telescope(model.state)
