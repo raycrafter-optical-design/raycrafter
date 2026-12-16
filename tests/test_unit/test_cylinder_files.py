@@ -202,13 +202,77 @@ def test_an_acylinder_reads_back_from_its_zmx_file(tmp_path):
     assert_same_optics(state, loaded)
 
 
-def test_a_rectangular_cylinder_reads_back_as_the_circle_inside_it(tmp_path):
-    """RayCrafter reads a rectangular aperture as the circle inside it, for every lens
-    (``zmx_import_lenses``), and says so."""
-    loaded, notes = round_trip(tmp_path, bench_of(cylinder(90.0)))
+@pytest.mark.parametrize("rotation_deg", [0.0, 90.0])
+def test_a_rectangular_cylinder_reads_back_from_its_zmx_file(tmp_path, rotation_deg):
+    """The SQAP written for a rectangular lens reads back as its rectangle, in the lens's own
+    axes, turned with it (#416); a beam wider than the rectangle is cut alike."""
+    state = bench_of(cylinder(rotation_deg))
+    state.fields = [BeamField(diameter_mm=26.0, wavelength_nm=WAVELENGTH_NM)]  # cut in y or x
+    loaded, notes = round_trip(tmp_path, state)
     (lens,) = loaded.lenses
-    assert lens.rotation_deg == 90.0 and lens.rectangle_mm is None
-    assert any("circle inside it" in note for note in notes)
+    assert lens.rotation_deg == rotation_deg and lens.is_cylindrical
+    assert lens.rectangle_mm == pytest.approx((WIDTH_MM, HEIGHT_MM))
+    assert lens.semi_aperture == pytest.approx(HEIGHT_MM / 2)
+    assert not any("rectang" in note for note in notes)
+    assert_same_optics(state, loaded)
+
+
+def test_a_rectangular_lens_of_revolution_reads_back_from_its_zmx_file(tmp_path):
+    """A spherical lens cut to a rectangle is no catalogue part: it stays rectangular."""
+    lens = cylinder(0.0)
+    lens.surfaces[0].is_cylinder = False
+    state = bench_of(lens)
+    loaded, _notes = round_trip(tmp_path, state)
+    (read,) = loaded.lenses
+    assert read.rectangle_mm == pytest.approx((WIDTH_MM, HEIGHT_MM)) and not read.is_cylindrical
+    spots = trace_spot(state), trace_spot(loaded)
+    np.testing.assert_allclose(spots[1].position_y, spots[0].position_y, atol=1e-9)
+
+
+def rectangle_file(tmp_path, front: str, back: str):
+    """The ZMX file of the 30 x 20 mm cylinder at 0 degrees, with these aperture lines on its
+    front (surface 2) and back (surface 3) face in place of its own (SQAP and a fixed DIAM)."""
+    blocks = "\n".join(zmx_lines(tmp_path, cylinder(0.0))).split("SURF ")
+    for number, lines in ((2, front), (3, back)):
+        kept = [
+            line
+            for line in blocks[number + 1].split("\n")
+            if line.split()[:1] not in (["SQAP"], ["DIAM"], ["MEMA"])
+        ]
+        blocks[number + 1] = "\n".join(kept[:-1] + lines.splitlines() + kept[-1:])
+    path = tmp_path / "rectangle.zmx"
+    path.write_text("SURF ".join(blocks))
+    return load_zmx(str(path), LensCatalog([]))
+
+
+def test_a_rectangle_on_one_face_clips_the_whole_lens_with_a_note(tmp_path):
+    loaded = rectangle_file(tmp_path, "  SQAP 15.0 10.0 0", "")
+    (lens,) = loaded.state.lenses
+    assert lens.rectangle_mm == pytest.approx((30.0, 20.0))
+    assert any("surface 3 has no aperture in the file" in note for note in loaded.notes)
+
+
+def test_faces_with_different_rectangles_give_the_rectangle_inside_both(tmp_path):
+    loaded = rectangle_file(tmp_path, "  SQAP 15.0 8.0 0", "  SQAP 12.0 10.0 0")
+    (lens,) = loaded.state.lenses
+    assert lens.rectangle_mm == pytest.approx((24.0, 16.0))
+    assert any("24 x 16 mm rectangle inside them all" in note for note in loaded.notes)
+
+
+def test_a_round_aperture_beside_a_rectangle_is_noted(tmp_path):
+    loaded = rectangle_file(tmp_path, "  SQAP 15.0 10.0 0", "  CLAP 0 12.0 0")
+    (lens,) = loaded.state.lenses
+    assert lens.rectangle_mm == pytest.approx((30.0, 20.0))
+    assert any("surface 3 has a 24 mm round aperture" in note for note in loaded.notes)
+
+
+def test_a_decentred_rectangle_is_centred_with_a_note(tmp_path):
+    """RayCrafter's lenses are centred: the OBDC of a lens's SQAP is noted, not lost silently."""
+    decentred = "  SQAP 15.0 10.0 0\n  OBDC 0 2.5\n"
+    loaded = rectangle_file(tmp_path, decentred, decentred)
+    (lens,) = loaded.state.lenses
+    assert lens.rectangle_mm == pytest.approx((30.0, 20.0))
+    assert any("centred off the axis on surface 2 and 3" in note for note in loaded.notes)
 
 
 def edited_file(tmp_path, replacements: list[tuple[str, str]]):

@@ -133,7 +133,11 @@ from raycrafter.core.zmx_import_fields import (
     stop_in_air,
     vignetting_factor_notes,
 )
-from raycrafter.core.zmx_import_lenses import imported_lens, paraxial_lens_from_file
+from raycrafter.core.zmx_import_lenses import (
+    has_rectangle,
+    imported_lens,
+    paraxial_lens_from_file,
+)
 from raycrafter.core.zmx_import_object import has_finite_object
 from raycrafter.core.zmx_import_surfaces import (
     AirAperture,
@@ -679,14 +683,24 @@ def _lenses_from_surfaces(
         afresh."""
         nonlocal unmatched_count
         cylindrical = any(surface.is_cylinder for surface in current_surfaces)
+        # A rectangular lens (#416) is no catalogue part or window, which are round.
+        shaped = cylindrical or has_rectangle(current_apertures)
+        rotation_deg = 0.0
+        if cylindrical:
+            numbers = [file_numbers[number] for number in current_numbers]
+            try:
+                rotation_deg = cylinder_turn_deg(numbers, file_toroids)
+            except ValueError as error:
+                raise ZmxImportError(f"{error}.") from error
+            cylinders_in_lenses.update(set(current_numbers) & lens_toroids.keys())
         matched = None
         _take_face_obscuration(grouping, surface_extras, current_numbers[0], file_numbers, -1)
         if medium_after == AIR:  # one in a medium behind the lens stays a note
             _take_face_obscuration(grouping, surface_extras, current_numbers[-1], file_numbers, 1)
         extras = [surface_extras[number] for number in current_numbers]
-        if not cylindrical:
+        if not shaped:
             matched = match_catalogue(current_surfaces, current_apertures, lens_front_z, catalog)
-        if matched is None and not cylindrical:
+        if matched is None and not shaped:
             matched = window_from_plate(current_surfaces, current_apertures, extras, lens_front_z)
         if matched is None:
             unmatched_count += 1
@@ -698,15 +712,9 @@ def _lenses_from_surfaces(
                 lens_front_z,
                 unmatched_count,
                 notes,
+                rotation_deg,
             )
         matched.medium_after = medium_after
-        if cylindrical:
-            numbers = [file_numbers[number] for number in current_numbers]
-            try:
-                matched.rotation_deg = cylinder_turn_deg(numbers, file_toroids)
-            except ValueError as error:
-                raise ZmxImportError(f"{error}.") from error
-            cylinders_in_lenses.update(set(current_numbers) & lens_toroids.keys())
         grouping.add(matched, list(current_numbers), current_apertures)
         for collected in (current_surfaces, current_numbers, current_apertures):
             collected.clear()
@@ -981,7 +989,14 @@ def _clear_aperture(surface, extras: SurfaceExtras) -> ClearAperture | None:
             ),
         )
     if extras.square_half_widths_mm is not None:
-        return ClearAperture(min(extras.square_half_widths_mm), extras.square_half_widths_mm)
+        # A surface has one aperture, so an OBDC beside SQAP decentres the rectangle
+        # (``read_surface_extras`` keeps it as an obscuration with no keyword).
+        decentre = extras.obscuration
+        return ClearAperture(
+            min(extras.square_half_widths_mm),
+            extras.square_half_widths_mm,
+            is_off_centre=bool(decentre and (decentre.centre_x_mm or decentre.centre_y_mm)),
+        )
     return None
 
 

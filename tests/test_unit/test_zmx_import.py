@@ -186,8 +186,9 @@ def test_apertures_in_the_file_are_read_reported_or_respected(tmp_path):
     _singlet, baffle, cube, paraxial = loaded.state.elements
     notes = "\n".join(loaded.notes)
 
-    assert cube.semi_aperture == pytest.approx(6.0) and not cube.is_negative
-    assert "12 x 16 mm rectangular aperture" in notes
+    # A rectangular lens now (#416), no longer the circle inside it.
+    assert cube.rectangle_mm == pytest.approx((12.0, 16.0)) and not cube.is_negative
+    assert cube.semi_aperture == pytest.approx(8.0) and "rectangular" not in notes
     assert "no clear aperture" not in notes
 
     # Kept at its drawn size, which blocks rays Zemax would let through; the user is told.
@@ -199,6 +200,19 @@ def test_apertures_in_the_file_are_read_reported_or_respected(tmp_path):
     assert baffle.diameter_mm == pytest.approx(10.0)
     assert 'Surface 4 ("baffle") has a 10 mm round aperture in air; it was imported as' in notes
     assert "it blocks some of the file's rays, as in Zemax" in notes
+
+
+def test_a_rectangle_on_a_paraxial_lens_becomes_the_circle_inside_it(tmp_path):
+    """A paraxial lens has no rectangle (#416): the circle inside the file's, with a note."""
+    zmx_path = write_scanner_zmx(
+        tmp_path,
+        ["  TYPE PARAXIAL\n  CURV 0.0\n  PARM 1 50\n  PARM 2 1\n  DISZ 50\n  SQAP 3 5 0"],
+    )
+    loaded = load_zmx(zmx_path, OpticalModel().catalog)
+    paraxial = loaded.state.elements[-1]
+    assert paraxial.is_paraxial and paraxial.semi_aperture == pytest.approx(3.0)
+    assert any("6 x 10 mm rectangular aperture" in note for note in loaded.notes)
+    assert any("6 mm circle inside it" in note for note in loaded.notes)
 
 
 def test_a_surface_of_another_shape_is_refused(mixed_bench, tmp_path):
@@ -252,8 +266,7 @@ def test_comments_and_apertures_after_a_fold_are_read_by_the_files_surface_numbe
     notes = "\n".join(loaded.notes)
 
     assert mirror.shape.value == "rectangle" and (mirror.width_mm, mirror.length_mm) == (40, 60)
-    assert cube.semi_aperture == pytest.approx(6.0)
-    assert "12 x 16 mm rectangular aperture" in notes
+    assert cube.rectangle_mm == pytest.approx((12.0, 16.0))  # x and y as before the fold
     assert 'Surface 7 ("baffle") has a 10 mm round aperture in air' in notes
     assert baffle.diameter_mm == pytest.approx(10.0)  # behind the mirror, in front of the cube
     # The fold sits 30 mm behind the lens, and the cube 10 mm further on.

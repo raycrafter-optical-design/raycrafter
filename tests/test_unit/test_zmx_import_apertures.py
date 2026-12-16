@@ -126,8 +126,10 @@ def test_an_obscuration_is_never_made_an_open_aperture_but_an_obstruction(tmp_pa
     )
 
 
-def test_an_aperture_off_the_axis_is_left_out(tmp_path):
-    block = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  CLAP 0 4 0\n  OBDC 2 0"
+@pytest.mark.parametrize("aperture_line", ["CLAP 0 4 0", "SQAP 4 4 0"])
+def test_an_aperture_off_the_axis_is_left_out(tmp_path, aperture_line):
+    """A rectangle's decentre was once dropped, centring it silently (#416)."""
+    block = f"  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  {aperture_line}\n  OBDC 2 0"
     loaded, _ = load(tmp_path, [block])
     assert apertures_of(loaded) == []
     assert any("centred off the axis" in note for note in loaded.notes)

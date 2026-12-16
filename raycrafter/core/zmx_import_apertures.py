@@ -275,6 +275,8 @@ def note_lenses_that_block_more_than_zemax(
     for lens, numbers, has_file_aperture in zip(
         grouping.lenses, grouping.lens_surface_numbers, grouping.lens_surface_has_file_aperture
     ):
+        if lens.rectangle_mm is not None:
+            continue  # its faces with no rectangle are noted on import (``file_rectangle``)
         surface_sizes_mm = lens.surface_semi_apertures_mm()
         unsized = [
             position for position, has_one in enumerate(has_file_aperture) if not has_one

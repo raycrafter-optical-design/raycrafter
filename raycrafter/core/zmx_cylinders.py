@@ -16,8 +16,9 @@ x and its height in y, swapped when turned by 90).
 
 **Import.** A ``TOROIDAL`` lens surface flat in one section is read as a cylinder
 (``zmx_toroid.take_out_lens_toroids``), and its lens is turned by 90 degrees if its power is in
-x (``cylinder_turn_deg``). A rectangular aperture is read as the circle inside it, as for any
-lens (``zmx_import_lenses``).
+x (``cylinder_turn_deg``). A lens with a rectangular aperture (``SQAP``) is read as a rectangular
+lens, its rectangle in the lens's own axes, so turned with it (``zmx_import_lenses.file_rectangle``,
+#416).
 
 It has no Qt code.
 """

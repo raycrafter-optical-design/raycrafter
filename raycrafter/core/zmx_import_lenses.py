@@ -12,15 +12,23 @@ a semi-diameter (DIAM) alone only sets the drawn size. RayCrafter blocks rays at
   is drawn wide, and never narrower than the aperture of another surface of the lens (the
   one-size rule, the smallest aperture, blocked more than Zemax there). With no aperture and
   no DIAM in the file the size is ``DEFAULT_SEMI_APERTURE_MM``.
-- RayCrafter's apertures are round openings: a rectangular (SQAP) one becomes the circle inside
-  it, and an annular or off-centre one its outer circle; the user is told of each. Obscurations
-  and elliptical apertures on a lens surface are not imported, also with a note.
+- A glass lens's openings are round, or one rectangle for all its faces (``PlacedLens.rectangle_mm``,
+  #416). A lens the file clips by a rectangle (SQAP) on any face is that rectangular lens
+  (``file_rectangle``): the rectangle inside all of its faces' rectangles, centred on the axis,
+  on every face. The user is told where that differs from the file: faces with other
+  rectangles, a face with a round aperture or none (Zemax clips it by that, or not at all), a
+  rectangle centred off the axis (OBDC). Its size is then half the rectangle's height, and its
+  faces have no size of their own.
+- A paraxial lens's opening is round: a rectangle becomes the circle inside it. A round aperture
+  that is annular or off centre becomes its outer circle. The user is told of each.
+  Obscurations and elliptical apertures on a lens surface are not imported, also with a note.
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
 
+from raycrafter.core.cylinders import QUARTER_TURN_DEG
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import PlacedLens
 from raycrafter.core.zmx_import_surfaces import ClearAperture, SurfaceExtras
@@ -79,27 +87,105 @@ def imported_lens(
     front_z: float,
     lens_number: int,
     notes: list[str],
+    rotation_deg: float = 0.0,
 ) -> PlacedLens:
     """A lens that is not in the catalogue, with the file's prescription and apertures.
 
     ``apertures`` and ``extras`` have one entry per surface, ``file_numbers`` gives the
-    surfaces' numbers in the file (for the notes). See the module docstring for the sizes.
+    surfaces' numbers in the file (for the notes). ``rotation_deg`` is the lens's turn about
+    the axis (0, or 90 for a cylinder with its power in x, ``zmx_cylinders.cylinder_turn_deg``),
+    which a rectangle in the file's x and y is read in. See the module docstring for the sizes.
     """
     name = f"Imported lens {lens_number}"
-    note_rectangular(name, apertures, notes)
     _note_what_is_not_imported(name, apertures, extras, file_numbers, notes)
+    lens = PlacedLens(part_number=name, surfaces=list(surfaces), semi_aperture=0.0, z=front_z)
+    lens.rotation_deg = rotation_deg
+
+    rectangle = file_rectangle(apertures, name, file_numbers, notes)
+    if rectangle is not None:
+        width_mm, height_mm = rectangle
+        if rotation_deg == QUARTER_TURN_DEG:  # the lens's own y lies along the file's x
+            width_mm, height_mm = height_mm, width_mm
+        lens.rectangle_mm = (width_mm, height_mm)
+        lens.semi_aperture = height_mm / 2.0
+        return lens
 
     own_sizes_mm = [aperture.semi_aperture_mm if aperture else None for aperture in apertures]
-    surfaces_with_own_size = [
+    lens.surfaces = [
         replace(surface, semi_aperture_mm=size_mm)
         for surface, size_mm in zip(surfaces, own_sizes_mm)
     ]
-    return PlacedLens(
-        part_number=name,
-        surfaces=surfaces_with_own_size,
-        semi_aperture=lens_semi_aperture(apertures, extras),
-        z=front_z,
-    )
+    lens.semi_aperture = lens_semi_aperture(apertures, extras)
+    return lens
+
+
+def has_rectangle(apertures: list[ClearAperture | None]) -> bool:
+    """True if the file clips one of a lens's faces by a rectangle (SQAP)."""
+    return any(aperture and aperture.square_half_widths_mm for aperture in apertures)
+
+
+def file_rectangle(
+    apertures: list[ClearAperture | None],
+    lens_name: str,
+    file_numbers: list[int],
+    notes: list[str],
+) -> tuple[float, float] | None:
+    """The width and height (mm, along the file's x and y) of the rectangle a lens is clipped
+    to, or None if the file gives none of its faces a rectangle (SQAP).
+
+    RayCrafter clips every face of a lens to one rectangle, centred on the axis. Where the
+    file's faces have different rectangles it is the one inside them all; the user is told
+    where the file differs (module docstring). ``apertures`` has one entry per face,
+    ``file_numbers`` their numbers in the file.
+    """
+    rectangles = [
+        (aperture.square_half_widths_mm, number, aperture.is_off_centre)
+        for aperture, number in zip(apertures, file_numbers)
+        if aperture is not None and aperture.square_half_widths_mm is not None
+    ]
+    if not rectangles:
+        return None
+    half_width_mm = min(half_widths[0] for half_widths, _number, _off in rectangles)
+    half_height_mm = min(half_widths[1] for half_widths, _number, _off in rectangles)
+    size = f"{2 * half_width_mm:g} x {2 * half_height_mm:g} mm"
+
+    if len({half_widths for half_widths, _number, _off in rectangles}) > 1:
+        notes.append(
+            f"{lens_name} has rectangular apertures of different sizes on surfaces "
+            f"{_numbers_text([number for _sizes, number, _off in rectangles])}; RayCrafter clips "
+            f"every face of a lens to one rectangle, so the {size} rectangle inside them all "
+            "was used."
+        )
+    off_centre = [number for _sizes, number, is_off in rectangles if is_off]
+    if off_centre:
+        notes.append(
+            f"{lens_name} has a rectangular aperture centred off the axis on surface "
+            f"{_numbers_text(off_centre)}; RayCrafter's lenses are centred, so a {size} "
+            "rectangle on the axis was used."
+        )
+    others = [
+        (aperture, number)
+        for aperture, number in zip(apertures, file_numbers)
+        if aperture is None or aperture.square_half_widths_mm is None
+    ]
+    if others:
+        what = "; ".join(
+            f"surface {number} has "
+            + ("no aperture in the file" if aperture is None else aperture.describe())
+            for aperture, number in others
+        )
+        notes.append(
+            f"{lens_name} is rectangular, but {what}; RayCrafter clips every face of a lens to "
+            f"its {size} rectangle, which may block rays that Zemax lets through there, or let "
+            "through rays it blocks."
+        )
+    return 2.0 * half_width_mm, 2.0 * half_height_mm
+
+
+def _numbers_text(numbers: list[int]) -> str:
+    """E.g. "2", "2 and 3" or "2, 3 and 5"."""
+    words = [str(number) for number in numbers]
+    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
 
 
 def lens_semi_aperture(apertures: list[ClearAperture | None], extras: list[SurfaceExtras]) -> float:
@@ -131,7 +217,7 @@ def _note_what_is_not_imported(
                 f"{2 * aperture.semi_aperture_mm:g} mm circle was used and the middle "
                 f"{2 * aperture.inner_radius_mm:g} mm the file blocks is open."
             )
-        if aperture is not None and aperture.is_off_centre:
+        if aperture is not None and aperture.is_off_centre and not aperture.square_half_widths_mm:
             notes.append(
                 f"{where} has an aperture centred off the axis; RayCrafter's are centred, "
                 f"so a {2 * aperture.semi_aperture_mm:g} mm circle on the axis was used."

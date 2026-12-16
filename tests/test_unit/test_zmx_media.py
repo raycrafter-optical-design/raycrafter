@@ -317,6 +317,14 @@ def test_a_medium_face_is_as_wide_as_its_aperture_or_else_the_rays_need():
 
     sized = MediumFace(3, 3, "", WATER, aperture=ClearAperture(7.5), semi_diameter_mm=15.0)
     assert face_semi_diameter_mm(sized, 20.0)[0] == 7.5
+    # A rectangle, decentred, is the circle inside it on the axis, and says so (#416).
+    rectangle = ClearAperture(3.0, (3.0, 5.0), is_off_centre=True)
+    size_mm, source = face_semi_diameter_mm(MediumFace(3, 3, "", WATER, aperture=rectangle), None)
+    assert size_mm == 3.0
+    assert source == (
+        "the circle inside the file's 6 x 10 mm rectangular aperture there, centred on the "
+        "axis, as RayCrafter's apertures are"
+    )
 
 
 # --------------------------------------------------------------------------------- export

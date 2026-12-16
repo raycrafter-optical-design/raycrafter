@@ -307,7 +307,12 @@ def face_semi_diameter_mm(face: MediumFace, ray_reach_mm: float | None) -> tuple
     neither, ``DEFAULT_SEMI_APERTURE_MM``. The medium must not be lost, so a face always has a size.
     """
     if face.aperture is not None:
-        return face.aperture.semi_aperture_mm, "the file's aperture there"
+        source = "the file's aperture there"
+        if face.aperture.square_half_widths_mm is not None:  # apertures are round (#416)
+            source = f"the circle inside the file's {face.aperture.describe()[2:]} there"
+        if face.aperture.is_off_centre:
+            source += ", centred on the axis, as RayCrafter's apertures are"
+        return face.aperture.semi_aperture_mm, source
     sizes_mm = [size for size in (face.semi_diameter_mm, ray_reach_mm) if size]
     if not sizes_mm:
         return DEFAULT_SEMI_APERTURE_MM, "a default size, as the file gives none"
