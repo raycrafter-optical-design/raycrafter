@@ -3,7 +3,7 @@
 import pytest
 from PyQt6.QtWidgets import QDialog
 
-from raycrafter.core import newtonian
+from raycrafter.core import newtonian, scanner_relay
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.instrument_actions import InstrumentDialog
@@ -191,4 +191,60 @@ def test_refused_inputs_reopen_the_dialog_with_the_users_values(
     assert seen == [12.7, 30.0]
     assert "field stops up to 27" in window.statusBar().currentMessage()
     assert window.model.state.instruments[1].inputs["illuminated_field_mm"] == 12.7
+    window.close()
+
+
+# ------------------------------------------------------------------ the scanner relay (#366)
+
+
+def window_with_scanner_relay(application) -> MainWindow:
+    """A window with an empty bench and a scanner relay placed from the Instruments menu."""
+    window = MainWindow(OpticalModel(empty=True))
+    window.resize(NARROW_SCREEN_PX, 800)
+    window.show()
+    application.processEvents()
+    menu = next(
+        action.menu() for action in window.menuBar().actions() if action.text() == "Instruments"
+    )
+    [action] = [action for action in menu.actions() if action.text() == "Scanner relay…"]
+    action.trigger()
+    window.recompute_and_redraw()
+    return window
+
+
+def test_the_scanner_relay_dialog_fits(application):
+    dialog = InstrumentDialog(None, scanner_relay.KIND)
+    size = dialog.sizeHint()
+    assert size.width() < NARROW_SCREEN_PX and size.height() < 700
+    assert dialog.input_values()["scanner_2_axis"] == "y"
+
+
+def test_the_scanner_relay_page_fits_and_its_rebuild_makes_the_scan_fields(
+    application, accept_dialogs, monkeypatch
+):
+    window = window_with_scanner_relay(application)
+    bar, model = window.context_bar, window.model
+    assert [type(element).__name__ for element in model.state.elements] == [
+        "PlacedMirror",
+        "PlacedLens",
+        "PlacedLens",
+        "PlacedMirror",
+    ]
+    assert len(model.state.fields) == 9  # the two scanners' 3 x 3 angles
+    settings = bar.instrument_settings
+    assert settings.inputs_in_dialog
+    assert settings.results_label.toolTip().startswith("beam × = 1, scan 1 at mirror 2 = 5 °")
+    application.processEvents()
+    assert settings.inputs_button.isVisible()
+    assert bar.lock_focus_button.isVisible()  # the page fits a small laptop's bar
+    assert window.width() <= NARROW_SCREEN_PX
+
+    def accept_with_five_angles(dialog):
+        dialog.boxes["scanner_1_angle_count"].setValue(5)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(InstrumentDialog, "exec", accept_with_five_angles)
+    settings.inputs_button.click()
+    assert len(model.state.fields) == 15
+    window.recompute_and_redraw()
     window.close()
