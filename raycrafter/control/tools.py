@@ -1402,14 +1402,15 @@ class DesignTools(
         return {"saved_to": file_path, "left_out": left_out}
 
     def save_step(self, file_path: str, ray_rings: int = 0) -> dict:
-        """Export the lenses, fold mirrors and if asked the rays, to a STEP file for a CAD tool.
+        """Export the lenses, mirrors and if asked the rays, to a STEP file for a CAD tool.
 
-        Each glass element is an exact solid, in mm. With no fold mirrors z is along the
-        optical axis; with them the file is in space, each lens and mirror where the folded
-        path puts it (see ``get_position_in_space``), and each mirror is a thin plate behind
-        its face. Returns the file written, the number of glass solids (``solid_count``), of
-        mirror plates (``mirror_count``) and of rays (``ray_count``), and what was left out
-        (paraxial lenses, apertures and the detector). Edge flats and chamfers are not modelled. Needs the
+        Each glass element is an exact solid, in mm. With no mirrors z is along the optical
+        axis; with them the file is in space, each lens and mirror where the folded path puts
+        it (see ``get_position_in_space``). A fold mirror is a thin plate behind its face, a
+        curved mirror a solid with its real curved face. Returns the file written, the number
+        of glass solids (``solid_count``), of mirrors (``mirror_count``, flat and curved) and
+        of rays (``ray_count``), and what was left out (paraxial lenses, apertures and the
+        detector). Edge flats and chamfers are not modelled. Needs the
         optional CAD library, ``pip install "raycrafter[cad]"``. This does not save the
         design.
 

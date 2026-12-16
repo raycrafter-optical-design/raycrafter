@@ -14,7 +14,8 @@ the file is in space, not along the straight path the design is kept as: each le
 own axes may be left-handed, a reflection, which a placed solid cannot be; a lens is symmetric
 about its axis, so it is placed by the rotation with the same axis. Each fold mirror is a named
 solid plate (``MIRROR_THICKNESS_MM`` thick, behind its face) built where it stands, and the rays
-bend at the mirrors.
+bend at the mirrors. A curved mirror is a solid with its real curved face (#385), as the 3D view
+draws it: a solid of revolution on its axis, or an off-axis parabola's cut-out of its parent.
 
 On request each field's rays are written too, in the field's colour, one part per field: the
 central ray and rings of rays about it across the beam, traced in 3D. Each ray is a thin
@@ -43,13 +44,13 @@ from types import ModuleType
 import numpy as np
 
 from raycrafter import palette
-from raycrafter.core import fold_path
+from raycrafter.core import fold_path, off_axis_parabola
 from raycrafter.core.analysis import trace_ray_bundles
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.fold_mirrors import face_axes
+from raycrafter.core.fold_mirrors import face_axes, face_sag_mm
 from raycrafter.core.plate_tilt import own_turn
 from raycrafter.core.plot_geometry import field_name
-from raycrafter.core.prescription import glass_elements
+from raycrafter.core.prescription import LensSurface, glass_elements
 from raycrafter.core.scene import MIRROR_THICKNESS_MM, ray_lines, rays_in_space
 from raycrafter.core.state import (
     MirrorShape,
@@ -91,7 +92,7 @@ class StepExport:
     ray_count : int
         The number of rays in it.
     mirror_count : int
-        The number of fold mirror plates in it.
+        The number of mirrors in it, flat and curved.
     """
 
     file_path: Path
@@ -133,8 +134,9 @@ def export_step(state: OpticalState, file_path: str | Path, ray_rings: int = 0) 
     Raises
     ------
     StepExportError
-        If the CAD library is not installed, no lens has any glass to export, a lens cannot
-        be made into a solid, ``ray_rings`` is out of range, or the file cannot be written.
+        If the CAD library is not installed, there is neither a lens with glass nor a mirror
+        to export, a lens or mirror cannot be made into a solid, ``ray_rings`` is out of
+        range, or the file cannot be written.
     """
     if not 0 <= ray_rings <= MAX_RAY_RINGS:
         raise StepExportError(f"The number of ray rings must be from 0 to {MAX_RAY_RINGS}.")
@@ -144,8 +146,10 @@ def export_step(state: OpticalState, file_path: str | Path, ray_rings: int = 0) 
     solid_lenses = [
         lens for lens in lenses if not (lens.is_paraxial or lens.is_black_box or _is_shaped(lens))
     ]
-    if not solid_lenses:
-        raise StepExportError("There is no lens with glass in it to export.")
+    if not solid_lenses and not any(
+        isinstance(element, PlacedMirror) for element in state.elements
+    ):
+        raise StepExportError("There is no lens with glass in it, and no mirror, to export.")
     kernel = _load_kernel()
 
     target = Path(file_path)
@@ -172,8 +176,14 @@ def export_step(state: OpticalState, file_path: str | Path, ray_rings: int = 0) 
 
     mirrors = [element for element in state.elements if isinstance(element, PlacedMirror)]
     for name, mirror in zip(_unique_names(mirrors), mirrors):
-        shape = _mirror_plate(kernel, legs_list, leg_of[id(mirror)], mirror)
-        parts.append(kernel.Part(name, palette.MIRROR, [(name, shape)]))
+        leg = leg_of[id(mirror)]
+        if mirror.is_off_axis:
+            parts.append(_off_axis_mirror_part(kernel, legs_list, leg, mirror, name))
+        elif mirror.is_curved:
+            parts.append(_curved_mirror_part(kernel, legs_list, leg, mirror, name))
+        else:
+            shape = _mirror_plate(kernel, legs_list, leg, mirror)
+            parts.append(kernel.Part(name, palette.MIRROR, [(name, shape)]))
 
     ray_count = 0
     if ray_rings:
@@ -236,6 +246,78 @@ def _mirror_plate(
         mirror.shape == MirrorShape.RECTANGLE,
         back,
         MIRROR_THICKNESS_MM,
+    )
+
+
+def _curved_mirror_part(
+    kernel: ModuleType,
+    legs_list: list[fold_path.Leg],
+    leg: int,
+    mirror: PlacedMirror,
+    name: str,
+):
+    """A curved mirror centred on the axis (#385) as a solid of revolution, on the leg in
+    front of it: its real face, as the 3D view draws it (``scene``), a round edge and a flat
+    back MIRROR_THICKNESS_MM behind the face's furthest point. Placed by its vertex as a lens
+    is (``_lens_placement``): it is symmetric about its axis."""
+    assert mirror.radius_mm is not None
+    radius_mm = mirror.half_width_mm
+    # The real face as the incoming light sees it: a concave mirror curves back towards it.
+    face = LensSurface(-mirror.radius_mm, 0.0, "air", conic=mirror.conic)
+    rim_z = -float(face_sag_mm(mirror, radius_mm))
+    back_z = max(rim_z, 0.0) + MIRROR_THICKNESS_MM
+    try:
+        solid = kernel.mirror_solid(face, back_z, radius_mm)
+    except kernel.SolidError as error:
+        raise StepExportError(f"{name} cannot be made into a solid: {error}") from error
+    origin, rotation = _lens_placement(legs_list, leg, mirror.z)
+    return kernel.Part(name, palette.MIRROR, [(name, solid)], origin, rotation)
+
+
+def _off_axis_mirror_part(
+    kernel: ModuleType,
+    legs_list: list[fold_path.Leg],
+    leg: int,
+    mirror: PlacedMirror,
+    name: str,
+):
+    """An off-axis parabola (#376, #385) as its true cut-out, as the 3D view draws it
+    (``scene``): the parent paraboloid inside the round cylinder about the axis point along
+    the parent's axis, and a flat back across that axis MIRROR_THICKNESS_MM behind the face's
+    point nearest the parent's vertex.
+
+    The solid is made in the parent's axes and placed by them. A left-handed leg would make
+    that a reflection, which a placed solid cannot be; the parent is symmetric about its axis,
+    so the solid is made with the cut-out mirrored across the parent's x-z plane and placed by
+    the rotation that turns it back."""
+    frame = off_axis_parabola.parent_frame(mirror)
+    lowest_z, highest_z = off_axis_parabola.face_depth_range_mm(mirror)
+    back_z = highest_z + MIRROR_THICKNESS_MM
+    lowest_z -= MIRROR_THICKNESS_MM  # below the whole face, for the cut
+    # The parent's own axes (rows of ``frame.axes``, in local axes) in space.
+    rotation = legs_list[leg].frame @ frame.axes.T
+    handedness = float(np.sign(np.linalg.det(rotation)))
+    rotation = rotation @ np.diag([1.0, handedness, 1.0])
+    centre = frame.hit_point
+    face = LensSurface(-2.0 * frame.focal_length_mm, 0.0, "air", conic=-1.0)
+    try:
+        solid = kernel.off_axis_mirror_solid(
+            face,
+            (float(centre[0]), handedness * float(centre[1])),
+            mirror.half_width_mm,
+            lowest_z,
+            back_z,
+        )
+    except kernel.SolidError as error:
+        raise StepExportError(f"{name} cannot be made into a solid: {error}") from error
+    vertex = frame.vertex + np.array([0.0, 0.0, mirror.z])  # the parent's vertex, path axes
+    origin = fold_path.to_space(legs_list, vertex[0], vertex[1], vertex[2], leg=leg)
+    return kernel.Part(
+        name,
+        palette.MIRROR,
+        [(name, solid)],
+        tuple(float(value) for value in origin),
+        rotation,
     )
 
 
@@ -334,6 +416,4 @@ def _left_out(state: OpticalState) -> list[str]:
         notes.append(f"Obstructions were left out ({obstruction_count}).")
     if state.detector is not None:
         notes.append("The detector was left out.")
-    if any(isinstance(element, PlacedMirror) and element.is_curved for element in state.elements):
-        notes.append("Curved mirrors are flat plates in the file: their faces are not curved.")
     return notes

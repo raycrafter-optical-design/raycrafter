@@ -326,3 +326,16 @@ def parent_axis_direction(mirror: PlacedMirror) -> np.ndarray:
     """The parent's axis (local axes): the unit vector from the vertex away from the face,
     towards the focus side."""
     return -parent_frame(mirror).axes[2]
+
+
+def face_depth_range_mm(mirror: PlacedMirror) -> tuple[float, float]:
+    """The lowest and highest parent z (mm) of the face: at its points furthest from and
+    nearest to the parent's axis (0 if the cut-out holds the parent's vertex). Its back is
+    made across the parent's axis behind the highest (``scene``, ``step_export``)."""
+    frame = parent_frame(mirror)
+    distance_mm = float(np.hypot(*frame.hit_point[:2]))
+    radius_mm = mirror.half_width_mm
+    nearest_mm = max(distance_mm - radius_mm, 0.0)
+    furthest_mm = distance_mm + radius_mm
+    scale = 4.0 * frame.focal_length_mm
+    return -(furthest_mm**2) / scale, -(nearest_mm**2) / scale

@@ -8,16 +8,20 @@ import numpy as np
 import pytest
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
+from OCP.gp import gp_Pnt
 from OCP.GProp import GProp_GProps
 from OCP.STEPControl import STEPControl_Reader
 from OCP.TopAbs import TopAbs_SOLID
 from OCP.TopExp import TopExp_Explorer
 
-from raycrafter.core import fold_mirrors, step_export, step_kernel
+from raycrafter.core import fold_mirrors, fold_path, step_export, step_kernel
 from raycrafter.core.analysis import trace_ray_bundles
+from raycrafter.core.model import OpticalModel
 from raycrafter.core.prescription import LensSurface, glass_elements, surface_sag
-from raycrafter.core.scene import ray_lines
+from raycrafter.core.scene import ray_lines, rays_in_space
 from raycrafter.core.state import BeamField, PlacedAperture
 from tests.act508 import act508_model
 
@@ -563,3 +567,117 @@ def test_a_tilted_plate_is_turned_about_its_centre(empty_model, tmp_path, tilt_x
     assert high[narrowed] - low[narrowed] == pytest.approx(2 * half_width, abs=1e-3)
     assert high[1 - narrowed] - low[1 - narrowed] == pytest.approx(2 * radius_mm, abs=1e-3)
     assert volume_mm3(shape) == pytest.approx(math.pi * radius_mm**2 * thickness_mm, rel=1e-6)
+
+
+# ------------------------------------------------------------------ curved mirrors (#385)
+# A curved mirror is a solid with its real face: its volume is worked out here from the face's
+# formula, and the real rays' hit points in space, traced apart from the CAD kernel, lie on it.
+
+CURVED_MIRROR_Z = 100.0
+
+
+def curved_mirror_state(kind, folded_first):
+    """A 10 mm beam onto a curved mirror, alone or after a fold mirror at 45 degrees (whose
+    leg behind it is left-handed). ``kind``: a concave sphere, a convex ellipsoid, or an
+    off-axis parabola (RFL 50.8 mm) focusing or collimating at 90 degrees, or at 5 degrees,
+    when its cut-out holds its parent's vertex."""
+    model = OpticalModel(empty=True)
+    state = model.state
+    if kind == "concave sphere":
+        mirror = fold_mirrors.make_mirror(CURVED_MIRROR_Z, radius_mm=200.0, diameter_mm=25.4)
+    elif kind == "convex ellipsoid":
+        mirror = fold_mirrors.make_mirror(
+            CURVED_MIRROR_Z, radius_mm=-80.0, conic=0.6, diameter_mm=25.4
+        )
+    else:
+        angle_deg = 5.0 if kind == "OAP holding its parent's vertex" else 90.0
+        settings = fold_mirrors.off_axis_settings(50.8, angle_deg, kind == "collimating OAP")
+        mirror = fold_mirrors.make_mirror(
+            CURVED_MIRROR_Z, **settings, diameter_mm=25.4, turn_deg=0.0
+        )
+    if folded_first:
+        state.elements.append(fold_mirrors.make_mirror(60.0, incidence_deg=45.0, turn_deg=90.0))
+    state.elements.append(mirror)
+    state.source_z = 30.0
+    state.image_z = CURVED_MIRROR_Z + 50.0
+    state.fields = [BeamField(diameter_mm=10.0, wavelength_nm=550.0)]
+    return model
+
+
+def curved_mirror_volume_mm3(mirror):
+    """The volume of the curved mirror solid the 3D view draws: its face, a flat back
+    MIRROR_THICKNESS_MM (3 mm) behind the face's furthest point, and the walls between.
+
+    Centred: the integral of (back - face) over the round face. Off axis: in the parent's
+    axes the face is z = -r^2 / (4 f) over the disc about the axis point at h = 2 f tan(theta
+    / 2), f = RFL (1 + cos theta) / 2, so the volume is pi R^2 back + pi R^2 (h^2 + R^2 / 2)
+    / (4 f), the back 3 mm behind the face's point nearest the parent's axis."""
+    radius = 0.5 * mirror.diameter_mm
+    if mirror.is_off_axis:
+        theta = math.radians(mirror.off_axis_deg)
+        focal = 0.5 * 50.8 * (1.0 + math.cos(theta))  # the parent's
+        h = 2.0 * focal * math.tan(0.5 * theta)
+        back = -(max(h - radius, 0.0) ** 2) / (4.0 * focal) + 3.0
+        return math.pi * radius**2 * back + math.pi * radius**2 * (h**2 + radius**2 / 2) / (
+            4.0 * focal
+        )
+    curvature = 1.0 / mirror.radius_mm
+    heights = np.linspace(0.0, radius, 20001)
+    sag = (
+        curvature
+        * heights**2
+        / (1.0 + np.sqrt(1.0 - (1.0 + mirror.conic) * curvature**2 * heights**2))
+    )
+    face = -sag  # the real face: a concave one curves back towards the light
+    back = max(face[-1], 0.0) + 3.0
+    return float(np.trapezoid(2.0 * math.pi * heights * (back - face), heights))
+
+
+def distance_mm(point, shape):
+    vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*(float(value) for value in point))).Vertex()
+    return BRepExtrema_DistShapeShape(vertex, shape).Value()
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "concave sphere",
+        "convex ellipsoid",
+        "focusing OAP",
+        "collimating OAP",
+        "OAP holding its parent's vertex",
+    ],
+)
+@pytest.mark.parametrize("folded_first", [False, True])
+def test_a_curved_mirror_is_a_solid_with_its_real_face_where_the_rays_meet_it(
+    tmp_path, kind, folded_first
+):
+    model = curved_mirror_state(kind, folded_first)
+    state = model.state
+    mirror = state.elements[-1]
+    export, shape = export_and_read(model, tmp_path)
+
+    assert export.solid_count == 0 and export.mirror_count == len(state.elements)
+    assert export.left_out == []
+    expected = curved_mirror_volume_mm3(mirror)
+    solids = [
+        solid
+        for solid in solids_of(shape)
+        if volume_mm3(solid) == pytest.approx(expected, rel=1e-5)
+    ]
+    assert len(solids) == 1
+
+    # Every real ray meets the mirror on the solid's face, in space.
+    paths = trace_ray_bundles(state, 3)[0]
+    in_space = rays_in_space(state, fold_path.legs(state), paths)
+    row = state.surface_range(len(state.elements) - 1)[0]
+    hits = np.column_stack([in_space.x[row], in_space.y[row], in_space.z[row]])
+    hits = hits[np.all(np.isfinite(hits), axis=1)]
+    assert len(hits) == 37
+    assert max(distance_mm(hit, solids[0]) for hit in hits) < 1e-4
+
+
+def test_a_design_of_mirrors_alone_is_exported(tmp_path):
+    model = curved_mirror_state("concave sphere", folded_first=True)
+    export = model.save_step(tmp_path / "mirrors.step")
+    assert export.mirror_count == 2 and export.solid_count == 0

@@ -578,15 +578,19 @@ def swing_objects(mirror: PlacedMirror) -> list[SceneObject]:
 
 def _curved_mirror_object(mirror: PlacedMirror) -> SceneObject:
     """A curved mirror (#373) as a solid of revolution, on the leg in front of it: the real
-    face (towards the light, the mirror image of ``fold_mirrors.face_sag_mm``) and a flat back
-    MIRROR_THICKNESS_MM behind its furthest point."""
+    face (towards the light, the mirror image of ``fold_mirrors.face_sag_mm``), a round edge
+    and a flat back MIRROR_THICKNESS_MM behind its furthest point. The three are meshed
+    separately, as a lens's faces are, so that the rims stay sharp when shaded (#385)."""
     radius = mirror.half_width_mm
     radii = np.linspace(0.0, radius, RADIAL_STEPS + 1)
     face_z = mirror.z - np.asarray(face_sag_mm(mirror, radii))
     back_z = max(float(face_z.max()), mirror.z) + MIRROR_THICKNESS_MM
-    mesh = _revolve(
-        np.concatenate([radii, [radius], radii[::-1]]),
-        np.concatenate([face_z, [back_z], np.full(radii.size, back_z)]),
+    mesh = join_meshes(
+        [
+            _revolve(radii, face_z),
+            _revolve(np.full(2, radius), np.array([face_z[-1], back_z])),
+            _revolve(radii[::-1], np.full(radii.size, back_z)),
+        ]
     )
     return SceneObject(
         name=mirror.name,
@@ -602,26 +606,36 @@ def _off_axis_mirror_object(mirror: PlacedMirror) -> SceneObject:
     """An off-axis parabola (#376) as its true cut-out, on the leg in front of it: the real
     face (``off_axis_parabola.face_grid_local``), a round cylinder along the parent's axis and
     a flat back across that axis, MIRROR_THICKNESS_MM behind the face's nearest point to the
-    parent's vertex, as vendors make them."""
+    parent's vertex (``off_axis_parabola.face_depth_range_mm``), as vendors make them. The face,
+    the wall and the back are meshed separately, so that the rims stay sharp when shaded
+    (#385)."""
     frame = off_axis_parabola.parent_frame(mirror)
     face = off_axis_parabola.face_grid_local(mirror, count=AROUND_STEPS)  # (rings, around, 3)
     in_parent = frame.to_parent(face.reshape(-1, 3)).reshape(face.shape)
-    back_z = float(in_parent[..., 2].max()) + MIRROR_THICKNESS_MM
+    back_z = off_axis_parabola.face_depth_range_mm(mirror)[1] + MIRROR_THICKNESS_MM
     rim_back = in_parent[-1].copy()
     rim_back[:, 2] = back_z
     centre_back = np.repeat(frame.hit_point[None, :], AROUND_STEPS, axis=0)
     centre_back[:, 2] = back_z
     back = frame.from_parent(np.stack([rim_back, centre_back]).reshape(-1, 3)).reshape(2, -1, 3)
-    rings = np.concatenate([face, back]) + np.array([0.0, 0.0, mirror.z])
-    mesh = _ring_mesh(rings, degenerate=(0, rings.shape[0] - 1))
+    shift = np.array([0.0, 0.0, mirror.z])
+    face, back = face + shift, back + shift
+    # Rings in order face (from P out to the rim), wall, back (from the rim in): each part's
+    # triangles turn the same way, as one mesh of all the rings would.
+    mesh = join_meshes(
+        [
+            _ring_mesh(face, degenerate=(0,)),
+            _ring_mesh(np.stack([face[-1], back[0]]), degenerate=()),
+            _ring_mesh(back, degenerate=(1,)),
+        ]
+    )
     # Outwards at the face is towards the parent's focus side (the light), parent -z.
     first = mesh.vertices[mesh.faces[0]]
     outward = np.cross(first[1] - first[0], first[2] - first[0])
     if outward @ frame.axes[2] > 0.0:
         mesh = Mesh(mesh.vertices, mesh.faces[:, ::-1])
     around_and_back = [*range(AROUND_STEPS), 0]  # each outline closed
-    rim_rings = (face.shape[0] - 1, face.shape[0])  # the face's rim and the back's
-    lines = tuple(rings[ring][around_and_back] for ring in rim_rings)
+    lines = (face[-1][around_and_back], back[0][around_and_back])  # the face's rim and the back's
     return SceneObject(
         name=mirror.name,
         kind=MIRROR,

@@ -203,14 +203,14 @@ class DesignFileMethods:
         -------
         StepExport
             ``file_path`` (the file written), ``solid_count`` (glass solids), ``mirror_count``
-            (mirror plates), ``ray_count``, and ``left_out``: a sentence for each kind of thing on
+            (mirrors, flat and curved), ``ray_count``, and ``left_out``: a sentence for each kind of thing on
             the bench that the file does not hold.
 
         Raises
         ------
         ValueError
-            If the library is not installed, there is no lens with glass in it, or the file
-            cannot be written.
+            If the library is not installed, there is neither a lens with glass nor a mirror
+            in it, or the file cannot be written.
 
         Example
         -------

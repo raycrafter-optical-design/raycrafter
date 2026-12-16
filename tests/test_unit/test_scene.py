@@ -477,3 +477,50 @@ def test_the_scan_mirror_is_drawn_at_true_size_where_the_rays_start():
     assert model.state.fields[middle_field].angle_deg == pytest.approx(0.0)
     starts = np.array([line[0] for line in objects_of(built, scene.RAYS)[middle_field].lines])
     assert (starts - front[0]) @ normal == pytest.approx(np.zeros(len(starts)), abs=1e-3)
+
+
+# ------------------------------------------------------------------ curved mirrors (#385)
+
+
+def curved_mirror(kind: str):
+    if kind == "concave sphere":
+        return fold_mirrors.make_mirror(100.0, radius_mm=200.0, diameter_mm=25.4)
+    if kind == "convex ellipsoid":
+        return fold_mirrors.make_mirror(100.0, radius_mm=-80.0, conic=0.6, diameter_mm=25.4)
+    angle_deg = 5.0 if kind == "OAP holding its parent's vertex" else 90.0
+    settings = fold_mirrors.off_axis_settings(50.8, angle_deg, kind == "collimating OAP")
+    return fold_mirrors.make_mirror(100.0, **settings, diameter_mm=25.4, turn_deg=0.0)
+
+
+def triangle_normals(mesh: scene.Mesh) -> np.ndarray:
+    a, b, c = (mesh.vertices[mesh.faces[:, corner]] for corner in range(3))
+    normals = np.cross(b - a, c - a)
+    return normals / np.linalg.norm(normals, axis=1, keepdims=True)
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "concave sphere",
+        "convex ellipsoid",
+        "focusing OAP",
+        "collimating OAP",
+        "OAP holding its parent's vertex",
+    ],
+)
+@pytest.mark.parametrize("folded_first", [False, True])
+def test_a_curved_mirror_is_a_closed_solid_with_sharp_rims(kind, folded_first):
+    """Its face, edge and back are meshed apart, as a lens's are, so that the shading does not
+    round the rims off: the triangles that meet at any vertex all face the same way."""
+    elements = [curved_mirror(kind)]
+    if folded_first:  # its leg is then left-handed
+        elements.insert(0, fold_mirrors.make_mirror(60.0, incidence_deg=45.0, turn_deg=90.0))
+    built = scene.build_scene(folded_state(elements, image_z=150.0))
+    (mesh,) = objects_of(built, scene.MIRROR)[-1].meshes
+
+    assert signed_volume_mm3(mesh) > 0.0  # closed, normals outwards
+    normals = triangle_normals(mesh)
+    assert np.all(np.isfinite(normals))  # no triangle without an area
+    for vertex in range(len(mesh.vertices)):
+        touching = normals[np.any(mesh.faces == vertex, axis=1)]
+        assert np.all(touching @ touching[0] > np.cos(np.radians(30.0))), vertex
