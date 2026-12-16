@@ -41,9 +41,10 @@ from raycrafter.core.analysis import (
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.placement import make_paraxial_lens
+from raycrafter.core.placement import make_lens, make_paraxial_lens
 from raycrafter.core.ray_launch import launch_rays, trace_rays, transmitted
 from raycrafter.core.state import BeamField, OpticalState
+from raycrafter.lenscatalog import vendors
 from tests.vane_references import vaned_bench
 
 BEAM_MM, FOCAL_MM, DEFOCUS_MM = 10.0, 100.0, 2.0
@@ -367,13 +368,43 @@ def test_the_pupil_fit_measures_a_spot_the_rays_cannot_be_laid_out_for(monkeypat
 def test_an_incomplete_grid_is_not_laid_out():
     """A grid with a ray that did not get through cannot be interpolated."""
     grid_x, _grid_y = shadow_quadrature.grid_pupil()
-    image = np.zeros((5, grid_x.size))
-    image[4] = 1.0
     through = np.ones(grid_x.size, dtype=bool)
     through[3] = False
-    grid = shadow_quadrature.GridTrace(image=image, crossings=(), through=through)
+    grid = shadow_quadrature.GridTrace(crossings=(), through=through)
     assert not grid.complete
-    assert shadow_quadrature.shadow_rays(grid, np.zeros(1), np.zeros(1), 1) is None
+    # It is refused before anything is traced: no design is needed.
+    shadow = shadow_quadrature.shadow_rays(None, None, None, grid, np.zeros(1), np.zeros(1), 1)
+    assert shadow is None
+
+
+def test_a_rim_cut_spot_is_measured_where_its_rays_really_land():
+    """Grid rays that go on past a rim meet the next lens beyond its edge, where an asphere
+    bends them far astray; interpolated through them, the lit rays' landing points were off
+    too: up to 1.2 mm on a spot of 0.32 mm RMS, which read 25 % large (#430, a design that
+    cannot be shared). The rays laid out are now traced. Here a stock achromat's rim cuts a
+    beam just before a stock aspheric condenser: interpolated, the RMS spot read 0.19 % small;
+    traced, it agrees with a dense trace to its own precision."""
+    catalog = vendors.load_catalog()
+    achromat = make_lens(catalog["AC254-050-A"], 100.0)
+    condenser = make_lens(catalog["ACL25416U-A"], achromat.back_z + 6.0)
+    beam = BeamField(diameter_mm=26.0, angle_deg=2.0, wavelength_nm=550.0)
+    state = OpticalState(
+        elements=[achromat, condenser], image_z=condenser.back_z + 3.0, fields=[beam]
+    )
+    (spot,) = trace_fast(state).spots
+    assert spot.measured_by == LIT_PUPIL
+
+    samples = 301
+    across = (np.arange(samples) + 0.5) / samples * 2.0 - 1.0
+    pupil_x, pupil_y = (each.ravel() for each in np.meshgrid(across, across))
+    inside = np.hypot(pupil_x, pupil_y) <= 1.0
+    optic = build_optic(state)
+    rays = trace_rays(optic, launch_rays(state, beam, optic, pupil_x[inside], pupil_y[inside]))
+    through = transmitted(rays)
+    assert 0.75 < through.mean() < 0.85  # the rim cuts about a fifth of the light
+    x, y = np.asarray(rays.x)[through], np.asarray(rays.y)[through]
+    dense_rms = math.sqrt(np.mean((x - x.mean()) ** 2 + (y - y.mean()) ** 2))
+    assert spot.rms_radius == pytest.approx(dense_rms, rel=5e-4)
 
 
 # ------------------------------------------------------------ while dragged, and settled
