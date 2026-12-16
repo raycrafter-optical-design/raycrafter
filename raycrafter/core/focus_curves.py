@@ -20,6 +20,7 @@ import numpy as np
 from raycrafter.core import availability, focusing, scanners
 from raycrafter.core.analysis import FastTrace, airy_radius, rms_through_focus
 from raycrafter.core.beam_profile import airy_note
+from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.fields import largest_field_angle_deg, swung_to_angle
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
@@ -165,8 +166,10 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     a field off the axis whose light comes to a focus
     (``availability.field_curvature_reason``).
     """
-    reason = light_guide_reason(state, "field_curvature") or availability.field_curvature_reason(
-        state
+    reason = (
+        light_guide_reason(state, "field_curvature")
+        or cylinder_reason(state, "field_curvature")
+        or availability.field_curvature_reason(state)
     )
     if reason:
         return FieldCurvatureResult(np.empty(0), np.empty(0), np.empty(0), reason)

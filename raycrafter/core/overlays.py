@@ -35,6 +35,7 @@ import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core.analysis import RayPaths, _ray_paths, _start_on_mirror, transmitted
+from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.fields import pivoted
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic, is_afocal
@@ -156,7 +157,9 @@ class Annotations:
 def compute_annotations(state: OpticalState) -> Annotations:
     """Every teaching overlay for the selected field (see the module docstring)."""
     result = Annotations(field_index=state.selected_field_index)
-    result.unavailable_reason = light_guide_reason(state, "teaching")
+    result.unavailable_reason = light_guide_reason(state, "teaching") or cylinder_reason(
+        state, "teaching"
+    )
     if result.unavailable_reason:
         return result
     if not state.focusing_elements:

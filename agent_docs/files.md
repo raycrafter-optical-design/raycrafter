@@ -4,7 +4,7 @@
 `c.project_file` `c.zmx_import` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object`
 `c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export` `c.zmx_obstructions`
-`c.zmx_curved_mirror` `c.zmx_toroid` `c.zmx_reimport`; the Bench file methods are
+`c.zmx_curved_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
@@ -167,7 +167,13 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   mirror from a curved one by its curvature (0), not by the break before it. Tests: `test_zmx_scanner` (Optiland's native trace of each configuration against the scanned
   fields, 1e-13 mm; round trips).
 - `c.zmx_toroid`: a toroidal IMG in ZMX text, both ways (OL workaround, `optiland_fix.md`):
-  `take_out_image_toroid` before OL reads, `write_image_toroid` over what OL wrote.
+  `take_out_image_toroid` before OL reads, `write_image_toroid` over what OL wrote; and a
+  cylindrical lens surface's `TOROIDAL` lines (`LensToroid`, `write_lens_toroids`, #365).
+- `c.zmx_cylinders` (#365): export of cylindrical and rectangular lenses turned by 0 or 90 deg
+  only (`check_writable`, else `ValueError` before writing; 90 deg only for a circular cylinder):
+  `take_out_turns` zeroes `rz` so OL writes no coordinate breaks, `write_rectangles` (`SQAP`). A
+  cylinder in a ZMX file is not read yet (stage 2). Project file: surface key `cylinder`
+  (`ADDED_SURFACE_KEYS`), glass lens keys `rotation_deg`, `rectangle_mm` (`ADDED_GLASS_LENS_KEYS`).
 - A model glass (`GLAS ___BLANK`) is read from the file text and named by its numbers, dPgF
   included (optics.md 261202, 261204); export writes it back (`write_model_glasses`). Built-in
   media and window materials (water, diamond, oils, Borofloat) are written as a model glass

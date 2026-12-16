@@ -66,6 +66,8 @@ from raycrafter.core import (
     beam_profile,
     collection,
     collimation,
+    cylinder_focus,
+    cylinders,
     detector,
     dispersion,
     distortion,
@@ -315,6 +317,11 @@ class OpticalModel:
         """Make a paraxial lens with aberrations the stop the beams fill, with the design's
         largest field as its full field (``aberrated_lens_fit.fit_beams_to_lens``)."""
         return aberrated_lens_fit.fit_beams_to_lens(self.state, element_index)
+
+    @_keeps_instruments
+    def set_lens_rotation(self, element_index: int, rotation_deg: float) -> None:
+        """Turn a cylindrical or rectangular lens about the axis (``cylinders.set_lens_rotation``)."""
+        cylinders.set_lens_rotation(self.state, element_index, rotation_deg)
 
     @_keeps_instruments
     def set_lens_aberrations(self, element_index: int, aberrations: LensAberrations | None) -> None:
@@ -1004,6 +1011,11 @@ class OpticalModel:
     def compute_detector(self) -> list[analysis.DetectorLight]:
         """Each field's light at the detector (see ``analysis.compute_detector``)."""
         return analysis.compute_detector(self.state)
+
+    def compute_section_summaries(self) -> cylinder_focus.SectionSummaries | None:
+        """First-order properties of both sections, with a cylindrical lens
+        (``cylinder_focus.section_summaries``)."""
+        return cylinder_focus.section_summaries(self.state)
 
     def compute_f_number(self) -> analysis.FNumberResult | None:
         """f-number from the transmitted beam (see ``analysis.compute_f_number``)."""

@@ -31,7 +31,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from raycrafter.core import fold_mirrors, media, obstructions, scanners, windows
+from raycrafter.core import cylinders, fold_mirrors, media, obstructions, scanners, windows
 from raycrafter.core.aberrated_lens import check_aberrations
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import set_beam_profile, set_fill_factor
@@ -148,7 +148,11 @@ PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
 # "part". On the bench it has the keys that join it to its neighbours, which an element in a
 # user part does not.
 COMMON_LENS_KEYS = ["type", "part", "front_z_mm"]
-GLASS_LENS_KEYS = ["flipped", "surfaces"]
+GLASS_LENS_KEYS = ["flipped", "surfaces", "rotation_deg", "rectangle_mm"]
+# Glass lens keys added without a new format version (#365, cylinders; as
+# ``ADDED_DESIGN_KEYS``): key -> its value in a file that lacks it, a round lens as made. Never
+# change a value here. "rectangle_mm" is [width, height] or null.
+ADDED_GLASS_LENS_KEYS: dict[str, object] = {"rotation_deg": 0.0, "rectangle_mm": None}
 PARAXIAL_LENS_KEYS = ["focal_length_mm"]
 # A paraxial lens with aberrations (#323) also has "aberrations", an object with these keys.
 ABERRATION_KEYS = ["full_field_deg", "w040_um", "w131_um", "w222_um", "w220_um", "w311_um"]
@@ -252,7 +256,11 @@ SURFACE_KEYS = [
     "aspheric_coefficients",  # a_1, a_2, ... of the sag's a_i h^(2i), with h and sag in mm
     "semi_aperture_mm",
     "is_own_stop",
+    "cylinder",
 ]
+# Surface keys added without a new format version (#365; as ``ADDED_DESIGN_KEYS``): key -> its
+# value in a file that lacks it, a surface of revolution. Never change a value here.
+ADDED_SURFACE_KEYS: dict[str, object] = {"cylinder": False}
 # A field's keys depend on its kind: a beam, or a point of a finite object (#29).
 FIELD_KEYS = {
     "beam": [
@@ -641,9 +649,12 @@ def _lens_to_dict(lens: PlacedLens) -> dict:
             "aspheric_coefficients": list(surface.aspheric_coefficients),
             "semi_aperture_mm": surface.semi_aperture_mm,
             "is_own_stop": surface.is_own_stop,
+            "cylinder": surface.is_cylinder,
         }
         for surface in lens.surfaces
     ]
+    data["rotation_deg"] = lens.rotation_deg
+    data["rectangle_mm"] = None if lens.rectangle_mm is None else list(lens.rectangle_mm)
     return data
 
 
@@ -1146,6 +1157,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
     expected_keys = keys_of_type[element_type] + ["medium_after", "label"]
     if element_type == "fold_mirror":
         data = {**ADDED_FOLD_MIRROR_KEYS, **data}
+    elif element_type == "lens":
+        data = {**ADDED_GLASS_LENS_KEYS, **data}
     _check_keys(data, expected_keys + (BENCH_KEYS if on_bench else ROLE_KEYS), where)
     element: AnyElement
     if element_type == "aperture":
@@ -1319,9 +1332,28 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
         lens.surfaces = surfaces
         if len(lens.surfaces) < 2:
             raise ProjectFileError(f"{where} has {len(lens.surfaces)} surface(s); a lens needs 2.")
+        lens.rotation_deg, lens.rectangle_mm = _lens_shape_from_dict(data, where)
     # Not stored, as it follows from the prescription.
     lens.is_negative = is_diverging(lens)
     return lens
+
+
+def _lens_shape_from_dict(data: dict, where: str) -> tuple[float, tuple[float, float] | None]:
+    """A glass lens's turn about the axis and its rectangle, if it has one (#365)."""
+    rotation_deg = _number(data["rotation_deg"], f"{where} rotation_deg")
+    rectangle = data["rectangle_mm"]
+    sizes = None
+    if rectangle is not None:
+        sizes = [_number(size, f"{where} rectangle_mm") for size in _list(rectangle, where)]
+        if len(sizes) != 2:
+            raise ProjectFileError(f"{where}: its rectangle_mm must be [width, height].")
+    try:
+        rotation_deg = cylinders.checked_rotation_deg(rotation_deg)
+        if sizes is not None:
+            cylinders.check_rectangle(*sizes)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+    return rotation_deg, None if sizes is None else (sizes[0], sizes[1])
 
 
 def _aberrations_from_dict(data: object, where: str) -> LensAberrations:
@@ -1342,6 +1374,7 @@ def _aberrations_from_dict(data: object, where: str) -> LensAberrations:
 def _surface_from_dict(data: object, where: str) -> LensSurface:
     if not isinstance(data, dict):
         raise ProjectFileError(f"{where} is not a JSON object.")
+    data = {**ADDED_SURFACE_KEYS, **data}
     _check_keys(data, SURFACE_KEYS, where)
     radius = data["radius_mm"]
     coefficients = tuple(
@@ -1364,6 +1397,7 @@ def _surface_from_dict(data: object, where: str) -> LensSurface:
         aspheric_coefficients=coefficients,
         semi_aperture_mm=semi_aperture_mm,
         is_own_stop=_boolean(data["is_own_stop"], f"{where} is_own_stop"),
+        is_cylinder=_boolean(data["cylinder"], f"{where} cylinder"),
     )
 
 

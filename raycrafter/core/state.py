@@ -124,6 +124,7 @@ class PlacedLens:
     semi_aperture : float
         Half the clear diameter, in mm. Where surfaces have their own
         (``surface_semi_apertures_mm``), the widest: what the lens is listed and labelled by.
+        Of a rectangular lens (``rectangle_mm``), half its height.
     z : float
         z of the front vertex, in mm.
     flipped : bool
@@ -176,6 +177,17 @@ class PlacedLens:
         length at its principal plane (``z``, zero thickness, no surfaces), whose rays are
         bent by the objective's own mapping (``raycrafter.core.objective_optiland``). It cannot
         be flipped, have aberrations or be paired.
+    rotation_deg : float
+        How far the lens is turned about the optical axis, in degrees, from +x towards +y (the
+        sense of ``PlacedMirror.turn_deg``); 0 as made. It matters only to a lens that is not
+        round: one with cylinders (``is_cylindrical``, #365) or a rectangular outline. A
+        cylinder made with its power in its own y (as ``singlet_design`` makes one) has it
+        along 90 + ``rotation_deg`` degrees.
+    rectangle_mm : tuple of float or None
+        The width and height (mm) of a rectangular lens, along its own x and y (for a cylinder
+        made with its power in y: along the cylinder's axis, and across it, in the power
+        section); None for a round lens. Each surface is clipped to it, turned with the lens;
+        ``semi_aperture`` is half the height.
     """
 
     part_number: str
@@ -198,6 +210,14 @@ class PlacedLens:
     label: str = ""
     aberrations: LensAberrations | None = None
     objective: AplanaticObjective | None = None
+    rotation_deg: float = 0.0
+    rectangle_mm: tuple[float, float] | None = None
+
+    @property
+    def is_cylindrical(self) -> bool:
+        """True for a lens with a cylindrical surface (#365): its power differs between its
+        two sections."""
+        return any(surface.is_cylinder for surface in self.surfaces)
 
     @property
     def is_paraxial(self) -> bool:

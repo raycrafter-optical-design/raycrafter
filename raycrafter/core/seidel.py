@@ -66,6 +66,7 @@ from raycrafter.core import scanners
 from raycrafter.core.aberrated_lens import TERM_NAMES as WAVE_TERM_NAMES
 from raycrafter.core.aberrated_lens import paraxial_field_slope, seidel_terms_mm
 from raycrafter.core.availability import has_afocal_output
+from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.evaluation_plane import evaluation_plane_text
 from raycrafter.core.field_sweep import default_max_angle_deg, why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm, source_to_lens_mm
@@ -196,7 +197,11 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
         wavelength_nm=selected.wavelength_nm,
         evaluation_plane=evaluation_plane_text(cut) if cut is not None else "",
     )
-    reason = light_guide_reason(state, "seidel") or _unavailable_reason(state, cut)
+    reason = (
+        light_guide_reason(state, "seidel")
+        or cylinder_reason(state, "seidel")
+        or _unavailable_reason(state, cut)
+    )
     if reason:
         result.unavailable_reason = reason
         return result

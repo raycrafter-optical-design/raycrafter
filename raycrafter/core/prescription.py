@@ -14,6 +14,10 @@ along z from the vertex at a height h from the axis, is
 with c the curvature (1 / radius), k the conic constant and a_i the aspheric coefficients, as
 in Zemax's ``EVENASPH`` surface and Optiland's ``even_asphere``. The coefficient of h^2, a_1,
 must be zero, and there are at most eight (``unsupported_asphere_reason``).
+
+A surface may instead be a cylinder (``LensSurface.is_cylinder``, #365): the same curve in its
+own y-z section, extruded along its own x, so z depends on y alone. With a conic constant or
+aspheric terms it is an acylinder. Its sag at a height h in its own y is the formula above.
 """
 
 from __future__ import annotations
@@ -178,6 +182,10 @@ class LensSurface:
         True for the surface of a complete design where its own aperture stop is: where the
         stop is when the lens is made the stop (``raycrafter.core.stop``). A lens with no
         such surface has it at the front.
+    is_cylinder : bool
+        True for a cylinder (#365): the sag is that of the formula at the height along the
+        surface's own y, whatever its x; it has no power in its own x-z section. Its own axes
+        are the lens's, turned by ``PlacedLens.rotation_deg``. Always False on a flat.
     """
 
     radius: float
@@ -187,6 +195,7 @@ class LensSurface:
     aspheric_coefficients: tuple[float, ...] = ()
     semi_aperture_mm: float | None = None
     is_own_stop: bool = False
+    is_cylinder: bool = False
 
     def __post_init__(self) -> None:
         # One form for one shape, so that equal surfaces compare equal. JSON gives a list.
@@ -196,6 +205,8 @@ class LensSurface:
         self.aspheric_coefficients = tuple(coefficients)
         if math.isinf(self.radius):
             self.conic = 0.0
+        if self.is_flat:
+            self.is_cylinder = False  # a flat cylinder is a plane
 
     @property
     def is_flat(self) -> bool:
@@ -204,8 +215,9 @@ class LensSurface:
 
     @property
     def is_spherical(self) -> bool:
-        """True for a sphere or a plane: no conic constant and no aspheric terms."""
-        return self.conic == 0.0 and not self.aspheric_coefficients
+        """True for a sphere or a plane: no conic constant, no aspheric terms, not a
+        cylinder."""
+        return self.conic == 0.0 and not self.aspheric_coefficients and not self.is_cylinder
 
     @property
     def reach_mm(self) -> float:
@@ -508,6 +520,14 @@ def surface_sag(surface: LensSurface, height: np.ndarray) -> np.ndarray:
     for power, coefficient in enumerate(surface.aspheric_coefficients, start=1):
         sag = sag + coefficient * height_squared**power
     return sag
+
+
+def surface_sag_xy(surface: LensSurface, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Sag (mm) of a surface at points (x, y) in its own axes: at the distance from the axis,
+    or for a cylinder (``LensSurface.is_cylinder``) at y alone (``surface_sag``)."""
+    if surface.is_cylinder:
+        return surface_sag(surface, y)
+    return surface_sag(surface, np.hypot(x, y))
 
 
 def face_sag(surface: LensSurface, heights: np.ndarray, semi_aperture_mm: float) -> np.ndarray:

@@ -1,4 +1,5 @@
-"""The agent tool that designs a glass singlet and saves it as a user part (#368).
+"""The agent tool that designs a glass singlet and saves it as a user part (#368), round or
+rectangular, spherical or cylindrical (#365).
 
 ``DesignTools`` (``raycrafter.control.tools``) inherits it. The design is
 ``raycrafter.core.singlet_design``'s; a refused request raises its ``ValueError``.
@@ -40,6 +41,8 @@ class SingletTools:
         centre_thickness_mm: float | None = None,
         name: str | None = None,
         overwrite: bool = False,
+        cylinder: bool = False,
+        width_mm: float | None = None,
     ) -> dict:
         """Design a real glass singlet for an object at infinity and save it as a user part,
         to be placed with ``insert_user_part``. The bench is not changed.
@@ -73,6 +76,13 @@ class SingletTools:
             "N-BK7 f=100 Ø25.4 best form".
         overwrite : bool
             Replace a part of that name.
+        cylinder : bool
+            True for a cylindrical lens (#365): the faces curve in the lens's own y-z section
+            only, so the focal length is in that section and there is none along x. Turn it on
+            the bench with ``set_lens_rotation``.
+        width_mm : float, optional
+            Makes the lens rectangular: this wide along its own x (a cylinder's axis), and
+            ``diameter_mm`` high. Round if left out.
 
         The result has ``name``, ``file``, ``design`` (refractive_index, shape_factor, each
         surface's radius_mm, conic and aspheric_coefficients, centre_thickness_mm,
@@ -91,6 +101,8 @@ class SingletTools:
             asphere=asphere,
             min_thickness_mm=None if min_thickness_mm is None else float(min_thickness_mm),
             centre_thickness_mm=None if centre_thickness_mm is None else float(centre_thickness_mm),
+            cylinder=bool(cylinder),
+            width_mm=None if width_mm is None else float(width_mm),
         )
         design, part = self.model.make_singlet_part(spec, name, overwrite)
         return {

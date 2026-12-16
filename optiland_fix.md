@@ -24,6 +24,23 @@ entry to "Retired".
 
 ## Active workarounds
 
+### The paraxial trace of a cylinder (toroid) uses its sphere seed
+- **Tracked in:** RayCrafter [#365](https://github.com/raycrafter-optical-design/raycrafter/issues/365)
+  (stage 0 findings).
+- **Where:** `raycrafter/core/optic_builder.py`, `_paraxial_section` (marked block "Optiland's
+  paraxial trace of a cylinder").
+- **Problem (0.6.3):** the paraxial trace (`surface_group.radii`) reads only a surface's
+  `geometry.radius`; for a `ToroidalGeometry` that is `radius_y`, whatever `rz` turns it by, and
+  `radius_x` is never used. So a turned cylinder had the paraxial power of an unturned one.
+- **Workaround:** set each cylinder's `geometry.radius` to the radius of its section in the y-z
+  plane (`cylinders.section_surface`); the real trace uses `radius` only to seed its sag
+  iteration, so it is unchanged. The x section is a second build turned 90 deg
+  (`cylinder_focus.x_section_state`).
+- **Upstream status:** this is by design (the paraxial trace is of the y-z plane), not a bug; a
+  toroid-aware y section is a possible feature request, not drafted.
+- **Remove when:** never on its own: only if Optiland's paraxial trace takes `rz` into account
+  (`test_cylinders.py` checks the paraxial focus at 0, 45 and 90 deg).
+
 ### The paraxial trace ignores a surface's interaction model (black boxes)
 - **Tracked in:** [evaluation#119](https://github.com/raycrafter-optical-design/evaluation/issues/119);
   RayCrafter [#266](https://github.com/raycrafter-optical-design/raycrafter/issues/266).
@@ -290,7 +307,8 @@ entry to "Retired".
 - **Temporary:** remove this patch once the upstream fix is released.
 - **Tracked in:** [evaluation#55](https://github.com/raycrafter-optical-design/evaluation/issues/55).
 - **Where:** `raycrafter/core/zmx_toroid.py` (the whole module), used by `zmx_import.load_zmx`
-  and `zmx_export.save_zmx` for a toroidal image surface (RayCrafter#191).
+  and `zmx_export.save_zmx` for a toroidal image surface (RayCrafter#191), and by `save_zmx`
+  for a cylindrical lens's faces (`write_lens_toroids`, RayCrafter#365).
 - **Problem (0.6.3):** the writer puts 1 / radius in `PARM 1`, where Zemax has the radius, and
   the reader takes the radius from the wrong parameter.
 - **Upstream status:** fixed by PR [#1181](https://github.com/optiland/optiland/pull/1181)

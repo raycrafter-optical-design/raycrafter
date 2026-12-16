@@ -21,6 +21,7 @@ from raycrafter.core.beam_profile import (
     is_gaussian,
 )
 from raycrafter.core.collimation import CollimationResult
+from raycrafter.core.cylinders import power_angle_deg, side_section
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
@@ -210,7 +211,8 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
     surface to its last, with every surface drawn across it. Where surfaces have their own
     (a complete design, #146), each glass element is a body of its own, its narrower face
     flat out to the wider one's rim, and a surface in air is drawn as the blades about its
-    opening.
+    opening. A cylindrical or rectangular lens is drawn as its y-z section
+    (``cylinders.side_section``, #365).
 
     Parameters
     ----------
@@ -238,6 +240,7 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
             for side in (1.0, -1.0):
                 box.lines.append((blade_z, side * np.array([stop.radius_mm, lens.semi_aperture])))
         return box
+    lens = side_section(lens)
     if all(surface.semi_aperture_mm is None for surface in lens.surfaces):
         return _single_body_outline(lens, point_count)
 
@@ -324,9 +327,29 @@ def black_box_side_text(lens: PlacedLens) -> str | None:
 
 
 def element_stamp(lens: PlacedLens) -> BoxStamp | None:
-    """The name stamped across a black box or a datasheet objective, or None for any other
-    lens."""
-    return objective_stamp(lens) or black_box_stamp(lens)
+    """The name stamped across a black box or a datasheet objective, the power's direction
+    across a cylindrical lens, or None for any other lens."""
+    return objective_stamp(lens) or black_box_stamp(lens) or cylinder_stamp(lens)
+
+
+def cylinder_text(lens: PlacedLens) -> str:
+    """Which way a cylindrical lens has its power, e.g. "cyl 90°" (#365): the direction about
+    the axis from +x towards +y (``cylinders.power_angle_deg``), so 90° is power in the y-z
+    section the side view shows, and 0° none in it. "" for any other lens."""
+    if not lens.is_cylindrical:
+        return ""
+    return f"cyl {short_number(power_angle_deg(lens))}\u00b0"
+
+
+def cylinder_stamp(lens: PlacedLens) -> BoxStamp | None:
+    """The stamp across a cylindrical lens: which way it has its power (``cylinder_text``),
+    centred on the lens and as wide as it is drawn high, so that it can be read across a thin
+    lens; None for any other lens."""
+    text = cylinder_text(lens)
+    if not text:
+        return None
+    height_mm = 2.0 * side_section(lens).semi_aperture
+    return BoxStamp(text, 0.5 * (lens.z + lens.back_z), 0.0, height_mm, height_mm)
 
 
 def objective_stamp(lens: PlacedLens) -> BoxStamp | None:
@@ -519,6 +542,8 @@ def _face_z(element: AnyElement, heights: np.ndarray, at_back: bool) -> np.ndarr
     """z (mm) of an element's back or front face at these heights; flat beyond its rim, and
     flat for an aperture, a mirror or a paraxial lens."""
     vertex_z = element.back_z if at_back else element.z
+    if isinstance(element, PlacedLens):
+        element = side_section(element)  # a cylinder's y-z section (#365)
     face = facing_surface(element, at_back)
     if face is None:
         return np.full_like(heights, vertex_z)
@@ -582,8 +607,14 @@ def lens_label_text(lens: PlacedLens, focal_length_mm: float) -> str:
     supplier = vendor_code(lens.vendor) or lens.vendor
     if supplier:
         parts.append(supplier)
-    parts.append(f"\u00d8{short_number(2.0 * lens.semi_aperture)}")
+    if lens.rectangle_mm is None:
+        parts.append(f"\u00d8{short_number(2.0 * lens.semi_aperture)}")
+    else:
+        width_mm, height_mm = lens.rectangle_mm
+        parts.append(f"{short_number(width_mm)}x{short_number(height_mm)}")
     parts.append(focal_length_label(focal_length_mm, with_units=False))
+    if lens.is_cylindrical:
+        parts.append(cylinder_text(lens))
     return ", ".join(parts)
 
 

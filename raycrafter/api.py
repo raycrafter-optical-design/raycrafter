@@ -100,6 +100,7 @@ from raycrafter.core.state import (
     plain_reference,
     state_from_dict,
 )
+from raycrafter.cylinder_methods import CylinderMethods
 from raycrafter.design_files import DesignFileMethods
 from raycrafter.detector_methods import DetectorMethods
 from raycrafter.field_methods import FieldMethods
@@ -421,6 +422,7 @@ class Bench(
     MediumMethods,
     ToleranceMethods,
     PhantomMethods,
+    CylinderMethods,
 ):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.
 

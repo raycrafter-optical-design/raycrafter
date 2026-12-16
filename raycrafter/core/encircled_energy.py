@@ -34,6 +34,7 @@ from scipy.special import j0, j1
 
 from raycrafter.core import obstructions
 from raycrafter.core.beam_profile import airy_note
+from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.pupil_density import grid_holes
 from raycrafter.core.state import OpticalState
@@ -82,7 +83,9 @@ def compute_encircled_energy(state: OpticalState) -> EncircledEnergyResult:
     """The encircled energy of the selected field (see the module docstring)."""
     light = state.selected_field
     result = EncircledEnergyResult(state.selected_field_index, light.wavelength_nm)
-    result.unavailable_reason = light_guide_reason(state, "encircled_energy")
+    result.unavailable_reason = light_guide_reason(state, "encircled_energy") or cylinder_reason(
+        state, "encircled_energy"
+    )
     if result.unavailable_reason:
         return result
     (wave,) = trace_wavefronts(state, [light], PSF_PUPIL_SAMPLES)

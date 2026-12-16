@@ -80,7 +80,8 @@ choose, as Zemax's plot, else -1 to 1) and
   `compute_back_aperture` keeps the flds' footprints, only the scan goes, so pupil walk and
   power). The report, tools, `Bench` and plots by name only pass the reason on. An afocal design
   imaging a tissue phantom (`is_afocal_phantom`: a phantom whose light can be followed, collimated output, detector) has no image:
-  `NOT_FOR_AFOCAL_PHANTOM` get `AFOCAL_PHANTOM_REASON` (`afocal_phantom_reason`), the report's
+  `NOT_FOR_AFOCAL_PHANTOM` get `AFOCAL_PHANTOM_REASON` (`afocal_phantom_reason`); with a cylindrical
+  lens `c.cylinders.NOT_FOR_CYLINDERS` get `CYLINDER_REASON` (#365); the report's
   left-out cards and the window's greyed tabs alike (#335, #348). `first_order`: focal lengths and f-number worth
   quoting (none if `is_nearly_afocal`), for the summary and the reports (#130).
   `has_afocal_output`: beams by `is_nearly_afocal`, object points by `images_at_infinity`

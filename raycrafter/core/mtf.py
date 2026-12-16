@@ -27,6 +27,7 @@ from scipy.spatial import QhullError
 
 from raycrafter.core import obstructions
 from raycrafter.core.availability import COLLIMATED_MTF_REASON
+from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.pupil_density import grid_holes
 from raycrafter.core.state import OpticalState
@@ -81,7 +82,7 @@ def compute_mtf(state: OpticalState, field_index: int | None = None) -> MtfResul
         If there is no such field.
     """
     field_index = checked_field(state, field_index)
-    reason = light_guide_reason(state, "mtf")
+    reason = light_guide_reason(state, "mtf") or cylinder_reason(state, "mtf")
     if reason:
         return MtfResult(unavailable_reason=reason)
     (wave,) = trace_wavefronts(state, [state.fields[field_index]], MTF_PUPIL_SAMPLES)

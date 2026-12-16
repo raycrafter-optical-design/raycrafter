@@ -81,6 +81,7 @@ from raycrafter.core.prescription import (
     LensSurface,
     glass_elements,
     surface_sag,
+    surface_sag_xy,
     surfaces_in_air,
 )
 from raycrafter.core.scan_mirror import face_outline
@@ -109,6 +110,7 @@ OBSTRUCTION = "obstruction"
 
 AROUND_STEPS = 64  # a circle about the axis is drawn as this many straight pieces
 RADIAL_STEPS = 12  # rings of triangles from the middle of a lens surface to its rim
+SIDE_STEPS = 16  # each side of a rectangular lens is drawn as this many straight pieces
 RAY_RINGS = 3  # each field shows its central ray and this many rings of rays about it
 LENS_OPACITY = 0.18  # surfaces overlap on screen, so a lens looks several times as dense
 PLANE_OPACITY = 0.12
@@ -319,6 +321,8 @@ def lens_object(lens: PlacedLens) -> SceneObject:
             circle(shape.barrel_radius, shape.shoulder_z),
             circle(shape.barrel_radius, shape.back_z),
         ]
+    elif lens.is_cylindrical or lens.rectangle_mm is not None:
+        meshes, lines = _shaped_lens_parts(lens)
     else:
         meshes = element_meshes(lens)
         lines = _rim_circles(lens)
@@ -333,6 +337,73 @@ def lens_object(lens: PlacedLens) -> SceneObject:
         meshes=tuple(meshes),
         lines=tuple(lines),
     )
+
+
+def _own_outline(lens: PlacedLens) -> np.ndarray:
+    """The rim of a lens in its own axes, anticlockwise from +x towards +y: (n, 2) points, not
+    closed. Its rectangle (``rectangle_mm``), or a circle."""
+    if lens.rectangle_mm is None:
+        angles = np.linspace(0.0, 2.0 * np.pi, AROUND_STEPS, endpoint=False)
+        return lens.semi_aperture * np.column_stack([np.cos(angles), np.sin(angles)])
+    half_width, half_height = (size / 2.0 for size in lens.rectangle_mm)
+    corners = np.array(
+        [
+            [half_width, -half_height],
+            [half_width, half_height],
+            [-half_width, half_height],
+            [-half_width, -half_height],
+        ]
+    )
+    steps = np.linspace(0.0, 1.0, SIDE_STEPS, endpoint=False)[:, np.newaxis]
+    sides = [start + steps * (end - start) for start, end in zip(corners, np.roll(corners, -1, 0))]
+    return np.concatenate(sides)
+
+
+def _rings_mesh(rings: list[np.ndarray]) -> Mesh:
+    """The surface through rings of points, each (n, 3), the same n and the same sense of
+    going round, from one to the next (as ``_revolve`` joins its rings). A ring of points all
+    on the axis draws as the middle of a fan."""
+    vertices = np.concatenate(rings)
+    count = len(rings[0])
+    numbers = np.arange(len(vertices)).reshape(len(rings), count)
+    next_around = np.roll(numbers, -1, axis=1)
+    faces = []
+    for ring in range(len(rings) - 1):
+        here, here_next = numbers[ring], next_around[ring]
+        there, there_next = numbers[ring + 1], next_around[ring + 1]
+        if np.any(rings[ring][:, :2] != 0.0):
+            faces.append(np.column_stack([here, here_next, there_next]))
+        if np.any(rings[ring + 1][:, :2] != 0.0):
+            faces.append(np.column_stack([here, there_next, there]))
+    return Mesh(vertices, np.concatenate(faces))
+
+
+def _shaped_lens_parts(lens: PlacedLens) -> tuple[list[Mesh], list[np.ndarray]]:
+    """A lens that is not of revolution or not round (#365): a cylindrical or rectangular one.
+    Each glass element is a solid bounded by its two faces over the lens's outline and the
+    wall joining their rims; the lines are the rims. Built in the lens's own axes, then turned
+    about the axis by ``rotation_deg``."""
+    outline = _own_outline(lens)
+    turn = np.radians(lens.rotation_deg)
+    cosine, sine = np.cos(turn), np.sin(turn)
+
+    def ring(scale: float, surface: LensSurface, vertex_z: float) -> np.ndarray:
+        x, y = scale * outline[:, 0], scale * outline[:, 1]
+        z = vertex_z + surface_sag_xy(surface, x, y)
+        return np.column_stack([x * cosine - y * sine, x * sine + y * cosine, z])
+
+    scales = np.linspace(0.0, 1.0, RADIAL_STEPS + 1)
+    meshes, lines = [], []
+    for element in glass_elements(lens.surfaces_in_use(), lens.semi_aperture):
+        front_z, back_z = lens.z + element.front_z, lens.z + element.back_z
+        front = [ring(scale, element.front, front_z) for scale in scales]
+        back = [ring(scale, element.back, back_z) for scale in scales[::-1]]
+        # Separate parts, so that the rims stay sharp when shaded.
+        meshes.append(
+            join_meshes([_rings_mesh(front), _rings_mesh([front[-1], back[0]]), _rings_mesh(back)])
+        )
+        lines += [np.vstack([rim, rim[:1]]) for rim in (front[-1], back[0])]
+    return meshes, lines
 
 
 def _rim_circles(lens: PlacedLens) -> list[np.ndarray]:

@@ -37,6 +37,14 @@ are those of the spherical lens. The solve uses an exact meridional ray trace of
 faces written here (``_ray_errors_mm``), as it is quicker than building an Optiland system for
 each step; the tests check its result by RayCrafter's own trace.
 
+Cylinder and rectangle
+----------------------
+With ``cylinder`` True the faces are cylinders (#365): the same curves, in the lens's own y-z
+section only, so the focal length is that of the power section, along the lens's own y, and
+there is none along x. Everything above holds in that section. A cylinder is designed in the
+same way; its "diameter" is its height across the cylinder's axis. With ``width_mm`` given the
+lens is rectangular, that wide along its own x (the cylinder's axis) and ``diameter_mm`` high.
+
 The lens is an ordinary ``PlacedLens`` with two surfaces, so it is placed, traced, saved in
 files and exported as a catalogue lens is. It has no Qt code.
 """
@@ -123,6 +131,11 @@ class SingletSpec:
         ``default_min_thickness_mm``. Not used if ``centre_thickness_mm`` is given.
     centre_thickness_mm : float or None
         The centre thickness, given; None to set it by the minimum thickness.
+    cylinder : bool
+        True for a cylindrical lens, with its power in its own y (module docstring).
+    width_mm : float or None
+        The width of a rectangular lens, along its own x; ``diameter_mm`` is then its height.
+        None for a round lens.
     """
 
     focal_length_mm: float
@@ -134,6 +147,8 @@ class SingletSpec:
     asphere: str = NO_ASPHERE
     min_thickness_mm: float | None = None
     centre_thickness_mm: float | None = None
+    cylinder: bool = False
+    width_mm: float | None = None
 
 
 @dataclass(frozen=True)
@@ -172,22 +187,34 @@ class SingletDesign:
 
     @property
     def name(self) -> str:
-        """A name for the part, e.g. "N-BK7 f=100 Ø25.4 best form, conic"."""
+        """A name for the part, e.g. "N-BK7 f=100 Ø25.4 best form, conic" or, rectangular
+        (width x height), "N-BK7 f=50 30x25 plano cylinder"."""
         spec = self.spec
         asphere = "" if spec.asphere == NO_ASPHERE else f", {spec.asphere} asphere"
+        size = (
+            f"Ø{spec.diameter_mm:g}"
+            if spec.width_mm is None
+            else f"{spec.width_mm:g}x{spec.diameter_mm:g}"
+        )
+        cylinder = " cylinder" if spec.cylinder else ""
         return (
-            f"{material_label(spec.glass)} f={spec.focal_length_mm:g} Ø{spec.diameter_mm:g} "
-            f"{spec.shape}{asphere}"
+            f"{material_label(spec.glass)} f={spec.focal_length_mm:g} {size} "
+            f"{spec.shape}{cylinder}{asphere}"
         )
 
     def lens(self, z: float = 0.0) -> PlacedLens:
         """The singlet as a lens with its front vertex at ``z``, called ``name``."""
+        spec = self.spec
         return PlacedLens(
             part_number=self.name,
-            surfaces=[LensSurface(**vars(surface)) for surface in self.surfaces],
-            semi_aperture=self.spec.diameter_mm / 2.0,
+            surfaces=[
+                replace(LensSurface(**vars(surface)), is_cylinder=spec.cylinder)
+                for surface in self.surfaces
+            ],
+            semi_aperture=spec.diameter_mm / 2.0,
             z=z,
-            is_negative=self.spec.focal_length_mm < 0.0,
+            is_negative=spec.focal_length_mm < 0.0,
+            rectangle_mm=None if spec.width_mm is None else (spec.width_mm, spec.diameter_mm),
         )
 
 
@@ -346,6 +373,8 @@ def _checked_glass(spec: SingletSpec) -> str:
         raise ValueError("A singlet needs a focal length other than 0")
     if not spec.diameter_mm > 0.0:
         raise ValueError("A singlet needs a diameter greater than 0 mm")
+    if spec.width_mm is not None and not (math.isfinite(spec.width_mm) and spec.width_mm > 0.0):
+        raise ValueError("A rectangular singlet needs a width greater than 0 mm")
     if not spec.wavelength_nm > 0.0:
         raise ValueError("The design wavelength must be greater than 0 nm")
     if spec.shape not in SHAPES:

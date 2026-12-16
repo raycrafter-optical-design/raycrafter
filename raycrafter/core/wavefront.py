@@ -87,6 +87,7 @@ from raycrafter.core.beam_profile import (
     share,
 )
 from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD, rms_divergence_urad
+from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.ideal_lens_path import path_correction
@@ -1130,7 +1131,7 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
     """
     number = state.selected_field_index
     light = state.selected_field
-    reason = light_guide_reason(state, "psf")
+    reason = light_guide_reason(state, "psf") or cylinder_reason(state, "psf")
     if reason:
         return PsfResult(number, light.wavelength_nm, unavailable_reason=reason)
     (wave,) = trace_wavefronts(state, [light], PSF_PUPIL_SAMPLES)
@@ -1221,6 +1222,7 @@ def compute_wavefront_vs_field(
     max_angle = checked_max_angle(state, max_angle_deg, points)
     reason = (
         light_guide_reason(state, "wavefront_vs_field")
+        or cylinder_reason(state, "wavefront_vs_field")
         or why_no_sweep(state)
         or ("" if state.focusing_elements else "No lens on the bench")
     )

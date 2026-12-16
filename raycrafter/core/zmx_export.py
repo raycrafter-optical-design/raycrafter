@@ -38,6 +38,8 @@ number of them reversed. A curved mirror is in the system Optiland writes, as th
 light meets; ``zmx_fold_export`` makes it a Zemax mirror and folds back what is behind it (#380).
 A scanning mirror part way along the path gets breaks of its own round its mirror, and the
 file one configuration per scan position (``zmx_scanner``, #387).
+A cylindrical lens is Zemax's ``TOROIDAL``, and a rectangular one has a rectangular aperture,
+turned by 0 or 90 degrees only (``zmx_cylinders``, #365).
 A mirror that turns the light in a direction a file cannot hold is refused with ``ValueError``
 before anything is written, so there is never a partial file.
 """
@@ -68,6 +70,7 @@ from raycrafter.core.optic_builder import (
 )
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
 from raycrafter.core.stop import filled_stop
+from raycrafter.core.zmx_cylinders import check_writable, take_out_turns, write_rectangles
 from raycrafter.core.zmx_fold_export import check_foldable, insert_folds, without_fold_mirrors
 from raycrafter.core.zmx_import_surfaces import MATERIAL_MARKER, MEDIUM_MARKER
 from raycrafter.core.zmx_media import (
@@ -78,7 +81,7 @@ from raycrafter.core.zmx_media import (
 )
 from raycrafter.core.zmx_obstructions import write_obscurations
 from raycrafter.core.zmx_scanner import write_scanners
-from raycrafter.core.zmx_toroid import write_image_toroid
+from raycrafter.core.zmx_toroid import write_image_toroid, write_lens_toroids
 from raycrafter.lenscatalog import vendors
 
 DEFAULT_GLASS_CATALOGUE = "SCHOTT"  # named when no lens on the bench says which it needs
@@ -91,7 +94,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     Fold mirrors are left out of the system Optiland writes, and put into its text last
     (``zmx_fold_export``), which also makes each curved mirror's surface a mirror. A design
     that cannot be written (a mirror turning the light in a direction other than up, down,
-    towards or away, a mirror in a medium, a black box, or a datasheet objective) raises
+    towards or away, a mirror in a medium, a black box, a datasheet objective, or a cylindrical
+    or rectangular lens turned other than by 0 or 90 degrees) raises
     ``ValueError``, and no file is written.
 
     Parameters
@@ -115,9 +119,11 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
             "no prescription (a paraxial lens would change its rays: a tangent, not a sine "
             "mapping)"
         )
+    check_writable(state)  # cylinders and rectangles turned by 0 or 90 degrees only (#365)
     # A fold mirror changes no distance; it is added to the text. Curved mirrors stay.
     straight = without_fold_mirrors(state)
     optic = _optic_for_export(straight)
+    toroids, rectangles = take_out_turns(optic)
     with tempfile.TemporaryDirectory() as folder:
         scratch = Path(folder) / "design.zmx"
         with warnings.catch_warnings():
@@ -136,6 +142,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = write_image_aperture(lines, straight.image_semi_aperture_mm)
     lines = write_obscurations(lines, straight)
     lines = fix_semi_diameters(lines)
+    lines = write_lens_toroids(lines, toroids)
+    lines = write_rectangles(lines, rectangles)
     lines = write_image_toroid(lines, image_shape(straight))
     lines = set_glass_catalogues(lines, glass_catalogues(straight))
     lines = set_paraxial_opd_mode(lines)

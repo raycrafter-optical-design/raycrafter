@@ -37,6 +37,7 @@ from optiland.optic import Optic
 from raycrafter.core import analysis, focusing, wavefront
 from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.collimation import CollimationResult, compute_collimation
+from raycrafter.core.cylinders import CYLINDER_REASON, NOT_FOR_CYLINDERS, has_cylinders
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, swung_to_angle
 from raycrafter.core.light_guide import LIGHT_GUIDE_REASON, NOT_FOR_LIGHT_GUIDE
@@ -253,7 +254,8 @@ def unavailable_reasons(state: OpticalState) -> dict[str, str]:
     is), by its plot name (see ``report.figures.PLOT_KINDS``). Traces rays: not for the fast
     path. With a light guide, every analysis of ``NOT_FOR_LIGHT_GUIDE``, and nothing traced;
     for an afocal phantom design, every analysis of ``NOT_FOR_AFOCAL_PHANTOM`` besides
-    (``is_afocal_phantom``)."""
+    (``is_afocal_phantom``); with a cylindrical lens, every analysis of
+    ``cylinders.NOT_FOR_CYLINDERS`` (#365)."""
     if state.light_guide is not None:
         return {kind: LIGHT_GUIDE_REASON for kind in NOT_FOR_LIGHT_GUIDE}
     reasons = {
@@ -264,4 +266,6 @@ def unavailable_reasons(state: OpticalState) -> dict[str, str]:
     }
     if is_afocal_phantom(state):
         reasons.update({kind: AFOCAL_PHANTOM_REASON for kind in NOT_FOR_AFOCAL_PHANTOM})
+    if has_cylinders(state):  # #365: what assumes one focus or symmetry about the axis
+        reasons.update({kind: CYLINDER_REASON for kind in NOT_FOR_CYLINDERS})
     return reasons

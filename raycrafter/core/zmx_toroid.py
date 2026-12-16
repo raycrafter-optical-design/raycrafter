@@ -1,4 +1,5 @@
-"""A toroidal image surface in ZMX files (#191): an Optiland workaround.
+"""Toroidal surfaces in ZMX files: the image (#191) and cylindrical lenses (#365), an Optiland
+workaround.
 
 Zemax's ``TOROIDAL`` surface has the radius of its y-z curve as ``CURV`` (a curvature), its
 radius of rotation (the x-z radius, a radius and not a curvature; 0 is flat) as ``PARM 1``, and
@@ -7,8 +8,9 @@ polynomial terms of the y-z curve from ``PARM 2``.
 Optiland 0.6.3 writes 1 / radius as ``PARM 1``, and on reading takes the radius of rotation
 from the wrong parameter. Fixed upstream by https://github.com/optiland/optiland/pull/1181,
 not yet released: delete this workaround then (``optiland_fix.md``). So RayCrafter writes the
-image surface's lines itself, and takes a toroidal image out of a file before Optiland reads
-it. Only the image can be a toroid in RayCrafter.
+lines of a toroidal image and of each cylindrical lens surface itself (``write_image_toroid``,
+``write_lens_toroids``), and takes a toroidal image out of a file before Optiland reads it.
+A cylindrical lens surface in a file is not read yet (#365, stage 2).
 
 This module has no Qt code and does not use Optiland.
 """
@@ -83,6 +85,66 @@ def write_image_toroid(lines: list[str], shape: ImageShape) -> list[str]:
         *(f"  PARM {number} 0.0" for number in POLYNOMIAL_PARAMETERS),
     ]
     return lines[:start] + image
+
+
+@dataclass(frozen=True)
+class LensToroid:
+    """A cylindrical lens surface to write as Zemax's ``TOROIDAL`` (#365).
+
+    Attributes
+    ----------
+    radius_mm : float
+        The radius of its curve (``LensSurface.radius``, in the current orientation).
+    conic : float
+        The curve's conic constant.
+    coefficients : tuple of float
+        The curve's aspheric terms a_1, a_2, ... of h^2, h^4, ... (``LensSurface``).
+    power_along_x : bool
+        False for a cylinder with its power in y (turned by 0 degrees): the curve is the y-z
+        curve and the x-z section is flat. True for one turned by 90 degrees: the y-z curve is
+        flat and the radius of rotation is the radius, which holds only a circle.
+    """
+
+    radius_mm: float
+    conic: float = 0.0
+    coefficients: tuple[float, ...] = ()
+    power_along_x: bool = False
+
+
+def write_lens_toroids(lines: list[str], toroids: dict[int, LensToroid]) -> list[str]:
+    """The lines of a file Optiland wrote, with each of these surfaces (by surface number, the
+    file's ``SURF``) a ``TOROIDAL`` of its shape, in place of what Optiland wrote for it."""
+    starts = [number for number, line in enumerate(lines) if line.startswith("SURF ")]
+    corrected = lines[: starts[0]] if starts else list(lines)
+    for start, end in zip(starts, starts[1:] + [len(lines)]):
+        block = lines[start:end]
+        surface_number = int(block[0].split()[1])
+        toroid = toroids.get(surface_number)
+        if toroid is not None:
+            block = _toroid_block(block, toroid)
+        corrected += block
+    return corrected
+
+
+def _toroid_block(block: list[str], toroid: LensToroid) -> list[str]:
+    """One surface's lines with its shape written as ``toroid``."""
+    shape_words = (["PARM"], ["CURV"], ["CONI"], ["TYPE"])
+    type_line = next(n for n, line in enumerate(block) if line.split()[:1] == ["TYPE"])
+    position = sum(1 for line in block[:type_line] if line.split()[:1] not in shape_words)
+    kept = [line for line in block if line.split()[:1] not in shape_words]
+    curvature = 0.0 if math.isinf(toroid.radius_mm) else 1.0 / toroid.radius_mm
+    if toroid.power_along_x:
+        terms = [0.0] * len(POLYNOMIAL_PARAMETERS)
+        shape = ["  TYPE TOROIDAL", "  CURV 0.0", f"  PARM 1 {toroid.radius_mm!r}"]
+    else:
+        terms = list(toroid.coefficients) + [0.0] * len(POLYNOMIAL_PARAMETERS)
+        shape = ["  TYPE TOROIDAL", f"  CURV {curvature!r}", "  PARM 1 0.0"]
+        if toroid.conic != 0.0:
+            shape.append(f"  CONI {toroid.conic!r}")
+    shape += [
+        f"  PARM {number} {terms[index]!r}" for index, number in enumerate(POLYNOMIAL_PARAMETERS)
+    ]
+    return kept[:position] + shape + kept[position:]
 
 
 def _image_start(lines: list[str]) -> int:

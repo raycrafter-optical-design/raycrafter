@@ -194,6 +194,8 @@ class AssemblyMethods:
         centre_thickness_mm: float | None = None,
         name: str | None = None,
         overwrite: bool = False,
+        cylinder: bool = False,
+        width_mm: float | None = None,
     ) -> str:
         """Design a real glass singlet for an object at infinity and save it as a user part;
         return the part's name, for ``insert_user_part``.
@@ -226,6 +228,11 @@ class AssemblyMethods:
             The part's name; by default one made from the design.
         overwrite : bool
             Replace a part of that name.
+        cylinder : bool
+            True for a cylindrical lens (#365), with its power in its own y-z section only
+            (turn it with ``set_lens_rotation``).
+        width_mm : float, optional
+            Makes the lens rectangular, this wide along its own x and ``diameter_mm`` high.
 
         Raises
         ------
@@ -253,6 +260,8 @@ class AssemblyMethods:
             centre_thickness_mm=None if centre_thickness_mm is None else float(centre_thickness_mm),
             name=name,
             overwrite=bool(overwrite),
+            cylinder=bool(cylinder),
+            width_mm=None if width_mm is None else float(width_mm),
         )
         return result["name"]
 

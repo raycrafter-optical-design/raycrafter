@@ -25,6 +25,11 @@ Every lens surface is given its clear aperture, so rays that pass outside a lens
 blocked: Optiland sets their intensity to zero, and the analyses leave them out. Without
 this, a beam wider than a lens was traced through the (non-existent) continuation of its
 surfaces, giving wrong results or NaN where a sphere does not reach that far (issue #3).
+
+A cylindrical surface (#365) is Optiland's toroid with a flat x-z section, turned about the
+axis with its lens (``rz``, in radians); a rectangular lens's surfaces are clipped to its
+rectangle, turned with it. Optiland's paraxial trace sees only a surface's ``radius`` (see
+``_paraxial_section``).
 """
 
 from __future__ import annotations
@@ -58,6 +63,7 @@ from raycrafter.core.black_box import (
     check_black_box_wavelengths,
 )
 from raycrafter.core.black_box_paraxial import use_black_box_paraxial
+from raycrafter.core.cylinders import section_surface
 from raycrafter.core.image_surface import (
     image_shape,
 )
@@ -525,14 +531,18 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
                 index=surface_index,
                 thickness=gap_after if is_last_surface else surface.thickness_after,
                 is_stop=is_stop and surface_number == stop_surface,
-                aperture=_radial_aperture(semi_apertures_mm[surface_number]),
+                aperture=_lens_aperture(element, semi_apertures_mm[surface_number]),
             )
+            if element.rotation_deg != 0.0:  # turned about the axis (#365): Optiland's rz
+                surface_settings["rz"] = math.radians(element.rotation_deg)
             # Behind the last surface is the gap's medium.
             surface_settings.update(
                 medium if is_last_surface else _material(surface.material_after)
             )
             optic.surfaces.add(**surface_settings)
-            if surface.aspheric_coefficients:
+            if surface.is_cylinder:
+                _paraxial_section(optic, surface_index, surface, element.rotation_deg)
+            elif surface.aspheric_coefficients:
                 _check_asphere_intersections(optic, surface_index)
             else:
                 _meet_overlapping_surfaces(optic, surface_index)
@@ -636,8 +646,28 @@ def _medium_behind(state: OpticalState, element: AnyElement) -> str:
     return element.medium_after
 
 
+def _lens_aperture(lens: PlacedLens, semi_aperture_mm: float) -> BaseAperture:
+    """Optiland's aperture for a lens surface of this clear radius: round, or the lens's
+    rectangle (in the surface's own axes, which are turned with the lens)."""
+    if lens.rectangle_mm is None:
+        return _radial_aperture(semi_aperture_mm)
+    half_width, half_height = (size / 2.0 for size in lens.rectangle_mm)
+    return _InclusiveRectangle(-half_width, half_width, -half_height, half_height)
+
+
 def _shape_settings(surface: LensSurface) -> dict[str, object]:
     """The settings of ``surfaces.add`` that give a lens surface its shape."""
+    if surface.is_cylinder:
+        # Optiland's toroid: the curve in the y-z section, turned about an axis parallel to y
+        # at ``radius_x``; flat in x-z, a cylinder, is ``inf`` (0 gives NaN).
+        return {
+            "surface_type": "toroidal",
+            "radius_x": math.inf,
+            "radius_y": surface.radius,
+            "conic": surface.conic,
+            "toroidal_coeffs_poly_y": list(surface.aspheric_coefficients),
+            "tol": TOROID_TOLERANCE_MM,
+        }
     settings: dict[str, object] = {"radius": surface.radius}
     if surface.conic != 0.0:
         settings["conic"] = surface.conic
@@ -647,6 +677,29 @@ def _shape_settings(surface: LensSurface) -> dict[str, object]:
         settings["surface_type"] = "even_asphere"
         settings["coefficients"] = list(surface.aspheric_coefficients)
     return settings
+
+
+# ------------------------------------------------ Optiland's paraxial trace of a cylinder
+# Workaround for Optiland 0.6.3 (see optiland_fix.md): its paraxial trace is of the y-z section
+# only, and reads a surface's ``geometry.radius`` alone, ignoring a toroid's x-z radius and the
+# surface's turn about the axis (``rz``). A cylinder turned by 90 degrees would still have its
+# power in y. So the ``radius`` of each cylinder's geometry is set to that of its section along
+# y (``cylinders.section_surface``): every paraxial result (focal lengths, focal points, pupils,
+# f-number) is then that of the y-z section, the one the side view shows. The real trace does
+# not read ``radius``, beyond starting its iteration on the sphere of that radius. The x-z
+# section's paraxial values come from a system with every lens turned a further 90 degrees
+# (``cylinder_focus``). Not an Optiland bug: its paraxial trace is meant for systems of
+# revolution. Keep this while Optiland has no paraxial trace of two sections.
+
+
+def _paraxial_section(
+    optic: Optic, surface_index: int, surface: LensSurface, rotation_deg: float
+) -> None:
+    """Give a cylinder's Optiland geometry the radius of its section along y, for the
+    paraxial trace (see above)."""
+    # The section along +y (90 degrees) is at -rotation_deg to the lens's own y.
+    section = section_surface(surface, -rotation_deg)
+    optic.surfaces.surfaces[surface_index].geometry.radius = section.radius
 
 
 # ------------------------------------------------------------ Optiland's even asphere

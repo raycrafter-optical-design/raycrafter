@@ -35,6 +35,7 @@ from raycrafter.core.beam_profile import (
     airy_note,
     weighted_mean,
 )
+from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.focal_rays import real_focus_mm
 from raycrafter.core.glass_path import formula_range_notes
 from raycrafter.core.image_surface import (
@@ -245,7 +246,7 @@ def compute_polychromatic_mtf(
         If there is no such field.
     """
     field_index = checked_field(state, field_index)
-    reason = light_guide_reason(state, "colour_mtf")
+    reason = light_guide_reason(state, "colour_mtf") or cylinder_reason(state, "colour_mtf")
     if reason:
         return PolychromaticMtfResult(field_index, unavailable_reason=reason)
     wavelengths = _design_wavelengths(state)

@@ -18,6 +18,7 @@ from dataclasses import asdict
 from raycrafter.control.aberrated_lens_tools import AberratedLensTools, aberration_properties
 from raycrafter.control.analysis_tools import AnalysisTools, json_number
 from raycrafter.control.collimation_tools import CollimationTools
+from raycrafter.control.cylinder_tools import CylinderTools, cylinder_properties
 from raycrafter.control.detector_tools import DetectorTools, detector_properties
 from raycrafter.control.fold_mirror_tools import FoldMirrorTools
 from raycrafter.control.glass_tools import GlassTools
@@ -126,6 +127,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "add_paraxial_lens",
     "add_aberrated_lens",
     "set_lens_aberrations",
+    "set_lens_rotation",
     "add_objective",
     "set_objective",
     "add_window",
@@ -323,6 +325,7 @@ def _element_properties(element: AnyElement) -> dict:
         "facing": black_box_facing(element),
         "input_stop_diameter_mm": whitebox.input_stop_diameter_mm(element.black_box),
         "window": window_properties(element),
+        **cylinder_properties(element),
     }
 
 
@@ -394,6 +397,7 @@ class DesignTools(
     ToleranceTools,
     PhantomTools,
     SingletTools,
+    CylinderTools,
 ):
     """What an agent can ask of one ``OpticalModel``.
 
@@ -627,6 +631,10 @@ class DesignTools(
 
         With a light guide, ``spots`` is empty and ``core_image`` gives the RMS radius and
         centroid of the image of its whole core.
+
+        With a cylindrical lens (#365) the focal lengths and f-number are those of the y-z
+        section, the one the side view shows, and ``sections`` gives the effective and back
+        focal lengths of the y-z (``y``) and x-z (``x``) sections, and whether they differ.
         """
         state = self.model.state
         fast_trace = self.model.trace_fast()
@@ -672,6 +680,7 @@ class DesignTools(
             "evaluation_plane_z_mm": self.model.evaluation_z(),
             "spots": spot_results,
             **self._core_image_summary(),
+            **self._section_summary(),
             "warnings": black_box_warnings(self.model.evaluated_state())
             + immersion_warnings(state),
         }

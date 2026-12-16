@@ -59,6 +59,7 @@ from optiland.optic import Optic
 from raycrafter.core import scanners
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.availability import has_afocal_output
+from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.fields import (
     field_height_mm,
     largest_field_angle_deg,
@@ -426,8 +427,9 @@ def _field_of_view_angle_deg(state: OpticalState) -> float:
 
 def _why_unavailable(state: OpticalState) -> str:
     """Why the design has no grid to image, in a few words for a plot title ("" if it has)."""
-    if light_guide_reason(state, "distortion"):
-        return light_guide_reason(state, "distortion")
+    reason = light_guide_reason(state, "distortion") or cylinder_reason(state, "distortion")
+    if reason:
+        return reason
     if not state.focusing_elements:
         return "No lens on the bench"
     if not state.has_finite_object:

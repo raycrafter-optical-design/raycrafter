@@ -138,8 +138,11 @@ def export_step(state: OpticalState, file_path: str | Path, ray_rings: int = 0) 
     if not 0 <= ray_rings <= MAX_RAY_RINGS:
         raise StepExportError(f"The number of ray rings must be from 0 to {MAX_RAY_RINGS}.")
     lenses = [element for element in state.elements if isinstance(element, PlacedLens)]
-    # A black box has no known glass to draw
-    solid_lenses = [lens for lens in lenses if not (lens.is_paraxial or lens.is_black_box)]
+    # A black box has no known glass to draw; a cylindrical or rectangular lens is not made
+    # into a solid yet (#365)
+    solid_lenses = [
+        lens for lens in lenses if not (lens.is_paraxial or lens.is_black_box or _is_shaped(lens))
+    ]
     if not solid_lenses:
         raise StepExportError("There is no lens with glass in it to export.")
     kernel = _load_kernel()
@@ -281,6 +284,11 @@ def _lens_solids(kernel: ModuleType, name: str, lens: PlacedLens) -> list:
     return solids
 
 
+def _is_shaped(lens: PlacedLens) -> bool:
+    """True for a cylindrical or rectangular lens, which the file does not hold yet (#365)."""
+    return lens.is_cylindrical or lens.rectangle_mm is not None
+
+
 def _left_out(state: OpticalState) -> list[str]:
     """One sentence for each kind of thing on the bench that the file does not hold."""
     paraxial = [
@@ -294,6 +302,12 @@ def _left_out(state: OpticalState) -> list[str]:
         notes.append(
             f"Paraxial lenses and datasheet objectives have no glass, so were left out: "
             f"{', '.join(paraxial)}."
+        )
+    shaped = [lens.name for lens in state.lenses if _is_shaped(lens)]
+    if shaped:
+        notes.append(
+            f"Cylindrical and rectangular lenses cannot be exported yet, so were left out: "
+            f"{', '.join(shaped)}."
         )
     if aperture_count:
         notes.append(f"Apertures were left out ({aperture_count}).")

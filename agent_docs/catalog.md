@@ -65,7 +65,8 @@ gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in
   conic or even-asphere front face solved by least squares on its own meridional trace for no
   on-axis spherical aberration. `SingletSpec` -> `design_singlet` -> `SingletDesign` (`lens`: a
   plain `PlacedLens`, so no OS change); `save_singlet_part` saves it as a user part (OM
-  `make_singlet_part`). Glass lenses only: mirrors wait for #373/#376, cylinders for #365.
+  `make_singlet_part`). `cylinder` makes the faces cylinders (power in its own y, #365) and
+  `width_mm` a rectangle (`rectangle_mm`); mirrors wait for #373/#376.
   GUI: `g.singlet_dialog` ("New…" on the user part page). Bench/MCP: `make_singlet_part`.
 - `scripts/make_catalogs.py`: builds each vendor's packaged file from its full catalogue (JSON),
   keeping what `unsupported_reason` accepts. `--vendor` remakes only the named ones. A tuple
