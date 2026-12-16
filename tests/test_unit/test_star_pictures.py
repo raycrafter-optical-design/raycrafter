@@ -12,7 +12,8 @@
   [2 J1(v) / v - eps^2 2 J1(eps v) / (eps v)]^2 / (1 - eps^2)^2 with v = 2 pi NA r / lambda,
   its peak 1 (the Strehl ratio).
 - Inside and outside focus are the same for a perfect lens, and differ with spherical
-  aberration; spider vanes put spikes at right angles to themselves.
+  aberration: undercorrected (W040 > 0), the bright rim is inside focus; spider vanes put
+  spikes at right angles to themselves.
 """
 
 from __future__ import annotations
@@ -250,6 +251,75 @@ def test_spherical_aberration_makes_inside_and_outside_focus_differ():
         assert difference > 0.3 * max(inside.intensity.max(), outside.intensity.max())
     # The steps are about the best focus, which W040 moves off the paraxial image plane.
     assert abs(result.best_focus_mm) > 0.01
+
+
+def test_a_rim_bright_inside_focus_is_undercorrected_spherical_aberration():
+    """Which side of focus has the bright rim, with a positive W040.
+
+    A positive W040 is undercorrected spherical aberration (the signs of ``aberrated_lens``,
+    Welford's and Zemax's): the rim of the pupil focuses short, nearer the lens. Take a ray
+    from pupil height rho, crossing the axis at z_f(rho) = -k rho^2 from the paraxial focus
+    (k > 0, z along the light). At a plane z its height is about u rho (z - z_f(rho)) =
+    u rho (z + k rho^2), u the marginal slope. Inside focus (z = -Z, Z large) |y| =
+    u rho (Z - k rho^2): d|y|/d rho = u (Z - 3 k rho^2) falls towards the rim, so the outer rays
+    crowd together and the disc has a bright rim. Outside focus (z = +Z) |y| = u rho (Z + k rho^2)
+    spreads them out: a soft edge, the light in the middle. A negative W040 swaps the two, and
+    the best focus lies on the side the rim focuses (short for W040 > 0)."""
+    wavelength_um = WAVELENGTH_NM * 1e-3
+
+    def rim_over_middle(frame: star_test.StarTestFrame) -> float:
+        """The brightest ring in the disc's outer quarter, over the mean inside half its
+        radius (the disc's edge where the rings fall below 5 % of the brightest)."""
+        radii_um, profile = ring_average(frame, frame.x_um.max())
+        disc_um = radii_um[np.flatnonzero(profile > 0.05 * profile.max())[-1]]
+        rim = profile[(radii_um > 0.75 * disc_um) & (radii_um <= disc_um)].max()
+        return rim / profile[radii_um < 0.5 * disc_um].mean()
+
+    for sign in (1.0, -1.0):
+        state = perfect_lens(0.0, LensAberrations(w040_um=sign * 3 * wavelength_um))
+        result = star_test.compute_star_test(state, largest_defocus_waves=12.0)
+        inside, outside = result.rows[0][0], result.rows[0][-1]
+        assert inside.defocus_waves < 0.0 < outside.defocus_waves
+        bright_rim, soft_edge = (inside, outside) if sign > 0 else (outside, inside)
+        assert rim_over_middle(bright_rim) > 3.0
+        assert rim_over_middle(soft_edge) < 1.0
+        assert np.sign(result.best_focus_mm) == -sign
+
+
+def test_the_in_focus_frame_keeps_the_core_brighter_than_the_first_ring():
+    """In focus the frame is shown on a log scale from its peak: the core is white and the
+    first bright ring (0.0175 of the peak for a clear pupil) is LOG_DECADES below it as it
+    should be, not clipped white too."""
+    result = star_test.compute_star_test(perfect_lens(0.0))
+    focus = result.rows[0][2]
+    shown = focus.shown
+    middle = len(focus.x_um) // 2
+    assert shown[middle, middle] == pytest.approx(1.0)
+    numerical_aperture = BEAM_MM / (2 * FOCAL_MM)
+    # The first bright ring of the Airy pattern is at v = 5.14 (r = 0.818 lambda / NA).
+    ring_um = 5.1356 * WAVELENGTH_NM * 1e-3 / (2 * np.pi * numerical_aperture)
+    radii_um, profile = ring_average(focus, 1.5 * ring_um)
+    near = np.abs(radii_um - ring_um) < 0.3 * ring_um
+    ring = radii_um[near][np.argmax(profile[near])]
+    on_ring = np.abs(np.hypot(*np.meshgrid(focus.x_um, focus.y_um)) - ring) < 0.5 * (
+        focus.x_um[1] - focus.x_um[0]
+    )
+    expected = 1.0 + np.log10(0.0175) / star_test.LOG_DECADES
+    assert shown[on_ring].max() < 0.9
+    assert shown[on_ring].mean() == pytest.approx(expected, abs=0.05)
+    assert star_test.frame_title(focus) == "in focus (log, 3 decades)"
+
+
+def test_a_frame_too_wide_for_the_pupil_grid_says_it_is_cropped(monkeypatch):
+    """A defocused disc wider than the grid of rays can sum without aliasing is cut to that
+    width, and the result says so; with the usual grid it fits."""
+    assert star_test.CROPPED_NOTE not in star_test.compute_star_test(perfect_lens(0.3)).notes
+    monkeypatch.setattr(star_test, "PUPIL_SAMPLES", 41)
+    result = star_test.compute_star_test(perfect_lens(0.3))
+    assert star_test.CROPPED_NOTE in result.notes
+    outside = result.rows[0][-1]
+    disc_um = 1e3 * outside.defocus_mm * BEAM_MM / (2 * FOCAL_MM)
+    assert outside.x_um.max() < disc_um
 
 
 def test_spider_vanes_put_spikes_at_right_angles_to_them():

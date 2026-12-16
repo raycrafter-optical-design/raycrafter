@@ -29,11 +29,8 @@ def draw_selected_star_test(state: OpticalState) -> Figure:
 
 
 def star_field_title(result: StarFieldResult) -> str:
-    """E.g. "Stars over 1.89° · drawn ×5"."""
-    title = f"Stars over {result.width_deg:.3g}°"
-    if result.magnification > 1.0:
-        title += f" · drawn ×{result.magnification:g}"
-    return title
+    """E.g. "Stars over 1.89°" (how they are drawn is the first note, ``drawing_note``)."""
+    return f"Stars over {result.width_deg:.3g}°"
 
 
 def draw_star_field(result: StarFieldResult) -> Figure:

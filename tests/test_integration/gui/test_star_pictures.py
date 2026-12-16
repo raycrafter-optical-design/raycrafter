@@ -77,8 +77,10 @@ def test_the_star_field_draws_the_stars_with_their_enlargement(window):
     result = panel.result
     assert isinstance(result, StarFieldResult) and not result.unavailable_reason
     assert panel.image.image.shape == (*result.image.shape[:2], 3)
-    assert title(panel) == f"Stars over {result.width_deg:.3g}° · drawn ×{result.magnification:g}"
-    assert "no diffraction" in panel.notes.text()
+    assert title(panel) == f"Stars over {result.width_deg:.3g}°"
+    assert f"image enlarged ×{result.magnification:g} about its centre" in panel.notes.full_text
+    assert "arcsinh" in panel.notes.full_text
+    assert "no diffraction" in panel.notes.full_text
     # A setting of its own works it out again.
     panel.magnification_box.setCurrentIndex(panel.magnification_box.findData(1.0))
     panel.magnification_box.activated.emit(panel.magnification_box.currentIndex())
@@ -99,6 +101,25 @@ def test_nothing_is_worked_out_on_the_fast_path(window, monkeypatch):
     window.slow_timer.stop()
     window.update_slow_plots()
     assert set(calls) == {window.star_field_panel, window.star_test_panel}
+
+
+def test_dragging_the_evaluation_plane_leaves_them_until_it_is_released(window, monkeypatch):
+    """The plots in view follow a dragged evaluation plane live (#245); the star pictures do
+    not, as each request copies the design: they are worked out on release."""
+    window.model.set_evaluation_plane(window.model.state.image_z - 1.0)
+    window.show_tab(window.star_test_panel)
+    calls = []
+    monkeypatch.setattr(window.star_test_panel, "refresh", lambda model: calls.append(model))
+    monkeypatch.setattr(window.side_view.evaluation_plane, "is_dragging", lambda: True)
+    monkeypatch.setattr(window, "is_dragging", lambda: True)
+    window.shown_plots_ms = 0.0  # quick enough to follow the drag live
+    for _ in range(3):
+        window.recompute_and_redraw()
+    assert calls == []
+    monkeypatch.setattr(window.side_view.evaluation_plane, "is_dragging", lambda: False)
+    monkeypatch.setattr(window, "is_dragging", lambda: False)
+    settle(window)
+    assert calls == [window.model]
 
 
 @pytest.mark.parametrize("panel_class", [StarFieldPanel, StarTestPanel])

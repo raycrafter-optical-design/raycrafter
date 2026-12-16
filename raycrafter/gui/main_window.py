@@ -421,8 +421,8 @@ class MainWindow(QMainWindow):
             self.opd_fan_panel: lambda: self.opd_fan_panel.refresh(self.model),
             self.wavefront_map_panel: lambda: self.wavefront_map_panel.refresh(self.model),
             self.psf_panel: lambda: self.psf_panel.refresh(self.model),
-            self.star_field_panel: lambda: self.star_field_panel.refresh(self.model),
-            self.star_test_panel: lambda: self.star_test_panel.refresh(self.model),
+            self.star_field_panel: lambda: self.refresh_star_picture(self.star_field_panel),
+            self.star_test_panel: lambda: self.refresh_star_picture(self.star_test_panel),
             self.mtf_panel: lambda: self.mtf_panel.show_result(
                 self.model.compute_mtf(), self.field_position()
             ),
@@ -1724,6 +1724,13 @@ class MainWindow(QMainWindow):
             update = self.plot_updates.get(panel)
             if update is not None:
                 update()
+
+    def refresh_star_picture(self, panel: StarFieldPanel | StarTestPanel) -> None:
+        """Work out a star picture (#379) for the design, unless something is being dragged:
+        the plots that follow the evaluation plane live while it is dragged leave these until
+        it is released (each request copies the design)."""
+        if not self.is_dragging():
+            panel.refresh(self.model)
 
     def update_panel_if_shown(self, panel: QWidget) -> None:
         """Bring one plot up to date if it is in front (its settings changed)."""

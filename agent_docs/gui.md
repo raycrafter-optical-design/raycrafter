@@ -245,7 +245,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   "stars drawn" drop-down) and `StarTestPanel` ("Star test": the frames as one mosaic of
   `ImageItem`s with titles and widths, largest defocus box), both in the Wavefront stage; each works
   out its picture with `phantom_density.PhantomJob` on a copy, only while in front (slow path); a
-  `note_line` under the picture keeps its room when empty.
+  `NoteLine` under the picture keeps its room when empty and is cut to its width (`full_text`).
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, ⋯ (rename,
   delete), Compare; Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW). Choosing
   one switches "Lock focus" off if it would move its image plane, and back on at the next it

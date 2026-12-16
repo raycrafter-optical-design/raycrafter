@@ -70,11 +70,15 @@ BLUR_PERCENTILE = 99.5  # the blur's radius holds this share of the rays
 LARGEST_DIRECTION_ERROR_WAVES = 0.1
 # How a frame is shown (``StarTestFrame.shown``): out of focus linearly, this percentile of its
 # pixels white (the bright spot in the middle of an obstruction's shadow saturates); in focus on
-# a log scale over LOG_DECADES below it, so that the rings and the vanes' spikes show.
+# a log scale from the peak (white) down LOG_DECADES, so that the core, the rings and the vanes'
+# spikes all show, each as bright against the others as it is.
 SHOWN_PERCENTILE = 99.5
 LOG_DECADES = 3.0
 NOT_AT_INFINITY_REASON = (
     "A star is at infinity, and this design images an object at a finite distance"
+)
+CROPPED_NOTE = (
+    "Frame cropped: the defocused disc is wider than the pupil grid can show without aliasing"
 )
 APPROXIMATE_NOTE = (
     "Approximate: the waves' directions are not even across the pupil (up to {:.2g} waves)"
@@ -105,7 +109,10 @@ class StarTestFrame:
     def shown(self) -> np.ndarray:
         """The frame as it is drawn, 0 (black) to 1 (white): linear out of focus, on a log scale
         in focus (see ``SHOWN_PERCENTILE`` and ``LOG_DECADES``)."""
-        white = float(np.percentile(self.intensity, SHOWN_PERCENTILE))
+        if self.is_in_focus:
+            white = float(self.intensity.max())
+        else:
+            white = float(np.percentile(self.intensity, SHOWN_PERCENTILE))
         if not white > 0.0:
             return np.zeros_like(self.intensity)
         relative = self.intensity / white
@@ -162,9 +169,10 @@ class StarTestResult:
 
 
 def frame_title(frame: StarTestFrame) -> str:
-    """What a frame is called where it is drawn, e.g. "-8 waves, inside", "in focus (log)"."""
+    """What a frame is called where it is drawn, e.g. "-8 waves, inside", "in focus (log, 3
+    decades)"."""
     if frame.is_in_focus:
-        return "in focus (log)"
+        return f"in focus (log, {LOG_DECADES:g} decades)"
     side = "inside" if frame.defocus_waves < 0.0 else "outside"
     return f"{frame.defocus_waves:+.3g} waves, {side}".replace("-", "\u2212")
 
@@ -263,7 +271,9 @@ def compute_star_test(
             notes.append(f"No picture of the star at {where}: {no_image_reason(wave)}")
             continue
         defocus_waves = [step * largest_defocus_waves for step in steps]
-        frames, error = _frames(wave, best_focus_mm, mm_per_wave, defocus_waves)
+        frames, error, cropped = _frames(wave, best_focus_mm, mm_per_wave, defocus_waves)
+        if cropped and CROPPED_NOTE not in notes:
+            notes.append(CROPPED_NOTE)
         worst_direction_error = max(worst_direction_error, error)
         result.rows.append(frames)
         result.star_angles_deg.append((angle_x, angle_y))
@@ -275,10 +285,11 @@ def compute_star_test(
 
 def _frames(
     wave: PupilWave, best_focus_mm: float, mm_per_wave: float, defocus_waves: list[float]
-) -> tuple[list[StarTestFrame], float]:
+) -> tuple[list[StarTestFrame], float, bool]:
     """The frames of one star ``defocus_waves`` from the best focus (``best_focus_mm`` behind
-    the image plane; ``mm_per_wave`` along the axis for each wave), and the largest phase error
-    (waves) the even directions of the sum could make in any of them."""
+    the image plane; ``mm_per_wave`` along the axis for each wave), the largest phase error
+    (waves) the even directions of the sum could make in any of them, and whether a frame had
+    to be narrower than its light (the pupil grid's spacing would alias it further out)."""
     planes_mm = [best_focus_mm + mm_per_wave * waves for waves in defocus_waves]
     wave_number = 2.0 * np.pi / wave.wavelength_mm
     weights = wave.psf_ray_weights / wave.psf_ray_weights.sum()
@@ -322,6 +333,11 @@ def _frames(
 
     frames = []
     worst_error = 0.0
+    cropped = any(
+        half_width > widest
+        for half_width, waves_here in zip(half_widths, defocus_waves)
+        if waves_here != 0.0
+    )
     for plane_mm, waves_here, half_width, centre, phase_mm in zip(
         planes_mm, defocus_waves, half_widths, centres, phases
     ):
@@ -349,7 +365,7 @@ def _frames(
                 intensity=np.abs(amplitude) ** 2,
             )
         )
-    return frames, worst_error
+    return frames, worst_error, cropped
 
 
 def _even_fit(

@@ -42,23 +42,33 @@ FRAME_GAP = 0.08  # between the star test's frames, in frame widths
 LABEL_ROOM = 0.22  # above and below each frame, for its title and width, in frame widths
 
 
-def note_line() -> QLabel:
-    """The one short line under a picture: muted, elided by its width, its room kept."""
-    label = QLabel("")
-    label.setStyleSheet(f"color: {palette.TEXT_MUTED};")
-    label.setMinimumWidth(1)  # a long note must not force the pane wider
-    label.setFixedHeight(label.fontMetrics().height())
-    label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-    return label
+class NoteLine(QLabel):
+    """The one short line under a picture: muted, its room kept, cut short with "…" to its
+    width (again whenever that changes); ``full_text`` is all of it."""
 
+    def __init__(self) -> None:
+        super().__init__("")
+        self.full_text = ""
+        self.setStyleSheet(f"color: {palette.TEXT_MUTED};")
+        self.setMinimumWidth(1)  # a long note must not force the pane wider
+        self.setFixedHeight(self.fontMetrics().height())
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
 
-def show_notes(label: QLabel, notes: list[str]) -> None:
-    """Put the notes on the line, the first of them in full if they do not all fit."""
-    text = " · ".join(note for note in notes if note)
-    label.setText(
-        label.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, max(label.width(), 1))
-    )
-    label.setToolTip("")  # tooltips are labels, not paragraphs: the user docs explain
+    def show_notes(self, notes: list[str]) -> None:
+        """Put the notes on the line, in order, joined by " · "."""
+        self.full_text = " · ".join(note for note in notes if note)
+        self._fit()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt's name)
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        self.setText(
+            self.fontMetrics().elidedText(
+                self.full_text, Qt.TextElideMode.ElideRight, max(self.width(), 1)
+            )
+        )
 
 
 class _StarPanel(QWidget):
@@ -73,7 +83,7 @@ class _StarPanel(QWidget):
         self.plot_widget.setBackground("k")
         # A plot widget asks for ~480 px of height, which squeezed the side view away (#288).
         self.plot_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
-        self.notes = note_line()
+        self.notes = NoteLine()
         self.job = PhantomJob(self)
         self.job.finished.connect(self._on_finished)
         self.controls = QWidget()
@@ -169,7 +179,7 @@ class StarFieldPanel(_StarPanel):
         if result.unavailable_reason:
             self.set_title("No star field (hover for why)")
             self.plot_widget.setToolTip(result.unavailable_reason)
-            show_notes(self.notes, [])
+            self.notes.show_notes([])
             return
         self.set_title(star_field_title(result))
         self.image.setImage(np.ascontiguousarray(result.shown[::-1]), levels=(0.0, 1.0))
@@ -177,7 +187,7 @@ class StarFieldPanel(_StarPanel):
         self.image.setRect(QRectF(-half, -half, 2.0 * half, 2.0 * half))
         plot.addItem(self.image)
         plot.setRange(xRange=(-half, half), yRange=(-half, half), padding=0)
-        show_notes(self.notes, [result.evaluation_plane, *result.notes, result.image_orientation])
+        self.notes.show_notes([result.evaluation_plane, *result.notes, result.image_orientation])
 
 
 class StarTestPanel(_StarPanel):
@@ -216,7 +226,7 @@ class StarTestPanel(_StarPanel):
         if result.unavailable_reason:
             self.set_title("No star test (hover for why)")
             self.plot_widget.setToolTip(result.unavailable_reason)
-            show_notes(self.notes, [])
+            self.notes.show_notes([])
             return
         self.set_title(
             f"Star test, {result.wavelength_nm:g} nm, about the best focus"
@@ -246,7 +256,6 @@ class StarTestPanel(_StarPanel):
             padding=0.02,
         )
         star_names = [] if len(result.rows) < 2 else ["rows: on the axis, then the selected field"]
-        show_notes(
-            self.notes,
+        self.notes.show_notes(
             [result.evaluation_plane, *star_names, *result.notes, result.image_orientation],
         )

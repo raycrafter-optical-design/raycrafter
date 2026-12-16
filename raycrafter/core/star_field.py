@@ -85,7 +85,19 @@ COLLIMATED_REASON = (
     "The output is collimated, so there is no image: add a lens (for a telescope, a paraxial "
     "lens as the eye)"
 )
-GEOMETRIC_NOTE = "Geometric: no diffraction (the star test has it)"
+GEOMETRIC_NOTE = "geometric: no diffraction"
+
+
+def drawing_note(magnification: float) -> str:
+    """The one line that says how the picture is drawn: each star's image enlarged (if it is),
+    the arcsinh stretch of the brightness, and no diffraction."""
+    enlarged = (
+        f"Each star's image enlarged \u00d7{magnification:g} about its centre; "
+        if magnification > 1.0
+        else ""
+    )
+    text = f"{enlarged}arcsinh brightness; {GEOMETRIC_NOTE}"
+    return text[0].upper() + text[1:]
 
 
 @dataclass
@@ -309,7 +321,7 @@ def compute_star_field(
         stars = synthetic_stars(0.5 * width_deg)
     result.width_deg = float(width_deg)
     result.stars = stars
-    result.notes = [*notes, *formula_range_notes(state, list(wavelengths)), GEOMETRIC_NOTE]
+    result.notes = [*notes, *formula_range_notes(state, list(wavelengths))]
     result.image_orientation = image_orientation_text(state)
 
     traced = trace_stars(lit, build_optic(lit), stars, wavelengths, RAYS_PER_STAR)
@@ -330,6 +342,7 @@ def compute_star_field(
     if magnification is None:
         magnification = _automatic_magnification(float(blur_mm.max()), reach_mm)
     result.magnification = float(magnification)
+    result.notes.insert(0, drawing_note(result.magnification))
     half_width_mm = FRAME_MARGIN * float(
         np.max(np.abs(result.centres_mm[lit_stars]) + magnification * blur_mm[lit_stars, None])
     )
