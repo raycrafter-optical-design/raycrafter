@@ -256,7 +256,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.galvo_pair` (#428): `KIND` "galvo_pair", "X-Y galvo pair": close-coupled scanners, no relay.
   Unfolded: x mirror (scanner 1, `turn_deg` 0; z = 0), y mirror (scanner 2, 90) the input `gap_mm`
   (pivot to pivot) behind; axes fixed (`FIXED_AXES`, no axis inputs), pivots on the faces. Input
-  `mirror_diameter_mm` is x's (bought); y is sized (`needed_second_mirror_mm`, Rob 261216) in real
+  `mirror_diameter_mm` is x's (bought); y is sized from it (Rob 261216; `needed_second_mirror_mm`) in real
   folded 3D space (`_Face`), not the unfolded trace: every ray of an axial collimated beam through
   x's turned rim, at `SIZING_ANGLE_COUNT` angles of each scan, must land in y's turned ellipse,
   D >= 2 sqrt(u^2 + v^2/2); rounded up to 0.5 mm (`second_mirror_diameter_mm`). With no scan
