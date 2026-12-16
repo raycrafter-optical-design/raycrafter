@@ -54,7 +54,7 @@ class InputSpec:
         For a choice input, what the window shows for each choice, in the same order, e.g.
         "ROSS-CC-F4, designed for f/4"; empty to show the choices themselves.
     may_be_absent : bool
-        True for an input added to the kind after files were saved with it: a project file
+        True for an input added to the kind after files were saved with it: a file or part
         that lacks it opens with ``value_when_absent``, which must build what the kind built
         before. Any other input missing from a file is refused.
     when_absent : float or str or None
@@ -79,7 +79,7 @@ class InputSpec:
 
     @property
     def value_when_absent(self) -> InstrumentInput:
-        """The value a project file that lacks this input opens with (``when_absent``, else
+        """The value a file or user part that lacks this input opens with (``when_absent``, else
         the default)."""
         return self.default if self.when_absent is None else self.when_absent
 
