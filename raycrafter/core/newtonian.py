@@ -1,0 +1,295 @@
+"""The Newtonian telescope instrument (#369), at prime focus: a paraboloid and its diagonal.
+
+The user gives the primary mirror's diameter D and focal ratio N, the fully illuminated field d
+wanted at the focal plane (at most the field stop of the largest eyepiece barrel), the distance
+L from the diagonal to the focal plane, and the spider. The builder works out the rest:
+
+- **The primary**: a paraboloid (conic -1) of focal length f = N D, the aperture stop.
+- **The diagonal**: an elliptical flat at 45 degrees, f - L in front of the focus, which turns
+  the light to the focuser (up in the side view). Its minor axis is the width, at the diagonal,
+  of the cone of light that fully lights a field of diameter d:
+
+      minor = d + (D - d) L / f
+
+  (the rays from the rim of the primary to the far edge of the field, by similar triangles),
+  rounded up to the next stock size unless the exact value is asked for. Its major axis is
+  minor x sqrt(2), as for any diagonal cut at 45 degrees, which seen along the axis is round.
+- **The obstruction**: the diagonal's shadow on the light coming in, a disc of the minor axis
+  (the round outline the diagonal has seen along the axis), and the spider vanes that hold it.
+
+RayCrafter traces one straight path (``fold_mirrors``): z is the distance along the light. The
+light first passes the diagonal on its way in, f - L in front of the primary, then reflects off
+the primary and meets the diagonal again f - L behind it, then goes L on to the focus. Unfolded,
+the elements are therefore, from the front of the instrument:
+
+    obstruction (z = 0), primary (z = f - L), diagonal (z = 2 (f - L)), focus (z = 2 f - L).
+
+The primary at normal incidence mirrors the path through its vertex plane but keeps x and y
+(``mirror_optiland``), so the shadow and the diagonal are both at the same x and y; for a beam
+at an angle the shadow is where the real diagonal's is, (f - L) tan(angle) off the axis. The
+tube itself is not modelled.
+
+Its kind is ``KIND``. This module has no Qt code.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+
+from raycrafter.core import fold_mirrors, obstructions
+from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind, InstrumentResult
+from raycrafter.core.state import (
+    DEFAULT_VANE_COUNT,
+    DEFAULT_VANE_WIDTH_MM,
+    AnyElement,
+    InstrumentInput,
+    MirrorShape,
+    ObstructionShape,
+)
+
+# The field stops of the widest eyepieces each barrel holds (mm): the fully illuminated field
+# can be no wider. 27 mm and 46 mm are the usual largest field stops of 1.25 and 2 inch
+# eyepieces (the barrels' inner diameters are about 28 and 48 mm).
+BARREL_FIELD_STOPS_MM = {"1.25 inch": 27.0, "2 inch": 46.0}
+
+# The default L, from the diagonal to the focal plane, is the tube's inner radius plus the
+# focuser's height: the radius is D / 2 and TUBE_CLEARANCE_MM, and the focal plane is
+# FOCUSER_HEIGHT_MM beyond the tube wall (a low-profile focuser racked part way in). For a
+# 200 mm mirror this gives L = 150 mm.
+TUBE_CLEARANCE_MM = 15.0
+FOCUSER_HEIGHT_MM = 35.0
+AUTOMATIC = 0.0  # an L of 0 means "work it out from D"
+
+# Stock minor axes of elliptical diagonals (inches): the common sizes sold. A diagonal larger
+# than the largest is made at its exact size.
+STOCK_MINOR_AXES_INCH = (0.75, 1.0, 1.3, 1.52, 1.83, 2.14, 2.6, 3.1, 3.5, 4.0, 4.5, 5.0, 6.0)
+MM_PER_INCH = 25.4
+SIZE_TOLERANCE_MM = 1e-9  # an exact size this close to a stock one is that size
+STOCK, EXACT = "stock", "exact"
+ARCMIN_PER_RADIAN = 60.0 * 180.0 / math.pi
+
+SMALLEST_DIAMETER_MM = 25.0
+LARGEST_DIAMETER_MM = 1500.0
+FOCAL_RATIO_RANGE = (2.0, 20.0)
+
+
+def focal_length_mm(inputs: Mapping[str, InstrumentInput]) -> float:
+    """The primary's focal length f = N D (mm)."""
+    return float(inputs["focal_ratio"]) * float(inputs["primary_diameter_mm"])
+
+
+def diagonal_to_focus_mm(inputs: Mapping[str, InstrumentInput]) -> float:
+    """L, from the diagonal to the focal plane (mm): the input, or if it is 0 the tube's
+    radius plus the focuser's height (``TUBE_CLEARANCE_MM``, ``FOCUSER_HEIGHT_MM``)."""
+    given_mm = float(inputs["diagonal_to_focus_mm"])
+    if given_mm != AUTOMATIC:
+        return given_mm
+    return 0.5 * float(inputs["primary_diameter_mm"]) + TUBE_CLEARANCE_MM + FOCUSER_HEIGHT_MM
+
+
+def exact_minor_axis_mm(
+    primary_diameter_mm: float, focal_length: float, field_mm: float, to_focus_mm: float
+) -> float:
+    """The diagonal's minor axis that just passes the cone of light fully lighting a field of
+    diameter ``field_mm``, ``to_focus_mm`` (L) in front of the focus: d + (D - d) L / f (mm).
+
+    The cone's edge is the ray from the rim of the primary (D / 2 off the axis, f from the
+    focus) to the far edge of the field (d / 2 on the same side); at L from the focus it is
+    d / 2 + (D - d) L / (2 f) off the axis.
+    """
+    return field_mm + (primary_diameter_mm - field_mm) * to_focus_mm / focal_length
+
+
+def stock_minor_axis_mm(exact_mm: float) -> float:
+    """The smallest stock minor axis that is at least ``exact_mm`` (``STOCK_MINOR_AXES_INCH``),
+    or ``exact_mm`` itself if it is larger than any (mm)."""
+    for size_inch in STOCK_MINOR_AXES_INCH:
+        if size_inch * MM_PER_INCH >= exact_mm - SIZE_TOLERANCE_MM:
+            return size_inch * MM_PER_INCH
+    return exact_mm
+
+
+def minor_axis_mm(inputs: Mapping[str, InstrumentInput]) -> float:
+    """The diagonal's minor axis as built (mm): exact, or rounded up to stock."""
+    exact_mm = exact_minor_axis_mm(
+        float(inputs["primary_diameter_mm"]),
+        focal_length_mm(inputs),
+        float(inputs["illuminated_field_mm"]),
+        diagonal_to_focus_mm(inputs),
+    )
+    return exact_mm if inputs["diagonal"] == EXACT else stock_minor_axis_mm(exact_mm)
+
+
+def _check(inputs: Mapping[str, InstrumentInput]) -> None:
+    """Raise ValueError, with a reason for the user, unless the inputs make a telescope."""
+    diameter_mm = float(inputs["primary_diameter_mm"])
+    field_mm = float(inputs["illuminated_field_mm"])
+    to_focus_mm = diagonal_to_focus_mm(inputs)
+    barrel = str(inputs["barrel"])
+    field_stop_mm = BARREL_FIELD_STOPS_MM[barrel]
+    vanes = float(inputs["vane_count"])
+    if vanes != round(vanes):
+        raise ValueError(f"The number of vanes must be a whole number, not {vanes:g}")
+    if field_mm > field_stop_mm:
+        raise ValueError(
+            f"A {barrel} barrel's eyepieces have field stops up to {field_stop_mm:g} mm: the "
+            f"fully illuminated field d can be no wider, not {field_mm:g} mm"
+        )
+    if to_focus_mm <= 0.5 * diameter_mm:
+        raise ValueError(
+            f"L must be more than D / 2 = {0.5 * diameter_mm:g} mm, or the focal plane would "
+            "be inside the light coming in"
+        )
+    if to_focus_mm >= focal_length_mm(inputs):
+        raise ValueError(
+            f"L must be less than f = {focal_length_mm(inputs):g} mm: the diagonal goes "
+            "between the primary and its focus"
+        )
+    if minor_axis_mm(inputs) >= diameter_mm:
+        raise ValueError("The diagonal would be as wide as the primary: make L or d smaller")
+
+
+def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
+    """The obstruction (z = 0), the primary (f - L behind it) and the diagonal (f - L behind
+    the primary); the focus is L behind the diagonal (``focus_behind_mm``)."""
+    _check(inputs)
+    diameter_mm = float(inputs["primary_diameter_mm"])
+    focal = focal_length_mm(inputs)
+    to_diagonal_mm = focal - diagonal_to_focus_mm(inputs)
+    minor_mm = minor_axis_mm(inputs)
+    shadow = obstructions.make_obstruction(
+        0.0,
+        shape=ObstructionShape.ROUND,
+        diameter_mm=minor_mm,
+        vane_count=int(round(float(inputs["vane_count"]))),
+        vane_width_mm=float(inputs["vane_width_mm"]),
+        label="Diagonal's shadow",
+    )
+    primary = fold_mirrors.make_mirror(
+        to_diagonal_mm,
+        radius_mm=2.0 * focal,
+        conic=-1.0,
+        diameter_mm=diameter_mm,
+        label="Primary",
+    )
+    diagonal = fold_mirrors.make_mirror(
+        2.0 * to_diagonal_mm,
+        incidence_deg=45.0,
+        turn_deg=90.0,
+        shape=MirrorShape.ELLIPSE,
+        diameter_mm=minor_mm,
+        label="Diagonal",
+    )
+    return [shadow, primary, diagonal]
+
+
+def focus_behind_mm(inputs: Mapping[str, InstrumentInput]) -> float:
+    """How far the focal plane is behind the diagonal: L (mm)."""
+    return diagonal_to_focus_mm(inputs)
+
+
+def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
+    """The diagonal's minor axis, the obstruction ratio (by diameter), the fully illuminated
+    field in mm and arcmin, f, the focal ratio and L."""
+    diameter_mm = float(inputs["primary_diameter_mm"])
+    focal = focal_length_mm(inputs)
+    field_mm = float(inputs["illuminated_field_mm"])
+    minor_mm = minor_axis_mm(inputs)
+    return [
+        InstrumentResult("minor_axis_mm", "diagonal", minor_mm, "mm"),
+        InstrumentResult("obstruction_percent", "obstruction", 100.0 * minor_mm / diameter_mm, "%"),
+        InstrumentResult("illuminated_field_mm", "field", field_mm, "mm"),
+        InstrumentResult(
+            "illuminated_field_arcmin", "field", ARCMIN_PER_RADIAN * field_mm / focal, "arcmin"
+        ),
+        InstrumentResult("focal_length_mm", "f", focal, "mm"),
+        InstrumentResult("focal_ratio", "f-ratio", float(inputs["focal_ratio"])),
+        InstrumentResult("diagonal_to_focus_mm", "L", diagonal_to_focus_mm(inputs), "mm"),
+    ]
+
+
+KIND = InstrumentKind(
+    name="newtonian",
+    title="Newtonian telescope",
+    description=(
+        "A paraboloid primary of focal length f = N D and an elliptical flat diagonal that "
+        "turns the light to the focuser, sized to fully light a field d at the focal plane, "
+        "with its shadow and spider vanes in front of the primary. Prime focus."
+    ),
+    inputs=(
+        InputSpec(
+            "primary_diameter_mm",
+            "D",
+            200.0,
+            "mm",
+            SMALLEST_DIAMETER_MM,
+            LARGEST_DIAMETER_MM,
+            description="Primary mirror's diameter",
+        ),
+        InputSpec(
+            "focal_ratio",
+            "N",
+            5.0,
+            "",
+            *FOCAL_RATIO_RANGE,
+            decimals=2,
+            description="Primary's focal ratio f/D",
+        ),
+        InputSpec(
+            "barrel",
+            "barrel",
+            "1.25 inch",
+            choices=tuple(BARREL_FIELD_STOPS_MM),
+            description="Largest eyepiece barrel",
+        ),
+        InputSpec(
+            "illuminated_field_mm",
+            "d",
+            12.7,
+            "mm",
+            0.0,
+            max(BARREL_FIELD_STOPS_MM.values()),
+            description="Fully illuminated field at the focal plane",
+        ),
+        InputSpec(
+            "diagonal_to_focus_mm",
+            "L",
+            AUTOMATIC,
+            "mm",
+            0.0,
+            10000.0,
+            minimum_text="auto",
+            description="Diagonal to focal plane; 0 = auto, from D",
+        ),
+        InputSpec(
+            "diagonal",
+            "diagonal",
+            STOCK,
+            choices=(STOCK, EXACT),
+            description="Minor axis: stock size or exact",
+        ),
+        InputSpec(
+            "vane_count",
+            "vanes",
+            float(DEFAULT_VANE_COUNT),
+            "",
+            0.0,
+            float(obstructions.MAX_VANE_COUNT),
+            decimals=0,
+            description="Number of spider vanes",
+        ),
+        InputSpec(
+            "vane_width_mm",
+            "vane width",
+            DEFAULT_VANE_WIDTH_MM,
+            "mm",
+            *obstructions.VANE_WIDTH_RANGE_MM,
+            description="Width of each spider vane",
+        ),
+    ),
+    build=build,
+    results=results,
+    stop_index=1,
+    focus_behind_mm=focus_behind_mm,
+)

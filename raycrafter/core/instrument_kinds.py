@@ -47,6 +47,9 @@ class InputSpec:
     description : str
         A few words saying what it is, e.g. "Focal length of the first lens" (the window's
         tooltip, the agents' help).
+    minimum_text : str
+        For a number whose minimum means something other than the number, what the window
+        shows for it, e.g. "auto" ("" for none).
     """
 
     name: str
@@ -58,6 +61,7 @@ class InputSpec:
     decimals: int = 1
     choices: tuple[str, ...] = ()
     description: str = ""
+    minimum_text: str = ""
 
     @property
     def is_choice(self) -> bool:
@@ -92,6 +96,8 @@ class InputSpec:
         """The input and its value for display, e.g. "f1 = 100 mm"."""
         if self.is_choice:
             return f"{self.label} = {value}"
+        if self.minimum_text and value == self.minimum:
+            return f"{self.label} = {self.minimum_text}"
         return f"{self.label} = {value:g} {self.unit}".rstrip()
 
 
@@ -142,6 +148,14 @@ class InstrumentKind:
         for inputs that make no instrument (beyond each input's own limits).
     results : callable
         ``results(inputs)``: the list of ``InstrumentResult`` it shows.
+    stop_index : int or None
+        Which of its elements (by position) becomes the aperture stop, with the fields filling
+        it, when it is placed on a bench that has no stop (a telescope's primary); None for
+        none.
+    focus_behind_mm : callable or None
+        ``focus_behind_mm(inputs)``: how far behind its last element its image is (mm), for an
+        instrument that forms one of its own (a telescope at prime focus). The image plane is
+        put there while the instrument is the last thing on the bench. None for none.
     """
 
     name: str
@@ -150,6 +164,8 @@ class InstrumentKind:
     inputs: tuple[InputSpec, ...]
     build: Callable[[Mapping[str, InstrumentInput]], list[AnyElement]]
     results: Callable[[Mapping[str, InstrumentInput]], list[InstrumentResult]]
+    stop_index: int | None = None
+    focus_behind_mm: Callable[[Mapping[str, InstrumentInput]], float] | None = None
 
     def input_spec(self, name: str) -> InputSpec:
         """The input called ``name``.

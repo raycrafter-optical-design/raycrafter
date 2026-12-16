@@ -26,6 +26,11 @@ The rules (Rob, 2026-12-15):
   Each new element takes the id, name and stop or back-aperture mark
   of the old one at the same position (so selections and per-element tolerances survive), and
   the last keeps the lock and medium of the gap behind the instrument.
+- **A kind may bring a stop and an image** (``InstrumentKind.stop_index``,
+  ``focus_behind_mm``): placed on a bench with no stop, that element becomes the stop and the
+  fields fill it; placed last, the image plane goes to the instrument's focus. A rebuild of
+  the last instrument keeps the image plane where it was relative to that focus (a focus
+  moved by hand stays as far off it), unless the image gap is locked.
 - A design file keeps both the recipe and the elements (``instruments_to_file``); opening it
   does not rebuild, so the elements are exactly those saved.
 
@@ -38,12 +43,12 @@ import copy
 from collections.abc import Mapping
 from dataclasses import fields, replace
 
-from raycrafter.core import assemblies, gaps, placement, relay_4f, scanners
+from raycrafter.core import assemblies, gaps, newtonian, placement, relay_4f, scanners, stop
 from raycrafter.core.instrument_kinds import InstrumentKind, InstrumentResult
 from raycrafter.core.state import AnyElement, Instrument, InstrumentInput, OpticalState
 
 # The kinds of instrument, by name, in the order the Instruments menu lists them.
-KINDS: dict[str, InstrumentKind] = {kind.name: kind for kind in (relay_4f.KIND,)}
+KINDS: dict[str, InstrumentKind] = {kind.name: kind for kind in (relay_4f.KIND, newtonian.KIND)}
 
 # Element attributes that an edit may change without changing the instrument: where it is
 # (the whole instrument moves), names, roles, and which assembly id it has (checked apart).
@@ -166,7 +171,24 @@ def add_instrument(
     assembly_id = state.elements[new_indices[0]].assembly_id
     assert assembly_id is not None  # two or more elements become an assembly
     state.instruments[assembly_id] = Instrument(kind.name, checked)
+    _take_up_stop_and_focus(state, kind, checked, new_indices)
     return assembly_id
+
+
+def _take_up_stop_and_focus(
+    state: OpticalState,
+    kind: InstrumentKind,
+    inputs: Mapping[str, InstrumentInput],
+    new_indices: list[int],
+) -> None:
+    """Make the kind's stop element the stop, filled, if the bench has none; and put the image
+    plane at the kind's focus if the instrument is the last thing on the bench."""
+    if kind.stop_index is not None and stop.stop_index(state) is None:
+        stop.set_stop(state, new_indices[kind.stop_index])
+        if not stop.fill_refusal(state):
+            stop.set_fields_fill_stop(state, True)
+    if kind.focus_behind_mm is not None and new_indices[-1] == len(state.elements) - 1:
+        state.image_z = state.elements[-1].back_z + kind.focus_behind_mm(inputs)
 
 
 def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, object]) -> None:
@@ -216,11 +238,26 @@ def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, ob
     lost_stop = any(element.is_stop for element in old_elements) and not any(
         element.is_stop for element in new_elements
     )
+    old_focus_z = _focus_z(kind, instrument.inputs, old_elements[-1].back_z)
+    new_focus_z = _focus_z(kind, inputs, new_elements[-1].back_z)
+    is_last = last == len(state.elements) - 1
     for element in state.elements[last + 1 :]:
         element.z += shift_mm
     state.elements[first : last + 1] = new_elements
     state.source_z = trial.source_z
-    state.image_z += shift_mm  # the image plane is always behind the last element
+    if (
+        is_last
+        and old_focus_z is not None
+        and new_focus_z is not None
+        and not (new_elements[-1].locked_to_next)
+    ):
+        # As far off its focus as it was, but never on or in front of the last element.
+        state.image_z = max(
+            state.image_z + new_focus_z - old_focus_z,
+            new_elements[-1].back_z + gaps.MIN_IMAGE_GAP_MM,
+        )
+    else:
+        state.image_z += shift_mm  # the image plane is always behind the last element
     if state.evaluation_z is not None:
         state.evaluation_z = _moved_with_instrument(
             state.evaluation_z, old_elements, new_elements[-1].back_z
@@ -229,6 +266,16 @@ def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, ob
         state.fields_fill_stop = False  # the stop has gone, and with it what was to be filled
     state.instruments[assembly_id] = Instrument(kind.name, inputs)
     scanners.sync_fields(state)
+
+
+def _focus_z(
+    kind: InstrumentKind, inputs: Mapping[str, InstrumentInput], back_z: float
+) -> float | None:
+    """Where the instrument's own focus is, with its last element's back at ``back_z`` (mm);
+    None for a kind that forms no image of its own."""
+    if kind.focus_behind_mm is None:
+        return None
+    return back_z + kind.focus_behind_mm(inputs)
 
 
 def _moved_with_instrument(z_mm: float, old_elements: list[AnyElement], new_back_z: float) -> float:

@@ -3,7 +3,9 @@ selected: its name, a box per input, the results it shows, and Rebuild and Detac
 
 The boxes are made for the instrument's kind (``raycrafter.core.instrument_kinds``): a number
 box for a number, a drop-down for a choice. Changed inputs are applied by Rebuild, which builds
-the instrument again from them; Detach makes it a plain assembly. The rules are those of
+the instrument again from them; Detach makes it a plain assembly. A kind with more inputs than
+the bar has room for (``MAX_INPUTS_ON_BAR``, e.g. the Newtonian telescope) shows an "Inputs…"
+pill instead, which opens them in a dialog that rebuilds on OK, and gives its results the room. The rules are those of
 ``raycrafter.core.instruments``; ``gui.instrument_actions`` carries the requests out.
 """
 
@@ -22,6 +24,11 @@ from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 NUMBER_BOX_WIDTH_PX = 106  # holds "10000.0 mm", with room for Linux's wider serif
 CHOICE_BOX_WIDTH_PX = 110
 RESULTS_WIDTH_PX = 170  # "M = -2, length = 600 mm"; longer results are cut, whole in the tooltip
+# A kind with more inputs than this has them in a dialog, as the bar has no room for them at
+# 1150 px; its results then have the room the boxes would have taken.
+MAX_INPUTS_ON_BAR = 4
+WIDE_TITLE_WIDTH_PX = 140  # holds "Newtonian telescope"
+WIDE_RESULTS_WIDTH_PX = 330
 BUTTON_WIDTH_PX = 74
 TITLE_WIDTH_PX = 90
 
@@ -35,6 +42,7 @@ def input_box(spec: InputSpec) -> QDoubleSpinBox | CurrentFirstComboBox:
     else:
         suffix = f" {spec.unit}" if spec.unit else ""
         box = number_box(NUMBER_BOX_WIDTH_PX, (spec.minimum, spec.maximum), spec.decimals, suffix)
+        box.setSpecialValueText(spec.minimum_text)  # shown at the minimum; "" shows the number
     box.setToolTip(spec.description)
     return box
 
@@ -63,11 +71,14 @@ class InstrumentSettings(QWidget):
     -------
     rebuild_requested(dict)
         Rebuild was pressed: every input by name, as the boxes show them.
+    inputs_requested
+        "Inputs…" was pressed (a kind with its inputs in a dialog).
     detach_requested
         Detach was pressed.
     """
 
     rebuild_requested = pyqtSignal(dict)
+    inputs_requested = pyqtSignal()
     detach_requested = pyqtSignal()
 
     def __init__(self) -> None:
@@ -83,6 +94,8 @@ class InstrumentSettings(QWidget):
         layout.addWidget(self.inputs_holder)
         self.kind_shown: str | None = None
         self.boxes: dict[str, QDoubleSpinBox | CurrentFirstComboBox] = {}
+        self.inputs_button: QPushButton | None = None
+        self.inputs_in_dialog = False
 
         self.results_label = QLabel()
         self.results_label.setFixedWidth(RESULTS_WIDTH_PX)
@@ -98,6 +111,10 @@ class InstrumentSettings(QWidget):
         self.detach_button.clicked.connect(lambda _checked: self.detach_requested.emit())
         for button in (self.rebuild_button, self.detach_button):
             button.setFixedSize(BUTTON_WIDTH_PX, BOX_HEIGHT_PX)
+        # Hidden for a kind whose inputs are in a dialog; Detach keeps its place.
+        policy = self.rebuild_button.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.rebuild_button.setSizePolicy(policy)
         layout.addWidget(group(self.rebuild_button, self.detach_button))
 
     def _make_boxes(self, kind: InstrumentKind) -> None:
@@ -107,10 +124,26 @@ class InstrumentSettings(QWidget):
             if item is not None and item.widget() is not None:
                 item.widget().deleteLater()
         self.boxes = {}
-        for spec in kind.inputs:
-            box = input_box(spec)
-            self.boxes[spec.name] = box
-            self.inputs_row.addWidget(group(f"{spec.label} =", box))
+        self.inputs_button = None
+        self.inputs_in_dialog = len(kind.inputs) > MAX_INPUTS_ON_BAR
+        if self.inputs_in_dialog:
+            self.inputs_button = QPushButton("Inputs…")
+            self.inputs_button.setToolTip("Change its inputs")
+            self.inputs_button.setFixedSize(BUTTON_WIDTH_PX, BOX_HEIGHT_PX)
+            self.inputs_button.clicked.connect(lambda _checked: self.inputs_requested.emit())
+            self.inputs_row.addWidget(self.inputs_button)
+        else:
+            for spec in kind.inputs:
+                box = input_box(spec)
+                self.boxes[spec.name] = box
+                self.inputs_row.addWidget(group(f"{spec.label} =", box))
+        self.rebuild_button.setVisible(not self.inputs_in_dialog)  # the dialog's OK rebuilds
+        self.title_label.setFixedWidth(
+            WIDE_TITLE_WIDTH_PX if self.inputs_in_dialog else TITLE_WIDTH_PX
+        )
+        self.results_label.setFixedWidth(
+            WIDE_RESULTS_WIDTH_PX if self.inputs_in_dialog else RESULTS_WIDTH_PX
+        )
         self.kind_shown = kind.name
 
     def show_instrument(
@@ -129,7 +162,8 @@ class InstrumentSettings(QWidget):
             set_box_value(box, inputs[input_name])
         text = ", ".join(result.text() for result in results)
         metrics = self.results_label.fontMetrics()
-        elided = metrics.elidedText(text, Qt.TextElideMode.ElideRight, RESULTS_WIDTH_PX)
+        width_px = self.results_label.width()
+        elided = metrics.elidedText(text, Qt.TextElideMode.ElideRight, width_px)
         self.results_label.setText(elided)
         self.results_label.setToolTip(text)
 

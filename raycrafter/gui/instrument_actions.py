@@ -2,7 +2,8 @@
 
 Instruments > (a kind) opens ``InstrumentDialog`` for its inputs, then puts the instrument
 behind the last element and selects it. While one of its elements is selected with Move, the
-context bar shows its inputs and results (``gui.instrument_settings``): Rebuild builds it
+context bar shows its inputs and results (``gui.instrument_settings``; a kind with many inputs
+has them in ``InstrumentDialog``, opened by "Inputs…"): Rebuild builds it
 again from the inputs, Detach makes it a plain assembly. The element menu adds Detach and
 Remove for an instrument's element. Every edit goes through ``OpticalModel``; the rules,
 and the reason an edit of one of its elements is refused, are those of
@@ -11,6 +12,7 @@ and the reason an edit of one of its elements is refused, are those of
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from PyQt6.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLabel, QMenu, QWidget
@@ -29,11 +31,17 @@ DESCRIPTION_WIDTH_PX = 320
 
 
 class InstrumentDialog(QDialog):
-    """Asks for the inputs of a new instrument of one kind, starting from their defaults."""
+    """Asks for the inputs of an instrument of one kind: a new one, starting from their
+    defaults, or one on the bench, starting from its ``inputs``."""
 
-    def __init__(self, parent: QWidget | None, kind: InstrumentKind) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None,
+        kind: InstrumentKind,
+        inputs: Mapping[str, InstrumentInput] | None = None,
+    ) -> None:
         super().__init__(parent)
-        self.setWindowTitle(f"New {kind.title}")
+        self.setWindowTitle(f"New {kind.title}" if inputs is None else f"{kind.title} inputs")
         form = QFormLayout(self)
         description = QLabel(kind.description)
         description.setWordWrap(True)
@@ -42,7 +50,7 @@ class InstrumentDialog(QDialog):
         self.boxes = {}
         for spec in kind.inputs:
             box = input_box(spec)
-            set_box_value(box, spec.default)
+            set_box_value(box, spec.default if inputs is None else inputs[spec.name])
             self.boxes[spec.name] = box
             form.addRow(f"{spec.label} =", box)
         buttons = QDialogButtonBox(
@@ -70,6 +78,7 @@ class InstrumentActions:
         self.window = window
         self.settings = window.context_bar.instrument_settings
         self.settings.rebuild_requested.connect(self.rebuild_selected)
+        self.settings.inputs_requested.connect(self.edit_selected_inputs)
         self.settings.detach_requested.connect(self.detach_selected)
 
     def build_menu(self, menu: QMenu) -> None:
@@ -141,6 +150,19 @@ class InstrumentActions:
             self.show_for(index)
             return
         self._redraw_with_selected(index)
+
+    def edit_selected_inputs(self) -> None:
+        """Open the selected instrument's inputs in a dialog (for a kind with more inputs than
+        the bar has room for) and rebuild it from them on OK."""
+        index = self.selected_index()
+        if index is None:
+            return
+        instrument = instruments.instrument_of(self.window.model.state, index)
+        dialog = InstrumentDialog(
+            self.window, instruments.kind_of(instrument.kind), instrument.inputs
+        )
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.rebuild_selected(dialog.input_values())
 
     def detach_selected(self) -> None:
         """Make the selected instrument a plain assembly; the bar then shows the element's own

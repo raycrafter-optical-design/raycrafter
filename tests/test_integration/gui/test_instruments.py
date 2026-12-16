@@ -3,6 +3,8 @@
 import pytest
 from PyQt6.QtWidgets import QDialog
 
+from raycrafter.core import newtonian
+from raycrafter.core.model import OpticalModel
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.instrument_actions import InstrumentDialog
 from raycrafter.gui.main_window import MainWindow
@@ -99,4 +101,73 @@ def test_the_element_menu_offers_detach_and_remove_and_no_edits(application, acc
     )
     remove.trigger()
     assert len(window.model.state.elements) == 1 and window.model.state.instruments == {}
+    window.close()
+
+
+# ------------------------------------------------------------------ the Newtonian (#369)
+
+
+def window_with_newtonian(application) -> MainWindow:
+    """A window with an empty bench and a Newtonian placed from the Instruments menu."""
+    window = MainWindow(OpticalModel(empty=True))
+    window.resize(NARROW_SCREEN_PX, 800)
+    window.show()
+    application.processEvents()
+    menu = next(
+        action.menu() for action in window.menuBar().actions() if action.text() == "Instruments"
+    )
+    [action] = [action for action in menu.actions() if action.text() == "Newtonian telescope…"]
+    action.trigger()
+    window.recompute_and_redraw()
+    return window
+
+
+def test_the_newtonian_dialog_fits_and_shows_auto_l(application):
+    dialog = InstrumentDialog(None, newtonian.KIND)
+    size = dialog.sizeHint()
+    assert size.width() < NARROW_SCREEN_PX and size.height() < 700
+    assert dialog.boxes["diagonal_to_focus_mm"].text() == "auto"
+    assert dialog.input_values()["diagonal_to_focus_mm"] == 0.0
+
+
+def test_the_newtonian_page_has_its_inputs_in_a_dialog_and_fits(application, accept_dialogs):
+    window = window_with_newtonian(application)
+    bar, model = window.context_bar, window.model
+    assert [type(element).__name__ for element in model.state.elements] == [
+        "PlacedObstruction",
+        "PlacedMirror",
+        "PlacedMirror",
+    ]
+    assert bar.pages.currentWidget() is bar.instrument_page.parentWidget()
+    settings = bar.instrument_settings
+    assert settings.inputs_in_dialog and settings.boxes == {}
+    assert settings.results_label.toolTip().startswith("diagonal = 46.48 mm, obstruction = 23.24 %")
+    application.processEvents()
+    assert settings.inputs_button.isVisible()
+    assert bar.lock_focus_button.isVisible()  # the page fits a small laptop's bar
+    assert window.width() <= NARROW_SCREEN_PX
+    window.close()
+
+
+def test_the_newtonian_inputs_dialog_rebuilds_it(application, accept_dialogs, monkeypatch):
+    window = window_with_newtonian(application)
+    model, settings = window.model, window.context_bar.instrument_settings
+    window.recompute_and_redraw()  # the placing is its own undo step
+    shown_values = {}
+
+    def accept_with_f6(dialog):
+        shown_values.update(dialog.input_values())
+        dialog.boxes["focal_ratio"].setValue(6.0)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(InstrumentDialog, "exec", accept_with_f6)
+    settings.inputs_button.click()
+    assert shown_values["focal_ratio"] == 5.0  # it opened with the instrument's inputs
+    primary = model.state.elements[1]
+    assert primary.radius_mm == pytest.approx(2400.0)
+    assert window.side_view.selected_index is not None
+    assert "f = 1200 mm" in settings.results_label.toolTip()
+    window.recompute_and_redraw()
+    window.undo()
+    assert model.state.elements[1].radius_mm == pytest.approx(2000.0)
     window.close()

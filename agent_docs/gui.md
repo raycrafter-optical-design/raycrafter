@@ -55,7 +55,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Rebuild (`set_instrument_inputs`, one undo step, graphics rebuilt and the element reselected), Detach, and
   the element menu's Detach / Remove (`add_menu_entries`; `build_element_menu` leaves out every editing entry
   for an instrument's element). `instrument_settings`: `InstrumentSettings`, the bar page (name, a box per
-  input made for the kind, results elided, Rebuild and Detach pills); inputs apply on Rebuild only.
+  input made for the kind, results elided, Rebuild and Detach pills); inputs apply on Rebuild only. A kind
+  with more than `MAX_INPUTS_ON_BAR` inputs (the Newtonian, #369) shows an "Inputs…" pill instead
+  (`inputs_requested` -> `InstrumentActions.edit_selected_inputs`: `InstrumentDialog` with its inputs,
+  rebuild on OK), wider title and results, and Rebuild hidden with its room kept.
   Refused edits of its elements reach the status bar (MW's `delete_element`, `set_stop`, `make_assembly`,
   `split_assembly`, `SV.on_element_dragged` catch the guard's `ValueError`).
 - `mirror_settings`: the context bar's page for a mirror (`MirrorSettings`: shape drop-down, which

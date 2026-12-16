@@ -2,13 +2,13 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
-`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
 
 ## Map
@@ -158,11 +158,22 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `instrument_id` / `instrument_of` (by element index), `add_instrument` (behind the last element or at
   `front_z`, asm named after the kind), `set_inputs` (rebuild in place), `detach`, `remove_instrument`,
   `instrument_results`, `describe` (report line), `edit_problem` (the guard), `instruments_to_file` /
-  `instruments_from_file` (files.md). Rules in its docstring.
-- `c.instrument_kinds`: `InputSpec` (number with unit and limits, or `choices`), `InstrumentResult`,
-  `InstrumentKind` (`build(inputs)` -> elements from z = 0; `results(inputs)`; `checked_inputs`).
+  `instruments_from_file` (files.md). Rules in its docstring. A kind's `stop_index` element becomes the
+  stop (filled) when placed on a bench with none; with `focus_behind_mm` the IP goes to its focus when it
+  is placed last, and a rebuild of the last instrument keeps the IP's distance from that focus (unless
+  the IP gap is locked).
+- `c.instrument_kinds`: `InputSpec` (number with unit and limits, or `choices`; `minimum_text`, e.g.
+  "auto", for a minimum that means something else), `InstrumentResult`, `InstrumentKind`
+  (`build(inputs)` -> elements from z = 0; `results(inputs)`; `checked_inputs`; optional `stop_index`,
+  `focus_behind_mm`).
 - `c.relay_4f`: the first kind, `KIND` "relay_4f": two ideal lenses f1 + f2 apart (inputs f1, f2, ⌀;
   results M = -f2/f1, length 2 (f1 + f2)). Physics test in `test_instruments`.
+- `c.newtonian` (#369): `KIND` "newtonian", prime focus. Unfolded: the diagonal's shadow
+  (`PlacedObstruction`, ⌀ = minor axis, vanes) at 0, the paraboloid primary (the stop) f - L behind,
+  the 45 degree elliptical diagonal f - L behind that, the focus L behind it. Minor axis
+  d + (D - d) L / f (`exact_minor_axis_mm`), rounded up to `STOCK_MINOR_AXES_INCH` unless "exact";
+  d is capped by the barrel's field stop (`BARREL_FIELD_STOPS_MM`); L = 0 means D / 2 + 50 mm.
+  Physics tests in `test_newtonian` (diagonal by hand, on-axis spot, coma, obstruction, full field).
 - `c.plossl`: `make_plossl` (from one lens), `face_as_plossl`, `replace_plossl_pair`.
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.
 - `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; a heavily cut beam is
@@ -230,8 +241,11 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
    `results`. Add it to `c.instruments.KINDS`. `name` is saved in files: never rename it.
 2. Physics test against a known value (`test_instruments` has the relay's).
 3. Nothing else: the Instruments menu, its dialog and page, `Bench`/MCP and the report read `KINDS`.
-   A new input type beyond number and choice needs `g.instrument_settings.input_box` and
-   `InputSpec.checked`.
+   A kind with more than `g.instrument_settings.MAX_INPUTS_ON_BAR` inputs has them in the dialog
+   ("Inputs…" on its page). A new input type beyond number and choice needs
+   `g.instrument_settings.input_box` and `InputSpec.checked`.
+4. Optional: `stop_index` (the element to make the stop, filled), `focus_behind_mm` (an image of its
+   own: the IP is put there), `InputSpec.minimum_text`.
 
 ## Rules and pitfalls
 - Instruments (#377, Rob 261215): their elements change only through their inputs. OM methods that
