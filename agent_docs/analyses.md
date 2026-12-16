@@ -39,9 +39,12 @@ choose, as Zemax's plot, else -1 to 1) and
   spokes (Gauss-Legendre spokes between corners), 6 Gauss points in r^2 on each lit stretch,
   vanes taken off by `_Light.vane_points` (#414: `VANE_LINES` Gauss lines along each vane in its
   own plane, pupil points by Newton through the interpolation, lit stretches by bisection,
-  negative shares, so `SpotResult.weight` can be < 0); image positions and slopes
-  interpolated through the grid (no extra trace). None (light past a shrunk grid's disc, none
-  lit, a vane's pupil points not found, drawn rays through not between the counts expected)
+  negative shares, so `SpotResult.weight` can be < 0); then the rays laid out are traced
+  (`_traced_at`, within `apertures_seen_through`) for their image positions and slopes: not
+  interpolated, as grid rays past a rim can go far astray and bend the polynomial inside the
+  light too (#430: 1.2 mm off, RMS 25 % large). None (light past a shrunk grid's disc, none
+  lit, a vane's pupil points not found, drawn rays through not between the counts expected,
+  a ray laid out missing a surface)
   -> the fitted pattern's rays stay. `analysis.refit_sparse_spots` swaps
   them in (`measured_spot`) for cut spots and any with obstructions; `SpotResult.measured_by`
   says which rays measured it (`PATTERN`, `LIT_PUPIL`, `PLAIN_GRID`, `FITTED_PATTERN`; tests). Shadow rays whose

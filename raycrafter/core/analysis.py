@@ -469,7 +469,7 @@ def refit_sparse_spots(
         shadow = None
         if grid is not None:
             shadow = shadow_quadrature.shadow_rays(
-                grid, drawn_x, drawn_y, spot.pattern_rays_through
+                state, optic, light, grid, drawn_x, drawn_y, spot.pattern_rays_through, memory
             )
         # A spot a rim cuts is refitted, so the drawn pattern fills its lit pupil; a spot
         # only obstructions cut keeps the pattern, whose light spans the whole pupil.

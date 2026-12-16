@@ -33,8 +33,13 @@ So the measuring rays are laid out over the lit part of the pupil itself (``shad
   appears. Those angles are found by bisection, and between them the spokes are at
   Gauss-Legendre angles; with no corner, at ``SPOKES`` equal steps (exact for a smooth
   periodic integrand).
-- Those points are not traced: where their rays meet the image, and their slopes there, are
-  interpolated through the grid's rays as above.
+- Those points are then traced, with every rim and obstruction seen through (they lie in the
+  light, or in a vane's shadow): where their rays meet the image, and their slopes there, are
+  not interpolated. Rays beyond a rim can go far astray (past the edge of a strong asphere,
+  say), and a polynomial through grid rays that do is far off inside the light too: on a
+  beam a lens rim cut by 9 %, up to 1.2 mm on a spot of 0.32 mm RMS, which read 25 % large
+  (#430). Where the edges are, only the crossings tell, and the rims are met before rays can
+  go astray.
 - Spider vanes are thin strips, which the spokes would hit or miss by chance, or cross
   slantwise between two of their points (#414). So the stretches leave them in, and each vane
   is integrated on its own, along lines down its length, with points whose shares are negative:
@@ -134,12 +139,10 @@ class Crossing:
 @dataclass(frozen=True)
 class GridTrace:
     """One field's grid rays (``grid_pupil``, times ``radius``), traced with every rim and
-    obstruction seen through: where each meets the image (``image``: x and y in mm, then the
-    direction cosines L, M and N, by rows) and crosses each rim and obstruction
-    (``crossings``, in the order of the trace). ``through`` marks those that got through:
-    another may have missed a surface, or been stopped by something else."""
+    obstruction seen through: where each crosses each rim and obstruction (``crossings``, in
+    the order of the trace). ``through`` marks those that got through: another may have
+    missed a surface, or been stopped by something else."""
 
-    image: np.ndarray
     crossings: tuple[Crossing, ...]
     through: np.ndarray
     radius: float = 1.0  # of the disc of the pupil the grid covers
@@ -222,7 +225,6 @@ def grid_traces(
     are the fields' grids (times ``radius``), one after the other."""
     size = grid_pupil()[0].size
     through = transmitted(rays)
-    image = np.array([np.asarray(getattr(rays, name), dtype=float) for name in "xyLMN"])
     traces = []
     for number in range(count):
         grid = slice(first + number * size, first + (number + 1) * size)
@@ -230,7 +232,7 @@ def grid_traces(
             Crossing(crossing.aperture, crossing.x[grid], crossing.y[grid])
             for crossing in crossings
         )
-        traces.append(GridTrace(image[:, grid], crossed, through[grid], radius))
+        traces.append(GridTrace(crossed, through[grid], radius))
     return traces
 
 
@@ -293,14 +295,23 @@ def complete_grids(
 
 
 def shadow_rays(
-    grid: GridTrace, drawn_x: np.ndarray, drawn_y: np.ndarray, drawn_through: int
+    state: OpticalState,
+    optic: Optic,
+    light_field: AnyField,
+    grid: GridTrace,
+    drawn_x: np.ndarray,
+    drawn_y: np.ndarray,
+    drawn_through: int,
+    memory: AimMemory | None = None,
 ) -> ShadowRays | None:
-    """One field's ``ShadowRays`` (module docstring), from its ``grid``. ``drawn_x`` and
-    ``drawn_y`` are the pupil points of its spot's drawn rays, of which ``drawn_through`` got
-    through.
+    """The ``ShadowRays`` of ``light_field`` (module docstring), laid out from its ``grid`` and
+    then traced. ``drawn_x`` and ``drawn_y`` are the pupil points of its spot's drawn rays, of
+    which ``drawn_through`` got through. It overwrites what ``optic`` holds of its last trace;
+    ``memory`` speeds up aiming the field at the stop (``ray_launch.AimMemory``).
 
     None if they cannot be laid out: a grid ray did not get through, the light reaches the
-    rim of a grid smaller than the pupil, no light was found, or the drawn rays disagree.
+    rim of a grid smaller than the pupil, no light was found, the drawn rays disagree, or one
+    of the rays laid out misses a surface.
     """
     if not grid.complete:
         return None
@@ -330,10 +341,14 @@ def shadow_rays(
     x, y, share = (np.concatenate(pair) for pair in zip((x, y, share), vanes, strict=True))
     if not light.agrees_with_drawn(drawn_x / grid.radius, drawn_y / grid.radius, drawn_through):
         return None
-    image_x, image_y, direction_x, direction_y, direction_z = values_at(grid.image, x, y)
+    pupil_x, pupil_y = grid.radius * x, grid.radius * y
+    traced = _traced_at(state, optic, light_field, pupil_x, pupil_y, memory)
+    if traced is None:
+        return None
+    image_x, image_y, direction_x, direction_y, direction_z = traced
     return ShadowRays(
-        pupil_x=grid.radius * x,
-        pupil_y=grid.radius * y,
+        pupil_x=pupil_x,
+        pupil_y=pupil_y,
         share=grid.radius**2 * share,
         position_x=image_x,
         position_y=image_y,
@@ -342,6 +357,29 @@ def shadow_rays(
         cut_by_rims=grid.radius < 1.0
         or any(not crossing.is_obstruction for crossing in light.cutting),
     )
+
+
+def _traced_at(
+    state: OpticalState,
+    optic: Optic,
+    light_field: AnyField,
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+    memory: AimMemory | None,
+) -> np.ndarray | None:
+    """Where the rays of ``light_field`` from these pupil points meet the image (x and y in mm),
+    and their direction cosines L, M and N there, by rows; traced with every rim and obstruction
+    seen through, as they lie in the light or in a vane's shadow. None if one misses a
+    surface."""
+    bundles, _unaimable = launch_fields_reporting(
+        state, [light_field], optic, pupil_x, pupil_y, memory
+    )
+    rays = join_rays(bundles)
+    with apertures_seen_through(optic):
+        optic.surfaces.trace(rays)
+    if not transmitted(rays).all():
+        return None
+    return np.array([np.asarray(getattr(rays, name), dtype=float) for name in "xyLMN"])
 
 
 def measured_spot(
