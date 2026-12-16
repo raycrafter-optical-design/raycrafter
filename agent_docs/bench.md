@@ -340,7 +340,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - A curved mirror (#373) is at normal incidence and round only (tilted waits for #365's
   two-section paraxial trace). It focuses: not a thin insert (placed as a paraxial lens is), it is
   in `OS.focusing_elements` (so a mirror alone is a design to analyse, and the first one keeps the
-  source gap), may be the stop (`c.stop.stop_radius_mm`: its half diameter), never the back
+  source gap), may be the stop (`c.stop.stop_radius_mm`: its half diameter; an OAP's is a disc across the path at P,
+  `c.off_axis_parabola.stop_radius_mm`, #406), never the back
   aperture. Code that skips mirrors because they "bend nothing" must use `is_fold_mirror`.
   Its face keeps its neighbours clear (#384): `c.gaps.facing_surface` gives it the real face in
   front and its unfolded mirror image behind, so a concave one needs its rim sag on both sides

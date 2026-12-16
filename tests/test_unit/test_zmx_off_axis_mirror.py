@@ -16,12 +16,12 @@ import numpy as np
 import pytest
 from optiland.fileio import load_zemax_file
 
-from raycrafter.core import fold_mirrors, zmx_off_axis_mirror
+from raycrafter.core import fold_mirrors, off_axis_parabola, zmx_off_axis_mirror
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
-from raycrafter.core.state import BeamField, OpticalState, PlacedMirror
+from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedMirror
 from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_export import save_zmx
 from raycrafter.core.zmx_import import load_zmx
@@ -180,17 +180,203 @@ def test_an_oap_as_the_stop_stays_the_stop(tmp_path):
     assert isinstance(mirror, PlacedMirror) and mirror.is_off_axis and mirror.is_stop
 
 
-def test_the_export_says_the_pivot_of_an_imported_oap_is_left_out(tmp_path):
-    """Thorlabs' beams pivot in Zemax's pupil, the parent's vertex plane (144.804 um at 1
-    degree); a file written from that bench has its stop at the source plane, so read back
-    they pivot there (145.960 um). Save ZMX says so."""
-    state = load_zmx(DATA / "thorlabs_MPD129-G01.zmx", CATALOG).state
-    assert any("where the beams pivot" in part for part in left_out_of_zmx(state))
+@pytest.mark.parametrize("part, zemax_spot_um", [("MPD129-G01", 144.804), ("MPD269-G01", 287.605)])
+@pytest.mark.parametrize("source_gap_mm", [0.0, 20.0])
+def test_an_imported_oap_stop_keeps_its_pivot_through_a_round_trip(
+    tmp_path, part, zemax_spot_um, source_gap_mm
+):
+    """Thorlabs' beams pivot in Zemax's pupil, the parent's vertex plane (#406). The stop is
+    written on the mirror surface, as in Thorlabs' file, so read back they pivot there and
+    give Zemax's 1 degree spot (it was 145.960 um for MPD129 with the stop at the source
+    plane). The source plane in front of the mirror does not move the stop there."""
+    state = load_zmx(DATA / f"thorlabs_{part}.zmx", CATALOG).state
+    (mirror,) = state.elements
+    pivot_z = state.fields[0].pivot_z_mm
+    assert pivot_z == pytest.approx(zmx_off_axis_mirror.vertex_plane_z(mirror))
+    state.source_z -= source_gap_mm
+    assert not any("pivot" in part for part in left_out_of_zmx(state))
     path = tmp_path / "again.zmx"
     save_zmx(state, path)
+    surfaces = _parsed_zmx(path)[0]
+    (stop,) = [surface for surface in surfaces if surface["stop"]]
+    assert (stop["type"], stop["coni"]) == ("STANDARD", -1.0)  # on the mirror surface itself
     back = load_zmx(path, CATALOG).state
-    assert bench_spot_um(back, 1.0) == pytest.approx(145.960, rel=1e-4)
-    assert not any("where the beams pivot" in part for part in left_out_of_zmx(back))
+    (read,) = back.elements
+    assert read.is_stop and not back.fields_fill_stop
+    assert back.fields[0].pivot_z_mm - read.z == pytest.approx(pivot_z - mirror.z)
+    assert bench_spot_um(back, 1.0) == pytest.approx(bench_spot_um(state, 1.0), rel=1e-9)
+    assert bench_spot_um(back, 1.0) == pytest.approx(zemax_spot_um, rel=1e-4)
+
+
+def test_a_pivot_the_file_cannot_hold_is_left_out(tmp_path):
+    """Moved away from its pivot, the mirror's stop pupil is no longer where the beams pivot:
+    the stop goes back to the source plane, and Save ZMX says the pivot is left out."""
+    state = load_zmx(DATA / "thorlabs_MPD129-G01.zmx", CATALOG).state
+    state.elements[0].z += 5.0
+    state.source_z += 5.0
+    state.image_z += 5.0
+    assert zmx_off_axis_mirror.stop_on_the_face(state) is None
+    assert any("where the beams pivot" in part for part in left_out_of_zmx(state))
+    path = tmp_path / "moved.zmx"
+    save_zmx(state, path)
+    (stop,) = [surface for surface in _parsed_zmx(path)[0] if surface["stop"]]
+    assert stop["curv"] == 0.0  # a flat stop, at P
+
+
+# ------------------------------------------------------------- an OAP stop the fields fill
+
+
+def filled_oap_bench(collimates: bool) -> OpticalState:
+    """An OAP (RFL 50.8 mm, 90 degrees, 25.4 mm across) that is the stop the fields fill:
+    collimated beams at 0 and 1 degree on a focusing one, or a point on the focus (and one
+    0.5 mm beside it) of a collimating one."""
+    model = OpticalModel(empty=True)
+    model.insert_elements([oap(50.8, 90.0, 270.0, z=50.8, collimates=collimates)])
+    state = model.state
+    state.source_gap_locked = False
+    if collimates:
+        state.source_z, state.image_z = 0.0, 150.8
+        state.fields = [
+            ObjectPoint(height_y_mm=height, numerical_aperture=0.1, wavelength_nm=550.0)
+            for height in (0.0, 0.5)
+        ]
+    else:
+        state.source_z, state.image_z = 30.0, 101.6
+        state.fields = [
+            BeamField(diameter_mm=10.0, angle_deg=angle, wavelength_nm=550.0)
+            for angle in (0.0, 1.0)
+        ]
+    model.set_stop(0)
+    state.fields_fill_stop = True
+    return state
+
+
+def traced(state: OpticalState, light, optic=None, rings: int = RINGS):
+    """The rays of a field (hexapolar, 12 rings unless said) traced through the bench."""
+    optic = build_optic(state) if optic is None else optic
+    pupil_x, pupil_y = pupil_points("hexapolar", rings)
+    return trace_rays(optic, launch_rays(state, light, optic, pupil_x, pupil_y))
+
+
+def image_points(rays) -> np.ndarray:
+    passed = np.asarray(rays.i) > 0
+    return np.column_stack([np.asarray(rays.x)[passed], np.asarray(rays.y)[passed]])
+
+
+def test_the_disc_a_collimating_oap_stop_is_holds_its_rim_seen_from_the_focus():
+    """Independent of the cached search: the rim's points projected from the focus onto the
+    plane across the path at P. A focusing OAP's disc is the mirror's own circle."""
+    mirror = oap(50.8, 90.0, 270.0, z=50.8, collimates=True)
+    rim = off_axis_parabola.rim_local(mirror, 20000)
+    seen = rim[:, :2] * (50.8 / (50.8 + rim[:, 2]))[:, None]
+    reach_mm = float(np.max(np.hypot(seen[:, 0], seen[:, 1])))
+    assert off_axis_parabola.stop_radius_mm(mirror) == pytest.approx(reach_mm, abs=1e-6)
+    # At 90 degrees the farthest point is the rim's nearest to the focus, 12.7 mm off P's line
+    # less r^2 / (4 f_p) (the rim is a plane parallel to the tangent plane, that far behind it).
+    assert reach_mm == pytest.approx((12.7 - 12.7**2 / 101.6) * 50.8 / 38.1, abs=1e-6)
+    focusing = oap(50.8, 90.0, 270.0, z=50.8)
+    assert off_axis_parabola.stop_radius_mm(focusing) == focusing.half_width_mm
+
+
+def test_a_focusing_oap_stop_is_filled_to_its_rim():
+    """The fields fill the disc of the mirror's radius across the path at P; on the axis that is
+    the rim exactly, so every ray passes. (Aimed on the unfolded face, as before #406, a third
+    of the rim's rays were blocked by the mirror's own outline.)"""
+    state = filled_oap_bench(collimates=False)
+    rays = traced(state, state.fields[0])
+    assert np.all(np.asarray(rays.i) > 0)
+    optic = build_optic(state)
+    pupil_x, pupil_y = pupil_points("hexapolar", RINGS)
+    launched = launch_rays(state, state.fields[0], optic, pupil_x, pupil_y)
+    # Collimated along the axis: where they start is where they cross the plane at P.
+    reach = np.hypot(np.asarray(launched.x), np.asarray(launched.y))
+    assert reach.max() == pytest.approx(12.7, abs=1e-5)
+
+
+def test_a_collimating_oap_stop_lights_the_whole_face():
+    """From a point on the focus, the fields fill the disc that holds the rim seen from there,
+    and the mirror's outline trims it: every part of the face is lit, out to the rim."""
+    state = filled_oap_bench(collimates=True)
+    (mirror,) = state.elements
+    optic = build_optic(state)
+    rays = traced(state, state.fields[0], optic, rings=60)  # rings 0.25 mm apart at P
+    surface = optic.surfaces.surfaces[1]  # the mirror
+    passed = np.asarray(rays.i) > 0
+    assert 0.6 < passed.mean() < 1.0  # the disc is wider than the face
+    on_face = np.column_stack([np.asarray(getattr(surface, name)) for name in "xyz"])[passed]
+    local = on_face - np.array([0.0, 0.0, float(surface.geometry.cs.z)])
+    # Recorded on the face's mirror image (``mirror_optiland``): mirrored back onto the face.
+    frame = off_axis_parabola.parent_frame(mirror)
+    across = frame.to_parent(off_axis_parabola.unfolded(mirror, local))[:, :2] - frame.hit_point[:2]
+    radius = np.hypot(across[:, 0], across[:, 1])
+    direction = np.arctan2(across[:, 1], across[:, 0])
+    for sector in range(8):
+        inside = (direction >= -np.pi + sector * np.pi / 4) & (
+            direction < -np.pi + (sector + 1) * np.pi / 4
+        )
+        assert radius[inside].max() > mirror.half_width_mm - 0.25
+    assert radius.max() <= mirror.half_width_mm * (1.0 + 1e-6)
+
+
+@pytest.mark.parametrize("collimates", [False, True])
+def test_an_oap_stop_the_fields_fill_survives_a_round_trip(tmp_path, collimates):
+    """Written as a flat stop at P whose semi-diameter is the disc the fields fill, with real
+    aiming: read back, the same rays pass and land in the same places."""
+    state = filled_oap_bench(collimates)
+    path = tmp_path / "filled.zmx"
+    save_zmx(state, path)
+    text = path.read_text()
+    assert "RAIM 0 2" in text and "FLOA" in text
+    (stop,) = [surface for surface in _parsed_zmx(path)[0] if surface["stop"]]
+    radius = off_axis_parabola.stop_radius_mm(state.elements[0])
+    assert (stop["curv"], stop["diam"]) == pytest.approx((0.0, radius))
+    back = load_zmx(path, CATALOG).state
+    assert back.elements[0].is_stop
+    # The stop is at the front, so the file's pupil comes back as it is (the stop's disc, not
+    # filled by aiming): the same rays. An object point's NA is read from the file's paraxial
+    # pupil, which leaves its rays a few nanometres from the bench's.
+    tolerance_mm = 1e-5 if collimates else 1e-7
+    for written, read in zip(state.fields, back.fields):
+        expected, got = traced(state, written), traced(back, read)
+        assert np.array_equal(np.asarray(expected.i) > 0, np.asarray(got.i) > 0)
+        assert image_points(got) == pytest.approx(image_points(expected), abs=tolerance_mm)
+
+
+def test_optiland_traces_a_filled_focusing_oap_stop_as_the_bench(tmp_path):
+    """Optiland's own reader: with nothing in front of the stop, its paraxial aiming at the
+    flat stop at P fills the same disc, and the mirror's aperture trims the same rays (bar
+    rays exactly on the rim, which Optiland's aperture blocks or passes by rounding, where
+    RayCrafter's outline lets them through, #390), which land where the bench's do."""
+    state = filled_oap_bench(collimates=False)
+    path = tmp_path / "filled.zmx"
+    save_zmx(state, path)
+    pupil_x, pupil_y = pupil_points("hexapolar", RINGS)
+    on_rim = np.hypot(pupil_x, pupil_y) > 1.0 - 1e-9
+    traced_fields = []
+    with warnings.catch_warnings():
+        # Optiland warns that its first-order results ignore the decentre, as Zemax's do.
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(str(path))
+        # Optiland 0.6.3's reader halves a floating stop (optiland_fix.md "Zemax reader halves
+        # a floating stop"): put right as ``zmx_import._read_optic`` does.
+        optic.set_aperture("float_by_stop_size", 2.0 * float(optic.aperture.value))
+        for field_y, light in zip((0.0, 1.0), state.fields):
+            optic.trace(0.0, field_y, 0.55, RINGS, "hexapolar")
+            image = optic.image_surface
+            points = np.column_stack([np.asarray(getattr(image, name)) for name in "xyz"])
+            traced_fields.append((light, np.asarray(image.intensity) > 0, points.copy()))
+    for light, passed, points in traced_fields:
+        rays = traced(state, light)
+        bench_passed = np.asarray(rays.i) > 0
+        assert not np.any((passed != bench_passed) & ~on_rim)
+        both = passed & bench_passed
+        assert both.sum() > 0.9 * len(pupil_x)
+        # Optiland gives the hits in global axes: the spread is measured in 3D. RayCrafter's
+        # rays are aimed at the stop to a tolerance (``ray_launch.AIM_TOLERANCE``).
+        bench = np.column_stack([np.asarray(rays.x), np.asarray(rays.y)])[both]
+        assert rms_radius_um(points[both]) == pytest.approx(
+            rms_radius_um(bench), rel=1e-6, abs=1e-9
+        )
 
 
 # ------------------------------------------------------- scanners behind an OAP (#367)
@@ -198,7 +384,7 @@ def test_the_export_says_the_pivot_of_an_imported_oap_is_left_out(tmp_path):
 
 def _parsed_zmx(path: Path) -> tuple[list[dict], dict[int, dict[tuple[int, int], float]]]:
     """The surfaces of a written file (type, PARM values, curvature, conic, thickness, mirror,
-    aperture decentre) and its configurations' PARM values ({config: {(surface, parm): v}})."""
+    aperture decentre, stop, semi-diameter) and its configurations' PARM values ({config: {(surface, parm): v}})."""
     surfaces: list[dict] = []
     configurations: dict[int, dict[tuple[int, int], float]] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -208,10 +394,22 @@ def _parsed_zmx(path: Path) -> tuple[list[dict], dict[int, dict[tuple[int, int],
         if words[0] == "SURF":
             surfaces.append({"type": "STANDARD", "parm": {}, "curv": 0.0, "coni": 0.0})
             surfaces[-1].update({"disz": 0.0, "mirror": False, "obdc": (0.0, 0.0)})
+            surfaces[-1].update({"stop": False, "diam": 0.0})
+        elif surfaces and words[0] == "STOP":
+            surfaces[-1]["stop"] = True
         elif words[0] == "PRAM":
             configuration = configurations.setdefault(int(words[2]), {})
             configuration[(int(words[1]), int(words[5]))] = float(words[3])
-        elif surfaces and words[0] in ("TYPE", "PARM", "CURV", "CONI", "DISZ", "GLAS", "OBDC"):
+        elif surfaces and words[0] in (
+            "TYPE",
+            "PARM",
+            "CURV",
+            "CONI",
+            "DISZ",
+            "GLAS",
+            "OBDC",
+            "DIAM",
+        ):
             surface = surfaces[-1]
             if words[0] == "TYPE":
                 surface["type"] = words[1]

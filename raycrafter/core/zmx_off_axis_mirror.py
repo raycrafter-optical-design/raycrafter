@@ -22,9 +22,16 @@ Optiland reads too (it ignores ``SCBD``)::
     COORDBRK   decentre to P and tilt onto the reflected path's axes, then the thickness on
 
 The thickness of the surface in front is lengthened (or shortened) by the path distance from
-P to the vertex's plane. A stop on the mirror is written on a flat surface at P, in front of
-the first break: Zemax's paraxial pupil of a stop on the mirror itself would be in the
-parent's vertex plane, which is not where RayCrafter's beams pivot.
+P to the vertex's plane. A stop on the mirror is written one of two ways (#406):
+
+- On a flat surface at P, in front of the first break, a disc across the path of the stop's
+  radius (``off_axis_parabola.stop_radius_mm``), which RayCrafter's fields fill when they fill
+  the stop; the mirror's own aperture trims what falls outside the face, as on the bench. With
+  ray aiming off the beams pivot there, at P.
+- On the mirror surface itself (``STOP`` in its block, as Thorlabs' files have it) when the
+  beams pivot in the parent's vertex plane, as those imported from such a file do
+  (``stop_on_the_face``): Zemax's paraxial trace ignores the decentre, so its entrance pupil,
+  where it aims each beam's centre with ray aiming off, is the surface's own plane.
 
 **Reading** (``read_off_axis_mirror``, called by ``zmx_unfold``) accepts either layout, and
 any decentres and tilts that put the parts in the same places: it follows Zemax's axes
@@ -51,7 +58,8 @@ from typing import Any
 import numpy as np
 
 from raycrafter.core import off_axis_parabola
-from raycrafter.core.state import PlacedMirror
+from raycrafter.core.state import BeamField, OpticalState, PlacedMirror, is_fold_mirror
+from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_errors import ZmxImportError
 
 TOLERANCE = 1e-6  # directions (radians) and distances (mm) this close count as the same
@@ -125,12 +133,13 @@ def off_axis_blocks(
     mirror: PlacedMirror,
     mirrors_passed: int,
     after_mm: float,
-    is_stop: bool,
+    stop: WrittenStop | None,
     comment: str,
     mirror_glass_line: str,
 ) -> WrittenMirror:
     """The surfaces that write an off-axis parabola (module docstring), ``after_mm`` the path
-    distance from it to the next surface, ``mirrors_passed`` the mirrors in front of it."""
+    distance from it to the next surface, ``mirrors_passed`` the mirrors in front of it, and
+    ``stop`` how the file's stop is written on it (None if it is not the stop)."""
     sign = -1.0 if mirrors_passed % 2 == 1 else 1.0  # Zemax's z along the path, or against it
     frame = off_axis_parabola.parent_frame(mirror)
     vertex = frame.vertex
@@ -152,6 +161,7 @@ def off_axis_blocks(
         f'  CURV {_number(-1.0 / (2.0 * focal_mm))} 0 0 0 0 ""',
         "  HIDE 0 0 0 0 0 0 0 0 0 0 0 0 0",
         "  MIRR 2 0",
+        *(["  STOP"] if stop is not None and stop.on_face else []),
         f"  DISZ {_number(_clean(hit[2]))}",
         mirror_glass_line,
         "  CONI -1",
@@ -165,14 +175,66 @@ def off_axis_blocks(
     )
     blocks = [first_break, surface, second_break]
     in_front_mm = sign * vertex[2]
-    if is_stop:
-        # Its semi-diameter (fixed) is the mirror's: a file whose aperture floats by the stop
-        # takes the pupil's size from it.
-        radius = _number(mirror.half_width_mm)
-        stop = ["SURF 0", "  COMM stop", "  TYPE STANDARD", "  CURV 0.0", "  STOP", "  MIRR 2 0"]
-        blocks.insert(0, [*stop, f"  DISZ {_number(in_front_mm)}", f'  DIAM {radius} 1 0 0 1 ""'])
+    if stop is not None and not stop.on_face:
+        # Its semi-diameter is fixed: a file whose aperture floats by the stop takes the
+        # pupil's size from it. It has no aperture of its own (it blocks nothing).
+        radius = _number(stop.radius_mm)
+        flat = ["SURF 0", "  COMM stop", "  TYPE STANDARD", "  CURV 0.0", "  STOP", "  MIRR 2 0"]
+        blocks.insert(0, [*flat, f"  DISZ {_number(in_front_mm)}", f'  DIAM {radius} 1 0 0 1 ""'])
         in_front_mm = 0.0
     return WrittenMirror(blocks, in_front_mm)
+
+
+@dataclass(frozen=True)
+class WrittenStop:
+    """How the file's stop is written on an off-axis parabola (module docstring).
+
+    Attributes
+    ----------
+    on_face : bool
+        True to put it on the mirror surface itself, False on a flat surface at P.
+    radius_mm : float
+        The flat surface's semi-diameter: the disc the fields fill when they fill the stop,
+        else the mirror's radius (Zemax then only draws it).
+    """
+
+    on_face: bool
+    radius_mm: float
+
+
+def stop_on_the_face(state: OpticalState) -> PlacedMirror | None:
+    """The off-axis parabola whose own surface carries the file's stop (#406), or None.
+
+    Zemax puts the paraxial entrance pupil of a stop on an OAP's surface in the parent's vertex
+    plane, and aims each beam's centre there with ray aiming off: beams imported from such a
+    file pivot there (``zmx_curved_mirror.pivot_at_zemax_pupil``). Writing the stop on the
+    surface keeps that pivot. It is done when the fields fill no stop, the stop is a focusing
+    OAP with nothing in front of it but fold mirrors (nothing that would image the plane
+    elsewhere), and every field is a beam that pivots in that plane.
+    """
+    if filled_stop(state) is not None or not state.fields:
+        return None
+    mirror = next((element for element in state.elements if not is_fold_mirror(element)), None)
+    if not isinstance(mirror, PlacedMirror) or not (mirror.is_stop and mirror.is_off_axis):
+        return None
+    if mirror.collimates:
+        return None  # light from the focus: a tilt in front, and no paraxial pupil to keep
+    pupil_z = vertex_plane_z(mirror)
+    if all(
+        isinstance(light, BeamField)
+        and light.pivot_z_mm is not None
+        and abs(light.pivot_z_mm - pupil_z) <= TOLERANCE
+        for light in state.fields
+    ):
+        return mirror
+    return None
+
+
+def vertex_plane_z(mirror: PlacedMirror) -> float:
+    """The bench z (mm) of a focusing OAP's parent vertex plane: Zemax's paraxial entrance
+    pupil of a stop on its surface (the path distance beyond P to that plane, as read by
+    ``read_off_axis_mirror``'s ``pupil_offset_mm``)."""
+    return mirror.z + float(off_axis_parabola.parent_frame(mirror).vertex[2])
 
 
 def _break_lines(

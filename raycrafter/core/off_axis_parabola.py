@@ -31,6 +31,7 @@ This module has no Qt code and does not use Optiland.
 
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import dataclass
 
@@ -261,6 +262,58 @@ def unfolded(mirror: PlacedMirror, points: np.ndarray) -> np.ndarray:
     normal = tangent_normal(mirror)
     points = np.asarray(points, dtype=float)
     return points - 2.0 * (points @ normal)[:, None] * normal
+
+
+def stop_radius_mm(mirror: PlacedMirror) -> float:
+    """The radius (mm) of the disc the fields fill when the OAP is the stop (#406).
+
+    The stop of an OAP is a disc across the path at P, centred on the axis, as a Zemax file
+    holds it (a flat stop surface at P); the rim (``rim_local``) trims what falls outside
+    the face. For a focusing OAP the light arrives along the parent's axis, and the rim seen
+    along it is the circle of the mirror's radius: the disc is that circle. A collimating
+    OAP is met by light from the focus, which sees the rim as an off-centre ellipse in the
+    plane at P (the rim is a plane curve, and seen from a point a plane curve is a conic):
+    the disc is the smallest about the axis that holds it, so that the whole face is lit.
+    """
+    if not mirror.collimates:
+        return mirror.half_width_mm
+    return _rim_seen_from_focus_mm(
+        mirror.focal_length_mm, mirror.off_axis_deg, mirror.half_width_mm
+    )
+
+
+@functools.lru_cache(maxsize=64)
+def _rim_seen_from_focus_mm(
+    reflected_mm: float, off_axis_deg: float, half_width_mm: float
+) -> float:
+    """How far from the axis (mm) the rim of a collimating OAP reaches in the plane across the
+    path at P, seen from the focus, ``reflected_mm`` in front of P (``stop_radius_mm``)."""
+    mirror = PlacedMirror(
+        z=0.0,
+        incidence_deg=0.5 * off_axis_deg,
+        turn_deg=0.0,
+        radius_mm=2.0 * parent_focal_length_mm(reflected_mm, off_axis_deg),
+        conic=-1.0,
+        diameter_mm=2.0 * half_width_mm,
+        off_axis_deg=off_axis_deg,
+        collimates=True,
+    )
+    frame = parent_frame(mirror)
+
+    def squared_reach(angle: np.ndarray) -> np.ndarray:
+        rim = frame.from_parent(_on_face(frame, half_width_mm, angle))
+        seen = rim[:, :2] * (reflected_mm / (reflected_mm + rim[:, 2]))[:, None]
+        return np.sum(seen * seen, axis=1)
+
+    # The farthest of many points round the rim, then the top of the parabola through it and
+    # its neighbours, which leaves an error far below a nanometre.
+    step = 2.0 * np.pi / 4096
+    angles = np.arange(4096) * step
+    best = angles[int(np.argmax(squared_reach(angles)))]
+    before, middle, after = squared_reach(np.array([best - step, best, best + step]))
+    curvature = before - 2.0 * middle + after
+    shift = 0.5 * (before - after) / curvature if curvature < 0.0 else 0.0
+    return math.sqrt(float(squared_reach(np.array([best + shift * step]))[0]))
 
 
 def parent_axis_direction(mirror: PlacedMirror) -> np.ndarray:

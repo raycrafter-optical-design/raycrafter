@@ -40,7 +40,8 @@ tolerance analysis's scanner placed off it, #254).
 that use Optiland's own object and pupil there.
 
 When the fields fill the aperture stop (``raycrafter.core.stop``), a ray's pupil point says
-instead where it crosses the stop: (px, py) times the stop's radius, times
+instead where it crosses the stop (for an off-axis parabola, the plane across the path at the
+point the axis meets it, #406): (px, py) times the stop's radius, times
 ``OpticalState.stop_fill_fraction``; turned round (-px, -py) where the stop is an inverted
 image of the entrance pupil, so that a pupil point stays at the entrance, as in Zemax
 (``_pupil_signs``). The ray that does so is
@@ -76,6 +77,7 @@ from raycrafter.core.state import (
     GuideRays,
     ObjectPoint,
     OpticalState,
+    PlacedMirror,
 )
 from raycrafter.core.stop import STOP_FILL_FRACTION, FilledStop, aiming_design, filled_stop
 
@@ -769,6 +771,8 @@ class _Aim:
     ) -> None:
         self.state, self.lights, self.optic, self.stop = state, lights, optic, stop
         self.beams = not isinstance(lights[0], ObjectPoint)
+        stop_element = state.elements[stop.element_index]
+        self.stop_is_plane = isinstance(stop_element, PlacedMirror) and stop_element.is_off_axis
         self.wavelengths_um = np.array([light.wavelength_um for light in lights])
         self.step = BEAM_PROBE_STEP_MM if self.beams else POINT_PROBE_STEP_SLOPE
         self.tolerance_mm = max(AIM_TOLERANCE * stop.filled_radius_mm, MIN_AIM_TOLERANCE_MM)
@@ -1273,8 +1277,22 @@ class _Aim:
         """Where the rays with these unknowns cross the stop surface (n x 2, mm); see ``_rays``
         for ``height_shifts``."""
         rays = self._rays(unknowns, rows, height_shifts)
+        surfaces = self.optic.surfaces.surfaces
+        if self.stop_is_plane:
+            # An off-axis parabola's stop is a disc across the path at P (#406): where the rays
+            # cross the plane of its surface, before they meet the face.
+            for surface in surfaces[: self.stop.surface_index]:
+                surface.trace(rays, record=False)
+            surfaces[self.stop.surface_index].geometry.localize(rays)
+            along = -np.asarray(rays.z, dtype=float) / np.asarray(rays.N, dtype=float)
+            return np.column_stack(
+                [
+                    np.asarray(rays.x, dtype=float) + along * np.asarray(rays.L, dtype=float),
+                    np.asarray(rays.y, dtype=float) + along * np.asarray(rays.M, dtype=float),
+                ]
+            )
         # Only as far as the stop: the surfaces behind it are not needed.
-        for surface in self.optic.surfaces.surfaces[: self.stop.surface_index + 1]:
+        for surface in surfaces[: self.stop.surface_index + 1]:
             surface.trace(rays, record=False)
         return np.column_stack([np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)])
 

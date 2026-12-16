@@ -15,7 +15,10 @@ A Zemax file has one stop, and its tilted beams turn about it. RayCrafter's beam
 the source plane, so when that is in front of the first surface (a scan mirror, say) and the
 fields do not fill a stop, the file gets one more surface: a flat one in air at the source
 plane, which carries the stop, with the beam's width there as the entrance pupil diameter.
-It is surface 1, so every later surface has a number one higher than in RayCrafter.
+It is surface 1, so every later surface has a number one higher than in RayCrafter. Beams
+imported to pivot in the pupil of a stop on an off-axis parabola keep it: the stop goes on the
+mirror's surface instead (``zmx_off_axis_mirror.stop_on_the_face``, #406); any other pivot is
+listed as left out (``file_pivot_z_mm``, ``zmx_left_out``).
 
 If the output is afocal (``availability.has_afocal_output``), the file ticks Zemax's "Afocal
 Image Space", so that its distortion is measured on the angles of the leaving rays.
@@ -81,6 +84,7 @@ from raycrafter.core.zmx_media import (
     window_catalogues,
 )
 from raycrafter.core.zmx_obstructions import separate_spiders, write_obscurations
+from raycrafter.core.zmx_off_axis_mirror import stop_on_the_face, vertex_plane_z
 from raycrafter.core.zmx_scanner import write_scanners
 from raycrafter.core.zmx_toroid import write_image_toroid, write_lens_toroids
 from raycrafter.lenscatalog import vendors
@@ -256,14 +260,30 @@ def source_plane_stop_gap_mm(state: OpticalState) -> float | None:
     belongs there; None if the stop stays on a surface of the bench.
 
     It belongs at the source plane for beams that do not fill a stop, when the source plane
-    is in front of the first lens or set aperture.
+    is in front of the first lens or set aperture, unless the beams pivot where a stop on an
+    off-axis parabola's own surface puts the pupil (``zmx_off_axis_mirror.stop_on_the_face``,
+    #406).
     """
     if not isinstance(state.selected_field, BeamField) or filled_stop(state) is not None:
+        return None
+    if stop_on_the_face(state) is not None:
         return None
     if not any(element.surface_count for element in state.elements):
         return None
     gap_mm = state.first_surface_z() - state.source_z
     return gap_mm if gap_mm > MIN_SOURCE_GAP_MM else None
+
+
+def file_pivot_z_mm(state: OpticalState) -> float | None:
+    """Where (bench z, mm) the file's beams pivot: Zemax's paraxial entrance pupil, through
+    whose centre it aims them with ray aiming off. That is the parent's vertex plane of an
+    off-axis parabola whose surface carries the stop (``stop_on_the_face``, #406), else the
+    source plane (the stop is there, or on the first surface, at the source plane). None while
+    the fields fill a stop (they are aimed through it) or are object points."""
+    if not isinstance(state.selected_field, BeamField) or filled_stop(state) is not None:
+        return None
+    mirror = stop_on_the_face(state)
+    return state.source_z if mirror is None else vertex_plane_z(mirror)
 
 
 def put_stop_at_source_plane(
