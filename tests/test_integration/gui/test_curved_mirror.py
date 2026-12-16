@@ -136,3 +136,24 @@ def test_the_shape_drop_down_makes_an_off_axis_parabola(application):
     assert (mirror.is_off_axis, mirror.collimates, mirror.incidence_deg) == (False, False, 0.0)
     assert mirror.radius_mm == pytest.approx(parent_radius_mm)
     window.close()
+
+
+def test_the_menu_of_a_centred_curved_mirror_offers_the_back_aperture(application):
+    """#385: a centred curved mirror may be the stop and the back aperture; an off-axis
+    parabola, its face tilted to the path, only the stop."""
+    window = window_with_a_placed_mirror(application)
+    settings = window.context_bar.mirror_settings
+    choose(window, settings.shape_box, SPHERE)
+    texts = [action.text() for action in window.build_element_menu(1).actions()]
+    assert {"Aperture stop", "Back aperture"} <= set(texts)
+    next(
+        action
+        for action in window.build_element_menu(1).actions()
+        if action.text() == "Back aperture"
+    ).trigger()
+    assert window.model.state.elements[1].is_back_aperture
+    choose(window, settings.shape_box, OFF_AXIS)
+    window.model.set_back_aperture(None)
+    texts = [action.text() for action in window.build_element_menu(1).actions()]
+    assert "Aperture stop" in texts and "Back aperture" not in texts
+    window.close()

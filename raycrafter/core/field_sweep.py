@@ -39,7 +39,11 @@ from raycrafter.core.analysis import (
     spot_from_rays,
     transmitted,
 )
-from raycrafter.core.back_aperture import back_aperture_index, clear_radius_mm
+from raycrafter.core.back_aperture import (
+    back_aperture_index,
+    back_aperture_problem,
+    clear_radius_mm,
+)
 from raycrafter.core.beam_profile import (
     airy_note,
     mirror_power_shares,
@@ -587,8 +591,8 @@ def compute_back_aperture(
     state : OpticalState
         The bench.
     element_index : int, optional
-        The lens or aperture to look at; if not given, the one marked as the back aperture
-        (with none marked, the result only says so).
+        The lens, aperture or centred curved mirror to look at; if not given, the one marked
+        as the back aperture (with none marked, the result only says so).
     max_angle_deg : float, optional
         As for ``compute_footprint``.
     points : int
@@ -599,7 +603,8 @@ def compute_back_aperture(
     IndexError
         If there is no element ``element_index``.
     ValueError
-        If the angle or the number of points is out of range.
+        If the angle or the number of points is out of range, or the element cannot be the
+        back aperture (``back_aperture.back_aperture_problem``).
     """
     max_angle = checked_max_angle(state, max_angle_deg, points)
     if points % 2 == 0:
@@ -608,6 +613,8 @@ def compute_back_aperture(
         element_index = back_aperture_index(state)
     elif not 0 <= element_index < len(state.elements):
         raise IndexError(f"There is no element {element_index}")
+    elif problem := back_aperture_problem(state.elements[element_index]):
+        raise ValueError(problem)
     # A light guide has no field to scan: its points are not swung (#331).
     reason = light_guide_reason(state, "pupil_walk") or why_no_sweep(state)
     angles = np.empty(0) if reason else np.linspace(-max_angle, max_angle, points)

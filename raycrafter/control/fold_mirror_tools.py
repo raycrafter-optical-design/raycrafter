@@ -77,7 +77,7 @@ class FoldMirrorTools:
         and the design stays straight: z goes on increasing along the light behind it, as if
         the light passed through, so a concave mirror is to the analyses a lens of focal length
         radius_mm / 2 with a mirror's aberrations. It may be the aperture stop (a telescope's
-        primary), and is placed as a lens is (not into a locked gap).
+        primary) and the back aperture, and is placed as a lens is (not into a locked gap).
 
         An off-axis parabola (OAP, #376): give ``off_axis_deg``, its off-axis angle (0.5 to
         150; 90 for the usual OAP), and ``reflected_focal_length_mm`` (RFL, as vendors list it,

@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from raycrafter.core import media, scanners
+from raycrafter.core.back_aperture import back_aperture_problem
 from raycrafter.core.beam_profile import set_beam_profile, set_fill_factor
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
 from raycrafter.core.detector import set_detector
@@ -658,15 +659,15 @@ def _read_scanners(state: OpticalState, pattern: object, prefix: str) -> None:
 def _check_stop(elements: list[AnyElement], prefix: str) -> None:
     """At most one element is the stop, and an aperture that is has a set diameter.
 
-    A mirror is never the back aperture, and only a curved one may be the stop.
+    Only a curved mirror may be the stop, and only one centred on the axis the back aperture
+    (``back_aperture.back_aperture_problem``).
     """
     for element in elements:
-        if isinstance(element, PlacedMirror) and (
-            element.is_back_aperture or (element.is_stop and not element.is_curved)
-        ):
-            raise ProjectFileError(
-                f"The {prefix}design has a fold mirror as its stop or a mirror as its back aperture."
-            )
+        if isinstance(element, PlacedMirror) and element.is_stop and not element.is_curved:
+            raise ProjectFileError(f"The {prefix}design has a fold mirror as its stop.")
+        if isinstance(element, PlacedMirror) and element.is_back_aperture:
+            if problem := back_aperture_problem(element):
+                raise ProjectFileError(f"The {prefix}design's back aperture is refused. {problem}.")
         if isinstance(element, PlacedLens) and element.objective is not None and element.is_stop:
             raise ProjectFileError(
                 f"The {prefix}design has a datasheet objective as its stop: its stop is its own "

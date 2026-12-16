@@ -13,11 +13,18 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
+from raycrafter.core import fold_mirrors
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.field_sweep import compute_back_aperture
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import back_aperture_text
-from raycrafter.core.project_file import load_project, save_project
+from raycrafter.core.project_file import (
+    ProjectFileError,
+    load_project,
+    project_from_dict,
+    project_to_dict,
+    save_project,
+)
 from raycrafter.core.state import BeamField, state_from_dict, state_to_dict
 
 BACK_APERTURE_Z_MM = 550.0
@@ -185,3 +192,86 @@ def test_bench_and_agent_tools():
     with pytest.raises(ValueError, match="no element 7"):
         tools.set_back_aperture(7)
     assert tools.set_back_aperture()["elements"][2]["is_back_aperture"] is False
+
+
+# ------------------------------------------------------------------ a curved mirror (#385)
+
+MIRROR_RADIUS_MM = 300.0  # concave, f = 150 mm
+MIRROR_DISTANCE_MM = 100.0  # from the source plane, where the scanned beam pivots
+
+
+def curved_mirror_model(**settings) -> OpticalModel:
+    """A 4 mm beam from the source plane onto a curved mirror 100 mm on, at z = 150."""
+    model = OpticalModel(empty=True)
+    state = model.state
+    settings = {"radius_mm": MIRROR_RADIUS_MM, "diameter_mm": 25.4, **settings}
+    state.elements.append(fold_mirrors.make_mirror(50.0 + MIRROR_DISTANCE_MM, **settings))
+    state.source_z = 50.0
+    state.image_z = 300.0
+    state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=550.0)]
+    return model
+
+
+def test_a_centred_curved_mirror_can_be_the_back_aperture():
+    """The beams are looked at where they meet the real face: a chief ray from the pivot at
+    angle theta meets the concave face at height y = (d - s(y)) tan theta, the face s(y) =
+    R - sqrt(R^2 - y^2) nearer the light than the vertex (solved here by iteration)."""
+    model = curved_mirror_model()
+    model.set_back_aperture(0)
+    result = compute_back_aperture(model.state, max_angle_deg=4.0, points=3)
+    assert (result.element_name, result.radius_mm) == ("Concave mirror f 150 mm", 12.7)
+    for angle_deg, footprint in zip(result.angles_deg, result.scan_footprints):
+        height = 0.0
+        for _ in range(50):
+            sag = MIRROR_RADIUS_MM - math.sqrt(MIRROR_RADIUS_MM**2 - height**2)
+            height = (MIRROR_DISTANCE_MM - sag) * math.tan(math.radians(abs(angle_deg)))
+        assert abs(footprint.chief_ray_point[1]) == pytest.approx(height, abs=1e-9)
+        assert footprint.fraction_inside == 1.0
+    # The walk is that of the beam's centre, which the curved face moves a little off the chief ray
+    assert result.max_walk_mm == pytest.approx(height, abs=1e-3)
+
+
+def test_a_curved_mirror_as_the_back_aperture_is_saved(tmp_path):
+    model = curved_mirror_model()
+    model.set_back_aperture(0)
+    save_project(model.state, tmp_path / "mirror.raycrafter")
+    assert back_aperture_index(load_project(tmp_path / "mirror.raycrafter")) == 0
+
+
+def test_a_tilted_mirror_face_cannot_be_the_back_aperture():
+    """A fold mirror's or an off-axis parabola's face is tilted to the path."""
+    off_axis = curved_mirror_model(**fold_mirrors.off_axis_settings(100.0, 90.0))
+    with pytest.raises(ValueError, match="off-axis parabola cannot be the back aperture"):
+        off_axis.set_back_aperture(0)
+    with pytest.raises(ValueError, match="off-axis parabola cannot be the back aperture"):
+        compute_back_aperture(off_axis.state, 0)
+    data = project_to_dict(off_axis.state)
+    data["elements"][0]["is_back_aperture"] = True
+    with pytest.raises(ProjectFileError, match="off-axis parabola cannot be"):
+        project_from_dict(data)
+    fold = curved_mirror_model(radius_mm=None, incidence_deg=45.0)
+    with pytest.raises(ValueError, match="fold mirror cannot be the back aperture"):
+        fold.set_back_aperture(0)
+
+
+def test_a_mirror_made_flat_or_off_axis_gives_up_the_roles_it_cannot_have(tmp_path):
+    """Made off axis, a curved mirror stays the stop but is no longer the back aperture; made
+    flat, it is neither, and the fields no longer fill a stop. The design still saves."""
+    model = curved_mirror_model()
+    model.set_stop(0)
+    model.state.fields_fill_stop = True
+    model.set_back_aperture(0)
+    model.set_mirror(0, **fold_mirrors.off_axis_settings(100.0, 90.0))
+    mirror = model.state.elements[0]
+    assert (mirror.is_stop, mirror.is_back_aperture) == (True, False)
+    model.set_back_aperture(None)
+    model.set_mirror(0, off_axis_deg=0.0)
+    model.set_back_aperture(0)
+    model.set_mirror(0, radius_mm=None)
+    assert (mirror.is_stop, mirror.is_back_aperture, model.state.fields_fill_stop) == (
+        False,
+        False,
+        False,
+    )
+    save_project(model.state, tmp_path / "flat.raycrafter")
+    load_project(tmp_path / "flat.raycrafter")

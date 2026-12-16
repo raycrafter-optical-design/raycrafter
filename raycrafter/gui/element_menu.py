@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from PyQt6.QtWidgets import QInputDialog, QMenu
 
-from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.back_aperture import back_aperture_problem, has_no_size
 from raycrafter.core.instruments import instrument_id
 from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.state import PlacedLens, PlacedMirror, PlacedObstruction
@@ -124,25 +124,21 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
 
     add_move_to_menu(menu, window.model.state, element_index, window.move_element_to)
 
-    if isinstance(element, PlacedMirror) and element.is_curved:  # it may be the stop (#373)
+    # A curved mirror may be the stop (#373); a fold mirror or an obstruction may not.
+    may_be_stop = isinstance(element, PlacedMirror) and element.is_curved
+    may_be_stop = may_be_stop or not isinstance(element, (PlacedMirror, PlacedObstruction))
+    may_be_stop = may_be_stop and not is_objective  # its back aperture is the limit
+    may_be_back_aperture = not back_aperture_problem(element)  # a centred curved mirror too
+    if may_be_stop or may_be_back_aperture:
         menu.addSeparator()
+    if may_be_stop:
         stop_action = menu.addAction("Aperture stop")
         stop_action.setCheckable(True)
         stop_action.setChecked(element.is_stop)
         stop_action.triggered.connect(
             lambda chosen: window.set_stop(element_index if chosen else None)
         )
-    # A mirror or an obstruction is neither the stop nor a back aperture.
-    if not isinstance(element, (PlacedMirror, PlacedObstruction)):
-        menu.addSeparator()
-        if not is_objective:  # its back aperture is the limit; it is not the stop
-            stop_action = menu.addAction("Aperture stop")
-            stop_action.setCheckable(True)
-            stop_action.setChecked(element.is_stop)
-            stop_action.triggered.connect(
-                lambda chosen: window.set_stop(element_index if chosen else None)
-            )
-
+    if may_be_back_aperture:
         back_action = menu.addAction("Back aperture")
         back_action.setCheckable(True)
         back_action.setChecked(element.is_back_aperture)

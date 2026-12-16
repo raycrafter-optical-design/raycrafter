@@ -101,7 +101,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `StopSetValues`), f-number (the beam through, so ~1/f), Gaussian edge (`ray_weights` use pupil
   coordinates; `beam_profile_text` says so), 3D/side view/report (they draw the rays).
 - `c.back_aperture`: which element the beams are looked at on (`is_back_aperture`, one at most):
-  `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`. Analysed by `c.field_sweep`.
+  `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`, `back_aperture_problem` (lens, aperture or
+  centred curved mirror only, #385). Analysed by `c.field_sweep`.
 - `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`), foci of the
   selected fld (`foci`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused). `source_planes`:
   the source as a target when it has a place of its own: scan mirror, object plane, the pivot of beams
@@ -374,8 +375,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `c.off_axis_parabola.stop_radius_mm`, #406: a collimating one's is the smallest disc about the
   axis holding the rim seen from the focus, so the whole face is lit but ~28% of an on-axis point's
   rays are cut by the rim and the "set by stop" NA describes the disc; it assumes light from the
-  focus, a focusing OAP's from infinity), never the back
-  aperture. Code that skips mirrors because they "bend nothing" must use `is_fold_mirror`.
+  focus, a focusing OAP's from infinity), and, centred (not an OAP), the back aperture (#385,
+  `c.back_aperture.back_aperture_problem`; `fold_mirrors.set_mirror` drops a role the new
+  settings refuse: flat, the stop; flat or off axis, the back aperture). Code that skips mirrors because they "bend nothing" must use `is_fold_mirror`.
   Its face keeps its neighbours clear (#384): `c.gaps.facing_surface` gives it the real face in
   front and its unfolded mirror image behind, so a concave one needs its rim sag on both sides
   (an OAP, tilted, is kept clear of nothing). The gaps either side hold one medium (#382,
