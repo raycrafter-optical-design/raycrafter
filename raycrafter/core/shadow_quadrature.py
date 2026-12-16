@@ -35,8 +35,10 @@ So the measuring rays are laid out over the lit part of the pupil itself (``shad
   periodic integrand).
 - Those points are not traced: where their rays meet the image, and their slopes there, are
   interpolated through the grid's rays as above.
-- Spider vanes are thin strips along the radius, which the spokes would hit or miss by chance.
-  Each point instead loses the share of its step of angle that a vane covers.
+- Spider vanes are thin strips, which the spokes would hit or miss by chance, or cross
+  slantwise between two of their points (#414). So the stretches leave them in, and each vane
+  is integrated on its own, along lines down its length, with points whose shares are negative:
+  they take its shadow off (``_Light.vane_points``).
 
 The traced spot's drawn rays check this: as many must get through as the interpolation says,
 give or take those near an edge. Where they do not (something stops light that is not a rim
@@ -69,7 +71,7 @@ from raycrafter.core.ray_launch import (
     launch_fields_reporting,
     transmitted,
 )
-from raycrafter.core.state import AnyField, OpticalState
+from raycrafter.core.state import AnyField, OpticalState, PlacedObstruction
 
 if TYPE_CHECKING:  # ``analysis`` imports this module
     from raycrafter.core.analysis import SpotResult
@@ -82,7 +84,11 @@ EDGE_HALVINGS = 10  # bisections that then place each edge (to 1.5e-5 of the spo
 CORNER_HALVINGS = 8  # bisections that place each corner (to 0.04 degrees)
 ALONG_NODES = 17  # points along a spoke at which the grid is interpolated (``_Light._sampled``)
 CORNER_SPOKES = 3  # the fewest Gauss-Legendre spokes between two corners
-VANE_SAMPLES = 16  # points across each ray's step of angle at which the vanes are looked for
+VANE_LINES = 4  # Gauss-Legendre lines across each vane's width (``_Light.vane_points``)
+NEWTON_STEPS = 8  # at most, to find the pupil point whose ray meets a point of a vane
+NEWTON_TOLERANCE = 1e-10  # the last Newton step must be shorter than this (grid radii)
+FINITE_STEP = 1e-6  # grid radii: the step for the slopes of where rays cross a surface
+DISC_OUTLINE = 4 * SPOKES  # points round the grid's disc, carried onto each vaned surface
 # A drawn ray this near an edge of the light (in pupil radii) may fall either side of it.
 NEAR_EDGE = 0.01
 # The spokes start at the middle of the light, not of the pupil, if those are this far apart
@@ -133,8 +139,9 @@ class GridTrace:
 @dataclass(frozen=True)
 class ShadowRays:
     """The measuring rays of one field over the lit part of its pupil: their normalised pupil
-    coordinates, the share of the pupil's area each stands for (adding up to the lit share,
-    vanes taken off), and where each meets the image (mm) and its slopes (dx/dz, dy/dz) there.
+    coordinates, the share of the pupil's area each stands for (adding up to the lit share;
+    negative for those that take the vanes' shadows off), and where each meets the image (mm)
+    and its slopes (dx/dz, dy/dz) there.
     ``cut_by_rims`` is True if a rim cuts the light, not only obstructions."""
 
     pupil_x: np.ndarray
@@ -303,7 +310,10 @@ def shadow_rays(
     if grid.radius < 1.0 and (stretches.end_by == _DISC).any():
         return None  # the light goes on beyond the disc that the grid covers
     x, y, share = _stretch_points(centre, angles, angle_weights, stretches)
-    share = share * (1.0 - light.vane_cover(centre, angles, angle_weights, stretches))
+    vanes = light.vane_points()
+    if vanes is None:
+        return None
+    x, y, share = (np.concatenate(pair) for pair in zip((x, y, share), vanes, strict=True))
     if not light.agrees_with_drawn(drawn_x / grid.radius, drawn_y / grid.radius, drawn_through):
         return None
     image_x, image_y, direction_x, direction_y, direction_z = _values_at(grid.image, x, y)
@@ -535,43 +545,119 @@ class _Light:
             end_by=edge_by[1::2],
         )
 
-    def vane_cover(
-        self,
-        centre: np.ndarray,
-        angles: np.ndarray,
-        angle_weights: np.ndarray,
-        stretches: _Stretches,
-    ) -> np.ndarray:
-        """For each point of the ``stretches`` (``_stretch_points``), the share of its step
-        of angle round ``centre`` (its spoke's weight, at its distance) that a spider vane
-        covers (0 to 1), from ``VANE_SAMPLES`` points across the step.
+    def vane_points(self) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+        """Points that take the spider vanes' shadows off the light: their x and y (grid radii)
+        and their shares, which are negative. None if the pupil points whose rays meet a vane
+        cannot be found (``_pupil_points``).
 
-        Where those points cross an obstruction is interpolated through the grid only at the
-        step's two ends and middle, then by the parabola through those three: over one step
-        of angle the crossing is that smooth."""
+        A vane is a thin strip on its obstruction's surface, which spokes would cross slantwise
+        or run along by chance (#414). So it is integrated in its own coordinates: along it (s,
+        from its body's centre) and across it (q). Each of ``VANE_LINES`` Gauss-Legendre lines
+        across its width is followed from where it enters the grid's disc to where it leaves
+        it (``_vane_line_ends``). Where on the pupil the rays that meet it come from is found at
+        ``ALONG_NODES`` Chebyshev points along it (``_pupil_points``), and between those by the
+        polynomial through them. Along each line, the stretches that would be lit but for the
+        vane are found as on the spokes (samples, then bisection): inside the disc, let through
+        by every rim and body, and on no vane counted before it (where vanes overlap, their
+        shadow is taken off once). Each such stretch gets ``RINGS`` Gauss-Legendre points, each
+        standing for the area ds dq over the determinant of the map from pupil to surface."""
         vaned = tuple(
             crossing
             for crossing in self.grid.crossings
             if crossing.is_obstruction and crossing.aperture.obstruction.has_vanes
         )
-        spoke = np.repeat(stretches.spoke, RINGS)
         if not vaned:
-            return np.zeros(spoke.size)
-        distance = _stretch_distances(stretches)[:, None]
-        ends_and_middle = np.array([-0.5, 0.0, 0.5])[None, :]
-        angle = angles[spoke][:, None] + ends_and_middle * angle_weights[spoke][:, None]
-        x = (centre[0] + distance * np.cos(angle)).ravel()
-        y = (centre[1] + distance * np.sin(angle)).ravel()
-        positions = _values_at(_crossing_values(vaned), x, y).reshape(-1, spoke.size, 3)
-        # The parabola through the three, at the samples across the step (u from -1/2 to 1/2).
-        u = (np.arange(VANE_SAMPLES) + 0.5) / VANE_SAMPLES - 0.5
-        parabola = np.stack([2.0 * u * (u - 0.5), 1.0 - 4.0 * u**2, 2.0 * u * (u + 0.5)])
-        across = positions @ parabola  # (rows, points, samples)
-        covered = np.zeros((spoke.size, VANE_SAMPLES), dtype=bool)
+            return np.empty(0), np.empty(0), np.empty(0)
+        maps = _crossing_values(vaned)
+        lines = _VaneLines.of_vanes(vaned)
+        start, end = _vane_line_ends(lines, maps)
+        in_disc = end > start
+        if not in_disc.any():
+            return np.empty(0), np.empty(0), np.empty(0)
+        lines, start, end = lines.subset(in_disc), start[in_disc], end[in_disc]
+
+        # The pupil points at the Chebyshev points along each line: (2, lines, nodes).
+        along = start[:, None] + (end - start)[:, None] * _chebyshev_nodes()[None, :]
+        target_x, target_y = lines.point(along)
+        found = _pupil_points(maps, np.repeat(lines.crossing, ALONG_NODES), target_x, target_y)
+        if found is None:
+            return None
+        nodes = np.stack(found).reshape(2, lines.crossing.size, ALONG_NODES)
+        # Where those cross every rim and obstruction, and between them by the polynomial
+        # through them, as along a spoke (``_sampled``).
+        rows = np.vstack([_crossing_values(self.cutting), maps])
+        node_values = _values_at(rows, *found).reshape(-1, lines.crossing.size, ALONG_NODES)
+
+        def lit(line: np.ndarray, at: np.ndarray) -> np.ndarray:
+            """Whether the light would get through at ``at`` (0 to 1 from start to end) along
+            each ``line`` (index) but for this vane."""
+            basis = _chebyshev_basis(at)
+            x, y = np.einsum("pk,cpk->cp", basis, nodes[:, line, :])
+            values = np.einsum("pk,cpk->cp", basis, node_values[:, line, :])
+            return self._lit_beside_vanes(vaned, lines.vane[line], x, y, values)
+
+        steps = np.linspace(0.0, 1.0, EDGE_SAMPLES)
+        count = lines.crossing.size
+        sampled = lit(np.repeat(np.arange(count), EDGE_SAMPLES), np.tile(steps, count))
+        sampled = sampled.reshape(count, EDGE_SAMPLES)
+        line, index = np.nonzero(sampled[:, :-1] != sampled[:, 1:])
+        starts_lit = sampled[line, index]
+        lit_side = np.where(starts_lit, steps[index], steps[index + 1])
+        dark_side = np.where(starts_lit, steps[index + 1], steps[index])
+        for _ in range(EDGE_HALVINGS):
+            middle = 0.5 * (lit_side + dark_side)
+            middle_lit = lit(line, middle)
+            lit_side = np.where(middle_lit, middle, lit_side)
+            dark_side = np.where(middle_lit, dark_side, middle)
+        # Sorted along each line, its edges (with its start and end where lit) pair up.
+        starting, ending = np.flatnonzero(sampled[:, 0]), np.flatnonzero(sampled[:, -1])
+        edge_line = np.concatenate([starting, line, ending])
+        edge_at = np.concatenate(
+            [np.zeros(starting.size), 0.5 * (lit_side + dark_side), np.ones(ending.size)]
+        )
+        order = np.lexsort((edge_at, edge_line))
+        edge_line, edge_at = edge_line[order], edge_at[order]
+        stretch_line, low, high = edge_line[::2], edge_at[::2], edge_at[1::2]
+
+        # Gauss-Legendre along each stretch, in s (mm) times q's weight (mm), over the map's
+        # determinant (mm^2 per grid radius^2): an area in grid radii^2, a share of pi.
+        gauss_nodes, gauss_weights = np.polynomial.legendre.leggauss(RINGS)
+        at = (low[:, None] + (high - low)[:, None] * (gauss_nodes[None, :] + 1.0) / 2.0).ravel()
+        point_line = np.repeat(stretch_line, RINGS)
+        x, y = np.einsum("pk,cpk->cp", _chebyshev_basis(at), nodes[:, point_line, :])
+        length_mm = (end - start)[point_line] * np.repeat(high - low, RINGS)
+        area = length_mm * np.tile(gauss_weights, low.size) / 2.0 * lines.weight[point_line]
+        determinant = _map_slopes(maps, lines.crossing[point_line], x, y)[2]
+        return x, y, -area / np.abs(determinant) / np.pi
+
+    def _lit_beside_vanes(
+        self,
+        vaned: tuple[Crossing, ...],
+        vane: np.ndarray,
+        x: np.ndarray,
+        y: np.ndarray,
+        values: np.ndarray,
+    ) -> np.ndarray:
+        """Whether light at each point (x, y, grid radii) on vane number ``vane`` (counted over
+        every vane of ``vaned`` in turn, as ``_VaneLines``) would get through but for that
+        vane: inside the disc, let through by every rim and body of ``cutting``, and on no vane
+        numbered before it. ``values``: where the points cross each of ``cutting``, then each
+        of ``vaned`` (the x and y of each in turn, by rows)."""
+        cut_rows = 2 * len(self.cutting)
+        lit = self._first_stopper(values[:cut_rows], np.hypot(x, y) > 1.0 + 1e-12) == _LIT
+        earlier = 0
         for number, crossing in enumerate(vaned):
-            where_x, where_y = across[2 * number], across[2 * number + 1]
-            covered |= obstructions.on_vane(crossing.aperture.obstruction, where_x, where_y)
-        return covered.mean(axis=1)
+            obstruction = crossing.aperture.obstruction
+            half_width = _vane_half_width_mm(obstruction)
+            x_from_centre = values[cut_rows + 2 * number] - obstruction.centre_x_mm
+            y_from_centre = values[cut_rows + 2 * number + 1] - obstruction.centre_y_mm
+            for angle in np.radians(obstructions.vane_angles_deg(obstruction)):
+                along = x_from_centre * np.cos(angle) + y_from_centre * np.sin(angle)
+                across = -x_from_centre * np.sin(angle) + y_from_centre * np.cos(angle)
+                on_it = (along >= 0.0) & (np.abs(across) <= half_width)
+                lit &= ~(on_it & (vane > earlier))
+                earlier += 1
+        return lit
 
     def agrees_with_drawn(self, drawn_x: np.ndarray, drawn_y: np.ndarray, through: int) -> bool:
         """Whether as many of the spot's drawn rays (at ``drawn_x``, ``drawn_y``, in grid
@@ -607,6 +693,126 @@ def _lets_through(crossing: Crossing, x: np.ndarray, y: np.ndarray, with_vanes: 
         obstruction = crossing.aperture.obstruction
         return ~obstructions.in_body(obstruction, x, y, shrink_mm=RIM_TOLERANCE_MM)
     return np.asarray(crossing.aperture.contains(x, y), dtype=bool)
+
+
+@dataclass(frozen=True)
+class _VaneLines:
+    """Lines along the vanes, ``VANE_LINES`` Gauss-Legendre ones across each: the number of
+    the vane (over every vane of the vaned crossings in turn) and of its crossing, the vane's
+    start (its body's centre, mm) and direction (a unit vector), how far across it the line is
+    (q, mm) and its Gauss-Legendre weight across (mm)."""
+
+    vane: np.ndarray
+    crossing: np.ndarray
+    start_x: np.ndarray
+    start_y: np.ndarray
+    cos: np.ndarray
+    sin: np.ndarray
+    across: np.ndarray
+    weight: np.ndarray
+
+    @classmethod
+    def of_vanes(cls, vaned: tuple[Crossing, ...]) -> _VaneLines:
+        """The lines along every vane of the ``vaned`` crossings."""
+        nodes, weights = np.polynomial.legendre.leggauss(VANE_LINES)
+        rows: list[tuple[float, ...]] = []
+        for number, crossing in enumerate(vaned):
+            obstruction = crossing.aperture.obstruction
+            half_width = _vane_half_width_mm(obstruction)
+            centre = (obstruction.centre_x_mm, obstruction.centre_y_mm)
+            for angle in np.radians(obstructions.vane_angles_deg(obstruction)):
+                direction = (np.cos(angle), np.sin(angle))
+                for node, weight in zip(half_width * nodes, half_width * weights, strict=True):
+                    rows.append(
+                        (len(rows) // VANE_LINES, number, *centre, *direction, node, weight)
+                    )
+        columns = np.array(rows).T
+        return cls(columns[0].astype(int), columns[1].astype(int), *columns[2:])
+
+    def subset(self, keep: np.ndarray) -> _VaneLines:
+        """The lines that ``keep`` marks."""
+        return _VaneLines(*(getattr(self, name)[keep] for name in self.__dataclass_fields__))
+
+    def point(self, along_mm: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """The x and y (mm, on the vane's surface) of the points ``along_mm`` along each line
+        (a row for each line)."""
+        x = (self.start_x - self.across * self.sin)[:, None] + along_mm * self.cos[:, None]
+        y = (self.start_y + self.across * self.cos)[:, None] + along_mm * self.sin[:, None]
+        return x, y
+
+
+def _vane_half_width_mm(obstruction: PlacedObstruction) -> float:
+    """Half the width of an obstruction's vanes, as they stop rays (``RIM_TOLERANCE_MM`` in)."""
+    return 0.5 * obstruction.vane_width_mm - RIM_TOLERANCE_MM
+
+
+def _vane_line_ends(lines: _VaneLines, maps: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """How far along each line (mm) it enters and leaves the grid's disc, as seen on its
+    vane's surface (the disc's rim carried there at ``DISC_OUTLINE`` points), a little
+    further out each way, and never before the vane's start. A line that misses the disc
+    starts after it ends."""
+    turn = 2.0 * np.pi * np.arange(DISC_OUTLINE) / DISC_OUTLINE
+    outline = _values_at(maps, np.cos(turn), np.sin(turn))  # (rows, points)
+    x = outline[2 * lines.crossing] - lines.start_x[:, None]
+    y = outline[2 * lines.crossing + 1] - lines.start_y[:, None]
+    along = x * lines.cos[:, None] + y * lines.sin[:, None]
+    off_line = -x * lines.sin[:, None] + y * lines.cos[:, None] - lines.across[:, None]
+    next_along, next_off = np.roll(along, -1, axis=1), np.roll(off_line, -1, axis=1)
+    crosses = (off_line > 0.0) != (next_off > 0.0)
+    gap = np.where(crosses, off_line - next_off, 1.0)
+    at = along + (next_along - along) * off_line / gap
+    entering = np.where(crosses, at, np.inf).min(axis=1)
+    leaving = np.where(crosses, at, -np.inf).max(axis=1)
+    margin = 0.01 * np.hypot(np.ptp(x, axis=1), np.ptp(y, axis=1))
+    return np.maximum(entering - margin, 0.0), leaving + margin
+
+
+def _map_slopes(
+    maps: np.ndarray, which: np.ndarray, x: np.ndarray, y: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Where the ray from each pupil point (x, y, grid radii) crosses crossing ``which`` of
+    ``maps`` (``_crossing_values``): its x and y there (mm), the determinant of the map's
+    slopes (mm^2 per grid radius^2), and those slopes (d/dx then d/dy of the crossing's x and
+    y, by rows), from steps of ``FINITE_STEP``."""
+    count = x.size
+    shifted_x = np.concatenate([x, x + FINITE_STEP, x])
+    values = _values_at(maps, shifted_x, np.concatenate([y, y, y + FINITE_STEP]))
+    columns = np.arange(count)[None, :] + count * np.arange(3)[:, None]  # unshifted, x, y
+    on_x, on_y = values[2 * which[None, :], columns], values[2 * which[None, :] + 1, columns]
+    slopes = np.array([on_x[1:] - on_x[0], on_y[1:] - on_y[0]]).reshape(4, count) / FINITE_STEP
+    determinant = slopes[0] * slopes[3] - slopes[1] * slopes[2]
+    return on_x[0], on_y[0], determinant, slopes
+
+
+def _pupil_points(
+    maps: np.ndarray, which: np.ndarray, target_x: np.ndarray, target_y: np.ndarray
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """The pupil points (grid radii) whose rays cross crossing ``which`` of ``maps`` at each
+    (target_x, target_y) (mm): Newton's method through the grid's interpolation, from the
+    affine map that best fits the grid's rays. None if it does not settle within
+    ``NEWTON_STEPS``."""
+    target_x, target_y = target_x.ravel(), target_y.ravel()
+    grid_x, grid_y = grid_pupil()
+    x, y = np.empty(target_x.size), np.empty(target_x.size)
+    for number in np.unique(which):
+        on_surface = np.column_stack([maps[2 * number], maps[2 * number + 1], np.ones(grid_x.size)])
+        fit = np.linalg.lstsq(on_surface, np.column_stack([grid_x, grid_y]), rcond=None)[0]
+        chosen = which == number
+        start = np.column_stack([target_x[chosen], target_y[chosen], np.ones(chosen.sum())])
+        x[chosen], y[chosen] = (start @ fit).T
+    with np.errstate(divide="ignore", invalid="ignore"):
+        for _ in range(NEWTON_STEPS):
+            on_x, on_y, determinant, slopes = _map_slopes(maps, which, x, y)
+            miss_x, miss_y = on_x - target_x, on_y - target_y
+            step_x = (miss_x * slopes[3] - slopes[1] * miss_y) / determinant
+            step_y = (slopes[0] * miss_y - miss_x * slopes[2]) / determinant
+            x, y = x - step_x, y - step_y
+            largest = np.max(np.abs(np.concatenate([step_x, step_y])))
+            if not np.isfinite(largest):
+                return None
+            if largest < NEWTON_TOLERANCE:
+                return x, y
+    return None
 
 
 def _signatures(stopper: np.ndarray) -> np.ndarray:

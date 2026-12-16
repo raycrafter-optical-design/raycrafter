@@ -37,9 +37,12 @@ choose, as Zemax's plot, else -1 to 1) and
   interpolated crossings leave an aperture (samples + bisection; along each spoke the grid is
   interpolated only at 17 Chebyshev points), corners where the edges' sequence changes between
   spokes (Gauss-Legendre spokes between corners), 6 Gauss points in r^2 on each lit stretch,
-  shares less the vanes' cover; image positions and slopes interpolated through the grid (no
-  extra trace). None (light past a shrunk grid's disc, none lit, drawn rays through not between
-  the counts expected) -> the fitted pattern's rays stay. `analysis.refit_sparse_spots` swaps
+  vanes taken off by `_Light.vane_points` (#414: `VANE_LINES` Gauss lines along each vane in its
+  own plane, pupil points by Newton through the interpolation, lit stretches by bisection,
+  negative shares, so `SpotResult.weight` can be < 0); image positions and slopes
+  interpolated through the grid (no extra trace). None (light past a shrunk grid's disc, none
+  lit, a vane's pupil points not found, drawn rays through not between the counts expected)
+  -> the fitted pattern's rays stay. `analysis.refit_sparse_spots` swaps
   them in (`measured_spot`) for cut spots and any with obstructions; `SpotResult.measured_by`
   says which rays measured it (`PATTERN`, `LIT_PUPIL`, `FITTED_PATTERN`; tests). Within 0.03 % of
   dense traces (rims: the pupil fit was up to 3 % off), 1e-5 of closed forms. Not used by

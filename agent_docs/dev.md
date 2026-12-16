@@ -18,7 +18,8 @@ CLAUDE.md (authoritative).
   and `test_report.py`. `tests/conftest.py`: `hide_open_windows` (session; keeps tests away from
   a real open window) and `focused_model` (one ACT508-200-A, 10 mm beam, autofocused; built with
   `tests/act508.py`: `act508_model` / `act508_bench` are the old single-lens bench, as `OpticalModel()` and
-  `Bench()` start with the default design).
+  `Bench()` start with the default design). `tests/vane_references.py`: vaned benches and the
+  dense traces their RMS spot references come from (`python -m tests.vane_references`).
 - Physics checks (`test_physics`) must always pass. Bug fix -> a test that would have caught it.
 
 ## CI and branches

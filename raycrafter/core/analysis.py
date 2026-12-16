@@ -113,7 +113,8 @@ class SpotResult:
     Each ray counts by the light it stands for (``weight``, see ``SpotPupil.weights``) in the
     centroid, the RMS radius and the best focus; a drawn ray counts for nothing. Where rims or
     obstructions cut the light, the rays that count are those of ``shadow_quadrature`` (#410,
-    #412). ``measured_by`` says which: ``PATTERN`` (``spot_pupil``'s), ``LIT_PUPIL``
+    #412); the weights of those that take spider vanes' shadows off are negative (#414).
+    ``measured_by`` says which rays: ``PATTERN`` (``spot_pupil``'s), ``LIT_PUPIL``
     (``shadow_quadrature``'s) or ``FITTED_PATTERN`` (``pupil_fit``'s, where those cannot be laid
     out).
 

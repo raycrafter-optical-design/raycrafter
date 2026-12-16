@@ -37,6 +37,7 @@ from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.ray_launch import launch_rays, trace_rays, transmitted
 from raycrafter.core.state import BeamField, OpticalState
+from tests.vane_references import vaned_bench
 
 BEAM_MM, FOCAL_MM, DEFOCUS_MM = 10.0, 100.0, 2.0
 
@@ -171,6 +172,42 @@ def test_an_obstruction_that_misses_the_beam_changes_nothing():
     assert missed.spots()[0].measuring_ray_count == shadow_quadrature.SPOKES * (
         shadow_quadrature.RINGS
     )
+
+
+# ------------------------------------------------------------------ spider vanes (#414)
+
+
+@pytest.mark.parametrize(
+    "case, reference_um, lit_share",
+    [
+        # The RMS spot and the share of the pupil lit, from the dense traces of
+        # ``tests/vane_references.py`` (n = 2000; run it to make them again). When each point
+        # of the spokes lost the share of its step of angle that a vane covered, sampled at
+        # only 6 distances, the RMS spot read -0.73 %, +0.67 %, -0.02 %, -0.01 % and +0.20 %,
+        # and the lit share +1.2 %, -1.2 %, +0.03 %, +0.03 % and -0.35 %.
+        ("off-centre hub", 108.5382, 0.78327),
+        ("off-centre hub, rim", 183.6805, 0.86029),
+        ("centred hub", 117.4915, 0.73967),
+        ("three vanes turned, rim", 185.2609, 0.87183),
+        ("three vanes alone", 109.7743, 0.90608),
+    ],
+)
+def test_spider_vanes_match_a_dense_trace(case, reference_um, lit_share):
+    """Vanes crossing the spokes slantwise (a hub off the middle of the light), along them (a
+    centred hub), across the lens's rim, and meeting with no body between them."""
+    spot = vaned_bench(case).spots()[0]
+    assert spot.measured_by == LIT_PUPIL
+    assert spot.rms_radius * 1e3 == pytest.approx(reference_um, rel=5e-4)
+    assert spot.weight.sum() == pytest.approx(lit_share, rel=3e-4)
+
+
+def test_vanes_whose_pupil_points_cannot_be_found_leave_the_pattern(monkeypatch):
+    """If Newton's method does not find where on the pupil the rays that meet a vane come
+    from, the lit pupil's rays are not laid out (``shadow_rays`` returns None): the spot,
+    cut by obstructions only, keeps the pattern of ``spot_pupil``."""
+    monkeypatch.setattr(shadow_quadrature, "_pupil_points", lambda *arguments: None)
+    spot = vaned_bench("off-centre hub").spots()[0]
+    assert spot.measured_by == PATTERN
 
 
 # ------------------------------------------------------------------------- rims (#412)
