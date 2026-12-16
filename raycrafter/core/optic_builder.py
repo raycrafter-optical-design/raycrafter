@@ -27,8 +27,8 @@ this, a beam wider than a lens was traced through the (non-existent) continuatio
 surfaces, giving wrong results or NaN where a sphere does not reach that far (issue #3).
 
 A cylindrical surface (#365) is Optiland's toroid with a flat x-z section, turned about the
-axis with its lens (``rz``, in radians); a rectangular lens's surfaces are clipped to its
-rectangle, turned with it. Optiland's paraxial trace sees only a surface's ``radius`` (see
+axis with its lens by 0 or 90 degrees (``rz``, in radians); a rectangular lens's surfaces are
+clipped to its rectangle, turned with it. Optiland's paraxial trace sees only a surface's ``radius`` (see
 ``_paraxial_section``).
 """
 
@@ -39,6 +39,7 @@ import functools
 import math
 import warnings
 from collections.abc import Iterator
+from dataclasses import replace
 
 import numpy as np
 from optiland.geometries import EvenAsphere, Plane, StandardGeometry
@@ -63,7 +64,7 @@ from raycrafter.core.black_box import (
     check_black_box_wavelengths,
 )
 from raycrafter.core.black_box_paraxial import use_black_box_paraxial
-from raycrafter.core.cylinders import section_surface
+from raycrafter.core.cylinders import is_quarter_turned
 from raycrafter.core.image_surface import (
     image_shape,
 )
@@ -258,12 +259,14 @@ def is_diverging(lens: PlacedLens) -> bool:
 
     Used for lenses whose sign is not given by the catalogue (imported lenses, and lenses
     read from a project file). A block with no power (a flat plate or a beam-splitter cube)
-    is not diverging, although Optiland gives its focal length as minus infinity.
+    is not diverging, although Optiland gives its focal length as minus infinity. A cylinder's
+    sign is that of its power section, its own y-z section, however it is turned (#365).
     """
     if lens.paraxial_focal_length_mm is not None:
         return lens.paraxial_focal_length_mm < 0
-    alone = OpticalState(elements=[lens], image_z=lens.back_z + 10.0)
-    focal_length_mm = float(build_optic(alone).paraxial.f2())
+    alone = OpticalState(elements=[replace(lens, rotation_deg=0.0)], image_z=lens.back_z + 10.0)
+    with np.errstate(divide="ignore"):  # no power: Optiland divides by a slope of 0
+        focal_length_mm = float(build_optic(alone).paraxial.f2())
     return bool(np.isfinite(focal_length_mm) and focal_length_mm < 0)
 
 
@@ -554,7 +557,7 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
             )
             optic.surfaces.add(**surface_settings)
             if surface.is_cylinder:
-                _paraxial_section(optic, surface_index, surface, element.rotation_deg)
+                _paraxial_section(optic, surface_index, surface, is_quarter_turned(element))
             elif surface.aspheric_coefficients:
                 _check_asphere_intersections(optic, surface_index)
             else:
@@ -697,22 +700,22 @@ def _shape_settings(surface: LensSurface) -> dict[str, object]:
 # only, and reads a surface's ``geometry.radius`` alone, ignoring a toroid's x-z radius and the
 # surface's turn about the axis (``rz``). A cylinder turned by 90 degrees would still have its
 # power in y. So the ``radius`` of each cylinder's geometry is set to that of its section along
-# y (``cylinders.section_surface``): every paraxial result (focal lengths, focal points, pupils,
-# f-number) is then that of the y-z section, the one the side view shows. The real trace does
-# not read ``radius``, beyond starting its iteration on the sphere of that radius. The x-z
-# section's paraxial values come from a system with every lens turned a further 90 degrees
-# (``cylinder_focus``). Not an Optiland bug: its paraxial trace is meant for systems of
-# revolution. Keep this while Optiland has no paraxial trace of two sections.
+# y: its own radius unturned, flat turned by 90 degrees (``cylinders``). Every paraxial result
+# (focal lengths, focal points, pupils, f-number) is then that of the y-z section, the one the
+# side view shows. The real trace does not read ``radius``, beyond starting its iteration on the
+# sphere of that radius. The x-z section's paraxial values come from a system with every lens
+# turned a further 90 degrees (``cylinder_focus``). Not an Optiland bug: its paraxial trace is
+# meant for systems of revolution. Keep this while Optiland has no paraxial trace of two
+# sections.
 
 
 def _paraxial_section(
-    optic: Optic, surface_index: int, surface: LensSurface, rotation_deg: float
+    optic: Optic, surface_index: int, surface: LensSurface, quarter_turned: bool
 ) -> None:
     """Give a cylinder's Optiland geometry the radius of its section along y, for the
     paraxial trace (see above)."""
-    # The section along +y (90 degrees) is at -rotation_deg to the lens's own y.
-    section = section_surface(surface, -rotation_deg)
-    optic.surfaces.surfaces[surface_index].geometry.radius = section.radius
+    radius = math.inf if quarter_turned else surface.radius
+    optic.surfaces.surfaces[surface_index].geometry.radius = radius
 
 
 # ------------------------------------------------------------ Optiland's even asphere

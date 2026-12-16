@@ -21,7 +21,7 @@ import numpy as np
 from raycrafter.core.analysis import SpotResult, airy_radius
 from raycrafter.core.availability import AFOCAL_PHANTOM
 from raycrafter.core.cylinder_focus import SectionSummaries
-from raycrafter.core.plot_geometry import f_number_text, focal_length_text
+from raycrafter.core.plot_geometry import f_number_text, focal_length_text, magnification_text
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
 
 # Thresholds, each "within" (the first) and "near" (the second); beyond the second is "beyond".
@@ -513,19 +513,24 @@ def focal_length_chips(
     has an image or a finite focal length (``has_image``: an image or a finite object).
 
     With a cylindrical lens (#365, ``sections``) they are those of both sections, labelled
-    "(y section)" and "(x section)", or one chip giving the reason there are none (a cylinder
-    turned off 0 and 90 degrees)."""
-    if sections is not None and sections.unavailable_reason:
-        return [("EFL", f"n/a ({sections.unavailable_reason})")]
-    if sections is not None and sections.y is not None and sections.x is not None:
-        return [
-            (f"{label} ({name} section)", focal_length_text(value))
-            for name, values in (("y", sections.y), ("x", sections.x))
-            for label, value in (
-                ("EFL", values.effective_focal_length),
-                ("BFL", values.back_focal_length),
-            )
-        ]
+    "(y section)" and "(x section)", with each section's magnification and f-number where it
+    has one."""
+    if sections is not None:
+        chips = []
+        for name, values, f_number in (
+            ("y", sections.y, sections.y_f_number),
+            ("x", sections.x, sections.x_f_number),
+        ):
+            chips += [
+                (f"EFL ({name} section)", focal_length_text(values.effective_focal_length)),
+                (f"BFL ({name} section)", focal_length_text(values.back_focal_length)),
+            ]
+            if values.magnification is not None:
+                magnification = magnification_text(values.magnification)
+                chips.append((f"Magnification ({name} section)", magnification))
+            if f_number is not None:
+                chips.append((f"f-number ({name} section)", f_number_text(f_number)))
+        return chips
     if summary is None or not (has_image or math.isfinite(summary.effective_focal_length)):
         return []
     return [

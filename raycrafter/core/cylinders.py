@@ -1,32 +1,25 @@
-"""Cylindrical lenses, turned by any angle about the axis (#365): their geometry and rules.
+"""Cylindrical lenses, turned by 0 or 90 degrees about the axis (#365, #403): their geometry
+and rules.
 
 A cylindrical surface (``LensSurface.is_cylinder``) has its curve in its own y-z section and
-none in its own x-z section. A lens is turned about the axis by ``PlacedLens.rotation_deg``,
-from +x towards +y, so a cylinder made with its power in its own y has it along
-90 + ``rotation_deg`` degrees (``power_angle_deg``).
+none in its own x-z section. A cylindrical or rectangular lens may be turned about the axis by
+``PlacedLens.rotation_deg``, 0 or 90 degrees only (Rob's decision, #403), from +x towards +y. A
+cylinder made with its power in its own y has it in y at 0 degrees and in x at 90
+(``power_axis``, ``power_angle_deg``).
 
-**Sections.** Along a line through the axis at an angle phi to the cylinder's own y, a point
-at distance h from the axis is at h cos(phi) along the cylinder's own y. So the cylinder's
-section there is its own curve at h cos(phi): for a curve of curvature c, conic constant k and
-aspheric terms a_i h^(2i) that is exactly a conic of curvature c cos^2(phi), conic constant
-(1 + k) / cos^2(phi) - 1 and terms a_i cos^(2i)(phi) (``section_surface``). The side view
-draws the y-z section this way (``side_section``), and the paraxial trace sees each cylinder as
-its section along y (``optic_builder``) or, for the x section, along x (``cylinder_focus``).
+**Sections.** So the bench's x-z and y-z sections are each exactly one section of every lens:
+a cylinder's curve or a flat (``side_section``). The paraxial trace sees each cylinder as its
+section along y (``optic_builder``) or, for the x section, the design turned by a quarter turn
+(``cylinder_focus``). A turn to any other angle would couple x and y, so that no section has
+paraxial numbers of its own; it is refused.
 
 **Analyses.** The bench is otherwise rotationally symmetric. With a cylinder on it, what is
 traced ray by ray (spots, ray fans, footprints, autofocus on the smallest spot, ...) is right;
 what assumes one focus or symmetry about the axis (MTF, PSF, wavefront, image simulation,
 Seidel, distortion, ...) is refused with ``CYLINDER_REASON`` (``NOT_FOR_CYLINDERS``,
-``cylinder_reason``), until it works with two sections. A single paraxial number (the
-effective focal length, f-number, focal points, pupils) is that of the y-z section, the one the
-side view shows, and is always marked as such.
-
-**Turned cylinders.** A cylinder turned to an angle other than 0 or 90 degrees couples x and y:
-a ray in the y-z section leaves it, so no paraxial trace of one section is right (two turned
-cylinders 50 mm apart: 28.5 mm against 20.1 mm by a real ray), and even a lone turned
-cylinder's "focal length" in y is not where its line focus is. Such a design has no paraxial
-focal length, back focal length or f-number (``turned_cylinder_reason``); the real trace, which
-the spots and fans use, is exact.
+``cylinder_reason``), until it works with two sections. The effective and back focal lengths
+and the f-number are given for both sections (``cylinder_focus``); any other single paraxial
+number (focal points, pupils) is that of the y-z section, the one the side view shows.
 
 It has no Qt code and does not use Optiland.
 """
@@ -40,9 +33,9 @@ from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import OpticalState, PlacedLens
 
 CYLINDER_REASON = "Not yet for cylindrical lenses"
-TURNED_CYLINDERS_REASON = "turned cylinders"  # why there is no paraxial focal length
-# A cylinder turned less than this (degrees) from 0 or 90 counts as square to the axes.
-SQUARE_TOLERANCE_DEG = 1e-9
+QUARTER_TURN_DEG = 90.0
+# How far from a multiple of 90 degrees a turn may be and still count as one (rounding only).
+TURN_TOLERANCE_DEG = 1e-9
 # The analyses (plot names, ``report.figures.PLOT_KINDS``) that assume one focus or symmetry
 # about the axis, so are refused for a design with a cylindrical lens.
 NOT_FOR_CYLINDERS = (
@@ -61,13 +54,16 @@ NOT_FOR_CYLINDERS = (
     "teaching",
     "star_test",
 )
-# Below this |cos| a section is taken as flat: the cylinder is seen along its axis.
-FLAT_SECTION_COSINE = 1e-12
 
 
 def has_cylinders(state: OpticalState) -> bool:
     """True if a lens on the bench has a cylindrical surface."""
     return any(lens.is_cylindrical for lens in state.lenses)
+
+
+def is_shaped(lens: PlacedLens) -> bool:
+    """True for a lens that is cylindrical or rectangular: one whose turn matters."""
+    return lens.is_cylindrical or lens.rectangle_mm is not None
 
 
 def cylinder_reason(state: OpticalState, kind: str) -> str:
@@ -79,42 +75,48 @@ def cylinder_reason(state: OpticalState, kind: str) -> str:
     return ""
 
 
-def turned_cylinder_reason(state: OpticalState) -> str:
-    """Why the design has no paraxial focal lengths or f-number: ``TURNED_CYLINDERS_REASON``
-    if a cylindrical lens is turned to an angle other than 0 or 90 degrees (see the module
-    docstring), else "". Cheap: it only looks at the lenses."""
-    for lens in state.lenses:
-        if lens.is_cylindrical:
-            off_square = lens.rotation_deg % 90.0
-            if SQUARE_TOLERANCE_DEG < off_square < 90.0 - SQUARE_TOLERANCE_DEG:
-                return TURNED_CYLINDERS_REASON
-    return ""
+def is_quarter_turned(lens: PlacedLens) -> bool:
+    """True for a lens turned by 90 degrees: its own y lies along the bench's x."""
+    return lens.rotation_deg == QUARTER_TURN_DEG
+
+
+def power_axis(lens: PlacedLens) -> str:
+    """The bench's axis along which a cylindrical lens has its power, "y" or "x", for a
+    cylinder made with its power in its own y; "" for a lens that is not cylindrical."""
+    if not lens.is_cylindrical:
+        return ""
+    return "x" if is_quarter_turned(lens) else "y"
 
 
 def power_angle_deg(lens: PlacedLens) -> float:
     """The direction of a cylindrical lens's power about the axis, in degrees from +x towards
-    +y, from 0 up to 180: 90 + ``rotation_deg`` for a cylinder made with its power in its own
-    y."""
-    return (90.0 + lens.rotation_deg) % 180.0
+    +y: 90 (along y) unturned, 0 (along x) turned by 90 degrees."""
+    return 0.0 if is_quarter_turned(lens) else 90.0
 
 
 def checked_rotation_deg(rotation_deg: float) -> float:
-    """The angle as it is kept, from 0 up to 180: a cylinder or a rectangle turned half a turn
-    is the same.
+    """The turn as it is kept, 0 or 90 degrees. Any multiple of 90 degrees is taken (a lens
+    turned half a turn is the same lens), so -90 and 270 are kept as 90.
 
     Raises
     ------
     ValueError
-        If it is not a finite number.
+        If it is not a multiple of 90 degrees (see the module docstring).
     """
     if not math.isfinite(rotation_deg):
         raise ValueError(f"A lens is turned by a finite angle, not {rotation_deg!r}")
-    return float(rotation_deg) % 180.0 + 0.0  # + 0.0: no -0.0
+    turn_deg = float(rotation_deg) % 180.0
+    for kept_deg in (0.0, QUARTER_TURN_DEG, 180.0):
+        if abs(turn_deg - kept_deg) <= TURN_TOLERANCE_DEG:
+            return kept_deg % 180.0
+    raise ValueError(
+        f"A cylindrical or rectangular lens is turned by 0° or 90° only, not {rotation_deg:g}°"
+    )
 
 
 def set_lens_rotation(state: OpticalState, index: int, rotation_deg: float) -> None:
-    """Turn a cylindrical or rectangular lens about the axis to ``rotation_deg`` (degrees from
-    +x towards +y; kept from 0 up to 180).
+    """Turn a cylindrical or rectangular lens about the axis by ``rotation_deg``: 0 or 90
+    degrees, from +x towards +y (``checked_rotation_deg``).
 
     Raises
     ------
@@ -122,77 +124,43 @@ def set_lens_rotation(state: OpticalState, index: int, rotation_deg: float) -> N
         If there is no element ``index``.
     ValueError
         If the element is not a lens that is cylindrical or rectangular (a round lens of
-        revolution looks the same however it is turned), or the angle is not a number.
+        revolution looks the same however it is turned), or the angle is not 0 or 90 degrees.
     """
     element = state.elements[index]
-    if not isinstance(element, PlacedLens) or not (
-        element.is_cylindrical or element.rectangle_mm is not None
-    ):
+    if not isinstance(element, PlacedLens) or not is_shaped(element):
         raise ValueError("Only a cylindrical or rectangular lens can be turned about the axis")
     element.rotation_deg = checked_rotation_deg(rotation_deg)
 
 
-def section_surface(surface: LensSurface, angle_deg: float) -> LensSurface:
-    """The section of a surface along a line through the axis at ``angle_deg`` to the
-    surface's own y, as a surface of revolution (the module docstring gives the formula).
-
-    A surface of revolution is its own section. A cylinder seen along its axis (90 degrees) is
-    flat.
-    """
+def _section_surface(surface: LensSurface, along_own_y: bool) -> LensSurface:
+    """A surface's section along its own y (a cylinder's curve) or its own x (a cylinder's
+    flat), as a surface of revolution. A surface of revolution is its own section."""
     if not surface.is_cylinder:
         return surface
-    cosine = math.cos(math.radians(angle_deg))
-    if abs(cosine) < FLAT_SECTION_COSINE:
-        return replace(
-            surface, radius=math.inf, conic=0.0, aspheric_coefficients=(), is_cylinder=False
-        )
-    squared = cosine * cosine
-    return replace(
-        surface,
-        radius=surface.radius / squared,  # inf stays inf: an acylinder on a flat base
-        conic=(1.0 + surface.conic) / squared - 1.0,
-        aspheric_coefficients=tuple(
-            coefficient * squared**order
-            for order, coefficient in enumerate(surface.aspheric_coefficients, start=1)
-        ),
-        is_cylinder=False,
-    )
-
-
-def section_reach_mm(lens: PlacedLens, angle_deg: float) -> float:
-    """How far a lens reaches from the axis (mm) along a line at ``angle_deg`` to its own y:
-    its radius if round; to the nearer side of its rectangle if rectangular."""
-    if lens.rectangle_mm is None:
-        return lens.semi_aperture
-    half_width, half_height = (size / 2.0 for size in lens.rectangle_mm)
-    along_y = abs(math.cos(math.radians(angle_deg)))
-    along_x = abs(math.sin(math.radians(angle_deg)))
-    reaches = [half_height / along_y if along_y > 0.0 else math.inf]
-    reaches.append(half_width / along_x if along_x > 0.0 else math.inf)
-    return min(reaches)
-
-
-def lens_section(lens: PlacedLens, angle_deg: float) -> PlacedLens:
-    """A round lens of revolution whose profile is the lens's section along a line at
-    ``angle_deg`` (degrees from +x towards +y, on the bench) through the axis: what is drawn
-    of it, or what the paraxial trace of that section sees. A lens of revolution that is round
-    is returned as it is."""
-    if not lens.is_cylindrical and lens.rectangle_mm is None:
-        return lens
-    # The line's angle to the lens's own y: the lens's own y is at 90 + rotation_deg.
-    own_angle_deg = angle_deg - 90.0 - lens.rotation_deg
-    return replace(
-        lens,
-        surfaces=[section_surface(surface, own_angle_deg) for surface in lens.surfaces],
-        semi_aperture=section_reach_mm(lens, own_angle_deg),
-        rotation_deg=0.0,
-        rectangle_mm=None,
-    )
+    if along_own_y:
+        return replace(surface, is_cylinder=False)
+    return replace(surface, radius=math.inf, conic=0.0, aspheric_coefficients=(), is_cylinder=False)
 
 
 def side_section(lens: PlacedLens) -> PlacedLens:
-    """The lens as the side view shows it: its y-z section (``lens_section`` along +y)."""
-    return lens_section(lens, 90.0)
+    """The lens as the side view shows it: a round lens of revolution whose profile is its y-z
+    section, as far as it reaches along y (half its rectangle's side along y). What the side
+    view, the report and the gap media draw. A lens of revolution that is round is returned as
+    it is."""
+    if not is_shaped(lens):
+        return lens
+    along_own_y = not is_quarter_turned(lens)
+    semi_aperture = lens.semi_aperture
+    if lens.rectangle_mm is not None:
+        width_mm, height_mm = lens.rectangle_mm
+        semi_aperture = (height_mm if along_own_y else width_mm) / 2.0
+    return replace(
+        lens,
+        surfaces=[_section_surface(surface, along_own_y) for surface in lens.surfaces],
+        semi_aperture=semi_aperture,
+        rotation_deg=0.0,
+        rectangle_mm=None,
+    )
 
 
 def check_rectangle(width_mm: float, height_mm: float) -> None:

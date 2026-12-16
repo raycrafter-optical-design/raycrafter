@@ -642,11 +642,10 @@ class DesignTools(
         With a light guide, ``spots`` is empty and ``core_image`` gives the RMS radius and
         centroid of the image of its whole core.
 
-        With a cylindrical lens (#365) the focal lengths and f-number are those of the y-z
-        section, the one the side view shows, and ``sections`` gives the effective and back
-        focal lengths of the y-z (``y``) and x-z (``x``) sections, and whether they differ.
-        With a cylinder turned off 0 and 90 degrees there are none: the focal lengths and
-        f-number are null and ``sections`` has only ``unavailable_reason``.
+        With a cylindrical lens (#365) the focal lengths, magnification and f-number are
+        those of the y-z section, the one the side view shows, and ``sections`` gives the
+        effective and back focal lengths, magnification and f-number of the y-z (``y``) and
+        x-z (``x``) sections, and whether the focal lengths differ.
         """
         state = self.model.state
         fast_trace = self.model.trace_fast()

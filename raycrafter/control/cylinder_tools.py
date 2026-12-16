@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from raycrafter.control.analysis_tools import json_number
-from raycrafter.core.analysis import SystemSummary
+from raycrafter.core.analysis import FNumberResult, SystemSummary
 from raycrafter.core.cylinders import power_angle_deg
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import PlacedLens
@@ -28,11 +28,16 @@ def cylinder_properties(lens: PlacedLens) -> dict:
     }
 
 
-def _section(summary: SystemSummary) -> dict:
-    """One section's focal lengths, null where infinite."""
+def _section(summary: SystemSummary, f_number: FNumberResult | None) -> dict:
+    """One section's focal lengths (null where infinite), magnification (null for an object
+    at infinity) and f-number (null where it has none)."""
     return {
         "effective_focal_length_mm": json_number(summary.effective_focal_length),
         "back_focal_length_mm": json_number(summary.back_focal_length),
+        "magnification": None
+        if summary.magnification is None
+        else json_number(summary.magnification),
+        "f_number": None if f_number is None else json_number(f_number.f_number),
     }
 
 
@@ -48,31 +53,27 @@ class CylinderTools:
         def _element_index(self, element: int | str) -> int: ...
 
     def set_lens_rotation(self, element: int | str, rotation_deg: float) -> dict:
-        """Turn a cylindrical or rectangular lens about the optical axis.
+        """Turn a cylindrical or rectangular lens about the optical axis by 0 or 90 degrees.
 
-        ``rotation_deg`` is measured from +x towards +y (kept from 0 up to 180). A cylinder
-        made by ``make_singlet_part`` has its power in y when it is not turned, so its power is
-        along 90 + ``rotation_deg`` degrees: 0 shows its curve in the side view (the y-z
-        section), 90 puts its power along x. ``get_design`` gives each lens's
-        ``power_angle_deg``. Refused for a round lens of revolution.
+        ``rotation_deg`` is 0 or 90 (from +x towards +y; any other angle is refused). A
+        cylinder made by ``make_singlet_part`` has its power in y when it is not turned: 0
+        shows its curve in the side view (the y-z section), 90 puts its power along x.
+        ``get_design`` gives each lens's ``power_angle_deg`` (90 along y, 0 along x). Refused
+        for a round lens of revolution.
         """
         self.model.set_lens_rotation(self._element_index(element), float(rotation_deg))
         return self.get_design()
 
     def _section_summary(self) -> dict:
         """For ``get_summary`` of a design with a cylindrical lens: the first-order properties
-        of its y-z section (the single numbers given) and of its x-z section; with a cylinder
-        turned off 0 and 90 degrees, only ``unavailable_reason`` (the single numbers are then
-        null too)."""
+        and f-numbers of its y-z section (the single numbers given) and of its x-z section."""
         sections = self.model.compute_section_summaries()
         if sections is None:
             return {}
-        if sections.y is None or sections.x is None:
-            return {"sections": {"unavailable_reason": sections.unavailable_reason}}
         return {
             "sections": {
-                "y": _section(sections.y),
-                "x": _section(sections.x),
+                "y": _section(sections.y, sections.y_f_number),
+                "x": _section(sections.x, sections.x_f_number),
                 "differ": sections.differ,
             }
         }

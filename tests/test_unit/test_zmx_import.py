@@ -202,11 +202,12 @@ def test_apertures_in_the_file_are_read_reported_or_respected(tmp_path):
 
 
 def test_a_surface_of_another_shape_is_refused(mixed_bench, tmp_path):
-    zmx_path = tmp_path / "toroid.zmx"
+    """An odd asphere (a toroid with a flat section is read as a cylinder now, #403)."""
+    zmx_path = tmp_path / "odd_asphere.zmx"
     mixed_bench.save_zmx(str(zmx_path))
-    text = zmx_path.read_text().replace("TYPE STANDARD", "TYPE TOROIDAL")
+    text = zmx_path.read_text().replace("TYPE STANDARD", "TYPE ODDASPHE")
     zmx_path.write_text(text)
-    with pytest.raises(ZmxImportError, match="toroidal"):
+    with pytest.raises(ZmxImportError, match="odd_asphere"):
         load_zmx(str(zmx_path), mixed_bench.catalog)
 
 

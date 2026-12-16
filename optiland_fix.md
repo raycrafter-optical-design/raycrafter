@@ -33,13 +33,13 @@ entry to "Retired".
   `geometry.radius`; for a `ToroidalGeometry` that is `radius_y`, whatever `rz` turns it by, and
   `radius_x` is never used. So a turned cylinder had the paraxial power of an unturned one.
 - **Workaround:** set each cylinder's `geometry.radius` to the radius of its section in the y-z
-  plane (`cylinders.section_surface`); the real trace uses `radius` only to seed its sag
-  iteration, so it is unchanged. The x section is a second build turned 90 deg
-  (`cylinder_focus.x_section_state`).
+  plane: its own radius unturned, flat turned by 90 deg (lenses turn by 0 or 90 deg only, #403);
+  the real trace uses `radius` only to seed its sag iteration, so it is unchanged. The x section
+  is a second build turned 90 deg (`cylinder_focus.x_section_state`).
 - **Upstream status:** this is by design (the paraxial trace is of the y-z plane), not a bug; a
   toroid-aware y section is a possible feature request, not drafted.
 - **Remove when:** never on its own: only if Optiland's paraxial trace takes `rz` into account
-  (`test_cylinders.py` checks the paraxial focus at 0, 45 and 90 deg).
+  (`test_cylinders.py` checks each section's paraxial focus against real rays at 0 and 90 deg).
 
 ### The paraxial trace ignores a surface's interaction model (black boxes)
 - **Tracked in:** [evaluation#119](https://github.com/raycrafter-optical-design/evaluation/issues/119);
@@ -307,15 +307,18 @@ entry to "Retired".
 - **Temporary:** remove this patch once the upstream fix is released.
 - **Tracked in:** [evaluation#55](https://github.com/raycrafter-optical-design/evaluation/issues/55).
 - **Where:** `raycrafter/core/zmx_toroid.py` (the whole module), used by `zmx_import.load_zmx`
-  and `zmx_export.save_zmx` for a toroidal image surface (RayCrafter#191), and by `save_zmx`
-  for a cylindrical lens's faces (`write_lens_toroids`, RayCrafter#365).
+  and `zmx_export.save_zmx` for a toroidal image surface (RayCrafter#191), by `save_zmx` for a
+  cylindrical lens's faces (`write_lens_toroids`, RayCrafter#365), and by `load_zmx` for them
+  (`take_out_lens_toroids`, RayCrafter#403: each read as a surface of revolution of its curve,
+  then marked a cylinder).
 - **Problem (0.6.3):** the writer puts 1 / radius in `PARM 1`, where Zemax has the radius, and
   the reader takes the radius from the wrong parameter.
 - **Upstream status:** fixed by PR [#1181](https://github.com/optiland/optiland/pull/1181)
   (merged 2026-11-20), **not yet released**.
 - **Remove when:** a release contains #1181: `test_optiland_still_needs_the_toroid_workaround`
   (`tests/test_unit/test_image_surface.py`) then fails. Delete the module, take both radii from
-  Optiland's `ToroidalGeometry`, and check with the toroid tests there.
+  Optiland's `ToroidalGeometry` (image and lens faces), and check with the toroid tests there
+  and the cylinder round trips (`tests/test_unit/test_cylinder_files.py`).
 
 
 ## Waiting for a release

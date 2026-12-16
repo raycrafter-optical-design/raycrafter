@@ -99,6 +99,7 @@ from raycrafter.core.zmx_curved_mirror import (
     pivot_at_zemax_pupil,
     size_curved_mirrors,
 )
+from raycrafter.core.zmx_cylinders import cylinder_turn_deg
 from raycrafter.core.zmx_folds import (
     in_path_order,
     mirror_faces,
@@ -151,7 +152,12 @@ from raycrafter.core.zmx_media import (
 from raycrafter.core.zmx_obstructions import obstructions_from_air
 from raycrafter.core.zmx_plate import plate_problem
 from raycrafter.core.zmx_scanner import apply_scanners
-from raycrafter.core.zmx_toroid import ImageToroid, take_out_image_toroid
+from raycrafter.core.zmx_toroid import (
+    ImageToroid,
+    LensToroid,
+    take_out_image_toroid,
+    take_out_lens_toroids,
+)
 from raycrafter.core.zmx_unfold import (
     UnfoldedZmx,
     ZmxImportError,
@@ -212,12 +218,17 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     folds = unfolded.folds if unfolded else []
     straight_text = unfolded.text if unfolded else text
     straight_text, image_toroid = take_out_image_toroid(straight_text)
+    try:  # cylindrical lens surfaces (#403), read as surfaces of revolution and marked after
+        toroid_free_text, lens_toroids = take_out_lens_toroids(straight_text)
+    except ValueError as error:
+        raise ZmxImportError(f"{error}.") from error
+    as_written = unfolded is None and image_toroid is None and toroid_free_text == straight_text
+    straight_text = toroid_free_text
 
     # Optiland warns about catalogue and glass details that do not matter here, also later
     # on, when it first looks up a glass's refractive index.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        as_written = unfolded is None and image_toroid is None
         optic = _read_optic(file_path) if as_written else _read_optic_of_text(straight_text)
         curved_mirrors = unfolded.curved_mirrors if unfolded is not None else []
         give_power(optic, curved_mirrors)  # before anything traces the system
@@ -241,6 +252,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             file_numbers,
             catalogues,
             {mirror.surface_number: mirror for mirror in curved_mirrors},
+            lens_toroids,
         )
         source_medium = _source_medium(optic, surface_extras[0], file_numbers[0], notes, catalogues)
         shape = _image_shape(surfaces[-1], image_toroid, grouping, notes)
@@ -600,6 +612,7 @@ def _lenses_from_surfaces(
     file_numbers: list[int],
     catalogues: tuple[str, ...] = (),
     curved_mirror_numbers: dict[int, ZmxCurvedMirror] | None = None,
+    lens_toroids: dict[int, LensToroid] | None = None,
 ) -> SurfaceGrouping:
     """Group the file's surfaces (object first, image last) into lenses, windows, media faces.
 
@@ -612,9 +625,14 @@ def _lenses_from_surfaces(
     ``file_numbers`` gives each surface's number in the file, for what the user is told.
     ``catalogues`` are the glass catalogues the file lists, searched for its glasses in order.
     ``curved_mirror_numbers`` are the surfaces that are curved mirrors (``zmx_curved_mirror``),
-    with what was read of each.
+    with what was read of each. ``lens_toroids`` are the surfaces that are cylinders
+    (``zmx_toroid.take_out_lens_toroids``, #403): each must be a face of a lens, which is then
+    not matched to the catalogue and is turned as its cylinders say (``cylinder_turn_deg``).
     """
     curved_mirror_numbers = curved_mirror_numbers or {}
+    lens_toroids = lens_toroids or {}
+    file_toroids = {file_numbers[number]: toroid for number, toroid in lens_toroids.items()}
+    cylinders_in_lenses: set[int] = set()
     grouping = SurfaceGrouping()
     current_surfaces: list[LensSurface] = []  # the lens being collected
     current_numbers: list[int] = []  # its file surface numbers
@@ -634,9 +652,12 @@ def _lenses_from_surfaces(
         """Make a lens of the surfaces collected (with ``medium_after`` behind it), and start
         afresh."""
         nonlocal unmatched_count
-        matched = match_catalogue(current_surfaces, current_apertures, lens_front_z, catalog)
+        cylindrical = any(surface.is_cylinder for surface in current_surfaces)
+        matched = None
         extras = [surface_extras[number] for number in current_numbers]
-        if matched is None:
+        if not cylindrical:
+            matched = match_catalogue(current_surfaces, current_apertures, lens_front_z, catalog)
+        if matched is None and not cylindrical:
             matched = window_from_plate(current_surfaces, current_apertures, extras, lens_front_z)
         if matched is None:
             unmatched_count += 1
@@ -650,6 +671,13 @@ def _lenses_from_surfaces(
                 notes,
             )
         matched.medium_after = medium_after
+        if cylindrical:
+            numbers = [file_numbers[number] for number in current_numbers]
+            try:
+                matched.rotation_deg = cylinder_turn_deg(numbers, file_toroids)
+            except ValueError as error:
+                raise ZmxImportError(f"{error}.") from error
+            cylinders_in_lenses.update(set(current_numbers) & lens_toroids.keys())
         grouping.add(matched, list(current_numbers), current_apertures)
         for collected in (current_surfaces, current_numbers, current_apertures):
             collected.clear()
@@ -657,6 +685,8 @@ def _lenses_from_surfaces(
     for surface_number, surface in enumerate(surfaces[1:-1], start=1):
         file_number = file_numbers[surface_number]
         shape = _surface_shape(surface, file_number)
+        if surface_number in lens_toroids:
+            shape = replace(shape, is_cylinder=True)  # its own y is its power's (#403)
         thickness = float(surface.thickness)
         extras = surface_extras[surface_number]
         aperture = _clear_aperture(surface, extras)
@@ -746,6 +776,12 @@ def _lenses_from_surfaces(
         current_numbers.append(len(surfaces) - 1)  # that face is at the file's image surface
         current_apertures.append(None)
         finish_lens()
+    not_in_a_lens = sorted(lens_toroids.keys() - cylinders_in_lenses)
+    if not_in_a_lens:
+        raise ZmxImportError(
+            f"Surface {file_numbers[not_in_a_lens[0]]} is toroidal but no face of a lens; "
+            "RayCrafter reads a toroidal surface only as a face of a cylindrical lens."
+        )
     if unmatched_count:
         notes.append(
             f'{unmatched_count} lens(es) are not in the catalogue and were named "Imported lens N".'

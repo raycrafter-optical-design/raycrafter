@@ -46,30 +46,24 @@ def test_the_status_line_gives_both_sections(application):
     model = cylinder_model()
     readouts = StatusReadouts()
     readouts.show_trace(model, model.trace_fast(), dragging=False)
-    assert "EFL y=" in readouts.text() and "x=∞" in readouts.text()
+    text = readouts.text()
+    assert "EFL y=" in text and "x=∞" in text
+    assert "(y)" in text and "(x)" not in text  # no f-number in x: no power there
 
-
-def test_a_turned_cylinder_shows_no_focal_length_and_no_f_number(application):
-    """At 45 degrees the y section's "EFL" was 100 mm in both sections, so it was shown plain,
-    as a spherical lens's, with the line focus at 46.7 mm (review of #365)."""
-    model = cylinder_model()
-    model.set_lens_rotation(0, 45.0)
-    readouts = StatusReadouts()
+    model.set_lens_rotation(0, 90.0)
+    readouts.forget()
     readouts.show_trace(model, model.trace_fast(), dragging=False)
     text = readouts.text()
-    assert "EFL: n/a (turned cylinders)" in text
-    assert "EFL=" not in text and "BFL" not in text and "f/" not in text
+    assert "EFL y=∞" in text and "(x)" in text and "(y)" not in text
 
 
-def test_the_report_gives_the_sections_or_why_there_are_none(application):
+def test_the_report_gives_the_sections(application):
     from raycrafter.report.html_report import build_report_html
 
     model = cylinder_model()
     page = build_report_html(model)
     assert "EFL (y section)" in page and "BFL (x section)" in page
-    model.set_lens_rotation(0, 45.0)
-    page = build_report_html(model)
-    assert "n/a (turned cylinders)" in page and "EFL (y section)" not in page
+    assert "f-number (y section)" in page and "f-number (x section)" not in page
 
 
 def test_a_selected_cylinder_is_turned_from_the_context_bar(application):
@@ -78,14 +72,19 @@ def test_a_selected_cylinder_is_turned_from_the_context_bar(application):
     window.tools.select_element(window.model.state.elements[0])
     application.processEvents()
     settings = window.context_bar.lens_turn_settings
-    assert settings.isVisible() and settings.power_label.text() == "power along 90°"
+    assert settings.isVisible() and settings.power_label.text() == "power in y"
+    assert [settings.turn_box.itemData(row) for row in range(2)] == [0.0, 90.0]
     geometry_before = settings.turn_box.geometry()
 
-    settings.turn_box.setValue(90.0)
+    settings.turn_box.setCurrentIndex(settings.turn_box.findData(90.0))
     application.processEvents()
     assert window.model.state.elements[0].rotation_deg == 90.0
-    assert settings.power_label.text() == "power along 0°"
+    assert settings.power_label.text() == "power in x"
     assert settings.turn_box.geometry() == geometry_before  # the label's text moves nothing
+
+    window.undo()  # one choice, one undo step
+    application.processEvents()
+    assert window.model.state.elements[0].rotation_deg == 0.0
     window.close()
 
 

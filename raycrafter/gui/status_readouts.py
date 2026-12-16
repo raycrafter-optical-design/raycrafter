@@ -13,7 +13,7 @@ from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.cylinder_focus import SectionSummaries
-from raycrafter.core.cylinders import has_cylinders, turned_cylinder_reason
+from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.light_guide import POINT_HEIGHTS
 from raycrafter.core.light_guide_image import core_image_from_spots, guide_point_shares
@@ -31,7 +31,7 @@ from raycrafter.core.plot_geometry import (
 from raycrafter.core.state import AnyField
 
 EP_MARK = " at EP"  # after the readouts worked out at a separate evaluation plane
-SECTION_Y_MARK = " (y)"  # after a single number of the y-z section of a cylinder design (#365)
+SECTION_MARKS = {"y": " (y)", "x": " (x)"}  # after a number of one section (#365)
 
 READOUT_SEPARATOR = "   "
 MORE_MARK = " …"  # at the end of a line that had readouts dropped to fit
@@ -144,15 +144,23 @@ class StatusReadouts(QLabel):
         self._show(model, self._fast_trace)
 
     def _measure(self, model: OpticalModel) -> None:
-        """Compute the output and, where it has an image to show one for, the f-number."""
+        """Compute the output and, where it has an image to show one for, the f-number: of
+        each section with a cylindrical lens (#365)."""
         self._output = model.compute_collimation()
         self._f_number = None
         self._sections = model.compute_section_summaries()
-        if not self._output.is_collimated and not turned_cylinder_reason(model.state):
-            f_number = model.compute_f_number()
-            self._f_number = None if f_number is None else f_number_text(f_number)
-            if self._f_number is not None and self._sections is not None:
-                self._f_number += SECTION_Y_MARK  # of the y-z section only (#365)
+        if not self._output.is_collimated:
+            sections = self._sections
+            if sections is None:
+                f_number = model.compute_f_number()
+                self._f_number = None if f_number is None else f_number_text(f_number)
+            else:
+                texts = [
+                    f_number_text(f_number) + SECTION_MARKS[name]
+                    for name, f_number in (("y", sections.y_f_number), ("x", sections.x_f_number))
+                    if f_number is not None
+                ]
+                self._f_number = READOUT_SEPARATOR.join(texts) or None
         self._measured = True
 
     def _show(self, model: OpticalModel, fast_trace: FastTrace) -> None:
@@ -194,10 +202,7 @@ class StatusReadouts(QLabel):
 
         summary = fast_trace.summary
         sections = self._sections
-        turned_reason = turned_cylinder_reason(state)  # cheap: looks at the lenses only
-        if summary is not None and turned_reason:
-            readouts.append(f"EFL: n/a ({turned_reason})")  # x and y coupled (#365)
-        elif summary is not None and has_cylinders(state):
+        if summary is not None and has_cylinders(state):
             # Two sections (#365): y live, as the side view; x as last settled.
             x = None if sections is None else sections.x
             x_efl = "…" if x is None else focal_length_text(x.effective_focal_length)
@@ -206,6 +211,11 @@ class StatusReadouts(QLabel):
                 f"EFL y={focal_length_text(summary.effective_focal_length)} x={x_efl}",
                 f"BFL y={focal_length_text(summary.back_focal_length)} x={x_bfl}",
             ]
+            if summary.magnification is not None:
+                x_magnification = None if x is None else x.magnification
+                x_text = "…" if x_magnification is None else magnification_text(x_magnification)
+                y_text = magnification_text(summary.magnification)
+                readouts.append(f"{y_text}{SECTION_MARKS['y']} {x_text}{SECTION_MARKS['x']}")
         elif summary is not None:
             readouts += [
                 f"EFL={focal_length_text(summary.effective_focal_length)}",

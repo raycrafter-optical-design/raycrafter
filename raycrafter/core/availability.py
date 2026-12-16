@@ -37,12 +37,7 @@ from optiland.optic import Optic
 from raycrafter.core import analysis, focusing, star_field, wavefront
 from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.collimation import CollimationResult, compute_collimation
-from raycrafter.core.cylinders import (
-    CYLINDER_REASON,
-    NOT_FOR_CYLINDERS,
-    has_cylinders,
-    turned_cylinder_reason,
-)
+from raycrafter.core.cylinders import CYLINDER_REASON, NOT_FOR_CYLINDERS, has_cylinders
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, swung_to_angle
 from raycrafter.core.light_guide import LIGHT_GUIDE_REASON, NOT_FOR_LIGHT_GUIDE
@@ -188,11 +183,8 @@ def first_order(
     collimation: CollimationResult,
 ) -> tuple[analysis.SystemSummary | None, analysis.FNumberResult | None]:
     """The first-order properties and f-number worth quoting: those of a nearly afocal system
-    (``is_nearly_afocal``) are given as an exactly afocal one's, infinite and None. A design
-    with a cylinder turned off 0 and 90 degrees has none (``cylinders.turned_cylinder_reason``,
-    #365): None and None."""
-    if turned_cylinder_reason(state):
-        return None, None
+    (``is_nearly_afocal``) are given as an exactly afocal one's, infinite and None. With a
+    cylindrical lens they are those of the y-z section (``cylinder_focus``, #365)."""
     if summary is not None and is_nearly_afocal(state, summary, collimation):
         infinite = float("inf")
         return (

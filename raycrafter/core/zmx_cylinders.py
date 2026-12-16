@@ -1,19 +1,23 @@
-"""Cylindrical and rectangular lenses in ZMX files (#365): what is written, and what is refused.
+"""Cylindrical and rectangular lenses in ZMX files (#365, #403): what is written, what is
+refused, and how a cylinder is read.
 
-A cylinder turned by 0 degrees (power in y) is Zemax's ``TOROIDAL`` with its curve in y and a
-flat x-z section (radius of rotation 0, Zemax's flat). One turned by 90 degrees (power in x) is
-a ``TOROIDAL`` with a flat y-z curve and the cylinder's radius as its radius of rotation, which
-holds a circle only: an acylinder (a conic or aspheric terms) turned so is refused. The lines
-are written by ``zmx_toroid.write_lens_toroids``, as Optiland 0.6.3 writes a toroid's radius of
-rotation wrongly (``zmx_toroid``). A rectangular lens is clipped by Zemax's rectangular
-aperture, ``SQAP`` (half its width in x and its height in y, swapped when turned by 90).
+**Export.** Every lens is turned by 0 or 90 degrees (``cylinders``). A cylinder turned by 0
+degrees (power in y) is Zemax's ``TOROIDAL`` with its curve in y and a flat x-z section (radius
+of rotation 0, Zemax's flat). One turned by 90 degrees (power in x) is a ``TOROIDAL`` with a
+flat y-z curve and the cylinder's radius as its radius of rotation. That holds a circle only:
+``TOROIDAL`` has no conic or polynomial terms for its x-z section, so an acylinder (a conic or
+aspheric terms) turned by 90 degrees is refused (``check_writable``, ``ValueError`` before
+anything is written). Writing it would need coordinate breaks about the lens, which the file's
+surface numbers would then not match. The lines are written by ``zmx_toroid.write_lens_toroids``,
+as Optiland 0.6.3 writes a toroid's radius of rotation wrongly (``zmx_toroid``). The surfaces
+are written unturned (``take_out_turns``), so that Optiland writes no coordinate breaks of its
+own. A rectangular lens is clipped by Zemax's rectangular aperture, ``SQAP`` (half its width in
+x and its height in y, swapped when turned by 90).
 
-Any other turn would need coordinate breaks about each surface, which the file's surface
-numbers would then not match: it is refused with ``ValueError`` before anything is written.
-The surfaces are written unturned (``take_out_turns``), so that Optiland writes no coordinate
-breaks of its own.
-
-Reading a cylindrical lens back from a file is not supported yet (#365, stage 2).
+**Import.** A ``TOROIDAL`` lens surface flat in one section is read as a cylinder
+(``zmx_toroid.take_out_lens_toroids``), and its lens is turned by 90 degrees if its power is in
+x (``cylinder_turn_deg``). A rectangular aperture is read as the circle inside it, as for any
+lens (``zmx_import_lenses``).
 
 It has no Qt code.
 """
@@ -25,39 +29,43 @@ import math
 from optiland.geometries import ToroidalGeometry
 from optiland.optic import Optic
 
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.cylinders import QUARTER_TURN_DEG, is_quarter_turned
+from raycrafter.core.state import OpticalState
 from raycrafter.core.zmx_toroid import LensToroid
-
-# The turns a file can hold without coordinate breaks.
-WRITABLE_TURNS_DEG = (0.0, 90.0)
-
-
-def is_shaped(lens: PlacedLens) -> bool:
-    """True for a lens that is cylindrical or rectangular, whose turn matters."""
-    return lens.is_cylindrical or lens.rectangle_mm is not None
 
 
 def check_writable(state: OpticalState) -> None:
-    """ValueError, naming the lens, for a cylindrical or rectangular lens a file cannot hold
-    (module docstring)."""
+    """ValueError, naming the lens, for an acylinder turned by 90 degrees, which a file
+    cannot hold (module docstring)."""
     for lens in state.lenses:
-        if not is_shaped(lens):
+        if not (lens.is_cylindrical and is_quarter_turned(lens)):
             continue
-        turn_deg = lens.rotation_deg % 180.0
-        if turn_deg not in WRITABLE_TURNS_DEG:
-            raise ValueError(
-                f"{lens.name} is turned by {turn_deg:g}° about the axis: a ZMX file can "
-                "hold a cylindrical or rectangular lens turned by 0° or 90° only"
-            )
-        acylinder = any(
+        if any(
             surface.is_cylinder and (surface.conic != 0.0 or surface.aspheric_coefficients)
             for surface in lens.surfaces
-        )
-        if turn_deg == 90.0 and acylinder:
+        ):
             raise ValueError(
                 f"{lens.name} is an acylinder turned by 90°: Zemax's toroid holds only a "
                 "circle across its x-z section"
             )
+
+
+def cylinder_turn_deg(surface_numbers: list[int], toroids: dict[int, LensToroid]) -> float:
+    """The turn of a lens read from a file whose surfaces are these (by surface number):
+    90 degrees if its cylinders have their power in x, else 0.
+
+    Raises
+    ------
+    ValueError
+        If it has cylinders with their power in y and in x, which one turn cannot hold.
+    """
+    along_x = {toroids[number].power_along_x for number in surface_numbers if number in toroids}
+    if len(along_x) > 1:
+        raise ValueError(
+            f"Surfaces {surface_numbers[0]} to {surface_numbers[-1]} make a lens with cylinders "
+            "that have their power in y and in x; RayCrafter turns a whole lens"
+        )
+    return QUARTER_TURN_DEG if along_x == {True} else 0.0
 
 
 def take_out_turns(optic: Optic) -> tuple[dict[int, LensToroid], dict[int, tuple[float, float]]]:
@@ -69,11 +77,13 @@ def take_out_turns(optic: Optic) -> tuple[dict[int, LensToroid], dict[int, tuple
     surfaces = optic.surfaces.surfaces
     for number, surface in enumerate(surfaces[:-1]):
         geometry, aperture = surface.geometry, surface.aperture
-        is_rectangle = aperture is not None and hasattr(aperture, "x_max")
-        if not (is_rectangle or isinstance(geometry, ToroidalGeometry)):
-            continue
-        turned = abs(math.degrees(float(geometry.cs.rz)) % 180.0 - 90.0) < 1e-9
+        if float(geometry.cs.rx) != 0.0 or float(geometry.cs.ry) != 0.0:
+            continue  # a mirror, tilted: not a lens face turned about the axis
+        # Turned by 0 or 90 degrees (``cylinders``); rz is in radians. Every face of a turned
+        # lens is unturned, its flat or spherical ones too (#403).
+        turned = abs(math.degrees(float(geometry.cs.rz)) - QUARTER_TURN_DEG) < 1e-9
         geometry.cs.rz = 0.0
+        is_rectangle = aperture is not None and hasattr(aperture, "x_max")
         if isinstance(geometry, ToroidalGeometry):
             toroids[number] = LensToroid(
                 radius_mm=float(geometry.R_yz),

@@ -323,7 +323,7 @@ class OpticalModel:
 
     @_keeps_instruments
     def set_lens_rotation(self, element_index: int, rotation_deg: float) -> None:
-        """Turn a cylindrical or rectangular lens about the axis (``cylinders.set_lens_rotation``)."""
+        """Turn a cylindrical or rectangular lens by 0 or 90 degrees (``cylinders.set_lens_rotation``)."""
         cylinders.set_lens_rotation(self.state, element_index, rotation_deg)
 
     @_keeps_instruments

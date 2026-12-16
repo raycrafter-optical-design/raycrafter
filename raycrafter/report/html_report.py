@@ -536,11 +536,11 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         chips += [
             chip_html(*each) for each in report_header.focal_length_chips(summary, sections, shown)
         ]
-    if summary is not None and summary.magnification is not None:
+    if summary is not None and summary.magnification is not None and sections is None:
         chips.append(chip_html("Magnification", magnification_text(summary.magnification)))
     if "image height" in plane_chips:
         chips.append(plane_chips["image height"])
-    if f_number is not None:
+    if f_number is not None and sections is None:  # else each section's, above (#365)
         chips.append(chip_html("f-number", f_number_text(f_number), F_NUMBER_HELP))
     if "airy" in plane_chips:
         chips.append(plane_chips["airy"])

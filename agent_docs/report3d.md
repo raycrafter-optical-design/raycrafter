@@ -47,7 +47,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`;
   a cylindrical or rectangular lens is meshed over its own outline and turned (`_shaped_lens_parts`,
   #365). In 2D a cylinder is drawn as its y-z section (`c.cylinders.side_section` in `lens_outline`),
-  stamped with its power's direction (`cylinder_stamp`, `cylinder_text`).
+  stamped with its power's direction, "cyl y" or "cyl x" (`cylinder_stamp`, `cylinder_text`).
   (`raycrafter-scene` v1; a `SceneObject` has a kind, e.g. `LENS`, `MIRROR`, `DETECTOR`). Drawn by
   `g.view_3d` (pyqtgraph.opengl; `LINE_WIDTH_PX` per kind) and `r.viewer_3d` (three.js).
   With mirrors every mesh and line is put in space by `c.fold_path.to_space` (`in_space`,
@@ -92,7 +92,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   link into a folded part opens it), scroll-spy, print (every part open, the 3D canvas as an image). Title: `build_report_html(model, title)`, default the project file's name; `Bench.write_report` and the live
   report (`LiveReport.set_design(state, title)` -> `report_title` in the request) pass it.
 - Header (stage 3): `r.report_header` (`key_numbers` = the large numbers, `focal_length_chips` = EFL/BFL
-  chips, per section with a cylinder or why none (#365), `indicators` = 6 statements each with its
+  chips, per section with a cylinder, with each section's magnification and f-number (#365), `indicators` = 6 statements each with its
   status (within / near / beyond / not assessed), one sentence giving the number and the rule, and a link to its card
   (none if the card is left out: `header_html(card_ids=report_sections.card_ids(parts))`, so no link dangles);
   thresholds are named constants at the top of the module; no advice wording, a test checks). The chips are the

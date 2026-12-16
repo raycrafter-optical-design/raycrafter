@@ -120,7 +120,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
             "no prescription (a paraxial lens would change its rays: a tangent, not a sine "
             "mapping)"
         )
-    check_writable(state)  # cylinders and rectangles turned by 0 or 90 degrees only (#365)
+    check_writable(state)  # no acylinder turned by 90 degrees (#365, #403)
     # A fold mirror changes no distance; it is added to the text. Curved mirrors stay.
     straight = without_fold_mirrors(state)
     optic = _optic_for_export(straight)

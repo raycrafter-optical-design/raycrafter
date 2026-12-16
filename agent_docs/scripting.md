@@ -32,9 +32,10 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   the reply has `name`, `file`, `design`). Bench side: `raycrafter.assembly_methods`
   `make_singlet_part` (returns the part's name). `cylinder`, `width_mm` make a cylinder or a
   rectangle (#365).
-- `ct.cylinder_tools` (#365): `DesignTools` mixin: `set_lens_rotation`; `cylinder_properties` in
-  `get_design`'s lenses (`is_cylindrical`, `power_angle_deg`, `rotation_deg`, `rectangle_mm`);
-  `get_summary`'s `sections` (y and x focal lengths). Bench side: `raycrafter.cylinder_methods`
+- `ct.cylinder_tools` (#365): `DesignTools` mixin: `set_lens_rotation` (0 or 90 deg, #403);
+  `cylinder_properties` in `get_design`'s lenses (`is_cylindrical`, `power_angle_deg`,
+  `rotation_deg`, `rectangle_mm`); `get_summary`'s `sections` (y and x: focal lengths,
+  magnification, f-number). Bench side: `raycrafter.cylinder_methods`
   (`set_lens_rotation`, `section_focal_lengths`).
 - `ct.instrument_tools` (#377): `DesignTools` mixin: `list_instrument_kinds` (read-only), `add_instrument(kind,
   inputs, front_z_mm)` (reply has `instrument`, its id), `set_instrument_inputs(element, inputs)`,

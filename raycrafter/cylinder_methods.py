@@ -1,4 +1,4 @@
-"""The ``Bench`` methods for cylindrical lenses turned about the axis (#365).
+"""The ``Bench`` methods for cylindrical lenses turned about the axis by 0 or 90 degrees (#365).
 
 ``Bench`` (``raycrafter.api``) inherits these, so a script calls them on a bench. They are
 kept apart from ``raycrafter.api`` to keep that file a manageable size. A cylindrical lens is
@@ -39,31 +39,24 @@ class CylinderMethods:
 
     def set_lens_rotation(self, element: int | str, rotation_deg: float) -> None:
         """Turn a cylindrical or rectangular lens about the optical axis by ``rotation_deg``,
-        from +x towards +y (kept from 0 up to 180). A cylinder made by ``make_singlet_part``
-        then has its power along 90 + ``rotation_deg`` degrees: 0 is power in y, 90 in x.
+        0 or 90 degrees (from +x towards +y). A cylinder made by ``make_singlet_part`` has its
+        power in y at 0 and in x at 90.
 
         Raises
         ------
         ValueError
-            If the element is a round lens of revolution, or not a lens.
+            If the element is a round lens of revolution, or not a lens, or the angle is not
+            0 or 90 degrees (a multiple of 90 is taken as one of them).
         """
         self._call(
             "set_lens_rotation", element=plain_reference(element), rotation_deg=float(rotation_deg)
         )
 
     def section_focal_lengths(self) -> dict | None:
-        """The effective and back focal lengths (mm; None if infinite) of the design's y-z
-        and x-z sections, under "y" and "x", and whether they differ, under "differ"; None for
-        a design with no cylindrical lens. The single numbers of ``summary`` are the y-z
-        section's, the one the side view shows.
-
-        Raises
-        ------
-        ValueError
-            If a cylinder is turned to an angle other than 0 or 90 degrees: x and y are then
-            coupled, and neither section has paraxial focal lengths (``summary`` gives None).
-        """
-        sections = self._call("get_summary").get("sections")
-        if sections is not None and "unavailable_reason" in sections:
-            raise ValueError(f"No section focal lengths: {sections['unavailable_reason']}")
-        return sections
+        """The first-order properties of the design's y-z and x-z sections, under "y" and "x":
+        each a dict of ``effective_focal_length_mm`` and ``back_focal_length_mm`` (None if
+        infinite), ``magnification`` (None for an object at infinity) and ``f_number`` (None
+        where the section has none); and whether the focal lengths differ, under "differ".
+        None for a design with no cylindrical lens. The single numbers of ``summary`` are the
+        y-z section's, the one the side view shows."""
+        return self._call("get_summary").get("sections")

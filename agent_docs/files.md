@@ -189,14 +189,20 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   first galvo (fields) and scanners together: refused (`check_not_with_galvo`). Export tells a fold's
   mirror from a curved one by its curvature (0), not by the break before it. Tests: `test_zmx_scanner` (Optiland's native trace of each configuration against the scanned
   fields, 1e-13 mm; round trips).
-- `c.zmx_toroid`: a toroidal IMG in ZMX text, both ways (OL workaround, `optiland_fix.md`):
-  `take_out_image_toroid` before OL reads, `write_image_toroid` over what OL wrote; and a
-  cylindrical lens surface's `TOROIDAL` lines (`LensToroid`, `write_lens_toroids`, #365).
-- `c.zmx_cylinders` (#365): export of cylindrical and rectangular lenses turned by 0 or 90 deg
-  only (`check_writable`, else `ValueError` before writing; 90 deg only for a circular cylinder):
-  `take_out_turns` zeroes `rz` so OL writes no coordinate breaks, `write_rectangles` (`SQAP`). A
-  cylinder in a ZMX file is not read yet (stage 2). Project file: surface key `cylinder`
-  (`ADDED_SURFACE_KEYS`), glass lens keys `rotation_deg`, `rectangle_mm` (`ADDED_GLASS_LENS_KEYS`).
+- `c.zmx_toroid`: toroidal surfaces in ZMX text, both ways (OL workaround, `optiland_fix.md`):
+  the IMG (`take_out_image_toroid` before OL reads, `write_image_toroid` over what OL wrote); a
+  cylindrical lens surface's `TOROIDAL` lines (`LensToroid`, `write_lens_toroids`, #365), and on
+  import every toroidal lens surface made a `STANDARD`/`EVENASPH` of its curve before OL reads
+  (`take_out_lens_toroids`, #403; curved in both sections: refused).
+- `c.zmx_cylinders` (#365, #403): export of cylindrical and rectangular lenses (all at 0/90 deg):
+  `TOROIDAL`, radii swapped at 90 deg, no coordinate breaks (`take_out_turns` zeroes every lens
+  face's `rz`), `write_rectangles` (`SQAP`); an acylinder at 90 deg is refused (`check_writable`:
+  TOROIDAL has no x-z conic or terms). Import: `zmx_import._lenses_from_surfaces` marks the
+  toroids' faces `is_cylinder`, skips the catalogue for that lens, turns it by `cylinder_turn_deg`
+  (power in y and x in one lens, or a toroid that is no lens face: `ZmxImportError`); a `SQAP`
+  becomes the circle inside it, as for any lens. Project file: surface key `cylinder`
+  (`ADDED_SURFACE_KEYS`), glass lens keys `rotation_deg` (0/90, else `ProjectFileError`),
+  `rectangle_mm` (`ADDED_GLASS_LENS_KEYS`).
 - A model glass (`GLAS ___BLANK`) is read from the file text and named by its numbers, dPgF
   included (optics.md 261202, 261204); export writes it back (`write_model_glasses`). Built-in
   media and window materials (water, diamond, oils, Borofloat) are written as a model glass

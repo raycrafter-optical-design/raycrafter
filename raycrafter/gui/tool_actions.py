@@ -531,8 +531,9 @@ class ToolActions:
         self.window.request_update(undo_merge_key=("window", index, *settings))
 
     def on_lens_rotation_changed(self, rotation_deg: float) -> None:
-        """The context bar's turn: turn the selected cylindrical or rectangular lens (#365). A
-        refused value is explained in the status bar, and the lens shown as it is."""
+        """The context bar's turn: turn the selected cylindrical or rectangular lens by 0 or 90
+        degrees (#365). A refused value is explained in the status bar, and the lens shown as
+        it is."""
         index = self.window.side_view.selected_index
         model = self.window.model
         lens = None if index is None else model.state.elements[index]
@@ -547,8 +548,7 @@ class ToolActions:
         turned = model.state.elements[index]
         assert isinstance(turned, PlacedLens)  # it was a lens and still is
         self.bar.lens_turn_settings.show_lens(turned)
-        # A run of small steps (arrow presses) is one undo step.
-        self.window.request_update(undo_merge_key=("lens rotation", index))
+        self.window.request_update()
 
     def _restore_window_settings(self, index: int | None) -> None:
         """Show again what the window being placed or selected really has."""

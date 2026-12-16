@@ -7,11 +7,13 @@
 `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit`
 `c.objective_optiland` `c.mirror_optiland` `c.off_axis_parabola` `c.scanners` `c.scanner_optiland` `c.cylinders`
 `c.cylinder_focus`.
-Tests (#365): unit `test_cylinders` (a plano-convex cylinder's power section against the sphere's,
-BFL 46.70 mm; no bend in the other; crossed pair = each section's sphere with the other as a plate;
-90 deg swaps x and y; at 45 deg the power is along 135 deg; sections of an acylinder; rectangle
-clipping; refusals; fast trace against a sphere), `test_cylinder_files` (project file, user part,
-ZMX lines and refusals, drawing, 3D, tools).
+Tests (#365, #403): unit `test_cylinders` (a plano-convex cylinder's power section against the
+sphere's, BFL 46.70 mm; no bend in the other; crossed pair = each section's sphere with the other as
+a plate, 43.407 mm; 90 deg swaps x and y; turns other than 0/90 refused; each section's EFL and BFL
+against a real paraxial ray in it (one, crossed, apart, thick, mixed), its f-number against its own
+beam width; rectangle clipping; refusals; fast trace against a sphere), `test_cylinder_files`
+(project file, user part, ZMX lines and refusals, ZMX round trips at 0/90 deg, crossed, acylinder,
+drawing, 3D, tools).
 Tests (#375): unit `test_scanning_mirror` (against a 3D vector reflection of the turned face, unfolded: points, directions, optical paths to 1e-10; at rest bit for bit the fold mirror; clip at the turned face; ideal 4f: no walk, slope x f1/f2; pivot walk = t (1 - cos phi) / cos(45 + phi); zero wavefront behind an ideal lens; scanned beam = beam tilted about the mirror; joined = alone), `test_scanners` (patterns and counts, wavelengths, shared edits, refusals, caps, undo, files, user parts, fast trace, aiming through a scanner).
 Tests (#376): unit `test_off_axis_parabola` (perfect focus at RFL on axis; real rays against an independent 3D reflection; paraxial f = RFL; a Z of two OAPs; rules, file, Bench, tools, scene).
 Tests (#373): unit `test_curved_mirror` (unfolded against OL's folded mirror, bit for bit; paraboloid on axis and its coma; a sphere's exact spherical aberration; f, f-number; the wavefront's reference sphere; rules).
@@ -129,7 +131,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   scan mirror on, `c.ray_launch` adds a beam's offset (0 for the mirror's own) to the mirror's
   rays, so it moves the scanner across.
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; a cylinder is OL's
-  toroid (`radius_x` inf) with `rz`, a rectangular lens a turned `_InclusiveRectangle` (#365); `glass` (cached,
+  toroid (`radius_x` inf) with `rz` (0 or 90 deg), a rectangular lens a turned `_InclusiveRectangle` (#365); `glass` (cached,
   shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris is a flat surface,
   an open one has none; an obstruction (#374) is a flat surface whose aperture is
   `ObstructionAperture` (clips what `c.obstructions.blocked` says; none if it blocks nothing);
@@ -203,24 +205,27 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   object, d <= 0) keeps the old round cone about its chief ray, even in sin(theta).
 - `c.cylinders` (#365): cylindrical lenses. `LensSurface.is_cylinder` (the curve in the surface's own
   y-z section, flat in x-z); `PlacedLens.rotation_deg` (turned about the axis, +x towards +y, OL's
-  `rz` in radians; kept 0 to 180, `checked_rotation_deg`) and `PlacedLens.rectangle_mm` (width, height
-  in its own x, y; `semi_aperture` = half the height). `power_angle_deg` = 90 + turn for a cylinder
-  made with its power in y. `section_surface`: a cylinder's section at angle phi to its power is
-  exactly a conic (c cos^2, (1 + k)/cos^2 - 1, a_i cos^2i); `lens_section`, `side_section` (what the SV,
-  the report and the gap media draw), `section_reach_mm`. `set_lens_rotation` (OM wrapper; refused
-  for a round lens of revolution). Refusals: `NOT_FOR_CYLINDERS` -> `CYLINDER_REASON`
+  `rz` in radians), 0 or 90 deg only (#403, Rob: `checked_rotation_deg`, any multiple of 90 kept as
+  0/90, else `ValueError`; used by `set_lens_rotation` and the project file) and
+  `PlacedLens.rectangle_mm` (width, height in its own x, y; `semi_aperture` = half the height).
+  `is_shaped` (cylindrical or rectangular: may be turned), `is_quarter_turned`, `power_axis` ("y"
+  at 0, "x" at 90, for a cylinder made with its power in its own y), `power_angle_deg` (90 or 0).
+  `side_section` (the y-z section as a lens of revolution: a cylinder's curve or a flat; what the
+  SV, the report and the gap media draw). `set_lens_rotation` (OM wrapper; refused for a round
+  lens of revolution). Refusals: `NOT_FOR_CYLINDERS` -> `CYLINDER_REASON`
   (`cylinder_reason`, asked by each compute function after `light_guide_reason`;
   `availability.unavailable_reasons`), plus tolerancing (`tolerancing_unavailable_reason`) and
-  autofocus on the wavefront (`focusing.focus_z`). A cylinder turned off 0/90 deg couples x and
-  y: no paraxial EFL, BFL or f-number at all (`turned_cylinder_reason`, `TURNED_CYLINDERS_REASON`;
-  `availability.first_order` gives None, None; status bar "EFL: n/a (turned cylinders)"). With a
-  cylinder, autofocus on the spot also takes a line focus (`focusing._narrows_to_a_line`).
-- `c.cylinder_focus` (#365): both sections' first order. OL's paraxial trace is y-only and reads
-  only `geometry.radius`, so `c.optic_builder` sets each cylinder's to its y section (`_paraxial_section`,
-  OL workaround): every single paraxial number is the y-z section's. `x_section_state` (cylinders
-  turned 90 more), `section_summaries` -> `SectionSummaries` (`y`, `x`, `differ`,
-  `unavailable_reason` for turned cylinders, `y`/`x` then None). Slow path only
-  (two builds): status bar, report chips, `get_summary`'s `sections`.
+  autofocus on the wavefront (`focusing.focus_z`). With a cylinder, autofocus on the spot also
+  takes a line focus (`focusing._narrows_to_a_line`).
+- `c.cylinder_focus` (#365, #404): both sections' first order, exact as every turn is 0/90. OL's
+  paraxial trace is y-only and reads only `geometry.radius`, so `c.optic_builder` sets each
+  cylinder's to its y section (`_paraxial_section`, OL workaround): every single paraxial number
+  is the y-z section's. `x_section_state` (every shaped lens turned a quarter turn more, so the
+  rectangles turn too), `section_summaries` -> `SectionSummaries` (`y`, `x`: EFL, BFL,
+  magnification; `y_f_number`, `x_f_number`: `compute_f_number` of each, the beam width along
+  each section; `differ`). Slow path only (four builds): status bar, report chips,
+  `get_summary`'s `sections`. Still y-only (#404): focal points, principal planes, pupils, the
+  paraxial marks in the SV, planes put on focal points.
 - `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
 - `c.scan_mirror`: the mirror on SP, over- (#79) or underfilled (`ScanMirror.underfilled`, #208): `set_scan_mirror` (rules: the scan it
   takes from the flds and the flds it then makes; an SP on the first lens goes to the axis start,
@@ -455,6 +460,10 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   wavefront too); only ZMX export and Seidel use OL's object model
   (`build_optic_for_beam`, `build_optic_for_object`).
 - Every OL bug workaround: one marked place + `optiland_fix.md` entry (dev.md).
+- A cylindrical or rectangular lens is turned by 0 or 90 deg only (#403, Rob): then x and y never
+  mix, and each section is a system of revolution (`c.cylinder_focus`). Every way in goes through
+  `c.cylinders.checked_rotation_deg`. Another angle would need a 4x4 (x, y) paraxial matrix, the
+  turned-section conics and ZMX coordinate breaks back: do not let one in by another path.
 
 ## Log
 In `log/optics.md`: read it only before changing or reversing a decision; add new entries there.

@@ -1,4 +1,4 @@
-"""Cylindrical lenses turned by any angle about the axis (#365): the physics checks.
+"""Cylindrical lenses turned by 0 or 90 degrees about the axis (#365, #403): the physics checks.
 
 The reference is a plano-convex N-BK7 cylinder of radius 25.84 mm and 5 mm thick, with the
 plano-convex spherical lens of the same surfaces: in its power section the cylinder must bend
@@ -14,23 +14,20 @@ import numpy as np
 import pytest
 from optiland.rays import RealRays
 
-from raycrafter.core import availability, focusing, optic_builder
+from raycrafter.core import focusing, optic_builder
 from raycrafter.core.analysis import system_summary, trace_fast, trace_spot
-from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.cylinder_focus import section_summaries, x_section_state
 from raycrafter.core.cylinders import (
     CYLINDER_REASON,
     NOT_FOR_CYLINDERS,
-    TURNED_CYLINDERS_REASON,
+    checked_rotation_deg,
     cylinder_reason,
-    lens_section,
     power_angle_deg,
-    section_surface,
+    power_axis,
     set_lens_rotation,
     side_section,
-    turned_cylinder_reason,
 )
-from raycrafter.core.prescription import LensSurface, surface_sag
+from raycrafter.core.prescription import LensSurface
 from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.singlet_design import PLANO, SingletSpec, design_singlet
 from raycrafter.core.state import BeamField, PlacedLens
@@ -167,56 +164,6 @@ def test_turned_by_90_degrees_x_and_y_swap():
     assert math.isinf(second.y.effective_focal_length)
 
 
-def test_turned_by_45_degrees_the_power_is_along_the_135_degree_line():
-    """Turned from +x towards +y by 45 degrees, the power (in the lens's own y) is along 135
-    degrees: a ray on the line at 45 degrees is not bent, and one on the line at 135 is bent
-    back towards the axis along it."""
-    lens = plano_convex(cylinder=True, rotation_deg=45.0)
-    assert power_angle_deg(lens) == 135.0
-    state = bench(lens)
-    rays = trace_rays(state, [2.0, 2.0], [2.0, -2.0])
-    assert rays.L[0] == pytest.approx(0.0, abs=1e-15) and rays.M[0] == pytest.approx(0.0, abs=1e-15)
-    # The ray at (2, -2) is bent towards (-1, 1): towards the axis along the 135 degree line.
-    assert rays.L[1] < 0.0 and rays.M[1] == pytest.approx(-rays.L[1], rel=1e-12)
-    # Its focus is the reference's, along that line.
-    distance = 2.0 * math.sqrt(2.0)
-    upright = trace_rays(bench(plano_convex(cylinder=True)), 0.0, distance)
-    assert math.hypot(rays.L[1], rays.M[1]) == pytest.approx(-upright.M[0], rel=1e-12)
-
-
-def test_a_turned_cylinder_has_no_paraxial_focal_length_to_show():
-    """A cylinder at 45 degrees: a ray in y crosses the axis plane 2 f behind it (c cos^2 of
-    the section), but the light comes to its line focus at f. No single focal length or
-    f-number is given, so none can be taken for a spherical lens's (review of #365)."""
-    state = bench(plano_convex(cylinder=True, rotation_deg=45.0))
-    both = section_summaries(state)
-    assert both.y is None and both.x is None and both.differ
-    assert both.unavailable_reason == TURNED_CYLINDERS_REASON
-    collimation = compute_collimation(state)
-    assert availability.first_order(state, trace_fast(state).summary, collimation) == (None, None)
-
-    # Square to the axes there are numbers, even for crossed cylinders whose focal lengths
-    # happen to agree; any cylinder marks them as the sections'.
-    assert turned_cylinder_reason(bench(plano_convex(True, 90.0))) == ""
-    assert turned_cylinder_reason(bench(plano_convex(True, 0.0))) == ""
-    assert turned_cylinder_reason(state) == TURNED_CYLINDERS_REASON
-
-
-def test_separated_turned_cylinders_show_no_wrong_paraxial_focus():
-    """Two cylinders at 45 and 135 degrees, 50 mm apart, couple x and y: the section's
-    paraxial trace said BFL 28.54 mm, the real ray crosses the axis plane 20.06 mm behind
-    (the reviewer's case). Neither is shown now."""
-    first = plano_convex(True, 45.0, z=10.0)
-    second = plano_convex(True, 135.0, z=first.back_z + 50.0)
-    state = bench(first, second)
-    real_y_mm = axis_crossing_behind_lens_mm(state, 0.0, SMALL_HEIGHT_MM)
-    assert real_y_mm == pytest.approx(20.06, abs=0.01)
-    assert section_summaries(state).y is None
-    collimation = compute_collimation(state)
-    summary, f_number = availability.first_order(state, trace_fast(state).summary, collimation)
-    assert summary is None and f_number is None
-
-
 def test_autofocus_finds_the_line_focus_of_a_cylinder():
     """A line focus narrows the RMS radius only to about 1/sqrt(2): it still counts as a focus
     with a cylinder (review of #365), at the power section's focus."""
@@ -224,7 +171,7 @@ def test_autofocus_finds_the_line_focus_of_a_cylinder():
     state.fields = [BeamField(diameter_mm=1.0, wavelength_nm=WAVELENGTH_NM)]
     behind_mm = focusing.focus_z(state) - state.lenses[-1].back_z
     assert behind_mm == pytest.approx(BACK_FOCAL_LENGTH_MM, abs=0.05)
-    turned = bench(plano_convex(cylinder=True, rotation_deg=30.0))
+    turned = bench(plano_convex(cylinder=True, rotation_deg=90.0))
     turned.fields = state.fields
     assert focusing.focus_z(turned) - turned.lenses[-1].back_z == pytest.approx(behind_mm)
 
@@ -281,18 +228,6 @@ def test_crossed_cylinders_bend_a_skew_ray_as_their_two_sections_do():
 # ------------------------------------------------------------ sections and rules
 
 
-@pytest.mark.parametrize("angle_deg", [0.0, 30.0, 60.0, 89.0])
-def test_a_section_of_a_cylinder_is_its_curve_at_the_height_along_its_power(angle_deg):
-    surface = LensSurface(RADIUS_MM, 0.0, "air", conic=-0.5, aspheric_coefficients=(0.0, 1e-5))
-    surface.is_cylinder = True
-    section = section_surface(surface, angle_deg)
-    heights = np.linspace(0.0, 12.0, 25)
-    cosine = math.cos(math.radians(angle_deg))
-    np.testing.assert_allclose(
-        surface_sag(section, heights), surface_sag(surface, heights * cosine), atol=1e-12
-    )
-
-
 def test_a_cylinder_seen_along_its_axis_is_a_slab():
     lens = plano_convex(cylinder=True, rotation_deg=90.0)
     assert all(surface.is_flat for surface in side_section(lens).surfaces)
@@ -306,22 +241,40 @@ def test_a_turned_rectangle_is_drawn_as_far_as_its_section_reaches():
     assert side_section(lens).semi_aperture == 10.0
     lens.rotation_deg = 90.0
     assert side_section(lens).semi_aperture == 15.0
-    assert lens_section(lens, 0.0).semi_aperture == 10.0
 
 
 def test_only_a_lens_that_is_not_round_can_be_turned():
     state = bench(plano_convex(cylinder=False), plano_convex(cylinder=True, z=30.0))
     with pytest.raises(ValueError, match="cylindrical or rectangular"):
-        set_lens_rotation(state, 0, 10.0)
-    set_lens_rotation(state, 1, -30.0)
-    assert state.elements[1].rotation_deg == 150.0  # half a turn is the same lens
+        set_lens_rotation(state, 0, 90.0)
+    set_lens_rotation(state, 1, -90.0)
+    assert state.elements[1].rotation_deg == 90.0  # half a turn is the same lens
+    assert power_axis(state.elements[1]) == "x" and power_angle_deg(state.elements[1]) == 0.0
+    set_lens_rotation(state, 1, 180.0)
+    assert state.elements[1].rotation_deg == 0.0 and power_axis(state.elements[1]) == "y"
 
 
-def test_the_x_section_state_turns_only_the_cylinders():
-    state = bench(plano_convex(cylinder=False), plano_convex(cylinder=True, z=30.0))
+@pytest.mark.parametrize("angle_deg", [45.0, 30.0, 89.9, 1e-6, math.nan])
+def test_a_lens_is_turned_by_0_or_90_degrees_only(angle_deg):
+    """Rob's decision (#403): any other turn couples x and y, so neither section would have
+    paraxial numbers of its own."""
+    state = bench(plano_convex(cylinder=True))
+    with pytest.raises(ValueError, match="0° or 90°|finite"):
+        set_lens_rotation(state, 0, angle_deg)
+    assert state.elements[0].rotation_deg == 0.0
+    assert checked_rotation_deg(270.0) == 90.0 and checked_rotation_deg(-0.0) == 0.0
+
+
+def test_the_x_section_state_turns_only_the_shaped_lenses_by_a_quarter_turn():
+    rectangle = plano_convex(cylinder=False, z=50.0)
+    rectangle.rectangle_mm = (30.0, 20.0)
+    state = bench(
+        plano_convex(cylinder=False), plano_convex(cylinder=True, z=30.0, rotation_deg=90.0)
+    )
+    state.elements.append(rectangle)
     turned = x_section_state(state)
-    assert [lens.rotation_deg for lens in turned.lenses] == [0.0, 90.0]
-    assert [lens.rotation_deg for lens in state.lenses] == [0.0, 0.0]
+    assert [lens.rotation_deg for lens in turned.lenses] == [0.0, 0.0, 90.0]
+    assert [lens.rotation_deg for lens in state.lenses] == [0.0, 90.0, 0.0]
 
 
 def test_what_assumes_one_focus_is_refused_and_the_rest_is_not():
@@ -348,7 +301,107 @@ def test_a_cylinder_costs_the_fast_trace_little_more_than_a_sphere():
     """The toroid is met by iteration (Newton's method), a sphere exactly: what a drag redraws
     may take longer, but not much (measured: about 1.1 times, a few ms)."""
     sphere = bench(plano_convex(cylinder=False))
-    cylinder = bench(plano_convex(cylinder=True, rotation_deg=30.0))
+    cylinder = bench(plano_convex(cylinder=True, rotation_deg=90.0))
     for state in (sphere, cylinder):
         state.rays_per_field = 21
     assert best_time_s(cylinder) < 2.0 * best_time_s(sphere) + 0.005
+
+
+# ------------------------------------------------------------ first order of each section (#404)
+
+
+def biconvex(cylinder: bool, rotation_deg: float, z: float, thickness_mm: float = 12.0):
+    """A thick N-BK7 biconvex lens (radii 40 and -60 mm), cylindrical or spherical."""
+    surfaces = [
+        LensSurface(40.0, thickness_mm, "N-BK7", is_cylinder=cylinder),
+        LensSurface(-60.0, 0.0, "air", is_cylinder=cylinder),
+    ]
+    return PlacedLens("BCX", surfaces, 12.7, z, rotation_deg=rotation_deg)
+
+
+def real_section_numbers(state, section: str) -> tuple[float, float]:
+    """The effective and back focal lengths (mm) of a section, from a real ray parallel to the
+    axis at ``SMALL_HEIGHT_MM`` in it: f = -h / tan(u') and the axis crossing behind the last
+    lens."""
+    in_x = section == "x"
+    rays = trace_rays(state, SMALL_HEIGHT_MM if in_x else 0.0, 0.0 if in_x else SMALL_HEIGHT_MM)
+    slope = float((rays.L if in_x else rays.M)[0] / rays.N[0])
+    if abs(slope) < 1e-15:
+        return math.inf, math.inf  # no power in this section (but for rounding)
+    height = float((rays.x if in_x else rays.y)[0])
+    back_mm = state.image_z - height / slope - state.lenses[-1].back_z
+    return -SMALL_HEIGHT_MM / slope, back_mm
+
+
+def separated_crossed_pair():
+    """A plano-convex cylinder with its power in y, and 30 mm behind it a thick biconvex one
+    with its power in x."""
+    first = plano_convex(cylinder=True, z=10.0)
+    return bench(first, biconvex(True, 90.0, first.back_z + 30.0))
+
+
+def thick_mixed_train():
+    """A spherical lens, a thick cylinder in y 20 mm behind it, then a thick cylinder in x."""
+    sphere = biconvex(False, 0.0, 10.0)
+    in_y = biconvex(True, 0.0, sphere.back_z + 20.0, thickness_mm=8.0)
+    return bench(sphere, in_y, biconvex(True, 90.0, in_y.back_z + 5.0))
+
+
+@pytest.mark.parametrize(
+    "make_state",
+    [
+        lambda: bench(plano_convex(cylinder=True)),
+        lambda: bench(plano_convex(cylinder=True, rotation_deg=90.0)),
+        lambda: bench(
+            plano_convex(cylinder=True, z=10.0),
+            plano_convex(cylinder=True, rotation_deg=90.0, z=15.0),
+        ),
+        separated_crossed_pair,
+        thick_mixed_train,
+    ],
+    ids=["power in y", "power in x", "crossed in contact", "crossed apart", "thick, mixed"],
+)
+def test_each_section_has_the_focal_lengths_of_its_real_rays(make_state):
+    """With every turn 0 or 90 degrees, a ray in either section stays in it, so the paraxial
+    numbers of each section are those of a paraxial ray traced for real in it (#404)."""
+    state = make_state()
+    both = section_summaries(state)
+    for section, summary in (("y", both.y), ("x", both.x)):
+        effective_mm, back_mm = real_section_numbers(state, section)
+        if math.isinf(summary.effective_focal_length):
+            assert math.isinf(effective_mm)  # no power in this section: the ray stays parallel
+            continue
+        assert summary.effective_focal_length == pytest.approx(effective_mm, rel=1e-5)
+        assert summary.back_focal_length == pytest.approx(back_mm, abs=1e-4)
+    # The single numbers are the y section's.
+    assert both.y == system_summary(state, optic_builder.build_optic(state))
+
+
+def test_the_crossed_pair_in_contact_keeps_its_reference_focus():
+    """The check of #365: y focus 46.70 - t / n = 43.41 mm, x focus 46.70 mm."""
+    first = plano_convex(cylinder=True, z=10.0)
+    both = section_summaries(bench(first, plano_convex(True, 90.0, z=first.back_z)))
+    assert both.y.back_focal_length == pytest.approx(43.407, abs=0.001)
+    assert both.x.back_focal_length == pytest.approx(BACK_FOCAL_LENGTH_MM, abs=0.01)
+
+
+def test_each_section_has_the_f_number_of_its_own_beam_width():
+    """A rectangular cylinder 6 mm tall cuts a 10 mm beam in y only: each section's f-number
+    is its own focal length over the width that gets through along it."""
+    first = plano_convex(cylinder=True, z=10.0)
+    first.rectangle_mm, first.semi_aperture = (30.0, 6.0), 3.0
+    state = bench(first, biconvex(True, 90.0, first.back_z + 30.0))
+    state.fields = [BeamField(diameter_mm=10.0, wavelength_nm=WAVELENGTH_NM)]
+    both = section_summaries(state)
+    effective_y_mm, _ = real_section_numbers(state, "y")
+    effective_x_mm, _ = real_section_numbers(state, "x")
+    assert both.y_f_number.beam_is_clipped and not both.x_f_number.beam_is_clipped
+    assert both.y_f_number.transmitted_beam_diameter == pytest.approx(6.0, rel=0.01)
+    assert both.x_f_number.transmitted_beam_diameter == pytest.approx(10.0, rel=1e-9)
+    assert both.y_f_number.f_number == pytest.approx(effective_y_mm / 6.0, rel=0.01)
+    assert both.x_f_number.f_number == pytest.approx(effective_x_mm / 10.0, rel=1e-5)
+
+
+def test_a_section_with_no_power_has_no_f_number():
+    both = section_summaries(bench(plano_convex(cylinder=True)))
+    assert both.y_f_number is not None and both.x_f_number is None

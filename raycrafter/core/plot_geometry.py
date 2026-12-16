@@ -21,7 +21,7 @@ from raycrafter.core.beam_profile import (
     is_gaussian,
 )
 from raycrafter.core.collimation import CollimationResult
-from raycrafter.core.cylinders import power_angle_deg, side_section
+from raycrafter.core.cylinders import power_axis, side_section
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
@@ -333,12 +333,11 @@ def element_stamp(lens: PlacedLens) -> BoxStamp | None:
 
 
 def cylinder_text(lens: PlacedLens) -> str:
-    """Which way a cylindrical lens has its power, e.g. "cyl 90°" (#365): the direction about
-    the axis from +x towards +y (``cylinders.power_angle_deg``), so 90° is power in the y-z
-    section the side view shows, and 0° none in it. "" for any other lens."""
-    if not lens.is_cylindrical:
-        return ""
-    return f"cyl {short_number(power_angle_deg(lens))}\u00b0"
+    """Which way a cylindrical lens has its power (#365): "cyl y" for power in the y-z section
+    the side view shows, "cyl x" for none in it (``cylinders.power_axis``). "" for any other
+    lens."""
+    axis = power_axis(lens)
+    return f"cyl {axis}" if axis else ""
 
 
 def cylinder_stamp(lens: PlacedLens) -> BoxStamp | None:

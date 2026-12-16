@@ -8,12 +8,17 @@ import pytest
 
 from raycrafter.api import Bench
 from raycrafter.core import project_file, zmx_export
+from raycrafter.core.analysis import trace_spot
+from raycrafter.core.cylinder_focus import section_summaries
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import element_stamp, lens_label_text, lens_outline
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.scene import lens_object
 from raycrafter.core.state import BeamField, PlacedLens
+from raycrafter.core.zmx_import import load_zmx
+from raycrafter.core.zmx_unfold import ZmxImportError
+from raycrafter.lenscatalog.catalog import LensCatalog
 
 WAVELENGTH_NM = 587.6
 RADIUS_MM = 25.84
@@ -44,16 +49,26 @@ def bench_of(lens: PlacedLens):
 
 
 def test_a_turned_rectangular_cylinder_is_saved_and_read_back():
-    state = bench_of(cylinder(rotation_deg=30.0))
+    state = bench_of(cylinder(rotation_deg=90.0))
     data = project_file.project_to_dict(state)
     lens_data = data["design"]["elements"][0] if "design" in data else data["elements"][0]
-    assert lens_data["rotation_deg"] == 30.0 and lens_data["rectangle_mm"] == [30.0, 20.0]
+    assert lens_data["rotation_deg"] == 90.0 and lens_data["rectangle_mm"] == [30.0, 20.0]
     assert lens_data["surfaces"][0]["cylinder"] is True
     assert lens_data["surfaces"][1]["cylinder"] is False
 
     (lens,) = project_file.project_from_dict(data).lenses
-    assert lens.rotation_deg == 30.0 and lens.rectangle_mm == (30.0, 20.0)
+    assert lens.rotation_deg == 90.0 and lens.rectangle_mm == (30.0, 20.0)
     assert lens.surfaces[0].is_cylinder and not lens.surfaces[1].is_cylinder
+
+
+def test_a_file_with_a_lens_turned_by_another_angle_is_refused():
+    """Turns other than 0 and 90 degrees were possible for a day before #403 and were never
+    released: such a file is refused, with the reason."""
+    data = project_file.project_to_dict(bench_of(cylinder()))
+    lens_data = data["design"]["elements"][0] if "design" in data else data["elements"][0]
+    lens_data["rotation_deg"] = 30.0
+    with pytest.raises(project_file.ProjectFileError, match="0° or 90° only, not 30°"):
+        project_file.project_from_dict(data)
 
 
 def test_a_file_from_before_cylinders_reads_as_round_lenses():
@@ -116,9 +131,120 @@ def test_a_cylinder_turned_90_degrees_is_written_with_its_power_in_x(tmp_path):
     assert parameter(block, "SQAP")[:2] == pytest.approx([HEIGHT_MM / 2, WIDTH_MM / 2])
 
 
-def test_a_cylinder_at_another_angle_is_not_written(tmp_path):
-    with pytest.raises(ValueError, match="90"):
-        zmx_lines(tmp_path, cylinder(45.0))
+def test_an_acylinder_turned_90_degrees_is_not_written(tmp_path):
+    """Zemax's TOROIDAL has no conic or terms across its x-z section (#403)."""
+    lens = cylinder(90.0)
+    lens.surfaces[0].conic = -0.5
+    with pytest.raises(ValueError, match="acylinder turned by 90"):
+        zmx_lines(tmp_path, lens)
+    lens.rotation_deg = 0.0
+    block = surface_block(zmx_lines(tmp_path, lens), "TOROIDAL")
+    assert parameter(block, "CONI")[0] == -0.5
+
+
+# ------------------------------------------------------------------ ZMX import (#403)
+
+
+def round_trip(tmp_path, state):
+    """The bench written to a ZMX file and read back, with the import's notes."""
+    path = tmp_path / "round_trip.zmx"
+    zmx_export.save_zmx(state, str(path))
+    loaded = load_zmx(str(path), LensCatalog([]))
+    return loaded.state, loaded.notes
+
+
+def assert_same_optics(first, second):
+    """The two benches have the same sections and the same spot."""
+    sections = section_summaries(first), section_summaries(second)
+    for name in ("y", "x"):
+        before, after = (getattr(each, name) for each in sections)
+        assert after.effective_focal_length == pytest.approx(before.effective_focal_length)
+        assert after.back_focal_length == pytest.approx(before.back_focal_length)
+    spots = trace_spot(first), trace_spot(second)
+    assert spots[1].rms_radius == pytest.approx(spots[0].rms_radius, rel=1e-9, abs=1e-12)
+    np.testing.assert_allclose(spots[1].position_x, spots[0].position_x, atol=1e-9)
+    np.testing.assert_allclose(spots[1].position_y, spots[0].position_y, atol=1e-9)
+
+
+@pytest.mark.parametrize("rotation_deg", [0.0, 90.0])
+def test_a_cylinder_reads_back_from_its_zmx_file(tmp_path, rotation_deg):
+    state = bench_of(cylinder(rotation_deg, rectangle=False))
+    loaded, _notes = round_trip(tmp_path, state)
+    (lens,) = loaded.lenses
+    assert lens.rotation_deg == rotation_deg and lens.is_cylindrical
+    assert lens.surfaces[0].is_cylinder and lens.surfaces[0].radius == pytest.approx(RADIUS_MM)
+    assert not lens.surfaces[1].is_cylinder
+    assert_same_optics(state, loaded)
+
+
+def test_a_crossed_pair_reads_back_from_its_zmx_file(tmp_path):
+    first = cylinder(0.0, rectangle=False)
+    second = cylinder(90.0, rectangle=False)
+    second.z = first.back_z + 10.0
+    state = bench_of(first)
+    state.elements.append(second)
+    state.image_z = second.back_z + 40.0
+    loaded, _notes = round_trip(tmp_path, state)
+    assert [lens.rotation_deg for lens in loaded.lenses] == [0.0, 90.0]
+    assert_same_optics(state, loaded)
+
+
+def test_an_acylinder_reads_back_from_its_zmx_file(tmp_path):
+    """Its conic and aspheric terms are the TOROIDAL's y-z terms, read as an even asphere's."""
+    lens = cylinder(0.0, rectangle=False)
+    lens.surfaces[0].conic = -0.8
+    lens.surfaces[0].aspheric_coefficients = (0.0, 2e-6, -1e-9)
+    state = bench_of(lens)
+    loaded, _notes = round_trip(tmp_path, state)
+    surface = loaded.lenses[0].surfaces[0]
+    assert surface.is_cylinder and surface.conic == pytest.approx(-0.8)
+    assert surface.aspheric_coefficients == pytest.approx((0.0, 2e-6, -1e-9))
+    assert_same_optics(state, loaded)
+
+
+def test_a_rectangular_cylinder_reads_back_as_the_circle_inside_it(tmp_path):
+    """RayCrafter reads a rectangular aperture as the circle inside it, for every lens
+    (``zmx_import_lenses``), and says so."""
+    loaded, notes = round_trip(tmp_path, bench_of(cylinder(90.0)))
+    (lens,) = loaded.lenses
+    assert lens.rotation_deg == 90.0 and lens.rectangle_mm is None
+    assert any("circle inside it" in note for note in notes)
+
+
+def edited_file(tmp_path, replacements: list[tuple[str, str]]):
+    """The ZMX file of the round plano-convex cylinder at 0 degrees, edited."""
+    path = tmp_path / "edited.zmx"
+    path.write_text("\n".join(zmx_lines(tmp_path, cylinder(0.0, rectangle=False))))
+    text = path.read_text()
+    for old, new in replacements:
+        assert old in text
+        text = text.replace(old, new, 1)
+    path.write_text(text)
+    return path
+
+
+def test_a_toroid_curved_in_both_sections_is_refused(tmp_path):
+    path = edited_file(tmp_path, [("  PARM 1 0.0", "  PARM 1 50.0")])
+    with pytest.raises(ZmxImportError, match="curved in both sections"):
+        load_zmx(str(path), LensCatalog([]))
+
+
+def test_a_lens_with_its_cylinders_crossed_is_refused(tmp_path):
+    """One turn per lens: a front face with its power in y and a back face (surface 3) with
+    its power in x cannot be held."""
+    turned_back = "SURF 3\n  TYPE TOROIDAL\n  PARM 1 -40.0"
+    path = edited_file(tmp_path, [("SURF 3\n  TYPE STANDARD", turned_back)])
+    with pytest.raises(ZmxImportError, match="power in y and in x"):
+        load_zmx(str(path), LensCatalog([]))
+
+
+def test_a_toroid_that_is_no_lens_face_is_refused(tmp_path):
+    """Surface 1 is the stop, in air: a cylinder there would be silently lost."""
+    path = edited_file(tmp_path, [("SURF 1\n  TYPE STANDARD", "SURF 1\n  TYPE TOROIDAL")])
+    text = path.read_text().replace("  STOP\n  CURV 0.0\n", "  STOP\n  CURV 0.01\n", 1)
+    path.write_text(text)
+    with pytest.raises(ZmxImportError, match="no face of a lens"):
+        load_zmx(str(path), LensCatalog([]))
 
 
 # ------------------------------------------------------------------ drawing
@@ -138,9 +264,10 @@ def test_the_side_view_draws_the_power_section_and_a_slab_when_turned():
 
 
 def test_a_cylinder_is_stamped_with_the_direction_of_its_power():
-    lens = cylinder(30.0)
-    assert element_stamp(lens).text == "cyl 120°"
-    assert "30x20" in lens_label_text(lens, 50.0) and "cyl 120°" in lens_label_text(lens, 50.0)
+    assert element_stamp(cylinder(0.0)).text == "cyl y"
+    lens = cylinder(90.0)
+    assert element_stamp(lens).text == "cyl x"
+    assert "30x20" in lens_label_text(lens, 50.0) and "cyl x" in lens_label_text(lens, 50.0)
     assert element_stamp(PlacedLens("Round", cylinder().surfaces[1:], 5.0, 0.0)) is None
 
 
@@ -161,6 +288,15 @@ def test_the_3d_cylinder_is_flat_along_its_axis_and_turned_with_it():
 # ------------------------------------------------------------------ model and scripts
 
 
+def test_a_diverging_cylinder_turned_90_degrees_reads_as_diverging():
+    """Its sign is that of its power section, not of the flat y section it shows (#403)."""
+    lens = cylinder(90.0)
+    lens.surfaces[0].radius = -RADIUS_MM
+    data = project_file.project_to_dict(bench_of(lens))
+    (read,) = project_file.project_from_dict(data).lenses
+    assert read.rotation_deg == 90.0 and read.is_negative
+
+
 def test_the_model_turns_a_cylinder_and_refuses_the_mtf():
     model = OpticalModel(empty=True)
     model.state = bench_of(cylinder())
@@ -170,8 +306,9 @@ def test_the_model_turns_a_cylinder_and_refuses_the_mtf():
     sections = model.compute_section_summaries()
     assert sections is not None and sections.differ
     assert sections.x.back_focal_length < sections.y.back_focal_length
-    model.set_lens_rotation(0, 20.0)
-    assert model.compute_section_summaries().unavailable_reason == "turned cylinders"
+    with pytest.raises(ValueError, match="0° or 90° only"):
+        model.set_lens_rotation(0, 20.0)
+    assert model.state.lenses[0].rotation_deg == 90.0
 
 
 def test_a_script_makes_a_cylinder_and_turns_it(tmp_path):
@@ -199,7 +336,10 @@ def test_a_script_makes_a_cylinder_and_turns_it(tmp_path):
     assert lens["is_cylindrical"] and lens["power_angle_deg"] == 0.0
     assert lens["rectangle_mm"] == [30.0, 20.0]
 
-    bench.set_lens_rotation(0, 45.0)  # x and y coupled: no section focal lengths
-    with pytest.raises(ValueError, match="turned cylinders"):
-        bench.section_focal_lengths()
-    assert bench.summary().effective_focal_length_mm is None
+    beam_mm = bench._tools.model.state.selected_field.diameter_mm  # not cut by the lens
+    assert sections["x"]["f_number"] == pytest.approx(focal_length_mm / beam_mm, rel=1e-3)
+    assert sections["y"]["f_number"] is None and sections["x"]["magnification"] is None
+    assert bench.summary().f_number is None  # the single numbers are the y section's
+
+    with pytest.raises(ValueError, match="0° or 90° only"):  # x and y would be coupled
+        bench.set_lens_rotation(0, 45.0)
