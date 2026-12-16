@@ -42,7 +42,9 @@ gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in
   unfolded (CURV and DISZ behind the mirror change sign), with no stop (`needs_own_stop` False),
   EFL the lenses' own (`c.lens_support.paraxial_focal_length_mm`). Notes (`_coma_corrector_values`):
   the mirror it needs and where it goes (first surface 52.5 mm before the focus, image 46.2 mm
-  behind), then the caveats. The user places the mirror (or a Newtonian) and the corrector.
+  behind), then the caveats. `coma_correctors()` (cached): every record with a `coma_corrector` block as a
+  `ComaCorrector` (entry, `design_f_ratio`, `to_mirror_focus_mm`, `back_focus_mm`); the Newtonian's
+  "coma corrector" input offers them all (#411, bench.md), so a new one appears there by itself.
 - `l.whitebox` (`short_name`: the name without its maker, for the stamp on the drawings; `BOX_TRANSMISSION` / `transmission`: a box's measured whole-box transmission, #289; `BOX_INPUT_STOP_MM` / `input_stop` / `input_stop_diameter_mm`: the vendor file's stop on a box's input plane, put on `surrogate(...)`, #294, optics.md): vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
   black-box lenses as fitted surrogates (`c.black_box`), listed by maker and part number
   ("Thorlabs LSM54-850"), category `SCAN_LENSES`, or `MICROSCOPE_OBJECTIVES` for "Pacific Optica

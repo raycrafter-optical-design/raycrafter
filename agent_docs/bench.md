@@ -173,8 +173,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   Scanning mirrors in a kind (#366): `add_instrument` and `set_inputs` run
   `scanners.check_design_may_scan` and `check_field_count` (`_check_scanners`); both remake the scan
   fields (`scanners.sync_fields`).
-- `c.instrument_kinds`: `InputSpec` (number with unit and limits, or `choices`; `minimum_text`, e.g.
-  "auto", for a minimum that means something else), `InstrumentResult`, `InstrumentKind`
+- `c.instrument_kinds`: `InputSpec` (number with unit and limits, or `choices`, optionally shown by
+  `choice_labels`; `minimum_text`, e.g. "auto", for a minimum that means something else),
+  `InstrumentResult` (`display`: words in place of "label = value"), `InstrumentKind`
   (`build(inputs)` -> elements from z = 0; `results(inputs)`; `checked_inputs`; optional `stop_index`,
   `focus_behind_mm`).
 - `c.relay_4f`: the first kind, `KIND` "relay_4f": two ideal lenses f1 + f2 apart (inputs f1, f2, ⌀;
@@ -191,7 +192,13 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   diagonal's `offset_mm` that times sqrt 2, the shadow's `centre_y_mm` minus it (light turns to +y).
   Physics tests in `test_newtonian` (cone, minor axis and offset by hand, the field lit to its edge
   at f/3 to f/8 with the offset on and off, on-axis spot, coma, obstruction); the offset face's
-  clipping in `test_fold_mirrors`.
+  clipping in `test_fold_mirrors`. Coma corrector (#411, Rob 261216): input `coma_corrector`, "none" or a
+  part number of `l.other.coma_correctors()` (any mirror; labelled "<part>, designed for f/N"); the lens
+  (`placement.make_lens`) at its fixed design spacing s before the mirror's focus (not scaled with N);
+  refused unless L >= s + m / 2; `focus_behind_mm` its paraxial image of the focus at the d line
+  (`corrector_trace`, 46.18 mm for ROSS-CC-F4; factor on f 0.99093, so EFL 792.74 at 200 mm f/4).
+  Results first `corrector_result` ("corrector designed for f/4; mirror f/5", a note past 1 stop,
+  `stops_apart`) and `system_focal_length_mm`. Tests in `test_coma_corrector` (lens-vault's numbers).
 - `c.scanner_relay` (#366): `KIND` "scanner_relay". Unfolded: scanner 1 (z = 0), ideal lens f1 (f1),
   ideal lens f2 (2 f1 + f2), scanner 2 (2 f1 + 2 f2): a 4f relay imaging scanner 1 onto scanner 2.
   Scanners: 45 degree elliptical flat mirrors (one ⌀ input for both) with `MirrorScan` (pivot on

@@ -24,6 +24,7 @@ from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 
 NUMBER_BOX_WIDTH_PX = 106  # holds "10000.0 mm", with room for Linux's wider serif
 CHOICE_BOX_WIDTH_PX = 110
+CHOICE_BOX_MARGIN_PX = 40  # a drop-down's arrow and margins, beside its text
 RESULTS_WIDTH_PX = 170  # "M = -2, length = 600 mm"; longer results are cut, whole in the tooltip
 # A kind with more inputs than this has them in a dialog, as the bar has no room for them at
 # 1150 px; its results then have the room the boxes would have taken.
@@ -35,11 +36,18 @@ TITLE_WIDTH_PX = 90
 
 
 def input_box(spec: InputSpec) -> QDoubleSpinBox | CurrentFirstComboBox:
-    """A box for one input: a drop-down of its choices, or a number box within its limits."""
+    """A box for one input: a drop-down of its choices (shown by their labels, the box wide
+    enough for the longest), or a number box within its limits."""
     if spec.is_choice:
         box = drop_down(CHOICE_BOX_WIDTH_PX)
         for choice in spec.choices:
-            box.addItem(choice, choice)
+            box.addItem(spec.choice_label(choice), choice)
+        # The arrow and the box's margins take about CHOICE_BOX_MARGIN_PX besides the text.
+        widest_px = max(
+            box.fontMetrics().horizontalAdvance(spec.choice_label(choice))
+            for choice in spec.choices
+        )
+        box.setFixedWidth(max(CHOICE_BOX_WIDTH_PX, widest_px + CHOICE_BOX_MARGIN_PX))
     else:
         suffix = f" {spec.unit}" if spec.unit else ""
         box = number_box(NUMBER_BOX_WIDTH_PX, (spec.minimum, spec.maximum), spec.decimals, suffix)

@@ -29,7 +29,8 @@ A coma corrector (#397) has a ``coma_corrector`` record (no licence, no source n
 stores it with the paraboloid it was designed for, which is the stop; the catalogue cannot hold a
 mirror, so it ships the corrector's lenses alone (``packaged_record``), with no stop of their own.
 Its notes say which mirror it needs and where it goes: the user puts the mirror on the bench
-(a Newtonian, say) and the corrector in front of the mirror's focus.
+(a Newtonian, say) and the corrector in front of the mirror's focus. ``coma_correctors`` lists
+them with those numbers, for the Newtonian's builder (``raycrafter.core.newtonian``, #411).
 
 An objective's object medium (the water) is not part of the lens on the bench: fill the gap on
 its front with it (in front, or after it if turned round); ``raycrafter.core.immersion`` warns
@@ -45,8 +46,10 @@ Example
 
 from __future__ import annotations
 
+import functools
 import math
 import re
+from dataclasses import dataclass
 
 from raycrafter.lenscatalog.catalog import (
     CAMERA_LENSES,
@@ -416,6 +419,52 @@ def _field_used_note(eyepiece: dict) -> str:
         f" {eyepiece['eye_relief_mm']:g} mm (nominal {eyepiece['eye_relief_nominal_mm']:g} mm):"
         f" {passing} at that field's edge; beyond it the lens apertures vignette."
     )
+
+
+@dataclass(frozen=True)
+class ComaCorrector:
+    """A coma corrector of the catalogue, with what a telescope's builder needs to place it.
+
+    Attributes
+    ----------
+    entry : CatalogEntry
+        The part: its lenses alone (``corrector_lenses_record``).
+    design_f_ratio : float
+        The focal ratio of the mirror it was designed for, e.g. 4.0.
+    to_mirror_focus_mm : float
+        Its design spacing: from its first lens surface to the mirror's focus (mm).
+    back_focus_mm : float
+        In the design, from its last surface to the image (mm).
+    """
+
+    entry: CatalogEntry
+    design_f_ratio: float
+    to_mirror_focus_mm: float
+    back_focus_mm: float
+
+    @property
+    def part_number(self) -> str:
+        """Its part number, e.g. "ROSS-CC-F4"."""
+        return self.entry.part_number
+
+
+@functools.cache
+def coma_correctors() -> dict[str, ComaCorrector]:
+    """The catalogue's coma correctors (category ``COMA_CORRECTORS``): part number ->
+    ``ComaCorrector``, read from their ``coma_corrector`` records. Loaded once."""
+    records = read_packaged_catalog(CATALOG_FILE_NAME)["lenses"]
+    correctors = {}
+    for part_number, record in sorted(records.items()):
+        if COMA_CORRECTOR_RECORD_NAME not in record:
+            continue
+        stated = record[COMA_CORRECTOR_RECORD_NAME]
+        correctors[part_number] = ComaCorrector(
+            entry=entry_from_lens_record(part_number, record),
+            design_f_ratio=float(stated["design_f_ratio"]),
+            to_mirror_focus_mm=float(stated["corrector_to_mirror_focus_mm"]),
+            back_focus_mm=float(stated["back_focus_mm"]),
+        )
+    return correctors
 
 
 def load_lenses() -> dict[str, CatalogEntry]:

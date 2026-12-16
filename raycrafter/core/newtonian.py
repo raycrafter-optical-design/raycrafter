@@ -26,13 +26,23 @@ L from the diagonal to the focal plane, and the spider. The builder works out th
 - **The obstruction**: the diagonal's shadow on the light coming in, a disc of the minor axis
   (the round outline the diagonal has seen along the axis), off the axis by the diagonal's
   offset across it, and the spider vanes that hold it.
+- **A coma corrector** (optional, #411): one of the catalogue's coma correctors
+  (``raycrafter.lenscatalog.other.coma_correctors``), offered whatever the mirror (Rob,
+  2026-12-16: correctors of this kind are used on a range of mirrors, and only the focal ratio
+  matters). It goes at its fixed design spacing s in front of the mirror's focus, as such
+  correctors are used: the spacing is not scaled with the focal ratio. It is designed for one
+  focal ratio; the results show that beside the mirror's (``corrector_result``), with a note
+  when they are more than a stop apart. The focus moves behind the corrector to its paraxial
+  image of the mirror's focus (``corrector_trace``).
 
 RayCrafter traces one straight path (``fold_mirrors``): z is the distance along the light. The
 light first passes the diagonal on its way in, f - L in front of the primary, then reflects off
 the primary and meets the diagonal again f - L behind it, then goes L on to the focus. Unfolded,
 the elements are therefore, from the front of the instrument:
 
-    obstruction (z = 0), primary (z = f - L), diagonal (z = 2 (f - L)), focus (z = 2 f - L).
+    obstruction (z = 0), primary (z = f - L), diagonal (z = 2 (f - L)), focus (z = 2 f - L),
+
+and a coma corrector, if there is one, from z = 2 f - L - s on.
 
 The primary at normal incidence mirrors the path through its vertex plane but keeps x and y
 (``mirror_optiland``), so the shadow and the diagonal are both at the same x and y; for a beam
@@ -47,8 +57,10 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 
-from raycrafter.core import fold_mirrors, obstructions
+from raycrafter.core import fold_mirrors, obstructions, placement
+from raycrafter.core.glass_path import refractive_index
 from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind, InstrumentResult
+from raycrafter.core.prescription import prescription_from_zmx_text
 from raycrafter.core.state import (
     DEFAULT_VANE_COUNT,
     DEFAULT_VANE_WIDTH_MM,
@@ -57,6 +69,7 @@ from raycrafter.core.state import (
     MirrorShape,
     ObstructionShape,
 )
+from raycrafter.lenscatalog.other import ComaCorrector, coma_correctors
 
 # The field stops of the widest eyepieces each barrel holds (mm): the fully illuminated field
 # can be no wider. 27 mm and 46 mm are the usual largest field stops of 1.25 and 2 inch
@@ -79,6 +92,15 @@ SIZE_TOLERANCE_MM = 1e-9  # an exact size this close to a stock one is that size
 STOCK, EXACT = "stock", "exact"
 ON, OFF = "on", "off"
 ARCMIN_PER_RADIAN = 60.0 * 180.0 / math.pi
+
+# The coma corrector input: none, or a coma corrector of the catalogue by part number.
+NO_CORRECTOR = "none"
+# The corrector's focus and focal length are worked out at the d line, the primary wavelength
+# of the corrector designs.
+D_LINE_NM = 587.5618
+# A corrector is said to suit a mirror whose focal ratio is within a stop of its design's: two
+# focal ratios N1 and N2 are 2 log2(N2 / N1) stops apart.
+STOPS_APART_FOR_NOTE = 1.0
 
 SMALLEST_DIAMETER_MM = 25.0
 LARGEST_DIAMETER_MM = 1500.0
@@ -235,11 +257,87 @@ def _check(inputs: Mapping[str, InstrumentInput]) -> None:
         )
     if minor_axis_mm(inputs) >= diameter_mm:
         raise ValueError("The diagonal would be as wide as the primary: make L or d smaller")
+    corrector = chosen_corrector(inputs)
+    if corrector is not None:
+        # The diagonal, minor axis m at 45 degrees, reaches m / 2 along the axis either side
+        # of its centre: the corrector's front must be clear of it.
+        room_needed_mm = corrector.to_mirror_focus_mm + 0.5 * minor_axis_mm(inputs)
+        if to_focus_mm < room_needed_mm:
+            raise ValueError(
+                f"The coma corrector goes {corrector.to_mirror_focus_mm:g} mm in front of the "
+                f"focus, so it does not fit behind the diagonal: make L at least "
+                f"{room_needed_mm:.1f} mm"
+            )
+
+
+def chosen_corrector(inputs: Mapping[str, InstrumentInput]) -> ComaCorrector | None:
+    """The coma corrector chosen, or None."""
+    part_number = str(inputs["coma_corrector"])
+    return None if part_number == NO_CORRECTOR else coma_correctors()[part_number]
+
+
+def corrector_trace(corrector: ComaCorrector) -> tuple[float, float]:
+    """Where the corrector images the mirror's focus, and by how much it scales the focal
+    length: (the image's distance behind its last surface in mm, the factor), paraxial, at
+    ``D_LINE_NM``.
+
+    A paraxial ray of the cone converging on the mirror's focus, s (``to_mirror_focus_mm``)
+    behind the corrector's first surface, meets it at height y with slope u = -y / s and is
+    refracted surface by surface (n' u' = n u - y (n' - n) / R, then y changes by u' t). It
+    crosses the axis -y / u' behind the last surface. The system's focal length is the
+    mirror's times u / u' (the mirror's marginal ray meets the corrector at the same slope u),
+    so the factor does not depend on the mirror: with the corrector at a fixed spacing,
+    neither does its focus.
+    """
+    surfaces = prescription_from_zmx_text(corrector.entry.zmx_text)
+    height, slope, index = 1.0, -1.0 / corrector.to_mirror_focus_mm, 1.0
+    slope_in = slope
+    for number, surface in enumerate(surfaces):
+        index_after = float(refractive_index(surface.material_after, D_LINE_NM)[0])
+        power = (index_after - index) / surface.radius  # 0 for a flat surface
+        slope = (index * slope - height * power) / index_after
+        index = index_after
+        if number < len(surfaces) - 1:
+            height += slope * surface.thickness_after
+    return -height / slope, slope_in / slope
+
+
+def system_focal_length_mm(inputs: Mapping[str, InstrumentInput]) -> float:
+    """The telescope's focal length (mm): f, times the corrector's factor if there is one
+    (``corrector_trace``)."""
+    corrector = chosen_corrector(inputs)
+    if corrector is None:
+        return focal_length_mm(inputs)
+    return focal_length_mm(inputs) * corrector_trace(corrector)[1]
+
+
+def stops_apart(design_f_ratio: float, focal_ratio: float) -> float:
+    """How many stops apart two focal ratios are: 2 |log2(N / N_design)|."""
+    return 2.0 * abs(math.log2(focal_ratio / design_f_ratio))
+
+
+def corrector_result(inputs: Mapping[str, InstrumentInput]) -> InstrumentResult | None:
+    """The corrector's design focal ratio, shown beside the mirror's, e.g. "corrector designed
+    for f/4; mirror f/5", with a note if they are more than ``STOPS_APART_FOR_NOTE`` apart;
+    None with no corrector."""
+    corrector = chosen_corrector(inputs)
+    if corrector is None:
+        return None
+    focal_ratio = float(inputs["focal_ratio"])
+    text = f"corrector designed for f/{corrector.design_f_ratio:g}; mirror f/{focal_ratio:g}"
+    apart = stops_apart(corrector.design_f_ratio, focal_ratio)
+    if apart > STOPS_APART_FOR_NOTE:
+        text += f" ({apart:.1f} stops from its design)"
+    return InstrumentResult(
+        "corrector_design_f_ratio", "corrector f-ratio", corrector.design_f_ratio, display=text
+    )
 
 
 def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
-    """The obstruction (z = 0), the primary (f - L behind it) and the diagonal (f - L behind
-    the primary); the focus is L behind the diagonal (``focus_behind_mm``)."""
+    """The obstruction (z = 0), the primary (f - L behind it), the diagonal (f - L behind
+    the primary) and the coma corrector if there is one (its first surface s in front of the
+    focus, ``_check`` sees that it fits); the focus is L behind the diagonal, or behind the
+    corrector (``focus_behind_mm``)."""
     _check(inputs)
     diameter_mm = float(inputs["primary_diameter_mm"])
     focal = focal_length_mm(inputs)
@@ -271,23 +369,42 @@ def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
         offset_mm=offset_mm(inputs),
         label="Diagonal",
     )
-    return [shadow, primary, diagonal]
+    elements: list[AnyElement] = [shadow, primary, diagonal]
+    corrector = chosen_corrector(inputs)
+    if corrector is not None:
+        mirror_focus_z = diagonal.z + diagonal_to_focus_mm(inputs)
+        elements.append(
+            placement.make_lens(corrector.entry, mirror_focus_z - corrector.to_mirror_focus_mm)
+        )
+    return elements
 
 
 def focus_behind_mm(inputs: Mapping[str, InstrumentInput]) -> float:
-    """How far the focal plane is behind the diagonal: L (mm)."""
-    return diagonal_to_focus_mm(inputs)
+    """How far the focal plane is behind the last element (mm): L behind the diagonal, or
+    the corrector's image of the mirror's focus behind its last surface (``corrector_trace``)."""
+    corrector = chosen_corrector(inputs)
+    if corrector is None:
+        return diagonal_to_focus_mm(inputs)
+    return corrector_trace(corrector)[0]
 
 
 def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
-    """The diagonal's minor axis, the obstruction ratio (by diameter), its offset (across the
-    axis, and as much towards the primary), the fully illuminated field in mm and arcmin, f,
-    the focal ratio and L."""
+    """With a coma corrector, first its design focal ratio beside the mirror's
+    (``corrector_result``) and the system's focal length; then the diagonal's minor axis, the
+    obstruction ratio (by diameter), its offset (across the axis, and as much towards the
+    primary), the fully illuminated field in mm and arcmin, f, the focal ratio and L."""
     diameter_mm = float(inputs["primary_diameter_mm"])
     focal = focal_length_mm(inputs)
     field_mm = float(inputs["illuminated_field_mm"])
     minor_mm = minor_axis_mm(inputs)
-    return [
+    corrector = corrector_result(inputs)
+    corrected = []
+    if corrector is not None:
+        corrected = [
+            corrector,
+            InstrumentResult("system_focal_length_mm", "EFL", system_focal_length_mm(inputs), "mm"),
+        ]
+    return corrected + [
         InstrumentResult("minor_axis_mm", "diagonal", minor_mm, "mm"),
         InstrumentResult("obstruction_percent", "obstruction", 100.0 * minor_mm / diameter_mm, "%"),
         InstrumentResult("offset_across_mm", "offset", offset_across_mm(inputs), "mm"),
@@ -310,7 +427,8 @@ KIND = InstrumentKind(
     description=(
         "A paraboloid primary of focal length f = N D and an elliptical flat diagonal that "
         "turns the light to the focuser, sized to fully light a field d at the focal plane, "
-        "with its shadow and spider vanes in front of the primary. Prime focus."
+        "with its shadow and spider vanes in front of the primary. Prime focus, or through "
+        "a coma corrector from the catalogue at its design spacing."
     ),
     inputs=(
         InputSpec(
@@ -388,6 +506,20 @@ KIND = InstrumentKind(
             "mm",
             *obstructions.VANE_WIDTH_RANGE_MM,
             description="Width of each spider vane",
+        ),
+        InputSpec(
+            "coma_corrector",
+            "coma corrector",
+            NO_CORRECTOR,
+            choices=(NO_CORRECTOR, *coma_correctors()),
+            choice_labels=(
+                NO_CORRECTOR,
+                *(
+                    f"{part_number}, designed for f/{corrector.design_f_ratio:g}"
+                    for part_number, corrector in coma_correctors().items()
+                ),
+            ),
+            description="Coma corrector in front of the focus",
         ),
     ),
     build=build,

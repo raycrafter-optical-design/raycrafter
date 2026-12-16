@@ -215,6 +215,17 @@ def test_the_recipe_and_its_elements_survive_a_project_file(tmp_path):
     assert relay_lenses(reopened)[1].z - relay_lenses(reopened)[0].z == pytest.approx(130.0)
 
 
+def test_an_input_missing_from_a_file_takes_its_default():
+    """A kind may gain inputs (#411): a file saved before has none for them."""
+    data = project_file.project_to_dict(model_with_relay().state)
+    del data["instruments"][0]["inputs"]["diameter_mm"]
+    (instrument,) = project_file.project_from_dict(data).instruments.values()
+    assert (
+        instrument.inputs["diameter_mm"]
+        == instruments.kind_of(RELAY).input_spec("diameter_mm").default
+    )
+
+
 def test_a_file_without_instruments_opens_with_none():
     data = project_file.project_to_dict(model_with_relay().state)
     del data["instruments"]
@@ -226,7 +237,7 @@ def test_a_file_without_instruments_opens_with_none():
     [
         ({"assembly": 7, "kind": RELAY, "inputs": {}}, "there is no assembly 7"),
         ({"assembly": 1, "kind": "zoom", "inputs": {}}, "no instrument kind 'zoom'"),
-        ({"assembly": 1, "kind": RELAY, "inputs": {"f1_mm": 50.0}}, "has the inputs"),
+        ({"assembly": 1, "kind": RELAY, "inputs": {"zoom_mm": 50.0}}, "has the inputs"),
         (
             {"assembly": 1, "kind": RELAY, "inputs": {"f1_mm": -5, "f2_mm": 5, "diameter_mm": 5}},
             "f1 must be from",

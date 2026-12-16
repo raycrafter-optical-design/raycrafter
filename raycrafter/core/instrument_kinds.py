@@ -50,6 +50,9 @@ class InputSpec:
     minimum_text : str
         For a number whose minimum means something other than the number, what the window
         shows for it, e.g. "auto" ("" for none).
+    choice_labels : tuple of str
+        For a choice input, what the window shows for each choice, in the same order, e.g.
+        "ROSS-CC-F4, designed for f/4"; empty to show the choices themselves.
     """
 
     name: str
@@ -62,6 +65,7 @@ class InputSpec:
     choices: tuple[str, ...] = ()
     description: str = ""
     minimum_text: str = ""
+    choice_labels: tuple[str, ...] = ()
 
     @property
     def is_choice(self) -> bool:
@@ -92,10 +96,16 @@ class InputSpec:
             )
         return number
 
+    def choice_label(self, choice: str) -> str:
+        """What the window shows for one of the choices (``choice_labels``, else itself)."""
+        if self.choice_labels and choice in self.choices:
+            return self.choice_labels[self.choices.index(choice)]
+        return choice
+
     def text(self, value: InstrumentInput) -> str:
         """The input and its value for display, e.g. "f1 = 100 mm"."""
         if self.is_choice:
-            return f"{self.label} = {value}"
+            return f"{self.label} = {self.choice_label(str(value))}"
         if self.minimum_text and value == self.minimum:
             return f"{self.label} = {self.minimum_text}"
         return f"{self.label} = {value:g} {self.unit}".rstrip()
@@ -115,15 +125,21 @@ class InstrumentResult:
         The number.
     unit : str
         Its unit ("" for none).
+    display : str
+        What the window shows in place of "label = value unit", for a result that reads
+        better in words, e.g. "corrector designed for f/4; mirror f/5" ("" for the usual).
     """
 
     name: str
     label: str
     value: float
     unit: str = ""
+    display: str = ""
 
     def text(self) -> str:
         """The result for display, e.g. "M = -2" or "length = 600 mm"."""
+        if self.display:
+            return self.display
         return f"{self.label} = {self.value:.4g} {self.unit}".rstrip()
 
 

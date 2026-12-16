@@ -58,14 +58,18 @@ class InstrumentTools:
 
         Each has its ``kind`` (the name to pass), ``title``, ``description`` and ``inputs``:
         for each input its ``name``, ``label``, ``unit``, ``default``, ``minimum`` and
-        ``maximum`` (or ``choices``, for one chosen from a list) and ``description``.
+        ``maximum`` (or ``choices`` and what the window calls them, ``choice_labels``, for one
+        chosen from a list) and ``description``.
         """
         kinds = []
         for kind in instruments.KINDS.values():
             inputs = []
             for spec in kind.inputs:
                 limits: dict[str, object] = (
-                    {"choices": list(spec.choices)}
+                    {
+                        "choices": list(spec.choices),
+                        "choice_labels": [spec.choice_label(choice) for choice in spec.choices],
+                    }
                     if spec.is_choice
                     else {
                         "minimum": json_number(spec.minimum),

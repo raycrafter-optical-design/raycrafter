@@ -10,12 +10,15 @@ paraboloid leaves on the axis at best focus.
 
 from __future__ import annotations
 
+import copy
 import json
 
 import numpy as np
 import pytest
 
 from raycrafter.api import Bench
+from raycrafter.core import instruments, newtonian
+from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_reference_rays
 from raycrafter.core.state import BeamField
@@ -259,3 +262,157 @@ def test_it_goes_into_a_newtonian_at_its_spacing():
     assert corrector.front_z_mm == pytest.approx(primary.front_z_mm + 747.5)
     assert bench.stop_index == primary.index
     assert bench.summary().effective_focal_length_mm == pytest.approx(792.74, abs=0.01)
+
+
+# ------------------------------------------------------------------ in the Newtonian's builder (#411)
+
+
+def newtonian_bench(diameter_mm: float, focal_ratio: float, corrector: str = PART_NUMBER) -> Bench:
+    """A Newtonian built with (or without) the corrector, its field wide enough not to clip the
+    beam at 0.5 degrees, light at the d line."""
+    bench = Bench(empty=True)
+    bench.add_instrument(
+        "newtonian",
+        primary_diameter_mm=diameter_mm,
+        focal_ratio=focal_ratio,
+        illuminated_field_mm=20.0,
+        coma_corrector=corrector,
+    )
+    bench.set_field_wavelengths([D_LINE_NM])
+    return bench
+
+
+def corrector_results(bench: Bench) -> dict:
+    return {result.name: result for result in instruments.instrument_results(bench._state(), 0)}
+
+
+def test_it_is_offered_for_every_mirror_labelled_with_its_design_f_ratio():
+    spec = newtonian.KIND.input_spec("coma_corrector")
+    assert spec.default == newtonian.NO_CORRECTOR
+    assert set(spec.choices) == {newtonian.NO_CORRECTOR, *other.coma_correctors()}
+    assert spec.choice_label(PART_NUMBER) == f"{PART_NUMBER}, designed for f/4"
+    corrector = other.coma_correctors()[PART_NUMBER]
+    assert (corrector.design_f_ratio, corrector.to_mirror_focus_mm) == (4.0, 52.5)
+    (listed,) = [
+        kind for kind in Bench(empty=True).instrument_kinds() if kind["kind"] == "newtonian"
+    ]
+    (offered,) = [spec for spec in listed["inputs"] if spec["name"] == "coma_corrector"]
+    assert f"{PART_NUMBER}, designed for f/4" in offered["choice_labels"]
+
+
+def test_the_builder_puts_it_at_its_spacing_and_the_image_at_its_focus():
+    """The paraxial focus is 46.18 mm behind the last surface, lens-vault's design image
+    46.2 mm (its best focus, with the paraboloid's spherical aberration, 45.98 mm)."""
+    bench = newtonian_bench(200.0, 4.0)
+    state = bench._state()
+    primary, diagonal, corrector = state.elements[1], state.elements[2], state.elements[3]
+    (instrument,) = state.instruments.values()
+    mirror_focus_z = diagonal.z + newtonian.diagonal_to_focus_mm(instrument.inputs)
+
+    assert corrector.part_number == PART_NUMBER and corrector.vendor == "Other"
+    assert mirror_focus_z - corrector.z == pytest.approx(52.5)
+    assert mirror_focus_z - primary.z == pytest.approx(800.0)
+    design_back_focus_mm = other.coma_correctors()[PART_NUMBER].back_focus_mm
+    assert design_back_focus_mm == 46.2
+    assert state.image_z - corrector.back_z == pytest.approx(design_back_focus_mm, abs=0.03)
+    assert primary.is_stop
+
+
+def test_on_the_design_mirror_it_reproduces_lens_vaults_numbers():
+    """The 200 mm f/4 Newtonian: EFL 792.74 mm; tangential coma at 0.5 degrees 82.3 um bare
+    and 4.3 um corrected (lens-vault, as in ``test_it_takes_the_paraboloids_coma...``)."""
+    bare = newtonian_bench(200.0, 4.0, newtonian.NO_CORRECTOR)
+    corrected = newtonian_bench(200.0, 4.0)
+
+    assert corrected.summary().effective_focal_length_mm == pytest.approx(792.74, abs=0.01)
+    assert corrector_results(corrected)["system_focal_length_mm"].value == pytest.approx(
+        792.74, abs=0.01
+    )
+    assert tangential_coma_um(bare, EDGE_OF_FIELD_DEG) == pytest.approx(82.3, abs=0.1)
+    assert tangential_coma_um(corrected, EDGE_OF_FIELD_DEG) == pytest.approx(4.3, abs=0.05)
+    shown = corrector_results(corrected)["corrector_design_f_ratio"]
+    assert (shown.value, shown.text()) == (4.0, "corrector designed for f/4; mirror f/4")
+
+
+@pytest.mark.parametrize(
+    ("diameter_mm", "focal_ratio", "bare_um", "corrected_um", "efl_mm"),
+    [(250.0, 5.0, 82.1, 5.8, 1238.66), (150.0, 4.5, 54.8, 3.6, 668.88)],
+)
+def test_on_other_mirrors_it_still_takes_most_of_the_coma(
+    diameter_mm, focal_ratio, bare_um, corrected_um, efl_mm
+):
+    """At its fixed spacing the corrector scales every mirror's focal length by the same
+    factor, 0.99093, and leaves about a fifteenth of the coma at 0.5 degrees."""
+    bare = newtonian_bench(diameter_mm, focal_ratio, newtonian.NO_CORRECTOR)
+    corrected = newtonian_bench(diameter_mm, focal_ratio)
+
+    assert tangential_coma_um(bare, EDGE_OF_FIELD_DEG) == pytest.approx(bare_um, abs=0.1)
+    assert tangential_coma_um(corrected, EDGE_OF_FIELD_DEG) == pytest.approx(corrected_um, abs=0.1)
+    assert corrected.summary().effective_focal_length_mm == pytest.approx(efl_mm, abs=0.01)
+    focus_z = corrected._state().image_z
+    assert corrected.autofocus() == pytest.approx(focus_z, abs=0.3)  # the paraxial focus is near
+    assert "stops from" not in corrector_results(corrected)["corrector_design_f_ratio"].text()
+
+
+def test_on_a_mirror_far_from_its_design_it_is_built_with_a_note():
+    bench = newtonian_bench(200.0, 8.0)
+    text = corrector_results(bench)["corrector_design_f_ratio"].text()
+    assert text == "corrector designed for f/4; mirror f/8 (2.0 stops from its design)"
+    assert newtonian.stops_apart(4.0, 5.6) < newtonian.STOPS_APART_FOR_NOTE  # f/5.6 is no note
+
+
+def test_it_is_refused_where_it_does_not_fit_behind_the_diagonal():
+    model = OpticalModel(empty=True)
+    model.add_instrument("newtonian", {"primary_diameter_mm": 100.0, "diagonal_to_focus_mm": 60.0})
+    before = copy.deepcopy(model.state)
+    with pytest.raises(ValueError, match="does not fit behind the diagonal: make L at least"):
+        model.set_instrument_inputs(0, {"coma_corrector": PART_NUMBER})
+    assert model.state == before
+
+
+def test_toggling_it_off_restores_the_bare_newtonian_exactly():
+    model = OpticalModel(empty=True)
+    model.add_instrument("newtonian", {"focal_ratio": 4.0})
+    model.state.image_z += 0.5  # focused by hand: kept through both rebuilds
+    bare = copy.deepcopy(model.state)
+
+    model.set_instrument_inputs(0, {"coma_corrector": PART_NUMBER})
+    corrector = model.state.elements[3]
+    assert model.state.image_z - corrector.back_z == pytest.approx(
+        newtonian.corrector_trace(other.coma_correctors()[PART_NUMBER])[0] + 0.5
+    )
+    model.set_instrument_inputs(0, {"coma_corrector": newtonian.NO_CORRECTOR})
+
+    assert model.state.elements == bare.elements
+    assert model.state.image_z == pytest.approx(bare.image_z, abs=1e-9)
+    assert model.state.instruments == bare.instruments
+
+
+def test_the_file_keeps_the_choice(tmp_path):
+    model = OpticalModel(empty=True)
+    model.add_instrument("newtonian", {"focal_ratio": 4.0, "coma_corrector": PART_NUMBER})
+    path = tmp_path / "corrected.raycrafter"
+    model.save_project(path)
+    reopened = OpticalModel(empty=True)
+    reopened.load_project(path)
+    assert reopened.state.instruments == model.state.instruments
+    assert reopened.state.elements == model.state.elements
+    (instrument,) = reopened.state.instruments.values()
+    assert instrument.inputs["coma_corrector"] == PART_NUMBER
+
+
+def test_its_lenses_are_the_instruments_own():
+    """The guard: the corrector changes only through the inputs."""
+    model = OpticalModel(empty=True)
+    model.add_instrument("newtonian", {"focal_ratio": 4.0, "coma_corrector": PART_NUMBER})
+    assert instruments.instrument_id(model.state, 3) is not None
+    before = copy.deepcopy(model.state)
+    edits = (
+        lambda: model.replace_lens(3, model.make_lens("AC254-050-A")),
+        lambda: model.delete_element(3),
+        lambda: model.set_gap_medium(2, "WATER"),  # between the diagonal and the corrector
+    )
+    for edit in edits:
+        with pytest.raises(ValueError, match="change only through its inputs"):
+            edit()
+        assert model.state == before

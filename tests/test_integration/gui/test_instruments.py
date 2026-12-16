@@ -5,6 +5,7 @@ from PyQt6.QtWidgets import QDialog
 
 from raycrafter.core import newtonian, scanner_relay
 from raycrafter.core.model import OpticalModel
+from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.instrument_actions import InstrumentDialog
 from raycrafter.gui.main_window import MainWindow
@@ -247,4 +248,36 @@ def test_the_scanner_relay_page_fits_and_its_rebuild_makes_the_scan_fields(
     settings.inputs_button.click()
     assert len(model.state.fields) == 15
     window.recompute_and_redraw()
+    window.close()
+
+
+def test_the_newtonian_dialog_offers_the_coma_corrector(application, accept_dialogs, monkeypatch):
+    """#411: a drop-down of none and the catalogue's correctors, labelled with their design
+    focal ratio; choosing one rebuilds the telescope with it, and the page still fits."""
+    dialog = InstrumentDialog(None, newtonian.KIND)
+    box = dialog.boxes["coma_corrector"]
+    assert isinstance(box, CurrentFirstComboBox)
+    labels = [box.itemText(row) for row in range(box.count())]
+    assert "ROSS-CC-F4, designed for f/4" in labels and "none" in labels
+    assert box.fontMetrics().horizontalAdvance(labels[-1]) < box.width()
+    size = dialog.sizeHint()
+    assert size.width() < NARROW_SCREEN_PX and size.height() < 700
+
+    window = window_with_newtonian(application)
+    settings = window.context_bar.instrument_settings
+
+    def choose_the_corrector(dialog):
+        corrector_box = dialog.boxes["coma_corrector"]
+        corrector_box.setCurrentIndex(corrector_box.findData("ROSS-CC-F4"))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(InstrumentDialog, "exec", choose_the_corrector)
+    settings.inputs_button.click()
+    assert window.model.state.elements[-1].part_number == "ROSS-CC-F4"
+    assert settings.results_label.toolTip().startswith(
+        "corrector designed for f/4; mirror f/5, EFL = 990.9 mm"
+    )
+    application.processEvents()
+    assert window.context_bar.lock_focus_button.isVisible()
+    assert window.width() <= NARROW_SCREEN_PX
     window.close()
