@@ -254,11 +254,12 @@ def test_the_agent_tools_give_the_numbers():
     )
 
 
-def test_the_report_lists_every_surface():
+def test_the_report_lists_each_lens_once():
     page = build_report_html(OpticalModel())
 
     assert "Glass and coating transmission" in page and "Pulse dispersion" in page
-    assert "surface 3, coated" in page and "Glass GDD" in page
+    assert "<th>Reflected</th>" in page and "Glass GDD" in page
+    assert "surface 3, coated" not in page  # one row per lens, not per surface
 
 
 @pytest.mark.parametrize("material, wavelength_nm", [("BAF2", 800.0), ("SILICON", 1550.0)])
