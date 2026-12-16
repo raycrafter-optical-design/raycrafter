@@ -114,7 +114,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   vertex, MIRROR (CURV, CONI -1, CLAP + OBDC at P), COORDBRK onto the path; a stop on it
   (`WrittenStop`, `zmx_fold_export._written_stop`) is a flat STOP surface at P in front (DIAM fixed:
   the disc the flds fill, `c.off_axis_parabola.stop_radius_mm`, else the mirror's), read back onto the
-  mirror (`kept_lines`; a backward DISZ to it, a collimating OAP's, is taken by `_off_axis_mirror`), or,
+  mirror (`kept_lines`, keeping the disc's DIAM in `ZmxOffAxisMirror.stop_disc_radius_mm`; a backward
+  DISZ to it, a collimating OAP's, is taken by `_off_axis_mirror`; with real aiming the import fills
+  the stop, `zmx_curved_mirror.stop_disc`, fraction = DIAM / RC's disc, object pts' NA the cone
+  filling the disc, `cones_through_disc`: OL's paraxial aim at the decentred stop is wrong), or,
   where the beams pivot in the parent's vertex plane (`stop_on_the_face` of the whole bench: not
   filled, a focusing OAP as element 0, all flds beams pivoting at `vertex_plane_z`), STOP on the MIRROR
   itself, as Thorlabs' files, so Zemax's paraxial pupil (aiming off) is that pivot (#406; `save_zmx`

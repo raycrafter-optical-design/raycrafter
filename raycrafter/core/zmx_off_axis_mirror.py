@@ -294,6 +294,9 @@ class ZmxOffAxisMirror:
         True if the file gives the mirror a round aperture centred where the light meets it.
     aperture_note : str
         What was not kept of the file's aperture, or "".
+    stop_disc_radius_mm : float or None
+        The semi-diameter (mm) of a flat stop disc right where the light meets the mirror, as
+        ``off_axis_blocks`` writes a filled stop (``kept_lines``); None otherwise.
     """
 
     file_surface_number: int
@@ -303,6 +306,7 @@ class ZmxOffAxisMirror:
     pupil_offset_mm: float | None
     has_aperture: bool
     aperture_note: str
+    stop_disc_radius_mm: float | None = None
 
 
 class _Axes:
@@ -476,7 +480,8 @@ def kept_lines(mirror: Any, in_front: Any, reading: ZmxOffAxisMirror) -> list[st
 
     A flat stop in air with no aperture right where the light meets the mirror (as
     ``off_axis_blocks`` writes a stop on it) moves onto the mirror, with its semi-diameter (a
-    file whose aperture floats by the stop needs it); the mirror's pupil is then there.
+    file whose aperture floats by the stop needs it); the mirror's pupil is then there, and the
+    disc's semi-diameter is kept in ``reading.stop_disc_radius_mm``.
     """
     is_stop = mirror.words("STOP") is not None
     moved = []
@@ -485,6 +490,8 @@ def kept_lines(mirror: Any, in_front: Any, reading: ZmxOffAxisMirror) -> list[st
         moved = [line for line in in_front.lines if line.split()[:1] == ["DIAM"]]
         is_stop = True
         reading.pupil_offset_mm = 0.0
+        if moved and float(moved[0].split()[1]) > 0.0:
+            reading.stop_disc_radius_mm = float(moved[0].split()[1])
     comment = [f"  COMM {mirror.comment}"] if mirror.comment else []
     stop = ["  STOP", *moved] if is_stop else []
     return [f"SURF {mirror.number}", *comment, "  TYPE STANDARD", "  CURV 0.0", *stop]

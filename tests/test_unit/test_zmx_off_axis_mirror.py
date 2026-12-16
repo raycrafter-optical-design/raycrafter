@@ -237,12 +237,12 @@ def test_a_pivot_the_file_cannot_hold_is_left_out(tmp_path, change):
 # ------------------------------------------------------------- an OAP stop the fields fill
 
 
-def filled_oap_bench(collimates: bool) -> OpticalState:
+def filled_oap_bench(collimates: bool, turn_deg: float = 270.0) -> OpticalState:
     """An OAP (RFL 50.8 mm, 90 degrees, 25.4 mm across) that is the stop the fields fill:
     collimated beams at 0 and 1 degree on a focusing one, or a point on the focus (and one
     0.5 mm beside it) of a collimating one."""
     model = OpticalModel(empty=True)
-    model.insert_elements([oap(50.8, 90.0, 270.0, z=50.8, collimates=collimates)])
+    model.insert_elements([oap(50.8, 90.0, turn_deg, z=50.8, collimates=collimates)])
     state = model.state
     state.source_gap_locked = False
     if collimates:
@@ -329,11 +329,16 @@ def test_a_collimating_oap_stop_lights_the_whole_face():
     assert radius.max() <= mirror.half_width_mm * (1.0 + 1e-6)
 
 
+@pytest.mark.parametrize("turn_deg", [0.0, 90.0, 180.0, 270.0])
 @pytest.mark.parametrize("collimates", [False, True])
-def test_an_oap_stop_the_fields_fill_survives_a_round_trip(tmp_path, collimates):
+def test_an_oap_stop_the_fields_fill_survives_a_round_trip(tmp_path, collimates, turn_deg):
     """Written as a flat stop at P whose semi-diameter is the disc the fields fill, with real
-    aiming: read back, the same rays pass and land in the same places."""
-    state = filled_oap_bench(collimates)
+    aiming: read back, the fields fill the same stop, and the same rays pass and land in the
+    same places, whichever way the mirror turns. Before the importer read that disc, a
+    collimating OAP's came back unfilled, with the NA of a paraxial aim at the decentred
+    mirror: all rays passed at turn 90, 423 of 469 at 0 and 180, where the bench passes 335
+    and 334 (#406)."""
+    state = filled_oap_bench(collimates, turn_deg)
     path = tmp_path / "filled.zmx"
     save_zmx(state, path)
     text = path.read_text()
@@ -342,15 +347,30 @@ def test_an_oap_stop_the_fields_fill_survives_a_round_trip(tmp_path, collimates)
     radius = off_axis_parabola.stop_radius_mm(state.elements[0])
     assert (stop["curv"], stop["diam"]) == pytest.approx((0.0, radius))
     back = load_zmx(path, CATALOG).state
-    assert back.elements[0].is_stop
-    # The stop is at the front, so the file's pupil comes back as it is (the stop's disc, not
-    # filled by aiming): the same rays. An object point's NA is read from the file's paraxial
-    # pupil, which leaves its rays a few nanometres from the bench's.
-    tolerance_mm = 1e-5 if collimates else 1e-7
+    assert back.elements[0].is_stop and back.fields_fill_stop
+    assert back.stop_fill_fraction == pytest.approx(1.0)
+    if collimates:  # the cone from the focus that just fills the disc, if no longer filled
+        assert back.fields[0].numerical_aperture == pytest.approx(
+            radius / np.hypot(radius, 50.8), abs=1e-9
+        )
     for written, read in zip(state.fields, back.fields):
         expected, got = traced(state, written), traced(back, read)
         assert np.array_equal(np.asarray(expected.i) > 0, np.asarray(got.i) > 0)
-        assert image_points(got) == pytest.approx(image_points(expected), abs=tolerance_mm)
+        assert image_points(got) == pytest.approx(image_points(expected), abs=1e-7)
+
+
+@pytest.mark.parametrize("collimates", [False, True])
+def test_a_smaller_oap_stop_disc_is_read_as_part_filled(tmp_path, collimates):
+    """A file whose stop disc at P is smaller than RayCrafter's disc for the mirror (Save ZMX
+    writes the whole disc) is read as the fields filling that part of it, as Zemax's real
+    aiming fills the disc."""
+    state = filled_oap_bench(collimates, 90.0)
+    path = tmp_path / "smaller.zmx"
+    save_zmx(state, path)
+    radius = off_axis_parabola.stop_radius_mm(state.elements[0])
+    path.write_text(path.read_text().replace(f"DIAM {radius!r} ", f"DIAM {0.8 * radius!r} ", 1))
+    back = load_zmx(path, CATALOG).state
+    assert back.fields_fill_stop and back.stop_fill_fraction == pytest.approx(0.8)
 
 
 def test_optiland_traces_a_filled_focusing_oap_stop_as_the_bench(tmp_path):
