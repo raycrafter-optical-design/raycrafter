@@ -4,13 +4,13 @@
 `c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image`
-`c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map`
+`c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.seidel` `c.wavefront_map`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.height_colours`.
 Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_scan_analyses`
-`test_wavefront_map` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_height_colours`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_height_colours`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -26,6 +26,18 @@ choose, as Zemax's plot, else -1 to 1) and
   ones (`SPOT_RINGS` = 6 by default, 127; `spot_pupil(rings)` for another count, e.g. 10 = 331 as Zemax;
   `Bench.spots(rings=)`, `trace_fast(spot_rings=)`; ring r has 6r points from angle 0, area 0) then Gauss-Legendre rings in r^2 (`quadrature_pupil`, 126),
   which alone give centroid, RMS and focus; `SpotPupil.weights` = brightness x area.
+- `c.shadow_quadrature` (#410): a spot's measuring rays where only obstructions cut its light.
+  `grid_pupil` (6 Gauss rings in r^2 x 36 spokes) is launched with each fld (`trace_fast`, or
+  `trace_shadow_rays`) and traced with obstructions seen through; `fit_shadow_map` (cubic in
+  pupil coords) -> where rays cross each obstruction; `shadow_rays` -> `ShadowRays`: 6 Gauss points
+  in r^2 on each lit stretch of each spoke (body edges found on the fit), shares less the vanes'
+  cover of each point's step of angle, image positions and slopes interpolated along the
+  diameter through the grid (no extra trace). `analysis.refit_sparse_spots` swaps them in
+  (`measured_spot`); a grid ray stopped (a rim) -> None -> refit as before; poor fit or
+  no light -> no rays -> spot as `spot_pupil` measures it. 6 Gauss rings alone were 0.84 % low on
+  the Newtonian (innermost ring in the shadow); now within 0.05 % of a dense trace. Not used by
+  `c.gap_optimisation`, `c.collimation`, `c.distortion`, `c.key_planes`, `c.beam_crossing`
+  (own patterns: their sums still drop blocked rays).
   `SpotResult.x`/`y` are the drawn rays; `position_*`, `slope_*`, `weight` all, `drawn` marks.
 - `c.rim_quadrature`: `lit_triangles` -> `LitTriangles`: the lit part of a lattice cut by a rim as
   triangles with the crossings found on the lattice sides (#261; no ray tracing in it: `locate` is given).
@@ -347,8 +359,8 @@ encircled energy (Mahajan) at eps 0.3 and 0.5 within 0.01, light through 1 - eps
 strips, Strehl 1 (normalised to the same pupil unaberrated), peak per watt launched
 (1 - eps^2)^2 of the unobstructed within 2%, RMS wavefront of W040 over the annulus. Rules:
 - Reference rays are not stopped by it (optics.md `trace_reference_rays`); the light is.
-- Weighted pupil sums (spot quadrature, wavefront RMS, PSF) need no change: a blocked ray has no
-  weight. Interpolated pupils must not fill the hole (`pupil_density.grid_holes`), only when the
+- Weighted pupil sums (wavefront RMS, PSF) need no change: a blocked ray has no weight. The
+  spot's do (#410): its rays are laid out round the shadow (`c.shadow_quadrature`). Interpolated pupils must not fill the hole (`pupil_density.grid_holes`), only when the
   design has an obstruction (`has_obstructions`): rays lost inside the pupil for another reason
   (TIR, a non-convex cut) are filled in as before. EE limit: the Airy curve of the NA, uniformly
   lit; with an obstruction's hole, the PSF of the pupil as lit (vignetting, apodisation) unaberrated.
