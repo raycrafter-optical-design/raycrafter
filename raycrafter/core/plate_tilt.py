@@ -80,6 +80,9 @@ def tilt_problem(element: object, tilt_x_deg: float, tilt_y_deg: float) -> str:
         return ""
     if not is_flat_plate(element):
         return "Only a flat plate (a window, filter or dichroic) can be tilted"
+    if isinstance(element, PlacedLens) and element.rectangle_mm is not None:
+        # Its reach and section would need the rectangle's extent across the tilt (#425).
+        return "Only a round plate can be tilted, for now"
     if tilt_x_deg != 0.0 and tilt_y_deg != 0.0:
         # As a dichroic or a tilted filter is; a ZMX file would need its breaks' order flags,
         # which Optiland does not read as Zemax does (#425).
@@ -263,16 +266,20 @@ def rim_reach_mm(element: object, height_mm: float | None = None) -> float:
 
     A plate of thickness t and radius R turned by i about its centre reaches
     ``R sin(i) + (t / 2) cos(i)`` either side of its centre, ``R sin(i) - (t / 2)(1 - cos(i))``
-    beyond the faces it has untilted. Its neighbours are kept that much further away
-    (``gaps.closest_sag_difference_mm``), out to the narrower one's rim.
+    beyond the faces it has untilted. Within ``height_mm`` (h) of the axis, as a narrower
+    neighbour sees it, the face's point that reaches furthest is ``(h + (t / 2) sin(i)) / cos(i)``
+    from the centre along the face (out to R): the tilt carries the face's outer part past the
+    neighbour's rim. Neighbours are kept that much further away (``gaps.closest_sag_difference_mm``).
     """
     if not isinstance(element, PlacedLens) or not element.is_tilted:
         return 0.0
-    radius_mm = (
-        element.semi_aperture if height_mm is None else min(height_mm, element.semi_aperture)
-    )
     tilt = math.radians(total_tilt_deg(element.tilt_x_deg, element.tilt_y_deg))
-    reach_mm = radius_mm * math.sin(tilt) - 0.5 * element.thickness * (1.0 - math.cos(tilt))
+    half_thickness_mm = 0.5 * element.thickness
+    along_face_mm = element.semi_aperture
+    if height_mm is not None:
+        within_mm = (height_mm + half_thickness_mm * math.sin(tilt)) / math.cos(tilt)
+        along_face_mm = min(along_face_mm, within_mm)
+    reach_mm = along_face_mm * math.sin(tilt) - half_thickness_mm * (1.0 - math.cos(tilt))
     return max(0.0, reach_mm)
 
 

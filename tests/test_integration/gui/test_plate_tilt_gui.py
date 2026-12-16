@@ -71,6 +71,20 @@ def test_the_window_page_keeps_the_tilt_box_room_while_placing(application):
     window.close()
 
 
+def test_changing_a_tilted_window_keeps_its_tilt_shown(application):
+    window = MainWindow(plate_model(as_window=True))
+    window.show()
+    window.tools.select_element(window.model.state.elements[0])
+    application.processEvents()
+    settings = window.context_bar.window_settings
+    settings.tilt.tilt_box.setValue(20.0)
+    settings.thickness_box.setValue(3.0)
+    application.processEvents()
+    assert window.model.state.elements[0].tilt_x_deg == 20.0
+    assert settings.tilt.tilt_box.value() == 20.0
+    window.close()
+
+
 def test_a_tilt_that_reaches_a_neighbour_is_refused(application):
     model = plate_model(as_window=True)
     neighbour = model.make_window(diameter_mm=25.0, thickness_mm=2.0)

@@ -124,7 +124,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   centre when built (`turn_tilted_plates`, before `misalign`; `place_turned` is shared with it), the
   parts behind left on the axis. Optiland's z anchor of a turned first element:
   `first_vertex_local_z`, used by `ray_launch.local_z` and every other bench-to-OL z conversion.
-  About x or y, never both (`TILT_AXES`, `tilt_angles_deg`). `rim_reach_mm`: how far a tilted rim
+  About x or y, never both (`TILT_AXES`, `tilt_angles_deg`); round plates only (a rectangle's reach
+  and section would need its extent across the tilt). Turned round (`c.assemblies` `_mirror`,
+  `flip_lens`) a lean about x reverses; `c.windows.set_window` keeps the tilt. `rim_reach_mm`: how far a tilted rim
   reaches past its vertex plane; `c.gaps.closest_sag_difference_mm` subtracts it, so neighbours and
   drags keep clear of the rim, and `set_plate_tilt` refuses a tilt whose rim would reach one.
   `plate_section` -> `PlateSection`: the side view's cut through the centre (tilted about y: near

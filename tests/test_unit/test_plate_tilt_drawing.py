@@ -44,8 +44,12 @@ def test_a_rim_reaches_as_far_as_the_turned_corner():
     # The back face's rim corner, turned about the centre, against the back vertex's plane
     corner_z = radius * math.sin(angle) + half * math.cos(angle)
     assert rim_reach_mm(plate) == pytest.approx(corner_z - half)
+    # Within 5 mm of the axis: the back face's point (rho, half) turned to y = 5 mm reaches
+    # furthest; its z beyond the back vertex's plane
+    rho = (5.0 + half * math.sin(angle)) / math.cos(angle)
+    assert rho * math.cos(angle) - half * math.sin(angle) == pytest.approx(5.0)
     assert rim_reach_mm(plate, height_mm=5.0) == pytest.approx(
-        5.0 * math.sin(angle) - half * (1 - math.cos(angle))
+        rho * math.sin(angle) + half * math.cos(angle) - half
     )
     assert rim_reach_mm(plate_bench().state.elements[0]) == 0.0  # untilted
 
@@ -115,3 +119,46 @@ def test_a_script_tilts_a_window_and_reads_the_tilt_back():
         bench.set_plate_tilt(0, 10.0, axis="z")
     bench.set_plate_tilt(0, 0.0)
     assert bench.elements[0].tilt_x_deg == 0.0
+
+
+def test_a_narrower_neighbour_is_kept_clear_of_the_face_beyond_its_rim():
+    """Tilted 45 deg, a 25 mm plate's face reaches past a 6 mm neighbour's rim: the point of it
+    within 3 mm of the axis that reaches furthest is (3 + 1 sin 45) / cos 45 along the face."""
+    model = OpticalModel(empty=True)
+    model.insert_element(model.make_window(diameter_mm=25.0, thickness_mm=2.0, z=PLATE_Z))
+    model.insert_element(model.make_window(diameter_mm=6.0, thickness_mm=1.0, z=PLATE_Z + 4.5))
+    model.state.image_z = PLATE_Z + 100.0
+    angle = math.radians(45.0)
+    along_face_mm = (3.0 + 1.0 * math.sin(angle)) / math.cos(angle)
+    reach_mm = along_face_mm * math.sin(angle) - 1.0 * (1.0 - math.cos(angle))
+    assert reach_mm == pytest.approx(3.41, abs=0.01)
+    with pytest.raises(ValueError, match="no room"):  # 2.5 mm of gap, 3.41 mm of reach
+        set_plate_tilt(model.state, 0, 45.0, 0.0)
+    plate, neighbour = model.state.elements
+    plate.tilt_x_deg = 45.0
+    assert rim_reach_mm(plate, neighbour.semi_aperture) == pytest.approx(reach_mm)
+
+
+def test_a_rectangular_plate_is_not_tilted_yet():
+    model = plate_bench()
+    model.state.elements[0].rectangle_mm = (30.0, 10.0)
+    with pytest.raises(ValueError, match="round plate"):
+        set_plate_tilt(model.state, 0, 10.0, 0.0)
+
+
+def test_a_window_keeps_its_tilt_when_its_settings_change():
+    model = plate_bench()
+    set_plate_tilt(model.state, 0, 30.0, 0.0)
+    model.set_window(0, coating=model.state.elements[0].window.coating, thickness_mm=3.0)
+    window = model.state.elements[0]
+    assert (window.tilt_x_deg, window.window.thickness_mm) == (30.0, 3.0)
+
+
+def test_turning_a_plate_round_reverses_its_lean_about_x():
+    model = plate_bench()
+    set_plate_tilt(model.state, 0, 30.0, 0.0)
+    model.flip_lens(0)
+    assert model.state.elements[0].tilt_x_deg == -30.0
+    set_plate_tilt(model.state, 0, 0.0, 20.0)
+    model.flip_lens(0)
+    assert model.state.elements[0].tilt_y_deg == 20.0  # the turn is about y: unchanged
