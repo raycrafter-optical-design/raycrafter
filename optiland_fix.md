@@ -316,6 +316,19 @@ Gaps RayCrafter does not work around, but refuses.
   curvature then need the term too.
 
 
+### Thin lens sends back a ray travelling towards -z (tests of folded files only)
+- **Tracked in:** [evaluation#21](https://github.com/raycrafter-optical-design/evaluation/issues/21).
+- **Where:** no workaround in RayCrafter's code: it never traces a folded system in Optiland.
+  Only tests that read an exported folded file with Optiland's own reader meet it; they keep
+  ideal (PARAXIAL) lenses behind an even number of mirrors (`tests/test_unit/test_zmx_scanner.py`).
+- **Problem (0.6.3):** `ThinLensInteractionModel` reverses a ray travelling towards -z (behind an
+  odd number of mirrors), so an ideal lens there traces wrongly (2.9 mm at the image in a plain
+  fold test). The exported file is right: Zemax agrees with RayCrafter (`fold_SMOD45`, 4e-15 mm).
+- **Upstream status:** fixed on `main` by PR [#1109](https://github.com/optiland/optiland/pull/1109),
+  **not yet released**.
+- **When released:** an ideal lens behind one mirror may join those tests' benches.
+
+
 ### Zemax reader ignores SCBD
 - **Temporary:** remove this patch once the upstream fix is released.
 - **Tracked in:** [evaluation#23](https://github.com/raycrafter-optical-design/evaluation/issues/23).

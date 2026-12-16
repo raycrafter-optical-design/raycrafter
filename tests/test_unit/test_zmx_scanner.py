@@ -71,8 +71,10 @@ def behind_a_lens(
     the file has Optiland's catalogue index, which differs from RayCrafter's by about 1e-7
     (1e-5 mm at this image, with the scanner at rest); glass behind fold mirrors is checked in
     ``test_zmx_fold_export``, against Optiland's own straight file. The fold puts the second
-    lens behind two mirrors: Optiland's native trace of an ideal lens behind an odd number of
-    mirrors acts as if its focal length were reversed (whether at rest or not)."""
+    lens behind two mirrors: Optiland 0.6.3's thin lens sends back a ray travelling towards -z
+    (behind an odd number of mirrors), a known bug (evaluation#21, fixed on Optiland's main by
+    optiland#1109, not yet released; ``optiland_fix.md``). The file is right: Zemax agrees with
+    RayCrafter there (``fold_SMOD45`` in the evaluation, rays to 4e-15 mm)."""
     first = MODEL.make_paraxial_lens(50.0, z=50.0)
     scanner = fold_mirrors.make_mirror(100.0, diameter_mm=25.0, turn_deg=turn_deg)
     fold = fold_mirrors.make_mirror(115.0, diameter_mm=40.0, turn_deg=0.0)
@@ -102,10 +104,67 @@ def xy_pair(pattern: ScanPattern = ScanPattern.LINES_AND_OUTLINE) -> OpticalStat
     return _scanning(state, {0: MirrorScan(8.0, 3, 0.0), 1: MirrorScan(4.0, 3, 2.0)})
 
 
+def _with_curved_mirror(elements, image_z: float, scanner_index: int, pivot_mm: float = 0.0):
+    state = _bench(elements, image_z=image_z, source_z=40.0)
+    return _scanning(state, {scanner_index: MirrorScan(6.0, 5, pivot_mm)})
+
+
+def concave(z: float) -> PlacedMirror:
+    """A concave sphere, R = 200 mm (f = 100), at normal incidence (#373)."""
+    return fold_mirrors.make_mirror(z, radius_mm=200.0, diameter_mm=40.0)
+
+
+def scanner_fold_curved() -> OpticalState:
+    """A scanner, a flat fold, then a concave mirror that focuses the scan (image 10 mm past
+    the focus): the break that ends the fold comes right before the curved mirror's surface."""
+    return _with_curved_mirror(
+        [
+            fold_mirrors.make_mirror(60.0, diameter_mm=20.0, turn_deg=90.0),
+            fold_mirrors.make_mirror(80.0, diameter_mm=30.0, turn_deg=0.0),
+            concave(120.0),
+        ],
+        image_z=230.0,
+        scanner_index=0,
+    )
+
+
+def fold_curved_scanner() -> OpticalState:
+    """A flat fold, a concave mirror, then a scanner in the converging light."""
+    return _with_curved_mirror(
+        [
+            fold_mirrors.make_mirror(60.0, diameter_mm=20.0, turn_deg=90.0),
+            concave(100.0),
+            fold_mirrors.make_mirror(150.0, diameter_mm=25.0, turn_deg=0.0),
+        ],
+        image_z=210.0,
+        scanner_index=2,
+    )
+
+
+def folds_round_curved_scanner() -> OpticalState:
+    """A flat fold, a concave mirror, another flat fold, then a scanner with a pivot 3 mm
+    behind its face: the scanner is the third flat mirror, and must not be taken for the
+    second."""
+    return _with_curved_mirror(
+        [
+            fold_mirrors.make_mirror(60.0, diameter_mm=20.0, turn_deg=90.0),
+            concave(100.0),
+            fold_mirrors.make_mirror(130.0, diameter_mm=30.0, turn_deg=180.0),
+            fold_mirrors.make_mirror(160.0, diameter_mm=25.0, turn_deg=270.0),
+        ],
+        image_z=215.0,
+        scanner_index=3,
+        pivot_mm=3.0,
+    )
+
+
 BENCHES = {
     "behind a lens": behind_a_lens,
     "xy pair": xy_pair,
     "pivot behind the face": pivot_behind_the_face,
+    "scanner, fold, curved mirror": scanner_fold_curved,
+    "fold, curved mirror, scanner": fold_curved_scanner,
+    "fold, curved mirror, fold, scanner": folds_round_curved_scanner,
 }
 
 
@@ -347,7 +406,7 @@ def test_a_mirror_turned_part_way_along_comes_back_as_a_scanner_without_the_mark
     assert_same_scan(state, load_zmx(str(path), CATALOG).state)
 
 
-def test_the_active_configuration_is_the_selected_scan_point(tmp_path):
+def test_the_configuration_nearest_rest_is_active_and_selected_on_import(tmp_path):
     state = behind_a_lens()
     loaded = round_trip(state, tmp_path).state
     assert loaded.selected_field.scan_angles_deg == (0.0,)
@@ -411,3 +470,18 @@ def test_a_mirror_turned_out_of_its_plane_part_way_along_is_refused(tmp_path):
     path.write_text("".join(blocks), encoding="ascii")
     with pytest.raises(ZmxImportError, match="out of its plane of incidence"):
         load_zmx(str(path), CATALOG)
+
+
+def test_a_mirror_tilted_in_its_fold_with_no_configurations_is_refused_as_such(tmp_path):
+    """Another program's file: an extra tilt pair round a mirror part way along, fixed (no
+    configurations). The reason names the fixed tilt, not a scan."""
+    path = exported(behind_a_lens(), tmp_path)
+    text = re.sub(r"(?m)^(MNUM|PRAM).*\n?", "", path.read_text(encoding="ascii"))
+    blocks = re.split(r"(?m)^(?=SURF )", text)
+    turning = next(n for n, block in enumerate(blocks) if SCANNER_MARKER in block)
+    blocks[turning] = blocks[turning].replace("  PARM 3 0\n", "  PARM 3 1.5\n")
+    blocks[turning + 2] = blocks[turning + 2].replace("  PARM 3 0\n", "  PARM 3 -1.5\n")
+    path.write_text("".join(blocks), encoding="ascii")
+    with pytest.raises(ZmxImportError, match="tilted 1.5 degrees more than its fold") as error:
+        load_zmx(str(path), CATALOG)
+    assert "configuration" in str(error.value) and "-max" not in str(error.value)

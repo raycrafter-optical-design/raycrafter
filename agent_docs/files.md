@@ -160,8 +160,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   where `zmx_galvo` may take it as beams; must turn about the fold's own axis: a TWINKLE-kind galvo turns
   across it and is refused part way along) -> `UnfoldedZmx.scanners`; `zmx_import` calls
   `apply_scanners` (configurations -> `MirrorScan`s and `ScanPattern`, `sync_fields`; uneven angles,
-  other operands, a pattern not ours: `ZmxImportError`). A first galvo (fields) and scanners together:
-  refused. Tests: `test_zmx_scanner` (Optiland's native trace of each configuration against the scanned
+  other operands, a pattern not ours, a fixed extra tilt with no configurations: `ZmxImportError`). A
+  first galvo (fields) and scanners together: refused (`check_not_with_galvo`). Export tells a fold's
+  mirror from a curved one by its curvature (0), not by the break before it. Tests: `test_zmx_scanner` (Optiland's native trace of each configuration against the scanned
   fields, 1e-13 mm; round trips).
 - `c.zmx_toroid`: a toroidal IMG in ZMX text, both ways (OL workaround, `optiland_fix.md`):
   `take_out_image_toroid` before OL reads, `write_image_toroid` over what OL wrote.
@@ -275,10 +276,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   or a changed meaning, at most once per release, with one upgrade step that lasts until the
   next release; re-save every file we hold (this repo, the evaluation, tissue phantom and
   lens vault repos, the project folder's examples) and drop the step after it. Never reset the number to 1.
-- Optiland's native trace of a PARAXIAL surface behind an odd number of mirrors acts as if its
-  focal length were reversed (2.9 mm off the straight file in a test); which of Optiland or our
-  export matches Zemax is not known (#387 report). `test_zmx_scanner` keeps ideal lenses behind an
-  even number of mirrors.
+- Optiland 0.6.3's native trace of a PARAXIAL surface behind an odd number of mirrors sends the
+  rays back (evaluation#21; fixed on OL main by optiland#1109, unreleased; `optiland_fix.md`). Our
+  files are right: Zemax agrees with RaCr (the evaluation design fold_SMOD45, 4e-15 mm). Tests that trace a folded file
+  in OL keep ideal lenses behind an even number of mirrors (`test_zmx_scanner`).
 - Fold export is checked two ways, never against its own reader alone: Optiland's surface
   positions and real-ray hits in the written file against the straight system's
   (`test_zmx_fold_export`) and the importer's unfolder. Curved mirrors: OL's reader traces the

@@ -121,7 +121,9 @@ def write_scanners(lines: list[str], state: OpticalState) -> list[str]:
     operands: list[tuple[int, int, int, float]] = []
     for block in surfaces:
         is_mirror = any(line.split()[:2] == ["GLAS", "MIRROR"] for line in block)
-        is_fold = is_mirror and bool(written) and _is_break(written[-1])
+        # A fold mirror is flat; a curved mirror (#380) has a curvature and no breaks of its own,
+        # though the break that ends a fold may come right before it.
+        is_fold = is_mirror and _is_flat(block)
         if not is_fold:
             written.append(block)
             mirrors_passed += is_mirror
@@ -167,8 +169,13 @@ def _blocks(lines: list[str]) -> list[list[str]]:
     return [lines[start:end] for start, end in zip(starts, ends, strict=True)]
 
 
-def _is_break(block: list[str]) -> bool:
-    return any(line.split()[:2] == ["TYPE", "COORDBRK"] for line in block)
+def _is_flat(block: list[str]) -> bool:
+    """True if a surface's curvature (``CURV``) is 0."""
+    for line in block:
+        words = line.split()
+        if words[:1] == ["CURV"] and len(words) > 1:
+            return float(words[1]) == 0.0
+    return True
 
 
 def _break_tilt(block: list[str]) -> tuple[str, float]:
@@ -227,19 +234,17 @@ class ZmxScanner:
 
 
 def read_scanner(
-    surfaces: list[Any],
-    start: int,
-    fold_tilts: tuple[float, float],
-    mirrors_passed: int,
-    may_be_galvo_beams: bool,
-    fold_index: int,
+    surfaces: list[Any], start: int, fold_tilts: tuple[float, float], walk: Any
 ) -> ZmxScanner | None:
     """The scanning mirror inside the fold that starts at ``surfaces[start]``, or None if it
-    is not one (a plain fold, or a galvo first in collimated light: module docstring).
+    is not one (a plain fold, or a galvo first in collimated light: module docstring). A
+    scanner found is also added to ``walk.scanners``.
 
     ``surfaces`` are ``zmx_unfold``'s, with their file thicknesses. ``fold_tilts`` are the
-    fold's tilts about x and y; ``may_be_galvo_beams`` is True where ``zmx_galvo`` may take a
-    galvo's angles as beams (the first mirror, in collimated light, nothing in front).
+    fold's tilts about x and y. ``walk`` is ``zmx_unfold``'s walk through the file: its
+    ``mirrors_passed``, ``folds`` (those before this one) and ``galvo_position_problem()``
+    (None where ``zmx_galvo`` may take a galvo's angles as beams: the first mirror, in
+    collimated light, nothing in front).
 
     Raises
     ------
@@ -251,6 +256,8 @@ def read_scanner(
     inner = surfaces[start + 1]
     if inner.kind != "COORDBRK" or start + 5 >= len(surfaces):
         return None
+    mirrors_passed = walk.mirrors_passed
+    may_be_galvo_beams = walk.galvo_position_problem() is None
     marked = any(
         surface.kind == "COORDBRK" and SCANNER_MARKER in surface.comment
         for surface in surfaces[start + 1 : start + 6]
@@ -303,17 +310,30 @@ def read_scanner(
             f"The scanning mirror at surface {surfaces[mirror_index].number} turns about a "
             "line in front of its face; RayCrafter's scanners turn about one in or behind it."
         )
-    return ZmxScanner(
+    scanner = ZmxScanner(
         break_surface_number=turning.number,
         return_surface_number=returning.number,
         axis=axis,
         fold_tilt_deg=fold_tilt_deg,
         tilt_deg=tilt_deg,
         pivot_depth_mm=max(depth_mm, 0.0),
-        fold_index=fold_index,
+        fold_index=len(walk.folds),
         mirror_index=mirror_index,
         second_index=index + 1,
     )
+    walk.scanners.append(scanner)
+    return scanner
+
+
+def check_not_with_galvo(galvo: Any, found: list[ZmxScanner]) -> None:
+    """Refuse a file with both a galvo taken as beams (``zmx_galvo``, the first mirror) and
+    scanning mirrors part way along the path: RayCrafter imports either, not both."""
+    if galvo is not None and found:
+        raise ZmxImportError(
+            f"The file has a scanning mirror first in collimated light (surface "
+            f"{galvo.break_surface_number}) and others part way along the path; RayCrafter "
+            "imports either, not both."
+        )
 
 
 def _parm(surface: Any, number: int) -> float:
@@ -451,6 +471,17 @@ def _scan_angles(text: str, found: list[ZmxScanner]) -> tuple[list[list[float]],
     count, rows = configuration_rows(text)
     active = _active_configuration(text, count)
     saved = [scanner.tilt_deg for scanner in found]
+    turned = [scanner for scanner in found if scanner.tilt_deg != 0.0]
+    if count <= 1 and turned:
+        scanner = turned[0]
+        raise ZmxImportError(
+            f"The mirror between the coordinate breaks at surfaces "
+            f"{scanner.break_surface_number} and {scanner.return_surface_number} is tilted "
+            f"{scanner.tilt_deg:g} degrees more than its fold, and the file has no "
+            "configurations that turn it: a mirror tilted away from its fold this way is not "
+            "supported (RayCrafter's fold mirrors are tilted by their fold alone, and its "
+            "scanning mirrors scan about that tilt)."
+        )
     tilts = [list(saved) for _ in range(max(count, 1))]
     returns: dict[tuple[int, int], float] = {}
     breaks = {scanner.break_surface_number: number for number, scanner in enumerate(found)}

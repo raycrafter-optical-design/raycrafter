@@ -93,7 +93,7 @@ from raycrafter.core.zmx_plate import (
     read_tilted_plate,
     take_off_tilt_lines,
 )
-from raycrafter.core.zmx_scanner import ZmxScanner, read_scanner
+from raycrafter.core.zmx_scanner import ZmxScanner, check_not_with_galvo, read_scanner
 
 ZERO_TOLERANCE = 1e-9  # tilts, decentres and thicknesses this small count as zero
 
@@ -470,12 +470,7 @@ def unfold_zmx_text(text: str) -> UnfoldedZmx:
         surface.thickness_mm = _file_thickness(surface)
     unfolder = _Unfolder(surfaces, stop_position_is_free=_stop_position_is_free(header, surfaces))
     unfolder.run()
-    if unfolder.galvo is not None and unfolder.scanners:
-        raise ZmxImportError(
-            f"The file has a scanning mirror first in collimated light (surface "
-            f"{unfolder.galvo.break_surface_number}) and others part way along the path; "
-            "RayCrafter imports either, not both."
-        )
+    check_not_with_galvo(unfolder.galvo, unfolder.scanners)
     return UnfoldedZmx(
         text="\n".join([*header, *unfolder.output_lines(), *tail]),
         folds=unfolder.folds,
@@ -627,21 +622,13 @@ class _Unfolder:
                 f"thickness of {first.thickness_mm:g} mm before its mirror; it must be 0."
             )
         # A scanning mirror part way along the path (#387) has breaks of its own round the mirror.
-        scanner = read_scanner(
-            surfaces,
-            start,
-            (tilt_x, tilt_y),
-            self.mirrors_passed,
-            self._galvo_position_problem() is None,
-            len(self.folds),
-        )
+        scanner = read_scanner(surfaces, start, (tilt_x, tilt_y), self)
         if scanner is None:
             index = self._skip_null_breaks(
                 start + 1, f"between the break at surface {first.number} and its mirror"
             )
         else:
             index = scanner.mirror_index
-            self.scanners.append(scanner)
         resting_galvo = self._resting_galvo_break(start) if scanner is None else None
         mirror = surfaces[index]
         galvo_break = None
@@ -667,12 +654,13 @@ class _Unfolder:
                 f"The mirror at surface {mirror.number} is inside glass ({glass_before}); "
                 "RayCrafter fold mirrors are in air."
             )
-        if scanner is not None:
-            index = scanner.second_index
-        else:
-            index = self._skip_null_breaks(
+        index = (
+            scanner.second_index
+            if scanner
+            else self._skip_null_breaks(
                 index + 1, f"between the mirror at surface {mirror.number} and its second break"
             )
+        )
         returning = surfaces[index]
         if galvo_break is not None:
             index = self._galvo_return(galvo_break, mirror, index)
@@ -700,7 +688,7 @@ class _Unfolder:
         self._add_thickness(second, self.mirrors_passed)
         return index + 1
 
-    def _galvo_position_problem(self) -> str | None:
+    def galvo_position_problem(self) -> str | None:
         """Why a galvo cannot be where the walk is now, or None if it can: only one, the first
         mirror the light meets, from an object at infinity, with nothing in front of it."""
         if self.galvo is not None:
@@ -726,7 +714,7 @@ class _Unfolder:
         tilt" at 0 degrees: a galvo saved at rest), if a galvo could be there; else None.
         Nothing is refused here: such a pair is usually dropped as any untilted break is."""
         surfaces = self.surfaces
-        if start + 4 >= len(surfaces) or self._galvo_position_problem() is not None:
+        if start + 4 >= len(surfaces) or self.galvo_position_problem() is not None:
             return None
         inner, mirror, returning = surfaces[start + 1 : start + 4]
         pair = all(
@@ -741,7 +729,7 @@ class _Unfolder:
             f"({_describe_break(galvo_break)}) between the break at surface {first.number} and "
             "its mirror: a scanning mirror (galvo). RayCrafter imports one only "
         )
-        problem = self._galvo_position_problem()
+        problem = self.galvo_position_problem()
         if problem is not None:
             raise ZmxImportError(refused + problem)
         self._refuse_stop(galvo_break, "a coordinate break")
