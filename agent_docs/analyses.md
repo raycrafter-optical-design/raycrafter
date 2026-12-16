@@ -88,7 +88,12 @@ choose, as Zemax's plot, else -1 to 1) and
   nothing stops, crossings kept, none for one seen through); `open_shares` maps each ray's cell onto the obstruction's plane by
   `grid_derivative` of the crossings over rows and columns and counts `SUBSAMPLES`^2 points over
   cells within reach of a vane or the body's edge (twice that for an ellipse; deeper inside: 0) -> `PupilWave.open_share` (empty
-  without an obstruction: byte-identical). It multiplies the field weights (`psf_ray_weights`,
+  without an obstruction: byte-identical); a slope missing at the pupil's rim (no neighbour) is
+  its neighbours' mean (`_filled_from_neighbours`, #424). `fraction_through` of the whole pupil's
+  grid is `lit_share` (#424): each cell's part inside the unit disc, the empty cells reaching into
+  it taken by a neighbour (`_rim_cells`), counted per point (overlaps once) on a Fibonacci lattice
+  (`LIT_SHARE_POINTS`); kept over the fitted grid's staircase when only obstructions cut it
+  (`PupilWave.rays_stopped` False). Within 5e-5 of the exact lit area at 65 rays (was 0.4 % off). It multiplies the field weights (`psf_ray_weights`,
   `cosine_amplitude`, `nodes`), the light (`ray_light`: `fraction_through`, geometric EE) and the
   Parseval total once; the MTF's zero-shift term is the light, not |phasor|^2
   (`ResampledPupil.power`). A cell covered whole is dropped (a hole) but kept as
@@ -464,7 +469,9 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   lit-pupil rays of `c.shadow_quadrature`. Never show or export a number from the drag route as final.
 - **Measuring rays are not light to draw (#414).** A spot's measuring rays (`~SpotResult.drawn`) may have
   negative `weight` (`c.shadow_quadrature` takes vanes' shadows off that way): use them only in sums weighted by
-  `weight` (centroid, RMS, focus). Plot, count or histogram only the drawn rays (`drawn_position_*`).
+  `weight` (centroid, RMS, focus). A weighted mean square of distances is taken about the centroid and rooted by
+  `beam_profile.root_of_mean_square` (#423: a point spot's came out just below zero, NaN; within
+  `ROUNDING_MEAN_SQUARE_MM2` it is 0, beyond that an `ArithmeticError`). Plot, count or histogram only the drawn rays (`drawn_position_*`).
 - **A vignetted ray fan is not compared with Zemax's at its low end (#258).** Zemax draws a fan
   point only if its ray and the one before it (0.02 lower in the pupil) both get through, so its
   window loses its first open point; RayCrafter's `compute_ray_fan` window is the true one.

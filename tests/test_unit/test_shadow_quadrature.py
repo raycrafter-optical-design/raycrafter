@@ -30,7 +30,13 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core import obstructions, shadow_quadrature
-from raycrafter.core.analysis import FITTED_PATTERN, LIT_PUPIL, PATTERN, trace_fast
+from raycrafter.core.analysis import (
+    FITTED_PATTERN,
+    LIT_PUPIL,
+    PATTERN,
+    rms_through_focus,
+    trace_fast,
+)
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.optic_builder import build_optic
@@ -416,3 +422,22 @@ def test_once_settled_the_lit_pupil_measures_the_spot(monkeypatch, design):
     spots = trace_fast(state).spots
     assert laid_out
     assert spots[-1].measured_by == LIT_PUPIL
+
+
+# ----------------------------------------------------- a spot that is nearly a point (#423)
+
+SPIDER_DESIGNS = Path(__file__).parents[1] / "data" / "spider_vanes"
+
+
+def test_a_point_spot_through_vanes_has_an_rms_of_nearly_nothing():
+    """An ideal f/5 lens behind a 2-vane bar of 1 mm centred at (1, 1) mm (evaluation's
+    ``spider_bar_off_centre_ideal_f5``): at 0.5 deg the spot is a point, and the vanes' negative
+    weights made its weighted mean square a little below zero, so its RMS was NaN."""
+    bench = Bench.from_project(SPIDER_DESIGNS / "spider_bar_off_centre_ideal_f5.raycrafter")
+    spot = bench.spots()[1]
+    assert spot.measured_by == LIT_PUPIL
+    assert (spot.weight < 0.0).any()  # the vanes are taken off
+    assert math.isfinite(spot.rms_radius)
+    reference_mm = dense_rms_mm(bench._tools.model.state, field_index=1)
+    assert spot.rms_radius == pytest.approx(reference_mm, abs=1e-9)  # 1 pm: both rounding
+    assert np.isfinite(rms_through_focus(spot, np.linspace(-0.01, 0.01, 5))).all()

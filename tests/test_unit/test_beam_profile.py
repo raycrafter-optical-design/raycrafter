@@ -19,6 +19,7 @@ from raycrafter.core.beam_profile import (
     gaussian_diffraction_limit,
     mirror_power_shares,
     ray_weights,
+    root_of_mean_square,
 )
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import compute_back_aperture, compute_rms_vs_field
@@ -500,3 +501,14 @@ def test_scripts_and_agents_set_the_fill_factor():
     assert (bench.beam_profile, bench.gaussian_fill_factor) == ("gaussian", 2.0)
     reply = DesignTools(act508_model()).set_beam_profile(fill_factor=0.5)
     assert (reply["beam_profile"], reply["gaussian_fill_factor"]) == ("uniform", 0.5)
+
+
+def test_a_mean_square_just_below_zero_is_rounding():
+    """Rays with negative weights (vanes taken off, #414) can leave the weighted mean square of
+    a point spot just below zero (#423): its RMS is then 0, not NaN; further below is an error."""
+    assert root_of_mean_square(4.0) == 2.0
+    assert root_of_mean_square(-1e-28) == 0.0
+    assert np.array_equal(root_of_mean_square(np.array([9.0, -1e-30])), [3.0, 0.0])
+    assert math.isnan(root_of_mean_square(float("nan")))
+    with pytest.raises(ArithmeticError):
+        root_of_mean_square(-1e-12)

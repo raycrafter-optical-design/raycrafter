@@ -36,7 +36,7 @@ from raycrafter.core import (
     shadow_quadrature,
 )
 from raycrafter.core.apertures import open_diameter_mm
-from raycrafter.core.beam_profile import ray_weights, weighted_mean
+from raycrafter.core.beam_profile import ray_weights, root_of_mean_square, weighted_mean
 from raycrafter.core.fold_mirrors import face_sag_mm, rim_points
 from raycrafter.core.image_surface import (
     FLAT_IMAGE,
@@ -345,7 +345,7 @@ def spot_from_rays(
         weight = is_drawn.astype(float)
     centroid_x, centroid_y = weighted_mean(x, weight), weighted_mean(y, weight)
     squared = (x - centroid_x) ** 2 + (y - centroid_y) ** 2
-    rms_radius = float(np.sqrt(weighted_mean(squared, weight)))
+    rms_radius = float(root_of_mean_square(weighted_mean(squared, weight)))
 
     # Numerical aperture: the largest angle of any ray from the mean direction of the beam
     # (using the mean direction handles tilted beams). A parallel beam gives zero.
@@ -551,7 +551,7 @@ def rms_through_focus(spot: SpotResult, offsets) -> np.ndarray:
     share_of_light = spot.weight / spot.weight.sum()
     spread = (xs - (xs @ share_of_light)[:, None]) ** 2
     spread += (ys - (ys @ share_of_light)[:, None]) ** 2
-    return np.sqrt(spread @ share_of_light)
+    return root_of_mean_square(spread @ share_of_light)
 
 
 def airy_radius(spot: SpotResult) -> float | None:

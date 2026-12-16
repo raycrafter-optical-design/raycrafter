@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from raycrafter import Bench
 from raycrafter.core import (
     encircled_energy,
     mtf,
@@ -31,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from test_obstruction_analyses import perfect_lens, strip_area  # noqa: E402
 from test_star_pictures import newtonian  # noqa: E402
 
+SPIDER_DESIGNS = Path(__file__).parents[1] / "data" / "spider_vanes"  # from evaluation#204
 BEAM_MM, FOCAL_MM, WAVELENGTH_NM, EPS = 200.0, 1000.0, 550.0, 0.25
 VANES, VANE_WIDTH_MM, VANE_ANGLE_DEG = 4, 1.0, 45.0
 
@@ -165,21 +167,57 @@ def test_the_mtf_counts_thin_vanes_as_a_fine_pupil_does():
 
 
 def test_the_light_through_is_the_annulus_less_the_thin_vanes():
+    """On the PSF's grid and the MTF's alike: the cells at the pupil's rim count only their part
+    inside it (#424; the grid's staircase there put the PSF's 0.5 % off)."""
     state = telescope()
-    (fine,) = wavefront.trace_wavefronts(
-        state, state.fields, mtf.MTF_PUPIL_SAMPLES, vane_shares=True
+    for samples in (wavefront.PSF_PUPIL_SAMPLES, mtf.MTF_PUPIL_SAMPLES):
+        (wave,) = wavefront.trace_wavefronts(state, state.fields, samples, vane_shares=True)
+        assert wave.fraction_through == pytest.approx(lit_share(), abs=1e-4)
+
+
+def disc_lit_share(radius_mm: float, obstruction) -> float:
+    """The share of a beam of ``radius_mm`` that a centred round body and its vanes (meeting
+    within it) leave: exact."""
+    inner, half = 0.5 * obstruction.diameter_mm, 0.5 * obstruction.vane_width_mm
+    vane_mm2 = strip_area(radius_mm, half) - strip_area(inner, half)
+    blocked_mm2 = math.pi * inner**2 + obstruction.vane_count * vane_mm2
+    return 1.0 - blocked_mm2 / (math.pi * radius_mm**2)
+
+
+def bar_lit_share() -> float:
+    """``spider_bar_off_centre_ideal_f5``: a 20 mm beam less a bar 1 mm wide along x, from
+    y = 0.5 to 1.5 mm (two vanes from (1, 1) mm, no body): exact."""
+    strip_mm2 = strip_area(10.0, 1.5) - strip_area(10.0, 0.5)  # both sides of the disc's middle
+    return 1.0 - strip_mm2 / (math.pi * 10.0**2)
+
+
+@pytest.mark.parametrize(
+    "design, before",
+    [
+        ("spider_bar_off_centre_ideal_f5", 0.940723),
+        ("newtonian_200mm_f5_spider_0deg", 0.935252),
+        ("default Newtonian", None),  # vanes at 45 deg
+    ],
+)
+def test_the_psfs_light_through_is_the_exact_lit_area(design, before):
+    """``psf().fraction_through`` is the lit area to 1e-4 (#424; ``before`` is what it read:
+    the grid fitted to the light had the staircase of the pupil's rim, the cells at a vane's
+    end there had no slope across it, and a vane along the grid fell a 32nd of a cell out)."""
+    if design == "default Newtonian":
+        bench = Bench(empty=True)
+        bench.add_instrument("newtonian", offset="off")
+        bench.set_field(0, diameter_mm=200.0, wavelength_nm=550.0)
+    else:
+        bench = Bench.from_project(SPIDER_DESIGNS / f"{design}.raycrafter")
+    state = bench._tools.model.state
+    obstruction = state.elements[0]
+    exact = (
+        bar_lit_share() if design.startswith("spider_bar") else disc_lit_share(100.0, obstruction)
     )
-    assert fine.fraction_through == pytest.approx(lit_share(), abs=0.001)
-    # On the PSF's coarser grid the body's own staircase adds 0.5 %; what the vanes take
-    # away is right (stopping the rays they meet took away 2.2 %, for 1.0 %).
-    traced = [
-        wavefront.trace_wavefronts(
-            each, each.fields, wavefront.PSF_PUPIL_SAMPLES, vane_shares=True
-        )[0]
-        for each in (state, telescope(0))
-    ]
-    taken = traced[1].fraction_through - traced[0].fraction_through
-    assert taken == pytest.approx(lit_share(0) - lit_share(), abs=0.001)
+    assert obstruction.vane_angle_deg == (45.0 if design == "default Newtonian" else 0.0)
+    assert bench.psf(0).fraction_through == pytest.approx(exact, abs=1e-4)
+    if before is not None:
+        assert abs(before - exact) > 9e-4
 
 
 def test_encircled_energy_counts_thin_vanes_as_a_fine_pupil_does():

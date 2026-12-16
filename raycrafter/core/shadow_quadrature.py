@@ -63,7 +63,7 @@ from optiland.physical_apertures import BaseAperture
 from optiland.rays import RealRays
 
 from raycrafter.core import obstructions
-from raycrafter.core.beam_profile import ray_weights, weighted_mean
+from raycrafter.core.beam_profile import ray_weights, root_of_mean_square, weighted_mean
 from raycrafter.core.optic_builder import RIM_TOLERANCE_MM, ObstructionAperture
 from raycrafter.core.pupil_grid_map import (
     ALONG_NODES,
@@ -359,7 +359,7 @@ def measured_spot(
         spot,
         x=spot.drawn_position_x - centroid_x,
         y=spot.drawn_position_y - centroid_y,
-        rms_radius=float(np.sqrt(weighted_mean(squared, all_weights))),
+        rms_radius=float(root_of_mean_square(weighted_mean(squared, all_weights))),
         centroid_y=float(centroid_y),
         position_x=position_x,
         position_y=position_y,

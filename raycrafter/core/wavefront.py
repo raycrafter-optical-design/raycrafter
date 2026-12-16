@@ -115,6 +115,7 @@ from raycrafter.core.rim_quadrature import lit_triangles
 from raycrafter.core.state import AnyField, BeamField, OpticalState
 from raycrafter.core.vane_shares import (
     has_obstruction_surfaces,
+    lit_share,
     obstructions_recorded,
     open_shares,
 )
@@ -261,9 +262,13 @@ class PupilWave:
     triangles: np.ndarray = field(default_factory=lambda: np.empty((0, 3), dtype=int))
     triangle_areas: np.ndarray = field(default_factory=lambda: np.empty(0))
     chief: ChiefRay | None = None
-    # True if the standard grid over the whole pupil had rays blocked: the rays are then those
-    # of a grid over the light that gets through (``trace_wavefronts``).
+    # True if the standard grid over the whole pupil had rays blocked (or cells covered whole by
+    # obstructions weighed in, ``open_share``): the rays are then those of a grid over the light
+    # that gets through (``trace_wavefronts``).
     some_rays_cut: bool = False
+    # True if a rim or an aperture stopped some of the standard grid's rays: not only cells
+    # covered by obstructions weighed in, which stop none.
+    rays_stopped: bool = False
     spot_rms_mm: float = float("nan")  # of the rays on the image plane (geometric)
     focus_ratio: float = float("nan")  # their spread there over that leaving the last element
     divergence_urad: float = float("nan")  # RMS angle of the rays to their mean direction
@@ -653,7 +658,16 @@ def trace_wavefronts(
     grid_x, grid_y, row, column = pupil_grid(samples_across)
     pupil_mm = _exit_pupil_to_image_mm(state)
     waves = _trace_lights(
-        state, optic, lights, grid_x, grid_y, row, column, pupil_mm, vane_shares=vane_shares
+        state,
+        optic,
+        lights,
+        grid_x,
+        grid_y,
+        row,
+        column,
+        pupil_mm,
+        vane_shares=vane_shares,
+        whole_pupil=True,
     )
     for number, (light, wave) in enumerate(zip(lights, waves)):
         if not wave.some_rays_cut or wave.unavailable_reason == CANNOT_FILL_STOP:
@@ -681,7 +695,12 @@ def trace_wavefronts(
         cell_area = float(np.prod(2.0 * box.half_width / (samples_across - 1)))
         whole = np.pi * ray_weights(state, light, grid_x, grid_y).mean()
         fitted.fraction_through = min(1.0, float(np.sum(fitted.ray_light)) * cell_area / whole)
-        fitted.some_rays_cut = True
+        if not wave.rays_stopped:
+            # Only obstructions weighed into the cells cut the whole pupil's grid, which then
+            # counted the light through over the disc (``vane_shares.lit_share``); the fitted
+            # grid's staircase at the pupil's rim put it up to 0.4 % off (#424).
+            fitted.fraction_through = wave.fraction_through
+        fitted.some_rays_cut, fitted.rays_stopped = True, wave.rays_stopped
         waves[number] = fitted
     if edge_rays:
         waves = [with_edge_rays(state, light, wave) for light, wave in zip(lights, waves)]
@@ -866,12 +885,14 @@ def _trace_lights(
     pupil_mm: float = float("inf"),
     chiefs: list[ChiefRay | None] | None = None,
     vane_shares: bool = False,
+    whole_pupil: bool = False,
 ) -> list[PupilWave]:
     """The pupil waves of fields, all traced with the same grid of pupil points (with their
     place ``row`` and ``column`` in it). ``pupil_mm`` is the distance from the exit pupil to
     the image plane (``_exit_pupil_to_image_mm``). Given ``chiefs`` (one for each field), the
     phases are measured from that wave's reference and not from the chief ray traced here.
-    With ``vane_shares`` the obstructions are weighed, not traced (``trace_wavefronts``)."""
+    With ``vane_shares`` the obstructions are weighed, not traced (``trace_wavefronts``);
+    ``whole_pupil`` says the grid is ``pupil_grid``'s, over the whole pupil."""
     waves = [PupilWave(light.wavelength_nm) for light in lights]
     # The chief ray (0, 0) goes first, then the grid.
     pupil_x, pupil_y = np.append(0.0, grid_x), np.append(0.0, grid_y)
@@ -905,6 +926,7 @@ def _trace_lights(
             through = through & (open_share > 0.0)  # a cell covered whole is a hole
             shaded &= _beside(through, shaded, row, column)  # the MTF needs only the edge
         wave.some_rays_cut = not bool(through.all())
+        wave.rays_stopped = not bool(arrived[own][1:].all())
         if number in unaimable:
             wave.unavailable_reason = CANNOT_FILL_STOP
             continue
@@ -961,6 +983,17 @@ def _trace_lights(
         if open_share is not None:
             wave.open_share = open_share[through]
             wave.fraction_through = float(np.sum(wave.ray_light) / np.sum(brightness))
+            if whole_pupil and not wave.rays_stopped:
+                # Counted over the disc, not the grid's staircase (#424).
+                wave.fraction_through = lit_share(
+                    crossings,
+                    slice(own.start + 1, own.stop),
+                    row,
+                    column,
+                    grid_x,
+                    grid_y,
+                    brightness,
+                )
         if shaded.any():
             wave.shaded = PupilWave(
                 light.wavelength_nm,

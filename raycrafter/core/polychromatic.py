@@ -33,6 +33,7 @@ from raycrafter.core.analysis import (
 )
 from raycrafter.core.beam_profile import (
     airy_note,
+    root_of_mean_square,
     weighted_mean,
 )
 from raycrafter.core.cylinders import cylinder_reason
@@ -175,7 +176,7 @@ def compute_polychromatic_spot(
         )
     # Every wavelength carries the same power: one that loses light counts for less.
     squared = (all_x - centre[0]) ** 2 + (all_y - centre[1]) ** 2
-    result.rms_radius_um = float(np.sqrt(weighted_mean(squared, all_weight))) * 1000.0
+    result.rms_radius_um = float(root_of_mean_square(weighted_mean(squared, all_weight))) * 1000.0
     centroids = np.array([each.centroid_um for each in result.wavelengths])
     centroids = centroids[np.isfinite(centroids).all(axis=1)]
     apart = np.linalg.norm(centroids[:, None, :] - centroids[None, :, :], axis=2)
