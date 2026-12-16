@@ -1,7 +1,9 @@
 """The report's tiles and cards for the glass: transmission (#88) and pulse dispersion (#87).
 
-The cards give each surface's reflection, each piece of glass's absorption and GDD, and both
-totals against wavelength. A design with no lens of real glass has none.
+The transmission card gives each lens's coating, reflection, absorption and the share it passes
+(one row per lens, not per surface: RayCrafter works with whole lenses); the dispersion card each
+piece of glass's GDD; both give their totals against wavelength. A design with no lens of real
+glass has none.
 """
 
 from __future__ import annotations
@@ -11,7 +13,13 @@ import html
 from raycrafter.core.dispersion import DispersionResult
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import gdd_text, percent_text
-from raycrafter.core.transmission import TransmissionResult
+from raycrafter.core.transmission import (
+    COATED,
+    UNCOATED_SURFACE,
+    SurfaceLoss,
+    TransmissionResult,
+)
+from raycrafter.lenscatalog.catalog import COATING_NOT_STATED, UNCOATED
 from raycrafter.report import chart_specs, figures, glass_figures
 
 # The input pulse durations (fs) the report gives the output durations of.
@@ -98,39 +106,58 @@ def _table(headings: list[str], rows: list[list[str]]) -> str:
 
 
 def _transmission_table(result: TransmissionResult) -> str:
-    """Each lens's surfaces and glass in the order the light meets them, then its total."""
+    """One row per lens (RayCrafter works with whole lenses, and a reader can act only on a
+    lens): its coating, the share its surfaces reflect, the share its glass absorbs, and the
+    share that passes. Then any measured black box and filled gap."""
     rows = []
     for lens in result.lenses:
-        steps = [
-            (
-                surface.surface_number,
-                0,
-                f"surface {surface.surface_number}, {surface.kind}",
-                f"{100 * surface.reflectance:.2f}% reflected",
-            )
-            for surface in result.surfaces
-            if surface.element_index == lens.element_index
-        ]
-        # A piece of glass follows the surface it is behind.
-        numbers = sorted(step[0] for step in steps)
-        pieces = [p for p in result.pieces if p.element_index == lens.element_index]
-        for number, piece in zip(numbers, pieces):
-            lost = f"{100 * (1 - piece.internal_transmission):.2f}% absorbed"
-            if not piece.has_data:
-                lost = "no absorption data"
-            steps.append((number, 1, f"{piece.glass}, {piece.length_mm:.2f} mm", lost))
-        rows += [[lens.lens_name, what, loss] for _n, _o, what, loss in sorted(steps)]
-        rows.append([lens.lens_name, "whole lens", f"{percent_text(lens.total)} passes"])
-    for box in result.black_boxes:  # measured for the whole box (#289)
+        surfaces = [each for each in result.surfaces if each.element_index == lens.element_index]
+        pieces = [each for each in result.pieces if each.element_index == lens.element_index]
+        absorbed = f"{100 * (1 - lens.glass):.2f}%"
+        if any(not piece.has_data for piece in pieces):
+            absorbed += " (no data for some glass)"
         rows.append(
-            [box.lens_name, "whole box, measured", f"{percent_text(box.transmission)} passes"]
+            [
+                lens.lens_name,
+                coating_text(surfaces),
+                f"{100 * (1 - lens.surfaces):.2f}%",
+                absorbed,
+                percent_text(lens.total),
+            ]
         )
+    for box in result.black_boxes:  # measured for the whole box (#289)
+        rows.append([box.lens_name, "measured, whole box", "", "", percent_text(box.transmission)])
     for medium in result.media:  # the filled gaps (#188)
-        lost = f"{100 * (1 - medium.internal_transmission):.2f}% absorbed"
+        absorbed = f"{100 * (1 - medium.internal_transmission):.2f}%"
         if not medium.has_data:
-            lost = "no absorption data"
-        rows.append([medium.lens_name, f"{medium.length_mm:.2f} mm", lost])
-    return _table(["Lens", "Along the light", "Loss"], rows)
+            absorbed = "no data"
+        rows.append(
+            [
+                f"{medium.lens_name}, {medium.length_mm:.2f} mm",
+                "",
+                "",
+                absorbed,
+                percent_text(medium.internal_transmission),
+            ]
+        )
+    return _table(["Lens", "Coating", "Reflected", "Absorbed", "Passes"], rows)
+
+
+def coating_text(surfaces: list[SurfaceLoss]) -> str:
+    """What the report says of a lens's coating, from its surfaces' losses: its coating's name,
+    or why its faces are taken as bare glass. Cemented faces and faces in a medium do not
+    count (a coating is designed for air)."""
+    in_air = [each for each in surfaces if each.kind in (COATED, UNCOATED_SURFACE)]
+    if not in_air:
+        return ""
+    coating = in_air[0].coating  # a lens's faces in air all have its coating, or none
+    if in_air[0].kind == COATED:
+        return coating
+    if coating == UNCOATED:
+        return "Uncoated"
+    if coating in ("", COATING_NOT_STATED):
+        return "Unknown: taken as uncoated"
+    return f"{coating}: no value at this wavelength, taken as uncoated"
 
 
 def _dispersion_table(result: DispersionResult) -> str:

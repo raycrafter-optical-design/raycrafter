@@ -164,7 +164,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   others of `light_guide.NOT_FOR_LIGHT_GUIDE` draw their result's reason, as for any reason.
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
   `glass_cards`: the tiles and the two cards with their tables, only with real glass; card titled "Glass and
-  coating transmission", the header's indicator and tile "Glass and coatings", #301).
+  coating transmission", its table one row per lens: coating (`coating_text`), reflected, absorbed, passes; the header's indicator and tile "Glass and coatings", #301).
 - `r.collection_report` (#301): `collection_tile` (the header's "Light delivered" tile, beside the glass one, via
   `key_numbers(delivered=)`), `collection_card` (key `collection`, section "Pupils and detector": per wavelength
   delivered, rims/apertures/detector only, glass and coatings behind, where the rest is lost; notes), text helpers
