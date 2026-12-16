@@ -697,10 +697,14 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
     return RayPaths(z=z_absolute, y=y_local, x=x_local)
 
 
-def _aperture_open_diameters(state: OpticalState, optic: Optic) -> dict[int, float]:
+def _aperture_open_diameters(
+    state: OpticalState, optic: Optic, ignored_rays: np.ndarray | None = None
+) -> dict[int, float]:
     """For every aperture, the diameter (mm) it has while open, from the most recent trace.
 
-    It follows the widest ray that reaches the aperture. After the surfaces in front of it a
+    It follows the widest ray that reaches the aperture, leaving out the rays at the indices
+    ``ignored_rays``: ``trace_fast`` gives it the lit-pupil grid's, which only a settled trace
+    has, so that the drawn size is the same while dragging and after (#415). After the surfaces in front of it a
     ray is a straight line, so its position there is that on the last of those surfaces plus
     slope times distance. Rays blocked before then do not count; rays the aperture itself
     blocks do, so a set aperture reports what its open size would be.
@@ -721,7 +725,10 @@ def _aperture_open_diameters(state: OpticalState, optic: Optic) -> dict[int, flo
         radius = np.hypot(
             x + direction_x / direction_z * distance, y + direction_y / direction_z * distance
         )
-        reaching = radius[(intensity > 0) & np.isfinite(radius)]
+        counted = (intensity > 0) & np.isfinite(radius)
+        if ignored_rays is not None:
+            counted[ignored_rays] = False
+        reaching = radius[counted]
         widest = float(reaching.max()) if reaching.size else float("nan")
         diameters[element_index] = open_diameter_mm(widest)
     return diameters
@@ -874,7 +881,7 @@ def trace_fast(
         else:
             chief_ray_image_points.append((float("nan"), float("nan")))
     summary = system_summary(state, optic)
-    open_diameters = _aperture_open_diameters(state, optic)
+    open_diameters = _aperture_open_diameters(state, optic, grid_rays)
     grids = None
     only_obstructed = [False] * len(state.fields)
     if reference is not None:  # read after the paths and diameters above, as it traces again
