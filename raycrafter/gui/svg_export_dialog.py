@@ -35,6 +35,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core.state import state_to_dict
+from raycrafter.report.figures import PlotChoices
 from raycrafter.report.svg_figures import (
     BENCH_KIND,
     KIND_LABELS,
@@ -51,9 +52,9 @@ THUMBNAIL_SIZE_PX = 160  # the size of the pictures; the frame never changes wit
 LIST_HEIGHT_PX = 300  # the check boxes scroll within this
 OVERWRITE_ALL, OVERWRITE_NONE, OVERWRITE_CANCEL = "all", "none", "cancel"
 
-# ``write_files(design_data, directory, stem, kinds)`` returns the names of the files written
-# (``ReportProcess.write_svgs``); it blocks, so the dialog calls it on a thread.
-FileWriter = Callable[[dict, str, str, list[str]], list[str]]
+# ``write_files(design_data, directory, stem, kinds, choices)`` returns the names of the
+# files written (``ReportProcess.write_svgs``); it blocks, so the dialog calls it on a thread.
+FileWriter = Callable[[dict, str, str, list[str], PlotChoices], list[str]]
 
 
 def default_directory(project_path: Path | None) -> Path:
@@ -250,13 +251,17 @@ class SvgExportDialog(QDialog):
                     self.status_label.setText("Nothing written: every file exists.")
                     return
         design = state_to_dict(replace(self.main_window.model.state, imported_from=None))
+        # The window's choices that change a plot, read here: not from the writing thread.
+        panel = self.main_window.curvature_distortion_panel
+        choices = PlotChoices(panel.zero_checkbox.isChecked(), panel.reference)
         self.is_writing = True
         self._update_write_button()
         self.status_label.setText(f"Writing {len(kinds)} file{'s' if len(kinds) > 1 else ''}...")
 
         def work() -> None:
             try:
-                written, error = self.write_files(design, str(directory), stem, kinds), ""
+                written = self.write_files(design, str(directory), stem, kinds, choices)
+                error = ""
             except Exception as problem:  # shown in the window
                 written, error = [], str(problem)
             self.writing_finished.emit(written, error)

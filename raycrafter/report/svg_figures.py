@@ -15,7 +15,7 @@ from pathlib import Path
 
 from raycrafter.core.state import OpticalState
 from raycrafter.core.svg_export import SVG_SUFFIX, save_svg
-from raycrafter.report.figures import PLOT_KINDS, draw_named_plot
+from raycrafter.report.figures import PLOT_KINDS, PlotChoices, draw_named_plot
 
 BENCH_KIND = "2D_bench"
 
@@ -98,6 +98,7 @@ def write_svgs(
     stem: str,
     kinds: list[str],
     on_written: Callable[[str], None] | None = None,
+    choices: PlotChoices = PlotChoices(),
 ) -> list[Path]:
     """Write one SVG file in ``directory`` for each of ``kinds`` (of ``SVG_KINDS``).
 
@@ -113,6 +114,8 @@ def write_svgs(
         Which graphs. An existing file of the same name is overwritten.
     on_written : callable, optional
         Called with each file's name once it is written.
+    choices : PlotChoices, optional
+        The window's choices that change a plot.
 
     Returns
     -------
@@ -135,7 +138,7 @@ def write_svgs(
             save_svg(state, path)
         else:
             # A ``Figure`` made without pyplot is not kept by it, so nothing is left to close.
-            draw_named_plot(state, kind).savefig(path, format="svg")
+            draw_named_plot(state, kind, choices=choices).savefig(path, format="svg")
         written.append(path)
         if on_written is not None:
             on_written(path.name)

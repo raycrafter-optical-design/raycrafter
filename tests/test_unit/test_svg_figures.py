@@ -3,8 +3,10 @@
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
+import numpy as np
 import pytest
 
+from raycrafter.core.focus_curves import FieldCurvatureResult
 from raycrafter.report import figures
 from raycrafter.report.svg_figures import (
     BENCH_KIND,
@@ -64,3 +66,19 @@ def test_a_design_without_a_detector_or_back_aperture_greys_those_out():
     assert reasons["detector"] and reasons["back_aperture"]
     assert reasons["mtf"] == "Why not"
     assert "spot_diagram" not in reasons
+
+
+def test_field_curvature_can_be_zeroed_on_its_axial_focus():
+    """#443: as the window's "Zero on axial focus"."""
+    curvature = FieldCurvatureResult(
+        np.array([0.0, 5.0]), np.array([7.0, 6.0]), np.array([7.0, 6.5])
+    )
+    for zero_on_axis, origin, start, image in (
+        (False, "image plane", 7.0, 0.0),
+        (True, "axial focus", 0.0, -7.0),
+    ):
+        axes = figures.draw_field_curvature(curvature, 0.0, zero_on_axis=zero_on_axis).axes[0]
+        assert axes.get_xlabel() == f"focus shift from {origin} (mm)"
+        lines = {line.get_label(): line for line in axes.lines}
+        assert lines["tangential"].get_xdata()[0] == pytest.approx(start)
+        assert axes.lines[0].get_xdata()[0] == pytest.approx(image)  # the image plane

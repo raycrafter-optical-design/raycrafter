@@ -18,6 +18,7 @@ from raycrafter.gui.main_window import EDIT_MENU_TITLE, MainWindow
 from raycrafter.gui.step_export_dialog import StepExportDialog
 from raycrafter.gui.svg_export_dialog import SvgExportDialog
 from raycrafter.report import build_report_html, svg_figures
+from raycrafter.report.figures import PlotChoices
 from raycrafter.report.report_process import ReportProcess
 from tests.act508 import act508_model
 
@@ -263,8 +264,8 @@ def make_svg_dialog(window, written=None):
     """An SVG exporter whose writer records its calls instead of starting the worker."""
     calls = written if written is not None else []
 
-    def fake_writer(design, directory, stem, kinds):
-        calls.append((directory, stem, kinds))
+    def fake_writer(design, directory, stem, kinds, choices):
+        calls.append((directory, stem, kinds, choices))
         return [svg_figures.svg_file_name(stem, kind) for kind in kinds]
 
     return SvgExportDialog(window, fake_writer), calls
@@ -341,7 +342,7 @@ def test_svg_dialog_writes_the_checked_graphs(application, tmp_path):
     dialog.boxes["mtf"].setChecked(True)
     dialog.write()
     wait_until_written(dialog)
-    assert calls == [(str(tmp_path), "paper", ["2D_bench", "mtf"])]
+    assert calls == [(str(tmp_path), "paper", ["2D_bench", "mtf"], PlotChoices())]
     assert "Wrote 2 files" in dialog.status_label.text()
     window.close()
 
@@ -369,10 +370,25 @@ def test_svg_dialog_asks_before_overwriting_and_none_writes_only_new_files(
     assert asked == [["paper_2D_bench.svg"]] and calls == []
     dialog.write()  # none: only the new file
     wait_until_written(dialog)
-    assert calls == [(str(tmp_path), "paper", ["mtf"])]
+    assert calls == [(str(tmp_path), "paper", ["mtf"], PlotChoices())]
     dialog.write()  # all
     wait_until_written(dialog)
     assert calls[-1][2] == ["2D_bench", "mtf"]
+    window.close()
+
+
+def test_svg_dialog_passes_on_the_plot_choices(application, tmp_path):
+    window = MainWindow(act508_model())
+    for ticked in (False, True):
+        window.curvature_distortion_panel.zero_checkbox.setChecked(ticked)
+        window.curvature_distortion_panel.centroid_checkbox.setChecked(ticked)
+        dialog, calls = make_svg_dialog(window)
+        dialog.stem_box.setText(f"x{ticked}")
+        dialog.directory_box.setText(str(tmp_path))
+        dialog.write()
+        wait_until_written(dialog)
+        reference = "centroid" if ticked else "chief_ray"
+        assert calls[-1][3] == PlotChoices(ticked, reference)
     window.close()
 
 

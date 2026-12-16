@@ -12,6 +12,7 @@ from __future__ import annotations
 import html
 import io
 import re
+from dataclasses import dataclass
 
 import numpy as np
 from matplotlib import rcParams
@@ -368,27 +369,36 @@ def draw_ray_fan(fan: RayFanResult) -> Figure:
 
 
 def draw_field_curvature(
-    curvature: FieldCurvatureResult, current_angle: float, largest_shift_mm: float | None = None
+    curvature: FieldCurvatureResult,
+    current_angle: float,
+    largest_shift_mm: float | None = None,
+    zero_on_axis: bool = False,
 ) -> Figure:
     """Focus shift against field angle (as Zemax's plot); a dashed line marks the current beam angle. With
     nothing to show, the title says why. ``largest_shift_mm`` sets the unit and range in place of
-    this result's own largest shift, so that plots of several designs share them (comparison)."""
+    this result's own largest shift, so that plots of several designs share them (comparison).
+    ``zero_on_axis`` measures the shifts from the on-axis focus (``axial_shift_mm``) instead of
+    the image plane, as the window's "Zero on axial focus"."""
+    zero_mm = curvature.axial_shift_mm if zero_on_axis else 0.0
+    tangential = curvature.tangential_shift - zero_mm
+    sagittal = curvature.sagittal_shift - zero_mm
     if largest_shift_mm is None:
-        largest_shift_mm = largest_magnitude(curvature.tangential_shift, curvature.sagittal_shift)
+        largest_shift_mm = largest_magnitude(tangential, sagittal)
+    origin = "axial focus" if zero_on_axis else "image plane"
     scale, unit, half_range = field_curvature_axis(largest_shift_mm)
     figure, axes = new_axes(
         WIDE_FIGURE_SIZE,
         WIDE_MARGINS,
-        f"focus shift from image plane ({unit})",
+        f"focus shift from {origin} ({unit})",
         curvature.angle_label,
     )
     if curvature.unavailable_reason:
         _say_why(axes, curvature.unavailable_reason)
         return figure
-    axes.axvline(0, color=palette.IMAGE, linewidth=2)
+    axes.axvline(-zero_mm * scale, color=palette.IMAGE, linewidth=2)  # may be off the plot
     axes.axhline(abs(current_angle), color=palette.FAINT, linewidth=1, linestyle="--")
     axes.plot(
-        curvature.tangential_shift * scale,
+        tangential * scale,
         curvature.angles,
         color=palette.TANGENTIAL,
         linewidth=2,
@@ -397,7 +407,7 @@ def draw_field_curvature(
         label="tangential",
     )
     axes.plot(
-        curvature.sagittal_shift * scale,
+        sagittal * scale,
         curvature.angles,
         color=palette.SAGITTAL,
         linewidth=2,
@@ -821,9 +831,23 @@ EVALUATION_PLANE_PLOTS = (
 EVALUATION_CAPTION_TOP = 0.9  # of the figure's height: room left above the plot for the caption
 
 
-def draw_named_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figure:
+@dataclass(frozen=True)
+class PlotChoices:
+    """The window's choices that change how a plot is drawn, for its SVG export."""
+
+    zero_on_axis: bool = False  # "Zero on axial focus" (``draw_field_curvature``)
+    distortion_reference: str = "chief_ray"  # "centroid" with "Spot centroid" ticked
+
+
+def draw_named_plot(
+    state: OpticalState,
+    kind: str,
+    fill_beams: bool = False,
+    choices: PlotChoices = PlotChoices(),
+) -> Figure:
     """Run the analysis behind one of PLOT_KINDS on ``state`` and draw it (see ``_draw_plot``).
-    ``fill_beams`` is for "footprint_diagram" only (see there).
+    ``fill_beams`` is for "footprint_diagram" only (see there), ``choices`` for the field
+    curvature and the two distortion plots (``PlotChoices``).
 
     A picture of the image (``fold_path.ORIENTED_PLOTS``) says, in a footnote, if the folds
     of the design make the real image a mirror image of it. The plots of
@@ -831,7 +855,7 @@ def draw_named_plot(state: OpticalState, kind: str, fill_beams: bool = False) ->
     say so at the top (#245).
     """
     caption = evaluation_plane_text(state) if kind in EVALUATION_PLANE_PLOTS else ""
-    figure = _draw_plot(evaluated_state(state) if caption else state, kind, fill_beams)
+    figure = _draw_plot(evaluated_state(state) if caption else state, kind, fill_beams, choices)
     if caption:  # so that no one takes it for the image plane
         figure.text(
             0.5, 0.995, caption, ha="center", va="top", fontsize=8, color=palette.EVALUATION_PLANE
@@ -844,7 +868,7 @@ def draw_named_plot(state: OpticalState, kind: str, fill_beams: bool = False) ->
     return figure
 
 
-def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figure:
+def _draw_plot(state: OpticalState, kind: str, fill_beams: bool, choices: PlotChoices) -> Figure:
     """Run the analysis behind one of PLOT_KINDS on ``state`` and draw it.
 
     MTF, ray fan, through-focus and field curvature show the selected field; the ray and
@@ -894,6 +918,7 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figu
         return draw_field_curvature(
             compute_field_curvature(state),
             chief_ray_angle_deg(state, state.selected_field),
+            zero_on_axis=choices.zero_on_axis,
         )
     if kind == "footprint":
         return draw_footprint(state, compute_footprint(state))
@@ -949,5 +974,7 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figu
     if kind == "pupil_power":
         return draw_pupil_power(compute_back_aperture(state))
     if kind == "grid_distortion":
-        return draw_distortion_grid(compute_distortion(state))
-    return draw_distortion_curve(compute_distortion(state), distortion_current_value(state))
+        return draw_distortion_grid(compute_distortion(state, choices.distortion_reference))
+    return draw_distortion_curve(
+        compute_distortion(state, choices.distortion_reference), distortion_current_value(state)
+    )

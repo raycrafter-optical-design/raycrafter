@@ -573,6 +573,6 @@ N: the sweeps (RMS against field, footprint) stay quick in the window; a refocus
 ### 261216 Field curvature's optional zero is the curves' own axial focus (#443)
 D: "Zero on axial focus" subtracts the on-axis thin-pencil focus (`FieldCurvatureResult.axial_shift_mm`,
 paraxial focus), not the whole beam's RMS best focus, which the issue's "best-focus plane" might
-suggest. Window only; report, tools and `Bench` stay from the image surface (Zemax's plot).
+suggest. Window and its SVG export only; report, tools and `Bench` stay from the image surface (Zemax's plot).
 W: Rob agreed: the image plane is usually at RMS best focus already, so that zero would leave the
 spherical-aberration offset which hides the curvature.
