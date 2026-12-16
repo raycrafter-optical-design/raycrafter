@@ -497,10 +497,10 @@ INSTRUMENT_KEYS = ["assembly", "kind", "inputs"]
 def instruments_from_file(data: object, assembly_names: Mapping[int, str]) -> dict[int, Instrument]:
     """The instruments from a project file's ``instruments`` list (``instruments_to_file``).
 
-    Each must name an assembly of the design, once, a known kind, and inputs of that kind with
-    values it allows; an input it does not name takes its default (a kind may gain inputs,
-    whose defaults build what it built before). The elements are not rebuilt: the file's are
-    kept.
+    Each must name an assembly of the design, once, a known kind, and every input of that kind
+    with a value it allows, except that an input the kind gained later
+    (``InputSpec.may_be_absent``) may be missing and then takes its default. The elements are
+    not rebuilt: the file's are kept.
 
     Raises
     ------
@@ -528,9 +528,11 @@ def instruments_from_file(data: object, assembly_names: Mapping[int, str]) -> di
         if not isinstance(inputs, dict):
             raise ValueError(f"{where}: inputs must be an object")
         expected = [spec.name for spec in kind.inputs]
-        # An input the kind gained after the file was saved (the Newtonian's coma corrector,
-        # #411) is missing from it: it takes its default, which builds what the file holds.
-        if not set(inputs) <= set(expected):
+        # An input the kind gained after the file was saved (``InputSpec.may_be_absent``, the
+        # Newtonian's coma corrector, #411) may be missing: it takes its default, which builds
+        # what the file holds. Any other missing input means the file is broken.
+        may_be_absent = {spec.name for spec in kind.inputs if spec.may_be_absent}
+        if not set(expected) - may_be_absent <= set(inputs) <= set(expected):
             raise ValueError(f"{where}: a {kind.title} has the inputs {', '.join(expected)}")
         try:
             checked = kind.checked_inputs(inputs)

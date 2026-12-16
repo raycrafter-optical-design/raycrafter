@@ -520,6 +520,7 @@ KIND = InstrumentKind(
                 ),
             ),
             description="Coma corrector in front of the focus",
+            may_be_absent=True,  # added after release (#411): older files open with none
         ),
     ),
     build=build,

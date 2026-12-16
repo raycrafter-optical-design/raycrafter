@@ -174,7 +174,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `scanners.check_design_may_scan` and `check_field_count` (`_check_scanners`); both remake the scan
   fields (`scanners.sync_fields`).
 - `c.instrument_kinds`: `InputSpec` (number with unit and limits, or `choices`, optionally shown by
-  `choice_labels`; `minimum_text`, e.g. "auto", for a minimum that means something else),
+  `choice_labels`; `may_be_absent` for an input added after release, which older files lack; `minimum_text`, e.g. "auto", for a minimum that means something else),
   `InstrumentResult` (`display`: words in place of "label = value"), `InstrumentKind`
   (`build(inputs)` -> elements from z = 0; `results(inputs)`; `checked_inputs`; optional `stop_index`,
   `focus_behind_mm`).

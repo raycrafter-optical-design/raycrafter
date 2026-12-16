@@ -388,6 +388,26 @@ def test_toggling_it_off_restores_the_bare_newtonian_exactly():
     assert model.state.instruments == bare.instruments
 
 
+def test_undo_and_redo_of_the_corrector_restore_each_bench_exactly():
+    model = OpticalModel(empty=True)
+    model.add_instrument("newtonian", {"focal_ratio": 4.0})
+    model.record_undo_step()
+    bare = copy.deepcopy(model.state)
+    model.set_instrument_inputs(0, {"coma_corrector": PART_NUMBER})
+    model.record_undo_step()
+    corrected = copy.deepcopy(model.state)
+
+    for _ in range(2):
+        assert model.undo()
+        assert model.state.elements == bare.elements
+        assert model.state.instruments == bare.instruments
+        assert model.state == bare
+        assert model.redo()
+        assert model.state.elements == corrected.elements
+        assert model.state.instruments == corrected.instruments
+        assert model.state == corrected
+
+
 def test_the_file_keeps_the_choice(tmp_path):
     model = OpticalModel(empty=True)
     model.add_instrument("newtonian", {"focal_ratio": 4.0, "coma_corrector": PART_NUMBER})

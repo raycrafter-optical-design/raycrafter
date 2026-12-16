@@ -53,6 +53,10 @@ class InputSpec:
     choice_labels : tuple of str
         For a choice input, what the window shows for each choice, in the same order, e.g.
         "ROSS-CC-F4, designed for f/4"; empty to show the choices themselves.
+    may_be_absent : bool
+        True for an input added to the kind after files were saved with it: a project file
+        that lacks it opens with its default, which must build what the kind built before.
+        Any other input missing from a file is refused.
     """
 
     name: str
@@ -66,6 +70,7 @@ class InputSpec:
     description: str = ""
     minimum_text: str = ""
     choice_labels: tuple[str, ...] = ()
+    may_be_absent: bool = False
 
     @property
     def is_choice(self) -> bool:

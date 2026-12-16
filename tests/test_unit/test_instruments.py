@@ -8,7 +8,7 @@ import json
 import numpy as np
 import pytest
 
-from raycrafter.core import instruments, project_file, relay_4f
+from raycrafter.core import instruments, newtonian, project_file, relay_4f
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import (
     ImportedSource,
@@ -215,15 +215,20 @@ def test_the_recipe_and_its_elements_survive_a_project_file(tmp_path):
     assert relay_lenses(reopened)[1].z - relay_lenses(reopened)[0].z == pytest.approx(130.0)
 
 
-def test_an_input_missing_from_a_file_takes_its_default():
-    """A kind may gain inputs (#411): a file saved before has none for them."""
-    data = project_file.project_to_dict(model_with_relay().state)
-    del data["instruments"][0]["inputs"]["diameter_mm"]
+def test_an_input_added_later_takes_its_default_when_a_file_lacks_it():
+    """A kind may gain inputs (#411): a file saved before has none for them. Only inputs
+    marked ``may_be_absent`` may be missing; any other is refused."""
+    model = OpticalModel(empty=True)
+    model.add_instrument(newtonian.KIND.name, {})
+    data = project_file.project_to_dict(model.state)
+    del data["instruments"][0]["inputs"]["coma_corrector"]
     (instrument,) = project_file.project_from_dict(data).instruments.values()
-    assert (
-        instrument.inputs["diameter_mm"]
-        == instruments.kind_of(RELAY).input_spec("diameter_mm").default
-    )
+    assert instrument.inputs["coma_corrector"] == newtonian.NO_CORRECTOR
+
+    del data["instruments"][0]["inputs"]["focal_ratio"]
+    assert not newtonian.KIND.input_spec("focal_ratio").may_be_absent
+    with pytest.raises(project_file.ProjectFileError, match="has the inputs"):
+        project_file.project_from_dict(data)
 
 
 def test_a_file_without_instruments_opens_with_none():
@@ -237,6 +242,7 @@ def test_a_file_without_instruments_opens_with_none():
     [
         ({"assembly": 7, "kind": RELAY, "inputs": {}}, "there is no assembly 7"),
         ({"assembly": 1, "kind": "zoom", "inputs": {}}, "no instrument kind 'zoom'"),
+        ({"assembly": 1, "kind": RELAY, "inputs": {"f1_mm": 50.0}}, "has the inputs"),
         ({"assembly": 1, "kind": RELAY, "inputs": {"zoom_mm": 50.0}}, "has the inputs"),
         (
             {"assembly": 1, "kind": RELAY, "inputs": {"f1_mm": -5, "f2_mm": 5, "diameter_mm": 5}},
