@@ -296,6 +296,7 @@ D: each grew by what an element type needs in it; none was split for #374.
 - `raycrafter.control.tools` 1423 -> 1445: obstruction properties and the tools' registration. `g.side_view` 1144 -> 1164: picking, colour and hover.
 - `c.plot_geometry` 1396 -> 1403 (#388): `mirror_swing_outlines_mm`, a scanning mirror's face at the ends of its scan.
 W: CLAUDE.md asks the reason for a file over ~1000 lines to be in its topic's log; the others point here.
+N: the lit-pupil measuring rays of rim-cut spots (#412) grew `c.analysis` 1179 -> 1263: `SpotResult.measured_by`, the reworked `refit_sparse_spots`, `_fitted_spot` and the drag route `quickly_refit_spots` with `trace_fast`'s `exact_lit_pupil`; `c.model` 1496 -> 1509 and `g.main_window` 1758 -> 1761 pass that flag on. The spot code of `c.analysis` (`refit_sparse_spots` and its helpers) is the part to split out if it grows again.
 
 ### 261216 Files over the ~1000-line limit that grew with live instruments (#377)
 D: each grew by the wrappers, fields or keys instruments need in it; none was split for #377.

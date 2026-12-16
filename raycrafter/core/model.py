@@ -964,19 +964,32 @@ class OpticalModel:
         return focusing.source_image_z(self.state)
 
     def trace_fast(
-        self, detector_ray_count: int = 0, ray_count: int | None = None
+        self,
+        detector_ray_count: int = 0,
+        ray_count: int | None = None,
+        exact_lit_pupil: bool = True,
     ) -> analysis.FastTrace:
         """Every field's spot and rays, and the first-order summary (``analysis.trace_fast``)."""
         return analysis.trace_fast(
-            self.state, detector_ray_count, self.aim_memory, ray_count=ray_count
+            self.state,
+            detector_ray_count,
+            self.aim_memory,
+            ray_count=ray_count,
+            exact_lit_pupil=exact_lit_pupil,
         )
 
     def trace_at_evaluation_plane(
-        self, spot_rings: int = analysis.SPOT_RINGS
+        self, spot_rings: int = analysis.SPOT_RINGS, exact_lit_pupil: bool = True
     ) -> analysis.FastTrace:
         """Every field's spot at the evaluation plane (``analysis.trace_fast`` of
         ``evaluated_state``); the same as ``trace_fast`` while it is the image plane."""
-        return analysis.trace_fast(self.evaluated_state(), 0, self.aim_memory, spot_rings)
+        return analysis.trace_fast(
+            self.evaluated_state(),
+            0,
+            self.aim_memory,
+            spot_rings,
+            exact_lit_pupil=exact_lit_pupil,
+        )
 
     def evaluated_state(self) -> OpticalState:
         """The design the analyses that follow the evaluation plane are given

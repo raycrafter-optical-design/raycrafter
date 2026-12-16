@@ -330,3 +330,52 @@ def test_an_incomplete_grid_is_not_laid_out():
     grid = shadow_quadrature.GridTrace(image=image, crossings=(), through=through)
     assert not grid.complete
     assert shadow_quadrature.shadow_rays(grid, np.zeros(1), np.zeros(1), 1) is None
+
+
+# ------------------------------------------------------------ while dragged, and settled
+
+
+def count_grids(monkeypatch) -> list[int]:
+    """Count the grids of ``shadow_quadrature`` laid out: in ``trace_fast``'s own trace, or
+    traced by ``refit_sparse_spots``."""
+    laid_out: list[int] = []
+    for name in ("grid_pupil", "trace_grids"):
+        original = getattr(shadow_quadrature, name)
+
+        def counted(*arguments, original=original, **settings):
+            laid_out.append(1)
+            return original(*arguments, **settings)
+
+        monkeypatch.setattr(shadow_quadrature, name, counted)
+    return laid_out
+
+
+def cut_design(design: str) -> OpticalState:
+    """The parabolic mirror whose rim clips its beam (``"rim"``), or the Newtonian at 0.25
+    degrees (``"obstruction"``)."""
+    if design == "rim":
+        bench = Bench.from_project(RIM_DESIGNS / "curved_mirror_parabola_f5.raycrafter")
+    else:
+        bench = newtonian(0.25)
+    return bench._evaluated()
+
+
+@pytest.mark.parametrize("design", ["rim", "obstruction"])
+def test_while_dragged_no_grid_is_traced(monkeypatch, design):
+    """While something is dragged (``exact_lit_pupil`` False) a cut spot is measured the
+    quicker way, by the fitted pattern or the rings of ``spot_pupil`` (#412)."""
+    state = cut_design(design)
+    laid_out = count_grids(monkeypatch)
+    spots = trace_fast(state, exact_lit_pupil=False).spots
+    assert not laid_out
+    expected = FITTED_PATTERN if design == "rim" else PATTERN
+    assert spots[-1].measured_by == expected
+
+
+@pytest.mark.parametrize("design", ["rim", "obstruction"])
+def test_once_settled_the_lit_pupil_measures_the_spot(monkeypatch, design):
+    state = cut_design(design)
+    laid_out = count_grids(monkeypatch)
+    spots = trace_fast(state).spots
+    assert laid_out
+    assert spots[-1].measured_by == LIT_PUPIL

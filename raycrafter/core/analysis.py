@@ -466,6 +466,32 @@ def refit_sparse_spots(
     return refitted
 
 
+def quickly_refit_spots(
+    state: OpticalState,
+    optic: Optic,
+    lights: list[AnyField],
+    spots: list[SpotResult],
+    rings: int,
+    only_obstructed: list[bool],
+) -> list[SpotResult]:
+    """The spots as ``refit_sparse_spots`` gives them, but quicker and less exactly: for while
+    something is dragged (``trace_fast``'s ``exact_lit_pupil``), as before #410 and #412.
+
+    A cut spot is drawn and measured by the pattern fitted to its light (``pupil_fit``), to
+    within about 1 % on its RMS radius, unless ``only_obstructed`` says that only obstructions
+    cut it (#374): its light then spans the whole pupil, and it is measured by the rings of
+    ``spot_pupil``, which may be about 1 % off as well (#410). No grid is traced.
+
+    This traces again, which overwrites what ``optic`` holds of its last trace.
+    """
+    refitted = []
+    for light, spot, obstructed in zip(lights, spots, only_obstructed, strict=True):
+        if pattern_is_cut(spot.pattern_rays_through, rings) and not obstructed:
+            spot = _fitted_spot(state, optic, light, spot, rings)
+        refitted.append(spot)
+    return refitted
+
+
 def _fitted_spot(
     state: OpticalState, optic: Optic, light: AnyField, spot: SpotResult, rings: int
 ) -> SpotResult:
@@ -744,6 +770,7 @@ def trace_fast(
     memory: AimMemory | None = None,
     spot_rings: int = SPOT_RINGS,
     ray_count: int | None = None,
+    exact_lit_pupil: bool = True,
 ) -> FastTrace:
     """Trace what the GUI redraws on every change: one system build and one trace.
 
@@ -752,6 +779,10 @@ def trace_fast(
     them are traced together (see ``ray_launch.join_rays``), then shared out again by field.
     With obstructions, each field also launches the grid of ``shadow_quadrature``, traced with
     them and the rims seen through, which measures its spot (``refit_sparse_spots``, #410).
+
+    ``exact_lit_pupil`` False is for while something is dragged (``MainWindow.is_dragging``):
+    the spots of cut beams are then measured the quicker way of before #410 and #412
+    (``quickly_refit_spots``), to within about 1 %, and no grid is traced.
 
     With ``detector_ray_count`` above 0 and a detector on the image plane, each field also
     gets that many rays to count the light on it (``FastTrace.detector_light``).
@@ -773,7 +804,7 @@ def trace_fast(
     beam_paths = _guide_beam_paths(state, optic, fan_x, fan_y)
     # With obstructions, the grid whose rays measure the spot where they cut it (#410).
     grid_x, grid_y = np.empty(0), np.empty(0)
-    if obstructions.has_obstructions(state):
+    if exact_lit_pupil and obstructions.has_obstructions(state):
         grid_x, grid_y = shadow_quadrature.grid_pupil()
     # Each field's rays are its spot's, then its fan's, its detector's (if any), its grid's.
     pupil_x = np.concatenate([spot_x, fan_x, detector_x, grid_x])
@@ -788,7 +819,13 @@ def trace_fast(
     chief_rays = field_starts + spot_x.size + fan_ray_count // 2
     grid_start = pupil_x.size - grid_x.size
     grid_rays = (field_starts[:, None] + grid_start + np.arange(grid_x.size)[None, :]).ravel()
-    reference = reference_copy(state, joined, np.concatenate([chief_rays, grid_rays]))
+    # While dragged, its drawn spot rays instead, to see whether only obstructions cut them.
+    drawn_rays = np.empty(0, dtype=int)
+    if not exact_lit_pupil:
+        drawn_rays = (field_starts[:, None] + np.flatnonzero(pattern.drawn)[None, :]).ravel()
+    reference = reference_copy(
+        state, joined, np.concatenate([chief_rays, grid_rays, drawn_rays]).astype(int)
+    )
     rays = trace_rays(optic, joined)
     stop_values: list[StopSetValues | None] = []
     if filled_stop(state) is not None:
@@ -837,6 +874,7 @@ def trace_fast(
     summary = system_summary(state, optic)
     open_diameters = _aperture_open_diameters(state, optic)
     grids = None
+    only_obstructed = [False] * len(state.fields)
     if reference is not None:  # read after the paths and diameters above, as it traces again
         # Traced with the rims seen through as well, for the grids; the chief rays are still
         # stopped by them, as an ordinary reference trace would (``trace_reference_rays``).
@@ -844,9 +882,7 @@ def trace_fast(
             optic.surfaces.trace(reference)
         field_count = len(state.fields)
         reference_through = transmitted(reference)
-        reference_through[:field_count] &= ~shadow_quadrature.stopped_by_rims(
-            crossings, field_count
-        )
+        reference_through &= ~shadow_quadrature.stopped_by_rims(crossings, reference_through.size)
         chief_ray_image_points = [
             (float(x), float(y)) if through else (float("nan"), float("nan"))
             for x, y, through in zip(
@@ -856,9 +892,16 @@ def trace_fast(
                 strict=True,
             )
         ]
-        grids = shadow_quadrature.grid_traces(reference, crossings, field_count, field_count)
+        if exact_lit_pupil:
+            grids = shadow_quadrature.grid_traces(reference, crossings, field_count, field_count)
+        else:
+            drawn_through = reference_through[field_count:].reshape(field_count, -1)
+            only_obstructed = [bool(row.all()) for row in drawn_through]
     # Last: it traces again, and the paths and diameters above are read from the trace above.
-    spots = refit_sparse_spots(state, optic, state.fields, spots, spot_rings, grids, memory)
+    if exact_lit_pupil:
+        spots = refit_sparse_spots(state, optic, state.fields, spots, spot_rings, grids, memory)
+    else:
+        spots = quickly_refit_spots(state, optic, state.fields, spots, spot_rings, only_obstructed)
     return FastTrace(
         spots,
         paths,

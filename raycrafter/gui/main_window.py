@@ -1367,15 +1367,18 @@ class MainWindow(QMainWindow):
             if not self.is_dragging():
                 self.record_undo_step()
         by_height = self.aberrations.colour_by_height()  # "Colour by height" (#360)
+        # While dragged, the spots of cut beams are measured the quicker way, to about 1 %; the
+        # redraw on release measures them exactly (#412).
+        exact = not self.is_dragging()
         fast_trace = self.model.trace_fast(
-            self.detector_ray_count(), self.aberrations.drawn_ray_count()
+            self.detector_ray_count(), self.aberrations.drawn_ray_count(), exact_lit_pupil=exact
         )
         # The spot and through-focus are those of the evaluation plane (#245), the side view's
         # rays the whole design's: the same trace while the plane is the image plane.
         evaluated_trace = (
             fast_trace
             if self.model.evaluation_z() is None
-            else self.model.trace_at_evaluation_plane()
+            else self.model.trace_at_evaluation_plane(exact_lit_pupil=exact)
         )
         through_focus = self.model.compute_through_focus(evaluated_trace)
         trace_ms = (time.perf_counter() - start) * 1000

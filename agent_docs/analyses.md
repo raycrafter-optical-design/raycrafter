@@ -423,6 +423,11 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
    `r.html_report`, `ct.sweep_tools.get_footprint_diagram`, `Bench.footprint_diagram`.
 
 ## Rules and pitfalls
+- **The spot of a cut beam is approximate while dragged, exact once settled (#412).** `trace_fast(exact_lit_pupil=False)`
+  (the GUI's redraw while `MainWindow.is_dragging`) measures cut spots as before #410/#412 (`quickly_refit_spots`: the
+  fitted pattern, or the rings for a spot only obstructions cut; up to about 1 % off, no grid traced), at dev's drag cost.
+  The redraw on release, and every other caller (Bench, report, scripting, agent tools), uses the default `True`: the
+  lit-pupil rays of `c.shadow_quadrature`. Never show or export a number from the drag route as final.
 - **A vignetted ray fan is not compared with Zemax's at its low end (#258).** Zemax draws a fan
   point only if its ray and the one before it (0.02 lower in the pupil) both get through, so its
   window loses its first open point; RayCrafter's `compute_ray_fan` window is the true one.
