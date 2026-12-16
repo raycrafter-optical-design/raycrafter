@@ -241,7 +241,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
 
         surfaces = optic.surfaces.surfaces
         file_numbers = _file_surface_numbers(unfolded, len(surfaces))
-        surface_extras = read_surface_extras(straight_text, len(surfaces))
+        spider_turns_deg = unfolded.spider_turns_deg if unfolded is not None else {}
+        surface_extras = read_surface_extras(straight_text, len(surfaces), spider_turns_deg)
         # A galvo's configurations become fields (zmx_galvo), and say so themselves.
         galvo = unfolded.galvo if unfolded is not None else None
         scan = read_galvo_scan(text, galvo) if galvo is not None else None

@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from raycrafter.core import OpticalModel, obstructions
+from raycrafter.core import OpticalModel, obstructions, zmx_export
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.materials import WATER
 from raycrafter.core.optic_builder import RIM_TOLERANCE_MM, ObstructionAperture, build_optic
@@ -30,6 +30,7 @@ from raycrafter.core.user_parts import load_part, part_from_elements, save_part
 from raycrafter.core.zmx_import import load_zmx
 from raycrafter.core.zmx_left_out import left_out_of_zmx
 from raycrafter.core.zmx_obstructions import ZmxObscuration, obstruction_of, read_obscuration
+from raycrafter.core.zmx_unfold import ZmxImportError
 from tests.act508 import act508_model
 
 
@@ -270,15 +271,151 @@ def test_a_zmx_file_keeps_the_body_and_reads_it_back(tmp_path, settings, keyword
     )
 
 
-def test_vanes_zemax_cannot_turn_are_left_out_of_a_zmx_file_and_it_says_so(tmp_path):
-    """Zemax's spider has its first arm along +x and turns only with coordinate breaks (#393):
-    the default vanes at 45 degrees are left out."""
-    model = model_with()  # 4 vanes at 45 degrees
-    assert any("spider vanes" in item for item in left_out_of_zmx(model.state))
-    path = tmp_path / "vanes.zmx"
+@pytest.mark.parametrize(
+    "settings, turn_deg",
+    [
+        ({}, 45.0),  # the default: 4 vanes at 45 degrees, with a body
+        ({"vane_count": 3, "vane_angle_deg": 10.0, "centre_x_mm": 1.0, "centre_y_mm": -0.5}, 10.0),
+        ({"vane_count": 2, "vane_angle_deg": 210.0, "diameter_mm": 0.0, "centre_y_mm": 1.5}, 30.0),
+        ({"vane_count": 4, "vane_angle_deg": 80.0}, -10.0),  # the nearer of Zemax's arms
+    ],
+)
+def test_vanes_off_zemaxs_arms_are_its_spider_turned_by_breaks_and_come_back(
+    tmp_path, settings, turn_deg
+):
+    """Zemax's spider has its first arm along local +x (#418): vanes at any other angle are
+    written between coordinate breaks that turn it about z and back, and read back turned."""
+    model = model_with(**settings)
+    original = model.state.elements[0]
+    assert left_out_of_zmx(model.state) == []
+    path = tmp_path / "turned.zmx"
     model.save_zmx(str(path))
-    assert "OBSC" in path.read_text()
-    assert "SPID" not in path.read_text()
+    blocks = path.read_text().split("SURF ")
+    (spider,) = [block for block in blocks if "SPID" in block]
+    first, second = blocks[blocks.index(spider) - 1], blocks[blocks.index(spider) + 1]
+    assert "TYPE COORDBRK" in first and f"PARM 5 {turn_deg!r}" in first
+    assert "TYPE COORDBRK" in second and f"PARM 5 {-turn_deg!r}" in second
+    assert "DISZ 0\n" in first and "DISZ 0\n" in spider  # the distance on is the second's
+    if original.centre_x_mm or original.centre_y_mm:
+        # The decentre is given in the turned axes.
+        words = next(line for line in spider.split("\n") if "OBDC" in line).split()
+        turn = math.radians(turn_deg)
+        x_mm, y_mm = original.centre_x_mm, original.centre_y_mm
+        expected = (
+            math.cos(turn) * x_mm + math.sin(turn) * y_mm,
+            -math.sin(turn) * x_mm + math.cos(turn) * y_mm,
+        )
+        assert [float(words[1]), float(words[2])] == pytest.approx(expected)
+
+    loaded = load_zmx(str(path), model.catalog)
+    (obstruction,) = [e for e in loaded.state.elements if isinstance(e, PlacedObstruction)]
+    for name in ("shape", "vane_count", "vane_width_mm", "diameter_mm"):
+        assert getattr(obstruction, name) == pytest.approx(getattr(original, name))
+    assert obstruction.centre_x_mm == pytest.approx(original.centre_x_mm, abs=1e-12)
+    assert obstruction.centre_y_mm == pytest.approx(original.centre_y_mm, abs=1e-12)
+    assert obstruction.vane_angle_deg == pytest.approx(turn_deg % 360.0)  # the same vanes
+    assert lens_z(loaded) - obstruction.z == pytest.approx(50.0)
+    assert not any("left out" in note for note in loaded.notes)
+    assert any(f"the first at {turn_deg % 360.0:g} degrees" in note for note in loaded.notes)
+    assert (
+        trace_fast(loaded.state).spots[0].pattern_rays_through
+        == model.trace_fast().spots[0].pattern_rays_through
+    )
+
+
+def lens_z(loaded) -> float:
+    return loaded.state.lenses[0].z
+
+
+@pytest.mark.parametrize(
+    "old, new",
+    [
+        ("  PARM 5 -10.0", "  PARM 5 -12.0"),  # does not turn back
+        ("  PARM 4 0\n  PARM 5 -10.0", "  PARM 4 0.5\n  PARM 5 -10.0"),  # tilts about y too
+        ("  SPID", "  CLAP 0 9 0\n  SPID"),  # something else is turned
+    ],
+)
+def test_breaks_about_z_that_are_not_a_turned_spider_are_refused(tmp_path, old, new):
+    model = model_with(vane_count=3, vane_angle_deg=10.0, diameter_mm=0.0)
+    path = tmp_path / "turned.zmx"
+    model.save_zmx(str(path))
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new, 1))
+    with pytest.raises(ZmxImportError, match="about z"):
+        load_zmx(str(path), model.catalog)
+
+
+@pytest.mark.parametrize(
+    "turns", [(), (90.0,), (0.0,), (180.0,), (270.0,), (90.0, 0.0), (0.0, 270.0)]
+)
+def test_optiland_puts_a_turned_spiders_first_arm_where_the_bench_has_it(tmp_path, turns):
+    """Independent of our reader: Optiland, which follows Zemax's coordinate breaks, gives the
+    spider's surface a local +x (Zemax's first arm) along the first vane in space (``fold_path``),
+    in front of a fold mirror and behind one or two (whose local z points back, #418)."""
+    from optiland.rays import RealRays
+
+    from raycrafter.core import fold_path
+    from tests.test_unit.test_zmx_fold_export import bench, lens, mirror, read_in_optiland
+
+    first = lens("AC254-100-A", 100.0)
+    elements: list = [first]
+    z = first.back_z + 30.0
+    for turn in turns:
+        elements.append(mirror(z, incidence_deg=45.0, turn_deg=turn))
+        z += 40.0
+    vane_deg = 10.0
+    elements.append(
+        obstructions.make_obstruction(
+            z, diameter_mm=0.0, vane_count=3, vane_angle_deg=vane_deg, vane_width_mm=1.0
+        )
+    )
+    elements.append(lens("AC254-150-A", z + 30.0))
+    state = bench(elements, image_after_mm=140.0)
+    path = tmp_path / "folded_spider.zmx"
+    zmx_export.save_zmx(state, str(path))
+    optic = read_in_optiland(path)
+
+    legs = fold_path.legs(state)
+    origin = np.array(fold_path.to_space(legs, 0.0, 0.0, first.z), float).ravel()
+    centre = np.array(fold_path.to_space(legs, 0.0, 0.0, z), float).ravel()
+    along = (math.cos(math.radians(vane_deg)), math.sin(math.radians(vane_deg)))
+    vane = np.array(fold_path.to_space(legs, *along, z), float).ravel() - centre
+    # Optiland's surface 1 is the first lens's front (the stop), at its global origin.
+    (spider,) = [
+        surface
+        for surface in optic.surfaces.surfaces[1:]
+        if np.allclose(
+            np.asarray(surface.geometry.cs.position_in_gcs, float).ravel(), centre - origin
+        )
+    ]
+    ones, zeros = np.ones(2), np.zeros(2)
+    probe = RealRays(np.array([0.0, 1.0]), zeros, zeros, zeros, zeros, ones, ones, 0.55 * ones)
+    spider.geometry.cs.globalize(probe)
+    local_x = [
+        float(np.ravel(values)[1] - np.ravel(values)[0]) for values in (probe.x, probe.y, probe.z)
+    ]
+    np.testing.assert_allclose(local_x, vane, atol=1e-12)
+
+
+def test_a_turned_spider_behind_a_fold_comes_back(tmp_path):
+    """Read back turned by our reader too, behind one mirror (its breaks' distances reversed)."""
+    from tests.test_unit.test_zmx_fold_export import bench, lens, mirror
+
+    first = lens("AC254-100-A", 100.0)
+    fold = mirror(first.back_z + 30.0, incidence_deg=45.0, turn_deg=90.0)
+    spider = obstructions.make_obstruction(
+        fold.z + 40.0, diameter_mm=6.0, vane_count=3, vane_angle_deg=10.0, centre_x_mm=0.5
+    )
+    second = lens("AC254-150-A", spider.z + 30.0)
+    state = bench([first, fold, spider, second], image_after_mm=140.0)
+    path = tmp_path / "folded_spider.zmx"
+    zmx_export.save_zmx(state, str(path))
+    loaded = load_zmx(str(path), OpticalModel(empty=True).catalog)
+    (obstruction,) = [e for e in loaded.state.elements if isinstance(e, PlacedObstruction)]
+    assert obstruction.vane_angle_deg == pytest.approx(10.0)
+    assert obstruction.centre_x_mm == pytest.approx(0.5) and obstruction.has_body
+    assert obstruction.z - loaded.state.lenses[0].back_z == pytest.approx(70.0)
 
 
 @pytest.mark.parametrize(
@@ -316,6 +453,7 @@ def test_vanes_along_zemax_arms_are_its_spider_and_come_back(tmp_path, settings)
     for name in ("shape", "centre_x_mm", "centre_y_mm", "vane_count", "vane_width_mm"):
         assert getattr(obstruction, name) == pytest.approx(getattr(original, name))
     assert obstruction.vane_angle_deg == 0.0  # the same vanes, counted from +x
+    assert "COORDBRK" not in text  # along Zemax's arms: no breaks
     assert not any("left out" in note for note in loaded.notes)
     assert any("spider" in note for note in loaded.notes)
     assert (

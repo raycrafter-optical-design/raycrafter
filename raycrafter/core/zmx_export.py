@@ -83,7 +83,11 @@ from raycrafter.core.zmx_media import (
     named_model_glasses,
     window_catalogues,
 )
-from raycrafter.core.zmx_obstructions import separate_spiders, write_obscurations
+from raycrafter.core.zmx_obstructions import (
+    separate_spiders,
+    turn_spiders,
+    write_obscurations,
+)
 from raycrafter.core.zmx_off_axis_mirror import stop_on_the_face, vertex_plane_z
 from raycrafter.core.zmx_scanner import write_scanners
 from raycrafter.core.zmx_toroid import write_image_toroid, write_lens_toroids
@@ -168,6 +172,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         lines = put_stop_at_source_plane(lines, gap_mm, distance_mm)
     lines = insert_folds(lines, state)  # it renumbers the surfaces
     lines = separate_spiders(lines)  # a second surface for a spider beside a body
+    lines = turn_spiders(lines, straight)  # breaks about z round a spider turned off Zemax's arms
     lines = write_scanners(lines, state)  # then the scanners' own breaks, and configurations
     Path(file_path).write_text("\n".join(lines), encoding="utf-8")
 

@@ -24,9 +24,12 @@ parabolic mirror decentred by breaks or its own SCBD, then a break, is read by
 
 Zero-tilt, zero-decentre, zero-thickness breaks between them are dropped (Zemax files made by
 the "element tilt" tool have them). Any other zero-tilt break has its thickness added to the
-surface before it. A flat glass plate between a tilted break and one tilting back is a tilted
-plate, kept untilted (``zmx_plate.read_break_plate``, #151). Anything else with a coordinate
-break or a mirror is refused with ``ZmxImportError``, naming the file's surface number.
+surface before it. A spider between a break that turns about z and one that turns back, as
+RayCrafter writes vanes off Zemax's arms (#418), is kept with its turn
+(``zmx_obstructions.read_turned_spider``, ``UnfoldedZmx.spider_turns_deg``), its breaks dropped. A flat
+glass plate between a tilted break and one tilting back is a tilted plate, kept untilted
+(``zmx_plate.read_break_plate``, #151). Anything else with a coordinate break or a mirror is
+refused with ``ZmxImportError``, naming the file's surface number.
 
 A scanning mirror (galvo) in collimated light is a fold whose mirror is tilted again by a second
 pair of breaks inside it (#168)::
@@ -91,6 +94,7 @@ from raycrafter.core.zmx_curved_mirror import ZmxCurvedMirror, check_curved_mirr
 from raycrafter.core.zmx_errors import ZmxImportError, number_from_file
 from raycrafter.core.zmx_fold_angles import incidence_and_turn
 from raycrafter.core.zmx_fold_outline import read_outline
+from raycrafter.core.zmx_obstructions import read_turned_spider
 from raycrafter.core.zmx_off_axis_mirror import (
     is_off_axis_group,
     kept_lines,
@@ -233,6 +237,9 @@ class UnfoldedZmx:
         (``zmx_out_of_order``).
     scanners : list of ZmxScanner
         The scanning mirrors part way along the path (#387, ``zmx_scanner``), in path order.
+    spider_turns_deg : dict of int to float
+        The turn about z (degrees) of each spider whose breaks were taken out, by its surface's
+        number in ``text`` (#418, ``zmx_obstructions.read_turned_spider``).
     """
 
     text: str
@@ -244,6 +251,7 @@ class UnfoldedZmx:
     curved_mirrors: list[ZmxCurvedMirror] = field(default_factory=list)
     scanners: list[ZmxScanner] = field(default_factory=list)
     out_of_order_notes: list[str] = field(default_factory=list)
+    spider_turns_deg: dict[int, float] = field(default_factory=dict)
 
 
 def needs_unfolding(text: str) -> bool:
@@ -512,6 +520,7 @@ def unfold_zmx_text(text: str) -> UnfoldedZmx:
         plates=unfolder.plates,
         curved_mirrors=unfolder.curved_mirrors,
         out_of_order_notes=unfolder.out_of_order_notes,
+        spider_turns_deg=unfolder.spider_turns_deg,
     )
 
 
@@ -532,6 +541,7 @@ class _Unfolder:
         self.scanners: list[ZmxScanner] = []
         self.curved_mirrors: list[ZmxCurvedMirror] = []
         self.out_of_order_notes: list[str] = []
+        self.spider_turns_deg: dict[int, float] = {}
         # A kept surface whose thickness goes backwards, waiting for a dummy after it to cancel it.
         self.backward: _Surface | None = None
         self.backward_file_mm = 0.0  # its thickness as the file gives it
@@ -567,6 +577,8 @@ class _Unfolder:
                 index = self._off_axis_mirror(index)
             elif is_break and (plate := self._break_plate(index)):
                 index = self._take_break_plate(index, plate)
+            elif is_break and (turn_deg := self._spider_turn(index)) is not None:
+                index = self._take_turned_spider(index, turn_deg)
             elif is_break and _is_null_break(surface):
                 self._refuse_stop(surface, "a coordinate break")
                 self._add_thickness(surface, self.mirrors_passed)
@@ -612,6 +624,22 @@ class _Unfolder:
         self._add_thickness(second, self.mirrors_passed)
         self.plates.append(plate)
         return index + 4
+
+    def _spider_turn(self, index: int) -> float | None:
+        """The turn of a spider between breaks about z from ``index``, or None (#418)."""
+        glass_in_front = self.kept[-1].glass if self.kept else None
+        return read_turned_spider(self.surfaces, index, _parm, glass_in_front)
+
+    def _take_turned_spider(self, index: int, turn_deg: float) -> int:
+        """Keep a spider turned by breaks about z, with its turn, dropping the breaks (a turn
+        about z moves nothing along the path); return the index after them."""
+        first, spider, second = self.surfaces[index : index + 3]
+        self._add_thickness(first, self.mirrors_passed)
+        self._keep(spider, is_last=False)
+        if self.kept[-1] is spider:  # not left out as a dummy out of order
+            self.spider_turns_deg[len(self.kept) - 1] = turn_deg
+        self._add_thickness(second, self.mirrors_passed)
+        return index + 3
 
     def _keep(self, surface: _Surface, is_last: bool) -> None:
         """Keep an ordinary surface, turned back if an odd number of mirrors is in front."""

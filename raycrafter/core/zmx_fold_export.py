@@ -471,8 +471,9 @@ def _tilt(mirror: PlacedMirror, number: int, mirrors_passed: int) -> tuple[str, 
 
 
 def _coordinate_break(axis: str, tilt_deg: float, thickness_mm: float) -> list[str]:
-    """The lines of a coordinate break that tilts about x or y, as Zemax writes one."""
-    tilts = {"x": (tilt_deg, 0.0), "y": (0.0, tilt_deg)}[axis]
+    """The lines of a coordinate break that tilts about x, y or z, as Zemax writes one (about z
+    only for a spider's turn, ``zmx_obstructions.turn_spiders``)."""
+    tilts = {"x": (tilt_deg, 0.0, 0.0), "y": (0.0, tilt_deg, 0.0), "z": (0.0, 0.0, tilt_deg)}[axis]
     return [
         "SURF 0",
         "  TYPE COORDBRK",
@@ -482,7 +483,7 @@ def _coordinate_break(axis: str, tilt_deg: float, thickness_mm: float) -> list[s
         "  PARM 2 0",
         f"  PARM 3 {_number(tilts[0])}",
         f"  PARM 4 {_number(tilts[1])}",
-        "  PARM 5 0",
+        f"  PARM 5 {_number(tilts[2])}",
         "  PARM 6 0",
         f"  DISZ {_number(thickness_mm)}",
         '  DIAM 0 0 0 0 1 ""',

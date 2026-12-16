@@ -7,6 +7,7 @@ Each release also has a release message on
 ## Unreleased
 
 - X-Y galvo pair (#428), a new live instrument (Instruments menu; `add_instrument("galvo_pair")`): two scanning mirrors close together, the small x mirror first. You give the x mirror's size, the gap between the pivots and each scan; the y mirror is a rectangle sized each way (rounded up to 0.5 mm) so that a round beam filling the x mirror stays on it at every scan angle. The results give its width and length and the beam's walk across it, with warnings if a mirror clips the bench's beams or the gap is too small for the mirrors to clear each other and the incoming beam.
+- ZMX files: a rectangular lens (`SQAP`) is read back as rectangular, not as the circle inside it (#416); spider vanes at any angle, the default 45 degrees included, are written (as Zemax's spider turned by coordinate breaks about z) and read back (#418).
 - OAP scanner relay (#367): `add_instrument("oap_scanner_relay")` without a `layout` now builds a parabolic scan engine (scanners at the OAP foci, one pivot; Holdsworth et al. 2011) with new defaults: a U, RFL 152.4 mm, 50.8 mm OAPs. Files and parts saved before keep the scanners on the OAP axes. New example: Parabolic scan engine.
 
 

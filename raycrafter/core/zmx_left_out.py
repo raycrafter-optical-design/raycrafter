@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from raycrafter.core import zmx_obstructions
 from raycrafter.core.beam_profile import is_gaussian
 from raycrafter.core.fields import pivoted
 from raycrafter.core.named_designs import NamedDesign
@@ -64,11 +63,6 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         )
     if state.detector is not None:
         left_out.append("the detector")
-    if zmx_obstructions.vanes_left_out(state):
-        left_out.append(
-            "spider vanes whose first is not at a multiple of 360/n degrees from +x (Zemax's "
-            "spider turns only with coordinate breaks, so Zemax lets through the light they block)"
-        )
     if any(element.is_back_aperture for element in state.elements):
         left_out.append("the back aperture mark")
     if state.evaluation_plane_separate:

@@ -10,25 +10,42 @@ on a flat surface in air is read back as an obstruction (``obstructions_from_air
 Spider vanes are Zemax's spider (``SPID width arms pickup``, #393): arms of the full width
 given, half-lines from the centre (``OBDC`` moves it), equally spaced, the first along the
 surface's local +x, with no hub and no outer end. That is RayCrafter's vanes exactly, but
-for their direction: Zemax turns a spider only with coordinate breaks, so the vanes are
-written only where their first is at a multiple of 360 / n degrees from +x (``writes_vanes``;
-the default 4 vanes at 45 degrees are not, and ``zmx_left_out`` says so). A spider is an
-aperture of its own, so with a body it goes on a second surface at the same place, put in
-last (``separate_spiders``). The geometry was pinned down with single rays traced in
-OpticStudio (optiland/optiland#1014; Optiland reads ``SPID`` from its release after 0.6.3).
-A spider on a flat surface in air is read back as vanes, joined to an obscuration at the same
-place and centre.
+for their direction. Zemax turns a spider only with coordinate breaks, so where the first vane
+is not at a multiple of 360 / n degrees from +x (the default 4 vanes at 45 degrees, for one),
+the spider's surface is put between two breaks that turn the axes about z, by the vanes' turn
+and back (``turn_spiders``, #418)::
+
+    COORDBRK  tilt t about z (PARM 5), thickness 0
+    (spider)  a flat surface in air: SPID, and OBDC turned into the turned axes; thickness 0
+    COORDBRK  tilt -t about z, then the thickness to the next surface
+
+with t the vanes' turn from Zemax's directions, at most half the angle between two vanes
+(``spider_turn_deg``). A turn about z moves no point along z, and its sense is that of a vane's
+angle (from +x towards +y) in front of a mirror and behind one alike: after a mirror Zemax's
+local x and y are RayCrafter's path x and y (``zmx_unfold``), and its local z, which points
+back, does not change how a turn about it moves x and y. A spider is an aperture of its own, so
+with a body it goes on a second surface at the same place, put in last
+(``separate_spiders``), and is then turned. The geometry was pinned down with single rays
+traced in OpticStudio (optiland/optiland#1014; Optiland reads ``SPID`` from its release after
+0.6.3). A spider on a flat surface in air is read back as vanes, joined to an obscuration at the
+same place and centre; a spider surface between such a pair of breaks is read back turned
+(``read_turned_spider``, called by ``zmx_unfold``, and ``turned_obscuration``). Breaks about z
+round anything else are refused, as before.
 
 It has no Qt code.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
+from typing import Any, Callable
 
 from raycrafter.core.obstructions import MAX_VANE_COUNT, make_obstruction
 from raycrafter.core.placement import Z_TOLERANCE_MM
 from raycrafter.core.state import ObstructionShape, OpticalState, PlacedObstruction
+from raycrafter.core.zmx_errors import ZmxImportError
+from raycrafter.core.zmx_fold_export import _coordinate_break
 
 # The keyword of each body shape in a ZMX file.
 KEYWORDS = {
@@ -38,7 +55,8 @@ KEYWORDS = {
 }
 SHAPES = {keyword: shape for shape, keyword in KEYWORDS.items()}
 SPIDER = "SPID"  # Zemax's spider: SPID width arms pickup
-ANGLE_TOLERANCE_DEG = 1e-9  # vanes this close to Zemax's directions are written as its spider
+ANGLE_TOLERANCE_DEG = 1e-9  # vanes this close to Zemax's directions are written unturned
+CENTRE_TOLERANCE_MM = 1e-9  # a spider this close to a body's centre is that body's
 
 
 @dataclass(frozen=True)
@@ -49,6 +67,9 @@ class ZmxObscuration:
     radius of the blocked ring, for ``ELOB`` and ``SQOB`` the half-widths in x and y (mm), for
     ``SPID`` the arms' full width (mm) and their number.
     ``centre_x_mm`` and ``centre_y_mm`` are the surface's aperture decentre (``OBDC``).
+    ``turn_deg`` is how far coordinate breaks about z turn a spider's surface (its first arm's
+    angle from +x towards +y, #418); the centre is then in the axes in front of the breaks
+    (``turned_obscuration``).
     """
 
     keyword: str
@@ -56,20 +77,20 @@ class ZmxObscuration:
     second: float
     centre_x_mm: float = 0.0
     centre_y_mm: float = 0.0
+    turn_deg: float = 0.0
 
 
 # ------------------------------------------------------------------------------- export
 
 
 def write_obscurations(lines: list[str], state: OpticalState) -> list[str]:
-    """Give each obstruction's surface its obscuration (and decentre), and its spider where the
-    file can hold its vanes (``writes_vanes``), in the lines Optiland wrote (surfaces numbered
-    as the optic's).
+    """Give each obstruction's surface its obscuration (and decentre) and its spider, in the
+    lines Optiland wrote (surfaces numbered as the optic's).
 
     ``state`` is the bench without its fold mirrors (``zmx_fold_export.without_fold_mirrors``),
     whose surfaces the lines follow. A surface given both is split in two by
-    ``separate_spiders``, once the surfaces no longer need to match the optic's. An obstruction
-    with no body and vanes the file cannot hold has its surface but no aperture.
+    ``separate_spiders``, once the surfaces no longer need to match the optic's; a spider is
+    then turned to its vanes' direction by ``turn_spiders``.
     """
     blocks = _surface_blocks(lines)
     surface_number = 0
@@ -81,7 +102,7 @@ def write_obscurations(lines: list[str], state: OpticalState) -> list[str]:
         block = blocks[surface_number + 1]
         if element.has_body:
             block += _aperture_lines(element)
-        if writes_vanes(element):
+        if element.has_vanes:
             block.append(
                 f"  {SPIDER} {element.vane_width_mm:.16E} {float(element.vane_count):.1f} 0"
             )
@@ -90,14 +111,17 @@ def write_obscurations(lines: list[str], state: OpticalState) -> list[str]:
     return [line for block in blocks for line in block]
 
 
-def writes_vanes(obstruction: PlacedObstruction) -> bool:
-    """True if the obstruction has vanes a ZMX file holds as Zemax's spider: the first at a
-    multiple of 360 / n degrees from +x, where Zemax's arms are (see the module docstring)."""
-    if not obstruction.has_vanes:
-        return False
+def spider_turn_deg(obstruction: PlacedObstruction) -> float:
+    """How far a spider's breaks turn it about z to the obstruction's vanes (degrees, from +x
+    towards +y): the first vane's angle from the nearest of Zemax's arm directions (multiples of
+    360 / n degrees), so at most half the angle between two vanes; 0 where they are Zemax's."""
     step_deg = 360.0 / obstruction.vane_count
-    off_deg = obstruction.vane_angle_deg % step_deg
-    return min(off_deg, step_deg - off_deg) <= ANGLE_TOLERANCE_DEG
+    turn_deg = obstruction.vane_angle_deg % step_deg
+    if turn_deg > step_deg / 2.0:
+        turn_deg -= step_deg
+    if min(abs(turn_deg), step_deg - abs(turn_deg)) <= ANGLE_TOLERANCE_DEG:
+        return 0.0
+    return turn_deg
 
 
 def separate_spiders(lines: list[str]) -> list[str]:
@@ -139,6 +163,63 @@ def separate_spiders(lines: list[str]) -> list[str]:
     return header + [line for block in numbered for line in block]
 
 
+def turn_spiders(lines: list[str], state: OpticalState) -> list[str]:
+    """Put each spider whose vanes are not along Zemax's arms between two coordinate breaks that
+    turn it about z and back (module docstring), and renumber the surfaces.
+
+    ``lines`` is the file once ``separate_spiders`` has put each spider on a surface of its own;
+    its spiders are the obstructions with vanes of ``state``, in the same order. The spider's
+    decentre (``OBDC``) is turned into the turned axes; the spider's distance on moves to the
+    second break. As ``separate_spiders``, for the file's last step but the scanners'.
+    """
+    turns_deg = [
+        spider_turn_deg(element)
+        for element in state.elements
+        if isinstance(element, PlacedObstruction) and element.surface_count and element.has_vanes
+    ]
+    blocks = _surface_blocks(lines)
+    header, surfaces = blocks[0], blocks[1:]
+    written: list[list[str]] = []
+    spiders = 0
+    for block in surfaces:
+        if not any(line.split()[:1] == [SPIDER] for line in block):
+            written.append(block)
+            continue
+        turn_deg = turns_deg[spiders]
+        spiders += 1
+        if turn_deg == 0.0:
+            written.append(block)
+            continue
+        distance_mm = 0.0
+        spider = []
+        for line in block:
+            words = line.split()
+            if words[:1] == ["DISZ"] and len(words) > 1:
+                distance_mm = float(words[1])
+                line = "  DISZ 0"
+            elif words[:1] == ["OBDC"] and len(words) > 2:
+                x_mm, y_mm = _turned(float(words[1]), float(words[2]), -turn_deg)
+                line = f"  OBDC {x_mm:.16E} {y_mm:.16E}"
+            spider.append(line)
+        written += [
+            _coordinate_break("z", turn_deg, 0.0),
+            spider,
+            _coordinate_break("z", -turn_deg + 0.0, distance_mm),
+        ]
+    if len(written) == len(surfaces):
+        return lines
+    numbered = [[f"SURF {number}", *block[1:]] for number, block in enumerate(written)]
+    return header + [line for block in numbered for line in block]
+
+
+def _turned(x_mm: float, y_mm: float, turn_deg: float) -> tuple[float, float]:
+    """A point turned about the origin by ``turn_deg`` (from +x towards +y). A point given in
+    axes turned by t is turned by t to be in the axes in front of them, and by -t the other
+    way."""
+    cosine, sine = math.cos(math.radians(turn_deg)), math.sin(math.radians(turn_deg))
+    return cosine * x_mm - sine * y_mm + 0.0, sine * x_mm + cosine * y_mm + 0.0
+
+
 def _aperture_lines(obstruction: PlacedObstruction) -> list[str]:
     """The obscuration of one obstruction's body, and its decentre if it has one."""
     keyword = KEYWORDS[obstruction.shape]
@@ -154,15 +235,6 @@ def _decentre_lines(obstruction: PlacedObstruction) -> list[str]:
     if obstruction.centre_x_mm or obstruction.centre_y_mm:
         return [f"  OBDC {obstruction.centre_x_mm:.16E} {obstruction.centre_y_mm:.16E}"]
     return []
-
-
-def vanes_left_out(state: OpticalState) -> bool:
-    """True if an obstruction on the bench has spider vanes a ZMX file cannot hold
-    (``writes_vanes``)."""
-    return any(
-        isinstance(element, PlacedObstruction) and element.has_vanes and not writes_vanes(element)
-        for element in state.elements
-    )
 
 
 def _surface_blocks(lines: list[str]) -> list[list[str]]:
@@ -191,6 +263,65 @@ def read_obscuration(words: list[str], current: ZmxObscuration | None) -> ZmxObs
     return current
 
 
+def read_turned_spider(
+    surfaces: list[Any], index: int, parm: Callable[[Any, int], float], glass_in_front: str | None
+) -> float | None:
+    """The turn (degrees) of a spider that the file turns with coordinate breaks about z, if the
+    surfaces from ``index`` are one (``turn_spiders`` writes it); None if they are not.
+
+    That is a break that only turns about z, by t; a flat ``STANDARD`` surface in air (also in
+    front: ``glass_in_front`` is None) with a spider (``SPID``) and no other aperture but its
+    decentre; and a break that only turns by -t. ``surfaces`` are ``zmx_unfold``'s, ``parm``
+    reads a break's ``PARM``.
+
+    Raises
+    ------
+    ZmxImportError
+        If the breaks are on the stop.
+    """
+    if index + 3 >= len(surfaces):  # the second break must not be the image surface
+        return None
+    first, spider, second = surfaces[index : index + 3]
+    if first.kind != "COORDBRK" or second.kind != "COORDBRK":
+        return None
+    turn_deg = parm(first, 5)
+    turned_only = all(
+        abs(parm(surface, number)) <= ANGLE_TOLERANCE_DEG
+        for surface in (first, second)
+        for number in (1, 2, 3, 4)
+    )
+    if not turned_only or abs(turn_deg) <= ANGLE_TOLERANCE_DEG:
+        return None
+    if abs(parm(second, 5) + turn_deg) > ANGLE_TOLERANCE_DEG:
+        return None
+    apertures = {line.split()[0] for line in spider.lines[1:] if line.split()} & {
+        *SHAPES,
+        SPIDER,
+        "CLAP",
+        "FLAP",
+        "SQAP",
+        "ELAP",
+    }
+    flat = abs(spider.number_after("CURV")) == 0.0
+    in_air = spider.glass is None and glass_in_front is None and not spider.is_mirror
+    if spider.kind != "STANDARD" or not flat or not in_air or apertures != {SPIDER}:
+        return None
+    for surface in (first, second):
+        if surface.words("STOP") is not None:
+            raise ZmxImportError(
+                f"The stop is on a coordinate break (surface {surface.number}); RayCrafter cannot "
+                "use a coordinate break as the aperture stop."
+            )
+    return turn_deg
+
+
+def turned_obscuration(obscuration: ZmxObscuration, turn_deg: float) -> ZmxObscuration:
+    """A spider read in axes turned by ``turn_deg`` about z, in the axes in front of the turn:
+    its first arm at ``turn_deg``, its centre turned with it (``read_turned_spider``)."""
+    x_mm, y_mm = _turned(obscuration.centre_x_mm, obscuration.centre_y_mm, turn_deg)
+    return replace(obscuration, centre_x_mm=x_mm, centre_y_mm=y_mm, turn_deg=turn_deg)
+
+
 def obstruction_of(obscuration: ZmxObscuration, z_mm: float) -> PlacedObstruction | str:
     """The obstruction an obscuration is, at ``z_mm`` (a body with no vanes, or a spider's vanes
     with no body); or, if it cannot be one, why not (as "has ...")."""
@@ -203,7 +334,7 @@ def obstruction_of(obscuration: ZmxObscuration, z_mm: float) -> PlacedObstructio
             "diameter_mm": 0.0,
             "vane_count": int(arms),
             "vane_width_mm": obscuration.first,
-            "vane_angle_deg": 0.0,
+            "vane_angle_deg": obscuration.turn_deg,
         }
         try:
             return make_obstruction(z_mm, **settings, **centre)
@@ -287,8 +418,9 @@ def _joined_spiders(
                 if each[0].has_body
                 and not each[0].has_vanes
                 and abs(each[0].z - spider[0].z) <= Z_TOLERANCE_MM
-                and each[0].centre_x_mm == spider[0].centre_x_mm
-                and each[0].centre_y_mm == spider[0].centre_y_mm
+                # a turned spider's centre was turned back (#418): equal up to rounding
+                and abs(each[0].centre_x_mm - spider[0].centre_x_mm) <= CENTRE_TOLERANCE_MM
+                and abs(each[0].centre_y_mm - spider[0].centre_y_mm) <= CENTRE_TOLERANCE_MM
             ),
             None,
         )
@@ -314,6 +446,8 @@ def _imported_as(obstruction: PlacedObstruction) -> str:
     """What became of a file's obscuration or spider, as the end of a note."""
     vanes = "vane" if obstruction.vane_count == 1 else "vanes"
     spider = f"{obstruction.vane_count} spider {vanes} of {obstruction.vane_width_mm:g} mm"
+    if obstruction.vane_angle_deg:
+        spider += f", the first at {obstruction.vane_angle_deg:g} degrees"
     if not obstruction.has_body:
         return f"has a spider: it was imported as an obstruction of {spider} and no body"
     if obstruction.has_vanes:

@@ -15,7 +15,12 @@ from dataclasses import dataclass, field
 
 from raycrafter.core.state import PlacedLens, PlacedMirror
 from raycrafter.core.zmx_obstructions import SHAPES as OBSCURATION_KEYWORDS
-from raycrafter.core.zmx_obstructions import SPIDER, ZmxObscuration, read_obscuration
+from raycrafter.core.zmx_obstructions import (
+    SPIDER,
+    ZmxObscuration,
+    read_obscuration,
+    turned_obscuration,
+)
 from raycrafter.core.zmx_unfold import ZmxImportError
 
 FIRST_SURFACE_Z = 100.0  # mm; a Zemax file has no axis start, so its surface 1 is put here
@@ -128,19 +133,24 @@ UNSUPPORTED_APERTURES = {
 _SURFACE_START = re.compile(r"^SURF\s+\d+", re.MULTILINE)
 
 
-def read_surface_extras(text: str, surface_count: int) -> list[SurfaceExtras]:
+def read_surface_extras(
+    text: str, surface_count: int, spider_turns_deg: dict[int, float] | None = None
+) -> list[SurfaceExtras]:
     """Comment, semi-diameter and square aperture of every surface, from the file text.
 
     ``text`` is what Optiland read: with folds, the unfolded text, so that its surfaces are
     Optiland's. Returns ``surface_count`` empty entries if the text cannot be matched to
     Optiland's surfaces (a different count), so that the import goes on without these details.
+    ``spider_turns_deg`` gives, by surface number in ``text``, the turn of a spider whose
+    coordinate breaks about z were taken out (``zmx_unfold``, #418): its obscuration is read
+    turned (``zmx_obstructions.turned_obscuration``).
     """
     starts = [match.start() for match in _SURFACE_START.finditer(text)]
     blocks = [text[start:end] for start, end in zip(starts, starts[1:] + [len(text)])]
     if len(blocks) != surface_count:
         return [SurfaceExtras() for _ in range(surface_count)]
 
-    extras = []
+    extras: list[SurfaceExtras] = []
     for block in blocks:
         surface = SurfaceExtras()
         for line in block.splitlines()[1:]:
@@ -177,6 +187,9 @@ def read_surface_extras(text: str, surface_count: int) -> list[SurfaceExtras]:
                 raise ZmxImportError(
                     f"The file has a value that is not a number: {line.strip()!r}"
                 ) from error
+        turn_deg = (spider_turns_deg or {}).get(len(extras))
+        if turn_deg is not None and surface.obscuration is not None:
+            surface.obscuration = turned_obscuration(surface.obscuration, turn_deg)
         extras.append(surface)
     return extras
 
