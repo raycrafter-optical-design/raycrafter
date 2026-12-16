@@ -71,6 +71,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   the top (also "seidel", #249; `draw_image_simulation` captions itself). `r.html_report`: the main part runs on `at_image_plane(model)` (coupled copy); a separate EP adds
   `evaluation_plane_section` (spot, PSF, MTF, ray fan, field curvature; `EXPLANATIONS["evaluation_plane"]`)
   and an "Evaluation plane" chip; the RMS radius, image height and Airy radius chips are the EP's then, the section giving the IP's (#283).
+- Instruments (#377): one "Instrument" chip each in `build_report_html`, `c.instruments.describe` (name, kind, inputs, results).
 
 - Page frame (report redesign stage 2): `r.theme` (`report_css()` = the CSS variables of the one look, the app's
   warm paper from `palette` (`SHEET_VARIABLES` on the cards, `DESK` behind them; no dark theme, Rob 261206) +

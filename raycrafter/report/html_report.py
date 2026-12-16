@@ -34,7 +34,7 @@ import numpy as np
 from matplotlib.figure import Figure
 
 import raycrafter
-from raycrafter.core import availability
+from raycrafter.core import availability, instruments
 from raycrafter.core.analysis import StopSetValues, airy_radius
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_crossing import BeamCrossingResult
@@ -552,6 +552,8 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         filled = "filled by the fields" if state.fields_fill_stop else "not filled"
         name = html.escape(state.elements[stop].name)
         chips.append(chip_html("Aperture stop", f"{name}, {filled}"))
+    for assembly_id in sorted(state.instruments):  # live instruments: kind and inputs (#377)
+        chips.append(chip_html("Instrument", html.escape(instruments.describe(state, assembly_id))))
     if state.scan_mirror.enabled:
         chips.append(chip_html("Scan mirror", html.escape(scan_mirror_text(state))))
     if beam_profile_text(state):
