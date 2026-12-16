@@ -113,7 +113,10 @@ def _check_curved(mirror: PlacedMirror) -> None:
             "one needs a paraxial trace in two sections (#365)"
         )
     if mirror.shape != MirrorShape.ROUND:
-        raise ValueError("A curved mirror is round for now")
+        raise ValueError(
+            "A curved mirror is round for now: a rectangular one's rim, clearance, drawing and "
+            "stop are not worked out yet (#442)"
+        )
     if mirror.offset_mm != 0.0:
         raise ValueError("A curved mirror is centred on the axis: its offset must be 0")
     if not math.isfinite(face_sag_mm(mirror, 0.5 * mirror.diameter_mm)):  # on axis only
