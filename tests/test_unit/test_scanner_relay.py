@@ -4,8 +4,9 @@ Physics: an ideal 4f relay between two scanning mirrors images the first onto th
 the beam does not walk on the second at any scan angle; it scales the beam by f2/f1 and the
 first mirror's slopes by f1/f2; and behind a scan lens and tube lens neither scanner walks the
 beam on the back aperture, where two close-coupled mirrors d apart walk it d tan(a) (#136).
-Then the rules: the layout, the results, and a rebuild that runs the scanners' checks and makes
-the scan's fields again (#398).
+The second mirror is sized for the beam it receives, f2/f1 times the first, and an element
+that clips the bench's beams is named in the results (#405). Then the rules: the layout, the
+results, and a rebuild that runs the scanners' checks and makes the scan's fields again (#398).
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from raycrafter.core import fold_path, placement, scanner_relay, scanners
+from raycrafter.core import fold_path, instruments, placement, scanner_relay, scanners
 from raycrafter.core.field_sweep import compute_back_aperture
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
@@ -203,7 +204,7 @@ def test_it_is_two_scanners_at_the_relays_focal_planes():
     assert [lens_1.z - first.z, lens_2.z - lens_1.z, second.z - lens_2.z] == [50.0, 150.0, 100.0]
     assert (first.turn_deg, second.turn_deg) == (0.0, 90.0)  # x then y
     assert first.scan == second.scan == scanners.MirrorScan(MAX_ANGLE_DEG, 3, 0.0)
-    assert first.diameter_mm == second.diameter_mm == 10.0
+    assert (first.diameter_mm, second.diameter_mm) == (10.0, 20.0)  # the second follows the beam
     # Wide enough for the whole scan: 2 f1 tan(8 deg) + 10 mm x 2, with 10 % to spare.
     expected_mm = 1.1 * (2.0 * 50.0 * math.tan(math.radians(8.0)) + 20.0)
     assert 2.0 * lens_1.semi_aperture == 2.0 * lens_2.semi_aperture == pytest.approx(expected_mm)
@@ -211,6 +212,7 @@ def test_it_is_two_scanners_at_the_relays_focal_planes():
         result.name: result.value for result in scanner_relay.results(state.instruments[1].inputs)
     }
     assert results["length_mm"] == 300.0
+    assert results["mirror_2_diameter_mm"] == 20.0
     assert results["scan_angle_at_second_mirror_deg"] == pytest.approx(
         math.degrees(math.atan(0.5 * math.tan(math.radians(8.0))))
     )
@@ -268,3 +270,72 @@ def test_placing_it_is_refused_with_a_light_guide():
     with pytest.raises(ValueError, match="laser beam"):
         model.add_instrument(RELAY)
     assert model.state.elements == []
+
+
+# ------------------------------------------------------------------ mirror 2 and clipping (#405)
+
+
+@pytest.mark.parametrize(
+    "first_mm, magnification, expected_mm",
+    [
+        (10.0, 1.0, 10.0),  # a 4f relay of equal lenses: the same beam, the same mirror
+        (10.0, 2.0, 20.0),  # twice the beam
+        (10.0, 0.5, 10.0),  # never smaller than the first
+        (10.0, 1.23, 12.5),  # 12.3 mm rounded up to the 0.5 mm step
+        (10.3, 1.0, 10.3),  # the first's size kept, not rounded
+    ],
+)
+def test_the_second_mirror_follows_the_beam(first_mm, magnification, expected_mm):
+    assert scanner_relay.second_mirror_diameter_mm(first_mm, magnification) == expected_mm
+
+
+def clip_warnings(state: OpticalState) -> list[str]:
+    """The relay's warnings, in words."""
+    return [result.text() for result in instruments.instrument_results(state, 0) if result.warning]
+
+
+def test_with_f2_twice_f1_the_doubled_second_mirror_takes_the_whole_scan():
+    """Physics check (#405): with f2 = 2 f1 the beam leaves the relay twice as wide. On a second
+    mirror the size of the first (as before #405) the relay's own trace loses the rim of the
+    beam there, and the results say so; on the auto-sized one, twice the first, nothing is
+    lost and there is no warning. The 12 mm mirrors hold a 10 mm beam over the whole 8 degree
+    scan, which tilts the mirror's face against the beam by up to 4 degrees more."""
+    state = model_with_relay(50.0, 100.0, mirror_diameter_mm=12.0).state
+    assert state.fields[0].diameter_mm == 10.0
+    assert state.elements[SECOND_MIRROR].diameter_mm == 24.0
+    assert clip_warnings(state) == []
+
+    state.elements[SECOND_MIRROR].diameter_mm = 12.0  # the old sizing: one size for both
+    assert clip_warnings(state) == ["mirror 2 clips the beam"]
+    [clipped] = [
+        result
+        for result in instruments.instrument_results(state, 0)
+        if result.name == "clipped_at_mirror_2"
+    ]
+    assert 0.0 < clipped.value <= 1.0
+
+
+def test_a_beam_wider_than_the_first_mirror_is_named_first():
+    """A warning, not a refusal; warnings come before the other results."""
+    model = model_with_relay(50.0, 100.0, mirror_diameter_mm=12.0)
+    model.state.fields = [replace(light, diameter_mm=14.0) for light in model.state.fields]
+    results = instruments.instrument_results(model.state, 0)
+    assert results[0].text() == "mirror 1 clips the beam"
+    assert not any(result.warning for result in results[1:])  # caught by mirror 1 first
+    assert "mirror 1 clips the beam" in instruments.describe(model.state, 1)
+
+
+def test_a_relay_lens_smaller_than_the_scan_is_named():
+    """The lenses are sized for the scan; one made smaller (as a file could hold) clips the
+    edge of the scan, and the results name it."""
+    state = model_with_relay(50.0, 100.0, mirror_diameter_mm=12.0).state
+    state.elements[1].semi_aperture = 6.0  # the scan reaches 50 tan(8 deg) + 5 = 12 mm out
+    assert clip_warnings(state) == ["lens 1 clips the beam"]
+
+
+def test_a_kind_that_names_no_elements_is_not_traced():
+    """The 4f relay and the Newtonian name no elements: a telescope's diagonal shadow is meant
+    to block light."""
+    model = OpticalModel(empty=True)
+    model.add_instrument("relay_4f", {"diameter_mm": 2.0})
+    assert not any(result.warning for result in instruments.instrument_results(model.state, 0))

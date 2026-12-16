@@ -41,7 +41,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   inputs, front_z_mm)` (reply has `instrument`, its id), `set_instrument_inputs(element, inputs)`,
   `detach_instrument`, `remove_instrument`; inputs are a dict by name, as each kind has its own.
   `instrument_properties` gives `get_design` `instruments` (id, kind, name, element_indices, inputs,
-  results). Bench side: `raycrafter.instrument_methods` (`InstrumentInfo`, `instruments`, `instrument`,
+  results, warnings: `c.instruments.instrument_results`, so with the clipping check). Bench side: `raycrafter.instrument_methods` (`InstrumentInfo`, `instruments`, `instrument`,
   `instrument_kinds`, `add_instrument(kind, front_z_mm, **inputs)`, `set_instrument_inputs(element,
   **inputs)`, `detach_instrument`, `remove_instrument`).
 - `ct.label_tools`: `DesignTools` mixin: `set_label`, `rename_assembly` (#109). Bench side:

@@ -39,8 +39,11 @@ Both OAPs fold the path in the plane of the side view (OAP 1 turns the light to 
 ``OAP_TURN_DEG``). They are round (the vendors' cut-out), of one diameter.
 
 The scanners are those of ``scanner_relay`` (45 degree elliptical flat mirrors that scan about a
-pivot on the face, ``scanner_relay.make_scanner``). Its kind is ``KIND``. This module has no
-Qt code.
+pivot on the face, ``scanner_relay.make_scanner``); the second follows the beam it receives,
+RFL2/RFL1 times the first (``scanner_relay.second_mirror_diameter_mm``, #408). The OAPs'
+diameter is an input: if the scan needs more (``oap_diameter_needed_mm``), that result says
+so, and the elements that clip the bench's beams are named (``instrument_clipping``). Its kind
+is ``KIND``. This module has no Qt code.
 """
 
 from __future__ import annotations
@@ -107,20 +110,30 @@ def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
     """The first scanner at z = 0, the two OAPs where a 4f relay's lenses would be (their RFL
     as focal length), and the second scanner (module docstring)."""
     first_mm, second_mm = float(inputs["rfl1_mm"]), float(inputs["rfl2_mm"])
+    mirror_mm = float(inputs["mirror_diameter_mm"])
     return [
-        scanner_relay.make_scanner(inputs, 1, 0.0),
+        scanner_relay.make_scanner(inputs, 1, 0.0, mirror_mm),
         _oap(inputs, first_mm, first_mm, second=False),
         _oap(inputs, 2.0 * first_mm + second_mm, second_mm, second=True),
-        scanner_relay.make_scanner(inputs, 2, 2.0 * (first_mm + second_mm)),
+        scanner_relay.make_scanner(
+            inputs,
+            2,
+            2.0 * (first_mm + second_mm),
+            scanner_relay.second_mirror_diameter_mm(mirror_mm, second_mm / first_mm),
+        ),
     ]
 
 
 def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
     """The beam's magnification RFL2/RFL1, the first scanner's largest angle at the second
-    mirror, the relay's length from mirror to mirror, the OAP diameter the scan needs, and the
-    OAPs' parent focal lengths."""
+    mirror, the relay's length from mirror to mirror, the second mirror's size, the OAP
+    diameter the scan needs (saying so when it is more than the OAPs have), and the OAPs'
+    parent focal lengths."""
     first_mm, second_mm = float(inputs["rfl1_mm"]), float(inputs["rfl2_mm"])
     angle_deg = float(inputs["off_axis_deg"])
+    needed_mm = oap_diameter_needed_mm(inputs)
+    oap_mm = float(inputs["oap_diameter_mm"])
+    too_small = needed_mm > oap_mm + scanner_relay.ROUNDING_MM
     return [
         InstrumentResult("beam_magnification", "beam ×", second_mm / first_mm),
         InstrumentResult(
@@ -131,7 +144,23 @@ def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
         ),
         InstrumentResult("length_mm", "length", 2.0 * (first_mm + second_mm), "mm"),
         InstrumentResult(
-            "oap_diameter_needed_mm", "OAP ⌀ needed", oap_diameter_needed_mm(inputs), "mm"
+            "mirror_2_diameter_mm",
+            "mirror 2 ⌀",
+            scanner_relay.second_mirror_diameter_mm(
+                float(inputs["mirror_diameter_mm"]), second_mm / first_mm
+            ),
+            "mm",
+        ),
+        InstrumentResult(
+            "oap_diameter_needed_mm",
+            "OAP ⌀ needed",
+            needed_mm,
+            "mm",
+            # The edge of the scan misses the OAPs: say so (a warning, not a refusal, #408).
+            display=f"OAP ⌀ needed = {needed_mm:.4g} mm, more than its {oap_mm:g} mm"
+            if too_small
+            else "",
+            warning=too_small,
         ),
         InstrumentResult(
             "parent_focal_length_1_mm",
@@ -173,15 +202,7 @@ KIND = InstrumentKind(
     inputs=(
         *scanner_relay.scanner_inputs(1, "x"),
         *scanner_relay.scanner_inputs(2, "y"),
-        InputSpec(
-            "mirror_diameter_mm",
-            "mirror ⌀",
-            10.0,
-            "mm",
-            scanner_relay.SMALLEST_MIRROR_MM,
-            scanner_relay.LARGEST_MIRROR_MM,
-            description="Both scanning mirrors' size across the tilt",
-        ),
+        scanner_relay.mirror_input(),
         _reflected_focal_length("rfl1_mm", "RFL1", "first"),
         _reflected_focal_length("rfl2_mm", "RFL2", "second"),
         InputSpec(
@@ -211,4 +232,5 @@ KIND = InstrumentKind(
     ),
     build=build,
     results=results,
+    element_roles=("mirror 1", "OAP 1", "OAP 2", "mirror 2"),
 )

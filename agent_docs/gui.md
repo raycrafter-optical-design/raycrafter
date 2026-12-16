@@ -55,7 +55,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Rebuild (`set_instrument_inputs`, one undo step, graphics rebuilt and the element reselected), Detach, and
   the element menu's Detach / Remove (`add_menu_entries`; `build_element_menu` leaves out every editing entry
   for an instrument's element). `instrument_settings`: `InstrumentSettings`, the bar page (name, a box per
-  input made for the kind (a choice by its `choice_label`, the drop-down as wide as the longest), results elided, Rebuild and Detach pills); inputs apply on Rebuild only. A kind
+  input made for the kind (a choice by its `choice_label`, the drop-down as wide as the longest), results elided
+  (`show_results`: `c.instruments.instrument_results`, warnings first and the label in `palette.WARNING_TEXT`
+  if any; `InstrumentActions.refresh_results` redoes them on MW's slow path, as they depend on the beams, #405),
+  Rebuild and Detach pills); inputs apply on Rebuild only. A kind
   with more than `MAX_INPUTS_ON_BAR` inputs (the Newtonian, #369) shows an "Inputs…" pill instead
   (`inputs_requested` -> `InstrumentActions.edit_selected_inputs`: `InstrumentDialog` with its inputs,
   rebuild on OK), wider title and results, and Rebuild hidden with its room kept.
@@ -368,7 +371,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   element menu's "Aberrations…" (not on selecting a lens: that narrowed SV as a drag began), closes
   only by its close button or the bar button. An elided line's tooltip is its whole text. Edits change only the lens's terms (one undo step per run); unticked terms are kept
   greyed and given back on ticking (`switched_off`); `fill_lens` is the only path to
-  `OM.fit_beams_to_lens`. Refreshed on the slow path while open (note, wavelength; ~6 ms). Test
+  `OM.fit_beams_to_lens`. A live instrument's lens is shown greyed (`show_lens(editable=False)`)
+  with the note "Part of the <name>: Detach it to edit" (#398). Refreshed on the slow path while open (note, wavelength; ~6 ms). Test
   `test_aberrated_lens_editor` (toggle moves nothing, stays open, fits at 1150x750 and up).
   "Colour by height" (#360; box in the Fill/Petzval row, `show_colour_by_height`): `AberrationActions.colour_by_height`
   (ticked, panel open, `c.height_colours.colour_by_height_reason` empty) and `drawn_ray_count` feed MW's fast path

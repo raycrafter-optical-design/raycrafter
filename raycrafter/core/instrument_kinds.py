@@ -133,6 +133,9 @@ class InstrumentResult:
     display : str
         What the window shows in place of "label = value unit", for a result that reads
         better in words, e.g. "corrector designed for f/4; mirror f/5" ("" for the usual).
+    warning : bool
+        True for a result that warns of a fault in the design, e.g. an element that clips
+        the beam: it is shown before the others.
     """
 
     name: str
@@ -140,6 +143,7 @@ class InstrumentResult:
     value: float
     unit: str = ""
     display: str = ""
+    warning: bool = False
 
     def text(self) -> str:
         """The result for display, e.g. "M = -2" or "length = 600 mm"."""
@@ -177,6 +181,10 @@ class InstrumentKind:
         ``focus_behind_mm(inputs)``: how far behind its last element its image is (mm), for an
         instrument that forms one of its own (a telescope at prime focus). The image plane is
         put there while the instrument is the last thing on the bench. None for none.
+    element_roles : tuple of str
+        What its elements are called, in order, e.g. ("mirror 1", "lens 1", ...), for a kind
+        whose elements should pass all the light the bench sends through them: those that clip
+        it are then named in its results (``instrument_clipping``). Empty: not checked.
     """
 
     name: str
@@ -187,6 +195,7 @@ class InstrumentKind:
     results: Callable[[Mapping[str, InstrumentInput]], list[InstrumentResult]]
     stop_index: int | None = None
     focus_behind_mm: Callable[[Mapping[str, InstrumentInput]], float] | None = None
+    element_roles: tuple[str, ...] = ()
 
     def input_spec(self, name: str) -> InputSpec:
         """The input called ``name``.

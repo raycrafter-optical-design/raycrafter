@@ -317,6 +317,35 @@ def test_editing_an_element_of_an_instrument_is_refused_and_changes_nothing(edit
     assert model.state == before
 
 
+GAP_EDITS = {
+    "type its inner gap": lambda model: model.set_gap(0, 120.0),
+    "unlock its inner gap": lambda model: model.set_gap_locked(0, False),
+}
+
+
+@pytest.mark.parametrize("edit", GAP_EDITS.values(), ids=GAP_EDITS.keys())
+def test_a_gap_inside_an_instrument_points_to_its_inputs_not_to_split(edit):
+    """#398: the assembly's message said "split it", which the instrument then refuses."""
+    model = model_with_relay()
+    model.rename_assembly(0, "Relay A")
+    before = copy.deepcopy(model.state)
+    with pytest.raises(ValueError) as refusal:
+        edit(model)
+    message = str(refusal.value)
+    assert message == (
+        "The gaps inside the Relay A are set by its inputs: change those, or Detach it to "
+        "edit it freely"
+    )
+    assert model.state == before
+
+
+def test_a_gap_inside_a_plain_assembly_still_says_split_it():
+    model = model_with_relay()
+    model.detach_instrument(0)
+    with pytest.raises(ValueError, match="split it"):
+        model.set_gap(0, 120.0)
+
+
 ALLOWED_EDITS = {
     "move it whole": lambda model: model.move_element(1, 200.0),
     "set the gap in front": lambda model: (

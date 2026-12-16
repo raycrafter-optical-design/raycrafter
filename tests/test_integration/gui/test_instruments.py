@@ -1,8 +1,11 @@
 """GUI tests: the Instruments menu and a live instrument's context bar page (#377)."""
 
+from dataclasses import replace
+
 import pytest
 from PyQt6.QtWidgets import QDialog
 
+from raycrafter import palette
 from raycrafter.core import newtonian, scanner_relay
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
@@ -234,7 +237,10 @@ def test_the_scanner_relay_page_fits_and_its_rebuild_makes_the_scan_fields(
     assert len(model.state.fields) == 9  # the two scanners' 3 x 3 angles
     settings = bar.instrument_settings
     assert settings.inputs_in_dialog
-    assert settings.results_label.toolTip().startswith("beam × = 1, scan 1 at mirror 2 = 5 °")
+    # The 10 mm beam on the 10 mm mirrors spills over their edges at the 5 degree scan (#405).
+    assert settings.results_label.toolTip().startswith(
+        "mirror 1 clips the beam, mirror 2 clips the beam, beam × = 1, scan 1 at mirror 2 = 5 °"
+    )
     application.processEvents()
     assert settings.inputs_button.isVisible()
     assert bar.lock_focus_button.isVisible()  # the page fits a small laptop's bar
@@ -280,4 +286,50 @@ def test_the_newtonian_dialog_offers_the_coma_corrector(application, accept_dial
     application.processEvents()
     assert window.context_bar.lock_focus_button.isVisible()
     assert window.width() <= NARROW_SCREEN_PX
+    window.close()
+
+
+def test_the_results_warn_of_clipping_and_follow_the_beam(application, accept_dialogs):
+    """#405: an element that clips the beam is named first, in the warning colour; the
+    results are worked out again once a change of the beam has settled."""
+    window = window_with_scanner_relay(application)
+    model, label = window.model, window.context_bar.instrument_settings.results_label
+    assert label.toolTip().startswith("mirror 1 clips the beam")
+    assert palette.WARNING_TEXT in label.styleSheet()
+
+    model.state.fields = [replace(light, diameter_mm=5.0) for light in model.state.fields]
+    window.update_slow_plots()
+    assert label.toolTip().startswith("beam × = 1")
+    assert label.styleSheet() == ""
+    window.close()
+
+
+def test_a_gap_inside_an_instrument_points_to_its_inputs(application, accept_dialogs):
+    """#398: not "split it", which the instrument refuses."""
+    window = window_with_relay(application)
+    inner_gap = window.model.air_gaps()[1]
+    reason = window.side_view.why_gap_is_fixed(inner_gap)
+    assert reason.startswith("The gaps inside the 4f relay are set by its inputs")
+    assert "Detach" in reason and "split" not in reason
+    window.close()
+
+
+def test_the_aberrations_panel_is_greyed_for_an_instruments_lens(application, accept_dialogs):
+    """#398: its edits would be refused, so its controls are greyed, with a note, until the
+    instrument is detached."""
+    window = window_with_relay(application)
+    aberrations = window.aberrations
+    panel = aberrations.panel
+    aberrations.open_for_element(1)
+    application.processEvents()
+    assert not panel.enabled_box.isEnabled()
+    assert not panel.fill_button.isEnabled()
+    assert panel.note_label.full_text == "Part of the 4f relay: Detach it to edit"
+
+    window.instruments.detach(1)
+    aberrations.open_for_element(1)
+    assert panel.enabled_box.isEnabled()
+    panel.enabled_box.setChecked(True)
+    assert window.model.state.elements[1].aberrations is not None
+    assert all(slider.isEnabled() for slider in panel.sliders.values())
     window.close()

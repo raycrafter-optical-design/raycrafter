@@ -25,9 +25,13 @@ so its scan axis (x or y) is the direction it turns the light: +x (``turn_deg`` 
 Both mirrors turn the light the same way for the same axis, so two scanners of one axis fold the
 path in a Z and the light leaves parallel to the way it came in; an x and a y scanner fold it
 out of the side view's plane, as any galvo pair does. The mirrors are elliptical (the default
-fold mirror), the given size across the tilt.
+fold mirror), their size given across the tilt: the first mirror's is an input, and the second
+follows the beam it receives, f2/f1 times the first (``second_mirror_diameter_mm``, #405).
 
-The lenses are sized to pass the whole scan of the first mirror: ``lens_diameter_mm``.
+The lenses are sized to pass the whole scan of the first mirror: ``lens_diameter_mm``. Both
+are sized for a beam as wide as the first mirror: a wider beam, or a scan that tilts a mirror
+so far that the beam spills over its edge, is clipped, and the results say where
+(``instrument_clipping``, through ``KIND.element_roles``).
 
 Its kind is ``KIND``. This module has no Qt code.
 """
@@ -53,6 +57,21 @@ TURN_BY_AXIS_DEG = {"x": 0.0, "y": 90.0}
 # The lenses are this much wider than the scanned beam needs, so that no ray at the edge of
 # the scan grazes their rim.
 LENS_ROOM = 1.1
+
+# The second mirror's size is rounded up to a multiple of this (mm).
+MIRROR_SIZE_STEP_MM = 0.5
+ROUNDING_MM = 1e-9  # a size that is a multiple of the step, give or take rounding, stays
+
+
+def second_mirror_diameter_mm(first_mm: float, beam_magnification: float) -> float:
+    """The second scanner's mirror size (mm), for a beam as wide as the first mirror: the relay
+    makes it ``beam_magnification`` times as wide, so the first mirror's size times that,
+    rounded up to ``MIRROR_SIZE_STEP_MM``, and never smaller than the first mirror."""
+    needed_mm = first_mm * beam_magnification
+    if needed_mm <= first_mm + ROUNDING_MM:
+        return first_mm
+    steps = math.ceil((needed_mm - ROUNDING_MM) / MIRROR_SIZE_STEP_MM)
+    return max(first_mm, steps * MIRROR_SIZE_STEP_MM)
 
 
 def scan_angle_at_second_mirror_deg(inputs: Mapping[str, InstrumentInput]) -> float:
@@ -81,8 +100,11 @@ def lens_diameter_mm(inputs: Mapping[str, InstrumentInput]) -> float:
     return LENS_ROOM * needed_mm
 
 
-def make_scanner(inputs: Mapping[str, InstrumentInput], number: int, z: float) -> AnyElement:
-    """Scanner ``number`` (1 or 2): a 45 degree elliptical fold mirror at ``z`` that scans."""
+def make_scanner(
+    inputs: Mapping[str, InstrumentInput], number: int, z: float, diameter_mm: float
+) -> AnyElement:
+    """Scanner ``number`` (1 or 2): a 45 degree elliptical fold mirror at ``z``, ``diameter_mm``
+    across the tilt, that scans."""
     prefix = f"scanner_{number}"
     angle_count = float(inputs[f"{prefix}_angle_count"])
     if angle_count != round(angle_count):
@@ -90,7 +112,7 @@ def make_scanner(inputs: Mapping[str, InstrumentInput], number: int, z: float) -
     mirror = fold_mirrors.make_mirror(
         z,
         turn_deg=TURN_BY_AXIS_DEG[str(inputs[f"{prefix}_axis"])],
-        diameter_mm=float(inputs["mirror_diameter_mm"]),
+        diameter_mm=diameter_mm,
     )
     # The pivot on the face: the relay then images it exactly onto the second mirror's.
     mirror.scan = MirrorScan(
@@ -106,18 +128,26 @@ def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
     back focal plane (module docstring)."""
     first_mm, second_mm = float(inputs["f1_mm"]), float(inputs["f2_mm"])
     diameter_mm = lens_diameter_mm(inputs)
+    mirror_mm = float(inputs["mirror_diameter_mm"])
     return [
-        make_scanner(inputs, 1, 0.0),
+        make_scanner(inputs, 1, 0.0, mirror_mm),
         make_paraxial_lens(first_mm, z=first_mm, diameter_mm=diameter_mm),
         make_paraxial_lens(second_mm, z=2.0 * first_mm + second_mm, diameter_mm=diameter_mm),
-        make_scanner(inputs, 2, 2.0 * (first_mm + second_mm)),
+        make_scanner(
+            inputs,
+            2,
+            2.0 * (first_mm + second_mm),
+            second_mirror_diameter_mm(mirror_mm, second_mm / first_mm),
+        ),
     ]
 
 
 def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
     """The beam's magnification f2/f1, the first scanner's largest angle at the second mirror,
-    the relay's length from mirror to mirror, and the lenses' diameter."""
+    the relay's length from mirror to mirror, the second mirror's size and the lenses'
+    diameter."""
     first_mm, second_mm = float(inputs["f1_mm"]), float(inputs["f2_mm"])
+    mirror_mm = float(inputs["mirror_diameter_mm"])
     return [
         InstrumentResult("beam_magnification", "beam ×", second_mm / first_mm),
         InstrumentResult(
@@ -127,8 +157,27 @@ def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
             "°",
         ),
         InstrumentResult("length_mm", "length", 2.0 * (first_mm + second_mm), "mm"),
+        InstrumentResult(
+            "mirror_2_diameter_mm",
+            "mirror 2 ⌀",
+            second_mirror_diameter_mm(mirror_mm, second_mm / first_mm),
+            "mm",
+        ),
         InstrumentResult("lens_diameter_mm", "lens ⌀", lens_diameter_mm(inputs), "mm"),
     ]
+
+
+def mirror_input() -> InputSpec:
+    """The input for the first scanner's mirror size (the second's follows from it)."""
+    return InputSpec(
+        "mirror_diameter_mm",
+        "mirror 1 ⌀",
+        10.0,
+        "mm",
+        SMALLEST_MIRROR_MM,
+        LARGEST_MIRROR_MM,
+        description="Scanner 1's mirror size across the tilt",
+    )
 
 
 def scanner_inputs(number: int, axis: str) -> tuple[InputSpec, ...]:
@@ -188,18 +237,11 @@ KIND = InstrumentKind(
     inputs=(
         *scanner_inputs(1, "x"),
         *scanner_inputs(2, "y"),
-        InputSpec(
-            "mirror_diameter_mm",
-            "mirror ⌀",
-            10.0,
-            "mm",
-            SMALLEST_MIRROR_MM,
-            LARGEST_MIRROR_MM,
-            description="Both mirrors' size across the tilt",
-        ),
+        mirror_input(),
         _focal_length("f1_mm", "f1", "first"),
         _focal_length("f2_mm", "f2", "second"),
     ),
     build=build,
     results=results,
+    element_roles=("mirror 1", "lens 1", "lens 2", "mirror 2"),
 )

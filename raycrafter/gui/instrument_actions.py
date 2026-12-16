@@ -132,10 +132,22 @@ class InstrumentActions:
             instruments.instrument_name(state, instrument_id),
             kind,
             instrument.inputs,
-            kind.results(instrument.inputs),
+            instruments.instrument_results(state, element_index),
         )
         self.window.context_bar.show_instrument_page()
         return True
+
+    def refresh_results(self) -> None:
+        """Show the selected instrument's results again, if its page is shown: they depend on
+        the bench's beams too (an element that clips them). Called once changes have settled;
+        the inputs' boxes are left as the user has them."""
+        index = self.selected_index()
+        context_bar = self.window.context_bar
+        if index is None or context_bar.pages.currentWidget() is not (
+            context_bar.instrument_page.parentWidget()
+        ):
+            return
+        self.settings.show_results(instruments.instrument_results(self.window.model.state, index))
 
     def rebuild_selected(self, values: dict[str, InstrumentInput]) -> bool:
         """Rebuild the selected instrument from the inputs in the bar (one undo step), or say

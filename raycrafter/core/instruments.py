@@ -13,7 +13,8 @@ The rules (Rob, 2026-12-15):
   element against the others, changing a lens, a gap or a medium inside it, adding or deleting
   an element, splitting or flipping the assembly) is refused with a reason that points to the
   inputs or to Detach: ``OpticalModel`` checks each such edit with ``edit_problem`` and puts
-  the bench back if it fails.
+  the bench back if it fails. A gap inside it is refused before that, with the same pointer
+  (``gaps.fixed_in_assembly_reason``, #398).
 - **Moving the whole instrument is allowed**, as is anything that changes no element of it:
   naming it or its elements, making one of them the stop or the back aperture, the gaps and
   media either side of it.
@@ -35,6 +36,9 @@ The rules (Rob, 2026-12-15):
   rebuilding it is refused if the design cannot have a scanner (the scan mirror on the source
   plane, a light guide) or the scan would make too many fields, and the fields of the scan are
   made again after each.
+- **Its results** (``instrument_results``) are its kind's, with a warning for each element
+  that clips the bench's beams for a kind that names its elements (``instrument_clipping``,
+  #405): a warning, never a refusal.
 - A design file keeps both the recipe and the elements (``instruments_to_file``); opening it
   does not rebuild, so the elements are exactly those saved.
 
@@ -50,6 +54,7 @@ from dataclasses import fields, replace
 from raycrafter.core import (
     assemblies,
     gaps,
+    instrument_clipping,
     newtonian,
     oap_scanner_relay,
     placement,
@@ -409,15 +414,28 @@ def remove_instrument(state: OpticalState, element_index: int) -> None:
 
 
 def instrument_results(state: OpticalState, element_index: int) -> list[InstrumentResult]:
-    """The numbers the instrument of this element shows about itself (its kind's ``results``).
+    """What the instrument of this element shows about itself: its kind's ``results`` and the
+    elements that clip the bench's beams (``instrument_clipping``), warnings first.
 
     Raises
     ------
     ValueError
         If the element is in no instrument.
     """
-    instrument = instrument_of(state, element_index)
-    return kind_of(instrument.kind).results(instrument.inputs)
+    assembly_id = instrument_id(state, element_index)
+    if assembly_id is None:
+        raise ValueError(f"Element {element_index} is not part of an instrument")
+    return _results(state, assembly_id)
+
+
+def _results(state: OpticalState, assembly_id: int) -> list[InstrumentResult]:
+    """``instrument_results`` of the instrument with this id. Traces the bench's beams for a
+    kind that names its elements (a few ms): not for the fast path."""
+    instrument = state.instruments[assembly_id]
+    kind = kind_of(instrument.kind)
+    results = kind.results(instrument.inputs)
+    results += instrument_clipping.clipping_results(state, assembly_id, kind)
+    return sorted(results, key=lambda result: not result.warning)  # a stable sort
 
 
 def describe(state: OpticalState, assembly_id: int) -> str:
@@ -427,7 +445,7 @@ def describe(state: OpticalState, assembly_id: int) -> str:
     kind = kind_of(instrument.kind)
     name = instrument_name(state, assembly_id)
     title = name if name == kind.title else f"{name} ({kind.title})"
-    results = ", ".join(result.text() for result in kind.results(instrument.inputs))
+    results = ", ".join(result.text() for result in _results(state, assembly_id))
     return f"{title}: {kind.inputs_text(instrument.inputs)} ({results})"
 
 

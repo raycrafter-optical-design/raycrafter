@@ -41,6 +41,8 @@ class InstrumentInfo:
         Its inputs, by name.
     results : dict of str to float
         The numbers it shows about itself, by name, e.g. "magnification".
+    warnings : list of str
+        Its warnings in words, e.g. "mirror 2 clips the beam" (empty if none).
     """
 
     id: int
@@ -49,6 +51,7 @@ class InstrumentInfo:
     element_indices: list[int]
     inputs: dict[str, InstrumentInput]
     results: dict[str, float]
+    warnings: list[str]
 
 
 class InstrumentMethods:

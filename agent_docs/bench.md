@@ -2,13 +2,13 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.scanner_relay` `c.oap_scanner_relay` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.instrument_clipping` `c.relay_4f` `c.newtonian` `c.scanner_relay` `c.oap_scanner_relay` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
-`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_scanner_relay` `test_oap_scanner_relay`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_scanner_relay` (incl. `c.instrument_clipping`) `test_oap_scanner_relay`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
 
 ## Map
@@ -165,7 +165,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `kind`, `inputs` by name); the elements are a plain asm (2+ elements). `KINDS` (registry), `kind_of`,
   `instrument_id` / `instrument_of` (by element index), `add_instrument` (behind the last element or at
   `front_z`, asm named after the kind), `set_inputs` (rebuild in place), `detach`, `remove_instrument`,
-  `instrument_results`, `describe` (report line), `edit_problem` (the guard), `instruments_to_file` /
+  `instrument_results` (the kind's results plus `c.instrument_clipping`'s warnings, warnings first; traces: not for
+  the fast path), `describe` (report line), `edit_problem` (the guard), `instruments_to_file` /
   `instruments_from_file` (files.md). Rules in its docstring. A kind's `stop_index` element becomes the
   stop (filled) when placed on a bench with none; with `focus_behind_mm` the IP goes to its focus when it
   is placed last, and a rebuild of the last instrument keeps the IP's distance from that focus (unless
@@ -173,11 +174,17 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   Scanning mirrors in a kind (#366): `add_instrument` and `set_inputs` run
   `scanners.check_design_may_scan` and `check_field_count` (`_check_scanners`); both remake the scan
   fields (`scanners.sync_fields`).
+  A gap inside an instrument is refused with `gaps.fixed_in_assembly_reason` (its inputs or Detach, not
+  "split it", #398).
+- `c.instrument_clipping` (#405, #408): `clipping_results`: for a kind with `element_roles`, traces the rim
+  (0.999) of every field of the bench and names each element of the instrument that first loses rays
+  ("mirror 2 clips the beam", value the share of the rim rays reaching it). Rays lost in front, and designs
+  that cannot be traced, give nothing. ~2 ms.
 - `c.instrument_kinds`: `InputSpec` (number with unit and limits, or `choices`, optionally shown by
   `choice_labels`; `may_be_absent` for an input added after release, which older files lack; `minimum_text`, e.g. "auto", for a minimum that means something else),
-  `InstrumentResult` (`display`: words in place of "label = value"), `InstrumentKind`
+  `InstrumentResult` (`display`: words in place of "label = value"; `warning`: shown first), `InstrumentKind`
   (`build(inputs)` -> elements from z = 0; `results(inputs)`; `checked_inputs`; optional `stop_index`,
-  `focus_behind_mm`).
+  `focus_behind_mm`, `element_roles` (names its elements and turns on the clipping check)).
 - `c.relay_4f`: the first kind, `KIND` "relay_4f": two ideal lenses f1 + f2 apart (inputs f1, f2, ⌀;
   results M = -f2/f1, length 2 (f1 + f2)). Physics test in `test_instruments`.
 - `c.newtonian` (#369): `KIND` "newtonian", prime focus. Unfolded: the diagonal's shadow
@@ -201,21 +208,26 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `stops_apart`) and `system_focal_length_mm`. Tests in `test_coma_corrector` (lens-vault's numbers).
 - `c.scanner_relay` (#366): `KIND` "scanner_relay". Unfolded: scanner 1 (z = 0), ideal lens f1 (f1),
   ideal lens f2 (2 f1 + f2), scanner 2 (2 f1 + 2 f2): a 4f relay imaging scanner 1 onto scanner 2.
-  Scanners: 45 degree elliptical flat mirrors (one ⌀ input for both) with `MirrorScan` (pivot on
-  the face); scan axis x/y = `turn_deg` 0/90 (`TURN_BY_AXIS_DEG`), so one axis twice folds in a Z.
+  Scanners: 45 degree elliptical flat mirrors with `MirrorScan` (pivot on the face); input "mirror 1 ⌀"
+  (`mirror_input`), mirror 2 auto-sized (`second_mirror_diameter_mm`: mirror 1 x f2/f1, up to a 0.5 mm
+  step, never smaller than mirror 1; #405, Rob 261216); scan axis x/y = `turn_deg` 0/90
+  (`TURN_BY_AXIS_DEG`), so one axis twice folds in a Z.
   Lenses auto-sized (`lens_diameter_mm`: 1.1 (2 f1 tan a + mirror max(1, f2/f1))). Results: beam
-  f2/f1, scan 1 at mirror 2 atan((f1/f2) tan a), length 2 (f1 + f2), lens ⌀. Ideal lenses only
+  f2/f1, scan 1 at mirror 2 atan((f1/f2) tan a), length 2 (f1 + f2), mirror 2 ⌀, lens ⌀; elements that
+  clip the beams (`element_roles`, `c.instrument_clipping`): a warning, not a refusal. The defaults (10 mm
+  beam on 10 mm mirrors, 5 degrees) clip at both mirrors: the scan tilts the face against the beam. Ideal lenses only
   (catalogue lenses need the bench's wavelength in `build`). Physics tests in `test_scanner_relay`
   (no walk on scanner 2 nor on a back aperture behind scan + tube lens, beam and slopes scaled,
-  close-coupled d tan a for contrast). `make_scanner` and `scanner_inputs` are shared with
-  `c.oap_scanner_relay`.
+  close-coupled d tan a for contrast; with f2 = 2 f1 the doubled mirror 2 loses nothing where one the
+  size of mirror 1 clips). `make_scanner`, `scanner_inputs`, `mirror_input` and
+  `second_mirror_diameter_mm` are shared with `c.oap_scanner_relay`.
 - `c.oap_scanner_relay` (#367): `KIND` "oap_scanner_relay", the scanner relay with two OAPs
   (`fold_mirrors.off_axis_settings`) where the lenses were, RFL as f: scanner 1 (0), OAP 1
   focusing (RFL1), OAP 2 `collimates` (2 RFL1 + RFL2), scanner 2 (2 RFL1 + 2 RFL2). Inputs: the
   scanners' (as `c.scanner_relay`), RFL1, RFL2 (50.8), OAP angle (90), OAP ⌀ (25.4, both),
   `arrangement` Z (OAP 2 the same `turn_deg` as OAP 1, `OAP_TURN_DEG` 90) or U (+180). Results:
-  beam RFL2/RFL1, scan 1 at mirror 2 (paraxial), length, OAP ⌀ needed (no room added), parent
-  f's. A new kind rather than a choice on "scanner_relay", whose inputs and files stay as they
+  beam RFL2/RFL1, scan 1 at mirror 2 (paraxial), length, mirror 2 ⌀ (RFL2/RFL1, as the lens relay), OAP ⌀
+  needed (no room added; a warning when more than the OAP ⌀, #408), parent f's; clipping as the lens relay. A new kind rather than a choice on "scanner_relay", whose inputs and files stay as they
   were. Physics tests in `test_oap_scanner_relay`: on axis perfect in both (the U's beam a few %
   out of round: pupil distortion); scanned, the Z's walk grows as a^3 and its WFE as a^2, the
   U's as a^2 and a (Z cancels coma and linear astigmatism); slopes -(RFL1/RFL2) tan a near the
@@ -291,7 +303,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
    ("Inputs…" on its page). A new input type beyond number and choice needs
    `g.instrument_settings.input_box` and `InputSpec.checked`.
 4. Optional: `stop_index` (the element to make the stop, filled), `focus_behind_mm` (an image of its
-   own: the IP is put there), `InputSpec.minimum_text`.
+   own: the IP is put there), `InputSpec.minimum_text`, `element_roles` (names its elements; the results
+   then warn of any that clips the bench's beams: only for a kind none of whose elements should block light).
 
 ## Rules and pitfalls
 - Instruments (#377, Rob 261215): their elements change only through their inputs. OM methods that

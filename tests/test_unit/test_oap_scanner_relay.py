@@ -10,7 +10,8 @@ the Z still cancels the linear aberrations, but walks as the square of the angle
 the scan line as the square of the angle; the U of identical OAPs does not. Mirrors have
 no dispersion, so the walk and the optical path differences are the same at every wavelength.
 The numbers pinned here (a 5 mm beam, RFL 50.8 mm, 90 degrees) are the ones proposed for the
-Zemax evaluation of #367. Then the layout and results.
+Zemax evaluation of #367. Then the layout and results, with the second scanner sized for the
+beam it receives and a warning for OAPs too small for the scan (#408).
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from raycrafter.core import fold_path, oap_scanner_relay
+from raycrafter.core import fold_path, instruments, oap_scanner_relay
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
@@ -290,6 +291,24 @@ def test_it_is_two_oaps_where_the_lenses_of_a_4f_relay_would_be(arrangement, sec
     assert results["oap_diameter_needed_mm"] == pytest.approx(
         2.0 * 50.8 * math.tan(math.radians(4.0)) + 20.0
     )
+    # The second scanner follows the beam: RFL2/RFL1 = 2 times the first (#408).
+    assert (first.diameter_mm, second.diameter_mm) == (10.0, 20.0)
+    assert results["mirror_2_diameter_mm"] == 20.0
+
+
+def test_an_oap_too_small_for_the_scan_is_a_warning():
+    """ "OAP ⌀ needed" larger than the OAPs warns (#408), and the relay's trace of the bench's
+    beams names the OAP that loses their rim; with OAPs large enough, neither."""
+    state = relay_state(angle_deg=8.0, oap_diameter_mm=12.0)
+    results = instruments.instrument_results(state, 0)
+    needed_mm = 2.0 * 50.8 * math.tan(math.radians(8.0)) + 10.0
+    assert results[0].text() == f"OAP ⌀ needed = {needed_mm:.4g} mm, more than its 12 mm"
+    warnings = [result.text() for result in results if result.warning]
+    assert "OAP 1 clips the beam" in warnings
+    assert "OAP 1 clips the beam" in instruments.describe(state, 1)
+
+    state = relay_state(angle_deg=8.0)  # 25.4 mm OAPs
+    assert not any(result.warning for result in instruments.instrument_results(state, 0))
 
 
 def test_its_defaults_are_a_thorlabs_pair_in_a_z():

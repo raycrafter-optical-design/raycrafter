@@ -213,11 +213,25 @@ def set_gap_locked(state: OpticalState, element_index: int, locked: bool) -> Non
     _check_element_index(state, element_index)
     gap = air_gaps(state)[element_index]
     if gap.in_assembly and not locked:
-        raise ValueError("The gaps inside an assembly are always locked: split it first")
+        raise ValueError(fixed_in_assembly_reason(state, element_index))
     if gap.to_image:
         state.image_gap_locked = locked
     else:
         state.elements[element_index].locked_to_next = locked
+
+
+def fixed_in_assembly_reason(state: OpticalState, element_index: int) -> str:
+    """Why the gap behind an element inside an assembly cannot be typed or unlocked: split the
+    assembly first, or, for a live instrument (#398), whose split is refused too, change its
+    inputs or Detach it."""
+    assembly_id = state.elements[element_index].assembly_id
+    if assembly_id in state.instruments:
+        name = state.assembly_names[assembly_id]
+        return (
+            f"The gaps inside the {name} are set by its inputs: change those, or Detach it "
+            "to edit it freely"
+        )
+    return "The gaps inside an assembly are fixed: split it to change them"
 
 
 def closest_sag_difference_mm(left: AnyElement, right: AnyElement) -> float:
@@ -358,7 +372,7 @@ def set_gap(state: OpticalState, element_index: int, gap_mm: float) -> None:
     _check_element_index(state, element_index)
     gap = air_gaps(state)[element_index]
     if gap.in_assembly:
-        raise ValueError("The gaps inside an assembly are fixed: split it to change them")
+        raise ValueError(fixed_in_assembly_reason(state, element_index))
     if gap.locked:
         raise ValueError("This gap is locked: unlock it to change it")
     if not math.isfinite(gap_mm):

@@ -52,7 +52,12 @@ from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.focal_links import gap_notes
-from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX, AirGap
+from raycrafter.core.gaps import (
+    MIN_IMAGE_GAP_MM,
+    SOURCE_GAP_INDEX,
+    AirGap,
+    fixed_in_assembly_reason,
+)
 from raycrafter.core.height_colours import HEIGHT_CLASS_COUNT, fan_ray_classes
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
@@ -508,7 +513,7 @@ class SideView(pg.PlotWidget):
     def why_gap_is_fixed(self, gap: AirGap) -> str | None:
         """Why this gap cannot be typed, in words for the user; None if it can."""
         if gap.in_assembly:
-            return "The gaps inside an assembly are fixed: split it to change them"
+            return fixed_in_assembly_reason(self.model.state, gap.element_index)
         if gap.from_source and gap.locked:
             caption = source_caption(self.model.state)
             return f'The gap from the source plane is locked: right-click "{caption}" to unlock it'

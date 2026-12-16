@@ -1,5 +1,6 @@
 """The context bar's page for a live instrument (#377), shown while one of its elements is
-selected: its name, a box per input, the results it shows, and Rebuild and Detach.
+selected: its name, a box per input, the results it shows (in the warning colour if one warns,
+e.g. of an element that clips the beam), and Rebuild and Detach.
 
 The boxes are made for the instrument's kind (``raycrafter.core.instrument_kinds``): a number
 box for a number, a drop-down for a choice. Changed inputs are applied by Rebuild, which builds
@@ -17,6 +18,7 @@ from collections.abc import Mapping
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QLabel, QPushButton, QWidget
 
+from raycrafter import palette
 from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind, InstrumentResult
 from raycrafter.core.state import InstrumentInput
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, drop_down, group, number_box, page_row
@@ -169,12 +171,19 @@ class InstrumentSettings(QWidget):
         self.title_label.setToolTip(kind.title)
         for input_name, box in self.boxes.items():
             set_box_value(box, inputs[input_name])
+        self.show_results(results)
+
+    def show_results(self, results: list[InstrumentResult]) -> None:
+        """Show the results, cut to the label's width (whole in its tooltip); in the warning
+        colour if any is a warning (they come first)."""
         text = ", ".join(result.text() for result in results)
         metrics = self.results_label.fontMetrics()
         width_px = self.results_label.width()
         elided = metrics.elidedText(text, Qt.TextElideMode.ElideRight, width_px)
         self.results_label.setText(elided)
         self.results_label.setToolTip(text)
+        warns = any(result.warning for result in results)
+        self.results_label.setStyleSheet(f"color: {palette.WARNING_TEXT};" if warns else "")
 
     def input_values(self) -> dict[str, InstrumentInput]:
         """Every input as its box shows it, by name."""

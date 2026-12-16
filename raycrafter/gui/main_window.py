@@ -1575,6 +1575,7 @@ class MainWindow(QMainWindow):
         self.scattered_light.refresh()
         if self.aberrations.is_open():
             self.aberrations.refresh()  # the beams and the field's wavelength may have changed
+        self.instruments.refresh_results()  # whether its elements clip the beams
         self.update_tab_availability()  # before the tabs: it may change which is in front
         self.update_shown_plots()
 

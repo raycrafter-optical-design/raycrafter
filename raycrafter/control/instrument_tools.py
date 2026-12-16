@@ -17,8 +17,8 @@ from raycrafter.core.state import OpticalState
 
 
 def instrument_properties(state: OpticalState) -> list[dict]:
-    """``get_design``'s ``instruments``: each instrument's id, kind, name, elements, inputs
-    and results."""
+    """``get_design``'s ``instruments``: each instrument's id, kind, name, elements, inputs,
+    results, and its warnings in words (e.g. "mirror 2 clips the beam")."""
     described = []
     for assembly_id, instrument in sorted(state.instruments.items()):
         indices = [
@@ -26,7 +26,7 @@ def instrument_properties(state: OpticalState) -> list[dict]:
             for index, element in enumerate(state.elements)
             if element.assembly_id == assembly_id
         ]
-        kind = instruments.kind_of(instrument.kind)
+        results = instruments.instrument_results(state, indices[0])
         described.append(
             {
                 "id": assembly_id,
@@ -34,9 +34,8 @@ def instrument_properties(state: OpticalState) -> list[dict]:
                 "name": instruments.instrument_name(state, assembly_id),
                 "element_indices": indices,
                 "inputs": dict(instrument.inputs),
-                "results": {
-                    result.name: result.value for result in kind.results(instrument.inputs)
-                },
+                "results": {result.name: result.value for result in results},
+                "warnings": [result.text() for result in results if result.warning],
             }
         )
     return described
