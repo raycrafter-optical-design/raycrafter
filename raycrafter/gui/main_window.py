@@ -131,7 +131,7 @@ from raycrafter.core.plot_geometry import (
     distortion_current_value,
     field_position_text,
 )
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
+from raycrafter.core.state import AnyElement, Instrument, OpticalState, PlacedLens
 from raycrafter.gui.aberration_actions import AberrationActions
 from raycrafter.gui.about_dialog import (
     DOCS_URL,
@@ -751,10 +751,13 @@ class MainWindow(QMainWindow):
             self.update_timer.start(0)
 
     def start_element_placement(
-        self, new_lenses: list[AnyElement], assembly_name: str | None = None
+        self,
+        new_lenses: list[AnyElement],
+        assembly_name: str | None = None,
+        instrument: Instrument | None = None,
     ) -> None:
         """Make new elements (a lens, an aperture or a user part) follow the pointer until a
-        click.
+        click; with ``instrument`` (a part's recipe), they go on as that live instrument.
 
         A black box with no data for a beam gets no ghost: the reason is shown instead (#268).
         """
@@ -765,7 +768,7 @@ class MainWindow(QMainWindow):
         except ValueError as error:
             self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             return
-        self.side_view.start_placement(new_lenses, assembly_name)
+        self.side_view.start_placement(new_lenses, assembly_name, instrument)
         name = assembly_name or new_lenses[0].name
         self.statusBar().showMessage(
             f"Click on the axis to place {name}. Esc or right-click to cancel."

@@ -60,7 +60,7 @@ from typing import TYPE_CHECKING
 
 from PyQt6.QtWidgets import QDialog, QInputDialog, QMessageBox
 
-from raycrafter.core import scanners
+from raycrafter.core import instruments, scanners
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.detector import changed_detector
@@ -74,6 +74,7 @@ from raycrafter.core.singlet_design import SingletSpec
 from raycrafter.core.state import (
     AnyElement,
     Detector,
+    Instrument,
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
@@ -202,6 +203,9 @@ class ToolActions:
         elif tool == Tool.ADD_USER_PART:
             self.bar.set_user_parts(self.user_part_labels())
             self.start_user_part_placement()
+            problems = window.model.user_part_problems()
+            if problems:  # e.g. an instrument this version cannot build (#398)
+                window.statusBar().showMessage(" ".join(problems), STATUS_MESSAGE_MS)
         elif tool == Tool.ADD_APERTURE:
             self.start_aperture_placement()
         elif tool == Tool.ADD_MIRROR:
@@ -749,20 +753,26 @@ class ToolActions:
             self.show_unselected_page()
 
     def user_part_labels(self) -> list[tuple[str, str]]:
-        """(label, name) of each saved user part, read afresh from disk for the drop-down."""
-        return [
-            (f"{part.name}  ({part.length_mm:.1f} mm)", part.name)
-            for part in self.window.model.user_parts()
-        ]
+        """(label, name) of each saved user part, read afresh from disk for the drop-down. A
+        live instrument's names its kind."""
+        labels = []
+        for part in self.window.model.user_parts():
+            details = f"{part.length_mm:.1f} mm"
+            if part.instrument is not None:
+                details = f"{instruments.kind_of(part.instrument.kind).title}, {details}"
+            labels.append((f"{part.name}  ({details})", part.name))
+        return labels
 
     def start_user_part_placement(self) -> None:
-        """The part chosen in the context bar follows the pointer, as one assembly."""
+        """The part chosen in the context bar follows the pointer, as one assembly (a live
+        instrument, if it holds one)."""
         name = self.bar.chosen_user_part()
         parts = {part.name: part for part in self.window.model.user_parts()}
         if name not in parts:
             self._replace_placement(None)
             return
-        self._replace_placement(parts[name].elements_at(0.0), name)
+        part = parts[name]
+        self._replace_placement(part.elements_at(0.0), name, part.instrument)
 
     def rename_chosen_user_part(self) -> None:
         """Ask for a new name for the part shown in the context bar, and rename it."""
@@ -865,13 +875,19 @@ class ToolActions:
         if lens is not None and replace_with is not None:
             replace_with(lens, entry)
 
-    def _replace_placement(self, new_lenses, assembly_name: str | None = None) -> None:
-        """End any placement without ending the tool, then start placing ``new_lenses``."""
+    def _replace_placement(
+        self,
+        new_lenses,
+        assembly_name: str | None = None,
+        instrument: Instrument | None = None,
+    ) -> None:
+        """End any placement without ending the tool, then start placing ``new_lenses`` (with
+        ``instrument``, the recipe they are a live instrument of)."""
         self.restarting_placement = True
         try:
             self.window.side_view.cancel_placement()
             if new_lenses:
-                self.window.start_element_placement(new_lenses, assembly_name)
+                self.window.start_element_placement(new_lenses, assembly_name, instrument)
             else:
                 self.window.statusBar().clearMessage()
         finally:

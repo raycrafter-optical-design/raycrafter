@@ -970,16 +970,20 @@ class DesignTools(
         return {"file": str(file_path), "user_parts": self.list_user_parts()["user_parts"]}
 
     def list_user_parts(self) -> dict:
-        """The user parts that can be inserted: name, element names and length (mm)."""
+        """The user parts that can be inserted: name, element names, length (mm) and, for a
+        part saved from a live instrument, ``instrument`` (its kind; else null). ``unreadable``
+        says why each part file that could not be read was refused."""
         return {
+            "unreadable": self.model.user_part_problems(),
             "user_parts": [
                 {
                     "name": part.name,
                     "elements": [element.name for element in part.elements],
                     "length_mm": json_number(part.length_mm),
+                    "instrument": None if part.instrument is None else part.instrument.kind,
                 }
                 for part in self.model.user_parts()
-            ]
+            ],
         }
 
     def rename_user_part(self, name: str, new_name: str) -> dict:
@@ -1003,14 +1007,21 @@ class DesignTools(
     def insert_user_part(self, name: str, front_z_mm: float) -> dict:
         """Place a user part with its front as near ``front_z_mm`` as fits.
 
-        A part of several elements goes in as one assembly. The result includes
+        A part of several elements goes in as one assembly; one saved from a live instrument
+        goes in as that instrument, with its inputs. The result includes
         ``new_element_indices``.
         """
         part = self.model.user_part(name)
         free_z = self.model.free_front_z(part.elements, front_z_mm)
         if free_z is None:
             raise ValueError(f"The user part {name!r} does not fit anywhere on the bench")
-        new_indices = self.model.insert_elements(part.elements_at(free_z), assembly_name=part.name)
+        new_elements = part.elements_at(free_z)
+        if part.instrument is None:
+            new_indices = self.model.insert_elements(new_elements, assembly_name=part.name)
+        else:
+            new_indices = self.model.insert_instrument(
+                part.instrument, new_elements, assembly_name=part.name
+            )
         return {**self.get_design(), "new_element_indices": new_indices}
 
     # ------------------------------------------------------------------ editing fields, image

@@ -7,7 +7,7 @@
 `c.lens_support` `c.user_parts` `c.singlet_design`, `scripts/make_catalogs.py`.
 Tests: unit `test_lenscatalog` `test_coma_corrector` (#397: lens-vault's EFL, coma and on-axis
 wavefront behind its paraboloid) `test_lens_support` `test_lens_selection` `test_part_metadata`
-`test_user_parts` `test_singlet_design` (#368: f against the thick-lens formula and the trace,
+`test_user_parts` `test_instrument_parts` `test_singlet_design` (#368: f against the thick-lens formula and the trace,
 best form, third-order spherical aberration, asphere) `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
 ZMX round trips, transmission);
 gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in the wheel (dev.md).
@@ -70,6 +70,11 @@ gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in
   `delete_part`; inserted like a catalogue lens, two or more elements as an asm. A part keeps
   each element's stop and back-aperture marks (part format 13, #308); insertion hands them on
   only to a bench without one (`c.placement.insert_elements`). GUI: `g.user_part_dialog`.
+  A part saved from a live instrument (#398, Rob 261216) keeps its recipe (`UserPart.instrument`,
+  the optional part key in `ADDED_PART_KEYS`): reading it rebuilds the elements from the recipe
+  (names and marks kept), placing it goes through `c.instruments.insert_instrument` (live again,
+  as from the menu). A recipe this version cannot build refuses the part (`load_parts` problems;
+  OM `user_part_problems`, shown in the status bar and MCP `list_user_parts`).
 - `c.singlet_design` (#368): a real glass singlet from f (+/-), diameter, glass, wavelength and
   shape (`SHAPES`: plano, equi, best form, meniscus by Coddington q), for an object at infinity;
   centre thickness from a minimum-thickness rule (`default_min_thickness_mm`) or given; optional

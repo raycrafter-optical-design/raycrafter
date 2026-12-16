@@ -42,6 +42,7 @@ from raycrafter.core.plot_geometry import (
 )
 from raycrafter.core.state import (
     AnyElement,
+    Instrument,
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
@@ -574,6 +575,9 @@ class Placement:
         Their dashed outlines on the plot, one per element.
     assembly_name : str or None
         For a user part, its name, which the new assembly is given.
+    instrument : Instrument or None
+        For a user part saved from a live instrument, its recipe: the elements go on as that
+        instrument (#398).
     fits : bool
         True if the lenses fit at the ghost's current position.
     """
@@ -581,6 +585,7 @@ class Placement:
     elements: list[AnyElement]
     ghosts: list[ElementShape] = field(default_factory=list)
     assembly_name: str | None = None
+    instrument: Instrument | None = None
     fits: bool = False
 
     @property
