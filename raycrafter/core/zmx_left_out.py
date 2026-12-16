@@ -15,7 +15,13 @@ from collections.abc import Sequence
 from raycrafter.core import zmx_obstructions
 from raycrafter.core.beam_profile import is_gaussian
 from raycrafter.core.named_designs import NamedDesign
-from raycrafter.core.state import BeamField, ColourRule, ObjectPoint, OpticalState
+from raycrafter.core.state import (
+    BeamField,
+    ColourRule,
+    ObjectPoint,
+    OpticalState,
+    PlacedMirror,
+)
 from raycrafter.core.zmx_export import writes_gaussian_apodization
 from raycrafter.core.zmx_media import has_coated_window, uses_named_medium
 
@@ -105,6 +111,11 @@ def _fields_left_out(state: OpticalState) -> list[str]:
             "that a tilted beam is round across itself (in the file it is round in the source "
             "plane, so across itself it is narrower by the cosine of its angle to the axis)"
         )
+    if _pivots_off_the_written_pupil(state):
+        left_out.append(
+            "where the beams pivot (as imported, in Zemax's pupil of a stop on an off-axis "
+            "parabola, its parent's vertex plane; the file's beams pivot at its stop instead)"
+        )
     if len(fields) < 2 and not _uses_custom_colours(state):
         return left_out  # one field is held whole, bar its offset and its roundness
     selected = state.selected_field
@@ -124,6 +135,22 @@ def _fields_left_out(state: OpticalState) -> list[str]:
             "wavelength, plus an on-axis field for each other wavelength)"
         )
     return left_out
+
+
+def _pivots_off_the_written_pupil(state: OpticalState) -> bool:
+    """True if beams pivot (``BeamField.pivot_z_mm``) in a bench with an off-axis parabola
+    (#376) elsewhere than the source plane, where the file's stop goes: a file read back gives
+    them their pivot in its own pupil, which is then not theirs."""
+    if not any(
+        isinstance(element, PlacedMirror) and element.is_off_axis for element in state.elements
+    ):
+        return False
+    return any(
+        isinstance(light, BeamField)
+        and light.pivot_z_mm is not None
+        and abs(light.pivot_z_mm - state.source_z) > _SAME
+        for light in state.fields
+    )
 
 
 def _has_beam_round_across_itself(state: OpticalState) -> bool:

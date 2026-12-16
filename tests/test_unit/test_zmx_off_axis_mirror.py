@@ -25,6 +25,7 @@ from raycrafter.core.state import BeamField, OpticalState, PlacedMirror
 from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_export import save_zmx
 from raycrafter.core.zmx_import import load_zmx
+from raycrafter.core.zmx_left_out import left_out_of_zmx
 
 DATA = Path(__file__).parents[1] / "data" / "zemax"
 CATALOG = OpticalModel(empty=True).catalog
@@ -177,3 +178,16 @@ def test_an_oap_as_the_stop_stays_the_stop(tmp_path):
     save_zmx(state, path)
     (mirror,) = load_zmx(path, CATALOG).state.elements
     assert isinstance(mirror, PlacedMirror) and mirror.is_off_axis and mirror.is_stop
+
+
+def test_the_export_says_the_pivot_of_an_imported_oap_is_left_out(tmp_path):
+    """Thorlabs' beams pivot in Zemax's pupil, the parent's vertex plane (144.804 um at 1
+    degree); a file written from that bench has its stop at the source plane, so read back
+    they pivot there (145.960 um). Save ZMX says so."""
+    state = load_zmx(DATA / "thorlabs_MPD129-G01.zmx", CATALOG).state
+    assert any("where the beams pivot" in part for part in left_out_of_zmx(state))
+    path = tmp_path / "again.zmx"
+    save_zmx(state, path)
+    back = load_zmx(path, CATALOG).state
+    assert bench_spot_um(back, 1.0) == pytest.approx(145.960, rel=1e-4)
+    assert not any("where the beams pivot" in part for part in left_out_of_zmx(back))
