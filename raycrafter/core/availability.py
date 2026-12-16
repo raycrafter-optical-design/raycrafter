@@ -213,17 +213,20 @@ def field_curvature_reason(state: OpticalState) -> str:
     return focus_reason(state, analysis.trace_spot(state, on_axis))
 
 
-def psf_reason(state: OpticalState) -> str:
+def psf_reason(state: OpticalState, wave: wavefront.PupilWave | None = None) -> str:
     """Why there is no point spread function: none for a collimated output. A plane far from
-    any focus is tried, and its result says if the wavefront is too steep (#218)."""
-    return wavefront.psf_unavailable_reason(state)
+    any focus is tried, and its result says if the wavefront is too steep (#218). ``wave``:
+    the selected field's ``wavefront.selected_wave``, if the caller has it."""
+    return wavefront.psf_unavailable_reason(state, wave)
 
 
-def mtf_reason(state: OpticalState) -> str:
+def mtf_reason(state: OpticalState, wave: wavefront.PupilWave | None = None) -> str:
     """Why there is no MTF: with a collimated output there is no image (#126). A blocked
     beam, or an image plane far from any focus, is no reason here: the MTF itself reports
-    them."""
-    if state.focusing_elements and wavefront.output_is_collimated(state, state.selected_field):
+    them. ``wave``: as for ``psf_reason``."""
+    if state.focusing_elements and wavefront.output_is_collimated(
+        state, state.selected_field, wave
+    ):
         return COLLIMATED_MTF_REASON
     return ""
 
@@ -254,20 +257,29 @@ def afocal_phantom_reason(state: OpticalState, kind: str, collimated: bool | Non
     return ""
 
 
-def unavailable_reasons(state: OpticalState) -> dict[str, str]:
+def unavailable_reasons(
+    state: OpticalState, selected_spot: analysis.SpotResult | None = None
+) -> dict[str, str]:
     """For each analysis that is not available for every design, why it is not now ("" if it
     is), by its plot name (see ``report.figures.PLOT_KINDS``). Traces rays: not for the fast
     path. With a light guide, every analysis of ``NOT_FOR_LIGHT_GUIDE``, and nothing traced;
     for an afocal phantom design, every analysis of ``NOT_FOR_AFOCAL_PHANTOM`` besides
     (``is_afocal_phantom``); with a cylindrical lens, every analysis of
-    ``cylinders.NOT_FOR_CYLINDERS`` (#365)."""
+    ``cylinders.NOT_FOR_CYLINDERS`` (#365).
+
+    ``selected_spot`` is the selected field's spot (``analysis.trace_spot``), if the caller
+    has it, as the window has from its last exact ``trace_fast``; else it is traced. The
+    selected field's wavefront is traced once, for both the PSF and the MTF.
+    """
     if state.light_guide is not None:
         return {kind: LIGHT_GUIDE_REASON for kind in NOT_FOR_LIGHT_GUIDE}
+    spot = analysis.trace_spot(state) if selected_spot is None else selected_spot
+    wave = wavefront.selected_wave(state)
     reasons = {
-        "through_focus": through_focus_reason(state, analysis.trace_spot(state)),
+        "through_focus": through_focus_reason(state, spot),
         "field_curvature": field_curvature_reason(state),
-        "psf": psf_reason(state),
-        "mtf": mtf_reason(state),
+        "psf": psf_reason(state, wave),
+        "mtf": mtf_reason(state, wave),
     }
     # The star pictures' own rules, then those of the PSF and of an image at all (#379).
     reasons["star_field"] = star_field_reason(state) or (

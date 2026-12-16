@@ -475,7 +475,7 @@ def refit_sparse_spots(
         # only obstructions cut keeps the pattern, whose light spans the whole pupil.
         fitted = is_cut and (shadow is None or shadow.cut_by_rims)
         if fitted:
-            spot = _fitted_spot(state, optic, light, spot, rings)
+            spot = _fitted_spot(state, optic, light, spot, rings, memory)
         measured = None
         if shadow is not None:
             measured = shadow_quadrature.measured_spot(state, light, spot, shadow)
@@ -484,7 +484,7 @@ def refit_sparse_spots(
             # #423 review): measured by a plain grid over the light instead.
             measured = _plain_grid_spot(state, optic, light, spot)
         if measured is None and is_cut and not fitted:
-            spot = _fitted_spot(state, optic, light, spot, rings)
+            spot = _fitted_spot(state, optic, light, spot, rings, memory)
         refitted.append(spot if measured is None else measured)
     return refitted
 
@@ -496,6 +496,7 @@ def quickly_refit_spots(
     spots: list[SpotResult],
     rings: int,
     only_obstructed: list[bool],
+    memory: AimMemory | None = None,
 ) -> list[SpotResult]:
     """The spots as ``refit_sparse_spots`` gives them, but quicker and less exactly: for while
     something is dragged (``trace_fast``'s ``exact_lit_pupil``), as before #410 and #412.
@@ -505,12 +506,13 @@ def quickly_refit_spots(
     cut it (#374): its light then spans the whole pupil, and it is measured by the rings of
     ``spot_pupil``, which may be about 1 % off as well (#410). No grid is traced.
 
-    This traces again, which overwrites what ``optic`` holds of its last trace.
+    ``memory`` speeds up aiming their fields at the stop (``ray_launch.AimMemory``). This
+    traces again, which overwrites what ``optic`` holds of its last trace.
     """
     refitted = []
     for light, spot, obstructed in zip(lights, spots, only_obstructed, strict=True):
         if pattern_is_cut(spot.pattern_rays_through, rings) and not obstructed:
-            spot = _fitted_spot(state, optic, light, spot, rings)
+            spot = _fitted_spot(state, optic, light, spot, rings, memory)
         refitted.append(spot)
     return refitted
 
@@ -558,12 +560,18 @@ def _plain_grid_spot(
 
 
 def _fitted_spot(
-    state: OpticalState, optic: Optic, light: AnyField, spot: SpotResult, rings: int
+    state: OpticalState,
+    optic: Optic,
+    light: AnyField,
+    spot: SpotResult,
+    rings: int,
+    memory: AimMemory | None = None,
 ) -> SpotResult:
     """A cut ``spot`` measured by the pattern fitted to its light (``pupil_fit``), where that
-    is better (``fit_is_better``); else the spot as it is."""
+    is better (``fit_is_better``); else the spot as it is. ``memory``: a start for aiming
+    the field (``pupil_fit.trace_fitted``)."""
     pattern = spot_pupil(rings)
-    fit = pupil_fit.trace_fitted(state, optic, light, pattern.x, pattern.y)
+    fit = pupil_fit.trace_fitted(state, optic, light, pattern.x, pattern.y, memory)
     if fit is None:
         return spot
     new = spot_from_rays(
@@ -973,7 +981,9 @@ def trace_fast(
     if exact_lit_pupil:
         spots = refit_sparse_spots(state, optic, state.fields, spots, spot_rings, grids, memory)
     else:
-        spots = quickly_refit_spots(state, optic, state.fields, spots, spot_rings, only_obstructed)
+        spots = quickly_refit_spots(
+            state, optic, state.fields, spots, spot_rings, only_obstructed, memory
+        )
     return FastTrace(
         spots,
         paths,

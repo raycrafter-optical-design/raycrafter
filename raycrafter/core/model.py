@@ -1058,9 +1058,11 @@ class OpticalModel:
         (``light_guide_image.compute_core_on_detector``)."""
         return light_guide_image.compute_core_on_detector(self.state)
 
-    def unavailable_analyses(self) -> dict[str, str]:
+    def unavailable_analyses(
+        self, selected_spot: analysis.SpotResult | None = None
+    ) -> dict[str, str]:
         """Why analyses mean nothing for this design (``availability.unavailable_reasons``)."""
-        return availability.unavailable_reasons(self.evaluated_state())
+        return availability.unavailable_reasons(self.evaluated_state(), selected_spot)
 
     def compute_through_focus(
         self, fast_trace: analysis.FastTrace

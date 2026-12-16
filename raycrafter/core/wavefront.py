@@ -1168,20 +1168,31 @@ def _path_at_start(light: AnyField, start: np.ndarray, heading: np.ndarray) -> n
     return np.sum((start - centre) * heading, axis=1)
 
 
-def output_is_collimated(state: OpticalState, light: AnyField) -> bool:
+def output_is_collimated(
+    state: OpticalState, light: AnyField, wave: PupilWave | None = None
+) -> bool:
     """True if a field leaves the lenses collimated and makes no image on the image plane.
 
     A narrow cone brought to a focus diverges by less than the limit of ``collimation`` too,
-    so the angle alone does not decide.
+    so the angle alone does not decide. ``wave`` is the field's traced wavefront, if the
+    caller has it (``selected_wave``); else it is traced.
     """
-    (wave,) = trace_wavefronts(state, [light], SWEEP_PUPIL_SAMPLES)
+    if wave is None:
+        (wave,) = trace_wavefronts(state, [light], SWEEP_PUPIL_SAMPLES)
     return not wave.unavailable_reason and wave.is_collimated and not wave.has_image
 
 
-def psf_unavailable_reason(state: OpticalState) -> str:
-    """Why the selected field has no PSF ("" if it has one)."""
+def selected_wave(state: OpticalState) -> PupilWave:
+    """The selected field's wavefront, traced as the PSF traces it: what both
+    ``psf_unavailable_reason`` and ``output_is_collimated`` can be given, to trace it once."""
     (wave,) = trace_wavefronts(state, [state.selected_field], PSF_PUPIL_SAMPLES)
-    return no_image_reason(wave)
+    return wave
+
+
+def psf_unavailable_reason(state: OpticalState, wave: PupilWave | None = None) -> str:
+    """Why the selected field has no PSF ("" if it has one). ``wave``: its
+    ``selected_wave``, if the caller has it; else it is traced."""
+    return no_image_reason(selected_wave(state) if wave is None else wave)
 
 
 def no_image_reason(wave: PupilWave) -> str:

@@ -130,7 +130,8 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.availability`: the rules for when an analysis means nothing (#114), "" or a one-line
   reason: `focus_reason` (`focusing.real_focus_z`), `through_focus_reason`,
   `field_curvature_reason` (also needs a fld off axis), `psf_reason`, `mtf_reason` (collimated output only);
-  `unavailable_reasons` greys out MW's tabs; with a light guide, every analysis of one fld
+  `unavailable_reasons` greys out MW's tabs (one wavefront of the selected fld for PSF and MTF,
+  `wavefront.selected_wave`; its spot passed in by MW from its last exact redraw); with a light guide, every analysis of one fld
   (`c.light_guide.NOT_FOR_LIGHT_GUIDE`, #330). The rule is in the compute functions (#331):
   each of those analyses asks `light_guide.light_guide_reason` first and returns an empty result
   with `unavailable_reason` (`RayFanResult` and `overlays.Annotations` have one for it;

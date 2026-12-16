@@ -1,7 +1,7 @@
 # optics: building the OL system, launching and tracing rays, fields
 
 ## Scope
-`c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.light_guide` `c.beam_profile`
+`c.optic_builder` `c.ray_launch` `c.aiming` `c.aim_maps` `c.scan_mirror` `c.light_guide` `c.beam_profile`
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
 `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit`
@@ -155,6 +155,11 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   the rays then traced through the cut one. `AimMemory` (OM's `aim_memory`, used by `trace_fast`) starts
   each redraw from the last solution. `ChiefMemory` (`launch_rays(..., chiefs)`) keeps a field's
   chief rays across launches at other pupil points on the same optic: `c.pupil_fit`'s probes (#293).
+  `AimMemory` also keeps, by fld (`_light_key`), its `c.aim_maps` map and its chief ray with the
+  optic it was solved on; a launch on that very optic takes the chief ray as found, and any aiming
+  of the fld starts from its map (`_start_from_maps`), then solves to the same tolerance; a ray left
+  off target is aimed again from the linear start (a map of a system since changed). At most
+  `MAX_KEPT_MAPS`; chief rays of other optics dropped.
   A chief-ray first guess that a surface blocks (pupil aberration of a wide-angle retrofocus lens)
   is replaced by a scan for one that reaches the stop (`_Aim._reaching_start`); else the field was
   "unaimable" and launched as typed, i.e. vignetted. A search that ends short of the stop's centre
@@ -229,6 +234,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `get_summary`'s `sections`. Still y-only (#404): focal points, principal planes, pupils, the
   paraxial marks in the SV, planes put on focal points.
 - `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
+- `c.aim_maps`: `AimMap`, a polynomial in stop position fitted to a fld's solved unknowns
+  (`fit_map`): its guesses and slopes start the next aiming of the fld at any pupil points
+  (`ray_launch._Aim._known_maps`), inside the box of the rays it was fitted to only.
 - `c.scan_mirror`: the mirror on SP, over- (#79) or underfilled (`ScanMirror.underfilled`, #208): `set_scan_mirror` (rules: the scan it
   takes from the flds and the flds it then makes; an SP on the first lens goes to the axis start,
   unlocked, #265), what may be edited meanwhile

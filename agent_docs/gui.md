@@ -416,7 +416,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: f-number and
    collimation (`StatusReadouts.show_settled`; at once only for a new design), focus notice, SV
    rays antialiased, live report, 3D view, plots that mean nothing greyed out
-   (`MW.update_tab_availability` -> `analysis_panels.grey_out_tabs`, the reason as the tab's
+   (`MW.update_tab_availability` -> `analysis_panels.grey_out_tabs`, given the selected spot of
+   `MW.settled_trace`, the last exact redraw's, so it is not traced again; the reason as the tab's
    tooltip; 4-10 ms), and the plot in front of each pane (`MW.update_pane`, via `MW.plot_updates`; the right
    pane only while no tool panel covers it, `MW.is_in_front`);
    the design bar, glass readout and the image window's "stale" mark. Footprint, RMS against
