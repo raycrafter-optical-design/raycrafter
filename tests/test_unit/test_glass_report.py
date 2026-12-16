@@ -44,7 +44,7 @@ def test_the_coating_says_why_a_lens_is_taken_as_bare():
     assert coating_text([surface(UNCOATED_SURFACE, COATING_NOT_STATED)]) == (
         "Unknown: taken as uncoated"
     )
-    assert "no value at this wavelength" in coating_text([surface(UNCOATED_SURFACE, "B")])
-    # A cemented face does not decide it; a lens wholly in a medium has nothing to say.
+    assert "no reflectance value" in coating_text([surface(UNCOATED_SURFACE, "B")])
+    # A cemented face does not decide it; a coating is designed for air, not a medium.
     assert coating_text([surface(CEMENTED, "A"), surface(COATED, "A")]) == "A"
-    assert coating_text([surface(IMMERSED, "A")]) == ""
+    assert coating_text([surface(IMMERSED, "A")]) == "In a medium: taken as uncoated"

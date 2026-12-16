@@ -122,7 +122,7 @@ def _transmission_table(result: TransmissionResult) -> str:
                 coating_text(surfaces),
                 f"{100 * (1 - lens.surfaces):.2f}%",
                 absorbed,
-                percent_text(lens.total),
+                f"{100 * lens.total:.2f}%",
             ]
         )
     for box in result.black_boxes:  # measured for the whole box (#289)
@@ -148,8 +148,8 @@ def coating_text(surfaces: list[SurfaceLoss]) -> str:
     or why its faces are taken as bare glass. Cemented faces and faces in a medium do not
     count (a coating is designed for air)."""
     in_air = [each for each in surfaces if each.kind in (COATED, UNCOATED_SURFACE)]
-    if not in_air:
-        return ""
+    if not in_air:  # wholly in a medium (or cemented only): a coating is designed for air
+        return "In a medium: taken as uncoated" if surfaces else ""
     coating = in_air[0].coating  # a lens's faces in air all have its coating, or none
     if in_air[0].kind == COATED:
         return coating
@@ -157,7 +157,7 @@ def coating_text(surfaces: list[SurfaceLoss]) -> str:
         return "Uncoated"
     if coating in ("", COATING_NOT_STATED):
         return "Unknown: taken as uncoated"
-    return f"{coating}: no value at this wavelength, taken as uncoated"
+    return f"{coating}: no reflectance value here, taken as uncoated"
 
 
 def _dispersion_table(result: DispersionResult) -> str:
