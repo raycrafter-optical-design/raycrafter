@@ -432,3 +432,11 @@ D: (Rob, 261216) with a cylindrical lens the MTF puts the quadratic part of the 
 is not resolved (`resolved_shift_count`), instead of refusing it all (`is_resolved`).
 W: at a line focus the unfocused section has hundreds of waves; the focused one's MTF is exact.
 N: cylinder-only for now; #440 considers it for every design.
+
+### 261216 With cylinders, no diffraction image below a Fresnel number of 10 (#400)
+D: (Rob, 261216) with a cylindrical lens, the PSF, MTF and Strehl ratio are refused when a
+section's Fresnel number seen from the image (a theta / lambda) is below `MIN_FRESNEL_NUMBER` = 10
+(`NOT_FOCUSED_REASON`); encircled energy is then geometric only. RMS wavefront and fans are given.
+W: a section whose light reaches the image nearly parallel (e.g. telecentric, exit pupil at
+infinity) has no diffraction image the Debye sum can describe; normal cylinder designs are at 170+.
+N: image simulation stays refused for cylinders; Rob, 261216: not needed.
