@@ -269,7 +269,7 @@ class ToolActions:
 
     def on_element_selected(self, element_index: int | None) -> None:
         """With Move active, a selected paraxial lens, aperture or fold mirror shows its settings
-        in the context bar."""
+        in the context bar; an element of an instrument shows the instrument's (#377)."""
         if self.tool != Tool.MOVE:
             return
         self.window.aberrations.follow_selection(element_index)  # (#323)
@@ -278,6 +278,8 @@ class ToolActions:
         if element is not None:  # one thing is selected at a time
             self.window.side_view.media.set_selected_gap(None)
             self.window.side_view.image_surface.set_selected(False)
+        if self.window.instruments.show_for(element_index):  # its inputs, not its elements'
+            return
         if isinstance(element, PlacedAperture):
             self.bar.show_aperture_page()
             self.show_selected_aperture(self.window.side_view.aperture_open_diameters_mm)

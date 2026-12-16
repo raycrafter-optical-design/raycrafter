@@ -1,0 +1,102 @@
+"""GUI tests: the Instruments menu and a live instrument's context bar page (#377)."""
+
+import pytest
+from PyQt6.QtWidgets import QDialog
+
+from raycrafter.gui.element_menu import build_element_menu
+from raycrafter.gui.instrument_actions import InstrumentDialog
+from raycrafter.gui.main_window import MainWindow
+from tests.act508 import act508_model
+
+NARROW_SCREEN_PX = 1150
+
+
+@pytest.fixture
+def accept_dialogs(monkeypatch):
+    """The inputs dialog is accepted as it opens, with its boxes at their defaults."""
+    monkeypatch.setattr(InstrumentDialog, "exec", lambda _dialog: QDialog.DialogCode.Accepted)
+
+
+def window_with_relay(application) -> MainWindow:
+    """A window with the default lens and a 4f relay placed from the Instruments menu."""
+    window = MainWindow(act508_model())
+    window.resize(NARROW_SCREEN_PX, 800)
+    window.show()
+    application.processEvents()
+    menu = next(
+        action.menu() for action in window.menuBar().actions() if action.text() == "Instruments"
+    )
+    [relay_action] = [action for action in menu.actions() if action.text() == "4f relay…"]
+    relay_action.trigger()
+    window.recompute_and_redraw()
+    return window
+
+
+def test_the_menu_places_a_relay_and_selecting_it_shows_its_inputs(application, accept_dialogs):
+    window = window_with_relay(application)
+    bar, model = window.context_bar, window.model
+    assert len(model.state.instruments) == 1
+    assert window.side_view.selected_index == 1
+    assert bar.pages.currentWidget() is bar.instrument_page.parentWidget()
+    settings = bar.instrument_settings
+    assert settings.title_label.text() == "4f relay"
+    assert settings.input_values() == {"f1_mm": 100.0, "f2_mm": 100.0, "diameter_mm": 25.4}
+    assert settings.results_label.text() == "M = -1, length = 400 mm"
+    application.processEvents()
+    assert bar.lock_focus_button.isVisible()  # the page fits a small laptop's bar
+    window.close()
+
+
+def test_rebuild_is_one_undo_step(application, accept_dialogs):
+    window = window_with_relay(application)
+    model, settings = window.model, window.context_bar.instrument_settings
+    window.recompute_and_redraw()  # the placing is its own undo step
+
+    settings.boxes["f2_mm"].setValue(250.0)
+    settings.rebuild_button.click()
+    window.recompute_and_redraw()
+    first, second = model.state.elements[1:3]
+    assert second.z - first.z == pytest.approx(350.0)
+    assert window.side_view.selected_index == 1  # still selected, its page up to date
+    assert settings.results_label.text() == "M = -2.5, length = 700 mm"
+
+    window.undo()
+    first, second = model.state.elements[1:3]
+    assert second.z - first.z == pytest.approx(200.0)
+    window.redo()
+    assert model.state.elements[2].paraxial_focal_length_mm == 250.0
+    window.close()
+
+
+def test_editing_one_of_its_elements_is_refused_with_the_reason(application, accept_dialogs):
+    window = window_with_relay(application)
+    window.delete_element(2)
+    assert len(window.model.state.elements) == 3
+    assert "Detach" in window.statusBar().currentMessage()
+    window.close()
+
+
+def test_detach_shows_the_elements_own_settings_and_frees_them(application, accept_dialogs):
+    window = window_with_relay(application)
+    bar = window.context_bar
+    bar.instrument_settings.detach_button.click()
+    assert window.model.state.instruments == {}
+    assert bar.pages.currentWidget() is bar.paraxial_page.parentWidget()
+    window.delete_element(2)
+    assert len(window.model.state.elements) == 2
+    window.close()
+
+
+def test_the_element_menu_offers_detach_and_remove_and_no_edits(application, accept_dialogs):
+    window = window_with_relay(application)
+    texts = [action.text() for action in build_element_menu(window, 1).actions()]
+    assert "Detach instrument" in texts and "Remove instrument" in texts
+    assert not any(text.startswith(("Delete", "Flip", "Split")) for text in texts)
+    remove = next(
+        action
+        for action in build_element_menu(window, 1).actions()
+        if action.text() == "Remove instrument"
+    )
+    remove.trigger()
+    assert len(window.model.state.elements) == 1 and window.model.state.instruments == {}
+    window.close()

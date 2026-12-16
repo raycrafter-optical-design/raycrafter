@@ -1111,7 +1111,11 @@ class SideView(pg.PlotWidget):
         self.guide.start_element_drag(index)
         wanted_z = self.guide.snapped(graphics.requested_front_z())
         element = self.model.state.elements[index]
-        new_order = self.model.move_element(index, wanted_z)
+        try:
+            new_order = self.model.move_element(index, wanted_z)
+        except ValueError as error:  # it would move one element of an instrument alone (#377)
+            self.message_requested.emit(str(error))
+            return
         self.guide.arrived(wanted_z, element.z)
         if new_order is None and abs(element.z - wanted_z) > 1e-6:
             # Held back: if a black box is the reason (it needs air on both sides), say so (#270)

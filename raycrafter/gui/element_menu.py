@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from PyQt6.QtWidgets import QInputDialog, QMenu
 
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.instruments import instrument_id
 from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.state import PlacedLens, PlacedMirror, PlacedObstruction
 from raycrafter.gui.move_to_menu import add_move_to_menu
@@ -72,9 +73,11 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     """
     element = window.model.state.elements[element_index]
     in_assembly = element.assembly_id is not None
+    # An instrument's elements change only through its inputs (#377): no entry that edits one.
+    in_instrument = instrument_id(window.model.state, element_index) is not None
     menu = QMenu(window)
 
-    if not isinstance(element, PlacedMirror):  # which cannot be turned round
+    if not isinstance(element, PlacedMirror) and not in_instrument:  # mirrors cannot turn
         flip_action = menu.addAction("Flip assembly\tF" if in_assembly else "Flip\tF")
         flip_action.setEnabled(
             in_assembly or (isinstance(element, PlacedLens) and not element.is_paraxial)
@@ -95,8 +98,15 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     name_action = menu.addAction("Name\u2026")
     name_action.triggered.connect(lambda: ask_element_name(window, element_index))
     if in_assembly:
-        assembly_name_action = menu.addAction("Name assembly\u2026")
+        assembly_name_action = menu.addAction(
+            "Name instrument\u2026" if in_instrument else "Name assembly\u2026"
+        )
         assembly_name_action.triggered.connect(lambda: ask_assembly_name(window, element_index))
+
+    if in_instrument:  # naming it, moving it as a whole, Detach and Remove
+        add_move_to_menu(menu, window.model.state, element_index, window.move_element_to)
+        window.instruments.add_menu_entries(menu, element_index)
+        return menu
 
     delete_action = menu.addAction("Delete\tDel")
     delete_action.triggered.connect(lambda: window.delete_element(element_index))

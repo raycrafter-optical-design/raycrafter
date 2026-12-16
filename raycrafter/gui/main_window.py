@@ -178,6 +178,7 @@ from raycrafter.gui.glass_readout import GlassReadout
 from raycrafter.gui.image_simulation_window import ImageSimulationWindow
 from raycrafter.gui.image_surface_view import set_aperture as set_image_aperture
 from raycrafter.gui.image_surface_view import set_radius as set_image_radius
+from raycrafter.gui.instrument_actions import InstrumentActions
 from raycrafter.gui.ipython_mode import IPythonMode
 from raycrafter.gui.lens_browser import LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
@@ -283,6 +284,7 @@ class MainWindow(QMainWindow):
         self.unavailable: dict[str, str] = {}
         self._build_widgets()
         self.aberrations = AberrationActions(self)  # the aberrations panel beside the side view
+        self.instruments = InstrumentActions(self)  # the Instruments menu and page (#377)
         self.tools = ToolActions(self)  # what the palette's tools do
         self._build_menus()
         self._connect_signals()
@@ -605,6 +607,8 @@ class MainWindow(QMainWindow):
             )
             self.teaching_actions[group] = action
 
+        self.instruments.build_menu(menu_bar.addMenu("Instruments"))
+
         self._build_analyse_menu(menu_bar.addMenu("Analyse"))
 
         self._build_teaching_menu(menu_bar.addMenu("Teaching"))
@@ -807,7 +811,11 @@ class MainWindow(QMainWindow):
 
     def set_stop(self, element_index: int | None) -> None:
         """Make an element the aperture stop, or have none."""
-        self.model.set_stop(element_index)
+        try:
+            self.model.set_stop(element_index)
+        except ValueError as error:  # it would open an instrument's aperture, for example
+            self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            return
         if element_index is not None and not self.model.state.fields_fill_stop:
             self.statusBar().showMessage(
                 'To aim the fields at the stop, tick "Fields fill the stop" in the field panel (R)',
@@ -877,12 +885,20 @@ class MainWindow(QMainWindow):
     def make_assembly(self, element_index: int) -> None:
         """Make the lenses joined to this one by locked gaps into one assembly."""
         block = self.model.block_indices(element_index)
-        self.model.make_assembly(block[0], block[-1])
+        try:
+            self.model.make_assembly(block[0], block[-1])
+        except ValueError as error:  # it would take in an instrument, for example
+            self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            return
         self.request_update()
 
     def split_assembly(self, element_index: int) -> None:
         """Dissolve a lens's assembly (e.g. a Plossl pair), unlocking the gaps inside it."""
-        self.model.split_assembly(element_index)
+        try:
+            self.model.split_assembly(element_index)
+        except ValueError as error:  # an instrument's (#377)
+            self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            return
         self.request_update()
 
     def save_as_user_part(self, element_index: int) -> None:

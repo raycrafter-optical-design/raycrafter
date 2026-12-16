@@ -7,7 +7,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -49,6 +49,15 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   icon `tool_icons.obstruction_icon`; `ToolActions.on_obstruction_changed`. Side view:
   `lens_shapes.ObstructionShapeOnPlot` (body thick, vanes thin, `reach_mm` set by
   `SideView.refresh_element_colours`); no stop / back aperture entries in `element_menu`.
+- `instrument_actions` (#377): `InstrumentActions` (`MW.instruments`): the Instruments menu (one entry per
+  `c.instruments.KINDS`, `InstrumentDialog` for the inputs, placed behind the last element and selected),
+  `show_for` (called first by `ToolActions.on_element_selected`: an instrument's element shows its page),
+  Rebuild (`set_instrument_inputs`, one undo step, graphics rebuilt and the element reselected), Detach, and
+  the element menu's Detach / Remove (`add_menu_entries`; `build_element_menu` leaves out every editing entry
+  for an instrument's element). `instrument_settings`: `InstrumentSettings`, the bar page (name, a box per
+  input made for the kind, results elided, Rebuild and Detach pills); inputs apply on Rebuild only.
+  Refused edits of its elements reach the status bar (MW's `delete_element`, `set_stop`, `make_assembly`,
+  `split_assembly`, `SV.on_element_dragged` catch the guard's `ValueError`).
 - `mirror_settings`: the context bar's page for a mirror (`MirrorSettings`: shape drop-down, which
   also offers the curved faces Sphere / Parabola / Other conic (#373; `face_of`), the sizes of that
   shape, then one slot (`face_settings`, a stack) holding either angle of incidence, direction the

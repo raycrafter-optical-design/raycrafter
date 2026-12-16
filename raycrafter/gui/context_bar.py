@@ -44,6 +44,7 @@ from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED, drop_down,
 from raycrafter.gui.detector_settings import DetectorSettings
 from raycrafter.gui.field_settings import FieldSettings
 from raycrafter.gui.image_surface_view import ImageRadiusControl
+from raycrafter.gui.instrument_settings import InstrumentSettings
 from raycrafter.gui.medium_settings import MediumSettings
 from raycrafter.gui.mirror_settings import MirrorSettings
 from raycrafter.gui.objective_settings import ObjectiveSettings
@@ -240,6 +241,9 @@ class ContextBar(QToolBar):
         self.medium_page = self._new_page()
         self.medium_settings = MediumSettings()  # the next medium, or a selected gap's
         self.medium_page.addWidget(self.medium_settings)
+        self.instrument_page = self._new_page()
+        self.instrument_settings = InstrumentSettings()  # a selected instrument's (#377)
+        self.instrument_page.addWidget(self.instrument_settings)
         self.field_settings: FieldSettings | None = None  # see add_field_page
         self.page_of_tool: dict[Tool, QWidget] = {
             Tool.ADD_MIRROR: self.mirror_page.parentWidget(),
@@ -434,6 +438,10 @@ class ContextBar(QToolBar):
         self.mirror_settings = MirrorSettings()
         layout.addWidget(self.mirror_settings)
         return layout
+
+    def show_instrument_page(self) -> None:
+        """Show the inputs of the selected instrument (#377)."""
+        self.pages.setCurrentWidget(self.instrument_page.parentWidget())
 
     def show_detector_page(self) -> None:
         """Show the settings of the selected detector."""

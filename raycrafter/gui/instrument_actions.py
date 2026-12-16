@@ -1,0 +1,181 @@
+"""The Instruments menu and the live instruments on the bench (#377), for the main window.
+
+Instruments > (a kind) opens ``InstrumentDialog`` for its inputs, then puts the instrument
+behind the last element and selects it. While one of its elements is selected with Move, the
+context bar shows its inputs and results (``gui.instrument_settings``): Rebuild builds it
+again from the inputs, Detach makes it a plain assembly. The element menu adds Detach and
+Remove for an instrument's element. Every edit goes through ``OpticalModel``; the rules,
+and the reason an edit of one of its elements is refused, are those of
+``raycrafter.core.instruments``.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from PyQt6.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLabel, QMenu, QWidget
+
+from raycrafter.core import instruments
+from raycrafter.core.instrument_kinds import InstrumentKind
+from raycrafter.core.state import InstrumentInput
+from raycrafter.gui.instrument_settings import box_value, input_box, set_box_value
+from raycrafter.gui.tool_palette import Tool
+
+if TYPE_CHECKING:
+    from raycrafter.gui.main_window import MainWindow
+
+STATUS_MESSAGE_MS = 5000
+DESCRIPTION_WIDTH_PX = 320
+
+
+class InstrumentDialog(QDialog):
+    """Asks for the inputs of a new instrument of one kind, starting from their defaults."""
+
+    def __init__(self, parent: QWidget | None, kind: InstrumentKind) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"New {kind.title}")
+        form = QFormLayout(self)
+        description = QLabel(kind.description)
+        description.setWordWrap(True)
+        description.setFixedWidth(DESCRIPTION_WIDTH_PX)
+        form.addRow(description)
+        self.boxes = {}
+        for spec in kind.inputs:
+            box = input_box(spec)
+            set_box_value(box, spec.default)
+            self.boxes[spec.name] = box
+            form.addRow(f"{spec.label} =", box)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+
+    def input_values(self) -> dict[str, InstrumentInput]:
+        """Every input as its box shows it, by name."""
+        return {name: box_value(box) for name, box in self.boxes.items()}
+
+
+class InstrumentActions:
+    """Carries out the Instruments menu and the instrument page for the main window.
+
+    Parameters
+    ----------
+    window : MainWindow
+        Its ``model``, ``context_bar`` and ``side_view`` are used.
+    """
+
+    def __init__(self, window: MainWindow) -> None:
+        self.window = window
+        self.settings = window.context_bar.instrument_settings
+        self.settings.rebuild_requested.connect(self.rebuild_selected)
+        self.settings.detach_requested.connect(self.detach_selected)
+
+    def build_menu(self, menu: QMenu) -> None:
+        """Fill the Instruments menu: one entry per kind, which asks for its inputs."""
+        for kind in instruments.KINDS.values():
+            action = menu.addAction(f"{kind.title}…")
+            action.triggered.connect(lambda _checked=False, kind=kind: self.add(kind))
+
+    def add(self, kind: InstrumentKind) -> None:
+        """Ask for the inputs of a new instrument of ``kind``, then put it on the bench and
+        select it; or say why it cannot go there."""
+        dialog = InstrumentDialog(self.window, kind)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        model = self.window.model
+        try:
+            instrument_id = model.add_instrument(kind.name, dialog.input_values())
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            return
+        first_index = next(
+            index
+            for index, element in enumerate(model.state.elements)
+            if element.assembly_id == instrument_id
+        )
+        self.window.tools.choose_tool(Tool.MOVE)
+        self.window.side_view.rebuild_element_graphics()
+        self.window.side_view.set_selected_element(first_index)
+        self.window.request_update()
+
+    def selected_index(self) -> int | None:
+        """The selected element's index if it belongs to an instrument, else None."""
+        index = self.window.side_view.selected_index
+        state = self.window.model.state
+        if index is None or index >= len(state.elements):
+            return None
+        return index if instruments.instrument_id(state, index) is not None else None
+
+    def show_for(self, element_index: int | None) -> bool:
+        """If the element belongs to an instrument, show the instrument's page in the context
+        bar and return True; else change nothing and return False."""
+        state = self.window.model.state
+        if element_index is None or element_index >= len(state.elements):
+            return False
+        instrument_id = instruments.instrument_id(state, element_index)
+        if instrument_id is None:
+            return False
+        instrument = state.instruments[instrument_id]
+        kind = instruments.kind_of(instrument.kind)
+        self.settings.show_instrument(
+            instruments.instrument_name(state, instrument_id),
+            kind,
+            instrument.inputs,
+            kind.results(instrument.inputs),
+        )
+        self.window.context_bar.show_instrument_page()
+        return True
+
+    def rebuild_selected(self, values: dict[str, InstrumentInput]) -> None:
+        """Rebuild the selected instrument from the inputs in the bar (one undo step), or say
+        why not and show its inputs as they are."""
+        index = self.selected_index()
+        if index is None:
+            return
+        try:
+            self.window.model.set_instrument_inputs(index, values)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            self.show_for(index)
+            return
+        self._redraw_with_selected(index)
+
+    def detach_selected(self) -> None:
+        """Make the selected instrument a plain assembly; the bar then shows the element's own
+        settings."""
+        index = self.selected_index()
+        if index is not None:
+            self.detach(index)
+
+    def detach(self, element_index: int) -> None:
+        """Make the instrument of this element a plain assembly (one undo step)."""
+        self.window.model.detach_instrument(element_index)
+        self.window.tools.on_element_selected(element_index)  # its own settings now
+        self.window.request_update()
+
+    def remove(self, element_index: int) -> None:
+        """Take the whole instrument of this element off the bench, or say why not."""
+        try:
+            self.window.model.remove_instrument(element_index)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            return
+        self.window.side_view.rebuild_element_graphics()
+        self.window.request_update()
+
+    def add_menu_entries(self, menu: QMenu, element_index: int) -> None:
+        """Add Detach and Remove to the element menu of an instrument's element."""
+        menu.addSeparator()
+        menu.addAction("Detach instrument").triggered.connect(lambda: self.detach(element_index))
+        menu.addAction("Remove instrument").triggered.connect(lambda: self.remove(element_index))
+
+    def _redraw_with_selected(self, element_index: int) -> None:
+        """After a rebuild (its elements may differ in number): new graphics, the same element
+        selected again, its page brought up to date, and a redraw."""
+        side_view = self.window.side_view
+        side_view.rebuild_element_graphics()  # this clears the selection
+        side_view.set_selected_element(element_index)
+        self.show_for(element_index)
+        self.window.request_update()

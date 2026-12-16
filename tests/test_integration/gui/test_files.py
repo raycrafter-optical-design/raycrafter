@@ -32,6 +32,7 @@ def test_file_menu_new_save_open_import_and_export(
         "File",
         EDIT_MENU_TITLE,
         "View",
+        "Instruments",
         "Analyse",
         "Teaching",
         "Help",
