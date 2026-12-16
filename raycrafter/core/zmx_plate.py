@@ -1,14 +1,16 @@
-"""A flat plate tilted by SCBD in collimated light, imported untilted (#206).
+"""A flat tilted plate, imported untilted (#206, #151).
 
-Zemax can tilt one surface on its own (``SCBD``: the tilt/decentre tabs of a surface). A flat
-glass plate tilted that way, with its second face tilting back, is common as a dichroic or
-filter in collimated light. RayCrafter has one straight axis, so such a plate is imported
+Zemax tilts a flat glass plate (a dichroic or filter in collimated light) in one of two ways:
+by the surface's own tilt (``SCBD``: the tilt/decentre tabs of a surface), the second face
+tilting back (``read_tilted_plate``); or by a coordinate break in front of the plate and one
+behind it that tilts back (``read_break_plate``). Both put the plate's faces and the axis
+behind it in the same places. RayCrafter has one straight axis, so such a plate is imported
 untilted. That is equivalent when the light on it is collimated: a plane wave crosses a tilted
 plane-parallel plate unchanged except for a sideways shift of the beam (and a path length).
 The unequal parts are the shift, which RayCrafter does not make, and the aberration a tilted
-plate adds to light that is not collimated (astigmatism, to third order). So the plate is
-accepted only where the astigmatism it would add is negligible, which is checked by tracing
-(``plate_problem``), and the user is told.
+plate adds to light that is not collimated (astigmatism, to third order). The astigmatism the
+tilt would add is worked out by tracing (``plate_problem``), and the user is told: that it
+is negligible, or how much is left out (until tilted plates can be held, #151).
 
 The ``SCBD`` line (as Zemax writes it, checked against its prescription listing of the
 TWINKLE excitation file): ``SCBD w 0 0 dx dy tx ty tz`` with ``w`` 1 for "before surface" and
@@ -27,11 +29,13 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from raycrafter.core.state import OpticalState
     from raycrafter.core.zmx_unfold import _Surface
 
 ZERO_TOLERANCE = 1e-9  # tilts, decentres and thicknesses this small count as zero
-MAX_ASTIGMATISM_WAVES = 0.01  # a tilted plate in light with more astigmatism than this is refused
+NEGLIGIBLE_ASTIGMATISM_WAVES = 0.01  # up to this, the light on a tilted plate counts as collimated
 MAX_INCIDENCE_DEG = 80.0  # steeper than this, the third-order formula is not to be trusted
 RAY_RINGS = 6  # hexapolar rings of the rays traced to find how collimated the light is
 
@@ -56,6 +60,8 @@ class ZmxTiltedPlate:
         The front face's comment, or "".
     mirrors_passed : int
         How many fold mirrors the light passed before the plate.
+    tilted_by : str
+        How the file tilts it: "SCBD" or "coordinate breaks".
     """
 
     front_number: int
@@ -66,6 +72,7 @@ class ZmxTiltedPlate:
     thickness_mm: float
     comment: str = ""
     mirrors_passed: int = 0
+    tilted_by: str = "SCBD"
 
     @property
     def name(self) -> str:
@@ -157,6 +164,89 @@ def read_tilted_plate(
     )
 
 
+def read_break_plate(
+    surfaces: list[_Surface],
+    index: int,
+    mirrors_passed: int,
+    parm: Callable[[_Surface, int], float],
+    glass_in_front: str | None,
+) -> ZmxTiltedPlate | None:
+    """The plate tilted by the coordinate break ``surfaces[index]`` and one tilting back.
+
+    The exact pattern is required: a break that tilts about x or about y (decentring only in
+    that tilt's plane, decentre before tilt) with no thickness; a flat standard front face in
+    glass, with air in front; a flat standard back face with air behind it and no thickness; a
+    break that tilts back by exactly that tilt, with no decentre. None of them has its own
+    SCBD. Anything else gives None (and the caller reads the break as a fold, or refuses it).
+    The axis behind is then where an SCBD plate puts it, so the two are the same plate.
+
+    Parameters
+    ----------
+    surfaces : list of _Surface
+        The file's surfaces.
+    index : int
+        Position of the first break in ``surfaces``.
+    mirrors_passed : int
+        How many fold mirrors the light passed before the plate.
+    parm : callable
+        Reads a break's PARM line (``zmx_unfold._parm``).
+    glass_in_front : str or None
+        The glass the light is in before the first break (None for air), from the last surface
+        kept: the surface before the break may be another break, which has no glass line.
+    """
+    if index == 0 or index + 3 >= len(surfaces):
+        return None
+    first, front, back, second = surfaces[index : index + 4]
+    if first.kind != "COORDBRK" or second.kind != "COORDBRK":
+        return None
+    decentre_x, decentre_y, tilt_x, tilt_y, tilt_z = (parm(first, number) for number in range(1, 6))
+    back_values = [parm(second, number) for number in range(1, 6)]
+    tilts_about_x = abs(tilt_x) > ZERO_TOLERANCE
+    if tilts_about_x == (abs(tilt_y) > ZERO_TOLERANCE) or abs(tilt_z) > ZERO_TOLERANCE:
+        return None  # not about exactly one of x and y
+    across_decentre = decentre_x if tilts_about_x else decentre_y
+    along_decentre = decentre_y if tilts_about_x else decentre_x
+    if abs(across_decentre) > ZERO_TOLERANCE:
+        return None
+    if abs(along_decentre) > ZERO_TOLERANCE and abs(parm(first, 6)) > ZERO_TOLERANCE:
+        return None  # PARM 6 not 0: the decentre comes after the tilt
+    leftovers = (
+        back_values[0],
+        back_values[1],
+        back_values[2] + tilt_x,
+        back_values[3] + tilt_y,
+        back_values[4],
+    )
+    if max(abs(value) for value in leftovers) > ZERO_TOLERANCE:
+        return None
+    flat_in_air = (
+        _is_flat_standard(front)
+        and _is_flat_standard(back)
+        and front.glass is not None
+        and back.glass is None
+        and not back.is_mirror
+        and glass_in_front is None
+        and abs(front.thickness_mm) > ZERO_TOLERANCE
+        and abs(first.thickness_mm) <= ZERO_TOLERANCE
+        and abs(back.thickness_mm) <= ZERO_TOLERANCE
+        and not has_tilt(front)
+        and not has_tilt(back)
+    )
+    if not flat_in_air:
+        return None
+    return ZmxTiltedPlate(
+        front_number=front.number,
+        back_number=back.number,
+        axis="x" if tilts_about_x else "y",
+        tilt_deg=tilt_x if tilts_about_x else tilt_y,
+        decentre_mm=along_decentre,
+        thickness_mm=abs(front.thickness_mm),
+        comment=front.comment,
+        mirrors_passed=mirrors_passed,
+        tilted_by="coordinate breaks",
+    )
+
+
 def take_off_tilt_lines(surfaces: list[_Surface], index: int) -> None:
     """Delete the SCBD lines of the plate's two faces (so that nothing reads them as a tilt)."""
     for surface in surfaces[index : index + 2]:
@@ -223,13 +313,15 @@ def plate_problem(
     plate_indices: list[float],
     notes: list[str],
 ) -> str | None:
-    """Why the plates cannot be imported untilted, or None (and notes for the user).
+    """Why the plates cannot be imported untilted, or None (and a note for each plate).
 
     Each field of the bench is traced, with a hexapolar pattern across its beam, to the place
     of each plate; there the marginal rays' angle to the chief ray gives the astigmatism the
     tilted plate would add (``astigmatism_waves``), at the largest incidence the chief ray
     can have (the plate's tilt plus the chief ray's angle to the axis, added as if in the
-    same plane). The plate is refused if that is over ``MAX_ASTIGMATISM_WAVES`` for any field.
+    same plane). The note says whether that is negligible (``NEGLIGIBLE_ASTIGMATISM_WAVES``)
+    for every field or how much is left out. A plate is refused only where a beam meets it
+    too steeply for the formula (``MAX_INCIDENCE_DEG``).
 
     Parameters
     ----------
@@ -274,13 +366,6 @@ def plate_problem(
             if waves > worst_waves:
                 worst_waves, worst_angle_deg = waves, math.degrees(marginal)
                 worst_incidence_deg = incidence_deg
-        if worst_waves > MAX_ASTIGMATISM_WAVES:
-            return (
-                f"{plate.name}: a flat plate tilted by SCBD, but the light on it is not "
-                f"collimated enough to leave it untilted: it would add {worst_waves:.3f} waves "
-                f"of astigmatism (marginal rays {worst_angle_deg:.2f} degrees from the chief "
-                f"ray), over the limit of {MAX_ASTIGMATISM_WAVES:g}."
-            )
         notes.append(_plate_note(plate, index, worst_waves, worst_angle_deg, worst_incidence_deg))
     return None
 
@@ -315,13 +400,23 @@ def _plate_note(
     if abs(plate.decentre_mm) > ZERO_TOLERANCE:
         tilt += f" and decentred {plate.decentre_mm:g} mm"
     shift = plate_shift_mm(plate.thickness_mm, plate.tilt_deg, index)
+    tilted = f"{plate.name}: a flat plate {plate.thickness_mm:g} mm thick, tilted {tilt} by "
+    if waves <= NEGLIGIBLE_ASTIGMATISM_WAVES:
+        light = (
+            f"the light on it is collimated (marginal rays within {marginal_deg:.3f} degrees of "
+            f"the chief ray), so a flat plate adds no aberration (a tilted one would add at most "
+            f"{waves:.1e} waves of astigmatism, at most {incidence_deg:.0f} degrees incidence)"
+        )
+    else:
+        light = (
+            f"RayCrafter cannot tilt it. The light on it is not collimated (marginal rays up "
+            f"to {marginal_deg:.2f} degrees from the chief ray), so the tilted plate adds about "
+            f"{waves:.3g} waves of astigmatism (at {incidence_deg:.0f} degrees incidence), which "
+            "the untilted plate leaves out"
+        )
     text = (
-        f"{plate.name}: a flat plate {plate.thickness_mm:g} mm thick, tilted {tilt} by SCBD "
-        f"and tilted back. It was imported untilted: the light on it is collimated (marginal "
-        f"rays within {marginal_deg:.3f} degrees of the chief ray), so a flat plate adds no "
-        f"aberration (a tilted one would add at most {waves:.1e} waves of astigmatism, "
-        f"at most {incidence_deg:.0f} degrees incidence) and only shifts each beam sideways by "
-        f"{shift:.3f} mm, which RayCrafter does not model"
+        f"{tilted}{plate.tilted_by} and tilted back. It was imported untilted: {light}; it "
+        f"also shifts each beam sideways by {shift:.3f} mm, which RayCrafter does not model"
     )
     left_over = shift_left_over_mm(plate, index)
     if left_over is not None:

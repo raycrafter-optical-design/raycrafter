@@ -1,4 +1,5 @@
-"""A flat plate tilted by SCBD and tilted back, imported untilted in collimated light (#206).
+"""A flat plate tilted and tilted back (by SCBD or by coordinate breaks), imported untilted
+(#206, #151).
 
 The files are built from small texts (the helpers of ``test_zmx_unfold``). The physics is
 checked against Optiland tracing the same plate tilted by coordinate breaks, never against
@@ -15,7 +16,7 @@ from optiland.fileio import load_zemax_file
 
 from raycrafter.core import OpticalModel
 from raycrafter.core.zmx_plate import (
-    MAX_ASTIGMATISM_WAVES,
+    NEGLIGIBLE_ASTIGMATISM_WAVES,
     ZmxTiltedPlate,
     astigmatism_waves,
     plate_shift_mm,
@@ -108,11 +109,15 @@ def test_a_tilted_plate_in_collimated_light_is_imported_untilted_with_a_note(tmp
     assert spot_radius_mm(loaded.state) < 1e-6
 
 
-def test_the_same_plate_in_converging_light_is_refused_for_its_astigmatism(tmp_path):
-    message = refusal(tmp_path, converging_file())
-    assert "Surfaces 3 and 4" in message and "not collimated enough" in message
-    match = re.search(r"add ([\d.]+) waves of astigmatism", message)
-    assert match and float(match.group(1)) > 10 * MAX_ASTIGMATISM_WAVES
+def test_the_same_plate_in_converging_light_is_imported_untilted_with_the_astigmatism_left_out(
+    tmp_path,
+):
+    loaded = load(tmp_path, converging_file())
+    (note,) = [note for note in loaded.notes if "Surfaces 3 and 4" in note]
+    assert "imported untilted" in note and "not collimated" in note
+    match = re.search(r"adds about ([\d.]+) waves of astigmatism", note)
+    assert match and float(match.group(1)) > 10 * NEGLIGIBLE_ASTIGMATISM_WAVES
+    assert "leaves out" in note
     # Optiland confirms that the tilted plate spoils this beam (a spot of microns at least).
     assert optiland_rms_spot_mm(coordinate_break_version(True), tmp_path, "tilted.zmx") > 1e-3
 
@@ -213,3 +218,79 @@ def test_the_shift_of_a_tilted_plate_matches_optiland_and_zemax_for_the_excitati
     # axis there; the file's decentre leaves 0.78 mm.
     plate = ZmxTiltedPlate(34, 35, "x", 45.0, -0.37, 1.1, "dichroic", mirrors_passed=4)
     assert shift_left_over_mm(plate, 1.5072) == pytest.approx(7.2 * 0.10807 / 0.99414, abs=0.01)
+
+
+# --------------------------------------------------- a plate tilted by coordinate breaks
+
+
+def break_plate(tilt=45.0, about="x", back_tilt=None, back_disz=0.0, after=30.0) -> list[str]:
+    """A plate tilted by a coordinate break in front and one behind tilting back."""
+    back_tilt = -tilt if back_tilt is None else back_tilt
+    key, back_key = ("tilt_x", "tilt_x") if about == "x" else ("tilt_y", "tilt_y")
+    return [
+        coordbrk(**{key: tilt}),
+        plain(1.1, 0.0, BK7, "COMM dichroic"),
+        plain(back_disz),
+        coordbrk(**{back_key: back_tilt}, disz=after),
+    ]
+
+
+def break_plate_file(**kwargs) -> str:
+    """A plate tilted by coordinate breaks in collimated light, in front of an ideal lens."""
+    blocks = [plain("INFINITY"), plain(10, 0.0, "STOP"), *break_plate(**kwargs)]
+    return zmx_text([*blocks, ideal_lens(40.0), plain(0)])
+
+
+@pytest.mark.parametrize("about", ["x", "y"])
+def test_a_plate_tilted_by_coordinate_breaks_is_imported_untilted_like_an_scbd_plate(
+    tmp_path, about
+):
+    loaded = load(tmp_path, break_plate_file(about=about))
+    (note,) = [note for note in loaded.notes if "by coordinate breaks" in note]
+    assert 'Surfaces 3 and 4 ("dichroic")' in note
+    assert f"flat plate 1.1 mm thick, tilted 45 degrees about {about}" in note
+    assert "imported untilted" in note and "shifts each beam sideways by 0.36" in note
+    lenses = [
+        element for element in loaded.state.elements if type(element).__name__ == "PlacedLens"
+    ]
+    assert len(lenses) == 2
+    # The plate keeps its thickness and the ideal lens is 30 mm behind it, as in the file.
+    plate, ideal = lenses
+    assert ideal.z - plate.z == pytest.approx(1.1 + 30.0)
+    assert spot_radius_mm(loaded.state) < 1e-6
+    # The same plate as the SCBD form gives the same bench.
+    scbd = load(tmp_path, collimated_file(front="SCBD 1 0 0 0 0 45 0 0"), name="scbd.zmx")
+    scbd_lenses = [e for e in scbd.state.elements if type(e).__name__ == "PlacedLens"]
+    assert [lens.z for lens in scbd_lenses] == pytest.approx([lens.z for lens in lenses])
+
+
+def test_a_plate_tilted_by_coordinate_breaks_after_a_fold_mirror_is_imported(tmp_path):
+    blocks = [
+        plain("INFINITY"),
+        plain(20, 0.0, "STOP"),
+        *fold(45.0, 0.0, -50.0),
+        coordbrk(tilt_y=-45.0),
+        plain(-1.1, 0.0, BK7),
+        plain(0.0),
+        coordbrk(tilt_y=45.0, disz=-30.0),
+        ideal_lens(-40.0),
+        plain(0),
+    ]
+    loaded = load(tmp_path, zmx_text(blocks))
+    assert any("by coordinate breaks" in note and "untilted" in note for note in loaded.notes)
+    lenses = [
+        element for element in loaded.state.elements if type(element).__name__ == "PlacedLens"
+    ]
+    assert lenses[1].z - lenses[0].z == pytest.approx(31.1)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"back_tilt": -40.0},  # does not tilt back
+        {"back_disz": 0.5},  # the back face is followed by a distance along the tilted axis
+    ],
+)
+def test_breaks_that_do_not_make_the_exact_plate_pattern_are_refused_as_before(tmp_path, kwargs):
+    message = refusal(tmp_path, break_plate_file(**kwargs))
+    assert "Surface 2 is a tilted coordinate break" in message

@@ -164,9 +164,11 @@ W: Zemax clips there: in the TWINKLE excitation file 270 of 331 pupil rays are v
 beams (0.0459, 0.1222), not 4.39 mm. Its `configurations.csv` RMS columns do NOT clip (they equal
 the RMS of all 331 rays): compare with the per-angle `spot.txt` / `wavefront_map.txt` instead.
 
-### 261203 A tilted flat plate in collimated light is imported untilted (#206)
+### 261203 A tilted flat plate is imported untilted (#206, #151)
 D: SCBD front tilt (word 1 = before surface) and back tilt (word 2 = after), flat plate in air, is
-imported untilted, if tracing every field to the plate gives under 0.01 waves of astigmatism for
+imported untilted. Tracing every field to the plate gives the astigmatism the tilt adds; up to 0.01
+waves the note calls the light collimated, above it the note says how much is left out (261216,
+Rob: import untilted until tilted plates can be held, #151; it was refused before). For
 the tilt: A = t (n^2-1) sin^2 i / (n^3 cos^3 i') (foci separation, checked to 1% against Optiland),
 RMS = A u^2 / (4 sqrt 6) for marginal rays u from the chief ray, at incidence tilt + chief angle.
 W: excitation dichroic: u = 0.03 degrees, 1e-5 waves. Zemax's decentre (-0.37 = the ray shift 0.365)
@@ -315,3 +317,21 @@ D: an `InputSpec` with `may_be_absent` may be missing from a file and takes its 
 missing input, and any unknown one, is refused. Rob, 261216.
 W: rejected: defaults for every missing input (a truncated file would load silently, its inputs at
 odds with its stored elements); a format bump (files stay readable without re-saving).
+
+### 261216 A plate tilted by coordinate breaks is the same plate as an SCBD one (#151)
+D: COORDBRK (tilt about x or y, no thickness), a flat glass face, a flat air face of no thickness, and a
+COORDBRK tilting back exactly is read as a tilted plate (`read_break_plate`) and imported as the SCBD
+plate is (#206): untilted, with the note. Anything else after a tilted break is still a fold or refused.
+W: both forms put the faces and the axis behind in the same places. Met in a collection design (two
+dichroics in converging light: about 1 wave left out; Rob agreed to import untilted for now).
+
+### 261216 Flat dummy surfaces out of order along the path are left out (#151)
+D: in an unfolded file, a flat standard surface in air (no stop, obscuration, tilt) that steps back, or
+that a backward step lands on, is left out with a note naming its aperture; its distances are merged
+into its neighbour's, so every other surface keeps its place. Any other backward step is still refused.
+Rob agreed, 261216.
+W: files place mount apertures (a cube's ports, a lens tube) by stepping back into a lens; RayCrafter's
+surfaces must be in order. The apertures lost are usually wider than the lenses beside them.
+N: `c.zmx_unfold` 1024 -> 1111 (the plate and out-of-order steps keep the unfolder's state, so they are
+methods; the readings are in `c.zmx_plate` and `c.zmx_out_of_order`). Splitting the unfolder is the
+way back under the limit (see the #376 note above).

@@ -243,6 +243,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         notes: list[str] = [] if scan is not None or scanning else _configuration_notes(text)
         if unfolded is not None:
             notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
+            notes += unfolded.out_of_order_notes
         catalogues = read_catalogues(file_catalogues(text), notes)
         grouping = _lenses_from_surfaces(
             surfaces,

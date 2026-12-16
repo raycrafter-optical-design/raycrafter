@@ -24,8 +24,9 @@ parabolic mirror decentred by breaks or its own SCBD, then a break, is read by
 
 Zero-tilt, zero-decentre, zero-thickness breaks between them are dropped (Zemax files made by
 the "element tilt" tool have them). Any other zero-tilt break has its thickness added to the
-surface before it. Anything else with a coordinate break or a mirror is refused with
-``ZmxImportError``, naming the file's surface number.
+surface before it. A flat glass plate between a tilted break and one tilting back is a tilted
+plate, kept untilted (``zmx_plate.read_break_plate``, #151). Anything else with a coordinate
+break or a mirror is refused with ``ZmxImportError``, naming the file's surface number.
 
 A scanning mirror (galvo) in collimated light is a fold whose mirror is tilted again by a second
 pair of breaks inside it (#168)::
@@ -65,7 +66,8 @@ After an odd number of mirrors, thickness and curvature are turned back (CURV of
 even-asphere surfaces, thickness of all; the conic constant stays; even-asphere coefficients
 change sign; a paraxial surface's focal length stays as written). A thickness that would put
 the next surface behind this one (positive after an odd number of mirrors, negative after an
-even number) is refused, except exact zero.
+even number) is refused, except exact zero, and except where a flat dummy surface in air is the
+one out of order: it is left out (``zmx_out_of_order``, #151).
 
 The mirror's outline is read from its aperture (``SQAP``, ``ELAP``, ``CLAP``/``FLAP``, ``DIAM``,
 in that order of preference); see ``_outline``. A mirror with nothing usable gets its size from
@@ -94,9 +96,11 @@ from raycrafter.core.zmx_off_axis_mirror import (
     kept_lines,
     read_off_axis_mirror,
 )
+from raycrafter.core.zmx_out_of_order import is_dummy_in_air, left_out_note
 from raycrafter.core.zmx_plate import (
     ZmxTiltedPlate,
     has_tilt,
+    read_break_plate,
     read_tilted_plate,
     take_off_tilt_lines,
 )
@@ -224,6 +228,9 @@ class UnfoldedZmx:
         checks that the light on them is collimated (``zmx_plate``).
     curved_mirrors : list of ZmxCurvedMirror
         The curved mirrors (#380), each a surface of ``text`` in air.
+    out_of_order_notes : list of str
+        A note on each flat dummy surface left out as it is out of order along the path
+        (``zmx_out_of_order``).
     scanners : list of ZmxScanner
         The scanning mirrors part way along the path (#387, ``zmx_scanner``), in path order.
     """
@@ -236,6 +243,7 @@ class UnfoldedZmx:
     plates: list[ZmxTiltedPlate] = field(default_factory=list)
     curved_mirrors: list[ZmxCurvedMirror] = field(default_factory=list)
     scanners: list[ZmxScanner] = field(default_factory=list)
+    out_of_order_notes: list[str] = field(default_factory=list)
 
 
 def needs_unfolding(text: str) -> bool:
@@ -444,6 +452,22 @@ def refuse_surface_tilts(text: str) -> list[ZmxTiltedPlate]:
     return plates
 
 
+def _backward_error(surface: _Surface, thickness: float, mirrors_passed: int) -> ZmxImportError:
+    """The refusal of a thickness that would put the next surface behind this one.
+
+    ``thickness`` is as the file counts it (or, for a surface kept with a backward thickness
+    along the path, that along-path value, negative).
+    """
+    if mirrors_passed % 2 == 1:
+        position = f"after {mirrors_passed} mirror(s), where Zemax counts distance backwards"
+    else:
+        position = "before any mirror, or after an even number of them"
+    return ZmxImportError(
+        f"Surface {surface.number} has a thickness of {thickness:g} mm {position}: it "
+        "would put the next surface behind it, which RayCrafter cannot represent."
+    )
+
+
 def _surface_tilt_error(surface: _Surface) -> ZmxImportError:
     return ZmxImportError(
         f"Surface {surface.number} is tilted or decentred (SCBD); RayCrafter has one straight axis."
@@ -487,6 +511,7 @@ def unfold_zmx_text(text: str) -> UnfoldedZmx:
         scanners=unfolder.scanners,
         plates=unfolder.plates,
         curved_mirrors=unfolder.curved_mirrors,
+        out_of_order_notes=unfolder.out_of_order_notes,
     )
 
 
@@ -506,6 +531,10 @@ class _Unfolder:
         self.galvo: ZmxGalvo | None = None
         self.scanners: list[ZmxScanner] = []
         self.curved_mirrors: list[ZmxCurvedMirror] = []
+        self.out_of_order_notes: list[str] = []
+        # A kept surface whose thickness goes backwards, waiting for a dummy after it to cancel it.
+        self.backward: _Surface | None = None
+        self.backward_file_mm = 0.0  # its thickness as the file gives it
 
     # --- the walk
 
@@ -514,7 +543,10 @@ class _Unfolder:
         last = len(self.surfaces) - 1
         while index <= last:
             surface = self.surfaces[index]
+            pending = self.backward
             is_break, is_mirror = surface.kind == "COORDBRK", surface.is_mirror
+            if pending is not None and (is_break or is_mirror or surface.is_ignored):
+                raise self._refuse_backward_step()  # only a dummy surface can follow it
             if surface.is_ignored and 0 < index < last:
                 self._refuse_stop(surface, "a surface Zemax ignores")
                 self.ignored.append(surface.number)
@@ -529,6 +561,8 @@ class _Unfolder:
                 )
             if is_off_axis_group(self.surfaces, index) and 0 < index:
                 index = self._off_axis_mirror(index)
+            elif is_break and (plate := self._break_plate(index)):
+                index = self._take_break_plate(index, plate)
             elif is_break and _is_null_break(surface):
                 self._refuse_stop(surface, "a coordinate break")
                 self._add_thickness(surface, self.mirrors_passed)
@@ -543,6 +577,8 @@ class _Unfolder:
                     self._take_plate(index)
                 self._keep(surface, is_last=index == last)
                 index += 1
+            if pending is not None and self.backward is pending:
+                raise self._refuse_backward_step()
         if self.stop_was_on_a_fold:
             # Optiland needs a stop; as its place changes no ray, it goes where the beam enters.
             self.kept[1].lines.insert(1, "  STOP")
@@ -556,6 +592,23 @@ class _Unfolder:
         take_off_tilt_lines(self.surfaces, index)
         self.plates.append(plate)
 
+    def _break_plate(self, index: int) -> ZmxTiltedPlate | None:
+        """The plate tilted by the break at ``index`` and one tilting back, or None."""
+        glass_in_front = self.kept[-1].glass if self.kept else None
+        return read_break_plate(self.surfaces, index, self.mirrors_passed, _parm, glass_in_front)
+
+    def _take_break_plate(self, index: int, plate: ZmxTiltedPlate) -> int:
+        """Keep the two faces of a plate tilted by coordinate breaks (``zmx_plate``) untilted,
+        dropping its breaks; return the index after them."""
+        first, front, back, second = self.surfaces[index : index + 4]
+        for surface in (first, second):
+            self._refuse_stop(surface, "a coordinate break")
+        self._keep(front, is_last=False)
+        self._keep(back, is_last=False)
+        self._add_thickness(second, self.mirrors_passed)
+        self.plates.append(plate)
+        return index + 4
+
     def _keep(self, surface: _Surface, is_last: bool) -> None:
         """Keep an ordinary surface, turned back if an odd number of mirrors is in front."""
         if _has_surface_tilt(surface):
@@ -564,11 +617,65 @@ class _Unfolder:
         if odd:
             self._turn_back(surface)
         file_thickness = surface.thickness_mm
+        along_path = -file_thickness if odd else file_thickness
+        if self.backward is not None:
+            if is_last:
+                raise self._refuse_backward_step()
+            self._leave_out_after_backward_step(surface, along_path)
+            return
+        if not is_last and along_path < -ZERO_TOLERANCE:
+            if is_dummy_in_air(surface, self.kept[-1].glass) and len(self.kept) > 1:
+                self._leave_out_stepping_back(surface, along_path)
+                return
+            self.backward = surface  # fine if a dummy follows to cancel it (checked in run)
+            self.backward_file_mm = file_thickness
         if not is_last:
-            surface.thickness_mm = self._forward(file_thickness, self.mirrors_passed, surface)
+            surface.thickness_mm = along_path if abs(along_path) > ZERO_TOLERANCE else 0.0
         surface.thickness_changed = odd and not is_last and file_thickness != 0.0
         self.kept.append(surface)
         self.waiting.clear()
+
+    def _leave_out_stepping_back(self, surface: _Surface, along_path: float) -> None:
+        """Leave out a dummy whose own thickness goes backwards (``zmx_out_of_order``)."""
+        in_front = self.kept[-1]
+        distances = [in_front.thickness_mm, *(fold.distance_to_next_mm for fold in self.waiting)]
+        if min(distances) + along_path < -ZERO_TOLERANCE:  # past the surface or a fold in front
+            raise _backward_error(surface, surface.thickness_mm, self.mirrors_passed)
+        in_front.thickness_mm = max(in_front.thickness_mm + along_path, 0.0)
+        in_front.thickness_changed = True
+        for fold in self.waiting:
+            fold.distance_to_next_mm = max(fold.distance_to_next_mm + along_path, 0.0)
+        position = self._position(surface)
+        next_surface = next(
+            each
+            for each in self.surfaces[position + 1 :]
+            if each.kind != "COORDBRK" and not each.is_ignored
+        )
+        self.out_of_order_notes.append(left_out_note(surface, next_surface, -along_path))
+
+    def _leave_out_after_backward_step(self, surface: _Surface, along_path: float) -> None:
+        """Leave out the dummy that a backward step lands on, adding its thickness to the
+        surface that stepped back (``zmx_out_of_order``); refuse anything else."""
+        backward = self.backward
+        assert backward is not None
+        if not is_dummy_in_air(surface, backward.glass):
+            raise self._refuse_backward_step()
+        step_mm = -backward.thickness_mm
+        if backward.thickness_mm + along_path < -ZERO_TOLERANCE:
+            raise self._refuse_backward_step()
+        backward.thickness_mm += along_path
+        backward.thickness_mm = max(backward.thickness_mm, 0.0)
+        backward.thickness_changed = True
+        self.backward = None
+        self.out_of_order_notes.append(left_out_note(surface, backward, step_mm))
+
+    def _refuse_backward_step(self) -> ZmxImportError:
+        """The refusal of the kept surface whose thickness goes backwards, as the file has it."""
+        assert self.backward is not None
+        return _backward_error(self.backward, self.backward_file_mm, self.mirrors_passed)
+
+    def _position(self, surface: _Surface) -> int:
+        return next(index for index, each in enumerate(self.surfaces) if each is surface)
 
     def _curved_mirror(self, surface: _Surface) -> None:
         """Keep a curved mirror as the surface the light meets, in air (``zmx_curved_mirror``)."""
@@ -616,16 +723,7 @@ class _Unfolder:
         """A file thickness as distance along the path, refusing one that goes backwards."""
         along_path = -thickness if mirrors_passed % 2 == 1 else thickness
         if along_path < -ZERO_TOLERANCE:
-            if mirrors_passed % 2 == 1:
-                position = (
-                    f"after {mirrors_passed} mirror(s), where Zemax counts distance backwards"
-                )
-            else:
-                position = "before any mirror, or after an even number of them"
-            raise ZmxImportError(
-                f"Surface {surface.number} has a thickness of {thickness:g} mm {position}: it "
-                "would put the next surface behind it, which RayCrafter cannot represent."
-            )
+            raise _backward_error(surface, thickness, mirrors_passed)
         return along_path if abs(along_path) > ZERO_TOLERANCE else 0.0
 
     def _add_thickness(self, surface: _Surface, mirrors_passed: int) -> None:
