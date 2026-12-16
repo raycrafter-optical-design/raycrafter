@@ -141,3 +141,23 @@ def psf_weight_factor(jacobian: np.ndarray, cosine_n: np.ndarray) -> np.ndarray:
 def cosine_amplitude_factor(jacobian: np.ndarray, cosine_n: np.ndarray) -> np.ndarray:
     """(J N)^-1/2: the factor on the amplitude of the pupil per unit area of (l, m)."""
     return 1.0 / np.sqrt(jacobian * cosine_n**OBLIQUITY_EXPONENT)
+
+
+def grid_holes(row: np.ndarray, column: np.ndarray) -> np.ndarray:
+    """Boolean over a wave's grid (rows x columns), given the places of the rays that get
+    through: True for a place whose ray does not, but has rays that do on both sides of it
+    along its row or its column. Those are holes in the light (an obstruction's body or a vane,
+    #374). The edge of a convex pupil has none.
+
+    Anything that fills the space between the rays (an interpolation over their convex hull)
+    must leave these out (``mtf``)."""
+    lit = np.zeros((int(row.max()) + 1, int(column.max()) + 1), dtype=bool)
+    lit[row, column] = True
+
+    def between_lit(grid: np.ndarray) -> np.ndarray:
+        """Along each row of ``grid``: True where a lit place is on either side."""
+        before = np.maximum.accumulate(grid, axis=1)
+        after = np.maximum.accumulate(grid[:, ::-1], axis=1)[:, ::-1]
+        return before & after
+
+    return ~lit & (between_lit(lit) | between_lit(lit.T).T)

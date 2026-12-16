@@ -47,6 +47,7 @@ LENS_COLOUR = palette.LENS  # slate blue
 USER_PART_COLOUR = palette.SAGITTAL  # orange
 APERTURE_COLOUR = palette.APERTURE_OPEN_HOVER  # grey-brown: apertures are drawn in dark ink
 FOLD_MIRROR_COLOUR = palette.FOLD_MIRROR  # cool steel, as a fold mirror is drawn
+OBSTRUCTION_COLOUR = palette.OBSTRUCTION  # near black, as an obstruction is drawn
 DETECTOR_COLOUR = palette.DETECTOR  # dark teal, as the detector is drawn
 FIELD_COLOUR = palette.CHIEF_RAY  # rose
 AUTOFOCUS_COLOUR = palette.IMAGE  # green, the colour of the image plane
@@ -338,6 +339,27 @@ def fold_mirror_icon() -> QIcon:
         _line(painter, (6, 26), (23, 26))
         _line(painter, (24, 26), (24, 12))
         painter.drawPolygon(_points((24, 8.5), (21.2, 14.5), (26.8, 14.5)))
+
+    return _tool_icon(draw)
+
+
+def obstruction_icon() -> QIcon:
+    """A reflecting telescope seen from the front: a dark disc held in the middle of its tube
+    by four spider vanes."""
+
+    def draw(painter: QPainter) -> None:
+        centre = QPointF(24, 24)
+        tube_radius, disc_radius = 14.5, 5.5
+        painter.drawEllipse(centre, tube_radius, tube_radius)
+        painter.setPen(_pen(OBSTRUCTION_COLOUR, 1.4))
+        for angle_deg in (45, 135, 225, 315):
+            angle = math.radians(angle_deg)
+            painter.drawLine(
+                centre, centre + QPointF(math.cos(angle), math.sin(angle)) * tube_radius
+            )
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(OBSTRUCTION_COLOUR))
+        painter.drawEllipse(centre, disc_radius, disc_radius)
 
     return _tool_icon(draw)
 

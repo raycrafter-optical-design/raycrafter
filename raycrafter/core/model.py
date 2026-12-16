@@ -89,6 +89,7 @@ from raycrafter.core import (
     moving,
     mtf,
     named_designs,
+    obstructions,
     overlays,
     phantom_settings,
     placement,
@@ -138,6 +139,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
 )
 from raycrafter.core.tissue_scattering import Emitter
 from raycrafter.core.user_parts import UserPart
@@ -368,6 +370,22 @@ class OpticalModel:
     def set_aperture_diameter(self, element_index: int, diameter_mm: float | None) -> None:
         """Set or open an aperture (see ``apertures.set_aperture_diameter``)."""
         apertures.set_aperture_diameter(self.state, element_index, diameter_mm)
+
+    # ---------------------------------------------------------------- obstructions
+
+    def make_obstruction(self, z: float, **settings: Any) -> PlacedObstruction:
+        """An obstruction not yet on the bench (see ``obstructions.make_obstruction``)."""
+        return obstructions.make_obstruction(z, **settings)
+
+    def add_obstruction(self, **settings: Any) -> PlacedObstruction:
+        """Put an obstruction just behind the last element (see ``placement.append_element``)."""
+        new_obstruction = obstructions.make_obstruction(0.0, **settings)
+        placement.append_element(self.state, new_obstruction)
+        return new_obstruction
+
+    def set_obstruction(self, element_index: int, **settings: Any) -> None:
+        """Change an obstruction's settings (see ``obstructions.set_obstruction``)."""
+        obstructions.set_obstruction(self.state, element_index, **settings)
 
     # ---------------------------------------------------------------- fold mirrors
 

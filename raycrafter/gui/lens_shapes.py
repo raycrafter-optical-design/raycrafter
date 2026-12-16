@@ -1,9 +1,11 @@
-"""How lenses, apertures and fold mirrors are drawn on the side view: shape and drag handle.
+"""How lenses, apertures, mirrors and obstructions are drawn on the side view: shape and drag
+handle.
 
 ``LensShape`` draws a lens (a glass body, or for a paraxial lens a line with arrowheads),
-``ApertureShape`` an aperture (a blade each side of its opening) and ``MirrorShapeOnPlot`` a
-fold mirror (its tilted face, at true angle and size, the path carrying straight on past it);
-``shape_for`` picks one.
+``ApertureShape`` an aperture (a blade each side of its opening), ``MirrorShapeOnPlot`` a
+fold mirror (its tilted face, at true angle and size, the path carrying straight on past it)
+and ``ObstructionShapeOnPlot`` an obstruction (its body thick, its vanes thin); ``shape_for``
+picks one.
 ``ElementGraphics`` adds the invisible region by which an element on the bench is dragged.
 ``Placement`` holds the dashed "ghost" of elements being placed, before they are on the
 bench. They are kept apart from ``raycrafter.gui.side_view``, which arranges them, to keep
@@ -21,6 +23,7 @@ from PyQt6.QtGui import QFontMetricsF, QPainterPath, QPainterPathStroker, QTrans
 from PyQt6.QtWidgets import QGraphicsPathItem
 
 from raycrafter import palette
+from raycrafter.core import obstructions
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.plot_geometry import (
@@ -36,7 +39,13 @@ from raycrafter.core.plot_geometry import (
     objective_shape,
     stamp_font_px,
 )
-from raycrafter.core.state import AnyElement, PlacedAperture, PlacedLens, PlacedMirror
+from raycrafter.core.state import (
+    AnyElement,
+    PlacedAperture,
+    PlacedLens,
+    PlacedMirror,
+    PlacedObstruction,
+)
 from raycrafter.gui.style import colour_with_alpha, join_with_gaps
 
 LENS_FILL_ALPHA = 70  # fill opacity (0-255) of a lens on the bench
@@ -44,6 +53,8 @@ GHOST_FILL_ALPHA = 35  # fill opacity of a lens being placed
 PARAXIAL_LINE_WIDTH_PX = 3  # a paraxial lens is drawn as a line this thick
 APERTURE_LINE_WIDTH_PX = 5  # an aperture's blades are drawn this thick
 MIRROR_LINE_WIDTH_PX = 3.5  # the outline of a fold mirror's face
+OBSTRUCTION_LINE_WIDTH_PX = 5  # an obstruction's body, seen from the side
+VANE_LINE_WIDTH_PX = 1.5  # its spider vanes, seen from the side
 NO_SIZE_LINE_WIDTH_PX = 2.5  # the dashed plane of a back aperture with no size
 PARAXIAL_ARROW_SIZE_PX = 11  # size of the arrowheads at each end of a paraxial lens
 PARAXIAL_GRAB_HALF_WIDTH_PX = 5  # a paraxial lens can be hovered and dragged this far either side
@@ -294,8 +305,48 @@ class MirrorShapeOnPlot(ElementShape):
         self.outline.setPen(pen)
 
 
+class ObstructionShapeOnPlot(ElementShape):
+    """An obstruction (#374) seen from the side: its body a thick line over the height it
+    covers, its vanes a thin one over theirs (``plot_geometry.obstruction_lines_mm``). With no
+    body the vanes are the outline, which the selection glows round.
+
+    Attributes
+    ----------
+    reach_mm : float
+        How far from the axis the vanes are drawn (``obstructions.drawn_reach_mm``).
+    """
+
+    def __init__(self, plot_item: pg.PlotItem) -> None:
+        super().__init__(plot_item)
+        self.reach_mm = obstructions.MINIMUM_REACH_MM
+        self.outline = pg.PlotCurveItem(connect="finite")
+        self.vanes = pg.PlotCurveItem(connect="finite")
+        self.items = [self.vanes, self.outline]
+        for item in self.items:
+            plot_item.addItem(item)
+
+    def draw(self, element: AnyElement, colour: str, dashed: bool = False) -> None:
+        """Draw the body and the vanes at the obstruction's z."""
+        assert isinstance(element, PlacedObstruction)
+        body, vanes = obstructions.side_profile_mm(element, self.reach_mm)
+        z = [element.z, element.z]
+        style = Qt.PenStyle.DotLine if dashed else Qt.PenStyle.SolidLine
+        thick = pg.mkPen(colour, width=OBSTRUCTION_LINE_WIDTH_PX, style=style)
+        thin = pg.mkPen(colour, width=VANE_LINE_WIDTH_PX, style=style)
+        for pen in (thick, thin):
+            pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+        if body is None:
+            self.outline.setData(z, list(vanes) if vanes is not None else [0.0, 0.0], pen=thin)
+            self.vanes.setData([], [])
+            return
+        self.outline.setData(z, list(body), pen=thick)
+        self.vanes.setData(z if vanes is not None else [], list(vanes or ()), pen=thin)
+
+
 def shape_for(plot_item: pg.PlotItem, element: AnyElement) -> ElementShape:
     """A new shape of the right kind for this element, on the plot."""
+    if isinstance(element, PlacedObstruction):
+        return ObstructionShapeOnPlot(plot_item)
     if isinstance(element, PlacedAperture):
         return ApertureShape(plot_item)
     if isinstance(element, PlacedMirror):
@@ -313,6 +364,9 @@ def drawn_half_height_mm(
         return aperture_blade_mm(aperture_radius_mm(element, open_diameter_mm))[1]
     if isinstance(element, PlacedMirror):
         return float(np.abs(mirror_outline_mm(element)[1]).max())
+    if isinstance(element, PlacedObstruction):
+        body, vanes = obstructions.side_profile_mm(element, obstructions.MINIMUM_REACH_MM)
+        return max(abs(value) for value in (*(body or ()), *(vanes or ()), 1.0))
     if isinstance(element, PlacedLens) and element.is_objective:
         return objective_shape(element).barrel_radius
     return element.semi_aperture
@@ -441,9 +495,9 @@ class ElementGraphics:
             edge_line.setPen(pg.mkPen(None))
             edge_line.setHoverPen(pg.mkPen(None))  # pyqtgraph's own is red (#287)
         self.set_movable(True)
-        if isinstance(element, (PlacedAperture, PlacedMirror)):
-            # An aperture or mirror against a lens must still be grabbable: its region lies
-            # on top.
+        if isinstance(element, (PlacedAperture, PlacedMirror, PlacedObstruction)):
+            # An aperture, mirror or obstruction against a lens must still be grabbable: its
+            # region lies on top.
             self.region.setZValue(self.region.zValue() + 1)
         plot_item.addItem(self.region)
 
@@ -567,7 +621,8 @@ class Placement:
 
 
 def ghost_colour(placement: Placement) -> str:
-    """Lens blue (dark for an aperture, steel for a fold mirror) where the new elements fit;
+    """Lens blue (dark for an aperture, steel for a fold mirror, near black for an obstruction)
+    where the new elements fit;
     red where they do not."""
     if not placement.fits:
         return palette.GHOST_BLOCKED
@@ -575,4 +630,6 @@ def ghost_colour(placement: Placement) -> str:
         return palette.APERTURE
     if all(isinstance(element, PlacedMirror) for element in placement.elements):
         return palette.FOLD_MIRROR
+    if all(isinstance(element, PlacedObstruction) for element in placement.elements):
+        return palette.OBSTRUCTION
     return palette.LENS

@@ -38,7 +38,7 @@ from raycrafter.core.analysis import RayPaths, _ray_paths, _start_on_mirror, tra
 from raycrafter.core.fields import pivoted
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic, is_afocal
-from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
+from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_reference_rays
 from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.state import (
     AnyField,
@@ -200,7 +200,7 @@ def exit_pupil_distance_mm(state: OpticalState) -> float | None:
     launched, unaimable = launch_fields_reporting(state, lights, optic, np.zeros(1), np.zeros(1))
     if unaimable:
         return None
-    rays = trace_rays(optic, join_rays(launched))
+    rays = trace_reference_rays(optic, join_rays(launched))
     if not transmitted(rays).all():
         return None
     position = np.array(
@@ -258,7 +258,7 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
     pupil_x = np.zeros(4)
     pupil_y = np.array([0.0, -1.0, 1.0, PARAXIAL_FRACTION])
     launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
-    rays = trace_rays(optic, join_rays(launched))
+    rays = trace_reference_rays(optic, join_rays(launched))
     paths = _ray_paths(state, optic, slice(None))
     through = transmitted(rays)
     if unaimable:
@@ -336,7 +336,7 @@ def _rays_from_scan_mirror(
     pupil_x = np.zeros(3)
     pupil_y = np.array([0.0, -1.0, 1.0])
     launched, _ = launch_fields_reporting(unaimed, lights, optic, pupil_x, pupil_y)
-    rays = trace_rays(optic, join_rays(launched))
+    rays = trace_reference_rays(optic, join_rays(launched))
     both = []
     for number, light in enumerate(lights):
         first = number * pupil_x.size

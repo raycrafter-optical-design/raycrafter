@@ -33,6 +33,7 @@ from raycrafter.gui.tool_icons import (
     immersion_icon,
     move_icon,
     objective_icon,
+    obstruction_icon,
     paraxial_lens_icon,
     user_part_icon,
     window_icon,
@@ -53,6 +54,7 @@ class Tool(Enum):
     ADD_MEDIUM = "immersion medium"
     ADD_USER_PART = "add user part"
     ADD_APERTURE = "add aperture"
+    ADD_OBSTRUCTION = "add obstruction"
     ADD_MIRROR = "add fold mirror"
     ADD_DETECTOR = "add detector"
     ADD_FIELD = "add field"
@@ -84,6 +86,7 @@ TOOL_DETAILS: dict[Tool, tuple] = {
     ),
     Tool.ADD_USER_PART: (user_part_icon, "My parts", "Add user part", "U"),
     Tool.ADD_APERTURE: (aperture_icon, "Aperture", "Add aperture", "A"),
+    Tool.ADD_OBSTRUCTION: (obstruction_icon, "Obstruct", "Add obstruction", "B"),
     Tool.ADD_MIRROR: (fold_mirror_icon, "Mirror", "Add mirror", "M"),
     Tool.ADD_DETECTOR: (detector_icon, "Detector", "Add detector to the image plane", "D"),
     Tool.ADD_FIELD: (field_icon, "Fields", "Add field", "R"),

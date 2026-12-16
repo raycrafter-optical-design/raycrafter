@@ -2,10 +2,10 @@
 
 ## Scope
 `raycrafter.api` `raycrafter.aberrated_lens_methods` `raycrafter.objective_methods` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.material_info`
+`raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.obstruction_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `raycrafter.claude_connect` `ct.*` `m.*` (so `ct.design_download`). Window end of the link: `g.agent_link`
 (gui.md).
-Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect` `test_design_download`;
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_obstruction_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect` `test_design_download`;
 integration `test_tool_process`; gui `test_window` (agent edits the open window) and
 `test_agent_activity`. `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
 `design_files` and `l.selection`.
@@ -59,6 +59,10 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `ElementInfo.kind`: "curved_mirror" for a curved one, with `radius_mm`, `conic`, `focal_length_mm`. Bench side:
   `raycrafter.fold_mirror_methods` (`add_mirror` also takes a `z_mm`, `insert_mirror`,
   `set_mirror`, `set_mirror_scan`, `set_scan_pattern`, `position_in_space`).
+- `ct.obstruction_tools` (#374): `DesignTools` mixin: `add_obstruction`, `insert_obstruction`,
+  `set_obstruction` (`c.obstructions`); `get_design` type "obstruction" with its body and vane
+  keys, `ElementInfo` `height_mm`, `centre_x_mm`, `centre_y_mm`, `vane_*`. Bench side:
+  `raycrafter.obstruction_methods`.
 - `ct.mirror_tools`: the scan mirror, not a fold mirror. `DesignTools` mixin: `set_scan_mirror`, `set_light_guide` (#330; `get_design["light_guide"]`, `Bench.light_guide`), `set_beam_profile` (also its `fill_factor`; Bench side:
   `field_methods`). The colour rule (#284, optics.md): `get_design` and `Bench.colour_rule_automatic` say if
   it follows the fields; `set_colour_rule("auto")` turns that on. `set_field_wavelengths([nm, ...])` (Bench and MCP, #137) crosses every

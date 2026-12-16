@@ -111,7 +111,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   rays, so it moves the scanner across.
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
   shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris is a flat surface,
-  an open one has none; the OL stop is the first lens surface, or the element the flds fill
+  an open one has none; an obstruction (#374) is a flat surface whose aperture is
+  `ObstructionAperture` (clips what `c.obstructions.blocked` says; none if it blocks nothing);
+  `obstructions_seen_through(optic)` lets reference rays pass it; the OL stop is the first lens surface, or the element the flds fill
   (`filled_stop`); `is_afocal` (a focal length of 1000 km or more is
   infinite, #57; use it, not `isfinite`); `build_optic_for_beam` /
   `build_optic_for_object` (OL's own object + entrance pupil, for ZMX export,
@@ -119,6 +121,10 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - `c.ray_launch`: each fld's rays made in numpy (`launch_beam`, `launch_from_point`,
   `pupil_points`), joined and traced in one call (`trace_rays`, via `optic.surfaces.trace`);
   `beam_at_first_lens` carries a beam from SP to the first lens (ZMX export).
+  Reference rays (chief rays, field curvature's and distortion's rays, the f-number's probes,
+  telecentricity, overlays, glass path, collimation, aiming's "gets through") are traced with
+  `trace_reference_rays`, which sees through obstructions, as Zemax traces them through an
+  obscuration (#374); `reference_copy` keeps the chief rays traced together with the light.
   `launch_fields` is the entry point: when the flds fill the stop it aims them together
   (`_Aim`; `unaimable_fields`). A design cut off at the EP (`c.state.EvaluatedState`, bench.md)
   is aimed by its whole design when the stop is behind the EP (`_aiming`, `c.stop.aiming_design`),

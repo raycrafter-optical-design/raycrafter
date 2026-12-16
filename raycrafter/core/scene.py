@@ -51,7 +51,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter import palette
-from raycrafter.core import fold_path
+from raycrafter.core import fold_path, obstructions
 from raycrafter.core.analysis import RayPaths, trace_fast, trace_ray_bundles
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.field_colours import field_colours
@@ -87,6 +87,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
 )
 
 SCENE_FORMAT = "raycrafter-scene"
@@ -99,6 +100,7 @@ AXIS = "axis"
 APERTURE = "aperture"
 DETECTOR = "detector"
 MIRROR = "mirror"
+OBSTRUCTION = "obstruction"
 
 AROUND_STEPS = 64  # a circle about the axis is drawn as this many straight pieces
 RADIAL_STEPS = 12  # rings of triangles from the middle of a lens surface to its rim
@@ -108,6 +110,7 @@ PLANE_OPACITY = 0.12
 APERTURE_OPACITY = 0.35
 DETECTOR_OPACITY = 0.5
 MIRROR_OPACITY = 0.6
+OBSTRUCTION_OPACITY = 0.7
 MIRROR_THICKNESS_MM = 3.0  # of the plate that stands for a fold mirror, behind its face
 MINIMUM_PLANE_RADIUS_MM = 12.7  # the source and image planes are at least this big
 DECIMALS = 3  # coordinates in the data format are rounded to 1 um
@@ -149,7 +152,7 @@ class SceneObject:
     name : str
         E.g. a part number, "Field 0" or "image".
     kind : str
-        LENS, APERTURE, MIRROR, DETECTOR, RAYS, PLANE or AXIS.
+        LENS, APERTURE, MIRROR, OBSTRUCTION, DETECTOR, RAYS, PLANE or AXIS.
     colour : str
         Hex colour of its meshes and lines.
     opacity : float
@@ -387,6 +390,40 @@ def aperture_object(aperture: PlacedAperture, open_diameter_mm: float) -> SceneO
         meshes=(ring(inner_mm, outer_mm, aperture.z),),
         lines=(circle(inner_mm, aperture.z), circle(outer_mm, aperture.z)),
     )
+
+
+def obstruction_object(obstruction: PlacedObstruction, reach_mm: float) -> SceneObject:
+    """An obstruction (#374): its body and vanes as flat shapes across the axis, the vanes
+    drawn out to ``reach_mm`` from the axis (``obstructions.drawn_reach_mm``)."""
+    outlines = list(obstructions.vane_outlines_mm(obstruction, reach_mm))
+    if obstruction.has_body:
+        outlines.insert(0, obstructions.body_outline_mm(obstruction))
+    meshes, lines = [], []
+    for x, y in outlines:
+        points = np.column_stack([x, y, np.full(x.size, obstruction.z)])
+        meshes.append(_flat_shape(points[:-1]))  # the outline is closed: drop the repeat
+        lines.append(points)
+    return SceneObject(
+        name=obstruction.name,
+        kind=OBSTRUCTION,
+        colour=palette.OBSTRUCTION,
+        opacity=OBSTRUCTION_OPACITY,
+        meshes=tuple(meshes),
+        lines=tuple(lines),
+    )
+
+
+def _flat_shape(outline: np.ndarray) -> Mesh:
+    """A flat convex outline (points not closed) as a fan of triangles about its middle, seen
+    from both sides."""
+    count = len(outline)
+    vertices = np.vstack([outline, outline.mean(axis=0)])
+    middle = count
+    faces = []
+    for index in range(count):
+        following = (index + 1) % count
+        faces += [[middle, index, following], [middle, following, index]]
+    return Mesh(vertices, np.array(faces))
 
 
 def mirror_object(mirror: PlacedMirror) -> SceneObject:
@@ -637,7 +674,10 @@ def build_scene(state: OpticalState) -> Scene:
             objects.append(in_space(mirror_object(element), legs_list, mirrors_before))
             mirrors_before += 1
             continue
-        if isinstance(element, PlacedAperture):
+        if isinstance(element, PlacedObstruction):
+            reach_mm = obstructions.drawn_reach_mm(state, element)
+            made = obstruction_object(element, reach_mm)
+        elif isinstance(element, PlacedAperture):
             made = aperture_object(element, open_diameters_mm[index])
         else:
             made = lens_object(element)

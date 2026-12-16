@@ -96,6 +96,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
     PlacedMirror,
+    PlacedObstruction,
     plain_reference,
     state_from_dict,
 )
@@ -113,6 +114,7 @@ from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.medium_methods import MediumMethods
 from raycrafter.named_design_methods import NamedDesignMethods
 from raycrafter.objective_methods import ObjectiveMethods
+from raycrafter.obstruction_methods import ObstructionMethods
 from raycrafter.phantom_methods import PhantomMethods
 from raycrafter.plane_methods import PlaneMethods
 from raycrafter.polychromatic_methods import PolychromaticMethods
@@ -134,9 +136,10 @@ class ElementInfo:
     """A snapshot of one element on the bench, as returned by ``Bench.elements``.
 
     An element is a lens (``kind`` "lens"), a variable aperture, an iris (``kind``
-    "aperture"), a flat fold mirror (``kind`` "fold_mirror") or a curved mirror (``kind``
-    "curved_mirror", #373). The properties only a lens has are None (or False) for the others,
-    and the mirror's own properties (``incidence_deg`` to ``length_mm``, ``radius_mm`` and
+    "aperture"), a flat fold mirror (``kind`` "fold_mirror"), a curved mirror (``kind``
+    "curved_mirror", #373) or an obstruction with spider vanes (``kind`` "obstruction", #374).
+    The properties only a lens has are None (or False) for the others, and the mirror's own
+    properties (``incidence_deg`` to ``length_mm``, ``radius_mm`` and
     ``conic``) are None for the others. Every z is a distance along the light path, which a
     fold mirror bends in space but not in the design (see ``Bench.position_in_space``).
 
@@ -148,7 +151,7 @@ class ElementInfo:
     id : str
         Names this element wherever it is moved to (see ``Bench.element``).
     kind : str
-        "lens", "aperture", "fold_mirror" or "curved_mirror".
+        "lens", "aperture", "fold_mirror", "curved_mirror" or "obstruction".
     part_number : str or None
         Catalogue part number, e.g. ``"AC254-100-A"``. A paraxial lens is called e.g.
         ``"Paraxial f=+100 mm"``; a lens loaded from a ZMX file that matched no catalogue
@@ -199,11 +202,13 @@ class ElementInfo:
         Of a mirror: the direction the light turns towards, seen along the light in front of
         the mirror: 0 is +x, 90 is up (+y), 180 is -x, 270 is down.
     shape : str or None
-        Of a mirror: "round", "ellipse" or "rectangle".
+        Of a mirror or an obstruction: "round", "ellipse" or "rectangle".
     diameter_mm, width_mm, length_mm : float or None
         Of a mirror: the diameter of a round face (of an ellipse, its minor diameter, across
         the tilt) and the width (across the tilt) and length (along it) of a rectangular one.
-        All three are given whatever the shape; the shape says which counts.
+        All three are given whatever the shape; the shape says which counts. Of an
+        obstruction: the diameter of a round body, the width (along x) of an ellipse or a
+        rectangle (``length_mm`` None).
     radius_mm : float or None
         Of a curved mirror: its radius of curvature at the vertex, positive for a concave
         (focusing) mirror; None for a flat one and for anything else.
@@ -257,6 +262,12 @@ class ElementInfo:
         ``full_field_deg`` and the terms ``w040_um``, ``w131_um``, ``w222_um``, ``w220_um`` and
         ``w311_um`` (lengths; in waves they depend on the wavelength). None for every other
         element, a plain paraxial lens included.
+    height_mm, centre_x_mm, centre_y_mm : float or None
+        Of an obstruction (#374, ``Bench.add_obstruction``): the height (along y) of an
+        elliptical or rectangular body, and where the body's centre is. None for the others.
+    vane_count, vane_width_mm, vane_angle_deg : int, float, float or None
+        Of an obstruction: its spider vanes, how wide they are and the first one's direction
+        (from +x towards +y). None for the others.
     """
 
     index: int
@@ -302,6 +313,12 @@ class ElementInfo:
     objective: dict | None = None
     provenance: str | None = None
     scan: dict | None = None
+    height_mm: float | None = None
+    centre_x_mm: float | None = None
+    centre_y_mm: float | None = None
+    vane_count: int | None = None
+    vane_width_mm: float | None = None
+    vane_angle_deg: float | None = None
 
 
 @dataclass(frozen=True)
@@ -387,6 +404,7 @@ class Bench(
     CollimationMethods,
     DetectorMethods,
     FoldMirrorMethods,
+    ObstructionMethods,
     GapMethods,
     GlassMethods,
     FieldMethods,
@@ -1010,6 +1028,27 @@ class Bench(
                 is_paraxial=False,
                 vendor=None,
                 mount_type=None,
+                **common,
+            )
+        if isinstance(element, PlacedObstruction):
+            return ElementInfo(
+                kind="obstruction",
+                part_number=None,
+                clear_diameter_mm=None,
+                focal_length_mm=None,
+                flipped=False,
+                is_paraxial=False,
+                vendor=None,
+                mount_type=None,
+                shape=str(element.shape),
+                diameter_mm=float(element.diameter_mm),
+                width_mm=float(element.width_mm),
+                height_mm=float(element.height_mm),
+                centre_x_mm=float(element.centre_x_mm),
+                centre_y_mm=float(element.centre_y_mm),
+                vane_count=int(element.vane_count),
+                vane_width_mm=float(element.vane_width_mm),
+                vane_angle_deg=float(element.vane_angle_deg),
                 **common,
             )
         if isinstance(element, PlacedMirror):

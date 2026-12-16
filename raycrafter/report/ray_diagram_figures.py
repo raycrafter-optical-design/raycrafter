@@ -33,6 +33,7 @@ from raycrafter.core.plot_geometry import (
     mirror_outline_mm,
     mirror_tag_text,
     objective_shape,
+    obstruction_lines_mm,
     overlay_plane_labels,
     principal_plane_half_height_mm,
     ray_polylines,
@@ -40,7 +41,13 @@ from raycrafter.core.plot_geometry import (
     stamp_font_px,
 )
 from raycrafter.core.scattered_paths import ScatteredPaths
-from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens, PlacedMirror
+from raycrafter.core.state import (
+    OpticalState,
+    PlacedAperture,
+    PlacedLens,
+    PlacedMirror,
+    PlacedObstruction,
+)
 from raycrafter.core.stop import stop_index
 from raycrafter.report import linking
 from raycrafter.report.figures import new_axes
@@ -153,8 +160,18 @@ def draw_fold_mirror(axes, mirror: PlacedMirror, y_range: tuple[float, float]) -
     )
 
 
+def draw_obstruction(axes, state: OpticalState, element: PlacedObstruction) -> None:
+    """An obstruction (#374) of the side view: its vanes thin, its body thick over them."""
+    colour = palette.ASSEMBLY if element.assembly_id is not None else palette.OBSTRUCTION
+    lines = obstruction_lines_mm(state, element)
+    if lines.vanes is not None:
+        axes.plot(*lines.vanes, color=colour, linewidth=1.0, solid_capstyle="butt", zorder=4)
+    if lines.body is not None:
+        axes.plot(*lines.body, color=colour, linewidth=3.2, solid_capstyle="butt", zorder=4)
+
+
 def draw_element(axes, element, open_diameter_mm: float, y_range: tuple[float, float]) -> None:
-    """One lens, aperture or mirror of the side view."""
+    """One lens, aperture or mirror of the side view (an obstruction: ``draw_obstruction``)."""
     if isinstance(element, PlacedAperture):
         draw_aperture(axes, element, open_diameter_mm)
         return
@@ -360,6 +377,9 @@ def draw_ray_diagram(
     # Lenses: filled glass, with every surface outlined (``plot_geometry.lens_outline``).
     for element_index, element in enumerate(state.elements):
         with linking.tagged(axes, f"element-{element_index}"):
+            if isinstance(element, PlacedObstruction):
+                draw_obstruction(axes, state, element)
+                continue
             draw_element(
                 axes,
                 element,
@@ -377,6 +397,7 @@ def draw_ray_diagram(
         elif isinstance(element, PlacedMirror):  # a curved one (#373), whose own tag is on top
             top_mm = element.half_width_mm
         else:
+            assert isinstance(element, PlacedLens)  # an obstruction is never the stop
             top_mm = element.semi_aperture
         below = isinstance(element, PlacedMirror)
         axes.text(

@@ -546,14 +546,149 @@ class PlacedMirror:
         return 0.5 * self.diameter_mm * stretch
 
 
+class ObstructionShape(StrEnum):
+    """The outline of an obstruction's body."""
+
+    ROUND = "round"
+    ELLIPSE = "ellipse"
+    RECTANGLE = "rectangle"
+
+
+DEFAULT_VANE_COUNT = 4  # spider vanes of a new obstruction (Rob, #374)
+DEFAULT_VANE_WIDTH_MM = 1.0
+# A new obstruction's vanes make an "x", not a "+", so that the ray fans along x and y run between
+# them and are not hidden.
+DEFAULT_VANE_ANGLE_DEG = 45.0
+
+
+@dataclass
+class PlacedObstruction:
+    """An opaque obstruction across the beam: a body (a disc, an ellipse or a rectangle),
+    perhaps off the axis, held by spider vanes (#374).
+
+    It blocks the rays that meet it and lets the rest through: a telescope's secondary mirror
+    or a Newtonian's diagonal seen from the front (its shadow), with the vanes that hold it. It
+    is flat and has no thickness, and is placed and moved as an aperture is
+    (``is_thin_insert``). It is never the stop or the back aperture. Rules and geometry:
+    ``raycrafter.core.obstructions``.
+
+    Each vane is a straight strip of width ``vane_width_mm`` that runs from the body's centre
+    outwards without end (as far as the tube, which is not modelled). The first runs at
+    ``vane_angle_deg`` from +x towards +y, and the others are spread evenly round.
+
+    Attributes
+    ----------
+    z : float
+        Its position (mm).
+    shape : ObstructionShape
+        The outline of the body.
+    diameter_mm : float
+        Of a round body; 0 for none (vanes alone).
+    width_mm, height_mm : float
+        Of an elliptical or rectangular body: across x and across y. The sizes of the other
+        shapes are kept, so that changing back restores them.
+    centre_x_mm, centre_y_mm : float
+        Where the body's centre is (mm from the axis), and where the vanes meet.
+    vane_count : int
+        How many spider vanes hold it; 0 for none.
+    vane_width_mm : float
+        The width of each vane (mm).
+    vane_angle_deg : float
+        The direction of the first vane, from +x towards +y (degrees).
+    label, assembly_id, locked_to_next, element_id, medium_after
+        As for ``PlacedLens``.
+    is_stop, is_back_aperture : bool
+        Always False: an obstruction is neither. Here so that every element has them.
+    """
+
+    z: float
+    shape: ObstructionShape = ObstructionShape.ROUND
+    diameter_mm: float = 3.0
+    width_mm: float = 3.0
+    height_mm: float = 3.0
+    centre_x_mm: float = 0.0
+    centre_y_mm: float = 0.0
+    vane_count: int = DEFAULT_VANE_COUNT
+    vane_width_mm: float = DEFAULT_VANE_WIDTH_MM
+    vane_angle_deg: float = DEFAULT_VANE_ANGLE_DEG
+    label: str = ""
+    assembly_id: int | None = None
+    locked_to_next: bool = False
+    is_stop: bool = False
+    is_back_aperture: bool = False
+    element_id: str = field(default_factory=new_element_id, compare=False)
+    medium_after: str = "air"
+
+    @property
+    def name(self) -> str:
+        """What the obstruction is called on the bench: the user's name for it, else
+        ``usual_name``."""
+        return self.label or self.usual_name
+
+    @property
+    def usual_name(self) -> str:
+        """What it is called when the user has not named it, e.g. "Obstruction \u00d83 mm"."""
+        if self.shape == ObstructionShape.ROUND:
+            size = f"\u00d8{self.diameter_mm:g} mm"
+        else:
+            size = f"{self.width_mm:g} \u00d7 {self.height_mm:g} mm"
+        return f"Obstruction {size}"
+
+    @property
+    def half_width_mm(self) -> float:
+        """Half the body's size across x (mm)."""
+        return 0.5 * (self.diameter_mm if self.shape == ObstructionShape.ROUND else self.width_mm)
+
+    @property
+    def half_height_mm(self) -> float:
+        """Half the body's size across y (mm)."""
+        return 0.5 * (self.diameter_mm if self.shape == ObstructionShape.ROUND else self.height_mm)
+
+    @property
+    def has_body(self) -> bool:
+        """True if the body blocks any light (it has an area)."""
+        return self.half_width_mm > 0.0 and self.half_height_mm > 0.0
+
+    @property
+    def has_vanes(self) -> bool:
+        """True if there are vanes and they have a width."""
+        return self.vane_count > 0 and self.vane_width_mm > 0.0
+
+    @property
+    def blocks_nothing(self) -> bool:
+        """True if it blocks no light: no body and no vanes. It then has no surface."""
+        return not self.has_body and not self.has_vanes
+
+    @property
+    def surface_count(self) -> int:
+        """How many surfaces it adds to the optical system: one, none if it blocks nothing."""
+        return 0 if self.blocks_nothing else 1
+
+    @property
+    def thickness(self) -> float:
+        """Zero: an obstruction is flat."""
+        return 0.0
+
+    @property
+    def back_z(self) -> float:
+        """The same as ``z``, as it has no thickness (mm)."""
+        return self.z
+
+
 # Anything that stands on the axis between the source plane and the image plane.
-AnyElement = PlacedLens | PlacedAperture | PlacedMirror
+AnyElement = PlacedLens | PlacedAperture | PlacedMirror | PlacedObstruction
 
 
 def is_fold_mirror(element: AnyElement) -> bool:
     """True for a flat fold mirror, which bends no light: it only folds the path (and may
     block light outside its outline). False for a curved mirror, which focuses."""
     return isinstance(element, PlacedMirror) and element.radius_mm is None
+
+
+def bends_nothing(element: AnyElement) -> bool:
+    """True for a flat fold mirror or an obstruction: elements that do nothing to the light
+    but block some of it, so that what lies behind them is seen from the lens in front."""
+    return is_fold_mirror(element) or isinstance(element, PlacedObstruction)
 
 
 def is_focusing(element: AnyElement) -> bool:
@@ -564,14 +699,14 @@ def is_focusing(element: AnyElement) -> bool:
 
 
 def is_thin_insert(element: AnyElement) -> bool:
-    """True for an element with no thickness that bends no light: an aperture or a flat fold
-    mirror.
+    """True for an element with no thickness that bends no light: an aperture, an obstruction
+    or a flat fold mirror.
 
     Unlike a lens it may be put into a locked gap or an assembly, and taken out again, without
     disturbing what is around it (see ``placement`` and ``moving``). A curved mirror focuses,
     so it is placed as a (paraxial) lens is.
     """
-    return isinstance(element, PlacedAperture) or is_fold_mirror(element)
+    return isinstance(element, (PlacedAperture, PlacedObstruction)) or is_fold_mirror(element)
 
 
 class BeamProfile(StrEnum):
@@ -1030,7 +1165,7 @@ class OpticalState:
 
     Attributes
     ----------
-    elements : list of PlacedLens, PlacedAperture or PlacedMirror
+    elements : list of PlacedLens, PlacedAperture, PlacedMirror or PlacedObstruction
         What is on the bench, ordered left to right along the axis. ``lenses`` gives only
         the lenses.
     next_assembly_id : int
@@ -1230,17 +1365,19 @@ class OpticalState:
 
         A fold mirror bends nothing and the design is traced unfolded, so the light is straight
         behind the last lens, as seen from there and not from a mirror behind it. The same as
-        ``last_back_z`` on a bench with no fold mirror. A curved mirror counts: it focuses.
+        ``last_back_z`` on a bench with no fold mirror. A curved mirror counts: it focuses. An
+        obstruction (#374), which bends nothing either, is passed over too.
         """
-        flat = [element for element in self.elements if not is_fold_mirror(element)]
+        flat = [element for element in self.elements if not bends_nothing(element)]
         return flat[-1].back_z if flat else AXIS_START_Z
 
     def first_surface_z_ignoring_mirrors(self) -> float:
         """z of the front of the leftmost element with a surface that is not a fold mirror (the
         start of the axis if none): where the light first meets something that is not a fold.
-        ``first_surface_z`` on a bench with no fold mirror. A curved mirror counts."""
+        ``first_surface_z`` on a bench with no fold mirror. A curved mirror counts; an
+        obstruction (#374) does not."""
         for element in self.elements:
-            if element.surface_count and not is_fold_mirror(element):
+            if element.surface_count and not bends_nothing(element):
                 return element.z
         return AXIS_START_Z
 
@@ -1389,6 +1526,8 @@ def _element_from_dict(data: dict) -> AnyElement:
                 "scan": None if scan is None else MirrorScan(**scan),
             }
         )
+    if "vane_count" in data:
+        return PlacedObstruction(**{**data, "shape": ObstructionShape(data["shape"])})
     if "diameter_mm" in data:
         return PlacedAperture(**data)
     surfaces = [LensSurface(**surface) for surface in data["surfaces"]]

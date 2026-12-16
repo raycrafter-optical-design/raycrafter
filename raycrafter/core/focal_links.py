@@ -40,7 +40,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
     PlacedLens,
-    is_fold_mirror,
+    bends_nothing,
 )
 
 SOURCE = "source"
@@ -187,9 +187,10 @@ def focal_links(state: OpticalState) -> list[FocalLink]:
 
 def _past_mirrors(state: OpticalState, index: int, step: int) -> int | None:
     """The index of the first element from ``index`` on, going ``step`` (1 or -1) at a time,
-    that is not a fold mirror; None if the bench ends first."""
+    that is not a fold mirror or an obstruction (they bend nothing); None if the bench ends
+    first."""
     while 0 <= index < len(state.elements):
-        if not is_fold_mirror(state.elements[index]):
+        if not bends_nothing(state.elements[index]):
             return index
         index += step
     return None

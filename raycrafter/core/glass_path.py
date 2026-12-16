@@ -33,7 +33,7 @@ from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import absorption_source, material_label
 from raycrafter.core.optic_builder import build_optic, glass
 from raycrafter.core.prescription import model_glass_numbers
-from raycrafter.core.ray_launch import launch_fields, trace_rays
+from raycrafter.core.ray_launch import launch_fields, trace_reference_rays
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror, is_focusing
 
 AIR = "air"
@@ -117,7 +117,7 @@ def central_ray_path(state: OpticalState, field_index: int | None = None) -> Cen
     optic = build_optic(state)
     centre = np.zeros(1)
     (rays,) = launch_fields(state, [light], optic, centre, centre)
-    trace_rays(optic, rays)
+    trace_reference_rays(optic, rays)  # an obstruction does not stop it (#374)
     # Where the ray met every surface, and whether it was still there: only the lenses (and
     # curved mirrors) matter,
     # so an aperture behind the last one may block it.

@@ -46,7 +46,7 @@ from PyQt6.QtGui import QColor, QCursor, QFont
 from PyQt6.QtWidgets import QApplication
 
 from raycrafter import palette
-from raycrafter.core import moving
+from raycrafter.core import moving, obstructions
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
@@ -67,7 +67,14 @@ from raycrafter.core.plot_geometry import (
     ray_polylines,
     source_caption,
 )
-from raycrafter.core.state import AXIS_START_Z, AnyElement, PlacedAperture, PlacedLens, PlacedMirror
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    AnyElement,
+    PlacedAperture,
+    PlacedLens,
+    PlacedMirror,
+    PlacedObstruction,
+)
 from raycrafter.gui.axis_glyph import AxisGlyph
 from raycrafter.gui.detector_graphics import SideDetector
 from raycrafter.gui.evaluation_plane_view import SideEvaluationPlane
@@ -77,6 +84,7 @@ from raycrafter.gui.image_surface_view import SideImageSurface
 from raycrafter.gui.lens_shapes import (
     ApertureShape,
     ElementGraphics,
+    ObstructionShapeOnPlot,
     Placement,
     drawn_extent_z,
     drawn_half_height_mm,
@@ -592,7 +600,7 @@ class SideView(pg.PlotWidget):
                 )
             if found:
                 found_index = index
-                if isinstance(element, (PlacedAperture, PlacedMirror)):
+                if isinstance(element, (PlacedAperture, PlacedMirror, PlacedObstruction)):
                     found_thin_insert = index
         return found_index if found_thin_insert is None else found_thin_insert
 
@@ -602,13 +610,18 @@ class SideView(pg.PlotWidget):
 
     def drawn_half_height_mm(self, index: int) -> float:
         """How far above the axis the element at ``index`` is drawn (mm)."""
-        return drawn_half_height_mm(self.model.state.elements[index], self.open_diameter_mm(index))
+        element = self.model.state.elements[index]
+        if isinstance(element, PlacedObstruction):
+            reach_mm = obstructions.drawn_reach_mm(self.model.state, element)
+            body, vanes = obstructions.side_profile_mm(element, reach_mm)
+            return max(abs(value) for value in (*(body or ()), *(vanes or ()), 1.0))
+        return drawn_half_height_mm(element, self.open_diameter_mm(index))
 
     def element_colour(self, index: int) -> str:
         """Blue for a lens (purple in an assembly, as is a mirror in one), grey for an aperture
-        (paler while open), steel for a fold mirror; darker when it, or an element joined to it
-        by locked gaps, is under the pointer or highlighted in the bench viewer. Selection is
-        shown by a glow instead."""
+        (paler while open), steel for a fold mirror, near black for an obstruction; darker when
+        it, or an element joined to it by locked gaps, is under the pointer or highlighted in the
+        bench viewer. Selection is shown by a glow instead."""
         element = self.model.state.elements[index]
         # Elements joined by locked gaps move as one, so they are highlighted as one.
         darkened = []
@@ -622,6 +635,8 @@ class SideView(pg.PlotWidget):
             hover = palette.APERTURE_OPEN_HOVER if element.is_open else palette.APERTURE_HOVER
         elif isinstance(element, PlacedMirror) and element.assembly_id is None:
             normal, hover = palette.FOLD_MIRROR, palette.FOLD_MIRROR_HOVER
+        elif isinstance(element, PlacedObstruction) and element.assembly_id is None:
+            normal, hover = palette.OBSTRUCTION, palette.OBSTRUCTION_HOVER
         elif element.assembly_id is not None:
             normal, hover = palette.ASSEMBLY, palette.ASSEMBLY_HOVER
         else:
@@ -636,6 +651,9 @@ class SideView(pg.PlotWidget):
         ):
             if isinstance(graphics.shape, ApertureShape):
                 graphics.shape.open_diameter_mm = self.open_diameter_mm(index)
+            if isinstance(graphics.shape, ObstructionShapeOnPlot):
+                assert isinstance(element, PlacedObstruction)
+                graphics.shape.reach_mm = obstructions.drawn_reach_mm(self.model.state, element)
             selected = index == self.selected_index
             graphics.update(element, self.element_colour(index), selected)
         self.place_name_tag()
@@ -705,6 +723,8 @@ class SideView(pg.PlotWidget):
         name = mirror_text(element) if isinstance(element, PlacedMirror) else element.name
         if element.label and not isinstance(element, PlacedMirror):
             name = f"{element.label} · {element.usual_name}"  # the user's name, then the part
+        if isinstance(element, PlacedObstruction):  # its body and vanes in a few words (#374)
+            name = f"{element.label or 'Obstruction'} · {obstructions.description(element)}"
         if isinstance(element, PlacedLens) and option_key_held():
             # Option (Alt) swaps the part number for the supplier, diameter and focal length.
             focal_length_mm = self.model.lens_focal_length_mm(self.hovered_index)

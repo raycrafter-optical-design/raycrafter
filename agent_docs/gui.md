@@ -7,7 +7,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -41,6 +41,14 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, fold_mirrors,
   region and picking are a band round z and the neighbourhood of the drawn face
   (`MirrorDragRegion`, `mirror_is_at`), not the plot's height, so a lens behind the face can
   still be grabbed.
+- `obstruction_settings` (#374): the context bar's page for an obstruction (`ObstructionSettings`:
+  shape drop-down, one slot (`size_slot`, a stack) holding "⌀ =" or "size = w × h", "x, y ="
+  (centre), "vanes = n × width at angle"). Labels are terse so the page fits the 1150 px bar
+  (`test_window` narrow context bar). `ToolActions.__init__` fills the mirror page once, so it is
+  never shown with every size box (it pushed the design bar off when chosen after a wide page). Tool `Tool.ADD_OBSTRUCTION` ("B", beside Aperture),
+  icon `tool_icons.obstruction_icon`; `ToolActions.on_obstruction_changed`. Side view:
+  `lens_shapes.ObstructionShapeOnPlot` (body thick, vanes thin, `reach_mm` set by
+  `SideView.refresh_element_colours`); no stop / back aperture entries in `element_menu`.
 - `mirror_settings`: the context bar's page for a mirror (`MirrorSettings`: shape drop-down, which
   also offers the curved faces Sphere / Parabola / Other conic (#373; `face_of`), the sizes of that
   shape, then one slot (`face_settings`, a stack) holding either angle of incidence, direction the

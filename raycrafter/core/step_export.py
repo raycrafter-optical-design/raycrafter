@@ -22,7 +22,8 @@ solid rod (RAY_DIAMETER_MM across), as many viewers do not draw bare lines. A ra
 it is blocked.
 
 Not modelled: edge flats and chamfers, which the catalogue does not give, so the surfaces run
-to the full diameter. Paraxial lenses (no thickness), apertures and the detector are left out, and
+to the full diameter. Paraxial lenses (no thickness), apertures, obstructions and the detector are
+left out, and
 ``StepExport.left_out`` says so.
 
 The CAD kernel (OpenCascade) is an optional extra, ``pip install "raycrafter[cad]"``. It is
@@ -55,6 +56,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
 )
 
 STEP_SUFFIXES = (".step", ".stp")
@@ -294,6 +296,9 @@ def _left_out(state: OpticalState) -> list[str]:
         )
     if aperture_count:
         notes.append(f"Apertures were left out ({aperture_count}).")
+    obstruction_count = sum(isinstance(element, PlacedObstruction) for element in state.elements)
+    if obstruction_count:
+        notes.append(f"Obstructions were left out ({obstruction_count}).")
     if state.detector is not None:
         notes.append("The detector was left out.")
     if any(isinstance(element, PlacedMirror) and element.is_curved for element in state.elements):

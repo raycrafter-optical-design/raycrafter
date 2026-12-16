@@ -31,6 +31,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
+from raycrafter.core import obstructions
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
@@ -48,6 +49,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
 )
 from raycrafter.gui.field_editor import colour_swatch
 from raycrafter.gui.tool_icons import delete_icon
@@ -68,12 +70,15 @@ INDEX_TIP = "The indices the Python API and AI agents use, e.g. bench.elements[0
 
 def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str]:
     """A lens as a part: vendor and mount (if known), clear diameter and focal length; an
-    aperture's opening; a fold mirror's shape, size and what the unfolded drawing leaves out.
+    aperture's opening; a fold mirror's shape, size and what the unfolded drawing leaves out;
+    an obstruction's body and vanes.
     ``focal_length_mm`` is None for an aperture or a mirror."""
     if isinstance(element, PlacedAperture):
         if element.is_open:
             return ["open"]
         return [f"Ø{element.diameter_mm:g} mm"]
+    if isinstance(element, PlacedObstruction):
+        return [obstructions.description(element)]
     if isinstance(element, PlacedMirror) and element.is_curved:
         conic = f", K {element.conic:g}" if element.conic != 0.0 else ""
         return [
@@ -130,6 +135,8 @@ def element_rows(
         if element.thickness > 0.0:
             position += f" – {element.back_z:.1f}"
         usual_name = "Aperture" if isinstance(element, PlacedAperture) else element.usual_name
+        if isinstance(element, PlacedObstruction):  # its size is in the details
+            usual_name = "Obstruction"
         name = element.label or usual_name
         rows.append((ELEMENT, index, [str(index), name, position, ", ".join(details)]))
     return rows

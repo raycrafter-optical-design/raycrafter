@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import QInputDialog, QMenu
 
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.plot_geometry import black_box_facing
-from raycrafter.core.state import PlacedLens, PlacedMirror
+from raycrafter.core.state import PlacedLens, PlacedMirror, PlacedObstruction
 from raycrafter.gui.move_to_menu import add_move_to_menu
 
 SUGGESTED_PUPIL_DIAMETER_MM = 10.0  # what "Set pupil diameter…" starts with
@@ -122,7 +122,8 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
         stop_action.triggered.connect(
             lambda chosen: window.set_stop(element_index if chosen else None)
         )
-    if not isinstance(element, PlacedMirror):  # which is neither the stop nor a back aperture
+    # A mirror or an obstruction is neither the stop nor a back aperture.
+    if not isinstance(element, (PlacedMirror, PlacedObstruction)):
         menu.addSeparator()
         if not is_objective:  # its back aperture is the limit; it is not the stop
             stop_action = menu.addAction("Aperture stop")

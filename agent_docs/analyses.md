@@ -8,7 +8,7 @@
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.height_colours`.
 Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
-`test_ray_fan_edges` `test_ray_fan_zemax_window` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
+`test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_scan_analyses`
 `test_wavefront_map` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_height_colours`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
@@ -52,6 +52,9 @@ choose, as Zemax's plot, else -1 to 1) and
   each ray in `PupilWave.intensity`, via `PupilWave.psf_ray_weights`), `cosine_amplitude_factor`
   (J N^e)^-1/2 (the MTF's pupil, `PupilWave.cosine_amplitude`); `OBLIQUITY_EXPONENT` is e (0).
   `PupilWave.psf_total_over_peak_mm2` is the Parseval integral `c.encircled_energy` divides by.
+  `grid_holes` (#374): grid nodes with no light but light on both sides in their row or column (an
+  obstruction's shadow); `c.mtf._resampled_pupil` masks them (else the interpolation fills the
+  hole), and `c.encircled_energy` then takes its limit numerically from the same pupil, unaberrated.
 - `c.focus_curves`: `compute_through_focus` -> `ThroughFocusResult` (window spans the IP and
   the focus), `compute_field_curvature` -> `FieldCurvatureResult` (Zemax's definition, #215: the
   focus of four rays 0.001 of the beam radius beside each swung chief ray, Coddington, not a
@@ -329,6 +332,20 @@ Rules:
   a lens (`NOT_BEHIND_LENS_REASON`), distortion of object points.
 - `test_scan_analyses` checks each sweep against the equivalent design (beams tilted about the
   mirror's centre, source plane there) and that every single-fld analysis uses the scan.
+
+## Obstructions: an annular pupil (#374)
+
+An obstruction (bench.md `c.obstructions`) blocks the middle of the beam. Checked against the
+annular pupil's closed forms on an ideal lens (`test_obstruction_analyses`): MTF (O'Neill) and
+encircled energy (Mahajan) at eps 0.3 and 0.5 within 0.01, light through 1 - eps^2 less the vanes'
+strips, Strehl 1 (normalised to the same pupil unaberrated), peak per watt launched
+(1 - eps^2)^2 of the unobstructed within 2%, RMS wavefront of W040 over the annulus. Rules:
+- Reference rays are not stopped by it (optics.md `trace_reference_rays`); the light is.
+- Weighted pupil sums (spot quadrature, wavefront RMS, PSF) need no change: a blocked ray has no
+  weight. Interpolated pupils must not fill the hole (`pupil_density.grid_holes`).
+- `c.image_simulation` refuses unless every obstruction is a centred disc with no vanes
+  (`obstructions.image_simulation_reason`). A ray fan along a vane is empty (the default vanes at
+  45 degrees leave the x and y fans clear).
 
 ## Selected fld vs all flds
 Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,

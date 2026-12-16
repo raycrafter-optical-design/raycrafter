@@ -29,9 +29,11 @@ surfaces, giving wrong results or NaN where a sphere does not reach that far (is
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import math
 import warnings
+from collections.abc import Iterator
 
 import numpy as np
 from optiland.geometries import EvenAsphere, Plane, StandardGeometry
@@ -48,7 +50,7 @@ from optiland.physical_apertures import (
 from optiland.rays import RealRays
 from optiland.surfaces import Surface
 
-from raycrafter.core import glass_catalogues, materials
+from raycrafter.core import glass_catalogues, materials, obstructions
 from raycrafter.core.aberrated_lens import give_aberrations, set_arriving_vergences
 from raycrafter.core.black_box import (
     BlackBoxInteraction,
@@ -73,6 +75,7 @@ from raycrafter.core.prescription import (
 from raycrafter.core.scanner_optiland import give_scanning_mirror
 from raycrafter.core.state import (
     AXIS_START_Z,
+    AnyElement,
     BeamField,
     MirrorShape,
     ObjectPoint,
@@ -80,6 +83,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
 )
 from raycrafter.core.stop import filled_stop, stop_surface_number
 from raycrafter.lenscatalog import whitebox
@@ -346,7 +350,9 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
         return
 
     first_lens = next((element for element in surfaced if isinstance(element, PlacedLens)), None)
-    stop_element = surfaced[0] if first_lens is None else first_lens
+    # An obstruction is never the stop (#374), unless nothing else has a surface.
+    unobstructing = [e for e in surfaced if not isinstance(e, PlacedObstruction)] or surfaced
+    stop_element = unobstructing[0] if first_lens is None else first_lens
     stop = filled_stop(state)
     if stop is not None:
         stop_element = state.elements[stop.element_index]
@@ -365,6 +371,18 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
                 thickness=gap_after,
                 is_stop=is_stop,
                 aperture=_opening(element),
+                **medium,
+            )
+            surface_index += 1
+            continue
+
+        if isinstance(element, PlacedObstruction):
+            optic.surfaces.add(
+                index=surface_index,
+                radius=np.inf,
+                thickness=gap_after,
+                is_stop=is_stop,
+                aperture=ObstructionAperture(element),
                 **medium,
             )
             surface_index += 1
@@ -560,7 +578,7 @@ def _material(name: str) -> dict[str, BaseMaterial]:
     return {} if name == "air" else {"material": glass(name)}
 
 
-def _medium_behind(state: OpticalState, element: PlacedLens | PlacedAperture | PlacedMirror) -> str:
+def _medium_behind(state: OpticalState, element: AnyElement) -> str:
     """The medium the light goes on in behind an element: its gap's. An element in front of
     the source plane (an aperture, with beams) only clips the rays, which start at the source
     plane, so for them it is the medium there."""
@@ -729,6 +747,64 @@ def _face_outline(mirror: PlacedMirror) -> BaseAperture:
     if mirror.shape == MirrorShape.ELLIPSE:
         return EllipticalAperture(a=half_width, b=half_length)
     return RadialAperture(r_max=half_width)
+
+
+class ObstructionAperture(BaseAperture):
+    """Optiland's aperture for an obstruction (#374): it lets through every ray but those that
+    meet the body or a vane (``obstructions.blocked``).
+
+    Optiland's own apertures are openings; this is the reverse, with spider vanes, so it is
+    RayCrafter's. ``r_max`` is the largest float, so that code reading a rim's radius (for a
+    flat surface, which has no sag) finds one.
+    """
+
+    r_max = float(np.finfo(float).max)
+
+    def __init__(self, obstruction: PlacedObstruction) -> None:
+        self.obstruction = obstruction
+        self.seen_through = False  # set by ``obstructions_seen_through``
+
+    @property
+    def extent(self) -> tuple[float, float, float, float]:
+        """The body's extent in x and y (mm); the vanes have no end."""
+        half_width = self.obstruction.half_width_mm
+        half_height = self.obstruction.half_height_mm
+        x, y = self.obstruction.centre_x_mm, self.obstruction.centre_y_mm
+        return x - half_width, x + half_width, y - half_height, y + half_height
+
+    def contains(self, x, y):
+        """True for each point the light gets through: not on the body or a vane."""
+        if self.seen_through:
+            return np.ones(np.broadcast(np.asarray(x), np.asarray(y)).shape, dtype=bool)
+        return ~obstructions.blocked(self.obstruction, np.asarray(x), np.asarray(y))
+
+    def scale(self, scale_factor: float) -> None:
+        """Not used: RayCrafter rebuilds the system rather than scaling it."""
+        raise NotImplementedError("An obstruction is not scaled")
+
+
+@contextlib.contextmanager
+def obstructions_seen_through(optic: Optic) -> Iterator[None]:
+    """Within this block, the system's obstructions block nothing (#374).
+
+    For the rays that are references rather than light: chief rays (field curvature,
+    distortion, telecentricity, the image heights of the summary) and the rays that find the
+    pupils, the f-number and the glass path. A central obstruction blocks every chief ray, and
+    Zemax traces those through obscurations too. The light itself (spots, wavefront, PSF, MTF,
+    vignetting, detector) is always traced with them blocking.
+    """
+    apertures = [
+        surface.aperture
+        for surface in optic.surfaces.surfaces
+        if isinstance(surface.aperture, ObstructionAperture)
+    ]
+    for aperture in apertures:
+        aperture.seen_through = True
+    try:
+        yield
+    finally:
+        for aperture in apertures:
+            aperture.seen_through = False
 
 
 def _opening(aperture: PlacedAperture) -> RadialAperture:

@@ -31,7 +31,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from raycrafter.core import fold_mirrors, media, scanners, windows
+from raycrafter.core import fold_mirrors, media, obstructions, scanners, windows
 from raycrafter.core.aberrated_lens import check_aberrations
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import set_beam_profile, set_fill_factor
@@ -75,6 +75,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
     ScanMirror,
     ScanPattern,
     VignettingFactors,
@@ -165,6 +166,21 @@ FIELD_LIMIT_KEYS = {
     "FieldFalloff": ["type", "heights_mm", "shares"],
 }
 APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
+# An obstruction (#374). A new type of element, so no added-keys entry: an older RayCrafter
+# refuses it by its type.
+OBSTRUCTION_KEYS = [
+    "type",
+    "front_z_mm",
+    "shape",
+    "diameter_mm",
+    "width_mm",
+    "height_mm",
+    "centre_x_mm",
+    "centre_y_mm",
+    "vane_count",
+    "vane_width_mm",
+    "vane_angle_deg",
+]
 WINDOW_KEYS = ["type", "front_z_mm", "diameter_mm", "thickness_mm", "material", "coating"]
 BLACK_BOX_KEYS = ["type", "front_z_mm", "part_number", "flipped"]
 FOLD_MIRROR_KEYS = [
@@ -497,7 +513,7 @@ def _detector_to_dict(detector: Detector | None) -> dict | None:
 
 
 def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
-    """One lens, aperture or fold mirror as a dictionary ready for JSON.
+    """One lens, aperture, obstruction or mirror as a dictionary ready for JSON.
 
     With ``on_bench`` False, for an element of a user part, the keys that join it to its
     neighbours (its assembly and lock) are left out; its role (``ROLE_KEYS``) is kept.
@@ -507,6 +523,20 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "type": "aperture",
             "front_z_mm": element.z,
             "diameter_mm": element.diameter_mm,  # null while open
+        }
+    elif isinstance(element, PlacedObstruction):
+        data = {
+            "type": "obstruction",
+            "front_z_mm": element.z,
+            "shape": str(element.shape),
+            "diameter_mm": element.diameter_mm,
+            "width_mm": element.width_mm,
+            "height_mm": element.height_mm,
+            "centre_x_mm": element.centre_x_mm,
+            "centre_y_mm": element.centre_y_mm,
+            "vane_count": element.vane_count,
+            "vane_width_mm": element.vane_width_mm,
+            "vane_angle_deg": element.vane_angle_deg,
         }
     elif isinstance(element, PlacedMirror):
         data = {
@@ -986,6 +1016,10 @@ def _check_stop(elements: list[AnyElement], prefix: str) -> None:
                 f"The {prefix}design has a datasheet objective as its stop: its stop is its own "
                 "back aperture."
             )
+        if isinstance(element, PlacedObstruction) and (element.is_stop or element.is_back_aperture):
+            raise ProjectFileError(
+                f"The {prefix}design has an obstruction as its stop or back aperture."
+            )
     stops = [element for element in elements if element.is_stop]
     if len(stops) > 1:
         raise ProjectFileError(f"The {prefix}design has {len(stops)} stops; there can be one.")
@@ -1083,6 +1117,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         "paraxial": COMMON_LENS_KEYS + PARAXIAL_LENS_KEYS,
         "aberrated_paraxial": COMMON_LENS_KEYS + PARAXIAL_LENS_KEYS + ["aberrations"],
         "aperture": APERTURE_KEYS,
+        "obstruction": OBSTRUCTION_KEYS,
         "fold_mirror": FOLD_MIRROR_KEYS,
         "window": WINDOW_KEYS,
         "black_box": BLACK_BOX_KEYS,
@@ -1098,6 +1133,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
     element: AnyElement
     if element_type == "aperture":
         element = _aperture_from_dict(data, where)
+    elif element_type == "obstruction":
+        element = _obstruction_from_dict(data, where)
     elif element_type == "fold_mirror":
         element = _fold_mirror_from_dict(data, where)
     elif element_type == "window":
@@ -1124,6 +1161,23 @@ def _aperture_from_dict(data: dict, where: str) -> PlacedAperture:
     diameter_mm = None if diameter is None else _number(diameter, f"{where} diameter_mm")
     try:
         return make_aperture(_number(data["front_z_mm"], f"{where} front_z_mm"), diameter_mm)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def _obstruction_from_dict(data: dict, where: str) -> PlacedObstruction:
+    numbers = {
+        key: _number(data[key], f"{where} {key}")
+        for key in OBSTRUCTION_KEYS
+        if key not in ("type", "front_z_mm", "shape", "vane_count")
+    }
+    try:
+        return obstructions.make_obstruction(
+            _number(data["front_z_mm"], f"{where} front_z_mm"),
+            shape=_text(data["shape"], f"{where} shape"),
+            vane_count=_integer(data["vane_count"], f"{where} vane_count"),
+            **numbers,
+        )
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
 

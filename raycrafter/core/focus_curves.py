@@ -24,7 +24,12 @@ from raycrafter.core.fields import largest_field_angle_deg, swung_to_angle
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays, transmitted
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields,
+    trace_reference_rays,
+    transmitted,
+)
 from raycrafter.core.state import OpticalState
 
 FIELD_CURVATURE_POINTS = 11  # from 0 to the design's largest field angle
@@ -172,7 +177,11 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     step = FIELD_CURVATURE_PUPIL_STEP
     pupil_x = np.array([0.0, 0.0, 0.0, step, -step])
     pupil_y = np.array([0.0, step, -step, 0.0, 0.0])
-    rays = trace_rays(optic, join_rays(launch_fields(state, swung_fields, optic, pupil_x, pupil_y)))
+    # Obstructions do not count: a central one would block every chief ray (#374), and Zemax's
+    # field curvature sees no apertures either.
+    rays = trace_reference_rays(
+        optic, join_rays(launch_fields(state, swung_fields, optic, pupil_x, pupil_y))
+    )
 
     def per_angle(values: np.ndarray) -> np.ndarray:
         return np.asarray(values, dtype=float).reshape(angles.size, pupil_x.size)

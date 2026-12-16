@@ -14,7 +14,9 @@ Three curves, for the selected field at its wavelength:
 - **Geometric**: from where the same rays land, each counted by its brightness, about their
   centroid. Close to the diffraction curve once the spot is several Airy radii across.
 - **Diffraction limit**: a perfect lens of the same NA with a uniform pupil,
-  1 - J0(v)^2 - J1(v)^2 with v = 2 pi NA r / lambda (Born and Wolf, 8.5).
+  1 - J0(v)^2 - J1(v)^2 with v = 2 pi NA r / lambda (Born and Wolf, 8.5). Where the light has
+  a hole in it (an obstruction and its vanes, #374) it is instead the curve of the same pupil
+  with no aberrations, worked out as the diffraction curve is.
 
 A collimated output has no image, so none. Where the wavefront is too steep for the sum over
 the rays (``wavefront.TOO_ABERRATED_PSF_REASON``) only the geometric curve is given, which is
@@ -25,13 +27,14 @@ It has no Qt code.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from scipy.special import j0, j1
 
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.light_guide import light_guide_reason
+from raycrafter.core.pupil_density import grid_holes
 from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront import (
     FINE_PUPIL_SAMPLES,
@@ -107,6 +110,9 @@ def compute_encircled_energy(state: OpticalState) -> EncircledEnergyResult:
     shares = np.cumsum(weights[order]) / weights.sum()
     result.geometric = np.interp(radius_mm, distances_mm[order], shares, left=0.0)
     result.limit = _perfect_lens(radius_mm, wave)
+    if grid_holes(wave.row, wave.column).any():
+        # A hole in the light (an obstruction, #374): the perfect lens has the same pupil.
+        result.limit = _from_psf(_without_aberrations(wave), radius_mm)
     if wave.is_resolved:
         result.diffraction = _from_psf(wave, radius_mm)
         if result.diffraction[-1] < 0.98:
@@ -123,6 +129,13 @@ def _perfect_lens(radius_mm: np.ndarray, wave: PupilWave) -> np.ndarray:
     """The encircled energy of a perfect lens of the wave's NA, uniformly lit."""
     v = 2.0 * np.pi * wave.numerical_aperture * radius_mm / wave.wavelength_mm
     return 1.0 - j0(v) ** 2 - j1(v) ** 2
+
+
+def _without_aberrations(wave: PupilWave) -> PupilWave:
+    """The same pupil, lit the same way, with every wave in step at P: a perfect lens's."""
+    return replace(
+        wave, phase_mm=np.zeros_like(wave.phase_mm), wavelet_l=np.empty(0), wavelet_m=np.empty(0)
+    )
 
 
 def _from_psf(wave: PupilWave, radius_mm: np.ndarray) -> np.ndarray:

@@ -39,6 +39,7 @@ from raycrafter.core.plot_geometry import (
     element_stamp,
     lens_outline,
     mirror_outline_mm,
+    obstruction_lines_mm,
     scan_mirror_outlines,
 )
 from raycrafter.core.scene import MINIMUM_PLANE_RADIUS_MM, rays_in_space
@@ -48,6 +49,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
 )
 
 # A pair of arrays: horizontal and vertical positions (mm) of a polyline in the drawing.
@@ -69,11 +71,14 @@ class ElementDrawing:
         Its index in ``OpticalState.elements``, so the view can give it the side view's colour.
     kind : str
         "lens", "paraxial", "aperture", "no size" (a back aperture with no size, drawn as a
-        dashed plane) or "mirror".
+        dashed plane), "mirror" or "obstruction" (#374).
     bodies : list of Polyline
         Closed shapes to fill as glass (lenses with glass only).
     lines : list of Polyline
-        Lines to draw: surfaces and edges, blades, a paraxial lens's line or a mirror's face.
+        Lines to draw: surfaces and edges, blades, a paraxial lens's line, a mirror's face or
+        an obstruction's body.
+    thin_lines : list of Polyline
+        Lines to draw thin: an obstruction's vanes.
     stamp : BoxStamp or None
         For a black box drawn square to the page (not turned by a mirror before it), the name
         to stamp across it, in the drawing's coordinates; None otherwise.
@@ -84,6 +89,7 @@ class ElementDrawing:
     bodies: list[Polyline] = field(default_factory=list)
     lines: list[Polyline] = field(default_factory=list)
     stamp: BoxStamp | None = None
+    thin_lines: list[Polyline] = field(default_factory=list)
 
 
 @dataclass
@@ -149,13 +155,23 @@ def folded_drawing(
     elements = []
     mirrors_before = 0
     for index, element in enumerate(state.elements):
-        drawn = _element_drawing(index, element, open_diameters_mm.get(index))
+        if isinstance(element, PlacedObstruction):
+            lines = obstruction_lines_mm(state, element)
+            drawn = ElementDrawing(
+                index,
+                "obstruction",
+                lines=[] if lines.body is None else [lines.body],
+                thin_lines=[] if lines.vanes is None else [lines.vanes],
+            )
+        else:
+            drawn = _element_drawing(index, element, open_diameters_mm.get(index))
         straight_body = drawn.bodies[0] if drawn.bodies else None
         # A curved mirror's outline is its face as the unfolded path sees it (the mirror image
         # of the real face), so it is the real face put on the leg after the mirror.
         leg = mirrors_before + (isinstance(element, PlacedMirror) and element.is_curved)
         drawn.bodies = [_placed(legs_list, piece, leg) for piece in drawn.bodies]
         drawn.lines = [_placed(legs_list, piece, leg) for piece in drawn.lines]
+        drawn.thin_lines = [_placed(legs_list, piece, leg) for piece in drawn.thin_lines]
         if drawn.stamp is not None and straight_body is not None:
             drawn.stamp = _stamp_in_drawing(drawn.stamp, drawn.bodies[0], straight_body)
         elements.append(drawn)

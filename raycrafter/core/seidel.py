@@ -79,6 +79,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
 )
 
 NOTE_TOLERANCE = 0.02  # ``scale_note`` is silent within this of the set rim and full field
@@ -508,7 +509,7 @@ def _paraxial_system(state: OpticalState):
 def surface_labels(state: OpticalState) -> list[str | None]:
     """A label for each surface of the Optiland system between the object and the image, as
     ``optic_builder`` adds them: the lens's name and which surface it is, or None for the flat
-    air surface of a set aperture or fold mirror."""
+    air surface of a set aperture, obstruction or fold mirror."""
     labels: list[str | None] = []
     for element in state.elements:
         if element.surface_count:  # an open aperture is left out of the system
@@ -518,7 +519,7 @@ def surface_labels(state: OpticalState) -> list[str | None]:
 
 def _element_labels(element) -> list[str | None]:
     """The labels of one element's surfaces (see ``surface_labels``)."""
-    if isinstance(element, (PlacedAperture, PlacedMirror)):
+    if isinstance(element, (PlacedAperture, PlacedMirror, PlacedObstruction)):
         return [None]
     if element.is_paraxial:
         return [element.name]

@@ -22,7 +22,8 @@ that a medium belongs to the gap:
 
 A medium changes only at a surface. An open aperture has none, so the gaps either side of it
 always hold the same medium: filling one fills the other (``set_gap_medium``), and an aperture
-between two different media cannot be opened (``open_aperture_problem``).
+between two different media cannot be opened (``open_aperture_problem``). An obstruction is no
+interface either (#374): the gaps either side of it are joined in the same way.
 
 The numerical aperture of an object point is n sin(theta) in the medium it is in, so it must
 be less than that medium's index (``check_numerical_apertures``). Beam angles are angles in
@@ -40,7 +41,7 @@ from raycrafter.core.black_box import check_black_box_media
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import AIR, check_medium, material_label
 from raycrafter.core.optic_builder import glass
-from raycrafter.core.state import ObjectPoint, OpticalState, PlacedAperture
+from raycrafter.core.state import ObjectPoint, OpticalState, PlacedAperture, PlacedObstruction
 
 
 def medium_index(medium: str, wavelength_nm: float) -> float:
@@ -56,13 +57,17 @@ def image_index(state: OpticalState, wavelength_nm: float) -> float:
 
 
 def _is_open_aperture(state: OpticalState, element_index: int) -> bool:
+    """True for an open aperture, or an obstruction (#374): neither is an interface between
+    two media."""
     element = state.elements[element_index]
+    if isinstance(element, PlacedObstruction):
+        return True
     return isinstance(element, PlacedAperture) and element.diameter_mm is None
 
 
 def joined_gaps(state: OpticalState, gap_index: int) -> list[int]:
     """The gaps that hold one medium with this one: it, and those beside it across open
-    apertures (``SOURCE_GAP_INDEX`` for the gap from the source plane)."""
+    apertures and obstructions (``SOURCE_GAP_INDEX`` for the gap from the source plane)."""
     first = last = gap_index
     while first >= 0 and _is_open_aperture(state, first):
         first -= 1

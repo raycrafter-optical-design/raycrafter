@@ -31,7 +31,9 @@ from raycrafter.gui.lens_shapes import (
     LENS_FILL_ALPHA,
     MIRROR_LINE_WIDTH_PX,
     NO_SIZE_LINE_WIDTH_PX,
+    OBSTRUCTION_LINE_WIDTH_PX,
     PARAXIAL_LINE_WIDTH_PX,
+    VANE_LINE_WIDTH_PX,
     StampLabel,
 )
 from raycrafter.gui.style import colour_with_alpha, join_with_gaps, style_plot
@@ -152,6 +154,8 @@ class FoldedSideView(pg.PlotWidget):
             self._draw_element(
                 element.kind, element.bodies, element.lines, side_view, element.index
             )
+            if element.thin_lines:
+                self._draw_element("vanes", [], element.thin_lines, side_view, element.index)
             if element.stamp is not None:
                 label = StampLabel(plot)
                 label.show_stamp(element.stamp, side_view.element_colour(element.index))
@@ -184,10 +188,12 @@ class FoldedSideView(pg.PlotWidget):
             "aperture": APERTURE_LINE_WIDTH_PX,
             "no size": NO_SIZE_LINE_WIDTH_PX,
             "mirror": MIRROR_LINE_WIDTH_PX,
+            "obstruction": OBSTRUCTION_LINE_WIDTH_PX,
+            "vanes": VANE_LINE_WIDTH_PX,
         }
         style = Qt.PenStyle.DashLine if kind == "no size" else Qt.PenStyle.SolidLine
         pen = pg.mkPen(colour, width=widths[kind], style=style)
-        if kind in ("aperture", "mirror"):
+        if kind in ("aperture", "mirror", "obstruction", "vanes"):
             pen.setCapStyle(Qt.PenCapStyle.FlatCap)  # as the straight view draws them
         outline = pg.PlotCurveItem(*_joined(lines), connect="finite", pen=pen)
         plot.addItem(outline)

@@ -16,7 +16,13 @@ import math
 from dataclasses import replace
 
 from raycrafter.core import gaps, placement
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror
+from raycrafter.core.state import (
+    AnyElement,
+    OpticalState,
+    PlacedLens,
+    PlacedMirror,
+    PlacedObstruction,
+)
 
 PLOSSL_NAME = "Plossl pair"
 
@@ -140,8 +146,8 @@ def flip_assembly(state: OpticalState, element_index: int) -> list[int]:
     The order of the elements is reversed and each catalogue lens is flipped, so the
     assembly is the mirror image of what it was, with the gaps inside it in reverse order. A
     paraxial lens and an aperture are the same both ways round, so only their positions
-    change. Flipping twice restores the assembly. An element in no assembly is mirrored on
-    its own.
+    change; an obstruction, turned about the vertical axis, is mirrored in x. Flipping twice
+    restores the assembly. An element in no assembly is mirrored on its own.
 
     Returns
     -------
@@ -197,6 +203,10 @@ def _mirror(elements: list[AnyElement], members: list[int]) -> None:
         element.z = start_z + end_z - element.back_z
         if isinstance(element, PlacedLens) and not element.is_paraxial:
             element.flipped = not element.flipped
+        if isinstance(element, PlacedObstruction):
+            # Turned round about the vertical (y) axis, it is mirrored in x.
+            element.centre_x_mm = -element.centre_x_mm
+            element.vane_angle_deg = (180.0 - element.vane_angle_deg) % 360.0
 
     elements[first : last + 1] = elements[first : last + 1][::-1]
     # A lock belongs to a gap, not to an element. The gaps inside the assembly are all

@@ -35,7 +35,7 @@ from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.ray_launch import launch_rays, trace_rays
 from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.spot_pupil import quadrature_pupil
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, is_fold_mirror
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, bends_nothing
 
 FRONT_FOCAL = "front focal point"
 REAR_FOCAL = "rear focal point"
@@ -177,12 +177,12 @@ def all_focal_planes(state: OpticalState) -> list[KeyPlane]:
 
 def foci(state: OpticalState) -> list[KeyPlane]:
     """Where the selected field's rays come to a focus, in each space after an element."""
-    # A fold mirror bends nothing: a focus is found in the whole space after a lens, aperture or
-    # curved mirror, up to the next of them, with any fold mirrors there looked through.
+    # A fold mirror or an obstruction bends nothing: a focus is found in the whole space after
+    # a lens, aperture or curved mirror, up to the next of them, with those looked through.
     surfaced = [
         index
         for index, element in enumerate(state.elements)
-        if element.surface_count and not is_fold_mirror(element)
+        if element.surface_count and not bends_nothing(element)
     ]
     if not surfaced:
         return []

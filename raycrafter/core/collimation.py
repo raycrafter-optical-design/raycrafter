@@ -30,6 +30,7 @@ from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields,
     trace_rays,
+    trace_reference_rays,
 )
 from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import AXIS_START_Z, AnyField, BeamField, OpticalState
@@ -178,7 +179,9 @@ def _angular_magnification(state: OpticalState, beam: BeamField, optic: Optic) -
         replace(beam, angle_deg=angle, angle_x_deg=0.0) for angle in (0.0, TILT_STEP_DEG)
     ]
     centre = np.zeros(1)
-    rays = trace_rays(optic, join_rays(launch_fields(state, tilted, optic, centre, centre)))
+    rays = trace_reference_rays(
+        optic, join_rays(launch_fields(state, tilted, optic, centre, centre))
+    )
     if not transmitted(rays).all():
         return float("nan")
     direction = _directions(rays)

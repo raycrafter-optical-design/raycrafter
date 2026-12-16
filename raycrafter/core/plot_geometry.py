@@ -13,6 +13,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter import palette
+from raycrafter.core import obstructions
 from raycrafter.core.analysis import FNumberResult, RayPaths, SpotResult, airy_radius
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.beam_profile import (
@@ -54,6 +55,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
 )
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.vignetting import VignettingResult
@@ -135,6 +137,10 @@ def axis_ranges(
         tallest_semi_aperture = max(tallest_semi_aperture, float(np.abs(outline_y).max()))
     for _outline_z, outline_y in mirror_outlines:
         tallest_semi_aperture = max(tallest_semi_aperture, float(np.abs(outline_y).max()))
+    for element in state.elements:
+        if isinstance(element, PlacedObstruction) and element.has_body:
+            lowest, highest = obstructions.y_extent_mm(element)
+            tallest_semi_aperture = max(tallest_semi_aperture, abs(lowest), abs(highest))
     y_half_height = max(
         DEFAULT_AXIS_Y_RANGE[1], tallest_semi_aperture * (1.0 + AXIS_Y_ROOM_FRACTION)
     )
@@ -615,6 +621,29 @@ def mirror_outline_mm(mirror: PlacedMirror) -> tuple[np.ndarray, np.ndarray]:
         return face_profile_mm(mirror)
     rim = rim_points(mirror)
     return rim[:, 2], rim[:, 1]
+
+
+@dataclass(frozen=True)
+class ObstructionLines:
+    """An obstruction (#374) as the side view draws it, each a line (z, y in mm) across the
+    axis at its z: ``body`` the span of its body, drawn thick; ``vanes`` the span of its vanes
+    seen from the side, drawn thin. None for what it does not have."""
+
+    body: tuple[np.ndarray, np.ndarray] | None
+    vanes: tuple[np.ndarray, np.ndarray] | None
+
+
+def obstruction_lines_mm(state: OpticalState, obstruction: PlacedObstruction) -> ObstructionLines:
+    """What the side view draws of an obstruction, its vanes out to
+    ``obstructions.drawn_reach_mm``."""
+    body, vanes = obstructions.side_profile_mm(
+        obstruction, obstructions.drawn_reach_mm(state, obstruction)
+    )
+    z = np.full(2, obstruction.z)
+    return ObstructionLines(
+        body=None if body is None else (z, np.array(body)),
+        vanes=None if vanes is None else (z, np.array(vanes)),
+    )
 
 
 def mirror_turn_text(turn_deg: float, short: bool = False) -> str:

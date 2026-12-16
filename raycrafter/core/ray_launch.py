@@ -63,9 +63,9 @@ from optiland.distribution import create_distribution
 from optiland.optic import Optic
 from optiland.rays import RealRays
 
-from raycrafter.core import aiming, scan_mirror, scanners
+from raycrafter.core import aiming, obstructions, scan_mirror, scanners
 from raycrafter.core.media import medium_index
-from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.optic_builder import build_optic, obstructions_seen_through
 from raycrafter.core.scanner_optiland import SCAN_ANGLES_ATTRIBUTE
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -829,7 +829,8 @@ class _Aim:
         rays = self._rays(unknowns, rows)
         # The probes span far past the stop on purpose: a ray that misses a surface turns NaN
         # on the way, which ``transmitted`` counts as blocked, so numpy need not warn of it.
-        with np.errstate(invalid="ignore"):
+        # Obstructions do not count: aiming is about the stop (#374).
+        with np.errstate(invalid="ignore"), obstructions_seen_through(self.optic):
             for surface in self.optic.surfaces.surfaces:
                 surface.trace(rays, record=False)
         return transmitted(rays)
@@ -1167,3 +1168,32 @@ def trace_rays(optic: Optic, rays: RealRays) -> RealRays:
     """
     optic.surfaces.trace(rays)
     return rays
+
+
+def trace_reference_rays(optic: Optic, rays: RealRays) -> RealRays:
+    """As ``trace_rays``, with the system's obstructions blocking nothing: for chief rays and
+    the other rays that are references, not light (``optic_builder.obstructions_seen_through``,
+    #374)."""
+    with obstructions_seen_through(optic):
+        optic.surfaces.trace(rays)
+    return rays
+
+
+def reference_copy(state: OpticalState, rays: RealRays, chosen: np.ndarray) -> RealRays | None:
+    """A copy of the chosen rays (indices), with their scan angles, to trace as references
+    (``trace_reference_rays``: chief rays, which an obstruction must not stop, #374) beside the
+    trace of all of them; None if the design has no obstruction, as their own trace is then
+    the same. Take it before ``rays`` are traced."""
+    if not obstructions.has_obstructions(state):
+        return None
+    copied = RealRays(
+        *(np.asarray(getattr(rays, name))[chosen] for name in "xyzLMN"),
+        intensity=np.asarray(rays.i)[chosen],
+        wavelength=np.asarray(rays.w)[chosen],
+    )
+    angles = getattr(rays, SCAN_ANGLES_ATTRIBUTE, None)
+    if angles:
+        setattr(
+            copied, SCAN_ANGLES_ATTRIBUTE, {key: value[chosen] for key, value in angles.items()}
+        )
+    return copied

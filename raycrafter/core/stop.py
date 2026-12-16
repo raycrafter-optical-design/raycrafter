@@ -38,6 +38,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
     is_focusing,
 )
 
@@ -128,6 +129,7 @@ def stop_radius_mm(element: AnyElement) -> float:
         return 0.5 * element.diameter_mm
     if isinstance(element, PlacedMirror):  # only a curved one is ever the stop
         return element.half_width_mm
+    assert not isinstance(element, PlacedObstruction)  # never the stop (``set_stop``)
     return element.surface_semi_apertures_mm()[stop_surface_number(element)]
 
 
@@ -151,8 +153,8 @@ def set_stop(
     IndexError
         If there is no such element.
     ValueError
-        If the element is a (flat) fold mirror, or an open aperture and no diameter is given
-        for it.
+        If the element is a (flat) fold mirror or an obstruction, or an open aperture and no
+        diameter is given for it.
         Nothing is changed then.
     """
     element = None
@@ -162,6 +164,8 @@ def set_stop(
         element = state.elements[element_index]
         if isinstance(element, PlacedMirror) and not element.is_curved:
             raise ValueError("A fold mirror cannot be the aperture stop")
+        if isinstance(element, PlacedObstruction):
+            raise ValueError("An obstruction cannot be the aperture stop")
         if isinstance(element, PlacedLens) and element.is_objective:
             raise ValueError("An objective's stop is its back aperture, not a stop to set")
         if isinstance(element, PlacedAperture) and element.is_open:

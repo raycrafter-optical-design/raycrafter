@@ -1,12 +1,12 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
+`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_fold_mirrors` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
+`test_apertures` `test_fold_mirrors` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
@@ -37,6 +37,13 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   A flat mirror may scan (`PlacedMirror.scan`, #375; rules in `c.scanners`, optics.md):
   `set_mirror(scan=...)` hands to `scanners.set_scan`; a scanning mirror cannot be made curved.
   `placement.append_element` / `insert_elements` / `delete_element` make the scan's flds again.
+- `c.obstructions`: opaque obstructions with spider vanes (`PlacedObstruction`, #374): a body
+  (`ObstructionShape` round / ellipse / rectangle, optionally off centre) and N vanes (default 4 of
+  1 mm at 45 degrees, `DEFAULT_VANE_*` in `c.state`; 0 allowed) running outwards from the body's
+  centre. `make_obstruction`, `set_obstruction` (tried on a copy), `obstruction_settings`; geometry
+  `blocked` (what the OL surface clips, `c.optic_builder.ObstructionAperture`), `body_outline_mm`,
+  `vane_outlines_mm` (drawing), `description`; `image_simulation_reason` (only a centred round body
+  with no vanes keeps the rotational symmetry image simulation needs).
 - `c.windows`: flat plates (#185): `make_window`, `set_window` (placed as a replaced lens:
   locked gaps first, else centred; None keeps a setting), `named_coating`, `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
   is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set.
@@ -230,6 +237,12 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   back aperture, and an assembly holding one cannot be flipped. Its face reaches in front of and
   behind its z; nothing keeps it clear of its neighbours. `OS.last_back_z_ignoring_mirrors` and
   `first_surface_z_ignoring_mirrors` are what analyses use to see the lenses (analyses.md).
+- An obstruction (#374) is a thin insert like a fold mirror: never the stop or the back aperture
+  (`c.stop`, `c.back_aperture`, `c.project_file._check_stop` refuse), it bends nothing
+  (`c.state.bends_nothing`, so `last_back_z_ignoring_mirrors` and `first_surface_z_ignoring_mirrors`
+  skip it), the gaps either side hold one medium (`c.media._is_open_aperture`), turning an assembly
+  round mirrors it in x (`c.assemblies._mirror`). One that blocks nothing (`blocks_nothing`) has
+  no OL surface, so it cannot change a result.
 - The detector is not an element: it lives on the IP, blocks nothing and is not in OL or ZMX.
 - The back aperture is a mark like the stop: replacing the lens passes it on, a Plossl keeps it
   on its first lens, it changes no optics (left out of `modified_since_import`), not in ZMX. It

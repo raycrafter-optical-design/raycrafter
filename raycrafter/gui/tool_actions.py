@@ -15,6 +15,8 @@ Choosing a tool shows its settings in the context bar and starts it:
   New designs a glass singlet and saves it as a part (``make_singlet_part``, #368).
 - Add aperture: the same, for an open aperture. While an aperture is selected with Move, the
   context bar shows its diameter slider.
+- Add obstruction (#374): the same, for an obstruction with the body and spider vanes in the
+  context bar, which shows them again while it is selected with Move.
 - Add mirror: the same, for a mirror of the shape, size, face and angles (or curvature) in the context
   bar. While a mirror is selected with Move, the bar shows its settings. The side view stays
   straight: the mirror is drawn at its true angle and the path carries on past it.
@@ -66,6 +68,7 @@ from raycrafter.core.fold_mirrors import mirror_settings
 from raycrafter.core.image_surface import image_shape
 from raycrafter.core.materials import AIR, material_label
 from raycrafter.core.objective import AplanaticObjective
+from raycrafter.core.obstructions import obstruction_settings
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
 from raycrafter.core.singlet_design import SingletSpec
 from raycrafter.core.state import (
@@ -74,6 +77,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
 )
 from raycrafter.core.windows import is_window
 from raycrafter.gui.medium_settings import FILLING_MEDIA
@@ -123,6 +127,8 @@ class ToolActions:
         # Filled now, so that its page is never shown at first with every size box: as wide as
         # that, it would push the named designs off a narrow bar for a moment (#128).
         self.bar.mirror_settings.show_mirror(window.model.make_mirror(0.0))
+        # The body and vanes of the next obstruction (as ``obstruction_settings`` gives them).
+        self.next_obstruction_settings = obstruction_settings(window.model.make_obstruction(0.0))
         # The diameter, thickness, material and coating of the next window.
         self.next_window_settings = window_settings_of(window.model.make_window())
         # The values of the next datasheet objective: a 20x, NA 0.8 objective of a 180 mm tube lens.
@@ -139,6 +145,7 @@ class ToolActions:
         self.bar.aperture_changed.connect(self.on_aperture_changed)
         self.bar.mirror_settings.settings_changed.connect(self.on_mirror_changed)
         self.bar.mirror_settings.pattern_changed.connect(self.on_scan_pattern_changed)
+        self.bar.obstruction_settings.settings_changed.connect(self.on_obstruction_changed)
         self.bar.detector_settings.settings_changed.connect(self.on_detector_changed)
         self.bar.detector_settings.remove_requested.connect(window.remove_detector)
         self.bar.window_settings.settings_changed.connect(self.on_window_changed)
@@ -198,6 +205,8 @@ class ToolActions:
             self.start_aperture_placement()
         elif tool == Tool.ADD_MIRROR:
             self.start_mirror_placement()
+        elif tool == Tool.ADD_OBSTRUCTION:
+            self.start_obstruction_placement()
         elif tool == Tool.ADD_WINDOW:
             self.start_window_placement()
         elif tool == Tool.ADD_OBJECTIVE:
@@ -275,6 +284,9 @@ class ToolActions:
         elif isinstance(element, PlacedMirror):
             self.bar.show_page(Tool.ADD_MIRROR)  # the same controls edit the selected mirror
             self.show_selected_mirror()
+        elif isinstance(element, PlacedObstruction):
+            self.bar.show_page(Tool.ADD_OBSTRUCTION)  # the same controls edit the selected one
+            self.bar.obstruction_settings.show_obstruction(element)
         elif is_window(element):
             assert isinstance(element, PlacedLens)  # as is_window found
             self.bar.show_page(Tool.ADD_WINDOW)  # the same controls edit the selected window
@@ -416,6 +428,55 @@ class ToolActions:
             self.bar.mirror_settings.show_mirror(kept)
         else:
             self.show_selected_mirror()
+
+    # ------------------------------------------------------------------ obstructions
+
+    def start_obstruction_placement(self) -> None:
+        """A ghost of an obstruction with the context bar's settings follows the pointer."""
+        new_obstruction = self.window.model.make_obstruction(0.0, **self.next_obstruction_settings)
+        self.bar.obstruction_settings.show_obstruction(new_obstruction)
+        self._replace_placement([new_obstruction])
+
+    def selected_obstruction(self) -> tuple[int, PlacedObstruction] | None:
+        """The selected element's index and itself if it is an obstruction, else None."""
+        index = self.window.side_view.selected_index
+        elements = self.window.model.state.elements
+        if index is None or index >= len(elements):
+            return None
+        element = elements[index]
+        return (index, element) if isinstance(element, PlacedObstruction) else None
+
+    def on_obstruction_changed(self, settings: dict) -> None:
+        """The context bar's shape, size, centre or vanes: change the obstruction being placed,
+        or the selected one. A refused value is explained in the status bar and not applied."""
+        side_view = self.window.side_view
+        model = self.window.model
+        selected = self.selected_obstruction()
+        try:
+            if self.tool == Tool.ADD_OBSTRUCTION:
+                wanted = {**self.next_obstruction_settings, **settings}
+                ghost = side_view.placement
+                z = ghost.elements[0].z if ghost else 0.0
+                new_obstruction = model.make_obstruction(z, **wanted)
+                self.next_obstruction_settings = wanted  # only now it is known to be valid
+                self.bar.obstruction_settings.show_obstruction(new_obstruction)
+                if ghost is not None:
+                    side_view.update_ghost_elements([new_obstruction])  # cheap: no new placement
+                return
+            if selected is None:
+                return
+            model.set_obstruction(selected[0], **settings)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            if self.tool == Tool.ADD_OBSTRUCTION:
+                kept = model.make_obstruction(0.0, **self.next_obstruction_settings)
+                self.bar.obstruction_settings.show_obstruction(kept)
+            elif selected is not None:
+                self.bar.obstruction_settings.show_obstruction(selected[1])
+            return
+        self.bar.obstruction_settings.show_obstruction(selected[1])  # e.g. the shape's sizes
+        # A run of small steps (arrow presses) in one box is one undo step.
+        self.window.request_update(undo_merge_key=("obstruction", selected[0], *settings))
 
     # ------------------------------------------------------------------ windows
 

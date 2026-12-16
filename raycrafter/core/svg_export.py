@@ -37,6 +37,7 @@ from raycrafter.core.plot_geometry import (
     lens_outline,
     medium_regions,
     mirror_outline_mm,
+    obstruction_lines_mm,
     ray_polylines,
     scan_mirror_outlines,
     source_caption,
@@ -48,6 +49,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
 )
 
 SVG_SUFFIX = ".svg"
@@ -212,6 +214,9 @@ def _half_height_mm(state: OpticalState, trace: FastTrace) -> float:
             heights.append(element.semi_aperture)
         elif isinstance(element, PlacedMirror):
             heights.append(float(np.abs(mirror_outline_mm(element)[1]).max()))
+        elif isinstance(element, PlacedObstruction):
+            lines = obstruction_lines_mm(state, element)
+            heights += [float(np.abs(line[1]).max()) for line in (lines.body, lines.vanes) if line]
         elif not has_no_size(element):
             open_mm = trace.aperture_open_diameters_mm.get(index, DEFAULT_OPEN_DIAMETER_MM)
             heights.append(aperture_blade_mm(aperture_radius_mm(element, open_mm))[1])
@@ -290,14 +295,30 @@ def _draw_elements(drawing: _Drawing, state: OpticalState, trace: FastTrace) -> 
                 assembly_layers[element.assembly_id] = drawing.layer(name, elements)
             parent = assembly_layers[element.assembly_id]
         layer = drawing.layer(element.name, parent)
+        if isinstance(element, PlacedObstruction):
+            _draw_obstruction(drawing, layer, state, element)
+            continue
         open_mm = trace.aperture_open_diameters_mm.get(index, DEFAULT_OPEN_DIAMETER_MM)
         _draw_element(drawing, layer, element, open_mm)
+
+
+def _draw_obstruction(
+    drawing: _Drawing, layer: ElementTree.Element, state: OpticalState, element: PlacedObstruction
+) -> None:
+    """An obstruction (#374): its vanes thin, its body thick over them."""
+    colour = palette.ASSEMBLY if element.assembly_id is not None else palette.OBSTRUCTION
+    lines = obstruction_lines_mm(state, element)
+    if lines.vanes is not None:
+        drawing.path(layer, *lines.vanes, stroke=colour, width_px=1.2)
+    if lines.body is not None:
+        drawing.path(layer, *lines.body, stroke=colour, width_px=4.0)
 
 
 def _draw_element(
     drawing: _Drawing, layer: ElementTree.Element, element: AnyElement, open_diameter_mm: float
 ) -> None:
-    """One lens, aperture or fold mirror."""
+    """One lens, aperture or mirror."""
+    assert not isinstance(element, PlacedObstruction)  # ``_draw_obstruction``
     if isinstance(element, PlacedMirror):
         colour = palette.ASSEMBLY if element.assembly_id is not None else palette.FOLD_MIRROR
         outline_z, outline_y = mirror_outline_mm(element)

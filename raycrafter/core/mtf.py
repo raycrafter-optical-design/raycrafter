@@ -27,6 +27,7 @@ from scipy.spatial import QhullError
 
 from raycrafter.core.availability import COLLIMATED_MTF_REASON
 from raycrafter.core.light_guide import light_guide_reason
+from raycrafter.core.pupil_density import grid_holes
 from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront import (
     FOCUS_SHRINK,
@@ -152,7 +153,7 @@ def _resampled_pupil(
     phase_mm = wave.phase_mm + shift_x * wave.cosine_l + shift_y * wave.cosine_m
     interpolate = LinearNDInterpolator(
         np.column_stack([wave.cosine_l, wave.cosine_m]),
-        np.column_stack([phase_mm, wave.cosine_amplitude]),
+        np.column_stack([phase_mm, wave.cosine_amplitude, wave.row, wave.column]),
     )
     spacing = wave.wavelength_mm * frequency_step / PUPIL_OVERSAMPLING
     along_l, along_m = (
@@ -161,6 +162,13 @@ def _resampled_pupil(
     )
     values = interpolate(*np.meshgrid(along_l, along_m))  # NaN outside the rays
     inside = np.isfinite(values[..., 0])
+    # The interpolation spans the rays' convex hull, so it would fill a hole in the light (an
+    # obstruction's shadow, #374): a place whose nearest ray of the grid is in one is outside.
+    holes = grid_holes(wave.row, wave.column)
+    if holes.any():
+        row = np.clip(np.rint(np.nan_to_num(values[..., 2])).astype(int), 0, holes.shape[0] - 1)
+        column = np.clip(np.rint(np.nan_to_num(values[..., 3])).astype(int), 0, holes.shape[1] - 1)
+        inside &= ~holes[row, column]
     phase, amplitude = np.nan_to_num(values[..., 0]), np.nan_to_num(values[..., 1])
     phasor = amplitude * np.exp(2j * np.pi * phase / wave.wavelength_mm)
     return np.where(inside, phasor, 0.0)

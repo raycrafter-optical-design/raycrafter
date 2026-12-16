@@ -70,6 +70,7 @@ from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields,
     trace_rays,
+    trace_reference_rays,
 )
 from raycrafter.core.spot_pupil import quadrature_pupil
 from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
@@ -476,7 +477,10 @@ def _averaged(
     else:
         pattern = quadrature_pupil()
         pupil_x, pupil_y = pattern.x, pattern.y
-    rays = trace_rays(optic, join_rays(launch_fields(state, lights, optic, pupil_x, pupil_y)))
+    launched = join_rays(launch_fields(state, lights, optic, pupil_x, pupil_y))
+    # A chief ray is a reference: an obstruction in front of it does not count (#374).
+    trace = trace_reference_rays if reference == "chief_ray" else trace_rays
+    rays = trace(optic, launched)
 
     # One row for each object point, one column for each of its rays.
     shape = (len(lights), pupil_x.size)

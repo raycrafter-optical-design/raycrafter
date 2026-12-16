@@ -63,7 +63,7 @@ from optiland.optic import Optic
 from PIL import Image
 from scipy.ndimage import map_coordinates
 
-from raycrafter.core import scanners
+from raycrafter.core import obstructions, scanners
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
@@ -89,6 +89,7 @@ from raycrafter.core.state import (
     BeamProfile,
     EvaluatedState,
     OpticalState,
+    PlacedObstruction,
     ScanMirror,
     VignettingFactors,
     is_fold_mirror,
@@ -375,6 +376,7 @@ def prepare_image_simulation(
         light_guide_reason(state, "image_simulation")
         # Its scene is a field of beam angles in front of the lenses, not a scan (#375).
         or (scanners.IMAGE_SIMULATION_REASON if scanners.has_scanners(state) else "")
+        or obstructions.image_simulation_reason(state)  # #374
         or (why_no_sweep(state) if state.focusing_elements else "No lens on the bench")
     )
     if width is None:
@@ -560,7 +562,8 @@ def _with_limiting_aperture_filled(state: OpticalState) -> OpticalState:
         return with_stop_filled(state)
     candidates = []
     for index, element in enumerate(state.elements):
-        if element.surface_count and not is_fold_mirror(element):  # never the stop
+        never_stop = is_fold_mirror(element) or isinstance(element, PlacedObstruction)
+        if element.surface_count and not never_stop:
             candidate = copy.deepcopy(_replaced(state, imported_from=None))
             set_stop(candidate, index)
             candidate.fields_fill_stop = True

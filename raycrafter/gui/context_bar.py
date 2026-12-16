@@ -47,6 +47,7 @@ from raycrafter.gui.image_surface_view import ImageRadiusControl
 from raycrafter.gui.medium_settings import MediumSettings
 from raycrafter.gui.mirror_settings import MirrorSettings
 from raycrafter.gui.objective_settings import ObjectiveSettings
+from raycrafter.gui.obstruction_settings import ObstructionSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
 from raycrafter.gui.style import MEDALLION_BUTTON_SIZE_PX
 from raycrafter.gui.tool_icons import ITALIC_F, focal_sign_icon, focus_lock_icon
@@ -227,6 +228,9 @@ class ContextBar(QToolBar):
         self.detector_page = self._build_detector_page()
         self.image_page = self._build_image_page()
         self.mirror_page = self._build_mirror_page()
+        self.obstruction_page = self._new_page()
+        self.obstruction_settings = ObstructionSettings()  # an obstruction's (#374)
+        self.obstruction_page.addWidget(self.obstruction_settings)
         self.window_page = self._new_page()
         self.window_settings = WindowSettings()  # a window's, selected or being placed
         self.window_page.addWidget(self.window_settings)
@@ -239,6 +243,7 @@ class ContextBar(QToolBar):
         self.field_settings: FieldSettings | None = None  # see add_field_page
         self.page_of_tool: dict[Tool, QWidget] = {
             Tool.ADD_MIRROR: self.mirror_page.parentWidget(),
+            Tool.ADD_OBSTRUCTION: self.obstruction_page.parentWidget(),
             Tool.ADD_WINDOW: self.window_page.parentWidget(),
             Tool.ADD_OBJECTIVE: self.objective_page.parentWidget(),
             Tool.ADD_MEDIUM: self.medium_page.parentWidget(),

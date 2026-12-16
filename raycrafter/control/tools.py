@@ -31,6 +31,7 @@ from raycrafter.control.mirror_tools import (
 )
 from raycrafter.control.named_design_tools import NamedDesignTools
 from raycrafter.control.objective_tools import ObjectiveTools
+from raycrafter.control.obstruction_tools import ObstructionTools
 from raycrafter.control.phantom_tools import PhantomTools, phantom_properties
 from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properties
 from raycrafter.control.polychromatic_tools import PolychromaticTools
@@ -55,6 +56,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
     state_to_dict,
 )
 from raycrafter.core.windows import is_window
@@ -133,6 +135,9 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_mirror",
     "set_mirror_scan",
     "set_scan_pattern",
+    "add_obstruction",
+    "insert_obstruction",
+    "set_obstruction",
     "move_element",
     "move_element_to",
     "set_gap",
@@ -261,8 +266,21 @@ def first_sentence(text: str) -> str:
 
 
 def _element_properties(element: AnyElement) -> dict:
-    """An element's type ("lens", "aperture", "fold_mirror" or "curved_mirror") and the
-    properties of that type."""
+    """An element's type ("lens", "aperture", "fold_mirror", "curved_mirror" or
+    "obstruction") and the properties of that type."""
+    if isinstance(element, PlacedObstruction):
+        return {
+            "type": "obstruction",
+            "shape": str(element.shape),
+            "diameter_mm": element.diameter_mm,
+            "width_mm": element.width_mm,
+            "height_mm": element.height_mm,
+            "centre_x_mm": element.centre_x_mm,
+            "centre_y_mm": element.centre_y_mm,
+            "vane_count": element.vane_count,
+            "vane_width_mm": element.vane_width_mm,
+            "vane_angle_deg": element.vane_angle_deg,
+        }
     if isinstance(element, PlacedAperture):
         return {
             "type": "aperture",
@@ -352,6 +370,7 @@ class DesignTools(
     CollimationTools,
     DetectorTools,
     FoldMirrorTools,
+    ObstructionTools,
     MirrorTools,
     GlassTools,
     NamedDesignTools,
@@ -408,7 +427,10 @@ class DesignTools(
         ``width_mm``, ``length_mm`` and ``label``; see ``add_mirror``, and ``folded`` below) and
         curved mirrors (``type`` "curved_mirror", the same keys with ``radius_mm``, + concave,
         ``conic`` and ``focal_length_mm``; at normal incidence, they send the light back, and the
-        design goes on straight behind them as for a fold mirror).
+        design goes on straight behind them as for a fold mirror) and obstructions (``type``
+        "obstruction", with ``shape``, ``diameter_mm``, ``width_mm``, ``height_mm``,
+        ``centre_x_mm``, ``centre_y_mm``, ``vane_count``, ``vane_width_mm`` and
+        ``vane_angle_deg``; see ``add_obstruction``).
         Every position and gap here (``front_z_mm``, ``back_z_mm``, ``gap_after_mm``,
         ``image_z_mm``, the source) is a distance along the light path, which the design keeps
         straight: behind a fold mirror it is not a position in space (see

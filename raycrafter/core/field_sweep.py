@@ -57,7 +57,9 @@ from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields_reporting,
+    reference_copy,
     trace_rays,
+    trace_reference_rays,
 )
 from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import AnyField, BeamField, OpticalState, is_fold_mirror
@@ -300,7 +302,7 @@ def _trace_chief_rays(
     blocked), and the numbers of the lights that could not fill the stop."""
     centre = np.zeros(1)
     launched, unaimable = launch_fields_reporting(state, lights, optic, centre, centre)
-    rays = trace_rays(optic, join_rays(launched))
+    rays = trace_reference_rays(optic, join_rays(launched))  # obstructions do not count (#374)
     arrived = transmitted(rays)[:, None]
     positions = np.column_stack([np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)])
     return np.where(arrived, positions, np.nan), unaimable
@@ -319,8 +321,17 @@ def _trace_spots(
     # The chief ray (pupil point 0, 0) goes first, then the spot's rays.
     pupil_x, pupil_y = np.append(0.0, spot_x), np.append(0.0, spot_y)
     launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
-    rays = trace_rays(optic, join_rays(launched))
+    joined = join_rays(launched)
+    chiefs = np.arange(len(lights)) * pupil_x.size
+    # The chief rays are references: an obstruction does not stop them (#374).
+    reference = reference_copy(state, joined, chiefs)
+    rays = trace_rays(optic, joined)
     getting_through = transmitted(rays)
+    chief_x, chief_y = np.asarray(rays.x)[chiefs], np.asarray(rays.y)[chiefs]
+    chief_through = getting_through[chiefs]
+    if reference is not None:
+        trace_reference_rays(optic, reference)
+        chief_x, chief_y, chief_through = reference.x, reference.y, transmitted(reference)
 
     spots, chief_points = [], np.full((len(lights), 2), np.nan)
     for number, light in enumerate(lights):
@@ -338,8 +349,8 @@ def _trace_spots(
                 image_shape=image_shape(state),
             )
         )
-        if getting_through[chief]:
-            chief_points[number] = float(rays.x[chief]), float(rays.y[chief])
+        if chief_through[number]:
+            chief_points[number] = float(chief_x[number]), float(chief_y[number])
     return refit_sparse_spots(state, optic, lights, spots), chief_points, unaimable
 
 
