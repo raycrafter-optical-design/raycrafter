@@ -22,7 +22,13 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter.core.prescription import LensSurface, face_sag
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, is_thin_insert
+from raycrafter.core.state import (
+    AnyElement,
+    OpticalState,
+    PlacedLens,
+    PlacedMirror,
+    is_thin_insert,
+)
 
 MIN_IMAGE_GAP_MM = 1.0  # the image plane stays at least this far behind the last lens
 SURFACE_SAMPLE_COUNT = 200  # heights at which two facing surfaces are compared
@@ -246,7 +252,8 @@ def closest_sag_difference_mm(left: AnyElement, right: AnyElement) -> float:
     towards the rim.
 
     An aperture is flat. Its mount is taken to be at least as wide as the lens it faces,
-    whatever its opening, so it cannot sit inside a concave surface.
+    whatever its opening, so it cannot sit inside a concave surface. A curved mirror's face
+    is a surface as a lens's is (``facing_surface``).
     """
     back = facing_surface(left, at_back=True)
     front = facing_surface(right, at_back=False)
@@ -263,8 +270,22 @@ def closest_sag_difference_mm(left: AnyElement, right: AnyElement) -> float:
 
 def facing_surface(element: AnyElement, at_back: bool) -> tuple[LensSurface, float, float] | None:
     """An element's front or back surface, its clear radius and the radius of the glass
-    element it bounds (mm); None for an aperture, which is flat and has no size of its own
-    here. A paraxial lens is flat."""
+    element it bounds (mm); None for an aperture, a flat mirror or an obstruction, which are
+    flat and have no size of its own here. A paraxial lens is flat.
+
+    A curved mirror on the axis (#384) faces both its neighbours with its face, which both see
+    from the side the light is on: in front, the real face (a concave one curves back towards
+    the light by its sag at the rim, a convex one bulges towards it from its vertex); behind,
+    in the unfolded path, its mirror image (``fold_mirrors.face_sag_mm``). An off-axis
+    parabola is tilted, and kept clear of nothing, as a fold mirror is.
+    """
+    if isinstance(element, PlacedMirror):
+        if not element.is_curved or element.is_off_axis:
+            return None
+        assert element.radius_mm is not None
+        radius_mm = element.radius_mm if at_back else -element.radius_mm
+        face = LensSurface(radius_mm, 0.0, "air", conic=element.conic)
+        return face, element.half_width_mm, element.half_width_mm
     if not isinstance(element, PlacedLens):
         return None
     if element.is_paraxial:

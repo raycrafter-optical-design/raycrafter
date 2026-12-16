@@ -41,12 +41,19 @@ Welford and Zemax. h and hbar are the marginal and chief ray heights, so the sto
 the asphere's term as on any other; the r^6 and higher terms are beyond third order, and the
 r^2 term is a change of curvature that the paraxial rays do not see.
 
+A curved mirror on the axis (#381) is traced unfolded (``mirror_optiland``), and Optiland's
+sums see it as an ideal thin element. Its row is worked out here instead, from the same
+paraxial rays: Welford's surface terms for a reflecting surface (n' = -n, and the slopes behind
+it turned over, as in the real folded system), with its conic's contribution as for an
+asphere (``_curved_mirror_terms``). Unfolding changes no other surface's terms, as every term is
+unchanged when n, the slopes and the curvature all change sign. An off-axis parabola is not
+symmetric about the path's axis and is refused.
+
 Optiland's ideal (paraxial) lens is not given Seidel terms of its own, and a black box has no
-surfaces to give terms, so a design with either (or a curved mirror, which Optiland's paraxial
-trace sees as an ideal element) in front of the evaluation plane (or with no
-plane, where every lens is in front) is refused. A paraxial lens with aberrations (#323) is not:
-its row is the terms dialled on it, as the design's paraxial rays meet it
-(``aberrated_lens.seidel_terms_mm``), so the stop shift mixes them as it would a real
+surfaces to give terms, so a design with either (or an off-axis parabola) in front of the
+evaluation plane (or with no plane, where every lens is in front) is refused. A paraxial lens
+with aberrations (#323) is not: its row is the terms dialled on it, as the design's paraxial
+rays meet it (``aberrated_lens.seidel_terms_mm``), so the stop shift mixes them as it would a real
 surface's; the field is that of the light arriving, so the object distance does not.
 Behind the plane they are not in the rows kept, and are allowed (#276). A collimated output (an
 afocal design) has no image to measure the transverse terms in, so it is refused too.
@@ -105,9 +112,8 @@ OBJECTIVE_REASON = (
     "Seidel coefficients need real surfaces: this design has a datasheet objective (#355)"
 )
 AFOCAL_REASON = "Seidel coefficients need an image: this design's output is collimated"
-# Optiland sees a curved mirror (traced unfolded, ``mirror_optiland``) as an ideal thin element,
-# which it gives no Seidel terms; a mirror's own terms are not worked out here yet (#373).
-CURVED_MIRROR_REASON = "Seidel coefficients are not worked out for a curved mirror yet"
+# An off-axis parabola is not symmetric about the path's axis: no Seidel terms of its own (#381).
+OFF_AXIS_MIRROR_REASON = "Seidel coefficients are not worked out for an off-axis parabola"
 NO_LENS_REASON = "No lens on the bench"
 
 
@@ -231,6 +237,7 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
     ] + [optical_slope * np.asarray(values, dtype=float).ravel() for values in (tachc, tchc)]
     terms = np.column_stack(columns)
     terms[:, [0, 1, 2, 4]] += _asphere_terms(optic)
+    _put_curved_mirror_terms(terms, optic, state)
     result.lens_notes, result.lens_brief_notes = _put_aberrated_lens_terms(terms, optic, state)
     # Optiland's marginal ray is positive at the stop. Welford's (and Zemax's) is positive at
     # the entrance pupil: they differ in sign where the stop is an inverted image of it (a stop
@@ -396,6 +403,92 @@ def _asphere_terms(optic) -> np.ndarray:
     return extra
 
 
+def _curved_mirror_terms(
+    marginal: tuple[float, float, float],
+    chief: tuple[float, float, float],
+    index: float,
+    curvature_per_mm: float,
+    conic: float,
+    invariant: float,
+) -> np.ndarray:
+    """The Seidel terms S1 to S5 (mm, Welford's sign) of a curved mirror (#381).
+
+    ``marginal`` and ``chief`` are each ray's (height, slope arriving, slope leaving) in the
+    unfolded system, ``index`` that of the medium the mirror is in, ``curvature_per_mm`` the
+    face's as the light arriving sees it (Optiland's 1 / radius: negative for a concave
+    mirror) and ``invariant`` Optiland's Lagrange invariant of the system.
+
+    The real mirror is a surface with n' = -n behind which the slopes are turned over
+    (u' = -u'_unfolded); in those terms, as for any surface (Welford, "Aberrations of Optical
+    Systems", ch. 8), with A = n i, i = c h + u, and the same for the chief ray (Abar, ibar):
+
+    - S1 = -A^2 h d(u/n), S2 = -A Abar h d(u/n), S3 = -Abar^2 h d(u/n), S4 = -H^2 c d(1/n);
+    - S5 = n (n' - n) / n' hbar (ubar' + ibar) i ibar + H (ubar'^2 - ubar^2), the form of
+      Optiland's own (it needs no division by A, which is 0 for a mirror seen from its
+      centre of curvature);
+    - the conic adds (n' - n) K c^3 h^p hbar^q to S1, S2, S3, S5 (p, q = 4 0, 3 1, 2 2, 1 3).
+
+    For a mirror at its stop, light from infinity, S1 = -2 n c^3 h^4 (1 + K): 0 for a
+    paraboloid, and W040 = S1 / 8 = h^4 / (4 R^3) for a sphere in air.
+    """
+    height, slope, unfolded_slope_after = marginal
+    chief_height, chief_slope, unfolded_chief_slope_after = chief
+    index_after = -index
+    slope_after, chief_slope_after = -unfolded_slope_after, -unfolded_chief_slope_after
+    incidence = curvature_per_mm * height + slope
+    chief_incidence = curvature_per_mm * chief_height + chief_slope
+    refraction = index * incidence
+    chief_refraction = index * chief_incidence
+    slope_step = slope_after / index_after - slope / index
+    index_step = index_after - index
+    conic_step = index_step * conic * curvature_per_mm**3
+    s1 = -(refraction**2) * height * slope_step + conic_step * height**4
+    s2 = (
+        -refraction * chief_refraction * height * slope_step + conic_step * height**3 * chief_height
+    )
+    s3 = -(chief_refraction**2) * height * slope_step + conic_step * height**2 * chief_height**2
+    s4 = -(invariant**2) * curvature_per_mm * (1.0 / index_after - 1.0 / index)
+    s5 = (
+        index
+        * index_step
+        / index_after
+        * chief_height
+        * (chief_slope_after + chief_incidence)
+        * incidence
+        * chief_incidence
+        + invariant * (chief_slope_after**2 - chief_slope**2)
+        + conic_step * height * chief_height**3
+    )
+    return np.array([s1, s2, s3, s4, s5])
+
+
+def _put_curved_mirror_terms(terms: np.ndarray, optic, state: OpticalState) -> None:
+    """Make the row of each curved mirror on the axis its own terms (``_curved_mirror_terms``),
+    with no colour: Optiland's row for the unfolded thin element is meaningless."""
+    marginal_heights, marginal_slopes = (
+        np.asarray(each, dtype=float).ravel() for each in optic.paraxial.marginal_ray()
+    )
+    chief_heights, chief_slopes = (
+        np.asarray(each, dtype=float).ravel() for each in optic.paraxial.chief_ray()
+    )
+    indices = np.abs(np.asarray(optic.surfaces.n(optic.primary_wavelength), dtype=float)).ravel()
+    invariant = float(np.asarray(optic.paraxial.invariant()).ravel()[0])
+    for element_index, element in enumerate(state.elements):
+        if not (isinstance(element, PlacedMirror) and element.is_curved):
+            continue
+        surface = state.surface_range(element_index)[0]  # its one surface; the object is 0
+        geometry = optic.surfaces.surfaces[surface].geometry
+        terms[surface - 1, :] = 0.0
+        terms[surface - 1, :5] = _curved_mirror_terms(
+            (marginal_heights[surface], marginal_slopes[surface - 1], marginal_slopes[surface]),
+            (chief_heights[surface], chief_slopes[surface - 1], chief_slopes[surface]),
+            indices[surface - 1],
+            1.0 / float(geometry.radius),
+            float(geometry.k),
+            invariant,
+        )
+
+
 def _put_aberrated_lens_terms(
     terms: np.ndarray, optic, state: OpticalState
 ) -> tuple[dict[int, tuple[str, str]], dict[int, str]]:
@@ -483,11 +576,11 @@ def _unavailable_reason(state: OpticalState, cut: OpticalState | None = None) ->
         return BLACK_BOX_REASON
     if any(
         isinstance(element, PlacedMirror)
-        and element.is_curved
+        and element.is_off_axis
         and (kept is None or id(element) in kept)
         for element in state.elements
     ):
-        return CURVED_MIRROR_REASON
+        return OFF_AXIS_MIRROR_REASON
     if has_afocal_output(state):
         return AFOCAL_REASON
     return why_no_sweep(state)
@@ -513,8 +606,8 @@ def _paraxial_system(state: OpticalState):
 
 def surface_labels(state: OpticalState) -> list[str | None]:
     """A label for each surface of the Optiland system between the object and the image, as
-    ``optic_builder`` adds them: the lens's name and which surface it is, or None for the flat
-    air surface of a set aperture, obstruction or fold mirror."""
+    ``optic_builder`` adds them: the lens's name and which surface it is, a curved mirror's
+    name, or None for the flat air surface of a set aperture, obstruction or fold mirror."""
     labels: list[str | None] = []
     for element in state.elements:
         if element.surface_count:  # an open aperture is left out of the system
@@ -524,6 +617,8 @@ def surface_labels(state: OpticalState) -> list[str | None]:
 
 def _element_labels(element) -> list[str | None]:
     """The labels of one element's surfaces (see ``surface_labels``)."""
+    if isinstance(element, PlacedMirror) and element.is_curved:
+        return [element.name]
     if isinstance(element, (PlacedAperture, PlacedMirror, PlacedObstruction)):
         return [None]
     if element.is_paraxial:

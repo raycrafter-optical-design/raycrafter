@@ -1,8 +1,8 @@
 """A curved mirror traced unfolded, as an Optiland interaction model (#373).
 
 RayCrafter keeps one straight path (``fold_path``): z is the distance along the light. A curved
-mirror (``PlacedMirror`` with a radius) is therefore an ordinary conic surface **in air** whose
-interaction model does what the mirror does, unfolded:
+mirror (``PlacedMirror`` with a radius) is therefore an ordinary conic surface, with the same
+medium on both sides, whose interaction model does what the mirror does, unfolded:
 
 1. Optiland moves each ray to the real face (the conic of radius ``-radius_mm`` as the incoming
    light sees it: a concave mirror curves back towards the light) and adds the optical path of
@@ -18,12 +18,17 @@ the last bit. A flat mirror would be the case of infinite radius, where the two 
 other. Optiland records each ray after the model, so the recorded points lie on the mirror image
 of the face (``fold_mirrors.face_sag_mm``), which is where the side view draws it.
 
-Paraxially the mirror is a thin element of focal length ``radius_mm / 2`` (u' = u - y / f).
-Optiland's first-order tools (focal lengths, pupils, ray aiming) read that from the surface type
-"paraxial" and the model's ``f``, as for the datasheet objective (``objective_optiland``); they
-never call ``interact_paraxial_rays``. The conic geometry still decides where real rays meet the
-face. That is right for a mirror in air on both sides; in a medium the paraxial ``f`` would need
-dividing by its index (not done: a curved mirror in a medium is a known problem of #373).
+Paraxially the mirror is a thin element of focal length ``radius_mm / 2`` (u' = u - y / f, in
+any medium: reflection does not depend on the index). Optiland's first-order tools (focal
+lengths, pupils, ray aiming) read that from the surface type "paraxial" and the model's ``f``,
+as for the datasheet objective (``objective_optiland``); they never call
+``interact_paraxial_rays``. The conic geometry still decides where real rays meet the face.
+Optiland's paraxial surface bends a ray by u' = (n u - y / f) / n', its ``f`` being a power in
+air, so in a medium of index n on both sides (a mirror sends the light back into the medium in
+front of it, ``media``) the model's ``f`` is the focal length divided by n (#382). The index is
+taken at one wavelength, the build's (the selected field's): at the design's other wavelengths
+Optiland's paraxial focus of a mirror in a dispersing medium is off by the ratio of the
+indices (0.4 % across the visible in water); real rays do not depend on it.
 
 An off-axis parabola (#376, ``off_axis_parabola``) is traced the same way, with two changes:
 its parent paraboloid is decentred (and, used the other way round, tilted) from the path's
@@ -60,6 +65,8 @@ class UnfoldedMirrorModel(BaseInteractionModel):
         The Optiland surface: a sphere or conic of radius ``-radius_mm`` in air.
     focal_length_mm : float
         The mirror's focal length, ``radius_mm / 2`` (+ concave), for the paraxial trace.
+    medium_index : float
+        The index of the medium the mirror is in (on both sides), 1 in air.
     """
 
     interaction_type = "raycrafter_unfolded_mirror"
@@ -68,6 +75,7 @@ class UnfoldedMirrorModel(BaseInteractionModel):
         self,
         parent_surface: Any,
         focal_length_mm: float,
+        medium_index: float = 1.0,
         is_reflective: bool = False,
         coating: Any = None,
         bsdf: Any = None,
@@ -77,17 +85,21 @@ class UnfoldedMirrorModel(BaseInteractionModel):
             parent_surface=parent_surface, is_reflective=False, coating=coating, bsdf=bsdf
         )
         self.focal_length_mm = float(focal_length_mm)
-        # Optiland's paraxial tracer reads the focal length of a "paraxial" surface from here.
-        self.f = be.array(self.focal_length_mm)
+        self.medium_index = float(medium_index)
+        # Optiland's paraxial tracer reads the focal length of a "paraxial" surface from here,
+        # as a power in air: in a medium of index n it bends rays by y / (f n) (module docstring).
+        self.f = be.array(self.focal_length_mm / self.medium_index)
 
     def to_dict(self) -> dict:
-        """Dictionary form (with the focal length)."""
+        """Dictionary form (with the focal length and the medium's index)."""
         data = super().to_dict()
         data["focal_length_mm"] = self.focal_length_mm
+        data["medium_index"] = self.medium_index
         return data
 
     def flip(self) -> None:
-        """Not supported: the mirror faces the light that comes along +z."""
+        """Not supported: the mirror faces the light that comes along +z (an assembly holding
+        a curved mirror is never turned round, ``assemblies``)."""
         raise NotImplementedError("An unfolded mirror cannot be turned round")
 
     def interact_real_rays(self, rays: Any) -> Any:
@@ -109,13 +121,15 @@ class UnfoldedMirrorModel(BaseInteractionModel):
     def _deserialize_init_data(cls, data: dict) -> dict:
         init_data = super()._deserialize_init_data(data)
         init_data["focal_length_mm"] = data["focal_length_mm"]
+        init_data["medium_index"] = data.get("medium_index", 1.0)
         return init_data
 
 
-def give_curved_mirror(surface: Any, focal_length_mm: float) -> None:
+def give_curved_mirror(surface: Any, focal_length_mm: float, medium_index: float = 1.0) -> None:
     """Make an Optiland surface a curved mirror traced unfolded: ``surface`` must be a conic of
-    radius ``-radius_mm`` (as the incoming light sees the face) in air on both sides."""
-    surface.interaction_model = UnfoldedMirrorModel(surface, focal_length_mm)
+    radius ``-radius_mm`` (as the incoming light sees the face) with the same medium, of index
+    ``medium_index``, on both sides."""
+    surface.interaction_model = UnfoldedMirrorModel(surface, focal_length_mm, medium_index)
     # Optiland's first-order tools treat only surfaces of this type as ideal thin elements;
     # the conic geometry still decides where real rays meet the face.
     surface.surface_type = "paraxial"
@@ -208,6 +222,8 @@ class UnfoldedOffAxisModel(UnfoldedMirrorModel):
         The reflected focal length, for the paraxial trace.
     tangent_normal : numpy.ndarray
         The unit normal of the tangent plane (surface axes, ``off_axis_parabola``).
+    medium_index : float
+        The index of the medium the mirror is in, 1 in air.
     """
 
     interaction_type = "raycrafter_unfolded_off_axis_mirror"
@@ -217,11 +233,12 @@ class UnfoldedOffAxisModel(UnfoldedMirrorModel):
         parent_surface: Any,
         focal_length_mm: float,
         tangent_normal: Any = (0.0, 0.0, -1.0),
+        medium_index: float = 1.0,
         is_reflective: bool = False,
         coating: Any = None,
         bsdf: Any = None,
     ) -> None:
-        super().__init__(parent_surface, focal_length_mm, coating=coating, bsdf=bsdf)
+        super().__init__(parent_surface, focal_length_mm, medium_index, coating=coating, bsdf=bsdf)
         self.tangent_normal = np.asarray(tangent_normal, dtype=float)
 
     def to_dict(self) -> dict:
@@ -257,16 +274,18 @@ class UnfoldedOffAxisModel(UnfoldedMirrorModel):
         return init_data
 
 
-def give_off_axis_parabola(surface: Any, mirror: Any, rim_tolerance_mm: float) -> None:
-    """Make an Optiland surface in air, whose axes have their origin where the path's axis
-    meets the face, the off-axis parabola ``mirror`` (a ``PlacedMirror``), traced unfolded,
-    with its outline."""
+def give_off_axis_parabola(
+    surface: Any, mirror: Any, rim_tolerance_mm: float, medium_index: float = 1.0
+) -> None:
+    """Make an Optiland surface, whose axes have their origin where the path's axis meets the
+    face, the off-axis parabola ``mirror`` (a ``PlacedMirror``), traced unfolded, with its
+    outline, in a medium of index ``medium_index`` on both sides."""
     frame = off_axis_parabola.parent_frame(mirror)
     rim_radius_mm = mirror.half_width_mm + rim_tolerance_mm
     surface.geometry = OffAxisParabolaGeometry(surface.geometry.cs, frame, rim_radius_mm)
     surface.aperture = OffAxisOutline(frame, mirror.half_width_mm, rim_tolerance_mm)
     surface.interaction_model = UnfoldedOffAxisModel(
-        surface, mirror.focal_length_mm, off_axis_parabola.tangent_normal(mirror)
+        surface, mirror.focal_length_mm, off_axis_parabola.tangent_normal(mirror), medium_index
     )
     # As for an on-axis mirror: a thin element of the reflected focal length, paraxially.
     surface.surface_type = "paraxial"

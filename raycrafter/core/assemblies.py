@@ -161,11 +161,19 @@ def flip_assembly(state: OpticalState, element_index: int) -> list[int]:
         If the assembly holds the first lens and turning it would break the rules for the
         source plane (``placement.source_plane_problem``), if its turned ends would overlap
         a neighbour, if it holds a fold mirror, as light would then meet the fold from the
-        other side, or if it holds a datasheet objective (#355), which works one way only.
-        Nothing is changed then.
+        other side, or a curved mirror (``curved_mirror_turn_reason``, #383), or if it holds
+        a datasheet objective (#355), which works one way only. Nothing is changed then.
     """
     members = assembly_indices(state, element_index)
-    if any(isinstance(state.elements[index], PlacedMirror) for index in members):
+    mirrors = [
+        element
+        for element in (state.elements[index] for index in members)
+        if isinstance(element, PlacedMirror)
+    ]
+    curved = [mirror for mirror in mirrors if mirror.is_curved]
+    if curved:
+        raise ValueError(curved_mirror_turn_reason(curved[0], alone=len(members) == 1))
+    if mirrors:
         raise ValueError("A fold mirror, or an assembly that holds one, cannot be turned round")
     if any(getattr(state.elements[index], "objective", None) for index in members):
         raise ValueError(
@@ -217,6 +225,17 @@ def _mirror(elements: list[AnyElement], members: list[int]) -> None:
         elements[index].medium_after = medium
 
 
+def curved_mirror_turn_reason(mirror: PlacedMirror, alone: bool = True) -> str:
+    """Why a curved mirror, or an assembly that holds one (``alone`` False), is not turned
+    round (#383): the mirror is coated on one side, the side the light meets. A convex mirror
+    is a mirror of negative radius (``PlacedMirror``: positive is concave)."""
+    what = mirror.name if alone else "An assembly that holds a curved mirror"
+    reason = f"{what} cannot be turned round: a curved mirror is coated on one side only"
+    if mirror.is_off_axis:
+        return f"{reason}."
+    return f"{reason}. For a convex mirror give it a negative radius (positive is concave)."
+
+
 def flip_lens(state: OpticalState, element_index: int) -> None:
     """Turn one lens around.
 
@@ -227,9 +246,12 @@ def flip_lens(state: OpticalState, element_index: int) -> None:
     ------
     ValueError
         If the lens is a datasheet objective (its object side is its front), or the turned
-        lens would overlap a neighbour. Nothing is changed then.
+        lens would overlap a neighbour, or the element is a curved mirror
+        (``curved_mirror_turn_reason``). Nothing is changed then.
     """
     element = state.elements[element_index]
+    if isinstance(element, PlacedMirror) and element.is_curved:
+        raise ValueError(curved_mirror_turn_reason(element))
     if isinstance(element, PlacedLens) and element.is_objective:
         raise ValueError(f"{element.name} cannot be turned round: its object side is its front")
     if isinstance(element, PlacedLens) and element.assembly_id is None and not element.is_paraxial:

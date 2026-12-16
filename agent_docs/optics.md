@@ -16,7 +16,7 @@ beam width; rectangle clipping; refusals; fast trace against a sphere), `test_cy
 drawing, 3D, tools).
 Tests (#375): unit `test_scanning_mirror` (against a 3D vector reflection of the turned face, unfolded: points, directions, optical paths to 1e-10; at rest bit for bit the fold mirror; clip at the turned face; ideal 4f: no walk, slope x f1/f2; pivot walk = t (1 - cos phi) / cos(45 + phi); zero wavefront behind an ideal lens; scanned beam = beam tilted about the mirror; joined = alone), `test_scanners` (patterns and counts, wavelengths, shared edits, refusals, caps, undo, files, user parts, fast trace, aiming through a scanner).
 Tests (#376): unit `test_off_axis_parabola` (perfect focus at RFL on axis; real rays against an independent 3D reflection; paraxial f = RFL; a Z of two OAPs; rules, file, Bench, tools, scene).
-Tests (#373): unit `test_curved_mirror` (unfolded against OL's folded mirror, bit for bit; paraboloid on axis and its coma; a sphere's exact spherical aberration; f, f-number; the wavefront's reference sphere; rules).
+Tests (#373): unit `test_curved_mirror` (unfolded against OL's folded mirror, bit for bit, in air and in water (#382); paraboloid on axis and its coma; a sphere's exact spherical aberration; f, f-number; the wavefront's reference sphere; bench aiming at 2 and 5 deg against the folded trace (#385); clearance of the sag (#384); Seidel (#381); rules).
 Tests (#355): unit `test_objective` (sine mapping, 2fNA in water, zero on-axis OPD, no linear coma against an ideal-lens control, telecentricity, limits), `test_objective_field_limit` (front aperture, fall-off, calibration against the Olympus table), `test_objective_optiland` (the surface and the prototype's known values, ~1e-9 mm), `test_objective_bench` (a bench with one: wavefront, Strehl, PSF, MTF, file, tools, refusals).
 Tests: unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
 workaround against an ideal lens, forwards and backwards), `test_black_box_part` (a packaged
@@ -49,8 +49,10 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `BaseInteractionModel` on a conic of OL radius -`radius_mm`, in air): reflects at the real face,
   then mirrors the ray through the vertex plane (z, N -> -z, -N); `give_curved_mirror` also makes the
   surface type "paraxial" with `f` = R/2, so OL's first-order tools see a thin element (they never call
-  the model). Rays are recorded on the face's mirror image (`c.fold_mirrors.face_sag_mm`). Right in air
-  only (the paraxial f in a medium is not divided by n).
+  the model). Rays are recorded on the face's mirror image (`c.fold_mirrors.face_sag_mm`). In a medium
+  (#382) the model's `f` is f / n (OL's paraxial surface takes f as a power in air), n at the build's
+  wavelength (`optic_builder._mirror_medium_index`, which also refuses different media either side;
+  `c.media` joins the gaps either side of a curved mirror). Real rays do not depend on n.
   Off-axis parabola (#376, `PlacedMirror.is_off_axis`): `give_off_axis_parabola` puts
   `OffAxisParabolaGeometry` (the parent paraboloid in `c.off_axis_parabola`'s `ParentFrame`; its
   own root: the first crossing ahead inside the rim, else the nearer behind inside it (a source plane

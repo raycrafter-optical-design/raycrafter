@@ -246,7 +246,7 @@ def build_optic(state: OpticalState) -> Optic:
     optic.surfaces.add(
         index=0, radius=np.inf, thickness=np.inf, **_material(state.medium_at_source())
     )
-    _add_element_and_image_surfaces(optic, state)
+    _add_element_and_image_surfaces(optic, state, beam.wavelength_um)
     optic.set_aperture("EPD", beam.diameter_mm)
     optic.fields.set_type("angle")
     optic.fields.add(y=0.0)
@@ -317,7 +317,7 @@ def build_optic_for_beam(
         thickness=object_to_surface_mm,
         **_material(state.medium_at_source()),
     )
-    _add_element_and_image_surfaces(optic, state)
+    _add_element_and_image_surfaces(optic, state, beam.wavelength_um)
     _set_pupil(
         optic, state, "EPD", beam.diameter_mm if beam_diameter_mm is None else beam_diameter_mm
     )
@@ -362,7 +362,7 @@ def build_optic_for_object(
     optic.surfaces.add(
         index=0, radius=np.inf, thickness=object_distance, **_material(state.medium_at_source())
     )
-    _add_element_and_image_surfaces(optic, state)
+    _add_element_and_image_surfaces(optic, state, point.wavelength_um)
     _set_pupil(optic, state, "objectNA", point.numerical_aperture)
     optic.fields.set_type("object_height")
     for height_mm in field_heights_mm:
@@ -381,8 +381,12 @@ def _set_pupil(optic: Optic, state: OpticalState, kind: str, value: float) -> No
         optic.set_aperture("float_by_stop_size", 2.0 * stop.radius_mm)
 
 
-def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
-    """Add the surfaces of every lens and set aperture, then the image surface.
+def _add_element_and_image_surfaces(
+    optic: Optic, state: OpticalState, wavelength_um: float
+) -> None:
+    """Add the surfaces of every lens and set aperture, then the image surface. A curved
+    mirror's paraxial focal length allows for the index of its medium at ``wavelength_um``
+    (the primary wavelength, ``mirror_optiland``).
 
     Elements are chained left to right; a paraxial lens is a single Optiland paraxial
     surface, a set aperture a flat surface in air, a fold mirror a tilted one and a curved mirror
@@ -454,7 +458,10 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
                 index=surface_index, radius=np.inf, thickness=gap_after, is_stop=is_stop, **medium
             )
             give_off_axis_parabola(
-                optic.surfaces.surfaces[surface_index], element, RIM_TOLERANCE_MM
+                optic.surfaces.surfaces[surface_index],
+                element,
+                RIM_TOLERANCE_MM,
+                _mirror_medium_index(state, element, wavelength_um),
             )
             surface_index += 1
             continue
@@ -473,7 +480,11 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
                 aperture=_face_outline(element),
                 **medium,
             )
-            give_curved_mirror(optic.surfaces.surfaces[surface_index], element.focal_length_mm)
+            give_curved_mirror(
+                optic.surfaces.surfaces[surface_index],
+                element.focal_length_mm,
+                _mirror_medium_index(state, element, wavelength_um),
+            )
             surface_index += 1
             continue
 
@@ -651,6 +662,31 @@ def _material(name: str) -> dict[str, BaseMaterial]:
     """The setting of ``surfaces.add`` for the material behind a surface. Optiland uses air
     when none is given, and rejects ``material=None``."""
     return {} if name == "air" else {"material": glass(name)}
+
+
+def _mirror_medium_index(state: OpticalState, mirror: PlacedMirror, wavelength_um: float) -> float:
+    """The index (at ``wavelength_um``) of the medium a curved mirror is in (#382).
+
+    A mirror sends the light back into the medium in front of it, so unfolded the gaps either
+    side of it hold one medium (``media.joined_gaps``).
+
+    Raises
+    ------
+    ValueError
+        If they do not: refused wherever a bench is edited or opened; this is the last guard.
+    """
+    in_front = state.medium_behind(state.elements.index(mirror) - 1)
+    behind = mirror.medium_after
+    if in_front != behind:
+        raise ValueError(
+            f"The curved mirror {mirror.name} has {materials.material_label(in_front)} in front "
+            f"and {materials.material_label(behind)} behind it: a mirror sends the light back "
+            "into the medium in front of it, so give both gaps the same medium."
+        )
+    medium = _medium_behind(state, mirror)  # the medium the surface is given
+    if medium == materials.AIR:
+        return 1.0
+    return float(np.ravel(glass(medium).n(wavelength_um))[0])
 
 
 def _medium_behind(state: OpticalState, element: AnyElement) -> str:

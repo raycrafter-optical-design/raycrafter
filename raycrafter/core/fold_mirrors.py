@@ -19,7 +19,9 @@ neighbours.
 A curved mirror is for now at normal incidence only (``incidence_deg`` 0: it sends the light
 straight back) and round: a tilted one has different focal lengths in its two sections, which
 the paraxial trace (one section) cannot hold (#365). It focuses, so it is placed as a lens is,
-and may be the aperture stop (the primary of a telescope), but not the back aperture. The sign
+with its face kept clear of its neighbours (``gaps.facing_surface``, #384), and may be the
+aperture stop (the primary of a telescope), but not the back aperture. It is coated on one side
+and never turned round (#383); the gaps either side of it hold one medium (``media``, #382). The sign
 of its radius is defined in ``PlacedMirror`` (positive = concave, converging).
 
 An off-axis parabola (#376, ``off_axis_deg`` > 0; its geometry is ``off_axis_parabola``) is a
@@ -38,7 +40,7 @@ from typing import Any
 
 import numpy as np
 
-from raycrafter.core import off_axis_parabola, scanners
+from raycrafter.core import media, off_axis_parabola, scanners
 from raycrafter.core.off_axis_parabola import OFF_AXIS_RANGE_DEG
 from raycrafter.core.state import MirrorScan, MirrorShape, OpticalState, PlacedMirror
 
@@ -285,7 +287,8 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     IndexError
         If there is no such element.
     ValueError
-        If the element is not a mirror, or as ``make_mirror``. Nothing is changed then.
+        If the element is not a mirror, or as ``make_mirror``, or if it would become curved
+        between two different media (``media.curved_mirror_problem``). Nothing is changed then.
     """
     if not 0 <= element_index < len(state.elements):
         raise IndexError(f"There is no element {element_index}")
@@ -315,7 +318,12 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     scan = settings.pop("scan", None)
     if scan_given and scan is None:
         scanners.set_scan(state, element_index, None)  # first, so it may become curved
-    _apply(copy.copy(element), settings)  # tried on a copy first
+    trial = copy.copy(element)
+    _apply(trial, settings)  # tried on a copy first
+    if trial.is_curved and not element.is_curved:
+        # A mirror sends the light back into the medium in front of it (#382)
+        if problem := media.curved_mirror_problem(state, element_index):
+            raise ValueError(f"{element.name} cannot be made curved. {problem}.")
     before = copy.copy(element)
     _apply(element, settings)
     if scan_given and scan is not None:

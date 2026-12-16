@@ -23,7 +23,11 @@ that a medium belongs to the gap:
 A medium changes only at a surface. An open aperture has none, so the gaps either side of it
 always hold the same medium: filling one fills the other (``set_gap_medium``), and an aperture
 between two different media cannot be opened (``open_aperture_problem``). An obstruction is no
-interface either (#374): the gaps either side of it are joined in the same way.
+interface either (#374): the gaps either side of it are joined in the same way. Nor is a curved
+mirror (#382): it sends the light back into the medium in front of it, so unfolded the gap
+behind it holds that medium too; a mirror between two different media cannot be made curved
+(``curved_mirror_problem``). Its paraxial focal length allows for the index
+(``mirror_optiland``).
 
 The numerical aperture of an object point is n sin(theta) in the medium it is in, so it must
 be less than that medium's index (``check_numerical_apertures``). Beam angles are angles in
@@ -41,7 +45,13 @@ from raycrafter.core.black_box import check_black_box_media
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import AIR, check_medium, material_label
 from raycrafter.core.optic_builder import glass
-from raycrafter.core.state import ObjectPoint, OpticalState, PlacedAperture, PlacedObstruction
+from raycrafter.core.state import (
+    ObjectPoint,
+    OpticalState,
+    PlacedAperture,
+    PlacedMirror,
+    PlacedObstruction,
+)
 
 
 def medium_index(medium: str, wavelength_nm: float) -> float:
@@ -56,29 +66,32 @@ def image_index(state: OpticalState, wavelength_nm: float) -> float:
     return medium_index(state.image_medium(), wavelength_nm)
 
 
-def _is_open_aperture(state: OpticalState, element_index: int) -> bool:
-    """True for an open aperture, or an obstruction (#374): neither is an interface between
-    two media."""
+def _joins_gaps(state: OpticalState, element_index: int) -> bool:
+    """True for an open aperture, an obstruction (#374) or a curved mirror (#382): none is an
+    interface between two media."""
     element = state.elements[element_index]
     if isinstance(element, PlacedObstruction):
         return True
+    if isinstance(element, PlacedMirror):
+        return element.is_curved
     return isinstance(element, PlacedAperture) and element.diameter_mm is None
 
 
 def joined_gaps(state: OpticalState, gap_index: int) -> list[int]:
     """The gaps that hold one medium with this one: it, and those beside it across open
-    apertures and obstructions (``SOURCE_GAP_INDEX`` for the gap from the source plane)."""
+    apertures, obstructions and curved mirrors (``SOURCE_GAP_INDEX`` for the gap from the
+    source plane)."""
     first = last = gap_index
-    while first >= 0 and _is_open_aperture(state, first):
+    while first >= 0 and _joins_gaps(state, first):
         first -= 1
-    while last + 1 < len(state.elements) and _is_open_aperture(state, last + 1):
+    while last + 1 < len(state.elements) and _joins_gaps(state, last + 1):
         last += 1
     return list(range(first, last + 1))
 
 
 def set_gap_medium(state: OpticalState, gap_index: int, medium: str) -> None:
     """Fill a gap with a medium ("air" to empty it), with the gaps joined to it across open
-    apertures (``joined_gaps``).
+    apertures, obstructions and curved mirrors (``joined_gaps``).
 
     Parameters
     ----------
@@ -127,6 +140,19 @@ def open_aperture_problem(state: OpticalState, element_index: int) -> str | None
     return (
         f"It holds {material_label(in_front)} and {material_label(behind)} apart, and an open "
         "aperture has no surface: give both gaps the same medium first"
+    )
+
+
+def curved_mirror_problem(state: OpticalState, element_index: int) -> str | None:
+    """Why this mirror cannot be curved, as it holds two media apart; None if it can (#382)."""
+    in_front = state.medium_behind(element_index - 1)
+    behind = state.medium_behind(element_index)
+    if in_front == behind:
+        return None
+    return (
+        f"It holds {material_label(in_front)} and {material_label(behind)} apart, and a curved "
+        "mirror sends the light back into the medium in front of it: give both gaps the same "
+        "medium first"
     )
 
 

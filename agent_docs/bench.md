@@ -61,7 +61,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (`LensAberrations`) set: `c.placement.make_paraxial_lens(..., aberrations)`, `set_lens_aberrations`
   (None makes it plain again; OM wrappers). Physics and the decision: optics.md, `c.aberrated_lens`.
 - `c.media`: a medium in a gap (#186): `set_gap_medium` (with `joined_gaps` across open
-  apertures), `open_aperture_problem`, `check_numerical_apertures`, `medium_index`. Kept as
+  apertures, obstructions and curved mirrors), `open_aperture_problem`, `curved_mirror_problem`
+  (#382), `check_numerical_apertures`, `medium_index`. Kept as
   `medium_after` of the element in front (`OS.source_medium` for the SP gap); the reorder
   rules are in its docstring and in `c.placement`, `c.moving`, `c.assemblies`, `c.replacement`.
 - `c.immersion` (#318): a catalogue design's front (object-side) medium (`object_medium`, its
@@ -337,6 +338,11 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   in `OS.focusing_elements` (so a mirror alone is a design to analyse, and the first one keeps the
   source gap), may be the stop (`c.stop.stop_radius_mm`: its half diameter), never the back
   aperture. Code that skips mirrors because they "bend nothing" must use `is_fold_mirror`.
+  Its face keeps its neighbours clear (#384): `c.gaps.facing_surface` gives it the real face in
+  front and its unfolded mirror image behind, so a concave one needs its rim sag on both sides
+  (an OAP, tilted, is kept clear of nothing). The gaps either side hold one medium (#382,
+  `c.media`). It is never turned round, alone or in an assembly
+  (`c.assemblies.curved_mirror_turn_reason`, #383).
 - A fold mirror is a "thin insert" (`c.state.is_thin_insert`) as an aperture is: the rules for
   placing, locked gaps and deleting test that, not `PlacedAperture`. It is never the stop or the
   back aperture, and an assembly holding one cannot be flipped. Its face reaches in front of and
@@ -345,7 +351,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - An obstruction (#374) is a thin insert like a fold mirror: never the stop or the back aperture
   (`c.stop`, `c.back_aperture`, `c.project_file._check_stop` refuse), it bends nothing
   (`c.state.bends_nothing`, so `last_back_z_ignoring_mirrors` and `first_surface_z_ignoring_mirrors`
-  skip it), the gaps either side hold one medium (`c.media._is_open_aperture`), turning an assembly
+  skip it), the gaps either side hold one medium (`c.media._joins_gaps`), turning an assembly
   round mirrors it in x (`c.assemblies._mirror`). One that blocks nothing (`blocks_nothing`) has
   no OL surface, so it cannot change a result.
 - The detector is not an element: it lives on the IP, blocks nothing and is not in OL or ZMX.

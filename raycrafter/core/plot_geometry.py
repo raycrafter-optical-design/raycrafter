@@ -543,6 +543,8 @@ def _face_z(element: AnyElement, heights: np.ndarray, at_back: bool) -> np.ndarr
     vertex_z = element.back_z if at_back else element.z
     if isinstance(element, PlacedLens):
         element = side_section(element)  # a cylinder's y-z section (#365)
+    if not isinstance(element, PlacedLens):
+        return np.full_like(heights, vertex_z)  # a curved mirror's face too: drawn unfolded
     face = facing_surface(element, at_back)
     if face is None:
         return np.full_like(heights, vertex_z)

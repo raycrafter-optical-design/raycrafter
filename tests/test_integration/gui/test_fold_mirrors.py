@@ -477,7 +477,7 @@ def test_an_assembly_that_holds_a_mirror_offers_no_flip(application):
     assert not any(text.startswith("Flip") for text in menu_texts(window, 1))
     lens_flip = element_menu_action(window, 0, "Flip assembly\tF")
     assert not lens_flip.isEnabled()
-    assert "fold mirror" in lens_flip.toolTip()
+    assert "holds a mirror" in lens_flip.toolTip()
     z_before = [element.z for element in model.state.elements]
     window.flip_lens(0)  # the F key: refused, and said so
     assert "fold mirror" in window.statusBar().currentMessage()

@@ -59,7 +59,7 @@ class Leg:
 
 
 def mirrors_of(state: OpticalState) -> list[PlacedMirror]:
-    """The fold mirrors of a design, in order along the path."""
+    """The mirrors of a design (flat and curved), in order along the path."""
     return [element for element in state.elements if isinstance(element, PlacedMirror)]
 
 
@@ -128,17 +128,18 @@ ORIENTED_PLOTS = (
 
 def image_orientation_text(state: OpticalState) -> str:
     """The sentence that says the real image is mirrored compared with the plots, or "" if it
-    is not (an even number of fold mirrors, or none).
+    is not (an even number of mirrors, or none).
 
     Every result is in the axes of the unfolded design, where x is to the right when y is up.
-    Each fold mirror reverses the handedness of the axes, so after an odd number the real image
-    is the mirror image of the plotted one. It is not turned round in the plots.
+    Each mirror, flat or curved (#385), reverses the handedness of the axes, so after an odd
+    number the real image is the mirror image of the plotted one. It is not turned round in the
+    plots.
     """
     if not image_is_turned_over(state):
         return ""
     return (
-        "Axes are those of the unfolded design. With an odd number of fold mirrors the real "
-        "image is mirrored compared with this one: with y up, x runs the other way."
+        "Axes are those of the unfolded design. With an odd number of mirrors (fold or curved) "
+        "the real image is mirrored compared with this one: with y up, x runs the other way."
     )
 
 

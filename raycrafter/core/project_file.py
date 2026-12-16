@@ -559,6 +559,10 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
             problem = media.open_aperture_problem(state, index)
             if problem is not None:
                 raise ProjectFileError(f"{prefix}element {index} is an open aperture. {problem}.")
+        if isinstance(element, PlacedMirror) and element.is_curved:
+            problem = media.curved_mirror_problem(state, index)
+            if problem is not None:
+                raise ProjectFileError(f"{prefix}element {index} is a curved mirror. {problem}.")
     try:
         media.check_numerical_apertures(state)
         # A black box with no data for a beam would stop every trace (#268).

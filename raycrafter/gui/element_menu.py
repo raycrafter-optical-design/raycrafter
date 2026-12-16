@@ -92,7 +92,7 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
             menu.setToolTipsVisible(True)
         if in_assembly and holds_mirror(window, element_index):
             flip_action.setEnabled(False)
-            flip_action.setToolTip("An assembly that holds a fold mirror cannot be turned round")
+            flip_action.setToolTip("An assembly that holds a mirror cannot be turned round")
             menu.setToolTipsVisible(True)
 
     name_action = menu.addAction("Name\u2026")
