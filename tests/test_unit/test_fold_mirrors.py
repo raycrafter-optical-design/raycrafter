@@ -358,10 +358,10 @@ def test_a_bad_mirror_in_a_project_file_is_refused():
     data["elements"][1]["incidence_deg"] = 95.0
     with pytest.raises(ProjectFileError, match="incidence"):
         project_from_dict(data)
+    # A fold mirror as the stop is not refused but loses the role (#385, test_curved_mirror)
     data = project_to_dict(bench(big_mirror()))
     data["elements"][1]["is_stop"] = True
-    with pytest.raises(ProjectFileError, match="fold mirror"):
-        project_from_dict(data)
+    assert not project_from_dict(data).elements[1].is_stop
 
 
 def test_mirror_settings_make_another_like_it_without_its_name():
