@@ -44,7 +44,10 @@ choose, as Zemax's plot, else -1 to 1) and
   lit, a vane's pupil points not found, drawn rays through not between the counts expected)
   -> the fitted pattern's rays stay. `analysis.refit_sparse_spots` swaps
   them in (`measured_spot`) for cut spots and any with obstructions; `SpotResult.measured_by`
-  says which rays measured it (`PATTERN`, `LIT_PUPIL`, `FITTED_PATTERN`; tests). Within 0.03 % of
+  says which rays measured it (`PATTERN`, `LIT_PUPIL`, `PLAIN_GRID`, `FITTED_PATTERN`; tests). Shadow rays whose
+  weighted moments are not those of light (`shadow_quadrature._moments_are_light`: wide vanes, whose shares
+  do not add up, #423 review) are not kept: `analysis._plain_grid_spot` measures it on a plain grid over the
+  light box (`PLAIN_GRID_SAMPLES`), within 0.4 % of dense traces. Within 0.03 % of
   dense traces (rims: the pupil fit was up to 3 % off), 1e-5 of closed forms. Not used by
   `c.gap_optimisation`, `c.collimation`, `c.distortion`, `c.key_planes`, `c.beam_crossing`
   (own patterns: their sums still drop blocked rays).
@@ -93,7 +96,8 @@ choose, as Zemax's plot, else -1 to 1) and
   grid is `lit_share` (#424): each cell's part inside the unit disc, the empty cells reaching into
   it taken by a neighbour (`_rim_cells`), counted per point (overlaps once) on a Fibonacci lattice
   (`LIT_SHARE_POINTS`); kept over the fitted grid's staircase when only obstructions cut it
-  (`PupilWave.rays_stopped` False). Within 5e-5 of the exact lit area at 65 rays (was 0.4 % off). It multiplies the field weights (`psf_ray_weights`,
+  (`PupilWave.rays_stopped` False). Within 5e-5 of the exact lit area at 65 rays (was 0.4 % off).
+  Only with `trace_wavefronts(exact_light=True)` (`compute_psf`, which shows it); the MTF and EE skip it. It multiplies the field weights (`psf_ray_weights`,
   `cosine_amplitude`, `nodes`), the light (`ray_light`: `fraction_through`, geometric EE) and the
   Parseval total once; the MTF's zero-shift term is the light, not |phasor|^2
   (`ResampledPupil.power`). A cell covered whole is dropped (a hole) but kept as
@@ -471,7 +475,7 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   negative `weight` (`c.shadow_quadrature` takes vanes' shadows off that way): use them only in sums weighted by
   `weight` (centroid, RMS, focus). A weighted mean square of distances is taken about the centroid and rooted by
   `beam_profile.root_of_mean_square` (#423: a point spot's came out just below zero, NaN; within
-  `ROUNDING_MEAN_SQUARE_MM2` it is 0, beyond that an `ArithmeticError`). Plot, count or histogram only the drawn rays (`drawn_position_*`).
+  `ROUNDING_MEAN_SQUARE_MM2` it is 0, beyond that NaN; `measured_spot` keeps no rays that could give it). Plot, count or histogram only the drawn rays (`drawn_position_*`).
 - **A vignetted ray fan is not compared with Zemax's at its low end (#258).** Zemax draws a fan
   point only if its ray and the one before it (0.02 lower in the pupil) both get through, so its
   window loses its first open point; RayCrafter's `compute_ray_fan` window is the true one.

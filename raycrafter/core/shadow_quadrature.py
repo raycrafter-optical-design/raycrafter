@@ -104,6 +104,11 @@ NEAR_EDGE = 0.01
 # (in pupil radii).
 OFF_MIDDLE = 0.05
 LIT_PUPIL = "lit pupil"  # ``SpotResult.measured_by`` of a spot measured by these rays
+# ``_moments_are_light``: how far below zero the smallest eigenvalue of the rays' weighted
+# covariance of position and slope may fall, each scaled by its spread over |weights|, and
+# below which spreads are rounding (mm for positions; slopes are tangents).
+MOMENT_TOLERANCE = 1e-6
+ROUNDING_POSITION_MM, ROUNDING_SLOPE = 1e-9, 1e-12
 
 # What stops the light at a point (``_Light.stopper``): the number of a crossing, or these.
 _LIT = -1  # nothing
@@ -341,13 +346,18 @@ def shadow_rays(
 
 def measured_spot(
     state: OpticalState, light: AnyField, spot: SpotResult, shadow: ShadowRays
-) -> SpotResult:
+) -> SpotResult | None:
     """The ``light``'s spot with its measuring rays replaced by those of ``shadow``, each
     counting by its brightness times its share (as ``spot_pupil.SpotPupil.weights``); its drawn
-    rays stay. The spot as it was if they carry no light, or it has none."""
+    rays stay. None if they carry no light, the spot has none, or their weighted moments are
+    not those of any light (``_moments_are_light``): the caller then measures it as with no
+    shadow rays."""
     weights = ray_weights(state, light, shadow.pupil_x, shadow.pupil_y) * shadow.share
     if not weights.any() or not spot.has_light:
-        return spot
+        return None
+    moments = (shadow.position_x, shadow.position_y, shadow.slope_x, shadow.slope_y)
+    if not _moments_are_light(*moments, weights):
+        return None
     drawn_count = int(spot.drawn.sum())
     position_x = np.concatenate([spot.drawn_position_x, shadow.position_x])
     position_y = np.concatenate([spot.drawn_position_y, shadow.position_y])
@@ -369,6 +379,49 @@ def measured_spot(
         drawn=np.arange(position_x.size) < drawn_count,
         measured_by=LIT_PUPIL,
     )
+
+
+def _moments_are_light(
+    position_x: np.ndarray,
+    position_y: np.ndarray,
+    slope_x: np.ndarray,
+    slope_y: np.ndarray,
+    weights: np.ndarray,
+) -> bool:
+    """True if the rays' weighted moments could be those of light: a positive total, and for
+    x and for y a covariance of position and slope with no negative eigenvalue (beyond
+    rounding, ``MOMENT_TOLERANCE``).
+
+    The vanes are taken off with negative weights (#414), so a wrong share can make a mean
+    square negative. Wide vanes do that (a bar leaving a cap of the pupil open: the shares
+    summed to 0.0553 of the pupil for 0.0599 lit, and mean squares down to -216 mm^2), and
+    the RMS was NaN or raised (#423 review). A covariance with no negative eigenvalue makes
+    every mean square after it non-negative: the RMS at any plane along a flat image
+    (position + slope t), and across wavelengths (``polychromatic``). Each entry is scaled by
+    the spreads over |weights| (with a floor at rounding), so the test does not depend on units;
+    for a point spot those spreads are rounding, and the floor keeps its noise from failing it.
+    """
+    if not np.sum(weights) > 0.0:
+        return False
+    floors = np.array([ROUNDING_POSITION_MM, ROUNDING_SLOPE]) ** 2
+    for position, slope in ((position_x, slope_x), (position_y, slope_y)):
+        values = np.vstack([position, slope])
+        signed = _weighted_covariance(values, weights)
+        spread = np.sqrt(np.diag(_weighted_covariance(values, np.abs(weights))) + floors)
+        scaled = signed / np.outer(spread, spread)
+        if not np.all(np.isfinite(scaled)):
+            return False
+        if np.linalg.eigvalsh(scaled)[0] < -MOMENT_TOLERANCE:
+            return False
+    return True
+
+
+def _weighted_covariance(values: np.ndarray, weights: np.ndarray) -> np.ndarray:
+    """The covariance of ``values`` (rows: quantities, columns: rays) with each ray counted
+    by its weight, about the weighted means."""
+    share = weights / np.sum(weights)
+    from_mean = values - (values @ share)[:, None]
+    return (from_mean * share) @ from_mean.T
 
 
 # ------------------------------------------------------------------------ finding the light

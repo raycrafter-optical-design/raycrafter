@@ -165,16 +165,14 @@ def root_of_mean_square(mean_square_mm2: float | np.ndarray) -> float | np.ndarr
     weights (``shadow_quadrature`` takes vanes' shadows off that way, #414). For a spot that is
     nearly a point (an ideal lens, off the axis) the squares are then rounding, 1e-26 mm^2, and
     their weighted mean can come out just below zero: its root was NaN (#423). Such a value is
-    taken as 0. One further below zero than ``ROUNDING_MEAN_SQUARE_MM2`` cannot come from
-    rounding, so the weights are wrong: that raises ``ArithmeticError``.
+    taken as 0. One further below zero than ``ROUNDING_MEAN_SQUARE_MM2`` is not rounding but
+    weights that are wrong; ``shadow_quadrature.measured_spot`` does not keep such rays, so it
+    should not happen, and gives NaN, as no RMS is known.
     """
     mean_square = np.asarray(mean_square_mm2, dtype=float)
-    if np.any(mean_square < -ROUNDING_MEAN_SQUARE_MM2):
-        raise ArithmeticError(
-            f"A weighted mean square of {np.min(mean_square):.3g} mm^2 is below zero beyond "
-            "rounding: the rays' weights are wrong"
-        )
-    root = np.sqrt(np.maximum(mean_square, 0.0))  # NaN (no rays) stays NaN
+    rounding = (mean_square < 0.0) & (mean_square >= -ROUNDING_MEAN_SQUARE_MM2)
+    with np.errstate(invalid="ignore"):  # below zero beyond rounding: NaN, with no warning
+        root = np.sqrt(np.where(rounding, 0.0, mean_square))  # NaN (no rays) stays NaN
     return float(root) if root.ndim == 0 else root
 
 

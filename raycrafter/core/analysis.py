@@ -98,6 +98,10 @@ MIRROR_PROBE_RAYS = 201
 PATTERN = "pattern"
 LIT_PUPIL = shadow_quadrature.LIT_PUPIL
 FITTED_PATTERN = "fitted pattern"
+PLAIN_GRID = "plain grid"
+# Rays across the box of the light (``_plain_grid_spot``) where the shadow rays cannot measure a
+# spot, and how much wider than the box the grid is laid (a share of its size on each side).
+PLAIN_GRID_SAMPLES, PLAIN_GRID_MARGIN = 65, 0.02
 
 
 # ----------------------------------------------------------------------------- results
@@ -122,8 +126,9 @@ class SpotResult:
     obstructions cut the light, the rays that count are those of ``shadow_quadrature`` (#410,
     #412); the weights of those that take spider vanes' shadows off are negative (#414).
     ``measured_by`` says which rays: ``PATTERN`` (``spot_pupil``'s), ``LIT_PUPIL``
-    (``shadow_quadrature``'s) or ``FITTED_PATTERN`` (``pupil_fit``'s, where those cannot be laid
-    out).
+    (``shadow_quadrature``'s), ``PLAIN_GRID`` (a grid over the light, where those were laid out
+    but their weights are not those of light: wide vanes) or ``FITTED_PATTERN`` (``pupil_fit``'s,
+    where they cannot be laid out).
 
     Only rays that reach the image plane are included. If none do, the arrays are empty and
     ``rms_radius`` is NaN.
@@ -153,7 +158,7 @@ class SpotResult:
     # refitted spot, before the pattern was fitted to the light), which tells its ring; known
     # for ``trace_fast``'s spots, None for others (#360).
     drawn_pupil_radius: np.ndarray | None = None
-    measured_by: str = PATTERN  # or LIT_PUPIL or FITTED_PATTERN (see above)
+    measured_by: str = PATTERN  # or LIT_PUPIL, PLAIN_GRID or FITTED_PATTERN (see above)
 
     @property
     def depth_of_focus_mm(self) -> float:
@@ -468,11 +473,19 @@ def refit_sparse_spots(
             )
         # A spot a rim cuts is refitted, so the drawn pattern fills its lit pupil; a spot
         # only obstructions cut keeps the pattern, whose light spans the whole pupil.
-        if is_cut and (shadow is None or shadow.cut_by_rims):
+        fitted = is_cut and (shadow is None or shadow.cut_by_rims)
+        if fitted:
             spot = _fitted_spot(state, optic, light, spot, rings)
+        measured = None
         if shadow is not None:
-            spot = shadow_quadrature.measured_spot(state, light, spot, shadow)
-        refitted.append(spot)
+            measured = shadow_quadrature.measured_spot(state, light, spot, shadow)
+        if measured is None and shadow is not None:
+            # The shadow rays' weights are not those of light (``measured_spot``; wide vanes,
+            # #423 review): measured by a plain grid over the light instead.
+            measured = _plain_grid_spot(state, optic, light, spot)
+        if measured is None and is_cut and not fitted:
+            spot = _fitted_spot(state, optic, light, spot, rings)
+        refitted.append(spot if measured is None else measured)
     return refitted
 
 
@@ -500,6 +513,48 @@ def quickly_refit_spots(
             spot = _fitted_spot(state, optic, light, spot, rings)
         refitted.append(spot)
     return refitted
+
+
+def _plain_grid_spot(
+    state: OpticalState, optic: Optic, light: AnyField, spot: SpotResult
+) -> SpotResult | None:
+    """``spot`` with its measuring rays those of a plain square grid over the box of the pupil
+    its light gets through (``pupil_fit.find_light_box``, widened by ``PLAIN_GRID_MARGIN``),
+    ``PLAIN_GRID_SAMPLES`` across, each through it standing for its cell: no negative weights,
+    so a sound measure, if coarser than the shadow rays (the grid's staircase at the edges of
+    the light). None if no light is found."""
+    box = pupil_fit.find_light_box(state, optic, light)
+    if box is None:
+        return None
+    margin = PLAIN_GRID_MARGIN * (box.high - box.low)
+    low, high = np.maximum(box.low - margin, -1.0), np.minimum(box.high + margin, 1.0)
+    step = (high - low) / PLAIN_GRID_SAMPLES
+    middles = (np.arange(PLAIN_GRID_SAMPLES) + 0.5) / PLAIN_GRID_SAMPLES
+    pupil_x, pupil_y = (
+        each.ravel()
+        for each in np.meshgrid(
+            low[0] + middles * (high[0] - low[0]), low[1] + middles * (high[1] - low[1])
+        )
+    )
+    inside = np.hypot(pupil_x, pupil_y) <= 1.0
+    pupil_x, pupil_y = pupil_x[inside], pupil_y[inside]
+    rays = trace_rays(optic, launch_rays(state, light, optic, pupil_x, pupil_y))
+    through = transmitted(rays)
+    if not through.any():
+        return None
+    direction_z = np.asarray(rays.N, dtype=float)[through]
+    grid = shadow_quadrature.ShadowRays(
+        pupil_x=pupil_x[through],
+        pupil_y=pupil_y[through],
+        share=np.full(int(through.sum()), float(np.prod(step)) / np.pi),
+        position_x=np.asarray(rays.x, dtype=float)[through],
+        position_y=np.asarray(rays.y, dtype=float)[through],
+        slope_x=np.asarray(rays.L, dtype=float)[through] / direction_z,
+        slope_y=np.asarray(rays.M, dtype=float)[through] / direction_z,
+        cut_by_rims=True,
+    )
+    measured = shadow_quadrature.measured_spot(state, light, spot, grid)
+    return None if measured is None else replace(measured, measured_by=PLAIN_GRID)
 
 
 def _fitted_spot(

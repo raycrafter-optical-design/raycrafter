@@ -618,6 +618,7 @@ def trace_wavefronts(
     edge_rays: bool = False,
     quadrature: bool = False,
     vane_shares: bool = False,
+    exact_light: bool = False,
 ) -> list[PupilWave]:
     """The pupil waves of several fields of one kind, traced together (see the module
     docstring). They need not be fields of the bench.
@@ -649,7 +650,9 @@ def trace_wavefronts(
     With ``vane_shares`` the obstructions stop no ray of the grid: each ray is weighed instead
     by the share of its cell their bodies and spider vanes leave open (``vane_shares``, #413,
     #395), so that vanes narrower than a cell, and the cells a body's edge cuts, count as they
-    should in the PSF, MTF and encircled energy.
+    should in the PSF, MTF and encircled energy. With ``exact_light`` too (the PSF, which shows
+    it), ``fraction_through`` is counted over the disc (``vane_shares.lit_share``, #424), not
+    the grid's staircase: some 10 to 25 ms more, which the MTF and encircled energy skip.
     """
     waves = [PupilWave(light.wavelength_nm) for light in lights]
     if not state.focusing_elements:
@@ -667,7 +670,7 @@ def trace_wavefronts(
         column,
         pupil_mm,
         vane_shares=vane_shares,
-        whole_pupil=True,
+        whole_pupil=exact_light,
     )
     for number, (light, wave) in enumerate(zip(lights, waves)):
         if not wave.some_rays_cut or wave.unavailable_reason == CANNOT_FILL_STOP:
@@ -695,7 +698,7 @@ def trace_wavefronts(
         cell_area = float(np.prod(2.0 * box.half_width / (samples_across - 1)))
         whole = np.pi * ray_weights(state, light, grid_x, grid_y).mean()
         fitted.fraction_through = min(1.0, float(np.sum(fitted.ray_light)) * cell_area / whole)
-        if not wave.rays_stopped:
+        if exact_light and not wave.rays_stopped:
             # Only obstructions weighed into the cells cut the whole pupil's grid, which then
             # counted the light through over the disc (``vane_shares.lit_share``); the fitted
             # grid's staircase at the pupil's rim put it up to 0.4 % off (#424).
@@ -892,7 +895,8 @@ def _trace_lights(
     the image plane (``_exit_pupil_to_image_mm``). Given ``chiefs`` (one for each field), the
     phases are measured from that wave's reference and not from the chief ray traced here.
     With ``vane_shares`` the obstructions are weighed, not traced (``trace_wavefronts``);
-    ``whole_pupil`` says the grid is ``pupil_grid``'s, over the whole pupil."""
+    ``whole_pupil`` says the grid is ``pupil_grid``'s, over the whole pupil, and asks for its
+    light through counted over the disc (``vane_shares.lit_share``)."""
     waves = [PupilWave(light.wavelength_nm) for light in lights]
     # The chief ray (0, 0) goes first, then the grid.
     pupil_x, pupil_y = np.append(0.0, grid_x), np.append(0.0, grid_y)

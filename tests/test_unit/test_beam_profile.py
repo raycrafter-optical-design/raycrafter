@@ -505,10 +505,10 @@ def test_scripts_and_agents_set_the_fill_factor():
 
 def test_a_mean_square_just_below_zero_is_rounding():
     """Rays with negative weights (vanes taken off, #414) can leave the weighted mean square of
-    a point spot just below zero (#423): its RMS is then 0, not NaN; further below is an error."""
+    a point spot just below zero (#423): its RMS is then 0, not NaN. Further below, no RMS is
+    known: NaN, never an error."""
     assert root_of_mean_square(4.0) == 2.0
     assert root_of_mean_square(-1e-28) == 0.0
     assert np.array_equal(root_of_mean_square(np.array([9.0, -1e-30])), [3.0, 0.0])
     assert math.isnan(root_of_mean_square(float("nan")))
-    with pytest.raises(ArithmeticError):
-        root_of_mean_square(-1e-12)
+    assert math.isnan(root_of_mean_square(-1e-12))

@@ -171,7 +171,9 @@ def test_the_light_through_is_the_annulus_less_the_thin_vanes():
     inside it (#424; the grid's staircase there put the PSF's 0.5 % off)."""
     state = telescope()
     for samples in (wavefront.PSF_PUPIL_SAMPLES, mtf.MTF_PUPIL_SAMPLES):
-        (wave,) = wavefront.trace_wavefronts(state, state.fields, samples, vane_shares=True)
+        (wave,) = wavefront.trace_wavefronts(
+            state, state.fields, samples, vane_shares=True, exact_light=True
+        )
         assert wave.fraction_through == pytest.approx(lit_share(), abs=1e-4)
 
 

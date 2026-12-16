@@ -34,6 +34,7 @@ from raycrafter.core.analysis import (
     FITTED_PATTERN,
     LIT_PUPIL,
     PATTERN,
+    PLAIN_GRID,
     rms_through_focus,
     trace_fast,
 )
@@ -441,3 +442,37 @@ def test_a_point_spot_through_vanes_has_an_rms_of_nearly_nothing():
     reference_mm = dense_rms_mm(bench._tools.model.state, field_index=1)
     assert spot.rms_radius == pytest.approx(reference_mm, abs=1e-9)  # 1 pm: both rounding
     assert np.isfinite(rms_through_focus(spot, np.linspace(-0.01, 0.01, 5))).all()
+
+
+def wide_bar(cap_mm: float, angle_deg: float) -> Bench:
+    """AC254-100-A under a 20 mm beam at ``angle_deg``, behind a bar of two vanes (no body)
+    that leaves only a cap of the beam ``cap_mm`` high open (#423 review)."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", front_z_mm=100.0)
+    bench.add_obstruction(
+        diameter_mm=0.0,
+        centre_y_mm=-0.5 * cap_mm - 0.2,
+        vane_count=2,
+        vane_width_mm=20.0 - cap_mm,
+        vane_angle_deg=0.0,
+    )
+    bench.move_element(1, 90.0)
+    bench.set_field(0, diameter_mm=20.0, wavelength_nm=550.0, angle_deg=angle_deg)
+    bench.set_image_z(197.0)
+    return bench
+
+
+@pytest.mark.parametrize("angle_deg", [0.0, 0.5])
+@pytest.mark.parametrize("cap_mm", [2.2, 1.2, 0.5])
+def test_a_wide_bar_is_measured_by_a_plain_grid(cap_mm, angle_deg):
+    """Vanes this wide are taken off by shares that do not add up (#414's quadrature: 0.0553
+    of the pupil for 0.0599 lit at a 2 mm cap), and the weighted mean square went far below
+    zero: an error, or NaN. Such rays are not kept: a plain grid over the light measures the
+    spot instead, within 0.4 % of a dense trace here (the grid's staircase at the cap's edges)."""
+    bench = wide_bar(cap_mm, angle_deg)
+    spot = bench.spots()[0]
+    assert spot.measured_by == PLAIN_GRID
+    assert (spot.weight >= 0.0).all()
+    reference_mm = dense_rms_mm(bench._tools.model.state, rings=500)
+    assert spot.rms_radius == pytest.approx(reference_mm, rel=0.005)
+    assert np.isfinite(rms_through_focus(spot, np.linspace(-2.0, 2.0, 5))).all()

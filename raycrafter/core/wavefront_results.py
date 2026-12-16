@@ -105,12 +105,16 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
     reason = light_guide_reason(state, "psf") or cylinder_reason(state, "psf")
     if reason:
         return PsfResult(number, light.wavelength_nm, unavailable_reason=reason)
-    (wave,) = trace_wavefronts(state, [light], PSF_PUPIL_SAMPLES, vane_shares=True)
+    (wave,) = trace_wavefronts(
+        state, [light], PSF_PUPIL_SAMPLES, vane_shares=True, exact_light=True
+    )
     reason = no_image_reason(wave)
     if reason:
         return PsfResult(number, light.wavelength_nm, unavailable_reason=reason)
     if not wave.is_resolved:
-        (wave,) = trace_wavefronts(state, [light], FINE_PUPIL_SAMPLES, vane_shares=True)
+        (wave,) = trace_wavefronts(
+            state, [light], FINE_PUPIL_SAMPLES, vane_shares=True, exact_light=True
+        )
     # For the RMS only; the PSF is of the grid.
     wave = with_edge_rays(state, light, wave)
     (wave,) = wavefront.with_quadrature(state, [light], [wave])
