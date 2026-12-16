@@ -169,9 +169,10 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `suggest_flip`. Slow path only. A gap that loses light has the finite `LOST_LIGHT_MERIT` (an
   infinite one made Brent's refinement warn "invalid value", #302).
 - `c.focusing`: where the IP belongs. `focus_z` (the IP only, as "Lock focus" uses): a real
-  focus; else for a collimated output `collimated_image_z` (one beam angle: just behind the
+  focus; else for a collimated output `collimated_image_z` (scanners turning 2+ angles: the first
+  scanner's image, `scanner_image_z`, #388; one beam angle: just behind the
   last element; else `source_image_z`); else refused. `autofocus` also puts SP on the first
-  lens where `source_may_go_to_first_lens`. `gap_optimisation.apply_optimisation` does the same
+  lens where `source_may_go_to_first_lens` (never with scanners: the lens may be behind one). `gap_optimisation.apply_optimisation` does the same
   after collimating the system (#57). Its tests `real_focus_z` and `is_collimated` are also
   those of `c.availability` (analyses.md), and `real_focus_z` also of rays through focus and the
   focal shift. A real focus: behind the last lens, within `FURTHEST_FOCUS_MM` (3000) of it,

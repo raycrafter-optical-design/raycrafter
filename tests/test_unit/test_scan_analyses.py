@@ -300,6 +300,31 @@ def test_laser_off_the_middle_of_the_scanner_walks_by_the_hand_formula(offset_y_
         assert result.max_walk_mm == pytest.approx(0.058965435, rel=1e-8)
 
 
+@pytest.mark.parametrize("gap_mm", [5.0, 12.0])
+def test_a_collimated_output_is_imaged_where_the_scan_crosses(gap_mm):
+    """#388: with a collimated output the image plane goes to the image of the first scanner,
+    where the beams it scans cross (not just behind the last element), and the source plane
+    stays in front of the scanners. Behind a unit 4f relay with the second mirror at F, the
+    first mirror ``gap_mm`` in front of it is imaged ``gap_mm`` in front of F' (longitudinal
+    magnification 1)."""
+    from raycrafter.core import focusing
+
+    state = _galvo_pair(gap_mm, image_z=MIRROR_Z + gap_mm + 400.0)
+    state.elements.pop()  # the back aperture: the relay's lenses are the last elements
+    back_focus_z = state.elements[-1].z + 50.0
+    expected_z = back_focus_z - gap_mm
+    assert focusing.collimated_image_z(state) == pytest.approx(expected_z, abs=1e-6)
+    source_z = state.source_z
+    assert focusing.autofocus(state) == pytest.approx(expected_z, abs=1e-6)
+    assert state.source_z == source_z
+    # There the first scanner's sweep lands on one point.
+    state.selected_field_index = state.fields.index(
+        next(light for light in state.fields if light.scan_angles_deg == (MAX_ANGLE_DEG, 0.0))
+    )
+    points = compute_footprint(state).scan_chief_ray_points
+    np.testing.assert_allclose(points - points[0], 0.0, atol=1e-6)
+
+
 def test_galvo_pair_distortion_is_the_hand_formula():
     """Two mirrors scanning x then y, and an ideal lens: the slopes leaving them are
     tan(a) / cos(b) in x and tan(b) in y, so the x lines bow (the pincushion of a galvo pair),

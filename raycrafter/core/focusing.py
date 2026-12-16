@@ -20,6 +20,11 @@ The image plane is moved only to somewhere that means something (#57):
    - **Two or more angles** (e.g. a scanned beam in a 4f system), and object points: the image
      of the source plane, where the beams cross: the back focal plane of the tube lens when
      the source plane is at the front focal plane of the scan lens.
+   - **Scanning mirrors part way along the path** (#375, #388) that turn through two or more
+     angles: the image of the first scanner (``scanner_image_z``), where its scan's beams
+     cross whatever angle they come in at, e.g. the back aperture behind a scan lens and tube
+     lens. The source plane is never moved then: on the first lens it could be behind the
+     scanner.
 3. **Otherwise there is nowhere to put it** and it stays where it is. This is so for light that
    diverges, and for a collimated output whose source plane has no real image. The refusal
    then says why where it can (``no_source_image_error``): a scanner or object plane off the
@@ -42,7 +47,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import analysis, focal_links, gaps
+from raycrafter.core import analysis, focal_links, gaps, scanners
 from raycrafter.core.best_focus import best_offset_on_image
 from raycrafter.core.collimation import (
     COLLIMATED_DIVERGENCE_URAD,
@@ -101,6 +106,11 @@ def focus_z(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
             "where it is"
         )
     image_z = collimated_image_z(state)
+    if image_z is None and _scans(state):
+        raise ValueError(
+            "The output is collimated and the first scanning mirror has no real image behind "
+            "the lenses, so the image plane was left where it is"
+        )
     if image_z is None:
         raise no_source_image_error(state)
     return image_z
@@ -187,8 +197,11 @@ def behind_last_element_z(state: OpticalState) -> float:
 
 
 def collimated_image_z(state: OpticalState) -> float | None:
-    """Where the image plane goes for a collimated output: just behind the last element for
+    """Where the image plane goes for a collimated output: the first scanner's image while
+    scanning mirrors turn the beams (``scanner_image_z``), just behind the last element for
     beams at one angle, else the image of the source plane (None if it has no real one)."""
+    if _scans(state):
+        return scanner_image_z(state)
     if has_one_beam_angle(state):
         return behind_last_element_z(state)
     return source_image_z(state)
@@ -198,6 +211,8 @@ def source_may_go_to_first_lens(state: OpticalState) -> bool:
     """True if putting the source plane on the first lens would change no beam: the source gap
     is unlocked and every field is a collimated beam along the axis."""
     if state.source_gap_locked or state.has_finite_object or not state.focusing_elements:
+        return False
+    if scanners.has_scanners(state):  # the first lens may be behind a scanner
         return False
     return all(
         light.angle_to_axis_deg == 0.0
@@ -229,11 +244,31 @@ def autofocus(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
         As ``focus_z``; nothing is moved then.
     """
     image_z = focus_z(state, criterion)
-    if has_one_beam_angle(state) and image_z == behind_last_element_z(state):
+    if has_one_beam_angle(state) and not _scans(state) and image_z == behind_last_element_z(state):
         put_planes_for_collimated_output(state, image_z)
     else:
         state.image_z = image_z
     return image_z
+
+
+def _scans(state: OpticalState) -> bool:
+    """True if scanning mirrors turn the beams through two or more angles."""
+    return len({light.scan_angles_deg for light in state.fields}) > 1 and scanners.has_scanners(
+        state
+    )
+
+
+def scanner_image_z(state: OpticalState) -> float | None:
+    """Where the elements behind the first scanning mirror image it (z in mm, paraxial): where
+    the beams it scans cross, whatever angle they meet it at. None as ``source_image_z``.
+
+    It is ``source_image_z`` of the bench from the scanner on, with the source plane on the
+    scanner's centre. A pivot behind the face also shifts the beams a little as they turn;
+    that is left out, as in every paraxial trace (the scanners at rest).
+    """
+    mirror = scanners.scanning_mirrors(state)[0]
+    behind = state.elements[state.elements.index(mirror) :]
+    return source_image_z(replace(state, elements=behind, source_z=mirror.z, imported_from=None))
 
 
 def source_image_z(state: OpticalState) -> float | None:
