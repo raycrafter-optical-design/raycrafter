@@ -2,14 +2,14 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
-`test_evaluation_plane` `test_summary_evaluation_plane`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
-`test_apertures` `test_detector`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
+`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
 
 ## Map
 - `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
@@ -151,6 +151,16 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `minimum_gap_mm` / `touching_gap_mm` (use surface sag), `Clearances` (what an edit may leave), `MIN_IMAGE_GAP_MM`, `gap_index_at` (picking a gap at a z),
   `facing_surface`.
 - `c.assemblies`: make/split/flip asm; `flip_lens`.
+- `c.instruments` (#377): live instruments. `OS.instruments` = assembly id -> `Instrument` (`c.state`:
+  `kind`, `inputs` by name); the elements are a plain asm (2+ elements). `KINDS` (registry), `kind_of`,
+  `instrument_id` / `instrument_of` (by element index), `add_instrument` (behind the last element or at
+  `front_z`, asm named after the kind), `set_inputs` (rebuild in place), `detach`, `remove_instrument`,
+  `instrument_results`, `describe` (report line), `edit_problem` (the guard), `instruments_to_file` /
+  `instruments_from_file` (files.md). Rules in its docstring.
+- `c.instrument_kinds`: `InputSpec` (number with unit and limits, or `choices`), `InstrumentResult`,
+  `InstrumentKind` (`build(inputs)` -> elements from z = 0; `results(inputs)`; `checked_inputs`).
+- `c.relay_4f`: the first kind, `KIND` "relay_4f": two ideal lenses f1 + f2 apart (inputs f1, f2, ⌀;
+  results M = -f2/f1, length 2 (f1 + f2)). Physics test in `test_instruments`.
 - `c.plossl`: `make_plossl` (from one lens), `face_as_plossl`, `replace_plossl_pair`.
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.
 - `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; a heavily cut beam is
@@ -210,7 +220,23 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 6. New OS field or component: README "Checklist: adding something to a design" (project file,
    `state_from_dict`, window, scripts, report). Undo needs nothing (snapshots).
 
+## How to add an instrument kind (#377)
+1. A Qt-free module `c.<kind>` with `KIND = InstrumentKind(...)`: inputs (`InputSpec`), `build`
+   (elements in axis order, front at z = 0; raise `ValueError` for inputs that make no instrument),
+   `results`. Add it to `c.instruments.KINDS`. `name` is saved in files: never rename it.
+2. Physics test against a known value (`test_instruments` has the relay's).
+3. Nothing else: the Instruments menu, its dialog and page, `Bench`/MCP and the report read `KINDS`.
+   A new input type beyond number and choice needs `g.instrument_settings.input_box` and
+   `InputSpec.checked`.
+
 ## Rules and pitfalls
+- Instruments (#377, Rob 261215): their elements change only through their inputs. OM methods that
+  can change elements carry `_keeps_instruments` (model.py): with an instrument on the bench they
+  deep-copy OS (~0.3 ms), run, and put it back with a `ValueError` if `instruments.edit_problem`
+  objects (the elements compared relative to the first; z, names, stop/back-aperture marks and the
+  gap behind are free). A new OM method that edits elements needs the decorator. Moving the whole
+  instrument is allowed; a rebuild keeps its front, moves what is behind by its change in length,
+  and hands ids, names and marks on by position. Opening a file does not rebuild.
 - Every element has an `element_id` (`c.state.new_element_id`): not compared, not saved in
   files, kept by moves, flips, undo and the link. Core functions take indices;
   `OS.element_index` turns an index or id into one at the edge (agent tools, `Bench`). A new

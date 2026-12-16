@@ -40,6 +40,7 @@ from raycrafter.core.detector import set_detector
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
 from raycrafter.core.image_surface import checked_image_radius, checked_image_semi_aperture
+from raycrafter.core.instruments import instruments_from_file, instruments_to_file
 from raycrafter.core.light_guide import check_settings as check_light_guide
 from raycrafter.core.light_guide import fields_match_guide
 from raycrafter.core.materials import check_medium
@@ -125,10 +126,14 @@ DESIGN_KEYS = [
     "source_gap_tissue",
     "light_guide",
     "scan_pattern",
+    "instruments",
 ]
 # Design keys added without a new format version (#341): key -> its value in a file that lacks
 # it. Never change a value here, even if the default for new designs changes.
-ADDED_DESIGN_KEYS: dict[str, object] = {"scan_pattern": "lines_and_outline"}
+ADDED_DESIGN_KEYS: dict[str, object] = {
+    "scan_pattern": "lines_and_outline",
+    "instruments": [],  # live instruments (#377): none
+}
 TOP_LEVEL_KEYS = [
     "format",
     "format_version",
@@ -419,6 +424,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         "source_gap_tissue": state.source_gap_tissue,
         "light_guide": _light_guide_to_dict(state.light_guide),
         "scan_pattern": str(state.scan_pattern),
+        "instruments": instruments_to_file(state),
     }
 
 
@@ -899,6 +905,10 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
         state.source_gap_tissue = _medium(tissue, f"{prefix}source_gap_tissue")
     _read_light_guide(state, data["light_guide"], f"{prefix}light_guide")
     _read_scanners(state, data["scan_pattern"], prefix)
+    try:
+        state.instruments = instruments_from_file(data["instruments"], state.assembly_names)
+    except ValueError as error:
+        raise ProjectFileError(f"{prefix}instruments: {error}.") from error
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
     problem = source_plane_problem(state)

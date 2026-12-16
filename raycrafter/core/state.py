@@ -1121,6 +1121,31 @@ class Detector:
         return size
 
 
+# The value of one input of an instrument: a number, or the name of a choice.
+InstrumentInput = float | str
+
+
+@dataclass
+class Instrument:
+    """A live instrument (#377): the recipe of an assembly that rebuilds when its inputs change.
+
+    The elements it made are an ordinary assembly on the bench; ``OpticalState.instruments``
+    holds this recipe under that assembly's id. Its elements change only through its inputs
+    (``raycrafter.core.instruments``, which has the rules); moving the whole assembly is
+    allowed, and detaching it leaves a plain assembly.
+
+    Attributes
+    ----------
+    kind : str
+        Which builder made it, a key of ``instruments.KINDS`` (e.g. "relay_4f").
+    inputs : dict of str to float or str
+        The value of each of the kind's inputs, by name (numbers in the units the kind gives).
+    """
+
+    kind: str
+    inputs: dict[str, InstrumentInput] = field(default_factory=dict)
+
+
 @dataclass
 class ScanMirror:
     """The scan mirror on the source plane, over- or underfilled by the laser (see ``scan_mirror``).
@@ -1265,6 +1290,9 @@ class OpticalState:
     scan_pattern : ScanPattern
         Which combinations of the angles of two or more scanning mirrors are fields (#375,
         ``scanners``); unused with fewer.
+    instruments : dict of int to Instrument
+        The live instruments (#377), by the id of the assembly of the elements each made
+        (``raycrafter.core.instruments``). An assembly that is not here is a plain one.
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -1303,6 +1331,7 @@ class OpticalState:
     source_gap_tissue: str | None = None
     light_guide: LightGuide | None = None
     scan_pattern: ScanPattern = ScanPattern.LINES_AND_OUTLINE
+    instruments: dict[int, Instrument] = field(default_factory=dict)
 
     @property
     def selected_field(self) -> AnyField:
@@ -1419,8 +1448,9 @@ class OpticalState:
 
         Which field is selected, how many rays are drawn, whether the colour rule is automatic,
         the detector, which element is the back aperture, the evaluation plane, the tolerances,
-        the tissue phantom and its emitter, and the names of elements and assemblies do not
-        count, as none of them changes the optics.
+        the tissue phantom and its emitter, the names of elements and assemblies and the
+        instruments' recipes (not the elements they made) do not count, as none of them changes
+        the optics.
         """
         if self.imported_from is None:
             return None
@@ -1432,6 +1462,7 @@ class OpticalState:
                     replace(element, is_back_aperture=False, label="") for element in state.elements
                 ],
                 assembly_names={},
+                instruments={},  # the recipes: the elements they made are compared
                 imported_from=None,
                 selected_field_index=0,
                 rays_per_field=DEFAULT_RAYS_PER_FIELD,
@@ -1625,5 +1656,10 @@ def state_from_dict(data: dict) -> OpticalState:
             "colour_rule": ColourRule(data["colour_rule"]),
             "tolerances": tolerance_set_from_dict(data["tolerances"]),
             "scan_pattern": ScanPattern(data.get("scan_pattern", ScanPattern.LINES_AND_OUTLINE)),
+            # JSON turns the assembly ids into text, as for the names.
+            "instruments": {
+                int(key): Instrument(**recipe)
+                for key, recipe in data.get("instruments", {}).items()
+            },
         },
     )

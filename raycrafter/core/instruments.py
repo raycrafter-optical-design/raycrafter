@@ -1,0 +1,434 @@
+"""Live instruments (#377): assemblies that rebuild themselves when their inputs change.
+
+An instrument is a recipe, an ``Instrument`` (its kind and inputs, ``raycrafter.core.state``),
+plus the elements it made, which are an ordinary assembly on the bench
+(``raycrafter.core.assemblies``). ``OpticalState.instruments`` holds the recipe under the
+assembly's id. Each kind is a module of its own that builds the elements from the inputs
+(``raycrafter.core.instrument_kinds``); ``KINDS`` lists them.
+
+The rules (Rob, 2026-12-15):
+
+- **Its elements change only through its inputs.** ``set_inputs`` builds them again in one
+  edit (one undo step for the front end). Every other edit that would change them (moving one
+  element against the others, changing a lens, a gap or a medium inside it, adding or deleting
+  an element, splitting or flipping the assembly) is refused with a reason that points to the
+  inputs or to Detach: ``OpticalModel`` checks each such edit with ``edit_problem`` and puts
+  the bench back if it fails.
+- **Moving the whole instrument is allowed**, as is anything that changes no element of it:
+  naming it or its elements, making one of them the stop or the back aperture, the gaps and
+  media either side of it.
+- **Detach** (``detach``) forgets the recipe and leaves a plain assembly, which can then be
+  edited as any other and never rebuilds.
+- **Rebuilding keeps its place.** Its front stays where it is; everything behind it (the
+  elements, the image plane, the evaluation plane) moves by the change in its length, so the
+  gaps behind it are kept. Each new element takes the id, name and stop or back-aperture mark
+  of the old one at the same position (so selections and per-element tolerances survive), and
+  the last keeps the lock and medium of the gap behind the instrument.
+- A design file keeps both the recipe and the elements (``instruments_to_file``); opening it
+  does not rebuild, so the elements are exactly those saved.
+
+This module has no Qt code.
+"""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Mapping
+from dataclasses import fields, replace
+
+from raycrafter.core import assemblies, gaps, placement, relay_4f, scanners
+from raycrafter.core.instrument_kinds import InstrumentKind, InstrumentResult
+from raycrafter.core.state import AnyElement, Instrument, InstrumentInput, OpticalState
+
+# The kinds of instrument, by name, in the order the Instruments menu lists them.
+KINDS: dict[str, InstrumentKind] = {kind.name: kind for kind in (relay_4f.KIND,)}
+
+# Element attributes that an edit may change without changing the instrument: where it is
+# (the whole instrument moves), names, roles, and which assembly id it has (checked apart).
+_FREE_ATTRIBUTES = {"z", "label", "is_stop", "is_back_aperture", "assembly_id"}
+# Those of the last element that belong to the gap behind the instrument, not to it.
+_GAP_BEHIND_ATTRIBUTES = {"locked_to_next", "medium_after"}
+Z_TOLERANCE_MM = 1e-9  # positions may differ by rounding after the instrument is moved
+
+
+def kind_of(name: str) -> InstrumentKind:
+    """The kind of instrument called ``name`` (a key of ``KINDS``).
+
+    Raises
+    ------
+    ValueError
+        If there is no such kind.
+    """
+    if name not in KINDS:
+        known = ", ".join(repr(kind) for kind in KINDS)
+        raise ValueError(f"There is no instrument kind {name!r}; the kinds are {known}")
+    return KINDS[name]
+
+
+def instrument_id(state: OpticalState, element_index: int) -> int | None:
+    """The id of the instrument this element belongs to (its assembly's id), or None."""
+    assembly_id = state.elements[element_index].assembly_id
+    return assembly_id if assembly_id in state.instruments else None
+
+
+def instrument_of(state: OpticalState, element_index: int) -> Instrument:
+    """The instrument this element belongs to.
+
+    Raises
+    ------
+    ValueError
+        If it belongs to none.
+    """
+    assembly_id = instrument_id(state, element_index)
+    if assembly_id is None:
+        raise ValueError(f"Element {element_index} is not part of an instrument")
+    return state.instruments[assembly_id]
+
+
+def instrument_name(state: OpticalState, assembly_id: int) -> str:
+    """What the instrument is called: its assembly's name (its kind's title unless renamed)."""
+    return state.assembly_names[assembly_id]
+
+
+def built_elements(
+    kind: InstrumentKind, inputs: Mapping[str, InstrumentInput], front_z: float
+) -> list[AnyElement]:
+    """The elements ``kind`` builds from ``inputs``, with the first's front at ``front_z``.
+
+    Raises
+    ------
+    ValueError
+        If the builder refuses the inputs, or makes fewer than two elements or ones out of
+        order (a fault in the kind's module).
+    """
+    new_elements = kind.build(inputs)
+    if len(new_elements) < 2:
+        raise ValueError(f"A {kind.title} must be two or more elements; its builder made fewer")
+    shift_mm = front_z - new_elements[0].z
+    for element in new_elements:
+        element.z += shift_mm
+    if any(
+        back.z < front.z - Z_TOLERANCE_MM for front, back in zip(new_elements, new_elements[1:])
+    ):
+        raise ValueError(f"The {kind.title}'s builder made its elements out of order")
+    return new_elements
+
+
+def add_instrument(
+    state: OpticalState,
+    kind_name: str,
+    inputs: Mapping[str, object] | None = None,
+    front_z: float | None = None,
+) -> int:
+    """Build an instrument and put it on the bench as an assembly named after its kind.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench to change.
+    kind_name : str
+        Which kind (a key of ``KINDS``).
+    inputs : mapping, optional
+        Inputs to set; the others take their defaults.
+    front_z : float, optional
+        Where its front goes (mm). By default, ``placement.LENS_GAP_MM`` behind the last
+        element (or at ``placement.INITIAL_LENS_Z`` on an empty bench), or the nearest free
+        place to that (``placement.free_front_z``).
+
+    Returns
+    -------
+    int
+        The instrument's id (its assembly's).
+
+    Raises
+    ------
+    ValueError
+        If the kind or an input is unknown, an input is not allowed, or the instrument does
+        not fit there (``placement.insert_elements``). Nothing is changed then.
+    """
+    kind = kind_of(kind_name)
+    checked = kind.checked_inputs(inputs or {})
+    new_elements = built_elements(kind, checked, 0.0)
+    if front_z is None:
+        wanted_z = (
+            state.last_back_z() + placement.LENS_GAP_MM
+            if state.elements
+            else placement.INITIAL_LENS_Z
+        )
+        front_z = placement.free_front_z(state, new_elements, wanted_z)
+        if front_z is None:
+            raise ValueError(f"There is no room for a {kind.title} on the bench")
+    for element in new_elements:
+        element.z += front_z
+    new_indices = placement.insert_elements(state, new_elements, assembly_name=kind.title)
+    assembly_id = state.elements[new_indices[0]].assembly_id
+    assert assembly_id is not None  # two or more elements become an assembly
+    state.instruments[assembly_id] = Instrument(kind.name, checked)
+    return assembly_id
+
+
+def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, object]) -> None:
+    """Change some of an instrument's inputs and build its elements again, in its place.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench to change.
+    element_index : int
+        Any element of the instrument.
+    changes : mapping
+        The inputs to change, by name; the others keep their values.
+
+    Raises
+    ------
+    ValueError
+        If the element is in no instrument, an input is unknown or not allowed, or the new
+        elements would overlap a neighbour or break the rules for the source plane. Nothing is
+        changed then.
+    """
+    assembly_id = instrument_id(state, element_index)
+    if assembly_id is None:
+        raise ValueError(f"Element {element_index} is not part of an instrument")
+    instrument = state.instruments[assembly_id]
+    kind = kind_of(instrument.kind)
+    inputs = kind.checked_inputs(changes, instrument.inputs)
+    members = assemblies.assembly_indices(state, element_index)
+    first, last = members[0], members[-1]
+    old_elements = state.elements[first : last + 1]
+    new_elements = built_elements(kind, inputs, old_elements[0].z)
+    _take_over(old_elements, new_elements, assembly_id)
+    shift_mm = new_elements[-1].back_z - old_elements[-1].back_z
+
+    # Check on copies first, so that a refusal leaves the bench as it was.
+    behind = [copy.copy(element) for element in state.elements[last + 1 :]]
+    for element in behind:
+        element.z += shift_mm
+    trial = replace(state, elements=state.elements[:first] + new_elements + behind)
+    placement.keep_source_gap(trial, placement.source_gap_mm(state))
+    problem = placement.source_plane_problem(trial)
+    if problem is None:
+        problem = _overlap_problem(state, trial, first, last, len(new_elements))
+    if problem is not None:
+        raise ValueError(f"The {instrument_name(state, assembly_id)} cannot be rebuilt. {problem}")
+
+    lost_stop = any(element.is_stop for element in old_elements) and not any(
+        element.is_stop for element in new_elements
+    )
+    for element in state.elements[last + 1 :]:
+        element.z += shift_mm
+    state.elements[first : last + 1] = new_elements
+    state.source_z = trial.source_z
+    state.image_z += shift_mm  # the image plane is always behind the last element
+    if state.evaluation_z is not None and state.evaluation_z > old_elements[-1].back_z:
+        state.evaluation_z += shift_mm
+    if lost_stop:
+        state.fields_fill_stop = False  # the stop has gone, and with it what was to be filled
+    state.instruments[assembly_id] = Instrument(kind.name, inputs)
+    scanners.sync_fields(state)
+
+
+def _take_over(
+    old_elements: list[AnyElement], new_elements: list[AnyElement], assembly_id: int
+) -> None:
+    """Give the new elements of an instrument what the old ones had that is not the builder's:
+    each the id, name and roles of the old one at its position (a role only where the element
+    is of the same type), all the assembly and its locked inner gaps, and the last the lock and
+    medium of the gap behind the instrument."""
+    for position, element in enumerate(new_elements):
+        element.assembly_id = assembly_id
+        element.locked_to_next = True
+        if position < len(old_elements):
+            old = old_elements[position]
+            element.element_id = old.element_id
+            element.label = old.label
+            if type(old) is type(element):
+                element.is_stop = old.is_stop
+                element.is_back_aperture = old.is_back_aperture
+    new_elements[-1].locked_to_next = old_elements[-1].locked_to_next
+    new_elements[-1].medium_after = old_elements[-1].medium_after
+
+
+def _overlap_problem(
+    state: OpticalState, trial: OpticalState, first: int, last: int, new_count: int
+) -> str | None:
+    """Why the rebuilt instrument (elements ``first`` to ``first + new_count - 1`` of
+    ``trial``, which were ``first`` to ``last`` of ``state``) would overlap a neighbour; None
+    if it does not."""
+    pairs = []
+    if first > 0:
+        pairs.append((first - 1, first, first - 1, first))
+    if last + 1 < len(state.elements):
+        pairs.append((first + new_count - 1, first + new_count, last, last + 1))
+    for new_front, new_back, old_front, old_back in pairs:
+        excess_mm = gaps.new_overlap_mm(
+            trial.elements[new_front],
+            trial.elements[new_back],
+            state.elements[old_front],
+            state.elements[old_back],
+        )
+        if excess_mm:
+            return f"It would overlap its neighbour: move that {excess_mm:.1f} mm away first"
+    return None
+
+
+def detach(state: OpticalState, element_index: int) -> None:
+    """Make an instrument a plain assembly: its elements stay as they are, can be edited
+    freely, and are never rebuilt.
+
+    Raises
+    ------
+    ValueError
+        If the element is in no instrument.
+    """
+    assembly_id = instrument_id(state, element_index)
+    if assembly_id is None:
+        raise ValueError(f"Element {element_index} is not part of an instrument")
+    del state.instruments[assembly_id]
+
+
+def remove_instrument(state: OpticalState, element_index: int) -> None:
+    """Take an instrument, every element of it, off the bench.
+
+    Raises
+    ------
+    ValueError
+        If the element is in no instrument, or removing it is refused
+        (``placement.delete_element``). Nothing is changed then.
+    """
+    assembly_id = instrument_id(state, element_index)
+    if assembly_id is None:
+        raise ValueError(f"Element {element_index} is not part of an instrument")
+    trial = copy.deepcopy(state)
+    del trial.instruments[assembly_id]
+    for index in reversed(assemblies.assembly_indices(trial, element_index)):
+        placement.delete_element(trial, index)
+    for state_field in fields(state):
+        setattr(state, state_field.name, getattr(trial, state_field.name))
+
+
+def instrument_results(state: OpticalState, element_index: int) -> list[InstrumentResult]:
+    """The numbers the instrument of this element shows about itself (its kind's ``results``).
+
+    Raises
+    ------
+    ValueError
+        If the element is in no instrument.
+    """
+    instrument = instrument_of(state, element_index)
+    return kind_of(instrument.kind).results(instrument.inputs)
+
+
+def describe(state: OpticalState, assembly_id: int) -> str:
+    """The instrument in one line for the report, e.g.
+    "4f relay: f1 = 100 mm, f2 = 200 mm, ⌀ = 25.4 mm (M = -2, length = 600 mm)"."""
+    instrument = state.instruments[assembly_id]
+    kind = kind_of(instrument.kind)
+    name = instrument_name(state, assembly_id)
+    title = name if name == kind.title else f"{name} ({kind.title})"
+    results = ", ".join(result.text() for result in kind.results(instrument.inputs))
+    return f"{title}: {kind.inputs_text(instrument.inputs)} ({results})"
+
+
+# ------------------------------------------------------------------ the guard
+
+
+def edit_problem(before: OpticalState, after: OpticalState) -> str | None:
+    """Why an edit that turned ``before`` into ``after`` may not be made: it changed an
+    instrument's elements other than by moving the whole instrument. None if it did not.
+
+    ``OpticalModel`` calls this after each edit that can change elements, and puts the bench
+    back if it gives a reason (the module docstring has the rules).
+    """
+    for assembly_id, instrument in before.instruments.items():
+        old_elements = [
+            element for element in before.elements if element.assembly_id == assembly_id
+        ]
+        new_elements = [element for element in after.elements if element.assembly_id == assembly_id]
+        unchanged = after.instruments.get(assembly_id) == instrument and _same_instrument(
+            old_elements, new_elements
+        )
+        if not unchanged:
+            name = instrument_name(before, assembly_id)
+            return (
+                f"The {name} is an instrument: its elements change only through its inputs. "
+                "Change those, or Detach it to edit it freely"
+            )
+    return None
+
+
+def _same_instrument(old_elements: list[AnyElement], new_elements: list[AnyElement]) -> bool:
+    """True if the two runs are the same elements in the same places relative to the first,
+    allowing for whatever ``_FREE_ATTRIBUTES`` and the gap behind may change."""
+    if len(old_elements) != len(new_elements) or not old_elements:
+        return False
+    old_front_z, new_front_z = old_elements[0].z, new_elements[0].z
+    for position, (old, new) in enumerate(zip(old_elements, new_elements)):
+        if type(old) is not type(new):
+            return False
+        if abs((old.z - old_front_z) - (new.z - new_front_z)) > Z_TOLERANCE_MM:
+            return False
+        ignored = _FREE_ATTRIBUTES
+        if position == len(old_elements) - 1:
+            ignored = ignored | _GAP_BEHIND_ATTRIBUTES
+        for attribute in fields(old):
+            if attribute.compare and attribute.name not in ignored:
+                if getattr(old, attribute.name) != getattr(new, attribute.name):
+                    return False
+    return True
+
+
+# ------------------------------------------------------------------ project files
+
+
+def instruments_to_file(state: OpticalState) -> list[dict]:
+    """The instruments as a project file holds them: one entry per instrument, by assembly id,
+    with its kind and inputs (its elements are saved with the others)."""
+    return [
+        {"assembly": assembly_id, "kind": instrument.kind, "inputs": dict(instrument.inputs)}
+        for assembly_id, instrument in sorted(state.instruments.items())
+    ]
+
+
+INSTRUMENT_KEYS = ["assembly", "kind", "inputs"]
+
+
+def instruments_from_file(data: object, assembly_names: Mapping[int, str]) -> dict[int, Instrument]:
+    """The instruments from a project file's ``instruments`` list (``instruments_to_file``).
+
+    Each must name an assembly of the design, once, a known kind, and every input of that kind
+    with a value it allows. The elements are not rebuilt: the file's are kept.
+
+    Raises
+    ------
+    ValueError
+        Saying what is wrong, if anything is.
+    """
+    if not isinstance(data, list):
+        raise ValueError("it is not a list")
+    instruments: dict[int, Instrument] = {}
+    for index, entry in enumerate(data):
+        where = f"instrument {index}"
+        if not isinstance(entry, dict) or sorted(entry) != sorted(INSTRUMENT_KEYS):
+            raise ValueError(
+                f"{where} must be an object with the keys {', '.join(INSTRUMENT_KEYS)}"
+            )
+        assembly_id = entry["assembly"]
+        if isinstance(assembly_id, bool) or not isinstance(assembly_id, int):
+            raise ValueError(f"{where}: assembly must be an assembly's id")
+        if assembly_id not in assembly_names:
+            raise ValueError(f"{where}: there is no assembly {assembly_id}")
+        if assembly_id in instruments:
+            raise ValueError(f"{where}: assembly {assembly_id} is already an instrument")
+        kind = kind_of(str(entry["kind"]))
+        inputs = entry["inputs"]
+        if not isinstance(inputs, dict):
+            raise ValueError(f"{where}: inputs must be an object")
+        expected = [spec.name for spec in kind.inputs]
+        if sorted(inputs) != sorted(expected):
+            raise ValueError(f"{where}: a {kind.title} has the inputs {', '.join(expected)}")
+        try:
+            checked = kind.checked_inputs(inputs)
+        except ValueError as error:
+            raise ValueError(f"{where}: {error}") from error
+        instruments[assembly_id] = Instrument(kind.name, checked)
+    return instruments

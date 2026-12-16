@@ -1,0 +1,191 @@
+"""What an instrument kind is made of (#377): its inputs, its builder and the results it shows.
+
+A live instrument (``raycrafter.core.instruments``) is built by one *kind*: a Qt-free module
+in ``raycrafter.core`` that defines an ``InstrumentKind``, e.g. ``raycrafter.core.relay_4f``.
+The kind says
+
+- which inputs the user sets (``InputSpec``: name, label, unit, limits, default, or a list of
+  choices),
+- how the elements are built from them (``InstrumentKind.build``: elements whose z start at 0,
+  the front of the instrument; the framework puts them in place),
+- which numbers it shows about itself (``InstrumentKind.results``: ``InstrumentResult``).
+
+To add a kind: write its module with a ``KIND``, add it to ``instruments.KINDS``, and give it a
+physics test. The window's Instruments menu, the agents' tools and the report then offer it.
+This module has no Qt code.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+
+from raycrafter.core.state import AnyElement, InstrumentInput
+
+
+@dataclass(frozen=True)
+class InputSpec:
+    """One input of an instrument kind: a number in a unit, or one of a list of choices.
+
+    Attributes
+    ----------
+    name : str
+        Its key in ``Instrument.inputs`` and in the agents' tools, e.g. "f1_mm".
+    label : str
+        What the window calls it, e.g. "f1".
+    default : float or str
+        Its value in a new instrument.
+    unit : str
+        Its unit for display, e.g. "mm" ("" for none or a choice).
+    minimum, maximum : float
+        The smallest and largest number allowed (unused for a choice).
+    decimals : int
+        Decimal places the window shows.
+    choices : tuple of str
+        For a choice input, the names allowed; empty for a number.
+    description : str
+        A few words saying what it is, e.g. "Focal length of the first lens" (the window's
+        tooltip, the agents' help).
+    """
+
+    name: str
+    label: str
+    default: InstrumentInput
+    unit: str = ""
+    minimum: float = -math.inf
+    maximum: float = math.inf
+    decimals: int = 1
+    choices: tuple[str, ...] = ()
+    description: str = ""
+
+    @property
+    def is_choice(self) -> bool:
+        """True if the input is one of ``choices``, not a number."""
+        return bool(self.choices)
+
+    def checked(self, value: object) -> InstrumentInput:
+        """The value if it is allowed (a number as a float).
+
+        Raises
+        ------
+        ValueError
+            If it is not one of the choices, not a number, or outside the limits.
+        """
+        if self.is_choice:
+            if value not in self.choices:
+                allowed = ", ".join(repr(choice) for choice in self.choices)
+                raise ValueError(f"{self.label} must be one of {allowed}, not {value!r}")
+            return str(value)
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise ValueError(f"{self.label} must be a number, not {value!r}")
+        number = float(value)
+        if not (self.minimum <= number <= self.maximum):  # also refuses NaN
+            unit = f" {self.unit}" if self.unit else ""
+            raise ValueError(
+                f"{self.label} must be from {self.minimum:g} to {self.maximum:g}{unit}, "
+                f"not {number:g}"
+            )
+        return number
+
+    def text(self, value: InstrumentInput) -> str:
+        """The input and its value for display, e.g. "f1 = 100 mm"."""
+        if self.is_choice:
+            return f"{self.label} = {value}"
+        return f"{self.label} = {value:g} {self.unit}".rstrip()
+
+
+@dataclass(frozen=True)
+class InstrumentResult:
+    """A number an instrument shows about itself, e.g. its magnification.
+
+    Attributes
+    ----------
+    name : str
+        Its key for scripts and agents, e.g. "magnification".
+    label : str
+        What the window calls it, e.g. "M".
+    value : float
+        The number.
+    unit : str
+        Its unit ("" for none).
+    """
+
+    name: str
+    label: str
+    value: float
+    unit: str = ""
+
+    def text(self) -> str:
+        """The result for display, e.g. "M = -2" or "length = 600 mm"."""
+        return f"{self.label} = {self.value:.4g} {self.unit}".rstrip()
+
+
+@dataclass(frozen=True)
+class InstrumentKind:
+    """A kind of instrument: its inputs, how it is built, and the results it shows.
+
+    Attributes
+    ----------
+    name : str
+        Its key, kept in files and given to the agents' tools, e.g. "relay_4f". Never change
+        it once released: files name the kind by it.
+    title : str
+        What the window calls it, e.g. "4f relay"; also its assembly's name when placed.
+    description : str
+        One or two sentences on what it is, for the agents' help.
+    inputs : tuple of InputSpec
+        Its inputs, in the order the window shows them.
+    build : callable
+        ``build(inputs)``: the elements, in order along the axis, with the front of the first
+        at z = 0 (two or more: they become an assembly). Raises ``ValueError`` with a reason
+        for inputs that make no instrument (beyond each input's own limits).
+    results : callable
+        ``results(inputs)``: the list of ``InstrumentResult`` it shows.
+    """
+
+    name: str
+    title: str
+    description: str
+    inputs: tuple[InputSpec, ...]
+    build: Callable[[Mapping[str, InstrumentInput]], list[AnyElement]]
+    results: Callable[[Mapping[str, InstrumentInput]], list[InstrumentResult]]
+
+    def input_spec(self, name: str) -> InputSpec:
+        """The input called ``name``.
+
+        Raises
+        ------
+        ValueError
+            If the kind has no such input.
+        """
+        for spec in self.inputs:
+            if spec.name == name:
+                return spec
+        known = ", ".join(spec.name for spec in self.inputs)
+        raise ValueError(f"A {self.title} has no input {name!r}; its inputs are {known}")
+
+    def default_inputs(self) -> dict[str, InstrumentInput]:
+        """Every input at its default."""
+        return {spec.name: spec.default for spec in self.inputs}
+
+    def checked_inputs(
+        self,
+        changes: Mapping[str, object],
+        current: Mapping[str, InstrumentInput] | None = None,
+    ) -> dict[str, InstrumentInput]:
+        """Every input: ``current`` (else the defaults) with ``changes`` made, each checked.
+
+        Raises
+        ------
+        ValueError
+            If a change names no input of this kind or has a value it does not allow.
+        """
+        inputs = dict(self.default_inputs() if current is None else current)
+        for name, value in changes.items():
+            inputs[name] = self.input_spec(name).checked(value)
+        return inputs
+
+    def inputs_text(self, inputs: Mapping[str, InstrumentInput]) -> str:
+        """Every input and its value, e.g. "f1 = 100 mm, f2 = 200 mm, ⌀ = 25.4 mm"."""
+        return ", ".join(spec.text(inputs[spec.name]) for spec in self.inputs)
