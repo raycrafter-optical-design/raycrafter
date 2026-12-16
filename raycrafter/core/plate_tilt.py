@@ -36,17 +36,21 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import copy
 import math
 import warnings
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 import numpy as np
 from optiland.optic import Optic
 from optiland.paraxial_path import ParaxialDomainWarning
 
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
 
 MAX_PLATE_TILT_DEG = 60.0  # beyond it the light grazes the plate; a cube's dichroic is at 45
+ROOM_TOLERANCE_MM = 1e-6  # a tilted rim may come this near a neighbour
+TILT_AXES = ("x", "y")  # a plate tilts about one of these, never both
 
 # Optiland's warning that its scalar paraxial results ignore surface tilts and decentres. On a
 # straight bench those come only from tilted flat plates, which have no power, and from a
@@ -85,15 +89,47 @@ def tilt_problem(element: object, tilt_x_deg: float, tilt_y_deg: float) -> str:
     return ""
 
 
+def tilted_plates(state: OpticalState) -> list[PlacedLens]:
+    """The plates on the bench that are tilted, in order."""
+    return [
+        element
+        for element in state.elements
+        if isinstance(element, PlacedLens) and element.is_tilted
+    ]
+
+
+def tilt_angles_deg(tilt_deg: float, axis: str) -> tuple[float, float]:
+    """The tilts (about x, about y; degrees) for a tilt of ``tilt_deg`` about ``axis``, "x" or
+    "y". Raises ValueError for any other axis."""
+    if axis not in TILT_AXES:
+        raise ValueError(f'The tilt axis is "x" or "y", not {axis!r}')
+    return (float(tilt_deg), 0.0) if axis == "x" else (0.0, float(tilt_deg))
+
+
 def set_plate_tilt(state: OpticalState, index: int, tilt_x_deg: float, tilt_y_deg: float) -> None:
-    """Tilt the flat plate at ``index`` about the bench's x axis, then its y axis (degrees);
-    0, 0 sets it straight. Raises ValueError if it cannot be (``tilt_problem``)."""
+    """Tilt the flat plate at ``index`` about the bench's x axis or its y axis (degrees);
+    0, 0 sets it straight. Raises ValueError if it cannot be (``tilt_problem``), or if its
+    rim would then reach a neighbour (``rim_reach_mm``; nothing changes)."""
+    from raycrafter.core import gaps  # gaps asks this module how far a tilted rim reaches
+
     element = state.elements[index]
     problem = tilt_problem(element, tilt_x_deg, tilt_y_deg)
     if problem:
         raise ValueError(problem)
     assert isinstance(element, PlacedLens)  # ``tilt_problem`` let only a lens through
+    before = copy.copy(element)
     element.tilt_x_deg, element.tilt_y_deg = float(tilt_x_deg), float(tilt_y_deg)
+    elements = state.elements
+    pairs: list[tuple[AnyElement, AnyElement, AnyElement, AnyElement]] = []
+    if index > 0:
+        pairs.append((elements[index - 1], element, elements[index - 1], before))
+    if index + 1 < len(elements):
+        pairs.append((element, elements[index + 1], before, elements[index + 1]))
+    if any(gaps.new_overlap_mm(*pair) > ROOM_TOLERANCE_MM for pair in pairs):
+        element.tilt_x_deg, element.tilt_y_deg = before.tilt_x_deg, before.tilt_y_deg
+        raise ValueError(
+            "There is no room to tilt the plate so far: its rim would reach a neighbour"
+        )
 
 
 def total_tilt_deg(tilt_x_deg: float, tilt_y_deg: float) -> float:
@@ -215,6 +251,98 @@ def first_vertex_local_z(state: OpticalState, optic: Optic) -> float:
     centre_z = 0.5 * (float(surfaces[first].geometry.cs.z) + float(surfaces[last].geometry.cs.z))
     thickness_mm = sum(surface.thickness_after for surface in first_element.surfaces_in_use()[:-1])
     return centre_z - 0.5 * thickness_mm
+
+
+# ------------------------------------------------------------ the plate's place on the bench
+
+
+def rim_reach_mm(element: object, height_mm: float | None = None) -> float:
+    """How far (mm) a tilted plate reaches along the axis beyond each of its untilted faces,
+    counting its face out to ``height_mm`` from its centre (its whole rim if None); 0 for
+    anything else.
+
+    A plate of thickness t and radius R turned by i about its centre reaches
+    ``R sin(i) + (t / 2) cos(i)`` either side of its centre, ``R sin(i) - (t / 2)(1 - cos(i))``
+    beyond the faces it has untilted. Its neighbours are kept that much further away
+    (``gaps.closest_sag_difference_mm``), out to the narrower one's rim.
+    """
+    if not isinstance(element, PlacedLens) or not element.is_tilted:
+        return 0.0
+    radius_mm = (
+        element.semi_aperture if height_mm is None else min(height_mm, element.semi_aperture)
+    )
+    tilt = math.radians(total_tilt_deg(element.tilt_x_deg, element.tilt_y_deg))
+    reach_mm = radius_mm * math.sin(tilt) - 0.5 * element.thickness * (1.0 - math.cos(tilt))
+    return max(0.0, reach_mm)
+
+
+@dataclass(frozen=True)
+class PlateSection:
+    """How a tilted plate is drawn in the side view, as (z, y) arrays (``plate_section``).
+
+    Attributes
+    ----------
+    body : (numpy.ndarray, numpy.ndarray)
+        The plate cut through its centre by the plane of the view, closed.
+    near_rims, far_rims : list of (numpy.ndarray, numpy.ndarray)
+        For a plate tilted about y (across the view), the halves of its two faces' rims nearer
+        the viewer and further away: drawn solid and faint, so that which way it leans shows.
+        Empty for a plate tilted about x, which leans in the plane of the view.
+    """
+
+    body: tuple[np.ndarray, np.ndarray]
+    near_rims: list[tuple[np.ndarray, np.ndarray]]
+    far_rims: list[tuple[np.ndarray, np.ndarray]]
+
+
+def plate_section(lens: PlacedLens, point_count: int = 60) -> PlateSection:
+    """A tilted plate as the side view draws it (``PlateSection``).
+
+    The viewer looks along +x, with z to the right and y up (``plot_geometry``). Tilted about
+    x, the plate is a slab turned in the view. Tilted about y, the cut through its centre is a
+    slab ``1 / cos`` of the tilt thicker, and its rims are ellipses either side: the half of
+    each nearer the viewer (at negative x) solid, the other faint.
+    """
+    centre_z = lens.z + 0.5 * lens.thickness
+    half_thickness, radius = 0.5 * lens.thickness, lens.semi_aperture
+    turn = rotation_xy(lens.tilt_x_deg, lens.tilt_y_deg)
+    if lens.tilt_y_deg == 0.0:
+        corners = (
+            np.array(
+                [
+                    [0.0, radius, -half_thickness],
+                    [0.0, radius, half_thickness],
+                    [0.0, -radius, half_thickness],
+                    [0.0, -radius, -half_thickness],
+                ]
+            )
+            @ turn.T
+        )
+        z = np.append(corners[:, 2], corners[0, 2]) + centre_z
+        y = np.append(corners[:, 1], corners[0, 1])
+        return PlateSection((z, y), [], [])
+    # Where the view's plane (x = 0) cuts each face: z = (face's own z) / cos(tilt).
+    half_cut = half_thickness / float(turn[2, 2])
+    body_z = centre_z + np.array([-half_cut, half_cut, half_cut, -half_cut, -half_cut])
+    body_y = np.array([radius, radius, -radius, -radius, radius])
+    near: list[tuple[np.ndarray, np.ndarray]] = []
+    far: list[tuple[np.ndarray, np.ndarray]] = []
+    angles = np.linspace(0.0, 2.0 * math.pi, 2 * point_count + 1)
+    for face_z in (-half_thickness, half_thickness):
+        rim = (
+            np.stack(
+                [radius * np.cos(angles), radius * np.sin(angles), np.full_like(angles, face_z)],
+                axis=1,
+            )
+            @ turn.T
+        )
+        nearer = rim[:, 0] <= 0.0
+        for wanted, pieces in ((True, near), (False, far)):
+            # The half wanted, as one run of points (the circle starts at x > 0 or x < 0).
+            chosen = np.roll(rim, -int(np.argmax(nearer == wanted)), axis=0)
+            run = chosen[: int(np.sum(nearer == wanted))]
+            pieces.append((centre_z + run[:, 2], run[:, 1]))
+    return PlateSection((body_z, body_y), near, far)
 
 
 def _misaligned_ids(state: OpticalState) -> Mapping[str, object]:

@@ -8,7 +8,7 @@ picture.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -36,6 +36,7 @@ from raycrafter.core.materials import (
     WATER,
 )
 from raycrafter.core.overlays import Annotations
+from raycrafter.core.plate_tilt import plate_section
 from raycrafter.core.polychromatic import FocalShiftResult, PolychromaticSpotResult
 from raycrafter.core.prescription import (
     face_sag,
@@ -198,10 +199,14 @@ class LensOutline:
         Closed shapes to fill as glass.
     lines : list of (numpy.ndarray, numpy.ndarray)
         Lines to draw: the surfaces, the edges, and the blades of any opening in air.
+    faint_lines : list of (numpy.ndarray, numpy.ndarray)
+        Lines to draw faint (dashed): what is behind the plane of the view, such as the far
+        rims of a plate tilted across it (``plate_tilt.plate_section``).
     """
 
     bodies: list[tuple[np.ndarray, np.ndarray]]
     lines: list[tuple[np.ndarray, np.ndarray]]
+    faint_lines: list[tuple[np.ndarray, np.ndarray]] = field(default_factory=list)
 
 
 def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
@@ -212,7 +217,7 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
     (a complete design, #146), each glass element is a body of its own, its narrower face
     flat out to the wider one's rim, and a surface in air is drawn as the blades about its
     opening. A cylindrical or rectangular lens is drawn as its y-z section
-    (``cylinders.side_section``, #365).
+    (``cylinders.side_section``, #365), a tilted flat plate as ``plate_tilt.plate_section``.
 
     Parameters
     ----------
@@ -240,6 +245,9 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
             for side in (1.0, -1.0):
                 box.lines.append((blade_z, side * np.array([stop.radius_mm, lens.semi_aperture])))
         return box
+    if lens.is_tilted:  # a flat plate (#425): cut through its centre, its far rims faint
+        section = plate_section(lens, point_count)
+        return LensOutline([section.body], [section.body, *section.near_rims], section.far_rims)
     lens = side_section(lens)
     if all(surface.semi_aperture_mm is None for surface in lens.surfaces):
         return _single_body_outline(lens, point_count)

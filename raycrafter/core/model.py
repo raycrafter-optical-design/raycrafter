@@ -98,6 +98,7 @@ from raycrafter.core import (
     overlays,
     phantom_settings,
     placement,
+    plate_tilt,
     plossl,
     polychromatic,
     project_file,
@@ -333,6 +334,11 @@ class OpticalModel:
     def set_lens_rotation(self, element_index: int, rotation_deg: float) -> None:
         """Turn a cylindrical or rectangular lens by 0 or 90 degrees (``cylinders.set_lens_rotation``)."""
         cylinders.set_lens_rotation(self.state, element_index, rotation_deg)
+
+    @_keeps_instruments
+    def set_plate_tilt(self, element_index: int, tilt_x_deg: float, tilt_y_deg: float) -> None:
+        """Tilt a flat plate about x or y, about its centre (``plate_tilt.set_plate_tilt``)."""
+        plate_tilt.set_plate_tilt(self.state, element_index, tilt_x_deg, tilt_y_deg)
 
     @_keeps_instruments
     def set_lens_aberrations(self, element_index: int, aberrations: LensAberrations | None) -> None:

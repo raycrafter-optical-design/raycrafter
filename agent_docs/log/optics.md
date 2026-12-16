@@ -391,3 +391,9 @@ plate untilted (it has no power); Optiland's `ParaxialDomainWarning` saying so i
 `c.plate_tilt` and in pytest's settings.
 D: ZMX export writes a tilted plate as breaks round it that turn it about the bench's planes and bring
 the axis back (`c.zmx_plate_export`), so a file holds the hardware; it reads back exactly.
+D: (Rob, 261216) the side view draws a plate tilted about y (across the view) as its cut through the
+centre, with the halves of its rims nearer the viewer solid and the far halves faint and dashed
+(`plate_section`), so which way it leans shows; tilted about x it is a slanted slab.
+D: (Rob, 261216) neighbours keep clear of a tilted plate's rim, not just its vertices: the rim's reach
+(`rim_reach_mm`) counts in the gap rules (`c.gaps`), and a tilt whose rim would reach a neighbour is
+refused. A 32 mm plate at 45 deg reaches ~11 mm further each side than its thickness.

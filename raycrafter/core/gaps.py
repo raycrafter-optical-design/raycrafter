@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from raycrafter.core import plate_tilt
 from raycrafter.core.prescription import LensSurface, face_sag
 from raycrafter.core.state import (
     AnyElement,
@@ -265,7 +266,11 @@ def closest_sag_difference_mm(left: AnyElement, right: AnyElement) -> float:
         np.zeros_like(heights) if face is None else face_sag(face[0], heights, face[1])
         for face in (back, front)
     )
-    return float((front_sag - back_sag).min())
+    # A tilted plate's rim reaches beyond its untilted faces (#425), out to the narrower rim.
+    reach_mm = plate_tilt.rim_reach_mm(left, heights[-1]) + plate_tilt.rim_reach_mm(
+        right, heights[-1]
+    )
+    return float((front_sag - back_sag).min()) - reach_mm
 
 
 def facing_surface(element: AnyElement, at_back: bool) -> tuple[LensSurface, float, float] | None:

@@ -198,6 +198,8 @@ def draw_element(axes, element, open_diameter_mm: float, y_range: tuple[float, f
         axes.fill(body_z, body_y, color=colour, alpha=0.27, linewidth=0, zorder=2)
     for line_z, line_y in shapes.lines:
         axes.plot(line_z, line_y, color=colour, linewidth=1.6, zorder=4)
+    for line_z, line_y in shapes.faint_lines:  # a tilted plate's far rims (#425)
+        axes.plot(line_z, line_y, color=colour, linewidth=1.0, alpha=0.45, linestyle="--", zorder=4)
     stamp_black_box(axes, element, colour)
 
 

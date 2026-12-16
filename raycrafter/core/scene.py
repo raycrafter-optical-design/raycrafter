@@ -67,6 +67,7 @@ from raycrafter.core.image_surface import (
     image_sag_mm,
     image_shape,
 )
+from raycrafter.core.plate_tilt import own_turn
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
     aperture_blade_mm,
@@ -329,6 +330,8 @@ def lens_object(lens: PlacedLens) -> SceneObject:
         opening_meshes, opening_lines = _openings_in_air(lens)
         meshes += opening_meshes
         lines += opening_lines
+    if lens.is_tilted:  # a flat plate (#425), turned about its centre
+        meshes, lines = _tilted(lens, meshes, lines)
     return SceneObject(
         name=lens.part_number,
         kind=LENS,
@@ -336,6 +339,22 @@ def lens_object(lens: PlacedLens) -> SceneObject:
         opacity=LENS_OPACITY,
         meshes=tuple(meshes),
         lines=tuple(lines),
+    )
+
+
+def _tilted(
+    lens: PlacedLens, meshes: list[Mesh], lines: list[np.ndarray]
+) -> tuple[list[Mesh], list[np.ndarray]]:
+    """A tilted plate's meshes and rims turned about its centre (``plate_tilt.own_turn``)."""
+    turn = own_turn(lens)
+    centre = np.array([0.0, 0.0, lens.z + 0.5 * lens.thickness])
+
+    def turned(points: np.ndarray) -> np.ndarray:
+        return (points - centre) @ turn.T + centre
+
+    return (
+        [Mesh(turned(mesh.vertices), mesh.faces) for mesh in meshes],
+        [turned(line) for line in lines],
     )
 
 

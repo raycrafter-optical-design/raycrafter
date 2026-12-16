@@ -253,7 +253,12 @@ def _element_drawing(
         return ElementDrawing(index, "paraxial", lines=[line])
     shapes = lens_outline(element)
     return ElementDrawing(
-        index, "lens", bodies=shapes.bodies, lines=shapes.lines, stamp=element_stamp(element)
+        index,
+        "lens",
+        bodies=shapes.bodies,
+        lines=shapes.lines,
+        stamp=element_stamp(element),
+        thin_lines=shapes.faint_lines,  # a tilted plate's far rims (#425)
     )
 
 

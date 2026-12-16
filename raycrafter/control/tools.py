@@ -36,6 +36,7 @@ from raycrafter.control.objective_tools import ObjectiveTools
 from raycrafter.control.obstruction_tools import ObstructionTools
 from raycrafter.control.phantom_tools import PhantomTools, phantom_properties
 from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properties
+from raycrafter.control.plate_tilt_tools import PlateTiltTools, tilt_properties
 from raycrafter.control.polychromatic_tools import PolychromaticTools
 from raycrafter.control.singlet_tools import SingletTools
 from raycrafter.control.stop_tools import StopTools, stop_properties
@@ -130,6 +131,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "add_aberrated_lens",
     "set_lens_aberrations",
     "set_lens_rotation",
+    "set_plate_tilt",
     "add_objective",
     "set_objective",
     "add_window",
@@ -333,6 +335,7 @@ def _element_properties(element: AnyElement) -> dict:
         "input_stop_diameter_mm": whitebox.input_stop_diameter_mm(element.black_box),
         "window": window_properties(element),
         **cylinder_properties(element),
+        **tilt_properties(element),
     }
 
 
@@ -405,6 +408,7 @@ class DesignTools(
     PhantomTools,
     SingletTools,
     CylinderTools,
+    PlateTiltTools,
 ):
     """What an agent can ask of one ``OpticalModel``.
 

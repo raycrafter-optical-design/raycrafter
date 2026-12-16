@@ -33,19 +33,10 @@ import math
 
 import numpy as np
 
-from raycrafter.core.plate_tilt import rotation_xy
+from raycrafter.core.plate_tilt import rotation_xy, tilted_plates
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
 
 MARKER = "RCPLATE"  # a line in a plate's front face's block until its breaks are written
-
-
-def tilted_plates(state: OpticalState) -> list[PlacedLens]:
-    """The bench's tilted plates, in bench order."""
-    return [
-        element
-        for element in state.elements
-        if isinstance(element, PlacedLens) and element.is_tilted
-    ]
 
 
 def untilted_plates(state: OpticalState) -> OpticalState:

@@ -47,6 +47,7 @@ from raycrafter.core import fold_path
 from raycrafter.core.analysis import trace_ray_bundles
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fold_mirrors import face_axes
+from raycrafter.core.plate_tilt import own_turn
 from raycrafter.core.plot_geometry import field_name
 from raycrafter.core.prescription import glass_elements
 from raycrafter.core.scene import MIRROR_THICKNESS_MM, ray_lines, rays_in_space
@@ -164,6 +165,8 @@ def export_step(state: OpticalState, file_path: str | Path, ray_rings: int = 0) 
         solids = _lens_solids(kernel, name, lens)
         colour = palette.LENS if lens.assembly_id is None else palette.ASSEMBLY
         origin, rotation = _lens_placement(legs_list, leg_of[id(lens)], lens.z)
+        if lens.is_tilted:  # a flat plate (#425), turned about its centre
+            origin, rotation = _tilted_placement(legs_list, leg_of[id(lens)], lens)
         parts.append(kernel.Part(name, colour, solids, origin, rotation, opacity=GLASS_OPACITY))
         solid_count += len(solids)
 
@@ -200,6 +203,21 @@ def _lens_placement(
     return (float(vertex[0]), float(vertex[1]), float(vertex[2])), frame @ np.diag(
         [1.0, handedness, 1.0]
     )
+
+
+def _tilted_placement(
+    legs_list: list[fold_path.Leg], leg: int, plate: PlacedLens
+) -> tuple[tuple[float, float, float], np.ndarray]:
+    """Where a tilted plate's front vertex is in space and how its axes are turned there: as
+    ``_lens_placement``, then turned about its centre (``plate_tilt.own_turn``)."""
+    half_mm = 0.5 * plate.thickness
+    centre = np.array(fold_path.to_space(legs_list, 0.0, 0.0, plate.z + half_mm, leg=leg))
+    frame = legs_list[leg].frame
+    turned = frame @ own_turn(plate)
+    origin = centre + turned @ np.array([0.0, 0.0, -half_mm])
+    handedness = np.sign(np.linalg.det(frame))
+    rotation = turned @ np.diag([1.0, handedness, 1.0])
+    return (float(origin[0]), float(origin[1]), float(origin[2])), rotation
 
 
 def _mirror_plate(

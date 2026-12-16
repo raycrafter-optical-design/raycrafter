@@ -122,7 +122,13 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   centre when built (`turn_tilted_plates`, before `misalign`; `place_turned` is shared with it), the
   parts behind left on the axis. Optiland's z anchor of a turned first element:
   `first_vertex_local_z`, used by `ray_launch.local_z` and every other bench-to-OL z conversion.
-  Not yet: files (project, ZMX), drawing, GUI, paraxial analyses (stage 2-3 of #425).
+  About x or y, never both (`TILT_AXES`, `tilt_angles_deg`). `rim_reach_mm`: how far a tilted rim
+  reaches past its vertex plane; `c.gaps.closest_sag_difference_mm` subtracts it, so neighbours and
+  drags keep clear of the rim, and `set_plate_tilt` refuses a tilt whose rim would reach one.
+  `plate_section` -> `PlateSection`: the side view's cut through the centre (tilted about y: near
+  rims solid, far rims faint, `LensOutline.faint_lines`). `tilted_plates`. Paraxial values take
+  a plate as straight (OL's warning filtered here and in `pyproject.toml`); the status bar marks
+  the BFL "(plates straight)".
 - `c.perturbation` (#252): build errors for tolerancing, never bench state. `ElementErrors` (per
   element: decentre, tilt, wedge in x/y, focal length %, centre thickness, gap; `ERROR_KINDS`);
   `perturbed(OS, errors by element index)` -> a copy: radii scaled by (1 + %), first glass

@@ -50,6 +50,7 @@ from raycrafter.gui.medium_settings import MediumSettings
 from raycrafter.gui.mirror_settings import MirrorSettings
 from raycrafter.gui.objective_settings import ObjectiveSettings
 from raycrafter.gui.obstruction_settings import ObstructionSettings
+from raycrafter.gui.plate_tilt_settings import PlateTiltSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
 from raycrafter.gui.style import MEDALLION_BUTTON_SIZE_PX
 from raycrafter.gui.tool_icons import ITALIC_F, focal_sign_icon, focus_lock_icon
@@ -248,6 +249,9 @@ class ContextBar(QToolBar):
         self.lens_turn_page = self._new_page()
         self.lens_turn_settings = LensTurnSettings()  # a cylindrical or rectangular lens's (#365)
         self.lens_turn_page.addWidget(self.lens_turn_settings)
+        self.plate_tilt_page = self._new_page()
+        self.plate_tilt_settings = PlateTiltSettings("Plate")  # a flat plate's, not a window (#425)
+        self.plate_tilt_page.addWidget(self.plate_tilt_settings)
         self.field_settings: FieldSettings | None = None  # see add_field_page
         self.page_of_tool: dict[Tool, QWidget] = {
             Tool.ADD_MIRROR: self.mirror_page.parentWidget(),
@@ -446,6 +450,10 @@ class ContextBar(QToolBar):
     def show_lens_turn_page(self) -> None:
         """Show how far the selected cylindrical or rectangular lens is turned (#365)."""
         self.pages.setCurrentWidget(self.lens_turn_page.parentWidget())
+
+    def show_plate_tilt_page(self) -> None:
+        """Show how far the selected flat plate (not a window) is tilted (#425)."""
+        self.pages.setCurrentWidget(self.plate_tilt_page.parentWidget())
 
     def show_instrument_page(self) -> None:
         """Show the inputs of the selected instrument (#377)."""
