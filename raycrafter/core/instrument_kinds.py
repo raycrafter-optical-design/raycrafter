@@ -198,7 +198,7 @@ class InstrumentKind:
         it are then named in its results (``instrument_clipping``). Empty: not checked.
     is_telescope : bool
         True for a telescope: while one is on the bench, the window shows the star pictures
-        (the "Stars" and "Star test" tabs) and the report includes them (``has_telescope``).
+        (the "Stars" and "Star test" tabs; ``has_telescope``).
     """
 
     name: str
