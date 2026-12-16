@@ -373,3 +373,16 @@ D: `PlacedMirror.scan`; adding, removing or changing one makes the flds again. S
 
 ### 261216 File sizes after the obstruction (#374)
 N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".
+
+### 261216 The Newtonian's coma corrector is a builder input, for every mirror (#411)
+D: input `coma_corrector` (none, or any part of `l.other.coma_correctors()`), offered whatever the
+mirror's size or f-ratio, labelled with its design f-ratio; placed at its fixed design spacing in front
+of the mirror's focus, image at its paraxial focus; a note, never a refusal, beyond 1 stop. Rob, 261216
+("only focal ratio" matters: such correctors are used on a range of mirrors).
+W: rejected: a tunable spacing (not modelled yet), one corrector per mirror.
+
+### 261216 An instrument kind loads the catalogue parts it needs itself (#411)
+D: the Newtonian reads its correctors from `l.other.coma_correctors()` (Qt-free, cached) rather than
+`build(inputs)` receiving a catalogue. Rob, 261216.
+W: rejected for now: `build(inputs, context)` with the catalogue and wavelengths (#405), a larger
+framework change; revisit when a kind needs user parts or the bench's wavelengths.
