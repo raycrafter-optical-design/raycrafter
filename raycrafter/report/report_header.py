@@ -521,6 +521,7 @@ def key_numbers(
     core_rms_um: float | None = None,
     ballistic: bool = False,
     afocal_phantom: bool = False,
+    section_note: str = "",
 ) -> list[str]:
     """The large numbers at the top: focal length, f-number, field of view, RMS radius (with its
     ratio to the Airy radius), worst Strehl ratio, the light delivered (``delivered``: its
@@ -535,20 +536,23 @@ def key_numbers(
     Strehl ratio, which is of one field (#331). ``ballistic``: the design has a tissue phantom,
     whose scattered light the fields' rays do not carry, so the spot and Strehl tiles say they
     are of the ballistic light (#334). ``afocal_phantom``: no spot or Strehl tile (#335).
+    ``section_note``: said of the focal length and f-number when they are of one section only
+    (a design with a cylindrical lens, #365), e.g. "of the y-z section".
     """
     tiles = []
     of_ballistic = ["of the ballistic light"] if ballistic else []
     if summary is not None and math.isfinite(summary.effective_focal_length):
         back = focal_length_text(summary.back_focal_length)
+        section = f", {section_note}" if section_note else ""
         tiles.append(
             kpi_html(
                 "Focal length",
                 focal_length_text(summary.effective_focal_length),
-                f"back focal length {back}",
+                f"back focal length {back}{section}",
             )
         )
     if f_number is not None:
-        tiles.append(kpi_html("f-number", html.escape(f_number_text(f_number))))
+        tiles.append(kpi_html("f-number", html.escape(f_number_text(f_number)), section_note))
     if footprint is not None:
         value, note = field_of_view_tile(footprint)
         tiles.append(kpi_html("Field of view", html.escape(value), note))

@@ -45,6 +45,7 @@ from raycrafter.gui.detector_settings import DetectorSettings
 from raycrafter.gui.field_settings import FieldSettings
 from raycrafter.gui.image_surface_view import ImageRadiusControl
 from raycrafter.gui.instrument_settings import InstrumentSettings
+from raycrafter.gui.lens_turn_settings import LensTurnSettings
 from raycrafter.gui.medium_settings import MediumSettings
 from raycrafter.gui.mirror_settings import MirrorSettings
 from raycrafter.gui.objective_settings import ObjectiveSettings
@@ -244,6 +245,9 @@ class ContextBar(QToolBar):
         self.instrument_page = self._new_page()
         self.instrument_settings = InstrumentSettings()  # a selected instrument's (#377)
         self.instrument_page.addWidget(self.instrument_settings)
+        self.lens_turn_page = self._new_page()
+        self.lens_turn_settings = LensTurnSettings()  # a cylindrical or rectangular lens's (#365)
+        self.lens_turn_page.addWidget(self.lens_turn_settings)
         self.field_settings: FieldSettings | None = None  # see add_field_page
         self.page_of_tool: dict[Tool, QWidget] = {
             Tool.ADD_MIRROR: self.mirror_page.parentWidget(),
@@ -438,6 +442,10 @@ class ContextBar(QToolBar):
         self.mirror_settings = MirrorSettings()
         layout.addWidget(self.mirror_settings)
         return layout
+
+    def show_lens_turn_page(self) -> None:
+        """Show how far the selected cylindrical or rectangular lens is turned (#365)."""
+        self.pages.setCurrentWidget(self.lens_turn_page.parentWidget())
 
     def show_instrument_page(self) -> None:
         """Show the inputs of the selected instrument (#377)."""

@@ -95,6 +95,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   status bar, the bar then shows the window as it is). `material_choice`: `MaterialChoice`,
   the material drop-down with "Custom (n, V)" boxes (index, Abbe number, d or e line) shared
   by windows and media.
+- `lens_turn_settings` (#365): the context bar's page for a selected cylindrical or rectangular
+  lens (`LensTurnSettings`: "turned =" in degrees, wrapping at 180, and the power's direction);
+  `ToolActions.on_lens_rotation_changed` -> OM `set_lens_rotation`. The status bar shows
+  "EFL y=.. x=.." and "BFL y=.. x=.." when the sections differ (x as last settled,
+  `compute_section_summaries`) and marks the f-number "(y)".
 - `objective_settings`: the context bar's page for a datasheet objective (#355;
   `ObjectiveSettings`: f, NA, medium drop-down with its index box, working distance, back
   aperture diameter, and a "Limits…" button for `ObjectiveLimitsDialog`: back aperture
@@ -258,7 +263,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `singlet_dialog`: `SingletDialog` (#368), opened by "New…" on the user part page
   (`ToolActions.make_singlet_part`): designs a glass singlet (`c.singlet_design`) as the boxes
   change, OK saves it as a user part (stays open with the reason if refused), then it is placed
-  like any part. Thickness boxes at 0 read "Auto".
+  like any part. Thickness boxes at 0 read "Auto"; Width at 0 reads "Round"; "Power in y only"
+  makes a cylinder (#365).
 - `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan, and the
   distortion, #345: the faint chief-ray grid alone, its bending shows the distortion (no undistorted grid, Rob
   261213); no controls, axes fitted to the grid (`c.plot_geometry.footprint_view_ranges_mm`), one

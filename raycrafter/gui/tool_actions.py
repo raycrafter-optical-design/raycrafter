@@ -149,6 +149,7 @@ class ToolActions:
         self.bar.detector_settings.settings_changed.connect(self.on_detector_changed)
         self.bar.detector_settings.remove_requested.connect(window.remove_detector)
         self.bar.window_settings.settings_changed.connect(self.on_window_changed)
+        self.bar.lens_turn_settings.rotation_changed.connect(self.on_lens_rotation_changed)
         self.bar.objective_settings.settings_changed.connect(self.on_objective_changed)
         self.bar.medium_settings.medium_changed.connect(self.on_medium_changed)
         window.side_view.media.gap_clicked.connect(self.fill_gap)
@@ -300,6 +301,11 @@ class ToolActions:
             diameter_mm = 2.0 * element.semi_aperture
             self.bar.set_paraxial_values_mm(element.paraxial_focal_length_mm, diameter_mm)
             self.bar.show_page(Tool.ADD_PARAXIAL_LENS)  # the same controls edit the selected lens
+        elif isinstance(element, PlacedLens) and (
+            element.is_cylindrical or element.rectangle_mm is not None
+        ):
+            self.bar.lens_turn_settings.show_lens(element)  # how far it is turned (#365)
+            self.bar.show_lens_turn_page()
         else:
             self.show_unselected_page()
 
@@ -523,6 +529,26 @@ class ToolActions:
             return
         # A run of small steps (arrow presses) in one box is one undo step.
         self.window.request_update(undo_merge_key=("window", index, *settings))
+
+    def on_lens_rotation_changed(self, rotation_deg: float) -> None:
+        """The context bar's turn: turn the selected cylindrical or rectangular lens (#365). A
+        refused value is explained in the status bar, and the lens shown as it is."""
+        index = self.window.side_view.selected_index
+        model = self.window.model
+        lens = None if index is None else model.state.elements[index]
+        if index is None or not isinstance(lens, PlacedLens):
+            return
+        try:
+            model.set_lens_rotation(index, rotation_deg)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            self.bar.lens_turn_settings.show_lens(lens)
+            return
+        turned = model.state.elements[index]
+        assert isinstance(turned, PlacedLens)  # it was a lens and still is
+        self.bar.lens_turn_settings.show_lens(turned)
+        # A run of small steps (arrow presses) is one undo step.
+        self.window.request_update(undo_merge_key=("lens rotation", index))
 
     def _restore_window_settings(self, index: int | None) -> None:
         """Show again what the window being placed or selected really has."""

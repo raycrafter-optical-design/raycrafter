@@ -26,6 +26,7 @@ from raycrafter import palette
 from raycrafter.core import obstructions
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.cylinders import side_section
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
     STAMP_ALPHA,
@@ -369,6 +370,8 @@ def drawn_half_height_mm(
         return max(abs(value) for value in (*(body or ()), *(vanes or ()), 1.0))
     if isinstance(element, PlacedLens) and element.is_objective:
         return objective_shape(element).barrel_radius
+    if isinstance(element, PlacedLens) and element.rectangle_mm is not None:
+        return side_section(element).semi_aperture  # a turned rectangle, cut by y-z (#365)
     return element.semi_aperture
 
 

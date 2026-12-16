@@ -539,6 +539,16 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             chip_html("EFL", focal_length_text(summary.effective_focal_length)),
             chip_html("BFL", focal_length_text(summary.back_focal_length)),
         ]
+    sections = model.compute_section_summaries()  # a cylindrical lens: both sections (#365)
+    if sections is not None and sections.differ:
+        chips += [
+            chip_html(f"{label} ({section} section)", focal_length_text(value))
+            for section, values in (("y", sections.y), ("x", sections.x))
+            for label, value in (
+                ("EFL", values.effective_focal_length),
+                ("BFL", values.back_focal_length),
+            )
+        ]
     if summary is not None and summary.magnification is not None:
         chips.append(chip_html("Magnification", magnification_text(summary.magnification)))
     if "image height" in plane_chips:
@@ -983,6 +993,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             core_rms_um=core_rms_um,
             ballistic=phantom_run is not None,
             afocal_phantom=afocal_phantom,
+            section_note="of the y-z section" if sections is not None else "",
         ),
         report_header.indicators(facts),
         "".join(chips),

@@ -12,6 +12,7 @@ from raycrafter.core.analysis import FastTrace, airy_radius
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.collimation import CollimationResult
+from raycrafter.core.cylinder_focus import SectionSummaries
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.light_guide import POINT_HEIGHTS
 from raycrafter.core.light_guide_image import core_image_from_spots, guide_point_shares
@@ -29,6 +30,7 @@ from raycrafter.core.plot_geometry import (
 from raycrafter.core.state import AnyField
 
 EP_MARK = " at EP"  # after the readouts worked out at a separate evaluation plane
+SECTION_Y_MARK = " (y)"  # after a single number of the y-z section of a cylinder design (#365)
 
 READOUT_SEPARATOR = "   "
 MORE_MARK = " …"  # at the end of a line that had readouts dropped to fit
@@ -93,6 +95,8 @@ class StatusReadouts(QLabel):
         self._black_box_warnings: list[str] = []
         self._immersion_warnings: list[str] = []  # objectives whose water is missing (#318)
         self._measured = False  # whether the f-number and output have been computed
+        # With a cylindrical lens (#365): both sections' first-order properties, once settled
+        self._sections: SectionSummaries | None = None
         self._fast_trace: FastTrace | None = None  # as last shown
         self._evaluated_trace: FastTrace | None = None  # the same, at the evaluation plane
         # A light guide's image of its whole core (#331): its RMS radius once settled, else None
@@ -142,9 +146,12 @@ class StatusReadouts(QLabel):
         """Compute the output and, where it has an image to show one for, the f-number."""
         self._output = model.compute_collimation()
         self._f_number = None
+        self._sections = model.compute_section_summaries()
         if not self._output.is_collimated:
             f_number = model.compute_f_number()
             self._f_number = None if f_number is None else f_number_text(f_number)
+            if self._f_number is not None and self._sections is not None:
+                self._f_number += SECTION_Y_MARK  # of the y-z section only (#365)
         self._measured = True
 
     def _show(self, model: OpticalModel, fast_trace: FastTrace) -> None:
@@ -185,7 +192,16 @@ class StatusReadouts(QLabel):
             readouts = [f"RMS={rms_radius_text(spot_trace.spot)}{at_ep}"]
 
         summary = fast_trace.summary
-        if summary is not None:
+        sections = self._sections
+        if summary is not None and sections is not None and sections.differ:
+            # Two sections (#365): y live, as the side view; x as last settled.
+            readouts += [
+                f"EFL y={focal_length_text(summary.effective_focal_length)} "
+                f"x={focal_length_text(sections.x.effective_focal_length)}",
+                f"BFL y={focal_length_text(summary.back_focal_length)} "
+                f"x={focal_length_text(sections.x.back_focal_length)}",
+            ]
+        elif summary is not None:
             readouts += [
                 f"EFL={focal_length_text(summary.effective_focal_length)}",
                 f"BFL={focal_length_text(summary.back_focal_length)}",

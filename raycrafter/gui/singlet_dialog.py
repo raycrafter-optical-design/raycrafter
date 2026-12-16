@@ -1,4 +1,5 @@
-"""The dialog that designs a glass singlet and saves it as a user part (#368).
+"""The dialog that designs a glass singlet and saves it as a user part (#368): round or
+rectangular, spherical or cylindrical (#365).
 
 Opened by "New…" on the user part page of the context bar. Every value is read into a
 ``SingletSpec`` (``raycrafter.core.singlet_design``) and the design shown below the boxes as it
@@ -12,6 +13,7 @@ import math
 from collections.abc import Callable
 
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
@@ -38,6 +40,7 @@ from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 
 BOX_MIN_WIDTH_PX = 260
 AUTO = "Auto"  # what a thickness box shows at 0: set by the rule
+ROUND = "Round"  # what the width box shows at 0: a round lens
 DEFAULT_FOCAL_LENGTH_MM = 100.0
 DEFAULT_DIAMETER_MM = 25.4
 
@@ -73,6 +76,12 @@ class SingletDialog(QDialog):
         self.focal_length_box = _number_box(-1e5, 1e5, DEFAULT_FOCAL_LENGTH_MM, " mm")
         self.focal_length_box.setToolTip("Negative for a diverging lens")
         self.diameter_box = _number_box(0.1, 1000.0, DEFAULT_DIAMETER_MM, " mm")
+        self.diameter_box.setToolTip("Of a rectangular lens: its height")
+        self.width_box = _number_box(0.0, 1000.0, 0.0, " mm")
+        self.width_box.setSpecialValueText(ROUND)
+        self.width_box.setToolTip("Width of a rectangular lens, along its x")
+        self.cylinder_box = QCheckBox("Power in y only")
+        self.cylinder_box.setToolTip("Cylindrical lens")
         self.glass_box = CurrentFirstComboBox()
         for glass in SINGLET_GLASSES:
             self.glass_box.addItem(material_label(glass), glass)
@@ -105,6 +114,8 @@ class SingletDialog(QDialog):
         layout.addRow("Name", self.name_box)
         layout.addRow("Focal length", self.focal_length_box)
         layout.addRow("Diameter", self.diameter_box)
+        layout.addRow("Width", self.width_box)
+        layout.addRow("Cylinder", self.cylinder_box)
         layout.addRow("Glass", self.glass_box)
         layout.addRow("Wavelength", self.wavelength_box)
         layout.addRow("Shape", self.shape_box)
@@ -118,6 +129,7 @@ class SingletDialog(QDialog):
         for box in (
             self.focal_length_box,
             self.diameter_box,
+            self.width_box,
             self.wavelength_box,
             self.shape_factor_box,
             self.min_thickness_box,
@@ -126,6 +138,7 @@ class SingletDialog(QDialog):
             box.valueChanged.connect(self.update_design)
         for drop_down in (self.glass_box, self.shape_box, self.asphere_box):
             drop_down.currentIndexChanged.connect(self.update_design)
+        self.cylinder_box.toggled.connect(self.update_design)
         self.update_design()
 
     def spec(self) -> SingletSpec:
@@ -141,6 +154,8 @@ class SingletDialog(QDialog):
             asphere=self.asphere_box.currentData() or NO_ASPHERE,
             min_thickness_mm=self.min_thickness_box.value() or None,  # 0 is "Auto"
             centre_thickness_mm=self.centre_thickness_box.value() or None,
+            cylinder=self.cylinder_box.isChecked(),
+            width_mm=self.width_box.value() or None,  # 0 is a round lens
         )
 
     def update_design(self) -> None:
@@ -178,6 +193,8 @@ def design_text(design: SingletDesign) -> str:
     ]
     if not front.is_spherical:
         lines.append(f"Front conic k = {front.conic:.4f}")
+    if design.spec.cylinder:
+        lines.append("A cylinder: these are of its y-z section; it has no power in x")
     if math.isfinite(design.rms_spot_um):
         spot = "< 0.001" if design.rms_spot_um < 0.001 else f"{design.rms_spot_um:.3g}"
         lines.append(f"On-axis RMS spot at the paraxial focus: {spot} µm")
