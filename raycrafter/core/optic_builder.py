@@ -675,7 +675,8 @@ def _mirror_medium_index(state: OpticalState, mirror: PlacedMirror, wavelength_u
     ValueError
         If they do not: refused wherever a bench is edited or opened; this is the last guard.
     """
-    in_front = state.medium_behind(state.elements.index(mirror) - 1)
+    index = next(number for number, element in enumerate(state.elements) if element is mirror)
+    in_front = state.medium_behind(index - 1)
     behind = mirror.medium_after
     if in_front != behind:
         raise ValueError(

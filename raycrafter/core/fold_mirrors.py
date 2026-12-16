@@ -316,14 +316,16 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     settings = dict(settings)
     scan_given = "scan" in settings
     scan = settings.pop("scan", None)
-    if scan_given and scan is None:
-        scanners.set_scan(state, element_index, None)  # first, so it may become curved
     trial = copy.copy(element)
-    _apply(trial, settings)  # tried on a copy first
+    if scan_given and scan is None:
+        trial.scan = None  # so that it may become curved
+    _apply(trial, settings)  # tried on a copy first: a refusal changes nothing
     if trial.is_curved and not element.is_curved:
         # A mirror sends the light back into the medium in front of it (#382)
         if problem := media.curved_mirror_problem(state, element_index):
             raise ValueError(f"{element.name} cannot be made curved. {problem}.")
+    if scan_given and scan is None:
+        scanners.set_scan(state, element_index, None)  # before it may become curved
     before = copy.copy(element)
     _apply(element, settings)
     if scan_given and scan is not None:

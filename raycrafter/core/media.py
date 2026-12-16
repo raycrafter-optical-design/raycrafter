@@ -26,8 +26,9 @@ between two different media cannot be opened (``open_aperture_problem``). An obs
 interface either (#374): the gaps either side of it are joined in the same way. Nor is a curved
 mirror (#382): it sends the light back into the medium in front of it, so unfolded the gap
 behind it holds that medium too; a mirror between two different media cannot be made curved
-(``curved_mirror_problem``). Its paraxial focal length allows for the index
-(``mirror_optiland``).
+(``curved_mirror_problem``). An edit that would leave joined gaps with different media (a move
+or a deletion) is followed by ``join_gap_media``: the gap in front decides. A curved mirror's
+paraxial focal length allows for the index (``mirror_optiland``).
 
 The numerical aperture of an object point is n sin(theta) in the medium it is in, so it must
 be less than that medium's index (``check_numerical_apertures``). Beam angles are angles in
@@ -141,6 +142,20 @@ def open_aperture_problem(state: OpticalState, element_index: int) -> str | None
         f"It holds {material_label(in_front)} and {material_label(behind)} apart, and an open "
         "aperture has no surface: give both gaps the same medium first"
     )
+
+
+def join_gap_media(state: OpticalState) -> None:
+    """Make the gaps joined across each open aperture, obstruction and curved mirror hold one
+    medium again (``joined_gaps``): the gap in front decides, as each takes the medium of the
+    gap before it, front to back. The source plane's medium never changes.
+
+    Edits that reorder or remove elements (a move past a lens, deleting the lens in front of a
+    curved mirror in water) can leave two such gaps with different media, which the build
+    refuses; ``model._keeps_instruments`` runs this after every edit of the elements.
+    """
+    for index in range(len(state.elements)):
+        if _joins_gaps(state, index):
+            state.elements[index].medium_after = state.medium_behind(index - 1)
 
 
 def curved_mirror_problem(state: OpticalState, element_index: int) -> str | None:

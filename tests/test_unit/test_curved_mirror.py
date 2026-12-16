@@ -25,7 +25,7 @@ from optiland.optic import Optic
 
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import apertures, fold_mirrors, fold_path, folded_drawing, gaps, scene
+from raycrafter.core import apertures, fold_mirrors, fold_path, folded_drawing, gaps, media, scene
 from raycrafter.core.materials import WATER
 from raycrafter.core.mirror_optiland import give_curved_mirror
 from raycrafter.core.model import OpticalModel
@@ -727,3 +727,67 @@ def test_seidel_is_refused_with_an_off_axis_parabola():
     model.set_mirror(0, off_axis_deg=30.0)
     result = compute_seidel(model.state)
     assert "off-axis parabola" in result.unavailable_reason
+
+
+# ------------------------------------------------- joined gaps after moves and deletions (#382)
+
+
+def _joining_element(kind: str, z: float):
+    """A curved mirror or an open aperture: neither holds two media apart."""
+    if kind == "curved mirror":
+        return fold_mirrors.make_mirror(z, radius_mm=-400.0, diameter_mm=25.4)
+    return apertures.make_aperture(z, None)
+
+
+def _lens_then(kind: str) -> OpticalModel:
+    """A lens, then the element 100 mm behind it, with water in the gaps either side of it."""
+    model = OpticalModel(empty=True)
+    model.add_lens("LA1509-A")
+    lens = model.state.elements[0]
+    model.insert_elements([_joining_element(kind, lens.back_z + 100.0)])
+    model.state.image_z = model.state.elements[1].z + 300.0
+    model.set_gap_medium(0, WATER)
+    assert [element.medium_after for element in model.state.elements] == [WATER, WATER]
+    return model
+
+
+def _still_works(model: OpticalModel) -> None:
+    """The bench traces, and saves and opens again; its joined gaps hold one medium."""
+    state = model.state
+    for index in range(len(state.elements)):
+        joined = {state.medium_behind(gap) for gap in media.joined_gaps(state, index)}
+        assert len(joined) == 1
+    build_optic(state)
+    assert DesignTools(model).get_summary()["effective_focal_length_mm"] is not None
+    assert project_from_dict(project_to_dict(state)).elements == state.elements
+
+
+@pytest.mark.parametrize("kind", ["curved mirror", "open aperture"])
+def test_moving_the_element_past_a_lens_keeps_its_gaps_one_medium(kind):
+    model = _lens_then(kind)
+    model.move_element(1, model.state.elements[0].z - 80.0)
+    assert not isinstance(model.state.elements[1], type(model.state.elements[0]))
+    _still_works(model)
+
+
+@pytest.mark.parametrize("kind", ["curved mirror", "open aperture"])
+def test_deleting_the_lens_in_front_keeps_its_gaps_one_medium(kind):
+    model = _lens_then(kind)
+    model.add_lens("LA1509-A")
+    model.delete_element(0)
+    _still_works(model)
+
+
+def test_a_refused_set_mirror_changes_nothing():
+    """The medium is checked before a scan is stopped, so the refusal leaves the scan on."""
+    model = OpticalModel(empty=True)
+    model.add_mirror()
+    model.set_mirror_scan(0)
+    model.set_gap_medium(0, WATER)
+    scan = model.state.elements[0].scan
+    fields = list(model.state.fields)
+    assert scan is not None
+    with pytest.raises(ValueError, match="cannot be made curved"):
+        model.set_mirror(0, radius_mm=500.0, scan=None)
+    assert model.state.elements[0].scan == scan
+    assert model.state.fields == fields
