@@ -88,6 +88,7 @@ from raycrafter.core.state import (
     ImportedSource,
     ObjectPoint,
     OpticalState,
+    PlacedObstruction,
     raycrafter_version,
 )
 from raycrafter.core.zmx_curved_mirror import add_curved_mirror, give_power, size_curved_mirrors
@@ -98,8 +99,8 @@ from raycrafter.core.zmx_folds import (
 )
 from raycrafter.core.zmx_galvo import galvo_beams, galvo_fields, read_galvo_scan
 from raycrafter.core.zmx_import_apertures import (
-    apertures_for_media,
     apertures_from_air,
+    elements_for_media,
     image_surface_semi_aperture,
     make_room_for_image,
     narrow_beams_to_front_aperture,
@@ -324,7 +325,13 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             grouping.air_apertures, surface_z, source_z, finite_object, notes
         )
         air_apertures = apertures_from_air(grouping, surface_z, source_z, ray_extent, notes)
-        air_apertures += apertures_for_media(grouping, surface_z, source_z, ray_extent, notes)
+        for element, surface_number in elements_for_media(
+            grouping, surface_z, source_z, ray_extent, notes
+        ):
+            if isinstance(element, PlacedObstruction):
+                obstructions.append((element, surface_number))
+            else:
+                air_apertures.append((element, surface_number))
 
         for lens in grouping.lenses:
             if not lens.is_paraxial and lens.part_number.startswith("Imported"):
@@ -674,6 +681,7 @@ def _lenses_from_surfaces(
                     aperture,
                     extras.semi_diameter_mm,
                     extras.unsupported_aperture,
+                    extras.obscuration,
                 )
             )
         elif material != AIR:

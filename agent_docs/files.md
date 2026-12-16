@@ -66,8 +66,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   in their true directions, and merged in; `RayExtent.radius_by_galvo_tilt`), the notes on surfaces that block more than Zemax (per surface), `apertures_from_air`
   (air apertures -> `PlacedAperture`s, or a note why not), `narrow_beams_to_front_aperture`
   (#207: a round centred aperture at/in front of the SP, narrower than collimated on-axis
-  beams, sets their width), `apertures_for_media` (a `MediumFace`
-  -> an aperture holding the medium) and `make_room_for_image`.
+  beams, sets their width), `elements_for_media` (a `MediumFace`
+  -> an aperture holding the medium, or an obstruction holding it if the face has an
+  obscuration, #374) and `make_room_for_image`.
 - `c.zmx_import_fields.apply_apodization`: `GFAC G 1` -> Gaussian beams, fill factor
   1/sqrt(G); a note where it cannot be held (not Gaussian, object points, edge not the pupil).
 - `c.zmx_import_fields`: stop (`mark_stop`, `stop_in_air`, `settle_stop_in_air`, `aiming_notes`) and fields

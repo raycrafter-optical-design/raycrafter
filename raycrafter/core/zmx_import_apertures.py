@@ -26,7 +26,13 @@ from raycrafter.core import gaps
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
 from raycrafter.core.placement import Z_TOLERANCE_MM
 from raycrafter.core.ray_launch import pupil_points
-from raycrafter.core.state import AnyField, BeamField, OpticalState, PlacedAperture
+from raycrafter.core.state import (
+    AnyField,
+    BeamField,
+    OpticalState,
+    PlacedAperture,
+    PlacedObstruction,
+)
 from raycrafter.core.zmx_folds import MirrorFace, radius_on_face
 from raycrafter.core.zmx_import_surfaces import (
     AirAperture,
@@ -34,6 +40,7 @@ from raycrafter.core.zmx_import_surfaces import (
     SurfaceGrouping,
 )
 from raycrafter.core.zmx_media import face_semi_diameter_mm, medium_name_in_text
+from raycrafter.core.zmx_obstructions import obstruction_of
 
 RAY_CHECK_RINGS = 6  # hexapolar rings per field and wavelength when checking apertures
 
@@ -516,7 +523,7 @@ def _why_it_cannot_stand(
 
 
 def _lens_in_the_way(
-    aperture: PlacedAperture, surface_number: int, grouping: SurfaceGrouping
+    aperture: PlacedAperture | PlacedObstruction, surface_number: int, grouping: SurfaceGrouping
 ) -> str | None:
     """The name of a lens that the aperture, standing where the file puts it, would overlap
     (a catalogue lens may be thicker than the file's, and a concave face needs room, see
@@ -531,15 +538,18 @@ def _lens_in_the_way(
     return None
 
 
-def apertures_for_media(
+def elements_for_media(
     grouping: SurfaceGrouping,
     surface_z: list[float],
     source_z: float,
     ray_extent: RayExtent | None,
     notes: list[str],
-) -> list[tuple[PlacedAperture, int]]:
+) -> list[tuple[PlacedAperture | PlacedObstruction, int]]:
     """Make an aperture of each flat surface that has a medium behind it and no lens of its own
-    (``MediumFace``; see ``zmx_media``), and tell the user.
+    (``MediumFace``; see ``zmx_media``), and tell the user. A surface with an obscuration
+    becomes an obstruction that holds the medium instead (#374, ``zmx_obstructions``); one
+    that cannot be an obstruction becomes the aperture, with a note that its obscuration is
+    left out.
 
     The aperture holds the medium (``PlacedAperture.medium_after``). Its size is the file's
     aperture there, or else is chosen so that it blocks none of the file's rays
@@ -548,25 +558,40 @@ def apertures_for_media(
     lenses in path order. One is left out, with a note that says the medium behind it is lost,
     if it is at or in front of the source plane, or does not fit beside a lens.
     """
-    kept: list[tuple[PlacedAperture, int]] = []
+    kept: list[tuple[PlacedAperture | PlacedObstruction, int]] = []
     for face in grouping.medium_faces:
         z_mm = surface_z[face.surface_number]
         reach_mm = None if ray_extent is None else float(ray_extent.radius[face.surface_number])
         semi_diameter_mm, size_source = face_semi_diameter_mm(face, reach_mm)
-        aperture = PlacedAperture(z_mm, 2.0 * semi_diameter_mm, medium_after=face.medium)
         name = f"Surface {face.file_number}" + (f' ("{face.comment}")' if face.comment else "")
         what = f"is a flat face with {medium_name_in_text(face.medium)} behind it"
-        lens_name = _lens_in_the_way(aperture, face.surface_number, grouping)
+        element: PlacedAperture | PlacedObstruction
+        made = None
+        if face.obscuration is not None and face.obscuration.keyword:
+            made = obstruction_of(face.obscuration, z_mm)
+            if isinstance(made, str):
+                notes.append(f"{name} {made}; that obscuration was not imported.")
+        if isinstance(made, PlacedObstruction):
+            element = replace(made, medium_after=face.medium, label=face.comment)
+        else:
+            element = PlacedAperture(z_mm, 2.0 * semi_diameter_mm, medium_after=face.medium)
+        lens_name = _lens_in_the_way(element, face.surface_number, grouping)
         if z_mm <= source_z + Z_TOLERANCE_MM:
             problem = "is at or in front of the source plane, where RayCrafter's beams start"
         elif lens_name is not None:
             problem = f"does not fit beside {lens_name}"
         else:
-            kept.append((aperture, face.surface_number))
-            notes.append(
-                f"{name} {what} and no lens of its own; it was imported as an aperture "
-                f"{aperture.diameter_mm:g} mm across ({size_source}) that holds the medium."
-            )
+            kept.append((element, face.surface_number))
+            if isinstance(element, PlacedObstruction):
+                notes.append(
+                    f"{name} {what} and an obscuration; it was imported as an obstruction with "
+                    "no spider vanes that holds the medium."
+                )
+            else:
+                notes.append(
+                    f"{name} {what} and no lens of its own; it was imported as an aperture "
+                    f"{element.diameter_mm:g} mm across ({size_source}) that holds the medium."
+                )
             continue
         notes.append(
             f"{name} {what} but {problem}, so it was left out and the medium behind it is lost "

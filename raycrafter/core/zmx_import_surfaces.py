@@ -228,7 +228,8 @@ class AirAperture:
 
 @dataclass
 class MediumFace:
-    """A flat surface with a medium behind it, to become an aperture element that holds it (#189).
+    """A flat surface with a medium behind it, to become an aperture element that holds it (#189),
+    or an obstruction if the file gives it an obscuration (#374).
 
     It is the wall of a chamber, or a dummy surface inside a medium: no lens of its own, but
     where the medium of a gap begins. ``zmx_media`` says when a surface is one. Sizes as for
@@ -243,6 +244,7 @@ class MediumFace:
     aperture: ClearAperture | None = None
     semi_diameter_mm: float | None = None
     unsupported: str = ""
+    obscuration: ZmxObscuration | None = None  # makes it an obstruction (``zmx_obstructions``)
 
 
 @dataclass

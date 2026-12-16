@@ -17,6 +17,7 @@ from raycrafter.core.materials import WATER
 from raycrafter.core.optic_builder import ObstructionAperture, build_optic
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.state import (
+    PlacedAperture,
     PlacedLens,
     PlacedObstruction,
     state_from_dict,
@@ -277,3 +278,22 @@ def test_a_ring_obscuration_cannot_be_an_obstruction():
     assert isinstance(ring, str) and "ring" in ring
     disc = obstruction_of(ZmxObscuration("OBSC", 0.0, 3.0, 0.5, 0.0), 10.0)
     assert isinstance(disc, PlacedObstruction) and disc.centre_x_mm == 0.5
+
+
+def test_an_obstruction_in_a_medium_comes_back_from_a_zmx_file(tmp_path):
+    """Its surface is a medium face: it was imported as a plain aperture, its body lost."""
+    model = act508_model()
+    model.set_gap_medium(0, WATER)
+    z = model.state.elements[0].back_z + 20.0
+    model.insert_element(model.make_obstruction(z, diameter_mm=3.0, vane_count=0))
+    path = tmp_path / "in_water.zmx"
+    model.save_zmx(str(path))
+    loaded = load_zmx(str(path), model.catalog)
+    (obstruction,) = [e for e in loaded.state.elements if isinstance(e, PlacedObstruction)]
+    assert obstruction.diameter_mm == pytest.approx(3.0)
+    assert obstruction.medium_after == WATER
+    assert not any(isinstance(e, PlacedAperture) for e in loaded.state.elements)
+    assert (
+        trace_fast(loaded.state).spots[0].pattern_rays_through
+        == model.trace_fast().spots[0].pattern_rays_through
+    )
