@@ -72,6 +72,7 @@ from raycrafter.core.mirror_optiland import give_curved_mirror, give_off_axis_pa
 from raycrafter.core.model_glass import ZemaxModelGlass, d_line_numbers_of_e_line_glass
 from raycrafter.core.objective_optiland import give_objective
 from raycrafter.core.perturbation import misalign
+from raycrafter.core.plate_tilt import turn_tilted_plates
 from raycrafter.core.prescription import (
     E_LINE,
     LensSurface,
@@ -581,7 +582,9 @@ def _add_element_and_image_surfaces(
     # A paraxial lens with aberrations takes its field from the light arriving (#323), found by
     # a paraxial trace of the centred system, before any lens is misaligned.
     set_arriving_vergences(optic, state)
-    # A build with misaligned lenses (a tolerance analysis, ``perturbation``) has them moved.
+    # Tilted flat plates (#425) are turned about their centres; a build with misaligned lenses
+    # (a tolerance analysis, ``perturbation``) has them moved and turned.
+    turn_tilted_plates(optic, state)
     misalign(optic, state)
 
 

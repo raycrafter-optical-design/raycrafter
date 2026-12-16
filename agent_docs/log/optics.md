@@ -375,3 +375,12 @@ W: the linear start missed by ~0.5 mm in a 27-surface objective (8 traces a solv
 ~0.002 mm (3-4). Cut spots re-solved their chief rays per probe. A design with such an objective:
 drag frame 274 -> 186 ms, settling after a fld deleted 8.1 -> 4.4 s (with availability tracing the
 selected fld's wavefront once, and its spot taken from the redraw).
+
+### 261216 Tilted flat plates follow the hardware (#425)
+D: (Rob, 261216) a tilted plate (`PlacedLens.tilt_x_deg`, `tilt_y_deg`, `c.plate_tilt`) turns about its
+centre, as in a cube or holder, and the elements behind stay on the axis: only the light is shifted
+(`plate_shift_mm`) and aberrated. Flat plates only.
+X: Zemax's convention (tilt about the front vertex, axis carried on through the tilted back vertex,
+everything behind `t sin(i)` to the side): the same light, but it puts the parts behind where no
+lens tube would. Documented, not modelled.
+W: checked against the shift formula and Coddington's astigmatism of a converging beam (1 %).

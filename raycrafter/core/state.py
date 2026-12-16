@@ -188,6 +188,12 @@ class PlacedLens:
         made with its power in y: along the cylinder's axis, and across it, in the power
         section); None for a round lens. Each surface is clipped to it, turned with the lens;
         ``semi_aperture`` is half the height.
+    tilt_x_deg, tilt_y_deg : float
+        How far a flat plate (a dichroic, filter or window) is tilted, in degrees: about the
+        bench's x axis, then about its y axis, each by the right-hand rule (#425). It turns
+        about its centre, the middle of its thickness on the axis, as in a cube or holder;
+        the elements behind stay on the axis, and only the light is shifted and aberrated.
+        Only a flat plate is tilted (``plate_tilt``); 0 for every other lens.
     """
 
     part_number: str
@@ -212,6 +218,13 @@ class PlacedLens:
     objective: AplanaticObjective | None = None
     rotation_deg: float = 0.0
     rectangle_mm: tuple[float, float] | None = None
+    tilt_x_deg: float = 0.0
+    tilt_y_deg: float = 0.0
+
+    @property
+    def is_tilted(self) -> bool:
+        """True for a flat plate that is tilted (``tilt_x_deg``, ``tilt_y_deg``, #425)."""
+        return self.tilt_x_deg != 0.0 or self.tilt_y_deg != 0.0
 
     @property
     def is_cylindrical(self) -> bool:

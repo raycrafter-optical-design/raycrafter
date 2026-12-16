@@ -54,6 +54,7 @@ from raycrafter.core.image_surface import (
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.plate_tilt import first_vertex_local_z
 from raycrafter.core.ray_launch import (
     AimMemory,
     join_rays,
@@ -536,7 +537,7 @@ def trace_to_surface(
     if element is None or element.surface_count:  # where the rays meet the surface
         x, y = records["x"][surface], records["y"][surface]
     else:  # an open aperture has no surface: carry the rays straight on to it
-        first_surface_local_z = float(optic.surfaces[1].geometry.cs.z)
+        first_surface_local_z = first_vertex_local_z(state, optic)
         plane_z = first_surface_local_z + (element.z - state.first_surface_z())
         distance = plane_z - records["z"][previous]
         x, y = (

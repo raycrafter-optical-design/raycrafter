@@ -1,0 +1,248 @@
+"""Flat plates tilted on the bench (#425): traced tilted, about their centres.
+
+Checked against the physics: the sideways shift of a ray (``zmx_plate.plate_shift_mm``) and
+the separation of the tangential and sagittal foci of a converging beam (Coddington's equations,
+``zmx_plate.astigmatism_waves``, itself checked against Optiland's trace of Zemax's own tilted
+plate in ``test_zmx_plate``).
+"""
+
+import math
+
+import numpy as np
+import pytest
+
+from raycrafter.core import ray_launch
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.perturbation import ElementErrors, perturbed
+from raycrafter.core.plate_tilt import (
+    MAX_PLATE_TILT_DEG,
+    optiland_angles,
+    rotation_xy,
+    set_plate_tilt,
+    tilt_problem,
+    total_tilt_deg,
+)
+from raycrafter.core.ray_launch import launch_rays, trace_rays
+from raycrafter.core.state import BeamField, ObjectPoint
+from raycrafter.core.zmx_plate import ZmxTiltedPlate, astigmatism_waves, plate_shift_mm
+
+THICKNESS_MM = 1.1
+WAVELENGTH_NM = 920.0
+LENS_Z = 100.0
+PLATE_Z = 120.0
+FOCAL_LENGTH_MM = 50.0
+
+
+def bench(lens: bool = True, beam_diameter_mm: float = 0.5) -> OpticalModel:
+    """A beam focused by an ideal lens (or collimated, without it) through an N-BK7 plate."""
+    model = OpticalModel(empty=True)
+    if lens:
+        model.insert_element(model.make_paraxial_lens(FOCAL_LENGTH_MM, LENS_Z, 10.0))
+    model.insert_element(
+        model.make_window(diameter_mm=25.0, thickness_mm=THICKNESS_MM, material="N-BK7", z=PLATE_Z)
+    )
+    model.state.fields = [BeamField(diameter_mm=beam_diameter_mm, wavelength_nm=WAVELENGTH_NM)]
+    model.state.image_z = LENS_Z + FOCAL_LENGTH_MM + 5.0
+    return model
+
+
+def plate_index(model: OpticalModel) -> int:
+    return len(model.state.elements) - 1
+
+
+def rays_at_image(model: OpticalModel, pupil_x, pupil_y) -> dict[str, np.ndarray]:
+    """Where the rays through these pupil points reach the image plane, and their directions."""
+    state = model.state
+    optic = build_optic(state)
+    rays = launch_rays(state, state.fields[0], optic, np.asarray(pupil_x), np.asarray(pupil_y))
+    trace_rays(optic, rays)
+    return {name: np.asarray(getattr(optic.surfaces, name))[-1] for name in "xyzLMN"}
+
+
+def glass_index(model: OpticalModel) -> float:
+    optic = build_optic(model.state)
+    first, _last = model.state.surface_range(plate_index(model))
+    material = optic.surfaces.surfaces[first].material_post
+    return float(np.ravel(material.n(WAVELENGTH_NM / 1000.0))[0])
+
+
+def focus_separation_mm(model: OpticalModel, tangential_in_y: bool = True) -> float:
+    """How far behind the sagittal focus the tangential one is, along the chief ray (mm)."""
+    rays = rays_at_image(model, [0.0, 0.0, 0.0, 1.0, -1.0], [0.0, 1.0, -1.0, 0.0, 0.0])
+
+    def focus(rows: list[int], along: str, slope: str) -> float:
+        # Where each marginal ray crosses the chief ray's line in its own section.
+        chief = rays[along][0]
+        return float(
+            np.mean(
+                [(chief - rays[along][row]) / (rays[slope][row] / rays["N"][row]) for row in rows]
+            )
+        )
+
+    in_y, in_x = focus([1, 2], "y", "M"), focus([3, 4], "x", "L")
+    return in_y - in_x if tangential_in_y else in_x - in_y
+
+
+# ---------------------------------------------------------------------------------- physics
+
+
+@pytest.mark.parametrize("tilt_deg", [45.0, -30.0, 10.0])
+def test_a_collimated_beam_is_shifted_by_the_plate_and_keeps_its_direction(tilt_deg):
+    model = bench(lens=False)
+    set_plate_tilt(model.state, 0, tilt_deg, 0.0)
+    rays = rays_at_image(model, [0.0], [0.0])
+    expected = plate_shift_mm(THICKNESS_MM, tilt_deg, glass_index(model))
+    # Turned by the right-hand rule about x, the plate's normal leans towards -y for a positive
+    # tilt; the ray, bent towards the normal inside, comes out on the -y side.
+    assert rays["y"][0] == pytest.approx(-math.copysign(expected, tilt_deg), abs=1e-6)
+    assert rays["x"][0] == pytest.approx(0.0, abs=1e-9)
+    assert rays["M"][0] == pytest.approx(0.0, abs=1e-9)  # a plate turns no ray
+
+
+def test_a_tilt_about_y_shifts_the_beam_in_x():
+    model = bench(lens=False)
+    set_plate_tilt(model.state, 0, 0.0, 45.0)
+    rays = rays_at_image(model, [0.0], [0.0])
+    expected = plate_shift_mm(THICKNESS_MM, 45.0, glass_index(model))
+    assert abs(rays["x"][0]) == pytest.approx(expected, abs=1e-6)
+    assert rays["y"][0] == pytest.approx(0.0, abs=1e-9)
+
+
+@pytest.mark.parametrize("tilt_deg", [45.0, 20.0])
+def test_a_converging_beam_gets_the_astigmatism_of_the_formula(tilt_deg):
+    model = bench()
+    set_plate_tilt(model.state, plate_index(model), tilt_deg, 0.0)
+    plate = ZmxTiltedPlate(0, 0, "x", tilt_deg, 0.0, THICKNESS_MM)
+    # ``astigmatism_waves`` with a marginal angle of 1 rad gives the separation A / (4 sqrt 6 lambda).
+    formula_mm = astigmatism_waves(plate, glass_index(model), tilt_deg, 1.0, WAVELENGTH_NM) * (
+        WAVELENGTH_NM * 1e-6 * 4.0 * math.sqrt(6.0)
+    )
+    assert focus_separation_mm(model) == pytest.approx(formula_mm, rel=0.01)
+
+
+def test_tilted_about_y_the_astigmatism_turns_with_it():
+    about_x, about_y = bench(), bench()
+    set_plate_tilt(about_x.state, plate_index(about_x), 45.0, 0.0)
+    set_plate_tilt(about_y.state, plate_index(about_y), 0.0, 45.0)
+    assert focus_separation_mm(about_y, tangential_in_y=False) == pytest.approx(
+        focus_separation_mm(about_x), rel=1e-6
+    )
+
+
+def test_an_untilted_plate_adds_no_astigmatism_and_a_plate_set_straight_is_as_before():
+    never = bench()
+    straightened = bench()
+    set_plate_tilt(straightened.state, plate_index(straightened), 45.0, 0.0)
+    set_plate_tilt(straightened.state, plate_index(straightened), 0.0, 0.0)
+    assert focus_separation_mm(never) == pytest.approx(0.0, abs=1e-9)
+    pupil = ([0.0, 1.0, 0.3], [0.0, 0.0, -0.7])
+    before, after = rays_at_image(never, *pupil), rays_at_image(straightened, *pupil)
+    for name in "xyzLMN":
+        assert after[name] == pytest.approx(before[name], abs=1e-12)
+
+
+# ------------------------------------------------------------ the plate turns about its centre
+
+
+def test_the_plate_turns_about_its_centre_and_the_parts_behind_stay_on_the_axis():
+    model = bench()
+    index = plate_index(model)
+    set_plate_tilt(model.state, index, 45.0, 0.0)
+    optic = build_optic(model.state)
+    first, last = model.state.surface_range(index)
+    surfaces = optic.surfaces.surfaces
+    front, back = surfaces[first].geometry.cs, surfaces[last].geometry.cs
+    # The centre is where the untilted plate's was; the faces lie T/2 either side along the
+    # turned normal, (0, -sin, cos) for a turn about x.
+    half = THICKNESS_MM / 2.0 * math.sqrt(0.5)
+    assert float(front.y) == pytest.approx(half, abs=1e-12)
+    assert float(back.y) == pytest.approx(-half, abs=1e-12)
+    centre_z = 0.5 * (float(front.z) + float(back.z))
+    assert float(back.z) - float(front.z) == pytest.approx(2.0 * half, abs=1e-12)
+    assert float(front.rx) == pytest.approx(math.radians(45.0)) == float(back.rx)
+    image = surfaces[-1].geometry.cs
+    assert float(image.x) == float(image.y) == 0.0  # what is behind stays on the axis
+    assert float(image.z) - centre_z == pytest.approx(
+        model.state.image_z - (PLATE_Z + THICKNESS_MM / 2.0), abs=1e-12
+    )
+
+
+def test_a_tilted_first_plate_leaves_optilands_z_anchored_where_the_bench_has_it():
+    # Optiland's z is anchored on the first surface; tilting the first element moves its front
+    # vertex along the axis by T (1 - cos) / 2, which must not move the source with it.
+    model = bench(lens=False)
+    model.state.fields = [ObjectPoint(height_y_mm=0.0, numerical_aperture=0.05)]
+    model.state.source_z = PLATE_Z - 30.0
+    set_plate_tilt(model.state, 0, 45.0, 0.0)
+    optic = build_optic(model.state)
+    image_local_z = float(optic.surfaces.surfaces[-1].geometry.cs.z)
+    assert ray_launch.local_z(model.state, optic, model.state.image_z) == pytest.approx(
+        image_local_z, abs=1e-12
+    )
+
+
+# ------------------------------------------------------------------------------------ rules
+
+
+def test_only_a_flat_plate_can_be_tilted_and_by_at_most_the_limit():
+    model = bench()
+    lens, plate = model.state.elements
+    assert "Only a flat plate" in tilt_problem(lens, 10.0, 0.0)
+    assert tilt_problem(lens, 0.0, 0.0) == ""  # straight is always fine
+    assert tilt_problem(plate, 45.0, 0.0) == ""
+    assert "at most" in tilt_problem(plate, MAX_PLATE_TILT_DEG + 1.0, 0.0)
+    assert tilt_problem(plate, 45.0, 45.0) == ""  # exactly 60 deg in all
+    assert "at most" in tilt_problem(plate, 45.0, 46.0)
+    assert "finite" in tilt_problem(plate, math.nan, 0.0)
+    with pytest.raises(ValueError, match="Only a flat plate"):
+        set_plate_tilt(model.state, 0, 5.0, 0.0)
+    assert lens.tilt_x_deg == 0.0
+
+
+def test_the_total_tilt_combines_both_turns():
+    assert total_tilt_deg(30.0, 0.0) == pytest.approx(30.0)
+    assert total_tilt_deg(0.0, -30.0) == pytest.approx(30.0)
+    # The normal (sin b cos a, -sin a, cos a cos b): its angle to z from cos a cos b.
+    assert total_tilt_deg(30.0, 40.0) == pytest.approx(
+        math.degrees(math.acos(math.cos(math.radians(30.0)) * math.cos(math.radians(40.0))))
+    )
+
+
+# --------------------------------------------------------------- with a tolerance analysis
+
+
+def test_a_tolerance_tilt_of_a_tilted_plate_adds_to_its_tilt():
+    model = bench()
+    index = plate_index(model)
+    set_plate_tilt(model.state, index, 45.0, 0.0)
+    shaken = perturbed(model.state, {index: ElementErrors(tilt_x_deg=0.5)})
+    optic = build_optic(shaken)
+    first, last = shaken.surface_range(index)
+    for number in (first, last):
+        assert float(optic.surfaces.surfaces[number].geometry.cs.rx) == pytest.approx(
+            math.radians(45.5)
+        )
+
+
+def test_a_misaligned_lens_turned_about_the_axis_keeps_its_turn():
+    # Before #425 a misaligned lens was given the turn of its errors alone, so a cylinder turned
+    # by 90 deg lost its quarter turn (Optiland's rz) in a tolerance analysis.
+    model = bench(lens=False)
+    plate = model.state.elements[0]
+    plate.rotation_deg = 90.0
+    shaken = perturbed(model.state, {0: ElementErrors(decentre_x_mm=0.1)})
+    optic = build_optic(shaken)
+    first, last = shaken.surface_range(0)
+    for number in (first, last):
+        assert float(optic.surfaces.surfaces[number].geometry.cs.rz) == pytest.approx(
+            math.radians(90.0)
+        )
+
+
+def test_optiland_angles_undo_the_rotation():
+    rotation = rotation_xy(20.0, -35.0)
+    angle_x, angle_y, angle_z = optiland_angles(rotation)
+    assert (angle_x, angle_y, angle_z) == pytest.approx(
+        (math.radians(20.0), math.radians(-35.0), 0.0)
+    )

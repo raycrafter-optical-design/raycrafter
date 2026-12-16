@@ -52,6 +52,7 @@ from raycrafter.core.optic_builder import (
     is_afocal,
     obstructions_seen_through,
 )
+from raycrafter.core.plate_tilt import first_vertex_local_z
 from raycrafter.core.ray_launch import (
     AimMemory,
     draws_guide_beams,
@@ -763,7 +764,7 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
             coordinate[surface_index + 1 :, ray_index] = np.nan
 
     # Shift z so that the first surface sits at the first lens (or the start of the axis).
-    first_vertex_z = float(optic.surfaces[1].geometry.cs.z)
+    first_vertex_z = first_vertex_local_z(state, optic)
     z_absolute = z_local - first_vertex_z + state.first_surface_z()
     return RayPaths(z=z_absolute, y=y_local, x=x_local)
 
@@ -790,7 +791,7 @@ def _aperture_open_diameters(
             for name in ("x", "y", "z", "L", "M", "N", "intensity")
         )
         # Optiland's local z of the aperture (see ``ray_launch.local_z``).
-        first_surface_local_z = float(optic.surfaces[1].geometry.cs.z)
+        first_surface_local_z = first_vertex_local_z(state, optic)
         aperture_z = first_surface_local_z + (element.z - state.first_surface_z())
         distance = aperture_z - z
         radius = np.hypot(

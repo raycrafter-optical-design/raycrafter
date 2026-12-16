@@ -3,7 +3,7 @@
 ## Scope
 `c.optic_builder` `c.ray_launch` `c.aiming` `c.aim_maps` `c.scan_mirror` `c.light_guide` `c.beam_profile`
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
-`c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
+`c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
 `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit`
 `c.objective_optiland` `c.mirror_optiland` `c.off_axis_parabola` `c.scanners` `c.scanner_optiland` `c.cylinders`
 `c.cylinder_focus`.
@@ -117,6 +117,12 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   module docstring has the formula and where it came from. Do not use OL's `AbbeMaterial`.
 - `c.materials`: materials offered by name (`WINDOW_MATERIALS`), the OL data set where OL's
   pick by name is poor (`optiland_source`: diamond = Peter 1923), labels (`material_label`), `named_material` and `resolve_material` (name, label or custom index + Abbe number, for scripts and agents).
+- `c.plate_tilt` (#425): a flat plate tilted on the bench (`PlacedLens.tilt_x_deg`, `tilt_y_deg`;
+  `is_flat_plate`, `tilt_problem`, `set_plate_tilt`, at most `MAX_PLATE_TILT_DEG`). Turned about its
+  centre when built (`turn_tilted_plates`, before `misalign`; `place_turned` is shared with it), the
+  parts behind left on the axis. Optiland's z anchor of a turned first element:
+  `first_vertex_local_z`, used by `ray_launch.local_z` and every other bench-to-OL z conversion.
+  Not yet: files (project, ZMX), drawing, GUI, paraxial analyses (stage 2-3 of #425).
 - `c.perturbation` (#252): build errors for tolerancing, never bench state. `ElementErrors` (per
   element: decentre, tilt, wedge in x/y, focal length %, centre thickness, gap; `ERROR_KINDS`);
   `perturbed(OS, errors by element index)` -> a copy: radii scaled by (1 + %), first glass
@@ -367,6 +373,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   picking: `raycrafter.palette` (gui.md).
 
 ## Rules and pitfalls
+- Optiland's z is anchored on its first surface: convert bench z with `ray_launch.local_z` or
+  `plate_tilt.first_vertex_local_z`, never `optic.surfaces[1].geometry.cs.z` (a tilted or
+  misaligned first element moves that vertex, #425).
 - A beam angle must be under 90 deg either way (`c.fields.check_field_angle`, #209): launch
   slopes are tan(angle). `set_field_value` and the ZMX import refuse others; the GUI caps 45.
 - A fld's diameter is read in one place, `launch_beam`. Anything that makes beams from a beam

@@ -32,6 +32,7 @@ from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.fields import diverging_point_distance_mm, has_angled_beams
 from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic, is_afocal
+from raycrafter.core.plate_tilt import first_vertex_local_z
 from raycrafter.core.ray_launch import launch_rays, trace_rays
 from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.spot_pupil import quadrature_pupil
@@ -195,7 +196,7 @@ def foci(state: OpticalState) -> list[KeyPlane]:
         for name in ("x", "y", "z", "L", "M", "N", "intensity")
     }
     # Optiland's z has its own origin, anchored on the first surface.
-    bench_offset = state.first_surface_z() - float(optic.surfaces[1].geometry.cs.z)
+    bench_offset = state.first_surface_z() - first_vertex_local_z(state, optic)
     field_number = state.selected_field_index
     weights = pattern.weights(state, state.selected_field)
 
