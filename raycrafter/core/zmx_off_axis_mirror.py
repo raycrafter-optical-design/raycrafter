@@ -58,7 +58,7 @@ from typing import Any
 import numpy as np
 
 from raycrafter.core import off_axis_parabola
-from raycrafter.core.state import BeamField, OpticalState, PlacedMirror, is_fold_mirror
+from raycrafter.core.state import BeamField, OpticalState, PlacedMirror
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_errors import ZmxImportError
 
@@ -209,12 +209,13 @@ def stop_on_the_face(state: OpticalState) -> PlacedMirror | None:
     plane, and aims each beam's centre there with ray aiming off: beams imported from such a
     file pivot there (``zmx_curved_mirror.pivot_at_zemax_pupil``). Writing the stop on the
     surface keeps that pivot. It is done when the fields fill no stop, the stop is a focusing
-    OAP with nothing in front of it but fold mirrors (nothing that would image the plane
-    elsewhere), and every field is a beam that pivots in that plane.
+    OAP that is the first element (nothing in front images the plane elsewhere, and no tilt
+    in front leaves the pupil undefined, as ``read_off_axis_mirror`` refuses), and every field
+    is a beam that pivots in that plane. Give it the whole bench, with its fold mirrors.
     """
-    if filled_stop(state) is not None or not state.fields:
+    if filled_stop(state) is not None or not state.fields or not state.elements:
         return None
-    mirror = next((element for element in state.elements if not is_fold_mirror(element)), None)
+    mirror = state.elements[0]
     if not isinstance(mirror, PlacedMirror) or not (mirror.is_stop and mirror.is_off_axis):
         return None
     if mirror.collimates:

@@ -208,19 +208,30 @@ def test_an_imported_oap_stop_keeps_its_pivot_through_a_round_trip(
     assert bench_spot_um(back, 1.0) == pytest.approx(zemax_spot_um, rel=1e-4)
 
 
-def test_a_pivot_the_file_cannot_hold_is_left_out(tmp_path):
-    """Moved away from its pivot, the mirror's stop pupil is no longer where the beams pivot:
-    the stop goes back to the source plane, and Save ZMX says the pivot is left out."""
+@pytest.mark.parametrize("change", ["mirror moved", "fold mirror in front"])
+def test_a_pivot_the_file_cannot_hold_is_left_out(tmp_path, change):
+    """Moved away from its pivot, the mirror's own pupil is no longer where the beams pivot;
+    behind a fold mirror, the stop on it would be behind a tilt (which the importer refuses).
+    Either way the stop goes to P or the source plane, and Save ZMX says the pivot is lost."""
     state = load_zmx(DATA / "thorlabs_MPD129-G01.zmx", CATALOG).state
-    state.elements[0].z += 5.0
-    state.source_z += 5.0
-    state.image_z += 5.0
+    if change == "mirror moved":
+        state.elements[0].z += 5.0
+        state.source_z += 5.0
+        state.image_z += 5.0
+    else:
+        state.source_z -= 30.0
+        fold = fold_mirrors.make_mirror(
+            state.source_z + 10.0, incidence_deg=45.0, turn_deg=90.0, diameter_mm=40.0
+        )
+        state.elements.insert(0, fold)
     assert zmx_off_axis_mirror.stop_on_the_face(state) is None
     assert any("where the beams pivot" in part for part in left_out_of_zmx(state))
-    path = tmp_path / "moved.zmx"
+    path = tmp_path / "changed.zmx"
     save_zmx(state, path)
     (stop,) = [surface for surface in _parsed_zmx(path)[0] if surface["stop"]]
-    assert stop["curv"] == 0.0  # a flat stop, at P
+    assert (stop["type"], stop["curv"]) == ("STANDARD", 0.0)  # a flat stop
+    back = load_zmx(path, CATALOG).state
+    assert back.fields[0].pivot_z_mm in (None, back.source_z)
 
 
 # ------------------------------------------------------------- an OAP stop the fields fill

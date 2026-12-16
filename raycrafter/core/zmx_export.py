@@ -127,7 +127,9 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     check_writable(state)  # no acylinder turned by 90 degrees (#365, #403)
     # A fold mirror changes no distance; it is added to the text. Curved mirrors stay.
     straight = without_fold_mirrors(state)
-    optic = _optic_for_export(straight)
+    # Decided on the whole bench: a fold mirror in front of the mirror rules it out.
+    stop_on_mirror = stop_on_the_face(state) is not None
+    optic = _optic_for_export(straight, stop_on_mirror)
     toroids, rectangles = take_out_turns(optic)
     with tempfile.TemporaryDirectory() as folder:
         scratch = Path(folder) / "design.zmx"
@@ -158,7 +160,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         lines = set_gaussian_apodization(lines, straight.gaussian_fill_factor)
     if has_afocal_output(straight):
         lines = set_afocal_image_space(lines)
-    gap_mm = source_plane_stop_gap_mm(straight)
+    gap_mm = source_plane_stop_gap_mm(straight, stop_on_mirror)
     if gap_mm is not None:
         beam = straight.selected_field
         assert isinstance(beam, BeamField)  # an object point gets no stop there
@@ -212,9 +214,10 @@ def write_vignetting_factors(lines: list[str], state: OpticalState) -> list[str]
     return written
 
 
-def _optic_for_export(state: OpticalState) -> Optic:
+def _optic_for_export(state: OpticalState, stop_on_mirror: bool = False) -> Optic:
     """The Optiland system to write, with the selected field's object and pupil and every
-    field's angle (or object height) and wavelength."""
+    field's angle (or object height) and wavelength (``stop_on_mirror`` as for
+    ``source_plane_stop_gap_mm``)."""
     selected = state.selected_field
     if isinstance(selected, ObjectPoint):
         heights_mm = sorted(
@@ -228,7 +231,7 @@ def _optic_for_export(state: OpticalState) -> Optic:
     else:
         # Each field's angles in y and x (signs dropped: a bench of round lenses cannot tell).
         angles = exported_tilts(state)
-        if source_plane_stop_gap_mm(state) is None:
+        if source_plane_stop_gap_mm(state, stop_on_mirror) is None:
             # Zemax's object and pupil are at the first lens, so describe the beam there.
             beam = ray_launch.beam_at_first_lens(state, selected)
         else:
@@ -255,18 +258,18 @@ def _plain_off_axis_mirrors(optic: Optic) -> None:
             surface.aperture = None
 
 
-def source_plane_stop_gap_mm(state: OpticalState) -> float | None:
+def source_plane_stop_gap_mm(state: OpticalState, stop_on_mirror: bool = False) -> float | None:
     """How far (mm) the source plane is in front of the first surface, if the file's stop
     belongs there; None if the stop stays on a surface of the bench.
 
     It belongs at the source plane for beams that do not fill a stop, when the source plane
-    is in front of the first lens or set aperture, unless the beams pivot where a stop on an
-    off-axis parabola's own surface puts the pupil (``zmx_off_axis_mirror.stop_on_the_face``,
-    #406).
+    is in front of the first lens or set aperture, unless ``stop_on_mirror``: the beams pivot
+    where a stop on an off-axis parabola's own surface puts the pupil, and it goes there
+    (``zmx_off_axis_mirror.stop_on_the_face`` of the whole bench, #406).
     """
     if not isinstance(state.selected_field, BeamField) or filled_stop(state) is not None:
         return None
-    if stop_on_the_face(state) is not None:
+    if stop_on_mirror:
         return None
     if not any(element.surface_count for element in state.elements):
         return None

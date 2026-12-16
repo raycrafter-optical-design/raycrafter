@@ -115,10 +115,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (`WrittenStop`, `zmx_fold_export._written_stop`) is a flat STOP surface at P in front (DIAM fixed:
   the disc the flds fill, `c.off_axis_parabola.stop_radius_mm`, else the mirror's), read back onto the
   mirror (`kept_lines`; a backward DISZ to it, a collimating OAP's, is taken by `_off_axis_mirror`), or,
-  where the beams pivot in the parent's vertex plane (`stop_on_the_face`: not filled, a focusing OAP
-  first bar fold mirrors, all flds beams pivoting at `vertex_plane_z`), STOP on the MIRROR itself, as
-  Thorlabs' files, so Zemax's paraxial pupil (aiming off) is that pivot (#406; then
-  `zmx_export.source_plane_stop_gap_mm` is None). `zmx_export._plain_off_axis_mirrors` gives OL's writer a plane there.
+  where the beams pivot in the parent's vertex plane (`stop_on_the_face` of the whole bench: not
+  filled, a focusing OAP as element 0, all flds beams pivoting at `vertex_plane_z`), STOP on the MIRROR
+  itself, as Thorlabs' files, so Zemax's paraxial pupil (aiming off) is that pivot (#406; `save_zmx`
+  passes it as `stop_on_mirror` to `zmx_export.source_plane_stop_gap_mm`, which then gives None). `zmx_export._plain_off_axis_mirrors` gives OL's writer a plane there.
   Turn 0/90/180/270 only. Fold mirrors in the gap behind it split the distance after its last
   break, as behind any surface (`_folds`; #367's second scanner). OL 0.6.3 puts the pupil of a stop
   on the decentred MIRROR at its decentre, so it cannot trace such a file natively.
