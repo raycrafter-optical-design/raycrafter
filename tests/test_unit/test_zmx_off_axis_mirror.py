@@ -568,7 +568,15 @@ def test_a_scanner_right_behind_an_oap_is_written(tmp_path, arrangement):
     model = OpticalModel(empty=True)
     model.add_instrument(
         "oap_scanner_relay",
-        {"arrangement": arrangement, "scanner_1_max_angle_deg": 8.0, "rfl2_mm": 101.6},
+        {
+            "arrangement": arrangement,
+            "scanner_1_max_angle_deg": 8.0,
+            "rfl2_mm": 101.6,
+            # The relay as it was before the PSE became the default (#367): it walks.
+            "layout": "on_axes",
+            "rfl1_mm": 50.8,
+            "oap_diameter_mm": 25.4,
+        },
     )
     state = model.state
     state.source_gap_locked = False

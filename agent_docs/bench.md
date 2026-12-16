@@ -8,7 +8,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
-`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_scanner_relay` (incl. `c.instrument_clipping`) `test_oap_scanner_relay`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_scanner_relay` (incl. `c.instrument_clipping`) `test_oap_scanner_relay` `test_oap_scanner_relay_paper`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
 
 ## Map
@@ -186,7 +186,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   ("mirror 2 clips the beam", value the share of the rim rays reaching it). Rays lost in front, and designs
   that cannot be traced, give nothing. ~2 ms.
 - `c.instrument_kinds`: `InputSpec` (number with unit and limits, or `choices`, optionally shown by
-  `choice_labels`; `may_be_absent` for an input added after release, which older files lack; `minimum_text`, e.g. "auto", for a minimum that means something else),
+  `choice_labels`; `may_be_absent` for an input added after release, which older files lack, opening with `when_absent` if that is not the default (`value_when_absent`); `minimum_text`, e.g. "auto", for a minimum that means something else),
   `InstrumentResult` (`display`: words in place of "label = value"; `warning`: shown first), `InstrumentKind`
   (`build(inputs)` -> elements from z = 0; `results(inputs)`; `checked_inputs`; optional `stop_index`,
   `focus_behind_mm`, `element_roles` (names its elements and turns on the clipping check)).
@@ -221,7 +221,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   f2/f1, scan 1 at mirror 2 atan((f1/f2) tan a), length 2 (f1 + f2), mirror 2 ⌀, lens ⌀; elements that
   clip the beams (`element_roles`, `c.instrument_clipping`): a warning, not a refusal. Mirror 1 defaults to
   `DEFAULT_MIRROR_MM` (12): the smallest round size with no clip of the empty bench's 10 mm beam at the 5 degree
-  scan in both relays (the scan tilts the face against the beam; 10 clips, 11.5 clips the OAP relay's mirror 2). Ideal lenses only
+  scan in both relays (the scan tilts the face against the beam; 10 clips, 11 clips the OAP relay's mirror 2). Ideal lenses only
   (catalogue lenses need the bench's wavelength in `build`). Physics tests in `test_scanner_relay`
   (no walk on scanner 2 nor on a back aperture behind scan + tube lens, beam and slopes scaled,
   close-coupled d tan a for contrast; with f2 = 2 f1 the doubled mirror 2 loses nothing where one the
@@ -229,15 +229,26 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `second_mirror_diameter_mm` are shared with `c.oap_scanner_relay`.
 - `c.oap_scanner_relay` (#367): `KIND` "oap_scanner_relay", the scanner relay with two OAPs
   (`fold_mirrors.off_axis_settings`) where the lenses were, RFL as f: scanner 1 (0), OAP 1
-  focusing (RFL1), OAP 2 `collimates` (2 RFL1 + RFL2), scanner 2 (2 RFL1 + 2 RFL2). Inputs: the
-  scanners' (as `c.scanner_relay`), RFL1, RFL2 (50.8), OAP angle (90), OAP ⌀ (25.4, both),
-  `arrangement` Z (OAP 2 the same `turn_deg` as OAP 1, `OAP_TURN_DEG` 90) or U (+180). Results:
-  beam RFL2/RFL1, scan 1 at mirror 2 (paraxial), length, mirror 2 ⌀ (RFL2/RFL1, as the lens relay), OAP ⌀
-  needed (no room added; a warning when more than the OAP ⌀, #408), parent f's; clipping as the lens relay. A new kind rather than a choice on "scanner_relay", whose inputs and files stay as they
-  were. Physics tests in `test_oap_scanner_relay`: on axis perfect in both (the U's beam a few %
+  (RFL1), OAP 2 (2 RFL1 + RFL2), scanner 2 (2 RFL1 + 2 RFL2). Input `layout` (Rob 261216):
+  `AT_FOCI` (default), the parabolic scan engine (PSE) of Holdsworth et al. 2011 (doi
+  10.1117/12.903430): scanners at the parent foci, OAP 1 `collimates`, OAP 2 focuses; every
+  chief ray meets the scanner 2 pivot exactly; in the U the parents share one axis, so a scan
+  across the OAPs' plane (scanner 1 x) leaves the beam unchanged; in their plane or in a Z it is
+  aberrated. `ON_AXES` (the relay as first built, the paper's Fig. 9): scanners RFL out along the
+  parent axes, OAP 1 focuses, OAP 2 `collimates`; walks. Files without `layout` open `ON_AXES`
+  (`when_absent`). Other inputs: the scanners' (as `c.scanner_relay`), RFL1, RFL2 (152.4: MPD269,
+  f/15 for the empty bench's 10 mm beam; at 50.8 the PSE is 1.4 waves and clips), OAP angle (90),
+  OAP ⌀ (50.8, both), `arrangement` Z (OAP 2 the same `turn_deg` as OAP 1, `OAP_TURN_DEG` 90) or
+  U (+180, default). Results: beam RFL2/RFL1, scan 1 at mirror 2 (paraxial), length, mirror 2 ⌀
+  (RFL2/RFL1, as the lens relay), OAP ⌀ needed (2 `chief_ray_offset_mm` + beam; no room added; a
+  warning when more than the OAP ⌀, #408), parent f's; clipping as the lens relay. A new kind
+  rather than a choice on "scanner_relay", whose inputs and files stay as they were. Physics
+  tests: `test_oap_scanner_relay` (on the axes: on axis perfect in both (the U's beam a few %
   out of round: pupil distortion); scanned, the Z's walk grows as a^3 and its WFE as a^2, the
   U's as a^2 and a (Z cancels coma and linear astigmatism); slopes -(RFL1/RFL2) tan a near the
-  axis; no chromatic shift. ZMX export: `test_zmx_off_axis_mirror`.
+  axis; no chromatic shift; the old file) and `test_oap_scanner_relay_paper` (against the
+  paper and an independent trace: one pivot, Fig. 9's walk, single-OAP Figs. 5 and 6, Fig. 10
+  diffraction limited). ZMX export: `test_zmx_off_axis_mirror`.
 - `c.plossl`: `make_plossl` (from one lens), `face_as_plossl`, `replace_plossl_pair`.
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.
 - `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; a heavily cut beam is
@@ -280,7 +291,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   in OS. The one on the bench (`OM.current_design`) takes its changes only when left or saved
   (`keep_bench`); a comparison reads `OM.designs_as_shown` (`with_bench`) (#81).
 - `c.examples`: built-in example designs (`EXAMPLES`: beam expanders, telescope, scan relay,
-  `basic_microscope`, `phantom_relay` and `light_guide_relay`: a 4f relay of ideal lenses with
+  `parabolic_scan_engine` (a live OAP scanner relay, the paper's PSE), `basic_microscope`, `phantom_relay` and `light_guide_relay`: a 4f relay of ideal lenses with
   the Zinter phantom or a fibre, `_relay_4f`), parts on the bench with no teaching text; Help > Examples and File >
   New from Example. Collimating gaps are solved when built, then locked.
 
