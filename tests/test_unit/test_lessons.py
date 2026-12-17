@@ -161,6 +161,17 @@ def test_the_pages():
     assert 'href="camera_lenses.html"' in lessons_index_html(["camera_lenses"])
 
 
+def test_only_the_online_pages_have_the_sites_theme_and_top_bar():
+    lesson = load_lesson("camera_lenses")
+    for online in (lesson_page_html(lesson), lessons_index_html(["camera_lenses"])):
+        assert 'href="../theme/theme.css"' in online and 'src="../theme/topbar.js"' in online
+    for player in (
+        lesson_player_html(lesson),
+        lessons_index_html(["camera_lenses"], link_suffix="/"),
+    ):
+        assert "theme/" not in player
+
+
 def test_a_rayman_diagram_shows_a_still_picture_and_opens_rayman_in_a_frame():
     page = lesson_player_html(load_lesson("camera_lenses"))
     figure = page.split('<figure class="picture stacked rayman"')[1].split("</figure>")[0]
