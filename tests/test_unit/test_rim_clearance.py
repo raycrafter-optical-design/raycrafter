@@ -193,14 +193,25 @@ def test_flipping_an_assembly_into_a_neighbour_is_refused():
     assert [(element.z, element.flipped) for element in model.state.elements] == before
 
 
-def test_replacing_with_a_concave_lens_that_would_overlap_is_refused(facing_concaves):
+def _convex_just_behind_a_concave_face(facing_concaves):
     model = facing_concaves
     first = model.state.elements[0]
     model.delete_element(1)
     model.add_lens(CONVEX)
-    convex = model.state.elements[1]
-    convex.z = first.back_z + 0.5  # clear of a convex face, inside a concave one
-    new = model.make_lens(CONCAVE)
-    with pytest.raises(ValueError, match="overlap"):
-        model.replace_lens(1, new)
+    model.state.elements[1].z = first.back_z + 2.0  # clear of a convex face, inside a concave one
+    return model
+
+
+def test_replacing_with_a_concave_lens_that_would_overlap_opens_the_gap(facing_concaves):
+    model = _convex_just_behind_a_concave_face(facing_concaves)
+    model.replace_lens(1, model.make_lens(CONCAVE))
+    assert model.state.elements[1].part_number == CONCAVE
+    assert_no_overlap(model.state)
+
+
+def test_the_same_with_the_gap_locked_is_refused_and_says_to_unlock(facing_concaves):
+    model = _convex_just_behind_a_concave_face(facing_concaves)
+    model.set_gap_locked(0, True)
+    with pytest.raises(ValueError, match="Unlock the gap in front"):
+        model.replace_lens(1, model.make_lens(CONCAVE))
     assert model.state.elements[1].part_number == CONVEX

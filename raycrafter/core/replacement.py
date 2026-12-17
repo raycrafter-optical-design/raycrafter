@@ -16,9 +16,12 @@ changes is the aberrations, not the focus. Locked gaps take precedence:
   image plane, if its gap is locked too) shift by the change in length, so every locked
   gap keeps its length.
 
-If the new lens would then overlap a neighbour, the replacement is refused and nothing
-changes. Behind the last lens, the image plane is pushed back if the new lens would reach
-it. A locked gap from the source plane keeps its length.
+If the new lens would then overlap a neighbour, a gap that is free grows to make room: the
+run moves back from the lens in front, and the lens behind it, with everything beyond, moves
+back (the image plane too; behind the last lens it is pushed back if the new lens would reach
+it). Only a locked gap is not changed: if the new lens would overlap what stands beyond it
+(only a rim overlap, as every locked gap keeps its length), the replacement is refused with the
+reason and nothing changes. A locked gap from the source plane keeps its length.
 
 A lens of a Plossl pair is not replaced on its own unless the pair is split first
 (``replace_lens`` with ``split_plossl_pair``); ``plossl.replace_plossl_pair`` replaces both.
@@ -251,46 +254,69 @@ def replace_lenses(
         lens.is_stop = was_stop and position == 0
         lens.is_back_aperture = was_back_aperture and position == 0
     new_length = new_run[-1].back_z - new_run[0].z
+    name = new_run[0].part_number
+    if first_index > 0:
+        lowest_z = elements[first_index - 1].back_z
+    else:
+        lowest_z = placement.FIRST_ELEMENT_MIN_Z
     if locked_before:
         front_z = old_run[0].z
     elif locked_after:
         front_z = old_run[-1].back_z - new_length
     else:
         front_z = anchored_front_z(old_run, new_run, state.selected_field.wavelength_nm)
+    if front_z < lowest_z - OVERLAP_TOLERANCE_MM:
+        if locked_before:  # only a lens whose old place was already too close to what is in front
+            neighbour = "the lens in front" if first_index > 0 else "the start of the bench"
+            raise ValueError(f"{name} does not fit here: it would overlap {neighbour}")
+        front_z = lowest_z  # the gap in front grows to make room
     shift = front_z - new_run[0].z
     for lens in new_run:
         lens.z += shift
-    growth_mm = new_run[-1].back_z - old_run[-1].back_z  # how far the back vertex moves
 
     # With the gap behind locked, the lenses joined to the run behind it move with its back.
     followers = []
     if locked_after and not run_is_last:
         followers = [index for index in gaps.block_indices(state, last_index) if index > last_index]
     end_index = followers[-1] if followers else last_index  # the last lens that moves
-    end_back_z = new_run[-1].back_z if not followers else elements[end_index].back_z + growth_mm
     end_is_last = end_index == len(elements) - 1
     image_moves_too = end_is_last and state.image_gap_locked
 
-    # Refuse before changing anything if the new lenses would overlap a neighbour.
-    name = new_run[0].part_number
-    if first_index > 0:
-        lowest_z = elements[first_index - 1].back_z
-    else:
-        lowest_z = placement.FIRST_ELEMENT_MIN_Z
-    if front_z < lowest_z - OVERLAP_TOLERANCE_MM:
-        neighbour = "the lens in front" if first_index > 0 else "the start of the bench"
-        raise ValueError(f"{name} does not fit here: it would overlap {neighbour}")
-    if not end_is_last and end_back_z > elements[end_index + 1].z + OVERLAP_TOLERANCE_MM:
-        raise ValueError(f"{name} does not fit here: it would overlap the lens behind")
-
     # Towards the rim too: the new faces may be concave where the old ones were not (#194).
+    # A gap that is free grows to make room; a locked one cannot, so the edit is refused.
+    growth_mm = new_run[-1].back_z - old_run[-1].back_z  # how far the back vertex moves
     changed = _changed_pairs(elements, first_index, last_index, end_index, new_run, growth_mm)
     for front_index, front, back in changed:
-        if gaps.new_overlap_mm(front, back, *elements[front_index : front_index + 2]):
-            side = "in front" if front_index < first_index else "behind"
-            raise ValueError(
-                f"{name} does not fit here: its surface would overlap the element {side}"
-            )
+        if front_index < first_index:
+            rim_mm = gaps.new_overlap_mm(front, back, *elements[front_index : front_index + 2])
+            if rim_mm > 0.0 and locked_before:
+                raise ValueError(
+                    f"{name} does not fit here: its surface would overlap the element in front. "
+                    "Unlock the gap in front to make room"
+                )
+            if rim_mm > 0.0:  # move the run, and what is locked behind it, back
+                for lens in new_run:
+                    lens.z += rim_mm
+                growth_mm += rim_mm
+                changed = _changed_pairs(
+                    elements, first_index, last_index, end_index, new_run, growth_mm
+                )
+    end_back_z = new_run[-1].back_z if not followers else elements[end_index].back_z + growth_mm
+
+    # What stands behind the run, with its gap free to grow, is pushed back as far as it must.
+    push_mm = 0.0
+    if not end_is_last:
+        push_mm = max(0.0, end_back_z - elements[end_index + 1].z)
+        for front_index, front, back in changed:
+            if front_index == end_index:
+                pair_before = elements[front_index : front_index + 2]
+                push_mm = max(push_mm, gaps.new_overlap_mm(front, back, *pair_before))
+    for front_index, front, back in changed:
+        if front_index != end_index or end_is_last:
+            if gaps.new_overlap_mm(front, back, *elements[front_index : front_index + 2]):
+                raise ValueError(
+                    f"{name} does not fit here: its surface would overlap the element behind"
+                )
 
     # The source plane is checked on a copy of the new run of elements, before any change.
     widened = replace(state, elements=elements[:first_index] + new_run + elements[last_index + 1 :])
@@ -300,6 +326,7 @@ def replace_lenses(
         raise ValueError(f"{name} does not fit here. {problem}")
 
     following = [elements[index] for index in followers]
+    pushed = elements[end_index + 1 :]
     for position, lens in enumerate(new_run):
         lens.assembly_id = old_run[0].assembly_id
         lens.locked_to_next = True
@@ -313,6 +340,9 @@ def replace_lenses(
 
     for element in following:
         element.z += growth_mm
+    for element in pushed:  # the gap in front of them grows; every gap beyond is as it was
+        element.z += push_mm
+    state.image_z += push_mm if pushed else 0.0
     if image_moves_too:
         state.image_z += growth_mm
     elif end_is_last:

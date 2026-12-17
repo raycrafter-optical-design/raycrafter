@@ -1,7 +1,5 @@
 """Replacing lenses in place (issue #63): where the new lens goes, locks, assemblies, coatings."""
 
-import copy
-
 import pytest
 
 from raycrafter import Bench
@@ -99,12 +97,42 @@ def test_with_both_gaps_locked_the_lenses_behind_shift(catalog):
     assert [gap.width_mm for gap in model.air_gaps()[:2]] == pytest.approx(gaps_before)
 
 
-def test_a_lens_that_would_overlap_a_neighbour_is_refused(catalog):
+def test_a_lens_that_would_overlap_the_one_behind_pushes_it_back(catalog):
     model = paraxial_bench(catalog, (200.0, 100.0), (100.0, 102.0))
-    state_before = copy.deepcopy(model.state)
-    with pytest.raises(ValueError, match="does not fit"):
-        model.replace_lens(0, model.make_lens("ACT508-200-A"))
-    assert model.state == state_before
+    image_gap_mm = model.state.image_z - 102.0
+    model.replace_lens(0, model.make_lens("ACT508-200-A"))
+    first, second = model.state.elements
+    assert second.z >= first.back_z - 1e-9  # the gap between them grew
+    assert model.state.image_z - second.back_z == pytest.approx(image_gap_mm)  # beyond: as was
+
+
+def test_a_lens_that_would_overlap_the_one_in_front_moves_back_from_it(catalog):
+    model = paraxial_bench(catalog, (100.0, 200.0), (100.0, 101.0))
+    model.replace_lens(1, model.make_lens("ACT508-200-A"))
+    first, second = model.state.elements
+    assert first.z == 100.0
+    assert second.z == pytest.approx(first.back_z)
+
+
+def test_the_lenses_locked_behind_move_with_a_run_made_room_for_in_front(catalog):
+    model = paraxial_bench(catalog, (100.0, 200.0, 100.0), (100.0, 101.0, 150.0))
+    model.set_gap_locked(1, True)
+    gap_mm = model.air_gaps()[1].width_mm
+    model.replace_lens(1, model.make_lens("ACT508-200-A"))
+    first, second, third = model.state.elements
+    assert second.z >= first.back_z - 1e-9
+    assert third.z - second.back_z == pytest.approx(gap_mm)  # the lock held
+
+
+def test_a_lens_locked_in_on_both_sides_still_fits_by_moving_what_is_behind(catalog):
+    model = paraxial_bench(catalog, (100.0, 200.0, 100.0, 50.0), (100.0, 101.0, 102.0, 103.0))
+    model.set_gap_locked(0, True)
+    model.set_gap_locked(1, True)
+    locked_gaps_mm = [gap.width_mm for gap in model.air_gaps()[:2]]
+    model.replace_lens(1, model.make_lens("ACT508-200-A"))
+    elements = model.state.elements
+    assert [gap.width_mm for gap in model.air_gaps()[:2]] == pytest.approx(locked_gaps_mm)
+    assert all(back.z >= front.back_z - 1e-9 for front, back in zip(elements, elements[1:]))
 
 
 def test_the_image_plane_is_pushed_back_if_the_last_lens_reaches_it(catalog):
@@ -164,17 +192,6 @@ def test_splitting_a_plossl_pair_to_replace_one_lens(plossl_model):
     assert [lens.assembly_id for lens in lenses] == [None, None]
     assert not plossl_model.air_gaps()[0].locked
     assert lenses[1].is_paraxial
-
-
-def test_a_refused_split_and_replace_leaves_the_pair_intact(plossl_model):
-    # A lens just behind the pair leaves no room for a thick lens in place of its second.
-    back_z = plossl_model.state.elements[1].back_z
-    plossl_model.insert_element(plossl_model.make_paraxial_lens(100.0, back_z + 1.0))
-    state_before = copy.deepcopy(plossl_model.state)
-    with pytest.raises(ValueError, match="does not fit"):
-        plossl_model.replace_lens(1, plossl_model.make_lens("ACT508-200-A"), split_plossl_pair=True)
-    assert plossl_model.state == state_before
-    assert plossl_model.in_plossl_pair(0)
 
 
 def test_replacing_both_lenses_of_a_plossl_pair(plossl_model):

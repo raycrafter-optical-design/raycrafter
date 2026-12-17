@@ -429,7 +429,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - A scanner is presumed to belong on the scan lens's F; a bare source plane is not (#279):
   only with `OS.scan_mirror.enabled` does the source gap label warn of "off F" at any distance.
 - Locked IP gap: IP moves with the last lens; refuses autofocus, "Lock focus", new lenses behind.
-- Edits are refused, never silently adjusted (typed gaps, Plossl overlap, replacement overlap).
+- Edits are refused, never silently adjusted (typed gaps, Plossl overlap); a replacement that overlaps opens a free gap instead.
 - `UndoHistory` does not watch: the front end calls `record` when nothing is held (MW does it in
   `recompute_and_redraw`), so a drag = one step; `undo_merge_key` merges spun values.
 - `gap_optimisation` builds the OL system once per search and changes thicknesses; never call it

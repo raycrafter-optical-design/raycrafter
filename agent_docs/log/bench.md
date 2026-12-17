@@ -34,7 +34,7 @@ fields are aimed through the stop" (files.md).
 ### 261126 Replacing a lens keeps its rear PP (#63)
 D: "Replace with same f…", "Swap lens…", "Replace with paraxial" put the new lens's rear PP
 where the old one's was. Locked gap in front keeps the front vertex; behind keeps the back
-vertex; overlap refused. Plossl member: replace both or split. Picker coating filter defaults
+vertex; an overlap opens a free gap (see 261203 below). Plossl member: replace both or split. Picker coating filter defaults
 to "suits the beams"; "same f" = same sign, ±10%.
 W: Rob's choice, for teaching: focus barely moves. Keeping front vertex or centre shifts focus.
 
@@ -217,9 +217,12 @@ autofocus depended on where the IP was. 3000 covers the f = 2500 catalogue lens.
 600 for collimated outputs (a 1 mm beam through f = 1000 mm would have no focus).
 
 ### 261203 Flips and replacements that overlap at the rim are refused (#194)
-D: refused, not made by opening the gap. An overlap the bench already had may stay but not grow
-(`gaps.new_overlap_mm`). Rob agreed.
-W: as other edits that do not fit. `Clearances` is for moves; these edits change shapes.
+D: an overlap the bench already had may stay but not grow (`gaps.new_overlap_mm`). A replacement
+that would overlap opens a free gap to make room (261217, Rob: refusing looked like a bug): the
+run moves back from what is in front, and what is behind it moves back with all beyond. Only a
+locked gap is never changed: a rim overlap across one is refused, saying to unlock it. A flip is
+still refused. Rob agreed.
+W: a replacement should just work; `Clearances` is for moves; these edits change shapes.
 
 ### 261203 Every element can be named; `name` is the name (#109)
 D: `label` on lenses and apertures as on mirrors; `name` returns it, else the usual name, so
