@@ -8,6 +8,8 @@ outline (or the image's clear opening) and the share of the photons emitted deli
 from __future__ import annotations
 
 import pyqtgraph as pg
+from PyQt6.QtGui import QPainterPath
+from PyQt6.QtWidgets import QGraphicsPathItem
 
 from raycrafter import palette
 from raycrafter.core.analysis import DetectorLight
@@ -41,6 +43,9 @@ from raycrafter.gui.style import style_plot
 
 NO_DETECTOR_TITLE = "No detector: add one with the Detector tool (D)"
 POINT_SIZE_PX = 2
+OUTSIDE_COLOUR = "#bfbfbf"  # the plot area outside the detector: 25 % grey (25 % black)
+BORDER_COLOUR = "#808080"  # the line between the active area and the outside: 50 % grey
+BORDER_WIDTH_PX = 2
 LEGEND_GAP_PX = 4  # from the top-left corner of the plot area to the list of fractions
 IMAGE_PLANE = FootprintSurface(IMAGE_PLANE_LABEL, None, 0)
 
@@ -55,11 +60,19 @@ class DetectorPanel(pg.PlotWidget):
     def __init__(self) -> None:
         super().__init__()
         style_plot(self, "x (mm)", "y (mm)")
+        self.setBackground(palette.PAPER)
         plot = self.getPlotItem()
         plot.setAspectLocked(True)
         self.outline = pg.PlotCurveItem(pen=pg.mkPen(palette.DETECTOR, width=2))
         self.outline.setZValue(20)  # on top of the light
         plot.addItem(self.outline)
+        # The active area in paper colour, behind the light, over a dark plot background
+        self.active_area = QGraphicsPathItem()
+        self.active_area.setPen(pg.mkPen(None))
+        self.active_area.setBrush(pg.mkBrush(palette.PAPER))
+        self.active_area.setZValue(-10)
+        plot.addItem(self.active_area)
+        self._show_outside_dark(False)
         # A pale band under the outline, so it shows over a phantom's dark density image
         self.outline_underlay = pg.PlotCurveItem(
             pen=pg.mkPen(palette.PAPER, width=OUTLINE_UNDERLAY_PX)
@@ -104,6 +117,7 @@ class DetectorPanel(pg.PlotWidget):
         self.phantom_job.forget()
         self.density.item.setVisible(False)
         self.outline_underlay.setData([], [])
+        self._show_outside_dark(detector is not None and light is not None)
         if detector is None or light is None:
             self._match_scatter_count(0)
             self.outline.setData([], [])
@@ -111,7 +125,13 @@ class DetectorPanel(pg.PlotWidget):
             plot.setTitle(NO_DETECTOR_TITLE, size=TITLE_SIZE)
             return
 
-        self.outline.setData(*detector_outline(detector))
+        outline_x, outline_y = detector_outline(detector)
+        self.outline.setData(outline_x, outline_y)
+        path = QPainterPath()
+        path.moveTo(float(outline_x[0]), float(outline_y[0]))
+        for x_mm, y_mm in zip(outline_x[1:], outline_y[1:]):
+            path.lineTo(float(x_mm), float(y_mm))
+        self.active_area.setPath(path)
         self._match_scatter_count(len(light))
         for index, (field_light, colour, scatter) in enumerate(
             zip(light, colours, self.field_scatters)
@@ -161,6 +181,7 @@ class DetectorPanel(pg.PlotWidget):
         self.legend.setHtml("")
         self.outline.setData([], [])
         self.outline_underlay.setData([], [])
+        self._show_outside_dark(False)
         if isinstance(answer, Exception):
             self.density.item.setVisible(False)
             plot.setTitle(f"Tissue phantom: {answer}", size=TITLE_SIZE)
@@ -191,6 +212,19 @@ class DetectorPanel(pg.PlotWidget):
             f"({SCALE_TEXT})",
             size=TITLE_SIZE,
         )
+
+    def _show_outside_dark(self, dark: bool) -> None:
+        """Shade the plot area (not the axes) outside the active area, with a darker border.
+
+        Off, for the phantom's density image: a paper background and the teal outline.
+        """
+        # The view box is the plot area alone; the widget's background would also colour the axes
+        self.getPlotItem().vb.setBackgroundColor(OUTSIDE_COLOUR if dark else None)
+        self.active_area.setVisible(dark)
+        if dark:
+            self.outline.setPen(pg.mkPen(BORDER_COLOUR, width=BORDER_WIDTH_PX))
+        else:
+            self.outline.setPen(pg.mkPen(palette.DETECTOR, width=2))
 
     def _match_scatter_count(self, field_count: int) -> None:
         """Add or remove scatter items so there is one per field."""
