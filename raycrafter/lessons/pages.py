@@ -87,14 +87,14 @@ def _step_articles(lesson: Lesson, attributes: str) -> tuple[str, list[str]]:
 
 
 def lesson_page_html(lesson: Lesson) -> str:
-    """The whole lesson as one self-contained web page."""
+    """The whole lesson as one web page, for the documentation site."""
     introduction, steps = _step_articles(lesson, 'class="step"')
     note = (
         '<p class="play">To build these designs as you read, play this lesson in '
         "RayCrafter: <strong>Teaching ▸ Optics tutorials</strong>. "
         '<a href="index.html">All lessons</a></p>'
     )
-    return _page(lesson.title, lesson.summary, note + introduction + "".join(steps))
+    return _page(lesson.title, lesson.summary, note + introduction + "".join(steps), online=True)
 
 
 def lesson_player_html(lesson: Lesson) -> str:
@@ -126,7 +126,7 @@ def _read_asset(file_name: str) -> str:
 
 def lessons_index_html(names: list[str], link_suffix: str = ".html") -> str:
     """A page listing the lessons, each linking to ``NAME`` and ``link_suffix`` (".html" for
-    the files of the online copy, "/" for the player's server)."""
+    the files of the online copy, which has the site's top bar, "/" for the player's server)."""
     entries = []
     for name in names:
         lesson = load_lesson(name)
@@ -135,10 +135,21 @@ def lessons_index_html(names: list[str], link_suffix: str = ".html") -> str:
             f"<p>{html.escape(lesson.summary)}</p></li>"
         )
     body = f'<article><ul class="lesson-list">{"".join(entries)}</ul></article>'
-    return _page("RayCrafter lessons", "Optics tutorials, step by step", body)
+    online = link_suffix == ".html"
+    return _page("RayCrafter lessons", "Optics tutorials, step by step", body, online=online)
 
 
-def _page(title: str, subtitle: str, body: str) -> str:
+# The documentation site's shared theme and top bar (theme/ there), for the pages published in its
+# lessons/ folder. The theme's serif lettering replaces the report's.
+SITE_HEAD = (
+    '<link rel="stylesheet" href="../theme/theme.css">\n'
+    "<style>body, h1, h2, h3 { font-family: var(--serif); }</style>\n"
+)
+SITE_TOP_BAR = '<script src="../theme/topbar.js" data-section="teaching"></script>\n'
+
+
+def _page(title: str, subtitle: str, body: str, online: bool = False) -> str:
+    """A whole page; ``online`` gives it the documentation site's theme and top bar."""
     if 'class="rayman-buttons"' in body:
         body += f"<script>{_read_asset('rayman.js')}</script>"
     return f"""<!DOCTYPE html>
@@ -148,9 +159,9 @@ def _page(title: str, subtitle: str, body: str) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(title)}</title>
 <style>{report_css()}{_read_asset("lesson.css")}</style>
-</head>
+{SITE_HEAD if online else ""}</head>
 <body>
-<main class="lesson">
+{SITE_TOP_BAR if online else ""}<main class="lesson">
   <header><h1>{html.escape(title)}</h1><p class="when">{html.escape(subtitle)}</p></header>
   {body}
 </main>
