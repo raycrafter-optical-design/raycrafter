@@ -29,6 +29,7 @@ are removed from the list.
 from __future__ import annotations
 
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -177,6 +178,24 @@ class FileActions:
             return
         self.model.new_design_from_example(name)
         self._show_replaced_design()
+
+    def new_design_with(self, build: Callable[[], object]) -> bool:
+        """Start a new design and let ``build`` put what it is made of on the empty bench, as
+        the Instruments menu does, asking first as File > New does. The result is unsaved, and
+        undo starts from it.
+
+        Returns
+        -------
+        bool
+            False if the user chose to stop; nothing is changed then.
+        """
+        if not self.ready_to_replace("starting a new design"):
+            return False
+        self.model.new_design()
+        build()
+        self.model.clear_undo_history()
+        self._show_replaced_design(counts_as_saved=False)
+        return True
 
     def open_project(self) -> None:
         """File > Open: replace the design with a saved project."""
@@ -530,10 +549,10 @@ class FileActions:
         if self.reimport_zmx_action is not None:
             self.reimport_zmx_action.setEnabled(self.model.can_reimport_original_zmx())
 
-    def _show_replaced_design(self) -> None:
+    def _show_replaced_design(self, counts_as_saved: bool = True) -> None:
         self.window.lock_focus_released = False  # that was for the design before
         self.window.aberrations.forget_lens()  # its lens was in the design before
-        self.window.show_replaced_design(counts_as_saved=True)
+        self.window.show_replaced_design(counts_as_saved=counts_as_saved)
         self.update_title()
 
     def _remember(self, file_path: str | Path) -> None:

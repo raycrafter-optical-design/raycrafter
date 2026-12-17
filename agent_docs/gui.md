@@ -50,7 +50,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `lens_shapes.ObstructionShapeOnPlot` (body thick, vanes thin, `reach_mm` set by
   `SideView.refresh_element_colours`); no stop / back aperture entries in `element_menu`.
 - `instrument_actions` (#377): `InstrumentActions` (`MW.instruments`): the Instruments menu (one entry per
-  `c.instruments.KINDS`, `InstrumentDialog` for the inputs, placed behind the last element and selected),
+  `c.instruments.KINDS`, `InstrumentDialog` for the inputs, its heading the kind's description or live
+  `summary`; then a new design holding only the instrument, selected: `FileActions.new_design_with` asks about
+  unsaved changes and undo starts from it),
   `show_for` (called first by `ToolActions.on_element_selected`: an instrument's element shows its page),
   Rebuild (`set_instrument_inputs`, one undo step, graphics rebuilt and the element reselected), Detach, and
   the element menu's Detach / Remove (`add_menu_entries`; `build_element_menu` leaves out every editing entry

@@ -365,7 +365,9 @@ def test_it_is_refused_where_it_does_not_fit_behind_the_diagonal():
     model = OpticalModel(empty=True)
     model.add_instrument("newtonian", {"primary_diameter_mm": 100.0, "diagonal_to_focus_mm": 60.0})
     before = copy.deepcopy(model.state)
-    with pytest.raises(ValueError, match="does not fit behind the diagonal: make L at least"):
+    with pytest.raises(
+        ValueError, match="does not fit behind the diagonal: make secondary to focus at least"
+    ):
         model.set_instrument_inputs(0, {"coma_corrector": PART_NUMBER})
     assert model.state == before
 

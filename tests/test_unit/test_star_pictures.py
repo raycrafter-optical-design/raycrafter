@@ -115,7 +115,8 @@ def test_a_paraboloids_star_off_the_axis_shows_its_coma(angle_deg):
     """Third order (#373): the sagittal rays at the rim land S from the chief ray, the
     tangential ones 3 S (on average: the image plane's astigmatism and curvature push the two
     a micron or two either way), and the figure is 2 S wide."""
-    model = newtonian(vane_count=0.0)
+    model = newtonian()
+    model.state.elements[0].vane_count = 0
     lit, _notes = image_simulation.scene_lighting(model.state)
     stars = star_field.Stars(np.zeros(1), np.array([angle_deg]), np.ones(1))
     # The rim of the pupil: tangential (+-y) and sagittal (+-x) rays.

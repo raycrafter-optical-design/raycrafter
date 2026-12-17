@@ -1,25 +1,27 @@
 """The Instruments menu and the live instruments on the bench (#377), for the main window.
 
-Instruments > (a kind) opens ``InstrumentDialog`` for its inputs, then puts the instrument
-behind the last element and selects it. While one of its elements is selected with Move, the
-context bar shows its inputs and results (``gui.instrument_settings``; a kind with many inputs
-has them in ``InstrumentDialog``, opened by "Inputs…"): Rebuild builds it
-again from the inputs, Detach makes it a plain assembly. The element menu adds Detach and
-Remove for an instrument's element. Every edit goes through ``OpticalModel``; the rules,
-and the reason an edit of one of its elements is refused, are those of
-``raycrafter.core.instruments``.
-"""
+Instruments > (a kind) opens ``InstrumentDialog`` for its inputs, then starts a new design
+holding the instrument (asking about unsaved changes first) and selects it. While one of its
+elements is selected with Move, the context bar shows its inputs and results
+(``gui.instrument_settings``; a kind with many inputs has them in ``InstrumentDialog``, opened
+by "Inputs…"): Rebuild builds it again from the inputs, Detach makes it a plain assembly. The
+element menu adds Detach and Remove for an instrument's element. Every edit goes through
+``OpticalModel``; the rules, and the reason an edit of one of its elements is refused, are those
+of ``raycrafter.core.instruments``."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLabel, QMenu, QWidget
 
+from raycrafter import palette
 from raycrafter.core import instruments
 from raycrafter.core.instrument_kinds import InstrumentKind
-from raycrafter.core.state import InstrumentInput
+from raycrafter.core.state import InstrumentInput, OpticalState
+from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.instrument_settings import box_value, input_box, set_box_value
 from raycrafter.gui.tool_palette import Tool
 
@@ -28,6 +30,7 @@ if TYPE_CHECKING:
 
 STATUS_MESSAGE_MS = 5000
 DESCRIPTION_WIDTH_PX = 320
+SUMMARY_LINES = 8  # the longest summary, with a line or two wrapped
 
 
 class InstrumentDialog(QDialog):
@@ -43,10 +46,12 @@ class InstrumentDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(f"New {kind.title}" if inputs is None else f"{kind.title} inputs")
         form = QFormLayout(self)
-        description = QLabel(kind.description)
-        description.setWordWrap(True)
-        description.setFixedWidth(DESCRIPTION_WIDTH_PX)
-        form.addRow(description)
+        # What the kind is, or for a kind with a summary, what these inputs make.
+        self.kind = kind
+        self.heading = QLabel(kind.description)
+        self.heading.setWordWrap(True)
+        self.heading.setFixedWidth(DESCRIPTION_WIDTH_PX)
+        form.addRow(self.heading)
         self.boxes = {}
         for spec in kind.inputs:
             box = input_box(spec)
@@ -59,6 +64,28 @@ class InstrumentDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
+        if kind.summary is not None:
+            # A fixed height, so that nothing moves as the text changes.
+            self.heading.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+            self.heading.setFixedHeight(SUMMARY_LINES * self.heading.fontMetrics().lineSpacing())
+            for box in self.boxes.values():
+                changed = (
+                    box.currentIndexChanged
+                    if isinstance(box, CurrentFirstComboBox)
+                    else box.valueChanged
+                )
+                changed.connect(self.show_summary)
+            self.show_summary()
+
+    def show_summary(self) -> None:
+        """Say what the inputs make, or why they make nothing (in the warning colour)."""
+        assert self.kind.summary is not None
+        try:
+            text, style = self.kind.summary(self.input_values()), ""
+        except ValueError as error:
+            text, style = str(error), f"color: {palette.WARNING_TEXT};"
+        self.heading.setText(text)
+        self.heading.setStyleSheet(style)
 
     def input_values(self) -> dict[str, InstrumentInput]:
         """Every input as its box shows it, by name."""
@@ -88,26 +115,27 @@ class InstrumentActions:
             action.triggered.connect(lambda _checked=False, kind=kind: self.add(kind))
 
     def add(self, kind: InstrumentKind) -> None:
-        """Ask for the inputs of a new instrument of ``kind``, then put it on the bench and
-        select it; or say why it cannot go there."""
-        dialog = InstrumentDialog(self.window, kind)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
+        """Ask for the inputs of an instrument of ``kind``, then start a new design that holds
+        it (offering to save the one on the bench) and select it. If the inputs are refused,
+        the reason is in the status bar and the dialog opens again with them."""
+        values = None
+        while True:
+            dialog = InstrumentDialog(self.window, kind, values)
+            dialog.setWindowTitle(f"New {kind.title}")
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            values = dialog.input_values()
+            try:
+                # On a bench of its own, so that nothing is lost to inputs that are refused.
+                instruments.add_instrument(OpticalState(), kind.name, values)
+                break
+            except ValueError as error:
+                self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
         model = self.window.model
-        try:
-            instrument_id = model.add_instrument(kind.name, dialog.input_values())
-        except ValueError as error:
-            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+        if not self.window.files.new_design_with(lambda: model.add_instrument(kind.name, values)):
             return
-        first_index = next(
-            index
-            for index, element in enumerate(model.state.elements)
-            if element.assembly_id == instrument_id
-        )
         self.window.tools.choose_tool(Tool.MOVE)
-        self.window.side_view.rebuild_element_graphics()
-        self.window.side_view.set_selected_element(first_index)
-        self.window.request_update()
+        self.window.side_view.set_selected_element(0)
 
     def selected_index(self) -> int | None:
         """The selected element's index if it belongs to an instrument, else None."""

@@ -661,6 +661,7 @@ def _checked_recipe(kind_name: object, inputs: object, where: str) -> Instrument
     kind = kind_of(str(kind_name))
     if not isinstance(inputs, dict):
         raise ValueError(f"{where}: inputs must be an object")
+    inputs = {name: value for name, value in inputs.items() if name not in kind.retired_inputs}
     expected = [spec.name for spec in kind.inputs]
     # An input the kind gained after the file or part was saved (``InputSpec.may_be_absent``,
     # the Newtonian's coma corrector, #411) may be missing: it takes the value that builds what

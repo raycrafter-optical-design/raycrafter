@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 import pytest
-from PyQt6.QtWidgets import QDialog
+from PyQt6.QtWidgets import QDialog, QMessageBox
 
 from raycrafter import palette
 from raycrafter.core import galvo_pair, newtonian, scanner_relay, user_parts
@@ -28,7 +28,7 @@ def accept_dialogs(monkeypatch):
 
 
 def window_with_relay(application) -> MainWindow:
-    """A window with the default lens and a 4f relay placed from the Instruments menu."""
+    """A window on a saved design, then a 4f relay from the Instruments menu."""
     window = MainWindow(act508_model())
     window.resize(NARROW_SCREEN_PX, 800)
     window.show()
@@ -46,7 +46,7 @@ def test_the_menu_places_a_relay_and_selecting_it_shows_its_inputs(application, 
     window = window_with_relay(application)
     bar, model = window.context_bar, window.model
     assert len(model.state.instruments) == 1
-    assert window.side_view.selected_index == 1
+    assert window.side_view.selected_index == 0
     assert bar.pages.currentWidget() is bar.instrument_page.parentWidget()
     settings = bar.instrument_settings
     assert settings.title_label.text() == "4f relay"
@@ -65,23 +65,23 @@ def test_rebuild_is_one_undo_step(application, accept_dialogs):
     settings.boxes["f2_mm"].setValue(250.0)
     settings.rebuild_button.click()
     window.recompute_and_redraw()
-    first, second = model.state.elements[1:3]
+    first, second = model.state.elements[0:2]
     assert second.z - first.z == pytest.approx(350.0)
-    assert window.side_view.selected_index == 1  # still selected, its page up to date
+    assert window.side_view.selected_index == 0  # still selected, its page up to date
     assert settings.results_label.text() == "M = -2.5, length = 700 mm"
 
     window.undo()
-    first, second = model.state.elements[1:3]
+    first, second = model.state.elements[0:2]
     assert second.z - first.z == pytest.approx(200.0)
     window.redo()
-    assert model.state.elements[2].paraxial_focal_length_mm == 250.0
+    assert model.state.elements[1].paraxial_focal_length_mm == 250.0
     window.close()
 
 
 def test_editing_one_of_its_elements_is_refused_with_the_reason(application, accept_dialogs):
     window = window_with_relay(application)
-    window.delete_element(2)
-    assert len(window.model.state.elements) == 3
+    window.delete_element(1)
+    assert len(window.model.state.elements) == 2
     assert "Detach" in window.statusBar().currentMessage()
     window.close()
 
@@ -92,8 +92,8 @@ def test_detach_shows_the_elements_own_settings_and_frees_them(application, acce
     bar.instrument_settings.detach_button.click()
     assert window.model.state.instruments == {}
     assert bar.pages.currentWidget() is bar.paraxial_page.parentWidget()
-    window.delete_element(2)
-    assert len(window.model.state.elements) == 2
+    window.delete_element(1)
+    assert len(window.model.state.elements) == 1
     window.close()
 
 
@@ -108,7 +108,52 @@ def test_the_element_menu_offers_detach_and_remove_and_no_edits(application, acc
         if action.text() == "Remove instrument"
     )
     remove.trigger()
-    assert len(window.model.state.elements) == 1 and window.model.state.instruments == {}
+    assert window.model.state.elements == [] and window.model.state.instruments == {}
+    window.close()
+
+
+@pytest.mark.parametrize(
+    ("answer", "replaced"),
+    [(QMessageBox.StandardButton.Discard, True), (QMessageBox.StandardButton.Cancel, False)],
+)
+def test_it_starts_a_new_design_asking_about_unsaved_changes(
+    application, accept_dialogs, monkeypatch, answer, replaced
+):
+    window = window_with_relay(application)
+    model = window.model
+    assert model.has_unsaved_changes()  # an instrument's design has not been saved
+    questions = []
+
+    def reply(*_args):
+        questions.append(True)
+        return answer
+
+    monkeypatch.setattr(QMessageBox, "question", reply)
+    window.instruments.add(newtonian.KIND)
+    window.recompute_and_redraw()
+    assert questions == [True]
+    kinds = [instrument.kind for instrument in model.state.instruments.values()]
+    assert kinds == (["newtonian"] if replaced else ["relay_4f"])
+    assert len(model.state.elements) == (3 if replaced else 2)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Discard)
+    window.close()
+
+
+def test_saving_first_keeps_the_old_design_and_clears_the_bench(
+    application, accept_dialogs, monkeypatch, tmp_path
+):
+    window = window_with_relay(application)
+    path = tmp_path / "relay.raycrafter"
+    window.model.save_project(path)
+    window.model.add_field()  # unsaved again
+    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Save)
+    window.instruments.add(newtonian.KIND)
+    saved = OpticalModel(empty=True)
+    saved.load_project(path)
+    assert [instrument.kind for instrument in saved.state.instruments.values()] == ["relay_4f"]
+    assert len(saved.state.fields) == 2
+    assert len(window.model.state.elements) == 3 and window.model.project_path is None
+    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Discard)
     window.close()
 
 
@@ -138,6 +183,22 @@ def test_the_newtonian_dialog_fits_and_shows_auto_l(application):
     assert dialog.input_values()["diagonal_to_focus_mm"] == 0.0
 
 
+def test_the_newtonian_dialog_summary_follows_the_numbers(application):
+    """#444: what the inputs make, in place of a description, without moving the boxes."""
+    dialog = InstrumentDialog(None, newtonian.KIND)
+    dialog.show()
+    application.processEvents()
+    assert "Focal length 1000 mm" in dialog.heading.text()
+    before = dialog.boxes["focal_ratio"].geometry()
+    dialog.boxes["focal_ratio"].setValue(6.0)
+    assert "Focal length 1200 mm, f/6" in dialog.heading.text()
+    dialog.boxes["diagonal_to_focus_mm"].setValue(2000.0)
+    assert "less than the focal length" in dialog.heading.text()
+    application.processEvents()
+    assert dialog.boxes["focal_ratio"].geometry() == before
+    dialog.close()
+
+
 def test_the_newtonian_page_has_its_inputs_in_a_dialog_and_fits(application, accept_dialogs):
     window = window_with_newtonian(application)
     bar, model = window.context_bar, window.model
@@ -149,7 +210,7 @@ def test_the_newtonian_page_has_its_inputs_in_a_dialog_and_fits(application, acc
     assert bar.pages.currentWidget() is bar.instrument_page.parentWidget()
     settings = bar.instrument_settings
     assert settings.inputs_in_dialog and settings.boxes == {}
-    assert settings.results_label.toolTip().startswith("diagonal = 46.48 mm, obstruction = 23.24 %")
+    assert settings.results_label.toolTip().startswith("diagonal = 41.23 mm, obstruction = 20.61 %")
     application.processEvents()
     assert settings.inputs_button.isVisible()
     assert bar.lock_focus_button.isVisible()  # the page fits a small laptop's bar
@@ -174,7 +235,7 @@ def test_the_newtonian_inputs_dialog_rebuilds_it(application, accept_dialogs, mo
     primary = model.state.elements[1]
     assert primary.radius_mm == pytest.approx(2400.0)
     assert window.side_view.selected_index is not None
-    assert "f = 1200 mm" in settings.results_label.toolTip()
+    assert "focal length = 1200 mm" in settings.results_label.toolTip()
     window.recompute_and_redraw()
     window.undo()
     assert model.state.elements[1].radius_mm == pytest.approx(2000.0)
@@ -315,7 +376,7 @@ def test_the_results_warn_of_clipping_and_follow_the_beam(application, accept_di
 def test_a_gap_inside_an_instrument_points_to_its_inputs(application, accept_dialogs):
     """#398: not "split it", which the instrument refuses."""
     window = window_with_relay(application)
-    inner_gap = window.model.air_gaps()[1]
+    inner_gap = window.model.air_gaps()[0]
     reason = window.side_view.why_gap_is_fixed(inner_gap)
     assert reason.startswith("The gaps inside the 4f relay are set by its inputs")
     assert "Detach" in reason and "split" not in reason
@@ -328,17 +389,17 @@ def test_the_aberrations_panel_is_greyed_for_an_instruments_lens(application, ac
     window = window_with_relay(application)
     aberrations = window.aberrations
     panel = aberrations.panel
-    aberrations.open_for_element(1)
+    aberrations.open_for_element(0)
     application.processEvents()
     assert not panel.enabled_box.isEnabled()
     assert not panel.fill_button.isEnabled()
     assert panel.note_label.full_text == "Part of the 4f relay: Detach it to edit"
 
-    window.instruments.detach(1)
-    aberrations.open_for_element(1)
+    window.instruments.detach(0)
+    aberrations.open_for_element(0)
     assert panel.enabled_box.isEnabled()
     panel.enabled_box.setChecked(True)
-    assert window.model.state.elements[1].aberrations is not None
+    assert window.model.state.elements[0].aberrations is not None
     assert all(slider.isEnabled() for slider in panel.sliders.values())
     window.close()
 
@@ -454,10 +515,9 @@ def test_the_bench_viewer_shows_the_instrument_and_nothing_moves_when_it_goes(
     window.open_bench_viewer()
     application.processEvents()
     viewer = window.bench_viewer
-    rows = [viewer.element_section.child(index) for index in range(3)]
-    instrument_id = window.model.state.elements[1].assembly_id
-    assert f"in instrument 4f relay ({instrument_id})" in rows[1].text(3)
-    assert "instrument" not in rows[0].text(3)  # the lens in front is in none
+    rows = [viewer.element_section.child(index) for index in range(2)]
+    instrument_id = window.model.state.elements[0].assembly_id
+    assert f"in instrument 4f relay ({instrument_id})" in rows[0].text(3)
 
     def geometry():
         tree = viewer.tree
@@ -469,10 +529,10 @@ def test_the_bench_viewer_shows_the_instrument_and_nothing_moves_when_it_goes(
         )
 
     before = geometry()
-    window.instruments.detach(1)
+    window.instruments.detach(0)
     window.refresh_bench_viewer()
     application.processEvents()
-    assert f"in 4f relay ({instrument_id})" in rows[1].text(3)
+    assert f"in 4f relay ({instrument_id})" in rows[0].text(3)
     assert geometry() == before
     window.close()
 

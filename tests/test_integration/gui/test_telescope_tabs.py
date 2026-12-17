@@ -55,14 +55,13 @@ def test_the_tabs_follow_the_telescope_through_add_detach_undo_redo(application)
     QApplication.processEvents()
     assert other_geometry(window) == before  # nothing else moved or resized
 
-    window.undo()
+    window.instruments.detach(0)  # a detached Newtonian is a plain assembly
     settle(window)
     assert not star_tabs_shown(window)
-    window.redo()
+    window.undo()
     settle(window)
     assert star_tabs_shown(window)
-
-    window.instruments.detach(0)  # a detached Newtonian is a plain assembly
+    window.redo()
     settle(window)
     assert not star_tabs_shown(window)
     window.close()

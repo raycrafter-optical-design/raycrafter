@@ -199,6 +199,13 @@ class InstrumentKind:
     is_telescope : bool
         True for a telescope: while one is on the bench, the window shows the star pictures
         (the "Stars" and "Star test" tabs; ``has_telescope``).
+    retired_inputs : tuple of str
+        Names of inputs the kind no longer has: a file or part that still has them opens, and
+        their values are dropped (its elements are as saved until it is rebuilt).
+    summary : callable or None
+        ``summary(inputs)``: a few lines on what these inputs make, which the window's dialog
+        shows in place of the description and updates as they change. Raises ``ValueError``
+        with the reason if they make no instrument. None to show the description.
     """
 
     name: str
@@ -211,6 +218,8 @@ class InstrumentKind:
     focus_behind_mm: Callable[[Mapping[str, InstrumentInput]], float] | None = None
     element_roles: tuple[str, ...] = ()
     is_telescope: bool = False
+    retired_inputs: tuple[str, ...] = ()
+    summary: Callable[[Mapping[str, InstrumentInput]], str] | None = None
 
     def input_spec(self, name: str) -> InputSpec:
         """The input called ``name``.

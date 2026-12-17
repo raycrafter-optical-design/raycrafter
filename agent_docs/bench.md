@@ -195,12 +195,13 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   results M = -f2/f1, length 2 (f1 + f2)). Physics test in `test_instruments`.
 - `c.newtonian` (#369): `KIND` "newtonian", prime focus. Unfolded: the diagonal's shadow
   (`PlacedObstruction`, ⌀ = minor axis, vanes) at 0, the paraboloid primary (the stop) f - L behind,
-  the 45 degree elliptical diagonal f - L behind that, the focus L behind it. Cone width
+  the 45 degree elliptical diagonal f - L behind that, the focus L behind it. The spider is always
+  four vanes of the default width. `summary` is the dialog's text. `retired_inputs` (stock/exact, vanes)
+  are dropped on reading a file. Cone width
   w = d + (D - d) L / F (`cone_width_mm`; F = f less the rim's sag, `rim_to_focus_mm`), slope
   b = (D - d) / (2 F); the minor axis holds the cone's oblique section on the face
-  (`exact_minor_axis_mm`): w / (1 - b^2) offset, w / (1 - b) centred, then rounded up to
-  `STOCK_MINOR_AXES_INCH` unless "exact". Never use the textbook w alone: it vignettes the field.
-  d is capped by the barrel's field stop (`BARREL_FIELD_STOPS_MM`); L = 0 means D / 2 + 50 mm.
+  (`minor_axis_mm`, exact, no stock sizes, #444): w / (1 - b^2) offset, w / (1 - b) centred. Never use the textbook w alone: it vignettes the field.
+  d is capped by the eyepiece's field stop (`BARREL_FIELD_STOPS_MM`); L = 0 means D / 2 + 50 mm.
   Offset "on": `offset_across_mm` = h b / (1 - b^2), h = w / 2 (derivations in the docstrings), the
   diagonal's `offset_mm` that times sqrt 2, the shadow's `centre_y_mm` minus it (light turns to +y).
   Physics tests in `test_newtonian` (cone, minor axis and offset by hand, the field lit to its edge

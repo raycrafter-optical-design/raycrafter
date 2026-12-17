@@ -1,8 +1,8 @@
 """The Newtonian telescope instrument (#369), at prime focus: a paraboloid and its diagonal.
 
 The user gives the primary mirror's diameter D and focal ratio N, the fully illuminated field d
-wanted at the focal plane (at most the field stop of the largest eyepiece barrel), the distance
-L from the diagonal to the focal plane, and the spider. The builder works out the rest:
+wanted at the focal plane (at most the field stop of the largest eyepiece), and the distance
+L from the diagonal to the focal plane. The builder works out the rest:
 
 - **The primary**: a paraboloid (conic -1) of focal length f = N D, the aperture stop.
 - **The diagonal**: an elliptical flat at 45 degrees, f - L in front of the focus, which turns
@@ -16,16 +16,16 @@ L from the diagonal to the focal plane, and the spider. The builder works out th
   triangles; F is f less the paraboloid's sag at the rim, ``rim_to_focus_mm``), the textbook
   minor axis with F = f. But the 45 degree face cuts the cone obliquely, in an ellipse that
   seen along the axis is larger than w; the minor axis is the smallest circle that holds it
-  (``exact_minor_axis_mm``): w / (1 - b^2) with the offset, w / (1 - b) without,
-  b = (D - d) / (2 F). It is rounded up to the next stock size unless the exact value
-  is asked for.
+  (``minor_axis_mm``): w / (1 - b^2) with the offset, w / (1 - b) without,
+  b = (D - d) / (2 F). The diagonal is exactly that size (#444).
 - **Its offset** (optional, on by default): the cone of light meets the 45 degree face further
   out on the side towards the primary than on the side towards the focuser, so a diagonal
   centred on the axis must be larger. Offset, its centre moves towards the primary and away
   from the focuser so that the cone's section is centred on it (``offset_mm``).
 - **The obstruction**: the diagonal's shadow on the light coming in, a disc of the minor axis
   (the round outline the diagonal has seen along the axis), off the axis by the diagonal's
-  offset across it, and the spider vanes that hold it.
+  offset across it, and the spider that holds it: always four
+  vanes, ``DEFAULT_VANE_WIDTH_MM`` wide (#444).
 - **A coma corrector** (optional, #411): one of the catalogue's coma correctors
   (``raycrafter.lenscatalog.other.coma_correctors``), offered whatever the mirror (Rob,
   2026-12-16: correctors of this kind are used on a range of mirrors, and only the focal ratio
@@ -71,7 +71,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.lenscatalog.other import ComaCorrector, coma_correctors
 
-# The field stops of the widest eyepieces each barrel holds (mm): the fully illuminated field
+# The field stops of the widest eyepieces of each size (mm): the fully illuminated field
 # can be no wider. 27 mm and 46 mm are the usual largest field stops of 1.25 and 2 inch
 # eyepieces (the barrels' inner diameters are about 28 and 48 mm).
 BARREL_FIELD_STOPS_MM = {"1.25 inch": 27.0, "2 inch": 46.0}
@@ -84,14 +84,15 @@ TUBE_CLEARANCE_MM = 15.0
 FOCUSER_HEIGHT_MM = 35.0
 AUTOMATIC = 0.0  # an L of 0 means "work it out from D"
 
-# Stock minor axes of elliptical diagonals (inches): the common sizes sold. A diagonal larger
-# than the largest is made at its exact size.
-STOCK_MINOR_AXES_INCH = (0.75, 1.0, 1.3, 1.52, 1.83, 2.14, 2.6, 3.1, 3.5, 4.0, 4.5, 5.0, 6.0)
-MM_PER_INCH = 25.4
-SIZE_TOLERANCE_MM = 1e-9  # an exact size this close to a stock one is that size
-STOCK, EXACT = "stock", "exact"
 ON, OFF = "on", "off"
 ARCMIN_PER_RADIAN = 60.0 * 180.0 / math.pi
+ARCSEC_PER_RADIAN = 60.0 * ARCMIN_PER_RADIAN
+
+# For the summary: Dawes' limit on the closest double star resolved is 116 / D arcsec (D in mm),
+# and eyepieces are useful from an exit pupil of 7 mm (a dark-adapted eye) down to 0.5 mm.
+DAWES_ARCSEC_MM = 116.0
+LARGEST_EXIT_PUPIL_MM = 7.0
+SMALLEST_EXIT_PUPIL_MM = 0.5
 
 # The coma corrector input: none, or a coma corrector of the catalogue by part number.
 NO_CORRECTOR = "none"
@@ -162,8 +163,8 @@ def _half_cone_width_mm(inputs: Mapping[str, InstrumentInput]) -> float:
     )
 
 
-def exact_minor_axis_mm(inputs: Mapping[str, InstrumentInput]) -> float:
-    """The smallest minor axis whose diagonal holds the whole cone of light fully lighting
+def minor_axis_mm(inputs: Mapping[str, InstrumentInput]) -> float:
+    """The diagonal's minor axis: the smallest minor axis whose diagonal holds the whole cone of light fully lighting
     the field d (mm): w / (1 - b^2) with the offset on, w / (1 - b) with it off, w the cone's
     width (``cone_width_mm``) and b its slope (``cone_slope``).
 
@@ -185,21 +186,6 @@ def exact_minor_axis_mm(inputs: Mapping[str, InstrumentInput]) -> float:
     if inputs["offset"] == OFF:
         return 2.0 * half_mm / (1.0 - slope)
     return 2.0 * half_mm / (1.0 - slope**2)
-
-
-def stock_minor_axis_mm(exact_mm: float) -> float:
-    """The smallest stock minor axis that is at least ``exact_mm`` (``STOCK_MINOR_AXES_INCH``),
-    or ``exact_mm`` itself if it is larger than any (mm)."""
-    for size_inch in STOCK_MINOR_AXES_INCH:
-        if size_inch * MM_PER_INCH >= exact_mm - SIZE_TOLERANCE_MM:
-            return size_inch * MM_PER_INCH
-    return exact_mm
-
-
-def minor_axis_mm(inputs: Mapping[str, InstrumentInput]) -> float:
-    """The diagonal's minor axis as built (mm): exact, or rounded up to stock."""
-    exact_mm = exact_minor_axis_mm(inputs)
-    return exact_mm if inputs["diagonal"] == EXACT else stock_minor_axis_mm(exact_mm)
 
 
 def offset_across_mm(inputs: Mapping[str, InstrumentInput]) -> float:
@@ -237,26 +223,26 @@ def _check(inputs: Mapping[str, InstrumentInput]) -> None:
     to_focus_mm = diagonal_to_focus_mm(inputs)
     barrel = str(inputs["barrel"])
     field_stop_mm = BARREL_FIELD_STOPS_MM[barrel]
-    vanes = float(inputs["vane_count"])
-    if vanes != round(vanes):
-        raise ValueError(f"The number of vanes must be a whole number, not {vanes:g}")
     if field_mm > field_stop_mm:
         raise ValueError(
-            f"A {barrel} barrel's eyepieces have field stops up to {field_stop_mm:g} mm: the "
-            f"fully illuminated field d can be no wider, not {field_mm:g} mm"
+            f"{barrel} eyepieces have field stops up to {field_stop_mm:g} mm: the "
+            f"illuminated field can be no wider, not {field_mm:g} mm"
         )
     if to_focus_mm <= 0.5 * diameter_mm:
         raise ValueError(
-            f"L must be more than D / 2 = {0.5 * diameter_mm:g} mm, or the focal plane would "
-            "be inside the light coming in"
+            "Secondary to focus must be more than half the primary diameter, "
+            f"{0.5 * diameter_mm:g} mm, or the focal plane would be inside the light coming in"
         )
     if to_focus_mm >= focal_length_mm(inputs):
         raise ValueError(
-            f"L must be less than f = {focal_length_mm(inputs):g} mm: the diagonal goes "
-            "between the primary and its focus"
+            "Secondary to focus must be less than the focal length, "
+            f"{focal_length_mm(inputs):g} mm: the diagonal goes between the primary and its focus"
         )
     if minor_axis_mm(inputs) >= diameter_mm:
-        raise ValueError("The diagonal would be as wide as the primary: make L or d smaller")
+        raise ValueError(
+            "The diagonal would be as wide as the primary: make secondary to focus or the "
+            "illuminated field smaller"
+        )
     corrector = chosen_corrector(inputs)
     if corrector is not None:
         # The diagonal, minor axis m at 45 degrees, reaches m / 2 along the axis either side
@@ -265,7 +251,7 @@ def _check(inputs: Mapping[str, InstrumentInput]) -> None:
         if to_focus_mm < room_needed_mm:
             raise ValueError(
                 f"The coma corrector goes {corrector.to_mirror_focus_mm:g} mm in front of the "
-                f"focus, so it does not fit behind the diagonal: make L at least "
+                f"focus, so it does not fit behind the diagonal: make secondary to focus at least "
                 f"{room_needed_mm:.1f} mm"
             )
 
@@ -347,8 +333,8 @@ def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
         0.0,
         shape=ObstructionShape.ROUND,
         diameter_mm=minor_mm,
-        vane_count=int(round(float(inputs["vane_count"]))),
-        vane_width_mm=float(inputs["vane_width_mm"]),
+        vane_count=DEFAULT_VANE_COUNT,
+        vane_width_mm=DEFAULT_VANE_WIDTH_MM,
         # The diagonal turns the light up (+y), so its centre is moved down.
         centre_y_mm=-offset_across_mm(inputs),
         label="Diagonal's shadow",
@@ -415,10 +401,45 @@ def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
             ARCMIN_PER_RADIAN * field_mm / focal,
             "arcmin",
         ),
-        InstrumentResult("focal_length_mm", "f", focal, "mm"),
+        InstrumentResult("focal_length_mm", "focal length", focal, "mm"),
         InstrumentResult("focal_ratio", "f-ratio", float(inputs["focal_ratio"])),
-        InstrumentResult("diagonal_to_focus_mm", "L", diagonal_to_focus_mm(inputs), "mm"),
+        InstrumentResult(
+            "diagonal_to_focus_mm", "secondary to focus", diagonal_to_focus_mm(inputs), "mm"
+        ),
     ]
+
+
+def summary(inputs: Mapping[str, InstrumentInput]) -> str:
+    """The telescope these inputs make, a line per fact, for the window's dialog.
+
+    Raises
+    ------
+    ValueError
+        With the reason, if they make no telescope.
+    """
+    _check(inputs)
+    diameter_mm = float(inputs["primary_diameter_mm"])
+    focal = system_focal_length_mm(inputs)
+    field_mm = float(inputs["illuminated_field_mm"])
+    minor_mm = minor_axis_mm(inputs)
+    corrected = "" if chosen_corrector(inputs) is None else " with the coma corrector"
+    offset = ""
+    if inputs["offset"] == ON:
+        offset = f", offset {offset_across_mm(inputs):.1f} mm"
+    lines = [
+        f"Focal length {focal:.0f} mm, f/{focal / diameter_mm:.3g}{corrected}",
+        f"Secondary {minor_mm:.1f} mm minor axis ({100.0 * minor_mm / diameter_mm:.0f} % of D){offset}",
+        f"Secondary to focus {diagonal_to_focus_mm(inputs):g} mm",
+        f"Lit field {field_mm:g} mm, {ARCMIN_PER_RADIAN * field_mm / focal:.0f} arcmin of sky",
+        f"Plate scale {ARCSEC_PER_RADIAN / focal:.0f} arcsec/mm; "
+        f"resolves {DAWES_ARCSEC_MM / diameter_mm:.2f} arcsec",
+        f"Useful magnification {diameter_mm / LARGEST_EXIT_PUPIL_MM:.0f}\u00d7 to "
+        f"{diameter_mm / SMALLEST_EXIT_PUPIL_MM:.0f}\u00d7",
+    ]
+    result = corrector_result(inputs)
+    if result is not None:
+        lines.append(result.text().capitalize())
+    return "\n".join(lines)
 
 
 KIND = InstrumentKind(
@@ -427,13 +448,13 @@ KIND = InstrumentKind(
     description=(
         "A paraboloid primary of focal length f = N D and an elliptical flat diagonal that "
         "turns the light to the focuser, sized to fully light a field d at the focal plane, "
-        "with its shadow and spider vanes in front of the primary. Prime focus, or through "
+        "with its shadow and four spider vanes in front of the primary. Prime focus, or through "
         "a coma corrector from the catalogue at its design spacing."
     ),
     inputs=(
         InputSpec(
             "primary_diameter_mm",
-            "D",
+            "Primary diameter",
             200.0,
             "mm",
             SMALLEST_DIAMETER_MM,
@@ -442,7 +463,7 @@ KIND = InstrumentKind(
         ),
         InputSpec(
             "focal_ratio",
-            "N",
+            "Focal ratio",
             5.0,
             "",
             *FOCAL_RATIO_RANGE,
@@ -451,14 +472,14 @@ KIND = InstrumentKind(
         ),
         InputSpec(
             "barrel",
-            "barrel",
+            "Eyepiece size",
             "1.25 inch",
             choices=tuple(BARREL_FIELD_STOPS_MM),
-            description="Largest eyepiece barrel",
+            description="Largest eyepiece",
         ),
         InputSpec(
             "illuminated_field_mm",
-            "d",
+            "Illuminated field",
             12.7,
             "mm",
             0.0,
@@ -467,49 +488,24 @@ KIND = InstrumentKind(
         ),
         InputSpec(
             "diagonal_to_focus_mm",
-            "L",
+            "Secondary to focus",
             AUTOMATIC,
             "mm",
             0.0,
             10000.0,
             minimum_text="auto",
-            description="Diagonal to focal plane; 0 = auto, from D",
-        ),
-        InputSpec(
-            "diagonal",
-            "diagonal",
-            STOCK,
-            choices=(STOCK, EXACT),
-            description="Minor axis: stock size or exact",
+            description="Diagonal to focal plane; 0 = auto",
         ),
         InputSpec(
             "offset",
-            "offset",
+            "Offset secondary",
             ON,
             choices=(ON, OFF),
             description="Diagonal offset from the axis",
         ),
         InputSpec(
-            "vane_count",
-            "vanes",
-            float(DEFAULT_VANE_COUNT),
-            "",
-            0.0,
-            float(obstructions.MAX_VANE_COUNT),
-            decimals=0,
-            description="Number of spider vanes",
-        ),
-        InputSpec(
-            "vane_width_mm",
-            "vane width",
-            DEFAULT_VANE_WIDTH_MM,
-            "mm",
-            *obstructions.VANE_WIDTH_RANGE_MM,
-            description="Width of each spider vane",
-        ),
-        InputSpec(
             "coma_corrector",
-            "coma corrector",
+            "Coma corrector",
             NO_CORRECTOR,
             choices=(NO_CORRECTOR, *coma_correctors()),
             choice_labels=(
@@ -528,4 +524,6 @@ KIND = InstrumentKind(
     stop_index=1,
     focus_behind_mm=focus_behind_mm,
     is_telescope=True,
+    retired_inputs=("diagonal", "vane_count", "vane_width_mm"),
+    summary=summary,
 )

@@ -6,6 +6,8 @@ Each release also has a release message on
 
 ## Unreleased
 
+- The Instruments menu starts a new design holding the instrument, offering to save the one on the bench first, instead of adding it behind what is there. Scripts and agents (`add_instrument`) still add to the bench.
+- Newtonian telescope (#444): the inputs have plain names, and the dialog shows the telescope they make (focal length, diagonal, plate scale, useful magnification), updating as you type. The diagonal is always exactly the size needed, and the spider always four 1 mm vanes: those three inputs are gone (detach the instrument to edit its spider). Older designs still open.
 - Report: "Rays at focus" is half width and shaped as the ray fan, not a page-wide strip; the footprint diagram sits beside it at the same size.
 - Export SVG: the Focus rays plot is near square, as in the window, instead of the report's page-wide strip.
 - Focus rays: with one wavelength in the design the rays are drawn in the field's own colour, as in the side view, not the wavelength's (window and report). With several wavelengths they are still coloured by wavelength.

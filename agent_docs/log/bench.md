@@ -414,3 +414,8 @@ mirror is the smallest rectangle (width along the walk, length along the tilt, e
 angle of both scans. Analyses sweep scanner 1. Rob, 261216.
 W: as real units are specified (a beam aperture; y long along its shaft). Rejected: the whole tilted
 x face's outline (over-sizes by up to ~1.4 mm at 20 deg), an ellipse (wastes length).
+
+### 261217 The Newtonian's diagonal is exact and its spider fixed (#444)
+D: no inputs for stock or exact size (always exact), vane count (4) or width (1 mm); the offset stays
+an input. A kind lists such dropped names (`retired_inputs`), so files holding them still open. Rob, 261217.
+W: simpler inputs; another spider is had by Detach and editing the obstruction.

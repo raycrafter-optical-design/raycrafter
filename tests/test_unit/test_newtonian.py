@@ -9,6 +9,7 @@ it brings, rebuilding on each input, refusals, and a project file.
 from __future__ import annotations
 
 import copy
+import json
 import math
 
 import numpy as np
@@ -104,30 +105,27 @@ def test_the_cones_width_by_hand():
 
 # By hand, D = 200 mm, d = 12.7 mm and L = 150 mm. The rim is F = f - 200^2 / (16 f) from the
 # focus (997.5 mm at f/5, 595.833 mm at f/3); w = 12.7 + 187.3 x 150 / F, b = 187.3 / (2 F);
-# the minor axis w / (1 - b^2) offset, w / (1 - b) centred; stock rounds up (1.83, 2.6, 3.1 in).
+# the minor axis w / (1 - b^2) offset, w / (1 - b) centred.
 F5, F3 = 997.5, 600.0 - 200.0**2 / 9600.0
 W5, B5 = 12.7 + 187.3 * 150 / F5, 187.3 / (2 * F5)
 W3, B3 = 12.7 + 187.3 * 150 / F3, 187.3 / (2 * F3)
 HAND_DIAGONALS = [
-    # (N, offset, exact mm, stock mm)
-    (5.0, "on", W5 / (1 - B5**2), 1.83 * 25.4),  # 41.23 mm
-    (5.0, "off", W5 / (1 - B5), 1.83 * 25.4),  # 45.10 mm
-    (3.0, "on", W3 / (1 - B3**2), 2.6 * 25.4),  # 61.37 mm
-    (3.0, "off", W3 / (1 - B3), 3.1 * 25.4),  # 71.01 mm
+    # (N, offset, minor axis mm)
+    (5.0, "on", W5 / (1 - B5**2)),  # 41.23 mm
+    (5.0, "off", W5 / (1 - B5)),  # 45.10 mm
+    (3.0, "on", W3 / (1 - B3**2)),  # 61.37 mm
+    (3.0, "off", W3 / (1 - B3)),  # 71.01 mm
 ]
 
 
-@pytest.mark.parametrize(("focal_ratio", "offset", "exact_mm", "stock_mm"), HAND_DIAGONALS)
-def test_the_200_mm_examples(focal_ratio, offset, exact_mm, stock_mm):
-    """200 mm, 1.25 inch barrel, L = 150 mm, the default d of half an inch. At f/5: 41.23 mm
-    offset, 45.10 mm centred, both 1.83 inch in stock; at f/3: 61.37 and 71.01 mm, 2.6 and 3.1
-    inch. Worked by hand; no published calculator was used."""
-    inputs = {"focal_ratio": focal_ratio, "offset": offset}
-    exact = shown(telescope(diagonal=newtonian.EXACT, **inputs))
-    assert exact["minor_axis_mm"] == pytest.approx(exact_mm, rel=1e-12)
-    stock = shown(telescope(**inputs))
-    assert stock["minor_axis_mm"] == pytest.approx(stock_mm)
-    assert stock["diagonal_to_focus_mm"] == TO_FOCUS_MM
+@pytest.mark.parametrize(("focal_ratio", "offset", "minor_mm"), HAND_DIAGONALS)
+def test_the_200_mm_examples(focal_ratio, offset, minor_mm):
+    """200 mm, 1.25 inch eyepieces, L = 150 mm, the default d of half an inch. At f/5: 41.23 mm
+    offset, 45.10 mm centred; at f/3: 61.37 and 71.01 mm. Worked by hand; no published
+    calculator was used."""
+    results = shown(telescope(focal_ratio=focal_ratio, offset=offset))
+    assert results["minor_axis_mm"] == pytest.approx(minor_mm, rel=1e-12)
+    assert results["diagonal_to_focus_mm"] == TO_FOCUS_MM
 
 
 def test_the_minor_axis_holds_the_cones_section_on_the_face():
@@ -141,9 +139,9 @@ def test_the_minor_axis_holds_the_cones_section_on_the_face():
     radius = half_mm / (1 - slope * np.sin(angle))
     y, z = radius * np.sin(angle), radius * np.cos(angle)
     inputs = {**newtonian.KIND.default_inputs(), "illuminated_field_mm": FIELD_MM}
-    centred = newtonian.exact_minor_axis_mm({**inputs, "offset": "off"}) / 2
+    centred = newtonian.minor_axis_mm({**inputs, "offset": "off"}) / 2
     assert np.hypot(y, z).max() == pytest.approx(centred, rel=1e-9)
-    offset = newtonian.exact_minor_axis_mm(inputs) / 2
+    offset = newtonian.minor_axis_mm(inputs) / 2
     centre = newtonian.offset_across_mm(inputs)
     assert np.hypot(y - centre, z).max() == pytest.approx(offset, rel=1e-9)
 
@@ -160,7 +158,7 @@ def test_the_offset_centres_the_cone_on_the_diagonal_by_hand():
     assert (shadow.centre_x_mm, shadow.centre_y_mm) == (0.0, pytest.approx(-1.935378, abs=1e-6))
     # A point field: the rule of thumb w / (4 N) with w = D L / F, to within 1 / (1 - b^2) and
     # F / f (b = D / (2 F)).
-    point_field = shown(telescope(illuminated_field_mm=0.0, diagonal=newtonian.EXACT))
+    point_field = shown(telescope(illuminated_field_mm=0.0))
     width_mm, slope = DIAMETER_MM * TO_FOCUS_MM / F5, DIAMETER_MM / (2 * F5)
     rule_of_thumb_mm = width_mm / (4 * FOCAL_RATIO)
     assert point_field["offset_across_mm"] == pytest.approx(
@@ -169,14 +167,6 @@ def test_the_offset_centres_the_cone_on_the_diagonal_by_hand():
     off = telescope(offset="off")
     assert shown(off)["offset_across_mm"] == 0.0
     assert parts(off)[2].offset_mm == 0.0 and parts(off)[0].centre_y_mm == 0.0
-
-
-@pytest.mark.parametrize(
-    ("exact_mm", "stock_mm"),
-    [(30.0, 1.3 * 25.4), (33.02, 1.3 * 25.4), (41.23, 1.83 * 25.4), (200.0, 200.0)],
-)
-def test_stock_sizes_round_up(exact_mm, stock_mm):
-    assert newtonian.stock_minor_axis_mm(exact_mm) == pytest.approx(stock_mm)
 
 
 def test_the_elements_are_where_the_unfolded_path_puts_them():
@@ -234,24 +224,26 @@ def test_off_the_axis_the_coma_is_the_paraboloids(angle_deg):
 
 def test_the_obstruction_stops_its_share_of_the_area():
     """With no vanes the shadow stops (minor / D)^2 of the light; the vanes stop more."""
-    model = telescope(vane_count=0.0)
+    model = telescope()
     ratio = shown(model)["obstruction_percent"] / 100
-    assert ratio == pytest.approx(1.83 * 25.4 / DIAMETER_MM)
+    assert ratio == pytest.approx(W5 / (1 - B5**2) / DIAMETER_MM)
+    model.state.elements[0].vane_count = 0
     assert lit_share(model, 0.0, 0.0) == pytest.approx(1 - ratio**2, abs=2e-3)
     with_vanes = lit_share(telescope(), 0.0, 0.0)
     # Four vanes of 1 mm from the shadow's rim to the primary's: about 4 x 1 x 77 mm.
-    vane_area_share = 4 * 1.0 * (DIAMETER_MM - 1.83 * 25.4) / 2 / (math.pi * 100.0**2)
+    vane_area_share = 4 * 1.0 * (DIAMETER_MM * (1 - ratio)) / 2 / (math.pi * 100.0**2)
     assert 1 - ratio**2 - with_vanes == pytest.approx(vane_area_share, abs=2e-3)
 
 
 @pytest.mark.parametrize("direction", [(1, 0), (-1, 0), (0, 1), (0, -1)])
 def test_the_fully_illuminated_field_is_fully_lit_to_its_edge(direction):
-    """Within d / 2 of the axis the diagonal stops no light; well beyond, it does."""
+    """Within d / 2 of the axis the diagonal stops no light (under 0.1 % at the very edge, its
+    size being exact); well beyond, it does."""
     model = telescope()
     edge_deg = math.degrees(math.atan(FIELD_MM / 2 / FOCAL_LENGTH_MM))
     for fraction in (0.0, 0.5, 1.0):
         angle_x, angle_y = (fraction * edge_deg * each for each in direction)
-        assert lost_at_diagonal(model, angle_x, angle_y) == 0.0
+        assert lost_at_diagonal(model, angle_x, angle_y) < 1e-3
     angle_x, angle_y = (5 * edge_deg * each for each in direction)
     assert lost_at_diagonal(model, angle_x, angle_y) > 0.01
 
@@ -278,7 +270,7 @@ def test_an_exact_diagonal_is_just_big_enough(focal_ratio, offset):
     """At its exact size the diagonal stops no light at the edge of the field, to the rays'
     sampling and the paraboloid's coma there (which bend a few rays at most 0.1 mm), and one
     3 % smaller does."""
-    model = telescope(diagonal=newtonian.EXACT, offset=offset, focal_ratio=focal_ratio)
+    model = telescope(offset=offset, focal_ratio=focal_ratio)
     assert worst_loss_at_field_edge(model) < 1e-3
     model.state.elements[2].diameter_mm *= 0.97
     assert worst_loss_at_field_edge(model) > 1e-3
@@ -286,8 +278,8 @@ def test_an_exact_diagonal_is_just_big_enough(focal_ratio, offset):
 
 def test_without_the_offset_an_exact_diagonal_must_be_larger():
     """The offset one, centred, stops light at the edge of the field on the focuser's side."""
-    offset = telescope(diagonal=newtonian.EXACT)
-    centred = telescope(diagonal=newtonian.EXACT, offset="off")
+    offset = telescope()
+    centred = telescope(offset="off")
     assert parts(centred)[2].diameter_mm > parts(offset)[2].diameter_mm
     parts(centred)[2].diameter_mm = parts(offset)[2].diameter_mm
     assert worst_loss_at_field_edge(centred) > 0.01
@@ -312,9 +304,8 @@ def test_auto_l_is_the_tube_radius_and_focuser_height():
     ("changes", "message"),
     [
         ({"illuminated_field_mm": 30.0}, "field stops up to 27"),
-        ({"diagonal_to_focus_mm": 90.0}, "more than D / 2"),
-        ({"focal_ratio": 2.0, "primary_diameter_mm": 25.0}, "less than f"),
-        ({"vane_count": 2.5}, "whole number"),
+        ({"diagonal_to_focus_mm": 90.0}, "more than half the primary diameter"),
+        ({"focal_ratio": 2.0, "primary_diameter_mm": 25.0}, "less than the focal length"),
     ],
 )
 def test_inputs_that_make_no_telescope_are_refused(changes, message):
@@ -333,9 +324,7 @@ def test_inputs_that_make_no_telescope_are_refused(changes, message):
         {"barrel": "2 inch", "illuminated_field_mm": 40.0},
         {"illuminated_field_mm": 0.0},
         {"diagonal_to_focus_mm": 175.0},
-        {"diagonal": newtonian.EXACT},
         {"offset": "off"},
-        {"vane_count": 3.0, "vane_width_mm": 2.0},
     ],
 )
 def test_every_input_change_rebuilds_it_with_the_image_at_its_focus(changes):
@@ -349,7 +338,7 @@ def test_every_input_change_rebuilds_it_with_the_image_at_its_focus(changes):
     assert primary.radius_mm == pytest.approx(2 * focal)
     assert diagonal.z - primary.z == pytest.approx(focal - to_focus)
     assert diagonal.diameter_mm == shadow.diameter_mm == newtonian.minor_axis_mm(inputs)
-    assert shadow.vane_count == int(inputs["vane_count"])
+    assert (shadow.vane_count, shadow.vane_width_mm) == (4, 1.0)
     assert diagonal.offset_mm == pytest.approx(newtonian.offset_mm(inputs))
     assert model.state.image_z - diagonal.z == pytest.approx(to_focus)
     assert primary.is_stop
@@ -374,7 +363,7 @@ def test_a_bench_with_a_stop_keeps_it():
 
 
 def test_the_recipe_and_its_elements_survive_a_project_file(tmp_path):
-    model = telescope(focal_ratio=4.5, diagonal=newtonian.EXACT, vane_count=3.0)
+    model = telescope(focal_ratio=4.5, offset="off")
     path = tmp_path / "newtonian.raycrafter"
     model.save_project(path)
     reopened = OpticalModel(empty=True)
@@ -389,8 +378,10 @@ def test_the_recipe_and_its_elements_survive_a_project_file(tmp_path):
 def test_the_report_line_and_results():
     state = telescope().state
     line = instruments.describe(state, 1)
-    assert line.startswith("Newtonian telescope: D = 200 mm, N = 5, barrel = 1.25 inch")
-    assert "L = auto" in line and "diagonal = 46.48 mm" in line
+    assert line.startswith(
+        "Newtonian telescope: Primary diameter = 200 mm, Focal ratio = 5, Eyepiece size = 1.25 inch"
+    )
+    assert "Secondary to focus = auto" in line and "diagonal = 41.23 mm" in line
     results = shown(telescope())
     assert results["illuminated_field_arcmin"] == pytest.approx(
         math.degrees(FIELD_MM / FOCAL_LENGTH_MM) * 60
@@ -400,7 +391,7 @@ def test_the_report_line_and_results():
 
 def test_the_report_has_its_chip():
     html = build_report_html(telescope())
-    assert "Newtonian telescope: D = 200 mm, N = 5" in html
+    assert "Newtonian telescope: Primary diameter = 200 mm, Focal ratio = 5" in html
 
 
 def test_scripts_build_and_change_one():
@@ -409,8 +400,39 @@ def test_scripts_build_and_change_one():
     assert NEWTONIAN in kinds
     built = bench.add_instrument(NEWTONIAN, primary_diameter_mm=150.0, focal_ratio=6.0)
     assert built.results["focal_length_mm"] == pytest.approx(900.0)
-    changed = bench.set_instrument_inputs(0, diagonal=newtonian.EXACT)
+    changed = bench.set_instrument_inputs(0)
     rim_to_focus_mm = 900.0 - 150.0**2 / (16 * 900.0)
     width_mm = newtonian.cone_width_mm(150.0, rim_to_focus_mm, 12.7, 125.0)
     slope = (150.0 - 12.7) / (2 * rim_to_focus_mm)
     assert changed.results["minor_axis_mm"] == pytest.approx(width_mm / (1 - slope**2))
+
+
+def test_the_dialogs_summary_says_what_the_inputs_make():
+    inputs = newtonian.KIND.default_inputs()
+    text = newtonian.summary(inputs)
+    assert "Focal length 1000 mm, f/5" in text
+    assert "Secondary 41.2 mm minor axis (21 % of D), offset 1.9 mm" in text
+    assert "Plate scale 206 arcsec/mm; resolves 0.58 arcsec" in text
+    assert "Useful magnification 29\u00d7 to 400\u00d7" in text
+    assert "offset" not in newtonian.summary({**inputs, "offset": "off"})
+    with pytest.raises(ValueError, match="less than the focal length"):
+        newtonian.summary({**inputs, "diagonal_to_focus_mm": 2000.0})
+
+
+def test_a_file_with_the_retired_inputs_opens(tmp_path):
+    """#444: the diagonal's stock size and the spider were inputs; such files still open, with
+    their elements as saved."""
+    model = telescope()
+    path = tmp_path / "newtonian.raycrafter"
+    model.save_project(path)
+    data = json.loads(path.read_text())
+    data["instruments"][0]["inputs"] |= {
+        "diagonal": "stock",
+        "vane_count": 3.0,
+        "vane_width_mm": 2.0,
+    }
+    path.write_text(json.dumps(data))
+    reopened = OpticalModel(empty=True)
+    reopened.load_project(path)
+    assert reopened.state.instruments == model.state.instruments
+    assert reopened.state.elements == model.state.elements
