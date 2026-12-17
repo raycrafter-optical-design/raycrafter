@@ -34,11 +34,11 @@ tracing is done by [Optiland](https://github.com/optiland/optiland).
   fold mirrors, galvo scans and ray aiming.
 - **Scripting:** drive it from Python, or let an AI agent do so (see below).
 
-[Documentation](https://raycrafter-optical-design.github.io/raycrafter-docs/)
+[Documentation](https://raycrafter.org/)
 
 **Status:** pre-alpha. Expect anything to change, including the API.
 RayCrafter is compared with Zemax design by design, and the results are published at
-[raycrafter-optical-design.github.io/evaluation](https://raycrafter-optical-design.github.io/evaluation/).
+[raycrafter.org/evaluation](https://raycrafter.org/evaluation/).
 
 
 ## Install and run

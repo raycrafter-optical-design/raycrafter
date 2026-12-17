@@ -9,8 +9,8 @@ import raycrafter
 from raycrafter.gui.style import make_app_icon
 
 PROJECT_URL = "https://github.com/raycrafter-optical-design/raycrafter"
-DOCS_URL = "https://raycrafter-optical-design.github.io/raycrafter-docs/index.html"
-EVALUATION_URL = "https://raycrafter-optical-design.github.io/evaluation/"
+DOCS_URL = "https://raycrafter.org/index.html"
+EVALUATION_URL = "https://raycrafter.org/evaluation/"
 ICON_SIZE_PX = 96
 
 

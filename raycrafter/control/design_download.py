@@ -20,7 +20,7 @@ import urllib.request
 from collections.abc import Callable
 from typing import IO
 
-EVALUATION_SITE_URL = "https://raycrafter-optical-design.github.io/evaluation/"
+EVALUATION_SITE_URL = "https://raycrafter.org/evaluation/"
 BASE_OVERRIDE_VARIABLE = "RAYCRAFTER_EVALUATION_BASE"  # tests only
 DESIGN_SUFFIX = ".raycrafter"
 MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024  # the largest published design is far below this

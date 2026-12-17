@@ -65,7 +65,7 @@ def test_every_other_form_of_path_is_refused(refused):
 def test_the_address_is_built_from_the_fixed_site_not_from_the_request():
     assert design_url(GOOD_PATH) == EVALUATION_SITE_URL + GOOD_PATH
     assert design_url("designs/x/a b.raycrafter").endswith("/a%20b.raycrafter")
-    assert EVALUATION_SITE_URL.startswith("https://raycrafter-optical-design.github.io/")
+    assert EVALUATION_SITE_URL.startswith("https://raycrafter.org/")
 
 
 def test_the_base_can_be_replaced_for_tests_only_through_the_variable(monkeypatch):
