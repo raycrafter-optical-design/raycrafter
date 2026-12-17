@@ -33,7 +33,6 @@ from raycrafter.core.gaps import (
     MIN_IMAGE_GAP_MM,
     SOURCE_GAP_INDEX,
     block_indices,
-    is_held_aperture,
 )
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -416,7 +415,7 @@ def _move_aperture_onto(state: OpticalState, index: int, link: FocalLink) -> Non
     highest = state.image_z - MIN_IMAGE_GAP_MM if is_last else elements[index + 1].z
     if lowest <= z <= highest:  # between the same neighbours: only the gaps beside it change
         elements[index].z = z
-    elif len(block_indices(state, index)) == 1 or is_held_aperture(state, index):
+    elif len(block_indices(state, index)) == 1:
         key_planes.move_to(state, index, z)
     else:
         raise ValueError(

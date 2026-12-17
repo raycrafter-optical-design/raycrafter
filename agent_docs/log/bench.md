@@ -87,8 +87,10 @@ W: a stop needs a size of its own, as the rays follow it; a replacement keeps th
 
 ### 261128 Apertures may stand in a locked gap or inside an assembly
 D: a zero-thickness aperture may be placed or dragged into a locked gap or asm (a drag puts it in the
-free place nearest the pointer, in or out of locked gaps and asms); deleted or dragged out, it leaves
-the gap locked. Real and paraxial lenses still need the gap unlocked. Rob's rule.
+free place nearest the pointer, into locked gaps and asms); deleted, it leaves the gap locked. Real
+and paraxial lenses still need the gap unlocked. Rob's rule. A drag of an aperture that a locked
+gap joins to a neighbour moves the whole block, as for a lens (261217: dragging it out alone ignored
+the lock; Rob called it a bug). To move it alone, unlock its gaps.
 W: it changes no lens spacing; needed for a stop at the intermediate focus of a fixed relay.
 
 ### 261129 Focal points are marked, and elements snap or move to them (#77, #107)

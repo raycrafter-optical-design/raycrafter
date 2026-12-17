@@ -28,7 +28,6 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedLens,
     PlacedMirror,
-    is_thin_insert,
 )
 
 MIN_IMAGE_GAP_MM = 1.0  # the image plane stays at least this far behind the last lens
@@ -183,28 +182,6 @@ def blocks(state: OpticalState) -> list[list[int]]:
         found.append(members)
         element_index = members[-1] + 1
     return found
-
-
-def is_held_aperture(state: OpticalState, element_index: int) -> bool:
-    """True for an aperture or fold mirror with a locked gap on both sides, among lenses.
-
-    It has no thickness, so unlike a lens it may stand inside a locked gap, which
-    it splits into two locked ones (see ``placement``). It can then be dragged on its own, or
-    deleted, and the lenses stay as they were. The gap to the image plane
-    counts as the gap behind the last element. An aperture in a group of apertures alone,
-    joined to nothing else, is not held: such a group moves as one.
-    """
-    _check_element_index(state, element_index)
-    elements = state.elements
-    element = elements[element_index]
-    if not is_thin_insert(element):
-        return False
-    is_last = element_index == len(elements) - 1
-    locked_in_front = element_index > 0 and elements[element_index - 1].locked_to_next
-    locked_behind = state.image_gap_locked if is_last else element.locked_to_next
-    members = block_indices(state, element_index)
-    among_lenses = any(isinstance(elements[index], PlacedLens) for index in members)
-    return locked_in_front and locked_behind and among_lenses
 
 
 def set_gap_locked(state: OpticalState, element_index: int, locked: bool) -> None:

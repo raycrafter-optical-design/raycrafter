@@ -297,10 +297,7 @@ def nearest_focus_z(state: OpticalState) -> float:
 
 
 def moving_with(state: OpticalState, element_index: int) -> tuple[int, ...]:
-    """The elements that move when this one is dragged: it alone for an aperture held in a
-    locked gap, and otherwise its block."""
-    if gaps.is_held_aperture(state, element_index):
-        return (element_index,)
+    """The elements that move when this one is dragged: its block."""
     return tuple(gaps.block_indices(state, element_index))
 
 

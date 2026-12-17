@@ -176,8 +176,10 @@ def test_it_goes_into_a_locked_gap_and_out_again():
     assert state.elements[0].locked_to_next and state.elements[1].locked_to_next
     model.move_element(1, middle + 10.0)
     assert state.elements[1].z == pytest.approx(middle + 10.0)
+    # The locked gaps are honoured: the lenses came with it.
+    assert [lens.z for lens in state.lenses] == pytest.approx([z + 10.0 for z in lens_z])
     model.delete_element(1)
-    assert [lens.z for lens in state.lenses] == lens_z
+    assert [lens.z for lens in state.lenses] == pytest.approx([z + 10.0 for z in lens_z])
 
 
 def test_turning_an_assembly_round_mirrors_it_in_x():

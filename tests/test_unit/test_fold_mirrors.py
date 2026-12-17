@@ -319,10 +319,11 @@ def test_a_mirror_goes_into_a_locked_gap_and_out_again():
     assert state.elements[0].locked_to_next and state.elements[1].locked_to_next
     model.move_element(1, middle + 10.0)
     assert state.elements[1].z == pytest.approx(middle + 10.0)
+    assert [lens.z for lens in state.lenses] == pytest.approx([z + 10.0 for z in lens_z])
     with pytest.raises(ValueError, match="turned round"):
         model.flip_assembly(0)
     model.delete_element(1)
-    assert [lens.z for lens in state.lenses] == lens_z
+    assert [lens.z for lens in state.lenses] == pytest.approx([z + 10.0 for z in lens_z])
     assert state.elements[0].locked_to_next
 
 

@@ -161,7 +161,6 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.moving`: `move_element` (drag an element with its block; swap neighbouring blocks; loose
   apertures).
 - `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
-  `is_held_aperture`,
   `minimum_gap_mm` / `touching_gap_mm` (use surface sag), `Clearances` (what an edit may leave), `MIN_IMAGE_GAP_MM`, `gap_index_at` (picking a gap at a z),
   `facing_surface`.
 - `c.assemblies`: make/split/flip asm; `flip_lens`.
@@ -405,7 +404,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   or deleted) `OS.fields_fill_stop` is off too.
 - An open aperture has no OL surface (`surface_count` 0), so it cannot change a result.
 - A block of apertures alone is "loose": lenses never swap with or push it (`c.moving`). Only a
-  single aperture enters locked gaps; a joined group of them does not.
+  single aperture with no locked gap beside it enters locked gaps (dragged or placed); once
+  there, it is in a block and a drag moves the block, as for a lens.
 - Elements never overlap, at the vertices or towards the rim: dragging, placing, appending,
   inserting and swapping keep `gaps.touching_gap_mm` between neighbours. A pair already closer
   (imported) may stay so but not get closer (`gaps.Clearances`). Flipping (`assemblies.overlap_when_turned`)
