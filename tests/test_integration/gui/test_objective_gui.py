@@ -285,7 +285,7 @@ def test_a_narrow_window_keeps_the_objective_settings_and_focus_lock(application
     bar.set_document_title("a_rather_long_design_file_name.raycrafter", True)
     for _ in range(3):
         application.processEvents()
-    kept = [bar.pages, window.design_bar, bar.lock_focus_button, bar.objective_settings]
+    kept = [bar.pages, window.design_bar, bar.objective_settings]
     assert all(widget.isVisible() for widget in kept)
     assert window.width() == width
     assert bar.objective_settings.limits_button.geometry().right() <= bar.pages.width()

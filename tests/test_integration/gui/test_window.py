@@ -257,7 +257,7 @@ def test_the_window_can_be_made_narrow_enough_for_a_small_laptop(application):
 
 
 @pytest.mark.parametrize("keep_a_design", [False, True])
-def test_a_narrow_context_bar_keeps_the_tool_settings_and_focus_lock(application, keep_a_design):
+def test_a_narrow_context_bar_keeps_the_tool_settings_and_designs(application, keep_a_design):
     """Issue #128: nothing the user needs drops into the toolbar's overflow menu."""
     window = MainWindow(act508_model())
     window.show()
@@ -272,7 +272,7 @@ def test_a_narrow_context_bar_keeps_the_tool_settings_and_focus_lock(application
             bar.set_document_title("a_rather_long_design_file_name.raycrafter", True)
             for _ in range(3):
                 application.processEvents()
-            kept = [bar.pages, window.design_bar, bar.lock_focus_button]
+            kept = [bar.pages, window.design_bar]
             if bar.document_title_action.isVisible():
                 kept.append(bar.document_title)
             assert all(widget.isVisible() for widget in kept), (width, tool)
@@ -422,4 +422,15 @@ def test_an_element_is_named_by_double_clicking_its_name_in_the_bench_viewer(app
     viewer.on_double_click(row, 3)  # the details are not edited
     application.processEvents()
     assert not isinstance(viewer.tree.focusWidget(), QLineEdit)
+    window.close()
+
+
+def test_focus_lock_sits_left_of_the_footer_readouts(application):
+    window = MainWindow(act508_model())
+    window.show()
+    application.processEvents()
+    lock = window.lock_focus_button
+    assert lock.isVisible() and lock.parentWidget() is window.statusBar()
+    assert lock.geometry().right() < window.status_label.x()
+    assert lock.iconSize().height() <= 20
     window.close()

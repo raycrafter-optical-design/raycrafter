@@ -7,8 +7,7 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
 
 - The add tools (paraxial lens, catalogue lens, user part, aperture) make a ghost of the new
   element follow the pointer along the axis; a click places it and goes back to Move with it
-  selected, Escape cancels. The focus-lock
-  button at the right of the context bar is "Lock focus".
+  selected, Escape cancels. The focus lock sits at the left of the status bar.
 - Hover a lens and it turns a darker shade; that is the lens the actions apply to. Drag a
   lens to slide it along the axis; drag it past a neighbour's centre to swap them. Drag the
   green line to move the image plane (not while "Lock focus" is on or the gap to it is
@@ -81,7 +80,7 @@ from collections.abc import Callable, Hashable
 from typing import TYPE_CHECKING
 
 import pyqtgraph as pg
-from PyQt6.QtCore import QPoint, Qt, QTimer, QUrl
+from PyQt6.QtCore import QPoint, QSize, Qt, QTimer, QUrl
 from PyQt6.QtGui import (
     QAction,
     QActionGroup,
@@ -103,6 +102,7 @@ from PyQt6.QtWidgets import (
     QSizePolicy,
     QStackedWidget,
     QTabWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -202,6 +202,7 @@ from raycrafter.gui.sweep_panels import BackAperturePanel, FootprintPanel, Vigne
 from raycrafter.gui.teaching_overlays import GROUP_NAMES
 from raycrafter.gui.tolerance_actions import ToleranceActions
 from raycrafter.gui.tool_actions import ToolActions
+from raycrafter.gui.tool_icons import focus_lock_icon
 from raycrafter.gui.tool_palette import Tool, ToolPalette
 from raycrafter.gui.user_part_dialog import UserPartDialog
 from raycrafter.gui.wavefront_panels import (
@@ -230,7 +231,7 @@ LIVE_PLOTS_BUDGET_MS = 40.0
 QUICK_CORE_IMAGE_NOTE = " (centre and rim)"
 STATUS_MESSAGE_MS = 5000
 PREVIOUS_DESIGN_KEY, NEXT_DESIGN_KEY = "Alt+Left", "Alt+Right"  # Option on a Mac
-STATUS_EDGE_GAP_PX = 5  # room between the status text and the window's edge
+STATUS_LOCK_GAP_PX = 5  # room between the focus lock and readouts
 
 
 class MainWindow(QMainWindow):
@@ -498,8 +499,21 @@ class MainWindow(QMainWindow):
         layout.addLayout(bottom_row, stretch=3)
         self.setCentralWidget(central)
 
+        self.lock_focus_button = QToolButton()
+        self.lock_focus_button.setObjectName("lockFocusButton")
+        self.lock_focus_button.setCheckable(True)  # off by default
+        self.lock_focus_button.setAccessibleName("Lock focus")
+        self.lock_focus_button.setIcon(focus_lock_icon())
+        self.lock_focus_button.setIconSize(QSize(20, 20))
+        self.lock_focus_button.setFixedSize(28, 22)
+        self.lock_focus_button.setToolTip(
+            "Lock focus: keep the image plane at best focus as lenses or the beams change, "
+            "whenever that focus is in view. Not available while the gap to the image plane "
+            "is locked."
+        )
+        self.statusBar().addWidget(self.lock_focus_button)
         self.status_label = StatusReadouts()
-        self.status_label.setContentsMargins(STATUS_EDGE_GAP_PX, 0, 0, 0)  # clear of the edge
+        self.status_label.setContentsMargins(STATUS_LOCK_GAP_PX, 0, 0, 0)
         self.statusBar().addWidget(self.status_label)
         self.agent_activity = AgentActivity()  # hidden unless an agent's analysis is running
         self.statusBar().addPermanentWidget(self.agent_activity)
@@ -537,7 +551,6 @@ class MainWindow(QMainWindow):
             lambda semi_aperture_mm: set_image_aperture(self, semi_aperture_mm)
         )
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.context_bar)
-        self.lock_focus_button = self.context_bar.lock_focus_button  # "Lock focus"
         self.context_bar.add_page(Tool.ADD_CATALOGUE_LENS, self.lens_browser.filter_controls)
 
     def _build_menus(self) -> None:

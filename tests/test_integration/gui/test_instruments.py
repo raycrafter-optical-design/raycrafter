@@ -54,7 +54,7 @@ def test_the_menu_places_a_relay_and_selecting_it_shows_its_inputs(application, 
     assert settings.input_values() == {"f1_mm": 100.0, "f2_mm": 100.0, "diameter_mm": 25.4}
     assert settings.results_label.toolTip() == "M = -1, length = 400 mm"
     application.processEvents()
-    assert bar.lock_focus_button.isVisible()  # the page fits a small laptop's bar
+    assert window.design_bar.isVisible()  # the page fits a small laptop's bar
     window.close()
 
 
@@ -233,7 +233,7 @@ def test_the_newtonian_page_has_its_inputs_in_a_dialog_and_fits(application, acc
     assert settings.results_label.toolTip().startswith("diagonal = 41.23 mm, obstruction = 20.61 %")
     application.processEvents()
     assert settings.inputs_button.isVisible()
-    assert bar.lock_focus_button.isVisible()  # the page fits a small laptop's bar
+    assert window.design_bar.isVisible()  # the page fits a small laptop's bar
     assert window.width() <= NARROW_SCREEN_PX
     window.close()
 
@@ -328,7 +328,7 @@ def test_the_scanner_relay_page_fits_and_its_rebuild_makes_the_scan_fields(
     assert settings.results_label.styleSheet() == ""
     application.processEvents()
     assert settings.inputs_button.isVisible()
-    assert bar.lock_focus_button.isVisible()  # the page fits a small laptop's bar
+    assert window.design_bar.isVisible()  # the page fits a small laptop's bar
     assert window.width() <= NARROW_SCREEN_PX
 
     def accept_with_five_angles(dialog):
@@ -369,7 +369,7 @@ def test_the_newtonian_dialog_offers_the_coma_corrector(application, accept_dial
         "corrector designed for f/4; mirror f/5, EFL = 990.9 mm"
     )
     application.processEvents()
-    assert window.context_bar.lock_focus_button.isVisible()
+    assert window.context_bar.pages.isVisible()
     assert window.width() <= NARROW_SCREEN_PX
     window.close()
 

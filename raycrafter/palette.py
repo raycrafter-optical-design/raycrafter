@@ -27,7 +27,7 @@ TEXT_DISABLED = "#b3a185"
 ACCENT = "#4a6f86"  # slate blue: selections, slider fill, the current tab
 ACCENT_DARK = "#35546a"
 ACCENT_TINT = "#e6dfc6"  # a pale wash of the accent: buttons under the pointer
-LOCK_TINT = "#f3d9c8"  # behind the latched "Lock focus" button
+LOCK_TINT = "#f3d9c8"  # background for focus and update notices
 
 # Ink drawings on the tool palette (raycrafter.gui.tool_icons).
 TOOL_INK = "#382719"

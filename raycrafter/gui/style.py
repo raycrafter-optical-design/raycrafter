@@ -41,6 +41,10 @@ MEDALLION_BUTTON_SIZE_PX = 32  # the context bar's round buttons (see tool_icons
 STYLE_SHEET = """
 QWidget { font-size: 13px; }
 QMainWindow, QDialog { background: $window; }
+QToolButton#lockFocusButton { background: transparent; border: none; border-radius: 4px;
+    padding: 0px; }
+QToolButton#lockFocusButton:hover { background: $paper; }
+QToolButton#lockFocusButton:checked { background: $tool_chosen; }
 QStatusBar { background: $window; color: $text; border-top: 1px solid $border_soft; }
 QMenu { background: $paper; color: $text; border: 1px solid $border; border-radius: 6px;
         padding: 4px; }
@@ -162,13 +166,12 @@ QToolBar#contextBar QToolButton:pressed, QToolBar#contextBar QToolButton:checked
 QToolBar#contextBar QToolButton:disabled { color: $text_disabled; background: transparent; }
 QToolBar#contextBar QToolButton::menu-indicator { image: none; }
 /* Round buttons: the medallion is the whole button, and its drawing shows the state. */
-QToolBar#contextBar QToolButton#signButton, QToolBar#contextBar QToolButton#lensSignButton,
-QToolBar#contextBar QToolButton#lockFocusButton { border: none; background: transparent;
+QToolBar#contextBar QToolButton#signButton, QToolBar#contextBar QToolButton#lensSignButton {
+    border: none; background: transparent;
     padding: 0px; min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px;
     border-radius: 16px; }
 QToolBar#contextBar QToolButton#signButton:hover,
-QToolBar#contextBar QToolButton#lensSignButton:hover,
-QToolBar#contextBar QToolButton#lockFocusButton:hover { background: $paper; }
+QToolBar#contextBar QToolButton#lensSignButton:hover { background: $paper; }
 /* Their height is set in code (gui.bar_controls.BOX_HEIGHT_PX): slim, as Rob asked. */
 QToolBar QDoubleSpinBox, QToolBar QComboBox, QDoubleSpinBox[slim="true"],
 QComboBox[slim="true"] { padding: 0px 6px; border-radius: 6px; }

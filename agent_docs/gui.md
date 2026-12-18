@@ -11,7 +11,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
-  per-tool pages + "Lock focus"; on macOS drawn in the title bar).
+  per-tool pages, drawn in the title bar on macOS). The status bar starts with
+  `MW.lock_focus_button`, a 20 px drawing in a 28 × 22 px button.
 - Top 2/5: SV. Bottom 3/5: three panes (`MW.left_tabs` `middle_tabs` `right_tabs`, of `MW.panes`,
   `g.analysis_modes`) whose tabs the analysis mode chooses (Summary | Rays | Field | Wavefront buttons at the
   right of the EP bar's row); the right pane sits in `MW.bottom_right` (a stack: the right pane, or the active tool's
@@ -489,8 +490,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - Tool icons are drawn in code; the app icon is an image file. Where splash, icons, colours and fonts live:
   `branding.md`.
 - The window must fit a small laptop screen (about 1150 px wide, tested): nothing may force it
-  wider, and no context bar page may push the focus lock into the toolbar's overflow (tested;
-  the catalogue filters at 1150 px have only about 10 px to spare). A long label needs `setMinimumWidth(1)`; the bottom tab bars scroll when too narrow.
+  wider or push tool settings into the context bar overflow. A long label needs `setMinimumWidth(1)`; the bottom tab bars scroll when too narrow.
   `g.app.fit_to_screen` (called in MW's constructor, before the menus create the native
   window) stops it opening larger than the screen, and places it inside it.
 - Switching named designs keeps what the user is comparing with (#247): `design_for_bench` sets the new bench's

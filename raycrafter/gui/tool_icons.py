@@ -31,7 +31,6 @@ RETICLE_PALENESS = 0.5  # the nearest-focus reticle is this far blended towards 
 ITALIC_F_FONT_FAMILY = "Times New Roman"  # a serif italic gives the f its flowing tail
 
 FOCUS_LOCKED_COLOUR = palette.GHOST_BLOCKED  # red
-FOCUS_UNLOCKED_COLOUR = palette.AIRY  # grey
 POSITIVE_LENSES_COLOUR = palette.IMAGE  # green
 NEGATIVE_LENSES_COLOUR = palette.GHOST_BLOCKED  # red
 HIDDEN_LENSES_COLOUR = palette.FAINT  # faded grey: those lenses are hidden
@@ -447,29 +446,29 @@ def autofocus_icon(criterion: str = "spot", *, with_menu_mark: bool = True) -> Q
     return _tool_icon(draw, menu=with_menu_mark)
 
 
-def focus_lock_icon(locked: bool) -> QIcon:
-    """An italic f beside a padlock: red and closed when locked, grey and open when not."""
-    colour = QColor(FOCUS_LOCKED_COLOUR if locked else FOCUS_UNLOCKED_COLOUR)
+def focus_lock_icon() -> QIcon:
+    """A small brass lock with a ray pair meeting at the focus on its face."""
 
-    def draw(painter: QPainter) -> None:
-        painter.setFont(italic_f_font(28))
-        painter.drawText(QRectF(7, 8, 18, 31), Qt.AlignmentFlag.AlignCenter, ITALIC_F)
+    def lock(ink: _Drawing, closed: bool) -> None:
+        painter = ink.painter
+        x = 32 if closed else 53
+        shackle = QPainterPath(QPointF(x, 49))
+        shackle.lineTo(x, 29)
+        shackle.cubicTo(x, 2, x + 36, 2, x + 36, 29)
+        shackle.lineTo(x + 36, 49 if closed else 34)
+        for colour, width in ((palette.TOOL_INK, 13), (palette.TOOL_LIGHT, 4)):
+            painter.setPen(_pen(colour, width))
+            painter.drawPath(shackle)
+        painter.setPen(_pen(palette.TOOL_INK, 6))
+        painter.setBrush(QColor(palette.TOOL_BRASS if closed else palette.TOOL_GLASS))
+        painter.drawRoundedRect(QRectF(14, 46, 72, 47), 7, 7)
+        ink.stroke((29, 58), (59, 70), (29, 82), width=6)
+        ink.stroke((61, 57), (61, 82), width=7, colour=palette.TOOL_RAY)
 
-        # The open shackle is lifted and shifted right, free on one side.
-        body = QRectF(24, 23, 14, 11)
-        shackle = QRectF(27, 15, 8, 12) if locked else QRectF(31, 11, 8, 12)
-        painter.setPen(QPen(colour, 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawArc(shackle, 0, 180 * 16)  # Qt angles are in 1/16 of a degree
-        middle_y = shackle.center().y()
-        _line(painter, (shackle.left(), middle_y), (shackle.left(), body.top()))
-        if locked:
-            _line(painter, (shackle.right(), middle_y), (shackle.right(), body.top()))
-        painter.setPen(_pen(palette.TEXT, 0.9))
-        painter.setBrush(colour)
-        painter.drawRoundedRect(body, 2, 2)
-
-    return QIcon(_medallion_pixmap(draw, fill=palette.LOCK_TINT if locked else palette.MEDALLION))
+    icon = _tool_icon(lambda ink: lock(ink, False))
+    closed = _tool_icon(lambda ink: lock(ink, True))
+    icon.addPixmap(closed.pixmap(closed.availableSizes()[0]), QIcon.Mode.Normal, QIcon.State.On)
+    return icon
 
 
 def _paler(colour: str, fraction: float) -> QColor:
