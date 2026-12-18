@@ -45,13 +45,19 @@ def draw_grid(painter: QPainter, area: QRect, origin: QPoint) -> None:
             painter.drawLines(lines)
 
 
+def analysis_top(modes: QWidget) -> int:
+    """First row below the rule, shared by the page and the catalogue."""
+    return modes.y() - 5
+
+
 class Workspace(QWidget):
     """Paint the bench margins and the two hairlines between analysis columns."""
 
-    def __init__(self, side: SideView, middle: QWidget) -> None:
+    def __init__(self, side: SideView, middle: QWidget, modes: QWidget) -> None:
         super().__init__()
         self.side = side
         self.middle = middle
+        self.modes = modes
 
     def paintEvent(self, event) -> None:
         """Keep the plot area inset while its paper reaches the edges."""
@@ -59,7 +65,12 @@ class Workspace(QWidget):
         painter.fillRect(self.rect(), QColor(palette.PAPER))
         if self.side.isVisible():
             area = self.rect()
-            area.setBottom(self.side.mapTo(self, self.side.rect().bottomLeft()).y() + 4)
+            area.setBottom(
+                min(
+                    analysis_top(self.modes) - 1,
+                    self.side.mapTo(self, self.side.rect().bottomLeft()).y() + 6,
+                )
+            )
             draw_grid(painter, area, self.side.grid_origin(self))
             painter.fillRect(0, area.bottom(), area.width(), 1, QColor(palette.WARM_CHARCOAL))
         column = self.middle.geometry()

@@ -492,9 +492,10 @@ class MainWindow(QMainWindow):
             tab_widget.setAttribute(Qt.WidgetAttribute.WA_LayoutUsesWidgetRect)
             bottom_row.addWidget(tab_widget, stretch=1)
 
-        central = Workspace(self.side_view, self.middle_tabs)
+        central = Workspace(self.side_view, self.middle_tabs, self.mode_buttons)
         self.side_view.grid_changed.connect(central.update)
         layout = QVBoxLayout(central)
+        layout.setSpacing(12)
         # Plot widgets report a large preferred height, which skewed the 2:3 split between the
         # side view and the bottom row; ignoring it lets the stretch factors alone decide.
         for plot_area in (

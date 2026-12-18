@@ -48,6 +48,18 @@ def test_add_catalogue_lens_tool_places_the_lens_chosen_in_the_browser(applicati
     window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS].trigger()
     assert not window.catalogue_drawer.isHidden()
     assert browser.isAncestorOf(browser.filter_controls)
+    from PyQt6.QtCore import QPoint
+
+    from raycrafter.gui.side_readouts import analysis_top
+
+    workspace = window.mode_buttons.parentWidget()
+    assert (
+        window.catalogue_drawer.y()
+        == workspace.mapTo(window, QPoint(0, analysis_top(window.mode_buttons))).y()
+    )
+    assert (
+        window.catalogue_drawer.geometry().bottom() < window.statusBar().mapTo(window, QPoint()).y()
+    )
     assert side_view.placement is None  # no lens chosen yet
 
     browser.search_box.setText("LA1050")

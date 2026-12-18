@@ -40,6 +40,7 @@ from raycrafter import palette
 from raycrafter.core.replacement import SAME_FOCAL_LENGTH_TOLERANCE
 from raycrafter.gui.bar_controls import drop_down, group
 from raycrafter.gui.range_slider import RangeSlider
+from raycrafter.gui.side_readouts import analysis_top
 from raycrafter.gui.style import section_label
 from raycrafter.gui.tool_icons import ITALIC_F
 from raycrafter.lenscatalog.catalog import DESIGN_CATEGORIES, CatalogEntry, LensCatalog
@@ -827,7 +828,7 @@ class CatalogueDrawer(QWidget):
 
     def _fit(self) -> None:
         area = self.workspace
-        top = self.modes.mapTo(area, QPoint()).y() - 5
+        top = analysis_top(self.modes)
         origin = area.mapTo(self.parentWidget(), QPoint(-1, top))
         self.setGeometry(origin.x(), origin.y(), area.width() + 1, area.height() - top)
         self._position_browser()
