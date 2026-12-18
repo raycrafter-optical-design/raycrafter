@@ -362,7 +362,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   room (or width) for another row or column. The same row holds "Fill [n] % of the stop"
   (`fill_fraction_row`, `fill_fraction_box`, #204) while the flds fill the stop; `round_box` hides.
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live above the tree in the left CatalogueDrawer:
-  |f|, diameter, vendor, the vendor's coatings). Only same-focal-length replacement filters by sign. Emits `CatalogEntry` objects. A complete
+  |f|, diameter, vendor, the vendor's coatings). Only same-focal-length replacement filters by sign. Emits `CatalogEntry` objects. Placement clears the choice but keeps the drawer open. A complete
   design's row shows its `short_name` and type; its part number is in the tooltip, with what
   its source states (`stated_values_line`: NA, WD; `immersion_line`), its `provenance_line` (catalog.md) and its `notes` (#318). A diameter
   group's rows are built when it is first opened (`_fill_group`; `shown_entries` is the list,

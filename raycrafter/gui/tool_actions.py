@@ -24,9 +24,8 @@ Choosing a tool shows its settings in the context bar and starts it:
   its ghost follows the pointer; the click puts the image plane there with it, and goes back
   to Move with the detector selected, when the bar shows the same settings and Remove. With
   a detector on the bench already, the tool starts from that one, and moves it.
-- Add catalogue lens: the lens browser takes the place of the bottom-right plots and its
-  filters fill the context bar (``raycrafter.gui.lens_browser``). The lens chosen in it
-  follows the pointer; a click places it.
+- Add catalogue lens: choose a lens from the left drawer. A click places the ghost
+  and leaves the catalogue open for another choice. Escape or V returns to Move.
 - Add window (from the Lens button's menu): the same as a mirror, for a window of the
   diameter, thickness, material and coating in the context bar (``window_settings``).
 - Add objective (from the Lens button's menu): a datasheet objective (#355) of the values in
@@ -937,8 +936,13 @@ class ToolActions:
             self.restarting_placement = False
 
     def on_placement_finished(self, placed: bool) -> None:
-        """After a click, or a cancel, go back to Move (selecting what was placed)."""
+        """Keep the catalogue open between placements. Other tools return to Move."""
         if self.restarting_placement:
             return
         self.window.statusBar().clearMessage()
+        if placed and self.tool == Tool.ADD_CATALOGUE_LENS:
+            # Disarm after one click. A fresh choice (including the same row) arms the next.
+            self.window.lens_browser.tree.setCurrentItem(None)
+            self.window.side_view.last_placed_elements = []
+            return
         self.choose_tool(Tool.MOVE)  # which selects what was just placed

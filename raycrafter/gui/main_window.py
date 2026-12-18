@@ -5,7 +5,7 @@ Laid out like a graphics editor: a palette of tools down the left
 of the active tool (``raycrafter.gui.context_bar``); on macOS the bar sits in the title bar.
 What each tool does is in ``raycrafter.gui.tool_actions``.
 
-- The add tools (paraxial lens, catalogue lens, user part, aperture) make a ghost of the new
+- The add tools (paraxial lens, user part, aperture) make a ghost of the new
   element follow the pointer along the axis; a click places it and goes back to Move with it
   selected, Escape cancels. The focus lock sits at the left of the status bar.
 - Hover a lens and it turns a darker shade; that is the lens the actions apply to. Drag a

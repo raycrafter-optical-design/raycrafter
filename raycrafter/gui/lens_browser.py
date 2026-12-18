@@ -65,7 +65,7 @@ RANGE_SLIDER_WIDTH_PX = 115  # two ranges share a row on laptops
 RANGE_SLIDER_HANDLE_PX = 6  # small handles, like the context bar's other sliders
 RANGE_TEXT_WIDTH_PX = 96  # room for "4.0-2500 mm", with room for Linux's wider serif
 COATING_COMBO_WIDTH_PX = (
-    216  # room for "Suits the beams (555 nm)", with room for Linux's wider serif
+    278  # room for "Suits the beams (555 nm)", with room for Linux's wider serif
 )
 VENDOR_COMBO_WIDTH_PX = 130  # room for "Edmund Optics"
 SEARCH_TO_TREE_PX = 6
@@ -382,7 +382,7 @@ class LensBrowser(QWidget):
         self._show_replace_buttons(False)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(10, 8, 10, 0)
         layout.setSpacing(0)  # the gaps are set one by one
         layout.addLayout(heading)
         layout.addSpacing(6)

@@ -161,7 +161,7 @@ QTabBar::tab:disabled { color: $text_disabled; }
 QToolBar#contextBar { background: transparent; border: none;
                       spacing: 6px; }
 QToolBar#contextBar::separator { width: 1px; background: $border; margin: 12px 2px; }
-QWidget#catalogueDrawer { background: $bar; border-right: 1px solid $border; padding: 10px; }
+QWidget#catalogueDrawer { background: $bar; border-right: 1px solid $border; }
 QToolBar#toolPalette { background: $bar; border: none; border-right: 1px solid $border;
                        spacing: 0px; padding: 4px 1px; }
 QToolBar QToolButton { border: none; border-radius: 5px; padding: 3px; color: $text; }

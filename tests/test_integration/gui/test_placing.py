@@ -40,8 +40,7 @@ def test_window_adds_pairs_and_deletes_lenses(application):
 
 
 def test_add_catalogue_lens_tool_places_the_lens_chosen_in_the_browser(application):
-    """#70: the browser covers the left of Analysis. Once the chosen lens is placed, the
-    tool goes back to Move with it selected: no second ghost appears beside it."""
+    """A fresh choice is required after each placement, but the drawer stays open."""
     window = MainWindow(act508_model())
     window.show()
     application.processEvents()
@@ -57,14 +56,16 @@ def test_add_catalogue_lens_tool_places_the_lens_chosen_in_the_browser(applicati
     part_number = side_view.placement.elements[0].part_number
     side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 30.0)))
     assert side_view.placement is None
-    assert window.tool_palette.current_tool() == Tool.MOVE
-    assert window.bottom_right.currentWidget() is window.right_tabs
+    assert window.tool_palette.current_tool() == Tool.ADD_CATALOGUE_LENS
+    assert browser.isVisible()
+    assert browser.search_box.text() == "LA1050"
     assert [lens.part_number for lens in window.model.state.elements].count(part_number) == 1
-    assert window.model.state.elements[side_view.selected_index].part_number == part_number
-
-    # Choosing the tool again offers the same lens, for the rare case of wanting another.
-    window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS].trigger()
+    assert browser.select_part_number(part_number)
     assert side_view.placement.elements[0].part_number == part_number
+    window.tools.escape()
+    assert window.catalogue_drawer.isHidden()
+    assert side_view.placement is None
+    assert window.tool_palette.current_tool() == Tool.MOVE
     window.close()
 
 
