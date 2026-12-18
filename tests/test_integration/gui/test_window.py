@@ -451,3 +451,31 @@ def test_graph_paper_shares_optical_origin_across_window(application, width, hei
     assert window.left_tabs.width() > 0
     assert window.middle_tabs.geometry().right() < window.bottom_right.x()
     assert window.bottom_right.geometry().right() < window.centralWidget().width()
+
+
+@pytest.mark.parametrize("width,height", [(1150, 760), (2560, 1440)])
+def test_source_tabs_preserve_live_plots(application, width, height):
+    window = MainWindow(act508_model())
+    window.resize(width, height)
+    window.show()
+    application.processEvents()
+    tabs = window.source_tabs
+    plots = [window.left_tabs, window.middle_tabs]
+    before = [plot.geometry() for plot in plots]
+    tabs.slide.setCurrentTime(tabs.slide.duration())
+    assert tabs.width() == tabs.tab_width
+    assert not window.field_editor.isVisible()
+    assert not window.model.state.has_finite_object
+    tabs.buttons[0].click()
+    application.processEvents()
+    assert window.field_editor.isVisible()
+    assert [plot.geometry() for plot in plots] == before
+    tabs.buttons[1].click()
+    application.processEvents()
+    assert window.model.state.has_finite_object
+    assert tabs.buttons[1].isChecked()
+    tabs.buttons[1].click()
+    application.processEvents()
+    assert not window.field_editor.isVisible()
+    assert window.model.state.has_finite_object
+    assert [plot.geometry() for plot in plots] == before

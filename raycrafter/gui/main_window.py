@@ -99,6 +99,7 @@ from PyQt6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
+    QScrollArea,
     QSizePolicy,
     QStackedWidget,
     QTabWidget,
@@ -182,6 +183,7 @@ from raycrafter.gui.folded_view import FoldedViewSwitch
 from raycrafter.gui.footprint_diagram_panel import FootprintDiagramPanel
 from raycrafter.gui.gap_optimiser import GapOptimiser
 from raycrafter.gui.glass_readout import GlassReadout
+from raycrafter.gui.illumination import TAB_EDGE, IlluminationTabs
 from raycrafter.gui.image_simulation_window import ImageSimulationWindow
 from raycrafter.gui.image_surface_view import set_aperture as set_image_aperture
 from raycrafter.gui.image_surface_view import set_radius as set_image_radius
@@ -463,11 +465,23 @@ class MainWindow(QMainWindow):
                 lambda reason: self.statusBar().showMessage(reason, STATUS_MESSAGE_MS)
             )
         self.bottom_right = QStackedWidget()
-        for panel in (self.right_tabs, self.field_editor):
+        # Keep the same column width for either page. A short laptop window
+        # scrolls the form instead of moving the bench when the editor opens.
+        self.editor_scroll = QScrollArea()
+        self.editor_scroll.setObjectName("illuminationEditor")
+        self.editor_scroll.setWidgetResizable(True)
+        self.editor_scroll.setWidget(self.field_editor)
+        self.editor_scroll.setMinimumWidth(
+            self.field_editor.minimumSizeHint().width()
+            + self.editor_scroll.verticalScrollBar().sizeHint().width()
+            + 2 * self.editor_scroll.frameWidth()
+        )
+        for panel in (self.right_tabs, self.editor_scroll):
             self.bottom_right.addWidget(panel)
 
         bottom_row = QHBoxLayout()
         bottom_row.setSpacing(COLUMN_GAP_PX)
+        bottom_row.setContentsMargins(0, 0, TAB_EDGE, 0)
         for tab_widget in (self.left_tabs, self.middle_tabs, self.bottom_right):
             # macOS otherwise subtracts native tab margins only on the two unstacked panes.
             tab_widget.setAttribute(Qt.WidgetAttribute.WA_LayoutUsesWidgetRect)
@@ -562,6 +576,8 @@ class MainWindow(QMainWindow):
             lambda semi_aperture_mm: set_image_aperture(self, semi_aperture_mm)
         )
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.context_bar)
+        self.source_tabs = IlluminationTabs(central, self.bottom_right, self.field_editor)
+        self.source_tabs.toggle_editor.connect(self._toggle_source_editor)
         self.catalogue_drawer = CatalogueDrawer(central, self.mode_buttons, self.lens_browser)
 
     def _build_menus(self) -> None:
@@ -1841,19 +1857,19 @@ class MainWindow(QMainWindow):
             with quick_light_cuts():  # as at every settle (light_cut_policy)
                 self.plot_updates[panel]()
 
+    def _toggle_source_editor(self, opened: bool) -> None:
+        self.tools.choose_tool(Tool.ADD_FIELD if opened else Tool.MOVE)
+
     def show_in_bottom_right(self, widget: QWidget) -> None:
         """Show the right pane's plots, or a tool's panel, bottom right."""
         self.catalogue_drawer.set_open(widget is self.lens_browser)
         if widget is self.lens_browser:
             widget = self.right_tabs
+        if widget is self.field_editor:
+            widget = self.editor_scroll
         if self.bottom_right.currentWidget() is widget:
             return
         self.bottom_right.setCurrentWidget(widget)
-        # Reserve the editor's height only while it is visible. Otherwise a hidden
-        # editor can push the lower half of the optical bench outside its viewport.
-        self.bottom_right.setMinimumHeight(
-            self.field_editor.minimumSizeHint().height() if widget is self.field_editor else 0
-        )
         if widget is self.right_tabs:
             self.update_pane(self.right_tabs)  # it was not kept up to date while hidden
 

@@ -979,6 +979,8 @@ class FieldEditor(QWidget):
         items = self.guide_wavelength_list.selectedItems()
         return [item.data(Qt.ItemDataRole.UserRole) for item in items]
 
+    light_shown = pyqtSignal()
+
     def show_light_kind(self, finite_object: bool) -> None:
         """Show the "Light" switch on beams, object points or the design's tissue phantom, and
         the fields' values or the phantom's controls under it, without emitting a change."""
@@ -988,6 +990,7 @@ class FieldEditor(QWidget):
         kind = PHANTOM_LIGHT if phantom else GUIDE_LIGHT if guide else finite_object
         self.light_kind_box.setCurrentIndex(self.light_kind_box.findData(kind))
         self.light_kind_box.blockSignals(False)
+        self.light_shown.emit()
         self.values_stack.setCurrentIndex(1 if phantom else 0)
         self.bottom_part.setVisible(not phantom)
         self.set_values_height()

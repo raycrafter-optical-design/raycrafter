@@ -171,7 +171,15 @@ class ToolPalette(QToolBar):
         self.tool_actions: dict[Tool, QAction] = {}
         for tool, (make_icon, label, name, shortcut) in TOOL_DETAILS.items():
             tooltip = f"{name} ({shortcut})"
-            action = self._add_button(make_icon(), label, tooltip)
+            if tool == Tool.ADD_FIELD:
+                # R opens the active source. Its visible controls live at the right edge.
+                action = QAction(label, self)
+                if parent is not None:
+                    parent.addAction(action)
+                else:
+                    self.addAction(action)
+            else:
+                action = self._add_button(make_icon(), label, tooltip)
             action.setCheckable(True)
             # Shortcuts work wherever the focus is in the window, except in a text box, which
             # takes the letter keys first. A hidden button's action takes no shortcut, so the

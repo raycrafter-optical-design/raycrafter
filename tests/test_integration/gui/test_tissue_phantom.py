@@ -56,7 +56,7 @@ def settle(window, application):
 def test_the_light_drop_down_offers_the_tissue_phantom_and_starts_without_one(application):
     window, editor = phantom_window(application)
     light_box = window.field_editor.light_kind_box
-    assert window.bottom_right.currentWidget() is window.field_editor
+    assert window.bottom_right.currentWidget() is window.editor_scroll
     kinds = [light_box.itemData(i) for i in range(light_box.count())]
     assert kinds == [False, True, GUIDE_LIGHT, PHANTOM_LIGHT]  # #330 put the light guide in
     assert "(beta)" in light_box.itemText(kinds.index(PHANTOM_LIGHT))

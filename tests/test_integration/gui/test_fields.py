@@ -23,7 +23,7 @@ def test_add_field_tool_shows_the_field_editor_and_light_switch(application):
     application.processEvents()
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     editor = window.field_editor
-    assert window.bottom_right.currentWidget() is editor
+    assert window.bottom_right.currentWidget() is window.editor_scroll
     bar = window.context_bar
     assert bar.pages.currentWidget() is bar.page_of_tool[Tool.ADD_FIELD]  # the fields'
     assert editor.light_kind_box.isVisibleTo(editor)
