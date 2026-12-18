@@ -179,7 +179,11 @@ class ToolPalette(QToolBar):
         self._add_focus_criteria()
 
     def _tool_menu(self) -> QMenu:
-        """Use full-size illustrations and a small gap before each label."""
+        """Use full-size illustrations and a small gap before each label.
+
+        On macOS Qt hides every menu's icons by default (``AA_DontShowIconsInMenus``), so each
+        entry of these menus is told to show its icon (``setIconVisibleInMenu``).
+        """
         menu = QMenu(self)
         menu.setObjectName("toolMenu")
         return menu
@@ -192,6 +196,7 @@ class ToolPalette(QToolBar):
             entry = self.lens_family_menu.addAction(
                 LENS_FAMILY_MENU_ICONS[tool](), f"{name} ({shortcut})"
             )
+            entry.setIconVisibleInMenu(True)  # see _tool_menu
             entry.triggered.connect(
                 lambda _checked=False, tool=tool: self.tool_actions[tool].trigger()
             )
@@ -243,6 +248,7 @@ class ToolPalette(QToolBar):
         for criterion, text in FOCUS_CRITERION_NAMES.items():
             action = QAction(autofocus_icon(criterion, with_menu_mark=False), text, group)
             action.setCheckable(True)
+            action.setIconVisibleInMenu(True)  # see _tool_menu
             action.triggered.connect(
                 lambda _checked=False, criterion=criterion: self.focus_criterion_chosen.emit(
                     criterion

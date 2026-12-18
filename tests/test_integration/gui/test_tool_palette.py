@@ -63,3 +63,17 @@ def test_each_menu_entry_has_a_full_size_tool_icon(palette, menu_name):
     for action in menu.actions():
         assert not action.icon().isNull()
         assert menu.actionGeometry(action).height() >= size
+
+
+@pytest.mark.parametrize("menu_name", ["lens_family_menu", "focus_criteria_menu"])
+def test_menu_icons_show_where_qt_hides_menu_icons(application, menu_name):
+    """macOS hides menu icons by default; headless tests do not, which hid this bug."""
+    hide_icons = Qt.ApplicationAttribute.AA_DontShowIconsInMenus
+    was_hidden = application.testAttribute(hide_icons)
+    application.setAttribute(hide_icons, True)  # as on macOS
+    try:
+        palette = ToolPalette()
+        for action in getattr(palette, menu_name).actions():
+            assert action.isIconVisibleInMenu()
+    finally:
+        application.setAttribute(hide_icons, was_hidden)
