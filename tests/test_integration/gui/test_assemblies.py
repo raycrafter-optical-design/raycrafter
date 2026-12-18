@@ -118,7 +118,7 @@ def test_replacing_a_lens_from_the_lens_menu(application, monkeypatch):
     browser = window.lens_browser
     browser.search_box.setText("LA1")  # the user's own filters, put back afterwards
     element_menu_action(window, 0, "Replace with same f…").trigger()
-    assert browser.replacing and window.bottom_right.currentWidget() is browser
+    assert browser.replacing and not window.catalogue_drawer.isHidden()
     shown = {item.text(0): item for item in browser._lens_items()}
     focal_lengths = [float(item.text(1)) for item in shown.values()]
     assert focal_lengths and all(180.0 <= f <= 220.0 for f in focal_lengths)

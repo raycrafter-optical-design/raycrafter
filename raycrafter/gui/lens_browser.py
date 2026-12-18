@@ -1,10 +1,7 @@
 """The lens browser: find a catalogue lens and pick it, inside the main window.
 
-It has two parts. The browser itself (``LensBrowser``: a search box and a tree of lenses)
-takes the place of the bottom-right plots while the "Add catalogue lens" tool is active. Its
-filters (``LensFilterControls``) are shown in the context bar: the |f| and diameter ranges, the vendor,
-and the coating (the chosen vendor's coatings). Both parts stay in the window, so the user can filter while watching
-the list.
+The browser slides over the left half of Analysis. Its filters sit above the tree,
+leaving the bench and context controls available during placement.
 
 The tree is category -> diameter -> lenses, positive lenses before negative ones and
 shortest focal length first. A category of complete designs (objectives, eyepieces, camera
@@ -24,7 +21,8 @@ import math
 import textwrap
 from dataclasses import dataclass
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, QPoint, Qt, QVariantAnimation, pyqtSignal
+from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
@@ -38,8 +36,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from raycrafter import palette
 from raycrafter.core.replacement import SAME_FOCAL_LENGTH_TOLERANCE
-from raycrafter.gui.bar_controls import drop_down, group, page_row
+from raycrafter.gui.bar_controls import drop_down, group
 from raycrafter.gui.range_slider import RangeSlider
 from raycrafter.gui.style import section_label
 from raycrafter.gui.tool_icons import ITALIC_F
@@ -62,7 +61,7 @@ EXPAND_ALL_BELOW = 40  # with fewer lenses shown than this, every group is opene
 # with more, only the categories are, as building so many rows would be slow.
 AUTO_OPEN_AT_MOST = 500
 SLIDER_STEPS = 1000  # resolution of the range sliders
-RANGE_SLIDER_WIDTH_PX = 115  # the filters must fit a narrow window's context bar
+RANGE_SLIDER_WIDTH_PX = 115  # two ranges share a row on laptops
 RANGE_SLIDER_HANDLE_PX = 6  # small handles, like the context bar's other sliders
 RANGE_TEXT_WIDTH_PX = 96  # room for "4.0-2500 mm", with room for Linux's wider serif
 COATING_COMBO_WIDTH_PX = (
@@ -198,7 +197,7 @@ class ChosenRange:
 
 
 class LensFilterControls(QWidget):
-    """The lens filters, laid out in a row for the context bar.
+    """The lens filters, laid out in two rows above the results.
 
     Parameters
     ----------
@@ -247,11 +246,17 @@ class LensFilterControls(QWidget):
         diameter_label_widget = QLabel("⌀")
         diameter_label_widget.setObjectName("diameterSign")
 
-        layout = page_row(self)
+        rows = QVBoxLayout(self)
+        rows.setContentsMargins(0, 0, 0, 0)
+        layout = QHBoxLayout()
+        rows.addLayout(layout)
         layout.addWidget(
             group(focal_length_label, self.focal_length_slider, self.focal_length_text)
         )
         layout.addWidget(group(diameter_label_widget, self.diameter_slider, self.diameter_text))
+        layout.addStretch()
+        layout = QHBoxLayout()
+        rows.addLayout(layout)
         layout.addWidget(self.vendor_combo)
         layout.addWidget(self.coating_combo)
         layout.addStretch(1)
@@ -291,7 +296,7 @@ class LensBrowser(QWidget):
     Attributes
     ----------
     filter_controls : LensFilterControls
-        The filters, for the main window to put in the context bar.
+        The range, vendor and coating controls.
 
     Signals
     -------
@@ -382,6 +387,7 @@ class LensBrowser(QWidget):
         layout.addLayout(heading)
         layout.addSpacing(6)
         layout.addLayout(search_row)
+        layout.addWidget(self.filter_controls)
         layout.addSpacing(SEARCH_TO_TREE_PX)
         layout.addWidget(self.tree, stretch=1)
         layout.addSpacing(TREE_TO_COUNT_PX)
@@ -772,3 +778,73 @@ def _show_indicator(group: QTreeWidgetItem) -> None:
 def _children(item: QTreeWidgetItem) -> list[QTreeWidgetItem]:
     """The rows directly under a row."""
     return [item.child(index) for index in range(item.childCount())]
+
+
+class CatalogueDrawer(QWidget):
+    """Cover only Analysis, leaving the bench available for ghost placement.
+
+    The drawer lives outside the plots' layout. Its leftmost pixel covers the
+    toolbar rule below the bench, joining the browser to the palette.
+    """
+
+    dismissed = pyqtSignal()
+
+    def __init__(self, workspace: QWidget, modes: QWidget, browser: LensBrowser) -> None:
+        super().__init__(workspace.window())
+        self.workspace = workspace
+        self.modes = modes
+        self.browser = browser
+        browser.setParent(self)
+        browser.setObjectName("catalogueDrawer")
+        browser.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.slide = QVariantAnimation(self)
+        self.slide.setDuration(160)
+        self.slide.setStartValue(0.0)
+        self.slide.setEndValue(1.0)
+        self.slide.valueChanged.connect(self._position_browser)
+        self.hide()
+        workspace.installEventFilter(self)
+        modes.installEventFilter(self)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Track changes to the analysis row even when the window size stays fixed."""
+        if event.type() in (QEvent.Type.Move, QEvent.Type.Resize) and not self.isHidden():
+            self._fit()
+        return False
+
+    def set_open(self, opened: bool) -> None:
+        """Slide in on selection. Dismiss immediately when returning to the bench."""
+        if opened == (not self.isHidden()):
+            return
+        self.slide.stop()
+        if opened:
+            self._fit()
+            self.show()
+            self.raise_()
+            self.slide.start()
+        else:
+            self.hide()
+
+    def _fit(self) -> None:
+        area = self.workspace
+        top = self.modes.mapTo(area, QPoint()).y() - 5
+        origin = area.mapTo(self.parentWidget(), QPoint(-1, top))
+        self.setGeometry(origin.x(), origin.y(), area.width() + 1, area.height() - top)
+        self._position_browser()
+
+    def _position_browser(self) -> None:
+        fraction = self.slide.currentValue() or 0.0
+        width = min(self.width(), max(self.width() // 2, self.browser.minimumSizeHint().width()))
+        self.browser.setGeometry(round((fraction - 1) * width), 0, width, self.height())
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        """Wash out the analysis plots as the catalogue enters."""
+        wash = QColor(palette.PAPER)
+        wash.setAlphaF(0.78 * (self.slide.currentValue() or 0.0))
+        QPainter(self).fillRect(self.rect(), wash)
+
+    def mousePressEvent(self, event) -> None:
+        """Clicking the exposed wash returns to Move."""
+        if not self.browser.geometry().contains(event.pos()):
+            self.dismissed.emit()

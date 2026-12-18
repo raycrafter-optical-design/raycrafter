@@ -187,7 +187,7 @@ from raycrafter.gui.image_surface_view import set_aperture as set_image_aperture
 from raycrafter.gui.image_surface_view import set_radius as set_image_radius
 from raycrafter.gui.instrument_actions import InstrumentActions
 from raycrafter.gui.ipython_mode import IPythonMode
-from raycrafter.gui.lens_browser import LensBrowser
+from raycrafter.gui.lens_browser import CatalogueDrawer, LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
 from raycrafter.gui.phantom_readout import PhantomReadout
@@ -298,6 +298,7 @@ class MainWindow(QMainWindow):
         self.aberrations = AberrationActions(self)  # the aberrations panel beside the side view
         self.instruments = InstrumentActions(self)  # the Instruments menu and page (#377)
         self.tools = ToolActions(self)  # what the palette's tools do
+        self.catalogue_drawer.dismissed.connect(self.tools.escape)
         self._build_menus()
         self._connect_signals()
 
@@ -443,7 +444,7 @@ class MainWindow(QMainWindow):
             ),
         }
 
-        # The right pane shows its plots, or the panel of the "Add catalogue lens" or "Add field"
+        # The right pane shows its plots or the editor of the "Add field"
         # tool while it is active (see show_in_bottom_right).
         self.lens_browser = LensBrowser(self.model.catalog)
         self.field_editor = FieldEditor(self.model)
@@ -462,7 +463,7 @@ class MainWindow(QMainWindow):
                 lambda reason: self.statusBar().showMessage(reason, STATUS_MESSAGE_MS)
             )
         self.bottom_right = QStackedWidget()
-        for panel in (self.right_tabs, self.lens_browser, self.field_editor):
+        for panel in (self.right_tabs, self.field_editor):
             self.bottom_right.addWidget(panel)
 
         bottom_row = QHBoxLayout()
@@ -561,7 +562,7 @@ class MainWindow(QMainWindow):
             lambda semi_aperture_mm: set_image_aperture(self, semi_aperture_mm)
         )
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.context_bar)
-        self.context_bar.add_page(Tool.ADD_CATALOGUE_LENS, self.lens_browser.filter_controls)
+        self.catalogue_drawer = CatalogueDrawer(central, self.mode_buttons, self.lens_browser)
 
     def _build_menus(self) -> None:
         """The RayCrafter menu (About, Quit), File (see ``file_actions``), Edit, View, Analyse
@@ -1842,6 +1843,9 @@ class MainWindow(QMainWindow):
 
     def show_in_bottom_right(self, widget: QWidget) -> None:
         """Show the right pane's plots, or a tool's panel, bottom right."""
+        self.catalogue_drawer.set_open(widget is self.lens_browser)
+        if widget is self.lens_browser:
+            widget = self.right_tabs
         if self.bottom_right.currentWidget() is widget:
             return
         self.bottom_right.setCurrentWidget(widget)

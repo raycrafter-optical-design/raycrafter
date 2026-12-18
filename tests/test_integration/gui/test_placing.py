@@ -40,15 +40,15 @@ def test_window_adds_pairs_and_deletes_lenses(application):
 
 
 def test_add_catalogue_lens_tool_places_the_lens_chosen_in_the_browser(application):
-    """#70: the browser takes the bottom-right corner. Once the chosen lens is placed, the
+    """#70: the browser covers the left of Analysis. Once the chosen lens is placed, the
     tool goes back to Move with it selected: no second ghost appears beside it."""
     window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     side_view, browser = window.side_view, window.lens_browser
     window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS].trigger()
-    assert window.bottom_right.currentWidget() is browser
-    assert window.context_bar.pages.currentWidget() is browser.filter_controls
+    assert not window.catalogue_drawer.isHidden()
+    assert browser.isAncestorOf(browser.filter_controls)
     assert side_view.placement is None  # no lens chosen yet
 
     browser.search_box.setText("LA1050")
