@@ -1,0 +1,214 @@
+"""The mechanical outlines of black boxes, so the bench can show what the part looks like.
+
+A black box's optics are two flat surfaces and a fit (``lenscatalog.whitebox``); this is only
+its picture: the profile of the real housing, from the maker's drawing or
+STEP file, turned about the axis.
+It takes no part in tracing. A box with no outline here is drawn as a plain tapered body.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from raycrafter.core.state import PlacedLens
+
+WOBBLE_MM = 0.12  # how far an ink line strays from true, to look drawn by hand
+STEP_MM = 1.5  # spacing of the points along a wobbled line
+BOW = 0.07  # how far a circular edge bows towards the front, as a share of its radius
+
+
+@dataclass(frozen=True)
+class Section:
+    """A length of the housing: from and to (mm behind the rear end), its radius at each end
+    (mm), what is on it ("", "knurl" or "scale"), and whether it is a painted band."""
+
+    start_mm: float
+    end_mm: float
+    start_radius_mm: float
+    end_radius_mm: float
+    marking: str = ""
+    band: bool = False
+
+
+# Pacific Optica Cousa, from the maker's dimensioned drawing: 78.64 mm from the end of the M32
+# thread to the front face. The front face is taken to be the box's output end; that puts the
+# back aperture plane 13 mm inside the rear end, as the drawing has it.
+_COUSA = (
+    Section(0.0, 5.0, 16.0, 16.0, "knurl"),  # M32 thread
+    Section(5.0, 25.2, 21.75, 21.75),
+    Section(25.2, 39.2, 25.0, 25.0),
+    Section(39.2, 49.4, 31.0, 31.0, "scale"),  # correction collar
+    Section(49.4, 56.4, 32.5, 32.5, "knurl"),
+    Section(56.4, 70.4, 31.5, 31.5),
+    Section(70.4, 78.64, 28.9, 20.65),  # 45 degree chamfer to the front face
+)
+
+# The Thorlabs scan lenses, from their STEP files (radii to 0.1 mm), thread first. The end away
+# from the thread is the box's output end; the optical body is then exactly the STEP body (with
+# the LSM04-BB's thread, without the others'). Colours from the maker's photographs.
+_LSM54_850 = (
+    Section(0.0, 3.6, 12.5, 12.5, "knurl"),  # thread
+    Section(3.6, 4.4, 11.7, 11.7),
+    Section(4.4, 7.2, 15.0, 15.0),
+    Section(7.2, 17.2, 15.0, 20.5),
+    Section(17.2, 33.0, 20.5, 20.5),
+    Section(33.0, 34.0, 20.5, 21.5),
+    Section(34.0, 37.0, 21.5, 21.5),
+    Section(37.0, 46.0, 21.5, 21.5, band=True),  # the red ring with the name on it
+    Section(46.0, 51.7, 21.5, 21.5),
+    Section(51.7, 52.7, 21.5, 20.6),
+)
+
+_LSM04_BB = (
+    Section(0.0, 4.5, 12.5, 12.5, "knurl"),
+    Section(4.5, 34.8, 17.0, 17.0),
+    Section(34.8, 36.2, 16.6, 16.6),
+    Section(36.2, 42.0, 17.0, 17.0),
+    Section(42.0, 43.0, 17.0, 14.9),
+)
+
+_SL50_2P2 = (
+    Section(0.0, 2.6, 15.3, 15.3, "knurl"),
+    Section(2.6, 3.0, 14.8, 14.8),
+    Section(3.0, 48.0, 17.5, 17.5),
+    Section(48.0, 53.9, 17.5, 17.5),
+)
+
+# Part number -> its sections and the name of its colour (``palette.SHELL_TINTS``).
+_SHELLS = {
+    "Pacific Optica Cousa": (_COUSA, "blue"),
+    "Thorlabs LSM54-850": (_LSM54_850, "silver"),
+    "Thorlabs LSM04-BB": (_LSM04_BB, "silver"),
+    "Thorlabs SL50-2P2": (_SL50_2P2, "graphite"),
+}
+
+
+@dataclass(frozen=True)
+class BoxShell:
+    """A housing placed on the axis, as (z, y) polylines in mm.
+
+    Attributes
+    ----------
+    silhouette : tuple of numpy.ndarray
+        The closed outline.
+    details : list of tuple of numpy.ndarray
+        Edges between sections, and the knurling and scale marks.
+    front_z, back_z : float
+        Its extent along z.
+    radius_mm : float
+        Its largest radius.
+    bands : list of tuple of numpy.ndarray
+        Painted rings, as closed polygons.
+    tint : str
+        The name of its colour.
+    """
+
+    silhouette: tuple[np.ndarray, np.ndarray]
+    details: list[tuple[np.ndarray, np.ndarray]]
+    front_z: float
+    back_z: float
+    radius_mm: float
+    bands: list[tuple[np.ndarray, np.ndarray]]
+    tint: str
+
+
+def box_shell(lens: PlacedLens) -> BoxShell | None:
+    """The housing of a black box where it stands (turned round with it), or None if the lens
+    is not a black box or has no outline here."""
+    if lens.black_box not in _SHELLS:
+        return None
+    sections, tint = _SHELLS[lens.black_box]
+    length = sections[-1].end_mm
+    output_z = lens.z if lens.flipped else lens.z + lens.thickness
+    direction = -1.0 if lens.flipped else 1.0  # which way along z the front of the part is
+
+    def place(behind_rear_mm: np.ndarray) -> np.ndarray:
+        return output_z + direction * (np.asarray(behind_rear_mm) - length)
+
+    top = [
+        (z, radius)
+        for section in sections
+        for z, radius in (
+            (section.start_mm, section.start_radius_mm),
+            (section.end_mm, section.end_radius_mm),
+        )
+    ]
+    corners = [*top, *((z, -radius) for z, radius in reversed(top)), top[0]]
+    z, y = _inked(corners)
+    silhouette = (place(z), y)
+
+    details = []
+    for before, after in zip(sections, sections[1:]):
+        radius = min(before.end_radius_mm, after.start_radius_mm)
+        details.append(_bowed_edge(after.start_mm, radius))
+    for section in sections:
+        details += _markings(section)
+    ends = place(np.array([0.0, length]))
+    return BoxShell(
+        silhouette,
+        [(place(z), y) for z, y in details],
+        float(ends.min()),
+        float(ends.max()),
+        max(max(s.start_radius_mm, s.end_radius_mm) for s in sections),
+        [(place(z), y) for z, y in (_band(s) for s in sections if s.band)],
+        tint,
+    )
+
+
+def _band(section: Section) -> tuple[np.ndarray, np.ndarray]:
+    """A painted ring: the area between its two bowed edges."""
+    front = _bowed_edge(section.start_mm, section.start_radius_mm)
+    back = _bowed_edge(section.end_mm, section.end_radius_mm)
+    return np.concatenate([front[0], back[0][::-1]]), np.concatenate([front[1], back[1][::-1]])
+
+
+def _inked(corners: list[tuple[float, float]]) -> tuple[np.ndarray, np.ndarray]:
+    """The polyline through the corners, straying a little, the same way every time."""
+    z_pieces, y_pieces = [], []
+    travelled = 0.0
+    for (z0, y0), (z1, y1) in zip(corners, corners[1:]):
+        distance = float(np.hypot(z1 - z0, y1 - y0))
+        if distance == 0.0:
+            continue
+        share = np.linspace(0.0, 1.0, max(2, int(distance / STEP_MM) + 1))
+        along = travelled + share * distance
+        # Two incommensurate waves look irregular; the taper keeps the corners joined.
+        wobble = WOBBLE_MM * np.sin(np.pi * share) ** 0.5
+        wobble = wobble * (0.7 * np.sin(0.83 * along) + 0.3 * np.sin(2.9 * along))
+        z_pieces.append(z0 + share * (z1 - z0) - wobble * (y1 - y0) / distance)
+        y_pieces.append(y0 + share * (y1 - y0) + wobble * (z1 - z0) / distance)
+        travelled += distance
+    return np.concatenate(z_pieces), np.concatenate(y_pieces)
+
+
+def _bowed_edge(z_mm: float, radius_mm: float) -> tuple[np.ndarray, np.ndarray]:
+    """A circular edge seen very slightly from behind: a shallow arc, which says "round"."""
+    angle = np.linspace(-np.pi / 2, np.pi / 2, 31)
+    return z_mm + BOW * radius_mm * np.cos(angle), radius_mm * np.sin(angle)
+
+
+def _markings(section: Section) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Knurling or scale marks, spaced evenly round the barrel, so crowding towards its edges."""
+    radius = section.start_radius_mm
+    start, end = section.start_mm, section.end_mm
+    if section.marking == "knurl":
+        angles = np.radians(np.arange(-80, 81, 8))
+        inset = 0.15 * (end - start)
+        spans = [(start + inset, end - inset)] * len(angles)
+    elif section.marking == "scale":
+        angles = np.radians(np.arange(-75, 76, 10))
+        length = end - start
+        spans = [
+            (start, start + length * (0.45 if number % 3 == 0 else 0.25))
+            for number in range(len(angles))
+        ]
+    else:
+        return []
+    lines = []
+    for angle, (from_mm, to_mm) in zip(angles, spans):
+        bow = BOW * radius * np.cos(angle)
+        y = radius * np.sin(angle)
+        lines.append((np.array([from_mm + bow, to_mm + bow]), np.array([y, y])))
+    return lines

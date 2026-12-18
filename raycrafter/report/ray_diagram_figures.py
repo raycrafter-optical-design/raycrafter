@@ -10,12 +10,14 @@ import math
 
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.colors import to_rgba
+from matplotlib.colors import LinearSegmentedColormap, to_rgba
 from matplotlib.figure import Figure
+from matplotlib.patches import Rectangle
 
 from raycrafter import palette
 from raycrafter.core.analysis import FastTrace
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.box_shells import BoxShell, box_shell
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.image_surface import image_aperture_marks, image_half_height_mm, image_profile
 from raycrafter.core.overlays import Annotations
@@ -142,6 +144,33 @@ def stamp_black_box(axes, lens: PlacedLens, colour: str) -> None:
         )
 
 
+def draw_box_shell(axes, shell: BoxShell, blades) -> None:
+    """A black box's housing, shaded and inked as the window's side view draws it."""
+    (clip,) = axes.fill(*shell.silhouette, facecolor="none", linewidth=0, zorder=2)
+    light, plain, edge = palette.SHELL_TINTS[shell.tint]
+    shade = LinearSegmentedColormap.from_list("shell", [edge, plain, light, edge])
+    height = 2.0 * shell.radius_mm
+    strips = 40
+    for number in range(strips):  # thin strips, so that the report's figure stays vector
+        strip = Rectangle(
+            (shell.front_z - 1.0, -shell.radius_mm + number * height / strips),
+            shell.back_z - shell.front_z + 2.0,
+            height / strips,
+            facecolor=shade((number + 0.5) / strips),
+            linewidth=0,
+            alpha=0.6,
+            antialiased=False,  # or the joins between strips show
+            zorder=2,
+        )
+        axes.add_patch(strip)
+        strip.set_clip_path(clip)
+    for band_z, band_y in shell.bands:
+        axes.fill(band_z, band_y, color=palette.SHELL_BAND, alpha=0.6, linewidth=0, zorder=3)
+    for line_z, line_y in [*shell.details, *blades]:
+        axes.plot(line_z, line_y, color=palette.TOOL_INK, linewidth=0.7, alpha=0.45, zorder=4)
+    axes.plot(*shell.silhouette, color=palette.TOOL_INK, linewidth=1.1, zorder=4)
+
+
 def draw_fold_mirror(axes, mirror: PlacedMirror, y_range: tuple[float, float]) -> None:
     """A fold mirror: its tilted face at true angle and size, with a tag saying that the path
     is drawn straight past it (as the window's side view does); a scanning mirror's face also
@@ -194,6 +223,11 @@ def draw_element(axes, element, open_diameter_mm: float, y_range: tuple[float, f
         draw_paraxial_lens(axes, element)
         return
     shapes = lens_outline(element, point_count=80)
+    shell = box_shell(element)
+    if shell is not None:
+        draw_box_shell(axes, shell, shapes.lines[2:])  # its stop's blades
+        stamp_black_box(axes, element, palette.TOOL_INK)
+        return
     for body_z, body_y in shapes.bodies:
         axes.fill(body_z, body_y, color=colour, alpha=0.27, linewidth=0, zorder=2)
     for line_z, line_y in shapes.lines:
@@ -327,6 +361,31 @@ def draw_scattered_light(axes, paths: ScatteredPaths) -> None:
         axes.plot(ray_z, ray_y, color=sample, linewidth=1.0, zorder=1.7)
 
 
+FIGURE_WIDTH_IN, FIGURE_HEIGHT_IN = 13.0, 4.4
+MARGIN_LEFT, MARGIN_RIGHT = 0.05, 0.99  # of the width
+MARGIN_BOTTOM_IN, MARGIN_TOP_IN = 0.62, 0.13
+TRUE_SHAPE_AXES_HEIGHTS_IN = (2.6, 6.0)  # the least and most a diagram drawn to shape takes
+
+
+def to_true_shape(
+    z_range: tuple[float, float], y_range: tuple[float, float]
+) -> tuple[tuple[float, float], tuple[float, float], float]:
+    """Ranges and figure height (inches) that give z and y the same scale, so that a housing
+    keeps its shape. A flat diagram gets more room in y; a tall one more length in z."""
+    width_in = FIGURE_WIDTH_IN * (MARGIN_RIGHT - MARGIN_LEFT)
+    length, height = z_range[1] - z_range[0], y_range[1] - y_range[0]
+    low_in, high_in = TRUE_SHAPE_AXES_HEIGHTS_IN
+    axes_in = min(max(height * width_in / length, low_in), high_in)
+    length = max(length, height * width_in / axes_in)
+    half = 0.5 * axes_in * length / width_in
+    middle = 0.5 * (y_range[0] + y_range[1])
+    return (
+        (z_range[0], z_range[0] + length),
+        (middle - half, middle + half),
+        axes_in + MARGIN_BOTTOM_IN + MARGIN_TOP_IN,
+    )
+
+
 def draw_ray_diagram(
     state: OpticalState,
     fast_trace: FastTrace,
@@ -340,14 +399,22 @@ def draw_ray_diagram(
     ``ranges`` (z and y, mm) replaces the side view's own (``plot_geometry.axis_ranges``).
     ``scattered`` (a tissue phantom's light, ``core.scattered_paths``) is drawn under the rays.
     ``collimated``: the output is parallel, so the view stops behind the last lens (``fitted_z_range``)."""
-    figure, axes = new_axes(
-        (13.0, 4.4), dict(left=0.05, right=0.99, top=0.97, bottom=0.14), "z (mm)", "y (mm)"
-    )
+    figure_height = FIGURE_HEIGHT_IN
     if ranges is None:
         z_range, y_range = axis_ranges(state)
         z_range = fitted_z_range(state, z_range, collimated)
+        if any(box_shell(lens) is not None for lens in state.lenses):
+            z_range, y_range, figure_height = to_true_shape(z_range, y_range)
     else:
         z_range, y_range = ranges
+    bottom_in, top_in = MARGIN_BOTTOM_IN, MARGIN_TOP_IN
+    margins = dict(
+        left=MARGIN_LEFT,
+        right=MARGIN_RIGHT,
+        top=1.0 - top_in / figure_height,
+        bottom=bottom_in / figure_height,
+    )
+    figure, axes = new_axes((FIGURE_WIDTH_IN, figure_height), margins, "z (mm)", "y (mm)")
     axes.set_xlim(*z_range)
     axes.set_ylim(*y_range)
     draw_phantom(axes, state, y_range)

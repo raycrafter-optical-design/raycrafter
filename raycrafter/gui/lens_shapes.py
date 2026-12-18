@@ -24,6 +24,7 @@ from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import (
     QBrush,
     QFontMetricsF,
+    QLinearGradient,
     QPainter,
     QPainterPath,
     QPainterPathStroker,
@@ -37,6 +38,7 @@ from raycrafter import palette
 from raycrafter.core import obstructions
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.box_shells import BoxShell, box_shell
 from raycrafter.core.cylinders import side_section
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
@@ -62,6 +64,7 @@ from raycrafter.core.state import (
 from raycrafter.gui.style import colour_with_alpha, join_with_gaps
 
 LENS_FILL_ALPHA = 70  # fill opacity (0-255) of a lens on the bench
+SHELL_FILL_ALPHA = 150  # of a black box's housing
 GHOST_FILL_ALPHA = 35  # fill opacity of a lens being placed
 FAINT_LINE_ALPHA = 110  # opacity (0-255) of what is behind the view's plane: a far plate rim
 PARAXIAL_LINE_WIDTH_PX = 3  # a paraxial lens is drawn as a line this thick
@@ -245,7 +248,9 @@ class LensShape(ElementShape):
             self.fill.setPen(pg.mkPen(None))
             # The far rims of a plate tilted across the view (#425), faint and dashed.
             self.faint = pg.PlotCurveItem(connect="finite")
-            self.items = [self.fill, self.faint, self.outline]
+            self.band = QGraphicsPathItem()  # a painted ring on a black box's housing
+            self.band.setPen(pg.mkPen(None))
+            self.items = [self.fill, self.band, self.faint, self.outline]
         for item in self.items:
             plot_item.addItem(item)
         self.stamp: StampLabel | None = None  # made when a black box is drawn
@@ -262,6 +267,11 @@ class LensShape(ElementShape):
             return
 
         shapes = lens_outline(element)
+        shell = box_shell(element)
+        if shell is not None:
+            self._draw_shell(shell, shapes, line_style, ghost=dashed)
+            self._draw_stamp(element, palette.TOOL_INK)
+            return
         path = pg.arrayToQPath(*_joined(shapes.bodies), connect="finite")
         path.setFillRule(Qt.FillRule.WindingFill)
         self.fill.setPath(path)
@@ -298,6 +308,33 @@ class LensShape(ElementShape):
             self.outline.setPen(pg.mkPen(palette.TOOL_INK, width=1.35))
         else:
             self.fill.setBrush(pg.mkBrush(colour_with_alpha(colour, fill_alpha)))
+        self._draw_stamp(element, colour)
+
+    def _draw_shell(self, shell: BoxShell, shapes, line_style, ghost: bool) -> None:
+        """A black box that has its housing drawn: pale blue, shaded as a round thing is, in
+        ink, with the blades of its stop (``shapes.lines`` after the plain body's two)."""
+        path = pg.arrayToQPath(*shell.silhouette, connect="all")
+        self.fill.setPath(path)
+        self.fill.bodies = []
+        alpha = GHOST_FILL_ALPHA if ghost else SHELL_FILL_ALPHA
+        # In plot coordinates, so it follows the zoom: light from above, dark at both edges.
+        shade = QLinearGradient(0.0, shell.radius_mm, 0.0, -shell.radius_mm)
+        light, plain, edge = palette.SHELL_TINTS[shell.tint]
+        for place, colour in ((0.0, edge), (0.3, light), (0.65, plain), (1.0, edge)):
+            shade.setColorAt(place, colour_with_alpha(colour, alpha))
+        self.fill.setBrush(QBrush(shade))
+        band_path = QPainterPath()
+        for z, y in shell.bands:
+            band_path.addPath(pg.arrayToQPath(z, y, connect="all"))
+        self.band.setPath(band_path)
+        self.band.setBrush(pg.mkBrush(colour_with_alpha(palette.SHELL_BAND, alpha)))
+        self.outline.setData(*shell.silhouette)
+        self.outline.setPen(pg.mkPen(palette.TOOL_INK, width=1.35, style=line_style))
+        self.faint.setData(*_joined([*shell.details, *shapes.lines[2:]]))
+        self.faint.setPen(pg.mkPen(colour_with_alpha(palette.TOOL_INK, FAINT_LINE_ALPHA), width=1))
+
+    def _draw_stamp(self, element: PlacedLens, colour: str) -> None:
+        """The name across a black box, objective or cylinder."""
         stamp = element_stamp(element)
         if stamp is not None and self.stamp is None:  # no cost to any other lens
             self.stamp = StampLabel(self.plot_item)
@@ -463,6 +500,8 @@ def drawn_half_height_mm(
         return max(abs(value) for value in (*(body or ()), *(vanes or ()), 1.0))
     if isinstance(element, PlacedLens) and element.is_objective:
         return objective_shape(element).barrel_radius
+    if isinstance(element, PlacedLens) and (shell := box_shell(element)) is not None:
+        return shell.radius_mm
     if isinstance(element, PlacedLens) and element.rectangle_mm is not None:
         return side_section(element).semi_aperture  # a turned rectangle, cut by y-z (#365)
     return element.semi_aperture
@@ -477,6 +516,8 @@ def drawn_extent_z(element: AnyElement) -> tuple[float, float]:
     if isinstance(element, PlacedLens) and element.is_objective:
         shape = objective_shape(element)
         return shape.front_z, shape.back_z
+    if isinstance(element, PlacedLens) and (shell := box_shell(element)) is not None:
+        return shell.front_z, shell.back_z
     return element.z, element.back_z
 
 

@@ -29,6 +29,15 @@ ACCENT_DARK = "#35546a"
 ACCENT_TINT = "#e6dfc6"  # a pale wash of the accent: buttons under the pointer
 LOCK_TINT = "#f3d9c8"  # background for focus and update notices
 
+# A black box's housing, pale anodised blue: lit, plain, and turning away (core.box_shells).
+# Each as (lit, plain, turning away).
+SHELL_TINTS = {
+    "blue": ("#d8ecfb", "#a6cdee", "#6f9fcb"),
+    "silver": ("#f4f3ee", "#d9d8d2", "#a5a59f"),
+    "graphite": ("#c9ccd2", "#9499a3", "#666b76"),
+}
+SHELL_BAND = "#a8584a"  # the dusty red ring of a Thorlabs scan lens
+
 # Ink drawings on the tool palette (raycrafter.gui.tool_icons).
 TOOL_INK = "#382719"
 TOOL_RAY = "#b44119"

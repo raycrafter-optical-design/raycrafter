@@ -8,6 +8,7 @@ picture.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -20,6 +21,7 @@ from raycrafter.core.beam_profile import (
     airy_name,
     is_gaussian,
 )
+from raycrafter.core.box_shells import box_shell
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.cylinders import power_axis, side_section
 from raycrafter.core.distortion import DistortionResult
@@ -90,7 +92,10 @@ NO_SIZE_PLANE_HALF_HEIGHT_MM = 15.0
 
 
 def axis_ranges(
-    state: OpticalState, close_z: bool = False, reach_z: float | None = None
+    state: OpticalState,
+    close_z: bool = False,
+    reach_z: float | None = None,
+    incoming: Sequence[AnyElement] = (),
 ) -> tuple[tuple[float, float], tuple[float, float]]:
     """The z and y ranges (mm) of the side view that show the whole design.
 
@@ -111,6 +116,8 @@ def axis_ranges(
         short the design, for a side view that has little width.
     reach_z : float, optional
         A z (mm) to be shown too, e.g. an evaluation plane behind the image plane.
+    incoming : sequence of elements, optional
+        Elements about to be placed: the height makes room for them already.
 
     Returns
     -------
@@ -120,6 +127,8 @@ def axis_ranges(
     mirror_outlines = [
         mirror_outline_mm(mirror) for mirror in state.elements if isinstance(mirror, PlacedMirror)
     ]
+    elements = [*state.elements, *incoming]
+    lenses = [element for element in elements if isinstance(element, PlacedLens)]
     content_end_z = max(state.image_z, state.last_back_z())
     if reach_z is not None:
         content_end_z = max(content_end_z, reach_z)
@@ -132,14 +141,21 @@ def axis_ranges(
     elif content_end_z > z_max - IMAGE_EDGE_GAP_MM:
         z_max = content_end_z + AXIS_Z_ROOM_FRACTION * (content_end_z - AXIS_START_Z)
 
-    tallest_semi_aperture = max((lens.semi_aperture for lens in state.lenses), default=0.0)
+    tallest_semi_aperture = max((lens.semi_aperture for lens in lenses), default=0.0)
+    for element in incoming:
+        if isinstance(element, PlacedMirror):
+            height_mm = float(np.abs(mirror_outline_mm(element)[1]).max())
+            tallest_semi_aperture = max(tallest_semi_aperture, height_mm)
+    for lens in lenses:  # a black box's housing is wider than its optics
+        if (shell := box_shell(lens)) is not None:
+            tallest_semi_aperture = max(tallest_semi_aperture, shell.radius_mm)
     if state.detector is not None:
         tallest_semi_aperture = max(tallest_semi_aperture, state.detector.half_height_mm)
     for _z, outline_y, _faint in scan_mirror_outlines(state):
         tallest_semi_aperture = max(tallest_semi_aperture, float(np.abs(outline_y).max()))
     for _outline_z, outline_y in mirror_outlines:
         tallest_semi_aperture = max(tallest_semi_aperture, float(np.abs(outline_y).max()))
-    for element in state.elements:
+    for element in elements:
         if isinstance(element, PlacedObstruction) and element.has_body:
             lowest, highest = obstructions.y_extent_mm(element)
             tallest_semi_aperture = max(tallest_semi_aperture, abs(lowest), abs(highest))

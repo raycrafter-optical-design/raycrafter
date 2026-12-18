@@ -317,7 +317,10 @@ class SideView(pg.PlotWidget):
         Nothing is redrawn if the ranges are unchanged, which is the usual case.
         """
         z_range, y_range = axis_ranges(
-            self.model.state, close_z=self.fit_closely, reach_z=self.model.evaluation_z()
+            self.model.state,
+            close_z=self.fit_closely,
+            reach_z=self.model.evaluation_z(),
+            incoming=self.placement.elements if self.placement is not None else (),
         )
         if (z_range, y_range) == (self.z_range, self.y_range):
             return
@@ -932,6 +935,8 @@ class SideView(pg.PlotWidget):
             placement.ghosts.append(ghost)
         placement.set_visible(False)  # shown once the pointer is over the plot
         self.placement = placement
+        # Before the ghost is seen, so that nothing changes size when it is put down.
+        self.fit_to_design()
         assert self.guide is not None  # made with the plot
         self.guide.start_placement(new_lenses)
         self.restyle_ray_curves()  # quickly: the ghost repaints them as it moves
@@ -1068,6 +1073,7 @@ class SideView(pg.PlotWidget):
         """Remove the ghost and make the lenses on the bench draggable again."""
         placement.remove()
         self.placement = None
+        self.fit_to_design()
         assert self.guide is not None  # made with the plot
         self.guide.stop()
         self.restyle_ray_curves()
