@@ -61,7 +61,7 @@ The rules behind them:
 - **Show or hide whole groups**, never a label and its box separately, so the spacing stays
   even when a shape or mode changes which boxes are shown.
 - **Neighbouring controls never touch.** The group gap keeps them apart.
-- **Spin box arrows sit inside the rounded border** (the style sheet's `subcontrol-origin:
+- **Spin box arrows are curved ink chevrons**, without a divider, inside the rounded border (the style sheet's `subcontrol-origin:
   padding`), so the corners never clip them. Corners are 6 px round.
 - **Wide enough for the values.** Size a box for the longest value it will usually show
   with its unit, e.g. a mirror's size box (82 px) holds "100.0 mm".

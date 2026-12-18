@@ -17,6 +17,7 @@ from PyQt6.QtGui import (
     QColor,
     QFontDatabase,
     QPainter,
+    QPainterPath,
     QPalette,
     QPen,
     QPixmap,
@@ -37,7 +38,7 @@ TOOL_ICON_SIZE_PX = 38  # shared by the tool palette and its menus
 MEDALLION_BUTTON_SIZE_PX = 32  # the context bar's round buttons (see tool_icons)
 
 # A $name stands for the colour of that name in raycrafter.palette (lower case there, upper
-# case here); $down_arrow and $up_arrow for generated images. style_sheet fills them in.
+# case here). style_sheet also fills in the generated arrow images.
 STYLE_SHEET = """
 QWidget { font-size: 13px; }
 QMainWindow, QDialog { background: $window; }
@@ -197,28 +198,22 @@ QToolBar QComboBox QAbstractItemView::item { padding: 0px 8px; height: 24px; }
    so the text field keeps its width: Qt's macOS style otherwise collapses a styled spin box's
    text field to 1 px. They sit inside the border (origin: padding), with corners 1 px tighter
    than the box's, so that the rounded corners do not clip them. */
-QToolBar QDoubleSpinBox, QFrame#aberrationPanel QDoubleSpinBox,
-QAbstractSpinBox[sized="true"] {
+QAbstractSpinBox {
     background: $paper; border: 1px solid $border; border-radius: 6px; padding-right: 18px; }
-QToolBar QDoubleSpinBox::up-button, QFrame#aberrationPanel QDoubleSpinBox::up-button,
-QAbstractSpinBox[sized="true"]::up-button {
+QAbstractSpinBox:focus { border-color: $accent; }
+QAbstractSpinBox:disabled { color: $text_disabled; background: $panel; }
+QAbstractSpinBox::up-button {
     subcontrol-origin: padding; subcontrol-position: top right;
-    width: 15px; border: none; border-left: 1px solid $border_soft; border-top-right-radius: 5px; }
-QToolBar QDoubleSpinBox::down-button, QFrame#aberrationPanel QDoubleSpinBox::down-button,
-QAbstractSpinBox[sized="true"]::down-button {
-    subcontrol-origin: padding; subcontrol-position: bottom right; width: 15px; border: none;
-    border-left: 1px solid $border_soft; border-bottom-right-radius: 5px; }
-QToolBar QDoubleSpinBox::up-button:hover, QToolBar QDoubleSpinBox::down-button:hover,
-QFrame#aberrationPanel QDoubleSpinBox::up-button:hover,
-QAbstractSpinBox[sized="true"]::up-button:hover,
-QFrame#aberrationPanel QDoubleSpinBox::down-button:hover,
-QAbstractSpinBox[sized="true"]::down-button:hover { background: $accent_tint; }
-QToolBar QDoubleSpinBox::up-arrow, QFrame#aberrationPanel QDoubleSpinBox::up-arrow,
-QAbstractSpinBox[sized="true"]::up-arrow {
-    image: url($up_arrow); width: 7px; height: 7px; }
-QToolBar QDoubleSpinBox::down-arrow, QFrame#aberrationPanel QDoubleSpinBox::down-arrow,
-QAbstractSpinBox[sized="true"]::down-arrow {
-    image: url($down_arrow); width: 7px; height: 7px; }
+    width: 17px; border: none; border-top-right-radius: 5px; }
+QAbstractSpinBox::down-button {
+    subcontrol-origin: padding; subcontrol-position: bottom right;
+    width: 17px; border: none; border-bottom-right-radius: 5px; }
+QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover { background: $accent_tint; }
+QAbstractSpinBox::up-button:pressed, QAbstractSpinBox::down-button:pressed { background: $tool_chosen; }
+QAbstractSpinBox::up-arrow { image: url($spin_up); width: 12px; height: 8px; }
+QAbstractSpinBox::down-arrow { image: url($spin_down); width: 12px; height: 8px; }
+QAbstractSpinBox::up-arrow:disabled, QAbstractSpinBox::up-arrow:off { image: url($spin_up_dim); }
+QAbstractSpinBox::down-arrow:disabled, QAbstractSpinBox::down-arrow:off { image: url($spin_down_dim); }
 QSlider::groove:horizontal { height: 3px; background: $border; border-radius: 1px; }
 QSlider::sub-page:horizontal { background: $accent; border-radius: 1px; }
 QSlider::handle:horizontal { background: $medallion; border: 1px solid $medallion_ring;
@@ -239,34 +234,39 @@ def colour_with_alpha(colour: str, alpha: int) -> QColor:
     return qt_colour
 
 
-def write_arrow_image(pointing_up: bool = False) -> str:
-    """Draw a small flat chevron to a PNG in the temp folder and return its path.
-
-    The native macOS combo-box arrow is drawn with shading (dark right and bottom edges), and
-    a styled spin box loses its arrows. A style sheet can only replace them with image files,
-    so these are generated here.
-    """
-    size = 20
-    pixmap = QPixmap(size, size)
-    pixmap.fill(QColor(0, 0, 0, 0))
+def write_arrow_image(*, spin: bool = False, up: bool = False, dim: bool = False) -> str:
+    """Keep combo arrows straight. Give spinner arrows a curved, tapering ink stroke."""
+    pixmap = QPixmap(48, 32) if spin else QPixmap(20, 20)
+    pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    chevron_pen = QPen(
-        QColor(palette.TEXT_SECONDARY),
-        2.4,
-        Qt.PenStyle.SolidLine,
-        Qt.PenCapStyle.RoundCap,
-        Qt.PenJoinStyle.RoundJoin,
-    )
-    painter.setPen(chevron_pen)
-    if pointing_up:
-        painter.drawPolyline(QPolygonF([QPointF(4, 13), QPointF(10, 7), QPointF(16, 13)]))
+    if spin:
+        if not up:
+            painter.translate(0, 32)
+            painter.scale(1, -1)
+        stroke = QPainterPath(QPointF(3, 24))
+        stroke.cubicTo(11, 23, 18, 13, 24, 5)
+        stroke.cubicTo(30, 13, 37, 23, 45, 24)
+        stroke.cubicTo(42, 30, 32, 26, 24, 15)
+        stroke.cubicTo(16, 26, 6, 30, 3, 24)
+        painter.fillPath(stroke, QColor(palette.TEXT_DISABLED if dim else palette.TOOL_INK))
+        name = "spin_up" if up else "spin_down"
+        if dim:
+            name += "_dim"
     else:
+        name = "combo_arrow"
+        painter.setPen(
+            QPen(
+                QColor(palette.TEXT_SECONDARY),
+                2.4,
+                Qt.PenStyle.SolidLine,
+                Qt.PenCapStyle.RoundCap,
+                Qt.PenJoinStyle.RoundJoin,
+            )
+        )
         painter.drawPolyline(QPolygonF([QPointF(4, 7), QPointF(10, 13), QPointF(16, 7)]))
     painter.end()
-
-    file_name = "raycrafter_up_arrow.png" if pointing_up else "raycrafter_combo_arrow.png"
-    arrow_path = Path(tempfile.gettempdir()) / file_name
+    arrow_path = Path(tempfile.gettempdir()) / f"raycrafter_{name}.png"
     pixmap.save(str(arrow_path))
     return arrow_path.as_posix()
 
@@ -334,7 +334,9 @@ def style_sheet() -> str:
     values["tool_icon_size"] = TOOL_ICON_SIZE_PX
     values["serif_family"] = serif_family()
     values["down_arrow"] = write_arrow_image()
-    values["up_arrow"] = write_arrow_image(pointing_up=True)
+    for key, up in (("spin_up", True), ("spin_down", False)):
+        values[key] = write_arrow_image(spin=True, up=up)
+        values[key + "_dim"] = write_arrow_image(spin=True, up=up, dim=True)
     return Template(STYLE_SHEET).substitute(values)
 
 
