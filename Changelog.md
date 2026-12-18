@@ -6,6 +6,7 @@ Each release also has a release message on
 
 ## Unreleased
 
+- New start-up splash screen: the RayCrafter picture, unobstructed, with the loading step and the version on a narrow strip below it.
 - Tissue phantom (#362): changing the wavelength in the window now scales a preset's scattering with it, as scripts do. A preset takes 400 to 1300 nm; a phantom with values of your own only records the wavelength.
 - The Instruments menu starts a new design holding the instrument, offering to save the one on the bench first, instead of adding it behind what is there. Scripts and agents (`add_instrument`) still add to the bench.
 - Newtonian telescope (#444): the inputs have plain names, and the dialog shows the telescope they make (focal length, diagonal, plate scale, useful magnification), updating as you type. The diagonal is always exactly the size needed, and the spider always four 1 mm vanes: those three inputs are gone (detach the instrument to edit its spider). Older designs still open.

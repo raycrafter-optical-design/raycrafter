@@ -99,7 +99,7 @@ exclude = ["tests*"]
 # The lessons' text (their steps are Python modules) and their RayMan scenes and pictures.
 "raycrafter.lessons" = ["*/lesson.md", "*/*.json", "*/*.png", "assets/*.js", "assets/*.css"]
 
-# The picture of the default bench that the start-up splash screen is drawn over.
+# The picture shown by the start-up splash screen.
 "raycrafter.gui" = ["assets/*.png"]
 
 [tool.pytest.ini_options]

@@ -6,16 +6,17 @@ import raycrafter
 from raycrafter.gui import splash
 
 
-def test_the_picture_of_the_bench_ships_with_the_package():
+def test_the_splash_picture_ships_with_the_package():
     assert splash.PICTURE.is_file()
 
 
-def test_splash_picture_is_the_bench_with_a_card_and_a_status_band(application):
+def test_splash_is_the_picture_with_a_strip_below(application):
     plain = splash.draw_splash("0.0.1")
     assert plain.width() == splash.SPLASH_WIDTH_PX and plain.height() > 300
     sharp = splash.draw_splash("0.0.1", device_pixel_ratio=2.0)
     assert sharp.width() == 2 * splash.SPLASH_WIDTH_PX and sharp.devicePixelRatio() == 2.0
-    # a different version is a different card
+    # the strip adds its height below the picture, and carries the version
+    assert plain.height() == round(splash.SPLASH_WIDTH_PX * 9 / 16) + splash.STATUS_BAND_HEIGHT_PX
     other = splash.draw_splash("9.9.9")
     assert not np.array_equal(
         _pixels(plain.toImage().convertToFormat(plain.toImage().Format.Format_RGB32)),
