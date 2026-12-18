@@ -419,3 +419,10 @@ x face's outline (over-sizes by up to ~1.4 mm at 20 deg), an ellipse (wastes len
 D: no inputs for stock or exact size (always exact), vane count (4) or width (1 mm); the offset stays
 an input. A kind lists such dropped names (`retired_inputs`), so files holding them still open. Rob, 261217.
 W: simpler inputs; another spider is had by Detach and editing the obstruction.
+
+### 261218 Flat mirror at normal incidence (#421)
+D: a flat mirror may be at incidence exactly 0 anywhere on the bench (not only in the SCT): round,
+centred, no scan, `turn_deg` ignored; written to ZMX as a bare flat MIRROR surface (no breaks) and
+read back so. Rob, 261218.
+W: the SCT's flat secondary needs one. Rejected: a near-flat curved mirror (huge radius), and an
+SCT-only rule (a bench-wide one keeps files, the drawing and the MCP consistent).

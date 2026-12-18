@@ -735,7 +735,8 @@ def mirror_size_text(mirror: PlacedMirror) -> str:
 
 def mirror_text(mirror: PlacedMirror) -> str:
     """A mirror's name and what the unfolded drawing leaves out, e.g.
-    "Fold mirror: 45\u00b0, turns light up" (with ", offset 2.73 mm" for a face off centre),
+    "Fold mirror: 45\u00b0, turns light up" (with ", offset 2.73 mm" for a face off centre; a flat
+    mirror at normal incidence "Flat mirror: 0\u00b0, sends light back"),
     or for a curved one "Concave mirror f 100 mm: R 200 mm, sends light back", or for an
     off-axis parabola "Off-axis parabola 90\u00b0 RFL 50.8 mm: parent f 25.4 mm, turns light
     down"."""
@@ -749,6 +750,8 @@ def mirror_text(mirror: PlacedMirror) -> str:
     if mirror.is_curved:
         conic = f", K {mirror.conic:g}" if mirror.conic != 0.0 else ""
         return f"{mirror.name}: R {mirror.radius_mm:g} mm{conic}, sends light back"
+    if mirror.is_normal_incidence:
+        return f"{mirror.name}: 0\u00b0, sends light back"
     offset = f", offset {mirror.offset_mm:.3g} mm" if mirror.offset_mm != 0.0 else ""
     turns = mirror_turn_text(mirror.turn_deg)
     return f"{mirror.name}: {mirror.incidence_deg:g}\u00b0, turns light {turns}{offset}"

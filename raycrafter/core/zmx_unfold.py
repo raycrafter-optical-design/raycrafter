@@ -90,7 +90,12 @@ import re
 from dataclasses import dataclass, field
 
 from raycrafter.core.state import MirrorShape
-from raycrafter.core.zmx_curved_mirror import ZmxCurvedMirror, check_curved_mirror
+from raycrafter.core.zmx_curved_mirror import (
+    ZmxCurvedMirror,
+    check_curved_mirror,
+    check_flat_mirror,
+    is_flat_mirror,
+)
 from raycrafter.core.zmx_errors import ZmxImportError, number_from_file
 from raycrafter.core.zmx_fold_angles import incidence_and_turn
 from raycrafter.core.zmx_fold_outline import read_outline
@@ -585,6 +590,9 @@ class _Unfolder:
                 index += 1
             elif is_break:
                 index = self._fold(index)
+            elif is_mirror and is_flat_mirror(surface):
+                self._flat_mirror_at_normal_incidence(surface)
+                index += 1
             elif is_mirror:
                 self._curved_mirror(surface)
                 index += 1
@@ -722,6 +730,36 @@ class _Unfolder:
         self.curved_mirrors.append(ZmxCurvedMirror(surface.number, len(self.kept)))
         self.kept.append(surface)
         self.waiting.clear()
+
+    def _flat_mirror_at_normal_incidence(self, surface: _Surface) -> None:
+        """Keep a flat mirror that is not between coordinate breaks as a fold at incidence 0
+        (``zmx_curved_mirror.is_flat_mirror``): the light goes straight back. Like a curved
+        mirror it carries its thickness, which is read backwards after it."""
+        self._refuse_stop(surface, "a flat mirror")
+        check_flat_mirror(surface, self.kept[-1].glass, _has_surface_tilt(surface))
+        fold = ZmxFold(
+            file_surface_number=surface.number,
+            mirror_surface_number=surface.number,
+            incidence_deg=0.0,
+            turn_deg=90.0,
+            shape=None,
+            label=surface.comment,
+        )
+        read_outline(fold, surface, tilts_about_x=True)
+        if fold.shape is not None and fold.shape != MirrorShape.ROUND:
+            if fold.shape == MirrorShape.RECTANGLE:
+                fold.diameter_mm = min(fold.width_mm, fold.length_mm)
+            fold.shape = MirrorShape.ROUND  # a flat mirror at normal incidence is round
+            fold.notes.append(
+                f"{fold.description} has an outline that is not round; RayCrafter's flat "
+                "mirror at normal incidence is round, so the largest circle inside it was used."
+            )
+        fold.previous_surface = len(self.kept) - 1
+        fold.next_surface = len(self.kept)
+        self.folds.append(fold)
+        self.waiting.append(fold)
+        self.mirrors_passed += 1
+        self._add_thickness(surface, self.mirrors_passed)
 
     def _off_axis_mirror(self, index: int) -> int:
         """Keep an off-axis parabola (``zmx_off_axis_mirror``) as a flat surface in air where

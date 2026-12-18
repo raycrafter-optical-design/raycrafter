@@ -13,9 +13,11 @@ importer makes it a round ``PlacedMirror`` with ``radius_mm`` (Optiland's radius
 positive for a concave mirror) and ``conic`` (``add_curved_mirror``), sized as
 ``size_curved_mirrors`` says.
 
+A flat mirror at normal incidence (no curvature, not between breaks, #421) is not curved: it is
+read as a fold of incidence 0 (``zmx_unfold``), round, sized as a fold is.
+
 Refused with ``ZmxImportError``: a mirror of another type than a standard surface (sphere or
-conic), a flat one at normal incidence (it would send the light straight back), one tilted or
-decentred, one in glass. A curved mirror between two coordinate breaks (tilted, or off axis)
+conic), one tilted or decentred, one in glass. A curved mirror between two coordinate breaks (tilted, or off axis)
 is refused by ``zmx_unfold``, unless it is an off-axis parabola (#376): that is read by
 ``zmx_off_axis_mirror``, kept in the straight text as a flat surface where the path meets its
 face, and given its own geometry and model here (``ZmxCurvedMirror.off_axis``).
@@ -86,16 +88,32 @@ def check_curved_mirror(surface: Any, glass_before: str | None, has_tilt: bool) 
             f"The mirror at surface {number} is of type {surface.kind}; RayCrafter's curved "
             "mirrors are spheres and conics (a standard surface)."
         )
-    if surface.number_after("CURV") == 0.0:
-        raise ZmxImportError(
-            f"Surface {number} is a mirror that is not between two coordinate breaks with the "
-            "same tilt, and it is flat: it would send the light straight back. RayCrafter's flat "
-            "mirrors fold the path, between two such breaks."
-        )
     if has_tilt:
         raise ZmxImportError(
             f"The curved mirror at surface {number} is tilted or decentred (SCBD); RayCrafter's "
             "curved mirrors are on the axis, at normal incidence."
+        )
+    if glass_before is not None:
+        raise ZmxImportError(
+            f"The mirror at surface {number} is inside glass ({glass_before}); RayCrafter's "
+            "mirrors are in air."
+        )
+
+
+def is_flat_mirror(surface: Any) -> bool:
+    """True for a mirror surface with no curvature that is a standard surface: if not between
+    coordinate breaks, a flat mirror at normal incidence (``check_flat_mirror``)."""
+    return surface.kind == "STANDARD" and surface.number_after("CURV") == 0.0
+
+
+def check_flat_mirror(surface: Any, glass_before: str | None, has_tilt: bool) -> None:
+    """Refuse a flat mirror at normal incidence that RayCrafter cannot hold: tilted or
+    decentred (``SCBD``), or inside glass."""
+    number = surface.number
+    if has_tilt:
+        raise ZmxImportError(
+            f"The flat mirror at surface {number} is tilted or decentred (SCBD); RayCrafter's "
+            "flat mirrors at normal incidence are on the axis."
         )
     if glass_before is not None:
         raise ZmxImportError(

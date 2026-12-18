@@ -262,7 +262,7 @@ def test_rim_points_lie_on_the_face():
 @pytest.mark.parametrize(
     "settings",
     [
-        {"incidence_deg": 0.0},
+        {"incidence_deg": 2.0},  # 0 is allowed (#421), 0 to 5 is not
         {"incidence_deg": 90.0},
         {"incidence_deg": float("nan")},
         {"turn_deg": float("inf")},

@@ -55,7 +55,9 @@ class FoldMirrorTools:
 
         ``incidence_deg`` is the angle between the light's direction and the mirror's normal,
         from 5 to 85 (default 45: the light turns by 90 degrees; the path turns by 180 minus
-        twice this). ``turn_deg`` is the direction the light turns towards, seen along the
+        twice this), or exactly 0: a flat mirror at normal incidence sends the light straight
+        back (it is round, centred and cannot scan, and ``turn_deg`` has no effect).
+        ``turn_deg`` is the direction the light turns towards, seen along the
         light just in front of the mirror: 0 is +x, 90 is up (+y, the side view's up, the
         default), 180 is -x, 270 is down. After a mirror, x, y and z mean the new direction's
         axes, so a second ``turn_deg`` is measured in those. ``shape`` is "ellipse" (the

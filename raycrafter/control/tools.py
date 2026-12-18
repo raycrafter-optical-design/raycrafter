@@ -446,7 +446,8 @@ class DesignTools(
         ``elements`` lists what is on the bench, left to right: lenses (``type`` "lens") and
         variable apertures (``type`` "aperture"; ``diameter_mm`` is null while it is open
         and blocks nothing, see ``set_aperture``) and flat fold mirrors (``type``
-        "fold_mirror", with ``incidence_deg``, ``turn_deg``, ``shape``, ``diameter_mm``,
+        "fold_mirror"; ``incidence_deg`` 0 is a flat mirror at normal incidence, sending the light
+        back; with ``incidence_deg``, ``turn_deg``, ``shape``, ``diameter_mm``,
         ``width_mm``, ``length_mm``, ``offset_mm`` (the face's centre off the axis along the tilt,
         as a Newtonian's diagonal is) and ``label``; see ``add_mirror``, and ``folded`` below) and
         curved mirrors (``type`` "curved_mirror", the same keys with ``radius_mm``, + concave,

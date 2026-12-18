@@ -484,7 +484,10 @@ def folded_with(
         (folded_with(between=[coordbrk(disz=1.0)]), "surface 3.*thickness of 1 mm"),
         (folded_with(after_mirror=[coordbrk(disz=1.0)]), "surface 4.*thickness of 1 mm"),
         (folded_with(tail=[plain(5, 0.0, "SCBD 1 0 0 0 -0.37 45 0 0")]), "surface 5.*SCBD"),
-        (folded_with(tail=[mirror()]), "surface 5 is a mirror that is not between"),
+        (
+            folded_with(tail=[mirror("SCBD 1 0 0 0 -0.37 45 0 0")]),
+            "flat mirror at surface 5 is tilted or decentred",
+        ),
         (folded_with(tail=[coordbrk(tilt_x=3.0)]), "ends in the middle of a fold"),
         (
             folded_with(first=coordbrk(tilt_x=90.0), second=coordbrk(tilt_x=90.0, disz=-50.0)),

@@ -46,8 +46,12 @@ Nothing else in the text depends on surface numbers (Optiland writes no pickups,
 numbered operands and no lines after the last surface), except ``STOP``, which is inside its
 surface's block. Only the ``SURF`` lines are renumbered.
 
-Only the directions up, down, towards and away (``turn_deg`` 0, 90, 180 and 270) can be
-written: the break tilts about x or y only. Anything else is refused with ``ValueError`` before
+A flat mirror at normal incidence (``incidence_deg`` 0, #421) is a single flat ``MIRROR``
+surface with no breaks (the light goes straight back), carrying the thickness behind it, which
+is reversed as after any mirror; ``turn_deg`` does not matter.
+
+Of a tilted fold only the directions up, down, towards and away (``turn_deg`` 0, 90, 180 and
+270) can be written: the break tilts about x or y only. Anything else is refused with ``ValueError`` before
 any file is written (``check_foldable``).
 
 The outline: a rectangle is ``SQAP``, an ellipse ``ELAP`` (its half-widths x and y in the
@@ -104,7 +108,7 @@ def check_foldable(state: OpticalState) -> None:
         if not isinstance(element, PlacedMirror):
             continue
         number += 1
-        if not element.is_curved or element.is_off_axis:
+        if (not element.is_curved and not element.is_normal_incidence) or element.is_off_axis:
             direction_deg(element, number)
         if element.offset_mm != 0.0:
             label = f' "{element.label}"' if element.label else ""
@@ -281,12 +285,19 @@ def _folds(
     passed behind them."""
     blocks: list[list[str]] = []
     for number_in_gap, (index, mirror) in enumerate(in_gap):
-        axis, tilt_deg = _tilt(mirror, mirror_numbers[index], mirrors_passed)
         if number_in_gap + 1 < len(in_gap):
             next_z_mm = in_gap[number_in_gap + 1][1].z
         else:
             next_z_mm = surface.z_mm + surface.thickness_mm
         after_mm = _distance(next_z_mm - mirror.z, surface, mirror)
+        if mirror.is_normal_incidence:
+            # No tilt: the mirror alone, as Zemax users write it, carrying the thickness.
+            mirrors_passed += 1
+            blocks.append(
+                _with_thickness(_mirror_block(mirror, "x"), _flipped(after_mm, mirrors_passed))
+            )
+            continue
+        axis, tilt_deg = _tilt(mirror, mirror_numbers[index], mirrors_passed)
         mirrors_passed += 1
         blocks += [
             _coordinate_break(axis, tilt_deg, 0.0),

@@ -30,7 +30,9 @@ aperture in the file (``zmx_unfold``); with none, it is round and just large eno
 file's own rays.
 A curved mirror at normal incidence (one mirror surface with a curvature, the surfaces behind it
 at negative thicknesses) becomes a curved ``PlacedMirror`` (#380, ``zmx_curved_mirror``); the
-unfolded text keeps its surface, which then traces as the bench's mirror does.
+unfolded text keeps its surface, which then traces as the bench's mirror does. A flat one at
+normal incidence (a bare flat ``MIRROR`` surface, #421) becomes a flat ``PlacedMirror`` at
+incidence 0 (``zmx_unfold``).
 Surfaces Zemax is set to ignore are left out the same way (``zmx_unfold``).
 Surface numbers in messages are always the file's, whatever Optiland's are.
 

@@ -29,7 +29,8 @@ def incidence_and_turn(
     Raises
     ------
     ZmxImportError
-        For a tilt of 90 degrees, or an angle of incidence RayCrafter does not handle.
+        For a tilt of 90 degrees, or an angle of incidence RayCrafter does not handle (0 is a
+        flat mirror at normal incidence; otherwise ``INCIDENCE_RANGE_DEG``).
     """
     if abs(tilt_x_deg) > ZERO_TOLERANCE:
         angle = math.radians(tilt_x_deg)
@@ -48,10 +49,12 @@ def incidence_and_turn(
         )
     incidence = round(math.degrees(math.acos(-normal[2])), ANGLE_DIGITS)
     lowest, highest = INCIDENCE_RANGE_DEG
-    if not lowest <= incidence <= highest:
+    if incidence != 0.0 and not lowest <= incidence <= highest:
         raise ZmxImportError(
             f"The fold at surface {surface_number} has an angle of incidence of {incidence:g} "
-            f"degrees; RayCrafter handles {lowest:g} to {highest:g}."
+            f"degrees; RayCrafter handles 0 or {lowest:g} to {highest:g}."
         )
+    if incidence == 0.0:
+        return 0.0, 90.0  # the light goes straight back: no direction to turn to
     turn = round(math.degrees(math.atan2(normal[1], normal[0])), ANGLE_DIGITS) % 360.0
     return incidence, turn

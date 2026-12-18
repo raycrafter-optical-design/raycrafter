@@ -143,7 +143,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   numbers); `needs_unfolding`; re-exports `ZmxImportError` (defined in `c.zmx_errors` with
   `number_from_file`); a fold mirror's outline from its aperture lines is `c.zmx_fold_outline.read_outline`
   and its incidence and turn from the break's tilt `c.zmx_fold_angles.incidence_and_turn` (both
-  split off to keep `zmx_unfold` under 1000 lines). A stop on a fold mirror is refused unless
+  split off to keep `zmx_unfold` under 1000 lines). A bare flat MIRROR surface (no breaks; also
+  break(0)/MIRROR/break(0)) is a `ZmxFold` of incidence 0 (`_flat_mirror_at_normal_incidence`,
+  `zmx_curved_mirror.is_flat_mirror`, #421); export writes it as that one surface (`zmx_fold_export._folds`). A stop on a fold mirror is refused unless
   its place moves no ray (`_stop_position_is_free`: ENPD, object at infinity, XFLN/YFLN all 0,
   RAIM word 2 is 0; #205): then the STOP goes to the first surface after the object and the
   fold's `notes` say so. Text in, text out, no OL, no Qt. The

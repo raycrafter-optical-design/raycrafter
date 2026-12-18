@@ -156,8 +156,8 @@ class MirrorSettings(QWidget):
         self._build_off_axis_page(off_axis_row)
 
         self.incidence_box = self._spin_box(
-            "incidence_deg", INCIDENCE_RANGE_DEG, "°", ANGLE_BOX_WIDTH_PX
-        )
+            "incidence_deg", (0.0, INCIDENCE_RANGE_DEG[1]), "°", ANGLE_BOX_WIDTH_PX
+        )  # from 0, a flat mirror at normal incidence; the core refuses 0 to 5 (#421)
         self.incidence_box.setToolTip("Angle of incidence")
         fold_row.addWidget(group("angle =", self.incidence_box))
 

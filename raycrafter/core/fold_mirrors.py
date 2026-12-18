@@ -11,6 +11,11 @@ the real face and then mirrors the ray through its vertex plane (``mirror_optila
 ray after it is the mirror image of the real reflected ray, with the same optical path.
 Where the folded path is in space is worked out apart from the tracing, for drawing and files.
 
+A flat mirror may also be at normal incidence (``incidence_deg`` exactly 0, #421): it sends
+the light straight back, as a curved mirror does, and is the flat secondary of a
+Schmidt-Cassegrain. It is then round, centred and does not scan, and ``turn_deg`` has no
+effect. Traced unfolded it is a flat surface that blocks what misses its rim.
+
 A flat mirror is placed and moved as an aperture is (``state.is_thin_insert``): it may go into
 a locked gap or an assembly. It is never the aperture stop or the back aperture, and an
 assembly that holds one cannot be turned round. Nothing keeps a tilted face clear of its
@@ -45,8 +50,9 @@ from raycrafter.core import media, off_axis_parabola, scanners, stop
 from raycrafter.core.off_axis_parabola import OFF_AXIS_RANGE_DEG
 from raycrafter.core.state import MirrorScan, MirrorShape, OpticalState, PlacedMirror
 
-# The axis meets the face at (lowest, highest); nearly along the normal, the light would go
-# back the way it came, and nearly along the face it would miss it.
+# A tilted flat mirror's angle of incidence (lowest, highest): the axis meets the face at that
+# angle to the normal; nearly along the normal, the tilt is too small to tell from none, and
+# nearly along the face the light would miss it. A flat mirror may also be at exactly 0 (#421).
 INCIDENCE_RANGE_DEG = (5.0, 85.0)
 SIZE_RANGE_MM = (0.1, 1000.0)
 SIZE_NAMES = ("diameter_mm", "width_mm", "length_mm")
@@ -68,11 +74,14 @@ def check_mirror(mirror: PlacedMirror) -> None:
         _check_curved(mirror)
     else:
         lowest, highest = INCIDENCE_RANGE_DEG
-        if not lowest <= mirror.incidence_deg <= highest:  # also refuses NaN
-            raise ValueError(
-                f"A fold mirror's angle of incidence must be from {lowest:g} to {highest:g} "
-                f"degrees, not {mirror.incidence_deg!r}"
+        if mirror.incidence_deg != 0.0 and not lowest <= mirror.incidence_deg <= highest:
+            raise ValueError(  # also refuses NaN
+                f"A flat mirror's angle of incidence must be 0 (normal incidence: the light "
+                f"goes straight back) or from {lowest:g} to {highest:g} degrees, "
+                f"not {mirror.incidence_deg!r}"
             )
+        if mirror.is_normal_incidence:
+            _check_normal_incidence(mirror)
         if mirror.conic != 0.0:
             raise ValueError("A flat mirror has no conic constant: give it a radius first")
         if mirror.off_axis_deg != 0.0 or mirror.collimates:
@@ -88,6 +97,19 @@ def check_mirror(mirror: PlacedMirror) -> None:
             )
     if not mirror.is_curved:
         _check_offset(mirror)
+
+
+def _check_normal_incidence(mirror: PlacedMirror) -> None:
+    """Raise ValueError unless a flat mirror at normal incidence is round, centred and still
+    (see the module docstring)."""
+    if mirror.shape != MirrorShape.ROUND:
+        raise ValueError(
+            "A flat mirror at normal incidence is round: an ellipse or a rectangle needs a tilt"
+        )
+    if mirror.offset_mm != 0.0:
+        raise ValueError("A flat mirror at normal incidence is centred: its offset must be 0")
+    if mirror.scan is not None:
+        raise ValueError("A scanning mirror is tilted: its angle of incidence cannot be 0")
 
 
 def _check_curved(mirror: PlacedMirror) -> None:
@@ -212,6 +234,14 @@ def _check_offset(mirror: PlacedMirror) -> None:
         )
 
 
+def _is_zero(value: Any) -> bool:
+    """True if ``value`` is a number equal to 0 (anything else, even a bad one, is not)."""
+    try:
+        return float(value) == 0.0
+    except (TypeError, ValueError):
+        return False
+
+
 def make_mirror(z: float, **settings: Any) -> PlacedMirror:
     """A mirror at ``z`` (mm), not yet on the bench: a fold mirror, or a curved one if a
     ``radius_mm`` is given.
@@ -239,6 +269,8 @@ def make_mirror(z: float, **settings: Any) -> PlacedMirror:
         settings = {"incidence_deg": 0.0, "shape": MirrorShape.ROUND, **settings}
     if settings.get("off_axis_deg") or "reflected_focal_length_mm" in settings:
         settings = _with_off_axis_rules(PlacedMirror(z=0.0), settings)
+    if settings.get("radius_mm") is None and _is_zero(settings.get("incidence_deg")):
+        settings = {"shape": MirrorShape.ROUND, **settings}  # a flat mirror at normal incidence
     _apply(mirror, settings)
     return mirror
 
@@ -273,7 +305,8 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     """Change some settings of a mirror on the bench (as for ``make_mirror``).
 
     A ``scan`` (a ``MirrorScan``, or None to stop) is set by ``scanners.set_scan``, which
-    makes the fields again.
+    makes the fields again. A flat mirror given an incidence of 0 becomes round and centred
+    unless told otherwise (which is refused); a scanning mirror cannot be set to 0.
 
     Giving a flat mirror a radius makes it curved: unless also given, its incidence becomes 0
     and its shape round (``curved_settings``). A radius of None makes a curved mirror flat: its
@@ -318,6 +351,11 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
             }
     if settings.get("radius_mm", 0) is not None:
         settings = _with_off_axis_rules(element, settings)
+    if settings.get("radius_mm", element.radius_mm) is None and _is_zero(
+        settings.get("incidence_deg")
+    ):
+        # Made flat at normal incidence: round and centred, unless told otherwise (refused then)
+        settings = {"shape": MirrorShape.ROUND, "offset_mm": 0.0, **settings}
     settings = dict(settings)
     scan_given = "scan" in settings
     scan = settings.pop("scan", None)

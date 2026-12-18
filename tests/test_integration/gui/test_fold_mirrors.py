@@ -171,8 +171,10 @@ def test_every_setting_is_edited_through_the_widgets(application):
 def test_the_bar_limits_are_the_cores(application):
     window = window_with_a_placed_mirror(application)
     settings = window.context_bar.mirror_settings
+    # From 0 (a flat mirror at normal incidence, #421); the core refuses 0 to 5 with its message
     assert (settings.incidence_box.minimum(), settings.incidence_box.maximum()) == (
-        INCIDENCE_RANGE_DEG
+        0.0,
+        INCIDENCE_RANGE_DEG[1],
     )
     for box in settings.size_boxes.values():
         assert (box.minimum(), box.maximum()) == SIZE_RANGE_MM

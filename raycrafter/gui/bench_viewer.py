@@ -95,9 +95,14 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
             "sends light back",
         ]
     if isinstance(element, PlacedMirror):
+        turns = (
+            "0\u00b0, sends light back"
+            if element.is_normal_incidence
+            else f"{element.incidence_deg:g}\u00b0, turns light {mirror_turn_text(element.turn_deg)}"
+        )
         return [
             f"{element.shape.value}, {mirror_size_text(element)}",
-            f"{element.incidence_deg:g}\u00b0, turns light {mirror_turn_text(element.turn_deg)}",
+            turns,
             *([f"offset {element.offset_mm:.3g} mm"] if element.offset_mm != 0.0 else []),
         ]
     details = [element.vendor, element.mount_type, f"Ø{2.0 * element.semi_aperture:g} mm"]

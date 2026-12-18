@@ -328,7 +328,10 @@ def test_a_mirror_with_only_a_semi_diameter_is_sized_to_the_rays(tmp_path):
             [surface(-500, -0.001, MIRROR_GLASS, kind="EVENASPH")],
             "mirror at surface 1 is of type EVENASPH",
         ),
-        ([surface(-500, 0.0, MIRROR_GLASS)], "Surface 1 is a mirror .* flat"),
+        (  # a flat one at normal incidence is allowed (#421), but not tilted
+            [surface(-500, 0.0, MIRROR_GLASS, "SCBD 1 0 0 0 0 5 0 0")],
+            "flat mirror at surface 1 is tilted or decentred",
+        ),
         (
             [surface(-500, -0.001, MIRROR_GLASS, "SCBD 1 0 0 0 0 5 0 0")],
             "curved mirror at surface 1 is tilted or decentred",

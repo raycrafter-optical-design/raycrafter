@@ -28,7 +28,10 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   an open one).
 - `c.fold_mirrors`: mirrors (`PlacedMirror`): flat fold mirrors (#150) and curved ones (#373,
   `radius_mm` + concave / None flat, `conic`; the sign is defined in `PlacedMirror`'s docstring).
-  `make_mirror`, `set_mirror` (a radius makes it curved: incidence 0, round, centred; None flat again),
+  `make_mirror`, `set_mirror` (a radius makes it curved: incidence 0, round, centred; None flat again).
+  A flat mirror's incidence is 5 to 85 (`INCIDENCE_RANGE_DEG`) or exactly 0 (#421: `is_normal_incidence`,
+  name "Flat mirror"; round, centred, no scan, `turn_deg` ignored; `_check_normal_incidence`; made flat
+  at 0 it defaults round and centred; the light goes straight back, as after a curved mirror),
   `offset_mm` (#369: a flat face's centre moved back along the tilt, a Newtonian's diagonal; 0 for a
   curved or scanning mirror; less than half the face's length; clipped in `optic_builder._face_outline`,
   drawn by `rim_points`; ZMX export refuses it),

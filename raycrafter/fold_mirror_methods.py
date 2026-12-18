@@ -84,8 +84,10 @@ class FoldMirrorMethods:
             nearest this z (use ``insert_mirror`` to say it plainly). Without it, just behind
             the last element.
         incidence_deg : float, optional
-            The angle between the light and the mirror's normal, 5 to 85. 45 (the default)
-            turns the path by 90 degrees; the path turns by 180 minus twice this.
+            The angle between the light and the mirror's normal, 5 to 85, or exactly 0.
+            45 (the default) turns the path by 90 degrees; the path turns by 180 minus twice
+            this. At 0 (a "Flat mirror", #421) the light goes straight back: the mirror is
+            then round and centred, cannot scan, and ``turn_deg`` has no effect.
         turn_deg : float, optional
             The direction the light turns towards, seen along the light in front of the
             mirror: 0 is +x, 90 is up (+y, the default), 180 is -x, 270 is down. After a

@@ -450,8 +450,10 @@ class PlacedMirror:
     ray at the real face and then mirrors it through the vertex plane (``mirror_optiland``).
     ``fold_path`` says where the folded path is in space.
 
-    "Fold mirror" in RayCrafter means a flat one (``is_fold_mirror``). A curved mirror is, for
-    now, at normal incidence only (``incidence_deg`` 0), so it sends the light back along the
+    "Fold mirror" in RayCrafter means a flat one (``is_fold_mirror``), at 5 to 85 degrees of
+    incidence or exactly 0 (``is_normal_incidence``, #421: the light goes straight back; the mirror
+    is then round, centred and does not scan, and ``turn_deg`` has no effect). A curved mirror
+    is, for now, at normal incidence only (``incidence_deg`` 0), so it sends the light back along the
     axis; a tilted one needs a paraxial trace with two sections (#365).
 
     The exception is an off-axis parabola (OAP, ``off_axis_deg`` > 0): a piece of a concave
@@ -551,11 +553,13 @@ class PlacedMirror:
     @property
     def usual_name(self) -> str:
         """What the mirror is called when the user has not named it: "Fold mirror" ("Scanning
-        mirror" if it scans), or for a
+        mirror" if it scans, "Flat mirror" at normal incidence), or for a
         curved one its kind and focal length, e.g. "Parabolic mirror f 500 mm"; an off-axis
         parabola its angle and reflected focal length, e.g. "Off-axis parabola 90° RFL 50.8 mm"."""
         if self.radius_mm is None:
-            return "Fold mirror" if self.scan is None else "Scanning mirror"
+            if self.scan is not None:
+                return "Scanning mirror"
+            return "Flat mirror" if self.incidence_deg == 0.0 else "Fold mirror"
         if self.is_off_axis:
             return (
                 f"Off-axis parabola {self.off_axis_deg:g}\u00b0 RFL {self.focal_length_mm:.4g} mm"
@@ -572,6 +576,11 @@ class PlacedMirror:
     def is_curved(self) -> bool:
         """True for a curved mirror (a radius is set), False for a flat fold mirror."""
         return self.radius_mm is not None
+
+    @property
+    def is_normal_incidence(self) -> bool:
+        """True for a flat mirror at normal incidence (#421): it sends the light straight back."""
+        return self.radius_mm is None and self.incidence_deg == 0.0
 
     @property
     def is_off_axis(self) -> bool:
