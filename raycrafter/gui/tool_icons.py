@@ -395,6 +395,44 @@ def fold_mirror_icon() -> QIcon:
     return _tool_icon(draw)
 
 
+def scanner_icon() -> QIcon:
+    """A pivoting mirror sweeping a fan of rays above its drive."""
+
+    def draw(ink: _Drawing) -> None:
+        ink.box(44, 56, 56, 72, palette.TOOL_WOOD)
+        ink.box(32, 68, 68, 85, palette.TOOL_BRASS, hatch=True)
+        ink.shape([(24, 66), (69, 21), (76, 28), (31, 73)], palette.TOOL_GLASS)
+        ink.stroke((6, 46), (44, 46), colour=palette.TOOL_RAY, width=3.5)
+        ink.arrow(27, 46)
+        for x in (24, 44, 64):
+            ink.stroke((44, 46), (x, 9), colour=palette.TOOL_RAY, width=3)
+        ink.painter.translate(0, 2)
+        ink.circle(7, palette.TOOL_LIGHT)
+        ink.circle(2, palette.TOOL_INK)
+
+    return _tool_icon(draw)
+
+
+def optomech_icon() -> QIcon:
+    """An optical cage cube with a threaded bore and four mounting holes."""
+
+    def draw(ink: _Drawing) -> None:
+        ink.shape([(14, 27), (34, 12), (88, 12), (68, 27)], palette.TOOL_LIGHT)
+        ink.shape([(68, 27), (88, 12), (88, 67), (68, 82)], palette.TOOL_WOOD, hatch=True)
+        ink.box(14, 27, 68, 82, palette.TOOL_BRASS)
+        ink.painter.translate(-9, 4.5)
+        ink.circle(17, palette.TOOL_HATCH)
+        ink.circle(13, palette.TOOL_LIGHT, width=2)
+        for x in (-19, 19):
+            for y in (-19, 19):
+                ink.painter.save()
+                ink.painter.translate(x, y)
+                ink.circle(2, palette.TOOL_INK, width=2)
+                ink.painter.restore()
+
+    return _tool_icon(draw)
+
+
 def detector_icon() -> QIcon:
     """A gridded sensor in a pinned package."""
 

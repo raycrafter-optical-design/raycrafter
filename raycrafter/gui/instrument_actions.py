@@ -33,6 +33,8 @@ from raycrafter.core.state import InstrumentInput, OpticalState
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.instrument_settings import box_value, input_box, set_box_value
 from raycrafter.gui.newtonian_preview import NewtonianPreview, section_label
+from raycrafter.gui.telescope_dialogs import TelescopeDialog
+from raycrafter.gui.telescope_sketch import HUBBLE, REFRACTOR, SCT
 from raycrafter.gui.tool_palette import Tool
 
 if TYPE_CHECKING:
@@ -165,6 +167,19 @@ class InstrumentActions:
         for kind in instruments.KINDS.values():
             action = menu.addAction(f"{kind.title}…")
             action.triggered.connect(lambda _checked=False, kind=kind: self.add(kind))
+
+            if kind is newtonian.KIND:
+                for title in (REFRACTOR, SCT, HUBBLE):
+                    preview = menu.addAction(f"{title}…")
+                    preview.triggered.connect(
+                        lambda _checked=False, name=title: self._preview_telescope(name)
+                    )
+
+    def _preview_telescope(self, name: str) -> None:
+        """Try the controls without going through the new-design workflow."""
+        dialog = TelescopeDialog(self.window, name)
+        dialog.exec()
+        dialog.deleteLater()
 
     def add(self, kind: InstrumentKind) -> None:
         """Ask for the inputs of an instrument of ``kind``, then start a new design that holds

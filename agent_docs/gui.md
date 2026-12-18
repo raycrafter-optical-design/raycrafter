@@ -50,6 +50,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   icon `tool_icons.obstruction_icon`; `ToolActions.on_obstruction_changed`. Side view:
   `lens_shapes.ObstructionShapeOnPlot` (body thick, vanes thin, `reach_mm` set by
   `SideView.refresh_element_colours`); no stop / back aperture entries in `element_menu`.
+- UI previews only (#419–422, #450, #451): `telescope_dialogs.TelescopeDialog` and
+  `telescope_sketch.TelescopeSketch` for Refractor, SCT and Hubble in Instruments.
+  The Scanner and Optomechanical component actions open `component_previews.ComponentPreview`.
+  Local choices only, no instrument registration or placement. Tests: `test_instrument_previews`.
 - `instrument_actions` (#377): `InstrumentActions` (`MW.instruments`): the Instruments menu (one entry per
   `c.instruments.KINDS`, `InstrumentDialog` for the inputs, its heading the kind's description or live
   `summary`. The Newtonian uses `newtonian_preview.NewtonianPreview` beside the form for both

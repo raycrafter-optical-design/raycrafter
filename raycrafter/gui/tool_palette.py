@@ -25,6 +25,7 @@ from PyQt6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QShortcut
 from PyQt6.QtWidgets import QMenu, QToolBar, QWidget
 
 from raycrafter.core.focusing import FOCUS_ON_SPOT, FOCUS_ON_WAVEFRONT
+from raycrafter.gui.component_previews import OPTOMECH, SCANNER, ComponentPreview
 from raycrafter.gui.style import TOOL_ICON_SIZE_PX
 from raycrafter.gui.tool_icons import (
     aperture_icon,
@@ -37,7 +38,9 @@ from raycrafter.gui.tool_icons import (
     move_icon,
     objective_icon,
     obstruction_icon,
+    optomech_icon,
     paraxial_lens_icon,
+    scanner_icon,
     user_part_icon,
     window_icon,
 )
@@ -169,6 +172,17 @@ class ToolPalette(QToolBar):
         self._add_lens_family_menu()
         self.show_in_lens_button(Tool.ADD_CATALOGUE_LENS)
 
+        # Preview actions never enter the exclusive group of placement tools.
+        self.scanner_action = self._add_button(scanner_icon(), SCANNER, "Add scanner (preview)")
+        self.optomech_action = self._add_button(
+            optomech_icon(), OPTOMECH, "Add optomechanical component (preview)"
+        )
+        for action, kind in ((self.scanner_action, SCANNER), (self.optomech_action, OPTOMECH)):
+            self.insertAction(self.tool_actions[Tool.ADD_DETECTOR], action)
+            action.triggered.connect(
+                lambda _checked=False, name=kind: self._preview_component(name)
+            )
+
         self.addSeparator()
         self.autofocus_action = self._add_button(
             autofocus_icon(),
@@ -177,6 +191,11 @@ class ToolPalette(QToolBar):
         )
         self.autofocus_action.triggered.connect(self.autofocus_requested.emit)
         self._add_focus_criteria()
+
+    def _preview_component(self, kind: str) -> None:
+        dialog = ComponentPreview(self.window(), kind)
+        dialog.exec()
+        dialog.deleteLater()
 
     def _tool_menu(self) -> QMenu:
         """Use full-size illustrations and a small gap before each label.
