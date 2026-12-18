@@ -57,6 +57,7 @@ file lists its own tests.
 | Detector light, tissue phantom, scattering | collection, then bench (`c.phantom_settings`), optics |
 | New field property | the checklist below, then optics, bench, files, gui, scripting, report3d |
 | GUI-only change | gui |
+| Splash, icons, logo, colours, fonts | `branding.md` alone |
 | New MCP tool / Bench method | scripting, plus the topic that owns the logic |
 | File format change | files, bench |
 | STEP export, anything CAD | cad, then scripting, gui |

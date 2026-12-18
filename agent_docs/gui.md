@@ -482,7 +482,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - Tests run headless (`QT_QPA_PLATFORM=offscreen`). Windows made in tests are kept alive for the
   session (`keep_windows_alive`): garbage-collecting or deleting them crashed Qt.
 - macOS: context bar lives in the title bar (`put_in_title_bar`); light palette forced.
-- Tool icons are drawn in code; the app icon is an image file.
+- Tool icons are drawn in code; the app icon is an image file. Where splash, icons, colours and fonts live:
+  `branding.md`.
 - The window must fit a small laptop screen (about 1150 px wide, tested): nothing may force it
   wider, and no context bar page may push the focus lock into the toolbar's overflow (tested;
   the catalogue filters at 1150 px have only about 10 px to spare). A long label needs `setMinimumWidth(1)`; the bottom tab bars scroll when too narrow.

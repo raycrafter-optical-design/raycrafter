@@ -1,0 +1,42 @@
+# branding: splash, icons, colours, fonts
+
+Where the look lives. For restyling, read this, then only the files it names; no need to read
+the rest of `agent_docs/`. House style and Rob's choices: `visual_design_templates.md`.
+Not a code topic: the modules here are owned by gui.md and report3d.md.
+
+## What to change where
+| Thing | Source | Notes |
+|---|---|---|
+| Splash screen | `raycrafter/gui/splash.py` (`draw_splash`, sizes at the top) | the picture below, clear; a strip under it holds the loading step (left) and version (right) |
+| Splash picture | `raycrafter/gui/assets/splash_art.png` | Rob's artwork, 1440 px wide (twice the splash's width); the strip takes its colour from the bottom edge |
+| App icon (window, macOS Dock, About box, Windows shortcut) | `raycrafter/gui/assets/app_icon.png`, cut to a rounded tile by `make_app_icon` in `raycrafter/gui/style.py` | Rob's logo, 512 px; all four uses. `g.windows_shortcuts` turns it into the `.ico` |
+| About box | `raycrafter/gui/about_dialog.py` | icon, text, links |
+| Tool and context-bar icons | `raycrafter/gui/tool_icons.py` | "medallions" drawn in code; one colour per tool at the top |
+| Small drawn icons | `raycrafter/gui/field_editor.py` (`colour_wheel_icon`, `colour_swatch`) | |
+| HTML report page icon | `raycrafter/report/assets/favicon.png` | the same logo at 64 px: change it with the app icon |
+| Export SVG dialog pictures | `raycrafter/gui/assets/svg_thumbnails/` | `scripts/make_svg_thumbnails.py` |
+| Colours (window and report) | `raycrafter/palette.py` | names only in widgets, never literals |
+| Qt style sheet, fonts | `raycrafter/gui/style.py` (`STYLE_SHEET`, `SERIF_FAMILIES`) | |
+| Report colours and style | `raycrafter/report/theme.py`, `raycrafter/report/assets/report.css` | |
+| Lesson pages style | `raycrafter/lessons/assets/lesson.css` | loaded after the report's |
+
+## Traps
+- The splash has its own copy of the serif font list (`_serif_family`): change it with
+  `SERIF_FAMILIES`. `g.splash` must not import pyqtgraph, numpy or `g.style`: it covers
+  that slow import.
+- A few colours are literals outside the palette: `viewer3d.js` (background, as `palette.PAPER`),
+  `theme.py`, `lesson.css`.
+- A palette change shows in the thumbnails only after their script is re-run.
+- A new image file: check it is in the built package (`[tool.setuptools.package-data]` in
+  `pyproject.toml`). The app icon is the one icon that is an image file.
+- No `.icns` or app bundle: macOS gets the icon from the running program only.
+- Windows shortcuts keep the old `.ico` until made again from the Help menu.
+
+## Outside this repo
+The docs website (raycrafter.org) is the `RayCrafter-docs` repo, with its own `theme/` and
+screenshots.
+## Check
+`uv run python scripts/preview_splash.py` shows the splash.
+Tests: `uv run pytest tests/test_integration/gui/test_splash.py
+tests/test_integration/gui/test_windows_shortcuts.py tests/test_unit/test_shortcuts.py`.
+Environment and workflow: `CLAUDE.md`.
