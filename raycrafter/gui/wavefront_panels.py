@@ -17,7 +17,6 @@ from PyQt6.QtWidgets import (
     QButtonGroup,
     QHBoxLayout,
     QLabel,
-    QRadioButton,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -29,7 +28,7 @@ from raycrafter.core.plot_geometry import circle_outline, field_name, psf_levels
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
 from raycrafter.core.wavefront_map import OpdFanResult, WavefrontMapResult
 from raycrafter.core.wavefront_results import PsfResult, WavefrontVsFieldResult
-from raycrafter.gui.style import SquareView, add_legend, label_axes_inside, style_plot
+from raycrafter.gui.style import SquareView, add_legend, label_axes_inside, plot_choices, style_plot
 from raycrafter.gui.sweep_panels import RmsVsFieldPanel
 from raycrafter.report.wavefront_figures import DIFFRACTION_LIMIT_RMS_WAVES
 
@@ -37,27 +36,19 @@ CURVE_SYMBOLS = ("o", "s", "t1", "d", "t")  # one for each wavelength, in turn
 
 
 class _SwitchedPanel(QWidget):
-    """A plot with two radio buttons above it that choose how it is drawn."""
+    """A plot with two heading buttons that choose how it is drawn."""
 
     def __init__(self, x_label: str, y_label: str, choices: tuple[str, str]) -> None:
         super().__init__()
         self.plot_widget = pg.PlotWidget()
         style_plot(self.plot_widget, x_label, y_label)
-        self.first_button, self.second_button = (QRadioButton(choice) for choice in choices)
-        self.first_button.setChecked(True)
         buttons = QButtonGroup(self)
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.addStretch()
-        for button in (self.first_button, self.second_button):
-            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys stay with the bench
-            buttons.addButton(button)
-            row.addWidget(button)
-        row.addStretch()
+        self.heading_controls = plot_choices(buttons, choices)
+        self.first_button, self.second_button = buttons.buttons()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addLayout(row)
+        layout.addWidget(self.heading_controls)
         layout.addWidget(self.plot_widget, stretch=1)
         self.first_button.toggled.connect(lambda _checked: self.redraw())
 
@@ -210,7 +201,11 @@ class WavefrontVsFieldPanel(pg.PlotWidget):
         else:
             plot.setYRange(0, 1.35, padding=0)  # head room for the legend
         against = " (against a plane wave)" if result.collimated else ""
-        plot.setTitle(f"{field_name(result.field_index)} swung{against}", size="10pt")
+        plot.setTitle(
+            f"{field_name(result.field_index)} swung{against}" if against else None, size="10pt"
+        )
+        if not against:
+            plot.setLabel("bottom", f"{result.angle_label} · {field_name(result.field_index)}")
         self.setToolTip("\n".join(result.notes))
 
 
@@ -243,21 +238,12 @@ class QualityVsFieldPanel(QWidget):
         self.stale = {self.rms_panel: True, self.wavefront_panel: True}
 
         self.buttons = QButtonGroup(self)
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.addStretch()
-        for number, name in enumerate(QUALITY_VIEWS):
-            button = QRadioButton(name)
-            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys stay with the bench
-            self.buttons.addButton(button, number)
-            row.addWidget(button)
-        row.addStretch()
-        self.buttons.button(0).setChecked(True)
+        self.heading_controls = plot_choices(self.buttons, QUALITY_VIEWS)
         self.buttons.idToggled.connect(self._on_toggled)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addLayout(row)
+        layout.addWidget(self.heading_controls)
         layout.addWidget(self.stack, stretch=1)
 
     @property

@@ -14,8 +14,6 @@ import pyqtgraph as pg
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QButtonGroup,
-    QHBoxLayout,
-    QRadioButton,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -48,7 +46,7 @@ from raycrafter.core.plot_geometry import (
 )
 from raycrafter.core.state import Detector
 from raycrafter.core.vignetting import VignettingResult
-from raycrafter.gui.style import add_legend, label_axes_inside, style_plot
+from raycrafter.gui.style import add_legend, label_axes_inside, plot_choices, style_plot
 
 NO_BACK_APERTURE_TITLE = "Right-click a lens or aperture: Back aperture"
 CURVE_SYMBOLS = ("o", "s", "t1", "d", "t")  # one for each wavelength, in turn
@@ -215,7 +213,8 @@ class RmsVsFieldPanel(pg.PlotWidget):
         plot.setXRange(0, result.angles_deg[-1], padding=0.02)
         # Head room for the legend above the curves.
         plot.setYRange(0, (largest_magnitude(rms_um, airy_um) or 1.0) * 1.35, padding=0)
-        plot.setTitle(f"RMS spot radius, {field_name(result.field_index)} swung", size="10pt")
+        plot.setTitle(None)
+        plot.setLabel("bottom", f"{result.angle_label} · {field_name(result.field_index)}")
         self.setToolTip(unaimable_sweep_text(result.unaimable_angles_deg))
 
 
@@ -284,26 +283,17 @@ class BackAperturePanel(QWidget):
         for plot_widget in self.plots:
             self.stack.addWidget(plot_widget)
 
-        self.footprint_button = QRadioButton("Footprint")
-        self.walk_button = QRadioButton("Beam centre")
-        self.power_button = QRadioButton("Power")
-        self.footprint_button.setChecked(True)
         view_buttons = QButtonGroup(self)
-        controls = QHBoxLayout()
-        buttons = (self.footprint_button, self.walk_button, self.power_button)
-        for number, button in enumerate(buttons):
-            view_buttons.addButton(button, number)
-            controls.addWidget(button)
-        view_buttons.idClicked.connect(self.stack.setCurrentIndex)
-        for number, button in enumerate(buttons):  # as a script may choose one
-            button.toggled.connect(
-                lambda chosen, number=number: chosen and self.stack.setCurrentIndex(number)
-            )
-        controls.addStretch()
+        self.heading_controls = plot_choices(view_buttons, ("Footprint", "Beam centre", "Power"))
+        self.footprint_button, self.walk_button, self.power_button = view_buttons.buttons()
+        # Follow a script setting a button as well as a click.
+        view_buttons.idToggled.connect(
+            lambda number, chosen: chosen and self.stack.setCurrentIndex(number)
+        )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
-        layout.addLayout(controls)
+        layout.addWidget(self.heading_controls)
         layout.addWidget(self.stack, stretch=1)
 
     def refresh(self, model: OpticalModel) -> None:

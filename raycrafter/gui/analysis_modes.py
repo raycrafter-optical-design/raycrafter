@@ -154,7 +154,8 @@ class AnalysisPanes(QObject):
     def __init__(self, tabs: dict[str, tuple[str, QWidget]]) -> None:
         super().__init__()
         self.tabs = tabs
-        for _label, panel in tabs.values():
+        for key, (_label, panel) in tabs.items():
+            panel.setProperty("plotKey", key)
             panel.setMinimumSize(*PLOT_MIN_SIZE_PX)
         self.key_of = {panel: key for key, (_label, panel) in tabs.items()}
         self.panes: list[AnalysisPane] = [make_tabs([]) for _pane in range(3)]

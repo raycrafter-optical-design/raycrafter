@@ -91,15 +91,25 @@ def test_a_coupled_plane_leaves_the_readouts_as_they_were(window, application):
     assert "at EP" not in coupled
 
 
-def test_a_narrow_status_line_drops_whole_readouts_not_half_a_word():
+def test_a_narrow_status_line_drops_whole_readouts_not_half_a_word(application):
     from PyQt6.QtGui import QFont, QFontMetrics
 
-    from raycrafter.gui.status_readouts import MORE_MARK, fitted_readouts
+    from raycrafter.gui.status_readouts import MORE_MARK, fitted_readouts, readout_width
 
-    metrics = QFontMetrics(QFont())
+    font = QFont()
+    metrics = QFontMetrics(font)
+    font.setBold(True)
+    values = QFontMetrics(font)
     line = "   ".join(["image z=182.9 mm", "RMS=0.00 µm", "EFL=-1.0 mm", "Airy radius=15.8 µm"])
-    assert fitted_readouts(line, 10_000, metrics) == line
-    narrow = metrics.horizontalAdvance("image z=182.9 mm   RMS=0.00 µm" + MORE_MARK) + 2
-    assert fitted_readouts(line, narrow, metrics) == "image z=182.9 mm   RMS=0.00 µm" + MORE_MARK
-    assert fitted_readouts(line, 5, metrics) == "image z=182.9 mm" + MORE_MARK
-    assert fitted_readouts("only one", 5, metrics) == "only one"
+    assert fitted_readouts(line, 10_000, metrics, values) == line
+    narrow = (
+        sum(readout_width(item, metrics, values) for item in line.split("   ")[:2])
+        + 24
+        + max(metrics.horizontalAdvance(MORE_MARK), values.horizontalAdvance(MORE_MARK))
+    )
+    assert (
+        fitted_readouts(line, narrow, metrics, values)
+        == "image z=182.9 mm   RMS=0.00 µm" + MORE_MARK
+    )
+    assert fitted_readouts(line, 5, metrics, values) == "image z=182.9 mm" + MORE_MARK
+    assert fitted_readouts("only one", 5, metrics, values) == "only one"

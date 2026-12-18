@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import math
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QFontMetrics, QPainter
-from PyQt6.QtWidgets import QLabel
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter
+from PyQt6.QtWidgets import QLabel, QPushButton
 
+from raycrafter import palette
 from raycrafter.core.analysis import FastTrace, airy_radius
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
@@ -38,17 +38,81 @@ READOUT_SEPARATOR = "   "
 MORE_MARK = " …"  # at the end of a line that had readouts dropped to fit
 
 
-def fitted_readouts(line: str, width_px: int, metrics: QFontMetrics) -> str:
-    """The readouts of ``line`` (separated by ``READOUT_SEPARATOR``) that fit in ``width_px``, whole
-    ones only (never a word cut in half), ending ``MORE_MARK`` if any are left out. The first is
-    always kept, cut by the label's edge if it alone is too wide."""
-    readouts = line.split(READOUT_SEPARATOR)
-    for kept in range(len(readouts), 1, -1):
-        text = READOUT_SEPARATOR.join(readouts[:kept])
-        text += MORE_MARK if kept < len(readouts) else ""
-        if metrics.horizontalAdvance(text) <= width_px:
-            return text
-    return readouts[0] + (MORE_MARK if len(readouts) > 1 else "")
+def _parts(text: str) -> tuple[str, str]:
+    """Split only the first label, leaving units, qualifiers and warnings intact."""
+    if text.startswith("f/"):
+        return "Ratio", text
+    for label in ("Glass/coatings", "GDD", "Light delivered", "Phantom light"):
+        if text.startswith(label + " "):
+            return label, text[len(label) + 1 :]
+    label, _, value = text.partition("=")
+    return ("Image z" if label == "image z" else label), value
+
+
+def readout_width(item: str, metrics: QFontMetrics, values: QFontMetrics) -> int:
+    """Width of one label and its bold value, including the gap."""
+    label, value = _parts(item)
+    return metrics.horizontalAdvance(label) + (6 + values.horizontalAdvance(value) if value else 0)
+
+
+def fitted_readouts(line: str, width_px: int, metrics: QFontMetrics, values: QFontMetrics) -> str:
+    """Fit complete readouts, with a mark if any have to be omitted."""
+    items = line.split(READOUT_SEPARATOR)
+    remaining = width_px
+    for index, item in enumerate(items):
+        remaining -= readout_width(item, metrics, values) + (24 if index else 0)
+        reserve = (
+            max(metrics.horizontalAdvance(MORE_MARK), values.horizontalAdvance(MORE_MARK))
+            if index < len(items) - 1
+            else 0
+        )
+        if index and remaining < reserve:
+            return READOUT_SEPARATOR.join(items[:index]) + MORE_MARK
+    return line
+
+
+def footer_width(widget: QLabel | QPushButton) -> int:
+    """Width of the supplementary readouts, including their divider."""
+    font = QFont(widget.font())
+    font.setBold(True)
+    items = widget.text().split(READOUT_SEPARATOR)
+    return (
+        sum(readout_width(item, widget.fontMetrics(), QFontMetrics(font)) for item in items)
+        + 24 * (len(items) - 1)
+        + 4
+    )
+
+
+def paint_readouts(widget: QLabel | QPushButton) -> None:
+    """Paint whole readouts and reserve room for an ellipsis before dropping any."""
+    painter = QPainter(widget)
+    area = widget.contentsRect()
+    normal = widget.font()
+    bold = QFont(normal)
+    bold.setBold(True)
+    labels = QFontMetrics(normal)
+    values = QFontMetrics(bold)
+    items = fitted_readouts(widget.text(), area.width(), labels, values).split(READOUT_SEPARATOR)
+    x = area.left()
+    y = area.center().y()
+    baseline = y + (labels.ascent() - labels.descent()) // 2
+    for index, item in enumerate(items):
+        label, value = _parts(item)
+        width = labels.horizontalAdvance(label)
+        value_width = values.horizontalAdvance(value) + 6 if value else 0
+        if index:
+            painter.setPen(QColor(palette.BORDER))
+            painter.drawLine(x + 12, y - 8, x + 12, y + 8)
+            x += 24
+        painter.setFont(normal)
+        painter.setPen(QColor(palette.TEXT_SECONDARY if value else palette.TEXT))
+        painter.drawText(x, baseline, label)
+        x += width
+        if value:
+            painter.setFont(bold)
+            painter.setPen(QColor(palette.ACCENT_DARK))
+            painter.drawText(x + 6, baseline, value)
+            x += value_width
 
 
 COLLIMATED_TOOLTIP = (
@@ -81,13 +145,7 @@ class StatusReadouts(QLabel):
 
     def paintEvent(self, event) -> None:  # noqa: N802 (Qt's name)
         """Draw the readouts that fit, whole ones; ``text()`` is still the whole line."""
-        painter = QPainter(self)
-        painter.setPen(self.palette().windowText().color())
-        area = self.contentsRect()
-        text = fitted_readouts(self.text(), area.width(), self.fontMetrics())
-        painter.drawText(
-            area, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text
-        )
+        paint_readouts(self)
 
     def forget(self) -> None:
         """Drop the values kept through drags, e.g. when another design replaces this one."""

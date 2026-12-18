@@ -8,11 +8,15 @@ pyqtgraph plot widget. The panels do no optics themselves.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QPoint, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (
     QCheckBox,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QMenu,
@@ -51,6 +55,67 @@ TITLE_SIZE = "11pt"
 HEIGHT_DOT_SIZE_PX = 8  # the ray fan's points of the rays coloured by height (#360)
 
 
+# Plot keys whose export illustration has a different name.
+_PREVIEWS = {
+    "spot": "spot_diagram",
+    "field_of_view": "footprint",
+    "curvature_distortion": "field_curvature",
+    "quality": "rms_vs_field",
+}
+
+
+def _preview(key: str, checked: bool) -> QIcon:
+    """Reuse export art, with small star sketches for the telescope-only plots."""
+    picture = QPixmap(72, 72)
+    picture.fill(QColor(palette.PAPER))
+    painter = QPainter(picture)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    painter.setPen(QPen(QColor(palette.ACCENT_DARK), 2))
+    if key == "star_field":
+        for x, y, r in [
+            (12, 18, 2),
+            (38, 14, 3),
+            (25, 32, 5),
+            (47, 42, 2),
+            (59, 23, 3),
+            (14, 54, 3),
+            (34, 60, 2),
+        ]:
+            painter.drawLine(x - r, y, x + r, y)
+            painter.drawLine(x, y - r, x, y + r)
+    elif key == "star_test":
+        for x in (14, 58):
+            for radius in (5, 10):
+                painter.drawEllipse(QPoint(x, 36), radius, radius)
+        painter.setBrush(QColor(palette.ACCENT_DARK))
+        painter.drawEllipse(QPoint(36, 36), 3, 3)
+    else:
+        folder = Path(__file__).parent / "assets" / "svg_thumbnails"
+        painter.drawPixmap(picture.rect(), QPixmap(str(folder / f"{_PREVIEWS.get(key, key)}.png")))
+    if checked:
+        painter.setPen(QPen(QColor(palette.ACCENT_DARK), 4))
+        painter.drawLine(49, 60, 56, 66)
+        painter.drawLine(56, 66, 69, 51)
+    painter.end()
+    return QIcon(picture)
+
+
+class _PlotMenu(QMenu):
+    """Keep the thumbnail on paper and mark the hovered row at its right edge."""
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        action = self.activeAction()
+        if action is not None and action.isEnabled():
+            row = self.actionGeometry(action)
+            painter = QPainter(self)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(palette.ACCENT))
+            painter.drawRoundedRect(row.right() - 5, row.center().y() - 11, 3, 23, 1.5, 1.5)
+
+
 class PlotHeading(QTabBar):
     """One printed heading over a pane. Qt still owns its tabs and shortcuts."""
 
@@ -63,26 +128,70 @@ class PlotHeading(QTabBar):
         self.selector = QPushButton()
         self.selector.setObjectName("plotSelector")
         self.selector.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.choices = QMenu(self.selector)
+        self.choices = _PlotMenu(self.selector)
+        self.choices.setObjectName("plotMenu")
         self.choices.setToolTipsVisible(True)
         self.choices.aboutToShow.connect(self.populate)
-        self.selector.setMenu(self.choices)
+        self.controls: QWidget | None = None
+        self.controls_owner: QWidget | None = None
+        self.options = QPushButton("Options…")
+        self.options.setObjectName("slimButton")
+        self.options.clicked.connect(self.show_options)
+        self.popup = QFrame(self, Qt.WindowType.Popup)
+        self.popup.setObjectName("plotOptions")
+        QHBoxLayout(self.popup)
         self.value = QLabel()
         self.value.setMinimumWidth(1)
         self.value.setTextFormat(Qt.TextFormat.PlainText)
         self.value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.value.setObjectName("panelValue")
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 0, 10, 0)
+        layout.setContentsMargins(1, 0, 7, 0)
         layout.addWidget(self.selector)
         layout.addWidget(self.value, stretch=1)
-        self.currentChanged.connect(self.refresh)
+        layout.setSpacing(4)
+        layout.addWidget(self.options)
+        self.options.hide()
+        self.pane.currentChanged.connect(self.refresh)
+
+    def show_options(self) -> None:
+        """Open the same controls in a narrow pane without adding another row."""
+        self.popup.adjustSize()
+        corner = QPoint(self.options.width() - self.popup.width(), self.options.height())
+        self.popup.move(self.options.mapToGlobal(corner))
+        self.popup.show()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.fit_controls()
+
+    def fit_controls(self) -> None:
+        """Keep the heading one line tall, even for long surface names."""
+        if self.controls is None:
+            self.options.hide()
+            return
+        available = self.width() - self.selector.sizeHint().width() - 17
+        narrow = self.controls.minimumSizeHint().width() > available
+        parent = self.popup if narrow else self
+        if self.controls.parentWidget() is not parent:
+            self.popup.hide()
+            parent.layout().addWidget(self.controls)
+            self.controls.show()
+        self.options.setVisible(narrow)
+        if narrow:
+            caption = self.controls.toolTip()
+            self.options.setToolTip(caption)
+            self.options.setText(
+                self.options.fontMetrics().elidedText(
+                    caption or "Options…", Qt.TextElideMode.ElideRight, max(70, available - 24)
+                )
+            )
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(self.pane.width(), 36)
+        return QSize(self.pane.width(), 32)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(1, 36)
+        return QSize(1, 32)
 
     def paintEvent(self, event) -> None:  # noqa: N802
         """The child controls replace the native tab strip."""
@@ -100,6 +209,10 @@ class PlotHeading(QTabBar):
         self.choices.clear()
         for index in range(self.count()):
             action = self.choices.addAction(self.tabText(index))
+            key = self.pane.widget(index).property("plotKey")
+            if key:
+                action.setIcon(_preview(key, index == self.currentIndex()))
+                action.setIconVisibleInMenu(True)  # macOS hides menu icons by default.
             action.setCheckable(True)
             action.setChecked(index == self.currentIndex())
             action.setEnabled(self.isTabEnabled(index))
@@ -113,9 +226,24 @@ class PlotHeading(QTabBar):
     def refresh(self) -> None:
         index = self.currentIndex()
         self.selector.setText(self.tabText(index))
-        self.selector.setEnabled(index >= 0)
+        multiple = self.count() > 1
+        if multiple != (self.selector.menu() is not None):
+            self.selector.setMenu(self.choices if multiple else None)
+        self.selector.setEnabled(multiple)
+        self.selector.setCursor(
+            Qt.CursorShape.PointingHandCursor if multiple else Qt.CursorShape.ArrowCursor
+        )
         self.selector.setToolTip(self.tabToolTip(index))
         panel = self.pane.widget(index)
+        controls = getattr(panel, "heading_controls", None)
+        if controls is not self.controls:
+            self.popup.hide()
+            if self.controls is not None and self.controls.parentWidget() in (self, self.popup):
+                self.controls.hide()
+                self.controls.setParent(self.controls_owner)
+            self.controls = controls
+            self.controls_owner = panel
+        self.fit_controls()
         text = panel.property("headingValue") if panel is not None else ""
         self.value.setText(text or "")
         self.value.setToolTip(text or "")
@@ -330,7 +458,6 @@ class ThroughFocusPanel(pg.PlotWidget):
         super().__init__()
         style_plot(self, "image plane offset (mm)", "RMS radius (µm)")
         plot = self.getPlotItem()
-        plot.setTitle("Through-focus RMS radius", size=TITLE_SIZE)
         self.image_line = plot.addLine(x=0, pen=pg.mkPen(palette.IMAGE, width=2))
         self.best_focus_line = plot.addLine(
             x=0, pen=pg.mkPen(palette.TANGENTIAL, width=1, style=Qt.PenStyle.DotLine)
@@ -347,7 +474,7 @@ class ThroughFocusPanel(pg.PlotWidget):
         """Draw RMS radius against offset, with the best focus and the Airy radius marked."""
         plot = self.getPlotItem()
         reason = result.unavailable_reason
-        _show_availability(self, "Through-focus RMS radius", reason, "No focus (hover for why)")
+        _show_availability(self, reason, "No focus (hover for why)")
         for line in (self.image_line, self.best_focus_line):
             line.setVisible(not reason)
         if reason:
@@ -381,7 +508,6 @@ class MtfPanel(pg.PlotWidget):
         super().__init__()
         style_plot(self, "spatial frequency (cycles/mm)", "modulation")
         plot = self.getPlotItem()
-        plot.setTitle("MTF", size=TITLE_SIZE)
         plot.setYRange(0, 1.02, padding=0)
         add_legend(plot, offset=(-5, 5))
         self.limit_curve = plot.plot(
@@ -421,11 +547,10 @@ class MtfPanel(pg.PlotWidget):
         self.tangential_curve.setData(mtf.frequency, mtf.tangential)
         self.sagittal_curve.setData(mtf.frequency, mtf.sagittal)
         plot = self.getPlotItem()
+        self.setProperty("headingValue", "" if mtf.unavailable_reason else field_position)
         # The long reason as a title would make the plot wider than its panel, pushing the
         # legend's text out of view (#297); it is the tooltip.
-        _show_availability(
-            self, f"MTF at {field_position}", mtf.unavailable_reason, "No MTF (hover for why)"
-        )
+        _show_availability(self, mtf.unavailable_reason, "No MTF (hover for why)")
         # A curve that stops short (NaN, a cylindrical lens's, #400) says so in the legend, not
         # over the curves; MtfResult.notes say where and why (report, scripts).
         for name, curve, values in (
@@ -450,7 +575,6 @@ class RayFanPanel(pg.PlotWidget):
         super().__init__()
         style_plot(self, "pupil coordinate", "image plane error (µm)")
         plot = self.getPlotItem()
-        plot.setTitle("Ray fan", size=TITLE_SIZE)
         plot.setXRange(-1, 1, padding=0.02)
         add_legend(plot, offset=(-5, 5))
         plot.addLine(y=0, pen=pg.mkPen(palette.FAINT))
@@ -481,7 +605,7 @@ class RayFanPanel(pg.PlotWidget):
         )
         self._show_height_dots(fan if by_height else None)
         plot = self.getPlotItem()
-        plot.setTitle(f"Ray fan at {field_position}", size=TITLE_SIZE)
+        self.setProperty("headingValue", field_position)
 
         largest_error_mm = largest_magnitude(fan.tangential_error, fan.sagittal_error)
         limit_um = ray_fan_limit_um(largest_error_mm)
@@ -543,7 +667,7 @@ class FieldCurvaturePanel(pg.PlotWidget):
         super().__init__()
         style_plot(self, "focus shift (µm)", "field angle (deg)")
         plot = self.getPlotItem()
-        plot.setTitle("Field curvature", size=TITLE_SIZE)
+
         self.legend = add_legend(plot, offset=(-LEGEND_OFFSET_PX, LEGEND_OFFSET_PX))
         self.image_line = plot.addLine(x=0, pen=pg.mkPen(palette.IMAGE, width=2))
         self.zero_on_axis = False
@@ -576,7 +700,6 @@ class FieldCurvaturePanel(pg.PlotWidget):
         """
         _show_availability(
             self,
-            "Field curvature",
             curvature.unavailable_reason,
             "No field curvature (hover for why)",
         )
@@ -625,10 +748,10 @@ class FieldCurvaturePanel(pg.PlotWidget):
             )
 
 
-def _show_availability(panel: pg.PlotWidget, title: str, reason: str, short: str) -> None:
+def _show_availability(panel: pg.PlotWidget, reason: str, short: str) -> None:
     """Title a plot, or where there is a ``reason`` it shows nothing, say so briefly in the
     title and give the reason on hovering."""
-    panel.getPlotItem().setTitle(short if reason else title, size=TITLE_SIZE)
+    panel.getPlotItem().setTitle(short if reason else None, size=TITLE_SIZE)
     panel.setToolTip(reason)
 
 
@@ -641,7 +764,7 @@ class DistortionCurvePanel(pg.PlotWidget):
         super().__init__()
         style_plot(self, "distortion (%)", "field angle (deg)")
         plot = self.getPlotItem()
-        plot.setTitle("Distortion", size=TITLE_SIZE)
+
         plot.addLine(x=0, pen=pg.mkPen(palette.FAINT))
         self.selected_line = plot.addLine(
             y=0, pen=pg.mkPen(palette.FAINT, style=Qt.PenStyle.DashLine)
@@ -675,7 +798,7 @@ class DistortionCurvePanel(pg.PlotWidget):
         self.selected_line.setValue(selected_value)
         plot = self.getPlotItem()
         reason = "" if result.has_grid else result.unavailable_reason
-        _show_availability(self, "Distortion", reason, "No distortion (hover for why)")
+        _show_availability(self, reason, "No distortion (hover for why)")
         plot.setLabel("left", result.curve_label)
         limit = distortion_limit_percent(result)
         plot.setXRange(-limit, limit, padding=0)
@@ -715,7 +838,6 @@ class FieldCurvatureDistortionPanel(QWidget):
         self.zero_checkbox.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.zero_checkbox.toggled.connect(self.field_curvature.set_zero_on_axis)
         controls = QHBoxLayout()
-        controls.setContentsMargins(0, 0, 0, 0)
         controls.addWidget(self.zero_checkbox)
         controls.addStretch()
         controls.addWidget(self.centroid_checkbox)
@@ -727,7 +849,10 @@ class FieldCurvatureDistortionPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
-        layout.addLayout(controls)
+        self.heading_controls = QWidget()
+        controls.setContentsMargins(0, 0, 0, 0)
+        self.heading_controls.setLayout(controls)
+        layout.addWidget(self.heading_controls)
         layout.addLayout(plots, stretch=1)
 
     @property

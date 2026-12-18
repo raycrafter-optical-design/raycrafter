@@ -23,7 +23,7 @@ import math
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
 from raycrafter import palette
 from raycrafter.core.field_colours import field_colours
@@ -123,13 +123,18 @@ class FootprintDiagramPanel(QWidget):
         # A plot widget asks for ~480 px of height, which squeezed the side view away (#288).
         self.plot_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
         controls = QHBoxLayout()
-        controls.addWidget(QLabel("Surface"))
+        self.surface_box.setAccessibleName("Surface")
+        self.surface_box.setMinimumWidth(183)
+        self.surface_box.setMaximumWidth(225)
         controls.addWidget(self.surface_box, stretch=1)
         controls.addWidget(self.fill_beams_box)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
-        layout.addLayout(controls)
+        self.heading_controls = QWidget()
+        controls.setContentsMargins(0, 0, 0, 0)
+        self.heading_controls.setLayout(controls)
+        layout.addWidget(self.heading_controls)
         layout.addWidget(self.plot_widget, stretch=1)
 
     def refresh(self, model: OpticalModel) -> None:
@@ -146,6 +151,7 @@ class FootprintDiagramPanel(QWidget):
             self.surface_box.addItem(surface.label, key)
         self.surface_box.setCurrentIndex(self.surface_box.findData(shown))
         self.surface_box.blockSignals(False)
+        self.heading_controls.setToolTip(self.surface_box.currentText())
         surface = surfaces[keys.index(shown)]
         self.fill_beams_box.setEnabled(state.tissue_phantom is None)
         if state.tissue_phantom is not None:
@@ -166,7 +172,7 @@ class FootprintDiagramPanel(QWidget):
         title = result.label
         if magnified is not None:
             title += f" · footprints ×{magnified.factor}"
-        plot.setTitle(title, size="10pt")
+        plot.setTitle(title if magnified is not None else None, size="10pt")
         self.plot_widget.setToolTip(headline_text(result))  # the numbers, on hover
         if result.unavailable_reason:
             plot.setTitle(f"{result.label}: no light (hover for why)", size="10pt")

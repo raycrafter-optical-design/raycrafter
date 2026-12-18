@@ -30,6 +30,9 @@ copying its value.
 ## Analysis and lists
 
 - Use a compact serif plot selector with a right-aligned blue numerical readout where available.
+  Keep all panes aligned. Share the heading with the controls and move them into a popup when
+  narrow. Only offer a menu where plots can be switched. Reuse the SVG export illustrations.
+  Footer labels use muted ink, values use bold blue and fine brass rules divide the readings.
   Use `style.section_label` for section headings, including catalogue and bench viewer titles.
 - Group rows carry their counts separately from the label. Catalogue sliders share the width
   freed by removing the sign buttons. Keep the sign constraint for same-focal-length replacement.

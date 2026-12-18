@@ -96,7 +96,6 @@ from PyQt6.QtWidgets import (
     QGraphicsOpacityEffect,
     QHBoxLayout,
     QInputDialog,
-    QLabel,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -467,6 +466,8 @@ class MainWindow(QMainWindow):
 
         bottom_row = QHBoxLayout()
         for tab_widget in (self.left_tabs, self.middle_tabs, self.bottom_right):
+            # macOS otherwise subtracts native tab margins only on the two unstacked panes.
+            tab_widget.setAttribute(Qt.WidgetAttribute.WA_LayoutUsesWidgetRect)
             bottom_row.addWidget(tab_widget, stretch=1)
 
         central = QWidget()
@@ -498,10 +499,6 @@ class MainWindow(QMainWindow):
         bar_row.addWidget(section_label("Analysis", 18))
         bar_row.addWidget(self.mode_buttons)
         bar_row.addStretch()
-        self.field_readout = QLabel()
-        self.field_readout.setObjectName("panelValue")
-        bar_row.addWidget(self.field_readout)
-        bar_row.addStretch()
         bar_row.addWidget(self.evaluation_bar)
         layout.addLayout(bar_row)
         layout.addLayout(bottom_row, stretch=3)
@@ -522,7 +519,7 @@ class MainWindow(QMainWindow):
         self.statusBar().addWidget(self.lock_focus_button)
         self.status_label = StatusReadouts()
         self.status_label.setContentsMargins(STATUS_LOCK_GAP_PX, 0, 0, 0)
-        self.statusBar().addWidget(self.status_label)
+        self.statusBar().addWidget(self.status_label, 1)
         self.agent_activity = AgentActivity()  # hidden unless an agent's analysis is running
         self.statusBar().addPermanentWidget(self.agent_activity)
         self.phantom_readout = PhantomReadout(lambda: self.model)  # shown only with a phantom
@@ -1467,11 +1464,6 @@ class MainWindow(QMainWindow):
                 QUICK_CORE_IMAGE_NOTE,
             )
         self.through_focus_panel.show_result(through_focus)
-        self.field_readout.setText(
-            f"Field {state.selected_field_index}   ·   {state.selected_field.wavelength_nm:g} nm"
-            if state.fields
-            else ""
-        )
         self.evaluation_bar.show_model(self.model)
         for pane in self.panes.panes:
             pane.heading.refresh()

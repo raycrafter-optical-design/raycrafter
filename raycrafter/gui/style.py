@@ -23,7 +23,7 @@ from PyQt6.QtGui import (
     QPixmap,
     QPolygonF,
 )
-from PyQt6.QtWidgets import QApplication, QLabel
+from PyQt6.QtWidgets import QApplication, QButtonGroup, QHBoxLayout, QLabel, QPushButton, QWidget
 
 from raycrafter import palette
 
@@ -52,6 +52,20 @@ QMenu { background: $paper; color: $text; border: 1px solid $border; border-radi
 QMenu::item { padding: 4px 22px; border-radius: 4px; }
 QMenu::item:selected { background: $accent; color: $paper; }
 QMenu::item:disabled { color: $text_disabled; background: transparent; }
+QMenu#plotMenu { icon-size: 36px; }
+QMenu#plotMenu::item { padding: 2px 12px 2px 2px; }
+QMenu#plotMenu::item:selected { background: $paper; color: $text; }
+QMenu#plotMenu::item:disabled { color: $text_disabled; }
+QPushButton#focusZoom { padding: 0; border: none; background: transparent; }
+QPushButton#focusZoom:hover { background: $accent_tint; }
+QPushButton#focusZoom:pressed { background: $tool_chosen; }
+QComboBox#focusField { padding: 1px 4px; border: none; background: transparent;
+    color: $accent_dark; font-weight: bold; }
+QComboBox#focusField:hover { background: $accent_tint; }
+QComboBox#focusField::drop-down { border: none; width: 18px; }
+QComboBox#focusField::down-arrow, QTabBar QComboBox::down-arrow {
+    image: url($spin_down); width: 11px; height: 7px; }
+QFrame#plotOptions { background: $paper; border: 1px solid $border; }
 QMenu#toolMenu { icon-size: ${tool_icon_size}px; }
 QMenu#toolMenu::item { padding: 2px 8px 2px 0px; }
 QMenu#toolMenu::item:checked:!selected { background: $tool_chosen; }
@@ -129,12 +143,15 @@ QTabWidget::tab-bar { alignment: left; }
 QTabBar { font-size: 11px; }
 QTabBar::tab { background: transparent; color: $text_muted; padding: 1px 7px 2px 7px; min-width: 64px;
                margin-right: 2px; border-bottom: 2px solid transparent; }
-/* The analysis panes: Summary's middle pane has six tabs to fit side by side (#345). */
+/* Integrated plot headings, with one row for the title and controls. */
 QTabWidget#analysisPane QTabBar { background: $paper; border-top: 1px solid $border; }
-QPushButton#plotSelector { font: bold 17px "$serif_family"; color: $text;
+QPushButton#plotSelector { font: bold 15px "$serif_family"; color: $text;
     background: transparent; border: none; padding: 3px 20px 3px 6px; }
-QPushButton#plotSelector:hover, QPushButton#plotSelector:focus { background: $accent_tint; }
-QPushButton#plotSelector::menu-indicator { image: url($down_arrow); width: 10px; height: 7px;
+QPushButton#plotSelector:disabled { background: transparent; color: $text; padding-right: 3px; }
+QTabBar QPushButton#modeButton { font-size: 12px; padding: 0px 7px; }
+QTabBar QCheckBox, QTabBar QComboBox { font-size: 12px; }
+QPushButton#plotSelector:enabled:hover, QPushButton#plotSelector:focus { background: $accent_tint; }
+QPushButton#plotSelector::menu-indicator { image: url($spin_down); width: 11px; height: 7px;
     subcontrol-position: center right; right: 4px; }
 QTabBar::tab:hover { color: $text; }
 QTabBar::tab:selected { color: $text; border-bottom: 2px solid $accent; }
@@ -327,6 +344,25 @@ def serif_family() -> str:
     """The first of ``SERIF_FAMILIES`` that this computer has, else Qt's name for any serif."""
     installed = set(QFontDatabase.families())
     return next((family for family in SERIF_FAMILIES if family in installed), "serif")
+
+
+def plot_choices(group: QButtonGroup, choices: tuple[str, ...]) -> QWidget:
+    """Joined, exclusive view buttons for a plot heading, in choice order."""
+    controls = QWidget()
+    row = QHBoxLayout(controls)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(0)
+    for number, name in enumerate(choices):
+        button = QPushButton(name)
+        button.setObjectName("modeButton")
+        button.setCheckable(True)
+        position = "first" if number == 0 else "last" if number == len(choices) - 1 else "middle"
+        button.setProperty("position", position)
+        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        group.addButton(button, number)
+        row.addWidget(button)
+    group.button(0).setChecked(True)
+    return controls
 
 
 def section_label(text: str, size_px: int = 17) -> QLabel:

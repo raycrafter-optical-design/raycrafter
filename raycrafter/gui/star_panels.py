@@ -87,6 +87,7 @@ class _StarPanel(QWidget):
         self.job = PhantomJob(self)
         self.job.finished.connect(self._on_finished)
         self.controls = QWidget()
+        self.heading_controls = self.controls
         self.title = ""
 
         layout = QVBoxLayout(self)

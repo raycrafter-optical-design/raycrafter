@@ -192,3 +192,14 @@ def test_the_cursor_is_a_double_arrow_over_an_image_plane_that_can_be_dragged(wi
 
     panel.refresh(window.model, image_movable=False)  # as with "Lock focus" on
     assert not panel.image_line.hasCursor()
+
+
+def test_one_focus_group_is_a_readout_even_with_multiple_wavelengths(window):
+    panel = window.focal_rays_panel
+    window.show_tab(panel)
+    assert not panel.entry_box.isHidden()
+    window.model.state.fields.pop()
+    settle(window)
+    assert panel.entry_box.isHidden()
+    assert not panel.single_field.isHidden()
+    assert panel.single_field.text() == "+0.0 deg"

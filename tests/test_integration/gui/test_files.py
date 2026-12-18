@@ -193,7 +193,7 @@ def test_new_from_example_opens_the_microscope_with_its_readouts(application):
     window.model.select_field(1)
     window.show_tab(window.mtf_panel)
     window.update_shown_plots()
-    assert "y = +0.50 mm" in window.mtf_panel.getPlotItem().titleLabel.text
+    assert "y = +0.50 mm" in window.mtf_panel.property("headingValue")
     assert "Magnification" in build_report_html(window.model)
 
 

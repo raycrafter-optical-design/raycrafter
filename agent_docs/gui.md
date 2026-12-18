@@ -187,7 +187,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   dragged for fine focus (#360): `image_dragged` -> `MW.on_focal_image_dragged` (clamped as in
   the side view); the frame stays still during the drag (`frame_shift_mm`); counts in
   `MW.is_dragging`; not movable when `side_view.image_line_fixed`.
-- `status_readouts`: the status bar's line (`StatusReadouts.show_trace`). `text()` is the whole line; `paintEvent` draws only the whole readouts that fit (`fitted_readouts`, ends " …"), so with the phantom and glass readouts at 1150 px no word is cut in half (#332).
+- `status_readouts`: the status bar's line (`StatusReadouts.show_trace`). `text()` is the whole line; `paintEvent` draws only the whole readouts that fit (`fitted_readouts`, ends " …"), using the actual bold value widths. The same `paint_readouts` draws the glass and collection values, so with the phantom and glass readouts at 1150 px no word is cut in half (#332).
 - `glass_readout`: `GlassReadout` the button at the right of the status bar (glass and coating transmission and
   GDD of the selected fld; slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).
 - `phantom_readout`: `PhantomReadout`, "Tissue phantom: <name>" left of the light delivered, only while the design has
@@ -257,8 +257,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   keeps reasons and notes for tabs of other modes; `mode_reason` for a mode whose every tab is greyed;
   double-click in Summary on an enabled tab -> that tab's stage (unless all greyed), it in front), `ModeButtons` (joined `QPushButton#modeButton`,
   style sheet). `analysis_panels.AnalysisPane` retains the Qt tabs underneath a compact
-  `PlotHeading` menu. Its actions read availability and tooltips at opening. Spot, field of view
-  and OPD publish `headingValue` for the live metric. Mode and fronts in `QSettings` via `window_settings` (GUI tests: a file per test, conftest).
+  `PlotHeading` menu. Its actions read availability and tooltips at opening. Single plots have no menu.
+  The heading hosts the current panel's `heading_controls` or puts them in a popup when narrow.
+  Keep the control widget with its panel when moving plots between modes. Spot, field of view,
+  ray fan, MTF and OPD publish `headingValue` for the live metric. Mode and fronts in `QSettings` via `window_settings` (GUI tests: a file per test, conftest).
   View menu "<mode> plots", Cmd/Ctrl+1-4 (`MODE_SHORTCUTS`, `MW.mode_actions`). Never switches by itself
   but for a lesson step (`mode_for_plots`: the current mode if it shows every plot named at once, else the first of
   Summary/Rays/Field/Wavefront that does, else the one showing most); `MW.show_tab` (back aperture, detector placed)

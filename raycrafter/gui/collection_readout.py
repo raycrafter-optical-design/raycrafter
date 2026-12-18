@@ -3,11 +3,13 @@ from the object field, the share that reaches the detector (``core.collection``)
 
 from __future__ import annotations
 
+from PyQt6.QtCore import QSize
 from PyQt6.QtWidgets import QLabel, QWidget
 
 from raycrafter.core.collection import REPLICATES, objective_element_index
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import percent_text
+from raycrafter.gui.status_readouts import footer_width, paint_readouts
 from raycrafter.report.collection_report import headline_text, losses_text, uncertainty_text
 
 
@@ -32,6 +34,13 @@ class CollectionReadout(QLabel):
         self.setObjectName("collectionReadout")
         self._model_source = model_source
         self.hide()
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        """Allow for the heavier values and divider."""
+        return QSize(footer_width(self), super().sizeHint().height())
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        paint_readouts(self)
 
     def refresh(self) -> None:
         """Recompute the share from the design as it is now. With a tissue phantom, the
