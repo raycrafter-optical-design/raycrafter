@@ -28,12 +28,11 @@ def _click(palette, action, in_corner):
     QTest.mouseClick(button, Qt.MouseButton.LeftButton, pos=place)
 
 
-@pytest.mark.parametrize("menu_name", MENU_NAMES)
+@pytest.mark.parametrize("menu_name", MENU_NAMES[:2])
 def test_the_corner_triangle_opens_the_menu_and_nothing_else(palette, menu_name):
     action = {
         "lens_family_menu": palette.tool_actions[Tool.ADD_CATALOGUE_LENS],
         "aperture_family_menu": palette.tool_actions[Tool.ADD_APERTURE],
-        "focus_criteria_menu": palette.autofocus_action,
     }[menu_name]
     used = []
     action.triggered.connect(lambda: used.append(True))
@@ -50,7 +49,7 @@ def test_a_click_elsewhere_on_the_button_chooses_the_tool(palette):
 
 
 def test_every_button_fits_the_narrow_palette(palette):
-    for action in [*palette.tool_actions.values(), palette.autofocus_action]:
+    for action in palette.tool_actions.values():
         button = palette.widgetForAction(action)
         if button.isVisible():
             assert button.geometry().right() < PALETTE_WIDTH_PX

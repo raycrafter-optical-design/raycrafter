@@ -359,7 +359,10 @@ def test_right_clicking_the_focus_button_opens_its_menu(application):
     palette = window.tools.palette
     gc.collect()  # it once cleared what the right-click was connected to, which then crashed
 
-    button = palette.widgetForAction(palette.autofocus_action)
+    button = window.focus_button
+    assert button.parentWidget() is window.statusBar()
+    assert button.menu() is palette.focus_criteria_menu
+    assert window.tool_palette.widgetForAction(palette.autofocus_action) is None
     place = QPoint(10, 10)
     reason = QContextMenuEvent.Reason.Mouse
     event = QContextMenuEvent(reason, place, button.mapToGlobal(place))

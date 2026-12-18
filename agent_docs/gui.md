@@ -13,7 +13,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `illumination`: retractable source tabs on the right. R opens the existing model.
   Only explicit activation switches via the editor's Light combo. Short windows scroll the form.
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
-  per-tool pages, drawn in the title bar on macOS). The status bar starts with
+  per-tool pages, drawn in the title bar on macOS). The status bar starts with the Spot/Wavefront split button followed by
   `MW.lock_focus_button`, a 20 px drawing in a 28 × 22 px button.
 - Top 2/5: SV. Bottom 3/5: three panes (`MW.left_tabs` `middle_tabs` `right_tabs`, of `MW.panes`,
   `g.analysis_modes`) whose tabs the analysis mode chooses (Summary | Rays | Field | Wavefront buttons at the

@@ -538,6 +538,9 @@ class MainWindow(QMainWindow):
         rows.addWidget(self.footer)
         self.setCentralWidget(column)
 
+        self.tool_palette = ToolPalette(self)
+        self.focus_button = self.tool_palette.footer_focus(self.footer)
+        self.footer.addWidget(self.focus_button)
         self.lock_focus_button = QToolButton()
         self.lock_focus_button.setObjectName("lockFocusButton")
         self.lock_focus_button.setCheckable(True)  # off by default
@@ -567,7 +570,6 @@ class MainWindow(QMainWindow):
         self.glass_readout = GlassReadout(lambda: self.model)
         self.statusBar().addPermanentWidget(self.glass_readout)
 
-        self.tool_palette = ToolPalette(self)
         self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.tool_palette)
         self.context_bar = ContextBar(self)
         self.context_bar.bench = self.side_view

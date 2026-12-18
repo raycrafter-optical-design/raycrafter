@@ -1,7 +1,6 @@
 """The tool palette: the narrow strip of tool icons (no words) down the left of the main window.
 
-One tool is active at a time, as in a graphics editor. Move is the default. After placing
-something an add tool goes back to Move with it selected (see ``raycrafter.gui.tool_actions``). Below a separator,
+One tool is active at a time, as in a graphics editor. Move is the default. In the footer,
 Autofocus is an action, not a tool: it runs once and leaves the active tool as it was. Its
 menu chooses what best focus means; the icon shows that choice (S or W).
 
@@ -24,7 +23,7 @@ from enum import Enum
 
 from PyQt6.QtCore import QEvent, QObject, QPoint, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QShortcut
-from PyQt6.QtWidgets import QMenu, QToolBar, QWidget
+from PyQt6.QtWidgets import QMenu, QToolBar, QToolButton, QWidget
 
 from raycrafter.core.focusing import FOCUS_ON_SPOT, FOCUS_ON_WAVEFRONT
 from raycrafter.gui.component_previews import OPTOMECH, SCANNER, ComponentPreview
@@ -217,12 +216,8 @@ class ToolPalette(QToolBar):
                 lambda _checked=False, name=kind: self._preview_component(name)
             )
 
-        self.addSeparator()
-        self.autofocus_action = self._add_button(
-            autofocus_icon(),
-            "Focus",
-            "Autofocus",
-        )
+        self.autofocus_action = QAction(autofocus_icon(with_menu_mark=False), "Spot", self)
+        self.autofocus_action.setToolTip("Focus at smallest RMS spot")
         self.autofocus_action.triggered.connect(self.autofocus_requested.emit)
         self._add_focus_criteria()
 
@@ -266,8 +261,6 @@ class ToolPalette(QToolBar):
     def _menu_of(self, button: QWidget) -> QMenu:
         """The menu a button's corner triangle opens."""
         action = button.defaultAction()
-        if action is self.autofocus_action:
-            return self.focus_criteria_menu
         tool = next(
             tool for tool, tool_action in self.tool_actions.items() if tool_action is action
         )
@@ -318,21 +311,29 @@ class ToolPalette(QToolBar):
         self.focus_criterion_actions[FOCUS_ON_SPOT].setChecked(True)
         self.focus_criterion_chosen.connect(self._show_focus_criterion_on_icon)
 
-        button = self.widgetForAction(self.autofocus_action)
+    def footer_focus(self, parent: QWidget) -> QToolButton:
+        """Make the footer split button. The main area repeats the chosen focus."""
+        button = QToolButton(parent)
+        button.setObjectName("focusButton")
+        button.setDefaultAction(self.autofocus_action)
+        button.setMenu(self.focus_criteria_menu)
+        button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        button.setIconSize(QSize(22, 22))
+        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        button.setAccessibleName("Focus")
         button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        # Not a lambda that holds the button: Python's garbage collector clears that cycle while
-        # Qt still has the connection, and the next right-click crashes.
         button.customContextMenuRequested.connect(self._show_focus_criteria)
-        button.installEventFilter(self)  # the corner triangle
+        return button
 
     def _show_focus_criterion_on_icon(self, criterion: str) -> None:
-        """Put the chosen criterion's letter (S or W) on the Focus icon."""
-        self.autofocus_action.setIcon(autofocus_icon(criterion))
+        """Keep the reticle, short label and tooltip in sync with the menu."""
+        self.autofocus_action.setIcon(autofocus_icon(criterion, with_menu_mark=False))
+        self.autofocus_action.setText("Spot" if criterion == FOCUS_ON_SPOT else "Wavefront")
+        self.autofocus_action.setToolTip(FOCUS_CRITERION_NAMES[criterion])
 
     def _show_focus_criteria(self, place: QPoint) -> None:
-        """Open the Focus button's menu where it was right-clicked (``place`` is in the button)."""
-        button = self.widgetForAction(self.autofocus_action)
-        self.focus_criteria_menu.popup(button.mapToGlobal(place))
+        """Right-click is still a shortcut to the focus choices."""
+        self.focus_criteria_menu.popup(self.sender().mapToGlobal(place))
 
     def _add_button(self, icon: QIcon, label: str, tooltip: str) -> QAction:
         action = QAction(icon, label, self)

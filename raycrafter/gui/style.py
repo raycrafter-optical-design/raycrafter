@@ -42,6 +42,10 @@ MEDALLION_BUTTON_SIZE_PX = 32  # the context bar's round buttons (see tool_icons
 STYLE_SHEET = """
 QWidget { font-size: 13px; }
 QMainWindow, QDialog { background: $window; }
+QToolButton#focusButton { border: none; padding: 0px 15px 0px 2px; background: transparent; }
+QToolButton#focusButton::menu-button { width: 14px; border: none; }
+QToolButton#focusButton::menu-arrow { image: url($spin_down); width: 10px; height: 7px; }
+QToolButton#focusButton:hover, QToolButton#focusButton:focus { background: $panel; }
 QToolButton#lockFocusButton { background: transparent; border: none; border-radius: 4px;
     padding: 0px; }
 QToolButton#lockFocusButton:hover { background: $paper; }
