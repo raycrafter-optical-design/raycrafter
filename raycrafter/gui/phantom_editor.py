@@ -41,7 +41,12 @@ from PyQt6.QtWidgets import (
 from raycrafter import palette
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_layout import phantom_layout
-from raycrafter.core.phantom_settings import PRESETS, emitter_in_use, phantom_warnings
+from raycrafter.core.phantom_settings import (
+    PRESETS,
+    emitter_in_use,
+    phantom_warnings,
+    preset_of,
+)
 from raycrafter.core.tissue_scattering import Emitter, TissuePhantom
 from raycrafter.gui.bar_controls import drop_down, number_box
 from raycrafter.gui.phantom_results import PhantomResultsTable
@@ -484,11 +489,16 @@ class PhantomEditor(QWidget):
         self._set_phantom(None, key)
 
     def set_phantom_value(self, attribute: str, value: float) -> None:
-        """One of the phantom's boxes was changed; 0 in a length's box is none (infinite)."""
+        """One of the phantom's boxes was changed; 0 in a length's box is none (infinite). A
+        new wavelength scales a preset's scattering with it (#362)."""
         if attribute in INFINITE_WHEN_ZERO and value == 0.0:
             value = math.inf
         setting: dict[str, Any] = {attribute: value}
-        self._set_phantom(("tissue phantom", attribute), **setting)
+        phantom = self.model.state.tissue_phantom
+        preset = None
+        if attribute == "wavelength_nm" and phantom is not None:
+            preset = preset_of(phantom)
+        self._set_phantom(("tissue phantom", attribute), preset, **setting)
 
     def on_shape_chosen(self, _index: int) -> None:
         """Another emitter shape was chosen."""

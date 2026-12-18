@@ -10,13 +10,13 @@ from PyQt6.QtCore import QRectF
 from PyQt6.QtWidgets import QDoubleSpinBox
 
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.phantom_settings import CUSTOM_NAME
+from raycrafter.core.phantom_settings import CUSTOM_NAME, preset_at_wavelength
 from raycrafter.core.tissue_scattering import ZINTER_2011_LS50, ZINTER_2011_LS100
 from raycrafter.gui import phantom_editor, phantom_results
 from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.phantom_density import PhantomJob
-from raycrafter.gui.phantom_editor import PRESET_TIP
+from raycrafter.gui.phantom_editor import DEFAULT_PRESET, PRESET_TIP
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 from tests.test_integration.gui.test_window import NARROW_SCREEN_PX
@@ -140,6 +140,28 @@ def test_values_go_through_the_model_and_zero_length_is_none(application):
     window.undo()  # back to the custom phantom, one step
     application.processEvents()
     assert math.isinf(window.model.state.tissue_phantom.absorption_length_um)
+    window.close()
+
+
+def test_a_new_wavelength_scales_a_presets_scattering(application):
+    """#362: as ``set_tissue_phantom(preset, wavelength_nm=...)`` does for scripts, and again
+    from an already scaled preset; a phantom with a value of its own only records it."""
+    window, editor = phantom_window(application)
+    choose_light(window, PHANTOM_LIGHT)
+    box = editor.phantom_boxes["wavelength_nm"]
+    model = window.model
+
+    for wavelength_nm in (920.0, 800.0):
+        box.setValue(wavelength_nm)
+        expected = preset_at_wavelength(DEFAULT_PRESET, wavelength_nm)
+        assert model.state.tissue_phantom == expected
+
+    model.set_tissue_phantom(anisotropy_g=0.5)
+    editor.refresh()
+    length_um = model.state.tissue_phantom.scattering_length_um
+    box.setValue(700.0)
+    assert model.state.tissue_phantom.wavelength_nm == 700.0
+    assert model.state.tissue_phantom.scattering_length_um == length_um
     window.close()
 
 
