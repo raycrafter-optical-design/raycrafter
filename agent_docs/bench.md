@@ -192,7 +192,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `focus_behind_mm`, `element_roles` (names its elements and turns on the clipping check), `is_telescope` (the window shows the star
   tabs while one is on the bench: `instruments.has_telescope`)).
 - `c.relay_4f`: the first kind, `KIND` "relay_4f": two ideal lenses f1 + f2 apart (inputs f1, f2, ⌀;
-  results M = -f2/f1, length 2 (f1 + f2)). Physics test in `test_instruments`.
+  results M = -f2/f1, length 2 (f1 + f2)). Physics test in `test_instruments`. Not in the Instruments
+  menu (Rob does not need it there); scripts, agents and files still have it.
 - `c.newtonian` (#369): `KIND` "newtonian", prime focus. Unfolded: the diagonal's shadow
   (`PlacedObstruction`, ⌀ = minor axis, vanes) at 0, the paraboloid primary (the stop) f - L behind,
   the 45 degree elliptical diagonal f - L behind that, the focus L behind it. The spider is always

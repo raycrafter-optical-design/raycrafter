@@ -6,7 +6,7 @@ import pytest
 from PyQt6.QtWidgets import QDialog, QMessageBox
 
 from raycrafter import palette
-from raycrafter.core import galvo_pair, newtonian, scanner_relay, user_parts
+from raycrafter.core import galvo_pair, newtonian, relay_4f, scanner_relay, user_parts
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui import file_actions
 from raycrafter.gui.bench_viewer import assembly_text
@@ -29,21 +29,27 @@ def accept_dialogs(monkeypatch):
 
 
 def window_with_relay(application) -> MainWindow:
-    """A window on a saved design, then a 4f relay from the Instruments menu."""
+    """A window on a saved design, then a new 4f relay, as a menu entry would."""
     window = MainWindow(act508_model())
     window.resize(NARROW_SCREEN_PX, 800)
     window.show()
     application.processEvents()
-    menu = next(
-        action.menu() for action in window.menuBar().actions() if action.text() == "Instruments"
-    )
-    [relay_action] = [action for action in menu.actions() if action.text() == "4f relay…"]
-    relay_action.trigger()
+    window.instruments.add(relay_4f.KIND)
     window.recompute_and_redraw()
     return window
 
 
-def test_the_menu_places_a_relay_and_selecting_it_shows_its_inputs(application, accept_dialogs):
+def test_the_menu_has_no_4f_relay(application):
+    window = MainWindow(act508_model())
+    menu = next(
+        action.menu() for action in window.menuBar().actions() if action.text() == "Instruments"
+    )
+    texts = [action.text() for action in menu.actions()]
+    assert "Newtonian telescope…" in texts and "4f relay…" not in texts
+    window.close()
+
+
+def test_placing_a_relay_and_selecting_it_shows_its_inputs(application, accept_dialogs):
     window = window_with_relay(application)
     bar, model = window.context_bar, window.model
     assert len(model.state.instruments) == 1

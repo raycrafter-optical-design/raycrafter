@@ -27,7 +27,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core import instruments, newtonian
+from raycrafter.core import instruments, newtonian, relay_4f
 from raycrafter.core.instrument_kinds import InstrumentKind
 from raycrafter.core.state import InstrumentInput, OpticalState
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
@@ -164,8 +164,12 @@ class InstrumentActions:
         self.settings.detach_requested.connect(self.detach_selected)
 
     def build_menu(self, menu: QMenu) -> None:
-        """Fill the Instruments menu: one entry per kind, which asks for its inputs."""
+        """Fill the Instruments menu: one entry per kind, which asks for its inputs. The 4f relay
+        is left out: files, scripts and agents still have it."""
         for kind in instruments.KINDS.values():
+            if kind is relay_4f.KIND:
+                continue
+
             action = menu.addAction(f"{kind.title}…")
             action.triggered.connect(lambda _checked=False, kind=kind: self.add(kind))
 
