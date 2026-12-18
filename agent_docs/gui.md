@@ -181,7 +181,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `plane_guide`: the SV's focal point marks and the snapping during drags and placing
   (`PlaneGuide`; Alt drags freely; the moving lens's own F/F′ are marked too, redrawn by
   `PlaneGuide.arrived`). `move_to_menu`: the element menu's "Move to".
-- `side_readouts`: the SV's square grid and trace/draw timings.
+- `side_readouts`: Workspace draws the bench grid and column rules. ContextBar shares the optical origin via SideView.grid_origin. Also trace/draw timings.
 - `ray_curves`: width, colour and antialiasing of the SV's rays.
 - `role_markers`: the SV's "stop" and "back aperture" tags (`RoleMarkers`). Both roles are
   chosen from the element menu (`MW.set_stop`, `MW.set_back_aperture`); the "Fields fill the

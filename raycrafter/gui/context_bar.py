@@ -22,10 +22,13 @@ from __future__ import annotations
 import ctypes
 import ctypes.util
 import sys
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from raycrafter.gui.side_view import SideView
 
 from PyQt6.QtCore import QEvent, QObject, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QAction, QGuiApplication, QResizeEvent
+from PyQt6.QtGui import QAction, QGuiApplication, QPainter, QResizeEvent
 from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -51,6 +54,7 @@ from raycrafter.gui.objective_settings import ObjectiveSettings
 from raycrafter.gui.obstruction_settings import ObstructionSettings
 from raycrafter.gui.plate_tilt_settings import PlateTiltSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
+from raycrafter.gui.side_readouts import draw_grid
 from raycrafter.gui.style import MEDALLION_BUTTON_SIZE_PX
 from raycrafter.gui.tool_icons import ITALIC_F, focal_sign_icon
 from raycrafter.gui.tool_palette import Tool
@@ -205,6 +209,15 @@ class ContextBar(QToolBar):
     aperture_changed = pyqtSignal(object)
     aperture_drag_finished = pyqtSignal()
     paraxial_drag_finished = pyqtSignal()
+
+    bench: SideView | None = None
+
+    def paintEvent(self, event) -> None:
+        """Continue the optical grid under the controls."""
+        if self.bench is not None and self.bench.isVisible():
+            draw_grid(QPainter(self), self.rect(), self.bench.grid_origin(self))
+        else:
+            super().paintEvent(event)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__("Context", parent)

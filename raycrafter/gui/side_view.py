@@ -41,9 +41,9 @@ import math
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QCursor, QFont
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QCursor, QFont, QPainter
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from raycrafter import palette
 from raycrafter.core import moving, obstructions
@@ -107,7 +107,7 @@ from raycrafter.gui.mirror_graphics import MirrorGraphics
 from raycrafter.gui.plane_guide import PlaneGuide
 from raycrafter.gui.ray_curves import style_ray_curves
 from raycrafter.gui.role_markers import RoleMarkers
-from raycrafter.gui.side_readouts import SquareGrid, TimingReadout
+from raycrafter.gui.side_readouts import TimingReadout, draw_grid
 from raycrafter.gui.style import PLOT_BOTTOM_GAP_PX, join_with_gaps, scaled_font, style_plot
 from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel, TagLabel
 from raycrafter.gui.teaching_overlays import TeachingOverlays
@@ -209,7 +209,9 @@ class SideView(pg.PlotWidget):
         # With no title the y axis would run right up to the top border; a few pixels of top
         # margin keep the plot visibly inside the frame.
         side.layout.setContentsMargins(0, SIDE_PLOT_TOP_GAP_PX, 0, PLOT_BOTTOM_GAP_PX)
-        side.showGrid(x=False, y=False)  # turn off the default grid; a square one is drawn below
+        side.showGrid(
+            x=False, y=False
+        )  # turn off the default grid; the workspace supplies the grid
         side.setXRange(*self.z_range, padding=0)
         side.setYRange(*self.y_range, padding=0)
         side.addLine(y=0, pen=pg.mkPen(palette.AXIS_LINE, width=1, style=Qt.PenStyle.DashLine))
@@ -236,7 +238,6 @@ class SideView(pg.PlotWidget):
 
     def _add_items(self, side: pg.PlotItem) -> None:
         """Create the grid, rays, image line, captions and lens name tag."""
-        self.grid = SquareGrid(side)
 
         self.axis_glyph = AxisGlyph(side)
 
@@ -488,9 +489,23 @@ class SideView(pg.PlotWidget):
         """Show the trace and draw times in the bottom-right corner."""
         self.timings.show(trace_ms, draw_ms)
 
+    def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
+        """Paint in viewport pixels so the grid continues through the plot margins."""
+        painter.save()
+        painter.resetTransform()
+        draw_grid(painter, self.viewport().rect(), self.grid_origin(self.viewport()))
+        painter.restore()
+
     def update_grid(self, *_args) -> None:
-        """Redraw the square grid (see ``SquareGrid.draw``)."""
-        self.grid.draw(self.z_range, self.y_range)
+        """Refresh the grid painted behind the plot and context controls."""
+        self.grid_changed.emit()
+
+    grid_changed = pyqtSignal()
+
+    def grid_origin(self, target: QWidget) -> QPoint:
+        """Map optical zero to a sibling widget through the common window."""
+        scene = self.getPlotItem().vb.mapViewToScene(QPointF())
+        return target.mapFromGlobal(self.viewport().mapToGlobal(self.mapFromScene(scene)))
 
     # ------------------------------------------------------------------ gaps
 

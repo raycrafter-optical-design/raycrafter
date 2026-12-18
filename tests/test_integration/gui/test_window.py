@@ -434,3 +434,20 @@ def test_focus_lock_sits_left_of_the_footer_readouts(application):
     assert lock.geometry().right() < window.status_label.x()
     assert lock.iconSize().height() <= 20
     window.close()
+
+
+@pytest.mark.parametrize("width,height", [(1150, 760), (1450, 900), (2560, 1440)])
+def test_graph_paper_shares_optical_origin_across_window(application, width, height):
+    window = MainWindow(act508_model())
+    window.resize(width, height)
+    window.show()
+    application.processEvents()
+    side = window.side_view
+    viewport = side.viewport()
+    origin = viewport.mapTo(window, side.grid_origin(viewport))
+    for surface in (window.context_bar, window.centralWidget()):
+        assert surface.mapTo(window, side.grid_origin(surface)) == origin
+    assert side.height() > 0
+    assert window.left_tabs.width() > 0
+    assert window.middle_tabs.geometry().right() < window.bottom_right.x()
+    assert window.bottom_right.geometry().right() < window.centralWidget().width()

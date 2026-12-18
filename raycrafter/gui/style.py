@@ -46,7 +46,7 @@ QToolButton#lockFocusButton { background: transparent; border: none; border-radi
     padding: 0px; }
 QToolButton#lockFocusButton:hover { background: $paper; }
 QToolButton#lockFocusButton:checked { background: $tool_chosen; }
-QStatusBar { background: $window; color: $text; border-top: 1px solid $border_soft; }
+QStatusBar { background: $paper; color: $text; border-top: 1px solid $border_soft; }
 QMenu { background: $paper; color: $text; border: 1px solid $border; border-radius: 6px;
         padding: 4px; }
 QMenu::item { padding: 4px 22px; border-radius: 4px; }
@@ -144,7 +144,7 @@ QTabBar { font-size: 11px; }
 QTabBar::tab { background: transparent; color: $text_muted; padding: 1px 7px 2px 7px; min-width: 64px;
                margin-right: 2px; border-bottom: 2px solid transparent; }
 /* Integrated plot headings, with one row for the title and controls. */
-QTabWidget#analysisPane QTabBar { background: $paper; border-top: 1px solid $border; }
+QTabWidget#analysisPane QTabBar { background: $paper; border: none; }
 QPushButton#plotSelector { font: bold 15px "$serif_family"; color: $text;
     background: transparent; border: none; padding: 3px 20px 3px 6px; }
 QPushButton#plotSelector:disabled { background: transparent; color: $text; padding-right: 3px; }
@@ -158,7 +158,7 @@ QTabBar::tab:selected { color: $text; border-bottom: 2px solid $accent; }
 QTabBar::tab:disabled { color: $text_disabled; }
 
 /* The tool palette and the context bar: compact and flat, as in a graphics editor. */
-QToolBar#contextBar { background: $bar; border: none; border-bottom: 1px solid $border;
+QToolBar#contextBar { background: transparent; border: none;
                       spacing: 6px; }
 QToolBar#contextBar::separator { width: 1px; background: $border; margin: 12px 2px; }
 QToolBar#toolPalette { background: $bar; border: none; border-right: 1px solid $border;
@@ -457,9 +457,7 @@ def style_plot(
     The wheel is also switched off, so a trackpad swipe cannot move the plot. A ``zoomable``
     plot keeps both: the wheel zooms it and dragging pans it.
     """
-    widget.setStyleSheet(
-        f"QGraphicsView {{ border: 1px solid {palette.CANVAS_BORDER}; border-radius: 4px; }}"
-    )
+    widget.setStyleSheet("QGraphicsView { border: none; }")
     plot = widget.getPlotItem()
     plot.setMouseEnabled(zoomable, zoomable)
     plot.hideButtons()

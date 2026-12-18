@@ -113,6 +113,7 @@ FAINT = "#d6c39c"  # zero lines of the sweep plots, and slider grooves
 FOOTPRINT_GRID = "#c1b08c"  # the field of view's chief-ray grid: FAINT 10% darker (Rob 261213)
 ZERO_LINE = "#e0d0ac"  # the cross through the middle of the spot diagram
 AXIS_LINE = "#b09c7c"  # dashed optical axis in the side view
+GRID_MINOR = "#f7efdd"  # subdivisions on the bench paper
 SIDE_GRID = "#efe3c8"  # faint square grid behind the side view
 TIMING = "#b3a185"  # trace/draw timing text
 GAP_LINE = "#8f7d65"  # gap dimension lines in the side view

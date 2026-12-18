@@ -27,6 +27,13 @@ copying its value.
   and the focus lock sits at the left of the footer.
 
 
+## Main workspace
+
+- Keep one faint grid from the context controls through the optical bench. Anchor it to
+  optical zero, including outside the axes. Its end marks the start of Analysis.
+- Keep analysis plots unboxed on paper, with fine rules between columns, at the tool
+  palette and above the footer. Check laptop and desktop sizes on macOS, Windows and Linux.
+
 ## Analysis and lists
 
 - Use a compact serif plot selector with a right-aligned blue numerical readout where available.

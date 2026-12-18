@@ -195,6 +195,7 @@ from raycrafter.gui.phantom_results import PhantomResults
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.safety_net import run_guarded
 from raycrafter.gui.scattered_light import ScatteredLight
+from raycrafter.gui.side_readouts import COLUMN_GAP_PX, Workspace
 from raycrafter.gui.side_view import SideView
 from raycrafter.gui.star_panels import StarFieldPanel, StarTestPanel
 from raycrafter.gui.status_readouts import StatusReadouts
@@ -465,12 +466,14 @@ class MainWindow(QMainWindow):
             self.bottom_right.addWidget(panel)
 
         bottom_row = QHBoxLayout()
+        bottom_row.setSpacing(COLUMN_GAP_PX)
         for tab_widget in (self.left_tabs, self.middle_tabs, self.bottom_right):
             # macOS otherwise subtracts native tab margins only on the two unstacked panes.
             tab_widget.setAttribute(Qt.WidgetAttribute.WA_LayoutUsesWidgetRect)
             bottom_row.addWidget(tab_widget, stretch=1)
 
-        central = QWidget()
+        central = Workspace(self.side_view, self.middle_tabs)
+        self.side_view.grid_changed.connect(central.update)
         layout = QVBoxLayout(central)
         # Plot widgets report a large preferred height, which skewed the 2:3 split between the
         # side view and the bottom row; ignoring it lets the stretch factors alone decide.
@@ -536,6 +539,8 @@ class MainWindow(QMainWindow):
         self.tool_palette = ToolPalette(self)
         self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.tool_palette)
         self.context_bar = ContextBar(self)
+        self.context_bar.bench = self.side_view
+        self.side_view.grid_changed.connect(self.context_bar.update)
         self.design_bar = DesignBar(self)
         self.context_bar.add_before_title(self.design_bar)
         field_settings = FieldSettings(self.model, self.phantom_editor)

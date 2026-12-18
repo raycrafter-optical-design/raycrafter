@@ -6,64 +6,65 @@ Both are placed according to the plot's size in screen pixels. They are kept apa
 
 from __future__ import annotations
 
-import numpy as np
+from typing import TYPE_CHECKING
+
 import pyqtgraph as pg
-from PyQt6.QtCore import QPointF
-from PyQt6.QtGui import QFont, QTextOption
+
+if TYPE_CHECKING:
+    from raycrafter.gui.side_view import SideView
+
+from PyQt6.QtCore import QLine, QPoint, QPointF, QRect
+from PyQt6.QtGui import QColor, QFont, QPainter, QTextOption
+from PyQt6.QtWidgets import QWidget
 
 from raycrafter import palette
 
+COLUMN_GAP_PX = 10
 SIDE_GRID_CELL_PX = 40  # grid cells are this many screen pixels on each side
 TIMING_EDGE_GAP_PX = 7  # timings sit this far from the plot's right edge
 TIMING_BOTTOM_GAP_PX = 24  # and this far above its bottom edge, clear of the gap dimensions
 
 
-class SquareGrid:
-    """A grid whose cells are square on screen.
+def draw_grid(painter: QPainter, area: QRect, origin: QPoint) -> None:
+    """Extend the bench's square grid across a widget, anchored at optical (0, 0)."""
+    painter.fillRect(area, QColor(palette.PAPER))
+    for step, colour in (
+        (SIDE_GRID_CELL_PX // 4, palette.GRID_MINOR),
+        (SIDE_GRID_CELL_PX, palette.SIDE_GRID),
+    ):
+        painter.setPen(QColor(colour))
+        lines = [
+            QLine(x, area.top(), x, area.bottom())
+            for x in range(origin.x() % step, area.right() + 1, step)
+        ]
+        lines.extend(
+            QLine(area.left(), y, area.right(), y)
+            for y in range(origin.y() % step, area.bottom() + 1, step)
+        )
+        if lines:
+            painter.drawLines(lines)
 
-    It is drawn by hand (not with ``showGrid``) so that its cells stay square even though
-    the z and y axes cover very different distances in mm.
 
-    Parameters
-    ----------
-    plot_item : pg.PlotItem
-        The plot it is added to.
-    """
+class Workspace(QWidget):
+    """Paint the bench margins and the two hairlines between analysis columns."""
 
-    def __init__(self, plot_item: pg.PlotItem) -> None:
-        self.view_box = plot_item.vb
-        self.curve = pg.PlotCurveItem(pen=pg.mkPen(palette.SIDE_GRID, width=1), connect="finite")
-        self.curve.setZValue(-10)  # behind the lenses and rays
-        plot_item.addItem(self.curve)
+    def __init__(self, side: SideView, middle: QWidget) -> None:
+        super().__init__()
+        self.side = side
+        self.middle = middle
 
-    def draw(self, z_range: tuple[float, float], y_range: tuple[float, float]) -> None:
-        """Redraw the grid over the given axis ranges (mm).
-
-        It is anchored at the origin (z = 0, y = 0). Its spacing is set in data units per
-        axis so that each cell spans SIDE_GRID_CELL_PX pixels both across and up-down. Call
-        this whenever the plot is resized or the ranges change.
-        """
-        width_px, height_px = self.view_box.width(), self.view_box.height()
-        if width_px <= 0 or height_px <= 0:
-            return
-
-        (z_min, z_max), (y_min, y_max) = z_range, y_range
-        cell_z_mm = SIDE_GRID_CELL_PX * (z_max - z_min) / width_px
-        cell_y_mm = SIDE_GRID_CELL_PX * (y_max - y_min) / height_px
-
-        # Lines of constant z (vertical) and constant y (horizontal), each as two end points.
-        x_points, y_points = [], []
-        z_steps = np.arange(np.ceil(z_min / cell_z_mm), np.floor(z_max / cell_z_mm) + 1)
-        for z_position in z_steps * cell_z_mm:
-            x_points += [z_position, z_position, np.nan]
-            y_points += [y_min, y_max, np.nan]
-
-        y_steps = np.arange(np.ceil(y_min / cell_y_mm), np.floor(y_max / cell_y_mm) + 1)
-        for y_position in y_steps * cell_y_mm:
-            x_points += [z_min, z_max, np.nan]
-            y_points += [y_position, y_position, np.nan]
-
-        self.curve.setData(np.array(x_points), np.array(y_points))
+    def paintEvent(self, event) -> None:
+        """Keep the plot area inset while its paper reaches the edges."""
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(palette.PAPER))
+        if self.side.isVisible():
+            area = self.rect()
+            area.setBottom(self.side.mapTo(self, self.side.rect().bottomLeft()).y() + 4)
+            draw_grid(painter, area, self.side.grid_origin(self))
+        column = self.middle.geometry()
+        painter.setPen(QColor(palette.BORDER_SOFT))
+        for x in (column.left() - COLUMN_GAP_PX // 2, column.right() + COLUMN_GAP_PX // 2):
+            painter.drawLine(x, column.top(), x, column.bottom())
 
 
 class TimingReadout:
