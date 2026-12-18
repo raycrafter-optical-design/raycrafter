@@ -17,6 +17,7 @@ INPUTS = {
     "relay_4f": {"f1_mm": 40.0, "f2_mm": 120.0, "diameter_mm": 20.0},
     "newtonian": {"primary_diameter_mm": 150.0, "focal_ratio": 4.0, "coma_corrector": "ROSS-CC-F4"},
     "refractor": {"objective": "ed_doublet", "aperture_in": 3.5, "focal_ratio": 6.5},
+    "sct": {"aperture_in": 11.0, "focal_ratio": 12.0, "secondary": "flat_slower_primary"},
     "scanner_relay": {"f1_mm": 40.0, "f2_mm": 80.0, "scanner_1_angle_count": 2.0},
     "oap_scanner_relay": {"rfl1_mm": 50.8, "rfl2_mm": 101.6, "arrangement": "U"},
     "galvo_pair": {"mirror_diameter_mm": 8.0, "gap_mm": 11.0, "scanner_2_angle_count": 2.0},

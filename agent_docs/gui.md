@@ -54,8 +54,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   refractor's live dialog (#420; `REFRACTOR`, with `inputs`: OK/Cancel, `input_values`, the
   prescription table and readouts from `c.refractor.objective`, OK off if it cannot be designed;
   the objective drop-down's data are `c.objective_design` type names, the sketch gets the label),
-  opened by `InstrumentActions._input_dialog` for New and Inputs… Viewing (eyepieces) is a
-  preview in all three (#419). UI previews only: SCT and Hubble, listed after the refractor.
+  opened by `InstrumentActions._input_dialog` for New and Inputs…; the SCT's likewise (#421; `SCT`,
+  boxes from `c.sct.KIND`'s specs, drop-down data the choice names, the prescription table
+  `_sct_prescription_table` and the asphere line; a focus inside the tube in `notice`). `LIVE_KINDS`
+  maps the sketch's names to kinds. Viewing (eyepieces) is a preview in all three (#419). UI preview
+  only: Hubble, listed after the SCT.
   The Scanner and Optomechanical component actions open `component_previews.ComponentPreview`.
   Local choices only, no instrument registration or placement. Tests: `test_instrument_previews`.
 - `instrument_actions` (#377): `InstrumentActions` (`MW.instruments`): the Instruments menu (one entry per

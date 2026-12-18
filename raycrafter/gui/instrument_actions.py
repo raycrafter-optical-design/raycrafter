@@ -1,7 +1,7 @@
 """The Instruments menu and the live instruments on the bench (#377), for the main window.
 
-Instruments > (a kind) opens ``InstrumentDialog`` for its inputs (the refractor's own
-``TelescopeDialog``, which shows the objective designed from them), then starts a new design
+Instruments > (a kind) opens ``InstrumentDialog`` for its inputs (the refractor's and the
+SCT's ``TelescopeDialog``, which shows the telescope designed from them), then starts a new design
 holding the instrument (asking about unsaved changes first) and selects it. While one of its
 elements is selected with Move, the context bar shows its inputs and results
 (``gui.instrument_settings``; a kind with many inputs has them in ``InstrumentDialog``, opened
@@ -28,7 +28,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core import instruments, newtonian, refractor, relay_4f
+from raycrafter.core import instruments, newtonian, refractor, relay_4f, sct
 from raycrafter.core.instrument_kinds import InstrumentKind
 from raycrafter.core.state import InstrumentInput, OpticalState
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
@@ -166,7 +166,7 @@ class InstrumentActions:
 
     def build_menu(self, menu: QMenu) -> None:
         """Fill the Instruments menu: one entry per kind, which asks for its inputs, and after
-        the refractor the SCT and Hubble previews. The 4f relay is left out: files, scripts and
+        the SCT the Hubble preview. The 4f relay is left out: files, scripts and
         agents still have it."""
         for kind in instruments.KINDS.values():
             if kind is relay_4f.KIND:
@@ -175,12 +175,9 @@ class InstrumentActions:
             action = menu.addAction(f"{kind.title}…")
             action.triggered.connect(lambda _checked=False, kind=kind: self.add(kind))
 
-            if kind is refractor.KIND:
-                for title in (SCT, HUBBLE):
-                    preview = menu.addAction(f"{title}…")
-                    preview.triggered.connect(
-                        lambda _checked=False, name=title: self._preview_telescope(name)
-                    )
+            if kind is sct.KIND:
+                preview = menu.addAction(f"{HUBBLE}…")
+                preview.triggered.connect(lambda: self._preview_telescope(HUBBLE))
 
     def _preview_telescope(self, name: str) -> None:
         """Try the controls without going through the new-design workflow."""
@@ -192,9 +189,12 @@ class InstrumentActions:
         self, kind: InstrumentKind, values: Mapping[str, InstrumentInput] | None
     ) -> InstrumentDialog | TelescopeDialog:
         """The dialog that asks for a kind's inputs, starting from ``values`` (None: the
-        defaults): the refractor's ``TelescopeDialog``, else ``InstrumentDialog``."""
+        defaults): the refractor's and the SCT's ``TelescopeDialog``, else
+        ``InstrumentDialog``."""
         if kind is refractor.KIND:
             return TelescopeDialog(self.window, REFRACTOR, values)
+        if kind is sct.KIND:
+            return TelescopeDialog(self.window, SCT, values)
         return InstrumentDialog(self.window, kind, values)
 
     def add(self, kind: InstrumentKind) -> None:

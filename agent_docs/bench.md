@@ -2,7 +2,7 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.instrument_clipping` `c.relay_4f` `c.newtonian` `c.refractor` `c.scanner_relay` `c.oap_scanner_relay` `c.galvo_pair` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.instrument_clipping` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.scanner_relay` `c.oap_scanner_relay` `c.galvo_pair` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
@@ -226,6 +226,21 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `g.telescope_dialogs.TelescopeDialog`. Physics tests in `test_refractor` (RayCrafter's trace: EFL,
   no clipping, C = F focus, achromat secondary ~f/2000, apos 20x smaller, d Strehl at default N for
   4 and 12 in, coma under 1/20 a paraboloid's at 0.5 deg).
+- `c.sct` (#421): `KIND` "sct", Schmidt-Cassegrain. Inputs `aperture_in` 5-18, `primary_ratio`
+  1.5-5 (f/2), `focal_ratio` 4-30 (f/10), `back_focus_mm` 0-300 (150, behind the primary),
+  `field_mm` 0-46 (18, fully lit at focus; sizes the secondary), `corrector` (`c.sct_design.CORRECTORS`:
+  asphere, flat), `secondary` (`SECONDARIES`: convex, flat_same_primary, flat_slower_primary).
+  `build` = `design(inputs).elements()` (`c.sct_design`, cached): corrector lens (stop, z = 0),
+  the secondary's shadow (round, no vanes), spherical primary, secondary (convex, or a flat mirror
+  at incidence 0), unfolded; `focus_behind_mm` from the secondary to the d line's best focus.
+  A focus inside the tube (flat secondary, same primary) is built: the back-focus result is a
+  `warning`. Results: f, N, D, focus, primary N, secondary, obstruction %, corrector to primary,
+  RMS spot (C, d, F), Airy radius; `summary`, `prescription_rows`, `asphere_text` (the dialog's).
+  `inputs_in_dialog`: `g.telescope_dialogs.TelescopeDialog`. Physics tests in `test_sct`
+  (RayCrafter's trace: two-mirror formulae exact with a flat plate, EFL and b held with the
+  asphere, secondary = on-axis cone, field fully lit to its edge, S_I cancelled, flat plate's S_I and
+  the classic coma against Welford's sums for two spheres, the two flat secondaries' focus and
+  primary).
 - `c.scanner_relay` (#366): `KIND` "scanner_relay". Unfolded: scanner 1 (z = 0), ideal lens f1 (f1),
   ideal lens f2 (2 f1 + f2), scanner 2 (2 f1 + 2 f2): a 4f relay imaging scanner 1 onto scanner 2.
   Scanners: 45 degree elliptical flat mirrors with `MirrorScan` (pivot on the face); input "mirror 1 ⌀"

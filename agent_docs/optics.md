@@ -4,7 +4,7 @@
 `c.optic_builder` `c.ray_launch` `c.aiming` `c.aim_maps` `c.scan_mirror` `c.light_guide` `c.beam_profile`
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
-`c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design`
+`c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design`
 `c.objective_optiland` `c.mirror_optiland` `c.off_axis_parabola` `c.scanners` `c.scanner_optiland` `c.cylinders`
 `c.cylinder_focus`.
 Tests (#365, #403): unit `test_cylinders` (a plano-convex cylinder's power section against the
@@ -43,6 +43,15 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   at 6 in; `stored_start` interpolates; remake with `scripts/make_objective_starts.py` after a
   change of type, glass or merit). Times: doublet ~10 ms, triplet 0.1-0.8 s (Rebuild/dialog only,
   never the fast path). Tests in `test_refractor` (bench.md).
+- `c.sct_design` (#421): designs an SCT (`c.sct`). `two_mirror_layout` (paraxial: d, p, convex
+  R2); `design_sct` (lru-cached) -> `SctDesign` (`elements()`, `back_focus_mm` negative = inside
+  the tube, `obstruction_share`, `tube_length_mm`). Both mirrors spheres; corrector N-BK7, D/50
+  (floor 4 mm), front sphere + back even asphere r^4, r^6, r^8 (no r^2: OL paraxial). `_solve`: least
+  squares on `_Trace` (own folded meridional real-ray trace, Newton intersections) of on-axis rings
+  (annulus outside the secondary) at d, C and F (half weight); free: corrector, plus convex R2 and d
+  (EFL = N D, image b behind primary), or the image (flat, same primary), or the primary's radius
+  (flat, slower primary, f1 = 2d + b). Flat plate: formulae exact, no solve. Image at the d line's
+  best focus. Mirrors sized by meridional fans to the field's edge (`footprint_mm`). ~0.1-0.2 s.
 - `c.objective` (#355): the datasheet objective, an aplanatic virtual objective with no lenses
   (provenance `datasheet-only`). `AplanaticObjective` (frozen: f, NA, object index n, working
   distance, back aperture diameter (default 2 f NA) and distance behind the principal plane

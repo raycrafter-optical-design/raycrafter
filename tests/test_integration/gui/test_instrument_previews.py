@@ -1,5 +1,5 @@
 """GUI-only instruments and component pickers must leave a loaded bench alone; the refractor's
-dialog (#420) designs its objective live."""
+dialog (#420) designs its objective live, and the SCT's (#421) its corrector and mirrors."""
 
 import pytest
 from PyQt6.QtWidgets import QDialogButtonBox
@@ -8,17 +8,16 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.objective_design import ED_DOUBLET
 from raycrafter.core.objective_design import TRIPLET as TRIPLET_OBJECTIVE
 from raycrafter.core.project_file import project_to_dict
-from raycrafter.core.state import PlacedLens
+from raycrafter.core.sct_design import FLAT_PLATE, FLAT_SAME_PRIMARY, FLAT_SLOWER_PRIMARY
+from raycrafter.core.state import PlacedLens, PlacedMirror, PlacedObstruction
 from raycrafter.gui.component_previews import OPTOMECH, PAIR, SCANNER, ComponentPreview
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.telescope_dialogs import CUSTOM, NONE, TelescopeDialog
 from raycrafter.gui.telescope_sketch import (
     EYE,
     EYEPIECE,
-    FLAT,
     FOCAL_PLANE,
     HUBBLE,
-    REDESIGNED,
     REFRACTOR,
     SCT,
 )
@@ -32,7 +31,7 @@ def select(box, value):
     box.setCurrentIndex(index)
 
 
-def test_all_four_preview_actions_leave_the_bench_and_tool_alone(application, monkeypatch):
+def test_all_three_preview_actions_leave_the_bench_and_tool_alone(application, monkeypatch):
     window = MainWindow(act508_model())
     window.resize(1150, 700)
     window.show()
@@ -54,15 +53,17 @@ def test_all_four_preview_actions_leave_the_bench_and_tool_alone(application, mo
     monkeypatch.setattr(TelescopeDialog, "exec", try_dialog)
     monkeypatch.setattr(ComponentPreview, "exec", try_dialog)
     texts = [action.text() for action in menu.actions()]
-    assert texts.index("Refractor telescope…") + 1 == texts.index(SCT + "…")
-    for name in (SCT, HUBBLE):
-        action = next(a for a in menu.actions() if a.text() == name + "…")
-        action.trigger()
+    refractor_at = texts.index("Refractor telescope…")
+    assert texts[refractor_at + 1 : refractor_at + 3] == [
+        "Schmidt-Cassegrain telescope…",
+        HUBBLE + "…",
+    ]
+    next(a for a in menu.actions() if a.text() == HUBBLE + "…").trigger()
     for action in (toolbar.scanner_action, toolbar.optomech_action):
         assert not action.icon().isNull()
         assert toolbar.widgetForAction(action).isVisible()
         action.trigger()
-    assert opened == [SCT, HUBBLE, SCANNER, OPTOMECH]
+    assert opened == [HUBBLE, SCANNER, OPTOMECH]
     assert toolbar.current_tool() == Tool.ADD_FIELD
     assert project_to_dict(window.model.state) == before
     window.close()
@@ -103,11 +104,10 @@ def test_telescope_specific_controls_update_the_section(application):
     assert (refractor.aperture.minimum(), refractor.aperture.maximum()) == (2, 12)
     sct = TelescopeDialog(None, SCT)
     assert (sct.aperture.minimum(), sct.aperture.maximum()) == (5, 18)
-    select(sct.secondary, FLAT)
-    assert "inside the tube" in sct.detail.text()
-    assert not sct.back.isEnabled()
-    select(sct.secondary, REDESIGNED)
-    assert sct.back.isEnabled() and not sct.primary.isEnabled()
+    select(sct.secondary, FLAT_SAME_PRIMARY)
+    assert "inside the tube" in sct.detail.text() and "inside the tube" in sct.notice.text()
+    select(sct.secondary, FLAT_SLOWER_PRIMARY)
+    assert "f/3.8" in sct.detail.text() and sct.notice.text() == ""
     hubble = TelescopeDialog(None, HUBBLE)
     original = hubble.sketch.grab().toImage()
     select(hubble.mirror, "Corrected")
@@ -192,4 +192,76 @@ def test_the_refractor_menu_entry_puts_the_designed_objective_on_the_bench(
     monkeypatch.setattr(TelescopeDialog, "exec", make_it_a_triplet)
     settings.inputs_button.click()
     assert len(window.model.state.elements) == 3
+    window.close()
+
+
+def test_the_sct_dialog_shows_the_designed_telescope(application):
+    """#421: the prescription and focal length are the design's and follow the inputs; a flat
+    secondary on the same primary is shown with its focus inside the tube, and may still be
+    placed."""
+    dialog = TelescopeDialog(None, SCT)
+    dialog.show()
+    application.processEvents()
+    assert dialog.input_values() == {
+        "aperture_in": 8.0,
+        "primary_ratio": 2.0,
+        "focal_ratio": 10.0,
+        "back_focus_mm": 150.0,
+        "field_mm": 18.0,
+        "corrector": "asphere",
+        "secondary": "convex",
+    }
+    assert dialog.values["Focal length"].text() == "2032 mm"
+    assert [row[0].text() for row in dialog.elements] == ["Corrector", "Primary", "Secondary"]
+    assert dialog.elements[2][1].text() == "Convex sphere"
+    assert "A₄" in dialog.asphere.text()
+    dialog.aperture.setValue(11.0)
+    assert dialog.values["Focal length"].text() == "2794 mm"
+    select(dialog.corrector, FLAT_PLATE)
+    assert "flat both sides" in dialog.asphere.text()
+    select(dialog.secondary, FLAT_SAME_PRIMARY)
+    assert dialog.elements[2][1].text() == "Flat"
+    assert dialog.ok_button.isEnabled()
+    dialog.ratio.setValue(4.0)
+    dialog.primary.setValue(5.0)  # slower than the system: no telescope
+    assert not dialog.ok_button.isEnabled() and "slower than the primary" in dialog.notice.text()
+    dialog.close()
+
+
+def test_the_sct_menu_entry_puts_the_telescope_on_the_bench(application, monkeypatch):
+    window = MainWindow(OpticalModel(empty=True))
+    window.resize(1150, 800)
+    window.show()
+    application.processEvents()
+
+    def choose_a_flat_secondary(dialog):
+        select(dialog.secondary, FLAT_SLOWER_PRIMARY)
+        return dialog.DialogCode.Accepted
+
+    monkeypatch.setattr(TelescopeDialog, "exec", choose_a_flat_secondary)
+    menu = next(a.menu() for a in window.menuBar().actions() if a.text() == "Instruments")
+    next(a for a in menu.actions() if a.text() == "Schmidt-Cassegrain telescope…").trigger()
+    window.recompute_and_redraw()
+    state = window.model.state
+    assert [type(element) for element in state.elements] == [
+        PlacedLens,
+        PlacedObstruction,
+        PlacedMirror,
+        PlacedMirror,
+    ]
+    assert state.elements[3].radius_mm is None and state.elements[3].incidence_deg == 0.0
+    [instrument] = state.instruments.values()
+    assert instrument.inputs["secondary"] == FLAT_SLOWER_PRIMARY
+    settings = window.context_bar.instrument_settings
+    application.processEvents()
+    assert settings.inputs_in_dialog and settings.inputs_button.isVisible()
+
+    def back_to_convex(dialog):
+        assert dialog.input_values()["secondary"] == FLAT_SLOWER_PRIMARY  # opens with its inputs
+        select(dialog.secondary, "convex")
+        return dialog.DialogCode.Accepted
+
+    monkeypatch.setattr(TelescopeDialog, "exec", back_to_convex)
+    settings.inputs_button.click()
+    assert window.model.state.elements[3].radius_mm < 0
     window.close()

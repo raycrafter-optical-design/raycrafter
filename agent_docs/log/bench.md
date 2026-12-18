@@ -426,3 +426,11 @@ centred, no scan, `turn_deg` ignored; written to ZMX as a bare flat MIRROR surfa
 read back so. Rob, 261218.
 W: the SCT's flat secondary needs one. Rejected: a near-flat curved mirror (huge radius), and an
 SCT-only rule (a bench-wide one keeps files, the drawing and the MCP consistent).
+
+### 261218 The SCT's secondary is sized by an illuminated field; back focus 150 mm (#421)
+D: `c.sct` has an "Illuminated field" input (mm at the focus, default 18) that sizes the secondary
+and so the obstruction; default back focus 150 mm behind the primary; corrector N-BK7, D/50 thick
+(floor 4 mm). Rob, 261218.
+W: the field drives the obstruction (23 % on the axis alone at 8 in f/10, real SCTs ~33 %); 150 mm
+gives the issue's own numbers (focus 220 mm inside the tube, f/3.8, 60 %); N-BK7 is in Zemax's
+standard catalogue. Rejected: a fixed 0.5 deg field, the on-axis beam only.
