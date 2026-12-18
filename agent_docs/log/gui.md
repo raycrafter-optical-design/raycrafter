@@ -3,7 +3,7 @@
 Decisions behind `gui.md` (format: README "Maintaining these docs").
 
 ### 261218 Continuous bench (#454)
-D: Rob chose graph paper through the context bar and a single open analysis surface.
+D: Rob chose graph paper through the context bar and one charcoal hairline above the open analysis surface.
 W: the grid distinguishes manipulation from observation without panel frames or a heavy divider.
 
 ### 261218 Tissue phantom section

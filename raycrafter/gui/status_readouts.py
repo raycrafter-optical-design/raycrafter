@@ -110,7 +110,7 @@ def paint_readouts(widget: QLabel | QPushButton) -> None:
         x += width
         if value:
             painter.setFont(bold)
-            painter.setPen(QColor(palette.ACCENT_DARK))
+            painter.setPen(QColor(palette.WARM_CHARCOAL))
             painter.drawText(x + 6, baseline, value)
             x += value_width
 

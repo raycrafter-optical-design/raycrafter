@@ -61,6 +61,7 @@ class Workspace(QWidget):
             area = self.rect()
             area.setBottom(self.side.mapTo(self, self.side.rect().bottomLeft()).y() + 4)
             draw_grid(painter, area, self.side.grid_origin(self))
+            painter.fillRect(0, area.bottom(), area.width(), 1, QColor(palette.WARM_CHARCOAL))
         column = self.middle.geometry()
         painter.setPen(QColor(palette.BORDER_SOFT))
         for x in (column.left() - COLUMN_GAP_PX // 2, column.right() + COLUMN_GAP_PX // 2):

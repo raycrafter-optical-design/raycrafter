@@ -30,7 +30,7 @@ copying its value.
 ## Main workspace
 
 - Keep one faint grid from the context controls through the optical bench. Anchor it to
-  optical zero, including outside the axes. Its end marks the start of Analysis.
+  optical zero, including outside the axes. A single logical pixel of warm charcoal ends the grid above Analysis.
 - Keep analysis plots unboxed on paper, with fine rules between columns, at the tool
   palette and above the footer. Check laptop and desktop sizes on macOS, Windows and Linux.
 
@@ -39,7 +39,7 @@ copying its value.
 - Use a compact serif plot selector with a right-aligned blue numerical readout where available.
   Keep all panes aligned. Share the heading with the controls and move them into a popup when
   narrow. Only offer a menu where plots can be switched. Reuse the SVG export illustrations.
-  Footer labels use muted ink, values use bold blue and fine brass rules divide the readings.
+  Footer labels use muted ink, values use bold warm charcoal and fine brass rules divide the readings.
   Use `style.section_label` for section headings, including catalogue and bench viewer titles.
 - Group rows carry their counts separately from the label. Catalogue sliders share the width
   freed by removing the sign buttons. Keep the sign constraint for same-focal-length replacement.
