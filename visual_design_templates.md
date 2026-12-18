@@ -34,6 +34,10 @@ copying its value.
 - Keep analysis plots unboxed on paper, with fine rules between columns, at the tool
   palette and above the footer. Check laptop and desktop sizes on macOS, Windows and Linux.
 
+- Analysis modes and joined plot choices use a warm ink selection and cream text.
+  Use the shared checkbox indicator with a fine square and tapered tick.
+- The toolbar extends to the bottom. Focus and the lock start the footer to its right.
+
 ## Analysis and lists
 
 - Use a compact serif plot selector with a right-aligned blue numerical readout where available.

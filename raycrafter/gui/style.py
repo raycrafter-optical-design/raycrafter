@@ -80,6 +80,11 @@ QFrame#controls QLabel { border: none; background: transparent; }
 /* The aberrations panel beside the side view (#323): framed as the side view's plot is. */
 QFrame#aberrationPanel { background: $paper; border: 1px solid $border; border-radius: 6px; }
 QFrame#aberrationPanel QScrollArea, QWidget#aberrationContent { background: transparent; }
+QCheckBox::indicator { width: 14px; height: 14px; image: url($box); }
+QCheckBox::indicator:checked { image: url($tick); }
+QCheckBox::indicator:disabled { image: url($box_dim); }
+QCheckBox::indicator:checked:disabled { image: url($tick_dim); }
+QCheckBox::indicator:hover:enabled, QCheckBox::indicator:focus { background: $accent_tint; }
 QCheckBox#aberrationTitle { font-weight: 600; color: $text; }
 QToolButton#closeButton { border: none; border-radius: 4px; padding: 2px; }
 QToolButton#closeButton:hover { background: $accent_tint; }
@@ -104,7 +109,7 @@ QPushButton#modeButton[position="first"] { border-left-width: 1px;
 QPushButton#modeButton[position="last"] { border-top-right-radius: 6px;
     border-bottom-right-radius: 6px; }
 QPushButton#modeButton:hover { background: $accent_tint; color: $text; }
-QPushButton#modeButton:checked { background: $accent_dark; color: $paper; }
+QPushButton#modeButton:checked { background: $text; color: $paper; }
 QPushButton#modeButton:disabled { background: $window; color: $text_disabled; }
 QFrame#lessonBar { background: $accent_tint; border: 1px solid $accent; border-radius: 6px; }
 QFrame#lessonBar QLabel { background: transparent; font-weight: 600; color: $accent_dark; }
@@ -269,6 +274,28 @@ def colour_with_alpha(colour: str, alpha: int) -> QColor:
     return qt_colour
 
 
+def _checkbox_image(*, checked: bool, dim: bool) -> str:
+    """A fine square with a pen stroke that narrows as it leaves the box."""
+    pixmap = QPixmap(56, 56)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    ink = QColor(palette.TEXT_DISABLED if dim else palette.TEXT_SECONDARY)
+    painter.setPen(QPen(ink, 4))
+    painter.drawRect(4, 7, 44, 44)
+    if checked:
+        stroke = QPainterPath(QPointF(10, 25))
+        stroke.quadTo(17, 26, 23, 33)
+        stroke.quadTo(36, 14, 55, 0)
+        stroke.quadTo(35, 22, 24, 43)
+        stroke.quadTo(15, 35, 10, 25)
+        painter.fillPath(stroke, ink)
+    painter.end()
+    path = Path(tempfile.gettempdir()) / f"raycrafter_checkbox_{checked}_{dim}.png"
+    pixmap.save(str(path))
+    return path.as_posix()
+
+
 def write_arrow_image(*, spin: bool = False, up: bool = False, dim: bool = False) -> str:
     """Keep combo arrows straight. Give spinner arrows a curved, tapering ink stroke."""
     pixmap = QPixmap(48, 32) if spin else QPixmap(20, 20)
@@ -387,6 +414,9 @@ def style_sheet() -> str:
     values = {name.lower(): value for name, value in vars(palette).items() if name.isupper()}
     values["tool_icon_size"] = TOOL_ICON_SIZE_PX
     values["serif_family"] = serif_family()
+    for name, checked in (("box", False), ("tick", True)):
+        values[name] = _checkbox_image(checked=checked, dim=False)
+        values[name + "_dim"] = _checkbox_image(checked=checked, dim=True)
     values["down_arrow"] = write_arrow_image()
     for key, up in (("spin_up", True), ("spin_down", False)):
         values[key] = write_arrow_image(spin=True, up=up)
