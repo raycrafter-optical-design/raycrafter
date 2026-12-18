@@ -6,6 +6,7 @@ Each release also has a release message on
 
 ## Unreleased
 
+- Narrower tool palette. A button with a corner triangle (Lens, Focus) now opens its menu with a click on the triangle; right-click still works.
 - New RayCrafter logo as the app icon (window, Dock, About box, Windows shortcut) and as the HTML report's tab icon.
 - New start-up splash screen: the RayCrafter picture, unobstructed, with the loading step and the version on a narrow strip below it.
 - Tissue phantom (#362): changing the wavelength in the window now scales a preset's scattering with it, as scripts do. A preset takes 400 to 1300 nm; a phantom with values of your own only records the wavelength.

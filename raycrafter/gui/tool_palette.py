@@ -3,12 +3,14 @@
 One tool is active at a time, as in a graphics editor. Move is the default. After placing
 something an add tool goes back to Move with it selected (see ``raycrafter.gui.tool_actions``). Below a separator,
 Autofocus is an action, not a tool: it runs once and leaves the active tool as it was. Its
-right-click menu chooses what best focus means; the icon shows that choice (S or W) and a
-corner triangle marks the menu.
+menu chooses what best focus means; the icon shows that choice (S or W).
 
-The Lens button holds three tools (``LENS_FAMILY``): a catalogue lens, a window and an
-immersion medium (#187). Its right-click menu chooses which one the button shows and starts
-it; each has its own shortcut (L, W, I) and icon, with the corner triangle of the menu.
+A corner triangle marks a button with a menu: clicking the triangle (or right-clicking the
+button) opens it beside the palette.
+
+The Lens button holds four tools (``LENS_FAMILY``): a catalogue lens, a window and an
+immersion medium (#187) and a datasheet objective. Its menu chooses which one the button shows
+and starts it; each has its own shortcut (L, W, O, I) and icon.
 
 What each tool does is up to the main window (see ``raycrafter.gui.tool_actions``); this
 module only shows the tools and reports the user's choice.
@@ -18,11 +20,12 @@ from __future__ import annotations
 
 from enum import Enum
 
-from PyQt6.QtCore import QPoint, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, QPoint, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QShortcut
 from PyQt6.QtWidgets import QMenu, QToolBar, QWidget
 
 from raycrafter.core.focusing import FOCUS_ON_SPOT, FOCUS_ON_WAVEFRONT
+from raycrafter.gui.style import TOOL_ICON_SIZE_PX
 from raycrafter.gui.tool_icons import (
     aperture_icon,
     autofocus_icon,
@@ -39,8 +42,8 @@ from raycrafter.gui.tool_icons import (
     window_icon,
 )
 
-PALETTE_WIDTH_PX = 68  # a little wider than the buttons, for room either side
-TOOL_ICON_SIZE_PX = 38
+PALETTE_WIDTH_PX = TOOL_ICON_SIZE_PX + 6  # just wider than the icons, as in graphics editors
+MENU_CORNER_PX = 14  # a click this close to a button's bottom right opens its menu
 
 
 class Tool(Enum):
@@ -100,7 +103,6 @@ LENS_FAMILY_MENU_ICONS = {
     Tool.ADD_OBJECTIVE: objective_icon,
     Tool.ADD_MEDIUM: immersion_icon,
 }
-LENS_FAMILY_HINT = "Right-click for a catalogue lens, a window, an objective or an immersion medium"
 
 FOCUS_CRITERION_NAMES = {
     FOCUS_ON_SPOT: "Smallest spot (RMS radius)",
@@ -145,8 +147,6 @@ class ToolPalette(QToolBar):
         self.tool_actions: dict[Tool, QAction] = {}
         for tool, (make_icon, label, name, shortcut) in TOOL_DETAILS.items():
             tooltip = f"{name} ({shortcut})"
-            if tool in LENS_FAMILY:
-                tooltip += f". {LENS_FAMILY_HINT}."
             action = self._add_button(make_icon(), label, tooltip)
             action.setCheckable(True)
             # Shortcuts work wherever the focus is in the window, except in a text box, which
@@ -178,9 +178,15 @@ class ToolPalette(QToolBar):
         self.autofocus_action.triggered.connect(self.autofocus_requested.emit)
         self._add_focus_criteria()
 
+    def _tool_menu(self) -> QMenu:
+        """Use full-size illustrations and a small gap before each label."""
+        menu = QMenu(self)
+        menu.setObjectName("toolMenu")
+        return menu
+
     def _add_lens_family_menu(self) -> None:
         """Give each of the Lens button's tools the right-click menu that chooses among them."""
-        self.lens_family_menu = QMenu(self)
+        self.lens_family_menu = self._tool_menu()
         for tool in LENS_FAMILY:
             _make_icon, label, name, shortcut = TOOL_DETAILS[tool]
             entry = self.lens_family_menu.addAction(
@@ -193,11 +199,35 @@ class ToolPalette(QToolBar):
             button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             # Not a lambda that holds the button (see _add_focus_criteria).
             button.customContextMenuRequested.connect(self._show_lens_family_menu)
+            button.installEventFilter(self)  # the corner triangle
 
     def _show_lens_family_menu(self, place: QPoint) -> None:
         """Open the Lens button's menu where it was right-clicked (``place`` is in the button)."""
         button = self.widgetForAction(self.tool_actions[self.lens_button_tool])
         self.lens_family_menu.popup(button.mapToGlobal(place))
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802  (Qt's name)
+        """Open a button's menu on a left click on its corner triangle, in place of the
+        button's own action."""
+        clicks = (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick)
+        if event.type() in clicks and event.button() == Qt.MouseButton.LeftButton:
+            place = event.position().toPoint()
+            in_corner = (
+                place.x() >= watched.width() - MENU_CORNER_PX
+                and place.y() >= watched.height() - MENU_CORNER_PX
+            )
+            if in_corner:
+                self._open_menu_beside(watched)
+                return True  # the click does not also choose the tool or run autofocus
+        return super().eventFilter(watched, event)
+
+    def _open_menu_beside(self, button: QWidget) -> None:
+        """Open a button's menu just right of the palette, level with the button."""
+        if button.defaultAction() is self.autofocus_action:
+            menu = self.focus_criteria_menu
+        else:
+            menu = self.lens_family_menu
+        menu.popup(button.mapToGlobal(QPoint(button.width() + 4, 0)))
 
     def show_in_lens_button(self, tool: Tool) -> None:
         """Make the Lens button show one of its tools (``LENS_FAMILY``)."""
@@ -207,11 +237,11 @@ class ToolPalette(QToolBar):
 
     def _add_focus_criteria(self) -> None:
         """Give the Focus button its right-click menu of what best focus means."""
-        self.focus_criteria_menu = QMenu(self)
+        self.focus_criteria_menu = self._tool_menu()
         group = QActionGroup(self)  # exclusive
         self.focus_criterion_actions: dict[str, QAction] = {}
         for criterion, text in FOCUS_CRITERION_NAMES.items():
-            action = QAction(text, group)
+            action = QAction(autofocus_icon(criterion, with_menu_mark=False), text, group)
             action.setCheckable(True)
             action.triggered.connect(
                 lambda _checked=False, criterion=criterion: self.focus_criterion_chosen.emit(
@@ -228,6 +258,7 @@ class ToolPalette(QToolBar):
         # Not a lambda that holds the button: Python's garbage collector clears that cycle while
         # Qt still has the connection, and the next right-click crashes.
         button.customContextMenuRequested.connect(self._show_focus_criteria)
+        button.installEventFilter(self)  # the corner triangle
 
     def _show_focus_criterion_on_icon(self, criterion: str) -> None:
         """Put the chosen criterion's letter (S or W) on the Focus icon."""

@@ -33,7 +33,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtGui import QAction, QKeySequence
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox
 
@@ -50,6 +50,7 @@ from raycrafter.gui import recent_files
 from raycrafter.gui.cad_install import offer_cad_install
 from raycrafter.gui.step_export_dialog import StepExportDialog
 from raycrafter.gui.svg_export_dialog import SvgExportDialog
+from raycrafter.gui.tool_icons import unsaved_design_icon
 from raycrafter.report.report_process import ReportProcess
 
 if TYPE_CHECKING:
@@ -60,6 +61,19 @@ ZMX_FILTER = "Zemax files (*.zmx)"
 STEP_FILTER = "STEP files (*.step *.stp)"
 UNTITLED_NAME = "Untitled"
 STATUS_MESSAGE_MS = 5000
+
+
+def _ask_to_save(window: MainWindow, text: str) -> QMessageBox.StandardButton:
+    """Ask about the edited design with the same choices as Qt's standard question."""
+    dialog = QMessageBox(window)
+    dialog.setWindowTitle("Unsaved changes")
+    dialog.setText(text)
+    dialog.setIconPixmap(unsaved_design_icon().pixmap(QSize(56, 56), window.devicePixelRatioF()))
+    buttons = QMessageBox.StandardButton
+    dialog.setStandardButtons(buttons.Save | buttons.Discard | buttons.Cancel)
+    dialog.setDefaultButton(buttons.Save)
+    dialog.setEscapeButton(buttons.Cancel)
+    return buttons(dialog.exec())
 
 
 class FileActions:
@@ -149,14 +163,9 @@ class FileActions:
         """
         if not self.model.has_unsaved_changes():
             return True
-        answer = QMessageBox.question(
+        answer = _ask_to_save(
             self.window,
-            "Unsaved changes",
             f"The design has changed since it was last saved. Save it before {action_text}?",
-            QMessageBox.StandardButton.Save
-            | QMessageBox.StandardButton.Discard
-            | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Save,
         )
         if answer == QMessageBox.StandardButton.Save:
             return self.save()

@@ -11,7 +11,7 @@ from PyQt6.QtGui import QGuiApplication, QWindow  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
-from raycrafter.gui import analysis_modes, recent_files  # noqa: E402
+from raycrafter.gui import analysis_modes, file_actions, recent_files  # noqa: E402
 from raycrafter.gui.main_window import MainWindow  # noqa: E402
 
 
@@ -73,11 +73,14 @@ def discard_unsaved_changes(monkeypatch):
     """
     questions = []
 
-    def answer(_parent, _title, text, *_args):
+    def answer(_parent, text):
         questions.append(text)
         return QMessageBox.StandardButton.Discard
 
-    monkeypatch.setattr(QMessageBox, "question", answer)
+    monkeypatch.setattr(file_actions, "_ask_to_save", answer)
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda parent, title, text, *args: answer(parent, text)
+    )
     return questions
 
 

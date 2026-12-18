@@ -8,6 +8,7 @@ from PyQt6.QtWidgets import QDialog, QMessageBox
 from raycrafter import palette
 from raycrafter.core import galvo_pair, newtonian, scanner_relay, user_parts
 from raycrafter.core.model import OpticalModel
+from raycrafter.gui import file_actions
 from raycrafter.gui.bench_viewer import assembly_text
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.element_menu import build_element_menu
@@ -128,14 +129,16 @@ def test_it_starts_a_new_design_asking_about_unsaved_changes(
         questions.append(True)
         return answer
 
-    monkeypatch.setattr(QMessageBox, "question", reply)
+    monkeypatch.setattr(file_actions, "_ask_to_save", reply)
     window.instruments.add(newtonian.KIND)
     window.recompute_and_redraw()
     assert questions == [True]
     kinds = [instrument.kind for instrument in model.state.instruments.values()]
     assert kinds == (["newtonian"] if replaced else ["relay_4f"])
     assert len(model.state.elements) == (3 if replaced else 2)
-    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Discard)
+    monkeypatch.setattr(
+        file_actions, "_ask_to_save", lambda *_args: QMessageBox.StandardButton.Discard
+    )
     window.close()
 
 
@@ -146,14 +149,18 @@ def test_saving_first_keeps_the_old_design_and_clears_the_bench(
     path = tmp_path / "relay.raycrafter"
     window.model.save_project(path)
     window.model.add_field()  # unsaved again
-    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Save)
+    monkeypatch.setattr(
+        file_actions, "_ask_to_save", lambda *_args: QMessageBox.StandardButton.Save
+    )
     window.instruments.add(newtonian.KIND)
     saved = OpticalModel(empty=True)
     saved.load_project(path)
     assert [instrument.kind for instrument in saved.state.instruments.values()] == ["relay_4f"]
     assert len(saved.state.fields) == 2
     assert len(window.model.state.elements) == 3 and window.model.project_path is None
-    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Discard)
+    monkeypatch.setattr(
+        file_actions, "_ask_to_save", lambda *_args: QMessageBox.StandardButton.Discard
+    )
     window.close()
 
 

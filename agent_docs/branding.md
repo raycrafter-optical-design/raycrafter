@@ -11,7 +11,8 @@ Not a code topic: the modules here are owned by gui.md and report3d.md.
 | Splash picture | `raycrafter/gui/assets/splash_art.png` | Rob's artwork, 1440 px wide (twice the splash's width); the strip takes its colour from the bottom edge |
 | App icon (window, macOS Dock, About box, Windows shortcut) | `raycrafter/gui/assets/app_icon.png`, cut to a rounded tile by `make_app_icon` in `raycrafter/gui/style.py` | Rob's logo, 512 px; all four uses. `g.windows_shortcuts` turns it into the `.ico` |
 | About box | `raycrafter/gui/about_dialog.py` | icon, text, links |
-| Tool and context-bar icons | `raycrafter/gui/tool_icons.py` | "medallions" drawn in code; one colour per tool at the top |
+| Tool and context-bar icons | `raycrafter/gui/tool_icons.py` | unframed ink drawings on the tool palette, round medallions in the context bar; colours in raycrafter/palette.py |
+| Unsaved design prompt | `raycrafter/gui/tool_icons.py` (`unsaved_design_icon`) | paper and pencil in `file_actions._ask_to_save` |
 | Small drawn icons | `raycrafter/gui/field_editor.py` (`colour_wheel_icon`, `colour_swatch`) | |
 | HTML report page icon | `raycrafter/report/assets/favicon.png` | the same logo at 64 px: change it with the app icon |
 | Export SVG dialog pictures | `raycrafter/gui/assets/svg_thumbnails/` | `scripts/make_svg_thumbnails.py` |

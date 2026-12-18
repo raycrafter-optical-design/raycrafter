@@ -1,19 +1,10 @@
-"""Icons for the tool palette and the context bar, drawn in code so no image files are shipped.
-
-Each tool icon is a fine ink drawing in a round medallion, as in an old instrument maker's
-catalogue, with one colour washed into it so the tools are easy to tell apart at a glance:
-an arrow (Move), a paraxial lens, a biconvex lens, a window (a flat plate), an immersion
-medium (a drop), a user part, an iris (aperture), a fold mirror, a detector chip, parallel
-rays (fields) and a focus target (Autofocus). A corner triangle marks a button with a menu.
-The chosen tool's medallion is filled blue-grey. The context bar's buttons are medallions too:
-the sign of a focal length, show or hide positive and negative lenses, and the focus lock (an
-italic f beside a padlock).
-"""
+"""Unframed ink drawings for the tool palette and medallions for the context bar."""
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from random import Random
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import (
@@ -30,36 +21,21 @@ from PyQt6.QtGui import (
 
 from raycrafter import palette
 
-ICON_CANVAS_PX = 48  # icons are drawn in these coordinates; Qt scales them down
+ICON_CANVAS_PX = 48  # context-bar medallion coordinates before oversampling
 # Tool icons have this many pixels per canvas unit, so their fine lines stay sharp on screen.
 MEDALLION_OVERSAMPLING = 4
 MEDALLION_RADIUS = 22.5  # of the outer ring, in canvas units
 INK_WIDTH = 1.7  # the drawing inside a medallion
-WASH_ALPHA = 120  # how strongly a tool's colour is washed into its drawing
 ITALIC_F = "\U0001d453"  # MATHEMATICAL ITALIC SMALL F: the cursive f of optics formulas
 RETICLE_PALENESS = 0.5  # the nearest-focus reticle is this far blended towards white
 ITALIC_F_FONT_FAMILY = "Times New Roman"  # a serif italic gives the f its flowing tail
 
-# One colour per tool, so the palette can be read by colour as well as shape.
-MOVE_COLOUR = palette.AIRY  # warm grey
-PARAXIAL_COLOUR = palette.ASSEMBLY  # plum
-LENS_COLOUR = palette.LENS  # slate blue
-USER_PART_COLOUR = palette.SAGITTAL  # orange
-APERTURE_COLOUR = palette.APERTURE_OPEN_HOVER  # grey-brown: apertures are drawn in dark ink
-FOLD_MIRROR_COLOUR = palette.FOLD_MIRROR  # cool steel, as a fold mirror is drawn
-OBSTRUCTION_COLOUR = palette.OBSTRUCTION  # near black, as an obstruction is drawn
-DETECTOR_COLOUR = palette.DETECTOR  # dark teal, as the detector is drawn
-FIELD_COLOUR = palette.CHIEF_RAY  # rose
-AUTOFOCUS_COLOUR = palette.IMAGE  # green, the colour of the image plane
 FOCUS_LOCKED_COLOUR = palette.GHOST_BLOCKED  # red
 FOCUS_UNLOCKED_COLOUR = palette.AIRY  # grey
 POSITIVE_LENSES_COLOUR = palette.IMAGE  # green
 NEGATIVE_LENSES_COLOUR = palette.GHOST_BLOCKED  # red
 HIDDEN_LENSES_COLOUR = palette.FAINT  # faded grey: those lenses are hidden
 DELETE_COLOUR = palette.GHOST_BLOCKED  # red: a cross that deletes
-WINDOW_COLOUR = palette.LENS  # slate blue, as glass is drawn
-IMMERSION_COLOUR = palette.MEDIUM_WATER  # pale blue, as water is drawn
-MENU_MARK_COLOUR = palette.TEXT_MUTED  # dark beige: the options triangle is a hint, not ink
 
 
 def italic_f_font(size_px: int) -> QFont:
@@ -81,7 +57,7 @@ def _pen(colour: str | QColor, width: float = INK_WIDTH) -> QPen:
     )
 
 
-def _wash(colour: str, alpha: int = WASH_ALPHA) -> QColor:
+def _wash(colour: str, alpha: int) -> QColor:
     """A translucent fill of ``colour``."""
     wash = QColor(colour)
     wash.setAlpha(alpha)
@@ -116,25 +92,6 @@ def _medallion_pixmap(
     return pixmap
 
 
-def _tool_icon(draw: Callable[[QPainter], None]) -> QIcon:
-    """A tool's medallion, filled blue-grey while its button is checked."""
-    icon = QIcon()
-    icon.addPixmap(_medallion_pixmap(draw), QIcon.Mode.Normal, QIcon.State.Off)
-    chosen = _medallion_pixmap(draw, fill=palette.MEDALLION_CHOSEN)
-    icon.addPixmap(chosen, QIcon.Mode.Normal, QIcon.State.On)
-    return icon
-
-
-def _draw_menu_mark(painter: QPainter) -> None:
-    """The small triangle in the bottom right corner, as in other software, saying that the
-    button has a menu (right-click). It is well clear of the medallion's ring."""
-    painter.save()
-    painter.setPen(_pen(MENU_MARK_COLOUR, 0.8))
-    painter.setBrush(QColor(MENU_MARK_COLOUR))
-    painter.drawPolygon(_points((46.5, 40), (46.5, 46.5), (40, 46.5)))
-    painter.restore()
-
-
 def _points(*coordinates: tuple[float, float]) -> QPolygonF:
     return QPolygonF([QPointF(x, y) for x, y in coordinates])
 
@@ -154,282 +111,340 @@ def _biconvex_path(centre_x: float, top: float, bottom: float, half_width: float
     return path
 
 
-def _optical_axis(painter: QPainter, left: float = 9.0, right: float = 39.0) -> None:
-    """A faint dash-dot optical axis across the middle of a medallion."""
-    painter.save()
-    pen = _pen(_wash(palette.TEXT, 120), 0.8)
-    pen.setDashPattern([6, 3, 1, 3])
-    painter.setPen(pen)
-    _line(painter, (left, 24), (right, 24))
-    painter.restore()
+_Point = tuple[float, float]
+
+
+class _Drawing:
+    """Ink strokes on a 100-unit square. Only the drawings carry texture."""
+
+    def __init__(self, painter: QPainter):
+        self.painter = painter
+        # Repeatable pen variation keeps the menu and toolbar drawings identical.
+        self.variation = Random(74)
+
+    def stroke(self, *points: _Point, width: float = 3, colour: str = palette.TOOL_INK) -> None:
+        """Vary the pen pressure slightly along a line, keeping its endpoints fixed."""
+        for start, end in zip(points, points[1:], strict=False):
+            steps = max(1, round(math.dist(start, end) / 4))
+            previous = start
+            for step in range(1, steps + 1):
+                point = end
+                if step < steps:
+                    fraction = step / steps
+                    point = (
+                        start[0]
+                        + fraction * (end[0] - start[0])
+                        + self.variation.uniform(-0.24, 0.24),
+                        start[1]
+                        + fraction * (end[1] - start[1])
+                        + self.variation.uniform(-0.24, 0.24),
+                    )
+                self.painter.setPen(_pen(colour, width * self.variation.uniform(0.85, 1.12)))
+                _line(self.painter, previous, point)
+                previous = point
+
+    def shape(
+        self,
+        points: list[_Point],
+        fill: str | None = None,
+        *,
+        hatch: bool = False,
+        width: float = 3,
+    ) -> None:
+        """Fill and optionally hatch a part before outlining it."""
+        path = QPainterPath()
+        path.addPolygon(_points(*points))
+        path.closeSubpath()
+        if fill:
+            self.painter.fillPath(path, QColor(fill))
+        if hatch:
+            self.painter.save()
+            self.painter.setClipPath(path)
+            self.painter.setPen(_pen(palette.TOOL_HATCH, 1.2))
+            for y in range(0, 200, 5):
+                _line(self.painter, (0, y), (100, y - 100 + self.variation.uniform(-3, 3)))
+            self.painter.restore()
+        self.stroke(*points, points[0], width=width)
+
+    def circle(self, radius: float, fill: str | None = None, width: float = 3) -> None:
+        """Draw a circular part centred on the axis."""
+        self.shape([_radial_point(radius, angle) for angle in range(0, 360, 6)], fill, width=width)
+
+    def box(
+        self, left: int, top: int, right: int, bottom: int, fill: str, *, hatch: bool = False
+    ) -> None:
+        """Draw a rectangular part."""
+        self.shape([(left, top), (right, top), (right, bottom), (left, bottom)], fill, hatch=hatch)
+
+    def arrow(self, x: int, y: int, angle: int = 0, colour: str = palette.TOOL_RAY) -> None:
+        """Put a tapered arrowhead on a ray, angled clockwise in degrees."""
+        self.painter.save()
+        self.painter.translate(x, y)
+        self.painter.rotate(angle)
+        self.painter.setPen(Qt.PenStyle.NoPen)
+        self.painter.setBrush(QColor(colour))
+        self.painter.drawPolygon(_points((0, 0), (-14, -6), (-10, 0), (-14, 6)))
+        self.painter.restore()
+
+    def lens(self, centre: int, radius: int, half_width: int) -> None:
+        """Draw two opposing arcs of hatched glass."""
+        path = _biconvex_path(centre, 50 - radius, 50 + radius, half_width)
+        self.shape(
+            [(p.x(), p.y()) for p in path.toFillPolygon()],
+            palette.TOOL_GLASS,
+            hatch=True,
+            width=2.8,
+        )
+
+
+def _radial_point(radius: float, degrees: float) -> _Point:
+    angle = math.radians(degrees)
+    return 50 + radius * math.cos(angle), 50 + radius * math.sin(angle)
+
+
+def _tool_icon(
+    draw: Callable[[_Drawing], None], *, axis: bool = False, menu: bool = False
+) -> QIcon:
+    """Render transparent artwork. The toolbar paints the selected button's background."""
+    size = ICON_CANVAS_PX * MEDALLION_OVERSAMPLING
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.scale(size / 100, size / 100)
+    drawing = _Drawing(painter)
+    if axis:
+        for x in range(7, 91, 12):
+            drawing.stroke((x, 50), (x + 6, 50), width=1.9, colour=palette.TOOL_AXIS)
+    draw(drawing)
+    if menu:
+        # The bottom-right corner opens the menu. Menu entries omit this mark.
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(palette.TOOL_INK))
+        painter.drawPolygon(_points((84, 97), (97, 84), (97, 97)))
+    painter.end()
+    return QIcon(pixmap)
+
+
+def unsaved_design_icon() -> QIcon:
+    """A folded sheet with a lens sketch and a pencil for the unsaved-design prompt."""
+
+    def draw(ink: _Drawing) -> None:
+        ink.shape([(5, 6), (52, 6), (72, 26), (72, 94), (5, 94)], palette.PAPER)
+        ink.shape([(52, 6), (52, 26), (72, 26)], palette.TOOL_WOOD, width=2)
+        for x in range(11, 65, 9):
+            ink.stroke((x, 50), (x + 4, 50), width=1.5, colour=palette.TOOL_AXIS)
+        ink.lens(36, 23, 8)
+        ink.stroke((11, 41), (36, 41), (63, 57), width=2.5, colour=palette.TOOL_RAY)
+        ink.arrow(28, 41)
+        ink.stroke((14, 83), (36, 83), width=2, colour=palette.TOOL_AXIS)
+
+        # Pencil barrel, sharpened wood, graphite and eraser.
+        ink.shape([(43, 88), (50, 68), (85, 33), (96, 44), (61, 79)], palette.TOOL_BRASS)
+        ink.stroke((56, 74), (89, 41), width=2, colour=palette.TOOL_AXIS)
+        ink.shape([(43, 88), (50, 68), (61, 79)], palette.TOOL_LIGHT, width=2)
+        ink.shape([(43, 88), (46, 79), (52, 85)], palette.TOOL_INK, width=1)
+        ink.shape([(78, 40), (85, 33), (96, 44), (89, 51)], palette.TOOL_RAY, width=2)
+
+    return _tool_icon(draw)
 
 
 def move_icon() -> QIcon:
-    """A pointer arrow."""
+    """A hatched mouse pointer."""
 
-    def draw(painter: QPainter) -> None:
-        painter.setBrush(_wash(MOVE_COLOUR, 170))
-        painter.drawPolygon(
-            _points(
-                (17, 11), (17, 33.5), (22.3, 28.8), (26, 37), (30.2, 35.1), (26.6, 27.2), (33.5, 27)
-            )
+    def draw(ink: _Drawing) -> None:
+        ink.shape(
+            [(29, 20), (76, 53), (56, 55), (68, 76), (57, 81), (45, 59), (31, 73)],
+            palette.TOOL_WOOD,
+            hatch=True,
+            width=3.6,
         )
 
     return _tool_icon(draw)
 
 
 def paraxial_lens_icon() -> QIcon:
-    """The side view's symbol for a paraxial lens: a line with an arrowhead at each end."""
+    """A thin lens bending two parallel rays towards a common focus."""
 
-    def draw(painter: QPainter) -> None:
-        _optical_axis(painter)
-        painter.setPen(_pen(PARAXIAL_COLOUR, 2.2))
-        _line(painter, (24, 11), (24, 37))
-        painter.setBrush(QColor(PARAXIAL_COLOUR))
-        painter.drawPolygon(_points((24, 8.5), (20.2, 15), (27.8, 15)))
-        painter.drawPolygon(_points((24, 39.5), (20.2, 33), (27.8, 33)))
+    def draw(ink: _Drawing) -> None:
+        ink.stroke((50, 19), (50, 81), width=4)
+        ink.stroke((40, 29), (50, 17), (60, 29), width=4)
+        ink.stroke((40, 71), (50, 83), (60, 71), width=4)
+        ink.stroke((11, 36), (50, 36), (90, 56), colour=palette.TOOL_RAY)
+        ink.arrow(35, 36)
+        ink.stroke((11, 64), (50, 64), (90, 44), width=2.8, colour=palette.TOOL_BLUE)
 
-    return _tool_icon(draw)
+    return _tool_icon(draw, axis=True)
 
 
 def catalogue_lens_icon(with_menu_mark: bool = False) -> QIcon:
-    """A biconvex lens on its axis, with a second arc to suggest the curve of the glass.
+    """The logo's biconvex lens and refracted ray."""
 
-    With ``with_menu_mark``, the corner triangle of the Lens button's menu (Lens, Window,
-    Immersion), as all three icons have on that button.
-    """
+    def draw(ink: _Drawing) -> None:
+        ink.lens(50, 34, 14)
+        ink.stroke((9, 36), (50, 36), (91, 57), width=3.2, colour=palette.TOOL_RAY)
+        ink.arrow(33, 36)
+        ink.arrow(87, 55, 27)
 
-    def draw(painter: QPainter) -> None:
-        _optical_axis(painter)
-        painter.setBrush(_wash(LENS_COLOUR))
-        painter.drawPath(_biconvex_path(24, 9, 39, 8))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(_pen(palette.TEXT, 0.9))
-        meridian = QPainterPath()
-        meridian.moveTo(24, 9)
-        meridian.quadTo(31, 24, 24, 39)
-        painter.drawPath(meridian)
-        if with_menu_mark:
-            _draw_menu_mark(painter)
-
-    return _tool_icon(draw)
+    return _tool_icon(draw, axis=True, menu=with_menu_mark)
 
 
 def window_icon(with_menu_mark: bool = False) -> QIcon:
-    """A window: a flat glass plate on the axis, seen edge on, with a ray passing through."""
+    """A glass plate displacing a ray parallel to itself."""
 
-    def draw(painter: QPainter) -> None:
-        _optical_axis(painter)
-        painter.setBrush(_wash(WINDOW_COLOUR))
-        painter.drawRect(QRectF(20, 9, 8, 30))
-        # A ray shifted sideways by the plate: refracted in, parallel out.
-        painter.setPen(_pen(palette.RAY, 1.4))
-        painter.drawPolyline(_points((9, 13), (20, 17), (28, 19.5), (39, 23.5)))
-        if with_menu_mark:
-            _draw_menu_mark(painter)
+    def draw(ink: _Drawing) -> None:
+        ink.box(41, 17, 59, 83, palette.TOOL_GLASS, hatch=True)
+        ink.stroke((11, 67), (41, 49), (59, 43), (88, 25.6), width=3.4, colour=palette.TOOL_RAY)
+        ink.arrow(83, 28, -31)
 
-    return _tool_icon(draw)
+    return _tool_icon(draw, axis=True, menu=with_menu_mark)
 
 
 def objective_icon(with_menu_mark: bool = False) -> QIcon:
-    """A datasheet objective: a snout widening into a barrel on the axis, with a ray bent
-    to run parallel behind it."""
+    """A brass objective with a point at its front focus."""
 
-    def draw(painter: QPainter) -> None:
-        _optical_axis(painter)
-        body = _points(
-            (10, 21), (22, 14), (22, 10), (38, 10), (38, 38), (22, 38), (22, 34), (10, 27)
+    def draw(ink: _Drawing) -> None:
+        ink.shape(
+            [(22, 40), (37, 30), (43, 24), (76, 24), (76, 76), (43, 76), (37, 70), (22, 60)],
+            palette.TOOL_BRASS,
+            hatch=True,
         )
-        painter.setBrush(_wash(WINDOW_COLOUR))
-        painter.drawPolygon(body)
-        painter.setPen(_pen(palette.RAY, 1.4))
-        painter.drawPolyline(_points((4, 19), (10, 21.5), (22, 18), (43, 18)))
-        if with_menu_mark:
-            _draw_menu_mark(painter)
+        ink.box(43, 23, 51, 77, palette.TOOL_LIGHT)
+        ink.box(70, 22, 78, 78, palette.TOOL_GLASS)
+        ink.lens(60, 21, 6)
+        for height in (37, 63):
+            ink.stroke((10, 50), (42, height), (89, height), width=2.8, colour=palette.TOOL_RAY)
 
-    return _tool_icon(draw)
+    return _tool_icon(draw, axis=True, menu=with_menu_mark)
 
 
 def immersion_icon(with_menu_mark: bool = False) -> QIcon:
-    """Immersion: a drop of liquid over the optical axis."""
+    """A liquid drop with a reflected highlight."""
 
-    def draw(painter: QPainter) -> None:
-        _optical_axis(painter)
-        drop = QPainterPath()
-        drop.moveTo(24, 8.5)
-        drop.cubicTo(29, 17, 34, 22, 34, 28)
-        drop.cubicTo(34, 34, 29.5, 38.5, 24, 38.5)
-        drop.cubicTo(18.5, 38.5, 14, 34, 14, 28)
-        drop.cubicTo(14, 22, 19, 17, 24, 8.5)
-        painter.setBrush(_wash(IMMERSION_COLOUR, 170))
-        painter.drawPath(drop)
-        # A highlight, as on a drop of water.
-        painter.setPen(_pen(palette.PAPER, 1.6))
-        highlight = QPainterPath()
-        highlight.moveTo(19, 27)
-        highlight.quadTo(19, 32, 23, 34)
-        painter.drawPath(highlight)
-        if with_menu_mark:
-            _draw_menu_mark(painter)
+    def draw(ink: _Drawing) -> None:
+        outline = []
+        for degrees in range(0, 360, 4):
+            angle = math.radians(degrees)
+            half_width = 24 * (1 - 0.45 * math.cos(angle))
+            outline.append((50 + half_width * math.sin(angle), 50 - 33 * math.cos(angle)))
+        ink.shape(outline, palette.TOOL_WATER)
+        for index in range(5):
+            x, y = 31 + index * 4, 65 + index * 2
+            ink.stroke((x, y), (x + 5, y - 5), width=1.6)
+        ink.stroke((60, 44), (64, 53), (64, 59), width=4, colour=palette.TOOL_LIGHT)
 
-    return _tool_icon(draw)
+    return _tool_icon(draw, axis=True, menu=with_menu_mark)
 
 
 def user_part_icon() -> QIcon:
-    """Two lenses held in a tube: several lenses kept together as one part."""
+    """Two lenses held together in a brass tube."""
 
-    def draw(painter: QPainter) -> None:
-        _optical_axis(painter)
-        painter.setBrush(_wash(USER_PART_COLOUR))
-        painter.drawPath(_biconvex_path(18.5, 15, 33, 3.6))
-        painter.drawPath(_biconvex_path(29.5, 15, 33, 3.6))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        # The tube, drawn as a bracket above and below the lenses.
-        painter.drawPolyline(_points((11.5, 16), (11.5, 12.5), (36.5, 12.5), (36.5, 16)))
-        painter.drawPolyline(_points((11.5, 32), (11.5, 35.5), (36.5, 35.5), (36.5, 32)))
+    def draw(ink: _Drawing) -> None:
+        for x in (35, 65):
+            ink.lens(x, 23, 8)
+        for y in (19, 74):
+            ink.box(24, y, 76, y + 7, palette.TOOL_BRASS, hatch=True)
 
-    return _tool_icon(draw)
+    return _tool_icon(draw, axis=True)
 
 
 def aperture_icon() -> QIcon:
-    """An iris diaphragm: six blades round a hexagonal opening."""
+    """Six iris blades around a hexagonal opening."""
 
-    def draw(painter: QPainter) -> None:
-        centre = QPointF(24, 24)
-        outer_radius, opening_radius = 14.5, 6.0
-        corners = []
-        for blade in range(6):
-            angle = math.radians(60 * blade)
-            corners.append(centre + QPointF(math.cos(angle), math.sin(angle)) * opening_radius)
-
-        disc = QPainterPath()
-        disc.addEllipse(centre, outer_radius, outer_radius)
-        opening = QPainterPath()
-        opening.addPolygon(QPolygonF([*corners, corners[0]]))
-        painter.setBrush(_wash(APERTURE_COLOUR))
-        painter.drawPath(disc.subtracted(opening))
-
-        # Each blade's edge carries one side of the opening on to the rim.
-        painter.setPen(_pen(palette.TEXT, 1.1))
-        for blade, corner in enumerate(corners):
-            side = corner - corners[blade - 1]
-            side /= math.hypot(side.x(), side.y())
-            # How far along the side's direction the rim is, from the corner.
-            outward = corner - centre
-            along = outward.x() * side.x() + outward.y() * side.y()
-            reach = math.sqrt(along**2 + outer_radius**2 - opening_radius**2) - along
-            painter.drawLine(corner, corner + side * reach)
-
-    return _tool_icon(draw)
-
-
-def fold_mirror_icon() -> QIcon:
-    """A flat mirror at 45 degrees, with its back hatched, turning a ray upwards."""
-
-    def draw(painter: QPainter) -> None:
-        painter.setPen(_pen(FOLD_MIRROR_COLOUR, 3.2))
-        _line(painter, (14, 36), (34, 16))
-        # The hatching on the back of the mirror.
-        painter.setPen(_pen(FOLD_MIRROR_COLOUR, 1.1))
-        for step in (-6, 0, 6):
-            _line(painter, (24 + step + 1.5, 26 - step + 1.5), (24 + step + 5, 26 - step + 5))
-        # The ray comes from the left and leaves upwards.
-        painter.setPen(_pen(palette.RAY, 1.9))
-        painter.setBrush(QColor(palette.RAY))
-        _line(painter, (6, 26), (23, 26))
-        _line(painter, (24, 26), (24, 12))
-        painter.drawPolygon(_points((24, 8.5), (21.2, 14.5), (26.8, 14.5)))
+    def draw(ink: _Drawing) -> None:
+        ink.circle(34, palette.TOOL_WOOD)
+        ink.circle(29, palette.TOOL_BLADE, width=2)
+        for angle in range(0, 360, 60):
+            inner = _radial_point(13, angle)
+            outer = _radial_point(29, angle + 63)
+            if angle % 120 == 0:
+                ink.shape(
+                    [inner, outer, _radial_point(29, angle + 93), _radial_point(13, angle + 60)],
+                    palette.TOOL_BLADE_LIGHT,
+                    width=1,
+                )
+            ink.stroke(inner, outer, width=2.8)
+        ink.shape([_radial_point(13, angle) for angle in range(0, 360, 60)], palette.TOOL_LIGHT)
 
     return _tool_icon(draw)
 
 
 def obstruction_icon() -> QIcon:
-    """A reflecting telescope seen from the front: a dark disc held in the middle of its tube
-    by four spider vanes."""
+    """A secondary mirror on four diagonal vanes."""
 
-    def draw(painter: QPainter) -> None:
-        centre = QPointF(24, 24)
-        tube_radius, disc_radius = 14.5, 5.5
-        painter.drawEllipse(centre, tube_radius, tube_radius)
-        painter.setPen(_pen(OBSTRUCTION_COLOUR, 1.4))
-        for angle_deg in (45, 135, 225, 315):
-            angle = math.radians(angle_deg)
-            painter.drawLine(
-                centre, centre + QPointF(math.cos(angle), math.sin(angle)) * tube_radius
-            )
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(OBSTRUCTION_COLOUR))
-        painter.drawEllipse(centre, disc_radius, disc_radius)
+    def draw(ink: _Drawing) -> None:
+        ink.circle(33, palette.TOOL_LIGHT, width=4)
+        for angle in range(45, 360, 90):
+            ink.stroke((50, 50), _radial_point(32, angle), width=3.5)
+        ink.circle(14, palette.TOOL_INK)
+        ink.stroke((43, 44), (48, 41), (52, 41), width=2, colour=palette.TOOL_BRASS)
+
+    return _tool_icon(draw)
+
+
+def fold_mirror_icon() -> QIcon:
+    """A back-hatched mirror turning a ray upwards."""
+
+    def draw(ink: _Drawing) -> None:
+        ink.shape([(26, 74), (74, 26), (80, 32), (32, 80)], palette.TOOL_GLASS)
+        for x in range(26, 73, 8):
+            ink.stroke((x + 6, 106 - x), (x + 7, 112 - x), width=2)
+        ink.stroke((12, 50), (50, 50), (50, 12), width=3.7, colour=palette.TOOL_RAY)
+        ink.arrow(50, 15, -90)
+        ink.arrow(39, 50)
 
     return _tool_icon(draw)
 
 
 def detector_icon() -> QIcon:
-    """A camera chip: a square sensor with pins above and below it."""
+    """A gridded sensor in a pinned package."""
 
-    def draw(painter: QPainter) -> None:
-        painter.drawRoundedRect(QRectF(13, 15, 22, 18), 2, 2)
-        painter.setBrush(_wash(DETECTOR_COLOUR, 180))
-        painter.drawRect(QRectF(18, 19, 12, 10))
-        for x in (17.5, 24, 30.5):
-            _line(painter, (x, 10.5), (x, 15))
-            _line(painter, (x, 33), (x, 37.5))
+    def draw(ink: _Drawing) -> None:
+        for x in range(32, 73, 12):
+            ink.stroke((x, 17), (x, 83), width=4)
+        ink.box(21, 26, 79, 74, palette.TOOL_BRASS, hatch=True)
+        ink.box(31, 34, 69, 66, palette.TOOL_SENSOR)
+        for x in (42, 58):
+            ink.stroke((x, 35), (x, 65), width=1.6)
+        ink.stroke((32, 50), (68, 50), width=1.6)
 
     return _tool_icon(draw)
 
 
 def field_icon() -> QIcon:
-    """Three parallel rays, with arrowheads: a beam."""
+    """Three parallel rays in the splash artwork's colours."""
 
-    def draw(painter: QPainter) -> None:
-        painter.setPen(_pen(FIELD_COLOUR, 1.9))
-        painter.setBrush(QColor(FIELD_COLOUR))
-        for y in (15, 24, 33):
-            _line(painter, (10, y), (35, y))
-            painter.drawPolygon(_points((38.5, y), (32.5, y - 2.8), (32.5, y + 2.8)))
+    def draw(ink: _Drawing) -> None:
+        for y, colour in zip(
+            (42, 58, 74), (palette.TOOL_RAY, palette.TOOL_GREEN, palette.TOOL_BLUE), strict=True
+        ):
+            ink.stroke((20, y), (80, y - 16), width=3.6, colour=colour)
+            ink.arrow(81, y - 16, -15, colour)
 
     return _tool_icon(draw)
 
 
-FOCUS_CRITERION_LETTERS = {"spot": "S", "wavefront": "W"}  # what best focus means, on the icon
-CORNER_MARK_FONT_PX = 12  # the letter's size, in canvas units
+FOCUS_CRITERION_LETTERS = {"spot": "S", "wavefront": "W"}
 
 
-def autofocus_icon(criterion: str = "spot") -> QIcon:
-    """A focus target: a circle with a dot and four ticks.
+def autofocus_icon(criterion: str = "spot", *, with_menu_mark: bool = True) -> QIcon:
+    """A reticle with the selected criterion in the free lower-left corner."""
 
-    A small letter in the bottom left says what best focus means (S spot, W wavefront), and the
-    small triangle in the bottom right, as in other software, says the button has a menu of
-    options (right-click). Both are in the corners, outside the medallion's circle.
-    """
-
-    def draw(painter: QPainter) -> None:
-        painter.setBrush(_wash(AUTOFOCUS_COLOUR, 60))
-        painter.drawEllipse(QPointF(24, 24), 10, 10)
-        for start, end in (
-            ((24, 9), (24, 18)),
-            ((24, 30), (24, 39)),
-            ((9, 24), (18, 24)),
-            ((30, 24), (39, 24)),
-        ):
-            _line(painter, start, end)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(AUTOFOCUS_COLOUR))
-        painter.drawEllipse(QPointF(24, 24), 2.8, 2.8)
-
-        _draw_menu_mark(painter)
+    def draw(ink: _Drawing) -> None:
+        ink.circle(23)
+        for angle in range(0, 360, 90):
+            ink.stroke(_radial_point(13, angle), _radial_point(34, angle), width=3.4)
+        ink.circle(6, palette.TOOL_RAY, width=1.5)
         font = QFont(ITALIC_F_FONT_FAMILY)
         font.setBold(True)
-        font.setPixelSize(CORNER_MARK_FONT_PX)
-        painter.setFont(font)
-        painter.setPen(_pen(palette.TEXT))
-        painter.drawText(
-            QRectF(0.5, 33.5, 13, 14),
-            Qt.AlignmentFlag.AlignCenter,
-            FOCUS_CRITERION_LETTERS[criterion],
+        font.setPixelSize(26)
+        ink.painter.setFont(font)
+        ink.painter.setPen(QColor(palette.TOOL_INK))
+        ink.painter.drawText(
+            QRectF(0, 73, 27, 29), Qt.AlignmentFlag.AlignCenter, FOCUS_CRITERION_LETTERS[criterion]
         )
 
-    return _tool_icon(draw)
+    return _tool_icon(draw, menu=with_menu_mark)
 
 
 def focus_lock_icon(locked: bool) -> QIcon:

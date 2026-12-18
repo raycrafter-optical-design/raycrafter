@@ -144,7 +144,9 @@ def test_file_menu_new_save_open_import_and_export(
 def test_unsaved_changes_can_cancel_new(application, monkeypatch):
     window = MainWindow(act508_model())
     window.model.add_lens("AC254-050-A")
-    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Cancel)
+    monkeypatch.setattr(
+        file_actions, "_ask_to_save", lambda *_args: QMessageBox.StandardButton.Cancel
+    )
     window.files.new_design()
     assert len(window.model.state.elements) == 2  # nothing was thrown away
     window.model.mark_saved()  # so the window can close without asking

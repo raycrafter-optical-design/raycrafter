@@ -29,9 +29,25 @@ ACCENT_DARK = "#35546a"
 ACCENT_TINT = "#e6dfc6"  # a pale wash of the accent: buttons under the pointer
 LOCK_TINT = "#f3d9c8"  # behind the latched "Lock focus" button
 
-# The tool palette's round icons (raycrafter.gui.tool_icons).
+# Ink drawings on the tool palette (raycrafter.gui.tool_icons).
+TOOL_INK = "#382719"
+TOOL_RAY = "#b44119"
+TOOL_BLUE = "#4a7082"
+TOOL_GREEN = "#55703c"
+TOOL_AXIS = "#74583d"
+TOOL_HATCH = "#76684e"
+TOOL_GLASS = "#b5bba0"
+TOOL_LIGHT = "#faebcb"
+TOOL_WOOD = "#d0b38a"
+TOOL_BRASS = "#dbb574"
+TOOL_WATER = "#9fbebc"
+TOOL_BLADE = "#a49a7e"
+TOOL_BLADE_LIGHT = "#d9c69e"
+TOOL_SENSOR = "#85aaa2"
+
+# Context-bar medallions and selection.
 MEDALLION = "#f6ebd3"  # the disc behind a tool's drawing
-MEDALLION_CHOSEN = "#b3c2c2"  # blue-grey: the chosen tool
+TOOL_CHOSEN = "#b3c2c2"  # blue-grey: the chosen tool
 MEDALLION_RING = "#9a7f55"  # brass-brown ring round it
 
 # The bench and the plots: muted inks, dark enough to read on PAPER.

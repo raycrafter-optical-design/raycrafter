@@ -351,10 +351,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   rows `setFirstColumnSpanned` costs ~10 ms a call. A slider's free end never limits the other's
   span (`ChosenRange.chosen_limits_mm`).
 - `tool_palette` (`Tool`, `TOOL_DETAILS`; the Lens button holds `LENS_FAMILY`: catalogue
-  lens, window, immersion, chosen by its right-click menu, one button shown at a time,
-  shortcuts L W I as `QShortcut`s since a hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
+  lens, window, objective, immersion, chosen by corner click or right-click, one button shown at a time,
+  shortcuts L W O I as `QShortcut`s since a hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
-  icons; settings of a selected paraxial lens or aperture (`aperture_slider`). The paraxial page's
+  icons (38 px ink drawings on the 44 px palette and in menus, medallions in the context bar); settings of a selected paraxial lens or aperture (`aperture_slider`). The paraxial page's
   checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The user part
   page has Rename, Delete and New (`ToolActions.rename_chosen_user_part`,
   `delete_chosen_user_part`, `make_singlet_part`).
@@ -410,7 +410,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (CLAUDE.md "GUI conventions"; `test_gui_conventions`).
 - `style`: style sheet (`$name` colours filled in from `raycrafter.palette`), `app_palette`,
   app icon, `style_plot`, `force_light_colour_scheme`. `style_plot` also switches off pyqtgraph's SI-prefix rescaling (no "(x0.001)" in labels); put the unit in the label. `label_axes_inside` puts the axes' names inside the plot at the axis ends (Spot, Field of view; Rob 261213: more room for the plot). A new colour goes in `palette`, not here.
-  `app`: `main()`, `fit_to_screen`. `splash` (`StartupProgress`: each start-up step is printed and shown on a splash drawn over `gui/assets/splash_bench.png`, a picture of the default bench; regenerate it with `scripts/make_splash_image.py`).
+  `app`: `main()`, `fit_to_screen`. `splash` (`StartupProgress`: each start-up step is printed and shown in the strip below `gui/assets/splash_art.png`).
   `about_dialog`, `compile_notice` (tells the user numba is compiling), `update_notice` (`UpdateChecker`,
   `UpdateNotice`, `close_and_run`: new-release line in the status bar and Help entries, #329; logic in `raycrafter.updates`),
   `cad_install` (`offer_cad_install`: File > Export STEP without the CAD library offers install + restart, #329),

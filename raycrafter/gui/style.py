@@ -36,6 +36,7 @@ LEGEND_MARGINS_PX = (3, 1, 3, 1)  # inside a legend's border: left, top, right, 
 PLOT_RIGHT_GAP_PX = 16  # space right of each plot, so a tick label on its right edge is not cut
 PLOT_MIN_SIZE_PX = (280, 260)  # smallest size of each analysis plot
 CONTEXT_BAR_BOX_HEIGHT_PX = 22  # the context bar's number boxes, drop-downs and word buttons
+TOOL_ICON_SIZE_PX = 38  # shared by the tool palette and its menus
 MEDALLION_BUTTON_SIZE_PX = 32  # the context bar's round buttons (see tool_icons)
 
 # A $name stands for the colour of that name in raycrafter.palette (lower case there, upper
@@ -49,6 +50,9 @@ QMenu { background: $paper; color: $text; border: 1px solid $border; border-radi
 QMenu::item { padding: 4px 22px; border-radius: 4px; }
 QMenu::item:selected { background: $accent; color: $paper; }
 QMenu::item:disabled { color: $text_disabled; background: transparent; }
+QMenu#toolMenu { icon-size: ${tool_icon_size}px; }
+QMenu#toolMenu::item { padding: 2px 8px 2px 0px; }
+QMenu#toolMenu::item:checked:!selected { background: $tool_chosen; }
 QMenu::separator { height: 1px; background: $border_soft; margin: 4px 6px; }
 QToolTip { background: $paper; color: $text; border: 1px solid $border; }
 QFrame#controls { background: $panel; border: 1px solid $border; border-radius: 8px; }
@@ -123,17 +127,18 @@ QToolBar#contextBar { background: $bar; border: none; border-bottom: 1px solid $
                       spacing: 6px; }
 QToolBar#contextBar::separator { width: 1px; background: $border; margin: 12px 2px; }
 QToolBar#toolPalette { background: $bar; border: none; border-right: 1px solid $border;
-                       spacing: 1px; padding: 4px 3px; }
+                       spacing: 0px; padding: 4px 1px; }
 QToolBar QToolButton { border: none; border-radius: 5px; padding: 3px; color: $text; }
 QToolBar QToolButton:hover { background: $hover; }
 QToolBar QToolButton:checked { background: $pressed; }
-/* Labelled round icons; the chosen tool sits on a framed tab. */
-QToolBar#toolPalette::separator { height: 1px; background: $border; margin: 4px 12px; }
-QToolBar#toolPalette QToolButton { font-family: "$serif_family"; font-size: 12px; min-width: 56px;
-    max-width: 56px; padding: 3px 1px 2px 1px; border: 1px solid transparent; border-radius: 8px;
+/* Transparent ink drawings on a flat field. */
+QToolBar#toolPalette::separator { height: 1px; background: $border; margin: 4px 8px; }
+QToolBar#toolPalette QToolButton { font-family: "$serif_family"; font-size: 12px; min-width: ${tool_icon_size}px;
+    max-width: ${tool_icon_size}px; max-height: ${tool_icon_size}px;
+    padding: 0px; border: none; border-radius: 4px;
     background: transparent; }
 QToolBar#toolPalette QToolButton:hover { background: $panel; }
-QToolBar#toolPalette QToolButton:checked { background: $panel; border-color: $border; }
+QToolBar#toolPalette QToolButton:checked { background: $tool_chosen; }
 /* The context bar is lettered in serif, like the tool labels. */
 QToolBar#contextBar QLabel, QToolBar#contextBar QToolButton, QToolBar#contextBar QPushButton,
 QToolBar#contextBar QComboBox, QToolBar#contextBar QDoubleSpinBox,
@@ -338,6 +343,7 @@ def serif_family() -> str:
 def style_sheet() -> str:
     """The application style sheet, with the colours and generated arrow images filled in."""
     values = {name.lower(): value for name, value in vars(palette).items() if name.isupper()}
+    values["tool_icon_size"] = TOOL_ICON_SIZE_PX
     values["serif_family"] = serif_family()
     values["down_arrow"] = write_arrow_image()
     values["up_arrow"] = write_arrow_image(pointing_up=True)

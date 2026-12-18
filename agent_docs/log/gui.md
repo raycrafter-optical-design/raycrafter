@@ -82,9 +82,13 @@ D: while collimated, the status bar swaps RMS, magnification, EFL, BFL, f/# and 
 divergence, diameter and angular magnification; measured when nothing is dragged, as f/# is.
 W: a second readout beside them filled the status bar. Rob chose this over a box on the SV or a tag.
 
+### 261218 Tool palette ink drawings
+D: Rob chose unframed drawings with flat backgrounds, hatched glass and coloured rays.
+W: match the app icon and splash at 38 px, leaving the corners clear for S/W and menu marks.
+
 ### 261129 Vintage look: sepia inks and round icons
-D: warm paper + sepia ink; colours named in `palette` and filled into the style sheet; tool and
-context-bar icons are medallions drawn in code, lettering serif; palette 68 px.
+D: warm paper + sepia ink; colours named in `palette` and filled into the style sheet; context-bar
+icons are medallions drawn in code, lettering serif.
 W: must not look like a vanilla Qt app or other optical software (Rob). No circular context
 menu yet. N: details open, e.g. bar height (52 px, Rob's notes ask for the palette's width).
 

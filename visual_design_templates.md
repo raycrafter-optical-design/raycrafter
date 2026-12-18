@@ -17,7 +17,8 @@ copying its value.
   (`raycrafter/gui/style.py`) fills its `$name`s from the palette.
 - Icons are drawn in code (`raycrafter/gui/tool_icons.py`). The one image file
   is the app icon, the RayCrafter logo (`gui/assets/app_icon.png`).
-- Tools are round "medallion" icons with serif lettering. A round button in the context bar
+- Tools are unframed ink drawings on a flat background, with sparse hatching and coloured
+  rays. Only Focus carries a letter (S or W). A round button in the context bar
   is `MEDALLION_BUTTON_SIZE_PX` (32 px) across.
 - Fonts: the context bar and the tool palette are lettered in serif (`SERIF_FAMILIES`);
   everything else, such as the field editor, is in the system's sans serif. The two differ on
@@ -55,7 +56,7 @@ The rules behind them:
   padding`), so the corners never clip them. Corners are 6 px round.
 - **Wide enough for the values.** Size a box for the longest value it will usually show
   with its unit, e.g. a mirror's size box (82 px) holds "100.0 mm".
-- Buttons with words are pills (style sheet). Buttons with a drawing are medallions.
+- Buttons with words are pills (style sheet). Context-bar buttons with a drawing are medallions.
 - Widths add up: before adding to a page, check it at 1150 px (the width tests above).
 
 
