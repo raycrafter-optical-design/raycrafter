@@ -3,20 +3,18 @@ the title and the bar of section names, the sections, and the scripts at the end
 
 from __future__ import annotations
 
+import base64
 import html
-from urllib.parse import quote
+from pathlib import Path
 
-from raycrafter import palette
 from raycrafter.report import report_sections
 from raycrafter.report.theme import report_css
 from raycrafter.report.viewer_3d import read_asset
 
-# A lens in the app's slate blue, as the page's icon (a data address: the page stays one file).
-FAVICON = "data:image/svg+xml," + quote(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" '
-    f'fill="{palette.PAPER}"/><path d="M16 4C23 9 23 23 16 28C9 23 9 9 16 4Z" fill="{palette.LENS}" '
-    f'fill-opacity=".35" stroke="{palette.LENS}" stroke-width="2"/></svg>'
-)
+# The RayCrafter logo as the page's icon (a data address: the page stays one file).
+FAVICON = "data:image/png;base64," + base64.b64encode(
+    (Path(__file__).parent / "assets" / "favicon.png").read_bytes()
+).decode("ascii")
 
 
 def page_html(

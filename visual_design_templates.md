@@ -15,7 +15,8 @@ copying its value.
 - Every colour has a name in `raycrafter/palette.py`, shared with the HTML report. A new
   colour goes there, never as a literal in a widget. The Qt style sheet
   (`raycrafter/gui/style.py`) fills its `$name`s from the palette.
-- Icons are drawn in code (`raycrafter/gui/tool_icons.py`). No image files are shipped.
+- Icons are drawn in code (`raycrafter/gui/tool_icons.py`). The one image file
+  is the app icon, the RayCrafter logo (`gui/assets/app_icon.png`).
 - Tools are round "medallion" icons with serif lettering. A round button in the context bar
   is `MEDALLION_BUTTON_SIZE_PX` (32 px) across.
 - Fonts: the context bar and the tool palette are lettered in serif (`SERIF_FAMILIES`);

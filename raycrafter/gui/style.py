@@ -14,7 +14,6 @@ import pyqtgraph as pg
 from PyQt6 import sip
 from PyQt6.QtCore import QEvent, QObject, QPointF, QRectF, Qt
 from PyQt6.QtGui import (
-    QBrush,
     QColor,
     QFontDatabase,
     QIcon,
@@ -31,6 +30,7 @@ from raycrafter import palette
 
 # Serif faces for lettering that should look printed; the first one installed is used.
 SERIF_FAMILIES = ("EB Garamond", "Baskerville", "Palatino Linotype", "Palatino", "Georgia")
+APP_LOGO = Path(__file__).parent / "assets" / "app_icon.png"
 PLOT_BOTTOM_GAP_PX = 5  # space between each plot's bottom axis label and its border
 LEGEND_MARGINS_PX = (3, 1, 3, 1)  # inside a legend's border: left, top, right, bottom
 PLOT_RIGHT_GAP_PX = 16  # space right of each plot, so a tick label on its right edge is not cut
@@ -225,55 +225,30 @@ def colour_with_alpha(colour: str, alpha: int) -> QColor:
 
 
 def make_app_icon() -> QIcon:
-    """A biconvex lens with three converging rays on a rounded tile, drawn in code.
+    """The RayCrafter logo on a rounded tile.
 
     Set on the QApplication, this replaces the generic Python rocket in the macOS Dock and
-    the window icon elsewhere, without shipping an image file.
+    the window icon elsewhere.
     """
     size = 512
     pixmap = QPixmap(size, size)
     pixmap.fill(QColor(0, 0, 0, 0))
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 
-    # Rounded tile, with the usual margin macOS icons leave round the edge.
+    # Rounded tile, with the usual margin macOS icons leave round the edge. The logo is a
+    # square picture with no transparency, so it is cut to the tile's shape.
     margin = size * 0.06
     tile = QRectF(margin, margin, size - 2 * margin, size - 2 * margin)
+    outline = QPainterPath()
+    outline.addRoundedRect(tile, size * 0.2, size * 0.2)
+    logo = QPixmap(str(APP_LOGO))
+    painter.setClipPath(outline)
+    painter.drawPixmap(tile, logo, QRectF(logo.rect()))
+    painter.setClipping(False)
     painter.setPen(QPen(QColor(palette.BORDER), 4))
-    painter.setBrush(QBrush(QColor(palette.PANEL)))
-    painter.drawRoundedRect(tile, size * 0.2, size * 0.2)
-
-    centre_x, centre_y = size * 0.40, size * 0.5
-    half_height, half_width = size * 0.30, size * 0.12
-
-    # Converging rays: parallel on the left, meeting at a point to the right of the lens.
-    focus_x = size * 0.84
-    painter.setPen(QPen(QColor(palette.RAY), 11, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    for ray_offset in (-0.19, 0.0, 0.19):
-        ray_y = centre_y + size * ray_offset
-        painter.drawLine(QPointF(size * 0.14, ray_y), QPointF(centre_x, ray_y))
-        painter.drawLine(QPointF(centre_x, ray_y), QPointF(focus_x, centre_y))
-
-    # The lens: two arcs bulging outwards, filled translucent blue with a solid outline.
-    lens_path = QPainterPath()
-    lens_path.moveTo(centre_x, centre_y - half_height)
-    lens_path.quadTo(centre_x + 2 * half_width, centre_y, centre_x, centre_y + half_height)
-    lens_path.quadTo(centre_x - 2 * half_width, centre_y, centre_x, centre_y - half_height)
-    lens_pen = QPen(
-        QColor(palette.LENS),
-        16,
-        Qt.PenStyle.SolidLine,
-        Qt.PenCapStyle.RoundCap,
-        Qt.PenJoinStyle.RoundJoin,
-    )
-    painter.setPen(lens_pen)
-    painter.setBrush(QBrush(colour_with_alpha(palette.LENS, 90)))
-    painter.drawPath(lens_path)
-
-    # Focus point.
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QBrush(QColor(palette.IMAGE)))
-    painter.drawEllipse(QPointF(focus_x, centre_y), 15, 15)
+    painter.drawPath(outline)
     painter.end()
     return QIcon(pixmap)
 
