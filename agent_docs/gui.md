@@ -361,9 +361,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   group's rows are built when it is first opened (`_fill_group`; `shown_entries` is the list,
   `_lens_items` only the rows built). The last column holds the count on group rows. A slider's free end never limits the other's
   span (`ChosenRange.chosen_limits_mm`).
-- `tool_palette` (`Tool`, `TOOL_DETAILS`; the Lens button holds `LENS_FAMILY`: catalogue
-  lens, window, objective, immersion, chosen by corner click or right-click, one button shown at a time,
-  shortcuts L W O I as `QShortcut`s since a hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
+- `tool_palette` (`Tool`, `TOOL_DETAILS`; a button may hold a family of tools (`TOOL_FAMILIES`,
+  `FAMILY_OF`): the Lens button `LENS_FAMILY` (catalogue lens, window, objective, immersion), the
+  Aperture button `APERTURE_FAMILY` (aperture, obstruction); chosen by corner click or right-click,
+  one tool shown at a time (`show_in_button`), shortcuts (L W O I, A B) as `QShortcut`s since a
+  hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
   icons (38 px ink drawings on the 44 px palette and in menus, medallions in the context bar); settings of a selected paraxial lens or aperture (`aperture_slider`). The paraxial page's
   checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The user part

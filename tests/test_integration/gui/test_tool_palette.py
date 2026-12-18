@@ -6,7 +6,9 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QStyle
 
 from raycrafter.gui.style import style_sheet
-from raycrafter.gui.tool_palette import PALETTE_WIDTH_PX, Tool, ToolPalette
+from raycrafter.gui.tool_palette import APERTURE_FAMILY, PALETTE_WIDTH_PX, Tool, ToolPalette
+
+MENU_NAMES = ["lens_family_menu", "aperture_family_menu", "focus_criteria_menu"]
 
 
 @pytest.fixture
@@ -26,13 +28,13 @@ def _click(palette, action, in_corner):
     QTest.mouseClick(button, Qt.MouseButton.LeftButton, pos=place)
 
 
-@pytest.mark.parametrize("menu_name", ["lens_family_menu", "focus_criteria_menu"])
+@pytest.mark.parametrize("menu_name", MENU_NAMES)
 def test_the_corner_triangle_opens_the_menu_and_nothing_else(palette, menu_name):
-    action = (
-        palette.tool_actions[Tool.ADD_CATALOGUE_LENS]
-        if menu_name == "lens_family_menu"
-        else palette.autofocus_action
-    )
+    action = {
+        "lens_family_menu": palette.tool_actions[Tool.ADD_CATALOGUE_LENS],
+        "aperture_family_menu": palette.tool_actions[Tool.ADD_APERTURE],
+        "focus_criteria_menu": palette.autofocus_action,
+    }[menu_name]
     used = []
     action.triggered.connect(lambda: used.append(True))
     _click(palette, action, in_corner=True)
@@ -54,7 +56,7 @@ def test_every_button_fits_the_narrow_palette(palette):
             assert button.geometry().right() < PALETTE_WIDTH_PX
 
 
-@pytest.mark.parametrize("menu_name", ["lens_family_menu", "focus_criteria_menu"])
+@pytest.mark.parametrize("menu_name", MENU_NAMES)
 def test_each_menu_entry_has_a_full_size_tool_icon(palette, menu_name):
     menu = getattr(palette, menu_name)
     menu.ensurePolished()
@@ -65,7 +67,7 @@ def test_each_menu_entry_has_a_full_size_tool_icon(palette, menu_name):
         assert menu.actionGeometry(action).height() >= size
 
 
-@pytest.mark.parametrize("menu_name", ["lens_family_menu", "focus_criteria_menu"])
+@pytest.mark.parametrize("menu_name", MENU_NAMES)
 def test_menu_icons_show_where_qt_hides_menu_icons(application, menu_name):
     """macOS hides menu icons by default; headless tests do not, which hid this bug."""
     hide_icons = Qt.ApplicationAttribute.AA_DontShowIconsInMenus
@@ -77,3 +79,29 @@ def test_menu_icons_show_where_qt_hides_menu_icons(application, menu_name):
             assert action.isIconVisibleInMenu()
     finally:
         application.setAttribute(hide_icons, was_hidden)
+
+
+def test_the_aperture_button_holds_the_obstruction(palette):
+    menu = palette.aperture_family_menu
+    assert [action.text() for action in menu.actions()] == [
+        "Add aperture (A)",
+        "Add obstruction (B)",
+    ]
+    assert palette.widgetForAction(palette.tool_actions[Tool.ADD_APERTURE]).isVisible()
+    assert not palette.widgetForAction(palette.tool_actions[Tool.ADD_OBSTRUCTION]).isVisible()
+
+    menu.actions()[1].trigger()
+    palette.set_tool(Tool.ADD_OBSTRUCTION)  # as ToolActions does on tool_chosen
+    shown = [tool for tool in APERTURE_FAMILY if palette.tool_actions[tool].isVisible()]
+    assert shown == [Tool.ADD_OBSTRUCTION]
+    assert palette.current_tool() == Tool.ADD_OBSTRUCTION
+    assert palette.tool_actions[Tool.ADD_CATALOGUE_LENS].isVisible()  # other family unchanged
+
+    obstruction_button = palette.widgetForAction(palette.tool_actions[Tool.ADD_OBSTRUCTION])
+    QTest.mouseClick(
+        obstruction_button,
+        Qt.MouseButton.LeftButton,
+        pos=QPoint(obstruction_button.width() - 3, obstruction_button.height() - 3),
+    )
+    assert menu.isVisible()  # the triangle opens the same menu from either tool
+    menu.close()

@@ -8,9 +8,11 @@ menu chooses what best focus means; the icon shows that choice (S or W).
 A corner triangle marks a button with a menu: clicking the triangle (or right-clicking the
 button) opens it beside the palette.
 
-The Lens button holds four tools (``LENS_FAMILY``): a catalogue lens, a window and an
-immersion medium (#187) and a datasheet objective. Its menu chooses which one the button shows
-and starts it; each has its own shortcut (L, W, O, I) and icon.
+Some buttons hold a family of tools (``TOOL_FAMILIES``) and show one of them at a time. The
+Lens button holds a catalogue lens, a window, a datasheet objective and an immersion medium
+(``LENS_FAMILY``, #187); the Aperture button holds an aperture and an obstruction
+(``APERTURE_FAMILY``). The button's menu chooses which tool it shows and starts it; each tool
+keeps its own shortcut and icon.
 
 What each tool does is up to the main window (see ``raycrafter.gui.tool_actions``); this
 module only shows the tools and reports the user's choice.
@@ -91,21 +93,40 @@ TOOL_DETAILS: dict[Tool, tuple] = {
         "I",
     ),
     Tool.ADD_USER_PART: (user_part_icon, "My parts", "Add user part", "U"),
-    Tool.ADD_APERTURE: (aperture_icon, "Aperture", "Add aperture", "A"),
-    Tool.ADD_OBSTRUCTION: (obstruction_icon, "Obstruct", "Add obstruction", "B"),
+    Tool.ADD_APERTURE: (
+        lambda: aperture_icon(with_menu_mark=True),
+        "Aperture",
+        "Add aperture",
+        "A",
+    ),
+    Tool.ADD_OBSTRUCTION: (
+        lambda: obstruction_icon(with_menu_mark=True),
+        "Obstruct",
+        "Add obstruction",
+        "B",
+    ),
     Tool.ADD_MIRROR: (fold_mirror_icon, "Mirror", "Add mirror", "M"),
     Tool.ADD_DETECTOR: (detector_icon, "Detector", "Add detector to the image plane", "D"),
     Tool.ADD_FIELD: (field_icon, "Fields", "Add field", "R"),
 }
 
-# The tools that share the Lens button; the button shows one at a time.
+# Tools that share one button, which shows one of them at a time; the first is shown at start.
 LENS_FAMILY = (Tool.ADD_CATALOGUE_LENS, Tool.ADD_WINDOW, Tool.ADD_OBJECTIVE, Tool.ADD_MEDIUM)
-LENS_FAMILY_MENU_ICONS = {
+APERTURE_FAMILY = (Tool.ADD_APERTURE, Tool.ADD_OBSTRUCTION)
+TOOL_FAMILIES = (LENS_FAMILY, APERTURE_FAMILY)
+# The family menus' icons: the tools' own, without the corner triangle.
+FAMILY_MENU_ICONS = {
     Tool.ADD_CATALOGUE_LENS: catalogue_lens_icon,
     Tool.ADD_WINDOW: window_icon,
     Tool.ADD_OBJECTIVE: objective_icon,
     Tool.ADD_MEDIUM: immersion_icon,
+    Tool.ADD_APERTURE: aperture_icon,
+    Tool.ADD_OBSTRUCTION: obstruction_icon,
 }
+
+# Each tool that belongs to a family, and its family.
+FAMILY_OF = {tool: family for family in TOOL_FAMILIES for tool in family}
+
 
 FOCUS_CRITERION_NAMES = {
     FOCUS_ON_SPOT: "Smallest spot (RMS radius)",
@@ -154,8 +175,8 @@ class ToolPalette(QToolBar):
             action.setCheckable(True)
             # Shortcuts work wherever the focus is in the window, except in a text box, which
             # takes the letter keys first. A hidden button's action takes no shortcut, so the
-            # Lens button's tools have shortcuts of their own.
-            if tool in LENS_FAMILY:
+            # tools of a family have shortcuts of their own.
+            if tool in FAMILY_OF:
                 QShortcut(
                     QKeySequence(shortcut),
                     self,
@@ -169,8 +190,13 @@ class ToolPalette(QToolBar):
             self.tool_group.addAction(action)
             self.tool_actions[tool] = action
         self.tool_actions[Tool.MOVE].setChecked(True)
-        self._add_lens_family_menu()
-        self.show_in_lens_button(Tool.ADD_CATALOGUE_LENS)
+        self.family_menus: dict[tuple[Tool, ...], QMenu] = {}
+        self.family_shown: dict[tuple[Tool, ...], Tool] = {}
+        for family in TOOL_FAMILIES:
+            self._add_family_menu(family)
+            self.show_in_button(family[0])
+        self.lens_family_menu = self.family_menus[LENS_FAMILY]
+        self.aperture_family_menu = self.family_menus[APERTURE_FAMILY]
 
         # Preview actions never enter the exclusive group of placement tools.
         self.scanner_action = self._add_button(scanner_icon(), SCANNER, "Add scanner (preview)")
@@ -207,14 +233,13 @@ class ToolPalette(QToolBar):
         menu.setObjectName("toolMenu")
         return menu
 
-    def _add_lens_family_menu(self) -> None:
-        """Give each of the Lens button's tools the right-click menu that chooses among them."""
-        self.lens_family_menu = self._tool_menu()
-        for tool in LENS_FAMILY:
-            _make_icon, label, name, shortcut = TOOL_DETAILS[tool]
-            entry = self.lens_family_menu.addAction(
-                LENS_FAMILY_MENU_ICONS[tool](), f"{name} ({shortcut})"
-            )
+    def _add_family_menu(self, family: tuple[Tool, ...]) -> None:
+        """Give each tool of a family the menu that chooses among them (corner or right-click)."""
+        menu = self._tool_menu()
+        self.family_menus[family] = menu
+        for tool in family:
+            _make_icon, _label, name, shortcut = TOOL_DETAILS[tool]
+            entry = menu.addAction(FAMILY_MENU_ICONS[tool](), f"{name} ({shortcut})")
             entry.setIconVisibleInMenu(True)  # see _tool_menu
             entry.triggered.connect(
                 lambda _checked=False, tool=tool: self.tool_actions[tool].trigger()
@@ -222,13 +247,23 @@ class ToolPalette(QToolBar):
             button = self.widgetForAction(self.tool_actions[tool])
             button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             # Not a lambda that holds the button (see _add_focus_criteria).
-            button.customContextMenuRequested.connect(self._show_lens_family_menu)
+            button.customContextMenuRequested.connect(self._show_family_menu)
             button.installEventFilter(self)  # the corner triangle
 
-    def _show_lens_family_menu(self, place: QPoint) -> None:
-        """Open the Lens button's menu where it was right-clicked (``place`` is in the button)."""
-        button = self.widgetForAction(self.tool_actions[self.lens_button_tool])
-        self.lens_family_menu.popup(button.mapToGlobal(place))
+    def _show_family_menu(self, place: QPoint) -> None:
+        """Open a family button's menu where it was right-clicked (``place`` is in the button)."""
+        button = self.sender()
+        self._menu_of(button).popup(button.mapToGlobal(place))
+
+    def _menu_of(self, button: QWidget) -> QMenu:
+        """The menu a button's corner triangle opens."""
+        action = button.defaultAction()
+        if action is self.autofocus_action:
+            return self.focus_criteria_menu
+        tool = next(
+            tool for tool, tool_action in self.tool_actions.items() if tool_action is action
+        )
+        return self.family_menus[FAMILY_OF[tool]]
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802  (Qt's name)
         """Open a button's menu on a left click on its corner triangle, in place of the
@@ -247,16 +282,13 @@ class ToolPalette(QToolBar):
 
     def _open_menu_beside(self, button: QWidget) -> None:
         """Open a button's menu just right of the palette, level with the button."""
-        if button.defaultAction() is self.autofocus_action:
-            menu = self.focus_criteria_menu
-        else:
-            menu = self.lens_family_menu
-        menu.popup(button.mapToGlobal(QPoint(button.width() + 4, 0)))
+        self._menu_of(button).popup(button.mapToGlobal(QPoint(button.width() + 4, 0)))
 
-    def show_in_lens_button(self, tool: Tool) -> None:
-        """Make the Lens button show one of its tools (``LENS_FAMILY``)."""
-        self.lens_button_tool = tool
-        for member in LENS_FAMILY:
+    def show_in_button(self, tool: Tool) -> None:
+        """Make the button of ``tool``'s family (``TOOL_FAMILIES``) show that tool."""
+        family = FAMILY_OF[tool]
+        self.family_shown[family] = tool
+        for member in family:
             self.tool_actions[member].setVisible(member == tool)
 
     def _add_focus_criteria(self) -> None:
@@ -308,8 +340,8 @@ class ToolPalette(QToolBar):
         return Tool.MOVE
 
     def set_tool(self, tool: Tool) -> None:
-        """Check a tool's button without emitting ``tool_chosen`` (the caller acts on it). One
-        of the Lens button's tools is shown in that button."""
-        if tool in LENS_FAMILY:
-            self.show_in_lens_button(tool)
+        """Check a tool's button without emitting ``tool_chosen`` (the caller acts on it). A
+        tool of a family is shown in its family's button."""
+        if tool in FAMILY_OF:
+            self.show_in_button(tool)
         self.tool_actions[tool].setChecked(True)

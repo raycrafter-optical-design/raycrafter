@@ -344,7 +344,7 @@ def user_part_icon() -> QIcon:
     return _tool_icon(draw, axis=True)
 
 
-def aperture_icon() -> QIcon:
+def aperture_icon(with_menu_mark: bool = False) -> QIcon:
     """Six iris blades around a hexagonal opening."""
 
     def draw(ink: _Drawing) -> None:
@@ -362,10 +362,10 @@ def aperture_icon() -> QIcon:
             ink.stroke(inner, outer, width=2.8)
         ink.shape([_radial_point(13, angle) for angle in range(0, 360, 60)], palette.TOOL_LIGHT)
 
-    return _tool_icon(draw)
+    return _tool_icon(draw, menu=with_menu_mark)
 
 
-def obstruction_icon() -> QIcon:
+def obstruction_icon(with_menu_mark: bool = False) -> QIcon:
     """A secondary mirror on four diagonal vanes."""
 
     def draw(ink: _Drawing) -> None:
@@ -375,7 +375,7 @@ def obstruction_icon() -> QIcon:
         ink.circle(14, palette.TOOL_INK)
         ink.stroke((43, 44), (48, 41), (52, 41), width=2, colour=palette.TOOL_BRASS)
 
-    return _tool_icon(draw)
+    return _tool_icon(draw, menu=with_menu_mark)
 
 
 def fold_mirror_icon() -> QIcon:
