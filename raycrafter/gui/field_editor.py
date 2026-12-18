@@ -16,8 +16,8 @@ points takes the phantom away again.
 
 "Light guide" puts the end of a fibre on the source plane (``raycrafter.core.light_guide``,
 #330): its core diameter and NA replace the points' heights and NA, and the profile drop-down
-beside the switch weighs its cones. It makes the fields, so "+" and "-" are greyed; "λ" still
-adds wavelengths, and the list names its points (centre, rim above, rim below). Choosing
+beside the switch weighs its cones. The list shows wavelengths, edited by "+", "-" and "λ".
+The fibre and its cone sit below the colour and ray controls on the right. Choosing
 anything else takes it away and puts back the fields it stood in for.
 
 Beside it, for beams, is the beam profile (``raycrafter.core.beam_profile``). Below the
@@ -489,8 +489,8 @@ class FieldEditor(QWidget):
         self.bottom_part = QWidget()
         bottom = QHBoxLayout(self.bottom_part)
         bottom.setContentsMargins(0, 0, 0, 0)
+        bottom.setSpacing(12)
         bottom.addLayout(self._build_field_list())
-        bottom.addSpacing(12)
         bottom.addLayout(self._build_settings(), stretch=1)
         layout.addWidget(self.bottom_part, stretch=1)
         self.refresh()
@@ -579,9 +579,6 @@ class FieldEditor(QWidget):
         self.vignetting_label.setWordWrap(True)
         self.vignetting_label.setToolTip(VIGNETTING_TIP)
         self.form.addRow(self.vignetting_label)
-        # A light guide's drawing, under its sliders (#330)
-        self.fibre_sketch = FibreSketch()
-        self.form.addRow(self.fibre_sketch)
         # These are in the settings, under the checkboxes: "Round across the beam" or, with a
         # scan mirror, "Underfilled", and "Fill ... % of the stop".
         self.beam_shape_row = self._build_beam_shape_row()
@@ -776,7 +773,6 @@ class FieldEditor(QWidget):
         """The list of fields with its "+" and "-" directly below it."""
         self.field_list = QListWidget()
         self.field_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.field_list.setFixedWidth(LIST_WIDTH_PX)
         self.add_button = QPushButton("+")
         self.remove_button = QPushButton("−")  # a minus sign, the width of the "+"
         for button in (self.add_button, self.remove_button):
@@ -807,13 +803,13 @@ class FieldEditor(QWidget):
         # A light guide is not a list of fields (Rob, 261209): its wavelengths take the list's
         # place; "+" and "-" add and remove them, and "λ" sets them all.
         self.guide_wavelength_list = QListWidget()
-        self.guide_wavelength_list.setFixedWidth(LIST_WIDTH_PX)
         self.guide_wavelength_list.setSelectionMode(
             QAbstractItemView.SelectionMode.ExtendedSelection
         )
         self.guide_wavelength_list.setToolTip("The light guide's wavelengths")
         self.guide_wavelength_list.itemSelectionChanged.connect(self.update_remove_button)
         self.list_stack = QStackedWidget()
+        self.list_stack.setFixedWidth(LIST_WIDTH_PX)
         self.list_stack.addWidget(self.field_list)
         self.list_stack.addWidget(self.guide_wavelength_list)
         column = QVBoxLayout()
@@ -886,9 +882,13 @@ class FieldEditor(QWidget):
         grid.addWidget(self.fill_fraction_row, 5, 0, 1, 2)
         _keep_room(self.fill_fraction_row)
         self._add_mirror_boxes(grid, first_row=5)
+        # The guide has no beam-shape or mirror controls. Its diagram uses their
+        # reserved rows and the remaining space beneath the ray count.
+        grid.setRowStretch(grid.rowCount(), 1)
+        self.fibre_sketch = FibreSketch()
+        grid.addWidget(self.fibre_sketch, 4, 0, -1, 2)
         column = QVBoxLayout()
         column.addLayout(grid)
-        column.addStretch(1)
         return column
 
     # ------------------------------------------------------------------ showing the fields
@@ -939,13 +939,13 @@ class FieldEditor(QWidget):
         self.set_values_height()
 
     def show_guide(self) -> None:
-        """With a light guide, its drawing under its sliders, its wavelengths in place of the
+        """With a light guide, its drawing below the ray controls, its wavelengths in place of the
         list of fields, and no colour to pick for one field (its colours are its
         wavelengths'); otherwise the list."""
         state = self.model.state
         guide = state.light_guide
         self.list_stack.setCurrentIndex(0 if guide is None else 1)
-        self.form.setRowVisible(self.fibre_sketch, guide is not None)
+        self.fibre_sketch.setVisible(guide is not None)
         self.guide_rays_box.setVisible(guide is not None)
         if guide is not None:
             self.guide_rays_box.blockSignals(True)
@@ -994,13 +994,15 @@ class FieldEditor(QWidget):
 
     def set_values_height(self) -> None:
         """Hold the values at ``VALUES_HEIGHT_PX`` (more if a ZMX file's notes need it), so the
-        list and settings stay put; the phantom's page takes the whole panel."""
+        list and settings stay put. The guide needs just two rows, the phantom the whole panel."""
         if self.values_stack.currentWidget() is self.phantom_editor:
             self.values_stack.setMinimumHeight(0)
             self.values_stack.setMaximumHeight(QWIDGETSIZE_MAX)
             return
         needed = self.values_page.minimumSizeHint().height()
-        self.values_stack.setFixedHeight(max(VALUES_HEIGHT_PX, needed))
+        self.values_stack.setFixedHeight(
+            needed if self.model.state.light_guide is not None else max(VALUES_HEIGHT_PX, needed)
+        )
 
     def follow_phantom(self) -> None:
         """Once changes settle: a script or an agent may have set or cleared the phantom or

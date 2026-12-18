@@ -13,6 +13,7 @@ Not a code topic: the modules here are owned by gui.md and report3d.md.
 | About box | `raycrafter/gui/about_dialog.py` | icon, text, links |
 | Tool and context-bar icons | `raycrafter/gui/tool_icons.py` | unframed ink drawings on the tool palette, round medallions in the context bar; colours in raycrafter/palette.py |
 | Unsaved design prompt | `raycrafter/gui/tool_icons.py` (`unsaved_design_icon`) | paper and pencil in `file_actions._ask_to_save` |
+| Light-guide diagram | `raycrafter/gui/fibre_sketch.py` | Hatched fibre, cone in wavelength colours and serif caption |
 | Tissue phantom diagram | `raycrafter/gui/phantom_sketch.py` | Section drawing in toolbar inks, layers from the optical design |
 | Small drawn icons | `raycrafter/gui/field_editor.py` (`colour_wheel_icon`, `colour_swatch`) | |
 | HTML report page icon | `raycrafter/report/assets/favicon.png` | the same logo at 64 px: change it with the app icon |

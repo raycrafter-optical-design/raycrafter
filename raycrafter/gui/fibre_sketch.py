@@ -1,15 +1,7 @@
-"""A small drawing of the light guide's end, in the field editor under its sliders.
+"""Light-guide section below the field editor's ray controls.
 
-``FibreSketch`` draws the guide from the side: the fibre coming in from the left, its core a
-band along the middle, and from the core's face the cone of its NA, its edges at the true
-half-angle in the medium at the source plane, one edge pair in each wavelength's colour. The
-labels, to the right of the drawing so that it reads however little height it has, give the
-NA with the half-angle and the core's diameter (the wavelengths are listed beside it, in the
-list's place). The core's width is not to scale (a 0.2 mm core beside a 10 mm cone would be a
-line), the angle is.
-
-Text and lines take the widget's own palette (its WindowText), and the fibre is a translucent
-wash, as in ``phantom_sketch``. Every label is elided to the room it has.
+The cone uses the half-angle in the source medium. The core is enlarged for
+legibility. The caption stays with the drawing as the panel changes size.
 """
 
 from __future__ import annotations
@@ -20,17 +12,17 @@ from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QFont, QPainter, QPaintEvent, QPen, QPolygonF
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
+from raycrafter import palette
+from raycrafter.gui.style import serif_family
+
 MARGIN_PX = 6
-MIN_HEIGHT_PX = 56  # three lines of labels
-TEXT_SHARE = 0.45  # of the width, for the labels on the right
+MIN_HEIGHT_PX = 108
 FIBRE_LENGTH_SHARE = 0.25  # of the width, the fibre to the left of its face
 FIBRE_MAX_PX = 80
 CLADDING_SHARE = 0.34  # of the drawing's height, the fibre's outside
 CORE_SHARE = 0.45  # of the cladding's height: not to scale
-WASH_ALPHA = 60  # of the fibre's fill (0 to 255)
 CONE_ALPHA = 35  # of the cone's fill
 EDGE_SPREAD_PX = 2  # between the edges of successive wavelengths, so each shows
-FONT_SCALE = 0.85  # of the widget's font, for the labels
 
 
 class FibreSketch(QWidget):
@@ -77,33 +69,37 @@ class FibreSketch(QWidget):
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        font = QFont(self.font())
-        font.setPointSizeF(max(self.font().pointSizeF() * FONT_SCALE, 8.0))
+        font = QFont(serif_family())
+        font.setPixelSize(14)
         painter.setFont(font)
-        line_px = painter.fontMetrics().height()
-        ink = self.palette().color(self.foregroundRole())
-
+        line_px = painter.fontMetrics().height() + 2
         area = QRectF(self.rect()).adjusted(MARGIN_PX, MARGIN_PX, -MARGIN_PX, -MARGIN_PX)
-        text_left = area.right() - area.width() * TEXT_SHARE
-        drawing = QRectF(area.left(), area.top(), text_left - 8 - area.left(), area.height())
+        drawing = area.adjusted(0, 0, 0, -3 * line_px - 6)
         middle_y = drawing.center().y()
         face_x = drawing.left() + min(drawing.width() * FIBRE_LENGTH_SHARE, FIBRE_MAX_PX)
-        cladding_half = drawing.height() * CLADDING_SHARE / 2
+        cladding_half = min(22, drawing.height() * CLADDING_SHARE / 2)
         core_half = cladding_half * CORE_SHARE
-
+        ink = QColor(palette.TOOL_INK)
         self._draw_cone(painter, drawing, face_x, middle_y, core_half)
         self._draw_fibre(painter, drawing, face_x, middle_y, cladding_half, core_half, ink)
 
         painter.setPen(ink)
-        lines = [
-            f"NA {self.numerical_aperture:.3g}: ±{self.half_angle_deg:.1f}° in {self.medium}",
-            f"core ⌀ {self.diameter_mm:.3g} mm",
-            "(core width not to scale)",
-        ]
-        top = middle_y - len(lines) * line_px / 2
-        for number, line in enumerate(lines):
-            box = QRectF(text_left, top + number * line_px, area.right() - text_left, line_px)
-            self._text(painter, box, line)
+        box = QRectF(area.left(), drawing.bottom() + 6, area.width(), line_px)
+        font.setBold(True)
+        painter.setFont(font)
+        self._text(
+            painter,
+            box,
+            f"NA {self.numerical_aperture:.3g}   ·   ±{self.half_angle_deg:.1f}° in {self.medium}",
+        )
+        font.setBold(False)
+        painter.setFont(font)
+        self._text(painter, box.translated(0, line_px), f"Core diameter  {self.diameter_mm:.3g} mm")
+        font.setItalic(True)
+        font.setPixelSize(12)
+        painter.setFont(font)
+        painter.setPen(QColor(palette.TOOL_AXIS))
+        self._text(painter, box.translated(0, 2 * line_px), "Core width not to scale")
         painter.end()
 
     def _draw_cone(
@@ -158,19 +154,24 @@ class FibreSketch(QWidget):
             drawing.left(), middle_y - cladding_half, face_x - drawing.left(), 2 * cladding_half
         )
         core = QRectF(cladding.left(), middle_y - core_half, cladding.width(), 2 * core_half)
-        wash = QColor(ink)
-        wash.setAlpha(WASH_ALPHA)
-        painter.setPen(QPen(ink, 1.0))
-        painter.setBrush(wash)
+        painter.setPen(QPen(ink, 1.2))
+        painter.setBrush(QColor(palette.TOOL_BRASS))
         painter.drawRect(cladding)
-        wash.setAlpha(WASH_ALPHA * 2)
-        painter.setBrush(wash)
+        painter.save()
+        painter.setClipRect(cladding)
+        painter.setPen(QPen(QColor(palette.TOOL_HATCH), 0.7))
+        for x in range(int(cladding.left()), int(face_x + cladding.height()), 5):
+            painter.drawLine(
+                QPointF(x, cladding.top()), QPointF(x - cladding.height(), cladding.bottom())
+            )
+        painter.restore()
+        painter.setBrush(QColor(palette.TOOL_GLASS))
         painter.drawRect(core)
 
     @staticmethod
     def _text(painter: QPainter, box: QRectF, text: str) -> None:
-        """Text at the left of the box, elided to its width."""
+        """Text centred in the box, elided to its width."""
         elided = painter.fontMetrics().elidedText(
             text, Qt.TextElideMode.ElideRight, int(box.width())
         )
-        painter.drawText(box, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, elided)
+        painter.drawText(box, Qt.AlignmentFlag.AlignCenter, elided)
