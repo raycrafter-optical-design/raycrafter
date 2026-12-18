@@ -2,9 +2,8 @@
 
 It has two parts. The browser itself (``LensBrowser``: a search box and a tree of lenses)
 takes the place of the bottom-right plots while the "Add catalogue lens" tool is active. Its
-filters (``LensFilterControls``) are shown in the context bar: show or hide the positive and
-negative lenses, the |f| and diameter ranges, the vendor, and the coating (the chosen
-vendor's coatings). Both parts stay in the window, so the user can filter while watching
+filters (``LensFilterControls``) are shown in the context bar: the |f| and diameter ranges, the vendor,
+and the coating (the chosen vendor's coatings). Both parts stay in the window, so the user can filter while watching
 the list.
 
 The tree is category -> diameter -> lenses, positive lenses before negative ones and
@@ -25,7 +24,7 @@ import math
 import textwrap
 from dataclasses import dataclass
 
-from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
@@ -33,7 +32,6 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
-    QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -43,8 +41,8 @@ from PyQt6.QtWidgets import (
 from raycrafter.core.replacement import SAME_FOCAL_LENGTH_TOLERANCE
 from raycrafter.gui.bar_controls import drop_down, group, page_row
 from raycrafter.gui.range_slider import RangeSlider
-from raycrafter.gui.style import MEDALLION_BUTTON_SIZE_PX
-from raycrafter.gui.tool_icons import ITALIC_F, lens_sign_icon
+from raycrafter.gui.style import section_label
+from raycrafter.gui.tool_icons import ITALIC_F
 from raycrafter.lenscatalog.catalog import DESIGN_CATEGORIES, CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import (
     LensFilter,
@@ -64,11 +62,11 @@ EXPAND_ALL_BELOW = 40  # with fewer lenses shown than this, every group is opene
 # with more, only the categories are, as building so many rows would be slow.
 AUTO_OPEN_AT_MOST = 500
 SLIDER_STEPS = 1000  # resolution of the range sliders
-RANGE_SLIDER_WIDTH_PX = 80  # the filters must fit a narrow window's context bar
+RANGE_SLIDER_WIDTH_PX = 115  # the filters must fit a narrow window's context bar
 RANGE_SLIDER_HANDLE_PX = 6  # small handles, like the context bar's other sliders
 RANGE_TEXT_WIDTH_PX = 96  # room for "4.0-2500 mm", with room for Linux's wider serif
 COATING_COMBO_WIDTH_PX = (
-    204  # room for "Suits the beams (555 nm)", with room for Linux's wider serif
+    216  # room for "Suits the beams (555 nm)", with room for Linux's wider serif
 )
 VENDOR_COMBO_WIDTH_PX = 130  # room for "Edmund Optics"
 SEARCH_TO_TREE_PX = 6
@@ -218,19 +216,6 @@ class LensFilterControls(QWidget):
 
     def __init__(self, vendors: list[str]) -> None:
         super().__init__()
-        # Latched buttons: pressed (checked) means those lenses are hidden; they are then
-        # drawn faded grey (see the style sheet).
-        self.hide_positive_button = QToolButton()
-        self.hide_positive_button.setIcon(lens_sign_icon(positive=True))
-        self.hide_positive_button.setToolTip("Show or hide positive (converging) lenses")
-        self.hide_negative_button = QToolButton()
-        self.hide_negative_button.setIcon(lens_sign_icon(positive=False))
-        self.hide_negative_button.setToolTip("Show or hide negative (diverging) lenses")
-        for button in (self.hide_positive_button, self.hide_negative_button):
-            button.setObjectName("lensSignButton")
-            button.setCheckable(True)
-            button.setIconSize(QSize(MEDALLION_BUTTON_SIZE_PX, MEDALLION_BUTTON_SIZE_PX))
-
         self.focal_length_slider = RangeSlider(0, SLIDER_STEPS, RANGE_SLIDER_HANDLE_PX)
         self.focal_length_text = QLabel()
         self.diameter_slider = RangeSlider(0, SLIDER_STEPS, RANGE_SLIDER_HANDLE_PX)
@@ -263,7 +248,6 @@ class LensFilterControls(QWidget):
         diameter_label_widget.setObjectName("diameterSign")
 
         layout = page_row(self)
-        layout.addWidget(group(self.hide_positive_button, self.hide_negative_button))
         layout.addWidget(
             group(focal_length_label, self.focal_length_slider, self.focal_length_text)
         )
@@ -272,8 +256,6 @@ class LensFilterControls(QWidget):
         layout.addWidget(self.coating_combo)
         layout.addStretch(1)
 
-        self.hide_positive_button.toggled.connect(self.changed.emit)
-        self.hide_negative_button.toggled.connect(self.changed.emit)
         self.coating_combo.currentIndexChanged.connect(self.changed.emit)
 
     def set_coatings(self, coatings: list[str]) -> None:
@@ -358,16 +340,17 @@ class LensBrowser(QWidget):
     def _build_widgets(self) -> None:
         """Search box, tree, then the lens count with (while replacing) the buttons."""
         self.search_box = QLineEdit()
-        self.search_box.setPlaceholderText("Search part numbers and descriptions, e.g. AC254")
+        self.search_box.setPlaceholderText("Search part number or description")
         self.search_box.setClearButtonEnabled(True)
         self.expand_button = QPushButton("Expand all")
         self.expand_button.setToolTip("Open or close every group of the list")
         search_row = QHBoxLayout()
+        search_row.setSpacing(8)
         search_row.addWidget(self.search_box, stretch=1)
         search_row.addWidget(self.expand_button)
 
         self.tree = QTreeWidget()
-        self.tree.setObjectName("lensTree")  # its text is a little smaller (see the style sheet)
+        self.tree.setObjectName("lensTree")
         self.tree.setColumnCount(4)
         self.tree.setHeaderLabels(["Lens", "f (mm)", "Vendor", "Type"])
         # The coating and description are in each row's tooltip.
@@ -379,11 +362,15 @@ class LensBrowser(QWidget):
         header.setStretchLastSection(True)  # the product family takes the remaining width
 
         self.count_label = QLabel()
-        self.count_label.setObjectName("hintLabel")
+        self.count_label.setObjectName("panelValue")
+        heading = QHBoxLayout()
+        heading.setContentsMargins(8, 0, 10, 0)
+        heading.addWidget(section_label("Lenses"))
+        heading.addStretch()
+        heading.addWidget(self.count_label)
         self.replace_button = QPushButton("Replace")
         self.cancel_button = QPushButton("Cancel")
         bottom_row = QHBoxLayout()
-        bottom_row.addWidget(self.count_label)
         bottom_row.addStretch(1)
         bottom_row.addWidget(self.cancel_button)
         bottom_row.addWidget(self.replace_button)
@@ -392,6 +379,8 @@ class LensBrowser(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)  # the gaps are set one by one
+        layout.addLayout(heading)
+        layout.addSpacing(6)
         layout.addLayout(search_row)
         layout.addSpacing(SEARCH_TO_TREE_PX)
         layout.addWidget(self.tree, stretch=1)
@@ -441,11 +430,10 @@ class LensBrowser(QWidget):
         cleared too, and the vendor and coating filters left as the user set them. ``end_replacement``
         puts the filters back as they were.
         """
-        controls = self.filter_controls
         self.filters_before_replacing = (
             self.search_box.text(),
-            controls.hide_positive_button.isChecked(),
-            controls.hide_negative_button.isChecked(),
+            self.lens_filter.hide_positive,
+            self.lens_filter.hide_negative,
             (self.focal_length_range.low, self.focal_length_range.high),
         )
         self.replacing = True
@@ -490,19 +478,13 @@ class LensBrowser(QWidget):
         focal_length_ends: tuple[float | None, float | None],
     ) -> None:
         """Set the search and sign filters and the |f| range, without a refresh for each."""
-        controls = self.filter_controls
-        for widget in (self.search_box, controls):
-            widget.blockSignals(True)
-        for button in (controls.hide_positive_button, controls.hide_negative_button):
-            button.blockSignals(True)
+        self.search_box.blockSignals(True)
         self.search_box.setText(search_text)
-        controls.hide_positive_button.setChecked(hide_positive)
-        controls.hide_negative_button.setChecked(hide_negative)
+        self.search_box.blockSignals(False)
+        # Same-focal-length replacement still matches the original lens sign.
+        self.lens_filter.hide_positive = hide_positive
+        self.lens_filter.hide_negative = hide_negative
         self.focal_length_range.low, self.focal_length_range.high = focal_length_ends
-        for widget in (self.search_box, controls):
-            widget.blockSignals(False)
-        for button in (controls.hide_positive_button, controls.hide_negative_button):
-            button.blockSignals(False)
 
     def _show_replace_buttons(self, shown: bool) -> None:
         self.replace_button.setVisible(shown)
@@ -586,8 +568,6 @@ class LensBrowser(QWidget):
         lens_filter.wavelengths_nm = self.design_wavelengths_nm if suits_beams else None
         lens_filter.search_text = self.search_box.text()
         lens_filter.vendor = controls.vendor_combo.currentData()
-        lens_filter.hide_positive = controls.hide_positive_button.isChecked()
-        lens_filter.hide_negative = controls.hide_negative_button.isChecked()
 
         # Each slider spans the lenses that pass every other filter, including what the user
         # chose on the other slider. A free end of the other slider must not limit it: its
@@ -645,13 +625,12 @@ class LensBrowser(QWidget):
         several_vendors = len(self.vendors) > 1 and self.lens_filter.vendor is None
         self.tree.setColumnHidden(VENDOR_COLUMN, not several_vendors)
 
-        # Every group row is made before any lens row: marking a row as spanning the columns
-        # takes a tree of thousands of rows about 10 ms each time.
+        # Create the groups first, then populate only the open ones.
         groups_to_open = []
         for category, by_diameter in group_for_tree(shown_entries).items():
             category_count = sum(len(lenses) for lenses in by_diameter.values())
             category_item = self._add_group_item(
-                self.tree.invisibleRootItem(), f"{category}  ({category_count})", category
+                self.tree.invisibleRootItem(), category, category, category_count
             )
             category_item.setExpanded(
                 open_all or wants_open or category in self.expanded_group_keys
@@ -666,7 +645,7 @@ class LensBrowser(QWidget):
                     continue
                 key = _diameter_group_key(category, diameter_mm)
                 diameter_item = self._add_group_item(
-                    category_item, f"{diameter_label(diameter_mm)}  ({len(lenses)})", key
+                    category_item, diameter_label(diameter_mm), key, len(lenses)
                 )
                 _show_indicator(diameter_item)
                 self.unfilled_groups[key] = lenses
@@ -682,16 +661,19 @@ class LensBrowser(QWidget):
 
         if previously_selected is not None and not self.select_lens(previously_selected):
             self.on_selection_changed()  # the chosen lens was filtered out
-        self.count_label.setText(f"{len(shown_entries)} of {len(self.entries)} lenses shown")
+        self.count_label.setText(f"{len(shown_entries):,} of {len(self.entries):,}")
         self.update_expand_button()
         self.update_replace_button()
 
-    def _add_group_item(self, parent: QTreeWidgetItem, text: str, key: str) -> QTreeWidgetItem:
+    def _add_group_item(
+        self, parent: QTreeWidgetItem, text: str, key: str, count: int
+    ) -> QTreeWidgetItem:
         """A category or diameter row, which opens and closes but cannot be selected."""
         item = QTreeWidgetItem(parent, [text])
         item.setData(0, GROUP_KEY_ROLE, key)
         item.setFlags(Qt.ItemFlag.ItemIsEnabled)  # groups open and close but cannot be chosen
-        item.setFirstColumnSpanned(True)
+        item.setText(3, f"{count:,}")
+        item.setTextAlignment(3, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.group_rows[key] = item
         return item
 
@@ -706,6 +688,9 @@ class LensBrowser(QWidget):
         design has a short name for its part number, which its tooltip gives."""
         texts = [entry.list_name, f"{entry.focal_length:g}", entry.vendor, entry.family]
         item = QTreeWidgetItem(parent, texts)
+        item.setTextAlignment(
+            FOCAL_LENGTH_COLUMN, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
         item.setData(LENS_COLUMN, LENS_ROLE, entry)
         item.setTextAlignment(
             FOCAL_LENGTH_COLUMN, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter

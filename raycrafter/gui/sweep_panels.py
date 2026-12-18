@@ -154,8 +154,15 @@ class FootprintPanel(QWidget):
 
         x_range, y_range = footprint_view_ranges_mm(result, detector)
         plot.setRange(xRange=x_range, yRange=y_range, padding=0)
-        plot.setTitle(field_of_view_title(result, distortions or []), size="10pt")
-        self.plot_widget.setToolTip(unaimable_sweep_text(result.unaimable_angles_deg))
+        caption = field_of_view_title(result, distortions or [])
+        plot.setTitle(caption, size="10pt")
+        extent, _, note = caption.partition(" · ")
+        compact = "×" in extent and (not note or note == "Tilt a beam off the axis")
+        self.setProperty("headingValue", extent if compact else "")
+        if compact:
+            plot.setTitle(None)
+        tip = unaimable_sweep_text(result.unaimable_angles_deg)
+        self.plot_widget.setToolTip(note if compact and note and not tip else tip)
 
 
 class RmsVsFieldPanel(pg.PlotWidget):

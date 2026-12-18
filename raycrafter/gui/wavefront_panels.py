@@ -360,6 +360,8 @@ class OpdFanPanel(QWidget):
         self.curves = []
         self.legend.clear()
         if result.unavailable_reason:
+            self.setProperty("headingValue", "")
+            self.title.show()
             self.title.setText("No wavefront (hover for why)")
             self.setToolTip(result.unavailable_reason)
             return
@@ -382,6 +384,8 @@ class OpdFanPanel(QWidget):
         limit = 1.15 * largest if largest > 0.0 else 0.1
         self.tangential_plot.getPlotItem().setYRange(-limit, limit, padding=0)
         self.title.setText(opd_fan_title(result))
+        self.setProperty("headingValue", self.title.text().split(": ")[-1])
+        self.title.hide()
         self.setToolTip("Against a plane wave" if result.collimated else "")
 
 

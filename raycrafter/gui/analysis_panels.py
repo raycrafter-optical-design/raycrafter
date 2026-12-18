@@ -10,8 +10,18 @@ from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QTabWidget, QVBoxLayout, QWidget
+from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtWidgets import (
+    QCheckBox,
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QPushButton,
+    QTabBar,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from raycrafter import palette
 from raycrafter.core.analysis import (
@@ -41,20 +51,88 @@ TITLE_SIZE = "11pt"
 HEIGHT_DOT_SIZE_PX = 8  # the ray fan's points of the rays coloured by height (#360)
 
 
-def make_tabs(tabs: list[tuple[str, QWidget]]) -> QTabWidget:
-    """A tab widget from (label, plot widget) pairs, with the minimum plot size set."""
-    tab_widget = QTabWidget()
-    tab_bar = tab_widget.tabBar()
-    tab_bar.setExpanding(False)
-    tab_bar.setDrawBase(False)
+class PlotHeading(QTabBar):
+    """One printed heading over a pane. Qt still owns its tabs and shortcuts."""
 
-    # Tab labels must never be shortened with "...", so eliding is off. In a window too narrow
-    # for every label the bar gets scroll arrows: without them its full width would set the
-    # narrowest the window can be, which was wider than some laptop screens. (The font size is
-    # set on QTabBar itself in the style sheet, not on QTabBar::tab, so the width Qt reserves
-    # for a tab is computed from the same font that is painted.)
-    tab_bar.setElideMode(Qt.TextElideMode.ElideNone)
-    tab_bar.setUsesScrollButtons(True)
+    def __init__(self, pane: QTabWidget) -> None:
+        super().__init__(pane)
+        self.pane = pane
+        self.setUsesScrollButtons(False)
+        self.setDrawBase(False)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.selector = QPushButton()
+        self.selector.setObjectName("plotSelector")
+        self.selector.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.choices = QMenu(self.selector)
+        self.choices.setToolTipsVisible(True)
+        self.choices.aboutToShow.connect(self.populate)
+        self.selector.setMenu(self.choices)
+        self.value = QLabel()
+        self.value.setMinimumWidth(1)
+        self.value.setTextFormat(Qt.TextFormat.PlainText)
+        self.value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.value.setObjectName("panelValue")
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(4, 0, 10, 0)
+        layout.addWidget(self.selector)
+        layout.addWidget(self.value, stretch=1)
+        self.currentChanged.connect(self.refresh)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.pane.width(), 36)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(1, 36)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        """The child controls replace the native tab strip."""
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.tabBarDoubleClicked.emit(self.currentIndex())
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        """A click beside the selector must not select an invisible tab."""
+        event.accept()
+
+    def populate(self) -> None:
+        """Build from live tab state, including disabled reasons and lesson notes."""
+        self.choices.clear()
+        for index in range(self.count()):
+            action = self.choices.addAction(self.tabText(index))
+            action.setCheckable(True)
+            action.setChecked(index == self.currentIndex())
+            action.setEnabled(self.isTabEnabled(index))
+            action.setToolTip(self.tabToolTip(index))
+            action.triggered.connect(lambda checked=False, i=index: self.choose(i))
+
+    def choose(self, index: int) -> None:
+        self.tabBarClicked.emit(index)
+        self.pane.setCurrentIndex(index)
+
+    def refresh(self) -> None:
+        index = self.currentIndex()
+        self.selector.setText(self.tabText(index))
+        self.selector.setEnabled(index >= 0)
+        self.selector.setToolTip(self.tabToolTip(index))
+        panel = self.pane.widget(index)
+        text = panel.property("headingValue") if panel is not None else ""
+        self.value.setText(text or "")
+        self.value.setToolTip(text or "")
+
+
+class AnalysisPane(QTabWidget):
+    """A compact plot selector above the current analysis."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.heading = PlotHeading(self)
+        self.setTabBar(self.heading)
+
+
+def make_tabs(tabs: list[tuple[str, QWidget]]) -> AnalysisPane:
+    """A tab widget from (label, plot widget) pairs, with the minimum plot size set."""
+    tab_widget = AnalysisPane()
     for label, plot_widget in tabs:
         plot_widget.setMinimumSize(*PLOT_MIN_SIZE_PX)
         tab_widget.addTab(plot_widget, label)
@@ -182,6 +260,9 @@ class SpotPanel(pg.PlotWidget):
             colour = colours[selected_index]
             title = f'<span style="color:{colour}">{field_name(selected_index)}: {title}</span>'
         plot.setTitle(title, size="10pt")
+        self.setProperty("headingValue", f"RMS  {rms_radius_text(spot)}" if spot.has_light else "")
+        if spot.has_light:
+            plot.setTitle(None)
 
     def show_core_image(self, image: CoreImage, colour_of: dict[float, str], note: str) -> None:
         """Draw a light guide's core as imaged (#330): every ray in its place about the image's
@@ -207,6 +288,7 @@ class SpotPanel(pg.PlotWidget):
             title = "No light reaches the image plane"
         plot = self.getPlotItem()
         plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
+        self.setProperty("headingValue", "")
         plot.setTitle(f"{title}{note}", size="10pt")
 
     @staticmethod

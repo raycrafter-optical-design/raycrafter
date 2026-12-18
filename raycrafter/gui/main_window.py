@@ -96,6 +96,7 @@ from PyQt6.QtWidgets import (
     QGraphicsOpacityEffect,
     QHBoxLayout,
     QInputDialog,
+    QLabel,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -152,6 +153,7 @@ from raycrafter.gui.analysis_modes import (
     ModeButtons,
 )
 from raycrafter.gui.analysis_panels import (
+    AnalysisPane,
     FieldCurvatureDistortionPanel,
     MtfPanel,
     RayFanPanel,
@@ -197,7 +199,7 @@ from raycrafter.gui.scattered_light import ScatteredLight
 from raycrafter.gui.side_view import SideView
 from raycrafter.gui.star_panels import StarFieldPanel, StarTestPanel
 from raycrafter.gui.status_readouts import StatusReadouts
-from raycrafter.gui.style import style_sheet
+from raycrafter.gui.style import section_label, style_sheet
 from raycrafter.gui.sweep_panels import BackAperturePanel, FootprintPanel, VignettingPanel
 from raycrafter.gui.teaching_overlays import GROUP_NAMES
 from raycrafter.gui.tolerance_actions import ToleranceActions
@@ -491,10 +493,16 @@ class MainWindow(QMainWindow):
         self.evaluation_bar.separate_toggled.connect(lambda on: set_separate(self, on))
         self.evaluation_bar.z_chosen.connect(lambda z_mm: set_z(self, z_mm))
         self.evaluation_bar.nearest_focus_requested.connect(lambda: move_to_nearest_focus(self))
-        # The analysis modes' buttons share its row, at the right, where it has room.
         bar_row = QHBoxLayout()
-        bar_row.addWidget(self.evaluation_bar, stretch=1)
+        bar_row.setSpacing(14)
+        bar_row.addWidget(section_label("Analysis", 18))
         bar_row.addWidget(self.mode_buttons)
+        bar_row.addStretch()
+        self.field_readout = QLabel()
+        self.field_readout.setObjectName("panelValue")
+        bar_row.addWidget(self.field_readout)
+        bar_row.addStretch()
+        bar_row.addWidget(self.evaluation_bar)
         layout.addLayout(bar_row)
         layout.addLayout(bottom_row, stretch=3)
         self.setCentralWidget(central)
@@ -1260,9 +1268,6 @@ class MainWindow(QMainWindow):
         if not self.title_text_hidden:
             hide_title_text(self)
             self.title_text_hidden = True
-            # A window too small for the field editor shrinks the side view instead of cutting
-            # the editor's boxes off.
-            self.bottom_right.setMinimumHeight(self.field_editor.minimumSizeHint().height())
             available = QGuiApplication.primaryScreen().availableGeometry()
             if self.frameGeometry().top() == self.geometry().top() > available.top():
                 self.move(self.x(), available.top())
@@ -1462,7 +1467,14 @@ class MainWindow(QMainWindow):
                 QUICK_CORE_IMAGE_NOTE,
             )
         self.through_focus_panel.show_result(through_focus)
+        self.field_readout.setText(
+            f"Field {state.selected_field_index}   ·   {state.selected_field.wavelength_nm:g} nm"
+            if state.fields
+            else ""
+        )
         self.evaluation_bar.show_model(self.model)
+        for pane in self.panes.panes:
+            pane.heading.refresh()
         # The plots in view follow the evaluation plane live while it is dragged, if they are
         # quick enough (#245).
         live_plots = (
@@ -1639,7 +1651,7 @@ class MainWindow(QMainWindow):
             self.image_window.design_changed()
         self.refresh_3d_view()
         self.design_bar.refresh()  # whether the bench is now an edited design
-        self.glass_readout.refresh()
+        self.side_view.set_glass_hatching(self.glass_readout.refresh())
         self.collection_readout.refresh()
         self.phantom_readout.refresh()
         self.phantom_results.refresh()  # the phantom's light, in a thread
@@ -1723,7 +1735,7 @@ class MainWindow(QMainWindow):
 
     def analysis_tab_widgets(self) -> list[QTabWidget]:
         """The three panes of plots below the side view: left, middle, right."""
-        return self.panes.panes
+        return list(self.panes.panes)
 
     def tabs_holding(self, panel: QWidget) -> QTabWidget | None:
         """The pane that has ``panel`` as a tab in the current mode; None if none has."""
@@ -1815,6 +1827,8 @@ class MainWindow(QMainWindow):
             if update is not None:
                 with quick_light_cuts():  # as the redraws (``recompute_and_redraw``)
                     update()
+        if isinstance(pane, AnalysisPane):
+            pane.heading.refresh()
 
     def refresh_star_picture(self, panel: StarFieldPanel | StarTestPanel) -> None:
         """Work out a star picture (#379) for the design, unless something is being dragged:
@@ -1834,6 +1848,11 @@ class MainWindow(QMainWindow):
         if self.bottom_right.currentWidget() is widget:
             return
         self.bottom_right.setCurrentWidget(widget)
+        # Reserve the editor's height only while it is visible. Otherwise a hidden
+        # editor can push the lower half of the optical bench outside its viewport.
+        self.bottom_right.setMinimumHeight(
+            self.field_editor.minimumSizeHint().height() if widget is self.field_editor else 0
+        )
         if widget is self.right_tabs:
             self.update_pane(self.right_tabs)  # it was not kept up to date while hidden
 

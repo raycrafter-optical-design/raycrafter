@@ -289,3 +289,25 @@ def test_every_panes_tabs_fit_without_scroll_arrows_at_1450_px(application):
         for pane in window.panes.panes:
             assert pane.tabBar().sizeHint().width() <= pane.width(), (mode, tab_labels(window))
     window.close()
+
+
+def test_compact_plot_chooser_follows_modes_and_remembers_the_choice(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    pane = window.left_tabs
+    heading = pane.heading
+    heading.populate()
+    actions = heading.choices.actions()
+    assert [a.text() for a in actions] == tab_labels(window)[0]
+    assert actions[pane.currentIndex()].isChecked()
+    actions[pane.indexOf(window.ray_fan_panel)].trigger()
+    assert pane.currentWidget() is window.ray_fan_panel
+    assert heading.selector.text() == "Ray fan"
+    assert not heading.value.text()
+    window.set_analysis_mode(Mode.FIELD)
+    heading.populate()
+    assert [a.text() for a in heading.choices.actions()] == tab_labels(window)[0]
+    window.set_analysis_mode(Mode.SUMMARY)
+    assert pane.currentWidget() is window.ray_fan_panel
+    window.close()

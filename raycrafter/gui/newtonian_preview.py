@@ -15,19 +15,12 @@ from PyQt6.QtWidgets import QGridLayout, QLabel, QSizePolicy, QVBoxLayout, QWidg
 from raycrafter import palette
 from raycrafter.core import newtonian
 from raycrafter.core.state import InstrumentInput
-from raycrafter.gui.style import serif_family
+from raycrafter.gui.style import section_label, serif_family
 
 INK = QColor(palette.TOOL_INK)
 BRASS = QColor(palette.TOOL_BRASS)
 GLASS = QColor(palette.TOOL_GLASS)
 RAY = QColor(palette.TOOL_RAY)
-
-
-def section_label(text: str, size_px: int = 17) -> QLabel:
-    """A printed section title for the input and results columns."""
-    label = QLabel(text)
-    label.setStyleSheet(f'font: bold {size_px}px "{serif_family()}"; color: {palette.TEXT};')
-    return label
 
 
 class NewtonianPreview(QWidget):

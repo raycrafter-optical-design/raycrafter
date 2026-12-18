@@ -24,8 +24,17 @@ copying its value.
   everything else, such as the field editor, is in the system's sans serif. The two differ on
   purpose for now. Leave it alone until Rob decides.
 - The window must fit a small laptop screen, about 1150 px wide. Nothing may force it wider,
-  and no context bar page may push "Lock focus" off the bar (both are tested).
+  and the focus lock sits at the left of the footer.
 
+
+## Analysis and lists
+
+- Use a compact serif plot selector with a right-aligned blue numerical readout where available.
+  Use `style.section_label` for section headings, including catalogue and bench viewer titles.
+- Group rows carry their counts separately from the label. Catalogue sliders share the width
+  freed by removing the sign buttons. Keep the sign constraint for same-focal-length replacement.
+- Glass hatching is faint and alternates by 90° across adjacent pieces. Its density tracks
+  the magnitude of the piece’s GDD at the selected field wavelength.
 
 ## The context bar
 

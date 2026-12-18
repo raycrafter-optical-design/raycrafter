@@ -32,7 +32,8 @@ from raycrafter.core.instrument_kinds import InstrumentKind
 from raycrafter.core.state import InstrumentInput, OpticalState
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.instrument_settings import box_value, input_box, set_box_value
-from raycrafter.gui.newtonian_preview import NewtonianPreview, section_label
+from raycrafter.gui.newtonian_preview import NewtonianPreview
+from raycrafter.gui.style import section_label
 from raycrafter.gui.telescope_dialogs import TelescopeDialog
 from raycrafter.gui.telescope_sketch import HUBBLE, REFRACTOR, SCT
 from raycrafter.gui.tool_palette import Tool

@@ -14,6 +14,7 @@ Not a code topic: the modules here are owned by gui.md and report3d.md.
 | Tool and context-bar icons | `raycrafter/gui/tool_icons.py` | unframed ink drawings on the tool palette and footer focus lock, round medallions in the context bar; colours in raycrafter/palette.py |
 | Unsaved design prompt | `raycrafter/gui/tool_icons.py` (`unsaved_design_icon`) | paper and pencil in `file_actions._ask_to_save` |
 | Telescope prototypes | `raycrafter/gui/telescope_sketch.py`, `telescope_dialogs.py` | Refractor, SCT and Hubble drawings and readouts |
+| Glass hatching | `gui/lens_shapes.py`, `gui/side_view.py` | Alternate ±45° per piece, 5–13 px pitch from absolute GDD on the settled central ray, reused from `GlassReadout.refresh` |
 | Newtonian preview | `raycrafter/gui/newtonian_preview.py` | Section drawing and live values in the instrument dialog |
 | Light-guide diagram | `raycrafter/gui/fibre_sketch.py` | Hatched fibre, cone in wavelength colours and serif caption |
 | Tissue phantom diagram | `raycrafter/gui/phantom_sketch.py` | Section drawing in toolbar inks, layers from the optical design |

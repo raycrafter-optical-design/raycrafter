@@ -31,9 +31,6 @@ RETICLE_PALENESS = 0.5  # the nearest-focus reticle is this far blended towards 
 ITALIC_F_FONT_FAMILY = "Times New Roman"  # a serif italic gives the f its flowing tail
 
 FOCUS_LOCKED_COLOUR = palette.GHOST_BLOCKED  # red
-POSITIVE_LENSES_COLOUR = palette.IMAGE  # green
-NEGATIVE_LENSES_COLOUR = palette.GHOST_BLOCKED  # red
-HIDDEN_LENSES_COLOUR = palette.FAINT  # faded grey: those lenses are hidden
 DELETE_COLOUR = palette.GHOST_BLOCKED  # red: a cross that deletes
 
 
@@ -587,30 +584,6 @@ def focal_sign_icon() -> QIcon:
         _line(painter, (16, 34), (32, 34))
 
     return QIcon(_medallion_pixmap(draw))
-
-
-def lens_sign_icon(positive: bool) -> QIcon:
-    """A plus (green) or minus (red), drawn faded while the button is pressed (checked).
-
-    Drawn rather than typed, so the sign is centred in its button whatever the font.
-    """
-
-    def sign(colour: str) -> Callable[[QPainter], None]:
-        def draw(painter: QPainter) -> None:
-            painter.setPen(_pen(colour, 4.0))
-            _line(painter, (14, 24), (34, 24))
-            if positive:
-                _line(painter, (24, 14), (24, 34))
-
-        return draw
-
-    icon = QIcon()
-    shown_colour = POSITIVE_LENSES_COLOUR if positive else NEGATIVE_LENSES_COLOUR
-    shown = _medallion_pixmap(sign(shown_colour))
-    hidden = _medallion_pixmap(sign(HIDDEN_LENSES_COLOUR), fill=palette.WINDOW, ring=palette.BORDER)
-    icon.addPixmap(shown, QIcon.Mode.Normal, QIcon.State.Off)
-    icon.addPixmap(hidden, QIcon.Mode.Normal, QIcon.State.On)
-    return icon
 
 
 def delete_icon(size_px: int = 16) -> QIcon:

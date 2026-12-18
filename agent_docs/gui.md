@@ -15,7 +15,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `MW.lock_focus_button`, a 20 px drawing in a 28 × 22 px button.
 - Top 2/5: SV. Bottom 3/5: three panes (`MW.left_tabs` `middle_tabs` `right_tabs`, of `MW.panes`,
   `g.analysis_modes`) whose tabs the analysis mode chooses (Summary | Rays | Field | Wavefront buttons at the
-  right of the EP bar's row); the right pane sits in `MW.bottom_right` (a stack: the right pane, or the active tool's
+  left of the EP bar's row); the right pane sits in `MW.bottom_right` (a stack: the right pane, or the active tool's
   panel:
   `LensBrowser` or `FieldEditor` (which holds `PhantomEditor`); switched by `MW.show_in_bottom_right`).
 - Status bar: `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
@@ -256,8 +256,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   clicks is remembered (`tabBarClicked`), not one moved forward by greying or `show_tab`; `set_availability`
   keeps reasons and notes for tabs of other modes; `mode_reason` for a mode whose every tab is greyed;
   double-click in Summary on an enabled tab -> that tab's stage (unless all greyed), it in front), `ModeButtons` (joined `QPushButton#modeButton`,
-  style sheet). Panes are `QTabWidget#analysisPane` (narrower tabs, short labels: Summary's six middle tabs fit at
-  1450 px). Mode and fronts in `QSettings` via `window_settings` (GUI tests: a file per test, conftest).
+  style sheet). `analysis_panels.AnalysisPane` retains the Qt tabs underneath a compact
+  `PlotHeading` menu. Its actions read availability and tooltips at opening. Spot, field of view
+  and OPD publish `headingValue` for the live metric. Mode and fronts in `QSettings` via `window_settings` (GUI tests: a file per test, conftest).
   View menu "<mode> plots", Cmd/Ctrl+1-4 (`MODE_SHORTCUTS`, `MW.mode_actions`). Never switches by itself
   but for a lesson step (`mode_for_plots`: the current mode if it shows every plot named at once, else the first of
   Summary/Rays/Field/Wavefront that does, else the one showing most); `MW.show_tab` (back aperture, detector placed)
@@ -352,12 +353,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   room (or width) for another row or column. The same row holds "Fill [n] % of the stop"
   (`fill_fraction_row`, `fill_fraction_box`, #204) while the flds fill the stop; `round_box` hides.
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar:
-  signs, |f|, diameter, vendor, the vendor's coatings). Emits `CatalogEntry` objects. A complete
+  |f|, diameter, vendor, the vendor's coatings). Only same-focal-length replacement filters by sign. Emits `CatalogEntry` objects. A complete
   design's row shows its `short_name` and type; its part number is in the tooltip, with what
   its source states (`stated_values_line`: NA, WD; `immersion_line`), its `provenance_line` (catalog.md) and its `notes` (#318). A diameter
   group's rows are built when it is first opened (`_fill_group`; `shown_entries` is the list,
-  `_lens_items` only the rows built). Make every group row before any lens row: with thousands of
-  rows `setFirstColumnSpanned` costs ~10 ms a call. A slider's free end never limits the other's
+  `_lens_items` only the rows built). The last column holds the count on group rows. A slider's free end never limits the other's
   span (`ChosenRange.chosen_limits_mm`).
 - `tool_palette` (`Tool`, `TOOL_DETAILS`; the Lens button holds `LENS_FAMILY`: catalogue
   lens, window, objective, immersion, chosen by corner click or right-click, one button shown at a time,
@@ -374,9 +374,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `bench_viewer`: list of lenses/flds with API indices (Index header's tooltip); the asm or live
   instrument an element is in (`assembly_text`, #398) in its Details; an element's
   name is edited by double-click (`name_requested` -> `MW.name_element`; blank = usual name);
-  sections Elements, Fields, Other (the IP; more may join it); `BenchRowDelegate` draws the
-  column rules and a heavier rule and gap before each section after the first;
-  Delete is a small red cross (`tool_icons.delete_icon`) at the bottom right.
+  sections Elements, Fields, Other (the IP; more may join it); `BenchRowDelegate` draws section bands
+  and a selection mark. The lower left Delete action names its target.
 - `agent_link`: window end of the agent link (server is `ct.link`); runs agent and connected
   Bench calls on the window's OM, on the Qt thread, except slow analyses, which go to
   `ct.tool_process` (scripting.md). `agent_activity`: `AgentActivity`, the moving bar in the
@@ -494,7 +493,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - Tool icons are drawn in code; the app icon is an image file. Where splash, icons, colours and fonts live:
   `branding.md`.
 - The window must fit a small laptop screen (about 1150 px wide, tested): nothing may force it
-  wider or push tool settings into the context bar overflow. A long label needs `setMinimumWidth(1)`; the bottom tab bars scroll when too narrow.
+  wider or push tool settings into the context bar overflow. A long label needs `setMinimumWidth(1)`; each analysis heading opens the plot choices.
   `g.app.fit_to_screen` (called in MW's constructor, before the menus create the native
   window) stops it opening larger than the screen, and places it inside it.
 - Switching named designs keeps what the user is comparing with (#247): `design_for_bench` sets the new bench's

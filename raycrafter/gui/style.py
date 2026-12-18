@@ -22,7 +22,7 @@ from PyQt6.QtGui import (
     QPixmap,
     QPolygonF,
 )
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QLabel
 
 from raycrafter import palette
 
@@ -77,7 +77,7 @@ QPushButton#modeButton[position="first"] { border-left-width: 1px;
 QPushButton#modeButton[position="last"] { border-top-right-radius: 6px;
     border-bottom-right-radius: 6px; }
 QPushButton#modeButton:hover { background: $accent_tint; color: $text; }
-QPushButton#modeButton:checked { background: $pressed; color: $text; }
+QPushButton#modeButton:checked { background: $accent_dark; color: $paper; }
 QPushButton#modeButton:disabled { background: $window; color: $text_disabled; }
 QFrame#lessonBar { background: $accent_tint; border: 1px solid $accent; border-radius: 6px; }
 QFrame#lessonBar QLabel { background: transparent; font-weight: 600; color: $accent_dark; }
@@ -101,12 +101,15 @@ QLineEdit { background: $paper; border: 1px solid $border; border-radius: 4px; p
 QLineEdit:focus { border: 1px solid $accent; }
 QTreeView { background: $paper; border: 1px solid $border; border-radius: 4px; outline: 0; }
 QTreeView::item { padding: 2px 0px; }
-QTreeView#lensTree { font-size: 12px; }  /* the lens browser: 90% of the usual size */
+QTreeView#lensTree::item { padding: 4px 3px; border-bottom: 1px solid $table_rule; }
+QLabel#panelValue { color: $accent_dark; font-weight: bold; }
+QTreeView#benchTree::item { padding: 5px 7px; }
+QTreeView#benchTree::item:selected, QTreeView#lensTree::item:selected {
+    background: $tool_chosen; color: $text; }
 QTreeView::item:selected { background: $accent; color: $paper; }
 QHeaderView::section { background: $panel; color: $text_secondary; border: none;
                        border-bottom: 1px solid $border_soft; padding: 4px 6px; }
-/* The bench viewer: faint rules and alternate rows (more rules in gui.bench_viewer). */
-QTreeView#benchTree { alternate-background-color: $row_alternate; }
+
 QTreeView#benchTree QHeaderView::section { border-right: 1px solid $table_rule; }
 QToolButton#deleteButton { border: none; border-radius: 4px; padding: 2px; }
 QToolButton#deleteButton:hover { background: $accent_tint; }
@@ -118,7 +121,12 @@ QTabBar { font-size: 11px; }
 QTabBar::tab { background: transparent; color: $text_muted; padding: 1px 7px 2px 7px; min-width: 64px;
                margin-right: 2px; border-bottom: 2px solid transparent; }
 /* The analysis panes: Summary's middle pane has six tabs to fit side by side (#345). */
-QTabWidget#analysisPane QTabBar::tab { min-width: 28px; padding: 1px 5px 2px 5px; }
+QTabWidget#analysisPane QTabBar { background: $paper; border-top: 1px solid $border; }
+QPushButton#plotSelector { font: bold 17px "$serif_family"; color: $text;
+    background: transparent; border: none; padding: 3px 20px 3px 6px; }
+QPushButton#plotSelector:hover, QPushButton#plotSelector:focus { background: $accent_tint; }
+QPushButton#plotSelector::menu-indicator { image: url($down_arrow); width: 10px; height: 7px;
+    subcontrol-position: center right; right: 4px; }
 QTabBar::tab:hover { color: $text; }
 QTabBar::tab:selected { color: $text; border-bottom: 2px solid $accent; }
 QTabBar::tab:disabled { color: $text_disabled; }
@@ -148,6 +156,9 @@ QToolBar#contextBar QCheckBox {
 QToolBar#contextBar QLabel, QToolBar#contextBar QCheckBox { color: $text_secondary; }
 /* The min-height is room for the f's tail: where the font lacks the glyph (Linux) another draws
    it, deeper than the label would be, and its foot was cut off. */
+QToolBar#contextBar QComboBox#fieldSelector {
+    font-size: 16px; font-weight: bold; background: transparent; border: none; }
+QToolBar#contextBar QComboBox#fieldSelector:hover { background: $paper; }
 QToolBar#contextBar QLabel#italicF { font-family: 'Times New Roman'; font-style: italic;
                                      font-size: 20px; color: $text; min-height: 34px; }
 QToolBar#contextBar QLabel#diameterSign { font-size: 15px; color: $text; }
@@ -166,12 +177,11 @@ QToolBar#contextBar QToolButton:pressed, QToolBar#contextBar QToolButton:checked
 QToolBar#contextBar QToolButton:disabled { color: $text_disabled; background: transparent; }
 QToolBar#contextBar QToolButton::menu-indicator { image: none; }
 /* Round buttons: the medallion is the whole button, and its drawing shows the state. */
-QToolBar#contextBar QToolButton#signButton, QToolBar#contextBar QToolButton#lensSignButton {
+QToolBar#contextBar QToolButton#signButton {
     border: none; background: transparent;
     padding: 0px; min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px;
     border-radius: 16px; }
-QToolBar#contextBar QToolButton#signButton:hover,
-QToolBar#contextBar QToolButton#lensSignButton:hover { background: $paper; }
+QToolBar#contextBar QToolButton#signButton:hover { background: $paper; }
 /* Their height is set in code (gui.bar_controls.BOX_HEIGHT_PX): slim, as Rob asked. */
 QToolBar QDoubleSpinBox, QToolBar QComboBox, QDoubleSpinBox[slim="true"],
 QComboBox[slim="true"] { padding: 0px 6px; border-radius: 6px; }
@@ -309,6 +319,13 @@ def serif_family() -> str:
     """The first of ``SERIF_FAMILIES`` that this computer has, else Qt's name for any serif."""
     installed = set(QFontDatabase.families())
     return next((family for family in SERIF_FAMILIES if family in installed), "serif")
+
+
+def section_label(text: str, size_px: int = 17) -> QLabel:
+    """A printed section title for the input and results columns."""
+    label = QLabel(text)
+    label.setStyleSheet(f'font: bold {size_px}px "{serif_family()}"; color: {palette.TEXT};')
+    return label
 
 
 def style_sheet() -> str:
@@ -456,6 +473,9 @@ class SquareView(QObject):
 
     def fit(self) -> None:
         """Share the room the square does not take between the margins round it."""
+        # An axis can emit geometryChanged while its parent view is being torn down.
+        if sip.isdeleted(self.widget):
+            return
         plot = self.widget.getPlotItem()
         inside = self.widget.contentsRect()
         title_px = plot.titleLabel.maximumHeight() if plot.titleLabel.isVisible() else 0

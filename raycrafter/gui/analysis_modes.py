@@ -15,9 +15,9 @@ Every plot is in one stage, so it is in the same pane's tabs in that stage's mod
 Summary (``STAGE_OF``). A widget can live in only one tab widget, so a mode change takes every
 tab out of the panes and adds those of the new mode (``AnalysisPanes.set_mode``).
 
-The mode is switched by the row of joined buttons at the right of the evaluation plane's row
+The mode is switched by the row of joined buttons at the left of the evaluation plane's row
 (``ModeButtons``), by Cmd/Ctrl+1 to 4 (the View menu's entries), or, in Summary, by
-double-clicking a tab, which goes to that tab's stage with that tab in front. It never switches
+double-clicking beside the selector to open the plot's stage. The mode never switches
 by itself, except for a lesson step (``lesson_actions.show_plots``). Each mode remembers the tab
 the user last clicked in each pane. The mode and those tabs are
 window settings (``QSettings``), not part of the design: a fresh install starts in Summary,
@@ -39,7 +39,7 @@ from enum import Enum
 from PyQt6.QtCore import QObject, QSettings, pyqtSignal
 from PyQt6.QtWidgets import QButtonGroup, QHBoxLayout, QPushButton, QTabWidget, QWidget
 
-from raycrafter.gui.analysis_panels import grey_out_tabs, make_tabs
+from raycrafter.gui.analysis_panels import AnalysisPane, grey_out_tabs, make_tabs
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX
 from raycrafter.gui.style import PLOT_MIN_SIZE_PX
 from raycrafter.gui.update_notice import ORGANISATION
@@ -157,9 +157,9 @@ class AnalysisPanes(QObject):
         for _label, panel in tabs.values():
             panel.setMinimumSize(*PLOT_MIN_SIZE_PX)
         self.key_of = {panel: key for key, (_label, panel) in tabs.items()}
-        self.panes: list[QTabWidget] = [make_tabs([]) for _pane in range(3)]
+        self.panes: list[AnalysisPane] = [make_tabs([]) for _pane in range(3)]
         for pane in self.panes:
-            pane.setObjectName("analysisPane")  # narrower tabs (style.py): six fit in Summary
+            pane.setObjectName("analysisPane")
         self.hidden: frozenset[str] = frozenset()  # keys of the plots left out for now
         self.reasons: dict[QWidget, str] = {}  # why a plot means nothing ("" if it does)
         self.notes: dict[QWidget, str] = {}  # the tooltip of an enabled tab
@@ -268,13 +268,14 @@ class AnalysisPanes(QObject):
         reasons = [self.reasons.get(self.tabs[key][1], "") for key in keys]
         return reasons[0] if all(reasons) else ""
 
-    def _apply_availability(self, pane: QTabWidget) -> None:
+    def _apply_availability(self, pane: AnalysisPane) -> None:
         panels = [pane.widget(index) for index in range(pane.count())]
         grey_out_tabs(pane, {panel: self.reasons.get(panel, "") for panel in panels})
         for panel in panels:
             index = pane.indexOf(panel)
             if pane.isTabEnabled(index):
                 pane.setTabToolTip(index, self.notes.get(panel, ""))
+        pane.heading.refresh()
 
     # ------------------------------------------------------------------- internals
 

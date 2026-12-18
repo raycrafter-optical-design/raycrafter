@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (
 from raycrafter import palette
 from raycrafter.gui.bar_controls import drop_down, number_box
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
-from raycrafter.gui.newtonian_preview import section_label
+from raycrafter.gui.style import section_label
 from raycrafter.gui.telescope_sketch import (
     ACHROMAT,
     ASPHERE,

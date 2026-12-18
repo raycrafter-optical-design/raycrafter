@@ -50,6 +50,7 @@ from raycrafter.core import moving, obstructions
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.dispersion import GlassDispersion
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.focal_links import gap_notes
 from raycrafter.core.gaps import (
@@ -90,11 +91,13 @@ from raycrafter.gui.image_surface_view import SideImageSurface
 from raycrafter.gui.lens_shapes import (
     ApertureShape,
     ElementGraphics,
+    LensShape,
     ObstructionShapeOnPlot,
     Placement,
     drawn_extent_z,
     drawn_half_height_mm,
     ghost_colour,
+    hatch_pitch,
     mirror_is_at,
     paraxial_grab_margin_mm,
     shape_for,
@@ -109,7 +112,7 @@ from raycrafter.gui.style import PLOT_BOTTOM_GAP_PX, join_with_gaps, scaled_font
 from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel, TagLabel
 from raycrafter.gui.teaching_overlays import TeachingOverlays
 
-SIDE_PLOT_MIN_HEIGHT_PX = 240  # the side view is never squeezed below this height
+SIDE_PLOT_MIN_HEIGHT_PX = 120  # fit the axes even above a tall editor on a small screen
 SIDE_PLOT_TOP_GAP_PX = 8  # space between the top edge and the top of the y axis
 TIMING_FONT_SCALE = 2 / 3  # timing text is this fraction of the default axis number size
 TICK_FONT_SCALE = 0.9  # the axis numbers are a little smaller than the default
@@ -341,6 +344,17 @@ class SideView(pg.PlotWidget):
     def image_max_z(self) -> float:
         """The furthest z (mm) the image plane can be dragged to: just inside the right edge."""
         return self.z_range[1] - IMAGE_EDGE_GAP_MM
+
+    def set_glass_hatching(self, pieces: list[GlassDispersion]) -> None:
+        """Reuse the footer's settled central ray. Do no tracing while painting."""
+        pitches: dict[int, list[int | None]] = {}
+        for piece in pieces:
+            pitches.setdefault(piece.element_index, []).append(hatch_pitch(piece.gdd_fs2))
+        for index, graphics in enumerate(self.element_graphics):
+            shape = graphics.shape
+            if isinstance(shape, LensShape) and not shape.paraxial:
+                shape.fill.pitches = pitches.get(index, [])
+                shape.fill.update()
 
     def rebuild_element_graphics(self) -> None:
         """Recreate one set of graphics items per lens (after the lens list changes)."""

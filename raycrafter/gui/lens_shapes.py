@@ -14,12 +14,23 @@ that file a manageable size.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QFontMetricsF, QPainterPath, QPainterPathStroker, QTransform
+from PyQt6.QtGui import (
+    QBrush,
+    QFontMetricsF,
+    QPainter,
+    QPainterPath,
+    QPainterPathStroker,
+    QPen,
+    QPixmap,
+    QTransform,
+)
 from PyQt6.QtWidgets import QGraphicsPathItem
 
 from raycrafter import palette
@@ -158,6 +169,56 @@ class StampLabel(pg.TextItem):
         self.plot_item.removeItem(self)  # not only the view box's: the plot item lists it too
 
 
+def hatch_pitch(gdd_fs2: float) -> int | None:
+    """Pixel pitch for glass. The default doublet at 647 nm gives 9 and 6 px.
+
+    A soft floor and ceiling keep weak glass visible and dense flint quiet.
+    """
+    if not math.isfinite(gdd_fs2):
+        return None
+    return round(5 + 8 / (1 + (min(abs(gdd_fs2), 2000) / 650) ** 4))
+
+
+@lru_cache(maxsize=18)
+def _hatch(pitch: int, reverse: bool) -> QBrush:
+    """Mirror alternate pieces so adjacent hatching meets at right angles."""
+    tile = QPixmap(pitch * 2, pitch * 2)
+    tile.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(tile)
+    painter.setPen(QPen(colour_with_alpha(palette.TOOL_HATCH, 94), 1.5))
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    for offset in (-pitch, 0, pitch):
+        painter.drawLine(-2, offset * 2 - 2, 2 * pitch + 2, 2 * (pitch + offset) + 2)
+    painter.end()
+    brush = QBrush(tile)
+    brush.setTransform(QTransform.fromScale(-0.5 if reverse else 0.5, 0.5))
+    return brush
+
+
+class GlassFill(QGraphicsPathItem):
+    """Keep hatch pitch in screen pixels and clip each pattern to its glass."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.bodies: list[QPainterPath] = []
+        self.pitches: list[int | None] = []
+
+    def paint(self, painter, option, widget=None) -> None:
+        super().paint(painter, option, widget)
+        if not self.pitches or len(self.pitches) != len(self.bodies):
+            return
+        transform = painter.worldTransform()
+        painter.save()
+        painter.setWorldTransform(QTransform())
+        for index, (body, pitch) in enumerate(zip(self.bodies, self.pitches, strict=True)):
+            if pitch is None:
+                continue
+            outline = transform.map(body)
+            if outline.boundingRect().width() >= 4:
+                painter.fillPath(outline, _hatch(pitch, reverse=bool(index % 2)))
+        painter.restore()
+
+
 class LensShape(ElementShape):
     """The pyqtgraph items that draw a lens.
 
@@ -180,7 +241,7 @@ class LensShape(ElementShape):
             self.items = [self.outline, self.arrowheads]
         else:
             # The fill is one path holding every glass body; the outline curve draws the lines.
-            self.fill = QGraphicsPathItem()
+            self.fill = GlassFill()
             self.fill.setPen(pg.mkPen(None))
             # The far rims of a plate tilted across the view (#425), faint and dashed.
             self.faint = pg.PlotCurveItem(connect="finite")
@@ -204,6 +265,24 @@ class LensShape(ElementShape):
         path = pg.arrayToQPath(*_joined(shapes.bodies), connect="finite")
         path.setFillRule(Qt.FillRule.WindingFill)
         self.fill.setPath(path)
+        self.fill.bodies = []
+        real_glass = not (dashed or element.is_black_box or element.is_objective)
+        if real_glass:
+            if (
+                len(shapes.bodies) == 1
+                and not element.is_tilted
+                and all(surface.semi_aperture_mm is None for surface in element.surfaces)
+            ):
+                # The standard outline combines cemented pieces. Split at its actual
+                # surface arcs, skipping air gaps. The last two lines are the rims.
+                for i, surface in enumerate(element.surfaces_in_use()[:-1]):
+                    if surface.material_after != "air":
+                        front, back = shapes.lines[i : i + 2]
+                        x = np.concatenate((front[0], back[0][::-1]))
+                        y = np.concatenate((front[1], back[1][::-1]))
+                        self.fill.bodies.append(pg.arrayToQPath(x, y))
+            else:
+                self.fill.bodies = [pg.arrayToQPath(x, y) for x, y in shapes.bodies]
         self.outline.setData(*_joined(shapes.lines))
         if shapes.faint_lines:
             self.faint.setData(*_joined(shapes.faint_lines))
@@ -214,7 +293,11 @@ class LensShape(ElementShape):
 
         self.outline.setPen(pg.mkPen(colour, width=1.8, style=line_style))
         fill_alpha = GHOST_FILL_ALPHA if dashed else LENS_FILL_ALPHA
-        self.fill.setBrush(pg.mkBrush(colour_with_alpha(colour, fill_alpha)))
+        if real_glass and colour == palette.LENS:
+            self.fill.setBrush(pg.mkBrush(colour_with_alpha(palette.TOOL_BRASS, 39)))
+            self.outline.setPen(pg.mkPen(palette.TOOL_INK, width=1.35))
+        else:
+            self.fill.setBrush(pg.mkBrush(colour_with_alpha(colour, fill_alpha)))
         stamp = element_stamp(element)
         if stamp is not None and self.stamp is None:  # no cost to any other lens
             self.stamp = StampLabel(self.plot_item)
