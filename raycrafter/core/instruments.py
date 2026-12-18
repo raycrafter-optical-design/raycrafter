@@ -64,6 +64,7 @@ from raycrafter.core import (
     newtonian,
     oap_scanner_relay,
     placement,
+    refractor,
     relay_4f,
     scanner_relay,
     scanners,
@@ -84,6 +85,7 @@ KINDS: dict[str, InstrumentKind] = {
     for kind in (
         relay_4f.KIND,
         newtonian.KIND,
+        refractor.KIND,
         scanner_relay.KIND,
         oap_scanner_relay.KIND,
         galvo_pair.KIND,

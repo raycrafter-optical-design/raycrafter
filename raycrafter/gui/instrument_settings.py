@@ -136,7 +136,7 @@ class InstrumentSettings(QWidget):
                 item.widget().deleteLater()
         self.boxes = {}
         self.inputs_button = None
-        self.inputs_in_dialog = len(kind.inputs) > MAX_INPUTS_ON_BAR
+        self.inputs_in_dialog = kind.inputs_in_dialog or len(kind.inputs) > MAX_INPUTS_ON_BAR
         if self.inputs_in_dialog:
             self.inputs_button = QPushButton("Inputs…")
             self.inputs_button.setToolTip("Change its inputs")

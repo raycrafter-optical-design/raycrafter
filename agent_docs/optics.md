@@ -4,7 +4,7 @@
 `c.optic_builder` `c.ray_launch` `c.aiming` `c.aim_maps` `c.scan_mirror` `c.light_guide` `c.beam_profile`
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
-`c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit`
+`c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design`
 `c.objective_optiland` `c.mirror_optiland` `c.off_axis_parabola` `c.scanners` `c.scanner_optiland` `c.cylinders`
 `c.cylinder_focus`.
 Tests (#365, #403): unit `test_cylinders` (a plano-convex cylinder's power section against the
@@ -29,6 +29,20 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
 transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans from its own terms; stop shift, algebra and its row behind a real lens against the traced W, beam and finite object; file; agent tools; report not ideal-only; H from the light's field: opposite terms in contact cancel, both orders, beams and a finite object, 10 mm apart, the arriving vergence follows what is in front, a finite object at the stop unmixed, LA1509-A corrected by its negated Seidel W).
 
 ## Map
+- `c.objective_design` (#420): designs a refractor's objective (`c.refractor`) from type, D and N:
+  `OBJECTIVE_TYPES` (`ObjectiveType`: glasses front to back, start shapes, default N): achromat
+  N-BK7/N-F2 (secondary ~f/1970), ED doublet S-FPL53/N-KZFS2, triplet S-FPL53/N-KZFS2/S-FPL53
+  (~f/82000); air-spaced. `design_objective` (lru-cached) solves every curvature and the image
+  distance by least squares (`_Merit`: own exact meridional trace at C, d, F; EFL at d = N D and
+  paraxial C = F as constraints, weighted lightly then heavily (`solve`); on-axis rings; coma of a
+  0.5 deg fan). Thickness follows the curvatures each step (shares of D with mm floors). Image at
+  the d line's best focus (least RMS spot), not the polychromatic one: an achromat's C/F focus is
+  half its secondary spectrum away. First element D/2 (the stop); those behind sized to pass the beam
+  to 1 deg (`semi_apertures_mm`: a triplet's last is wider). `ObjectiveDesign.lenses()` -> `PlacedLens`
+  "Objective n, glass". Starts: `objective_starts.json` (`STARTS_FILE`, per type every 0.5 of N
+  at 6 in; `stored_start` interpolates; remake with `scripts/make_objective_starts.py` after a
+  change of type, glass or merit). Times: doublet ~10 ms, triplet 0.1-0.8 s (Rebuild/dialog only,
+  never the fast path). Tests in `test_refractor` (bench.md).
 - `c.objective` (#355): the datasheet objective, an aplanatic virtual objective with no lenses
   (provenance `datasheet-only`). `AplanaticObjective` (frozen: f, NA, object index n, working
   distance, back aperture diameter (default 2 f NA) and distance behind the principal plane

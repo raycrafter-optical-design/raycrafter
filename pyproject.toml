@@ -95,7 +95,7 @@ exclude = ["tests*"]
 "raycrafter.report" = ["assets/*.css", "assets/*.js", "assets/*.png", "assets/three/*"]
 # Dispersion data of immersion oils that Optiland does not have (#186), and the glasses of
 # Zemax's catalogues that it lacks or has other data for (#216), and the design a fresh start opens.
-"raycrafter.core" = ["material_data/*.yml", "material_data/zemax_glass/*.json", "default_design.raycrafter"]
+"raycrafter.core" = ["material_data/*.yml", "material_data/zemax_glass/*.json", "default_design.raycrafter", "objective_starts.json"]
 # The lessons' text (their steps are Python modules) and their RayMan scenes and pictures.
 "raycrafter.lessons" = ["*/lesson.md", "*/*.json", "*/*.png", "assets/*.js", "assets/*.css"]
 

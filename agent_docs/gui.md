@@ -50,8 +50,12 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   icon `tool_icons.obstruction_icon`; `ToolActions.on_obstruction_changed`. Side view:
   `lens_shapes.ObstructionShapeOnPlot` (body thick, vanes thin, `reach_mm` set by
   `SideView.refresh_element_colours`); no stop / back aperture entries in `element_menu`.
-- UI previews only (#419–422, #450, #451): `telescope_dialogs.TelescopeDialog` and
-  `telescope_sketch.TelescopeSketch` for Refractor, SCT and Hubble in Instruments.
+- `telescope_dialogs.TelescopeDialog` and `telescope_sketch.TelescopeSketch` (#419–422): the
+  refractor's live dialog (#420; `REFRACTOR`, with `inputs`: OK/Cancel, `input_values`, the
+  prescription table and readouts from `c.refractor.objective`, OK off if it cannot be designed;
+  the objective drop-down's data are `c.objective_design` type names, the sketch gets the label),
+  opened by `InstrumentActions._input_dialog` for New and Inputs… Viewing (eyepieces) is a
+  preview in all three (#419). UI previews only: SCT and Hubble, listed after the refractor.
   The Scanner and Optomechanical component actions open `component_previews.ComponentPreview`.
   Local choices only, no instrument registration or placement. Tests: `test_instrument_previews`.
 - `instrument_actions` (#377): `InstrumentActions` (`MW.instruments`): the Instruments menu (one entry per
@@ -69,7 +73,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (`show_results`: `c.instruments.instrument_results`, warnings first and the label in `palette.WARNING_TEXT`
   if any; `InstrumentActions.refresh_results` redoes them on MW's slow path, as they depend on the beams, #405),
   Rebuild and Detach pills); inputs apply on Rebuild only. A kind
-  with more than `MAX_INPUTS_ON_BAR` inputs (the Newtonian, #369) shows an "Inputs…" pill instead
+  with more than `MAX_INPUTS_ON_BAR` inputs (the Newtonian, #369), or `inputs_in_dialog` (the refractor, #420), shows an "Inputs…" pill instead
   (`inputs_requested` -> `InstrumentActions.edit_selected_inputs`: `InstrumentDialog` with its inputs,
   rebuild on OK), wider title and results, and Rebuild hidden with its room kept.
   Refused edits of its elements reach the status bar (MW's `delete_element`, `set_stop`, `make_assembly`,

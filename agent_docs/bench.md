@@ -2,13 +2,13 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.instrument_clipping` `c.relay_4f` `c.newtonian` `c.scanner_relay` `c.oap_scanner_relay` `c.galvo_pair` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.instrument_clipping` `c.relay_4f` `c.newtonian` `c.refractor` `c.scanner_relay` `c.oap_scanner_relay` `c.galvo_pair` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
-`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_scanner_relay` (incl. `c.instrument_clipping`) `test_oap_scanner_relay` `test_oap_scanner_relay_paper` `test_galvo_pair`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_scanner_relay` (incl. `c.instrument_clipping`) `test_oap_scanner_relay` `test_oap_scanner_relay_paper` `test_galvo_pair`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
 
 ## Map
@@ -214,6 +214,15 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (`corrector_trace`, 46.18 mm for ROSS-CC-F4; factor on f 0.99093, so EFL 792.74 at 200 mm f/4).
   Results first `corrector_result` ("corrector designed for f/4; mirror f/5", a note past 1 stop,
   `stops_apart`) and `system_focal_length_mm`. Tests in `test_coma_corrector` (lens-vault's numbers).
+- `c.refractor` (#420): `KIND` "refractor", prime focus. Inputs `objective` (a key of
+  `c.objective_design.OBJECTIVE_TYPES`), `aperture_in` 2-12, `focal_ratio` 4-10 (default f/10; the
+  window's dialog suggests the type's own, f/7 for apos). `build` = `objective(inputs).lenses()`
+  (`c.objective_design`, cached), first lens the stop (`stop_index` 0), `focus_behind_mm` the d
+  line's best focus. Results: f, N, D, back focus, secondary spectrum (µm and f/n), RMS spot (C, d, F),
+  Airy radius; `summary`, `prescription_rows` (the dialog's table). `inputs_in_dialog`: its dialog is
+  `g.telescope_dialogs.TelescopeDialog`. Physics tests in `test_refractor` (RayCrafter's trace: EFL,
+  no clipping, C = F focus, achromat secondary ~f/2000, apos 20x smaller, d Strehl at default N for
+  4 and 12 in, coma under 1/20 a paraboloid's at 0.5 deg).
 - `c.scanner_relay` (#366): `KIND` "scanner_relay". Unfolded: scanner 1 (z = 0), ideal lens f1 (f1),
   ideal lens f2 (2 f1 + f2), scanner 2 (2 f1 + 2 f2): a 4f relay imaging scanner 1 onto scanner 2.
   Scanners: 45 degree elliptical flat mirrors with `MirrorScan` (pivot on the face); input "mirror 1 ⌀"
@@ -340,7 +349,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
    A kind with more than `g.instrument_settings.MAX_INPUTS_ON_BAR` inputs has them in the dialog
    ("Inputs…" on its page). A new input type beyond number and choice needs
    `g.instrument_settings.input_box` and `InputSpec.checked`.
-4. Optional: `is_telescope=True` (shows the "Stars" and "Star test" tabs), `stop_index` (the element to make the stop, filled), `focus_behind_mm` (an image of its
+4. Optional: `inputs_in_dialog=True` (inputs behind "Inputs…" even if few; the refractor's dialog
+   shows its design), `is_telescope=True` (shows the "Stars" and "Star test" tabs), `stop_index` (the element to make the stop, filled), `focus_behind_mm` (an image of its
    own: the IP is put there), `InputSpec.minimum_text`, `element_roles` (names its elements; the results
    then warn of any that clips the bench's beams: only for a kind none of whose elements should block light).
 

@@ -206,6 +206,11 @@ class InstrumentKind:
         ``summary(inputs)``: a few lines on what these inputs make, which the window's dialog
         shows in place of the description and updates as they change. Raises ``ValueError``
         with the reason if they make no instrument. None to show the description.
+    inputs_in_dialog : bool
+        True to have the window keep the inputs in its dialog ("Inputs…" on the context bar)
+        even when there are few enough of them for the bar, e.g. the refractor, whose dialog
+        shows the objective designed from them. A kind with more inputs than the bar holds
+        has them in the dialog anyway.
     """
 
     name: str
@@ -220,6 +225,7 @@ class InstrumentKind:
     is_telescope: bool = False
     retired_inputs: tuple[str, ...] = ()
     summary: Callable[[Mapping[str, InstrumentInput]], str] | None = None
+    inputs_in_dialog: bool = False
 
     def input_spec(self, name: str) -> InputSpec:
         """The input called ``name``.
