@@ -20,7 +20,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   left of the EP bar's row); the right pane sits in `MW.bottom_right` (a stack: the right pane, or the active tool's
   panel:
   `FieldEditor` (which holds `PhantomEditor`); switched by `MW.show_in_bottom_right`).
-- Status bar: `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
+- Status bar: MW.statusBar() returns the central column footer beside the full-height toolbar. `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
   the output is collimated, the output's (`collimation_status_texts`), with a tooltip. While the EP is separate, RMS, image height and Airy radius are the EP's (the spot panel's trace, `show_trace(..., evaluated_trace)`; no extra trace) and end "at EP"; EFL, BFL, magnification, f/# stay the whole design's; coupled again they revert (#283). With a light guide: "core image RMS" (its points' on the fast path, the whole core's from `show_settled`), no image height or Airy radius (#331). SV bottom-right: trace and draw times in ms.
 - MW delegates menus and tools to helper objects that "carry out X on the window's model":
   `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `ToleranceActions`, `AgentLink`.

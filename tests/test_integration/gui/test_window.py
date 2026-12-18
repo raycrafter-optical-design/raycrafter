@@ -447,6 +447,10 @@ def test_graph_paper_shares_optical_origin_across_window(application, width, hei
     origin = viewport.mapTo(window, side.grid_origin(viewport))
     for surface in (window.context_bar, window.centralWidget()):
         assert surface.mapTo(window, side.grid_origin(surface)) == origin
+    footer = window.statusBar()
+    toolbar = window.tool_palette
+    assert footer.mapTo(window, QPoint()).x() == toolbar.geometry().right() + 1
+    assert footer.mapTo(window, footer.rect().bottomLeft()).y() == toolbar.geometry().bottom()
     assert side.height() > 0
     assert window.left_tabs.width() > 0
     assert window.middle_tabs.geometry().right() < window.bottom_right.x()

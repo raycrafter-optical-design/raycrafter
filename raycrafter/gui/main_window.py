@@ -102,6 +102,7 @@ from PyQt6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QStackedWidget,
+    QStatusBar,
     QTabWidget,
     QToolButton,
     QVBoxLayout,
@@ -334,6 +335,10 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ setup
 
+    def statusBar(self) -> QStatusBar:
+        """Return the footer beside the tool palette, including for temporary messages."""
+        return self.footer
+
     def _build_widgets(self) -> None:
         """Create the side view, the analysis plots and the control panel, and lay them out."""
         self.side_view = SideView(self.model)
@@ -520,7 +525,17 @@ class MainWindow(QMainWindow):
         bar_row.addWidget(self.evaluation_bar)
         layout.addLayout(bar_row)
         layout.addLayout(bottom_row, stretch=3)
-        self.setCentralWidget(central)
+        # A native main-window status bar spans under every toolbar. Keep the
+        # footer inside the central column so the tool palette reaches the sill.
+        column = QWidget()
+        rows = QVBoxLayout(column)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(0)
+        rows.addWidget(central, 1)
+        self.footer = QStatusBar()
+        self.footer.setSizeGripEnabled(False)
+        rows.addWidget(self.footer)
+        self.setCentralWidget(column)
 
         self.lock_focus_button = QToolButton()
         self.lock_focus_button.setObjectName("lockFocusButton")
