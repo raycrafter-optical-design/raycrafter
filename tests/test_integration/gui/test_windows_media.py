@@ -89,17 +89,23 @@ def test_the_context_bar_edits_the_selected_window(application):
     assert window.model.state.elements[1].window.material == "MODEL nd=1.6 Vd=50"
 
 
-def test_a_window_too_thick_for_its_gap_is_refused_and_the_bar_shows_it_as_it_is(application):
+def test_a_window_too_thick_for_its_gap_makes_room_and_keeps_the_locked_gap(application):
+    """Free gaps grow to make room (d56545c); only a locked gap is left as it is."""
     window = new_window(application)
     window.tool_palette.tool_actions[Tool.ADD_WINDOW].trigger()
     click_at(window, 200.0)
     window.model.set_gap_locked(1, True)  # its back face is held, so it grows forwards
+    state = window.model.state
+    locked_gap_mm = state.image_z - state.elements[1].back_z
     thickness_box = window.context_bar.window_settings.thickness_box
 
-    thickness_box.setValue(150.0)  # would run into the lens in front of it
-    assert window.model.state.elements[1].window.thickness_mm == 2.0
-    assert thickness_box.value() == 2.0
-    assert "overlap" in window.statusBar().currentMessage()
+    thickness_box.setValue(150.0)  # more than the free gap in front of it
+    state = window.model.state
+    lens, plate = state.elements[:2]
+    assert plate.window.thickness_mm == 150.0
+    assert thickness_box.value() == 150.0
+    assert plate.z >= lens.back_z - 1e-9  # no overlap with the lens in front
+    assert state.image_z - plate.back_z == pytest.approx(locked_gap_mm)
 
 
 # ----------------------------------------------------------------------- immersion media

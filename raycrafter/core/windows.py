@@ -13,7 +13,8 @@ catalogues' coating tables).
 A window that is edited keeps its place as a replaced lens does (``replacement``): a locked
 gap in front keeps its front face, else a locked gap behind keeps its back face; otherwise,
 as it has no power, it stays centred where it was. An edit that would make it overlap a
-neighbour is refused. It has no Qt code.
+neighbour makes room by growing free gaps, as a replacement does; it is refused only where
+the overlap is across a locked gap. It has no Qt code.
 """
 
 from __future__ import annotations
