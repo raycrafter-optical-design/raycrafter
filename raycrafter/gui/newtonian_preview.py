@@ -246,8 +246,7 @@ class _Section(QWidget):
         incoming = QColor(RAY)
         incoming.setAlpha(150)
         painter.setBrush(RAY)
-        for fraction in (-0.96, -0.58, 0.58, 0.96):
-            y = half * fraction
+        for y in (-0.96 * half, 0.96 * half):
             if abs(y - scope.offset_mm * scale) < scope.minor_mm * scale / 2:
                 continue
             primary_x = length - y * y / (4 * scope.mirror_focal_mm * scale)
@@ -259,7 +258,7 @@ class _Section(QWidget):
             painter.drawPolyline(
                 QPolygonF([QPointF(primary_x, y), QPointF(hit, hit), QPointF(0, -focus)])
             )
-            if length > 145 and abs(fraction) > 0.9:
+            if length > 145:
                 x = length * 0.32
                 height = (x + optical_focus) * slope
                 painter.drawPolygon(

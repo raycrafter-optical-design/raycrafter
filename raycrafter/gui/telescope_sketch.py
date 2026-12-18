@@ -176,8 +176,7 @@ class TelescopeSketch(QWidget):
         painter.drawPath(flint)
         if options.objective == TRIPLET:
             self._lens(painter, x + 15, r, 12, GLASS)
-        for fraction in (-0.87, -0.43, 0.43, 0.87):
-            y = radius * fraction
+        for y in (-0.87 * radius, 0.87 * radius):
             self._ray(painter, (14, y), (front, y), (focus, 0))
         self._caption(
             painter,
@@ -279,21 +278,22 @@ class TelescopeSketch(QWidget):
             painter.setBrush(GLASS)
             painter.drawPath(path)
             self._metal(painter, QRectF(primary + 12, min(edge, sign * 10), 6, radius - 10))
-            for fraction in (0.74, 0.94):
-                ray_y = edge * fraction
-                hit = secondary_radius * fraction * 0.88
-                end = focus
-                if hubble and options.mirror == ORIGINAL and fraction > 0.9:
-                    end -= 17
-                if not hubble and options.corrector != ASPHERE and fraction > 0.9:
-                    end -= 12
-                self._ray(
-                    painter,
-                    (14, ray_y),
-                    (primary - 8 * fraction**2, ray_y),
-                    (secondary if flat else secondary + 3, sign * hit),
-                    (end, 0),
-                )
+            # Keep the marginal ray just inside the ink outline of the mirror.
+            fraction = 0.94
+            ray_y = edge * fraction
+            hit = secondary_radius * fraction * 0.88
+            end = focus
+            if hubble and options.mirror == ORIGINAL:
+                end -= 17
+            if not hubble and options.corrector != ASPHERE:
+                end -= 12
+            self._ray(
+                painter,
+                (14, ray_y),
+                (primary - 8 * fraction**2, ray_y),
+                (secondary if flat else secondary + 3, sign * hit),
+                (end, 0),
+            )
         if hubble:
             self._caption(painter, 106, -88, "Ritchey–Chrétien")
             self._caption(painter, 407, -88, options.mirror)
