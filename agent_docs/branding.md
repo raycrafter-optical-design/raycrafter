@@ -9,7 +9,7 @@ Not a code topic: the modules here are owned by gui.md and report3d.md.
 |---|---|---|
 | Splash screen | `raycrafter/gui/splash.py` (`draw_splash`, sizes at the top) | the picture below, clear; a strip under it holds the loading step (left) and version (right) |
 | Splash picture | `raycrafter/gui/assets/splash_art.png` | Rob's artwork, 1440 px wide (twice the splash's width); the strip takes its colour from the bottom edge |
-| App icon (window, macOS Dock, About box, Windows shortcut) | `raycrafter/gui/assets/app_icon.png`, cut to a rounded tile by `make_app_icon` in `raycrafter/gui/style.py` | Rob's logo, 512 px; all four uses. `g.windows_shortcuts` turns it into the `.ico` |
+| App icon (window, macOS Dock, About box, Windows shortcut) | `raycrafter/gui/assets/app_icon.png`, cut to a rounded tile by `make_app_icon` in `raycrafter/gui/app_icon.py` | Rob's logo, 512 px; all four uses. `g.windows_shortcuts` turns it into the `.ico` |
 | About box | `raycrafter/gui/about_dialog.py` | icon, text, links |
 | Tool and context-bar icons | `raycrafter/gui/tool_icons.py` | unframed ink drawings on the tool palette, round medallions in the context bar; colours in raycrafter/palette.py |
 | Unsaved design prompt | `raycrafter/gui/tool_icons.py` (`unsaved_design_icon`) | paper and pencil in `file_actions._ask_to_save` |
@@ -32,7 +32,9 @@ Not a code topic: the modules here are owned by gui.md and report3d.md.
 - A palette change shows in the thumbnails only after their script is re-run.
 - A new image file: check it is in the built package (`[tool.setuptools.package-data]` in
   `pyproject.toml`). The app icon is the one icon that is an image file.
-- No `.icns` or app bundle: macOS gets the icon from the running program only.
+- No `.icns` or app bundle: macOS gets the icon from the running program only, so `g.app.main`
+  sets it as soon as the `QApplication` exists. `g.app_icon` must not import pyqtgraph, Optiland
+  or `g.style`, or the Dock shows Python's plain icon while they load.
 - Windows shortcuts keep the old `.ico` until made again from the Help menu.
 
 ## Outside this repo

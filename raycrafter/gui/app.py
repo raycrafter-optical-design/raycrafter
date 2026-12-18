@@ -68,11 +68,15 @@ def main() -> None:
 
     app = QApplication(sys.argv)  # Qt ignores the options it does not know, e.g. --no-agent-link
     app.setApplicationName("RayCrafter")
+    from raycrafter.gui.app_icon import make_app_icon
+
+    # Set before the slow imports below, or the macOS Dock shows Python's plain icon meanwhile.
+    app.setWindowIcon(make_app_icon())
     progress.show()  # a desktop icon has no terminal to show the messages in
 
     progress.message("Loading the interface toolkit and numerics...")
     from raycrafter.gui.compile_notice import announce_numba_compilation
-    from raycrafter.gui.style import app_palette, force_light_colour_scheme, make_app_icon
+    from raycrafter.gui.style import app_palette, force_light_colour_scheme
 
     # Importing Optiland (via the core model) is by far the slowest import, typically several
     # seconds and much longer on a cold disk cache, so it gets its own message.
@@ -84,7 +88,6 @@ def main() -> None:
 
     force_light_colour_scheme(app)
     app.setPalette(app_palette())
-    app.setWindowIcon(make_app_icon())
 
     # The first ray trace can make numba compile the optics code, which takes minutes. It does so
     # only when the compiled code is not already cached on disk, so only then is the user told.

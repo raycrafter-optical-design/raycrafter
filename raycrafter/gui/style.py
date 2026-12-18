@@ -12,13 +12,11 @@ from string import Template
 import numpy as np
 import pyqtgraph as pg
 from PyQt6 import sip
-from PyQt6.QtCore import QEvent, QObject, QPointF, QRectF, Qt
+from PyQt6.QtCore import QEvent, QObject, QPointF, Qt
 from PyQt6.QtGui import (
     QColor,
     QFontDatabase,
-    QIcon,
     QPainter,
-    QPainterPath,
     QPalette,
     QPen,
     QPixmap,
@@ -30,7 +28,6 @@ from raycrafter import palette
 
 # Serif faces for lettering that should look printed; the first one installed is used.
 SERIF_FAMILIES = ("EB Garamond", "Baskerville", "Palatino Linotype", "Palatino", "Georgia")
-APP_LOGO = Path(__file__).parent / "assets" / "app_icon.png"
 PLOT_BOTTOM_GAP_PX = 5  # space between each plot's bottom axis label and its border
 LEGEND_MARGINS_PX = (3, 1, 3, 1)  # inside a legend's border: left, top, right, bottom
 PLOT_RIGHT_GAP_PX = 16  # space right of each plot, so a tick label on its right edge is not cut
@@ -227,35 +224,6 @@ def colour_with_alpha(colour: str, alpha: int) -> QColor:
     qt_colour = pg.mkColor(colour)
     qt_colour.setAlpha(alpha)
     return qt_colour
-
-
-def make_app_icon() -> QIcon:
-    """The RayCrafter logo on a rounded tile.
-
-    Set on the QApplication, this replaces the generic Python rocket in the macOS Dock and
-    the window icon elsewhere.
-    """
-    size = 512
-    pixmap = QPixmap(size, size)
-    pixmap.fill(QColor(0, 0, 0, 0))
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-
-    # Rounded tile, with the usual margin macOS icons leave round the edge. The logo is a
-    # square picture with no transparency, so it is cut to the tile's shape.
-    margin = size * 0.06
-    tile = QRectF(margin, margin, size - 2 * margin, size - 2 * margin)
-    outline = QPainterPath()
-    outline.addRoundedRect(tile, size * 0.2, size * 0.2)
-    logo = QPixmap(str(APP_LOGO))
-    painter.setClipPath(outline)
-    painter.drawPixmap(tile, logo, QRectF(logo.rect()))
-    painter.setClipping(False)
-    painter.setPen(QPen(QColor(palette.BORDER), 4))
-    painter.drawPath(outline)
-    painter.end()
-    return QIcon(pixmap)
 
 
 def write_arrow_image(pointing_up: bool = False) -> str:
