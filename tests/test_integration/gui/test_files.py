@@ -292,6 +292,9 @@ def test_svg_dialog_starts_with_the_bench_and_a_name_from_the_project(
     dialog, _calls = make_svg_dialog(window)
     assert dialog.stem() == ""  # an unsaved design has no name to start from
     assert dialog.checked_kinds() == ["2D_bench"]
+    assert list(dialog.boxes)[:3] == ["2D_bench", "spot_diagram", "through_focus"]
+    assert set(dialog.boxes) == set(svg_figures.SVG_KINDS)
+    assert dialog.count.text() == "1 selected"
     assert not dialog.write_button.isEnabled()  # no name yet
 
     window.model.save_project(tmp_path / "my_design.raycrafter")
@@ -301,6 +304,7 @@ def test_svg_dialog_starts_with_the_bench_and_a_name_from_the_project(
     assert named_dialog.write_button.isEnabled()
     named_dialog.boxes["2D_bench"].setChecked(False)
     assert not named_dialog.write_button.isEnabled()  # nothing checked
+    assert named_dialog.count.text() == "0 selected"
     window.close()
 
 
@@ -342,6 +346,12 @@ def test_svg_dialog_shows_the_hovered_graphs_picture_and_the_size_stays(applicat
     assert pictures[0] != pictures[1] != pictures[2]
     QApplication.sendEvent(dialog.boxes["mtf"], QEvent(QEvent.Type.Leave))
     assert dialog.thumbnail.pixmap().toImage() == pictures[0]  # back to the bench's
+    for kind, checkbox in dialog.boxes.items():
+        QApplication.sendEvent(checkbox, QEvent(QEvent.Type.FocusIn))
+        assert dialog.example_title.text() == svg_figures.KIND_LABELS[kind]
+        assert dialog.caption.text()
+        assert dialog.thumbnail.pixmap().width() >= 2 * size.width()
+    assert dialog.checked_kinds() == ["2D_bench"]
     dialog.close()
     window.close()
 

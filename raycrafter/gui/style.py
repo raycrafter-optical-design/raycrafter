@@ -65,6 +65,14 @@ QFrame#aberrationPanel QScrollArea, QWidget#aberrationContent { background: tran
 QCheckBox#aberrationTitle { font-weight: 600; color: $text; }
 QToolButton#closeButton { border: none; border-radius: 4px; padding: 2px; }
 QToolButton#closeButton:hover { background: $accent_tint; }
+QScrollArea#figureList { border: 1px solid $border; border-radius: 5px; }
+QWidget#figureChoices { background: $paper; }
+QWidget#figureChoices QCheckBox { padding: 5px; border-radius: 4px; }
+QWidget#figureChoices QCheckBox:hover:enabled, QWidget#figureChoices QCheckBox:focus {
+    background: $tool_chosen; }
+QPushButton#writeSvg:enabled { color: $paper; background: $accent_dark; border-color: $accent_dark;
+    font-weight: bold; }
+QPushButton#writeSvg:enabled:hover { background: $accent; }
 QPushButton#slimButton { padding: 0px 10px; border-radius: 6px; }
 QPushButton { background: $paper; border: 1px solid $border; border-radius: 4px; padding: 6px 10px; }
 QPushButton:hover { background: $accent_tint; }

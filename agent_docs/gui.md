@@ -368,7 +368,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   page has Rename, Delete and New (`ToolActions.rename_chosen_user_part`,
   `delete_chosen_user_part`, `make_singlet_part`).
 - `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
-  gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (check box per graph, hover thumbnail, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
+  gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`EXAMPLES` orders the checkboxes by expected use and supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).
 - `bench_viewer`: list of lenses/flds with API indices (Index header's tooltip); the asm or live

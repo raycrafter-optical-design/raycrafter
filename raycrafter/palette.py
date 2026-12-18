@@ -45,6 +45,10 @@ TOOL_BLADE = "#a49a7e"
 TOOL_BLADE_LIGHT = "#d9c69e"
 TOOL_SENSOR = "#85aaa2"
 
+# False colour in the SVG chooser's illustrative diffraction image.
+PSF_SHADOW = "#151325"
+PSF_RING = "#792e71"
+
 # Context-bar medallions and selection.
 MEDALLION = "#f6ebd3"  # the disc behind a tool's drawing
 TOOL_CHOSEN = "#b3c2c2"  # blue-grey: the chosen tool

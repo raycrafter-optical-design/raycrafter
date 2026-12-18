@@ -1,12 +1,8 @@
 """Regenerate the thumbnails of the SVG exporter: ``raycrafter/gui/assets/svg_thumbnails/<kind>.png``.
 
 The dialog of File > Export > Export SVG (``raycrafter.gui.svg_export_dialog``) shows a small
-generic picture of a graph while the cursor is over its row: the graph's marks without axes,
-ticks, titles or text, zoomed to the data, with lines thinned to look like the window's plots.
-Each is drawn by the report's figures (``draw_named_plot``) from an example design, so they
-follow the report's look. A few plots get a design of their own, which shows what they are for:
-an Airy pattern for the PSF, a lens with chromatic aberration for the spots by wavelength, and a
-relay that vignettes (drawn with bare axes and two words, as a falling curve alone says little).
+illustration while the cursor is over its row. The bench is an engraved schematic. Graphs
+use real example designs with simplified axes and no text. Save at twice display resolution.
 Run it again when a plot's look changes::
 
     uv run python scripts/make_svg_thumbnails.py [kind ...]
@@ -24,7 +20,10 @@ from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
+from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
+from matplotlib.patches import PathPatch
+from matplotlib.path import Path as DrawingPath
 
 from raycrafter import palette
 from raycrafter.core.model import OpticalModel
@@ -38,22 +37,17 @@ from raycrafter.report.wavefront_figures import draw_psf
 OUTPUT_FOLDER = (
     Path(__file__).resolve().parents[1] / "raycrafter" / "gui" / "assets" / "svg_thumbnails"
 )
-SIZE_PX = 160
-# The report's lines are drawn for a figure several inches wide; here it is one inch.
-LINE_SCALE = 0.4
-MINIMUM_LINE_WIDTH_PT = 0.5
-# The bench has no matplotlib figure of its own: the report's ray diagram shows the same thing.
-DRAWN_AS = {BENCH_KIND: "ray_diagram"}
-# Zoomed to the spots of one field (the first group of points drawn).
-ONE_FIELD_SPOT_KINDS = ("spot_diagram",)
-SPOT_ZOOM = 1.25  # the zoomed spots fill the picture this much (1 = to its edge)
-# Kept with bare axes and their labels: without them the curves are just lines.
-WITH_AXES_KINDS = ("vignetting",)
+SIZE_PX = 320
+LINE_SCALE = 0.48
+MINIMUM_LINE_WIDTH_PT = 0.55
+SPOT_ZOOM = 1.22
+MAPS = {"psf", "wavefront_map", "image_simulation", "grid_distortion", "footprint"}
+CENTRED = {"spot_diagram", "colour_spot", "detector", "footprint_diagram", "back_aperture"}
 EXAMPLE_WAVELENGTHS_NM = [486.0, 587.0, 656.0]
 PSF_PIXEL_UM = 0.8  # PSF_PIXELS of these show about 3 Airy radii either side of the peak
 # The PSF's intensity is shown to this power: a gentler contrast than the logarithm, so the
 # core stays bright and the first rings show faintly, as in a photograph of one.
-PSF_GAMMA = 0.5
+PSF_GAMMA = 0.34
 
 
 def example_state(wavelengths_nm: list[float], angles_deg: tuple[float, ...]) -> OpticalState:
@@ -72,6 +66,48 @@ def example_state(wavelengths_nm: list[float], angles_deg: tuple[float, ...]) ->
     return model.state
 
 
+def bench_figure() -> Figure:
+    """Draw an achromat with crossed engraving and a fan of five rays."""
+    figure = Figure(figsize=(1, 1))
+    axes = figure.add_axes([0, 0, 1, 1])
+    axes.set(xlim=(0, 160), ylim=(0, 160))
+    axes.axhline(80, color=palette.BORDER, lw=0.4)
+    start = (40, 31)
+    quad = [DrawingPath.CURVE3] * 2
+    for points, codes, hatch, fill in (
+        (
+            [start, (13, 80), (40, 129), (63, 80), start],
+            [DrawingPath.MOVETO, *quad, *quad],
+            "\\" * 7,
+            palette.PANEL,
+        ),
+        (
+            [start, (59, 31), (54, 80), (59, 129), (40, 129), (63, 80), start],
+            [DrawingPath.MOVETO, DrawingPath.LINETO, *quad, DrawingPath.LINETO, *quad],
+            "/" * 10,
+            palette.TABLE_RULE,
+        ),
+    ):
+        path = DrawingPath(points, codes)
+        engraved = PathPatch(
+            path, facecolor=fill, edgecolor=palette.TOOL_HATCH, hatch=hatch, linewidth=0.5
+        )
+        engraved.set_hatch_linewidth(0.19)
+        axes.add_patch(engraved)
+        axes.add_patch(
+            PathPatch(path, facecolor="none", edgecolor=palette.TOOL_INK, linewidth=0.56)
+        )
+    for height in (-36, -18, 0, 18, 36):
+        axes.plot(
+            [9, 33, 57, 140],
+            [80 + height, 80 + height, 80 + height * 0.76, 80],
+            color=palette.TOOL_RAY,
+            lw=0.62,
+        )
+    axes.plot([140, 140], [49, 111], color=palette.ACCENT_DARK, lw=0.8)
+    return figure
+
+
 def psf_figure() -> Figure:
     """An Airy pattern: a narrow beam on the axis through an achromat (diffraction limited),
     with a gentle contrast so that its rings show."""
@@ -81,6 +117,11 @@ def psf_figure() -> Figure:
     model.autofocus()
     result = compute_psf(model.state, pixel_um=PSF_PIXEL_UM)
     figure = draw_psf(replace(result, intensity=result.intensity**PSF_GAMMA))
+    figure.axes[0].images[0].set_cmap(
+        LinearSegmentedColormap.from_list(
+            "diffraction", [palette.PSF_SHADOW, palette.PSF_RING, palette.TOOL_BRASS, palette.PAPER]
+        )
+    )
     for line in list(figure.axes[0].lines):  # the dashed Airy circle is not part of a PSF
         line.remove()
     return figure
@@ -118,6 +159,7 @@ def vignetting_figure() -> Figure:
 
 # The kinds drawn from a design of their own.
 OWN_DESIGN: dict[str, Callable[[], Figure]] = {
+    BENCH_KIND: bench_figure,
     "psf": psf_figure,
     "colour_spot": colour_spot_figure,
     "vignetting": vignetting_figure,
@@ -135,15 +177,27 @@ def strip(figure: Figure, kind: str) -> Figure:
     legend = axes.get_legend()
     if legend is not None:
         legend.remove()
-    if kind in ONE_FIELD_SPOT_KINDS:
-        _zoom_on_first_spots(axes)
-    _thin(axes)
-    if kind in WITH_AXES_KINDS:
-        _bare_axes(axes)
-        axes.set_position([0.2, 0.2, 0.75, 0.75])
-    else:
+    if kind == BENCH_KIND:
         axes.set_axis_off()
-        axes.set_position([0.04, 0.04, 0.92, 0.92])
+        figure.set_facecolor(palette.PAPER)
+        return figure
+    if kind == "spot_diagram":
+        _zoom_on_first_spots(axes)
+        for group in axes.collections:
+            group.set_color(palette.ACCENT_DARK)
+    if kind == "wavefront_vs_field":
+        axes.set_ylim(0, 0.25)  # resolve the three low Strehl curves of this design
+    elif kind == "transmission":
+        axes.set_ylim(80, 101)  # show the passband
+    elif kind == "detector":
+        for group in axes.collections:
+            group.set_sizes([12])
+    _thin(axes)
+    axes.set_position([0.095, 0.095, 0.81, 0.81])
+    if kind in MAPS:
+        axes.set_axis_off()
+    else:
+        _guide_lines(axes, kind in CENTRED)
     figure.set_size_inches(1.0, 1.0)
     figure.set_facecolor(palette.PAPER)
     return figure
@@ -163,18 +217,40 @@ def _thin(axes) -> None:
             collection.set_linewidths(np.asarray(widths) * LINE_SCALE)
 
 
-def _bare_axes(axes) -> None:
-    """The left and bottom axis lines, no ticks or grid, and short axis labels."""
-    axes.grid(False)
-    axes.set_xticks([])
-    axes.set_yticks([])
-    for side in ("top", "right"):
-        axes.spines[side].set_visible(False)
-    for side in ("left", "bottom"):
-        axes.spines[side].set_linewidth(0.6)
-        axes.spines[side].set_color(palette.TEXT_MUTED)
-    axes.set_xlabel("field angle", fontsize=6, color=palette.TEXT_MUTED, labelpad=2)
-    axes.set_ylabel("light", fontsize=6, color=palette.TEXT_MUTED, labelpad=2)
+def _guide_lines(axes, centred: bool) -> None:
+    """A light ruled field with just the two axes, without tick labels."""
+    axes.set_axis_on()
+    axes.set_facecolor(palette.PAPER)
+    axes.set(xlabel="", ylabel="")
+    axes.tick_params(
+        which="both",
+        left=False,
+        bottom=False,
+        top=False,
+        right=False,
+        labelleft=False,
+        labelbottom=False,
+        labelright=False,
+        labeltop=False,
+    )
+    axes.grid(False, which="both")
+    axes.set_axisbelow(True)
+    for pos in np.linspace(0, 1, 9 if centred else 6):
+        for x, y in (([pos, pos], [0, 1]), ([0, 1], [pos, pos])):
+            axes.plot(
+                x,
+                y,
+                transform=axes.transAxes,
+                linewidth=0.3,
+                color=palette.TABLE_RULE,
+                zorder=-1,
+                scalex=False,
+                scaley=False,
+            )
+    for side, spine in axes.spines.items():
+        spine.set_visible(not centred and side in ("bottom", "left"))
+        spine.set_linewidth(0.48)
+        spine.set_color(palette.TEXT_SECONDARY)
 
 
 def _zoom_on_first_spots(axes) -> None:
@@ -185,6 +261,7 @@ def _zoom_on_first_spots(axes) -> None:
         if not lines:
             return
         spots = np.column_stack([lines[0].get_xdata(), lines[0].get_ydata()])
+    spots = np.asarray(spots)
     centre = np.median(spots, axis=0)
     half = max(np.abs(spots - centre).max() * SPOT_ZOOM, 1e-9)
     axes.set_xlim(centre[0] - half, centre[0] + half)
@@ -209,14 +286,17 @@ def main(kinds: list[str]) -> None:
     # One beam of one wavelength (off the axis, so with coma), so that the spots are of one
     # field alone: the spot diagram draws each field about its own centre, on top of the others.
     one_field_state = example_state([EXAMPLE_WAVELENGTHS_NM[1]], (3.0,))
+    separated = example_state([486.0, 656.0], (-2.0, 0.0, 2.0))
     for kind in kinds or SVG_KINDS:
         path = OUTPUT_FOLDER / f"{kind}.png"
         try:
             if kind in OWN_DESIGN:
                 figure = OWN_DESIGN[kind]()
             else:
-                drawn_state = one_field_state if kind in ONE_FIELD_SPOT_KINDS else state
-                figure = draw_named_plot(drawn_state, DRAWN_AS.get(kind, kind))
+                drawn_state = one_field_state if kind == "spot_diagram" else state
+                if kind in ("detector", "footprint_diagram"):
+                    drawn_state = separated
+                figure = draw_named_plot(drawn_state, kind)
             strip(figure, kind).savefig(path, dpi=SIZE_PX)
             print("made", path.name)
         except Exception as error:  # report it and carry on with the others

@@ -21,9 +21,6 @@ Not a code topic: the modules here are owned by gui.md and report3d.md.
 | Small drawn icons | `raycrafter/gui/field_editor.py` (`colour_wheel_icon`, `colour_swatch`) | |
 | HTML report page icon | `raycrafter/report/assets/favicon.png` | the same logo at 64 px: change it with the app icon |
 | Spin box chevrons | `raycrafter/gui/style.py` | `write_arrow_image` draws tapered, curved ink strokes with a dim variant at a limit. Drop-down chevrons stay straight. |
-| Small drawn icons | `raycrafter/gui/field_editor.py` (`colour_wheel_icon`, `colour_swatch`) | |
-| HTML report page icon | `raycrafter/report/assets/favicon.png` | the same logo at 64 px: change it with the app icon |
-| Spin box chevrons | `raycrafter/gui/style.py` | `write_arrow_image` draws tapered, curved ink strokes with a dim variant at a limit. Drop-down chevrons stay straight. |
 | Export SVG dialog pictures | `raycrafter/gui/assets/svg_thumbnails/` | `scripts/make_svg_thumbnails.py` draws 320 px examples for a 160 px frame. Keep captions outside the artwork. |
 | Colours (window and report) | `raycrafter/palette.py` | names only in widgets, never literals |
 | Qt style sheet, fonts | `raycrafter/gui/style.py` (`STYLE_SHEET`, `SERIF_FAMILIES`) | |
