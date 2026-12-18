@@ -9,14 +9,17 @@ import pytest
 from PyQt6.QtCore import QRectF
 from PyQt6.QtWidgets import QDoubleSpinBox
 
+from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.phantom_layout import Layer, PhantomLayout
 from raycrafter.core.phantom_settings import CUSTOM_NAME, preset_at_wavelength
-from raycrafter.core.tissue_scattering import ZINTER_2011_LS50, ZINTER_2011_LS100
+from raycrafter.core.tissue_scattering import ZINTER_2011_LS50, ZINTER_2011_LS100, Emitter
 from raycrafter.gui import phantom_editor, phantom_results
 from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.phantom_density import PhantomJob
 from raycrafter.gui.phantom_editor import DEFAULT_PRESET, PRESET_TIP
+from raycrafter.gui.phantom_sketch import PhantomSketch
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 from tests.test_integration.gui.test_window import NARROW_SCREEN_PX
@@ -140,6 +143,24 @@ def test_values_go_through_the_model_and_zero_length_is_none(application):
     window.undo()  # back to the custom phantom, one step
     application.processEvents()
     assert math.isinf(window.model.state.tissue_phantom.absorption_length_um)
+    window.close()
+
+
+def test_disc_follows_the_bench_ray_colour(application):
+    window, editor = phantom_window(application)
+    choose_light(window, PHANTOM_LIGHT)
+    for wavelength_nm in (555, 650):
+        editor.phantom_boxes["wavelength_nm"].setValue(wavelength_nm)
+        settle(window, application)
+        sketch = editor.sketch
+        image = sketch.grab().toImage()
+        disc = sketch.shape_boxes[-1]
+        # Sample below the highlight, in physical pixels on a Retina screen.
+        scale = image.devicePixelRatio()
+        pixel = image.pixelColor(
+            int(disc.center().x() * scale), int((disc.center().y() + 1) * scale)
+        )
+        assert pixel.name() == field_colours(window.model.state)[0].lower()
     window.close()
 
 
@@ -284,15 +305,40 @@ def test_the_phantom_page_fits_a_small_laptop_with_nothing_clipped(application, 
 
     sketch = editor.sketch
     sketch.grab()  # paints, which records where each label went
+    _check_sketch_labels(sketch)
+    window.close()
+
+
+def _check_sketch_labels(sketch):
     area = QRectF(sketch.rect()).adjusted(-3, -1, 3, 1)  # the labels' recorded margin
     labels = sketch.label_boxes
-    assert len(labels) >= 9  # objective (2), gap (2), tissue (3), emitter (2), depth
+    assert len(labels) >= 9
     assert all(area.contains(box) for box in labels)
     shrunk = [box.adjusted(3, 1, -3, -1) for box in labels]
     for first in range(len(shrunk)):
         for second in range(first + 1, len(shrunk)):
             assert not shrunk[first].intersects(shrunk[second])
-    window.close()
+
+
+@pytest.mark.parametrize("shape", ["disc", "box", "pencil"])
+@pytest.mark.parametrize("depth", [0, 200, 10000])
+def test_sketch_labels_fit_with_extra_layers_at_minimum_height(application, shape, depth):
+    sketch = PhantomSketch()
+    sketch.resize(165, 200)
+    layout = PhantomLayout(
+        coverslip="Slide",
+        coverslip_thickness_mm=0.17,
+        coverslip_material="BK7",
+        above_medium="air",
+        above="Air",
+        gap_mm=71,
+        objective="ACT508-200-A",
+        between=(Layer("Filter", "", 2), Layer("Air", "air", 1)),
+    )
+    sketch.show_phantom(ZINTER_2011_LS100, Emitter(shape=shape, depth_um=depth), layout, True)
+    sketch.grab()
+    _check_sketch_labels(sketch)
+    sketch.close()
 
 
 def test_values_a_script_sets_outside_the_boxes_usual_range_are_shown_as_they_are(application):

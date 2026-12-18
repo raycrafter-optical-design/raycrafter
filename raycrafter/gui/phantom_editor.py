@@ -39,6 +39,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
+from raycrafter.core.field_colours import wavelength_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_layout import phantom_layout
 from raycrafter.core.phantom_settings import (
@@ -359,7 +360,12 @@ class PhantomEditor(QWidget):
             widget.blockSignals(False)
 
         self.sketch.show_phantom(
-            shown, emitter, phantom_layout(state), in_use, default_emitter=state.emitter is None
+            shown,
+            emitter,
+            phantom_layout(state),
+            in_use,
+            default_emitter=state.emitter is None,
+            ray_colour=wavelength_colours(state).get(shown.wavelength_nm) if in_use else None,
         )
         warnings = phantom_warnings(state)
         self.warnings_area.show_lines(warnings)

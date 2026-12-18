@@ -2,6 +2,10 @@
 
 Decisions behind `gui.md` (format: README "Maintaining these docs").
 
+### 261218 Tissue phantom section
+D: Rob chose a schematic brass housing, hatched glass, emitter matching the bench ray colour and a separate property block.
+W: match the toolbar drawings and keep numerical labels legible against the tissue stippling.
+
 ### 261206 A black box is stamped with its short name
 D: the side view (straight and folded) and the report's ray diagram stamp each black box with its
 short name (`whitebox.short_name`: "SL50-2P2", "Cousa"), 25% opaque, across its middle, as big as

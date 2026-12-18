@@ -195,8 +195,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `clear_tissue_phantom` `set_emitter` (the agent tools' calls); `changed(undo key)` -> `MW.request_update`;
   `refused`/`note` -> status bar. `phantom_warnings` one word-wrapped paragraph each, whole (`WrappedLines`: a label in a scroll area capped at `MAX_WARNING_LINES` lines; `warnings_label` is the label, no tooltip).
   Refreshed on `showEvent` and `MW.update_slow_plots` (`refresh_if_shown`). `phantom_sketch`: `PhantomSketch`, the
-  drawing beside it (objective, gap and medium, coverslip or a dashed "no coverslip" line, tissue, emitter at its
-  depth; "not to scale"; ink from the widget palette, translucent washes; labels elided, `label_boxes` for tests).
+  schematic beside it (hatched objective, dimensioned gap and medium, optional windows and coverslip,
+  stippled tissue, emitter at compressed depth in the bench wavelength colour, properties below). Labels elide to fit (`label_boxes` for tests).
+  Extra layers share a summary row if the panel is too short.
   `fibre_sketch`: `FibreSketch`, the light guide's end from the side in the field editor (fibre, core band not to
   scale, cone at the true half-angle in the SP medium, edges per wavelength colour; labels to its right, so it reads
   at ~56 px high: NA and angle, core; tooltip `description`).
