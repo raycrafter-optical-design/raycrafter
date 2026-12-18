@@ -15,14 +15,24 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLabel, QMenu, QWidget
+from PyQt6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QVBoxLayout,
+    QWidget,
+)
 
 from raycrafter import palette
-from raycrafter.core import instruments
+from raycrafter.core import instruments, newtonian
 from raycrafter.core.instrument_kinds import InstrumentKind
 from raycrafter.core.state import InstrumentInput, OpticalState
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.instrument_settings import box_value, input_box, set_box_value
+from raycrafter.gui.newtonian_preview import NewtonianPreview, section_label
 from raycrafter.gui.tool_palette import Tool
 
 if TYPE_CHECKING:
@@ -45,29 +55,37 @@ class InstrumentDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"New {kind.title}" if inputs is None else f"{kind.title} inputs")
-        form = QFormLayout(self)
-        # What the kind is, or for a kind with a summary, what these inputs make.
         self.kind = kind
-        self.heading = QLabel(kind.description)
-        self.heading.setWordWrap(True)
-        self.heading.setFixedWidth(DESCRIPTION_WIDTH_PX)
-        form.addRow(self.heading)
         self.boxes = {}
         for spec in kind.inputs:
             box = input_box(spec)
             set_box_value(box, spec.default if inputs is None else inputs[spec.name])
             self.boxes[spec.name] = box
-            form.addRow(f"{spec.label} =", box)
+        self.preview = NewtonianPreview() if kind is newtonian.KIND else None
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        form.addRow(buttons)
+        self.ok_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        if self.preview is not None:
+            self.heading = self.preview.heading
+            self._layout_newtonian(self.preview, buttons)
+        else:
+            form = QFormLayout(self)
+            self.heading = QLabel(kind.description)
+            self.heading.setWordWrap(True)
+            self.heading.setFixedWidth(DESCRIPTION_WIDTH_PX)
+            form.addRow(self.heading)
+            for spec in kind.inputs:
+                form.addRow(f"{spec.label} =", self.boxes[spec.name])
+            form.addRow(buttons)
+            if kind.summary is not None:
+                self.heading.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+                self.heading.setFixedHeight(
+                    SUMMARY_LINES * self.heading.fontMetrics().lineSpacing()
+                )
         if kind.summary is not None:
-            # A fixed height, so that nothing moves as the text changes.
-            self.heading.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-            self.heading.setFixedHeight(SUMMARY_LINES * self.heading.fontMetrics().lineSpacing())
             for box in self.boxes.values():
                 changed = (
                     box.currentIndexChanged
@@ -77,8 +95,42 @@ class InstrumentDialog(QDialog):
                 changed.connect(self.show_summary)
             self.show_summary()
 
+    def _layout_newtonian(self, preview: NewtonianPreview, buttons: QDialogButtonBox) -> None:
+        """Keep editable inputs together beside the live section."""
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 16, 20, 16)
+        columns = QHBoxLayout()
+        columns.setSpacing(26)
+        form = QFormLayout()
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+        form.setVerticalSpacing(12)
+        for spec in self.kind.inputs:
+            box = self.boxes[spec.name]
+            if not isinstance(box, CurrentFirstComboBox):
+                box.setKeyboardTracking(
+                    True
+                )  # the preview follows typing without editing the bench
+            if spec.name == "primary_diameter_mm":
+                form.addRow(section_label("Primary mirror"))
+            if spec.name == "barrel":
+                form.addRow(section_label("Field and focuser"))
+            if spec.name == "coma_corrector":
+                form.addRow(section_label(spec.label))
+                box.setFixedWidth(max(260, box.width()))
+                form.addRow(box)
+            else:
+                box.setFixedWidth(122)
+                form.addRow(spec.label, box)
+        columns.addLayout(form)
+        columns.addWidget(preview)
+        layout.addLayout(columns)
+        layout.addWidget(buttons)
+
     def show_summary(self) -> None:
         """Say what the inputs make, or why they make nothing (in the warning colour)."""
+        if self.preview is not None:
+            self.ok_button.setEnabled(self.preview.refresh(self.input_values()))
+            return
         assert self.kind.summary is not None
         try:
             text, style = self.kind.summary(self.input_values()), ""

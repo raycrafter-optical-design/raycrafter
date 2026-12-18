@@ -196,12 +196,25 @@ def test_the_newtonian_dialog_summary_follows_the_numbers(application):
     dialog.show()
     application.processEvents()
     assert "Focal length 1000 mm" in dialog.heading.text()
+    preview = dialog.preview
+    assert preview.section.isVisible()
+    assert preview.x() > dialog.boxes["focal_ratio"].geometry().right()
+    initial = preview.section.grab().toImage()
+    assert preview.values[0].text() == "41.2 mm"
     before = dialog.boxes["focal_ratio"].geometry()
     dialog.boxes["focal_ratio"].setValue(6.0)
     assert "Focal length 1200 mm, f/6" in dialog.heading.text()
+    assert preview.section.grab().toImage() != initial
+    assert preview.values[0].text() != "41.2 mm"
     dialog.boxes["diagonal_to_focus_mm"].setValue(2000.0)
     assert "less than the focal length" in dialog.heading.text()
     application.processEvents()
+    assert dialog.boxes["focal_ratio"].geometry() == before
+    assert not dialog.ok_button.isEnabled() and not preview.section.isVisible()
+    assert all(label.text() == "—" for label in preview.values)
+    dialog.boxes["diagonal_to_focus_mm"].setValue(0)
+    application.processEvents()
+    assert dialog.ok_button.isEnabled() and preview.section.isVisible()
     assert dialog.boxes["focal_ratio"].geometry() == before
     dialog.close()
 

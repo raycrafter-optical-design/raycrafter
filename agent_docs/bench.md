@@ -196,7 +196,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.newtonian` (#369): `KIND` "newtonian", prime focus. Unfolded: the diagonal's shadow
   (`PlacedObstruction`, ⌀ = minor axis, vanes) at 0, the paraboloid primary (the stop) f - L behind,
   the 45 degree elliptical diagonal f - L behind that, the focus L behind it. The spider is always
-  four vanes of the default width. `summary` is the dialog's text. `retired_inputs` (stock/exact, vanes)
+  four vanes of the default width. `telescope_summary` supplies both the live preview and the plain-text `summary`. `retired_inputs` (stock/exact, vanes)
   are dropped on reading a file. Cone width
   w = d + (D - d) L / F (`cone_width_mm`; F = f less the rim's sag, `rim_to_focus_mm`), slope
   b = (D - d) / (2 F); the minor axis holds the cone's oblique section on the face

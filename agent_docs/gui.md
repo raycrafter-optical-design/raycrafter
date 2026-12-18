@@ -51,7 +51,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `SideView.refresh_element_colours`); no stop / back aperture entries in `element_menu`.
 - `instrument_actions` (#377): `InstrumentActions` (`MW.instruments`): the Instruments menu (one entry per
   `c.instruments.KINDS`, `InstrumentDialog` for the inputs, its heading the kind's description or live
-  `summary`; then a new design holding only the instrument, selected: `FileActions.new_design_with` asks about
+  `summary`. The Newtonian uses `newtonian_preview.NewtonianPreview` beside the form for both
+  New and Inputs. It draws the folded on-axis cone to the mirror's focus, extends the drawn focuser for
+  clarity, places the optional corrector symbol inside its barrel, and shows system values from `c.newtonian.telescope_summary`. An invalid edit
+  clears the preview and disables OK. Then a new design holding only the instrument, selected: `FileActions.new_design_with` asks about
   unsaved changes and undo starts from it),
   `show_for` (called first by `ToolActions.on_element_selected`: an instrument's element shows its page),
   Rebuild (`set_instrument_inputs`, one undo step, graphics rebuilt and the element reselected), Detach, and

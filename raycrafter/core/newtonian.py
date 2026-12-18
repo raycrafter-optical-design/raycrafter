@@ -56,6 +56,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 from raycrafter.core import fold_mirrors, obstructions, placement
 from raycrafter.core.glass_path import refractive_index
@@ -409,32 +410,79 @@ def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
     ]
 
 
-def summary(inputs: Mapping[str, InstrumentInput]) -> str:
-    """The telescope these inputs make, a line per fact, for the window's dialog.
+@dataclass(frozen=True)
+class TelescopeSummary:
+    """Validated dimensions and observing figures for the dialog and its text equivalent."""
 
-    Raises
-    ------
-    ValueError
-        With the reason, if they make no telescope.
-    """
+    diameter_mm: float
+    focal_mm: float
+    mirror_focal_mm: float
+    minor_mm: float
+    offset_mm: float
+    to_focus_mm: float
+    field_mm: float
+    corrector: ComaCorrector | None
+
+    @property
+    def heading(self) -> str:
+        """The effective focal length and focal ratio."""
+        return f"Focal length {self.focal_mm:.0f} mm, f/{self.focal_mm / self.diameter_mm:.3g}"
+
+    @property
+    def obstruction_percent(self) -> float:
+        """Central obstruction by diameter."""
+        return 100 * self.minor_mm / self.diameter_mm
+
+    @property
+    def field_arcmin(self) -> float:
+        """Fully illuminated angle on the sky."""
+        return ARCMIN_PER_RADIAN * self.field_mm / self.focal_mm
+
+    @property
+    def plate_scale(self) -> float:
+        """Plate scale in arcseconds per millimetre."""
+        return ARCSEC_PER_RADIAN / self.focal_mm
+
+    @property
+    def resolution_arcsec(self) -> float:
+        """Dawes' limit for double stars."""
+        return DAWES_ARCSEC_MM / self.diameter_mm
+
+    @property
+    def magnification(self) -> str:
+        """Useful magnification range for the assumed exit pupils."""
+        low = self.diameter_mm / LARGEST_EXIT_PUPIL_MM
+        high = self.diameter_mm / SMALLEST_EXIT_PUPIL_MM
+        return f"{low:.0f}× to {high:.0f}×"
+
+
+def telescope_summary(inputs: Mapping[str, InstrumentInput]) -> TelescopeSummary:
+    """Return the telescope's dimensions, or raise ValueError for incompatible inputs."""
     _check(inputs)
-    diameter_mm = float(inputs["primary_diameter_mm"])
-    focal = system_focal_length_mm(inputs)
-    field_mm = float(inputs["illuminated_field_mm"])
-    minor_mm = minor_axis_mm(inputs)
-    corrected = "" if chosen_corrector(inputs) is None else " with the coma corrector"
-    offset = ""
-    if inputs["offset"] == ON:
-        offset = f", offset {offset_across_mm(inputs):.1f} mm"
+    return TelescopeSummary(
+        diameter_mm=float(inputs["primary_diameter_mm"]),
+        focal_mm=system_focal_length_mm(inputs),
+        mirror_focal_mm=focal_length_mm(inputs),
+        minor_mm=minor_axis_mm(inputs),
+        offset_mm=offset_across_mm(inputs),
+        to_focus_mm=diagonal_to_focus_mm(inputs),
+        field_mm=float(inputs["illuminated_field_mm"]),
+        corrector=chosen_corrector(inputs),
+    )
+
+
+def summary(inputs: Mapping[str, InstrumentInput]) -> str:
+    """The telescope these inputs make, a line per fact."""
+    scope = telescope_summary(inputs)
+    corrected = "" if scope.corrector is None else " with the coma corrector"
+    offset = f", offset {scope.offset_mm:.1f} mm" if inputs["offset"] == ON else ""
     lines = [
-        f"Focal length {focal:.0f} mm, f/{focal / diameter_mm:.3g}{corrected}",
-        f"Secondary {minor_mm:.1f} mm minor axis ({100.0 * minor_mm / diameter_mm:.0f} % of D){offset}",
-        f"Secondary to focus {diagonal_to_focus_mm(inputs):g} mm",
-        f"Lit field {field_mm:g} mm, {ARCMIN_PER_RADIAN * field_mm / focal:.0f} arcmin of sky",
-        f"Plate scale {ARCSEC_PER_RADIAN / focal:.0f} arcsec/mm; "
-        f"resolves {DAWES_ARCSEC_MM / diameter_mm:.2f} arcsec",
-        f"Useful magnification {diameter_mm / LARGEST_EXIT_PUPIL_MM:.0f}\u00d7 to "
-        f"{diameter_mm / SMALLEST_EXIT_PUPIL_MM:.0f}\u00d7",
+        scope.heading + corrected,
+        f"Secondary {scope.minor_mm:.1f} mm minor axis ({scope.obstruction_percent:.0f} % of D){offset}",
+        f"Secondary to focus {scope.to_focus_mm:g} mm",
+        f"Lit field {scope.field_mm:g} mm, {scope.field_arcmin:.0f} arcmin of sky",
+        f"Plate scale {scope.plate_scale:.0f} arcsec/mm; resolves {scope.resolution_arcsec:.2f} arcsec",
+        f"Useful magnification {scope.magnification}",
     ]
     result = corrector_result(inputs)
     if result is not None:
