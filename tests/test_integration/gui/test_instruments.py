@@ -51,7 +51,7 @@ def test_the_menu_places_a_relay_and_selecting_it_shows_its_inputs(application, 
     settings = bar.instrument_settings
     assert settings.title_label.text() == "4f relay"
     assert settings.input_values() == {"f1_mm": 100.0, "f2_mm": 100.0, "diameter_mm": 25.4}
-    assert settings.results_label.text() == "M = -1, length = 400 mm"
+    assert settings.results_label.toolTip() == "M = -1, length = 400 mm"
     application.processEvents()
     assert bar.lock_focus_button.isVisible()  # the page fits a small laptop's bar
     window.close()
@@ -68,7 +68,7 @@ def test_rebuild_is_one_undo_step(application, accept_dialogs):
     first, second = model.state.elements[0:2]
     assert second.z - first.z == pytest.approx(350.0)
     assert window.side_view.selected_index == 0  # still selected, its page up to date
-    assert settings.results_label.text() == "M = -2.5, length = 700 mm"
+    assert settings.results_label.toolTip() == "M = -2.5, length = 700 mm"
 
     window.undo()
     first, second = model.state.elements[0:2]

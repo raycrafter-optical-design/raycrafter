@@ -62,7 +62,8 @@ def default_directory(project_path: Path | None) -> Path:
     if project_path is not None:
         return project_path.parent
     desktop = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DesktopLocation)
-    return Path(desktop) if desktop else Path.home()
+    # Qt names the Desktop whether or not the folder exists (e.g. on a Linux server).
+    return Path(desktop) if desktop and Path(desktop).is_dir() else Path.home()
 
 
 class SvgExportDialog(QDialog):

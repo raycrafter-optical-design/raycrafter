@@ -307,6 +307,16 @@ def test_svg_dialog_defaults_to_the_desktop_without_a_project_file(application):
     assert svg_export_dialog.default_directory(Path("/a/b/c.raycrafter")) == Path("/a/b")
 
 
+def test_svg_dialog_defaults_to_home_where_there_is_no_desktop_folder(monkeypatch, tmp_path):
+    """#441: Qt names a Desktop even where there is none."""
+    monkeypatch.setattr(
+        svg_export_dialog.QStandardPaths,
+        "writableLocation",
+        lambda _location: str(tmp_path / "Desktop"),
+    )
+    assert svg_export_dialog.default_directory(None) == Path.home()
+
+
 def test_svg_dialog_greys_out_graphs_the_design_lacks(application):
     window = MainWindow(act508_model())
     dialog, _calls = make_svg_dialog(window)
