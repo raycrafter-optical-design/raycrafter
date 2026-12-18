@@ -74,13 +74,15 @@ def test_sweep_plots_name_their_axis_scan_angle(application):
         "left": [curvature.field_curvature, curvature.distortion],
     }
 
+    # Quality plots can append the swept field after a middle dot. The axis
+    # quantity and units must still switch on every plot, including those without it.
     def labels() -> set[str]:
         for panel in panels["bottom"]:
             panel.refresh(model)
         panels["left"][0].show_result(model.compute_field_curvature(), 0.0)
         panels["left"][1].show_result(model.compute_distortion(), 0.0)
         return {
-            panel.getPlotItem().getAxis(side).labelText
+            panel.getPlotItem().getAxis(side).labelText.partition(" · ")[0]
             for side, side_panels in panels.items()
             for panel in side_panels
         }
@@ -92,7 +94,7 @@ def test_sweep_plots_name_their_axis_scan_angle(application):
     labels()
     # The distortion of a beam on the axis is not shown, so its axis is left out here.
     assert {
-        panel.getPlotItem().getAxis(side).labelText
+        panel.getPlotItem().getAxis(side).labelText.partition(" · ")[0]
         for side, panel in [
             *[("bottom", each) for each in panels["bottom"]],
             ("left", panels["left"][0]),
