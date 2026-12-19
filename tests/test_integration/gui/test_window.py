@@ -504,3 +504,18 @@ def test_source_tabs_preserve_live_plots(application, width, height):
     assert not window.field_editor.isVisible()
     assert window.model.state.has_finite_object
     assert [plot.geometry() for plot in plots] == before
+
+
+def test_source_tabs_work_from_the_keyboard(application):
+    """#454: hover is optional. A focused tab opens and collapses its editor with Space."""
+    window = MainWindow(act508_model())
+    window.show()
+    application.processEvents()
+    tab = window.source_tabs.buttons[0]
+    assert tab.focusPolicy() & Qt.FocusPolicy.TabFocus
+    for opened in (True, False):
+        tab.setFocus()
+        QTest.keyClick(tab, Qt.Key.Key_Space)
+        application.processEvents()
+        assert window.field_editor.isVisible() == opened
+    window.close()
