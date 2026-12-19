@@ -191,13 +191,13 @@ def test_seeing_spreads_a_star_and_the_picture_is_scaled_to_its_blur():
 def test_shown_keeps_colour_and_blackens_beyond_the_field():
     light = np.zeros((51, 51, 3))
     light[25, 25, 0] = 50.0  # only red, far brighter than white
-    picture = SkyPicture(light, pixel_arcsec=0.2, field_radius_arcsec=10.0)
+    picture = SkyPicture(light, pixel_arcsec=0.2, field_radius_arcsec=10.0, white_magnitude=-5.0)
     shown = picture.shown
     assert shown[25, 25, 0] == pytest.approx(1.0)
     sky = float(to_srgb(np.array(sky_picture.SKY_SHOWN)))
     assert shown[25, 25, 1] == pytest.approx(sky)  # no green: the sky's grey
     assert shown[0, 0] == pytest.approx([sky, sky, sky])
-    shrunk = SkyPicture(picture.light, picture.pixel_arcsec, field_radius_arcsec=2.0)
+    shrunk = SkyPicture(picture.light, 0.2, field_radius_arcsec=2.0, white_magnitude=-5.0)
     assert shrunk.shown[0, 0].max() == 0.0
 
 
@@ -280,3 +280,31 @@ def test_every_double_star_is_complete():
 def test_an_unknown_double_star_is_refused():
     with pytest.raises(ValueError, match="albireo"):
         double_stars.double_star("sirius")
+
+
+def test_faint_light_is_shown_grey_as_the_eye_sees_it():
+    light = np.zeros((21, 21, 3))
+    light[10, 10] = (1.5, 1.0, 0.5)  # a warm star
+    for white_magnitude, coloured in ((-3.0, True), (5.0, False)):
+        picture = SkyPicture(light, 0.2, field_radius_arcsec=10.0, white_magnitude=white_magnitude)
+        red, green, blue = picture.shown[10, 10]
+        assert bool(red > green > blue) is coloured
+        if not coloured:
+            assert red == pytest.approx(blue)
+
+
+def test_speckles_of_each_wavelength_are_not_each_coloured():
+    """Under seeing each colour is one wavelength, whose speckles differ: a white star's
+    speckles must not come out red, green and blue (#417)."""
+    generator = np.random.default_rng(1)
+    light = 0.5 + 0.4 * generator.random((60, 60, 3))  # independent speckle in each colour
+    picture = SkyPicture(light, 0.1, field_radius_arcsec=10.0, white_magnitude=-5.0)
+    smoothed = SkyPicture(
+        light, 0.1, field_radius_arcsec=10.0, white_magnitude=-5.0, colour_smoothing_arcsec=1.0
+    )
+
+    def colour_spread(shown: np.ndarray) -> float:
+        middle = shown[20:40, 20:40]
+        return float(np.mean(middle.max(axis=2) - middle.min(axis=2)))
+
+    assert colour_spread(smoothed.shown) < 0.2 * colour_spread(picture.shown)

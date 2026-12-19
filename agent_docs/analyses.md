@@ -418,8 +418,10 @@ choose, as Zemax's plot, else -1 to 1) and
   wavelengths, instants added) Lanczos-interpolated once per colour; `BAND` without seeing;
   pupil binned 2x2 when r0 allows (`_binning`); light 1 = the brightest star's peak with no
   seeing (`reference_peak`), or with seeing the long-exposure blur's peak if lower (`seeing_peak`);
-  `shown` stretches brightness, keeps colour (faded below
-  `COLOURLESS_BELOW`), sky grey inside the field stop, black beyond. Checks: transform's dark
+  `shown` stretches brightness, keeps colour only in bright light (as bright to the eye as a
+  naked-eye star of `COLOUR_NONE_MAGNITUDE` to `COLOUR_FULL_MAGNITUDE`; `white_magnitude` has the
+  telescope's light grasp), under seeing the colour smoothed over the seeing (no rainbow
+  speckle), sky grey inside the field stop, black beyond. Checks: transform's dark
   ring 1.22 lambda/D, drawn Airy profile to 0.4 %, Rayleigh dip 73.5 % (one wavelength).
 - `c.eyepiece_sky` (#417): `compute_eyepiece_view(state, target, pickering, zoom, pixels,
   aspect, frame, cache)` -> `EyepieceViewResult` (`corner_lines`, `summary`); `EyepieceViewCache`
