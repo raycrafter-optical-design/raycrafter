@@ -1,4 +1,4 @@
-"""GUI tests: every drop-down opens with its current choice at the top."""
+"""GUI tests: every drop-down keeps its entries in one order."""
 
 from PyQt6.QtWidgets import QComboBox
 
@@ -21,26 +21,18 @@ def open_and_close(box: CurrentFirstComboBox) -> list[str]:
     return shown
 
 
-def test_the_choice_is_on_top_and_the_rest_keep_their_order(application):
+def test_the_order_does_not_depend_on_the_choice(application):
     box = CurrentFirstComboBox()
     for letter in "ABCD":
         box.addItem(letter, letter.lower())
     changes = []
     box.currentIndexChanged.connect(changes.append)
 
-    assert open_and_close(box) == list("ABCD")
-    choose(box, "C")
-    assert open_and_close(box) == list("CABD")
-    choose(box, "B")
-    assert open_and_close(box) == list("BACD")  # not "BCAD": the usual order is kept
-    choose(box, "A")
-    assert open_and_close(box) == list("ABCD")
-    assert box.currentData() == "a"
-    assert len(changes) == 3  # one per choice: reordering is not a change
-
-    box.addItem("E", "e")  # added later: it goes to the end
-    choose(box, "D")
-    assert open_and_close(box) == list("DABCE")
+    for letter in "CBA":
+        choose(box, letter)
+        assert open_and_close(box) == list("ABCD")
+        assert box.currentText() == letter and box.currentData() == letter.lower()
+    assert len(changes) == 3  # one per choice: opening the list is not a change
 
 
 def test_every_drop_down_in_the_window_is_one_of_ours(application):
@@ -52,19 +44,17 @@ def test_every_drop_down_in_the_window_is_one_of_ours(application):
         if box.count() < 2:
             continue
         box.setCurrentIndex(box.count() - 1)
-        chosen = box.currentData()
-        box.showPopup()
-        assert box.currentIndex() == 0 and box.currentData() == chosen, entries(box)
-        box.hidePopup()
+        before, chosen = entries(box), box.currentIndex()
+        assert open_and_close(box) == before and box.currentIndex() == chosen, before
     window.close()
 
 
-def test_the_beams_in_the_title_stay_with_their_entry_when_the_choice_moves(application):
+def test_the_beams_in_the_title_stay_with_their_entry(application):
     window = MainWindow()
     browser = window.lens_browser
     coatings = browser.filter_controls.coating_combo
     choose(coatings, "Uncoated")
-    open_and_close(coatings)  # "Uncoated" is now the top row
+    open_and_close(coatings)
     browser.set_design_wavelengths([800.0])
     assert coatings.currentText() == "Uncoated"
     assert sum(text.startswith("Suits the beams (800 nm)") for text in entries(coatings)) == 1

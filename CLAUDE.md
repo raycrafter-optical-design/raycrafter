@@ -77,12 +77,9 @@ raycrafter/
 - **Visual design.** Before modifying the GUI or building a new element, panel or window,
   read `visual_design_templates.md`: how controls, spacing, colours and tables should look.
   Otherwise there is no need to read it.
-- **Every drop-down**, anywhere in RayCrafter, opens with the currently selected entry at the
-  top, as the "Beams" drop-down of the field editor does. Otherwise the focus moves
-  distractingly when the user returns to the drop-down. Always make one with
-  `CurrentFirstComboBox` (`gui/current_first_combo.py`), never a plain `QComboBox` (a test
-  checks this), and read or set its choice by data (`currentData`, `findData`), as its rows
-  change order.
+- **Every drop-down**, anywhere in RayCrafter, lists its entries in one consistent order, whatever
+  is selected. Always make one with `CurrentFirstComboBox` (`gui/current_first_combo.py`; the
+  name is historical), never a plain `QComboBox` (a test checks this).
 - **A control appearing or disappearing moves nothing else.** Showing or hiding a control (a
   box that applies to only one setting, a note, a button) must not shift or resize the controls
   that stay. Give the control its room from the start, so that it just pops in and out: the

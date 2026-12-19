@@ -17,7 +17,7 @@ from tests.act508 import act508_model
 
 def test_add_field_tool_shows_the_field_editor_and_light_switch(application):
     """#70, #86: the field editor takes the bottom-right corner, with the Light switch at its
-    top; the switch's list always opens with the current choice at the top."""
+    top; the switch's list keeps its order."""
     window = MainWindow(act508_model())
     window.show()
     application.processEvents()
@@ -31,10 +31,12 @@ def test_add_field_tool_shows_the_field_editor_and_light_switch(application):
     light_box = editor.light_kind_box
     light_box.setCurrentIndex(light_box.findData(True))  # object points
     assert window.model.state.has_finite_object
+    order = [light_box.itemData(row) for row in range(light_box.count())]
     light_box.showPopup()
-    assert light_box.itemData(0) is True and light_box.currentIndex() == 0
+    assert [light_box.itemData(row) for row in range(light_box.count())] == order
+    assert light_box.currentData() is True
     light_box.hidePopup()
-    assert window.model.state.has_finite_object  # reordering changed nothing
+    assert window.model.state.has_finite_object  # opening the list changed nothing
 
     # The rays of the field selected in the list are drawn thick, and only while it is shown.
     editor.add_button.click()  # a second field, now the selected one

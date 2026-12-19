@@ -114,7 +114,7 @@ The rules behind them:
 
 ## Drop-downs everywhere
 
-- Every drop-down is a `CurrentFirstComboBox`, which opens with the current choice at the top
+- Every drop-down is a `CurrentFirstComboBox`, whose entries never change order
   (CLAUDE.md, "GUI conventions"). In the context bar make it with `drop_down`.
 - A drop-down never offers "none" or "air" to remove something. Removing is done by
   selecting the thing and pressing Delete.

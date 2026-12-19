@@ -75,11 +75,11 @@ W: the next ghost, snapped beside the new lens, looked like a second lens placed
 Keeping the browser open with no ghost rejected.
 X: #70's add tools staying active until another tool.
 
-### 261128 Every drop-down opens with the selected entry on top
-D: all drop-downs are `CurrentFirstComboBox`; the other entries keep their usual order. A test
-refuses a plain `QComboBox`. Rob's rule.
-W: otherwise the highlight jumps as the list opens. A rule for the context bar only was my too
-narrow reading.
+### 261219 Drop-downs keep one order (#454)
+D: all drop-downs are `CurrentFirstComboBox`; entries never reorder with the choice. A test
+refuses a plain `QComboBox`. Rob's trial on `feature/454-workspace`.
+W: lists that rearranged by the last choice were confusing.
+X: 261128 "current choice on top" (kept the highlight from jumping as the list opened).
 
 ### 261129 Panels for the field sweeps (#44, #45, #46)
 D: footprint, RMS against field and back aperture are plot tabs, computed on the slow path only while shown.
