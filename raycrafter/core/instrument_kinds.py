@@ -208,6 +208,11 @@ class InstrumentKind:
         ``focus_behind_mm(inputs)``: how far behind its last element its image is (mm), for an
         instrument that forms one of its own (a telescope at prime focus). The image plane is
         put there while the instrument is the last thing on the bench. None for none.
+    collimating_focus_behind_mm : callable or None
+        ``collimating_focus_behind_mm(inputs)``: for a telescope whose ``focus_behind_mm`` is not
+        the d line's paraxial focus (a refractor's is a compromise), where that focus is, which
+        an eyepiece's front focal point goes on so that the d line leaves it collimated. None:
+        the eyepiece goes on ``focus_behind_mm``.
     element_roles : tuple of str
         What its elements are called, in order, e.g. ("mirror 1", "lens 1", ...), for a kind
         whose elements should pass all the light the bench sends through them: those that clip
@@ -240,6 +245,7 @@ class InstrumentKind:
     results: Callable[[Mapping[str, InstrumentInput]], list[InstrumentResult]]
     stop_index: int | None = None
     focus_behind_mm: Callable[[Mapping[str, InstrumentInput]], float] | None = None
+    collimating_focus_behind_mm: Callable[[Mapping[str, InstrumentInput]], float] | None = None
     element_roles: tuple[str, ...] = ()
     is_telescope: bool = False
     retired_inputs: tuple[str, ...] = ()

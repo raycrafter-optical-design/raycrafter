@@ -146,6 +146,22 @@ def test_the_exit_pupil_is_the_aperture_over_the_magnification(kind):
     assert abs(float(rim.y[0])) == pytest.approx(expected_mm, rel=0.02)
 
 
+@pytest.mark.parametrize("kind", [refractor.KIND.name, newtonian.KIND.name])
+def test_the_d_line_leaves_the_eyepiece_collimated_on_the_axis(kind):
+    """The focusing rule: the d line, near the axis, is collimated behind the eyepiece. The
+    refractor's d focus is not its best focus (the review of 2026-12-19: a vergence of 0.1 D,
+    light converging at about 10 m)."""
+    model = model_with(kind, eyepiece="plossl", eyepiece_focal_length_mm=25.0)
+    state = model.state
+    scope = instruments.kind_of(kind).telescope_optics(state.instruments[1].inputs)
+    near_axis, _optic = trace(
+        state, BeamField(diameter_mm=scope.aperture_mm, wavelength_nm=D_LINE_NM), pupil_y=0.02
+    )
+    height_mm = float(near_axis.y[0])
+    vergence_per_m = 1000.0 * float(near_axis.M[0]) / height_mm  # dioptres, from slope / height
+    assert abs(vergence_per_m) < 0.01
+
+
 def test_the_eye_view_focuses_the_axis_on_the_retina():
     model = model_with(
         newtonian.KIND.name,

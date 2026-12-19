@@ -11,8 +11,11 @@ field stop is the ideal one, 2 f tan(half field).
 one with the same three inputs, shared by every telescope: ``eyepiece`` (none, or a form),
 ``eyepiece_focal_length_mm`` and ``eyepiece_view``. With no eyepiece, or the view "focal plane",
 the kind is as it was. Otherwise the eyepiece is the last element of the instrument, its front
-focal point on the telescope's image at the d line, so that the output is collimated on the
-axis (the focusing rule; proposed 2026-12-19, to be confirmed by Rob). The views:
+focal point on the telescope's focus at the d line, so that the output is collimated on the
+axis at the d line (the focusing rule, confirmed by Rob 2026-12-19). That focus is the kind's
+``focus_behind_mm``, or its ``collimating_focus_behind_mm`` where that differs (the refractor's
+paraxial d focus). The Newtonian's parabola is exact; the SCT's and Hubble's are the d line's
+best focus, so a little spherical aberration remains in their collimation. The views:
 
 - ``eyepiece``: afocal. The image plane is at the exit pupil, where the eye would be (angle
   space: the eyepiece's field angles are those of the beams there).
@@ -421,6 +424,8 @@ def _assemble(
     eyepiece = eyepiece_of(inputs)
     if eyepiece is None:
         return _Assembled(elements, focus_behind_mm)
+    if kind.collimating_focus_behind_mm is not None:
+        focus_behind_mm = kind.collimating_focus_behind_mm(inputs)
     problem = focus_problem(inputs)
     if problem:
         raise ValueError(f"No eyepiece can reach the focus: {problem}")

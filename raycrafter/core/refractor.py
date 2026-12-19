@@ -70,8 +70,14 @@ def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
 
 
 def focus_behind_mm(inputs: Mapping[str, InstrumentInput]) -> float:
-    """From the objective's last surface to its image, the best focus of C, d and F (mm)."""
+    """From the objective's last surface to its image, the d line's best focus (mm)."""
     return objective(inputs).back_focus_mm
+
+
+def collimating_focus_behind_mm(inputs: Mapping[str, InstrumentInput]) -> float:
+    """From the objective's last surface to its paraxial focus at the d line (mm): where an
+    eyepiece's front focal point goes, so that the d line leaves it collimated on the axis."""
+    return objective(inputs).paraxial_back_focus_mm[D_LINE_NM]
 
 
 def secondary_spectrum_text(design: ObjectiveDesign) -> str:
@@ -187,6 +193,7 @@ KIND = with_eyepiece(
         results=results,
         stop_index=0,
         focus_behind_mm=focus_behind_mm,
+        collimating_focus_behind_mm=collimating_focus_behind_mm,
         is_telescope=True,
         summary=summary,
         # The objective's types are long names, and its dialog shows the prescription.
