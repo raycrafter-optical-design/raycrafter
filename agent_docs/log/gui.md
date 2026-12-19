@@ -6,6 +6,18 @@ Decisions behind `gui.md` (format: README "Maintaining these docs").
 D: Rob chose graph paper through the context bar and one charcoal hairline above the open analysis surface.
 W: the grid distinguishes manipulation from observation without panel frames or a heavy divider.
 
+### 261218 Two side drawers (#454)
+D: the catalogue and its filters slide over the left half of Analysis; the source editor takes the
+right column, chosen from tabs that slide out from the right edge. Neither moves the other plots.
+W: hardware picking may interrupt reading the analysis, but illumination is adjusted while watching
+it. X: catalogue filters in the context bar; permanent vertical source labels; hover that changes
+the light.
+
+### 261218 Focus lives in the footer (#454)
+D: the focus action, its criterion menu and the lock sit at the left of the status bar, not in the
+toolbar.
+W: the toolbar is for placing parts.
+
 ### 261218 Tissue phantom section
 D: Rob chose a schematic brass housing, hatched glass, emitter matching the bench ray colour and a separate property block.
 W: match the toolbar drawings and keep numerical labels legible against the tissue stippling.
