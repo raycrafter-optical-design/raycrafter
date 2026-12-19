@@ -97,6 +97,22 @@ def test_clicking_the_wash_beside_the_catalogue_closes_it(application):
     window.close()
 
 
+def test_the_catalogue_keeps_its_search_and_closes_for_direct_tools(application):
+    """#454: reopening finds the search as it was; a direct-placement tool closes the drawer."""
+    window = MainWindow(act508_model())
+    window.show()
+    application.processEvents()
+    actions = window.tool_palette.tool_actions
+    actions[Tool.ADD_CATALOGUE_LENS].trigger()
+    window.lens_browser.search_box.setText("LA1050")
+    actions[Tool.ADD_PARAXIAL_LENS].trigger()
+    assert window.catalogue_drawer.isHidden()
+    actions[Tool.ADD_CATALOGUE_LENS].trigger()
+    assert not window.catalogue_drawer.isHidden()
+    assert window.lens_browser.search_box.text() == "LA1050"
+    window.close()
+
+
 def test_placing_a_lens_with_the_ghost(application):
     window = MainWindow(act508_model())
     window.show()
