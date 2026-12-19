@@ -64,7 +64,7 @@ class FoldMirrorTools:
         default), "round" or "rectangle"; ``diameter_mm`` sizes a round or elliptical face (of
         an ellipse, its minor diameter, across the tilt; along it the face is sqrt(2) times
         longer) and ``width_mm`` (across the tilt) and ``length_mm`` (along it) a rectangular
-        one; each is 0.1 to 1000 mm (defaults 25.4, 25.4 and 36). Settings left out keep their
+        one; each is 0.1 to 3000 mm (defaults 25.4, 25.4 and 36). Settings left out keep their
         defaults. ``label`` names the mirror.
 
         A flat mirror is not the aperture stop and not the back aperture. Like an aperture it has

@@ -97,7 +97,7 @@ class FoldMirrorMethods:
             "ellipse" (the default), "round" or "rectangle".
         diameter_mm : float, optional
             Of a round face; of an ellipse the minor diameter, across the tilt (along it the
-            face is sqrt(2) times longer). 0.1 to 1000 mm; 25.4 by default.
+            face is sqrt(2) times longer). 0.1 to 3000 mm; 25.4 by default.
         width_mm, length_mm : float, optional
             Of a rectangular face: across the tilt and along it (25.4 and 36 by default).
         label : str, optional
