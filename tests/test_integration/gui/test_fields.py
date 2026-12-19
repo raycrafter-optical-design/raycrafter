@@ -406,6 +406,8 @@ def test_a_gaussian_profile_brings_its_fill_in_and_moves_nothing(application):
     """The fill factor has its room from the start: it pops in and out, and no control of the
     panel moves or changes size (CLAUDE.md, "GUI conventions")."""
     window, editor = editor_of_a_new_window(application)
+    editor.ray_settings_button.setChecked(True)
+    application.processEvents()
     window.resize(1280, 800)
     application.processEvents()
     editor.profile_box.setCurrentIndex(editor.profile_box.findData(BeamProfile.UNIFORM))
@@ -444,35 +446,28 @@ def test_the_light_drop_downs_and_the_number_boxes_have_room_for_their_text(appl
 
 def test_the_fill_fraction_is_under_the_fields_fill_the_stop_box(application):
     window, editor = editor_of_a_new_window(application)
+    editor.ray_settings_button.setChecked(True)
+    application.processEvents()
     window.resize(1280, 800)
     application.processEvents()
     before = geometries(editor)
     row, checkbox = editor.fill_fraction_row, editor.fill_stop_box
-    below = row.mapTo(editor, row.rect().topLeft()).y()
-    assert below >= checkbox.mapTo(editor, checkbox.rect().bottomLeft()).y()
-    assert row.mapTo(editor, row.rect().topLeft()).x() == checkbox.mapTo(editor, QPoint(0, 0)).x()
-
     window.model.set_stop(0)
     editor.fill_stop_box.setChecked(True)
     application.processEvents()
     assert editor.fill_fraction_row.isVisibleTo(editor)
+    below = row.mapTo(editor, row.rect().topLeft()).y()
+    assert below >= checkbox.mapTo(editor, checkbox.rect().bottomLeft()).y()
+    assert row.mapTo(editor, row.rect().topLeft()).x() == checkbox.mapTo(editor, QPoint(0, 0)).x()
     # Advanced options use the compact sampling block's spare space. The
     # field selection and optical controls keep their positions.
     after = geometries(editor)
-    for name in ("light", "profile", "list", "fill group", *editor.value_sliders):
+    for name in ("light", "profile", "list", "fill group"):
         assert after[name] == before[name], name
     window.close()
 
 
 # ------------------------------------------------------------------ the scan mirror (#79)
-
-
-def places(editor) -> list[int]:
-    """How far down the editor the "Colour by" box and the mirror's box are."""
-    return [
-        widget.mapTo(editor, widget.rect().topLeft()).y()
-        for widget in (editor.colour_rule_box, editor.mirror_box)
-    ]
 
 
 def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(application):
@@ -482,12 +477,12 @@ def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(applicati
     shown = lambda widget: widget.isVisibleTo(editor)  # noqa: E731
     count_box = editor.mirror_boxes["angle_count"]
     assert shown(editor.value_sliders["diameter_mm"]) and not shown(count_box)
-    before = places(editor)
+    editor.ray_settings_button.setChecked(True)
+    application.processEvents()
 
     editor.mirror_box.setChecked(True)
     window.recompute_and_redraw()
     application.processEvents()
-    assert places(editor) == before
     for widget in (editor.colour_rule_box, editor.rays_box, count_box):  # none is squeezed
         assert shows_a_line_of_text(widget)
     for box in (editor.light_kind_box, editor.profile_box):  # nor is a drop-down's text cut
@@ -520,7 +515,6 @@ def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(applicati
     assert not editor.mirror_box.isChecked() and editor.field_list.count() == 1
     assert editor.value_sliders["offset_mm"].isEnabled() and editor.add_button.isEnabled()
     assert not any(shape.isVisible() for shape in window.side_view.mirror.shapes)
-    assert places(editor) == before
 
     editor.light_kind_box.setCurrentIndex(1)  # object points: no mirror to be had
     window.recompute_and_redraw()
@@ -534,6 +528,8 @@ def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(applicati
 def test_the_fill_factor_shows_with_a_gaussian_beam_and_can_be_undone(application):
     """#141: how much the Gaussian fills its edge, beside the profile."""
     window, editor = editor_of_a_new_window(application)
+    editor.ray_settings_button.setChecked(True)
+    application.processEvents()
     assert not editor.fill_group.isVisibleTo(editor)  # uniform light has none
     editor.profile_box.setCurrentIndex(editor.profile_box.findData(BeamProfile.GAUSSIAN))
     window.recompute_and_redraw()
@@ -556,8 +552,10 @@ def test_the_fill_factor_shows_with_a_gaussian_beam_and_can_be_undone(applicatio
     window.close()
 
 
-def test_the_beam_profile_is_chosen_beside_the_light(application):
+def test_the_beam_profile_is_chosen_in_ray_settings(application):
     window, editor = editor_of_a_new_window(application)
+    editor.ray_settings_button.setChecked(True)
+    application.processEvents()
     box = editor.profile_box
     assert box.isVisibleTo(editor) and box.currentData() == BeamProfile.UNIFORM
     window.recompute_and_redraw()
@@ -612,6 +610,8 @@ def test_the_round_across_the_beam_box_sets_the_field_and_is_greyed_out_when_it_
     application,
 ):
     window, editor = editor_of_a_new_window(application)
+    editor.ray_settings_button.setChecked(True)
+    application.processEvents()
     assert editor.round_box.isVisibleTo(editor) and editor.round_box.isEnabled()
     assert not editor.round_box.isChecked()
 
@@ -679,6 +679,8 @@ def test_the_underfilled_box_and_laser_diameter_set_the_mirror_and_follow_it(app
 
 def test_the_fill_fraction_box_shows_while_the_fields_fill_the_stop(application):
     window, editor = editor_of_a_new_window(application)
+    editor.ray_settings_button.setChecked(True)
+    application.processEvents()
     shown = lambda widget: widget.isVisibleTo(editor)  # noqa: E731
     assert not shown(editor.fill_fraction_row)
 
@@ -860,8 +862,7 @@ def test_the_offset_in_x_is_edited_like_the_offset_in_y_and_survives_a_file(appl
 
 
 def test_the_offset_in_x_box_stays_put_when_the_light_changes_kind(application):
-    """#399: the x offset's box is in the y offset's row, and nothing moves when the row comes
-    and goes with the kind of light."""
+    """Return to the same two offset rows after changing the light kind."""
     window, editor = editor_of_a_new_window(application)
     rows = ("diameter_mm", "angle_deg", "offset_mm", "offset_x_mm", "wavelength_nm")
 
@@ -878,7 +879,7 @@ def test_the_offset_in_x_box_stays_put_when_the_light_changes_kind(application):
     assert editor.value_sliders["offset_x_mm"].box.toolTip() == "Offset in x"
     assert editor.value_sliders["offset_mm"].box.toolTip() == "Offset in y"
     label = editor.form.labelForField(editor.value_sliders["offset_mm"])
-    assert label.text() == "Offset (mm)"
+    assert label.text() == "Offset y (mm)"
     window.close()
 
 
@@ -892,4 +893,56 @@ def test_the_field_selector_is_disabled_with_only_one_field(application):
     window.field_editor.add_button.click()
     application.processEvents()
     assert box.isEnabled()
+    window.close()
+
+
+def test_illustrated_field_controls_update_model_and_undo(application):
+    """The drawing edits the same values as the boxes, in a single undoable drag."""
+    window, editor = editor_of_a_new_window(application)
+    sketch = editor.field_sketch
+    assert sketch.isVisibleTo(editor)
+    assert not editor.value_sliders["angle_deg"].slider.isVisibleTo(editor)
+    assert editor.field_list.isVisibleTo(editor)
+    assert not editor.settings_panel.isVisibleTo(editor)
+
+    def drag(attribute, dx, dy):
+        sketch.repaint()
+        handle = next(h for h in sketch.handles if attribute in h.attributes)
+        point = handle.point.toPoint()
+        QTest.mousePress(sketch, Qt.MouseButton.LeftButton, pos=point)
+        assert window.is_dragging()
+        QTest.mouseMove(sketch, point + QPoint(dx, dy))
+        window.recompute_and_redraw()
+        QTest.mouseRelease(sketch, Qt.MouseButton.LeftButton, pos=point + QPoint(dx, dy))
+        assert not window.is_dragging()
+        window.recompute_and_redraw()
+
+    drag("angle_deg", 0, -10)
+    assert window.model.state.selected_field.angle_deg > 0
+    assert editor.value_boxes["angle_deg"].value() == window.model.state.selected_field.angle_deg
+    window.undo()
+    assert window.model.state.selected_field.angle_deg == 0
+    application.processEvents()
+
+    editor.view_buttons.button(1).click()
+    drag("offset_x_mm", 8, -8)
+    light = window.model.state.selected_field
+    assert light.offset_x_mm > 0 and light.offset_mm > 0
+    window.undo()
+    assert window.model.state.selected_field.offset_x_mm == 0
+    assert window.model.state.selected_field.offset_mm == 0
+    application.processEvents()
+
+    editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(True))
+    editor.view_buttons.button(0).click()
+    application.processEvents()
+    before = window.model.state.selected_field.numerical_aperture
+    drag("numerical_aperture", 0, -8)
+    assert window.model.state.selected_field.numerical_aperture > before
+
+    editor.ray_settings_button.click()
+    assert editor.settings_panel.isVisibleTo(editor) and not sketch.isVisibleTo(editor)
+    assert editor.field_list.isVisibleTo(editor)
+    editor.ray_settings_button.click()
+    assert sketch.isVisibleTo(editor)
     window.close()

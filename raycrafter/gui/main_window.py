@@ -483,7 +483,7 @@ class MainWindow(QMainWindow):
         self.editor_scroll.setWidgetResizable(True)
         self.editor_scroll.setWidget(self.field_editor)
         self.editor_scroll.setMinimumWidth(
-            self.field_editor.minimumSizeHint().width()
+            self.field_editor.minimum_width_for_modes()
             + self.editor_scroll.verticalScrollBar().sizeHint().width()
             + 2 * self.editor_scroll.frameWidth()
         )
