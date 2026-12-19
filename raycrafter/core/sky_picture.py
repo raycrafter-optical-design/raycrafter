@@ -27,8 +27,10 @@ each colour is worked out at its wavelength alone.
 Where the seeing allows (``_binning``), the pupil is binned 2 x 2 first: four times less work,
 and the turbulence still has several points across r0.
 
-**Shown.** The picture is scaled so that 1 is the in-focus peak of the brightest star with no
-seeing (``reference_peak``), so that poor seeing dims the stars as it spreads them, and shown
+**Shown.** The picture is scaled so that 1 is the peak of the brightest star: in focus with no
+seeing (``reference_peak``), or with seeing the peak of its long-exposure blur, if lower
+(``seeing_peak``). The eye adapts to the blur, so poor seeing spreads a star without darkening
+it to nothing; a frame's speckles, sharper than the long exposure, rise above 1. It is shown
 (``SkyPicture.shown``) with an arcsinh stretch, which keeps a faint companion visible beside a
 bright star, as the eye does.
 
@@ -191,8 +193,11 @@ def render_stars(
     ]
     light = _light(pupil, lit, pixel_arcsec, columns, rows, seeing, frame)
     brightest = max((star.light for star in stars), default=1.0)
+    white = reference_peak(pupil, pixel_arcsec)
+    if seeing is not None:
+        white = min(white, seeing_peak(pupil, pixel_arcsec, seeing))
     return SkyPicture(
-        light=light / (brightest * reference_peak(pupil, pixel_arcsec)),
+        light=light / (brightest * white),
         pixel_arcsec=pixel_arcsec,
         field_radius_arcsec=0.5 * pupil.setup.true_field_deg * 3600.0,
     )
@@ -206,6 +211,17 @@ def reference_peak(pupil: TelescopePupil, pixel_arcsec: float) -> float:
     weights[middle] = 1.0
     centre = SkyStar("reference", 0.0, 0.0, 0.0, 0.0)
     return float(_light(pupil, [(centre, weights)], pixel_arcsec, 1, 1, None, 0)[0, 0, middle])
+
+
+def seeing_peak(pupil: TelescopePupil, pixel_arcsec: float, seeing: Seeing) -> float:
+    """The light in the middle pixel of a star of light 1 blurred by the seeing over a long
+    exposure: a Gaussian whose width (FWHM) adds the seeing's and the Airy disc's in quadrature,
+    at the middle wavelength."""
+    middle_nm = pupil.wavelengths_nm[len(pupil.wavelengths_nm) // 2]
+    airy_fwhm_arcsec = 1.03 * pupil.diffraction_arcsec(middle_nm)
+    fwhm_arcsec = math.hypot(seeing_arcsec(seeing.pickering), airy_fwhm_arcsec)
+    sigma_arcsec = fwhm_arcsec / (2.0 * math.sqrt(2.0 * math.log(2.0)))
+    return math.erf(pixel_arcsec / (2.0 * math.sqrt(2.0) * sigma_arcsec)) ** 2
 
 
 def _light(

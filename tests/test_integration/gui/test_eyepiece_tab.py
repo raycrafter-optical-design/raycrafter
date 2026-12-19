@@ -15,6 +15,7 @@ from raycrafter.core.eyepiece_view import NO_EYEPIECE_REASON
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui.analysis_modes import Mode
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.eyepiece_view_panel import screen_image
 from raycrafter.gui.main_window import MainWindow
 
 
@@ -72,8 +73,7 @@ def test_the_view_is_worked_out_on_a_thread_when_its_tab_comes_to_the_front(wind
     assert title(panel).startswith("Albireo (β Cyg), Pickering 6 (good)")
     corner = panel.corner.toPlainText()
     assert "true field 32′" in corner and "apparent field 50°" in corner and "100×" in corner
-    shown = np.ascontiguousarray(result.picture.shown[::-1])
-    assert panel.image.image.shape == shown.shape
+    assert np.array_equal(panel.image.image, screen_image(result))
     # Settling again on the same design shows what is there: nothing is worked out again.
     settle(window)
     assert not panel.job.busy
@@ -131,3 +131,40 @@ def test_without_an_eyepiece_the_tab_is_greyed_with_the_reason(application):
         assert pane.tabToolTip(index) == NO_EYEPIECE_REASON
     finally:
         window.close()
+
+
+def test_animate_steps_the_seeing_on_and_waits_while_something_is_dragged(window):
+    panel = window.eyepiece_view_panel
+    window.show_tab(panel)
+    wait_for(panel)
+    still = panel.result.picture.light.copy()
+    panel.animate_button.setChecked(True)
+    assert panel.frame_timer.isActive()
+    panel.frame_timer.stop()  # the ticks are given by hand below, so none comes meanwhile
+
+    panel._next_frame()  # the timer's tick
+    assert panel.frame == 1 and panel.job.busy
+    assert not title(panel).endswith("working it out…")  # frames come without a caption
+    wait_for(panel)
+    assert not np.allclose(panel.result.picture.light, still)  # the seeing moved on
+    assert panel.job.shown_key.endswith("frame 1")
+
+    panel.is_paused = lambda: True  # something is being dragged
+    panel._next_frame()
+    assert panel.frame == 1 and not panel.job.busy
+
+    panel.animate_button.setChecked(False)
+    panel.animate_button.setChecked(True)
+    panel.animate_button.setChecked(False)
+    assert not panel.frame_timer.isActive()
+
+
+def test_without_seeing_there_is_nothing_to_animate(window):
+    panel = window.eyepiece_view_panel
+    window.show_tab(panel)
+    wait_for(panel)
+    panel.animate_button.setChecked(True)
+    panel.seeing_box.setCurrentIndex(panel.seeing_box.findData(0))  # none
+    assert not panel.animate_button.isEnabled() and not panel.animating
+    panel._next_frame()
+    assert panel.frame == 0

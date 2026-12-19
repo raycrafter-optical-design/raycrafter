@@ -417,7 +417,8 @@ choose, as Zemax's plot, else -1 to 1) and
   pixels sub-sampled and summed, fine pixels from one grid 0.2 lambda/D apart (all stars,
   wavelengths, instants added) Lanczos-interpolated once per colour; `BAND` without seeing;
   pupil binned 2x2 when r0 allows (`_binning`); light 1 = the brightest star's peak with no
-  seeing (`reference_peak`); `shown` stretches brightness, keeps colour (faded below
+  seeing (`reference_peak`), or with seeing the long-exposure blur's peak if lower (`seeing_peak`);
+  `shown` stretches brightness, keeps colour (faded below
   `COLOURLESS_BELOW`), sky grey inside the field stop, black beyond. Checks: transform's dark
   ring 1.22 lambda/D, drawn Airy profile to 0.4 %, Rayleigh dip 73.5 % (one wavelength).
 - `c.eyepiece_sky` (#417): `compute_eyepiece_view(state, target, pickering, zoom, pixels,

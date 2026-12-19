@@ -371,6 +371,7 @@ class MainWindow(QMainWindow):
         self.star_field_panel = StarFieldPanel()
         self.star_test_panel = StarTestPanel()
         self.eyepiece_view_panel = EyepieceViewPanel()  # #417
+        self.eyepiece_view_panel.is_paused = self.is_dragging  # its animation waits for a drag
 
         # The slower plots fade while a drag leaves them out of date. The effect is switched
         # off (not set to full opacity) when they are current, so it costs nothing then.

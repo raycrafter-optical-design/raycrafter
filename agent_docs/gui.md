@@ -337,7 +337,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `TELESCOPE_TABS`; greyed without an eyepiece): a `star_panels.PicturePanel` (thread, notes line).
   Target, seeing (Pickering or none), zoom drop-downs; the picture takes the pane's shape
   (`aspect`, re-asked on resize); the corner `TextItem` at the picture's top left holds
-  `EyepieceViewResult.corner_lines`; its `EyepieceViewCache` keeps pupil and seeing.
+  `EyepieceViewResult.corner_lines`; its `EyepieceViewCache` keeps pupil and seeing. Animate:
+  `frame_timer` (`FRAME_INTERVAL_MS` = the eye's 0.2 s) asks for the next frame of the last
+  refresh's design copy; a tick is skipped while hidden, busy or `is_paused` (= `MW.is_dragging`).
+  The thread also makes the 8-bit `screen_image`, so a frame draws in about 1 ms.
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, ⋯ (rename,
   delete), Compare; Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW). Choosing
   one switches "Lock focus" off if it would move its image plane, and back on at the next it

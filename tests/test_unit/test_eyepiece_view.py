@@ -169,13 +169,23 @@ def test_long_exposure_blur_is_the_grades_seeing():
     assert fwhm == pytest.approx(expected, rel=0.2)
 
 
-def test_seeing_dims_and_spreads_a_star():
+def test_seeing_spreads_a_star_and_the_picture_is_scaled_to_its_blur():
     pupil = perfect_pupil()
     width = 10.0
     sharp = draw(pupil, [star()], width, 101)
     blurred = draw(pupil, [star()], width, 101, Seeing(3, 200.0), frame=0)
     assert sharp.light.max() == pytest.approx(1.0, abs=0.02)
-    assert blurred.light.max() < 0.5 * sharp.light.max()
+
+    def spread(picture: SkyPicture) -> float:
+        """The share of the light beyond 1 arcsec of the star."""
+        light = light_of(picture)
+        middle = (np.arange(light.shape[0]) - light.shape[0] // 2) * picture.pixel_arcsec
+        far = np.hypot(*np.meshgrid(middle, middle)) > 1.0
+        return float(light[far].sum() / light.sum())
+
+    assert spread(sharp) < 0.15 and spread(blurred) > 0.6  # 3.5 arcsec seeing
+    # 1 is the long exposure's peak, which a frame's speckles, sharper, may pass.
+    assert 0.3 < blurred.light.max() < 4.0
 
 
 def test_shown_keeps_colour_and_blackens_beyond_the_field():

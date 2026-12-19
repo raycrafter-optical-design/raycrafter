@@ -6,13 +6,24 @@ Above it, the target, the seeing (the Pickering scale) and the zoom. It is worke
 thread (``PicturePanel``, as the star pictures), only while its tab is in front and once
 changes have settled; the design's pupil and the seeing are kept between pictures
 (``EyepieceViewCache``), so a new target or zoom comes in a fraction of a second.
+
+**Animate** steps the seeing on in real time: every ``FRAME_INTERVAL_MS`` the next frame (the
+eye's ``EYE_INTEGRATION_S`` of seeing) is worked out on the thread, from the copy of the design
+made at the last refresh, so a frame never copies the design. A tick is skipped while the tab
+is hidden, while something is being dragged (``is_paused``, the main window's ``is_dragging``)
+or while the last frame is still being worked out, so a slow machine shows fewer frames, never
+a queue of old ones.
 """
 
 from __future__ import annotations
 
+import copy
+from collections.abc import Callable
+
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QRectF
+from PyQt6.QtCore import QRectF, QTimer
+from PyQt6.QtWidgets import QToolButton
 
 from raycrafter import palette
 from raycrafter.core.eyepiece_sky import (
@@ -25,14 +36,17 @@ from raycrafter.core.eyepiece_sky import (
     target_names,
 )
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.seeing import DEFAULT_PICKERING
-from raycrafter.gui.bar_controls import drop_down, group, page_row
-from raycrafter.gui.star_panels import PicturePanel
+from raycrafter.core.seeing import DEFAULT_PICKERING, EYE_INTEGRATION_S
+from raycrafter.core.state import OpticalState
+from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, drop_down, group, page_row
+from raycrafter.gui.phantom_density import design_key
+from raycrafter.gui.star_panels import COMPUTING_SUFFIX, PicturePanel
 
 NO_SEEING = 0  # the seeing drop-down's data for none
 AUTOMATIC_ZOOM = 0.0  # the zoom drop-down's data for automatic
 ASPECT_RANGE = (0.5, 3.0)  # of the picture, which takes the pane's shape
 ASPECT_STEP = 0.1  # the picture's shape is rounded to this, so a small resize keeps it
+FRAME_INTERVAL_MS = round(1000 * EYE_INTEGRATION_S)  # the animation runs in real time
 
 
 class EyepieceViewPanel(PicturePanel):
@@ -49,6 +63,14 @@ class EyepieceViewPanel(PicturePanel):
         self.image = pg.ImageItem(axisOrder="row-major")
         self.cache = EyepieceViewCache()
         self.result: EyepieceViewResult | None = None
+        self.is_paused: Callable[[], bool] = lambda: False  # the main window's is_dragging
+        self.frame = 0  # of the seeing, counted on while animating
+        # The design and settings of the last refresh, which the animation's frames use, and
+        # their design_key.
+        self._latest: tuple[OpticalState, tuple, str] | None = None
+        self.frame_timer = QTimer(self)
+        self.frame_timer.setInterval(FRAME_INTERVAL_MS)
+        self.frame_timer.timeout.connect(self._next_frame)
 
         # What the eyepiece shows, in the picture's top left corner.
         self.corner = pg.TextItem("", color=palette.ON_DARK, anchor=(0.0, 0.0))
@@ -70,9 +92,16 @@ class EyepieceViewPanel(PicturePanel):
         self.zoom_box.setToolTip("Enlargement of the field")
         for box in (self.target_box, self.seeing_box, self.zoom_box):
             box.activated.connect(lambda _index: self.settings_changed.emit())
+        self.animate_button = QToolButton()
+        self.animate_button.setText("Animate")
+        self.animate_button.setToolTip("Animate the seeing")
+        self.animate_button.setFixedHeight(BOX_HEIGHT_PX)
+        self.animate_button.setCheckable(True)
+        self.animate_button.toggled.connect(self._set_animating)
+        self.seeing_box.currentIndexChanged.connect(self._enable_animate)
         row = page_row(self.controls)
         row.addWidget(group(self.target_box))
-        row.addWidget(group("seeing", self.seeing_box))
+        row.addWidget(group("seeing", self.seeing_box, self.animate_button))
         row.addWidget(group("zoom", self.zoom_box))
         row.addStretch()
 
@@ -108,22 +137,58 @@ class EyepieceViewPanel(PicturePanel):
 
     def refresh(self, model: OpticalModel) -> None:
         """Work out the view on a thread; it is drawn when it comes."""
-        target, grade, zoom = self.settings()
-        aspect = self.aspect()
-        self.request(
-            model,
-            lambda state: compute_eyepiece_view(
-                state, target, grade, zoom, aspect=aspect, cache=self.cache
-            ),
-            "eyepiece_view",
-            target,
-            grade,
-            zoom,
-            aspect,
-        )
+        settings = (*self.settings(), self.aspect())
+        key = design_key(model.state, *settings)
+        if self._latest is None or key != self._latest[2]:
+            self._latest = (copy.deepcopy(model.state), settings, key)
+        if self._request_frame(self._latest):
+            self.set_title(self.title.split(COMPUTING_SUFFIX)[0] + COMPUTING_SUFFIX)
 
-    def show_result(self, result: EyepieceViewResult) -> None:
-        """Draw the view; with none, the title says why."""
+    def _request_frame(self, latest: tuple[OpticalState, tuple, str]) -> bool:
+        """Ask for the current frame of the last refresh's design; True if it will be worked
+        out (it is not already shown or under way)."""
+        state, (target, grade, zoom, aspect), key = latest
+        frame = self.frame if grade is not None else 0  # without seeing every frame is alike
+
+        def work() -> tuple[EyepieceViewResult, np.ndarray | None]:
+            result = compute_eyepiece_view(
+                state, target, grade, zoom, aspect=aspect, frame=frame, cache=self.cache
+            )
+            return result, screen_image(result)
+
+        return self.job.request(f"{key} frame {frame}", work)
+
+    @property
+    def animating(self) -> bool:
+        """True while the seeing is being animated."""
+        return self.animate_button.isChecked() and self.animate_button.isEnabled()
+
+    def _set_animating(self, on: bool) -> None:
+        if on:
+            self.frame_timer.start()
+        else:
+            self.frame_timer.stop()
+
+    def _enable_animate(self) -> None:
+        """No seeing, nothing to animate: the button is greyed (and stays pressed)."""
+        self.animate_button.setEnabled(self.seeing_box.currentData() != NO_SEEING)
+
+    def _next_frame(self) -> None:
+        """The timer's tick: the next frame, unless now is no time for one (module docstring)."""
+        if (
+            not self.animating
+            or self._latest is None
+            or self.job.busy
+            or not self.isVisible()
+            or self.is_paused()
+        ):
+            return
+        self.frame += 1
+        self._request_frame(self._latest)
+
+    def show_result(self, drawn: tuple[EyepieceViewResult, np.ndarray | None]) -> None:
+        """Draw the view (the result and its ``screen_image``); with none, the title says why."""
+        result, image = drawn
         self.result = result
         plot = self.plot_widget.getPlotItem()
         plot.clear()
@@ -136,8 +201,7 @@ class EyepieceViewPanel(PicturePanel):
         picture = result.picture
         half_width = 0.5 * picture.width_arcsec
         half_height = 0.5 * picture.height_arcsec
-        # Row 0 of the picture is its top (north); the plot's y goes up.
-        self.image.setImage(np.ascontiguousarray(picture.shown[::-1]), levels=(0.0, 1.0))
+        self.image.setImage(image, autoLevels=False, levels=(0, 255))
         self.image.setRect(QRectF(-half_width, -half_height, 2.0 * half_width, 2.0 * half_height))
         plot.addItem(self.image)
         plot.setRange(
@@ -147,3 +211,13 @@ class EyepieceViewPanel(PicturePanel):
         self.corner.setPos(-half_width, half_height)
         plot.addItem(self.corner)
         self.notes.show_notes([result.designation, *result.notes])
+
+
+def screen_image(result: EyepieceViewResult) -> np.ndarray | None:
+    """The picture as the plot draws it, made on the thread so that drawing a frame is quick:
+    8-bit sRGB, its rows from the bottom up (row 0 of the picture is north; the plot's y goes
+    up)."""
+    if result.picture is None:
+        return None
+    shown = result.picture.shown[::-1]
+    return np.ascontiguousarray(np.rint(255.0 * shown).astype(np.uint8))
