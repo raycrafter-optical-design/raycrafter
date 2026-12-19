@@ -135,6 +135,14 @@ QLineEdit:focus { border: 1px solid $accent; }
 QTreeView { background: $paper; border: 1px solid $border; border-radius: 4px; outline: 0; }
 QTreeView::item { padding: 2px 0px; }
 QTreeView#lensTree::item { padding: 4px 3px; border-bottom: 1px solid $table_rule; }
+/* A styled scroll bar takes its own room; macOS's own lies over the numbers at the right. */
+QTreeView#lensTree QScrollBar:vertical { width: 10px; background: $paper; border: none; }
+QTreeView#lensTree QScrollBar::handle:vertical { background: $border; border-radius: 3px;
+    min-height: 24px; margin: 1px 2px; }
+QTreeView#lensTree QScrollBar::add-line:vertical, QTreeView#lensTree QScrollBar::sub-line:vertical {
+    height: 0px; }
+QTreeView#lensTree QScrollBar::add-page:vertical, QTreeView#lensTree QScrollBar::sub-page:vertical {
+    background: none; }
 QLabel#panelValue { color: $accent_dark; font-weight: bold; }
 QTreeView#benchTree::item { padding: 5px 7px; }
 QTreeView#benchTree::item:selected, QTreeView#lensTree::item:selected {

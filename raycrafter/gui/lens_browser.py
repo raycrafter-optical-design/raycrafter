@@ -80,6 +80,8 @@ TOOLTIP_NOTES_WIDTH = 90  # characters: a design's notes are a paragraph, wrappe
 LENS_ROLE = Qt.ItemDataRole.UserRole  # where a lens row keeps its CatalogEntry
 GROUP_KEY_ROLE = Qt.ItemDataRole.UserRole + 1  # where a group row keeps its key (see below)
 LENS_COLUMN, FOCAL_LENGTH_COLUMN, VENDOR_COLUMN, TYPE_COLUMN = range(4)
+# The drawer's share of the analysis width: the "Type" column needs no more (#454).
+DRAWER_SHARE = 0.44
 
 
 def stated_values_line(entry: CatalogEntry) -> str:
@@ -851,7 +853,8 @@ class CatalogueDrawer(QWidget):
 
     def _position_browser(self) -> None:
         fraction = self.slide.currentValue() or 0.0
-        width = min(self.width(), max(self.width() // 2, self.browser.minimumSizeHint().width()))
+        wanted = round(self.width() * DRAWER_SHARE)
+        width = min(self.width(), max(wanted, self.browser.minimumSizeHint().width()))
         self.browser.setGeometry(round((fraction - 1) * width), 0, width, self.height())
         self.update()
 
