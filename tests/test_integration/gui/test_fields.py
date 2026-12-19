@@ -317,13 +317,16 @@ def test_the_field_window_switches_the_design_to_object_points(application):
     window.show()
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     editor = window.field_editor
-    assert not editor.form.isRowVisible(editor.value_sliders["numerical_aperture"])
+    assert editor.form.isRowVisible(editor.paired_rows["offset"])
 
     editor.light_kind_box.setCurrentIndex(1)  # "Object points"
     window.recompute_and_redraw()  # completes the switch as one undo step
     state = window.model.state
     assert state.has_finite_object and not state.source_gap_locked
-    assert editor.form.isRowVisible(editor.value_sliders["numerical_aperture"])
+    assert not editor.form.isRowVisible(editor.paired_rows["offset"])
+    # The table's values (#454) have no box of their own.
+    assert not editor.form.isRowVisible(editor.value_sliders["height_x_mm"])
+    assert not editor.form.isRowVisible(editor.value_sliders["numerical_aperture"])
     assert not editor.form.isRowVisible(editor.value_sliders["diameter_mm"])
 
     editor.value_boxes["height_y_mm"].setValue(2.0)
@@ -406,7 +409,6 @@ def test_a_gaussian_profile_brings_its_fill_in_and_moves_nothing(application):
     """The fill factor has its room from the start: it pops in and out, and no control of the
     panel moves or changes size (CLAUDE.md, "GUI conventions")."""
     window, editor = editor_of_a_new_window(application)
-    editor.ray_settings_button.setChecked(True)
     application.processEvents()
     window.resize(1280, 800)
     application.processEvents()
@@ -446,7 +448,6 @@ def test_the_light_drop_downs_and_the_number_boxes_have_room_for_their_text(appl
 
 def test_the_fill_fraction_is_under_the_fields_fill_the_stop_box(application):
     window, editor = editor_of_a_new_window(application)
-    editor.ray_settings_button.setChecked(True)
     application.processEvents()
     window.resize(1280, 800)
     application.processEvents()
@@ -476,8 +477,8 @@ def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(applicati
     application.processEvents()
     shown = lambda widget: widget.isVisibleTo(editor)  # noqa: E731
     count_box = editor.mirror_boxes["angle_count"]
-    assert shown(editor.value_sliders["diameter_mm"]) and not shown(count_box)
-    editor.ray_settings_button.setChecked(True)
+    assert shown(editor.value_sliders["offset_mm"]) and not shown(count_box)
+    assert not shown(editor.value_sliders["diameter_mm"])  # in the table (#454)
     application.processEvents()
 
     editor.mirror_box.setChecked(True)
@@ -528,7 +529,6 @@ def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(applicati
 def test_the_fill_factor_shows_with_a_gaussian_beam_and_can_be_undone(application):
     """#141: how much the Gaussian fills its edge, beside the profile."""
     window, editor = editor_of_a_new_window(application)
-    editor.ray_settings_button.setChecked(True)
     application.processEvents()
     assert not editor.fill_group.isVisibleTo(editor)  # uniform light has none
     editor.profile_box.setCurrentIndex(editor.profile_box.findData(BeamProfile.GAUSSIAN))
@@ -552,9 +552,8 @@ def test_the_fill_factor_shows_with_a_gaussian_beam_and_can_be_undone(applicatio
     window.close()
 
 
-def test_the_beam_profile_is_chosen_in_ray_settings(application):
+def test_the_beam_profile_is_chosen_beside_the_end_view(application):
     window, editor = editor_of_a_new_window(application)
-    editor.ray_settings_button.setChecked(True)
     application.processEvents()
     box = editor.profile_box
     assert box.isVisibleTo(editor) and box.currentData() == BeamProfile.UNIFORM
@@ -610,7 +609,6 @@ def test_the_round_across_the_beam_box_sets_the_field_and_is_greyed_out_when_it_
     application,
 ):
     window, editor = editor_of_a_new_window(application)
-    editor.ray_settings_button.setChecked(True)
     application.processEvents()
     assert editor.round_box.isVisibleTo(editor) and editor.round_box.isEnabled()
     assert not editor.round_box.isChecked()
@@ -679,7 +677,6 @@ def test_the_underfilled_box_and_laser_diameter_set_the_mirror_and_follow_it(app
 
 def test_the_fill_fraction_box_shows_while_the_fields_fill_the_stop(application):
     window, editor = editor_of_a_new_window(application)
-    editor.ray_settings_button.setChecked(True)
     application.processEvents()
     shown = lambda widget: widget.isVisibleTo(editor)  # noqa: E731
     assert not shown(editor.fill_fraction_row)
@@ -862,7 +859,7 @@ def test_the_offset_in_x_is_edited_like_the_offset_in_y_and_survives_a_file(appl
 
 
 def test_the_offset_in_x_box_stays_put_when_the_light_changes_kind(application):
-    """Return to the same two offset rows after changing the light kind."""
+    """Return to the same offset row after changing the light kind."""
     window, editor = editor_of_a_new_window(application)
     rows = ("diameter_mm", "angle_deg", "offset_mm", "offset_x_mm", "wavelength_nm")
 
@@ -878,8 +875,9 @@ def test_the_offset_in_x_box_stays_put_when_the_light_changes_kind(application):
     assert {name: geometry(name) for name in rows} == before
     assert editor.value_sliders["offset_x_mm"].box.toolTip() == "Offset in x"
     assert editor.value_sliders["offset_mm"].box.toolTip() == "Offset in y"
-    label = editor.form.labelForField(editor.value_sliders["offset_mm"])
-    assert label.text() == "Offset y (mm)"
+    # x and y on one row (#454)
+    assert editor.form.labelForField(editor.paired_rows["offset"]).text() == "Offset (mm)"
+    assert geometry("offset_x_mm").x() < geometry("offset_mm").x()
     window.close()
 
 
@@ -896,19 +894,26 @@ def test_the_field_selector_is_disabled_with_only_one_field(application):
     window.close()
 
 
-def test_illustrated_field_controls_update_model_and_undo(application):
-    """The drawing edits the same values as the boxes, in a single undoable drag."""
+def test_end_view_moves_the_beam_in_one_undoable_drag(application):
+    """#454: the end view alone, square, with one scale for x and y; dragging it moves the
+    beam (or object point) in x and y, as one step to undo."""
     window, editor = editor_of_a_new_window(application)
     sketch = editor.field_sketch
     assert sketch.isVisibleTo(editor)
+    assert not hasattr(editor, "view_buttons")
     assert not editor.value_sliders["angle_deg"].slider.isVisibleTo(editor)
     assert editor.field_list.isVisibleTo(editor)
-    assert not editor.settings_panel.isVisibleTo(editor)
+    assert editor.settings_panel.isVisibleTo(editor)
 
-    def drag(attribute, dx, dy):
+    sketch.resize(220, 140)  # wider than tall: the plot is still square
+    sketch.repaint()
+    square = sketch.square()
+    assert square.width() == square.height() >= 120  # the height, less the labels' row
+    assert square.center().x() == 110
+
+    def drag(dx, dy):
         sketch.repaint()
-        handle = next(h for h in sketch.handles if attribute in h.attributes)
-        point = handle.point.toPoint()
+        point = sketch.handle.toPoint()
         QTest.mousePress(sketch, Qt.MouseButton.LeftButton, pos=point)
         assert window.is_dragging()
         QTest.mouseMove(sketch, point + QPoint(dx, dy))
@@ -917,32 +922,152 @@ def test_illustrated_field_controls_update_model_and_undo(application):
         assert not window.is_dragging()
         window.recompute_and_redraw()
 
-    drag("angle_deg", 0, -10)
-    assert window.model.state.selected_field.angle_deg > 0
-    assert editor.value_boxes["angle_deg"].value() == window.model.state.selected_field.angle_deg
-    window.undo()
-    assert window.model.state.selected_field.angle_deg == 0
-    application.processEvents()
-
-    editor.view_buttons.button(1).click()
-    drag("offset_x_mm", 8, -8)
+    drag(8, -8)
     light = window.model.state.selected_field
     assert light.offset_x_mm > 0 and light.offset_mm > 0
+    assert light.offset_x_mm == pytest.approx(light.offset_mm, abs=0.11)  # one scale
     window.undo()
     assert window.model.state.selected_field.offset_x_mm == 0
     assert window.model.state.selected_field.offset_mm == 0
     application.processEvents()
 
     editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(True))
-    editor.view_buttons.button(0).click()
     application.processEvents()
-    before = window.model.state.selected_field.numerical_aperture
-    drag("numerical_aperture", 0, -8)
-    assert window.model.state.selected_field.numerical_aperture > before
+    drag(0, -8)
+    assert window.model.state.selected_field.height_y_mm > 0
 
-    editor.ray_settings_button.click()
-    assert editor.settings_panel.isVisibleTo(editor) and not sketch.isVisibleTo(editor)
-    assert editor.field_list.isVisibleTo(editor)
-    editor.ray_settings_button.click()
-    assert sketch.isVisibleTo(editor)
+    # The ray settings are shown beside the end view, with no drill-down (#454).
+    assert editor.settings_panel.isVisibleTo(editor) and sketch.isVisibleTo(editor)
+    window.close()
+
+
+def test_end_view_shows_the_side_views_height_whatever_the_beam(application):
+    """#454: the end view's half-width is a quarter more than the side view's half-height. A
+    beam moved beyond it, where there are no lenses, does not rescale it: its handle waits on
+    the edge."""
+    from raycrafter.gui.field_sketch import end_view_extent_mm
+
+    assert end_view_extent_mm(32) == 40
+    assert end_view_extent_mm(25.4) == 32  # 31.75, up to a whole mm
+    assert end_view_extent_mm(4) == 5
+
+    window, editor = editor_of_a_new_window(application)
+    window.recompute_and_redraw()
+    sketch = editor.field_sketch
+    assert sketch.extent_mm == end_view_extent_mm(window.side_view.y_range[1])
+    before = sketch.extent_mm
+    editor.value_boxes["offset_x_mm"].setValue(90)
+    window.recompute_and_redraw()
+    sketch.repaint()
+    assert sketch.extent_mm == before
+    assert sketch.handle.x() == sketch.square().right()
+    window.close()
+
+
+def _cell_point(table, row, column):
+    """The middle of a cell of the field table, in its viewport."""
+    from raycrafter.gui.field_table import column_rect
+
+    return column_rect(table.visualItemRect(table.item(row)), column).center()
+
+
+def _type_in_open_cell(application, table, text, key=Qt.Key.Key_Return):
+    """Type ``text`` in the table's open number box, then press ``key``."""
+    application.processEvents()
+    editor = application.focusWidget()
+    assert editor.lineEdit().width() > 20  # not collapsed: what is typed can be seen
+    editor.lineEdit().selectAll()
+    QTest.keyClicks(editor, text)
+    QTest.keyClick(editor, key)
+    application.processEvents()
+
+
+def test_field_table_values_are_edited_in_place(application):
+    """#454: a click on a value makes it the current cell, and typing replaces it; the value
+    goes to the field, as one step to undo. A second click edits it, Tab moves on to the
+    row's next value, left and right move the current cell."""
+    window, editor = editor_of_a_new_window(application)
+    table = editor.field_list
+    editor.add_button.click()
+    window.recompute_and_redraw()
+    table.setCurrentRow(0)
+    application.processEvents()
+
+    QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=_cell_point(table, 1, 3))
+    assert table.currentRow() == 1 and table.current_column == 3 and not table.is_editing()
+    QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=_cell_point(table, 0, 3))
+    assert table.currentRow() == 0 and not table.is_editing()
+    QTest.keyClick(table, Qt.Key.Key_4)  # typing starts the new value
+    assert table.is_editing()
+    QTest.keyClick(application.focusWidget(), Qt.Key.Key_Return)
+    application.processEvents()
+    window.recompute_and_redraw()
+    fields = window.model.state.fields
+    assert fields[0].angle_deg == 4 and fields[1].angle_deg == 0
+    assert editor.value_boxes["angle_deg"].value() == 4
+    window.undo()
+    assert window.model.state.fields[0].angle_deg == 0
+
+    # The name is not edited; left goes from the angle to the wavelength; a second click
+    # on a value edits it; Tab goes from the wavelength to the width.
+    assert not table.edit_cell(0, 0)
+    table.setFocus()
+    QTest.keyClick(table, Qt.Key.Key_Left)
+    QTest.keyClick(table, Qt.Key.Key_Left)
+    assert table.current_column == 1 and not table.is_editing()
+    QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=_cell_point(table, 0, 1))
+    assert table.is_editing() and table.current_column == 1
+    _type_in_open_cell(application, table, "600", Qt.Key.Key_Tab)
+    assert table.current_column == 2
+    _type_in_open_cell(application, table, "7")
+    window.recompute_and_redraw()
+    light = window.model.state.fields[0]
+    assert light.wavelength_nm == 600 and light.diameter_mm == 7
+    window.close()
+
+
+def test_field_table_edit_goes_to_every_selected_row(application):
+    """#454: with several rows selected, a value typed in one goes to all of them, as one step
+    to undo."""
+    window, editor = editor_of_a_new_window(application)
+    table = editor.field_list
+    for _ in range(2):
+        editor.add_button.click()
+    window.recompute_and_redraw()
+    table.setCurrentRow(0)
+    table.item(1).setSelected(True)
+    application.processEvents()
+    assert table.selected_rows() == [0, 1]
+
+    # A click on a value of a row of the selection edits it and keeps the selection.
+    QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=_cell_point(table, 1, 3))
+    assert table.is_editing() and table.selected_rows() == [0, 1]
+    _type_in_open_cell(application, table, "3")
+    window.recompute_and_redraw()
+    assert [light.angle_deg for light in window.model.state.fields] == [3, 3, 0]
+    window.undo()
+    assert [light.angle_deg for light in window.model.state.fields] == [0, 0, 0]
+    window.close()
+
+
+def test_the_table_holds_vergence_and_both_heights(application):
+    """#454: a beam's vergence is the table's last column; an object point's x and y heights
+    are both in the table, and none of these has a box below it."""
+    window, editor = editor_of_a_new_window(application)
+    table = editor.field_list
+    assert [label.text() for label in editor.column_labels][-1] == "Vergence"
+    assert table.edit_cell(0, 4)
+    _type_in_open_cell(application, table, "0.5")
+    assert window.model.state.fields[0].vergence_dioptres == 0.5
+    assert not editor.form.isRowVisible(editor.value_sliders["vergence_dioptres"])
+
+    editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(True))
+    window.recompute_and_redraw()
+    application.processEvents()
+    assert [label.text() for label in editor.column_labels][2:4] == ["Height x", "Height y"]
+    assert table.edit_cell(0, 2)
+    _type_in_open_cell(application, table, "1.5")
+    assert window.model.state.fields[0].height_x_mm == 1.5
+    for attribute in ("height_x_mm", "height_y_mm", "numerical_aperture"):
+        assert not editor.form.isRowVisible(editor.value_sliders[attribute])
     window.close()

@@ -261,3 +261,27 @@ def test_wavelengths_under_a_scan_mirror_are_made_for_every_scan_angle():
     angles = sorted({light.angle_deg for light in model.state.fields})
     assert len(model.state.fields) == 6 and len(angles) == 3
     assert {light.wavelength_nm for light in model.state.fields} == {486.0, 656.0}
+
+
+def test_several_fields_take_one_value_all_or_none(monkeypatch):
+    """#454: the value typed in the table for several selected rows goes to all of them, or,
+    if one refuses it, to none."""
+    from raycrafter.core import fields
+
+    model = act508_model()
+    for _ in range(2):
+        model.add_field()
+    model.set_fields_value([0, 2], "angle_deg", 2.5)
+    assert [light.angle_deg for light in model.state.fields] == [2.5, 0, 2.5]
+
+    original = fields.set_field_value
+
+    def refuse_the_last(state, index, attribute, value):
+        if index == 2:
+            raise ValueError("refused")
+        original(state, index, attribute, value)
+
+    monkeypatch.setattr(fields, "set_field_value", refuse_the_last)
+    with pytest.raises(ValueError):
+        model.set_fields_value([0, 1, 2], "angle_deg", 4.0)
+    assert [light.angle_deg for light in model.state.fields] == [2.5, 0, 2.5]

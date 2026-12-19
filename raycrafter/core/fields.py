@@ -399,6 +399,26 @@ def set_field_value(
         raise
 
 
+def set_fields_value(
+    state: OpticalState, field_indices: list[int], attribute: str, value: float
+) -> None:
+    """Give several fields the same value, e.g. the same ``angle_deg`` (#454): all of them or,
+    if any refuses it (``set_field_value``), none.
+
+    Raises
+    ------
+    ValueError
+        If a field refuses the value; no field is changed then.
+    """
+    before = copy.deepcopy(state.fields)
+    try:
+        for index in field_indices:
+            set_field_value(state, index, attribute, value)
+    except ValueError:
+        state.fields[:] = before
+        raise
+
+
 def set_wavelengths(state: OpticalState, wavelengths_nm: list[float]) -> None:
     """Give every angle (or object point) every one of these wavelengths (#137).
 

@@ -35,10 +35,11 @@ copying its value.
 - Keep analysis plots unboxed on paper, with fine rules between columns, at the tool
   palette and above the footer. Check laptop and desktop sizes on macOS, Windows and Linux.
 
-- The field editor shows a compact scrollable table (up to four visible rows) and aligned
-  numerical boxes alongside a lens-free interactive source sketch. The side and end views
-  provide draggable handles; the context bar retains quick sliders. Ray settings opens
-  secondary controls and shows a compact summary when closed.
+- The field editor shows a compact scrollable table (up to four visible rows) whose values
+  edit in place. Below it, the offsets and the ray settings (profile, colour, ray count, stop
+  and scan mirror) in one column, beside a square end view of the source (one scale for x
+  and y, a frame with ticks); dragging it moves the source. No drill-down. The context bar
+  retains quick sliders.
 - Analysis modes and joined plot choices use a warm ink selection and cream text.
   Use the shared checkbox indicator with a fine square and tapered tick.
 - The toolbar extends to the bottom. Focus and the lock start the footer to its right.

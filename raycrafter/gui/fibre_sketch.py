@@ -1,7 +1,8 @@
-"""Light-guide section below the field editor's ray controls.
+"""The light guide's fibre end, drawn beside the light editor's settings.
 
 The cone uses the half-angle in the source medium. The core is enlarged for
-legibility. The caption stays with the drawing as the panel changes size.
+legibility. The caption gives the cone's half-angle; the core and NA are in the boxes above
+the drawing.
 """
 
 from __future__ import annotations
@@ -17,7 +18,6 @@ from raycrafter.gui.style import serif_family
 
 MARGIN_PX = 6
 MIN_HEIGHT_PX = 84
-FULL_CAPTION_HEIGHT_PX = 108  # below this, only the NA line: the core's size is in its box
 FIBRE_LENGTH_SHARE = 0.25  # of the width, the fibre to the left of its face
 FIBRE_MAX_PX = 80
 CLADDING_SHARE = 0.34  # of the drawing's height, the fibre's outside
@@ -71,11 +71,11 @@ class FibreSketch(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         font = QFont(serif_family())
-        font.setPixelSize(14)
+        font.setPixelSize(13)
         painter.setFont(font)
         line_px = painter.fontMetrics().height() + 2
         area = QRectF(self.rect()).adjusted(MARGIN_PX, MARGIN_PX, -MARGIN_PX, -MARGIN_PX)
-        lines = 3 if self.height() >= FULL_CAPTION_HEIGHT_PX else 1
+        lines = 2
         drawing = area.adjusted(0, 0, 0, -lines * line_px - 6)
         middle_y = drawing.center().y()
         face_x = drawing.left() + min(drawing.width() * FIBRE_LENGTH_SHARE, FIBRE_MAX_PX)
@@ -86,25 +86,15 @@ class FibreSketch(QWidget):
         self._draw_fibre(painter, drawing, face_x, middle_y, cladding_half, core_half, ink)
 
         painter.setPen(ink)
+        # The core and NA are in their boxes just above: the caption gives only what they
+        # do not, the cone's half-angle, and a reminder of the drawing's scale.
         box = QRectF(area.left(), drawing.bottom() + 6, area.width(), line_px)
-        font.setBold(True)
-        painter.setFont(font)
-        self._text(
-            painter,
-            box,
-            f"NA {self.numerical_aperture:.3g}   ·   ±{self.half_angle_deg:.1f}° in {self.medium}",
-        )
-        if lines == 1:
-            painter.end()
-            return
-        font.setBold(False)
-        painter.setFont(font)
-        self._text(painter, box.translated(0, line_px), f"Core diameter  {self.diameter_mm:.3g} mm")
+        self._text(painter, box, f"±{self.half_angle_deg:.1f}° in {self.medium}")
         font.setItalic(True)
         font.setPixelSize(12)
         painter.setFont(font)
         painter.setPen(QColor(palette.TOOL_AXIS))
-        self._text(painter, box.translated(0, 2 * line_px), "Core width not to scale")
+        self._text(painter, box.translated(0, line_px), "Core not to scale")
         painter.end()
 
     def _draw_cone(

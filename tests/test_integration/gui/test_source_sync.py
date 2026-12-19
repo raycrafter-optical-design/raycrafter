@@ -101,8 +101,6 @@ def test_the_colour_is_in_the_middle_of_its_button(styled, kind):
     window.source_button.button.click()
     editor = window.field_editor
     editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(kind))
-    if kind != GUIDE_LIGHT:
-        editor.ray_settings_button.setChecked(True)
     styled.processEvents()
     # Set and grabbed with nothing between: a settled change would put the field's colour back.
     editor.wheel_button.setEnabled(True)  # it is greyed for a light guide

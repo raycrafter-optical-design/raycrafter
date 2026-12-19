@@ -803,6 +803,11 @@ class OpticalModel:
         fields.set_field_value(self.state, field_index, attribute, value)
 
     @_edits_fields
+    def set_fields_value(self, field_indices: list[int], attribute: str, value: float) -> None:
+        """Give several fields one value, all or none (see ``fields.set_fields_value``)."""
+        fields.set_fields_value(self.state, field_indices, attribute, value)
+
+    @_edits_fields
     def set_all_fields(
         self, attribute: str, value: float, spread: all_fields.FieldSpread | None = None
     ) -> None:

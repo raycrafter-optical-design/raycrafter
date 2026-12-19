@@ -69,7 +69,7 @@ def test_other_light_takes_the_guide_away(application):
     choose_light(window, True)  # object points: the user's own field, made a point
     settle(window, application)
     assert window.model.state.light_guide is None and len(window.model.state.fields) == 1
-    assert shown(editor, "height_y_mm") and editor.add_button.isEnabled()
+    assert not shown(editor, "offset_mm") and editor.add_button.isEnabled()
     assert editor.list_stack.currentWidget() is editor.field_list
     assert not editor.profile_box.isVisibleTo(editor)
     choose_light(window, GUIDE_LIGHT)
@@ -100,7 +100,7 @@ def test_a_script_setting_the_guide_shows_in_the_editor(application):
     assert "core 6 mm" in editor.fibre_sketch.toolTip()
     window.model.clear_light_guide()  # the beams come back
     settle(window, application)
-    assert editor.light_kind_box.currentData() is False and shown(editor, "diameter_mm")
+    assert editor.light_kind_box.currentData() is False and shown(editor, "offset_mm")
     window.close()
 
 

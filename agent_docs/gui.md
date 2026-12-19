@@ -12,17 +12,33 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 ## Layout of the window (MW)
 - #454: the illumination editor uses the analysis paper. On wide windows its column spans
   the spare analysis heading row; on small windows it stays below the heading and scrolls.
-  Beam/object lists have a painted table delegate, grow from one to four visible rows,
-  then scroll, and retain the existing selection model. Their selected row uses warm paper and
-  an ink rule. `field_sketch.FieldSketch` draws the selected source alone, with no lens.
-  Side handles edit width, angle, vergence, vertical offset, object height and NA as applicable.
-  End view edits both transverse coordinates. The drawing uses illustrative scales, fixed
-  for a drag's value conversion. It drives the existing numeric boxes and model setters, with
-  drag-finished feeding the existing slow path/undo. The context bar retains its sliders.
-  Ray settings replaces the values/sketch with profile, fill, colour and ray count, stop
-  and scan mirror controls and summarises current settings when closed. Active scans retain
-  their scan sliders and settings. Fibre wavelengths sit next to sampling controls, with the
-  sketch below; the colour swatch opens the hue picker. Phantom results span the form.
+  Beam/object lists are `field_table.FieldTable` (a list drawn as a table by its
+  `FieldRowDelegate`): always five rows high (`TABLE_ROWS`, empty or not, so nothing below
+  moves as flds are added), then scroll; values shown to 3 significant figures (`shown`); selected row warm paper and an
+  ink rule. The table's values have no box below it (`TABLE_ATTRIBUTES`: boxes kept hidden for
+  their limits and the context bar). Values edit in place like a spreadsheet: a click on a value makes it the current
+  cell (outlined), typing a number replaces it, a second click/Enter/F2 edits it, left/right
+  move it, Tab moves on while editing; the box has no arrows (`#fieldCellEditor` in `style`;
+  NoButtons collapses its text field). A click on a value of a selected row keeps the
+  selection, and the value goes to every selected row (`OM.set_fields_value`, all or none,
+  one undo step). `field_sketch.FieldSketch` is the end view only (side view removed, #454):
+  a square plot, one scale for x and y; its half-width is 1.25x the side view's half-height
+  (`end_view_extent_mm`, set by `MW` after `fit_to_design`; lenses only, never the beam), held
+  during a drag; a beam beyond it is clipped, its handle on the edge; dragging sets x/y offset (beam) or height (object point) through
+  the value boxes, drag-finished feeding the slow path/undo. The context bar retains its sliders.
+  Columns: beams λ, width, angle, vergence; object points λ, height x, height y, NA. Every
+  kind of light has one layout (#454): Light row (with + - λ), the table (a guide's
+  wavelengths, styled the same), then a left column (form; values that share a row are in
+  `PAIRED_ROWS`: "Offset (mm)" x and y, a guide's "Core ⌀ (mm)" and NA; number boxes only,
+  the context bar has the sliders; then the settings panel: profile + fill, colour, rays,
+  stop box, round box, scan mirror box last, bottom left) beside the end view
+  (`sketch_panel`). A guide's `fibre_sketch` (`fibre_drawing`) sits in the column under its
+  core and NA, with a gap before the settings; its caption gives only the half-angle (core and
+  NA are in the boxes). `_arrange` shows what the light has (a guide has no stop or scan
+  mirror box; the end view hides under a scan mirror and for a guide) and spreads object
+  points' fewer settings (`OBJECT_ROW_SPACING_PX`). The values' height is their layout's
+  (`set_values_height`: no fixed height, which squeezed rows); spare height goes to the
+  drawing. Phantom results span the form.
 
 - `illumination`: `SourceButton`, far right of the footer, names the source and opens its editor
   (R too); the source is changed by the editor's "Light" switch.
@@ -219,7 +235,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `phantom_editor`: `PhantomEditor`, the phantom's controls (2p_tissue_phantom #71), a page of `FieldEditor.values_stack`
   shown while "Light" is "Tissue phantom (beta)" (`PHANTOM_LIGHT`; brief tooltips on the values, CLAUDE.md "Tooltips are
   brief labels"). `FieldEditor.on_light_kind_changed` calls `switch_on` (preset shown, default `DEFAULT_PRESET`) + object
-  points, or `switch_off` (clear) + beams/points; the list and settings below are hidden meanwhile (`bottom_part`; the
+  points, or `switch_off` (clear) + beams/points; the list and settings are hidden meanwhile (`list_panel`, and the values page the settings are on; the
   controls need the panel's height). `FieldEditor.follow_phantom` (slow path) follows a script's change. Preset, the
   phantom's values, the emitter's
   (one size row: radius or x × y); 0 in a length's box = none (inf). Values always shown as the model has them
@@ -363,13 +379,13 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   tab and the field of view).
   `make_tabs`, `grey_out_tabs`, `note_on_tabs`.
 - `field_settings`: `FieldSettings`, the context bar's page for the fields (Rob 261214), shown with Move while nothing is selected and with Add field (`add_field_page`; a selected thing with no settings gets `show_empty_page`, see `ToolActions.show_unselected_page`). Beams: fld drop-down ("All fields" or one, the selected fld), width/angle/offset; points: height y, NA; guide: profile, core, NA; phantom: l_s, thickness, depth (made through `PhantomEditor`). "All fields" rules in `c.all_fields`. Changes -> `MW.on_bar_fields_changed`.
-- `field_editor` (the illumination panel, `MW.field_editor`): with a light guide the list is its wavelengths, and "+", "-" (`ask_for_new_wavelength`) and λ edit them. must fit a 13" screen (`test_field_editor_fit`: no box outside a parent). Boxes are `BOX_HEIGHT_PX`; the values are held at `VALUES_HEIGHT_PX` (six beam rows, two for a guide), the list and settings take the rest; `MW.showEvent` gives the pane the editor's least height. A new row must fit this. "Light" switch (beams, object points, light guide `GUIDE_LIGHT` with its own sliders `GUIDE_CONTROLS` -> `set_guide_value`, #330, and below the ray count on the right `fibre_sketch.FibreSketch`, its wavelengths in `guide_wavelength_list` in the list's place (`list_stack`, `show_guide`); tissue phantom), value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray
+- `field_editor` (the illumination panel, `MW.field_editor`): with a light guide the list is its wavelengths, and "+", "-" (`ask_for_new_wavelength`) and λ edit them. must fit a 13" screen (`test_field_editor_fit`: no box outside a parent). Boxes are `BOX_HEIGHT_PX`; the values take their layout's height; `MW.showEvent` gives the pane the editor's least height; the editor's least width is measured in `__init__` after its nested layouts are invalidated (stale, it pushed the pane out of the heading row). "Light" switch (beams, object points, light guide `GUIDE_LIGHT` with its own boxes `GUIDE_CONTROLS` -> `set_guide_value`, #330, and under them `fibre_sketch.FibreSketch`, its wavelengths in `guide_wavelength_list` in the list's place (`list_stack`, `show_guide`); tissue phantom), value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray
   settings ("Colour by" has an "Automatic" entry, text "Automatic (by angle)" while on, #284);
   emits `fields_changed` and `drag_finished`, and `refused` (to the status bar) for an
   edit the model refuses, e.g. a wavelength a black box has no data for (the form then shows the
-  field again); `is_dragging` (part of `MW.is_dragging`). Scan mirror (#79): `show_mirror` swaps the width and angle rows for the
-  mirror's (`MIRROR_CONTROLS`, `MIRROR_BOXES`), whose room is kept so nothing moves. The beam
-  profile's drop-down is in Ray settings for beams and beside the guide controls for fibre
+  field again); `is_dragging` (part of `MW.is_dragging`). Scan mirror (#79): `show_mirror` shows the
+  mirror's rows (`MIRROR_CONTROLS`, `MIRROR_BOXES`), whose room is kept so nothing moves. The beam
+  profile's drop-down is in the settings panel for beams and beside the guide controls for fibre
   (`show_profile`, #133). "Round across the beam" box
   (`round_box`, `show_round_across_beam`, #208): beams only, greyed out under fill stop or mirror.
   `show_tilt_in_x` (#210): a label only (no slider) when the beam has `angle_x_deg`; set it with

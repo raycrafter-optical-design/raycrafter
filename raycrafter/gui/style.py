@@ -274,10 +274,14 @@ QAbstractSpinBox::up-arrow { image: url($spin_up); width: 12px; height: 8px; }
 QAbstractSpinBox::down-arrow { image: url($spin_down); width: 12px; height: 8px; }
 QAbstractSpinBox::up-arrow:disabled, QAbstractSpinBox::up-arrow:off { image: url($spin_up_dim); }
 QAbstractSpinBox::down-arrow:disabled, QAbstractSpinBox::down-arrow:off { image: url($spin_down_dim); }
-/* The box for typing a gap on the bench: no arrows. */
-QDoubleSpinBox#gapEditor { padding-right: 0px; }
-QDoubleSpinBox#gapEditor::up-button, QDoubleSpinBox#gapEditor::down-button { width: 0px; }
-QDoubleSpinBox#gapEditor::up-arrow, QDoubleSpinBox#gapEditor::down-arrow { width: 0px; height: 0px; }
+/* The boxes for typing a gap on the bench and a value in the field table: no arrows. */
+QDoubleSpinBox#gapEditor, QDoubleSpinBox#fieldCellEditor { padding-right: 0px; }
+QDoubleSpinBox#gapEditor::up-button, QDoubleSpinBox#gapEditor::down-button,
+QDoubleSpinBox#fieldCellEditor::up-button, QDoubleSpinBox#fieldCellEditor::down-button {
+    width: 0px; }
+QDoubleSpinBox#gapEditor::up-arrow, QDoubleSpinBox#gapEditor::down-arrow,
+QDoubleSpinBox#fieldCellEditor::up-arrow, QDoubleSpinBox#fieldCellEditor::down-arrow {
+    width: 0px; height: 0px; }
 QSlider::groove:horizontal { height: 3px; background: $border; border-radius: 1px; }
 QSlider::sub-page:horizontal { background: $accent; border-radius: 1px; }
 QSlider::handle:horizontal { background: $medallion; border: 1px solid $medallion_ring;

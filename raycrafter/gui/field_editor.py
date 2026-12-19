@@ -22,13 +22,14 @@ anything else takes it away and puts back the fields it stood in for.
 
 Below the Light switch is the field table, with a swatch of each field's colour ("+" adds
 a copy of the selected field and "-" removes the selected ones; one always remains).
-The selected beam or object point has number boxes beside an interactive source sketch.
-Ray settings opens the beam profile, colouring and ray count controls. The field that is current in the list
-is also the one the single-field analyses use.
+Its values (wavelength, width, angle and vergence; or heights and NA) are typed in the table
+(``field_table``). Below it, a beam's offsets, then the beam profile, colouring, ray count and
+the stop and scan mirror boxes, beside the end view (``field_sketch``). The field that is
+current in the list is also the one the single-field analyses use.
 
 "Scan mirror" puts one on the source plane (``raycrafter.core.scan_mirror``), and the
-panel then describes its scan: the "Width" and "Angle" rows give way to the mirror's minor
-axis and the largest scan angle, the offset is greyed out, the list shows the beams the scan
+panel then describes its scan: rows for the mirror's minor axis and the largest scan angle
+appear (the table's width and angle are then not typed), the offset is greyed out, the list shows the beams the scan
 makes, and below the box are the number of angles and the mirror's thickness. The room for
 these is kept while they are hidden, so that nothing moves.
 
@@ -49,13 +50,13 @@ Every change is applied to the model at once. While a slider, sketch handle or t
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any
 
-from PyQt6.QtCore import QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QConicalGradient, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QAbstractItemView,
-    QButtonGroup,
     QCheckBox,
     QColorDialog,
     QDoubleSpinBox,
@@ -71,14 +72,11 @@ from PyQt6.QtWidgets import (
     QSizePolicy,
     QSpinBox,
     QStackedWidget,
-    QStyle,
-    QStyledItemDelegate,
     QVBoxLayout,
     QWidget,
     QWidgetAction,
 )
 
-from raycrafter import palette
 from raycrafter.core import scanners
 from raycrafter.core.analysis import StopSetValues
 from raycrafter.core.beam_profile import FILL_FACTOR_RANGE, is_gaussian
@@ -116,6 +114,15 @@ from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, SLIM_PROPERTY
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.fibre_sketch import FibreSketch
 from raycrafter.gui.field_sketch import FieldSketch
+from raycrafter.gui.field_table import (
+    BEAM_HEADINGS,
+    COLUMN_EDGES,
+    GUIDE_HEADINGS,
+    OBJECT_POINT_HEADINGS,
+    TABLE_ATTRIBUTES,
+    TABLE_ROWS,
+    FieldTable,
+)
 from raycrafter.gui.hue_strip import HueStrip
 from raycrafter.gui.phantom_editor import PhantomEditor
 from raycrafter.gui.scaled_slider import CentredSlider, ScaledSlider
@@ -124,7 +131,6 @@ from raycrafter.gui.undo_keys import leave_undo_keys_to_window
 
 SWATCH_SIZE_PX = 12  # the colour square beside each field in the list
 COLOUR_RULE_BOX_WIDTH_PX = 206
-LIST_WIDTH_PX = 110
 VALUE_BOX_WIDTH_PX = 82
 RAYS_BOX_WIDTH_PX = 70
 # Every drop-down and number box here is as slim as the context bar's: the panel must fit a
@@ -132,9 +138,22 @@ RAYS_BOX_WIDTH_PX = 70
 COMBO_HEIGHT_PX = BOX_HEIGHT_PX
 SPIN_BOX_HEIGHT_PX = BOX_HEIGHT_PX
 ROW_SPACING_PX = 4  # between the rows of values, and of settings
+# Object points have fewer settings: their rows are spread out a little more.
+OBJECT_ROW_SPACING_PX = 10
+# Values that share a row: (the row, the label just before the value's box), in order.
+PAIRED_ROWS = {
+    "offset_x_mm": ("offset", "x"),
+    "offset_mm": ("offset", "y"),
+    "guide_diameter_mm": ("guide", "Core ⌀ (mm)"),
+    "guide_numerical_aperture": ("guide", "NA"),
+}
+# The form's label for each shared row (none: the row's own labels say it all).
+PAIRED_ROW_LABELS = {"offset": "Offset (mm)", "guide": ""}
+PAIR_GAP_PX = 16  # between one value's box and the next value's label
+# Around the fibre's drawing: a little above, and a gap below it before the settings.
+FIBRE_DRAWING_MARGINS_PX = (0, 4, 0, 12)
+FIBRE_DRAWING_HEIGHT_PX = 110
 # Reserve room for the six beam values alongside the sketch.
-VALUE_ROWS = 6
-VALUES_HEIGHT_PX = VALUE_ROWS * SPIN_BOX_HEIGHT_PX + (VALUE_ROWS - 1) * ROW_SPACING_PX
 # Of a styled number box (``_size_box``), the width besides its text: the arrows' 18 px of
 # padding, the border and a little room
 STYLED_BOX_EXTRA_PX = 30
@@ -254,7 +273,7 @@ GUIDE_PREFIX = "guide_"
 GUIDE_CONTROLS = [
     ValueControl(
         "guide_diameter_mm",
-        "Core diameter (mm)",
+        "Core ⌀ (mm)",
         (0.01, 10.0),
         DIAMETER_RANGE_MM,
         0.05,
@@ -450,57 +469,6 @@ def _keep_wide_enough(box: CurrentFirstComboBox, least_width_px: int) -> None:
     box.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
 
-class FieldRowDelegate(QStyledItemDelegate):
-    """Draw the field list as a table while preserving its selection and keyboard behaviour."""
-
-    def __init__(self, model: OpticalModel, parent: QListWidget) -> None:
-        super().__init__(parent)
-        self.model = model
-
-    def sizeHint(self, option, index) -> QSize:
-        return QSize(0, max(21, option.fontMetrics.height() + 4))
-
-    def paint(self, painter, option, index) -> None:
-        if index.row() >= len(self.model.state.fields):
-            return
-        field = self.model.state.fields[index.row()]
-        cells = (
-            (f"{field.height_y_mm:g} mm", f"{field.numerical_aperture:g}")
-            if isinstance(field, ObjectPoint)
-            else (f"{field.diameter_mm:g} mm", f"{field.angle_deg:g}°")
-        )
-        texts = (index.data(), f"{field.wavelength_nm:g} nm", *cells)
-        selected = bool(option.state & QStyle.StateFlag.State_Selected)
-        painter.save()
-        if selected:
-            painter.fillRect(option.rect, QColor(palette.WINDOW))
-            painter.fillRect(
-                QRect(option.rect.x(), option.rect.y(), 2, option.rect.height()),
-                QColor(palette.TEXT_SECONDARY),
-            )
-        elif option.state & QStyle.StateFlag.State_MouseOver:
-            painter.fillRect(option.rect, QColor(palette.PANEL))
-        painter.setPen(QColor(palette.TEXT))
-        left = option.rect.x()
-        width = option.rect.width()
-        icon = index.data(Qt.ItemDataRole.DecorationRole)
-        if isinstance(icon, QIcon):
-            icon.paint(painter, QRect(left + 4, option.rect.center().y() - 6, 12, 12))
-        for column, (start, end) in enumerate(zip((0, 0.31, 0.56, 0.79), (0.31, 0.56, 0.79, 1))):
-            inset = 20 if column == 0 else 3
-            rect = QRect(
-                left + round(start * width) + inset,
-                option.rect.y(),
-                max(0, round((end - start) * width) - inset - 3),
-                option.rect.height(),
-            )
-            text = option.fontMetrics.elidedText(
-                texts[column], Qt.TextElideMode.ElideRight, rect.width()
-            )
-            painter.drawText(rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
-        painter.restore()
-
-
 class FieldEditor(QWidget):
     """The current field's values, the list of fields, and the colour and ray settings.
 
@@ -550,55 +518,34 @@ class FieldEditor(QWidget):
         self.list_panel.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         layout.addWidget(self.list_panel)
         layout.addWidget(self.values_stack, stretch=1)
-        self.bottom_part = QWidget()
-        bottom = QVBoxLayout(self.bottom_part)
-        bottom.setContentsMargins(0, 0, 0, 0)
-        bottom.setSpacing(4)
-        self.guide_list_slot = QHBoxLayout()
-        self.guide_list_slot.setAlignment(Qt.AlignmentFlag.AlignTop)
-        bottom.addLayout(self.guide_list_slot)
         self.settings_layout = self._build_settings()
         self.settings_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.settings_panel = QWidget()
         self.settings_panel.setLayout(self.settings_layout)
         self.settings_layout.setContentsMargins(0, 0, 0, 0)
         self.settings_panel.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
-        self.guide_list_slot.addWidget(self.settings_panel, stretch=1)
-        self.ray_settings_button = QPushButton()
-        self.ray_settings_button.setCheckable(True)
-        self.ray_settings_button.setStyleSheet(
-            f"QPushButton {{ text-align: left; border: none; padding: 3px; }}"
-            f"QPushButton:hover {{ background: {palette.PANEL}; }}"
-        )
-        self.ray_settings_button.toggled.connect(self._show_settings)
-        self.settings_summary = QLabel()
-        self.settings_summary.setAlignment(
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        )
-        self.settings_summary.setSizePolicy(
-            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
-        )
-        self.settings_summary.setStyleSheet(f"color: {palette.TEXT_SECONDARY};")
-        self.settings_header = QWidget()
-        self.settings_header.setObjectName("raySettingsHeader")
-        self.settings_header.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        self.settings_header.setStyleSheet(
-            f"QWidget#raySettingsHeader {{ border-top: 1px solid {palette.BORDER_SOFT}; }}"
-        )
-        header_layout = QHBoxLayout(self.settings_header)
-        header_layout.setContentsMargins(0, 0, 0, 0)
-        header_layout.addWidget(self.ray_settings_button)
-        header_layout.addWidget(self.settings_summary, 1)
-        bottom.insertWidget(0, self.settings_header)
         self.settings_profile_slot = QVBoxLayout()
         self.settings_layout.insertLayout(0, self.settings_profile_slot)
-        bottom.addWidget(self.fibre_sketch, stretch=1)
-        bottom.addStretch(1)
-        layout.addWidget(self.bottom_part, stretch=1)
+        self.settings_profile_slot.addWidget(self.profile_row)
+        # Every kind of light has one layout (#454): the table (or a guide's wavelengths) on
+        # top, then its values and settings in a column beside its drawing.
+        self.values_settings_slot.addWidget(self.settings_panel)
+        # A guide's fibre goes under its core and NA, which it draws, before the settings.
+        self.fibre_drawing = QWidget()
+        drawing_layout = QVBoxLayout(self.fibre_drawing)
+        drawing_layout.setContentsMargins(*FIBRE_DRAWING_MARGINS_PX)
+        drawing_layout.addWidget(self.fibre_sketch)
+        self.fibre_sketch.setFixedHeight(FIBRE_DRAWING_HEIGHT_PX)
+        left_layout = self.left_column.layout()
+        left_layout.insertWidget(left_layout.indexOf(self.form_panel) + 1, self.fibre_drawing)
         self.editor_layout = layout
         self.refresh()
         # The initial form is assembled before its mode-specific rows and sliders are hidden.
         # Refresh the nested minimum sizes before the window measures the editor.
+        for nested in (self.form, self.settings_layout, self.left_column.layout()):
+            nested.invalidate()
+        self.form_panel.updateGeometry()
+        self.left_column.updateGeometry()
         self.fields_row.invalidate()
         self.values_page.layout().invalidate()
         self.values_page.updateGeometry()
@@ -606,23 +553,14 @@ class FieldEditor(QWidget):
         self.editor_layout.invalidate()
 
     def minimum_width_for_modes(self) -> int:
-        """Keep the widest source mode (fibre list beside its settings) usable."""
-        margins = self.editor_layout.contentsMargins()
-        guide_width = (
-            LIST_WIDTH_PX
-            + self.settings_panel.minimumSizeHint().width()
-            + self.guide_list_slot.spacing()
-            + margins.left()
-            + margins.right()
-        )
-        return max(self.minimumSizeHint().width(), guide_width)
+        """The least width at which every kind of light fits."""
+        return self.minimumSizeHint().width()
 
     def fit_list_height(self, available_height: int) -> None:
-        """Grow the field list to four rows, then scroll independently."""
+        """Give the list room for five rows, empty or not, so that nothing below it moves as
+        fields are added; more rows scroll."""
         row = max(21, self.field_list.fontMetrics().height() + 4)
-        guide = self.model.state.light_guide is not None
-        rows = 4 if guide else min(4, max(1, len(self.model.state.fields)))
-        self.list_stack.setFixedHeight(rows * row + 2)
+        self.list_stack.setFixedHeight(TABLE_ROWS * row + 2)
 
     def _edit_from_sketch(self, attribute: str, value: float) -> None:
         """Use the existing number box's range, precision and model setter."""
@@ -630,44 +568,22 @@ class FieldEditor(QWidget):
         if box.isEnabled():
             box.setValue(value)
 
-    def _show_settings(self, opened: bool) -> None:
-        """Switch the field values for the secondary ray controls in the same space."""
+    def _arrange(self) -> None:
+        """Show what the light has: its drawing (the end view, or a light guide's fibre), the
+        beam profile, and the stop and scan mirror boxes, which a light guide has not."""
         state = self.model.state
         guide = state.light_guide is not None
         phantom = state.tissue_phantom is not None
         mirror = state.scan_mirror.enabled
-        self.bottom_part.layout().setStretch(self.bottom_part.layout().count() - 1, int(not guide))
-        self.settings_header.setVisible(not guide and not phantom)
-        self.settings_summary.setVisible(not opened and not mirror)
-        self.settings_panel.setVisible(guide or opened or mirror)
-        self.form_panel.setVisible(guide or not opened or mirror)
-        self.sketch_panel.setVisible(not guide and not phantom and not opened and not mirror)
-        self.values_stack.setVisible(phantom or guide or not opened or mirror)
-        self.editor_layout.setStretch(
-            self.editor_layout.indexOf(self.bottom_part), int(guide or opened or mirror)
-        )
-        if guide:
-            if self.values_page.layout().indexOf(self.profile_row) < 0:
-                self.values_page.layout().insertWidget(0, self.profile_row)
-        elif self.settings_profile_slot.indexOf(self.profile_row) < 0:
-            self.settings_profile_slot.addWidget(self.profile_row)
-        self.profile_row.setVisible(guide or ((opened or mirror) and not state.has_finite_object))
-        self._update_settings_summary()
+        self.fibre_drawing.setVisible(guide)
+        # The scan mirror centres its beams: there is nothing to move in the end view.
+        self.sketch_panel.setVisible(not phantom and not guide and not mirror)
+        spacing = OBJECT_ROW_SPACING_PX if state.has_finite_object else ROW_SPACING_PX
+        self.settings_grid.setVerticalSpacing(spacing)
+        self.profile_row.setVisible(guide or not state.has_finite_object)
+        for box in (self.fill_stop_box, self.mirror_box):
+            box.setVisible(not guide)
         self.set_values_height()
-
-    def _update_settings_summary(self) -> None:
-        state = self.model.state
-        prefix = "▾  " if self.ray_settings_button.isChecked() else "▸  "
-        colour = colour_rule_text(state.colour_rule, state.has_finite_object)
-        summary = f"{state.rays_per_field} rays · {colour.lower()}"
-        if not state.has_finite_object:
-            profile = self.profile_box.currentText()
-            if is_gaussian(state):
-                profile += f" {state.gaussian_fill_factor:.2f}×"
-            summary = profile + " · " + summary
-        self.ray_settings_button.setText(prefix + "Ray settings")
-        self.settings_summary.setText(summary)
-        self.settings_summary.setToolTip(summary)
 
     # ------------------------------------------------------------------ building
 
@@ -714,17 +630,21 @@ class FieldEditor(QWidget):
         self.light_header = QWidget()
         light_row = QHBoxLayout(self.light_header)
         self.light_row = light_row
-        light_row.setContentsMargins(0, 0, 0, 0)
+        # Room under the Light drop-down, so that the table does not crowd it.
+        light_row.setContentsMargins(0, 0, 0, 5)
         light_row.setSpacing(8)
         light_row.addWidget(section_label("Light"))
         light_row.addWidget(self.light_kind_box, 1)
         profile_row = QHBoxLayout()
         profile_row.setContentsMargins(0, 0, 0, 0)
-        profile_row.setSpacing(4)
-        profile_row.addWidget(self.profile_box, 1)
+        profile_row.setSpacing(10)  # profile, then (a guide's) rays, then the fill: apart
+        profile_row.addWidget(self.profile_box)
         profile_row.addWidget(self.guide_rays_box)
         profile_row.addWidget(self.fill_group)
+        profile_row.addStretch(1)
         self.value_sliders: dict[str, ScaledSlider] = {}
+        self.paired_rows: dict[str, QWidget] = {}
+        self.paired_slots: dict[str, QHBoxLayout] = {}
         self.mirror_sliders: dict[str, ScaledSlider] = {}
         for control in VALUE_CONTROLS:
             slider = control.make_slider()
@@ -740,8 +660,12 @@ class FieldEditor(QWidget):
             slider.drag_finished.connect(self.drag_finished.emit)
             _size_slider(slider)
             self.value_sliders[control.attribute] = slider
-            self.form.addRow(control.label, slider)
-            slider.slider.setVisible(control.attribute.startswith(GUIDE_PREFIX))
+            if control.attribute in PAIRED_ROWS:
+                self._add_to_paired_row(control.attribute, slider)
+            else:
+                self.form.addRow(control.label, slider)
+            # Number boxes only: the context bar has the sliders.
+            slider.slider.setVisible(False)
             slider.box.setToolTip(
                 {"offset_mm": "Offset in y", "offset_x_mm": "Offset in x"}.get(
                     control.attribute, control.label
@@ -769,50 +693,39 @@ class FieldEditor(QWidget):
 
         values_page = QWidget()
         page_layout = QVBoxLayout(values_page)
-        page_layout.setContentsMargins(0, 0, 0, 0)
-        self.profile_row = QWidget()
+        page_layout.setContentsMargins(0, 6, 0, 0)  # room under the table's rule
+        self.profile_row = QWidget()  # put among the settings by __init__
         self.profile_row.setLayout(profile_row)
-        page_layout.addWidget(self.profile_row)
         self.form_panel = QWidget()
         self.form_panel.setLayout(self.form)
         self.sketch_panel = QWidget()
         sketch_layout = QVBoxLayout(self.sketch_panel)
+        self.sketch_layout = sketch_layout
         sketch_layout.setContentsMargins(0, 0, 0, 0)
         sketch_layout.setSpacing(2)
-        views = QHBoxLayout()
-        views.setSpacing(0)
-        views.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        self.view_buttons = QButtonGroup(self)
-        for index, text in enumerate(("Side view", "End view")):
-            button = QPushButton(text)
-            button.setObjectName("modeButton")
-            button.setProperty("position", "first" if index == 0 else "last")
-            button.setCheckable(True)
-            button.setChecked(index == 0)
-            button.setFixedHeight(BOX_HEIGHT_PX)
-            self.view_buttons.addButton(button, index)
-            views.addWidget(button)
-        sketch_layout.addLayout(views)
+        # The end view only (#454): the side view's handles, which set several values at
+        # once, were hard to read; every value it set has its own box.
         self.field_sketch = FieldSketch(
             lambda name: self.value_sliders[name].value(),
             lambda name: self.value_sliders[name].isEnabled(),
         )
-        self.view_buttons.idClicked.connect(lambda index: self.field_sketch.set_view(bool(index)))
         self.field_sketch.changed.connect(self._edit_from_sketch)
         self.field_sketch.drag_finished.connect(self.drag_finished.emit)
         sketch_layout.addWidget(self.field_sketch, 1)
-        self.sketch_hint = QLabel("Drag a circle to adjust")
-        self.sketch_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.sketch_hint.setStyleSheet(f"color: {palette.TEXT_MUTED}; font-size: 11px")
-        self.field_sketch.hint_changed.connect(
-            lambda hint: self.sketch_hint.setText(hint or "Drag a circle to adjust")
-        )
-        sketch_layout.addWidget(self.sketch_hint)
         fields_row = QHBoxLayout()
         self.fields_row = fields_row
         fields_row.setContentsMargins(0, 0, 0, 0)
         fields_row.setSpacing(8)
-        fields_row.addWidget(self.form_panel)
+        # The values, then the ray settings (put here by ``_arrange``), beside the end view.
+        self.left_column = QWidget()
+        left_layout = QVBoxLayout(self.left_column)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(ROW_SPACING_PX)
+        left_layout.addWidget(self.form_panel)
+        self.values_settings_slot = QVBoxLayout()
+        left_layout.addLayout(self.values_settings_slot)
+        left_layout.addStretch(1)
+        fields_row.addWidget(self.left_column)
         fields_row.addWidget(self.sketch_panel, 1)
         page_layout.addLayout(fields_row, 1)
         # Its height does not count towards the stack's least: the fields' values, which show
@@ -914,6 +827,32 @@ class FieldEditor(QWidget):
             widget.setToolTip(control.tip)
         self.form.addRow(label, slider)
 
+    def _add_to_paired_row(self, attribute: str, slider: ScaledSlider) -> None:
+        """Put a value's box on the row it shares with another (``PAIRED_ROWS``), each box
+        just after its own label, with a wider gap before the next pair."""
+        row_name, _text = PAIRED_ROWS[attribute]
+        if row_name not in self.paired_rows:
+            row_widget = QWidget()
+            row = QHBoxLayout(row_widget)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(4)
+            for position, (name, (other_row, text)) in enumerate(
+                (name, entry) for name, entry in PAIRED_ROWS.items() if entry[0] == row_name
+            ):
+                if position:
+                    row.addSpacing(PAIR_GAP_PX)
+                row.addWidget(QLabel(text))
+                self.paired_slots[name] = QHBoxLayout()
+                row.addLayout(self.paired_slots[name])
+            row.addStretch(1)
+            self.paired_rows[row_name] = row_widget
+            form_label = PAIRED_ROW_LABELS[row_name]
+            if form_label:
+                self.form.addRow(form_label, row_widget)
+            else:
+                self.form.addRow(row_widget)
+        self.paired_slots[attribute].addWidget(slider)
+
     def _build_fill_group(self) -> QWidget:
         """The fill factor of a Gaussian beam, a label and its box, shown and hidden together."""
         self.fill_box = QDoubleSpinBox()
@@ -941,6 +880,7 @@ class FieldEditor(QWidget):
         row.setSpacing(3)
         row.addWidget(QLabel("fill ="))
         row.addWidget(self.fill_box)
+        group.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         return group
 
     def _add_mirror_boxes(self, grid: QGridLayout, first_row: int) -> None:
@@ -973,10 +913,9 @@ class FieldEditor(QWidget):
 
     def _build_field_list(self) -> QVBoxLayout:
         """The list of fields with its "+" and "-" directly below it."""
-        self.field_list = QListWidget()
+        self.field_list = FieldTable(self.model, lambda attribute: self.value_boxes[attribute])
         self.field_list.setObjectName("fieldTable")
-        self.field_list.setItemDelegate(FieldRowDelegate(self.model, self.field_list))
-        self.field_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.field_list.value_edited.connect(self.set_table_value)
         self.add_button = QPushButton("+")
         self.remove_button = QPushButton("−")  # a minus sign, the width of the "+"
         for button in (self.add_button, self.remove_button):
@@ -1012,6 +951,7 @@ class FieldEditor(QWidget):
             QAbstractItemView.SelectionMode.ExtendedSelection
         )
         self.guide_wavelength_list.setToolTip("The light guide's wavelengths")
+        self.guide_wavelength_list.setObjectName("fieldTable")  # drawn as the field table
         self.guide_wavelength_list.itemSelectionChanged.connect(self.update_remove_button)
         self.list_stack = QStackedWidget()
 
@@ -1025,8 +965,9 @@ class FieldEditor(QWidget):
         headers = QHBoxLayout(self.table_headings)
         headers.setContentsMargins(4, 0, 4, 0)
         headers.setSpacing(0)
-        self.column_labels = [QLabel(text) for text in ("Field", "Wavelength", "Width", "Angle")]
-        for label, weight in zip(self.column_labels, (31, 25, 23, 21), strict=True):
+        self.column_labels = [QLabel(text) for text in BEAM_HEADINGS]
+        weights = [round(100 * (end - start)) for start, end in pairwise(COLUMN_EDGES)]
+        for label, weight in zip(self.column_labels, weights, strict=True):
             headers.addWidget(label, weight)
         column.addWidget(self.table_headings)
         column.addWidget(self.list_stack)
@@ -1040,8 +981,8 @@ class FieldEditor(QWidget):
         self.colour_rule_box = CurrentFirstComboBox()
         _size_drop_down(self.colour_rule_box)
         # Room over "Automatic (by wavelength)" for Linux's wider serif.
-        self.colour_rule_box.setMinimumWidth(COLOUR_RULE_BOX_WIDTH_PX)
-        self.colour_rule_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        # As wide as its longest choice, no wider.
+        _keep_wide_enough(self.colour_rule_box, COLOUR_RULE_BOX_WIDTH_PX)
         self.colour_rule_box.setToolTip("How all the fields are coloured")
         self.colour_rule_box.currentIndexChanged.connect(self.on_colour_rule_changed)
 
@@ -1084,13 +1025,16 @@ class FieldEditor(QWidget):
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setVerticalSpacing(ROW_SPACING_PX)
         grid.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.settings_grid = grid
         grid.setColumnStretch(1, 1)
         left = Qt.AlignmentFlag.AlignLeft
         # Across both columns: "Automatic (by wavelength)" is wider than the second column.
         colour_row = QHBoxLayout()
+        colour_row.setSpacing(6)
         colour_row.addWidget(QLabel("Colour by"))
         colour_row.addWidget(self.colour_rule_box)
         colour_row.addWidget(self.wheel_button)
+        colour_row.addStretch(1)
         grid.addLayout(colour_row, 0, 0, 1, 3)
         grid.addWidget(QLabel("Rays per field"), 2, 0)
         grid.addWidget(self.rays_box, 2, 1, left)
@@ -1099,7 +1043,9 @@ class FieldEditor(QWidget):
         self.mirror_box = QCheckBox("Scan mirror")
         self.mirror_box.toggled.connect(self.set_mirror_enabled)
         grid.addWidget(self.fill_stop_box, 3, 0, 1, 3, left)
-        grid.addWidget(self.mirror_box, 4, 0, 1, 3, left)
+        # Last, at the bottom left, below the mirror's own boxes (rows 7 and 8): it is to give
+        # way to the scanner tool (#451).
+        grid.addWidget(self.mirror_box, 9, 0, 1, 3, left)
         self.beam_shape_row.layout().removeWidget(self.round_box)
         grid.addWidget(self.round_box, 5, 0, 1, 3, left)
         grid.addWidget(self.beam_shape_row, 6, 0, 1, 3)
@@ -1121,7 +1067,7 @@ class FieldEditor(QWidget):
         self.field_list.blockSignals(True)
         self.field_list.clear()
         for index in range(len(state.fields)):
-            self.field_list.addItem(QListWidgetItem(_list_name(state, index)))
+            self.field_list.add_row(_list_name(state, index))
         self.field_list.setCurrentRow(state.selected_field_index)
         self.field_list.blockSignals(False)
 
@@ -1149,7 +1095,13 @@ class FieldEditor(QWidget):
         shown = controls_of(light, state)
         shown_attributes = {control.attribute for control in shown}
         for attribute, slider in self.value_sliders.items():
-            self.form.setRowVisible(slider, attribute in shown_attributes)
+            # The table's values are typed in the table (#454): their boxes stay, hidden, for
+            # their limits and for the context bar's and the end view's edits.
+            in_table = attribute in TABLE_ATTRIBUTES and state.light_guide is None
+            if attribute not in PAIRED_ROWS:
+                self.form.setRowVisible(slider, attribute in shown_attributes and not in_table)
+        for attribute, (row_name, _text) in PAIRED_ROWS.items():
+            self.form.setRowVisible(self.paired_rows[row_name], attribute in shown_attributes)
         for control in shown:
             slider = self.value_sliders[control.attribute]
             show_slider_value(slider, control, control_value(control, light, state))
@@ -1158,7 +1110,7 @@ class FieldEditor(QWidget):
         self.show_mirror()
         self.show_guide()
         self.fit_list_height(0)
-        self._show_settings(self.ray_settings_button.isChecked())
+        self._arrange()
 
     def show_guide(self) -> None:
         """With a light guide, its drawing below the ray controls, its wavelengths in place of the
@@ -1167,20 +1119,9 @@ class FieldEditor(QWidget):
         state = self.model.state
         guide = state.light_guide
         self.list_stack.setCurrentIndex(0 if guide is None else 1)
-        self.table_headings.setVisible(guide is None)
-        actions_layout = self.list_column if guide is not None else self.light_row
-        if actions_layout.indexOf(self.field_actions) < 0:
-            actions_layout.addWidget(self.field_actions)
+        if self.light_row.indexOf(self.field_actions) < 0:
+            self.light_row.addWidget(self.field_actions)
         self.field_actions.setVisible(state.tissue_phantom is None)
-        if guide is not None:
-            self.list_panel.setFixedWidth(LIST_WIDTH_PX)
-            if self.guide_list_slot.indexOf(self.list_panel) < 0:
-                self.guide_list_slot.insertWidget(0, self.list_panel)
-        else:
-            self.list_panel.setMinimumWidth(0)
-            self.list_panel.setMaximumWidth(QWIDGETSIZE_MAX)
-            if self.editor_layout.indexOf(self.list_panel) < 0:
-                self.editor_layout.insertWidget(1, self.list_panel)
         self.list_panel.setVisible(state.tissue_phantom is None)
         self.fibre_sketch.setVisible(guide is not None)
         self.guide_rays_box.setVisible(guide is not None)
@@ -1230,21 +1171,15 @@ class FieldEditor(QWidget):
         self.light_kind_box.blockSignals(False)
         self.light_shown.emit()
         self.values_stack.setCurrentIndex(1 if phantom else 0)
-        self.bottom_part.setVisible(not phantom)
-        self.editor_layout.setStretch(self.editor_layout.indexOf(self.values_stack), int(phantom))
         self.list_panel.setVisible(not phantom)
         self.set_values_height()
 
     def set_values_height(self) -> None:
-        """Reserve room for the illustrated form, or fit the shorter guide form."""
-        if self.values_stack.currentWidget() is self.phantom_editor:
-            self.values_stack.setMinimumHeight(0)
-            self.values_stack.setMaximumHeight(QWIDGETSIZE_MAX)
-            return
-        needed = self.values_page.minimumSizeHint().height()
-        self.values_stack.setFixedHeight(
-            needed if self.model.state.light_guide is not None else max(VALUES_HEIGHT_PX, needed)
-        )
+        """Let the values take the room their layout needs (no less: a set height would squeeze
+        rows together when a font is larger), and any to spare, which the drawing takes."""
+        self.values_stack.setMinimumHeight(0)
+        self.values_stack.setMaximumHeight(QWIDGETSIZE_MAX)
+        self.values_stack.updateGeometry()
 
     def follow_phantom(self) -> None:
         """Once changes settle: a script or an agent may have set or cleared the phantom or
@@ -1269,8 +1204,14 @@ class FieldEditor(QWidget):
                 item.setIcon(colour_swatch(colour))
         self.hue_strip.show_colour(colours[state.selected_field_index])
         self.wheel_button.setIcon(colour_swatch(colours[state.selected_field_index]))
-        self.column_labels[2].setText("Height y" if state.has_finite_object else "Width")
-        self.column_labels[3].setText("NA" if state.has_finite_object else "Angle")
+        if state.light_guide is not None:
+            headings = GUIDE_HEADINGS
+        elif state.has_finite_object:
+            headings = OBJECT_POINT_HEADINGS
+        else:
+            headings = BEAM_HEADINGS
+        for label, heading in zip(self.column_labels, headings, strict=True):
+            label.setText(heading)
         self.field_list.viewport().update()
         self.field_sketch.show_field(state.has_finite_object, colours[state.selected_field_index])
         self.colour_rule_box.blockSignals(True)
@@ -1279,7 +1220,6 @@ class FieldEditor(QWidget):
         shown = AUTOMATIC if state.colour_rule_automatic else state.colour_rule
         self.colour_rule_box.setCurrentIndex(self.colour_rule_box.findData(shown))
         self.colour_rule_box.blockSignals(False)
-        self._update_settings_summary()
 
     def _scan_labels_changed(self) -> bool:
         """True if the list's names no longer show the fields' scan angles (#375)."""
@@ -1331,13 +1271,11 @@ class FieldEditor(QWidget):
         """Another beam profile was chosen."""
         self.model.set_beam_profile(self.profile_box.currentData())
         self.fill_group.setVisible(is_gaussian(self.model.state))
-        self._update_settings_summary()
         self.fields_changed.emit(None)
 
     def on_fill_factor_changed(self, value: float) -> None:
         """Another fill factor was typed or stepped to."""
         self.model.set_gaussian_fill_factor(value)
-        self._update_settings_summary()
         self.fields_changed.emit(None)
 
     # ------------------------------------------------------------------ the scan mirror
@@ -1368,9 +1306,8 @@ class FieldEditor(QWidget):
         beams = not state.has_finite_object
         for field_attribute, control in MIRROR_CONTROLS.items():
             slider = self.mirror_sliders[control.attribute]
-            self.form.setRowVisible(
-                self.value_sliders[field_attribute], beams and not mirror.enabled
-            )
+            # The field's own width and angle are in the table (#454), never in the form.
+            self.form.setRowVisible(self.value_sliders[field_attribute], False)
             self.form.setRowVisible(slider, mirror.enabled)
             if not slider.is_dragging():
                 show_slider_value(slider, control, getattr(mirror, control.attribute))
@@ -1408,7 +1345,7 @@ class FieldEditor(QWidget):
             "Remove the selected wavelengths" if guide else "Remove the selected fields"
         )
         self.update_remove_button()
-        self._show_settings(self.ray_settings_button.isChecked())
+        self._arrange()
 
     def show_tilt_in_x(self) -> None:
         """Say so when the selected beam leans to the side (x); the angle slider is for y. Its
@@ -1450,12 +1387,7 @@ class FieldEditor(QWidget):
         self.beam_shape_row.setVisible(isinstance(light, BeamField) and state.scan_mirror.enabled)
         if not isinstance(light, BeamField) or not shown:
             return
-        self.round_box.setToolTip(
-            "Measure the width across the beam itself, as for a laser beam that a mirror has\n"
-            "turned: a tilted beam is then wider than this in y at the source plane (width / cos\n"
-            "of the angle). Clear it for a beam cut by a round iris at right angles to the axis,\n"
-            "which is how Zemax treats a field angle."
-        )
+        self.round_box.setToolTip("Width measured at right angles to the tilted beam")
         self.round_box.blockSignals(True)
         self.round_box.setChecked(light.round_across_beam)
         self.round_box.blockSignals(False)
@@ -1682,6 +1614,19 @@ class FieldEditor(QWidget):
         self.show_colours()  # a colour rule may follow this value
         self.fields_changed.emit(("field", self.model.state.selected_field_index, attribute))
 
+    def set_table_value(self, rows: list[int], attribute: str, value: float) -> None:
+        """A value was typed in the table: give it to those fields, all of them or, if one
+        refuses it, none, saying why."""
+        try:
+            self.model.set_fields_value(rows, attribute, value)
+        except ValueError as error:
+            self.refused.emit(str(error))
+            return
+        self.fill_form(self.model.state.selected_field)
+        self.show_colours()
+        self.field_list.viewport().update()
+        self.fields_changed.emit(None)
+
     def on_guide_rays_changed(self, _index: int) -> None:
         """Another choice of what the light guide draws."""
         self.model.set_light_guide(rays=self.guide_rays_box.currentData())
@@ -1721,7 +1666,6 @@ class FieldEditor(QWidget):
             self.rays_box.setValue(ray_count + 1)  # calls this again; the maximum is odd
             return
         self.model.set_rays_per_field(ray_count)
-        self._update_settings_summary()
         self.fields_changed.emit(("rays per field",))
 
     def choose_colour(self) -> None:

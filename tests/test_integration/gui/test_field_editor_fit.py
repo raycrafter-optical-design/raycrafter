@@ -61,15 +61,17 @@ def test_nothing_in_the_field_editor_is_cut_off_on_a_small_laptop(application, w
         sketch = editor.fibre_sketch
         assert sketch.isVisibleTo(editor) == (kind == GUIDE_LIGHT)
         if kind == GUIDE_LIGHT:
+            # Under the core and NA it draws, above the other settings (#454).
+            top = sketch.mapTo(editor, sketch.rect().topLeft()).y()
+            bottom = sketch.mapTo(editor, sketch.rect().bottomLeft()).y()
+            core = editor.value_sliders["guide_diameter_mm"]
+            assert core.mapTo(editor, core.rect().bottomLeft()).y() < top
             assert (
-                sketch.y()
-                > editor.rays_box.mapTo(editor.bottom_part, QPoint(0, editor.rays_box.height())).y()
+                bottom
+                < editor.settings_panel.mapTo(editor, editor.settings_panel.rect().topLeft()).y()
             )
             # The list's container must not leave an empty column beside the visible list.
             assert editor.list_stack.width() == editor.guide_wavelength_list.width()
-            assert sketch.x() == 0
-            assert sketch.geometry().right() == editor.bottom_part.rect().right()
-            assert editor.bottom_part.rect().contains(sketch.geometry())
         else:
             assert editor.list_panel.geometry().bottom() < editor.values_stack.geometry().top()
     window.close()
