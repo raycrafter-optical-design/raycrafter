@@ -462,7 +462,7 @@ this round (Rob, 261219; the others get a known-problem issue). The eyepiece is 
 front focal point on the telescope's d-line image so the output is afocal on the axis, and the
 eye view puts an ideal 17 mm eye at the traced exit pupil (pupil = exit pupil capped at 7 mm).
 Warnings, not refusals, for an exit pupil over 7 mm and a field stop wider than the barrel's.
-The focusing rule is proposed (coordinating agent, 261219), to be confirmed by Rob.
+The focusing rule was confirmed by Rob (261219).
 W: the d line is where the eye focuses (as #420, #421); a relaxed eye wants collimated light.
 The exit pupil is traced (`compute_annotations`), not the stop's distance, because an SCT's
 corrector (the stop) is imaged by both mirrors. Rejected: a different eyepiece class per kind.
