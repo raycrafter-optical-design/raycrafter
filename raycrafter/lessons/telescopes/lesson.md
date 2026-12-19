@@ -32,8 +32,9 @@ you need a magnifying glass.
 - Open the **Spot** tab. Each beam's spot is a point, inside its Airy disk.
 - To build this yourself: **File ▸ New** (this ends the lesson, asking about your own design
   first), choose the **Add paraxial lens** tool, set the focal length to 300 mm in the bar at
-  the top, click on the axis, and press **Autofocus**. The **Add field** tool sets a beam's
-  width and angle. **Reset step** on this page brings the lesson back; what you built is kept
+  the top, click on the axis, and press the focus button at
+  the bottom left (**Spot**). The **Field** button at the bottom right sets a beam's width and
+  angle. **Reset step** on this page brings the lesson back; what you built is kept
   aside until you end it.
 
 ## The eyepiece

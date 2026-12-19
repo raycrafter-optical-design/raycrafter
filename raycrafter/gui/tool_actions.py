@@ -281,7 +281,21 @@ class ToolActions:
 
     def on_element_selected(self, element_index: int | None) -> None:
         """With Move active, a selected paraxial lens, aperture or fold mirror shows its settings
-        in the context bar; an element of an instrument shows the instrument's (#377)."""
+        in the context bar; an element of an instrument shows the instrument's (#377).
+
+        With the catalogue open and nothing to place, selecting an element ends the catalogue
+        tool: a click on the bench is then for that element (#454).
+        """
+        side_view = self.window.side_view
+        if (
+            self.tool == Tool.ADD_CATALOGUE_LENS
+            and element_index is not None
+            and side_view.placement is None
+            and not self.window.lens_browser.replacing
+        ):
+            side_view.last_placed_elements = [self.window.model.state.elements[element_index]]
+            self.choose_tool(Tool.MOVE)  # which selects it again
+            return
         if self.tool != Tool.MOVE:
             return
         self.window.aberrations.follow_selection(element_index)  # (#323)

@@ -16,6 +16,7 @@ import math
 import secrets
 from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
+from typing import NamedTuple
 
 import raycrafter
 from raycrafter.core.objective import OBJECTIVE_PROVENANCE, AplanaticObjective
@@ -951,6 +952,16 @@ class BeamField(_FieldWavelength):
         )
 
 
+class SetAsideSource(NamedTuple):
+    """The source plane before and after switching to object points moved it."""
+
+    z: float
+    locked: bool
+    gap_mm: float  # to the first lens, before the move
+    moved_z: float
+    moved_locked: bool
+
+
 @dataclass
 class ObjectPoint(_FieldWavelength):
     """One point of a finite object, at the source plane, lighting the lenses (a "field").
@@ -1403,6 +1414,9 @@ class OpticalState:
     # switching back restores what the other kind cannot hold (``fields.set_finite_object``).
     # Not saved in files.
     set_aside_fields: tuple[AnyField, ...] = field(default=(), compare=False)
+    # Where the source plane was before switching to object points moved it, and where it was
+    # moved to (``fields.set_finite_object``). Not saved either.
+    set_aside_source: SetAsideSource | None = field(default=None, compare=False)
     rays_per_field: int = DEFAULT_RAYS_PER_FIELD
     colour_rule: ColourRule = ColourRule.WAVELENGTH
     colour_rule_automatic: bool = True
@@ -1633,10 +1647,11 @@ def state_to_dict(state: OpticalState) -> dict:
 
     A flat surface has an infinite radius. Python's ``json`` module writes and reads that as
     ``Infinity``, which is enough for RayCrafter talking to itself (``state_from_dict``).
-    ``set_aside_fields`` is left out: it belongs to the session, not the design.
+    ``set_aside_fields`` and ``set_aside_source`` are left out: they belong to the session,
+    not the design.
     """
-    data = asdict(replace(state, set_aside_fields=()))
-    del data["set_aside_fields"]
+    data = asdict(replace(state, set_aside_fields=(), set_aside_source=None))
+    del data["set_aside_fields"], data["set_aside_source"]
     return data
 
 

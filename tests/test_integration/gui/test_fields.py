@@ -1071,3 +1071,69 @@ def test_the_table_holds_vergence_and_both_heights(application):
     for attribute in ("height_x_mm", "height_y_mm", "numerical_aperture"):
         assert not editor.form.isRowVisible(editor.value_sliders[attribute])
     window.close()
+
+
+def open_and_commit_cell(table, row, column):
+    """Open a value's box and commit it untouched, as Enter or clicking elsewhere does."""
+    table.current_column = column
+    index = table.model().index(row, 0)
+    delegate = table.cell_delegate
+    editor = delegate.createEditor(table.viewport(), None, index)
+    delegate.setEditorData(editor, index)
+    delegate.setModelData(editor, table.model(), index)
+
+
+def test_a_cell_opened_and_left_alone_changes_nothing(application):
+    """#454: the box's rounding and the other selected rows must not take the value."""
+    model = act508_model()
+    for _ in range(2):
+        model.add_field()
+    wavelengths = [486.1, 587.6, 656.3]
+    for light, wavelength in zip(model.state.fields, wavelengths, strict=True):
+        light.wavelength_nm = wavelength
+    window = MainWindow(model)
+    window.show()
+    window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
+    table = window.field_editor.field_list
+    table.selectAll()
+
+    open_and_commit_cell(table, 2, 1)
+
+    assert [light.wavelength_nm for light in model.state.fields] == wavelengths
+    window.close()
+
+
+def test_the_table_shows_the_width_the_stop_sets(application):
+    """#454: with "Fields fill the stop" the stored width is not the one traced."""
+    model = act508_model()
+    model.add_aperture(20.0)
+    model.set_stop(1)
+    model.set_fields_fill_stop(True)
+    window = MainWindow(model)
+    window.show()
+    window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
+    window.recompute_and_redraw()
+    table = window.field_editor.field_list
+
+    assert table.stop_set_values(0).diameter_mm != pytest.approx(model.state.fields[0].diameter_mm)
+    assert not table.may_edit(2)
+
+    model.set_fields_fill_stop(False)
+    window.recompute_and_redraw()
+    assert table.stop_set_values(0) is None
+    window.close()
+
+
+def test_a_bench_click_with_the_catalogue_open_selects_the_element(application):
+    """#454: after a placement the catalogue stays open; a click on the bench is for the
+    element clicked, whose settings must show."""
+    window = MainWindow(act508_model())
+    window.show()
+    window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS].trigger()
+    assert window.side_view.placement is None
+
+    window.side_view.set_selected_element(0)
+
+    assert window.tools.tool == Tool.MOVE
+    assert window.side_view.selected_index == 0
+    window.close()

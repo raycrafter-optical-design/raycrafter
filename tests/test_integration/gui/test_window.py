@@ -379,7 +379,7 @@ def test_right_clicking_the_focus_button_opens_its_menu(application):
     gc.collect()  # it once cleared what the right-click was connected to, which then crashed
 
     button = window.focus_button
-    assert button.parentWidget() is window.statusBar()
+    assert button.parentWidget() is window.footer_row
     assert button.menu() is palette.focus_criteria_menu
     assert window.tool_palette.widgetForAction(palette.autofocus_action) is None
     place = QPoint(10, 10)
@@ -452,8 +452,9 @@ def test_focus_lock_sits_left_of_the_footer_readouts(application):
     window.show()
     application.processEvents()
     lock = window.lock_focus_button
-    assert lock.isVisible() and lock.parentWidget() is window.statusBar()
-    assert lock.geometry().right() < window.status_label.x()
+    assert lock.isVisible() and lock.parentWidget() is window.footer_row
+    label_x = window.status_label.mapTo(window.footer_row, QPoint()).x()
+    assert lock.geometry().right() < label_x
     assert lock.iconSize().height() <= 20
     window.close()
 
@@ -469,7 +470,7 @@ def test_graph_paper_shares_optical_origin_across_window(application, width, hei
     origin = viewport.mapTo(window, side.grid_origin(viewport))
     for surface in (window.context_bar, window.centralWidget()):
         assert surface.mapTo(window, side.grid_origin(surface)) == origin
-    footer = window.statusBar()
+    footer = window.footer_row
     toolbar = window.tool_palette
     assert footer.mapTo(window, QPoint()).x() == toolbar.geometry().right() + 1
     assert footer.mapTo(window, footer.rect().bottomLeft()).y() == toolbar.geometry().bottom()
@@ -572,4 +573,15 @@ def test_the_bench_grid_lines_fall_on_round_values(application):
         cell_mm = cell_px * mm_per_px
         mantissa = cell_mm / 10 ** math.floor(math.log10(cell_mm) + 1e-9)
         assert round(mantissa, 6) in (1, 2, 5)
+    window.close()
+
+
+def test_the_focus_button_and_lock_stay_while_the_footer_shows_a_message(application):
+    """#454: a status bar hides what it holds while it shows a temporary message."""
+    window = MainWindow(act508_model())
+    window.show()
+    window.statusBar().showMessage("Click on the axis to place the lens")
+    application.processEvents()
+    assert window.focus_button.isVisible()
+    assert window.lock_focus_button.isVisible()
     window.close()

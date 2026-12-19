@@ -21,7 +21,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   move it, Tab moves on while editing; the box has no arrows (`#fieldCellEditor` in `style`;
   NoButtons collapses its text field). A click on a value of a selected row keeps the
   selection, and the value goes to every selected row (`OM.set_fields_value`, all or none,
-  one undo step). `field_sketch.FieldSketch` is the end view only (side view removed, #454):
+  one undo step). A box opened and left alone sets nothing (Qt commits it regardless; its rounding
+  would reach every selected row). With "Fields fill the stop" the table shows the stop's widths or
+  NAs (`show_stop_values`, from `FastTrace.stop_values`), greyed. `field_sketch.FieldSketch` is the end view only (side view removed, #454):
   a square plot, one scale for x and y; its half-width is 1.25x the side view's half-height
   (`end_view_extent_mm`, set by `MW` after `fit_to_design`; lenses only, never the beam), held
   during a drag; a beam beyond it is clipped, its handle on the edge; dragging sets x/y offset (beam) or height (object point) through
@@ -44,14 +46,15 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (R too); the source is changed by the editor's "Light" switch.
   Only explicit activation switches via the editor's Light combo. Short windows scroll the form.
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
-  per-tool pages, drawn in the title bar on macOS). The status bar starts with the Spot/Wavefront split button followed by
-  `MW.lock_focus_button`, a 20 px drawing in a 28 × 22 px button.
+  per-tool pages, drawn in the title bar on macOS). The footer (`MW.footer_row`) starts with the Spot/Wavefront split button and
+  `MW.lock_focus_button` (a 20 px drawing in a 28 × 22 px button), then the status bar. Both are
+  beside the status bar, not in it: a temporary message hides what a status bar holds.
 - Top 2/5: SV. Bottom 3/5: three panes (`MW.left_tabs` `middle_tabs` `right_tabs`, of `MW.panes`,
   `g.analysis_modes`) whose tabs the analysis mode chooses (Summary | Rays | Field | Wavefront buttons at the
   left of the EP bar's row); the right pane sits in `MW.bottom_right` (a stack: the right pane, or the active tool's
   panel:
   `FieldEditor` (which holds `PhantomEditor`); switched by `MW.show_in_bottom_right`).
-- Status bar: MW.statusBar() returns the central column footer beside the full-height toolbar. `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
+- Status bar: MW.statusBar() returns the status bar in the central column's footer, beside the full-height toolbar. `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
   the output is collimated, the output's (`collimation_status_texts`), with a tooltip. While the EP is separate, RMS, image height and Airy radius are the EP's (the spot panel's trace, `show_trace(..., evaluated_trace)`; no extra trace) and end "at EP"; EFL, BFL, magnification, f/# stay the whole design's; coupled again they revert (#283). With a light guide: "core image RMS" (its points' on the fast path, the whole core's from `show_settled`), no image height or Airy radius (#331). SV bottom-right: trace and draw times in ms.
 - MW delegates menus and tools to helper objects that "carry out X on the window's model":
   `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `ToleranceActions`, `AgentLink`.

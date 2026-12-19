@@ -26,6 +26,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
     PlacedLens,
+    SetAsideSource,
     VignettingFactors,
 )
 
@@ -419,6 +420,18 @@ def set_fields_value(
         raise
 
 
+def rearrange_set_aside(state: OpticalState, sources: list[int]) -> None:
+    """Keep the set-aside values (``OpticalState.set_aside_fields``) with their own fields.
+
+    Call it before the fields change: ``sources[i]`` is the present field that the new field
+    ``i`` comes from.
+    """
+    if len(state.set_aside_fields) == len(state.fields):
+        state.set_aside_fields = tuple(state.set_aside_fields[index] for index in sources)
+    else:
+        state.set_aside_fields = ()
+
+
 def set_wavelengths(state: OpticalState, wavelengths_nm: list[float]) -> None:
     """Give every angle (or object point) every one of these wavelengths (#137).
 
@@ -447,15 +460,18 @@ def set_wavelengths(state: OpticalState, wavelengths_nm: list[float]) -> None:
         raise ValueError("A wavelength is given more than once")
     check_black_box_wavelengths(state.lenses, wavelengths)
     old_fields, old_selected = state.fields, state.selected_field_index
+    old_set_aside = state.set_aside_fields
     try:
         if state.scan_mirror.enabled:
             scan_mirror.set_wavelengths(state, wavelengths)
+            state.set_aside_fields = ()  # the mirror makes its fields afresh
         else:
             _cross_with_wavelengths(state, wavelengths)
         scanners.check_field_count(state)
         media.check_numerical_apertures(state)
     except ValueError:
         state.fields, state.selected_field_index = old_fields, old_selected
+        state.set_aside_fields = old_set_aside
         raise
 
 
@@ -490,6 +506,15 @@ def _cross_with_wavelengths(state: OpticalState, wavelengths: list[float]) -> No
         within = wavelengths.index(selected.wavelength_nm)
     else:
         within = 0
+    old_index = {id(light): index for index, light in enumerate(state.fields)}
+    rearrange_set_aside(
+        state,
+        [
+            old_index[id(existing.get((number, wavelength), firsts[number]))]
+            for number in range(len(numbers))
+            for wavelength in wavelengths
+        ],
+    )
     state.fields = crossed
     state.selected_field_index = selected_number * len(wavelengths) + within
 
@@ -513,6 +538,7 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
         light_guide.clear_light_guide(state)  # the user's own fields come back first
     if finite == state.has_finite_object:
         return
+    source_before = (state.source_z, state.source_gap_locked, source_to_lens_mm(state))
     if finite:
         state.scan_mirror.enabled = False  # a mirror turns beams
     if finite and state.lenses and source_to_lens_mm(state) <= 0.0:
@@ -564,8 +590,38 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
                 )
             )
     state.fields = converted
+    if finite:
+        source_after = (state.source_z, state.source_gap_locked)
+        moved = source_after != source_before[:2]
+        state.set_aside_source = SetAsideSource(*source_before, *source_after) if moved else None
+    else:
+        put_source_back(state)
     if finite and state.colour_rule == ColourRule.OFFSET:
         state.colour_rule = ColourRule.WAVELENGTH  # object points have no offset
+
+
+def put_source_back(state: OpticalState) -> None:
+    """Undo the source plane's move to object points (``OpticalState.set_aside_source``), on
+    switching back to beams, unless it has been moved again since.
+
+    A locked gap comes back as that gap in front of the first lens, wherever the lens is now.
+    A beam that pivots (``BeamField.pivot_z_mm``) is aimed at its pivot again from there.
+    """
+    before, state.set_aside_source = state.set_aside_source, None
+    if before is None or (state.source_z, state.source_gap_locked) != (
+        before.moved_z,
+        before.moved_locked,
+    ):
+        return
+    source_z = before.z
+    if before.locked and state.elements:
+        source_z = max(state.first_lens_z() - before.gap_mm, AXIS_START_Z)
+    if state.elements and source_z > state.elements[0].z:
+        return  # something stands in front of where it was
+    state.source_z, state.source_gap_locked = source_z, before.locked
+    state.fields = [
+        pivoted(state, light) if isinstance(light, BeamField) else light for light in state.fields
+    ]
 
 
 def place_object_in_front(state: OpticalState) -> None:

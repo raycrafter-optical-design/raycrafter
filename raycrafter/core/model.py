@@ -760,6 +760,8 @@ class OpticalModel:
         light_guide.check_may_add_or_remove(self.state)
         scanners.check_may_add_or_remove(self.state)
         new_field = replace(self.state.selected_field, colour=None)
+        kept = list(range(len(self.state.fields)))
+        fields.rearrange_set_aside(self.state, [*kept, self.state.selected_field_index])
         self.state.fields.append(new_field)
         self.state.selected_field_index = len(self.state.fields) - 1
         return new_field
@@ -788,6 +790,8 @@ class OpticalModel:
             to_remove = to_remove[1:]  # keep the first field
         if not to_remove:
             return
+        kept = [index for index in range(len(all_fields)) if index not in to_remove]
+        fields.rearrange_set_aside(self.state, kept)
         for index in reversed(to_remove):
             del all_fields[index]
         self.state.selected_field_index = min(max(to_remove[0] - 1, 0), len(all_fields) - 1)

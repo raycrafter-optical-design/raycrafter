@@ -285,3 +285,36 @@ def test_several_fields_take_one_value_all_or_none(monkeypatch):
     with pytest.raises(ValueError):
         model.set_fields_value([0, 1, 2], "angle_deg", 4.0)
     assert [light.angle_deg for light in model.state.fields] == [2.5, 0, 2.5]
+
+
+@pytest.mark.parametrize("locked_beam", [True, False])
+def test_switching_to_object_points_and_back_puts_the_source_plane_back(locked_beam):
+    """#454: switching to object points moves the source plane; switching back returns it."""
+    model = act508_model()
+    model.state.source_gap_locked = locked_beam
+    model.set_field_value(0, "angle_deg", 5.0)
+    model.set_field_value(0, "offset_mm", 2.0)
+    before = (model.state.source_z, model.state.source_gap_locked)
+
+    model.set_finite_object(True)
+    assert model.state.source_z != before[0]
+    model.set_finite_object(False)
+
+    assert (model.state.source_z, model.state.source_gap_locked) == before
+    assert model.state.fields[0].offset_mm == 2.0
+    assert model.state.fields[0].angle_deg == pytest.approx(5.0)
+
+
+def test_set_aside_values_stay_with_their_own_field():
+    """#454: removing or adding a field between two switches must not hand on its width."""
+    model = act508_model()
+    model.set_field_value(0, "diameter_mm", 5.0)
+    model.add_field()
+    model.set_field_value(1, "diameter_mm", 20.0)
+
+    model.set_finite_object(True)
+    model.remove_fields([0])
+    model.add_field()
+    model.set_finite_object(False)
+
+    assert [light.diameter_mm for light in model.state.fields] == [20.0, 20.0]

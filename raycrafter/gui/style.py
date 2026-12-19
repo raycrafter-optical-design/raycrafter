@@ -52,6 +52,8 @@ QToolButton#lockFocusButton { background: transparent; border: none; border-radi
 QToolButton#lockFocusButton:hover { background: $paper; }
 QToolButton#lockFocusButton:checked { background: $tool_chosen; }
 QStatusBar { background: $paper; color: $text; border-top: 1px solid $border_soft; }
+QWidget#footerRow { background: $paper; border-top: 1px solid $border_soft; }
+QStatusBar#footer { border: none; }
 QMenu { background: $paper; color: $text; border: 1px solid $border; border-radius: 6px;
         padding: 4px; }
 QMenu::item { padding: 4px 22px; border-radius: 4px; }

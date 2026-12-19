@@ -556,7 +556,7 @@ class FieldEditor(QWidget):
         """The least width at which every kind of light fits."""
         return self.minimumSizeHint().width()
 
-    def fit_list_height(self, available_height: int) -> None:
+    def fit_list_height(self) -> None:
         """Give the list room for five rows, empty or not, so that nothing below it moves as
         fields are added; more rows scroll."""
         row = max(21, self.field_list.fontMetrics().height() + 4)
@@ -970,7 +970,7 @@ class FieldEditor(QWidget):
         column.addWidget(self.list_stack)
         column.addWidget(self.field_actions, alignment=Qt.AlignmentFlag.AlignLeft)
         self.list_column = column
-        self.fit_list_height(0)
+        self.fit_list_height()
         return column
 
     def _build_settings(self) -> QVBoxLayout:
@@ -1106,7 +1106,7 @@ class FieldEditor(QWidget):
         self.show_profile()
         self.show_mirror()
         self.show_guide()
-        self.fit_list_height(0)
+        self.fit_list_height()
         self._arrange()
 
     def show_guide(self) -> None:

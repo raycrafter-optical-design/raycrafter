@@ -3,8 +3,10 @@
 Decisions behind `bench.md` (format: README "Maintaining these docs").
 
 ### 261219 Switching beams and object points loses nothing (#454)
-D: the fields of the other kind are set aside in `OpticalState.set_aside_fields` and matched by
-position on switching back; chief-ray angle, wavelength and colour come from the fields in use.
+D: the fields of the other kind are set aside in `OpticalState.set_aside_fields`, kept with
+their fields as fields are added and removed; chief-ray angle, wavelength and colour come from
+the fields in use. The source plane's move to object points is set aside too
+(`set_aside_source`) and undone unless it was moved again; a locked gap returns as a gap.
 Not saved in files (would need a new file version). Rob: it should not reset.
 ### 261126 Undo = whole-OS snapshots (#37)
 D: `c.history.UndoHistory` stores OS copies, recorded when nothing held (drag = 1 step). Quick

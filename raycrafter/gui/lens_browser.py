@@ -439,7 +439,7 @@ class LensBrowser(QWidget):
         self.design_wavelengths_nm = tuple(sorted(set(wavelengths_nm)))
         listed = ", ".join(f"{wavelength:g}" for wavelength in self.design_wavelengths_nm)
         coatings = self.filter_controls.coating_combo
-        suits_row = coatings.findData(SUITS_BEAMS)  # its row changes with the choice
+        suits_row = coatings.findData(SUITS_BEAMS)
         coatings.setItemText(suits_row, f"Suits the beams ({listed} nm)")
         self.refresh()
 

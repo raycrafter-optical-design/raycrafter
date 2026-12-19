@@ -557,13 +557,23 @@ class MainWindow(QMainWindow):
         rows.setSpacing(0)
         rows.addWidget(central, 1)
         self.footer = QStatusBar()
+        self.footer.setObjectName("footer")
         self.footer.setSizeGripEnabled(False)
-        rows.addWidget(self.footer)
+        # Focus and its lock sit beside the status bar, not in it: a temporary message hides
+        # everything a status bar holds.
+        self.footer_row = QWidget()
+        self.footer_row.setObjectName("footerRow")
+        self.footer_row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        footer_layout = QHBoxLayout(self.footer_row)
+        footer_layout.setContentsMargins(2, 1, 0, 0)  # the top one clears the border
+        footer_layout.setSpacing(6)
+        footer_layout.addWidget(self.footer, 1)
+        rows.addWidget(self.footer_row)
         self.setCentralWidget(column)
 
         self.tool_palette = ToolPalette(self)
-        self.focus_button = self.tool_palette.footer_focus(self.footer)
-        self.footer.addWidget(self.focus_button)
+        self.focus_button = self.tool_palette.footer_focus(self.footer_row)
+        footer_layout.insertWidget(0, self.focus_button)
         self.lock_focus_button = QToolButton()
         self.lock_focus_button.setObjectName("lockFocusButton")
         self.lock_focus_button.setCheckable(True)  # off by default
@@ -572,7 +582,7 @@ class MainWindow(QMainWindow):
         self.lock_focus_button.setIconSize(QSize(20, 20))
         self.lock_focus_button.setFixedSize(28, 22)
         self.lock_focus_button.setToolTip("Lock focus")
-        self.statusBar().addWidget(self.lock_focus_button)
+        footer_layout.insertWidget(1, self.lock_focus_button)
         self.status_label = StatusReadouts()
         self.status_label.setContentsMargins(STATUS_LOCK_GAP_PX, 0, 0, 0)
         self.statusBar().addWidget(self.status_label, 1)
@@ -1518,6 +1528,7 @@ class MainWindow(QMainWindow):
         self.field_editor.show_stop(
             fast_trace.stop_values[state.selected_field_index] if fast_trace.stop_values else None
         )
+        self.field_editor.field_list.show_stop_values(fast_trace.stop_values)
         self.tools.show_selected_aperture(fast_trace.aperture_open_diameters_mm)
         self.tools.show_selected_mirror()
         self.refresh_bench_viewer()
@@ -1950,7 +1961,6 @@ class MainWindow(QMainWindow):
             self.analysis_layout.removeWidget(self.editor_rule)
             self.analysis_layout.addWidget(self.editor_rule, top, 3, 2 - top, 1)
             self.bottom_right.raise_()
-        self.field_editor.fit_list_height(self.bottom_right.height())
 
     def update_field_curvature(self) -> None:
         """Compute and draw the field curvature, marking the selected field's angle."""

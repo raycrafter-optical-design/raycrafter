@@ -28,6 +28,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core import light_guide, scan_mirror
+from raycrafter.core.analysis import StopSetValues
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import ObjectPoint
 from raycrafter.gui.undo_keys import leave_undo_keys_to_window
@@ -56,6 +57,7 @@ OBJECT_POINT_HEADINGS = ("Field", "Wavelength", "Height x", "Height y", "NA")
 TABLE_ROWS = 5
 # Significant figures shown: 1 µm in a few mm. A script or the API can set finer values.
 SHOWN_FIGURES = 3
+MOST_DECIMALS = 4  # of a cell's box, to show a value set elsewhere
 # Every value the table shows: the light editor shows no box for these.
 TABLE_ATTRIBUTES = frozenset(BEAM_ATTRIBUTES[1:] + OBJECT_POINT_ATTRIBUTES[1:])
 
@@ -112,7 +114,17 @@ class FieldRowDelegate(QStyledItemDelegate):
                 f"{shown(field.vergence_dioptres)} D",
             )
         )
-        texts = (index.data(), f"{shown(field.wavelength_nm)} nm", *cells)
+        texts = [index.data(), f"{shown(field.wavelength_nm)} nm", *cells]
+        # What the stop sets is shown as calculated, not as stored, and greyed.
+        stop_set_columns = []
+        calculated = self.table.stop_set_values(index.row())
+        for column in range(1, LAST_COLUMN + 1):
+            attribute = self.table.attribute_of(column)
+            value = getattr(calculated, attribute, None) if attribute else None
+            if value is not None:
+                unit = " mm" if attribute == "diameter_mm" else ""
+                texts[column] = f"{shown(value)}{unit}"
+                stop_set_columns.append(column)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         painter.save()
         if selected:
@@ -136,6 +148,8 @@ class FieldRowDelegate(QStyledItemDelegate):
         for column, text in enumerate(texts):
             rect = column_rect(option.rect, column)
             text = option.fontMetrics.elidedText(text, Qt.TextElideMode.ElideRight, rect.width())
+            colour = palette.TEXT_SECONDARY if column in stop_set_columns else palette.TEXT
+            painter.setPen(QColor(colour))
             painter.drawText(rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
         painter.restore()
 
@@ -148,9 +162,17 @@ class FieldRowDelegate(QStyledItemDelegate):
         editor.setObjectName("fieldCellEditor")
         # The same limits, steps and decimals as the value's own box below the table.
         box = self.table.box_for(attribute)
-        editor.setDecimals(box.decimals())
-        editor.setRange(box.minimum(), box.maximum())
+        # With the value's own decimals and range too: a script's or a ZMX file's 486.1 nm
+        # must not show, and be typed over, as 486.
+        value = getattr(self.table.model_of_bench.state.fields[index.row()], attribute)
+        decimals = box.decimals()
+        while decimals < MOST_DECIMALS and round(value, decimals) != value:
+            decimals += 1
+        editor.setDecimals(decimals)
+        editor.setRange(min(box.minimum(), value), max(box.maximum(), value))
         editor.setSingleStep(box.singleStep())
+        # Whether anything has been typed: see setModelData.
+        editor.lineEdit().textEdited.connect(lambda _: editor.setProperty("typed", True))
         leave_undo_keys_to_window(editor)
         self.open_editor = editor
         return editor
@@ -163,11 +185,18 @@ class FieldRowDelegate(QStyledItemDelegate):
     def setEditorData(self, editor: QWidget, index: QModelIndex) -> None:  # noqa: N802
         attribute = self.table.editing_attribute()
         editor.setValue(getattr(self.table.model_of_bench.state.fields[index.row()], attribute))
+        editor.setProperty("opened_value", editor.value())
         editor.selectAll()
 
     def setModelData(self, editor: QWidget, model, index: QModelIndex) -> None:  # noqa: N802
-        """Hand the value typed to the light editor, which sets it on the model."""
+        """Hand the value typed to the light editor, which sets it on the model.
+
+        A box opened and left alone sets nothing: Qt commits it all the same, and the clicked
+        row's value would be copied to every selected row.
+        """
         editor.interpretText()
+        if not editor.property("typed") and editor.value() == editor.property("opened_value"):
+            return
         self.table.commit(index.row(), self.table.current_column, editor.value())
 
 
@@ -197,11 +226,24 @@ class FieldTable(QListWidget):
         # The current cell's column: 1 to 3, the values (the name, 0, is not edited).
         self.current_column = 1
         self._editing_row = 0
+        self._stop_values: list[StopSetValues | None] = []  # per row (show_stop_values)
         self.cell_delegate = FieldRowDelegate(self)
         self.setItemDelegate(self.cell_delegate)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         # Editing starts only where this class says, in the current cell.
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+
+    def show_stop_values(self, values: list[StopSetValues | None]) -> None:
+        """Show what the aperture stop sets for each field in place of its stored values.
+
+        ``values`` is ``FastTrace.stop_values``: empty when the stop sets nothing.
+        """
+        self._stop_values = list(values)
+        self.viewport().update()
+
+    def stop_set_values(self, row: int) -> StopSetValues | None:
+        """What the stop sets for a row's field, if anything."""
+        return self._stop_values[row] if row < len(self._stop_values) else None
 
     def add_row(self, text: str) -> None:
         """Add a field's row, named ``text``, whose values can be edited."""
