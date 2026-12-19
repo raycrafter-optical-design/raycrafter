@@ -97,6 +97,9 @@ QWidget#figureChoices QCheckBox:hover:enabled, QWidget#figureChoices QCheckBox:f
 QPushButton#writeSvg:enabled { color: $paper; background: $accent_dark; border-color: $accent_dark;
     font-weight: bold; }
 QPushButton#writeSvg:enabled:hover { background: $accent; }
+/* The field's colour: its square in the middle, with no room given to a menu arrow. */
+QPushButton#colourButton { padding: 0px; }
+QPushButton#colourButton::menu-indicator { image: none; width: 0px; }
 QPushButton#slimButton { padding: 0px 10px; border-radius: 6px; }
 QPushButton { background: $paper; border: 1px solid $border; border-radius: 4px; padding: 6px 10px; }
 QPushButton:hover { background: $accent_tint; }

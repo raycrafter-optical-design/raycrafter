@@ -1,9 +1,11 @@
 """GUI tests: each source's values are the same on the context bar and in the light editor."""
 
 import pytest
+from PyQt6.QtGui import QColor
 
-from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT
+from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT, colour_swatch
 from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.style import style_sheet
 from tests.act508 import act508_model
 
 # For each kind of light: a value shown in both places, and two settings of it
@@ -80,4 +82,41 @@ def test_the_bar_and_the_editor_follow_the_same_field(application):
     application.processEvents()
     assert editor.field_list.currentRow() == 1
     assert editor.value_boxes["diameter_mm"].value() == pytest.approx(3.0)
+    window.close()
+
+
+@pytest.fixture
+def styled(application):
+    """The application with RayCrafter's style sheet, taken off again afterwards."""
+    before = application.styleSheet()
+    application.setStyleSheet(style_sheet())
+    yield application
+    application.setStyleSheet(before)
+
+
+@pytest.mark.parametrize("kind", [False, True, GUIDE_LIGHT])
+def test_the_colour_is_in_the_middle_of_its_button(styled, kind):
+    window = MainWindow(act508_model())
+    window.show()
+    window.source_button.button.click()
+    editor = window.field_editor
+    editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(kind))
+    if kind != GUIDE_LIGHT:
+        editor.ray_settings_button.setChecked(True)
+    styled.processEvents()
+    # Set and grabbed with nothing between: a settled change would put the field's colour back.
+    editor.wheel_button.setEnabled(True)  # it is greyed for a light guide
+    editor.wheel_button.setIcon(colour_swatch("#ff0000"))
+
+    image = editor.wheel_button.grab().toImage()
+    red = [
+        (x, y)
+        for x in range(image.width())
+        for y in range(image.height())
+        if image.pixelColor(x, y) == QColor("#ff0000")
+    ]
+    assert red
+    columns, rows = zip(*red)
+    assert min(columns) + max(columns) == pytest.approx(image.width() - 1, abs=1)
+    assert min(rows) + max(rows) == pytest.approx(image.height() - 1, abs=1)
     window.close()

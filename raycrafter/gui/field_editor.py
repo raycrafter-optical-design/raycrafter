@@ -1052,6 +1052,7 @@ class FieldEditor(QWidget):
         self.hue_strip.colour_picked.connect(self.set_colour)
         self.hue_strip.drag_finished.connect(self.drag_finished.emit)
         self.wheel_button = QPushButton()
+        self.wheel_button.setObjectName("colourButton")
         self.wheel_button.setIcon(colour_wheel_icon())
         self.wheel_button.setFixedSize(WHEEL_BUTTON_SIZE_PX, WHEEL_BUTTON_SIZE_PX)
         self.wheel_button.setIconSize(self.wheel_button.size() * 0.8)
