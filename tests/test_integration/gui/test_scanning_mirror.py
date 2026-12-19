@@ -61,6 +61,11 @@ def test_two_scanners_offer_the_pattern(application):
     window.close()
 
 
+def axis_quantity(panel, side: str) -> str:
+    """The axis label without the " · Field N" the sweep plots add to name the field swung."""
+    return panel.getPlotItem().getAxis(side).labelText.split(" · ")[0]
+
+
 def test_sweep_plots_name_their_axis_scan_angle(application):
     """#388: the window's plots against the swept angle say "scan angle" when the sweep turns
     the first scanner, and "field angle" again once it no longer scans."""
@@ -80,7 +85,7 @@ def test_sweep_plots_name_their_axis_scan_angle(application):
         panels["left"][0].show_result(model.compute_field_curvature(), 0.0)
         panels["left"][1].show_result(model.compute_distortion(), 0.0)
         return {
-            panel.getPlotItem().getAxis(side).labelText
+            axis_quantity(panel, side)
             for side, side_panels in panels.items()
             for panel in side_panels
         }
@@ -92,7 +97,7 @@ def test_sweep_plots_name_their_axis_scan_angle(application):
     labels()
     # The distortion of a beam on the axis is not shown, so its axis is left out here.
     assert {
-        panel.getPlotItem().getAxis(side).labelText
+        axis_quantity(panel, side)
         for side, panel in [
             *[("bottom", each) for each in panels["bottom"]],
             ("left", panels["left"][0]),
