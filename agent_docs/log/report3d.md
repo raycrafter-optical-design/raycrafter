@@ -99,6 +99,15 @@ D: summary table (deltas against the first design, best marked where a direction
 fit the window (3 designs at 1400 px no longer cut), sticky headers, theme/print as the other pages.
 W: palette.DESIGN_COLOURS added (6 colours). Overlay is always shown (not a switch) as it sits in its own section.
 
+### 261214 Comparison: one scrolling page, row titles between rows, no MTF overlay
+D: the side-by-side table scrolls with the page (no box of its own); design names stick below the bar. Row titles
+are a line of their own above each row, with a ▼ that folds it. MTF is no longer overlaid (it stays side by side);
+through-focus and RMS against field angle are only overlaid. The readouts are one panel per design, a line
+each, with no fold. Figures are redrawn at their column's width, so their
+text is not shrunk. X: stage 7's scrolling box with sticky row labels.
+W: Rob 261214: the inner scroll "feels off"; titles between rows spread the rows apart and are easier to parse;
+the overlaid curves need not appear twice.
+
 ### 261206 Report redesign, stage 8: keyboard, jump list, data download, icon
 D: j/k/`/` keys, "Data" JSON download, inline favicon; same on design, tolerance and comparison pages.
 W: the plan's "share link of the state" was left out: a report is a file, the state is the design file.
@@ -155,3 +164,6 @@ of the Strehl indicator. Release reviewer's fix for v0.0.11; Rob confirmed ("Tha
 ### 261208 Seidel card: mm or waves for the whole card, and a line when an aberrated lens is read scaled (#323)
 D: a "mm | waves" segmented button (`.seidel-units`, `report.js`, sessionStorage) sets the whole card: in mm the chart and table are S1-S5, CL, CT (Zemax's, default); in waves W040, W131, W222, W220, W311 at the selected field's wavelength, in the colours of the S they come from, with no colour terms (they have no wave form here). The full report follows it too (per surface in waves, `waves_by_surface`; `draw_seidel_waves(sum_only=False)`). Each view is in the page (`.seidel-view`; offline; the button is hidden in print); the page has four Seidel SVGs. Under the card, one line per paraxial lens with aberrations whose terms are read scaled (`SeidelResult.lens_notes`).
 W: Rob wanted the Seidel terms in the chart; a toggle keeps mm for the Zemax comparison rather than a second card. Rob (261208): "keep mm available ... but never show both units at once".
+
+### 261216 File sizes after the obstruction (#374)
+N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".

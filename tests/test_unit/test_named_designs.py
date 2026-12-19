@@ -2,7 +2,9 @@
 
 import copy
 import json
+import re
 
+import numpy as np
 import pytest
 
 from raycrafter.control.tools import DesignTools
@@ -18,13 +20,15 @@ from raycrafter.core.project_file import (
 from raycrafter.report import figures
 from raycrafter.report.comparison import (
     COMPARED_PLOTS,
+    RAY_LINE_WIDTH,
     ComparedDesign,
-    _plot_figure,
+    _row_figures,
     build_comparison_from_data,
     build_comparison_html,
     comparison_request,
     share_axis_limits,
     summary_rows,
+    thin_rays,
 )
 from tests.act508 import act508_bench, act508_model
 
@@ -56,6 +60,33 @@ def test_an_edited_bench_is_still_the_design_it_came_from_but_edited(model):
     assert model.current_design() == "Singlet" and model.design_is_edited()
     model.update_named_design("Singlet")
     assert not model.design_is_edited()
+
+
+def test_the_design_left_keeps_the_bench_changes(model):
+    model.state.fields[0].angle_deg = 1.0
+    assert model.designs_as_shown()[1].state.fields[0].angle_deg == 1.0
+    assert model.named_designs[1].state.fields[0].angle_deg == 0.0  # not yet left
+    model.choose_named_design("Achromat")
+    assert model.named_designs[1].state.fields[0].angle_deg == 1.0
+    assert model.named_designs[0].state.fields[0].angle_deg == 0.0
+
+
+def test_saving_keeps_the_bench_changes_in_its_design(model, tmp_path):
+    model.state.fields[0].angle_deg = 3.0
+    model.save_project(tmp_path / "designs.raycrafter")
+    saved = read_project(tmp_path / "designs.raycrafter").named_designs
+    assert [each.state.fields[0].angle_deg for each in saved] == [0.0, 3.0]
+    assert not model.has_unsaved_changes()
+
+
+def test_undo_cannot_write_a_deleted_design_into_a_new_one_of_its_name(model):
+    model.clear_undo_history()
+    model.delete_named_design("Singlet")
+    model.record_undo_step()
+    model.add_named_design("Singlet")  # a new one, of the achromat
+    while model.undo():
+        pass
+    assert model.current_design() != "Singlet"
 
 
 def test_after_an_undo_the_bench_is_the_design_it_matches(model):
@@ -191,7 +222,7 @@ def test_the_rays_at_focus_are_those_of_the_largest_field_angle(model):
     state.fields = [on_axis, tilted]
     state.selected_field_index = 0  # the on-axis field: not what the comparison shows
     assert largest_angle_field_index(state) == 1
-    shown = _plot_figure(state, "focal_rays").axes[0].get_title()
+    shown = _row_figures([state], "focal_rays")[0].axes[0].get_title()
     assert shown == figures.draw_focal_rays_of_field(state, 1).axes[0].get_title()
     assert shown != figures.draw_selected_focal_rays(state).axes[0].get_title()
 
@@ -211,8 +242,71 @@ def test_the_airy_radius_is_named_on_its_dashed_line(model):
 def test_each_row_title_is_a_button_that_folds_its_row(model):
     designs = [ComparedDesign(each.name, each.note, each.state) for each in model.named_designs]
     page = build_comparison_html(designs)
-    rows = page.count('<th class="row">')
+    rows = page.count('<tbody class="row-group">')
     assert rows > 2 and page.count('class="row-toggle"') == rows
+    # The title is a line of its own above the row's cells, across every column.
+    assert page.count(f'<tr class="row-head"><th colspan="{len(designs)}">') == rows
+    assert rows == len(re.findall(r'<td class="plot"|<td class="missing"', page)) / len(designs)
+
+
+def test_the_readouts_are_one_panel_per_design_with_a_line_each_and_no_fold(model):
+    designs = [ComparedDesign(each.name, each.note, each.state) for each in model.named_designs]
+    page = build_comparison_html(designs)
+    panels = re.findall(r'<div class="readouts-panel">(.*?)</div>', page)
+    assert len(panels) == len(designs)
+    for panel, design in zip(panels, designs):
+        assert panel.count("<p>") == len(summary_rows(design.state))
+        assert '<span class="readout-name">Focal lengths</span> BFL = ' in panel
+    readouts = re.search(r'<tbody class="readouts">.*?</tbody>', page).group(0)
+    assert "row-toggle" not in readouts
+
+
+def test_the_ray_diagrams_rays_are_thinner_than_the_reports(model):
+    figure = figures.draw_named_plot(model.named_designs[0].state, "ray_diagram")
+    thin_rays(figure)
+    widths = {
+        line.get_linewidth()
+        for line in figure.axes[0].lines
+        if (line.get_gid() or "").startswith("field-")
+    }
+    assert widths == {RAY_LINE_WIDTH}
+
+
+def tilted_pair(model) -> list:
+    """The two designs, each with its beam tilted, so that they have field curvature."""
+    states = [copy.deepcopy(each.state) for each in model.named_designs]
+    for state in states:
+        state.fields[0].angle_deg = 3.0
+    return states
+
+
+def test_the_field_curvature_of_every_design_is_drawn_in_one_unit(model):
+    # Each plot picks µm or mm from its own largest shift; sharing the numbers of a row
+    # drawn in two units made a worse design look as good as a better one.
+    states = tilted_pair(model)
+    states[1].image_z += 3.0  # a shift of millimetres here, of micrometres in the other
+    row = _row_figures(states, "field_curvature")
+    units = {figure.axes[0].get_xlabel() for figure in row}
+    assert units == {"focus shift from image plane (mm)"}
+
+
+def test_the_rays_at_focus_of_every_design_fill_the_shared_z_range(model):
+    # A design whose rays were worked out over a shorter z range left part of the row's
+    # shared axis empty.
+    states = tilted_pair(model)
+    row = _row_figures(states, "focal_rays")
+    ranges = [figure.axes[0].get_xlim() for figure in row]
+    assert ranges[0] == pytest.approx(ranges[1])
+    for figure, (left, right) in zip(row, ranges):
+        drawn = [line.get_xdata() for line in figure.axes[0].lines if len(line.get_xdata()) > 2]
+        z = np.concatenate([np.asarray(each, dtype=float) for each in drawn])
+        assert np.nanmax(z) == pytest.approx(right)
+
+
+def test_the_overlaid_curves_are_not_drawn_again_side_by_side(model):
+    kinds = [kind for kind, _title in COMPARED_PLOTS]
+    assert "through_focus" not in kinds and "rms_vs_field" not in kinds
+    assert "mtf" in kinds  # not overlaid
 
 
 # ------------------------------------------------------------------- scripts and agents

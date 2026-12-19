@@ -114,6 +114,7 @@ def unsupported_reason(
     focal_length_mm: float,
     clear_semi_diameter_mm: float,
     surface_apertures: bool = False,
+    needs_own_stop: bool = True,
 ) -> str | None:
     """Why RayCrafter cannot model this lens, or None if it can.
 
@@ -132,6 +133,9 @@ def unsupported_reason(
         True for a complete design, each of whose surfaces has the semi-diameter the file
         gives it; they must then also stay clear of one another within those, and the file's
         stop must be one that can be kept.
+    needs_own_stop : bool
+        False for a design that works behind another part's stop and has none of its own (a
+        coma corrector, whose stop is its telescope's mirror, #397).
     """
     feature = unsupported_feature(zmx_text)
     if feature is not None:
@@ -161,7 +165,8 @@ def unsupported_reason(
     if _glass_looked_up_differently(zmx_text, surfaces):
         return "a glass name means another glass to RayCrafter"
 
-    if surface_apertures and not any(surface.is_own_stop for surface in surfaces):
+    has_stop = any(surface.is_own_stop for surface in surfaces)
+    if surface_apertures and needs_own_stop and not has_stop:
         return "no stop that is a part of the lens"
 
     try:
@@ -176,6 +181,16 @@ def unsupported_reason(
     if not error <= FOCAL_LENGTH_TOLERANCE:  # "not <=" also rejects NaN
         return "focal length disagrees with the vendor's"
     return None
+
+
+def paraxial_focal_length_mm(zmx_text: str) -> float:
+    """A lens file's paraxial effective focal length (mm) in air, at its primary wavelength, as
+    ``unsupported_reason`` works it out."""
+    medium = object_medium(zmx_text)
+    wavelength_nm = _primary_wavelength_nm(zmx_text)
+    return _paraxial_focal_length(
+        prescription_from_zmx_text(zmx_text), wavelength_nm, medium_index(medium, wavelength_nm)
+    )
 
 
 def _surfaces_cross(surfaces: list[LensSurface], semi_apertures_mm: list[float]) -> bool:

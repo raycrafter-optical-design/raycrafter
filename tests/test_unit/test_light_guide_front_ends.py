@@ -24,8 +24,8 @@ from raycrafter.core import (
     seidel,
     telecentricity,
     vignetting,
-    wavefront,
     wavefront_map,
+    wavefront_results,
 )
 from raycrafter.core.light_guide import LIGHT_GUIDE_REASON, NOT_FOR_LIGHT_GUIDE
 from raycrafter.core.model import OpticalModel
@@ -60,8 +60,8 @@ ONE_FIELD_COMPUTES = [
     mtf.compute_mtf,
     lambda state: focus_curves.compute_through_focus(state, analysis.trace_fast(state)),
     focus_curves.compute_field_curvature,
-    wavefront.compute_psf,
-    wavefront.compute_wavefront_vs_field,
+    wavefront_results.compute_psf,
+    wavefront_results.compute_wavefront_vs_field,
     wavefront_map.compute_wavefront_map,
     wavefront_map.compute_opd_fan,
     seidel.compute_seidel,

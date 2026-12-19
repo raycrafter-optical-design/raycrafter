@@ -1,12 +1,13 @@
 """Fold mirrors: traced unfolded, clipping at their outline, and the rules for editing them."""
 
+import dataclasses
 import json
 import math
 
 import numpy as np
 import pytest
 
-from raycrafter.core import OpticalModel, analysis, fold_mirrors
+from raycrafter.core import OpticalModel, analysis, fold_mirrors, scanners
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
@@ -20,6 +21,7 @@ from raycrafter.core.state import (
     state_to_dict,
 )
 from raycrafter.core.user_parts import load_part, part_from_elements, save_part
+from raycrafter.core.zmx_export import save_zmx
 
 LENS_Z = 100.0
 MIRROR_Z = 200.0
@@ -100,7 +102,8 @@ def expected_passes(mirror: PlacedMirror, x, y, z, direction) -> np.ndarray:
     start = np.stack([x, y, z - mirror.z])
     distance = -(normal @ start) / (normal @ direction)
     hit = start + distance * direction
-    u, v = across @ hit, along @ hit
+    # An offset face's centre is offset_mm back along the tilt (towards -along).
+    u, v = across @ hit, along @ hit + mirror.offset_mm
     if mirror.shape == MirrorShape.RECTANGLE:
         return (abs(u) <= mirror.width_mm / 2) & (abs(v) <= mirror.length_mm / 2)
     stretch = math.sqrt(2.0) if mirror.shape == MirrorShape.ELLIPSE else 1.0
@@ -131,6 +134,71 @@ def test_clipping_matches_hand_calculation(shape, turn_deg, incidence_deg, angle
     expected = expected_passes(mirror, plain.x, plain.y, image_z, direction)
     assert 0 < expected.sum() < expected.size
     np.testing.assert_array_equal(np.asarray(folded.i) > 0, expected)
+
+
+@pytest.mark.parametrize("shape", list(MirrorShape))
+@pytest.mark.parametrize("turn_deg", [0.0, 90.0, 217.0])
+@pytest.mark.parametrize("offset_mm", [-2.5, 3.0])
+def test_an_offset_face_clips_as_worked_out_by_hand(shape, turn_deg, offset_mm):
+    """A face off centre (#369, a Newtonian's diagonal): its centre offset_mm back along the
+    tilt, towards the light coming in and away from where it turns the light."""
+    mirror = fold_mirrors.make_mirror(
+        MIRROR_Z,
+        shape=shape,
+        turn_deg=turn_deg,
+        diameter_mm=9.7,
+        width_mm=7.3,
+        length_mm=11.9,
+        offset_mm=offset_mm,
+    )
+    beam = BeamField(diameter_mm=30.0, angle_deg=2.0)
+    state = bench(mirror, beam=beam)
+    folded = traced(state, points=20)
+    plain = traced(bench(beam=beam), points=20)
+    direction = np.stack([plain.L, plain.M, plain.N])
+    image_z = np.full(plain.x.shape, state.image_z)
+    expected = expected_passes(mirror, plain.x, plain.y, image_z, direction)
+    centred = expected_passes(
+        dataclasses.replace(mirror, offset_mm=0.0),
+        plain.x,
+        plain.y,
+        image_z,
+        direction,
+    )
+    assert np.any(expected != centred)  # the offset matters to these rays
+    np.testing.assert_array_equal(np.asarray(folded.i) > 0, expected)
+    # The drawn outline is the face that clips: its centre is offset back along the tilt.
+    centre = fold_mirrors.rim_points(mirror)[:-1].mean(axis=0)
+    along = fold_mirrors.face_axes(mirror)[:, 1]
+    np.testing.assert_allclose(centre, [0.0, 0.0, MIRROR_Z] - offset_mm * along, atol=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({"offset_mm": 20.0}, "less than half its length"),
+        ({"offset_mm": 1.0, "radius_mm": 100.0}, "centred on the axis"),
+        ({"offset_mm": math.nan}, "finite"),
+    ],
+)
+def test_offsets_that_are_not_allowed_are_refused(settings, message):
+    with pytest.raises(ValueError, match=message):
+        fold_mirrors.make_mirror(MIRROR_Z, diameter_mm=10.0, **settings)
+
+
+def test_an_offset_mirror_cannot_scan_nor_be_written_to_zmx(tmp_path):
+    state = bench(big_mirror(offset_mm=5.0))
+    with pytest.raises(ValueError, match="cannot scan"):
+        scanners.check_may_scan(state, 1)
+    with pytest.raises(ValueError, match="offset mirror"):
+        save_zmx(state, str(tmp_path / "offset.zmx"))
+    assert not (tmp_path / "offset.zmx").exists()
+
+
+def test_making_an_offset_mirror_curved_centres_it():
+    state = bench(big_mirror(offset_mm=5.0))
+    fold_mirrors.set_mirror(state, 1, radius_mm=400.0)
+    assert state.elements[1].offset_mm == 0.0
 
 
 def test_an_elliptical_mirror_at_45_degrees_is_round_along_the_beam():
@@ -194,7 +262,7 @@ def test_rim_points_lie_on_the_face():
 @pytest.mark.parametrize(
     "settings",
     [
-        {"incidence_deg": 0.0},
+        {"incidence_deg": 2.0},  # 0 is allowed (#421), 0 to 5 is not
         {"incidence_deg": 90.0},
         {"incidence_deg": float("nan")},
         {"turn_deg": float("inf")},
@@ -216,7 +284,7 @@ def test_bad_settings_are_refused_and_change_nothing(settings):
 
 
 def test_set_mirror_needs_a_mirror():
-    with pytest.raises(ValueError, match="not a fold mirror"):
+    with pytest.raises(ValueError, match="not a mirror"):
         fold_mirrors.set_mirror(bench(), 0, turn_deg=0.0)
 
 
@@ -251,10 +319,11 @@ def test_a_mirror_goes_into_a_locked_gap_and_out_again():
     assert state.elements[0].locked_to_next and state.elements[1].locked_to_next
     model.move_element(1, middle + 10.0)
     assert state.elements[1].z == pytest.approx(middle + 10.0)
+    assert [lens.z for lens in state.lenses] == pytest.approx([z + 10.0 for z in lens_z])
     with pytest.raises(ValueError, match="turned round"):
         model.flip_assembly(0)
     model.delete_element(1)
-    assert [lens.z for lens in state.lenses] == lens_z
+    assert [lens.z for lens in state.lenses] == pytest.approx([z + 10.0 for z in lens_z])
     assert state.elements[0].locked_to_next
 
 
@@ -271,10 +340,18 @@ def test_a_lens_dragged_past_a_mirror_leaves_it_where_it_is():
 
 def test_state_and_project_round_trip():
     state = bench(
-        big_mirror(shape="rectangle", width_mm=35.0, length_mm=48.0, turn_deg=180.0, label="M1")
+        big_mirror(shape="rectangle", width_mm=35.0, length_mm=48.0, turn_deg=180.0, label="M1"),
+        big_mirror(offset_mm=3.5),
     )
     assert state_from_dict(json.loads(json.dumps(state_to_dict(state)))) == state
     assert project_from_dict(json.loads(json.dumps(project_to_dict(state)))) == state
+
+
+def test_a_file_without_the_offset_key_has_a_centred_mirror():
+    data = project_to_dict(bench(big_mirror()))
+    mirror_data = data["design"]["elements"][1] if "design" in data else data["elements"][1]
+    del mirror_data["offset_mm"]
+    assert project_from_dict(data).elements[1].offset_mm == 0.0
 
 
 def test_a_bad_mirror_in_a_project_file_is_refused():
@@ -282,10 +359,10 @@ def test_a_bad_mirror_in_a_project_file_is_refused():
     data["elements"][1]["incidence_deg"] = 95.0
     with pytest.raises(ProjectFileError, match="incidence"):
         project_from_dict(data)
+    # A fold mirror as the stop is not refused but loses the role (#385, test_curved_mirror)
     data = project_to_dict(bench(big_mirror()))
     data["elements"][1]["is_stop"] = True
-    with pytest.raises(ProjectFileError, match="fold mirror"):
-        project_from_dict(data)
+    assert not project_from_dict(data).elements[1].is_stop
 
 
 def test_mirror_settings_make_another_like_it_without_its_name():

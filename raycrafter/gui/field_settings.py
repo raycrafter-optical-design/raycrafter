@@ -114,6 +114,7 @@ class FieldSettings(QWidget):
         layout = page_row(self)
 
         self.field_box = drop_down(FIELD_BOX_WIDTH_PX)
+        self.field_box.setObjectName("fieldSelector")
         self.field_box.setToolTip("The field to change")
         self.field_box.activated.connect(self._on_field_chosen)
         layout.addWidget(self.field_box)

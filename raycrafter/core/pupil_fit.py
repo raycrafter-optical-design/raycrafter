@@ -27,9 +27,17 @@ import numpy as np
 from optiland.optic import Optic
 from optiland.rays import RealRays
 
+from raycrafter.core import aiming
 from raycrafter.core.beam_profile import ray_weights
-from raycrafter.core.ray_launch import ChiefMemory, launch_rays, trace_rays, transmitted
-from raycrafter.core.state import AnyField, OpticalState
+from raycrafter.core.ray_launch import (
+    AimMemory,
+    ChiefMemory,
+    launch_rays,
+    trace_rays,
+    transmitted,
+)
+from raycrafter.core.state import AnyField, OpticalState, PlacedMirror
+from raycrafter.core.stop import filled_stop, stop_index
 
 PROBE_RAYS_ACROSS = 41  # each probe grid, along x and along y (odd: one is in the middle)
 # The patch that places one side of the box: rays out from the side (over one grid step), in
@@ -39,6 +47,9 @@ EDGE_ROWS = 9
 # The pattern is drawn in by this share of its size, so that the rounding left in the sides does
 # not put rays of its outer ring just outside the opening.
 FIT_MARGIN = 0.002
+# A filled stop on an off-axis parabola whose own rim cuts no more than this share of a field's
+# drawn rays needs no fit while dragged (``cut_only_inside_oap_stop``).
+MOST_CUT_BY_OAP_RIM = 0.5
 # ``edge_locator`` bisects this many times: the edge of the light to 1/64 of a grid step, which
 # it places in the middle of what is left (the error is then of either sign, not always inwards).
 LOCATE_STEPS = 6
@@ -90,6 +101,36 @@ class LightBox:
         return half * (1.0 - FIT_MARGIN)
 
 
+def cut_only_inside_oap_stop(
+    state: OpticalState, optic: Optic, drawn_rays: np.ndarray
+) -> list[bool]:
+    """For each field, whether its drawn spot rays (a row of ``drawn_rays``, their numbers in
+    the trace ``optic`` holds) are cut only by the rim of the stop they fill, an off-axis
+    parabola's, at the mirror, and no more than ``MOST_CUT_BY_OAP_RIM`` of them.
+
+    Such a stop is filled to a disc that holds its rim (``off_axis_parabola.stop_radius_mm``):
+    a collimating one's rim, seen from its focus, cuts about 28% of an on-axis field's rays
+    by design. Its light still spans most of the pupil, and the pattern's rings measure its
+    spot to within about 0.5% (RMS radius), as close as the fitted pattern does. While
+    something is dragged the fit (``find_light_box``, about 12 ms on such a bench) is then
+    skipped (``analysis.quickly_refit_spots``).
+    """
+    index = stop_index(state)
+    stop = None if index is None else state.elements[index]
+    field_count = drawn_rays.shape[0]
+    if not (isinstance(stop, PlacedMirror) and stop.is_off_axis and filled_stop(state) is not None):
+        return [False] * field_count
+    surface = int(optic.surfaces.stop_index)
+    intensity = np.asarray(optic.surfaces.intensity, dtype=float)[:, drawn_rays]
+    reach_stop = intensity[surface - 1] > 0.0
+    leave_stop = intensity[surface] > 0.0
+    reach_image = intensity[-1] > 0.0
+    # Every drawn ray reaches the mirror, and each one it lets through reaches the image.
+    only_at_stop = reach_stop.all(axis=1) & (reach_image == leave_stop).all(axis=1)
+    few_cut = (~leave_stop).mean(axis=1) <= MOST_CUT_BY_OAP_RIM
+    return [bool(each) for each in only_at_stop & few_cut]
+
+
 def find_light_box(
     state: OpticalState, optic: Optic, light: AnyField, chiefs: ChiefMemory | None = None
 ) -> LightBox | None:
@@ -123,14 +164,20 @@ def trace_fitted(
     light: AnyField,
     pattern_x: np.ndarray,
     pattern_y: np.ndarray,
+    memory: AimMemory | None = None,
+    effort: aiming.AimingEffort = aiming.EXACT,
 ) -> FittedTrace | None:
     """Trace a pattern of pupil points (within the unit disc), squeezed into the part of the
     pupil whose light gets through; None if the probe finds no light.
 
     A point of the squeezed pattern that falls outside the pupil is not part of the beam, and
-    its ray is given no light.
+    its ray is given no light. ``memory`` (``ray_launch.AimMemory``) may hold the field's
+    aiming map from the redraw this is part of, which the first probe then starts from.
+    ``effort`` is how hard the probes try for rays that will not aim (``aiming.AimingEffort``).
     """
-    chiefs = ChiefMemory()  # the field's chief ray is solved once for all its traces (#293)
+    # The field's chief ray is solved once for all its traces (#293), and its aiming map
+    # fitted once (``aim_maps``).
+    chiefs = ChiefMemory(memory, effort)
     box = find_light_box(state, optic, light, chiefs)
     if box is None:
         return None

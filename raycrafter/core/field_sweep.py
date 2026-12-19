@@ -13,7 +13,11 @@ detector; its outline is that of a ring of rays round the rim of the pupil.
 
 A field has one angle, in y, so the spots and RMS are swept along y. The footprint also
 makes a two-dimensional scan, of the chief ray over a square grid of x and y angles (each
-the angle of the ray's slope in that direction, as Zemax's field angles are). As elsewhere,
+the angle of the ray's slope in that direction, as Zemax's field angles are).
+
+With scanning mirrors part way along the path (#375) the sweeps turn the first scanner
+(``scanners.with_swept_angle``), and the two-dimensional scan is of the first two scanners'
+angles (rows the first, columns the second); with one scanner there is none. As elsewhere,
 a field that cannot fill the stop is launched as described; the results say where that
 happened.
 
@@ -27,7 +31,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from optiland.optic import Optic
 
-from raycrafter.core import detector
+from raycrafter.core import detector, scanners
 from raycrafter.core.analysis import (
     SpotResult,
     airy_radius,
@@ -35,7 +39,11 @@ from raycrafter.core.analysis import (
     spot_from_rays,
     transmitted,
 )
-from raycrafter.core.back_aperture import back_aperture_index, clear_radius_mm
+from raycrafter.core.back_aperture import (
+    back_aperture_index,
+    back_aperture_problem,
+    clear_radius_mm,
+)
 from raycrafter.core.beam_profile import (
     airy_note,
     mirror_power_shares,
@@ -50,13 +58,17 @@ from raycrafter.core.image_surface import (
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.plate_tilt import first_vertex_local_z
 from raycrafter.core.ray_launch import (
+    AimMemory,
     join_rays,
     launch_fields_reporting,
+    reference_copy,
     trace_rays,
+    trace_reference_rays,
 )
 from raycrafter.core.spot_pupil import spot_pupil
-from raycrafter.core.state import AnyField, BeamField, OpticalState, PlacedMirror
+from raycrafter.core.state import AnyField, BeamField, OpticalState
 
 # The largest angle swept when none is asked for and every field is on the axis (degrees).
 DEFAULT_MAX_ANGLE_DEG = 10.0
@@ -155,6 +167,7 @@ class RmsVsFieldResult:
     unaimable_angles_deg: list[float] = field(default_factory=list)  # as in FootprintResult
     unavailable_reason: str = ""
     airy_note: str = ""  # see ``beam_profile.airy_note``
+    angle_label: str = scanners.FIELD_ANGLE_LABEL  # the angle axis (``sweep_angle_label``)
 
 
 @dataclass
@@ -273,12 +286,15 @@ def why_no_sweep(state: OpticalState) -> str:
 
 
 def _grid_lights(state: OpticalState, light: AnyField, angles_deg: np.ndarray) -> list[AnyField]:
-    """The field at every pair of x and y angles: row by row, y angle changing last."""
+    """The field at every pair of x and y angles: row by row, y angle changing last. A scanned
+    field takes the first scanner's angle for y and the second's for x."""
     lights: list[AnyField] = []
     for angle_y in angles_deg:
         swung = swung_to_angle(state, light, angle_y)
         for angle_x in angles_deg:
-            if isinstance(swung, BeamField):
+            if scanners.is_scanned(state, swung):
+                lights.append(scanners.with_scan_angle(swung, 1, angle_x))
+            elif isinstance(swung, BeamField):
                 lights.append(replace(swung, angle_x_deg=float(angle_x)))
             else:  # an object point moves in x as it does in y
                 height_x_mm = -source_to_lens_mm(state) * float(np.tan(np.radians(angle_x)))
@@ -293,7 +309,7 @@ def _trace_chief_rays(
     blocked), and the numbers of the lights that could not fill the stop."""
     centre = np.zeros(1)
     launched, unaimable = launch_fields_reporting(state, lights, optic, centre, centre)
-    rays = trace_rays(optic, join_rays(launched))
+    rays = trace_reference_rays(optic, join_rays(launched))  # obstructions do not count (#374)
     arrived = transmitted(rays)[:, None]
     positions = np.column_stack([np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)])
     return np.where(arrived, positions, np.nan), unaimable
@@ -309,11 +325,22 @@ def _trace_spots(
     """
     pattern = spot_pupil()
     spot_x, spot_y = pattern.x, pattern.y
-    # The chief ray (pupil point 0, 0) goes first, then the spot's rays.
+    # The chief ray (pupil point 0, 0) goes first, then the spot's rays. The memory keeps each
+    # light's aiming map, which the cut spots' refitting starts from (``aim_maps``).
     pupil_x, pupil_y = np.append(0.0, spot_x), np.append(0.0, spot_y)
-    launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
-    rays = trace_rays(optic, join_rays(launched))
+    memory = AimMemory()
+    launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y, memory)
+    joined = join_rays(launched)
+    chiefs = np.arange(len(lights)) * pupil_x.size
+    # The chief rays are references: an obstruction does not stop them (#374).
+    reference = reference_copy(state, joined, chiefs)
+    rays = trace_rays(optic, joined)
     getting_through = transmitted(rays)
+    chief_x, chief_y = np.asarray(rays.x)[chiefs], np.asarray(rays.y)[chiefs]
+    chief_through = getting_through[chiefs]
+    if reference is not None:
+        trace_reference_rays(optic, reference)
+        chief_x, chief_y, chief_through = reference.x, reference.y, transmitted(reference)
 
     spots, chief_points = [], np.full((len(lights), 2), np.nan)
     for number, light in enumerate(lights):
@@ -331,9 +358,9 @@ def _trace_spots(
                 image_shape=image_shape(state),
             )
         )
-        if getting_through[chief]:
-            chief_points[number] = float(rays.x[chief]), float(rays.y[chief])
-    return refit_sparse_spots(state, optic, lights, spots), chief_points, unaimable
+        if chief_through[number]:
+            chief_points[number] = float(chief_x[number]), float(chief_y[number])
+    return refit_sparse_spots(state, optic, lights, spots, memory=memory), chief_points, unaimable
 
 
 # ---------------------------------------------------------------------------- analyses
@@ -374,8 +401,12 @@ def compute_footprint(
     optic = build_optic(state)
     spots, chief_points, unaimable = _trace_spots(state, optic, [*state.fields, *scanned])
 
+    # One scanning mirror scans a line only: no two-dimensional scan (#375).
+    one_scanner = len(scanners.scanning_mirrors(state)) == 1
     grid_angles = (
-        np.empty(0) if reason else np.linspace(-max_angle, max_angle, FOOTPRINT_GRID_POINTS)
+        np.empty(0)
+        if reason or one_scanner
+        else np.linspace(-max_angle, max_angle, FOOTPRINT_GRID_POINTS)
     )
     grid_points = np.empty((0, 0, 2))
     unaimable_grid: list[int] = []
@@ -439,6 +470,7 @@ def compute_rms_vs_field(
         airy_radius=np.full(len(wavelengths), np.nan),
         unavailable_reason=reason,
         airy_note=airy_note(state),
+        angle_label=scanners.sweep_angle_label(state),
     )
     if reason:
         return result
@@ -474,11 +506,13 @@ def trace_to_surface(
 
     The surface is number ``surface_number`` of the element (counted from its front, 0 the
     front), or the image surface if ``element_index`` is None, whose clear opening is the
-    image's (none if unset). Not for a fold mirror, whose face is tilted. ``area_rays`` rays
-    of each light are spread over its pupil's area (and ``BACK_APERTURE_RIM_RAYS`` round its rim).
+    image's (none if unset). ``area_rays`` rays of each light are spread over its pupil's area
+    (and ``BACK_APERTURE_RIM_RAYS`` round its rim).
+
+    Not for a fold mirror, whose face is tilted: the callers refuse what they cannot look at
+    (``compute_back_aperture`` by ``back_aperture.back_aperture_problem``, the footprint
+    diagram a fold mirror alone, as it shows an off-axis parabola's face too).
     """
-    if element_index is not None and isinstance(state.elements[element_index], PlacedMirror):
-        raise ValueError("A fold mirror cannot be the back aperture")
     optic = build_optic(state)
     # Half the points and their reflections through the centre, so that an even beam's
     # centroid is exactly its centre.
@@ -508,7 +542,7 @@ def trace_to_surface(
     if element is None or element.surface_count:  # where the rays meet the surface
         x, y = records["x"][surface], records["y"][surface]
     else:  # an open aperture has no surface: carry the rays straight on to it
-        first_surface_local_z = float(optic.surfaces[1].geometry.cs.z)
+        first_surface_local_z = first_vertex_local_z(state, optic)
         plane_z = first_surface_local_z + (element.z - state.first_surface_z())
         distance = plane_z - records["z"][previous]
         x, y = (
@@ -570,7 +604,8 @@ def compute_back_aperture(
     IndexError
         If there is no element ``element_index``.
     ValueError
-        If the angle or the number of points is out of range.
+        If the angle or the number of points is out of range, or the element cannot be the
+        back aperture (``back_aperture.back_aperture_problem``).
     """
     max_angle = checked_max_angle(state, max_angle_deg, points)
     if points % 2 == 0:
@@ -579,6 +614,8 @@ def compute_back_aperture(
         element_index = back_aperture_index(state)
     elif not 0 <= element_index < len(state.elements):
         raise IndexError(f"There is no element {element_index}")
+    elif problem := back_aperture_problem(state.elements[element_index]):
+        raise ValueError(problem)
     # A light guide has no field to scan: its points are not swung (#331).
     reason = light_guide_reason(state, "pupil_walk") or why_no_sweep(state)
     angles = np.empty(0) if reason else np.linspace(-max_angle, max_angle, points)

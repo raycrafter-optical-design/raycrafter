@@ -106,8 +106,11 @@ EXPLANATIONS = {
             "<b>detector pixel</b> of that size would collect.",
             "<b>Diffraction</b> comes from the PSF, <b>geometric</b> from where the rays land "
             "(close to it once the spot is several Airy radii across), and the <b>diffraction "
-            "limit</b> is a perfect lens of the same aperture. The dotted line is the Airy "
-            "radius, within which a perfect lens puts 84 % of the light.",
+            "limit</b> is a perfect lens of the same aperture, uniformly lit (the Airy curve). "
+            "With an obstruction in the beam it is a perfect lens with the pupil as it is lit: "
+            "the same shadow, vignetting and apodisation, without aberrations. The dotted line "
+            "is the Airy radius, within which a perfect, unobstructed lens puts 84 % of the "
+            "light.",
             "Specifications often quote the radius holding 80 %: the subtitle gives it.",
         ],
     ),

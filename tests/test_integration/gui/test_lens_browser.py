@@ -27,6 +27,9 @@ def test_lens_browser_filters_and_selects(application):
     browser = window.lens_browser
     controls = browser.filter_controls
     assert controls.coating_combo.currentData() == SUITS_BEAMS  # the default
+    assert controls.focal_length_slider.width() == controls.diameter_slider.width() > 80
+    assert browser.tree.topLevelItem(0).text(3).replace(",", "").isdigit()
+    assert browser.count_label.text().endswith(f"of {len(browser.entries):,}")
     assert not browser.tree.isColumnHidden(VENDOR_COLUMN)
     offered = [controls.vendor_combo.itemText(row) for row in range(controls.vendor_combo.count())]
     assert offered == ["All vendors", "Thorlabs", "Edmund Optics", "Other", "Whitebox"]
@@ -42,12 +45,11 @@ def test_lens_browser_filters_and_selects(application):
     assert browser.select_part_number("ACT508-200-A")
     assert browser.selected_lens().part_number == "ACT508-200-A"
 
-    controls.hide_positive_button.setChecked(True)  # pressed: positive lenses are hidden
+    browser.search_box.setText("not-a-real-part")
     assert browser.shown_entries == [] and browser._lens_items() == []
     assert browser.selected_lens() is None
 
     # "Expand all" opens every group; then the button closes them all.
-    controls.hide_positive_button.setChecked(False)
     browser.search_box.clear()
     assert browser.expand_button.text() == "Expand all"
     browser.expand_button.click()

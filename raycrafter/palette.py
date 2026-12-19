@@ -27,11 +27,40 @@ TEXT_DISABLED = "#b3a185"
 ACCENT = "#4a6f86"  # slate blue: selections, slider fill, the current tab
 ACCENT_DARK = "#35546a"
 ACCENT_TINT = "#e6dfc6"  # a pale wash of the accent: buttons under the pointer
-LOCK_TINT = "#f3d9c8"  # behind the latched "Lock focus" button
+LOCK_TINT = "#f3d9c8"  # background for focus and update notices
 
-# The tool palette's round icons (raycrafter.gui.tool_icons).
+# A black box's housing, pale anodised blue: lit, plain, and turning away (core.box_shells).
+# Each as (lit, plain, turning away).
+SHELL_TINTS = {
+    "blue": ("#d8ecfb", "#a6cdee", "#6f9fcb"),
+    "silver": ("#f4f3ee", "#d9d8d2", "#a5a59f"),
+    "graphite": ("#c9ccd2", "#9499a3", "#666b76"),
+}
+SHELL_BAND = "#a8584a"  # the dusty red ring of a Thorlabs scan lens
+
+# Ink drawings on the tool palette (raycrafter.gui.tool_icons).
+TOOL_INK = "#382719"
+TOOL_RAY = "#b44119"
+TOOL_BLUE = "#4a7082"
+TOOL_GREEN = "#55703c"
+TOOL_AXIS = "#74583d"
+TOOL_HATCH = "#76684e"
+TOOL_GLASS = "#b5bba0"
+TOOL_LIGHT = "#faebcb"
+TOOL_WOOD = "#d0b38a"
+TOOL_BRASS = "#dbb574"
+TOOL_WATER = "#9fbebc"
+TOOL_BLADE = "#a49a7e"
+TOOL_BLADE_LIGHT = "#d9c69e"
+TOOL_SENSOR = "#85aaa2"
+
+# False colour in the SVG chooser's illustrative diffraction image.
+PSF_SHADOW = "#151325"
+PSF_RING = "#792e71"
+
+# Context-bar medallions and selection.
 MEDALLION = "#f6ebd3"  # the disc behind a tool's drawing
-MEDALLION_CHOSEN = "#b3c2c2"  # blue-grey: the chosen tool
+TOOL_CHOSEN = "#b3c2c2"  # blue-grey: the chosen tool
 MEDALLION_RING = "#9a7f55"  # brass-brown ring round it
 
 # The bench and the plots: muted inks, dark enough to read on PAPER.
@@ -45,6 +74,8 @@ APERTURE = "#3b2f22"  # a set aperture (iris)
 APERTURE_HOVER = "#150f08"
 APERTURE_OPEN = "#b3a185"  # an open aperture, which blocks nothing
 APERTURE_OPEN_HOVER = "#7d6c55"
+OBSTRUCTION = "#2b2b2b"  # near black: an obstruction and its spider vanes (#374)
+OBSTRUCTION_HOVER = "#000000"
 RAY = "#c98a1b"  # ochre: the rays in the app icon
 IMAGE = "#4f7d35"  # green: the image plane and "current image plane" markers
 STOP = "#753a6e"  # plum: the tag marking the aperture stop
@@ -68,7 +99,7 @@ DETECTOR_HOVER = "#123d3f"
 MIRROR = "#5c5750"  # warm grey: the scan mirror
 FOLD_MIRROR = "#4d6670"  # cool steel: a fold mirror on the bench
 FOLD_MIRROR_HOVER = "#27363d"
-FAINT_MIRROR_ALPHA = 0.45  # of the mirror turned for the outermost beams
+FAINT_MIRROR_ALPHA = 0.45  # of a scanning mirror turned to the ends of its scan
 SOURCE = "#a2611a"  # brown-orange: the source plane, where the beams are defined
 EVALUATION_PLANE = "#3c3f9a"  # indigo: the evaluation plane and the plots worked out there (#245)
 TANGENTIAL = "#3f6f96"  # also the through-focus curve
@@ -99,8 +130,10 @@ SCATTERED_ALPHA = 85  # of the band's wash (0 to 255)
 SCATTERED_EDGE_ALPHA = 200  # of the band's edge lines
 SCATTERED_SAMPLE_ALPHA = 40  # of the sample photons' rays
 LEAVING_OBJECTIVE = "#3c3f9a"  # indigo: the angles behind the objective
-EMITTER = "#2f8f3a"  # fluorescent green: the emitting layer in it
-COVERSLIP = "#47718f"  # the slate blue of glass (LENS), as a wash
+PHANTOM_TISSUE = "#edd0b7"
+PHANTOM_EDGE = "#af896b"
+PHANTOM_DOT = "#c89073"
+PHANTOM_GLASS = "#c6d5c9"
 WARNING_TEXT = "#a8365a"  # what the user should know about a setting, beside it
 GAP_EDITABLE = "#2b4a62"  # label of a gap that can be typed
 GAP_FIXED = "#8f7d65"  # label of a gap that cannot (e.g. while "Lock focus" sets it)

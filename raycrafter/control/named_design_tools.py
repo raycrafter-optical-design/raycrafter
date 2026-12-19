@@ -26,8 +26,9 @@ class NamedDesignTools:
     def list_designs(self) -> dict:
         """The named designs kept with this one, in order, and which the bench is.
 
-        ``current`` is the named design the bench came from (null if none); ``edited`` is
-        true if the bench has been changed since.
+        ``current`` is the named design on the bench (null if none); ``edited`` is true if the
+        bench has changes that no design has yet. ``current`` takes them when another design
+        is chosen or the project is saved.
         """
         return {
             "designs": [
@@ -53,8 +54,8 @@ class NamedDesignTools:
         return self.list_designs()
 
     def choose_design(self, name: str) -> dict:
-        """Put a named design on the bench. Changes to the bench since it was last kept are
-        lost (keep them first with save_design)."""
+        """Put a named design on the bench. The design left keeps its changes; a bench that
+        is no design's is replaced (keep it first with save_design)."""
         self.model.choose_named_design(name)
         return self.get_design()
 
@@ -80,7 +81,7 @@ class NamedDesignTools:
         return {
             "designs": [
                 {"name": design.name, "readouts": summary_rows(design.state)}
-                for design in self.model.named_designs
+                for design in self.model.designs_as_shown()
             ]
         }
 
@@ -89,6 +90,6 @@ class NamedDesignTools:
         return {
             "designs": [
                 {"name": design.name, "note": design.note, "state": state_to_dict(design.state)}
-                for design in self.model.named_designs
+                for design in self.model.designs_as_shown()
             ]
         }

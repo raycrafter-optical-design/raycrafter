@@ -370,16 +370,16 @@ def test_the_picture_of_a_beam_clipped_in_x_only_would_be_wrong_by_rotation():
 def test_psf_strehl_and_colour_mtf_do_not_need_the_mirror_to_be_far_behind_the_lens(distance_mm):
     """A mirror just in front of a slightly defocused image plane: the light is straight
     behind the lens, so the spot shrinks to an image as it does without the mirror."""
-    from raycrafter.core import polychromatic, wavefront
+    from raycrafter.core import polychromatic, wavefront_results
 
     image_z = 307.2087 + 0.5
     plain = beam_bench([], BeamField(diameter_mm=5.0), image_z)
     folded = beam_bench([(image_z - distance_mm, {"diameter_mm": 100.0})], plain.fields[0], image_z)
     for state in (plain, folded):
-        assert not wavefront.compute_psf(state).unavailable_reason
+        assert not wavefront_results.compute_psf(state).unavailable_reason
         assert not polychromatic.compute_polychromatic_mtf(state).unavailable_reason
-    assert wavefront.compute_psf(folded).strehl == pytest.approx(
-        wavefront.compute_psf(plain).strehl, abs=1e-6
+    assert wavefront_results.compute_psf(folded).strehl == pytest.approx(
+        wavefront_results.compute_psf(plain).strehl, abs=1e-6
     )
 
 

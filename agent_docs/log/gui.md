@@ -2,6 +2,10 @@
 
 Decisions behind `gui.md` (format: README "Maintaining these docs").
 
+### 261218 Tissue phantom section
+D: Rob chose a schematic brass housing, hatched glass, emitter matching the bench ray colour and a separate property block.
+W: match the toolbar drawings and keep numerical labels legible against the tissue stippling.
+
 ### 261206 A black box is stamped with its short name
 D: the side view (straight and folded) and the report's ray diagram stamp each black box with its
 short name (`whitebox.short_name`: "SL50-2P2", "Cousa"), 25% opaque, across its middle, as big as
@@ -82,9 +86,13 @@ D: while collimated, the status bar swaps RMS, magnification, EFL, BFL, f/# and 
 divergence, diameter and angular magnification; measured when nothing is dragged, as f/# is.
 W: a second readout beside them filled the status bar. Rob chose this over a box on the SV or a tag.
 
+### 261218 Tool palette ink drawings
+D: Rob chose unframed drawings with flat backgrounds, hatched glass and coloured rays.
+W: match the app icon and splash at 38 px, leaving the corners clear for S/W and menu marks.
+
 ### 261129 Vintage look: sepia inks and round icons
-D: warm paper + sepia ink; colours named in `palette` and filled into the style sheet; tool and
-context-bar icons are medallions drawn in code, lettering serif; palette 68 px.
+D: warm paper + sepia ink; colours named in `palette` and filled into the style sheet; context-bar
+icons are medallions drawn in code, lettering serif.
 W: must not look like a vanilla Qt app or other optical software (Rob). No circular context
 menu yet. N: details open, e.g. bar height (52 px, Rob's notes ask for the palette's width).
 
@@ -464,3 +472,13 @@ D: superseded same day (Rob: +-6 mm too wide for the ACT508, +-0.3 too narrow fo
 widening; the view spans the rays' crossings with their central ray (caustic) and the foci, plus the largest of
 1 depth of focus, half the caustic and 0.5 mm (room to drag). -, round-arrow reset, + buttons beside a drop-down
 sized to its entries; zoom 2x about the image plane.
+
+### 261216 File sizes after the obstruction (#374)
+N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".
+
+### 261219 One eyepiece control for every telescope (#419)
+D: `EyepieceControl` in the three telescope dialogs; none on the context bar (its "Inputs…" opens the
+dialog, its results label shows magnification, true field and exit pupil). W: the bar has no room
+for eyepiece, custom focal length and view beside the results; one place is simpler. Custom focal
+length box sits in an always-shown row (a form layout drops the room of a hidden row). A bar control for quick
+eyepiece swaps is deferred (Rob, 261219; #459).

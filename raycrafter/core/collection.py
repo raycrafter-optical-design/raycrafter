@@ -61,7 +61,7 @@ from optiland.optic import Optic
 from optiland.rays import RealRays
 
 from raycrafter.core import detector as detector_module
-from raycrafter.core import light_guide
+from raycrafter.core import light_guide, scanners
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_profile import is_gaussian
 from raycrafter.core.image_surface import inside_image_aperture
@@ -219,12 +219,14 @@ class _Traced:
 
 def unavailable_reason(state: OpticalState) -> str:
     """Why the light delivered means nothing for this design ("" if it does)."""
-    if not state.lenses:
+    if not state.focusing_elements:
         return "No lens on the bench"
     if not state.fields or not state.has_finite_object:
         return "Needs an object (object points as the fields): a beam comes from no emitter"
     if state.source_z >= state.first_surface_z():
         return "The object is not in front of the first element"
+    if scanners.has_scanners(state):
+        return scanners.COLLECTION_REASON
     return ""
 
 

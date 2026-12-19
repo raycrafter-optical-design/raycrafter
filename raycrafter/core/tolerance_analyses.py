@@ -49,7 +49,7 @@ import numpy as np
 from raycrafter.core.evaluation_plane import evaluation_z
 from raycrafter.core.gaps import air_gaps
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors
-from raycrafter.core.state import BeamField, OpticalState, PlacedLens, PlacedMirror
+from raycrafter.core.state import BeamField, OpticalState, PlacedLens, is_fold_mirror
 from raycrafter.core.tolerance_set import (
     ERRORS_OF_TOLERANCE,
     SOURCE_KIND,
@@ -392,7 +392,7 @@ def is_round(state: OpticalState, grid: FieldGrid) -> bool:
     field grid made from a beam centred on the axis (or object points)."""
     if not grid.is_symmetric or state.scan_mirror.enabled:
         return False
-    if any(isinstance(element, PlacedMirror) for element in state.elements):
+    if any(is_fold_mirror(element) for element in state.elements):
         return False
     if state.image_tangential_radius_mm != state.image_sagittal_radius_mm:
         return False

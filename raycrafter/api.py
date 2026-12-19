@@ -96,9 +96,11 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
     PlacedMirror,
+    PlacedObstruction,
     plain_reference,
     state_from_dict,
 )
+from raycrafter.cylinder_methods import CylinderMethods
 from raycrafter.design_files import DesignFileMethods
 from raycrafter.detector_methods import DetectorMethods
 from raycrafter.field_methods import FieldMethods
@@ -106,6 +108,7 @@ from raycrafter.fold_mirror_methods import FoldMirrorMethods
 from raycrafter.gap_methods import GapMethods
 from raycrafter.glass_methods import GlassMethods
 from raycrafter.image_methods import ImageMethods
+from raycrafter.instrument_methods import InstrumentMethods
 from raycrafter.label_methods import LabelMethods
 from raycrafter.lenscatalog import vendors, whitebox
 from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
@@ -113,8 +116,10 @@ from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.medium_methods import MediumMethods
 from raycrafter.named_design_methods import NamedDesignMethods
 from raycrafter.objective_methods import ObjectiveMethods
+from raycrafter.obstruction_methods import ObstructionMethods
 from raycrafter.phantom_methods import PhantomMethods
 from raycrafter.plane_methods import PlaneMethods
+from raycrafter.plate_tilt_methods import PlateTiltMethods
 from raycrafter.polychromatic_methods import PolychromaticMethods
 from raycrafter.report import build_report_html, figures
 from raycrafter.stop_methods import StopMethods
@@ -134,9 +139,11 @@ class ElementInfo:
     """A snapshot of one element on the bench, as returned by ``Bench.elements``.
 
     An element is a lens (``kind`` "lens"), a variable aperture, an iris (``kind``
-    "aperture") or a flat fold mirror (``kind`` "fold_mirror"). The properties only a lens
-    has are None (or False) for the others, and the mirror's own properties (``incidence_deg``
-    to ``length_mm``) are None for the others. Every z is a distance along the light path, which a
+    "aperture"), a flat fold mirror (``kind`` "fold_mirror"), a curved mirror (``kind``
+    "curved_mirror", #373) or an obstruction with spider vanes (``kind`` "obstruction", #374).
+    The properties only a lens has are None (or False) for the others, and the mirror's own
+    properties (``incidence_deg`` to ``length_mm``, ``radius_mm`` and
+    ``conic``) are None for the others. Every z is a distance along the light path, which a
     fold mirror bends in space but not in the design (see ``Bench.position_in_space``).
 
     Attributes
@@ -147,7 +154,7 @@ class ElementInfo:
     id : str
         Names this element wherever it is moved to (see ``Bench.element``).
     kind : str
-        "lens", "aperture" or "fold_mirror".
+        "lens", "aperture", "fold_mirror", "curved_mirror" or "obstruction".
     part_number : str or None
         Catalogue part number, e.g. ``"AC254-100-A"``. A paraxial lens is called e.g.
         ``"Paraxial f=+100 mm"``; a lens loaded from a ZMX file that matched no catalogue
@@ -163,7 +170,8 @@ class ElementInfo:
         None for a mirror: see its own sizes.
     focal_length_mm : float or None
         Effective focal length (negative for a diverging lens), from the catalogue or the
-        paraxial lens; None for an imported lens that is not in the catalogue.
+        paraxial lens; None for an imported lens that is not in the catalogue. Of a curved
+        mirror, ``radius_mm / 2`` (of an off-axis parabola, its reflected focal length).
     flipped : bool
         True if the lens is turned round relative to the catalogue.
     assembly : int or None
@@ -197,11 +205,23 @@ class ElementInfo:
         Of a mirror: the direction the light turns towards, seen along the light in front of
         the mirror: 0 is +x, 90 is up (+y), 180 is -x, 270 is down.
     shape : str or None
-        Of a mirror: "round", "ellipse" or "rectangle".
+        Of a mirror or an obstruction: "round", "ellipse" or "rectangle".
     diameter_mm, width_mm, length_mm : float or None
         Of a mirror: the diameter of a round face (of an ellipse, its minor diameter, across
         the tilt) and the width (across the tilt) and length (along it) of a rectangular one.
-        All three are given whatever the shape; the shape says which counts.
+        All three are given whatever the shape; the shape says which counts. Of an
+        obstruction: the diameter of a round body, the width (along x) of an ellipse or a
+        rectangle (``length_mm`` None).
+    radius_mm : float or None
+        Of a curved mirror: its radius of curvature at the vertex, positive for a concave
+        (focusing) mirror; None for a flat one and for anything else.
+    conic : float or None
+        Of a mirror: its conic constant (0 a sphere, -1 a paraboloid; 0 for a flat one).
+    off_axis_deg : float or None
+        Of a mirror: its off-axis angle if it is an off-axis parabola (#376), else 0. Its
+        ``focal_length_mm`` is then the reflected focal length and ``radius_mm`` the parent's.
+    collimates : bool
+        True for an off-axis parabola turned to collimate light from its focus (#376).
     label : str or None
         The name the user gave the element (#109), "" if none; it is then called by its usual
         name (a lens's part number). None only for an ``ElementInfo`` made by hand.
@@ -237,6 +257,9 @@ class ElementInfo:
         ``field_limit``; None where not stated). None for every other element.
     provenance : str or None
         How far the part can be trusted: "datasheet-only" for a datasheet objective, else None.
+    scan : dict or None
+        Of a scanning mirror (#375, ``Bench.set_mirror_scan``): ``max_angle_deg``,
+        ``angle_count`` and ``pivot_depth_mm``; None for anything else.
     medium_after : str
         What fills the gap behind the element (#186): "air", or a medium's name (see
         ``Bench.available_media``). Behind the last element it is what the image is in.
@@ -247,6 +270,15 @@ class ElementInfo:
         ``full_field_deg`` and the terms ``w040_um``, ``w131_um``, ``w222_um``, ``w220_um`` and
         ``w311_um`` (lengths; in waves they depend on the wavelength). None for every other
         element, a plain paraxial lens included.
+    height_mm, centre_x_mm, centre_y_mm : float or None
+        Of an obstruction (#374, ``Bench.add_obstruction``): the height (along y) of an
+        elliptical or rectangular body, and where the body's centre is. None for the others.
+    vane_count, vane_width_mm, vane_angle_deg : int, float, float or None
+        Of an obstruction: its spider vanes, how wide they are and the first one's direction
+        (from +x towards +y). None for the others.
+    tilt_x_deg, tilt_y_deg : float
+        Of a flat plate tilted by ``Bench.set_plate_tilt`` (#425): its tilt about x or about
+        y, about its centre (one of them is 0). 0 for everything else.
     """
 
     index: int
@@ -275,6 +307,10 @@ class ElementInfo:
     diameter_mm: float | None = None
     width_mm: float | None = None
     length_mm: float | None = None
+    radius_mm: float | None = None
+    conic: float | None = None
+    off_axis_deg: float | None = None
+    collimates: bool = False
     label: str | None = None
     is_window: bool = False
     window_material: str | None = None
@@ -289,6 +325,15 @@ class ElementInfo:
     is_objective: bool = False
     objective: dict | None = None
     provenance: str | None = None
+    scan: dict | None = None
+    height_mm: float | None = None
+    centre_x_mm: float | None = None
+    centre_y_mm: float | None = None
+    vane_count: int | None = None
+    vane_width_mm: float | None = None
+    vane_angle_deg: float | None = None
+    tilt_x_deg: float = 0.0
+    tilt_y_deg: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -339,6 +384,9 @@ class FieldInfo:
         set by another colour rule (see ``Bench.colour_rule``).
     selected : bool
         True for the field that autofocus and the single-field analyses use.
+    scan_angles_deg : tuple of float
+        The optical angle of each scanning mirror part way along the path, in the order the
+        light meets them (#375, ``Bench.set_mirror_scan``); empty without one.
     """
 
     index: int
@@ -357,6 +405,7 @@ class FieldInfo:
     colour: str
     colour_follows_wavelength: bool
     selected: bool
+    scan_angles_deg: tuple[float, ...] = ()
 
 
 class Bench(
@@ -367,9 +416,11 @@ class Bench(
     DesignFileMethods,
     ApertureMethods,
     AssemblyMethods,
+    InstrumentMethods,
     CollimationMethods,
     DetectorMethods,
     FoldMirrorMethods,
+    ObstructionMethods,
     GapMethods,
     GlassMethods,
     FieldMethods,
@@ -384,6 +435,8 @@ class Bench(
     MediumMethods,
     ToleranceMethods,
     PhantomMethods,
+    CylinderMethods,
+    PlateTiltMethods,
 ):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.
 
@@ -391,8 +444,9 @@ class Bench(
     instead, use ``Bench.connect()``; to start from a file, ``Bench.from_project(path)`` or
     ``Bench.from_zmx(path)``. Saving, opening, importing and exporting are described in
     ``raycrafter.design_files``; assemblies (such as Plossl pairs) and user parts in
-    ``raycrafter.assembly_methods``; the gaps, and the source plane where the beams are
-    defined, in ``raycrafter.gap_methods``; editing the fields in ``raycrafter.field_methods``;
+    ``raycrafter.assembly_methods``; live instruments (e.g. a 4f relay built from its focal
+    lengths) in ``raycrafter.instrument_methods``; the gaps, and the source plane where the
+    beams are defined, in ``raycrafter.gap_methods``; editing the fields in ``raycrafter.field_methods``;
     footprints, the back aperture and spot size across the field in ``raycrafter.sweep_methods``; transmission and pulse
     dispersion in ``raycrafter.glass_methods``; the PSF and Strehl ratio in
     ``raycrafter.wavefront_methods``; the analyses at all wavelengths together in
@@ -548,7 +602,8 @@ class Bench(
         category : str, optional
             One of ``"Spherical lenses"``, ``"Achromats"``, ``"Air-spaced doublets"``,
             ``"Achromatic triplets"``, ``"Matched achromatic pairs"``, ``"Aspheres"``, or for
-            complete designs ``"Microscope objectives"``, ``"Eyepieces"``, ``"Camera lenses"``.
+            complete designs ``"Microscope objectives"``, ``"Eyepieces"``, ``"Coma correctors"``,
+            ``"Camera lenses"``.
 
         Returns
         -------
@@ -995,12 +1050,33 @@ class Bench(
                 mount_type=None,
                 **common,
             )
-        if isinstance(element, PlacedMirror):
+        if isinstance(element, PlacedObstruction):
             return ElementInfo(
-                kind="fold_mirror",
+                kind="obstruction",
                 part_number=None,
                 clear_diameter_mm=None,
                 focal_length_mm=None,
+                flipped=False,
+                is_paraxial=False,
+                vendor=None,
+                mount_type=None,
+                shape=str(element.shape),
+                diameter_mm=float(element.diameter_mm),
+                width_mm=float(element.width_mm),
+                height_mm=float(element.height_mm),
+                centre_x_mm=float(element.centre_x_mm),
+                centre_y_mm=float(element.centre_y_mm),
+                vane_count=int(element.vane_count),
+                vane_width_mm=float(element.vane_width_mm),
+                vane_angle_deg=float(element.vane_angle_deg),
+                **common,
+            )
+        if isinstance(element, PlacedMirror):
+            return ElementInfo(
+                kind="curved_mirror" if element.is_curved else "fold_mirror",
+                part_number=None,
+                clear_diameter_mm=None,
+                focal_length_mm=element.focal_length_mm if element.is_curved else None,
                 flipped=False,
                 is_paraxial=False,
                 vendor=None,
@@ -1011,6 +1087,11 @@ class Bench(
                 diameter_mm=float(element.diameter_mm),
                 width_mm=float(element.width_mm),
                 length_mm=float(element.length_mm),
+                radius_mm=element.radius_mm,
+                conic=float(element.conic),
+                off_axis_deg=float(element.off_axis_deg),
+                collimates=element.collimates,
+                scan=None if element.scan is None else asdict(element.scan),
                 **common,
             )
         if element.is_paraxial:
@@ -1039,6 +1120,8 @@ class Bench(
             is_objective=element.objective is not None,
             objective=None if element.objective is None else element.objective.to_dict(),
             provenance=element.provenance or None,
+            tilt_x_deg=float(element.tilt_x_deg),
+            tilt_y_deg=float(element.tilt_y_deg),
             **common,
         )
 
@@ -1070,4 +1153,5 @@ class Bench(
             colour_follows_wavelength=state.colour_rule == ColourRule.WAVELENGTH
             or (state.colour_rule == ColourRule.CUSTOM and light.colour is None),
             selected=index == state.selected_field_index,
+            scan_angles_deg=tuple(light.scan_angles_deg),
         )

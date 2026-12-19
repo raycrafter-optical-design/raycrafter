@@ -15,7 +15,13 @@ from optiland.fileio import load_zemax_file
 
 from raycrafter.core import OpticalModel
 from raycrafter.core.analysis import trace_spot
-from raycrafter.core.state import PlacedAperture, PlacedLens, state_from_dict, state_to_dict
+from raycrafter.core.state import (
+    PlacedAperture,
+    PlacedLens,
+    PlacedObstruction,
+    state_from_dict,
+    state_to_dict,
+)
 from raycrafter.core.zmx_import import load_zmx
 from tests.test_unit.test_zmx_import import write_scanner_zmx
 
@@ -107,18 +113,23 @@ def test_an_annular_aperture_becomes_its_outer_circle_with_a_note(tmp_path):
     assert any("the file blocks the middle 2 mm" in note for note in loaded.notes)
 
 
-def test_an_obscuration_is_never_made_an_open_aperture(tmp_path):
+def test_an_obscuration_is_never_made_an_open_aperture_but_an_obstruction(tmp_path):
     block = "  COMM spider\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  OBSC 0 1 0"
     loaded, _ = load(tmp_path, [block])
     assert apertures_of(loaded) == []
+    (obstruction,) = [e for e in loaded.state.elements if isinstance(e, PlacedObstruction)]
+    assert (obstruction.diameter_mm, obstruction.vane_count) == (2.0, 0)
+    assert obstruction.z == pytest.approx(175.0) and obstruction.label == "spider"
     assert any(
-        'Surface 4 ("spider") has a circular obscuration in air' in note and "left out" in note
+        'Surface 4 ("spider") has an obscuration: it was imported as an obstruction' in note
         for note in loaded.notes
     )
 
 
-def test_an_aperture_off_the_axis_is_left_out(tmp_path):
-    block = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  CLAP 0 4 0\n  OBDC 2 0"
+@pytest.mark.parametrize("aperture_line", ["CLAP 0 4 0", "SQAP 4 4 0"])
+def test_an_aperture_off_the_axis_is_left_out(tmp_path, aperture_line):
+    """A rectangle's decentre was once dropped, centring it silently (#416)."""
+    block = f"  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  {aperture_line}\n  OBDC 2 0"
     loaded, _ = load(tmp_path, [block])
     assert apertures_of(loaded) == []
     assert any("centred off the axis" in note for note in loaded.notes)

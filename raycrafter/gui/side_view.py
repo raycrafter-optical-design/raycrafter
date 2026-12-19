@@ -46,13 +46,19 @@ from PyQt6.QtGui import QColor, QCursor, QFont
 from PyQt6.QtWidgets import QApplication
 
 from raycrafter import palette
-from raycrafter.core import moving
+from raycrafter.core import moving, obstructions
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.dispersion import GlassDispersion
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.focal_links import gap_notes
-from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX, AirGap
+from raycrafter.core.gaps import (
+    MIN_IMAGE_GAP_MM,
+    SOURCE_GAP_INDEX,
+    AirGap,
+    fixed_in_assembly_reason,
+)
 from raycrafter.core.height_colours import HEIGHT_CLASS_COUNT, fan_ray_classes
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
@@ -67,7 +73,15 @@ from raycrafter.core.plot_geometry import (
     ray_polylines,
     source_caption,
 )
-from raycrafter.core.state import AXIS_START_Z, AnyElement, PlacedAperture, PlacedLens, PlacedMirror
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    AnyElement,
+    Instrument,
+    PlacedAperture,
+    PlacedLens,
+    PlacedMirror,
+    PlacedObstruction,
+)
 from raycrafter.gui.axis_glyph import AxisGlyph
 from raycrafter.gui.detector_graphics import SideDetector
 from raycrafter.gui.evaluation_plane_view import SideEvaluationPlane
@@ -77,10 +91,13 @@ from raycrafter.gui.image_surface_view import SideImageSurface
 from raycrafter.gui.lens_shapes import (
     ApertureShape,
     ElementGraphics,
+    LensShape,
+    ObstructionShapeOnPlot,
     Placement,
     drawn_extent_z,
     drawn_half_height_mm,
     ghost_colour,
+    hatch_pitch,
     mirror_is_at,
     paraxial_grab_margin_mm,
     shape_for,
@@ -95,7 +112,7 @@ from raycrafter.gui.style import PLOT_BOTTOM_GAP_PX, join_with_gaps, scaled_font
 from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel, TagLabel
 from raycrafter.gui.teaching_overlays import TeachingOverlays
 
-SIDE_PLOT_MIN_HEIGHT_PX = 240  # the side view is never squeezed below this height
+SIDE_PLOT_MIN_HEIGHT_PX = 120  # fit the axes even above a tall editor on a small screen
 SIDE_PLOT_TOP_GAP_PX = 8  # space between the top edge and the top of the y axis
 TIMING_FONT_SCALE = 2 / 3  # timing text is this fraction of the default axis number size
 TICK_FONT_SCALE = 0.9  # the axis numbers are a little smaller than the default
@@ -300,7 +317,10 @@ class SideView(pg.PlotWidget):
         Nothing is redrawn if the ranges are unchanged, which is the usual case.
         """
         z_range, y_range = axis_ranges(
-            self.model.state, close_z=self.fit_closely, reach_z=self.model.evaluation_z()
+            self.model.state,
+            close_z=self.fit_closely,
+            reach_z=self.model.evaluation_z(),
+            incoming=self.placement.elements if self.placement is not None else (),
         )
         if (z_range, y_range) == (self.z_range, self.y_range):
             return
@@ -327,6 +347,17 @@ class SideView(pg.PlotWidget):
     def image_max_z(self) -> float:
         """The furthest z (mm) the image plane can be dragged to: just inside the right edge."""
         return self.z_range[1] - IMAGE_EDGE_GAP_MM
+
+    def set_glass_hatching(self, pieces: list[GlassDispersion]) -> None:
+        """Reuse the footer's settled central ray. Do no tracing while painting."""
+        pitches: dict[int, list[int | None]] = {}
+        for piece in pieces:
+            pitches.setdefault(piece.element_index, []).append(hatch_pitch(piece.gdd_fs2))
+        for index, graphics in enumerate(self.element_graphics):
+            shape = graphics.shape
+            if isinstance(shape, LensShape) and not shape.paraxial:
+                shape.fill.pitches = pitches.get(index, [])
+                shape.fill.update()
 
     def rebuild_element_graphics(self) -> None:
         """Recreate one set of graphics items per lens (after the lens list changes)."""
@@ -500,7 +531,7 @@ class SideView(pg.PlotWidget):
     def why_gap_is_fixed(self, gap: AirGap) -> str | None:
         """Why this gap cannot be typed, in words for the user; None if it can."""
         if gap.in_assembly:
-            return "The gaps inside an assembly are fixed: split it to change them"
+            return fixed_in_assembly_reason(self.model.state, gap.element_index)
         if gap.from_source and gap.locked:
             caption = source_caption(self.model.state)
             return f'The gap from the source plane is locked: right-click "{caption}" to unlock it'
@@ -592,7 +623,7 @@ class SideView(pg.PlotWidget):
                 )
             if found:
                 found_index = index
-                if isinstance(element, (PlacedAperture, PlacedMirror)):
+                if isinstance(element, (PlacedAperture, PlacedMirror, PlacedObstruction)):
                     found_thin_insert = index
         return found_index if found_thin_insert is None else found_thin_insert
 
@@ -602,13 +633,18 @@ class SideView(pg.PlotWidget):
 
     def drawn_half_height_mm(self, index: int) -> float:
         """How far above the axis the element at ``index`` is drawn (mm)."""
-        return drawn_half_height_mm(self.model.state.elements[index], self.open_diameter_mm(index))
+        element = self.model.state.elements[index]
+        if isinstance(element, PlacedObstruction):
+            reach_mm = obstructions.drawn_reach_mm(self.model.state, element)
+            body, vanes = obstructions.side_profile_mm(element, reach_mm)
+            return max(abs(value) for value in (*(body or ()), *(vanes or ()), 1.0))
+        return drawn_half_height_mm(element, self.open_diameter_mm(index))
 
     def element_colour(self, index: int) -> str:
         """Blue for a lens (purple in an assembly, as is a mirror in one), grey for an aperture
-        (paler while open), steel for a fold mirror; darker when it, or an element joined to it
-        by locked gaps, is under the pointer or highlighted in the bench viewer. Selection is
-        shown by a glow instead."""
+        (paler while open), steel for a fold mirror, near black for an obstruction; darker when
+        it, or an element joined to it by locked gaps, is under the pointer or highlighted in the
+        bench viewer. Selection is shown by a glow instead."""
         element = self.model.state.elements[index]
         # Elements joined by locked gaps move as one, so they are highlighted as one.
         darkened = []
@@ -622,6 +658,8 @@ class SideView(pg.PlotWidget):
             hover = palette.APERTURE_OPEN_HOVER if element.is_open else palette.APERTURE_HOVER
         elif isinstance(element, PlacedMirror) and element.assembly_id is None:
             normal, hover = palette.FOLD_MIRROR, palette.FOLD_MIRROR_HOVER
+        elif isinstance(element, PlacedObstruction) and element.assembly_id is None:
+            normal, hover = palette.OBSTRUCTION, palette.OBSTRUCTION_HOVER
         elif element.assembly_id is not None:
             normal, hover = palette.ASSEMBLY, palette.ASSEMBLY_HOVER
         else:
@@ -636,6 +674,9 @@ class SideView(pg.PlotWidget):
         ):
             if isinstance(graphics.shape, ApertureShape):
                 graphics.shape.open_diameter_mm = self.open_diameter_mm(index)
+            if isinstance(graphics.shape, ObstructionShapeOnPlot):
+                assert isinstance(element, PlacedObstruction)
+                graphics.shape.reach_mm = obstructions.drawn_reach_mm(self.model.state, element)
             selected = index == self.selected_index
             graphics.update(element, self.element_colour(index), selected)
         self.place_name_tag()
@@ -705,6 +746,8 @@ class SideView(pg.PlotWidget):
         name = mirror_text(element) if isinstance(element, PlacedMirror) else element.name
         if element.label and not isinstance(element, PlacedMirror):
             name = f"{element.label} · {element.usual_name}"  # the user's name, then the part
+        if isinstance(element, PlacedObstruction):  # its body and vanes in a few words (#374)
+            name = f"{element.label or 'Obstruction'} · {obstructions.description(element)}"
         if isinstance(element, PlacedLens) and option_key_held():
             # Option (Alt) swaps the part number for the supplier, diameter and focal length.
             focal_length_mm = self.model.lens_focal_length_mm(self.hovered_index)
@@ -780,7 +823,7 @@ class SideView(pg.PlotWidget):
         """Put the source line and caption at the source plane; draggable unless its gap is
         locked. Hidden with no lenses, when there is no gap to set."""
         state = self.model.state
-        has_lenses = bool(state.lenses)
+        has_lenses = bool(state.focusing_elements)
         self.source_line.setVisible(has_lenses)
         self.source_label.setVisible(has_lenses)
         self.source_label.set_caption(source_caption(state))
@@ -796,7 +839,7 @@ class SideView(pg.PlotWidget):
         """The source line was dragged: keep it between the axis start and the first lens."""
         self.close_gap_editor()
         state = self.model.state
-        if not state.lenses or state.source_gap_locked:
+        if not state.focusing_elements or state.source_gap_locked:
             return
         highest_z = self.model.highest_source_z()
         assert self.guide is not None  # made with the plot
@@ -868,24 +911,32 @@ class SideView(pg.PlotWidget):
     # ------------------------------------------------------------ placing a new lens
 
     def start_placement(
-        self, new_lenses: list[AnyElement], assembly_name: str | None = None
+        self,
+        new_lenses: list[AnyElement],
+        assembly_name: str | None = None,
+        instrument: Instrument | None = None,
     ) -> None:
         """Let the user put new lenses on the axis: their ghost follows the pointer.
 
         ``new_lenses`` is one lens, or the lenses of a user part (``assembly_name`` is then
-        the part's name), which are placed together as one assembly. They are not in the
+        the part's name), which are placed together as one assembly: a live instrument if
+        ``instrument``, the part's recipe, is given (#398). They are not in the
         model until the user clicks. Lenses on the bench cannot be dragged meanwhile, so a
         click near one places the new lenses rather than moving it.
         """
         self.cancel_placement()  # in case a previous placement is still going on
         self.close_gap_editor()
-        placement = Placement(elements=new_lenses, assembly_name=assembly_name)
+        placement = Placement(
+            elements=new_lenses, assembly_name=assembly_name, instrument=instrument
+        )
         for element in new_lenses:
             ghost = shape_for(self.getPlotItem(), element)
             ghost.set_z_value(GHOST_Z_VALUE)
             placement.ghosts.append(ghost)
         placement.set_visible(False)  # shown once the pointer is over the plot
         self.placement = placement
+        # Before the ghost is seen, so that nothing changes size when it is put down.
+        self.fit_to_design()
         assert self.guide is not None  # made with the plot
         self.guide.start_placement(new_lenses)
         self.restyle_ray_curves()  # quickly: the ghost repaints them as it moves
@@ -979,11 +1030,19 @@ class SideView(pg.PlotWidget):
         if not (placement.fits and placement.is_visible()):
             return
         try:
-            self.model.insert_elements(
-                placement.elements,
-                max_image_z=self.image_max_z(),
-                assembly_name=placement.assembly_name,
-            )
+            if placement.instrument is None:
+                self.model.insert_elements(
+                    placement.elements,
+                    max_image_z=self.image_max_z(),
+                    assembly_name=placement.assembly_name,
+                )
+            else:
+                self.model.insert_instrument(
+                    placement.instrument,
+                    placement.elements,
+                    max_image_z=self.image_max_z(),
+                    assembly_name=placement.assembly_name,
+                )
         except ValueError as error:  # e.g. a black box with no data for a beam (#268)
             self.message_requested.emit(str(error))
             return  # the ghost stays, so the user can change the beam or Escape
@@ -1014,6 +1073,7 @@ class SideView(pg.PlotWidget):
         """Remove the ghost and make the lenses on the bench draggable again."""
         placement.remove()
         self.placement = None
+        self.fit_to_design()
         assert self.guide is not None  # made with the plot
         self.guide.stop()
         self.restyle_ray_curves()
@@ -1091,7 +1151,11 @@ class SideView(pg.PlotWidget):
         self.guide.start_element_drag(index)
         wanted_z = self.guide.snapped(graphics.requested_front_z())
         element = self.model.state.elements[index]
-        new_order = self.model.move_element(index, wanted_z)
+        try:
+            new_order = self.model.move_element(index, wanted_z)
+        except ValueError as error:  # it would move one element of an instrument alone (#377)
+            self.message_requested.emit(str(error))
+            return
         self.guide.arrived(wanted_z, element.z)
         if new_order is None and abs(element.z - wanted_z) > 1e-6:
             # Held back: if a black box is the reason (it needs air on both sides), say so (#270)

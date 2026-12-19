@@ -20,16 +20,31 @@ The image plane is moved only to somewhere that means something (#57):
    - **Two or more angles** (e.g. a scanned beam in a 4f system), and object points: the image
      of the source plane, where the beams cross: the back focal plane of the tube lens when
      the source plane is at the front focal plane of the scan lens.
+   - **Scanning mirrors part way along the path** (#375, #388) that turn through two or more
+     angles: the image of the first scanner (``scanner_image_z``), where its scan's beams
+     cross whatever angle they come in at, e.g. the back aperture behind a scan lens and tube
+     lens. The source plane is never moved then: on the first lens it could be behind the
+     scanner.
 3. **Otherwise there is nowhere to put it** and it stays where it is. This is so for light that
    diverges, and for a collimated output whose source plane has no real image. The refusal
    then says why where it can (``no_source_image_error``): a scanner or object plane off the
    first lens's front focal point, which ``focal_links.put_source_on_focus`` cures (#279).
 
-A real focus counts only up to FURTHEST_FOCUS_MM behind the last lens, collimated or not
-(#167): far enough for a narrow beam through the longest catalogue lens (f = 2500 mm). It is
-measured from the lens, not the image plane, so that whether there is a focus does not depend
-on where the image plane happens to be. Rays through focus and the focal shift use the same
-test, so every analysis agrees on whether there is a focus.
+With a cylindrical lens (#365) a line focus counts too: there the light narrows across the
+line to less than FOCUS_SHRINK of what it is across the same direction as it leaves the last
+element, though its RMS radius shrinks only to about 1/sqrt(2) (``_narrows_to_a_line``). The
+place is still where the RMS radius is smallest.
+
+A real focus counts only if it is near enough behind the last lens, collimated or not (#167):
+within FURTHEST_FOCUS_MM (far enough for a narrow beam through the longest catalogue lens,
+f = 2500 mm), or, further, only if the light converges to it as a real cone faster than
+f/SLOWEST_FAR_FOCUS_F_NUMBER (``focus_is_near_enough``). The Hubble's focus (#422), 6.4 m behind
+its secondary at f/24, passes; the almost parallel output of an eyepiece, or of a telescope a
+little out of adjustment (f/800 and slower), does not and counts as collimated. The beam width is
+that of the measured rays at the last lens (``beam_width_at_last_lens_mm``). Distances are from
+the last lens, not the image plane, so that whether there is a focus does not depend on where
+the image plane happens to be. Rays through focus and the focal shift use the same test, so
+every analysis agrees on whether there is a focus; the wavefront search uses it too.
 
 "Lock focus" moves only the image plane (``focus_z``), never the source plane.
 
@@ -42,14 +57,16 @@ from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import analysis, focal_links, gaps
+from raycrafter.core import analysis, focal_links, gaps, scanners
 from raycrafter.core.best_focus import best_offset_on_image
 from raycrafter.core.collimation import (
     COLLIMATED_DIVERGENCE_URAD,
     MIN_FOCUS_RAYS,
     rms_divergence_urad,
 )
+from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import has_one_beam_angle
+from raycrafter.core.image_surface import on_shifted_image
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
@@ -59,10 +76,15 @@ FOCUS_ON_WAVEFRONT = "wavefront"  # the smallest RMS wavefront error
 FOCUS_CRITERIA = (FOCUS_ON_SPOT, FOCUS_ON_WAVEFRONT)
 
 FOCUS_SHRINK = 0.5  # a focus narrows the light to less than this much of what leaves the lenses
-FURTHEST_FOCUS_MM = 3000.0  # a focus further than this behind the last lens is none
+# A focus further than this behind the last lens is none (#167), unless the light converges to it
+# as a real cone at least as fast as f/SLOWEST_FAR_FOCUS_F_NUMBER (#422).
+FURTHEST_FOCUS_MM = 3000.0
+SLOWEST_FAR_FOCUS_F_NUMBER = 100.0
 WAVEFRONT_FOCUS_STEPS = 6  # most steps of the search for the smallest RMS wavefront error
 WAVEFRONT_FOCUS_TOLERANCE_MM = 1e-5  # it stops when a step is shorter than this
-FURTHEST_IMAGE_MM = 10000.0  # a focus or image further along the axis than this is none
+# An image of the source plane, or a crossing of beams, further than this (mm) behind the last
+# lens is none. (A focus of the light itself follows ``focus_is_near_enough`` instead.)
+FURTHEST_IMAGE_MM = 10000.0
 TOO_LITTLE_LIGHT = "Too little light gets through to find a focus"
 
 
@@ -87,7 +109,7 @@ def focus_z(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
     best_z = real_focus_z(state, spot)
     if best_z is not None:
         if criterion == FOCUS_ON_WAVEFRONT:
-            best_z = _wavefront_focus_z(state, best_z)
+            best_z = _wavefront_focus_z(state, best_z, beam_width_at_last_lens_mm(state, spot))
         if not state.last_back_z() < best_z:  # a focus in front of a fold mirror behind the lens
             raise ValueError(
                 "The light comes to a focus in front of a fold mirror, where the image plane "
@@ -101,6 +123,11 @@ def focus_z(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
             "where it is"
         )
     image_z = collimated_image_z(state)
+    if image_z is None and _scans(state):
+        raise ValueError(
+            "The output is collimated and the first scanning mirror has no real image behind "
+            "the lenses, so the image plane was left where it is"
+        )
     if image_z is None:
         raise no_source_image_error(state)
     return image_z
@@ -144,17 +171,19 @@ def no_source_image_error(state: OpticalState) -> ValueError:
     )
 
 
-def _wavefront_focus_z(state: OpticalState, start_z: float) -> float:
+def _wavefront_focus_z(state: OpticalState, start_z: float, beam_width_mm: float) -> float:
     """The z (mm) of the selected field's smallest RMS wavefront error, searched from ``start_z``
     (the spot focus: a plane far from the focus, such as the image plane left where it was, gives
     a step that is no guide to the minimum for a high-NA lens, and six steps from there only
-    drift on along the axis, #321).
+    drift on along the axis, #321). ``beam_width_mm`` is the beam's width at the last lens
+    (``beam_width_at_last_lens_mm``): the minimum must be near enough by the rule of a spot focus.
 
     Raises
     ------
     ValueError
         If the wavefront cannot be found, or is best at no plane behind the last lens.
     """
+    last_lens_z = state.last_back_z_ignoring_mirrors()
     best_z = start_z
     for _step in range(WAVEFRONT_FOCUS_STEPS):
         (wave,) = trace_wavefronts(
@@ -169,11 +198,11 @@ def _wavefront_focus_z(state: OpticalState, start_z: float) -> float:
         best_z += offset_mm
         # The offset is exact for plane waves; with the exit pupil's sphere (c.wavefront) the
         # sphere moves with the plane, so the step is repeated from the new plane.
-        if not state.last_back_z_ignoring_mirrors() < best_z <= FURTHEST_IMAGE_MM:  # or NaN
+        if not _is_behind_and_near(last_lens_z, best_z, beam_width_mm):  # or NaN
             break
         if abs(offset_mm) < WAVEFRONT_FOCUS_TOLERANCE_MM:
             break
-    if not state.last_back_z_ignoring_mirrors() < best_z <= FURTHEST_IMAGE_MM:  # also for NaN
+    if not _is_behind_and_near(last_lens_z, best_z, beam_width_mm):  # also for NaN
         raise ValueError(
             "The wavefront error is smallest at no plane behind the last lens, so the image "
             "plane was left where it is"
@@ -187,8 +216,11 @@ def behind_last_element_z(state: OpticalState) -> float:
 
 
 def collimated_image_z(state: OpticalState) -> float | None:
-    """Where the image plane goes for a collimated output: just behind the last element for
+    """Where the image plane goes for a collimated output: the first scanner's image while
+    scanning mirrors turn the beams (``scanner_image_z``), just behind the last element for
     beams at one angle, else the image of the source plane (None if it has no real one)."""
+    if _scans(state):
+        return scanner_image_z(state)
     if has_one_beam_angle(state):
         return behind_last_element_z(state)
     return source_image_z(state)
@@ -196,8 +228,11 @@ def collimated_image_z(state: OpticalState) -> float | None:
 
 def source_may_go_to_first_lens(state: OpticalState) -> bool:
     """True if putting the source plane on the first lens would change no beam: the source gap
-    is unlocked and every field is a collimated beam along the axis."""
-    if state.source_gap_locked or state.has_finite_object or not state.lenses:
+    is unlocked, every field is a collimated beam along the axis, and no mirror scans (the
+    first lens may be behind it, #388)."""
+    if state.source_gap_locked or state.has_finite_object or not state.focusing_elements:
+        return False
+    if scanners.has_scanners(state):  # the first lens may be behind a scanner
         return False
     return all(
         light.angle_to_axis_deg == 0.0
@@ -229,20 +264,40 @@ def autofocus(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
         As ``focus_z``; nothing is moved then.
     """
     image_z = focus_z(state, criterion)
-    if has_one_beam_angle(state) and image_z == behind_last_element_z(state):
+    if has_one_beam_angle(state) and not _scans(state) and image_z == behind_last_element_z(state):
         put_planes_for_collimated_output(state, image_z)
     else:
         state.image_z = image_z
     return image_z
 
 
+def _scans(state: OpticalState) -> bool:
+    """True if scanning mirrors turn the beams through two or more angles."""
+    return len({light.scan_angles_deg for light in state.fields}) > 1 and scanners.has_scanners(
+        state
+    )
+
+
+def scanner_image_z(state: OpticalState) -> float | None:
+    """Where the elements behind the first scanning mirror image it (z in mm, paraxial): where
+    the beams it scans cross, whatever angle they meet it at. None as ``source_image_z``.
+
+    It is ``source_image_z`` of the bench from the scanner on, with the source plane on the
+    scanner's centre. A pivot behind the face also shifts the beams a little as they turn;
+    that is left out, as in every paraxial trace (the scanners at rest).
+    """
+    mirror = scanners.scanning_mirrors(state)[0]
+    behind = state.elements[state.elements.index(mirror) :]
+    return source_image_z(replace(state, elements=behind, source_z=mirror.z, imported_from=None))
+
+
 def source_image_z(state: OpticalState) -> float | None:
     """Where the lenses image the source plane (z in mm, paraxial).
 
     None if that image is not a real one behind the last element (virtual, at infinity, or
-    further than FURTHEST_IMAGE_MM).
+    further than FURTHEST_IMAGE_MM behind the last element).
     """
-    if not state.lenses:
+    if not state.focusing_elements:
         return None
     optic = build_optic(state)
     last_surface = optic.surfaces.num_surfaces - 2  # the one before the image surface
@@ -258,9 +313,50 @@ def source_image_z(state: OpticalState) -> float | None:
         return None
     last_surface_z = next(each.back_z for each in reversed(state.elements) if each.surface_count)
     image_z = float(last_surface_z - height / slope)
-    if not behind_last_element_z(state) <= image_z <= FURTHEST_IMAGE_MM:
+    if not behind_last_element_z(state) <= image_z <= last_surface_z + FURTHEST_IMAGE_MM:
         return None
     return image_z
+
+
+def focus_is_near_enough(distance_mm: float, beam_width_mm: float) -> bool:
+    """True if a focus ``distance_mm`` behind the last lens counts (#167, #422): it is within
+    FURTHEST_FOCUS_MM, or the beam, ``beam_width_mm`` wide at the last lens, converges to it
+    faster than f/SLOWEST_FAR_FOCUS_F_NUMBER (width / distance at least 1 / that).
+
+    A far focus is then a real cone (the Hubble's, f/24), while the almost parallel output of an
+    eyepiece or a telescope a little out of adjustment, whose "focus" metres away is only the
+    rays' slight spread, is not. False for NaN.
+    """
+    if not distance_mm > 0.0:
+        return False
+    return distance_mm <= FURTHEST_FOCUS_MM or (
+        beam_width_mm * SLOWEST_FAR_FOCUS_F_NUMBER >= distance_mm
+    )
+
+
+def _is_behind_and_near(last_lens_z: float, focus_z: float, beam_width_mm: float) -> bool:
+    """True if ``focus_z`` is behind the last lens (``last_lens_z``) and near enough by
+    ``focus_is_near_enough``."""
+    return focus_is_near_enough(focus_z - last_lens_z, beam_width_mm)
+
+
+def beam_width_at_last_lens_mm(state: OpticalState, spot: analysis.SpotResult) -> float:
+    """The full width (mm) of a spot's measured rays where they leave the last lens: twice the
+    largest distance of a ray from the light's centroid there. The rays are straight behind the
+    last lens, so it follows from the spot's rays with nothing traced. NaN with none."""
+    if spot.measuring_ray_count < 1:
+        return float("nan")
+    offset_mm = state.last_back_z_ignoring_mirrors() - state.image_z
+    xs, ys, _rate_x, _rate_y = on_shifted_image(
+        spot.image_shape,
+        spot.position_x,
+        spot.position_y,
+        spot.slope_x,
+        spot.slope_y,
+        offset_mm,
+    )
+    share = spot.weight / spot.weight.sum()
+    return float(2.0 * np.hypot(xs - xs @ share, ys - ys @ share).max())
 
 
 def real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None:
@@ -284,12 +380,48 @@ def real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None
     # The light is straight behind the last lens, so a focus there counts, even in front of a fold
     # mirror (``focus_z`` then cannot put the image plane there).
     last_lens_z = state.last_back_z_ignoring_mirrors()
-    if not last_lens_z < best_z <= last_lens_z + FURTHEST_FOCUS_MM:  # also False for NaN
+    if not last_lens_z < best_z:  # also False for NaN
+        return None
+    if best_z - last_lens_z > FURTHEST_FOCUS_MM and not focus_is_near_enough(
+        best_z - last_lens_z, beam_width_at_last_lens_mm(state, spot)
+    ):
         return None
     # The light is straight behind the last lens: a mirror after it does not change the test.
     offsets = [last_lens_z - state.image_z, best_z - state.image_z]
     at_lens, at_best = analysis.rms_through_focus(spot, offsets)
-    return best_z if at_best < FOCUS_SHRINK * at_lens else None
+    if at_best < FOCUS_SHRINK * at_lens:
+        return best_z
+    if has_cylinders(state) and _narrows_to_a_line(spot, offsets):
+        return best_z
+    return None
+
+
+def _narrows_to_a_line(spot: analysis.SpotResult, offsets: list[float]) -> bool:
+    """True if the light at the second offset (mm from the image plane) is narrower, across
+    the direction in which it is narrowest there, than FOCUS_SHRINK of its width across the
+    same direction at the first offset: a line focus of a cylindrical lens (#365).
+
+    The widths are RMS about the centroid, from the 2 x 2 covariance of the ray positions."""
+    xs, ys, _rate_x, _rate_y = on_shifted_image(
+        spot.image_shape,
+        spot.position_x[None, :],
+        spot.position_y[None, :],
+        spot.slope_x[None, :],
+        spot.slope_y[None, :],
+        np.asarray(offsets, dtype=float)[:, None],
+    )
+    share = spot.weight / spot.weight.sum()
+    covariances = []
+    for row in range(len(offsets)):
+        across = np.vstack([xs[row] - xs[row] @ share, ys[row] - ys[row] @ share])
+        covariances.append((across * share) @ across.T)
+    at_lens, at_line = covariances
+    if not (np.all(np.isfinite(at_lens)) and np.all(np.isfinite(at_line))):
+        return False
+    variances, directions = np.linalg.eigh(at_line)  # ascending: the narrowest first
+    narrowest = directions[:, 0]
+    width_at_lens_sq = float(narrowest @ at_lens @ narrowest)
+    return bool(variances[0] < FOCUS_SHRINK**2 * width_at_lens_sq)
 
 
 def is_collimated(spot: analysis.SpotResult) -> bool:

@@ -30,7 +30,7 @@ from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.image_surface import image_sag_mm, image_shape
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
+from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_reference_rays
 from raycrafter.core.state import OpticalState
 
 POINTS = 21  # field angles from 0 to the largest
@@ -70,7 +70,7 @@ def compute_incident_angles(
     result = IncidentAngleResult(state.selected_field_index)
     max_angle = checked_max_angle(state, max_angle_deg, points)
     reason = why_no_sweep(state) or (AFOCAL_REASON if has_afocal_output(state) else "")
-    if not state.lenses:
+    if not state.focusing_elements:
         reason = "No lens on the bench"
     reason = light_guide_reason(state, "incident_angles") or reason
     if reason:
@@ -82,7 +82,8 @@ def compute_incident_angles(
     pupil_x, pupil_y = PUPIL_POINTS
     optic = build_optic(state)
     launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
-    rays = trace_rays(optic, join_rays(launched))
+    # The chief and marginal rays are references: obstructions do not count (#374).
+    rays = trace_reference_rays(optic, join_rays(launched))
     arrived = transmitted(rays).reshape(points, 3)
     positions = np.stack([np.asarray(getattr(rays, name), dtype=float) for name in "xyz"], -1)
     directions = np.stack([np.asarray(getattr(rays, name), dtype=float) for name in "LMN"], -1)

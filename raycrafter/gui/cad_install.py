@@ -1,4 +1,4 @@
-"""What File > Export STEP does when the optional CAD library is not installed (#329).
+"""What File > Export > Export STEP does when the optional CAD library is not installed (#329).
 
 It offers to install the library and restart RayCrafter, using the same close, run and reopen
 route as the update button (``raycrafter.gui.update_notice.close_and_run``). Where the window
@@ -35,7 +35,7 @@ def offer_cad_install(window: QMainWindow) -> bool:
         window,
         TITLE,
         f"{DOWNLOAD_TEXT}\n\nInstall it now? RayCrafter will close, install it and open again "
-        "(after asking whether to save any changes). Then File > Export STEP will work.",
+        "(after asking whether to save any changes). Then File > Export > Export STEP will work.",
         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         QMessageBox.StandardButton.Yes,
     )

@@ -18,10 +18,12 @@ from dataclasses import asdict
 from raycrafter.control.aberrated_lens_tools import AberratedLensTools, aberration_properties
 from raycrafter.control.analysis_tools import AnalysisTools, json_number
 from raycrafter.control.collimation_tools import CollimationTools
+from raycrafter.control.cylinder_tools import CylinderTools, cylinder_properties
 from raycrafter.control.detector_tools import DetectorTools, detector_properties
 from raycrafter.control.fold_mirror_tools import FoldMirrorTools
 from raycrafter.control.glass_tools import GlassTools
 from raycrafter.control.image_tools import ImageTools
+from raycrafter.control.instrument_tools import InstrumentTools, instrument_properties
 from raycrafter.control.label_tools import LabelTools
 from raycrafter.control.medium_tools import MediumTools, medium_properties
 from raycrafter.control.mirror_tools import (
@@ -31,9 +33,12 @@ from raycrafter.control.mirror_tools import (
 )
 from raycrafter.control.named_design_tools import NamedDesignTools
 from raycrafter.control.objective_tools import ObjectiveTools
+from raycrafter.control.obstruction_tools import ObstructionTools
 from raycrafter.control.phantom_tools import PhantomTools, phantom_properties
 from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properties
+from raycrafter.control.plate_tilt_tools import PlateTiltTools, tilt_properties
 from raycrafter.control.polychromatic_tools import PolychromaticTools
+from raycrafter.control.singlet_tools import SingletTools
 from raycrafter.control.stop_tools import StopTools, stop_properties
 from raycrafter.control.sweep_tools import SweepTools
 from raycrafter.control.tolerance_tools import ToleranceTools
@@ -54,6 +59,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
     state_to_dict,
 )
 from raycrafter.core.windows import is_window
@@ -76,6 +82,7 @@ READ_ONLY_TOOL_NAMES = [
     "get_position_in_space",
     "list_media",
     "list_window_options",
+    "list_instrument_kinds",
     "search_lenses",
     "get_lens",
     "get_summary",
@@ -100,6 +107,8 @@ READ_ONLY_TOOL_NAMES = [
     "get_polychromatic_mtf",
     "get_focal_shift",
     "get_image_simulation",
+    "get_star_field",
+    "get_star_test",
     "get_back_aperture",
     "get_footprint_diagram",
     "get_plot",
@@ -121,6 +130,8 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "add_paraxial_lens",
     "add_aberrated_lens",
     "set_lens_aberrations",
+    "set_lens_rotation",
+    "set_plate_tilt",
     "add_objective",
     "set_objective",
     "add_window",
@@ -130,6 +141,11 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "add_mirror",
     "insert_mirror",
     "set_mirror",
+    "set_mirror_scan",
+    "set_scan_pattern",
+    "add_obstruction",
+    "insert_obstruction",
+    "set_obstruction",
     "move_element",
     "move_element_to",
     "set_gap",
@@ -148,11 +164,16 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "split_assembly",
     "flip_assembly",
     "rename_assembly",
+    "add_instrument",
+    "set_instrument_inputs",
+    "detach_instrument",
+    "remove_instrument",
     "set_label",
     "save_user_part",
     "insert_user_part",
     "rename_user_part",
     "delete_user_part",
+    "make_singlet_part",
     "set_field",
     "set_finite_object",
     "add_field",
@@ -218,6 +239,8 @@ BACKGROUND_TOOL_NAMES = [
     "get_polychromatic_mtf",
     "get_focal_shift",
     "get_image_simulation",
+    "get_star_field",
+    "get_star_test",
     "get_back_aperture",
     "get_footprint_diagram",
     "get_plot",
@@ -257,7 +280,21 @@ def first_sentence(text: str) -> str:
 
 
 def _element_properties(element: AnyElement) -> dict:
-    """An element's type ("lens", "aperture" or "fold_mirror") and the properties of that type."""
+    """An element's type ("lens", "aperture", "fold_mirror", "curved_mirror" or
+    "obstruction") and the properties of that type."""
+    if isinstance(element, PlacedObstruction):
+        return {
+            "type": "obstruction",
+            "shape": str(element.shape),
+            "diameter_mm": element.diameter_mm,
+            "width_mm": element.width_mm,
+            "height_mm": element.height_mm,
+            "centre_x_mm": element.centre_x_mm,
+            "centre_y_mm": element.centre_y_mm,
+            "vane_count": element.vane_count,
+            "vane_width_mm": element.vane_width_mm,
+            "vane_angle_deg": element.vane_angle_deg,
+        }
     if isinstance(element, PlacedAperture):
         return {
             "type": "aperture",
@@ -265,13 +302,21 @@ def _element_properties(element: AnyElement) -> dict:
         }
     if isinstance(element, PlacedMirror):
         return {
-            "type": "fold_mirror",
+            "type": "curved_mirror" if element.is_curved else "fold_mirror",
             "incidence_deg": element.incidence_deg,
             "turn_deg": element.turn_deg,
             "shape": str(element.shape),
             "diameter_mm": element.diameter_mm,
             "width_mm": element.width_mm,
             "length_mm": element.length_mm,
+            "radius_mm": element.radius_mm,  # null for a flat mirror
+            "conic": element.conic,
+            "offset_mm": element.offset_mm,  # a flat face off centre (#369)
+            "focal_length_mm": json_number(element.focal_length_mm),  # null for a flat one
+            "scan": None if element.scan is None else asdict(element.scan),  # a galvo, #375
+            "off_axis_deg": element.off_axis_deg,  # an off-axis parabola, #376
+            "parent_focal_length_mm": json_number(element.parent_focal_length_mm),
+            "collimates": element.collimates,
         }
     return {
         "type": "lens",
@@ -289,6 +334,8 @@ def _element_properties(element: AnyElement) -> dict:
         "facing": black_box_facing(element),
         "input_stop_diameter_mm": whitebox.input_stop_diameter_mm(element.black_box),
         "window": window_properties(element),
+        **cylinder_properties(element),
+        **tilt_properties(element),
     }
 
 
@@ -301,6 +348,7 @@ def _field_properties(light: AnyField) -> dict:
             "height_y_mm": light.height_y_mm,
             "numerical_aperture": light.numerical_aperture,
             "wavelength_nm": light.wavelength_nm,
+            "scan_angles_deg": list(light.scan_angles_deg),
         }
     properties = {
         "kind": "beam",
@@ -312,6 +360,7 @@ def _field_properties(light: AnyField) -> dict:
         "offset_x_mm": light.offset_x_mm,
         "wavelength_nm": light.wavelength_nm,
         "round_across_beam": light.round_across_beam,
+        "scan_angles_deg": list(light.scan_angles_deg),  # one per scanning mirror (#375)
     }
     if not light.vignetting.is_default:  # Zemax's factors, from a ZMX import: read only
         properties["vignetting"] = asdict(light.vignetting)
@@ -341,12 +390,14 @@ class DesignTools(
     CollimationTools,
     DetectorTools,
     FoldMirrorTools,
+    ObstructionTools,
     MirrorTools,
     GlassTools,
     NamedDesignTools,
     PlaneTools,
     StopTools,
     LabelTools,
+    InstrumentTools,
     MediumTools,
     SweepTools,
     WavefrontTools,
@@ -355,6 +406,9 @@ class DesignTools(
     ImageTools,
     ToleranceTools,
     PhantomTools,
+    SingletTools,
+    CylinderTools,
+    PlateTiltTools,
 ):
     """What an agent can ask of one ``OpticalModel``.
 
@@ -392,8 +446,19 @@ class DesignTools(
         ``elements`` lists what is on the bench, left to right: lenses (``type`` "lens") and
         variable apertures (``type`` "aperture"; ``diameter_mm`` is null while it is open
         and blocks nothing, see ``set_aperture``) and flat fold mirrors (``type``
-        "fold_mirror", with ``incidence_deg``, ``turn_deg``, ``shape``, ``diameter_mm``,
-        ``width_mm``, ``length_mm`` and ``label``; see ``add_mirror``, and ``folded`` below).
+        "fold_mirror"; ``incidence_deg`` 0 is a flat mirror at normal incidence, sending the light
+        back; with ``incidence_deg``, ``turn_deg``, ``shape``, ``diameter_mm``,
+        ``width_mm``, ``length_mm``, ``offset_mm`` (the face's centre off the axis along the tilt,
+        as a Newtonian's diagonal is) and ``label``; see ``add_mirror``, and ``folded`` below) and
+        curved mirrors (``type`` "curved_mirror", the same keys with ``radius_mm``, + concave,
+        ``conic`` and ``focal_length_mm``; at normal incidence, they send the light back, and the
+        design goes on straight behind them as for a fold mirror; an off-axis parabola is one
+        with ``off_axis_deg`` above 0, turning the path by that angle towards ``turn_deg``, its
+        ``focal_length_mm`` the reflected focal length, with ``parent_focal_length_mm`` and
+        ``collimates``) and obstructions (``type``
+        "obstruction", with ``shape``, ``diameter_mm``, ``width_mm``, ``height_mm``,
+        ``centre_x_mm``, ``centre_y_mm``, ``vane_count``, ``vane_width_mm`` and
+        ``vane_angle_deg``; see ``add_obstruction``).
         Every position and gap here (``front_z_mm``, ``back_z_mm``, ``gap_after_mm``,
         ``image_z_mm``, the source) is a distance along the light path, which the design keeps
         straight: behind a fold mirror it is not a position in space (see
@@ -407,7 +472,9 @@ class DesignTools(
         source plane, where every field's diameter, offset, angle and vergence are defined
         (see ``set_source_gap``). ``assembly`` is the id of the assembly the element is in
         (null if none), and ``assembly_name`` its name. ``folded`` is true if there is a fold
-        mirror.
+        mirror. ``instruments`` lists the live instruments (``add_instrument``): each one's
+        ``id`` (its assembly's), ``kind``, ``name``, ``element_indices``, ``inputs`` and
+        ``results``.
 
         A glass window (``add_window``) is a lens (``type`` "lens") with ``is_window`` true and
         its ``window`` spec (``diameter_mm``, ``thickness_mm``, ``material``,
@@ -506,6 +573,8 @@ class DesignTools(
             "detector": detector_properties(state.detector),
             "stop": stop_properties(state),
             "scan_mirror": mirror_properties(self.model),
+            "scan_pattern": str(state.scan_pattern),
+            "instruments": instrument_properties(state),
             "light_guide": light_guide_properties(self.model),
             "beam_profile": str(state.beam_profile),
             "gaussian_fill_factor": state.gaussian_fill_factor,
@@ -577,6 +646,11 @@ class DesignTools(
 
         With a light guide, ``spots`` is empty and ``core_image`` gives the RMS radius and
         centroid of the image of its whole core.
+
+        With a cylindrical lens (#365) the focal lengths, magnification and f-number are
+        those of the y-z section, the one the side view shows, and ``sections`` gives the
+        effective and back focal lengths, magnification and f-number of the y-z (``y``) and
+        x-z (``x``) sections, and whether the focal lengths differ.
         """
         state = self.model.state
         fast_trace = self.model.trace_fast()
@@ -622,6 +696,7 @@ class DesignTools(
             "evaluation_plane_z_mm": self.model.evaluation_z(),
             "spots": spot_results,
             **self._core_image_summary(),
+            **self._section_summary(),
             "warnings": black_box_warnings(self.model.evaluated_state())
             + immersion_warnings(state),
         }
@@ -900,16 +975,21 @@ class DesignTools(
         return {"file": str(file_path), "user_parts": self.list_user_parts()["user_parts"]}
 
     def list_user_parts(self) -> dict:
-        """The user parts that can be inserted: name, element names and length (mm)."""
+        """The user parts that can be inserted: name, element names, length (mm) and, for a
+        part saved from a live instrument, ``instrument`` (its kind; else null). ``unreadable``
+        says why each part file that could not be read was refused."""
+        parts, problems = self.model.user_parts_and_problems()
         return {
+            "unreadable": problems,
             "user_parts": [
                 {
                     "name": part.name,
                     "elements": [element.name for element in part.elements],
                     "length_mm": json_number(part.length_mm),
+                    "instrument": None if part.instrument is None else part.instrument.kind,
                 }
-                for part in self.model.user_parts()
-            ]
+                for part in parts
+            ],
         }
 
     def rename_user_part(self, name: str, new_name: str) -> dict:
@@ -933,14 +1013,21 @@ class DesignTools(
     def insert_user_part(self, name: str, front_z_mm: float) -> dict:
         """Place a user part with its front as near ``front_z_mm`` as fits.
 
-        A part of several elements goes in as one assembly. The result includes
+        A part of several elements goes in as one assembly; one saved from a live instrument
+        goes in as that instrument, with its inputs. The result includes
         ``new_element_indices``.
         """
         part = self.model.user_part(name)
         free_z = self.model.free_front_z(part.elements, front_z_mm)
         if free_z is None:
             raise ValueError(f"The user part {name!r} does not fit anywhere on the bench")
-        new_indices = self.model.insert_elements(part.elements_at(free_z), assembly_name=part.name)
+        new_elements = part.elements_at(free_z)
+        if part.instrument is None:
+            new_indices = self.model.insert_elements(new_elements, assembly_name=part.name)
+        else:
+            new_indices = self.model.insert_instrument(
+                part.instrument, new_elements, assembly_name=part.name
+            )
         return {**self.get_design(), "new_element_indices": new_indices}
 
     # ------------------------------------------------------------------ editing fields, image
@@ -1176,7 +1263,7 @@ class DesignTools(
         they cross (a 4f system's tube lens focal plane). Otherwise there is nowhere to
         focus, which is an error, and nothing is moved.
         """
-        if not self.model.state.lenses:
+        if not self.model.state.focusing_elements:
             raise ValueError("There are no lenses to focus")
         self.model.autofocus(criterion=criterion)
         return self.get_design()
@@ -1265,13 +1352,17 @@ class DesignTools(
         return {"saved_to": str(saved_path)}
 
     def load_project(self, file_path: str, discard_unsaved: bool = False) -> dict:
-        """Replace the design with a saved RayCrafter project (.raycrafter)."""
+        """Replace the design with a saved RayCrafter project (.raycrafter). Returns the
+        design, and ``notes`` on anything put right as the file was read (if any)."""
         self._check_nothing_to_lose(discard_unsaved)
         try:
-            self.model.load_project(file_path)
+            notes = self.model.load_project(file_path)
         except ProjectFileError as error:
             raise ValueError(f"Could not open {file_path}: {error}") from error
-        return self.get_design()
+        design = self.get_design()
+        if notes:
+            design["notes"] = notes
+        return design
 
     def load_zmx(self, file_path: str, discard_unsaved: bool = False) -> dict:
         """Import a Zemax .zmx file in place of the design. Returns the design and any notes.
@@ -1316,14 +1407,15 @@ class DesignTools(
         return {"saved_to": file_path, "left_out": left_out}
 
     def save_step(self, file_path: str, ray_rings: int = 0) -> dict:
-        """Export the lenses, fold mirrors and if asked the rays, to a STEP file for a CAD tool.
+        """Export the lenses, mirrors and if asked the rays, to a STEP file for a CAD tool.
 
-        Each glass element is an exact solid, in mm. With no fold mirrors z is along the
-        optical axis; with them the file is in space, each lens and mirror where the folded
-        path puts it (see ``get_position_in_space``), and each mirror is a thin plate behind
-        its face. Returns the file written, the number of glass solids (``solid_count``), of
-        mirror plates (``mirror_count``) and of rays (``ray_count``), and what was left out
-        (paraxial lenses, apertures and the detector). Edge flats and chamfers are not modelled. Needs the
+        Each glass element is an exact solid, in mm. With no mirrors z is along the optical
+        axis; with them the file is in space, each lens and mirror where the folded path puts
+        it (see ``get_position_in_space``). A fold mirror is a thin plate behind its face, a
+        curved mirror a solid with its real curved face. Returns the file written, the number
+        of glass solids (``solid_count``), of mirrors (``mirror_count``, flat and curved) and
+        of rays (``ray_count``), and what was left out (paraxial lenses, apertures and the
+        detector). Edge flats and chamfers are not modelled. Needs the
         optional CAD library, ``pip install "raycrafter[cad]"``. This does not save the
         design.
 

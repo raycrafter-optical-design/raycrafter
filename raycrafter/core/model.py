@@ -14,6 +14,7 @@ named in each docstring, as functions of an ``OpticalState``:
 - ``gaps``: setting and locking the air gaps.
 - ``assemblies``: assemblies and flipping.
 - ``plossl``: Plossl pairs.
+- ``instruments``: live instruments, which rebuild from their inputs; their guard.
 - ``replacement``: replacing a lens in place.
 - ``gap_optimisation``: setting a gap to collimate the output or focus.
 - ``focusing``: autofocus, and the image of the source plane.
@@ -46,6 +47,7 @@ from __future__ import annotations
 import copy
 import functools
 from collections.abc import Callable, Hashable, Mapping, Sequence
+from dataclasses import fields as dataclass_fields
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, TypeVar
@@ -64,6 +66,8 @@ from raycrafter.core import (
     beam_profile,
     collection,
     collimation,
+    cylinder_focus,
+    cylinders,
     detector,
     dispersion,
     distortion,
@@ -81,6 +85,7 @@ from raycrafter.core import (
     gap_optimisation,
     gaps,
     image_surface,
+    instruments,
     key_planes,
     labels,
     light_guide,
@@ -89,26 +94,34 @@ from raycrafter.core import (
     moving,
     mtf,
     named_designs,
+    obstructions,
     overlays,
     phantom_settings,
     placement,
+    plate_tilt,
     plossl,
     polychromatic,
     project_file,
     ray_export,
     replacement,
     scan_mirror,
+    scanners,
     scattered_collection,
     scattered_rays_at,
     scene,
+    singlet_design,
+    star_field,
+    star_test,
     step_export,
     stop,
+    svg_export,
     tolerances,
     transmission,
     user_parts,
     vignetting,
     wavefront,
     wavefront_map,
+    wavefront_results,
     windows,
     zmx_export,
     zmx_import,
@@ -124,16 +137,19 @@ from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
 )
 from raycrafter.core.plossl import PLOSSL_GAP_MM  # noqa: F401  (imported from here too)
 from raycrafter.core.ray_launch import AimMemory
+from raycrafter.core.singlet_design import SingletDesign, SingletSpec
 from raycrafter.core.state import (
     AnyElement,
     AnyField,
     Detector,
     ElementRef,
+    Instrument,
     LensAberrations,
     OpticalState,
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
 )
 from raycrafter.core.tissue_scattering import Emitter
 from raycrafter.core.user_parts import UserPart
@@ -155,6 +171,39 @@ def _edits_fields(method: _Edit) -> _Edit:
         return result
 
     return edit_then_update_colours  # type: ignore[return-value]
+
+
+def _keeps_instruments(method: _Edit) -> _Edit:
+    """Mark a model method that can change elements: it is refused, and the bench put back, if
+    it changed an instrument's elements other than by moving the whole instrument (#377,
+    ``instruments.edit_problem``). The one place such edits are caught.
+
+    The bench is copied before the edit only while it holds an instrument (~0.3 ms).
+
+    Every edit it marks is also followed by ``media.join_gap_media``, so that gaps joined across
+    an open aperture, obstruction or curved mirror never hold two media after a move or a
+    deletion (#382).
+    """
+
+    @functools.wraps(method)
+    def edit_then_check(self: OpticalModel, *args: Any, **kwargs: Any) -> Any:
+        if not self.state.instruments:
+            result = method(self, *args, **kwargs)
+            media.join_gap_media(self.state)
+            return result
+        before = copy.deepcopy(self.state)
+        result = method(self, *args, **kwargs)
+        media.join_gap_media(self.state)
+        problem = instruments.edit_problem(before, self.state)
+        if problem is not None:
+            # In place, so that whatever holds the state object sees it as it was.
+            for state_field in dataclass_fields(before):
+                setattr(self.state, state_field.name, getattr(before, state_field.name))
+            raise ValueError(problem)
+        return result
+
+    edit_then_check.keeps_instruments = True  # type: ignore[attr-defined]  # (a test checks)
+    return edit_then_check  # type: ignore[return-value]
 
 
 # The design every new ``OpticalModel`` starts with (unless told to start empty).
@@ -206,7 +255,8 @@ class OpticalModel:
     ) -> None:
         self.state = OpticalState()
         self.named_designs: list[named_designs.NamedDesign] = []
-        self.chosen_design: str | None = None  # the named design last chosen or saved
+        self.recent_designs: list[str] = []  # named designs shown, the latest last
+        self.chosen_design = None
         if catalog is None:
             catalog = vendors.load_catalog()
         elif not isinstance(catalog, LensCatalog):
@@ -263,10 +313,12 @@ class OpticalModel:
         """A datasheet objective with its principal plane at ``z`` (``placement.make_objective``)."""
         return placement.make_objective(objective, z, label)
 
+    @_keeps_instruments
     def set_objective(self, element_index: int, objective: AplanaticObjective) -> None:
         """Change a datasheet objective's values (``placement.set_objective``)."""
         placement.set_objective(self.state, element_index, objective)
 
+    @_keeps_instruments
     def set_paraxial_lens(
         self, element_index: int, focal_length_mm: float, diameter_mm: float
     ) -> None:
@@ -278,6 +330,17 @@ class OpticalModel:
         largest field as its full field (``aberrated_lens_fit.fit_beams_to_lens``)."""
         return aberrated_lens_fit.fit_beams_to_lens(self.state, element_index)
 
+    @_keeps_instruments
+    def set_lens_rotation(self, element_index: int, rotation_deg: float) -> None:
+        """Turn a cylindrical or rectangular lens by 0 or 90 degrees (``cylinders.set_lens_rotation``)."""
+        cylinders.set_lens_rotation(self.state, element_index, rotation_deg)
+
+    @_keeps_instruments
+    def set_plate_tilt(self, element_index: int, tilt_x_deg: float, tilt_y_deg: float) -> None:
+        """Tilt a flat plate about x or y, about its centre (``plate_tilt.set_plate_tilt``)."""
+        plate_tilt.set_plate_tilt(self.state, element_index, tilt_x_deg, tilt_y_deg)
+
+    @_keeps_instruments
     def set_lens_aberrations(self, element_index: int, aberrations: LensAberrations | None) -> None:
         """Give a paraxial lens aberrations, or none (``placement.set_lens_aberrations``)."""
         placement.set_lens_aberrations(self.state, element_index, aberrations)
@@ -293,6 +356,7 @@ class OpticalModel:
         """A flat glass window at ``z``, not yet on the bench (``windows.make_window``)."""
         return windows.make_window(diameter_mm, thickness_mm, material, coating, z)
 
+    @_keeps_instruments
     def set_window(
         self,
         element_index: int,
@@ -305,10 +369,12 @@ class OpticalModel:
         (``windows.set_window``)."""
         windows.set_window(self.state, element_index, diameter_mm, thickness_mm, material, coating)
 
+    @_keeps_instruments
     def set_gap_medium(self, gap_index: int, medium: str) -> None:
         """Fill a gap with a medium, or "air" to empty it (``media.set_gap_medium``)."""
         media.set_gap_medium(self.state, gap_index, medium)
 
+    @_keeps_instruments
     def add_lens(self, part_number: str, vendor: str | None = None) -> PlacedLens:
         """Place a catalogue lens just after the last one and return it (``placement.append_element``)."""
         new_lens = self.make_lens(part_number, vendor=vendor)
@@ -324,10 +390,14 @@ class OpticalModel:
         """Nearest front z where new elements fit (see ``placement.free_front_z``)."""
         return placement.free_front_z(self.state, new_elements, requested_front_z, max_back_z)
 
+    @_edits_fields
+    @_keeps_instruments
     def insert_element(self, new_element: AnyElement, max_image_z: float = np.inf) -> int:
         """Put one element on the bench at its own z; its index (``placement.insert_elements``)."""
         return placement.insert_elements(self.state, [new_element], max_image_z)[0]
 
+    @_edits_fields
+    @_keeps_instruments
     def insert_elements(
         self,
         new_elements: list[AnyElement],
@@ -337,10 +407,13 @@ class OpticalModel:
         """Put a run of elements on the bench as one block (see ``placement.insert_elements``)."""
         return placement.insert_elements(self.state, new_elements, max_image_z, assembly_name)
 
+    @_edits_fields
+    @_keeps_instruments
     def delete_element(self, element_index: int) -> None:
         """Remove one element and the locks either side of it (``placement.delete_element``)."""
         placement.delete_element(self.state, element_index)
 
+    @_keeps_instruments
     def flip_lens(self, element_index: int) -> None:
         """Turn one lens around, unless paraxial or in an assembly (``assemblies.flip_lens``)."""
         assemblies.flip_lens(self.state, element_index)
@@ -351,15 +424,35 @@ class OpticalModel:
         """An aperture not yet on the bench (see ``apertures.make_aperture``)."""
         return apertures.make_aperture(z, diameter_mm)
 
+    @_keeps_instruments
     def add_aperture(self, diameter_mm: float | None = None) -> PlacedAperture:
         """Put an aperture just behind the last element (see ``placement.append_element``)."""
         new_aperture = apertures.make_aperture(0.0, diameter_mm)
         placement.append_element(self.state, new_aperture)
         return new_aperture
 
+    @_keeps_instruments
     def set_aperture_diameter(self, element_index: int, diameter_mm: float | None) -> None:
         """Set or open an aperture (see ``apertures.set_aperture_diameter``)."""
         apertures.set_aperture_diameter(self.state, element_index, diameter_mm)
+
+    # ---------------------------------------------------------------- obstructions
+
+    def make_obstruction(self, z: float, **settings: Any) -> PlacedObstruction:
+        """An obstruction not yet on the bench (see ``obstructions.make_obstruction``)."""
+        return obstructions.make_obstruction(z, **settings)
+
+    @_keeps_instruments
+    def add_obstruction(self, **settings: Any) -> PlacedObstruction:
+        """Put an obstruction just behind the last element (see ``placement.append_element``)."""
+        new_obstruction = obstructions.make_obstruction(0.0, **settings)
+        placement.append_element(self.state, new_obstruction)
+        return new_obstruction
+
+    @_keeps_instruments
+    def set_obstruction(self, element_index: int, **settings: Any) -> None:
+        """Change an obstruction's settings (see ``obstructions.set_obstruction``)."""
+        obstructions.set_obstruction(self.state, element_index, **settings)
 
     # ---------------------------------------------------------------- fold mirrors
 
@@ -367,15 +460,34 @@ class OpticalModel:
         """A fold mirror not yet on the bench (see ``fold_mirrors.make_mirror``)."""
         return fold_mirrors.make_mirror(z, **settings)
 
+    @_edits_fields
+    @_keeps_instruments
     def add_mirror(self, **settings: Any) -> PlacedMirror:
         """Put a fold mirror just behind the last element (see ``placement.append_element``)."""
         new_mirror = fold_mirrors.make_mirror(0.0, **settings)
         placement.append_element(self.state, new_mirror)
         return new_mirror
 
+    @_edits_fields
+    @_keeps_instruments
     def set_mirror(self, element_index: int, **settings: Any) -> None:
         """Change a fold mirror's settings (see ``fold_mirrors.set_mirror``)."""
         fold_mirrors.set_mirror(self.state, element_index, **settings)
+
+    @_edits_fields
+    @_keeps_instruments
+    def set_mirror_scan(self, element_index: int, scanning: bool = True, **settings: Any) -> None:
+        """Make a flat mirror scan, change its scan or stop it (see ``scanners.set_scan``)."""
+        mirror = self.state.elements[element_index]
+        old_scan = getattr(mirror, "scan", None)
+        scan = scanners.make_scan(settings, old_scan) if scanning else None
+        scanners.set_scan(self.state, element_index, scan)
+
+    @_edits_fields
+    def set_scan_pattern(self, pattern: str) -> None:
+        """Choose which combinations of the scanners' angles are fields (see
+        ``scanners.set_scan_pattern``)."""
+        scanners.set_scan_pattern(self.state, pattern)
 
     # ---------------------------------------------------------------- replacing lenses
 
@@ -391,12 +503,14 @@ class OpticalModel:
         """True if the lens is one of a Plossl pair."""
         return assemblies.in_plossl_pair(self.state, element_index)
 
+    @_keeps_instruments
     def replace_lens(
         self, element_index: int, new_lens: PlacedLens, split_plossl_pair: bool = False
     ) -> None:
         """Put ``new_lens`` in place of a lens (see ``replacement.replace_lens``)."""
         replacement.replace_lens(self.state, element_index, new_lens, split_plossl_pair)
 
+    @_keeps_instruments
     def replace_plossl_pair(
         self, element_index: int, part_number: str, vendor: str | None = None
     ) -> None:
@@ -410,10 +524,12 @@ class OpticalModel:
         """The air gap behind every lens (see ``gaps.air_gaps``)."""
         return gaps.air_gaps(self.state)
 
+    @_keeps_instruments
     def set_gap(self, element_index: int, gap_mm: float) -> None:
         """Set the gap behind an element, moving everything downstream (``placement.set_gap``)."""
         placement.set_gap(self.state, element_index, gap_mm)
 
+    @_keeps_instruments
     def set_gap_locked(self, element_index: int, locked: bool) -> None:
         """Lock or unlock the gap behind an element (see ``gaps.set_gap_locked``)."""
         gaps.set_gap_locked(self.state, element_index, locked)
@@ -426,6 +542,7 @@ class OpticalModel:
             self.state, element_index, goal, measure_after_element_index=measure_after_element_index
         )
 
+    @_keeps_instruments
     def apply_gap_optimisation(
         self, result: gap_optimisation.GapOptimisation, lock: bool = False, flip: bool = False
     ) -> float | None:
@@ -438,6 +555,7 @@ class OpticalModel:
         """The gap from the source plane to the first lens (see ``gaps.source_gap``)."""
         return gaps.source_gap(self.state)
 
+    @_keeps_instruments
     def set_source_gap(self, gap_mm: float) -> None:
         """Set the gap from the source plane (see ``placement.set_source_gap``)."""
         placement.set_source_gap(self.state, gap_mm)
@@ -449,6 +567,7 @@ class OpticalModel:
         """
         self.state.source_gap_locked = locked
 
+    @_keeps_instruments
     def set_source_z(self, source_z: float) -> None:
         """Move the source plane to ``source_z`` mm (see ``placement.set_source_z``)."""
         placement.set_source_z(self.state, source_z)
@@ -479,6 +598,7 @@ class OpticalModel:
         """Indices of the lenses that move with this one: those joined to it by locked gaps."""
         return gaps.block_indices(self.state, element_index)
 
+    @_keeps_instruments
     def move_element(self, element_index: int, requested_front_z: float) -> list[int] | None:
         """Move an element and its block, as a drag does (see ``moving.move_element``)."""
         return moving.move_element(self.state, element_index, requested_front_z)
@@ -493,6 +613,7 @@ class OpticalModel:
         """The name of this lens's assembly, or None if it is in none."""
         return assemblies.assembly_name(self.state, element_index)
 
+    @_keeps_instruments
     def make_assembly(self, first_index: int, last_index: int, name: str | None = None) -> int:
         """Group a run of neighbouring lenses into an assembly (see ``assemblies``)."""
         return assemblies.make_assembly(self.state, first_index, last_index, name)
@@ -513,10 +634,12 @@ class OpticalModel:
         """Give one lens its own tolerances (``tolerances.set_element_tolerances``)."""
         tolerances.set_element_tolerances(self.state, element_index, reset, **values)
 
+    @_keeps_instruments
     def split_assembly(self, element_index: int) -> None:
         """Dissolve this lens's assembly and unlock the gaps inside it."""
         assemblies.split_assembly(self.state, element_index)
 
+    @_keeps_instruments
     def flip_assembly(self, element_index: int) -> list[int]:
         """Turn this lens's assembly round as a whole; returns the new order of old indices."""
         return assemblies.flip_assembly(self.state, element_index)
@@ -525,9 +648,51 @@ class OpticalModel:
         """Why a lens cannot become a Plossl pair, or None (``plossl.reason_not_possible``)."""
         return plossl.reason_not_possible(self.state, element_index)
 
+    @_keeps_instruments
     def make_plossl(self, element_index: int) -> None:
         """Turn the lens into a Plossl pair of two copies of itself (``plossl.make_plossl``)."""
         plossl.make_plossl(self.state, element_index)
+
+    # ---------------------------------------------------------------- instruments
+
+    @_edits_fields
+    def add_instrument(
+        self,
+        kind_name: str,
+        inputs: Mapping[str, object] | None = None,
+        front_z: float | None = None,
+    ) -> int:
+        """Build an instrument and put it on the bench; its id (``instruments.add_instrument``)."""
+        return instruments.add_instrument(self.state, kind_name, inputs, front_z)
+
+    @_edits_fields
+    @_keeps_instruments
+    def insert_instrument(
+        self,
+        instrument: Instrument,
+        new_elements: list[AnyElement],
+        max_image_z: float = np.inf,
+        assembly_name: str | None = None,
+    ) -> list[int]:
+        """Put elements a recipe built (a user part's) on the bench as a live instrument; their
+        indices (``instruments.insert_instrument``)."""
+        return instruments.insert_instrument(
+            self.state, instrument, new_elements, max_image_z, assembly_name
+        )
+
+    @_edits_fields
+    def set_instrument_inputs(self, element_index: int, changes: Mapping[str, object]) -> None:
+        """Change an instrument's inputs and rebuild it in place (``instruments.set_inputs``)."""
+        instruments.set_inputs(self.state, element_index, changes)
+
+    def detach_instrument(self, element_index: int) -> None:
+        """Make an instrument a plain assembly that no longer rebuilds (``instruments.detach``)."""
+        instruments.detach(self.state, element_index)
+
+    @_edits_fields
+    def remove_instrument(self, element_index: int) -> None:
+        """Take a whole instrument off the bench (``instruments.remove_instrument``)."""
+        instruments.remove_instrument(self.state, element_index)
 
     # ---------------------------------------------------------------- user parts
 
@@ -550,6 +715,11 @@ class OpticalModel:
         """The user parts in ``parts_folder``, sorted by name (unreadable files are skipped)."""
         return user_parts.load_parts(self.parts_folder)[0]
 
+    def user_parts_and_problems(self) -> tuple[list[UserPart], list[str]]:
+        """The user parts, and why each part file that could not be read was refused, from one
+        reading of ``parts_folder`` (``user_parts.load_parts``)."""
+        return user_parts.load_parts(self.parts_folder)
+
     def user_part(self, name: str) -> UserPart:
         """The user part with this name (``user_parts.find_part``)."""
         return user_parts.find_part(name, self.parts_folder)
@@ -561,6 +731,14 @@ class OpticalModel:
     def delete_user_part(self, name: str) -> None:
         """Delete a user part's file, for good (``user_parts.delete_part``)."""
         user_parts.delete_part(name, self.parts_folder)
+
+    def make_singlet_part(
+        self, spec: SingletSpec, name: str | None = None, overwrite: bool = False
+    ) -> tuple[SingletDesign, UserPart]:
+        """Design a glass singlet; save it as a user part (``singlet_design.save_singlet_part``)."""
+        return singlet_design.save_singlet_part(
+            spec, self.parts_folder, name, overwrite, self.catalog
+        )
 
     # ---------------------------------------------------------------- fields
 
@@ -579,6 +757,7 @@ class OpticalModel:
         """
         scan_mirror.check_may_add_or_remove(self.state)
         light_guide.check_may_add_or_remove(self.state)
+        scanners.check_may_add_or_remove(self.state)
         new_field = replace(self.state.selected_field, colour=None)
         self.state.fields.append(new_field)
         self.state.selected_field_index = len(self.state.fields) - 1
@@ -598,6 +777,7 @@ class OpticalModel:
         """
         scan_mirror.check_may_add_or_remove(self.state)
         light_guide.check_may_add_or_remove(self.state)
+        scanners.check_may_add_or_remove(self.state)
         all_fields = self.state.fields
         for field_index in field_indices:
             if not 0 <= field_index < len(all_fields):
@@ -654,12 +834,14 @@ class OpticalModel:
 
     # ---------------------------------------------------------------- key planes
 
+    @_keeps_instruments
     def move_to(self, element_index: int, front_z: float) -> list[int] | None:
         """Put an element exactly somewhere (see ``key_planes.move_to``)."""
         return key_planes.move_to(self.state, element_index, front_z)
 
     # ---------------------------------------------------------------- aperture stop
 
+    @_keeps_instruments
     def set_stop(self, element_index: int | None) -> None:
         """Choose the aperture stop, or none (see ``stop.set_stop``)."""
         open_diameter_mm = None
@@ -817,19 +999,32 @@ class OpticalModel:
         return focusing.source_image_z(self.state)
 
     def trace_fast(
-        self, detector_ray_count: int = 0, ray_count: int | None = None
+        self,
+        detector_ray_count: int = 0,
+        ray_count: int | None = None,
+        exact_lit_pupil: bool = True,
     ) -> analysis.FastTrace:
         """Every field's spot and rays, and the first-order summary (``analysis.trace_fast``)."""
         return analysis.trace_fast(
-            self.state, detector_ray_count, self.aim_memory, ray_count=ray_count
+            self.state,
+            detector_ray_count,
+            self.aim_memory,
+            ray_count=ray_count,
+            exact_lit_pupil=exact_lit_pupil,
         )
 
     def trace_at_evaluation_plane(
-        self, spot_rings: int = analysis.SPOT_RINGS
+        self, spot_rings: int = analysis.SPOT_RINGS, exact_lit_pupil: bool = True
     ) -> analysis.FastTrace:
         """Every field's spot at the evaluation plane (``analysis.trace_fast`` of
         ``evaluated_state``); the same as ``trace_fast`` while it is the image plane."""
-        return analysis.trace_fast(self.evaluated_state(), 0, self.aim_memory, spot_rings)
+        return analysis.trace_fast(
+            self.evaluated_state(),
+            0,
+            self.aim_memory,
+            spot_rings,
+            exact_lit_pupil=exact_lit_pupil,
+        )
 
     def evaluated_state(self) -> OpticalState:
         """The design the analyses that follow the evaluation plane are given
@@ -867,6 +1062,11 @@ class OpticalModel:
         """Each field's light at the detector (see ``analysis.compute_detector``)."""
         return analysis.compute_detector(self.state)
 
+    def compute_section_summaries(self) -> cylinder_focus.SectionSummaries | None:
+        """First-order properties of both sections, with a cylindrical lens
+        (``cylinder_focus.section_summaries``)."""
+        return cylinder_focus.section_summaries(self.state)
+
     def compute_f_number(self) -> analysis.FNumberResult | None:
         """f-number from the transmitted beam (see ``analysis.compute_f_number``)."""
         return analysis.compute_f_number(self.state)
@@ -885,9 +1085,11 @@ class OpticalModel:
         (``light_guide_image.compute_core_on_detector``)."""
         return light_guide_image.compute_core_on_detector(self.state)
 
-    def unavailable_analyses(self) -> dict[str, str]:
+    def unavailable_analyses(
+        self, selected_spot: analysis.SpotResult | None = None
+    ) -> dict[str, str]:
         """Why analyses mean nothing for this design (``availability.unavailable_reasons``)."""
-        return availability.unavailable_reasons(self.evaluated_state())
+        return availability.unavailable_reasons(self.evaluated_state(), selected_spot)
 
     def compute_through_focus(
         self, fast_trace: analysis.FastTrace
@@ -956,16 +1158,30 @@ class OpticalModel:
         """Light lost against field angle (see ``vignetting.compute_vignetting``)."""
         return vignetting.compute_vignetting(self.evaluated_state(), max_angle_deg, points)
 
-    def compute_psf(self) -> wavefront.PsfResult:
-        """The selected field's PSF (see ``wavefront.compute_psf``)."""
-        return wavefront.compute_psf(self.evaluated_state())
+    def compute_psf(self) -> wavefront_results.PsfResult:
+        """The selected field's PSF (see ``wavefront_results.compute_psf``)."""
+        return wavefront_results.compute_psf(self.evaluated_state())
+
+    def compute_star_field(
+        self, width_deg: float | None = None, magnification: float | None = None
+    ) -> star_field.StarFieldResult:
+        """A field of stars as the design images them (``star_field.compute_star_field``)."""
+        return star_field.compute_star_field(self.state, width_deg, magnification)
+
+    def compute_star_test(
+        self, largest_defocus_waves: float = star_test.DEFAULT_LARGEST_DEFOCUS_WAVES
+    ) -> star_test.StarTestResult:
+        """One star in and out of focus, from the PSF (``star_test.compute_star_test``)."""
+        return star_test.compute_star_test(self.state, largest_defocus_waves)
 
     def compute_wavefront_vs_field(
         self, max_angle_deg: float | None = None, points: int = wavefront.WAVEFRONT_POINTS
-    ) -> wavefront.WavefrontVsFieldResult:
+    ) -> wavefront_results.WavefrontVsFieldResult:
         """Strehl and wavefront error across the field
-        (``wavefront.compute_wavefront_vs_field``)."""
-        return wavefront.compute_wavefront_vs_field(self.evaluated_state(), max_angle_deg, points)
+        (``wavefront_results.compute_wavefront_vs_field``)."""
+        return wavefront_results.compute_wavefront_vs_field(
+            self.evaluated_state(), max_angle_deg, points
+        )
 
     def compute_wavefront_map(self) -> wavefront_map.WavefrontMapResult:
         """The selected field's OPD across its pupil (``wavefront_map.compute_wavefront_map``)."""
@@ -998,6 +1214,7 @@ class OpticalModel:
         (``beam_crossing.compute_beam_crossing``)."""
         return beam_crossing.compute_beam_crossing(self.state)
 
+    @_keeps_instruments
     def put_back_on_focus(self, keys: list[focal_links.LinkKey]) -> None:
         """Move planes back onto focal points (``focal_links.put_back_on_focus``)."""
         focal_links.put_back_on_focus(self.state, keys)
@@ -1041,19 +1258,37 @@ class OpticalModel:
 
     # ---------------------------------------------------------------- named designs
 
+    @property
+    def chosen_design(self) -> str | None:
+        """The named design last chosen or saved. Setting it adds it to ``recent_designs``."""
+        return self._chosen_design
+
+    @chosen_design.setter
+    def chosen_design(self, name: str | None) -> None:
+        self._chosen_design = name
+        if name is not None:
+            self.recent_designs = [each for each in self.recent_designs if each != name] + [name]
+
     def current_design(self) -> str | None:
-        """The named design the bench is: the one it matches, else the one last chosen or
-        saved (edited since), else None. See ``design_is_edited``."""
-        matching = named_designs.matching_design(self.named_designs, self.state, self.chosen_design)
-        if matching is not None:
-            return matching
-        names = [design.name for design in self.named_designs]
-        return self.chosen_design if self.chosen_design in names else None
+        """The named design on the bench: the one last chosen or kept, else one the bench
+        matches, else None."""
+        if any(design.name == self.chosen_design for design in self.named_designs):
+            return self.chosen_design
+        return named_designs.matching_design(self.named_designs, self.state)
 
     def design_is_edited(self) -> bool:
         """True if the bench differs from every named design (and there is at least one)."""
         found = named_designs.matching_design(self.named_designs, self.state)
         return bool(self.named_designs) and found is None
+
+    def keep_bench_in_design(self) -> None:
+        """Keep the bench's changes in the design on it (``named_designs.keep_bench``)."""
+        named_designs.keep_bench(self.named_designs, self.current_design(), self.state)
+
+    def designs_as_shown(self) -> list[named_designs.NamedDesign]:
+        """The named designs, the one on the bench as the bench has it
+        (``named_designs.with_bench``)."""
+        return named_designs.with_bench(self.named_designs, self.current_design(), self.state)
 
     def add_named_design(self, name: str, note: str = "") -> None:
         """Keep the bench as a new named design (``named_designs.add_design``)."""
@@ -1069,20 +1304,42 @@ class OpticalModel:
         """Rename a named design, change its note (``named_designs.edit_design``)."""
         named_designs.edit_design(self.named_designs, name, new_name, note)
         self.history.rename_tag(name, new_name.strip())
+        self.recent_designs = [
+            new_name.strip() if each == name else each for each in self.recent_designs
+        ]
         if self.chosen_design == name:
             self.chosen_design = new_name.strip()
 
     def remove_named_design(self, name: str) -> None:
         """Forget a named design; the bench stays (``named_designs.remove_design``)."""
         named_designs.remove_design(self.named_designs, name)
+        self.history.rename_tag(name, None)  # or undo could write into a new one of that name
         if self.chosen_design == name:
             self.chosen_design = None
+
+    def delete_named_design(self, name: str) -> None:
+        """Delete a named design; if the bench was it, show another, or an empty bench
+        (``named_designs.design_to_show_after_deleting``)."""
+        on_bench = name == self.current_design()
+        successor = named_designs.design_to_show_after_deleting(
+            self.named_designs, name, self.recent_designs
+        )
+        self.remove_named_design(name)
+        if not on_bench:
+            return
+        if successor is None:
+            # The import record belongs to the project, so it stays (as when choosing a design).
+            self.state = OpticalState(imported_from=self.state.imported_from)
+        else:
+            self.choose_named_design(successor)
 
     def choose_named_design(self, name: str) -> None:
         """Put a named design on the bench (``named_designs.design_for_bench``).
 
-        The bench's own edits are lost unless kept first; undo brings them back.
+        The design left keeps the bench's changes. A bench that is no design's is replaced;
+        undo brings it back.
         """
+        self.keep_bench_in_design()
         self.state = named_designs.design_for_bench(self.named_designs, name, self.state)
         self.chosen_design = name
 
@@ -1090,6 +1347,8 @@ class OpticalModel:
 
     def record_undo_step(self, merge_key: Hashable | None = None) -> None:
         """Make the changes since the last step undoable as one (see ``UndoHistory.record``)."""
+        # The fields follow the scanners, also after an edit that only reordered them.
+        scanners.sync_fields(self.state)
         self.history.record(self.state, merge_key, self.chosen_design)
 
     def amend_undo_step(self) -> None:
@@ -1146,6 +1405,7 @@ class OpticalModel:
         self.state = OpticalState()
         self.project_path = None
         self.named_designs = []
+        self.recent_designs = []
         self.chosen_design = None
         self.mark_saved()
         self.clear_undo_history()
@@ -1199,6 +1459,7 @@ class OpticalModel:
         target = Path(file_path)
         if not target.suffix:
             target = target.with_suffix(project_file.FILE_EXTENSION)
+        self.keep_bench_in_design()
         state_to_save = replace(self.state, imported_from=None) if forget_import else self.state
         project_file.save_project(state_to_save, target, self.named_designs)
         self.state.imported_from = state_to_save.imported_from
@@ -1208,8 +1469,9 @@ class OpticalModel:
         self.mark_saved()
         return target
 
-    def load_project(self, file_path: str | Path) -> None:
+    def load_project(self, file_path: str | Path) -> list[str]:
         """Replace the design with the one in a project file, clearing the undo history.
+        Returns what was put right as it was read (``project_file.Project.notes``).
 
         Raises
         ------
@@ -1220,10 +1482,12 @@ class OpticalModel:
         project = project_file.read_project(file_path)
         self.state = project.state
         self.named_designs = project.named_designs
+        self.recent_designs = []
         self.chosen_design = named_designs.matching_design(self.named_designs, self.state)
         self.project_path = Path(file_path)
         self.mark_saved()
         self.clear_undo_history()
+        return project.notes
 
     def save_zmx(self, file_path: str) -> list[str]:
         """Export the system to a Zemax .zmx file; return what the file leaves out.
@@ -1237,6 +1501,10 @@ class OpticalModel:
     def save_step(self, file_path: str | Path, ray_rings: int = 0) -> step_export.StepExport:
         """Export the design as a STEP file for CAD (``step_export.export_step``)."""
         return step_export.export_step(self.state, file_path, ray_rings)
+
+    def save_svg(self, file_path: str | Path) -> Path:
+        """Export the bench as an SVG drawing (``svg_export.save_svg``)."""
+        return svg_export.save_svg(self.state, file_path)
 
     def load_zmx(self, file_path: str) -> list[str]:
         """Replace the bench with the system in a Zemax .zmx file, clearing the undo history.
@@ -1258,6 +1526,7 @@ class OpticalModel:
         self.state = imported.state
         self.project_path = None
         self.named_designs = []
+        self.recent_designs = []
         self.chosen_design = None
         self.mark_saved()
         self.clear_undo_history()

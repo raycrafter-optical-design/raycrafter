@@ -52,10 +52,23 @@ def test_nothing_in_the_field_editor_is_cut_off_on_a_small_laptop(application, w
         assert cut_off(editor) == [], mode
 
     settled("beams")
+    original_top = editor.bottom_part.y()
     editor.mirror_box.setChecked(True)
     settled("scan mirror")
     editor.mirror_box.setChecked(False)
     for kind in (True, GUIDE_LIGHT, False):
         light.setCurrentIndex(light.findData(kind))
         settled(str(kind))
+        sketch = editor.fibre_sketch
+        assert sketch.isVisibleTo(editor) == (kind == GUIDE_LIGHT)
+        if kind == GUIDE_LIGHT:
+            assert editor.bottom_part.y() < original_top
+            assert sketch.y() > editor.rays_box.geometry().bottom()
+            # The list's container must not leave an empty column beside the visible list.
+            assert editor.list_stack.width() == editor.guide_wavelength_list.width()
+            assert sketch.x() == editor.hue_strip.x() == editor.list_stack.width() + 12
+            assert sketch.geometry().right() == editor.bottom_part.rect().right()
+            assert editor.bottom_part.rect().contains(sketch.geometry())
+        else:
+            assert editor.bottom_part.y() == original_top
     window.close()

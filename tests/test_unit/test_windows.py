@@ -155,12 +155,13 @@ def test_a_window_locked_to_the_lens_in_front_keeps_its_front_face():
     assert model.state.elements[1].z == pytest.approx(50.0)
 
 
-def test_a_window_too_thick_for_its_gap_is_refused():
+def test_a_window_too_thick_for_its_gap_pushes_back_the_image_plane():
     model = bench_with_paraxial_lens()
     model.insert_element(model.make_window(thickness_mm=2.0, z=50.0))
-    with pytest.raises(ValueError, match="overlap"):
-        model.set_window(1, 25.4, 90.0, "N-BK7", UNCOATED)
-    assert model.state.elements[1].thickness == pytest.approx(2.0)
+    model.set_window(1, 25.4, 90.0, "N-BK7", UNCOATED)
+    window = model.state.elements[1]
+    assert window.thickness == pytest.approx(90.0)
+    assert model.state.image_z >= window.back_z + 1.0 - 1e-9
 
 
 def test_only_a_window_is_edited_as_one():

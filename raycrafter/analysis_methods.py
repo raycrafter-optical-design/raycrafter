@@ -57,7 +57,7 @@ class DesignSummary:
         mirror that clips the beam makes it larger (the clipped beam counts as the round beam
         of the same area), whereas Zemax takes the whole beam and ignores apertures unless
         Float By Stop Size is on. See the `clipped_negative_lens` page of the evaluation:
-        https://raycrafter-optical-design.github.io/evaluation/designs/from_raycrafter/clipped_negative_lens/HTML_summary/index.html
+        https://raycrafter.org/evaluation/designs/from_raycrafter/clipped_negative_lens/HTML_summary/index.html
     transmitted_beam_diameter_mm : float or None
         How much of the selected field's beam gets through every lens; None as for the
         f-number.
@@ -168,8 +168,10 @@ class AnalysisMethods:
 
         Positions are in mm: ``x`` and ``y`` (the rays drawn) relative to the spot's centroid,
         ``position_x`` and ``position_y`` absolute, of all the rays, the drawn ones marked by
-        ``drawn``; the others give ``rms_radius`` (mm) and the centroid. Blocked rays are left
-        out.
+        ``drawn``; the others (the measuring rays) give ``rms_radius`` (mm) and the centroid.
+        Blocked rays are left out of the drawn rays. A measuring ray's ``weight`` can be
+        negative (it takes a spider vane's shadow off), so use the measuring rays only in sums
+        weighted by ``weight`` (centroids, moments), never plot or count them as light.
 
         Example
         -------
@@ -204,7 +206,9 @@ class AnalysisMethods:
         ``frequency`` (cycles/mm), ``tangential``, ``sagittal``, and the diffraction limits of
         the light that gets through along each axis, ``limit_tangential`` and
         ``limit_sagittal``. The arrays are empty if there is no MTF (no light gets through, the
-        output is collimated, ...), as ``unavailable_reason`` then says.
+        output is collimated, ...), as ``unavailable_reason`` then says. With a cylindrical
+        lens a curve may stop short (NaN beyond), where the wavefront changes too fast across
+        the pupil for it, e.g. across a line focus; ``notes`` then say so.
 
         Example
         -------
@@ -337,7 +341,7 @@ class AnalysisMethods:
             ``"psf"``, ``"wavefront_vs_field"``, ``"back_aperture"``,
             ``"pupil_walk"``, ``"pupil_power"``, ``"focal_rays"``, ``"teaching"``, ``"transmission"``,
             ``"dispersion"``, ``"colour_spot"``, ``"colour_mtf"``, ``"focal_shift"``,
-            ``"image_simulation"`` (``PLOT_KINDS``).
+            ``"image_simulation"``, ``"star_field"``, ``"star_test"`` (``PLOT_KINDS``).
         field_index : int, optional
             The field for the single-field plots; the selected one if left out.
         fill_beams : bool

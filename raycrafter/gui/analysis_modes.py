@@ -3,8 +3,8 @@
 The plots follow a reading sequence in three stages: the rays (where they land: spot, ray
 fan, through focus), the field (how that changes across the field: field of view, field
 curvature and distortion, quality against field) and the wavefront (the wavefront and the
-image it makes: OPD fan, PSF, MTF). A mode chooses which tabs each of the three panes holds
-and which is in front:
+image it makes: OPD fan, PSF, the star test, MTF, a field of stars). A mode chooses which
+tabs each of the three panes holds and which is in front:
 
 - a stage mode (Rays, Field, Wavefront) puts the main plots of one stage side by side, e.g.
   the spot next to the ray fan;
@@ -15,13 +15,17 @@ Every plot is in one stage, so it is in the same pane's tabs in that stage's mod
 Summary (``STAGE_OF``). A widget can live in only one tab widget, so a mode change takes every
 tab out of the panes and adds those of the new mode (``AnalysisPanes.set_mode``).
 
-The mode is switched by the row of joined buttons at the right of the evaluation plane's row
+The mode is switched by the row of joined buttons at the left of the evaluation plane's row
 (``ModeButtons``), by Cmd/Ctrl+1 to 4 (the View menu's entries), or, in Summary, by
-double-clicking a tab, which goes to that tab's stage with that tab in front. It never switches
+double-clicking beside the selector to open the plot's stage. The mode never switches
 by itself, except for a lesson step (``lesson_actions.show_plots``). Each mode remembers the tab
 the user last clicked in each pane. The mode and those tabs are
 window settings (``QSettings``), not part of the design: a fresh install starts in Summary,
 afterwards in the mode last used.
+
+The star pictures' two tabs (``TELESCOPE_TABS``) are there only while a telescope is on the
+bench (``AnalysisPanes.set_hidden``): without one they are left out of the panes, and nothing
+else moves.
 
 A mode whose every tab means nothing for the design (``core.availability``) has its button
 greyed, with the reason as its tooltip. If the mode in use becomes so, its panes simply show
@@ -35,7 +39,7 @@ from enum import Enum
 from PyQt6.QtCore import QObject, QSettings, pyqtSignal
 from PyQt6.QtWidgets import QButtonGroup, QHBoxLayout, QPushButton, QTabWidget, QWidget
 
-from raycrafter.gui.analysis_panels import grey_out_tabs, make_tabs
+from raycrafter.gui.analysis_panels import AnalysisPane, grey_out_tabs, make_tabs
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX
 from raycrafter.gui.style import PLOT_MIN_SIZE_PX
 from raycrafter.gui.update_notice import ORGANISATION
@@ -70,13 +74,15 @@ STAGE_PANES: dict[Mode, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]
         ("curvature_distortion",),
         ("quality", "vignetting", "back_aperture"),
     ),
-    Mode.WAVEFRONT: (("opd_fan", "wavefront_map"), ("psf",), ("mtf",)),
+    Mode.WAVEFRONT: (("opd_fan", "wavefront_map"), ("psf", "star_test"), ("mtf", "star_field")),
 }
 # Summary: each pane holds every tab of one stage.
 PANES: dict[Mode, tuple[tuple[str, ...], ...]] = {
     Mode.SUMMARY: tuple(sum(STAGE_PANES[stage], ()) for stage in STAGES),
     **STAGE_PANES,
 }
+# The tabs of the star pictures (#379), shown only with a telescope on the bench.
+TELESCOPE_TABS = frozenset({"star_field", "star_test"})
 STAGE_OF = {key: stage for stage in STAGES for pane in STAGE_PANES[stage] for key in pane}
 
 # QSettings keys
@@ -148,12 +154,14 @@ class AnalysisPanes(QObject):
     def __init__(self, tabs: dict[str, tuple[str, QWidget]]) -> None:
         super().__init__()
         self.tabs = tabs
-        for _label, panel in tabs.values():
+        for key, (_label, panel) in tabs.items():
+            panel.setProperty("plotKey", key)
             panel.setMinimumSize(*PLOT_MIN_SIZE_PX)
         self.key_of = {panel: key for key, (_label, panel) in tabs.items()}
-        self.panes: list[QTabWidget] = [make_tabs([]) for _pane in range(3)]
+        self.panes: list[AnalysisPane] = [make_tabs([]) for _pane in range(3)]
         for pane in self.panes:
-            pane.setObjectName("analysisPane")  # narrower tabs (style.py): six fit in Summary
+            pane.setObjectName("analysisPane")
+        self.hidden: frozenset[str] = frozenset()  # keys of the plots left out for now
         self.reasons: dict[QWidget, str] = {}  # why a plot means nothing ("" if it does)
         self.notes: dict[QWidget, str] = {}  # the tooltip of an enabled tab
         self.settings = window_settings()
@@ -194,10 +202,32 @@ class AnalysisPanes(QObject):
         for pane in self.panes:
             self.front_changed.emit(pane)
 
+    def set_hidden(self, keys: frozenset[str]) -> None:
+        """Leave the plots with these keys out of the panes (those of ``TELESCOPE_TABS`` while
+        no telescope is on the bench). Each pane keeps the tab in front, unless that is now
+        hidden: then its first tab comes to the front. Quiet, like ``set_availability``: the caller
+        brings the plots in front up to date (``MainWindow.update_shown_plots``)."""
+        if keys == self.hidden:
+            return
+        fronts = [pane.currentWidget() for pane in self.panes]
+        self.hidden = keys
+        self._fill_panes()
+        self.quiet = True
+        try:
+            for pane, front in zip(self.panes, fronts, strict=True):
+                if front is not None and pane.indexOf(front) >= 0:
+                    pane.setCurrentWidget(front)
+        finally:
+            self.quiet = False
+
+    def visible_keys(self, mode: Mode) -> tuple[tuple[str, ...], ...]:
+        """The plots of each pane in a mode, without the hidden ones."""
+        return tuple(tuple(key for key in keys if key not in self.hidden) for keys in PANES[mode])
+
     def pane_number(self, key: str, mode: Mode | None = None) -> int | None:
         """Which pane (0 left, 1 middle, 2 right) holds a plot (by key) in a mode (the current
         one by default); None if the mode does not show it."""
-        for number, keys in enumerate(PANES[mode or self.mode]):
+        for number, keys in enumerate(self.visible_keys(mode or self.mode)):
             if key in keys:
                 return number
         return None
@@ -235,17 +265,18 @@ class AnalysisPanes(QObject):
 
     def mode_reason(self, mode: Mode) -> str:
         """Why every tab of a mode means nothing for the design; "" if one of them does."""
-        keys = [key for pane in PANES[mode] for key in pane]
+        keys = [key for pane in self.visible_keys(mode) for key in pane]
         reasons = [self.reasons.get(self.tabs[key][1], "") for key in keys]
         return reasons[0] if all(reasons) else ""
 
-    def _apply_availability(self, pane: QTabWidget) -> None:
+    def _apply_availability(self, pane: AnalysisPane) -> None:
         panels = [pane.widget(index) for index in range(pane.count())]
         grey_out_tabs(pane, {panel: self.reasons.get(panel, "") for panel in panels})
         for panel in panels:
             index = pane.indexOf(panel)
             if pane.isTabEnabled(index):
                 pane.setTabToolTip(index, self.notes.get(panel, ""))
+        pane.heading.refresh()
 
     # ------------------------------------------------------------------- internals
 
@@ -262,7 +293,9 @@ class AnalysisPanes(QObject):
             for pane in self.panes:
                 while pane.count():
                     pane.removeTab(0)  # the panel is kept, only its tab goes
-            for number, (pane, keys) in enumerate(zip(self.panes, PANES[self.mode], strict=True)):
+            for number, (pane, keys) in enumerate(
+                zip(self.panes, self.visible_keys(self.mode), strict=True)
+            ):
                 for key in keys:
                     label, panel = self.tabs[key]
                     pane.addTab(panel, label)

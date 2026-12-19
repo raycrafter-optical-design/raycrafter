@@ -10,7 +10,10 @@ decide how still the beam is there:
 - **Aberration.** Real lenses cross the beams at larger angles elsewhere (spherical aberration
   of the pupil), so no plane has every beam perfectly still.
 
-The selected field is swung from 0 to the largest angle of the design's fields. The centre of
+The selected field is swung from 0 to the largest angle of the design's fields. With scanning
+mirrors part way along the path (#375) the first scanner is turned instead
+(``fields.swung_to_angle``): the beams swing about it, so it takes the source plane's part
+below, and the centre is measured along the plane it scans in (``scanners.sweep_direction``). The centre of
 each beam (the centroid of its rays that get through) is a straight line behind the last lens,
 so one trace gives where it is on every plane there.
 
@@ -24,6 +27,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from scipy.optimize import minimize_scalar
 
+from raycrafter.core import scanners
 from raycrafter.core.analysis import SpotResult, spot_from_rays
 from raycrafter.core.beam_profile import weighted_mean
 from raycrafter.core.collimation import compute_collimation
@@ -127,7 +131,7 @@ class BeamCrossingResult:
         slope = self.slope - self.slope[0]
         with np.errstate(divide="ignore", invalid="ignore"):
             crossing = self.image_z_mm - height / slope
-        crossing[~(np.abs(crossing) <= FURTHEST_IMAGE_MM)] = np.nan
+        crossing[~(np.abs(crossing - self.last_lens_z_mm) <= FURTHEST_IMAGE_MM)] = np.nan
         crossing[0] = np.nan
         return crossing
 
@@ -158,9 +162,10 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
     It applies to beams at two or more angles that leave the system collimated; otherwise the
     result only says why not, in ``unavailable_reason``.
     """
-    if not state.lenses:
+    if not state.focusing_elements:
         return BeamCrossingResult(unavailable_reason="No lens on the bench")
-    if state.has_finite_object or has_one_beam_angle(state):
+    scanned = scanners.is_scanned(state, state.selected_field)
+    if state.has_finite_object or (has_one_beam_angle(state) and not scanned):
         return BeamCrossingResult(unavailable_reason="It takes beams at two or more angles")
     selected = state.selected_field
     on_axis_state = replace(
@@ -172,7 +177,9 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
     largest = default_max_angle_deg(state)
     beams = [light for light in state.fields if isinstance(light, BeamField)]
     field_angles = {
-        abs(chief_ray_angle_deg(state, beam)) for beam in beams if beam.angle_to_axis_deg != 0.0
+        abs(chief_ray_angle_deg(state, beam))
+        for beam in beams
+        if chief_ray_angle_deg(state, beam) != 0.0
     }
     if len(field_angles) == 1:
         field_angles.add(largest / 2.0)
@@ -208,13 +215,21 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
     seen[unaimable] = False
 
     offsets, rear_focal = _relay_focal_points(state)
+    # Along the plane of the sweep: y, unless a scanner turns the light another way.
+    along_x, along_y = scanners.sweep_direction(state, selected)
+
+    def along(spot: SpotResult, x: np.ndarray, y: np.ndarray, use: bool) -> float:
+        return _mean(along_x * x + along_y * y, spot.weight, use)
+
     result = BeamCrossingResult(
         field_index=state.selected_field_index,
         angles_deg=angles,
         centre_mm=np.array(
-            [_mean(spot.position_y, spot.weight, use) for spot, use in zip(spots, seen)]
+            [along(spot, spot.position_x, spot.position_y, use) for spot, use in zip(spots, seen)]
         ),
-        slope=np.array([_mean(spot.slope_y, spot.weight, use) for spot, use in zip(spots, seen)]),
+        slope=np.array(
+            [along(spot, spot.slope_x, spot.slope_y, use) for spot, use in zip(spots, seen)]
+        ),
         share_through=np.where(
             seen,
             [spot.weight.sum() / launched.sum() for spot, launched in zip(spots, weights)],
@@ -222,9 +237,9 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
         ),
         field_angles_deg=tuple(sorted(float(angle) for angle in field_angles)),
         image_z_mm=state.image_z,
-        last_lens_z_mm=state.lenses[-1].back_z,
+        last_lens_z_mm=state.focusing_elements[-1].back_z,
         on_axis=spots[0],
-        pivot_name="Aperture stop" if filled_stop(state) else "Source plane",
+        pivot_name=_pivot(state)[0],
         offsets=offsets,
         rear_focal=rear_focal,
     )
@@ -245,10 +260,7 @@ def _relay_focal_points(state: OpticalState) -> tuple[tuple[PlaneOffset, ...], K
     if len(planes) != 2 or not all(planes):
         return (), None
     (first_front, first_rear), (second_front, second_rear) = planes
-    stop = filled_stop(state)
-    pivot_name, pivot_z = "Source plane", state.source_z
-    if stop is not None:
-        pivot_name, pivot_z = "Aperture stop", stop_z_mm(state.elements[stop.element_index])
+    pivot_name, pivot_z = _pivot(state)
     rows = (
         (pivot_name, pivot_z, f"F of {first_front.owner}", first_front),
         (f"F of {second_front.owner}", second_front.z_mm, f"F′ of {first_rear.owner}", first_rear),
@@ -261,10 +273,23 @@ def _relay_focal_points(state: OpticalState) -> tuple[tuple[PlaneOffset, ...], K
     return offsets, second_rear
 
 
+def _pivot(state: OpticalState) -> tuple[str, float]:
+    """What the beams swing about, and its z (mm): the first scanning mirror part way along the
+    path (#375), the aperture stop while the fields fill it, or the source plane."""
+    if scanners.is_scanned(state, state.selected_field):
+        mirror = scanners.scanning_mirrors(state)[0]
+        return mirror.name, mirror.z
+    stop = filled_stop(state)
+    if stop is not None:
+        return "Aperture stop", stop_z_mm(state.elements[stop.element_index])
+    return "Source plane", state.source_z
+
+
 def _least_shift_z(result: BeamCrossingResult) -> float:
     """The plane behind the lenses where the beam's centre moves least; NaN if that is at the
     last lens or beyond reach, as for beams that cross only virtually."""
-    low, high = result.last_lens_z_mm, FURTHEST_IMAGE_MM
+    low = result.last_lens_z_mm
+    high = low + FURTHEST_IMAGE_MM
     # The largest of several |straight line| is convex, so a bounded search finds its minimum.
     found = minimize_scalar(
         result.max_shift_mm, bounds=(low, high), method="bounded", options={"xatol": 1e-3}

@@ -1,4 +1,4 @@
-"""The question asked before File > Export STEP: which rays to put in the file."""
+"""The question asked before File > Export > Export STEP: which rays to put in the file."""
 
 from __future__ import annotations
 

@@ -31,7 +31,7 @@ from raycrafter.core.state import (
     PlacedMirror,
 )
 from raycrafter.core.zmx_export import save_zmx
-from raycrafter.core.zmx_fold_export import ascii_comment, insert_folds, without_mirrors
+from raycrafter.core.zmx_fold_export import ascii_comment, insert_folds, without_fold_mirrors
 from raycrafter.core.zmx_import import load_zmx
 from raycrafter.core.zmx_unfold import unfold_zmx_text
 
@@ -590,7 +590,7 @@ def test_surfaces_behind_an_odd_number_of_mirrors_are_written_reversed(
     target = lens(part_number, back + 200.0)
     mirrors = [mirror(back + 40.0 + 40.0 * n, turn_deg=90.0 * (n + 1)) for n in range(mirror_count)]
     state = bench([glass, *mirrors, target])
-    straight = blocks_of(exported(without_mirrors(state), tmp_path, "straight.zmx"))
+    straight = blocks_of(exported(without_fold_mirrors(state), tmp_path, "straight.zmx"))
     folded = lens_blocks(exported(state, tmp_path, "folded.zmx"))
     sign = -1.0 if mirror_count % 2 == 1 else 1.0
 
@@ -649,7 +649,7 @@ def test_the_text_unfolds_to_the_straight_systems_text(tmp_path):
     state.elements[3].z = state.elements[0].back_z + 120.0
     state.image_z = state.elements[3].back_z + 140.0
     folded = exported(state, tmp_path, "folded.zmx").read_text()
-    straight = exported(without_mirrors(state), tmp_path, "straight.zmx")
+    straight = exported(without_fold_mirrors(state), tmp_path, "straight.zmx")
     unfolded_path = tmp_path / "unfolded.zmx"
     unfolded_path.write_text(unfold_zmx_text(folded).text)
 
@@ -676,8 +676,8 @@ def test_the_text_unfolds_to_the_straight_systems_text(tmp_path):
 def space_positions(state: OpticalState) -> np.ndarray:
     """Where the straight system's surfaces and the mirrors are in space, in path order, from
     Optiland's straight z and ``fold_path``."""
-    straight = build_optic(without_mirrors(state))
-    start = without_mirrors(state).first_surface_z()
+    straight = build_optic(without_fold_mirrors(state))
+    start = without_fold_mirrors(state).first_surface_z()
     path_z = [
         float(np.ravel(surface.geometry.cs.position_in_gcs[2])[0]) + start
         for surface in straight.surfaces.surfaces[1:]
@@ -725,7 +725,7 @@ def ray_differences(state: OpticalState, tmp_path: Path) -> float:
     """The largest difference (mm) in the image plane between Optiland's real-ray trace of
     the folded file and of the straight file, the folded hits in the last mirror's axes."""
     folded = read_in_optiland(exported(state, tmp_path, "folded.zmx"))
-    straight = read_in_optiland(exported(without_mirrors(state), tmp_path, "straight.zmx"))
+    straight = read_in_optiland(exported(without_fold_mirrors(state), tmp_path, "straight.zmx"))
     worst = 0.0
     heights = [0.0, 1.0] if len(straight.fields.get_field_coords()) > 1 else [0.0]
     for field_y, pupil_x, pupil_y in itertools.product(heights, (-0.8, 0.0, 0.6), (-0.9, 0.0, 0.7)):

@@ -8,8 +8,9 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
-from raycrafter.core.wavefront import compute_psf, trace_wavefronts
+from raycrafter.core.wavefront import trace_wavefronts
 from raycrafter.core.wavefront_map import compute_wavefront_map
+from raycrafter.core.wavefront_results import compute_psf
 
 FOCAL_LENGTH_MM = 50.0
 CONVERGED_RAYS_ACROSS = 513

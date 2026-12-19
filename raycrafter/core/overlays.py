@@ -35,10 +35,11 @@ import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core.analysis import RayPaths, _ray_paths, _start_on_mirror, transmitted
+from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.fields import pivoted
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic, is_afocal
-from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
+from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_reference_rays
 from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.state import (
     AnyField,
@@ -156,16 +157,18 @@ class Annotations:
 def compute_annotations(state: OpticalState) -> Annotations:
     """Every teaching overlay for the selected field (see the module docstring)."""
     result = Annotations(field_index=state.selected_field_index)
-    result.unavailable_reason = light_guide_reason(state, "teaching")
+    result.unavailable_reason = light_guide_reason(state, "teaching") or cylinder_reason(
+        state, "teaching"
+    )
     if result.unavailable_reason:
         return result
-    if not state.lenses:
+    if not state.focusing_elements:
         result.notes.append("No lens on the bench")
         return result
     stopped = with_stop_filled(state)
     result.stop_chosen = stop_index(state) is not None
     if not result.stop_chosen:
-        where = "front" if stop_surface_number(state.lenses[0]) == 0 else "own stop"
+        where = "front" if stop_surface_number(state.focusing_elements[0]) == 0 else "own stop"
         result.notes.append(f"No stop chosen: the {where} of the first lens stands in for it")
     _add_stop_rays_and_pupils(stopped, result)
     _add_cardinal_points(state, result)
@@ -185,7 +188,7 @@ def exit_pupil_distance_mm(state: OpticalState) -> float | None:
     (``compute_annotations`` reads two points of the drawn path, and aims at the first lens
     where no stop is chosen).
     """
-    if not state.lenses:
+    if not state.focusing_elements:
         return None
     optic = build_optic(state)
     on_axis = _on_axis(state.selected_field)
@@ -200,7 +203,7 @@ def exit_pupil_distance_mm(state: OpticalState) -> float | None:
     launched, unaimable = launch_fields_reporting(state, lights, optic, np.zeros(1), np.zeros(1))
     if unaimable:
         return None
-    rays = trace_rays(optic, join_rays(launched))
+    rays = trace_reference_rays(optic, join_rays(launched))
     if not transmitted(rays).all():
         return None
     position = np.array(
@@ -258,7 +261,7 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
     pupil_x = np.zeros(4)
     pupil_y = np.array([0.0, -1.0, 1.0, PARAXIAL_FRACTION])
     launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
-    rays = trace_rays(optic, join_rays(launched))
+    rays = trace_reference_rays(optic, join_rays(launched))
     paths = _ray_paths(state, optic, slice(None))
     through = transmitted(rays)
     if unaimable:
@@ -336,7 +339,7 @@ def _rays_from_scan_mirror(
     pupil_x = np.zeros(3)
     pupil_y = np.array([0.0, -1.0, 1.0])
     launched, _ = launch_fields_reporting(unaimed, lights, optic, pupil_x, pupil_y)
-    rays = trace_rays(optic, join_rays(launched))
+    rays = trace_reference_rays(optic, join_rays(launched))
     both = []
     for number, light in enumerate(lights):
         first = number * pupil_x.size
@@ -375,7 +378,7 @@ def _axis_crossing_z(line) -> float | None:
 
 def _add_cardinal_points(state: OpticalState, result: Annotations) -> None:
     """The cardinal points of the lenses taken together, and the lengths between them."""
-    lenses = state.lenses
+    lenses = state.focusing_elements
     first_index = next(i for i, element in enumerate(state.elements) if element is lenses[0])
     alone = lenses_alone(
         lenses, state.selected_field.wavelength_nm, state.medium_behind(first_index - 1)

@@ -12,9 +12,12 @@ Choosing a tool shows its settings in the context bar and starts it:
 - Add user part: a ghost of the part chosen in the context bar's drop-down follows the
   pointer; a click places it. Rename and Delete beside the drop-down act on the saved part
   it shows (``rename_chosen_user_part``, ``delete_chosen_user_part``); Delete asks first.
+  New designs a glass singlet and saves it as a part (``make_singlet_part``, #368).
 - Add aperture: the same, for an open aperture. While an aperture is selected with Move, the
   context bar shows its diameter slider.
-- Add fold mirror: the same, for a fold mirror of the shape, size and angles in the context
+- Add obstruction (#374): the same, for an obstruction with the body and spider vanes in the
+  context bar, which shows them again while it is selected with Move.
+- Add mirror: the same, for a mirror of the shape, size, face and angles (or curvature) in the context
   bar. While a mirror is selected with Move, the bar shows its settings. The side view stays
   straight: the mirror is drawn at its true angle and the path carries on past it.
 - Add detector: the context bar shows the shape and size of the detector to be placed, and
@@ -55,8 +58,9 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from PyQt6.QtWidgets import QInputDialog, QMessageBox
+from PyQt6.QtWidgets import QDialog, QInputDialog, QMessageBox
 
+from raycrafter.core import instruments, scanners
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.detector import changed_detector
@@ -64,16 +68,23 @@ from raycrafter.core.fold_mirrors import mirror_settings
 from raycrafter.core.image_surface import image_shape
 from raycrafter.core.materials import AIR, material_label
 from raycrafter.core.objective import AplanaticObjective
+from raycrafter.core.obstructions import obstruction_settings
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
+from raycrafter.core.plate_tilt import is_flat_plate, tilt_angles_deg
+from raycrafter.core.singlet_design import SingletSpec
 from raycrafter.core.state import (
     AnyElement,
     Detector,
+    Instrument,
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
 )
+from raycrafter.core.user_parts import UserPart
 from raycrafter.core.windows import is_window
 from raycrafter.gui.medium_settings import FILLING_MEDIA
+from raycrafter.gui.singlet_dialog import SingletDialog
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.gui.window_settings import window_settings_of
 from raycrafter.lenscatalog.catalog import CatalogEntry
@@ -104,6 +115,8 @@ class ToolActions:
         # True while a placement is replaced by a new one: the side view then reports the
         # old one as cancelled, which must not end the tool.
         self.restarting_placement = False
+        # The user parts as last read from disk (``read_user_parts``), for the part page.
+        self.user_parts_read: list[UserPart] = []
         # The focal length and diameter (mm) of the next paraxial lens to be placed.
         # (Changed only here: the context bar shows no settings while one is being placed.)
         self.next_paraxial_mm = (DEFAULT_PARAXIAL_FOCAL_LENGTH_MM, DEFAULT_PARAXIAL_DIAMETER_MM)
@@ -116,6 +129,11 @@ class ToolActions:
         self.last_detector = Detector()
         # The shape, size and angles of the next fold mirror (as ``mirror_settings`` gives them).
         self.next_mirror_settings = mirror_settings(window.model.make_mirror(0.0))
+        # Filled now, so that its page is never shown at first with every size box: as wide as
+        # that, it would push the named designs off a narrow bar for a moment (#128).
+        self.bar.mirror_settings.show_mirror(window.model.make_mirror(0.0))
+        # The body and vanes of the next obstruction (as ``obstruction_settings`` gives them).
+        self.next_obstruction_settings = obstruction_settings(window.model.make_obstruction(0.0))
         # The diameter, thickness, material and coating of the next window.
         self.next_window_settings = window_settings_of(window.model.make_window())
         # The values of the next datasheet objective: a 20x, NA 0.8 objective of a 180 mm tube lens.
@@ -128,11 +146,17 @@ class ToolActions:
         self.bar.user_part_activated.connect(lambda _name: self.start_user_part_placement())
         self.bar.user_part_rename_requested.connect(self.rename_chosen_user_part)
         self.bar.user_part_delete_requested.connect(self.delete_chosen_user_part)
+        self.bar.user_part_new_requested.connect(self.make_singlet_part)
         self.bar.aperture_changed.connect(self.on_aperture_changed)
         self.bar.mirror_settings.settings_changed.connect(self.on_mirror_changed)
+        self.bar.mirror_settings.pattern_changed.connect(self.on_scan_pattern_changed)
+        self.bar.obstruction_settings.settings_changed.connect(self.on_obstruction_changed)
         self.bar.detector_settings.settings_changed.connect(self.on_detector_changed)
         self.bar.detector_settings.remove_requested.connect(window.remove_detector)
         self.bar.window_settings.settings_changed.connect(self.on_window_changed)
+        self.bar.lens_turn_settings.rotation_changed.connect(self.on_lens_rotation_changed)
+        self.bar.plate_tilt_settings.tilt_changed.connect(self.on_plate_tilt_changed)
+        self.bar.window_settings.tilt.tilt_changed.connect(self.on_plate_tilt_changed)
         self.bar.objective_settings.settings_changed.connect(self.on_objective_changed)
         self.bar.medium_settings.medium_changed.connect(self.on_medium_changed)
         window.side_view.media.gap_clicked.connect(self.fill_gap)
@@ -183,12 +207,19 @@ class ToolActions:
         if tool == Tool.ADD_PARAXIAL_LENS:
             self.start_paraxial_lens_placement()
         elif tool == Tool.ADD_USER_PART:
+            problems = self.read_user_parts()
             self.bar.set_user_parts(self.user_part_labels())
             self.start_user_part_placement()
+            if problems:  # e.g. an instrument this version cannot build (#398)
+                hint = window.statusBar().currentMessage()  # how to place the part, if any
+                count = f"{len(problems)} part{'s' if len(problems) > 1 else ''} unreadable"
+                window.statusBar().showMessage(f"{hint}  {count}: {problems[0]}".strip())
         elif tool == Tool.ADD_APERTURE:
             self.start_aperture_placement()
         elif tool == Tool.ADD_MIRROR:
             self.start_mirror_placement()
+        elif tool == Tool.ADD_OBSTRUCTION:
+            self.start_obstruction_placement()
         elif tool == Tool.ADD_WINDOW:
             self.start_window_placement()
         elif tool == Tool.ADD_OBJECTIVE:
@@ -251,7 +282,7 @@ class ToolActions:
 
     def on_element_selected(self, element_index: int | None) -> None:
         """With Move active, a selected paraxial lens, aperture or fold mirror shows its settings
-        in the context bar."""
+        in the context bar; an element of an instrument shows the instrument's (#377)."""
         if self.tool != Tool.MOVE:
             return
         self.window.aberrations.follow_selection(element_index)  # (#323)
@@ -260,16 +291,23 @@ class ToolActions:
         if element is not None:  # one thing is selected at a time
             self.window.side_view.media.set_selected_gap(None)
             self.window.side_view.image_surface.set_selected(False)
+        if self.window.instruments.show_for(element_index):  # its inputs, not its elements'
+            return
         if isinstance(element, PlacedAperture):
             self.bar.show_aperture_page()
             self.show_selected_aperture(self.window.side_view.aperture_open_diameters_mm)
         elif isinstance(element, PlacedMirror):
             self.bar.show_page(Tool.ADD_MIRROR)  # the same controls edit the selected mirror
             self.show_selected_mirror()
+        elif isinstance(element, PlacedObstruction):
+            self.bar.show_page(Tool.ADD_OBSTRUCTION)  # the same controls edit the selected one
+            self.bar.obstruction_settings.show_obstruction(element)
         elif is_window(element):
             assert isinstance(element, PlacedLens)  # as is_window found
             self.bar.show_page(Tool.ADD_WINDOW)  # the same controls edit the selected window
             self.bar.window_settings.show_window(element)
+            self.bar.window_settings.tilt.show_plate(element)
+            self.bar.window_settings.tilt.setVisible(True)
         elif isinstance(element, PlacedLens) and element.is_objective:
             self.bar.show_page(Tool.ADD_OBJECTIVE)  # the same controls edit the selected one
             self.bar.objective_settings.show_objective(element)
@@ -277,6 +315,15 @@ class ToolActions:
             diameter_mm = 2.0 * element.semi_aperture
             self.bar.set_paraxial_values_mm(element.paraxial_focal_length_mm, diameter_mm)
             self.bar.show_page(Tool.ADD_PARAXIAL_LENS)  # the same controls edit the selected lens
+        elif isinstance(element, PlacedLens) and (
+            element.is_cylindrical or element.rectangle_mm is not None
+        ):
+            self.bar.lens_turn_settings.show_lens(element)  # how far it is turned (#365)
+            self.bar.show_lens_turn_page()
+        elif is_flat_plate(element):  # an imported dichroic or filter, say (#425)
+            assert isinstance(element, PlacedLens)  # as is_flat_plate found
+            self.bar.plate_tilt_settings.show_plate(element)
+            self.bar.show_plate_tilt_page()
         else:
             self.show_unselected_page()
 
@@ -359,9 +406,11 @@ class ToolActions:
         """Bring the context bar up to date with the selected fold mirror, if one is."""
         index = self.selected_mirror_index()
         if index is not None:
-            mirror = self.window.model.state.elements[index]
+            state = self.window.model.state
+            mirror = state.elements[index]
             assert isinstance(mirror, PlacedMirror)  # as selected_mirror_index found
-            self.bar.mirror_settings.show_mirror(mirror)
+            count = len(scanners.scanning_mirrors(state))
+            self.bar.mirror_settings.show_mirror(mirror, state.scan_pattern, count)
 
     def on_mirror_changed(self, settings: dict) -> None:
         """The context bar's shape, size or angle: change the mirror being placed, or the
@@ -388,6 +437,16 @@ class ToolActions:
         # A run of small steps (arrow presses) in one box is one undo step.
         self.window.request_update(undo_merge_key=("mirror", index, *settings))
 
+    def on_scan_pattern_changed(self, pattern: str) -> None:
+        """The scan's popup chose another pattern for two or more scanners (#375)."""
+        try:
+            self.window.model.set_scan_pattern(pattern)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            self._restore_mirror_settings()
+            return
+        self.window.request_update()
+
     def _restore_mirror_settings(self) -> None:
         """Show again what the mirror being placed or selected really has."""
         if self.tool == Tool.ADD_MIRROR:
@@ -396,12 +455,62 @@ class ToolActions:
         else:
             self.show_selected_mirror()
 
+    # ------------------------------------------------------------------ obstructions
+
+    def start_obstruction_placement(self) -> None:
+        """A ghost of an obstruction with the context bar's settings follows the pointer."""
+        new_obstruction = self.window.model.make_obstruction(0.0, **self.next_obstruction_settings)
+        self.bar.obstruction_settings.show_obstruction(new_obstruction)
+        self._replace_placement([new_obstruction])
+
+    def selected_obstruction(self) -> tuple[int, PlacedObstruction] | None:
+        """The selected element's index and itself if it is an obstruction, else None."""
+        index = self.window.side_view.selected_index
+        elements = self.window.model.state.elements
+        if index is None or index >= len(elements):
+            return None
+        element = elements[index]
+        return (index, element) if isinstance(element, PlacedObstruction) else None
+
+    def on_obstruction_changed(self, settings: dict) -> None:
+        """The context bar's shape, size, centre or vanes: change the obstruction being placed,
+        or the selected one. A refused value is explained in the status bar and not applied."""
+        side_view = self.window.side_view
+        model = self.window.model
+        selected = self.selected_obstruction()
+        try:
+            if self.tool == Tool.ADD_OBSTRUCTION:
+                wanted = {**self.next_obstruction_settings, **settings}
+                ghost = side_view.placement
+                z = ghost.elements[0].z if ghost else 0.0
+                new_obstruction = model.make_obstruction(z, **wanted)
+                self.next_obstruction_settings = wanted  # only now it is known to be valid
+                self.bar.obstruction_settings.show_obstruction(new_obstruction)
+                if ghost is not None:
+                    side_view.update_ghost_elements([new_obstruction])  # cheap: no new placement
+                return
+            if selected is None:
+                return
+            model.set_obstruction(selected[0], **settings)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            if self.tool == Tool.ADD_OBSTRUCTION:
+                kept = model.make_obstruction(0.0, **self.next_obstruction_settings)
+                self.bar.obstruction_settings.show_obstruction(kept)
+            elif selected is not None:
+                self.bar.obstruction_settings.show_obstruction(selected[1])
+            return
+        self.bar.obstruction_settings.show_obstruction(selected[1])  # e.g. the shape's sizes
+        # A run of small steps (arrow presses) in one box is one undo step.
+        self.window.request_update(undo_merge_key=("obstruction", selected[0], *settings))
+
     # ------------------------------------------------------------------ windows
 
     def start_window_placement(self) -> None:
         """A ghost of a window with the context bar's settings follows the pointer."""
         new_window = self.window.model.make_window(**self.next_window_settings)
         self.bar.window_settings.show_window(new_window)
+        self.bar.window_settings.tilt.setVisible(False)  # a window is placed straight
         self._replace_placement([new_window])
 
     def selected_window_index(self) -> int | None:
@@ -439,6 +548,46 @@ class ToolActions:
             return
         # A run of small steps (arrow presses) in one box is one undo step.
         self.window.request_update(undo_merge_key=("window", index, *settings))
+
+    def on_lens_rotation_changed(self, rotation_deg: float) -> None:
+        """The context bar's turn: turn the selected cylindrical or rectangular lens by 0 or 90
+        degrees (#365). A refused value is explained in the status bar, and the lens shown as
+        it is."""
+        index = self.window.side_view.selected_index
+        model = self.window.model
+        lens = None if index is None else model.state.elements[index]
+        if index is None or not isinstance(lens, PlacedLens):
+            return
+        try:
+            model.set_lens_rotation(index, rotation_deg)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            self.bar.lens_turn_settings.show_lens(lens)
+            return
+        turned = model.state.elements[index]
+        assert isinstance(turned, PlacedLens)  # it was a lens and still is
+        self.bar.lens_turn_settings.show_lens(turned)
+        self.window.request_update()
+
+    def on_plate_tilt_changed(self, tilt_deg: float, axis: str) -> None:
+        """The context bar's tilt: tilt the selected flat plate about x or y (#425). A refused
+        value is explained in the status bar, and the plate shown as it is."""
+        index = self.window.side_view.selected_index
+        model = self.window.model
+        plate = None if index is None else model.state.elements[index]
+        if index is None or not isinstance(plate, PlacedLens):
+            return
+        tilt_x_deg, tilt_y_deg = tilt_angles_deg(tilt_deg, axis)
+        try:
+            model.set_plate_tilt(index, tilt_x_deg, tilt_y_deg)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+        tilted = model.state.elements[index]
+        assert isinstance(tilted, PlacedLens)  # it was a lens and still is
+        for settings in (self.bar.plate_tilt_settings, self.bar.window_settings.tilt):
+            settings.show_plate(tilted)
+        # A run of small steps (arrow presses) is one undo step.
+        self.window.request_update(undo_merge_key=("plate tilt", index))
 
     def _restore_window_settings(self, index: int | None) -> None:
         """Show again what the window being placed or selected really has."""
@@ -638,21 +787,34 @@ class ToolActions:
         elif self.bar.is_showing_image_page():  # else another selection has its page up
             self.show_unselected_page()
 
+    def read_user_parts(self) -> list[str]:
+        """Read the saved user parts from disk, once for the drop-down and the ghost
+        (``user_parts_read``), and return why each unreadable part file was refused. (Reading
+        builds each instrument part again: a few ms for some.)"""
+        self.user_parts_read, problems = self.window.model.user_parts_and_problems()
+        return problems
+
     def user_part_labels(self) -> list[tuple[str, str]]:
-        """(label, name) of each saved user part, read afresh from disk for the drop-down."""
-        return [
-            (f"{part.name}  ({part.length_mm:.1f} mm)", part.name)
-            for part in self.window.model.user_parts()
-        ]
+        """(label, name) of each user part last read, for the drop-down. A live instrument's
+        names its kind."""
+        labels = []
+        for part in self.user_parts_read:
+            details = f"{part.length_mm:.1f} mm"
+            if part.instrument is not None:
+                details = f"{instruments.kind_of(part.instrument.kind).title}, {details}"
+            labels.append((f"{part.name}  ({details})", part.name))
+        return labels
 
     def start_user_part_placement(self) -> None:
-        """The part chosen in the context bar follows the pointer, as one assembly."""
+        """The part chosen in the context bar follows the pointer, as one assembly (a live
+        instrument, if it holds one)."""
         name = self.bar.chosen_user_part()
-        parts = {part.name: part for part in self.window.model.user_parts()}
+        parts = {part.name: part for part in self.user_parts_read}
         if name not in parts:
             self._replace_placement(None)
             return
-        self._replace_placement(parts[name].elements_at(0.0), name)
+        part = parts[name]
+        self._replace_placement(part.elements_at(0.0), name, part.instrument)
 
     def rename_chosen_user_part(self) -> None:
         """Ask for a new name for the part shown in the context bar, and rename it."""
@@ -694,8 +856,24 @@ class ToolActions:
             return
         self._refresh_user_parts(f"Deleted user part {name!r}")
 
+    def make_singlet_part(self) -> None:
+        """Design a glass singlet in the "New lens" dialog and save it as a user part, which
+        is then shown in the drop-down and follows the pointer."""
+        saved_names: list[str] = []
+
+        def save(spec: SingletSpec, name: str | None) -> None:
+            _design, part = self.window.model.make_singlet_part(spec, name)
+            saved_names.append(part.name)
+
+        wavelength_nm = self.window.model.state.selected_field.wavelength_nm
+        dialog = SingletDialog(self.window, wavelength_nm, save)
+        if dialog.exec() != QDialog.DialogCode.Accepted or not saved_names:
+            return
+        self._refresh_user_parts(f"Saved user part {saved_names[-1]!r}", saved_names[-1])
+
     def _refresh_user_parts(self, message: str, chosen_name: str | None = None) -> None:
         """Read the saved parts again, restart the ghost, then show ``message``."""
+        self.read_user_parts()
         self.bar.set_user_parts(self.user_part_labels(), chosen_name)
         self.start_user_part_placement()
         self.window.statusBar().showMessage(message, STATUS_MESSAGE_MS)
@@ -740,13 +918,19 @@ class ToolActions:
         if lens is not None and replace_with is not None:
             replace_with(lens, entry)
 
-    def _replace_placement(self, new_lenses, assembly_name: str | None = None) -> None:
-        """End any placement without ending the tool, then start placing ``new_lenses``."""
+    def _replace_placement(
+        self,
+        new_lenses,
+        assembly_name: str | None = None,
+        instrument: Instrument | None = None,
+    ) -> None:
+        """End any placement without ending the tool, then start placing ``new_lenses`` (with
+        ``instrument``, the recipe they are a live instrument of)."""
         self.restarting_placement = True
         try:
             self.window.side_view.cancel_placement()
             if new_lenses:
-                self.window.start_element_placement(new_lenses, assembly_name)
+                self.window.start_element_placement(new_lenses, assembly_name, instrument)
             else:
                 self.window.statusBar().clearMessage()
         finally:

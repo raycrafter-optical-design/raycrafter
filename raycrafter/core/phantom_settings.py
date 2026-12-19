@@ -97,6 +97,19 @@ def preset_at_wavelength(preset: str, wavelength_nm: float) -> TissuePhantom:
     return scaled_to_wavelength(preset_phantom(preset), wavelength_nm)
 
 
+def preset_of(phantom: TissuePhantom) -> str | None:
+    """The key in ``PRESETS`` of the preset this phantom is, as published or scaled to its own
+    wavelength (``preset_at_wavelength``); None if a value has been changed from that."""
+    for key in PRESETS:
+        try:
+            if preset_at_wavelength(key, phantom.wavelength_nm) == phantom:
+                return key
+        except ValueError:  # a wavelength the presets cannot be scaled to
+            if PRESETS[key] == phantom:
+                return key
+    return None
+
+
 def set_tissue_phantom(
     state: OpticalState,
     preset: str | None = None,

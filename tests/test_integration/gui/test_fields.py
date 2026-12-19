@@ -822,3 +822,50 @@ def test_the_wavelengths_dialog_offers_them_in_full(application, monkeypatch):
     assert window.model.state.fields[0].wavelength_nm == 1064.123
     assert window.model.state.fields[0].colour == "#123456"
     window.close()
+
+
+def test_the_offset_in_x_is_edited_like_the_offset_in_y_and_survives_a_file(application, tmp_path):
+    """#399: its box is always there, beside the y offset's; it undoes and is saved."""
+    window, editor = editor_of_a_new_window(application)
+    box = editor.value_sliders["offset_x_mm"].box
+    assert box.isVisibleTo(editor) and holds_its_longest_value(box)
+
+    box.setValue(2.5)
+    window.recompute_and_redraw()
+    assert window.model.state.fields[0].offset_x_mm == 2.5
+    assert window.model.state.fields[0].offset_mm == 0.0
+
+    window.undo()
+    assert window.model.state.fields[0].offset_x_mm == 0.0
+    assert box.value() == 0.0
+
+    box.setValue(2.5)
+    window.recompute_and_redraw()
+    path = tmp_path / "sideways.raycrafter"
+    window.model.save_project(path)
+    window.model.load_project(path)
+    assert window.model.state.fields[0].offset_x_mm == 2.5
+    window.close()
+
+
+def test_the_offset_in_x_box_stays_put_when_the_light_changes_kind(application):
+    """#399: the x offset's box is in the y offset's row, and nothing moves when the row comes
+    and goes with the kind of light."""
+    window, editor = editor_of_a_new_window(application)
+    rows = ("diameter_mm", "angle_deg", "offset_mm", "offset_x_mm", "wavelength_nm")
+
+    def geometry(attribute):
+        return editor.value_sliders[attribute].geometry().topLeft()
+
+    before = {name: geometry(name) for name in rows}
+    editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(True))
+    application.processEvents()
+    assert not editor.value_sliders["offset_x_mm"].box.isVisibleTo(editor)  # no beam, no offset
+    editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(False))
+    application.processEvents()
+    assert {name: geometry(name) for name in rows} == before
+    assert editor.value_sliders["offset_x_mm"].box.toolTip() == "Offset in x"
+    assert editor.value_sliders["offset_mm"].box.toolTip() == "Offset in y"
+    label = editor.form.labelForField(editor.value_sliders["offset_mm"])
+    assert label.text() == "Offset (mm)"
+    window.close()

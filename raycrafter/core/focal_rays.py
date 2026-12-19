@@ -23,6 +23,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+from raycrafter import palette
 from raycrafter.core import focusing
 from raycrafter.core.analysis import (
     SpotResult,
@@ -30,6 +31,7 @@ from raycrafter.core.analysis import (
     spot_from_rays,
     transmitted,
 )
+from raycrafter.core.field_colours import field_colours
 from raycrafter.core.image_surface import image_shape, on_vertex_plane
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
@@ -80,6 +82,8 @@ class FocalRaysResult:
     unavailable_reason: str = ""
     # Where the last lens ends, from the image plane: the rays are straight lines beyond it
     rays_from_mm: float = float("-inf")
+    # The colour each of ``wavelengths`` is drawn in (see ``_fan_colours``)
+    colours: tuple[str, ...] = ()
 
 
 def focus_groups(state: OpticalState) -> list[tuple[int, ...]]:
@@ -118,7 +122,7 @@ def compute_focal_rays(
         field_index = state.selected_field_index
     if not 0 <= field_index < len(state.fields):
         raise IndexError(f"There is no field {field_index}")
-    reason = light_guide_reason(state, "focal_rays") or ("" if state.lenses else NO_LENS)
+    reason = light_guide_reason(state, "focal_rays") or ("" if state.focusing_elements else NO_LENS)
     if reason:
         return _nothing(field_index, reason)
 
@@ -201,8 +205,22 @@ def compute_focal_rays(
             )
         )
     return FocalRaysResult(
-        field_index, (float(start), float(end)), result, rays_from_mm=float(rays_from_mm)
+        field_index,
+        (float(start), float(end)),
+        result,
+        rays_from_mm=float(rays_from_mm),
+        colours=_fan_colours(state, field_index, wavelengths),
     )
+
+
+def _fan_colours(
+    state: OpticalState, field_index: int, wavelengths: list[float]
+) -> tuple[str, ...]:
+    """With one wavelength in the design, the field's own colour, as the side view draws it.
+    With several, one for each wavelength, to tell the fans apart."""
+    if len(wavelengths) == 1:
+        return (field_colours(state)[field_index],)
+    return tuple(palette.curve_colours(wavelengths))
 
 
 def extended_rays(

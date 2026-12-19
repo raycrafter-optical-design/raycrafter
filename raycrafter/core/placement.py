@@ -43,7 +43,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import assemblies, gaps
+from raycrafter.core import assemblies, gaps, scanners
 from raycrafter.core.aberrated_lens import check_aberrations
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
 from raycrafter.core.fields import source_plane_is_placeless
@@ -56,6 +56,8 @@ from raycrafter.core.state import (
     LensSurface,
     OpticalState,
     PlacedLens,
+    PlacedMirror,
+    is_focusing,
     is_thin_insert,
     new_element_id,
 )
@@ -260,7 +262,7 @@ def source_gap_mm(state: OpticalState) -> float:
 def keep_source_gap(state: OpticalState, gap_mm: float) -> None:
     """After the first lens may have changed: with the source gap locked, put the source
     plane ``gap_mm`` in front of the first lens (if there is one)."""
-    lenses = state.lenses
+    lenses = state.focusing_elements
     if state.source_gap_locked and lenses:
         state.source_z = lenses[0].z - gap_mm
 
@@ -274,14 +276,16 @@ def source_gap_holds(state: OpticalState) -> bool:
     one angle): any other source (scanner, beams at several angles, a point source, an object
     plane) stays where it is and the first lens goes where it is put (#265, #286, #300).
     """
-    return state.source_gap_locked and (bool(state.lenses) or source_plane_is_placeless(state))
+    return state.source_gap_locked and (
+        bool(state.focusing_elements) or source_plane_is_placeless(state)
+    )
 
 
 def source_plane_problem(state: OpticalState) -> str | None:
     """Why the source plane cannot be where it is, in words for the user; None if it can."""
     if state.source_z < AXIS_START_Z - Z_TOLERANCE_MM:
         return "The source plane cannot be in front of the start of the axis"
-    lenses = state.lenses
+    lenses = state.focusing_elements
     if lenses and state.source_z > lenses[0].z + Z_TOLERANCE_MM:
         return "A lens cannot go in front of the source plane"
     if (
@@ -349,7 +353,7 @@ def front_limits(
 
 def highest_source_z(state: OpticalState) -> float:
     """The largest z (mm) the source plane can be moved to (infinite on an empty bench)."""
-    lenses = state.lenses
+    lenses = state.focusing_elements
     highest_z = lenses[0].z if lenses else np.inf
     if state.has_finite_object and state.elements:
         highest_z = min(highest_z, state.elements[0].z)
@@ -485,6 +489,20 @@ def _hand_on_roles(state: OpticalState, new_elements: list[AnyElement]) -> None:
 
 
 def append_element(state: OpticalState, new_element: AnyElement) -> None:
+    """Put an element just to the right of the rightmost one (``_append_element``), and make
+    the fields of a scanning mirror among them (``scanners.sync_fields``)."""
+    _refuse_scanner_if_not_allowed(state, [new_element])
+    _append_element(state, new_element)
+    scanners.sync_fields(state)
+
+
+def _refuse_scanner_if_not_allowed(state: OpticalState, new_elements: list[AnyElement]) -> None:
+    """ValueError if a new element scans and the design cannot have a scanner."""
+    if any(isinstance(element, PlacedMirror) and element.scan for element in new_elements):
+        scanners.check_design_may_scan(state)
+
+
+def _append_element(state: OpticalState, new_element: AnyElement) -> None:
     """Put an element just to the right of the rightmost one (at INITIAL_LENS_Z on an empty
     bench).
 
@@ -517,7 +535,7 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
         elements.append(new_element)
         _split_locked_gap(state, len(elements) - 1)
         return
-    first_lens = isinstance(new_element, PlacedLens) and not state.lenses
+    first_lens = is_focusing(new_element) and not state.focusing_elements
     holds = source_gap_holds(state)
     if elements:
         new_element.z = elements[-1].back_z + spacing_mm
@@ -653,6 +671,20 @@ def insert_elements(
     max_image_z: float = np.inf,
     assembly_name: str | None = None,
 ) -> list[int]:
+    """As ``_insert_elements``, then make the fields of a scanning mirror among them
+    (``scanners.sync_fields``)."""
+    _refuse_scanner_if_not_allowed(state, new_elements)
+    new_indices = _insert_elements(state, new_elements, max_image_z, assembly_name)
+    scanners.sync_fields(state)
+    return new_indices
+
+
+def _insert_elements(
+    state: OpticalState,
+    new_elements: list[AnyElement],
+    max_image_z: float = np.inf,
+    assembly_name: str | None = None,
+) -> list[int]:
     """Put a run of elements (one, or a user part) on the bench at their own z, as one block.
 
     The elements must follow each other without overlapping; the caller chooses a free
@@ -753,6 +785,13 @@ def _split_locked_gap(state: OpticalState, element_index: int) -> None:
 
 
 def delete_element(state: OpticalState, element_index: int) -> None:
+    """Remove one element (``_delete_element``); the fields of a scanning mirror go with it
+    (``scanners.sync_fields``)."""
+    _delete_element(state, element_index)
+    scanners.sync_fields(state)
+
+
+def _delete_element(state: OpticalState, element_index: int) -> None:
     """Remove one element.
 
     Removing a lens unlocks the gaps either side of it and dissolves its assembly (the other

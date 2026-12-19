@@ -46,6 +46,7 @@ from optiland.rays import RealRays
 from raycrafter.core.collection import objective_element_index, objective_last_surface
 from raycrafter.core.fold_path import is_folded
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.plate_tilt import first_vertex_local_z
 from raycrafter.core.ray_launch import transmitted
 from raycrafter.core.scattered_collection import (
     PHOTONS,
@@ -314,7 +315,7 @@ def compute_scattered_paths(
     # Up to the OBA the photons it collects count; behind it, those still going
     counted = going.copy()
     counted[: last_surface + 1] = collected
-    to_bench_mm = state.first_surface_z() - float(optic.surfaces[1].geometry.cs.z)
+    to_bench_mm = state.first_surface_z() - first_vertex_local_z(state, optic)
     z_points, result.radius_mm, result.going = _envelope(x, y, z, counted, fraction)
     result.z_mm = z_points + to_bench_mm
 

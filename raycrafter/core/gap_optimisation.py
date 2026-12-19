@@ -561,7 +561,7 @@ def flippable_neighbours(state: OpticalState, element_index: int) -> list[int]:
     flipped with the whole assembly, so neither is included.
     """
     if element_index == gaps.SOURCE_GAP_INDEX:
-        neighbours = [state.elements.index(state.lenses[0])]
+        neighbours = [state.elements.index(state.focusing_elements[0])]
     else:
         neighbours = [element_index, element_index + 1]
     return [index for index in neighbours if _can_turn_alone(state.elements[index])]

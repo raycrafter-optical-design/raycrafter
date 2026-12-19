@@ -68,6 +68,7 @@ from typing import Any
 import numpy as np
 from optiland.interactions.thin_lens_interaction_model import ThinLensInteractionModel
 
+from raycrafter.core.plate_tilt import first_vertex_local_z
 from raycrafter.core.state import LensAberrations, ObjectPoint, OpticalState, PlacedLens
 
 TERM_NAMES = ("W040", "W131", "W222", "W220", "W311")
@@ -320,7 +321,7 @@ def set_arriving_vergences(optic: Any, state: OpticalState) -> None:
         start_height, start_slope = 0.0, 1.0
     else:  # a ray of the beam 1 mm from its centre
         start_height, start_slope = 1.0, -light.vergence_dioptres / 1000.0
-    first_surface_z = float(optic.surfaces.surfaces[1].geometry.cs.z)
+    first_surface_z = first_vertex_local_z(state, optic)
     start_z = first_surface_z - (state.first_surface_z() - state.source_z)
     heights, slopes = (
         np.asarray(values, dtype=float).ravel()

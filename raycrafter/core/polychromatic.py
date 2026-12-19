@@ -24,6 +24,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from raycrafter.core import obstructions
 from raycrafter.core.analysis import (
     SpotResult,
     airy_radius,
@@ -32,6 +33,7 @@ from raycrafter.core.analysis import (
 )
 from raycrafter.core.beam_profile import (
     airy_note,
+    root_of_mean_square,
     weighted_mean,
 )
 from raycrafter.core.focal_rays import real_focus_mm
@@ -61,7 +63,9 @@ class WavelengthSpot:
     """One wavelength's part of the combined spot."""
 
     wavelength_nm: float
-    x_um: np.ndarray  # of the rays that reach the image plane, from the combined centroid
+    # The drawn rays that reach the image plane (``SpotResult.drawn``), from the combined
+    # centroid. The measuring rays, some of whose weights are negative, are not drawn.
+    x_um: np.ndarray
     y_um: np.ndarray
     rms_radius_um: float  # about this wavelength's own centroid; NaN with no light
     centroid_um: tuple[float, float]  # from the combined centroid; NaN with no light
@@ -132,7 +136,9 @@ def compute_polychromatic_spot(
         If there is no such field.
     """
     field_index = checked_field(state, field_index)
-    reason = light_guide_reason(state, "colour_spot") or ("" if state.lenses else NO_LENS)
+    reason = light_guide_reason(state, "colour_spot") or (
+        "" if state.focusing_elements else NO_LENS
+    )
     if reason:
         return PolychromaticSpotResult(field_index, unavailable_reason=reason)
 
@@ -161,15 +167,15 @@ def compute_polychromatic_spot(
         result.wavelengths.append(
             WavelengthSpot(
                 wavelength,
-                (spot.position_x - centre[0]) * 1000.0,
-                (spot.position_y - centre[1]) * 1000.0,
+                (spot.drawn_position_x - centre[0]) * 1000.0,
+                (spot.drawn_position_y - centre[1]) * 1000.0,
                 spot.rms_radius * 1000.0,
                 centroid,
             )
         )
     # Every wavelength carries the same power: one that loses light counts for less.
     squared = (all_x - centre[0]) ** 2 + (all_y - centre[1]) ** 2
-    result.rms_radius_um = float(np.sqrt(weighted_mean(squared, all_weight))) * 1000.0
+    result.rms_radius_um = float(root_of_mean_square(weighted_mean(squared, all_weight))) * 1000.0
     centroids = np.array([each.centroid_um for each in result.wavelengths])
     centroids = centroids[np.isfinite(centroids).all(axis=1)]
     apart = np.linalg.norm(centroids[:, None, :] - centroids[None, :, :], axis=2)
@@ -206,7 +212,9 @@ def compute_focal_shift(
     field_index = checked_field(state, field_index)
     if not 2 <= points <= MOST_FOCAL_SHIFT_POINTS:
         raise ValueError(f"Choose from 2 to {MOST_FOCAL_SHIFT_POINTS} points, not {points}")
-    reason = light_guide_reason(state, "focal_shift") or ("" if state.lenses else NO_LENS)
+    reason = light_guide_reason(state, "focal_shift") or (
+        "" if state.focusing_elements else NO_LENS
+    )
     if reason:
         return FocalShiftResult(field_index, unavailable_reason=reason)
 
@@ -245,11 +253,11 @@ def compute_polychromatic_mtf(
         return PolychromaticMtfResult(field_index, unavailable_reason=reason)
     wavelengths = _design_wavelengths(state)
     lights = _at_wavelengths(state, field_index, wavelengths)
-    traced = trace_wavefronts(state, lights, MTF_PUPIL_SAMPLES)
-    together = mtf_of_waves(traced)
+    traced = trace_wavefronts(state, lights, MTF_PUPIL_SAMPLES, vane_shares=True)
+    together = mtf_of_waves(traced, obstructions.has_obstructions(state))
     if together.unavailable_reason:
         return PolychromaticMtfResult(field_index, unavailable_reason=together.unavailable_reason)
-    notes = _colour_notes(state, wavelengths)
+    notes = _colour_notes(state, wavelengths) + together.notes
     notes += [
         f"No light at {wave.wavelength_nm:g} nm: left out"
         for wave in traced

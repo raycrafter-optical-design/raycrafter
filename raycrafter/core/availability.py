@@ -8,7 +8,7 @@ reason in their result, and the window greys out the analysis's tab with it
 (``unavailable_reasons``), so the window, the report, scripts and agents agree.
 
 The wavefront error and Strehl ratio are given for a collimated output too, against a plane
-wave (``wavefront.compute_wavefront_vs_field``).
+wave (``wavefront_results.compute_wavefront_vs_field``).
 
 An afocal design imaging a tissue phantom (a phantom whose light the design can follow, a
 collimated output and a detector) has no image: the analyses that judge one
@@ -34,9 +34,10 @@ from dataclasses import replace
 
 from optiland.optic import Optic
 
-from raycrafter.core import analysis, focusing, wavefront
+from raycrafter.core import analysis, focusing, star_field, wavefront
 from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.collimation import CollimationResult, compute_collimation
+from raycrafter.core.cylinders import CYLINDER_REASON, NOT_FOR_CYLINDERS, has_cylinders
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, swung_to_angle
 from raycrafter.core.light_guide import LIGHT_GUIDE_REASON, NOT_FOR_LIGHT_GUIDE
@@ -44,6 +45,8 @@ from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.phantom_settings import design_phantom
 from raycrafter.core.replacement import focal_length_mm
 from raycrafter.core.scattered_collection import phantom_unavailable_reason
+from raycrafter.core.star_field import star_field_reason
+from raycrafter.core.star_test import star_test_reason
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
 
 # With a collimated output, an effective focal length more than this many times the longest of
@@ -72,13 +75,15 @@ NOT_FOR_AFOCAL_PHANTOM = (
     "colour_spot",
     "colour_mtf",
     "focal_shift",
+    "star_field",
+    "star_test",
 )
 
 
 def focus_reason(state: OpticalState, spot: analysis.SpotResult) -> str:
     """Why a spot's light has no focus to analyse ("" if it comes to a real one, the test
     autofocus uses: ``focusing.real_focus_z``)."""
-    if not state.lenses:
+    if not state.focusing_elements:
         return "No lens on the bench"
     if not spot.has_light:
         return "No light reaches the image plane"
@@ -150,7 +155,7 @@ def images_at_infinity(state: OpticalState) -> bool:
     no power (windows) are not counted.
     """
     light = state.selected_field
-    if not isinstance(light, ObjectPoint) or not state.lenses:
+    if not isinstance(light, ObjectPoint) or not state.focusing_elements:
         return False
     if not compute_collimation(state).is_collimated:
         return False
@@ -163,7 +168,7 @@ def images_at_infinity(state: OpticalState) -> bool:
     )
     if not math.isfinite(offset_mm):
         return True  # exactly parallel rays: the image is at infinity
-    image_distance_mm = abs(state.image_z + offset_mm - state.lenses[-1].back_z)
+    image_distance_mm = abs(state.image_z + offset_mm - state.focusing_elements[-1].back_z)
     wavelength_nm = light.wavelength_um * 1000.0
     own_mm = [abs(focal_length_mm(lens, wavelength_nm)) for lens in state.lenses]
     longest_mm = max((length for length in own_mm if not is_afocal(length)), default=None)
@@ -178,7 +183,8 @@ def first_order(
     collimation: CollimationResult,
 ) -> tuple[analysis.SystemSummary | None, analysis.FNumberResult | None]:
     """The first-order properties and f-number worth quoting: those of a nearly afocal system
-    (``is_nearly_afocal``) are given as an exactly afocal one's, infinite and None."""
+    (``is_nearly_afocal``) are given as an exactly afocal one's, infinite and None. With a
+    cylindrical lens they are those of the y-z section (``cylinder_focus``, #365)."""
     if summary is not None and is_nearly_afocal(state, summary, collimation):
         infinite = float("inf")
         return (
@@ -196,7 +202,7 @@ def through_focus_reason(state: OpticalState, spot: analysis.SpotResult) -> str:
 def field_curvature_reason(state: OpticalState) -> str:
     """Why there is no field curvature: it needs a field off the axis to curve over, and the
     selected field, put on the axis, to come to a focus."""
-    if not state.lenses:
+    if not state.focusing_elements:
         return "No lens on the bench"
     reason = why_no_sweep(state)
     if reason:
@@ -207,17 +213,20 @@ def field_curvature_reason(state: OpticalState) -> str:
     return focus_reason(state, analysis.trace_spot(state, on_axis))
 
 
-def psf_reason(state: OpticalState) -> str:
+def psf_reason(state: OpticalState, wave: wavefront.PupilWave | None = None) -> str:
     """Why there is no point spread function: none for a collimated output. A plane far from
-    any focus is tried, and its result says if the wavefront is too steep (#218)."""
-    return wavefront.psf_unavailable_reason(state)
+    any focus is tried, and its result says if the wavefront is too steep (#218). ``wave``:
+    the selected field's ``wavefront.selected_wave``, if the caller has it."""
+    return wavefront.psf_unavailable_reason(state, wave)
 
 
-def mtf_reason(state: OpticalState) -> str:
+def mtf_reason(state: OpticalState, wave: wavefront.PupilWave | None = None) -> str:
     """Why there is no MTF: with a collimated output there is no image (#126). A blocked
     beam, or an image plane far from any focus, is no reason here: the MTF itself reports
-    them."""
-    if state.lenses and wavefront.output_is_collimated(state, state.selected_field):
+    them. ``wave``: as for ``psf_reason``."""
+    if state.focusing_elements and wavefront.output_is_collimated(
+        state, state.selected_field, wave
+    ):
         return COLLIMATED_MTF_REASON
     return ""
 
@@ -248,20 +257,37 @@ def afocal_phantom_reason(state: OpticalState, kind: str, collimated: bool | Non
     return ""
 
 
-def unavailable_reasons(state: OpticalState) -> dict[str, str]:
+def unavailable_reasons(
+    state: OpticalState, selected_spot: analysis.SpotResult | None = None
+) -> dict[str, str]:
     """For each analysis that is not available for every design, why it is not now ("" if it
     is), by its plot name (see ``report.figures.PLOT_KINDS``). Traces rays: not for the fast
     path. With a light guide, every analysis of ``NOT_FOR_LIGHT_GUIDE``, and nothing traced;
     for an afocal phantom design, every analysis of ``NOT_FOR_AFOCAL_PHANTOM`` besides
-    (``is_afocal_phantom``)."""
+    (``is_afocal_phantom``); with a cylindrical lens, every analysis of
+    ``cylinders.NOT_FOR_CYLINDERS`` (#365).
+
+    ``selected_spot`` is the selected field's spot (``analysis.trace_spot``), if the caller
+    has it, as the window has from its last exact ``trace_fast``; else it is traced. The
+    selected field's wavefront is traced once, for both the PSF and the MTF.
+    """
     if state.light_guide is not None:
         return {kind: LIGHT_GUIDE_REASON for kind in NOT_FOR_LIGHT_GUIDE}
+    spot = analysis.trace_spot(state) if selected_spot is None else selected_spot
+    wave = wavefront.selected_wave(state)
     reasons = {
-        "through_focus": through_focus_reason(state, analysis.trace_spot(state)),
+        "through_focus": through_focus_reason(state, spot),
         "field_curvature": field_curvature_reason(state),
-        "psf": psf_reason(state),
-        "mtf": mtf_reason(state),
+        "psf": psf_reason(state, wave),
+        "mtf": mtf_reason(state, wave),
     }
+    # The star pictures' own rules, then those of the PSF and of an image at all (#379).
+    reasons["star_field"] = star_field_reason(state) or (
+        star_field.COLLIMATED_REASON if reasons["mtf"] == COLLIMATED_MTF_REASON else ""
+    )
+    reasons["star_test"] = star_test_reason(state) or reasons["psf"]
     if is_afocal_phantom(state):
         reasons.update({kind: AFOCAL_PHANTOM_REASON for kind in NOT_FOR_AFOCAL_PHANTOM})
+    if has_cylinders(state):  # #365, #401: what assumes symmetry about the axis
+        reasons.update({kind: CYLINDER_REASON for kind in NOT_FOR_CYLINDERS})
     return reasons

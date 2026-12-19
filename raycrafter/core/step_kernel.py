@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 from OCP.BRep import BRep_Builder
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
@@ -46,6 +47,8 @@ SAME_POINT_MM = 1e-6  # points this close are one point: no edge is made between
 SHORTEST_ROD_MM = 1e-3  # no rod is made for a shorter stretch of a ray
 ASPHERE_PROFILE_POINTS = 100  # a conic or asphere's profile is a smooth curve through these
 SLOPE_STEP_MM = 1e-6  # for the slope of such a profile at its ends
+# How far behind an off-axis mirror's back its parent's solid reaches, before it is cut
+MIRROR_BACK_MARGIN_MM = 1.0
 
 
 class SolidError(ValueError):
@@ -270,6 +273,57 @@ def glass_solid(
     solid = BRepPrimAPI_MakeRevol(face.Face(), axis).Shape()
     if not BRepCheck_Analyzer(solid).IsValid():
         raise SolidError("the CAD library finds the solid invalid.")
+    return solid
+
+
+def mirror_solid(face: LensSurface, back_z: float, radius_mm: float) -> TopoDS_Shape:
+    """A curved mirror centred on its axis (#385): its real face, of vertex at z = 0 and
+    radius ``radius_mm``, a round edge and a flat back at ``back_z`` (mm, behind the whole
+    face). Spheres are exact and conics a smooth curve, as a lens's faces (``glass_solid``).
+
+    Raises
+    ------
+    SolidError
+        If the back is not behind the face, or the kernel cannot close the solid.
+    """
+    flat = LensSurface(math.inf, 0.0, "air")
+    return glass_solid(face, 0.0, flat, back_z, radius_mm, radius_mm)
+
+
+def off_axis_mirror_solid(
+    face: LensSurface,
+    centre_xy_mm: tuple[float, float],
+    radius_mm: float,
+    lowest_z: float,
+    back_z: float,
+) -> TopoDS_Shape:
+    """An off-axis piece of a curved mirror (#385), in its parent's axes (vertex at the
+    origin, axis z): the parent's face inside the round cylinder of ``radius_mm`` about
+    ``centre_xy_mm`` along z, with a flat back across the axis at ``back_z``, as vendors cut
+    off-axis parabolas. ``lowest_z`` is below the face's lowest point inside the cylinder.
+
+    Made as the parent's solid of revolution cut by the cylinder, so the face is the same
+    curve as ``mirror_solid``'s.
+
+    Raises
+    ------
+    SolidError
+        If the kernel cannot make the solid.
+    """
+    centre_x, centre_y = (float(value) for value in centre_xy_mm)
+    reach_mm = math.hypot(centre_x, centre_y) + radius_mm
+    parent = mirror_solid(face, max(back_z, 0.0) + MIRROR_BACK_MARGIN_MM, reach_mm)
+    cylinder = BRepPrimAPI_MakeCylinder(
+        gp_Ax2(gp_Pnt(centre_x, centre_y, float(lowest_z)), gp_Dir(0.0, 0.0, 1.0)),
+        float(radius_mm),
+        float(back_z - lowest_z),
+    ).Shape()
+    common = BRepAlgoAPI_Common(parent, cylinder)
+    if not common.IsDone():
+        raise SolidError("the CAD library cannot cut the off-axis mirror from its parent.")
+    solid = common.Shape()
+    if not BRepCheck_Analyzer(solid).IsValid():
+        raise SolidError("the CAD library finds the off-axis mirror invalid.")
     return solid
 
 

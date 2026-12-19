@@ -15,15 +15,29 @@ copying its value.
 - Every colour has a name in `raycrafter/palette.py`, shared with the HTML report. A new
   colour goes there, never as a literal in a widget. The Qt style sheet
   (`raycrafter/gui/style.py`) fills its `$name`s from the palette.
-- Icons are drawn in code (`raycrafter/gui/tool_icons.py`). No image files are shipped.
-- Tools are round "medallion" icons with serif lettering. A round button in the context bar
+- Icons are drawn in code (`raycrafter/gui/tool_icons.py`). The one image file
+  is the app icon, the RayCrafter logo (`gui/assets/app_icon.png`).
+- Tools are unframed ink drawings on a flat background, with sparse hatching and coloured
+  rays. Only Focus carries a letter (S or W). A round button in the context bar
   is `MEDALLION_BUTTON_SIZE_PX` (32 px) across.
 - Fonts: the context bar and the tool palette are lettered in serif (`SERIF_FAMILIES`);
   everything else, such as the field editor, is in the system's sans serif. The two differ on
   purpose for now. Leave it alone until Rob decides.
 - The window must fit a small laptop screen, about 1150 px wide. Nothing may force it wider,
-  and no context bar page may push "Lock focus" off the bar (both are tested).
+  and the focus lock sits at the left of the footer.
 
+
+## Analysis and lists
+
+- Use a compact serif plot selector with a right-aligned blue numerical readout where available.
+  Keep all panes aligned. Share the heading with the controls and move them into a popup when
+  narrow. Only offer a menu where plots can be switched. Reuse the SVG export illustrations.
+  Footer labels use muted ink, values use bold blue and fine brass rules divide the readings.
+  Use `style.section_label` for section headings, including catalogue and bench viewer titles.
+- Group rows carry their counts separately from the label. Catalogue sliders share the width
+  freed by removing the sign buttons. Keep the sign constraint for same-focal-length replacement.
+- Glass hatching is faint and alternates by 90° across adjacent pieces. Its density tracks
+  the magnitude of the piece’s GDD at the selected field wavelength.
 
 ## The context bar
 
@@ -50,11 +64,11 @@ The rules behind them:
 - **Show or hide whole groups**, never a label and its box separately, so the spacing stays
   even when a shape or mode changes which boxes are shown.
 - **Neighbouring controls never touch.** The group gap keeps them apart.
-- **Spin box arrows sit inside the rounded border** (the style sheet's `subcontrol-origin:
+- **Spin box arrows are curved ink chevrons**, without a divider, inside the rounded border (the style sheet's `subcontrol-origin:
   padding`), so the corners never clip them. Corners are 6 px round.
 - **Wide enough for the values.** Size a box for the longest value it will usually show
   with its unit, e.g. a mirror's size box (82 px) holds "100.0 mm".
-- Buttons with words are pills (style sheet). Buttons with a drawing are medallions.
+- Buttons with words are pills (style sheet). Context-bar buttons with a drawing are medallions.
 - Widths add up: before adding to a page, check it at 1150 px (the width tests above).
 
 

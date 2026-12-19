@@ -151,7 +151,7 @@ def test_apertures_appear_in_the_bench_viewer_report_and_3d_scene(application):
     window.close()
 
 
-def test_an_aperture_is_placed_and_dragged_between_locked_lenses_and_out(application):
+def test_an_aperture_is_placed_between_locked_lenses_and_drags_them_with_it(application):
     window = MainWindow(act508_model())
     window.show()
     application.processEvents()
@@ -176,21 +176,12 @@ def test_an_aperture_is_placed_and_dragged_between_locked_lenses_and_out(applica
 
     graphics = side_view.element_graphics[1]
     region_start, region_end = graphics.region.getRegion()
-    graphics.region.setRegion((region_start - 30.0, region_end - 30.0))  # a drag
-    assert model.state.elements[1].z == pytest.approx(170.0, abs=1.0)
-    assert [model.state.elements[0].z, model.state.elements[2].z] == lens_z
-
-    # Dragged out in front of the first lens, and back in, in one go with the same handle.
-    iris = model.state.elements[1]
-    for target_z, iris_index in ((50.0, 0), (180.0, 1)):
-        graphics = side_view.element_graphics[model.state.elements.index(iris)]
-        region_start, region_end = graphics.region.getRegion()
-        shift = target_z - iris.z
-        graphics.region.setRegion((region_start + shift, region_end + shift))
-        assert model.state.elements.index(iris) == iris_index
-        assert iris.z == pytest.approx(target_z, abs=1.0)
-        assert side_view.element_graphics[iris_index] is graphics
-        assert [lens.z for lens in model.state.lenses] == lens_z
+    graphics.region.setRegion((region_start + 20.0, region_end + 20.0))  # a drag
+    # The locked gaps are honoured: the lenses come with the aperture, as with any block.
+    assert model.state.elements[1].z == pytest.approx(220.0, abs=1.0)
+    assert [model.state.elements[0].z, model.state.elements[2].z] == pytest.approx(
+        [z + 20.0 for z in lens_z], abs=1.0
+    )
     window.recompute_and_redraw()
     window.close()
 

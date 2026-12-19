@@ -1,23 +1,36 @@
 # report3d: HTML report, live report, 3D scene, shared drawing geometry
 
 ## Scope
-`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`,
+`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.svg_export`, `r.svg_figures`, `c.fold_path`,
 `c.folded_drawing`, `c.phantom_layout`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
+Tests: unit `test_svg_export` `test_svg_figures` `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_box_shells` `test_fold_path` `test_folded_drawing` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
 `test_view_3d`;
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
 ## Map
+- `c.box_shells`: the housing outline of a black box, from the maker's drawing or STEP file (`box_shell`; the four
+  packaged boxes). Picture only; drawn by the side view and the report's ray diagram, not yet by SVG,
+  folded view or 3D.
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
   `lens_outline` -> `LensOutline` (a black box: narrowing to its output end, so which way round it is shows, and with a vendor stop its blades on the input plane, #294, #299), `black_box_stamp` -> `BoxStamp` + `stamp_font_px` (the name across a black box, window and report), `medium_regions`/`gap_outline` (media, #187), `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
   `back_aperture_view_half_width_mm`, `circle_outline`, `collimation_text`, `focal_length_text`, `overlay_plane_labels`, `length_line_heights_mm`,
   `stop_warnings`, `ray_polylines`, readout text
-  such as `f_number_text`). Change a drawing here once. A fold mirror's drawing: `mirror_outline_mm`
-  (the face seen from the side, true angle and size; `axis_ranges` counts its height and reach),
+  such as `f_number_text`). Change a drawing here once. A mirror's drawing: `mirror_outline_mm`
+  (the face seen from the side, true angle and size; a curved one's profile as the unfolded path
+  sees it, `c.fold_mirrors.face_profile_mm`; `axis_ranges` counts its height and reach),
   its texts `mirror_text` `mirror_tag_text` `mirror_size_text` `mirror_turn_text`, and
   `TURN_DIRECTIONS` (0 deg is away from the viewer of the side view, 90 up). The report draws a
   mirror with `ray_diagram_figures.draw_fold_mirror` (same look and the same tag as the window).
+- `c.svg_export`: the side view's rail as an SVG to edit in Affinity (`OM.save_svg`; the window's File > Export > Export SVG reaches it through `r.svg_figures`): its
+  own writer over `plot_geometry`, a named group per field, element (assemblies nested) and plane, in mm,
+  no text (Rob), background, grid or gap dimensions. A new thing drawn on the side view goes here too.
+- `r.svg_figures` (#364): File > Export > Export SVG writes `STEM_<kind>.svg` per graph (`write_svgs`, `svg_file_name`): the bench
+  (`BENCH_KIND` "2D_bench") by `c.svg_export`, every other kind of `SVG_KINDS` (= `figures.PLOT_KINDS` less `LEFT_OUT_KINDS`: the ray diagram, as the bench shows it, and five plots Rob left out; the bench
+  covers it) by `draw_named_plot` + `savefig`. `unavailable_kinds` greys out graphs (the window's `unavailable` reasons, not
+  re-traced; no detector; no back aperture marked). Done in `r.report_process` (`ReportProcess.write_svgs`, request key
+  `SVG_REQUEST_KEY`), never in the GUI process. The window's "Zero on axial focus" (#443) and "Spot centroid" go with the request (`figures.PlotChoices`). Window: `g.svg_export_dialog` (gui.md); thumbnails in `gui/assets/svg_thumbnails/`
+  by `scripts/make_svg_thumbnails.py`. A new plot kind: add it to `KIND_LABELS` and the ordered `g.svg_export_dialog.EXAMPLES` captions, then run the script.
 - `c.phantom_layout`: what lies between a tissue phantom and the objective, for the field panel's sketch
   (`phantom_layout` -> `PhantomLayout`: coverslip by `scattered_collection.has_coverslip`, its glass and
   thickness, the gap in front of `objective_front_element` (as the analyses) and its medium, and `between`:
@@ -31,15 +44,30 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   view's plane (`folded_drawing` -> `FoldedDrawing`; nothing drawn, `in_side_plane` False, if a
   fold leaves it; `ElementDrawing.stamp` for a black box). Legs as `c.scene` (it reuses `rays_in_space`), so 2D and 3D agree. Drawn by
   `g.folded_view`; the report's ray diagram and lesson pictures stay straight.
-- `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`
+- An obstruction (#374) is drawn alike everywhere from `c.plot_geometry.obstruction_lines_mm`
+  (side view, SVG, report, folded view: body thick, vanes thin, out to
+  `c.obstructions.drawn_reach_mm`) and in 3D by `c.scene.obstruction_object` (kind `OBSTRUCTION`).
+- `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`;
+  a cylindrical or rectangular lens is meshed over its own outline and turned (`_shaped_lens_parts`,
+  #365). In 2D a cylinder is drawn as its y-z section (`c.cylinders.side_section` in `lens_outline`),
+  stamped with its power's direction, "cyl y" or "cyl x" (`cylinder_stamp`, `cylinder_text`).
+  A tilted plate (#425) is turned about its centre in 3D (`_tilted`) and drawn in 2D by
+  `c.plate_tilt.plate_section`: far rims faint and dashed (`LensOutline.faint_lines`, also in
+  `r.ray_diagram_figures`, `c.svg_export` and `c.folded_drawing`'s `thin_lines`).
   (`raycrafter-scene` v1; a `SceneObject` has a kind, e.g. `LENS`, `MIRROR`, `DETECTOR`). Drawn by
   `g.view_3d` (pyqtgraph.opengl; `LINE_WIDTH_PX` per kind) and `r.viewer_3d` (three.js).
   With mirrors every mesh and line is put in space by `c.fold_path.to_space` (`in_space`,
   `rays_in_space`); not changed without mirrors. Rules: an element is on the leg given by its
   place in `elements` (mirrors before it), never by z; the source plane is on the leg after the
   mirrors with `z < source_z`, image plane and detector on the last leg. A ray's row r is on the
-  leg of the mirror surfaces below r (row = surface number; a mirror's row is its face point,
-  same on both legs); row 0 is the source's leg. The axis bends at each mirror's axis point.
+  leg of the mirror surfaces below r (row = surface number; a fold mirror's row is its face point,
+  same on both legs; a curved mirror's row is recorded unfolded, so it goes on the leg after, #373);
+  row 0 is the source's leg. The folded drawing puts a curved mirror's (unfolded) profile on the leg
+  after it too; 3D draws its real face on the leg in front (`_curved_mirror_object`, a solid of
+  revolution; an off-axis parabola, #376: `_off_axis_mirror_object`, its true cut-out, the face grid of
+  `c.off_axis_parabola` and walls along the parent axis, its back behind `face_depth_range_mm`; face, wall and back meshed
+  apart so the rims stay sharp, as a lens's, #385; side and folded views draw its unfolded rim,
+  `rim_points`); STEP writes the same solids (cad.md, #385). The axis bends at each mirror's axis point.
   A curved image (#191) is a cap of its sphere in 3D and a solid curve with a faint vertex line
   in the ray diagram (`image_profile`, `image_half_height_mm`). The detector follows the
   surface in 3D (`scene.detector_object`), the ray diagram and the SV.
@@ -48,13 +76,17 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   (`mirror_object`, `MIRROR_THICKNESS_MM` behind its face, away from the light), `palette.MIRROR`.
   The scan mirror is a `MIRROR` plate too (`scan_mirror_objects`, in the poses of
   `plot_geometry.scan_mirror_poses`: at rest and faint at the ends of the scan, as the side view),
-  in place of the source plane's disc.
+  in place of the source plane's disc. A scanning mirror part way along the path (#388) is drawn at
+  rest with its face faint at the ends of its scan (`swing_objects`; ray diagram
+  `draw_fold_mirror`, SVG, folded drawing's `thin_lines`: `plot_geometry.mirror_swing_outlines_mm`),
+  not at the selected fld's angle.
   Viewers fit the camera to `Scene.bounds` (app) and the scene's bounding box (report), so the folded design is framed. The data
   format is unchanged (v1): "mirror" is only a new `kind`, which the viewers treat as any other.
 - EP (#245): `r.figures.EVALUATION_PLANE_PLOTS` are drawn by `draw_named_plot` on `evaluated_state`, captioned at
   the top (also "seidel", #249; `draw_image_simulation` captions itself). `r.html_report`: the main part runs on `at_image_plane(model)` (coupled copy); a separate EP adds
   `evaluation_plane_section` (spot, PSF, MTF, ray fan, field curvature; `EXPLANATIONS["evaluation_plane"]`)
   and an "Evaluation plane" chip; the RMS radius, image height and Airy radius chips are the EP's then, the section giving the IP's (#283).
+- Instruments (#377): one "Instrument" chip each in `build_report_html`, `c.instruments.describe` (name, kind, inputs, results).
 
 - Page frame (report redesign stage 2): `r.theme` (`report_css()` = the CSS variables of the one look, the app's
   warm paper from `palette` (`SHEET_VARIABLES` on the cards, `DESK` behind them; no dark theme, Rob 261206) +
@@ -66,7 +98,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   image plane's have the same keys). `report.js`: folding (kept in `sessionStorage`, so the live report keeps it; any
   link into a folded part opens it), scroll-spy, print (every part open, the 3D canvas as an image). Title: `build_report_html(model, title)`, default the project file's name; `Bench.write_report` and the live
   report (`LiveReport.set_design(state, title)` -> `report_title` in the request) pass it.
-- Header (stage 3): `r.report_header` (`key_numbers` = the large numbers, `indicators` = 6 statements each with its
+- Header (stage 3): `r.report_header` (`key_numbers` = the large numbers, `focal_length_chips` = EFL/BFL
+  chips, per section with a cylinder, with each section's magnification and f-number (#365), `indicators` = 6 statements each with its
   status (within / near / beyond / not assessed), one sentence giving the number and the rule, and a link to its card
   (none if the card is left out: `header_html(card_ids=report_sections.card_ids(parts))`, so no link dangles);
   thresholds are named constants at the top of the module; no advice wording, a test checks). The chips are the
@@ -103,10 +136,15 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   difference from the first design, `best` marked only where a direction is better: smaller spot, higher Strehl, light
   delivered (`LIGHT_DELIVERED`, ideal lenses too, #301) and transmission (`TRANSMISSION`, central ray), none for focal
   lengths and f-number). `r.comparison_charts` (`merge` / `overlay_charts`: each design's own
-  `chart_specs` chart recoloured by `palette.design_colour`, sagittal dashed: MTF, through-focus, RMS against field
-  angle). The side-by-side table keeps its matplotlib figures (shared limits, click to enlarge); its header row and row
-  labels are sticky, columns share the width (`--n`) and it scrolls only below 330 px a column. Not done: a crosshair
-  synchronised across the figures (they are matplotlib SVGs).
+  `chart_specs` chart recoloured by `palette.design_colour`: through-focus, RMS against field angle; not MTF, Rob
+  261214: too many curves). The side-by-side table keeps its matplotlib figures (shared limits, click to enlarge) and
+  leaves out the overlaid plots (`COMPARED_PLOTS`). It scrolls with the page (no box of its own, Rob 261214); the
+  design names are sticky below the bar (`--bar-height`, set by `compare.js`); each row is a `tbody.row-group`, its
+  title a full-width line above its cells (`_row_html`, a ▼ button that folds it). Figures are redrawn at about their
+  column's width (`figure_width_inches`, `fit_to_column`, tight layout) so their text reads at `TEXT_SCALE`; rays at
+  focus and MTF get their own shape (`FIGURE_ASPECTS`), the ray diagram thinner rays (`thin_rays`). The readouts
+  (`summary_rows`) are one panel per design, a line each, not folded (`_readouts_row`, Rob 261214). Not done:
+  a crosshair synchronised across the figures (they are matplotlib SVGs).
 - Keys and extras (stage 8, `assets/keys.js`, every `page_html` page): j / k between sections (landing at the 96 px
   scroll margin below the sticky bar), `/` opens a filter list of sections and plots to jump to, the "Data" button
   downloads every chart's series as one JSON (charts register in `globalThis.raycrafterCharts`), the page icon is an
@@ -132,8 +170,9 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   scripts and agents). With a light guide (#331): `draw_core_image` is its spot diagram; the
   others of `light_guide.NOT_FOR_LIGHT_GUIDE` draw their result's reason, as for any reason.
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
-  `glass_cards`: the tiles and the two cards with their tables, only with real glass; card titled "Glass and
-  coating transmission", the header's indicator and tile "Glass and coatings", #301).
+  `glass_cards`: the tiles and the two cards with their tables, only with real glass;
+  card titled "Glass and coating transmission", its table one row per lens: coating
+  (`coating_text`), reflected, absorbed, passes; the header's indicator and tile "Glass and coatings", #301).
 - `r.collection_report` (#301): `collection_tile` (the header's "Light delivered" tile, beside the glass one, via
   `key_numbers(delivered=)`), `collection_card` (key `collection`, section "Pupils and detector": per wavelength
   delivered, rims/apertures/detector only, glass and coatings behind, where the rest is lost; notes), text helpers
@@ -152,6 +191,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   plots, tables) and the note at the top of the page that links to it (`top_note_html`).
 - `r.image_figures`: `draw_image_simulation` (source beside image; `PLOT_KINDS`
   "image_simulation"; takes seconds, so it is not a report card).
+- `r.star_figures` (#379): `draw_star_field`, `draw_star_test` (`PLOT_KINDS` "star_field",
+  "star_test"; up to a second each, so not report cards; left out of SVG export).
 - `r.polychromatic_figures`: `draw_colour_spot`, `draw_colour_mtf`, `draw_focal_shift`,
   `draw_colour_plot` (by `PLOT_KINDS` name); cards only for two or more wavelengths
   (`colour_cards`).
@@ -194,8 +235,11 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   to `download`, a file named `<design>_<date>.html` without `live.js`, so it never polls). The saved/static report has no Save.
 - `r.comparison`: page of named designs side by side (`build_comparison_html`; rows of plots
   share limits, `share_axis_limits`; plots with nothing drawn are left out; a click enlarges,
-  `assets/compare.js`; a click on a row title folds the row); rays at focus at each design's
-  `fields.largest_angle_field_index`; built in the report worker (`comparison_request`). The lesson pictures
+  `assets/compare.js`; a click on a row title folds the row); `_row_figures` draws a row: rays at focus at each
+  design's `fields.largest_angle_field_index`, every design's drawn over the row's whole z range
+  (`draw_focal_rays(z_range_mm=)`, `focal_rays.extended_rays`), field curvature in one unit for the row
+  (`draw_field_curvature(largest_shift_mm=)`: each plot chose µm or mm alone, so shared numbers mixed units); built
+  in the report worker (`comparison_request`). The lesson pictures
   (lessons.md) reuse `share_axis_limits`, `figures` and `live_server.closed_by_browser`.
 - `r.page_server`: `PageServer`, one page on 127.0.0.1 with a token; reports when the browser
   fetches and shows it (the comparison's progress in `g.design_bar`).

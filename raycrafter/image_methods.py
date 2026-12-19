@@ -1,6 +1,7 @@
-"""The ``Bench`` method for image simulation: a picture as the design images it.
+"""The ``Bench`` methods for pictures of what the design images: image simulation (a picture
+as the design images it) and the star pictures (#379).
 
-``Bench`` (``raycrafter.api``) inherits it. It is kept apart from ``raycrafter.api`` to keep
+``Bench`` (``raycrafter.api``) inherits them. It is kept apart from ``raycrafter.api`` to keep
 that file a manageable size.
 
 >>> from raycrafter import Bench
@@ -24,13 +25,20 @@ from raycrafter.core.image_simulation import (
     compute_image_simulation,
     load_picture,
 )
+from raycrafter.core.star_field import StarFieldResult, compute_star_field
+from raycrafter.core.star_test import (
+    DEFAULT_LARGEST_DEFOCUS_WAVES,
+    StarTestResult,
+    compute_star_test,
+)
 
 if TYPE_CHECKING:
     from raycrafter.core.state import OpticalState
 
 
 class ImageMethods:
-    """Image simulation, for ``Bench`` to inherit; computed on a copy of the design."""
+    """Image simulation and the star pictures, for ``Bench`` to inherit; computed on a copy of
+    the design."""
 
     if TYPE_CHECKING:  # provided by Bench
 
@@ -85,3 +93,47 @@ class ImageMethods:
         return compute_image_simulation(
             self._state(field_index), picture, width, wavelengths_nm, pixels
         )
+
+    def star_field(
+        self, width_deg: float | None = None, magnification: float | None = None
+    ) -> StarFieldResult:
+        """A field of stars at infinity as the design images them (#379): each star traced
+        (geometric: no diffraction), so coma, vignetting and colour show, whatever the design's
+        symmetry.
+
+        ``width_deg`` is the width of the square patch of sky (by default its corners reach the
+        farthest field, or, with every field on the axis, the angle at which vignetting takes
+        half the light); ``magnification`` enlarges each star's image about its centre (by
+        default so that the largest blur shows). The result has ``image`` (light, the
+        brightest pixel 1; ``shown`` for a screen), ``half_width_mm``, and for each star
+        ``centres_mm``, ``blur_um`` and ``light``; ``summary()`` gives the numbers. See
+        ``raycrafter.core.star_field``.
+
+        Example
+        -------
+        >>> result = Bench().star_field()
+        >>> result.image.shape
+        (500, 500, 3)
+        """
+        return compute_star_field(self._state(), width_deg, magnification)
+
+    def star_test(
+        self,
+        largest_defocus_waves: float = DEFAULT_LARGEST_DEFOCUS_WAVES,
+        field_index: int | None = None,
+    ) -> StarTestResult:
+        """The star test (#379): one star in focus and at steps either side, up to
+        ``largest_defocus_waves`` of defocus, from the PSF (diffraction, the obstruction's
+        hole, the spider's spikes). A row for the star on the axis, and one at the field
+        (default: selected) if it is off the axis, at its wavelength.
+
+        The result's ``rows`` hold ``StarTestFrame``s (``defocus_waves``, ``defocus_mm`` from the
+        best focus, ``x_um``, ``y_um``, ``intensity``: 1 is a perfect wavefront's peak in focus;
+        ``shown`` as drawn); ``summary()`` gives the numbers. See ``raycrafter.core.star_test``.
+
+        Raises
+        ------
+        ValueError
+            If there is no such field, or the defocus is out of range.
+        """
+        return compute_star_test(self._state(field_index), largest_defocus_waves)

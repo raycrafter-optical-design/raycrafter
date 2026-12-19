@@ -20,7 +20,9 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   left a round system's on-axis field with an uncertainty of 0) -> `standard_error`; rays outside a black box's fit
   (`BlackBoxInteraction.outside_fit`): behind the objective a loss "<box> (outside the beam it was fitted to)"
   (`OUTSIDE_FIT`), in it `WavelengthCollection.outside_fit` and a note; per wavelength (`WavelengthCollection`, `losses` by element),
-  headline = mean. `collected_of_all` (of 4 pi) is API-only. Front ends: `r.collection_report`, `g.collection_readout`,
+  headline = mean. `collected_of_all` (of 4 pi) is API-only. Refused with scanning mirrors part way along the
+  path (`scanners.COLLECTION_REASON`, #388): its rays carry no scan angles; so is every phantom analysis
+  (`phantom_unavailable_reason` starts from it). Front ends: `r.collection_report`, `g.collection_readout`,
   `r.comparison_metrics` row, `get_light_delivered`, `Bench.light_delivered`.
 - `c.ray_export` (tissue-phantom plan WP2, #15 of 2p_tissue_phantom; Qt-free; tool `export_scattered_rays`, `Bench.export_scattered_rays`):
   `export_scattered_rays(state, phantom, emitter, path, format, where="tissue_top"|"oba", photons, seed)`: one Stage A run

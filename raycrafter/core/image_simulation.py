@@ -63,7 +63,9 @@ from optiland.optic import Optic
 from PIL import Image
 from scipy.ndimage import map_coordinates
 
+from raycrafter.core import obstructions, scanners
 from raycrafter.core.analysis import transmitted
+from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
 from raycrafter.core.field_sweep import default_max_angle_deg, why_no_sweep
@@ -76,7 +78,7 @@ from raycrafter.core.fields import (
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.glass_path import formula_range_notes
 from raycrafter.core.light_guide import light_guide_reason
-from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.optic_builder import build_optic, obstructions_seen_through
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields_reporting,
@@ -88,9 +90,10 @@ from raycrafter.core.state import (
     BeamProfile,
     EvaluatedState,
     OpticalState,
-    PlacedMirror,
+    PlacedObstruction,
     ScanMirror,
     VignettingFactors,
+    is_fold_mirror,
 )
 from raycrafter.core.stop import set_stop, stop_holder, stop_index, with_stop_filled
 from raycrafter.core.vignetting import light_from_scene
@@ -370,8 +373,14 @@ def prepare_image_simulation(
     if aspect > 1.0:  # the number of pixels bounds the longer side
         pixels = max(PIXEL_RANGE[0], int(round(pixels / aspect)))
     finite = state.has_finite_object
-    reason = light_guide_reason(state, "image_simulation") or (
-        why_no_sweep(state) if state.lenses else "No lens on the bench"
+    reason = (
+        light_guide_reason(state, "image_simulation")
+        # It traces one radius of the picture and turns it: a cylinder is not round (#400).
+        or cylinder_reason(state, "image_simulation")
+        # Its scene is a field of beam angles in front of the lenses, not a scan (#375).
+        or (scanners.IMAGE_SIMULATION_REASON if scanners.has_scanners(state) else "")
+        or obstructions.image_simulation_reason(state)  # #374
+        or (why_no_sweep(state) if state.focusing_elements else "No lens on the bench")
     )
     if width is None:
         width = float("nan") if reason else default_picture_width(state, aspect)
@@ -394,7 +403,7 @@ def prepare_image_simulation(
     if reason:
         return ImagePlan(replace(result, unavailable_reason=reason))
 
-    lit, notes = _lighting(state)
+    lit, notes = scene_lighting(state)
     result.notes = notes + formula_range_notes(state, list(wavelengths))
     result.image_orientation = image_orientation_text(state)
     if _output_is_collimated(lit):
@@ -486,8 +495,12 @@ def _stop_of(state: OpticalState) -> tuple[OpticalState, int | None]:
     return holder, stop_index(holder)
 
 
-def _lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
-    """A copy of the bench whose one field is the selected field's light on the axis."""
+def scene_lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
+    """A copy of the bench whose one field is the selected field's light on the axis, as a
+    distant scene (or an object point) sends it: centred, with no vergence, beams pivoting at
+    the stop (or the first surface), and filling the aperture that limits it if the field is
+    wider. Also the notes that say what of the field is not used. For the image simulation and
+    the star pictures (``star_field``, ``star_test``)."""
     light = state.selected_field
     notes = []
     centred: AnyField
@@ -536,15 +549,18 @@ def _lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
 
 
 def _share_through_on_axis(state: OpticalState) -> float:
-    """The share of the selected field's rays, on the axis, that reach the image plane."""
+    """The share of the selected field's rays, on the axis, that reach the image plane past
+    every rim. An obstruction's shadow is not counted: it says nothing of the field being
+    wider than the aperture (#379)."""
     optic = build_optic(state)
-    traced = _trace_radii(
-        state,
-        optic,
-        np.zeros(1),
-        (state.selected_field.wavelength_nm,),
-        pupil_points(PROBE_RAYS),
-    )
+    with obstructions_seen_through(optic):
+        traced = _trace_radii(
+            state,
+            optic,
+            np.zeros(1),
+            (state.selected_field.wavelength_nm,),
+            pupil_points(PROBE_RAYS),
+        )
     return float(traced.arrived.mean())
 
 
@@ -556,7 +572,8 @@ def _with_limiting_aperture_filled(state: OpticalState) -> OpticalState:
         return with_stop_filled(state)
     candidates = []
     for index, element in enumerate(state.elements):
-        if element.surface_count and not isinstance(element, PlacedMirror):  # never the stop
+        never_stop = is_fold_mirror(element) or isinstance(element, PlacedObstruction)
+        if element.surface_count and not never_stop:
             candidate = copy.deepcopy(_replaced(state, imported_from=None))
             set_stop(candidate, index)
             candidate.fields_fill_stop = True
@@ -576,7 +593,7 @@ def _mirror_clipping_reason(
     the field itself and that of a filled aperture (which weights the shading). With no mirror
     on the bench, or none that cuts anything, the picture is that of the bench without them.
     """
-    if not any(isinstance(element, PlacedMirror) for element in state.elements):
+    if not any(is_fold_mirror(element) for element in state.elements):
         return ""
     for variant in (state, with_stop_filled(state)):
         lights = _scene_lights(variant, angles_deg, wavelength_nm)
@@ -595,7 +612,7 @@ def _without_mirrors(state: OpticalState) -> OpticalState:
     one, which aims the light)."""
 
     def unmirrored(design: OpticalState) -> list:
-        return [each for each in design.elements if not isinstance(each, PlacedMirror)]
+        return [each for each in design.elements if not is_fold_mirror(each)]
 
     changes: dict = {"elements": unmirrored(state)}
     if isinstance(state, EvaluatedState) and state.whole_design is not None:
@@ -918,7 +935,7 @@ def render_image(
                 * (illumination[inner] + share * (illumination[inner + 1] - illumination[inner]))
                 / rays
             )
-            _add_light(image[:, :, channel], image_x, image_y, weight, plan.pixel_mm)
+            add_light(image[:, :, channel], image_x, image_y, weight, plan.pixel_mm)
         if progress is not None and not progress((done + 1) / len(pieces)):
             return None
 
@@ -928,7 +945,7 @@ def render_image(
     return replace(plan.result, image=image)
 
 
-def _add_light(
+def add_light(
     pixels: np.ndarray, x_mm: np.ndarray, y_mm: np.ndarray, weight: np.ndarray, pixel_mm: float
 ) -> None:
     """Add each ray's light to the four pixels nearest where it lands, shared between them

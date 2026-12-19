@@ -4,18 +4,17 @@ As in a graphics editor, the bar shows the settings of the active tool (``show_p
 the focal length and diameter of the next paraxial lens, or of the selected paraxial lens, and
 the "Aberrations" button that shows its aberrations beside the side view (#323,
 ``gui.aberration_actions``).
-Whatever the tool, the focus-lock button sits at the far right, after a separator.
 
 On macOS the bar is drawn in the window's title bar, as Affinity Photo does
 (``put_in_title_bar``); a press on an empty part of it moves the window, as the title bar
 would. The bar keeps clear of the window buttons (red, yellow, green) at its left end. macOS
 would draw the window title over the bar's controls, so the title is hidden there
-(``hide_title_text``) and the bar shows the document's name itself, left of the focus lock.
+(``hide_title_text``) and the bar shows the document's name itself.
 
-A toolbar that is too narrow hides whatever is furthest right, the focus lock first. So the
+A toolbar that is too narrow hides whatever is furthest right. So the
 bar gives way in a set order instead (``ContextBar.fit_to_width``): the document's name is
 shortened, and left out if there is hardly room for it; then the named designs' controls
-collapse to one button. The tool's settings and the focus lock always stay.
+collapse to one button. The tool's settings always stay.
 """
 
 from __future__ import annotations
@@ -44,12 +43,16 @@ from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED, drop_down,
 from raycrafter.gui.detector_settings import DetectorSettings
 from raycrafter.gui.field_settings import FieldSettings
 from raycrafter.gui.image_surface_view import ImageRadiusControl
+from raycrafter.gui.instrument_settings import InstrumentSettings
+from raycrafter.gui.lens_turn_settings import LensTurnSettings
 from raycrafter.gui.medium_settings import MediumSettings
 from raycrafter.gui.mirror_settings import MirrorSettings
 from raycrafter.gui.objective_settings import ObjectiveSettings
+from raycrafter.gui.obstruction_settings import ObstructionSettings
+from raycrafter.gui.plate_tilt_settings import PlateTiltSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
 from raycrafter.gui.style import MEDALLION_BUTTON_SIZE_PX
-from raycrafter.gui.tool_icons import ITALIC_F, focal_sign_icon, focus_lock_icon
+from raycrafter.gui.tool_icons import ITALIC_F, focal_sign_icon
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.gui.window_settings import WindowSettings
 
@@ -171,7 +174,7 @@ class CollapsibleWidget(Protocol):
 
 
 class ContextBar(QToolBar):
-    """The tool's settings on the left, the focus-lock button on the right.
+    """The tool's settings on the left, the document name on the right.
 
     Parameters
     ----------
@@ -186,6 +189,8 @@ class ContextBar(QToolBar):
         A user part was chosen from the drop-down (even the one already shown).
     user_part_rename_requested, user_part_delete_requested
         Rename or Delete was pressed, for the part the drop-down shows.
+    user_part_new_requested
+        New was pressed: design a glass singlet as a new part.
     aperture_changed(object)
         The user set the selected aperture's diameter (mm), or opened it (None).
     aperture_drag_finished
@@ -195,6 +200,7 @@ class ContextBar(QToolBar):
     paraxial_changed = pyqtSignal(float, float)
     user_part_activated = pyqtSignal(str)
     user_part_rename_requested = pyqtSignal()
+    user_part_new_requested = pyqtSignal()
     user_part_delete_requested = pyqtSignal()
     aperture_changed = pyqtSignal(object)
     aperture_drag_finished = pyqtSignal()
@@ -224,6 +230,9 @@ class ContextBar(QToolBar):
         self.detector_page = self._build_detector_page()
         self.image_page = self._build_image_page()
         self.mirror_page = self._build_mirror_page()
+        self.obstruction_page = self._new_page()
+        self.obstruction_settings = ObstructionSettings()  # an obstruction's (#374)
+        self.obstruction_page.addWidget(self.obstruction_settings)
         self.window_page = self._new_page()
         self.window_settings = WindowSettings()  # a window's, selected or being placed
         self.window_page.addWidget(self.window_settings)
@@ -233,9 +242,19 @@ class ContextBar(QToolBar):
         self.medium_page = self._new_page()
         self.medium_settings = MediumSettings()  # the next medium, or a selected gap's
         self.medium_page.addWidget(self.medium_settings)
+        self.instrument_page = self._new_page()
+        self.instrument_settings = InstrumentSettings()  # a selected instrument's (#377)
+        self.instrument_page.addWidget(self.instrument_settings)
+        self.lens_turn_page = self._new_page()
+        self.lens_turn_settings = LensTurnSettings()  # a cylindrical or rectangular lens's (#365)
+        self.lens_turn_page.addWidget(self.lens_turn_settings)
+        self.plate_tilt_page = self._new_page()
+        self.plate_tilt_settings = PlateTiltSettings("Plate")  # a flat plate's, not a window (#425)
+        self.plate_tilt_page.addWidget(self.plate_tilt_settings)
         self.field_settings: FieldSettings | None = None  # see add_field_page
         self.page_of_tool: dict[Tool, QWidget] = {
             Tool.ADD_MIRROR: self.mirror_page.parentWidget(),
+            Tool.ADD_OBSTRUCTION: self.obstruction_page.parentWidget(),
             Tool.ADD_WINDOW: self.window_page.parentWidget(),
             Tool.ADD_OBJECTIVE: self.objective_page.parentWidget(),
             Tool.ADD_MEDIUM: self.medium_page.parentWidget(),
@@ -262,22 +281,6 @@ class ContextBar(QToolBar):
         self.document_title.setObjectName("documentTitle")
         self.document_title.installEventFilter(self.dragger)  # it is part of the title bar
         self.document_title_action = self.addWidget(self.document_title)
-        self.addSeparator()
-
-        self.lock_focus_button = QToolButton()
-        self.lock_focus_button.setObjectName("lockFocusButton")
-        self.lock_focus_button.setCheckable(True)  # off by default
-        self.lock_focus_button.setIconSize(
-            QSize(MEDALLION_BUTTON_SIZE_PX, MEDALLION_BUTTON_SIZE_PX)
-        )
-        self.lock_focus_button.setToolTip(
-            "Lock focus: keep the image plane at best focus as lenses or the beams change, "
-            "whenever that focus is in view. Not available while the gap to the image plane "
-            "is locked."
-        )
-        self.lock_focus_button.toggled.connect(self._show_lock_state)
-        self._show_lock_state(False)
-        self.addWidget(self.lock_focus_button)
 
     # ------------------------------------------------------------------ pages
 
@@ -349,7 +352,8 @@ class ContextBar(QToolBar):
         self.paraxial_changed.emit(*self.paraxial_values_mm())
 
     def _build_user_part_page(self) -> QHBoxLayout:
-        """A drop-down of the saved user parts (see ``set_user_parts``), Rename and Delete."""
+        """A drop-down of the saved user parts (see ``set_user_parts``), Rename, Delete, and New
+        (a glass singlet, ``singlet_dialog``)."""
         layout = self._new_page()
         self.user_part_box = drop_down(USER_PART_BOX_WIDTH_PX)
         self.user_part_box.setToolTip(
@@ -371,9 +375,13 @@ class ContextBar(QToolBar):
         self.delete_part_button.clicked.connect(
             lambda _checked: self.user_part_delete_requested.emit()
         )
-        for button in (self.rename_part_button, self.delete_part_button):
+        self.new_part_button = QPushButton("New…")
+        self.new_part_button.setToolTip("Design a glass singlet")
+        self.new_part_button.clicked.connect(lambda _checked: self.user_part_new_requested.emit())
+        buttons = (self.rename_part_button, self.delete_part_button, self.new_part_button)
+        for button in buttons:
             button.setFixedSize(USER_PART_BUTTON_WIDTH_PX, BOX_HEIGHT_PX)
-        layout.addWidget(group(self.rename_part_button, self.delete_part_button))
+        layout.addWidget(group(*buttons))
         return layout
 
     def _build_aperture_page(self) -> QHBoxLayout:
@@ -421,6 +429,18 @@ class ContextBar(QToolBar):
         self.mirror_settings = MirrorSettings()
         layout.addWidget(self.mirror_settings)
         return layout
+
+    def show_lens_turn_page(self) -> None:
+        """Show how far the selected cylindrical or rectangular lens is turned (#365)."""
+        self.pages.setCurrentWidget(self.lens_turn_page.parentWidget())
+
+    def show_plate_tilt_page(self) -> None:
+        """Show how far the selected flat plate (not a window) is tilted (#425)."""
+        self.pages.setCurrentWidget(self.plate_tilt_page.parentWidget())
+
+    def show_instrument_page(self) -> None:
+        """Show the inputs of the selected instrument (#377)."""
+        self.pages.setCurrentWidget(self.instrument_page.parentWidget())
 
     def show_detector_page(self) -> None:
         """Show the settings of the selected detector."""
@@ -532,7 +552,7 @@ class ContextBar(QToolBar):
 
     def fit_to_width(self) -> None:
         """Shorten the document's name, then collapse the named designs, so that the tool's
-        settings and the focus lock stay in the bar."""
+        settings stay in the bar."""
         if self.collapsible is None:
             return
         rest = self._width_of_the_rest()
@@ -589,7 +609,3 @@ class ContextBar(QToolBar):
         for action in (self.title_separator, self.document_title_action):
             if action is not None and action.isVisible() != shown:
                 action.setVisible(shown)
-
-    def _show_lock_state(self, locked: bool) -> None:
-        """A closed red padlock while focus is locked, an open grey one otherwise."""
-        self.lock_focus_button.setIcon(focus_lock_icon(locked))

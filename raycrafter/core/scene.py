@@ -51,17 +51,23 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter import palette
-from raycrafter.core import fold_path
+from raycrafter.core import fold_path, obstructions, off_axis_parabola, scanners
 from raycrafter.core.analysis import RayPaths, trace_fast, trace_ray_bundles
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.fold_mirrors import face_axes, rim_points
+from raycrafter.core.fold_mirrors import (
+    face_axes,
+    face_sag_mm,
+    rim_points,
+    turned_face,
+)
 from raycrafter.core.image_surface import (
     FLAT_IMAGE,
     ImageShape,
     image_sag_mm,
     image_shape,
 )
+from raycrafter.core.plate_tilt import own_turn
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
     aperture_blade_mm,
@@ -76,6 +82,7 @@ from raycrafter.core.prescription import (
     LensSurface,
     glass_elements,
     surface_sag,
+    surface_sag_xy,
     surfaces_in_air,
 )
 from raycrafter.core.scan_mirror import face_outline
@@ -87,6 +94,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
 )
 
 SCENE_FORMAT = "raycrafter-scene"
@@ -99,15 +107,18 @@ AXIS = "axis"
 APERTURE = "aperture"
 DETECTOR = "detector"
 MIRROR = "mirror"
+OBSTRUCTION = "obstruction"
 
 AROUND_STEPS = 64  # a circle about the axis is drawn as this many straight pieces
 RADIAL_STEPS = 12  # rings of triangles from the middle of a lens surface to its rim
+SIDE_STEPS = 16  # each side of a rectangular lens is drawn as this many straight pieces
 RAY_RINGS = 3  # each field shows its central ray and this many rings of rays about it
 LENS_OPACITY = 0.18  # surfaces overlap on screen, so a lens looks several times as dense
 PLANE_OPACITY = 0.12
 APERTURE_OPACITY = 0.35
 DETECTOR_OPACITY = 0.5
 MIRROR_OPACITY = 0.6
+OBSTRUCTION_OPACITY = 0.7
 MIRROR_THICKNESS_MM = 3.0  # of the plate that stands for a fold mirror, behind its face
 MINIMUM_PLANE_RADIUS_MM = 12.7  # the source and image planes are at least this big
 DECIMALS = 3  # coordinates in the data format are rounded to 1 um
@@ -149,7 +160,7 @@ class SceneObject:
     name : str
         E.g. a part number, "Field 0" or "image".
     kind : str
-        LENS, APERTURE, MIRROR, DETECTOR, RAYS, PLANE or AXIS.
+        LENS, APERTURE, MIRROR, OBSTRUCTION, DETECTOR, RAYS, PLANE or AXIS.
     colour : str
         Hex colour of its meshes and lines.
     opacity : float
@@ -311,12 +322,16 @@ def lens_object(lens: PlacedLens) -> SceneObject:
             circle(shape.barrel_radius, shape.shoulder_z),
             circle(shape.barrel_radius, shape.back_z),
         ]
+    elif lens.is_cylindrical or lens.rectangle_mm is not None:
+        meshes, lines = _shaped_lens_parts(lens)
     else:
         meshes = element_meshes(lens)
         lines = _rim_circles(lens)
         opening_meshes, opening_lines = _openings_in_air(lens)
         meshes += opening_meshes
         lines += opening_lines
+    if lens.is_tilted:  # a flat plate (#425), turned about its centre
+        meshes, lines = _tilted(lens, meshes, lines)
     return SceneObject(
         name=lens.part_number,
         kind=LENS,
@@ -325,6 +340,89 @@ def lens_object(lens: PlacedLens) -> SceneObject:
         meshes=tuple(meshes),
         lines=tuple(lines),
     )
+
+
+def _tilted(
+    lens: PlacedLens, meshes: list[Mesh], lines: list[np.ndarray]
+) -> tuple[list[Mesh], list[np.ndarray]]:
+    """A tilted plate's meshes and rims turned about its centre (``plate_tilt.own_turn``)."""
+    turn = own_turn(lens)
+    centre = np.array([0.0, 0.0, lens.z + 0.5 * lens.thickness])
+
+    def turned(points: np.ndarray) -> np.ndarray:
+        return (points - centre) @ turn.T + centre
+
+    return (
+        [Mesh(turned(mesh.vertices), mesh.faces) for mesh in meshes],
+        [turned(line) for line in lines],
+    )
+
+
+def _own_outline(lens: PlacedLens) -> np.ndarray:
+    """The rim of a lens in its own axes, anticlockwise from +x towards +y: (n, 2) points, not
+    closed. Its rectangle (``rectangle_mm``), or a circle."""
+    if lens.rectangle_mm is None:
+        angles = np.linspace(0.0, 2.0 * np.pi, AROUND_STEPS, endpoint=False)
+        return lens.semi_aperture * np.column_stack([np.cos(angles), np.sin(angles)])
+    half_width, half_height = (size / 2.0 for size in lens.rectangle_mm)
+    corners = np.array(
+        [
+            [half_width, -half_height],
+            [half_width, half_height],
+            [-half_width, half_height],
+            [-half_width, -half_height],
+        ]
+    )
+    steps = np.linspace(0.0, 1.0, SIDE_STEPS, endpoint=False)[:, np.newaxis]
+    sides = [start + steps * (end - start) for start, end in zip(corners, np.roll(corners, -1, 0))]
+    return np.concatenate(sides)
+
+
+def _rings_mesh(rings: list[np.ndarray]) -> Mesh:
+    """The surface through rings of points, each (n, 3), the same n and the same sense of
+    going round, from one to the next (as ``_revolve`` joins its rings). A ring of points all
+    on the axis draws as the middle of a fan."""
+    vertices = np.concatenate(rings)
+    count = len(rings[0])
+    numbers = np.arange(len(vertices)).reshape(len(rings), count)
+    next_around = np.roll(numbers, -1, axis=1)
+    faces = []
+    for ring in range(len(rings) - 1):
+        here, here_next = numbers[ring], next_around[ring]
+        there, there_next = numbers[ring + 1], next_around[ring + 1]
+        if np.any(rings[ring][:, :2] != 0.0):
+            faces.append(np.column_stack([here, here_next, there_next]))
+        if np.any(rings[ring + 1][:, :2] != 0.0):
+            faces.append(np.column_stack([here, there_next, there]))
+    return Mesh(vertices, np.concatenate(faces))
+
+
+def _shaped_lens_parts(lens: PlacedLens) -> tuple[list[Mesh], list[np.ndarray]]:
+    """A lens that is not of revolution or not round (#365): a cylindrical or rectangular one.
+    Each glass element is a solid bounded by its two faces over the lens's outline and the
+    wall joining their rims; the lines are the rims. Built in the lens's own axes, then turned
+    about the axis by ``rotation_deg``."""
+    outline = _own_outline(lens)
+    turn = np.radians(lens.rotation_deg)
+    cosine, sine = np.cos(turn), np.sin(turn)
+
+    def ring(scale: float, surface: LensSurface, vertex_z: float) -> np.ndarray:
+        x, y = scale * outline[:, 0], scale * outline[:, 1]
+        z = vertex_z + surface_sag_xy(surface, x, y)
+        return np.column_stack([x * cosine - y * sine, x * sine + y * cosine, z])
+
+    scales = np.linspace(0.0, 1.0, RADIAL_STEPS + 1)
+    meshes, lines = [], []
+    for element in glass_elements(lens.surfaces_in_use(), lens.semi_aperture):
+        front_z, back_z = lens.z + element.front_z, lens.z + element.back_z
+        front = [ring(scale, element.front, front_z) for scale in scales]
+        back = [ring(scale, element.back, back_z) for scale in scales[::-1]]
+        # Separate parts, so that the rims stay sharp when shaded.
+        meshes.append(
+            join_meshes([_rings_mesh(front), _rings_mesh([front[-1], back[0]]), _rings_mesh(back)])
+        )
+        lines += [np.vstack([rim, rim[:1]]) for rim in (front[-1], back[0])]
+    return meshes, lines
 
 
 def _rim_circles(lens: PlacedLens) -> list[np.ndarray]:
@@ -389,13 +487,53 @@ def aperture_object(aperture: PlacedAperture, open_diameter_mm: float) -> SceneO
     )
 
 
+def obstruction_object(obstruction: PlacedObstruction, reach_mm: float) -> SceneObject:
+    """An obstruction (#374): its body and vanes as flat shapes across the axis, the vanes
+    drawn out to ``reach_mm`` from the axis (``obstructions.drawn_reach_mm``)."""
+    outlines = list(obstructions.vane_outlines_mm(obstruction, reach_mm))
+    if obstruction.has_body:
+        outlines.insert(0, obstructions.body_outline_mm(obstruction))
+    meshes, lines = [], []
+    for x, y in outlines:
+        points = np.column_stack([x, y, np.full(x.size, obstruction.z)])
+        meshes.append(_flat_shape(points[:-1]))  # the outline is closed: drop the repeat
+        lines.append(points)
+    return SceneObject(
+        name=obstruction.name,
+        kind=OBSTRUCTION,
+        colour=palette.OBSTRUCTION,
+        opacity=OBSTRUCTION_OPACITY,
+        meshes=tuple(meshes),
+        lines=tuple(lines),
+    )
+
+
+def _flat_shape(outline: np.ndarray) -> Mesh:
+    """A flat convex outline (points not closed) as a fan of triangles about its middle, seen
+    from both sides."""
+    count = len(outline)
+    vertices = np.vstack([outline, outline.mean(axis=0)])
+    middle = count
+    faces = []
+    for index in range(count):
+        following = (index + 1) % count
+        faces += [[middle, index, following], [middle, following, index]]
+    return Mesh(vertices, np.array(faces))
+
+
 def mirror_object(mirror: PlacedMirror) -> SceneObject:
-    """A fold mirror: a plate of MIRROR_THICKNESS_MM, its reflecting face towards the light.
+    """A mirror: a plate of MIRROR_THICKNESS_MM, its reflecting face towards the light.
 
     In the path's own coordinates, on the leg in front of the mirror. The face is the outline
     of ``rim_points``; the plate lies on its far side, the way the light goes on unfolded
     (the third axis of ``face_axes``), the side away from the incoming and the outgoing light.
+    A curved mirror's front is its real face (the mirror image of the unfolded one), its back
+    flat.
     """
+    if mirror.is_off_axis:
+        return _off_axis_mirror_object(mirror)
+    if mirror.is_curved:
+        return _curved_mirror_object(mirror)
     front = rim_points(mirror)[:-1]  # the outline, closed: drop the repeated first point
     back_step = MIRROR_THICKNESS_MM * face_axes(mirror)[:, 2]
     mesh, lines = _plate(front, np.array([0.0, 0.0, mirror.z]), back_step)
@@ -407,6 +545,123 @@ def mirror_object(mirror: PlacedMirror) -> SceneObject:
         meshes=(mesh,),
         lines=lines,
     )
+
+
+def swing_objects(mirror: PlacedMirror) -> list[SceneObject]:
+    """A scanning mirror's plate turned to each end of its scan, faint, as the side view draws
+    its face there (``fold_mirrors.turned_face``). Empty for a mirror that does not scan."""
+    if mirror.scan is None:
+        return []
+    angles = scanners.scan_angles(mirror.scan)
+    if angles.size < 2:
+        return []
+    rim = rim_points(mirror)[:-1]  # the outline, closed: drop the repeated first point
+    objects = []
+    for angle_deg in (angles[0], angles[-1]):
+        rotation, pivot = turned_face(mirror, float(angle_deg))
+        front = (rim - pivot) @ rotation.T + pivot
+        centre = rotation @ (np.array([0.0, 0.0, mirror.z]) - pivot) + pivot
+        back_step = MIRROR_THICKNESS_MM * (rotation @ face_axes(mirror)[:, 2])
+        mesh, _lines = _plate(front, centre, back_step)
+        objects.append(
+            SceneObject(
+                name=f"{mirror.name} at {angle_deg:+g} deg",
+                kind=MIRROR,
+                colour=palette.MIRROR,
+                opacity=palette.FAINT_MIRROR_ALPHA * MIRROR_OPACITY,
+                meshes=(mesh,),
+                lines=(),  # lines are always drawn solid
+            )
+        )
+    return objects
+
+
+def _curved_mirror_object(mirror: PlacedMirror) -> SceneObject:
+    """A curved mirror (#373) as a solid of revolution, on the leg in front of it: the real
+    face (towards the light, the mirror image of ``fold_mirrors.face_sag_mm``), a round edge
+    and a flat back MIRROR_THICKNESS_MM behind its furthest point. The three are meshed
+    separately, as a lens's faces are, so that the rims stay sharp when shaded (#385)."""
+    radius = mirror.half_width_mm
+    radii = np.linspace(0.0, radius, RADIAL_STEPS + 1)
+    face_z = mirror.z - np.asarray(face_sag_mm(mirror, radii))
+    back_z = max(float(face_z.max()), mirror.z) + MIRROR_THICKNESS_MM
+    mesh = join_meshes(
+        [
+            _revolve(radii, face_z),
+            _revolve(np.full(2, radius), np.array([face_z[-1], back_z])),
+            _revolve(radii[::-1], np.full(radii.size, back_z)),
+        ]
+    )
+    return SceneObject(
+        name=mirror.name,
+        kind=MIRROR,
+        colour=palette.MIRROR,
+        opacity=MIRROR_OPACITY,
+        meshes=(mesh,),
+        lines=(circle(radius, float(face_z[-1])), circle(radius, back_z)),
+    )
+
+
+def _off_axis_mirror_object(mirror: PlacedMirror) -> SceneObject:
+    """An off-axis parabola (#376) as its true cut-out, on the leg in front of it: the real
+    face (``off_axis_parabola.face_grid_local``), a round cylinder along the parent's axis and
+    a flat back across that axis, MIRROR_THICKNESS_MM behind the face's nearest point to the
+    parent's vertex (``off_axis_parabola.face_depth_range_mm``), as vendors make them. The face,
+    the wall and the back are meshed separately, so that the rims stay sharp when shaded
+    (#385)."""
+    frame = off_axis_parabola.parent_frame(mirror)
+    face = off_axis_parabola.face_grid_local(mirror, count=AROUND_STEPS)  # (rings, around, 3)
+    in_parent = frame.to_parent(face.reshape(-1, 3)).reshape(face.shape)
+    back_z = off_axis_parabola.face_depth_range_mm(mirror)[1] + MIRROR_THICKNESS_MM
+    rim_back = in_parent[-1].copy()
+    rim_back[:, 2] = back_z
+    centre_back = np.repeat(frame.hit_point[None, :], AROUND_STEPS, axis=0)
+    centre_back[:, 2] = back_z
+    back = frame.from_parent(np.stack([rim_back, centre_back]).reshape(-1, 3)).reshape(2, -1, 3)
+    shift = np.array([0.0, 0.0, mirror.z])
+    face, back = face + shift, back + shift
+    # Rings in order face (from P out to the rim), wall, back (from the rim in): each part's
+    # triangles turn the same way, as one mesh of all the rings would.
+    mesh = join_meshes(
+        [
+            _ring_mesh(face, degenerate=(0,)),
+            _ring_mesh(np.stack([face[-1], back[0]]), degenerate=()),
+            _ring_mesh(back, degenerate=(1,)),
+        ]
+    )
+    # Outwards at the face is towards the parent's focus side (the light), parent -z.
+    first = mesh.vertices[mesh.faces[0]]
+    outward = np.cross(first[1] - first[0], first[2] - first[0])
+    if outward @ frame.axes[2] > 0.0:
+        mesh = Mesh(mesh.vertices, mesh.faces[:, ::-1])
+    around_and_back = [*range(AROUND_STEPS), 0]  # each outline closed
+    lines = (face[-1][around_and_back], back[0][around_and_back])  # the face's rim and the back's
+    return SceneObject(
+        name=mirror.name,
+        kind=MIRROR,
+        colour=palette.MIRROR,
+        opacity=MIRROR_OPACITY,
+        meshes=(mesh,),
+        lines=lines,
+    )
+
+
+def _ring_mesh(rings: np.ndarray, degenerate: tuple[int, ...]) -> Mesh:
+    """Triangles joining each ring of points (rings x around x 3) to the next, as
+    ``_revolve`` does; the rings listed in ``degenerate`` are single points repeated (the
+    middle of a fan)."""
+    count, around = rings.shape[0], rings.shape[1]
+    numbers = np.arange(count * around).reshape(count, around)
+    next_around = np.roll(numbers, -1, axis=1)
+    faces = []
+    for ring in range(count - 1):
+        here, here_next = numbers[ring], next_around[ring]
+        there, there_next = numbers[ring + 1], next_around[ring + 1]
+        if ring not in degenerate:
+            faces.append(np.column_stack([here, here_next, there_next]))
+        if ring + 1 not in degenerate:
+            faces.append(np.column_stack([here, there_next, there]))
+    return Mesh(rings.reshape(-1, 3), np.concatenate(faces))
 
 
 def scan_mirror_objects(state: OpticalState) -> list[SceneObject]:
@@ -495,6 +750,14 @@ def rays_in_space(state: OpticalState, legs_list: list[fold_path.Leg], paths: Ra
     ]
     rows = np.arange(paths.z.shape[0])
     leg_of_row = np.searchsorted(mirror_surfaces, rows, side="left")
+    # A curved mirror's rows are recorded unfolded, on the mirror image of its face: seen from
+    # the leg after the mirror they are on the real face.
+    curved_rows = [
+        state.surface_range(index)[0]
+        for index, element in enumerate(state.elements)
+        if isinstance(element, PlacedMirror) and element.is_curved
+    ]
+    leg_of_row = leg_of_row + np.isin(rows, curved_rows)
     X, Y, Z = fold_path.to_space(legs_list, paths.x, paths.y, paths.z, leg=leg_of_row[:, None])
     return RayPaths(z=Z, y=Y, x=X)
 
@@ -601,9 +864,15 @@ def build_scene(state: OpticalState) -> Scene:
         if isinstance(element, PlacedMirror):
             # The face, which both legs of the mirror agree on, is drawn on the leg in front.
             objects.append(in_space(mirror_object(element), legs_list, mirrors_before))
+            objects += [
+                in_space(each, legs_list, mirrors_before) for each in swing_objects(element)
+            ]
             mirrors_before += 1
             continue
-        if isinstance(element, PlacedAperture):
+        if isinstance(element, PlacedObstruction):
+            reach_mm = obstructions.drawn_reach_mm(state, element)
+            made = obstruction_object(element, reach_mm)
+        elif isinstance(element, PlacedAperture):
             made = aperture_object(element, open_diameters_mm[index])
         else:
             made = lens_object(element)
@@ -626,7 +895,7 @@ def build_scene(state: OpticalState) -> Scene:
         )
 
     # A source plane lying on the first lens (the default for beams) would only hide it.
-    source_on_first_lens = bool(state.lenses) and state.source_z == state.first_lens_z()
+    source_on_first_lens = bool(state.focusing_elements) and state.source_z == state.first_lens_z()
     source_leg = sum(mirror.z < state.source_z for mirror in fold_path.mirrors_of(state))
     if state.scan_mirror.enabled:  # it stands where the source plane would be drawn
         objects += [in_space(each, legs_list, source_leg) for each in scan_mirror_objects(state)]

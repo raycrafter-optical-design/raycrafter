@@ -34,7 +34,7 @@ from raycrafter.core.back_aperture import back_aperture_index, clear_radius_mm
 from raycrafter.core.field_sweep import BACK_APERTURE_RAYS, PlaneFootprint, trace_to_surface
 from raycrafter.core.light_guide import point_place
 from raycrafter.core.plot_geometry import detector_fraction_text, field_name, field_position_text
-from raycrafter.core.state import AnyField, ElementRef, OpticalState, PlacedLens, PlacedMirror
+from raycrafter.core.state import AnyField, ElementRef, OpticalState, PlacedLens, is_fold_mirror
 from raycrafter.core.stop import stop_index, stop_surface_number
 
 IMAGE_PLANE = "image"  # what the ``element`` argument is, to look at the image plane
@@ -192,7 +192,7 @@ def footprint_surfaces(state: OpticalState) -> list[FootprintSurface]:
     """
     surfaces = []
     for index, element in enumerate(state.elements):
-        if isinstance(element, PlacedMirror):
+        if is_fold_mirror(element):
             continue
         count = max(element.surface_count, 1)  # an open aperture has no surface: a plane
         for number in range(count):
@@ -260,7 +260,7 @@ def resolve_surface(
     if isinstance(element, str) and element.strip().lower() in (IMAGE_PLANE, "image plane"):
         return candidates[-1]
     index = _element_index(state, element)
-    if isinstance(state.elements[index], PlacedMirror):
+    if is_fold_mirror(state.elements[index]):
         raise ValueError("A fold mirror cannot be looked at: its face is tilted")
     of_element = [each for each in candidates if each.element_index == index]
     if surface is None:

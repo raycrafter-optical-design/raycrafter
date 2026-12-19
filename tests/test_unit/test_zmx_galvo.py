@@ -214,24 +214,30 @@ def test_configurations_whose_return_break_does_not_follow_keep_only_the_saved_a
     assert any("does not follow it" in note for note in loaded.notes)
 
 
+# Anywhere but first in collimated light, a mirror turned by breaks of its own is a scanning
+# mirror part way along the path (#387, ``zmx_scanner``), which turns in its plane of incidence:
+# these galvos turn across it (about x, in a fold about y).
+OUT_OF_PLANE = "out of its plane of incidence"
+
+
 @pytest.mark.parametrize(
     ("blocks", "reason"),
     [
         (
             [plain("INFINITY"), plain(20, 0.01, BK7), *galvo_blocks()[2:]],
-            "if nothing is in front of it; surface 1 is",
+            OUT_OF_PLANE,
         ),
         (
             [plain(100), *galvo_blocks()[1:]],
-            "in collimated light, from an object at infinity",
+            OUT_OF_PLANE,
         ),
         (
             [*galvo_blocks()[:2], *fold(45.0, 0.0, 0.0), *galvo_blocks()[2:]],
-            "if it is the first mirror the light meets",
+            OUT_OF_PLANE,
         ),
         (
             [*galvo_blocks()[:-1], *galvo_blocks()[2:]],
-            "if it is the only one; the file has another at surface 3",
+            OUT_OF_PLANE,
         ),
         (
             galvo_blocks(returning=coordbrk(tilt_x=-6.0)),

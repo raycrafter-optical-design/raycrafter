@@ -12,6 +12,7 @@ from __future__ import annotations
 import html
 import io
 import re
+from dataclasses import dataclass
 
 import numpy as np
 from matplotlib import rcParams
@@ -39,7 +40,12 @@ from raycrafter.core.field_sweep import (
     compute_rms_vs_field,
 )
 from raycrafter.core.fields import chief_ray_angle_deg
-from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays, focus_groups
+from raycrafter.core.focal_rays import (
+    FocalRaysResult,
+    compute_focal_rays,
+    extended_rays,
+    focus_groups,
+)
 from raycrafter.core.focus_curves import (
     FieldCurvatureResult,
     ThroughFocusResult,
@@ -76,7 +82,7 @@ from raycrafter.core.plot_geometry import (
 from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import compute_transmission_spectrum
 from raycrafter.core.vignetting import VignettingResult, compute_vignetting
-from raycrafter.core.wavefront import compute_psf, compute_wavefront_vs_field
+from raycrafter.core.wavefront_results import compute_psf, compute_wavefront_vs_field
 from raycrafter.report import linking
 
 # Keep text as text in the SVG, so the page's own font is used and stays crisp.
@@ -86,9 +92,8 @@ SQUARE_FIGURE_SIZE = (4.6, 4.4)  # inches; the three plots in the middle row of 
 WIDE_FIGURE_SIZE = (6.6, 3.9)  # the two plots in the bottom row
 SQUARE_MARGINS = dict(left=0.17, right=0.97, top=0.97, bottom=0.14)
 WIDE_MARGINS = dict(left=0.11, right=0.98, top=0.97, bottom=0.16)
+WIDE_TITLED_MARGINS = {**WIDE_MARGINS, "top": 0.92}  # room for a title
 GRID_MARGINS = dict(left=0.17, right=0.97, top=0.92, bottom=0.14)  # room for a title
-FOCUS_FIGURE_SIZE = (13.4, 3.9)  # inches: the full width of the page
-FOCUS_MARGINS = dict(left=0.06, right=0.99, top=0.92, bottom=0.15)
 LEGEND_ABOVE_MARGINS = dict(left=0.11, right=0.98, top=0.84, bottom=0.16)
 
 _figure_counter = 0  # gives each SVG its own id prefix, so inline SVGs on one page cannot clash
@@ -357,28 +362,42 @@ def draw_ray_fan(fan: RayFanResult) -> Figure:
     axes.set_xlim(-1.02, 1.02)
     axes.set_ylim(-limit_um, limit_um)
     axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT)
+    if fan.note:  # a fan moved off a spider vane (#394)
+        axes.text(0.02, 0.02, fan.note, transform=axes.transAxes, color=palette.TEXT, fontsize=8)
     return figure
 
 
-def draw_field_curvature(curvature: FieldCurvatureResult, current_angle: float) -> Figure:
+def draw_field_curvature(
+    curvature: FieldCurvatureResult,
+    current_angle: float,
+    largest_shift_mm: float | None = None,
+    zero_on_axis: bool = False,
+) -> Figure:
     """Focus shift against field angle (as Zemax's plot); a dashed line marks the current beam angle. With
-    nothing to show, the title says why."""
-    scale, unit, half_range = field_curvature_axis(
-        largest_magnitude(curvature.tangential_shift, curvature.sagittal_shift)
-    )
+    nothing to show, the title says why. ``largest_shift_mm`` sets the unit and range in place of
+    this result's own largest shift, so that plots of several designs share them (comparison).
+    ``zero_on_axis`` measures the shifts from the on-axis focus (``axial_shift_mm``) instead of
+    the image plane, as the window's "Zero on axial focus"."""
+    zero_mm = curvature.axial_shift_mm if zero_on_axis else 0.0
+    tangential = curvature.tangential_shift - zero_mm
+    sagittal = curvature.sagittal_shift - zero_mm
+    if largest_shift_mm is None:
+        largest_shift_mm = largest_magnitude(tangential, sagittal)
+    origin = "axial focus" if zero_on_axis else "image plane"
+    scale, unit, half_range = field_curvature_axis(largest_shift_mm)
     figure, axes = new_axes(
         WIDE_FIGURE_SIZE,
         WIDE_MARGINS,
-        f"focus shift from image plane ({unit})",
-        "field angle (deg)",
+        f"focus shift from {origin} ({unit})",
+        curvature.angle_label,
     )
     if curvature.unavailable_reason:
         _say_why(axes, curvature.unavailable_reason)
         return figure
-    axes.axvline(0, color=palette.IMAGE, linewidth=2)
+    axes.axvline(-zero_mm * scale, color=palette.IMAGE, linewidth=2)  # may be off the plot
     axes.axhline(abs(current_angle), color=palette.FAINT, linewidth=1, linestyle="--")
     axes.plot(
-        curvature.tangential_shift * scale,
+        tangential * scale,
         curvature.angles,
         color=palette.TANGENTIAL,
         linewidth=2,
@@ -387,7 +406,7 @@ def draw_field_curvature(curvature: FieldCurvatureResult, current_angle: float) 
         label="tangential",
     )
     axes.plot(
-        curvature.sagittal_shift * scale,
+        sagittal * scale,
         curvature.angles,
         color=palette.SAGITTAL,
         linewidth=2,
@@ -432,8 +451,7 @@ def draw_distortion_grid(result: DistortionResult) -> Figure:
 def draw_distortion_curve(result: DistortionResult, current_value: float) -> Figure:
     """Distortion against object height, or for beams against field angle by both rules; a
     dashed line marks the current field (``plot_geometry.distortion_current_value``)."""
-    value_label = "field angle (deg)" if result.is_angle_field else "object height (mm)"
-    figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "distortion (%)", value_label)
+    figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "distortion (%)", result.curve_label)
     axes.axvline(0, color=palette.FAINT, linewidth=1)
     if result.has_grid:
         axes.axhline(current_value, color=palette.FAINT, linewidth=1, linestyle="--")
@@ -530,7 +548,7 @@ def draw_rms_vs_field(result: RmsVsFieldResult) -> Figure:
     dashed in the same colour. A hollow marker means part of the light is cut off at that
     angle."""
     figure, axes = new_axes(
-        WIDE_FIGURE_SIZE, LEGEND_ABOVE_MARGINS, "field angle (deg)", "RMS spot radius (µm)"
+        WIDE_FIGURE_SIZE, LEGEND_ABOVE_MARGINS, result.angle_label, "RMS spot radius (µm)"
     )
     if result.unavailable_reason:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
@@ -610,7 +628,7 @@ def draw_vignetting(result: VignettingResult) -> Figure:
     """The share of the light transmitted and the relative illumination against field angle,
     with what is lost at each rim or aperture."""
     figure, axes = new_axes(
-        VIGNETTING_FIGURE_SIZE, VIGNETTING_MARGINS, "field angle (deg)", "percent"
+        VIGNETTING_FIGURE_SIZE, VIGNETTING_MARGINS, result.angle_label, "percent"
     )
     if result.unavailable_reason:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
@@ -697,24 +715,34 @@ def draw_pupil_power(result: BackApertureResult) -> Figure:
     return figure
 
 
-def draw_focal_rays(result: FocalRaysResult, label: str) -> Figure:
-    """The rays near the image plane (green) for every wavelength, each in its colour, with
-    its best focus as a dashed line. ``label`` names the field."""
-    figure, axes = new_axes(
-        FOCUS_FIGURE_SIZE, FOCUS_MARGINS, "distance from image plane (mm)", "height (µm)"
-    )
+def draw_focal_rays(
+    result: FocalRaysResult,
+    label: str,
+    z_range_mm: tuple[float, float] | None = None,
+    size: tuple[float, float] = WIDE_FIGURE_SIZE,
+    margins: dict[str, float] = WIDE_TITLED_MARGINS,
+) -> Figure:
+    """The rays near the image plane (green) for every wavelength, each in its colour
+    (``FocalRaysResult.colours``: with one wavelength, the field's), with its best focus as a
+    dashed line. ``label`` names the field. ``z_range_mm`` (from the image plane), if wider than
+    the result's, draws the rays out to fill it (``extended_rays``), so that plots of several
+    designs sharing an axis are all filled (comparison). ``size`` (inches) and ``margins`` are by
+    default those of the report's card, shaped as the ray fan's."""
+    figure, axes = new_axes(size, margins, "distance from image plane (mm)", "height (µm)")
     if result.unavailable_reason:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
         return figure
     axes.set_title(label, fontsize=10, color=palette.TEXT)
     axes.axvline(0, color=palette.IMAGE, linewidth=2)
-    colours = palette.curve_colours([each.wavelength_nm for each in result.wavelengths])
-    for rays, colour in zip(result.wavelengths, colours):
+    for rays, colour in zip(result.wavelengths, result.colours):
         if np.isfinite(rays.best_focus_mm):
             axes.axvline(rays.best_focus_mm, color=colour, linewidth=1.5, linestyle="--", alpha=0.7)
-        z, y = ray_line_segments(result.z_range_mm, rays)
+        drawn_range = result.z_range_mm
+        if z_range_mm is not None:
+            drawn_range, rays = extended_rays(result, rays, *z_range_mm)
+        z, y = ray_line_segments(drawn_range, rays)
         axes.plot(z, y, color=colour, linewidth=0.9, label=f"{rays.wavelength_nm:g} nm")
-    axes.set_xlim(*result.z_range_mm)
+    axes.set_xlim(*(z_range_mm or result.z_range_mm))
     axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT, loc="upper left")
     return figure
 
@@ -727,9 +755,12 @@ def focus_label(state: OpticalState, result: FocalRaysResult) -> str:
 
 
 def draw_focal_rays_of_field(state: OpticalState, field_index: int) -> Figure:
-    """Compute and draw the rays through focus of one field (``compute_focal_rays``)."""
+    """Compute and draw the rays through focus of one field (``compute_focal_rays``), near
+    square as the window's plot is (for the plot by name and the SVG export)."""
     result = compute_focal_rays(state, field_index)
-    return draw_focal_rays(result, focus_label(state, result))
+    return draw_focal_rays(
+        result, focus_label(state, result), size=SQUARE_FIGURE_SIZE, margins=GRID_MARGINS
+    )
 
 
 def draw_selected_focal_rays(state: OpticalState) -> Figure:
@@ -770,6 +801,8 @@ PLOT_KINDS = (
     "encircled_energy",
     "incident_angles",
     "seidel",
+    "star_field",
+    "star_test",
 )
 
 
@@ -803,9 +836,23 @@ EVALUATION_PLANE_PLOTS = (
 EVALUATION_CAPTION_TOP = 0.9  # of the figure's height: room left above the plot for the caption
 
 
-def draw_named_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figure:
+@dataclass(frozen=True)
+class PlotChoices:
+    """The window's choices that change how a plot is drawn, for its SVG export."""
+
+    zero_on_axis: bool = False  # "Zero on axial focus" (``draw_field_curvature``)
+    distortion_reference: str = "chief_ray"  # "centroid" with "Spot centroid" ticked
+
+
+def draw_named_plot(
+    state: OpticalState,
+    kind: str,
+    fill_beams: bool = False,
+    choices: PlotChoices = PlotChoices(),
+) -> Figure:
     """Run the analysis behind one of PLOT_KINDS on ``state`` and draw it (see ``_draw_plot``).
-    ``fill_beams`` is for "footprint_diagram" only (see there).
+    ``fill_beams`` is for "footprint_diagram" only (see there), ``choices`` for the field
+    curvature and the two distortion plots (``PlotChoices``).
 
     A picture of the image (``fold_path.ORIENTED_PLOTS``) says, in a footnote, if the folds
     of the design make the real image a mirror image of it. The plots of
@@ -813,7 +860,7 @@ def draw_named_plot(state: OpticalState, kind: str, fill_beams: bool = False) ->
     say so at the top (#245).
     """
     caption = evaluation_plane_text(state) if kind in EVALUATION_PLANE_PLOTS else ""
-    figure = _draw_plot(evaluated_state(state) if caption else state, kind, fill_beams)
+    figure = _draw_plot(evaluated_state(state) if caption else state, kind, fill_beams, choices)
     if caption:  # so that no one takes it for the image plane
         figure.text(
             0.5, 0.995, caption, ha="center", va="top", fontsize=8, color=palette.EVALUATION_PLANE
@@ -826,7 +873,7 @@ def draw_named_plot(state: OpticalState, kind: str, fill_beams: bool = False) ->
     return figure
 
 
-def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figure:
+def _draw_plot(state: OpticalState, kind: str, fill_beams: bool, choices: PlotChoices) -> Figure:
     """Run the analysis behind one of PLOT_KINDS on ``state`` and draw it.
 
     MTF, ray fan, through-focus and field curvature show the selected field; the ray and
@@ -876,6 +923,7 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figu
         return draw_field_curvature(
             compute_field_curvature(state),
             chief_ray_angle_deg(state, state.selected_field),
+            zero_on_axis=choices.zero_on_axis,
         )
     if kind == "footprint":
         return draw_footprint(state, compute_footprint(state))
@@ -897,6 +945,12 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figu
         from raycrafter.report import image_figures  # here: it imports this module
 
         return image_figures.draw_selected_image_simulation(state)
+    if kind in ("star_field", "star_test"):
+        from raycrafter.report import star_figures
+
+        if kind == "star_field":
+            return star_figures.draw_selected_star_field(state)
+        return star_figures.draw_selected_star_test(state)
     if kind == "focal_rays":
         return draw_selected_focal_rays(state)
     if kind in ("transmission", "dispersion"):
@@ -925,5 +979,7 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figu
     if kind == "pupil_power":
         return draw_pupil_power(compute_back_aperture(state))
     if kind == "grid_distortion":
-        return draw_distortion_grid(compute_distortion(state))
-    return draw_distortion_curve(compute_distortion(state), distortion_current_value(state))
+        return draw_distortion_grid(compute_distortion(state, choices.distortion_reference))
+    return draw_distortion_curve(
+        compute_distortion(state, choices.distortion_reference), distortion_current_value(state)
+    )

@@ -1,0 +1,310 @@
+"""The analyses of an obstructed pupil (#374), against the annular pupil's known results.
+
+A perfect (ideal) lens of f = 100 mm takes a 10 mm beam at 500 nm (f/10); an obstruction stands
+in front of it, its body a disc of eps times the beam's diameter (the obstruction ratio), and
+perhaps vanes. The analytic results are for a uniformly lit annulus of radii eps and 1:
+
+- MTF (O'Neill 1956; Mahajan, "Optical Imaging and Aberrations" II, 2.4): at frequency nu (of
+  the cutoff), [A(nu) + B(nu) + C(nu)] / (1 - eps^2), see ``annular_mtf``.
+- Encircled energy (Mahajan, JOSA 1981): within v = 2 pi NA r / lambda,
+  [1 - J0(v)^2 - J1(v)^2 + eps^2 (1 - J0(eps v)^2 - J1(eps v)^2)
+  - 4 eps int_0^v J1(t) J1(eps t) / t dt] / (1 - eps^2).
+- The light through: 1 - eps^2 of the beam, less each vane's strip across the annulus.
+- The PSF's peak: normalised as RayCrafter's PSF is, to the peak of a perfect wavefront through
+  the same pupil, the Strehl ratio of a perfect lens is 1 with or without the obstruction. In
+  absolute terms, with the same beam (the same irradiance over the pupil) the peak is the
+  light through squared over lambda^2 f^2 times the pupil's area, so (1 - eps^2)^2 of the
+  unobstructed peak; per watt that gets through it is (1 - eps^2) of it. RayCrafter's peak
+  per watt launched is ``fraction_through / psf_total_over_peak_mm2``.
+- RMS wavefront of spherical aberration W = W040 rho^4 over the annulus (piston removed):
+  <W^2> - <W>^2 with <rho^n> = 2 (1 - eps^(n+2)) / ((n + 2)(1 - eps^2)).
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from scipy.integrate import quad
+from scipy.special import j0, j1
+
+from raycrafter.control.tools import READ_ONLY_TOOL_NAMES
+from raycrafter.core import (
+    encircled_energy,
+    image_simulation,
+    mtf,
+    obstructions,
+    vignetting,
+    wavefront,
+    wavefront_results,
+)
+from raycrafter.core.analysis import compute_f_number, trace_fast
+from raycrafter.core.distortion import compute_distortion
+from raycrafter.core.focus_curves import compute_field_curvature
+from raycrafter.core.placement import make_paraxial_lens
+from raycrafter.core.state import BeamField, LensAberrations, OpticalState
+
+sys.path.insert(0, str(Path(__file__).parent))
+from test_fold_mirror_analyses import (  # noqa: E402
+    NOT_COMPARED,
+    design,
+    differences,
+    run,
+    tools_for,
+    without_additions,
+)
+
+BEAM_MM, FOCAL_MM, WAVELENGTH_NM = 10.0, 100.0, 500.0
+CUTOFF_PER_MM = BEAM_MM / (WAVELENGTH_NM * 1e-6 * FOCAL_MM)  # 1 / (lambda F#)
+
+
+def perfect_lens(
+    eps: float = 0.0, aberrations: LensAberrations | None = None, **obstruction
+) -> OpticalState:
+    """The ideal lens at z = 20 mm, its focus on the image plane, an obstruction at z = 10 mm
+    with a body eps of the beam across (and no vanes unless given)."""
+    state = OpticalState(
+        elements=[], fields=[BeamField(diameter_mm=BEAM_MM, wavelength_nm=WAVELENGTH_NM)]
+    )
+    state.source_gap_locked = False
+    # Wider than the beam, unless it has aberrations, which are given at its rim.
+    diameter_mm = BEAM_MM * 1.0001 if aberrations else 25.4
+    state.elements.append(make_paraxial_lens(FOCAL_MM, 20.0, diameter_mm, aberrations))
+    if eps or obstruction:
+        settings = {"diameter_mm": eps * BEAM_MM, "vane_count": 0, **obstruction}
+        state.elements.insert(0, obstructions.make_obstruction(10.0, **settings))
+    state.image_z = 20.0 + FOCAL_MM
+    return state
+
+
+def annular_mtf(nu: np.ndarray, eps: float) -> np.ndarray:
+    """The MTF of a perfect lens with an annular pupil (radii eps and 1), at nu of the cutoff."""
+    nu = np.clip(np.asarray(nu, dtype=float), 0.0, 1.0)
+
+    def disc(x):
+        x = np.clip(x, 0.0, 1.0)
+        return 2.0 / np.pi * (np.arccos(x) - x * np.sqrt(1.0 - x * x))
+
+    if eps == 0.0:
+        return disc(nu)
+    inner = np.where(nu <= eps, eps**2 * disc(nu / eps), 0.0)
+    phi = np.arccos(np.clip((1.0 + eps**2 - 4.0 * nu**2) / (2.0 * eps), -1.0, 1.0))
+    between = (
+        2.0 * eps / np.pi * np.sin(phi)
+        + (1.0 + eps**2) / np.pi * phi
+        - 2.0 * (1.0 - eps**2) / np.pi * np.arctan((1.0 + eps) / (1.0 - eps) * np.tan(phi / 2.0))
+        - 2.0 * eps**2
+    )
+    overlap = np.where(nu <= (1.0 - eps) / 2.0, -2.0 * eps**2, 0.0)
+    overlap = np.where((nu > (1.0 - eps) / 2.0) & (nu < (1.0 + eps) / 2.0), between, overlap)
+    return (disc(nu) + inner + overlap) / (1.0 - eps**2)
+
+
+def annular_encircled_energy(v: np.ndarray, eps: float) -> np.ndarray:
+    """The encircled energy of a perfect lens with an annular pupil, within v = 2 pi NA r / l."""
+    values = []
+    for x in np.atleast_1d(v):
+        cross = quad(lambda t: j1(t) * j1(eps * t) / t, 0.0, x, limit=200)[0] if x > 0 else 0.0
+        inner = 1.0 - j0(eps * x) ** 2 - j1(eps * x) ** 2
+        values.append(
+            (1.0 - j0(x) ** 2 - j1(x) ** 2 + eps**2 * inner - 4.0 * eps * cross) / (1.0 - eps**2)
+        )
+    return np.array(values)
+
+
+def strip_area(radius: float, half_width: float) -> float:
+    """The area of a disc of ``radius`` within ``half_width`` of a line through its centre,
+    on one side of the centre."""
+    return half_width * math.sqrt(radius**2 - half_width**2) + radius**2 * math.asin(
+        half_width / radius
+    )
+
+
+# ----------------------------------------------------------- the analytic annular pupil
+
+
+def test_the_analytic_mtf_is_the_annulus_laid_over_itself():
+    """The closed form against a direct count of the overlap of two annuli."""
+    nu = np.linspace(0.0, 1.0, 21)
+    side = np.linspace(-1.0, 1.0, 1201)
+    x, y = np.meshgrid(side, side)
+    for eps in (0.3, 0.5):
+        annulus = (np.hypot(x, y) <= 1.0) & (np.hypot(x, y) >= eps)
+        counted = [
+            (
+                annulus & (np.hypot(x - 2 * each, y) <= 1.0) & (np.hypot(x - 2 * each, y) >= eps)
+            ).sum()
+            / annulus.sum()
+            for each in nu
+        ]
+        assert annular_mtf(nu, eps) == pytest.approx(counted, abs=4e-3)
+
+
+@pytest.mark.parametrize("eps", [0.3, 0.5])
+def test_mtf_of_a_perfect_lens_is_the_annular_pupils(eps):
+    result = mtf.compute_mtf(perfect_lens(eps))
+    expected = annular_mtf(result.frequency / CUTOFF_PER_MM, eps)
+    # The unobstructed lens is 0.0028 off its curve at most (the grid's outer rim). The cells
+    # the body's edge cuts are weighed by their open share (#395): the hole adds at most 0.0015
+    # (it added 0.004 when it was a staircase of whole cells, 0.007 off in all at eps 0.5).
+    unobstructed = mtf.compute_mtf(perfect_lens(0.0))
+    floor = np.max(
+        np.abs(unobstructed.tangential - annular_mtf(unobstructed.frequency / CUTOFF_PER_MM, 0.0))
+    )
+    assert floor < 0.003
+    for curve in (result.tangential, result.sagittal, result.limit_tangential):
+        assert curve == pytest.approx(expected, abs=floor + 0.0015)
+    # Not the unobstructed curve: the obstruction lowers the middle frequencies.
+    middle = np.abs(result.frequency / CUTOFF_PER_MM - 0.3).argmin()
+    assert result.tangential[middle] < annular_mtf(np.array([0.3]), 0.0)[0] - 0.05
+
+
+@pytest.mark.parametrize("eps", [0.3, 0.5])
+def test_encircled_energy_of_a_perfect_lens_is_the_annular_pupils(eps):
+    result = encircled_energy.compute_encircled_energy(perfect_lens(eps))
+    numerical_aperture = math.sin(math.atan(0.5 * BEAM_MM / FOCAL_MM))
+    v = 2.0 * math.pi * numerical_aperture * result.radius_um * 1e-3 / (WAVELENGTH_NM * 1e-6)
+    expected = annular_encircled_energy(v, eps)
+    assert result.diffraction == pytest.approx(expected, abs=0.01)
+    assert result.limit == pytest.approx(expected, abs=0.01)  # the same pupil, perfect
+
+
+def test_holes_in_the_light_are_kept_only_with_an_obstruction(monkeypatch):
+    """Rays lost inside the pupil for another reason (total internal reflection, a cut that is
+    not convex) are filled in as before #374: here an obstruction's own holes, with the design
+    said to have none, give the unobstructed curves."""
+    state = perfect_lens(0.5)
+    monkeypatch.setattr(obstructions, "has_obstructions", lambda _state: False)
+    monkeypatch.setattr(wavefront, "has_obstruction_surfaces", lambda _optic: False)  # not weighed
+    filled = mtf.compute_mtf(state)
+    unobstructed = annular_mtf(filled.frequency / CUTOFF_PER_MM, 0.0)
+    assert filled.limit_tangential == pytest.approx(unobstructed, abs=0.01)
+    energy = encircled_energy.compute_encircled_energy(state)
+    numerical_aperture = math.sin(math.atan(0.5 * BEAM_MM / FOCAL_MM))
+    v = 2.0 * math.pi * numerical_aperture * energy.radius_um * 1e-3 / (WAVELENGTH_NM * 1e-6)
+    assert energy.limit == pytest.approx(annular_encircled_energy(v, 0.0), abs=0.003)  # Airy
+
+
+@pytest.mark.parametrize("eps", [0.3, 0.5])
+def test_the_perfect_obstructed_lens_has_a_strehl_ratio_of_one_and_the_right_peak(eps):
+    psf = wavefront_results.compute_psf(perfect_lens(eps))
+    assert psf.strehl == pytest.approx(1.0, abs=1e-6)
+    assert psf.rms_wavefront_waves == pytest.approx(0.0, abs=1e-6)
+    # Peak per watt launched, with and without the obstruction (see the module docstring).
+    (clear,) = wavefront.trace_wavefronts(perfect_lens(), [perfect_lens().fields[0]], 65)
+    state = perfect_lens(eps)
+    (obstructed,) = wavefront.trace_wavefronts(state, [state.fields[0]], 65)
+    peak = obstructed.fraction_through / obstructed.psf_total_over_peak_mm2
+    clear_peak = clear.fraction_through / clear.psf_total_over_peak_mm2
+    assert peak / clear_peak == pytest.approx((1.0 - eps**2) ** 2, rel=0.02)
+    assert obstructed.fraction_through == pytest.approx(1.0 - eps**2, abs=0.01)
+
+
+@pytest.mark.parametrize(
+    "eps, vanes, width_mm", [(0.3, 0, 0.0), (0.5, 0, 0.0), (0.3, 4, 0.5), (0.5, 3, 1.0)]
+)
+def test_the_light_through_is_the_annulus_less_the_vanes(eps, vanes, width_mm):
+    radius, inner, half = 0.5 * BEAM_MM, 0.5 * eps * BEAM_MM, 0.5 * width_mm
+    blocked = math.pi * inner**2
+    if vanes:
+        blocked += vanes * (strip_area(radius, half) - strip_area(inner, half))
+    expected = 1.0 - blocked / (math.pi * radius**2)
+    state = perfect_lens(eps, vane_count=vanes, vane_width_mm=width_mm, vane_angle_deg=10.0)
+    result = vignetting.compute_vignetting(state, max_angle_deg=1.0, points=2)
+    assert result.transmitted[0] == pytest.approx(expected, abs=0.002 if not vanes else 0.008)
+    (blocker,) = result.blockers
+    assert blocker.element_index == 0
+
+
+def test_the_rms_wavefront_of_spherical_aberration_over_the_annulus():
+    eps, w040_um = 0.5, 0.25
+    state = perfect_lens(eps, LensAberrations(w040_um=w040_um))
+    edge_waves = w040_um / 1.0001**4 / (WAVELENGTH_NM * 1e-3)  # the beam's rim, in waves
+
+    def mean_power(n: int) -> float:
+        return 2.0 * (1.0 - eps ** (n + 2)) / ((n + 2) * (1.0 - eps**2))
+
+    expected = edge_waves * math.sqrt(mean_power(8) - mean_power(4) ** 2)
+    assert wavefront_results.compute_psf(state).rms_wavefront_waves == pytest.approx(
+        expected, rel=0.003
+    )
+
+
+# ------------------------------------------------------------------ nothing blocked
+
+
+CLEAR_OBSTRUCTIONS = {
+    "no body, no vanes": {"diameter_mm": 0.0, "vane_count": 0},
+    "far off the axis": {"diameter_mm": 2.0, "centre_y_mm": 90.0, "vane_count": 0},
+}
+
+
+@pytest.mark.parametrize("name", CLEAR_OBSTRUCTIONS)
+def test_every_tool_gives_the_same_with_an_obstruction_that_blocks_nothing(name):
+    plain = design("stop")
+    blocked = copy.deepcopy(plain)
+    blocked.elements.insert(0, obstructions.make_obstruction(50.0, **CLEAR_OBSTRUCTIONS[name]))
+    plain_tools, obstructed_tools = tools_for(plain), tools_for(blocked)
+    wrong = []
+    for tool in READ_ONLY_TOOL_NAMES:
+        if tool in NOT_COMPARED:
+            continue
+        plain_result, obstructed_result = run(plain_tools, tool), run(obstructed_tools, tool)
+        if tool == "get_footprint_diagram":  # one with a surface may be chosen: one more choice
+            for result in (plain_result, obstructed_result):
+                result.pop("surfaces")
+        found = differences(without_additions(plain_result), without_additions(obstructed_result))
+        wrong += [f"{tool}{each}" for each in found]
+    assert not wrong, "\n".join(wrong)
+
+
+# ------------------------------------------------------ reference rays see through it
+
+
+@pytest.mark.parametrize("kind", ["beam", "stop", "object"])
+def test_reference_rays_are_not_stopped_by_a_central_obstruction(kind):
+    """Field curvature, distortion, the f-number and the chief rays' image points come from
+    reference rays, which a central obstruction does not stop (as in Zemax)."""
+    plain = design(kind)
+    blocked = copy.deepcopy(plain)
+    z = 600.0 if kind == "object" else 50.0
+    blocked.elements.append(obstructions.make_obstruction(z, diameter_mm=3.0, vane_angle_deg=0.0))
+    blocked.elements.sort(key=lambda element: element.z)
+    for compute in (compute_field_curvature, compute_distortion):
+        assert not differences(run_dataclass(compute(plain)), run_dataclass(compute(blocked)))
+    assert np.array(trace_fast(blocked).chief_ray_image_points) == pytest.approx(
+        np.array(trace_fast(plain).chief_ray_image_points)
+    )
+    if kind != "object":
+        assert compute_f_number(blocked) == compute_f_number(plain)
+    # The light itself is stopped: the drawn middle ray of each field ends at the obstruction.
+    assert trace_fast(blocked).spots[0].x.size < trace_fast(plain).spots[0].x.size
+
+
+def run_dataclass(result) -> dict:
+    """A result's arrays and numbers, as lists, for ``differences``."""
+    return {
+        key: np.asarray(value, dtype=float).tolist()
+        for key, value in vars(result).items()
+        if isinstance(value, (np.ndarray, float))
+    }
+
+
+# -------------------------------------------------------------------- image simulation
+
+
+def test_image_simulation_refuses_an_obstruction_that_is_not_round_about_the_axis():
+    state = perfect_lens(0.3, vane_count=4)
+    result = image_simulation.compute_image_simulation(state, pixels=64)
+    assert result.unavailable_reason == obstructions.IMAGE_SIMULATION_REASON
+    off_axis = perfect_lens(0.3, centre_x_mm=0.5)
+    assert image_simulation.compute_image_simulation(off_axis, pixels=64).unavailable_reason
+
+
+def test_image_simulation_takes_a_centred_disc():
+    result = image_simulation.compute_image_simulation(perfect_lens(0.3), pixels=64)
+    assert not result.unavailable_reason

@@ -16,8 +16,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from raycrafter.core.seidel import SeidelResult, compute_seidel
-from raycrafter.core.wavefront import (
-    WAVEFRONT_POINTS,
+from raycrafter.core.wavefront import WAVEFRONT_POINTS
+from raycrafter.core.wavefront_results import (
     PsfResult,
     WavefrontVsFieldResult,
     compute_psf,

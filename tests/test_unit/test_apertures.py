@@ -372,3 +372,21 @@ def test_a_design_with_an_aperture_exports_to_zmx(model, tmp_path, diameter_mm):
     # closed one has no size, so is left out.
     imported = [element for element in loaded.state.elements if element not in lenses]
     assert [aperture.diameter_mm for aperture in imported] == ([8.0] if diameter_mm == 8.0 else [])
+
+
+# ------------------------------------------------------------------ drag and settled (#415)
+
+
+def test_an_open_aperture_behind_a_clipping_one_is_the_same_size_dragged_and_settled():
+    """The lit-pupil grid of the settled trace (#412) must not change the drawn open size."""
+    from raycrafter.core.analysis import trace_fast
+
+    bench = act508_model()
+    bench.state.fields[0].angle_deg = 3.0
+    bench.add_obstruction(shape="rectangle", width_mm=4, height_mm=12, centre_x_mm=2)
+    bench.add_aperture(diameter_mm=6.0)  # clips the beam
+    open_index = len(bench.state.elements)
+    bench.add_aperture()  # open, behind it
+    dragged = trace_fast(bench.state, exact_lit_pupil=False).aperture_open_diameters_mm
+    settled = trace_fast(bench.state, exact_lit_pupil=True).aperture_open_diameters_mm
+    assert dragged[open_index] == settled[open_index]

@@ -65,6 +65,6 @@ def test_the_through_focus_plot_says_why_it_is_empty(application, discard_unsave
 
     window.model.state = window.model.__class__().state
     window.recompute_and_redraw()
-    assert panel.getPlotItem().titleLabel.text == "Through-focus RMS radius" and not panel.toolTip()
+    assert not panel.getPlotItem().titleLabel.isVisible() and not panel.toolTip()
     assert panel.best_focus_line.isVisible() and panel.current_curve.getData()[0].size > 0
     window.close()

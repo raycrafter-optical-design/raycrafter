@@ -4,18 +4,21 @@ from __future__ import annotations
 
 import math
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QFontMetrics, QPainter
-from PyQt6.QtWidgets import QLabel
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter
+from PyQt6.QtWidgets import QLabel, QPushButton
 
+from raycrafter import palette
 from raycrafter.core.analysis import FastTrace, airy_radius
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.collimation import CollimationResult
+from raycrafter.core.cylinder_focus import SectionSummaries
+from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.light_guide import POINT_HEIGHTS
 from raycrafter.core.light_guide_image import core_image_from_spots, guide_point_shares
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.plate_tilt import tilted_plates
 from raycrafter.core.plot_geometry import (
     F_NUMBER_HELP,
     collimation_status_texts,
@@ -29,22 +32,87 @@ from raycrafter.core.plot_geometry import (
 from raycrafter.core.state import AnyField
 
 EP_MARK = " at EP"  # after the readouts worked out at a separate evaluation plane
+SECTION_MARKS = {"y": " (y)", "x": " (x)"}  # after a number of one section (#365)
 
 READOUT_SEPARATOR = "   "
 MORE_MARK = " …"  # at the end of a line that had readouts dropped to fit
 
 
-def fitted_readouts(line: str, width_px: int, metrics: QFontMetrics) -> str:
-    """The readouts of ``line`` (separated by ``READOUT_SEPARATOR``) that fit in ``width_px``, whole
-    ones only (never a word cut in half), ending ``MORE_MARK`` if any are left out. The first is
-    always kept, cut by the label's edge if it alone is too wide."""
-    readouts = line.split(READOUT_SEPARATOR)
-    for kept in range(len(readouts), 1, -1):
-        text = READOUT_SEPARATOR.join(readouts[:kept])
-        text += MORE_MARK if kept < len(readouts) else ""
-        if metrics.horizontalAdvance(text) <= width_px:
-            return text
-    return readouts[0] + (MORE_MARK if len(readouts) > 1 else "")
+def _parts(text: str) -> tuple[str, str]:
+    """Split only the first label, leaving units, qualifiers and warnings intact."""
+    if text.startswith("f/"):
+        return "Ratio", text
+    for label in ("Glass/coatings", "GDD", "Light delivered", "Phantom light"):
+        if text.startswith(label + " "):
+            return label, text[len(label) + 1 :]
+    label, _, value = text.partition("=")
+    return ("Image z" if label == "image z" else label), value
+
+
+def readout_width(item: str, metrics: QFontMetrics, values: QFontMetrics) -> int:
+    """Width of one label and its bold value, including the gap."""
+    label, value = _parts(item)
+    return metrics.horizontalAdvance(label) + (6 + values.horizontalAdvance(value) if value else 0)
+
+
+def fitted_readouts(line: str, width_px: int, metrics: QFontMetrics, values: QFontMetrics) -> str:
+    """Fit complete readouts, with a mark if any have to be omitted."""
+    items = line.split(READOUT_SEPARATOR)
+    remaining = width_px
+    for index, item in enumerate(items):
+        remaining -= readout_width(item, metrics, values) + (24 if index else 0)
+        reserve = (
+            max(metrics.horizontalAdvance(MORE_MARK), values.horizontalAdvance(MORE_MARK))
+            if index < len(items) - 1
+            else 0
+        )
+        if index and remaining < reserve:
+            return READOUT_SEPARATOR.join(items[:index]) + MORE_MARK
+    return line
+
+
+def footer_width(widget: QLabel | QPushButton) -> int:
+    """Width of the supplementary readouts, including their divider."""
+    font = QFont(widget.font())
+    font.setBold(True)
+    items = widget.text().split(READOUT_SEPARATOR)
+    return (
+        sum(readout_width(item, widget.fontMetrics(), QFontMetrics(font)) for item in items)
+        + 24 * (len(items) - 1)
+        + 4
+    )
+
+
+def paint_readouts(widget: QLabel | QPushButton) -> None:
+    """Paint whole readouts and reserve room for an ellipsis before dropping any."""
+    painter = QPainter(widget)
+    area = widget.contentsRect()
+    normal = widget.font()
+    bold = QFont(normal)
+    bold.setBold(True)
+    labels = QFontMetrics(normal)
+    values = QFontMetrics(bold)
+    items = fitted_readouts(widget.text(), area.width(), labels, values).split(READOUT_SEPARATOR)
+    x = area.left()
+    y = area.center().y()
+    baseline = y + (labels.ascent() - labels.descent()) // 2
+    for index, item in enumerate(items):
+        label, value = _parts(item)
+        width = labels.horizontalAdvance(label)
+        value_width = values.horizontalAdvance(value) + 6 if value else 0
+        if index:
+            painter.setPen(QColor(palette.BORDER))
+            painter.drawLine(x + 12, y - 8, x + 12, y + 8)
+            x += 24
+        painter.setFont(normal)
+        painter.setPen(QColor(palette.TEXT_SECONDARY if value else palette.TEXT))
+        painter.drawText(x, baseline, label)
+        x += width
+        if value:
+            painter.setFont(bold)
+            painter.setPen(QColor(palette.ACCENT_DARK))
+            painter.drawText(x + 6, baseline, value)
+            x += value_width
 
 
 COLLIMATED_TOOLTIP = (
@@ -77,13 +145,7 @@ class StatusReadouts(QLabel):
 
     def paintEvent(self, event) -> None:  # noqa: N802 (Qt's name)
         """Draw the readouts that fit, whole ones; ``text()`` is still the whole line."""
-        painter = QPainter(self)
-        painter.setPen(self.palette().windowText().color())
-        area = self.contentsRect()
-        text = fitted_readouts(self.text(), area.width(), self.fontMetrics())
-        painter.drawText(
-            area, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text
-        )
+        paint_readouts(self)
 
     def forget(self) -> None:
         """Drop the values kept through drags, e.g. when another design replaces this one."""
@@ -93,6 +155,8 @@ class StatusReadouts(QLabel):
         self._black_box_warnings: list[str] = []
         self._immersion_warnings: list[str] = []  # objectives whose water is missing (#318)
         self._measured = False  # whether the f-number and output have been computed
+        # With a cylindrical lens (#365): both sections' first-order properties, once settled
+        self._sections: SectionSummaries | None = None
         self._fast_trace: FastTrace | None = None  # as last shown
         self._evaluated_trace: FastTrace | None = None  # the same, at the evaluation plane
         # A light guide's image of its whole core (#331): its RMS radius once settled, else None
@@ -139,12 +203,23 @@ class StatusReadouts(QLabel):
         self._show(model, self._fast_trace)
 
     def _measure(self, model: OpticalModel) -> None:
-        """Compute the output and, where it has an image to show one for, the f-number."""
+        """Compute the output and, where it has an image to show one for, the f-number: of
+        each section with a cylindrical lens (#365)."""
         self._output = model.compute_collimation()
         self._f_number = None
+        self._sections = model.compute_section_summaries()
         if not self._output.is_collimated:
-            f_number = model.compute_f_number()
-            self._f_number = None if f_number is None else f_number_text(f_number)
+            sections = self._sections
+            if sections is None:
+                f_number = model.compute_f_number()
+                self._f_number = None if f_number is None else f_number_text(f_number)
+            else:
+                texts = [
+                    f_number_text(f_number) + SECTION_MARKS[name]
+                    for name, f_number in (("y", sections.y_f_number), ("x", sections.x_f_number))
+                    if f_number is not None
+                ]
+                self._f_number = READOUT_SEPARATOR.join(texts) or None
         self._measured = True
 
     def _show(self, model: OpticalModel, fast_trace: FastTrace) -> None:
@@ -185,10 +260,28 @@ class StatusReadouts(QLabel):
             readouts = [f"RMS={rms_radius_text(spot_trace.spot)}{at_ep}"]
 
         summary = fast_trace.summary
-        if summary is not None:
+        sections = self._sections
+        if summary is not None and has_cylinders(state):
+            # Two sections (#365): y live, as the side view; x as last settled.
+            x = None if sections is None else sections.x
+            x_efl = "…" if x is None else focal_length_text(x.effective_focal_length)
+            x_bfl = "…" if x is None else focal_length_text(x.back_focal_length)
+            readouts += [
+                f"EFL y={focal_length_text(summary.effective_focal_length)} x={x_efl}",
+                f"BFL y={focal_length_text(summary.back_focal_length)} x={x_bfl}",
+            ]
+            if summary.magnification is not None:
+                x_magnification = None if x is None else x.magnification
+                x_text = "…" if x_magnification is None else magnification_text(x_magnification)
+                y_text = magnification_text(summary.magnification)
+                readouts.append(f"{y_text}{SECTION_MARKS['y']} {x_text}{SECTION_MARKS['x']}")
+        elif summary is not None:
+            # Paraxial values take a tilted plate as straight (#425): it has no power, but it
+            # moves the focus a little along the axis, so the BFL says so.
+            untilted = " (plates straight)" if tilted_plates(state) else ""
             readouts += [
                 f"EFL={focal_length_text(summary.effective_focal_length)}",
-                f"BFL={focal_length_text(summary.back_focal_length)}",
+                f"BFL={focal_length_text(summary.back_focal_length)}{untilted}",
             ]
             if summary.magnification is not None:
                 readouts.append(magnification_text(summary.magnification))

@@ -3,12 +3,14 @@
 A project can hold several variants of a design, e.g. a microscope with singlets and the
 same one with achromats. Each ``NamedDesign`` is a complete bench with a name and a note.
 They are kept beside the bench (``OpticalModel.named_designs``), not inside it: the bench
-is what is being edited, and a named design is a copy of a bench taken when the user asked.
-So undo, which takes copies of the bench, does not change them.
+is what is being edited. The design on the bench (``current_design``, the one last chosen or
+kept) takes the bench's changes when it is left for another and when the project is saved, so
+switching never loses or asks about anything. Until then it stays as it was, so that the
+changed bench can be kept as a new design beside it. Comparisons show it as the bench has it
+(``with_bench``). Undo takes copies of the bench only.
 
-Which design the bench is (``current_design``) is not stored: it is the one the bench
-matches. When the bench has been edited since, it is the one last chosen, and it shows as
-edited. The lessons (#92) use the same idea: each step is a named design.
+Which design is on the bench is not stored: after opening a project it is the one the bench
+matches. The lessons (#92) use named designs too: each step is one, restored when shown.
 
 A named design keeps no record of a Zemax import (``OpticalState.imported_from``); that
 record belongs to the project, and stays with the bench when another design is chosen.
@@ -123,6 +125,27 @@ def update_design(designs: list[NamedDesign], name: str, state: OpticalState) ->
     find(designs, name).state = kept_copy(state)
 
 
+def with_bench(
+    designs: list[NamedDesign], name: str | None, bench: OpticalState
+) -> list[NamedDesign]:
+    """The designs with the one called ``name`` as the bench has it now; the list and its
+    designs are not changed."""
+    return [
+        NamedDesign(design.name, design.note, kept_copy(bench)) if design.name == name else design
+        for design in designs
+    ]
+
+
+def keep_bench(designs: list[NamedDesign], name: str | None, bench: OpticalState) -> None:
+    """Keep the bench in the design called ``name``, if there is one and it differs (as undo
+    judges it)."""
+    for design in designs:
+        if design.name == name and not same_design(
+            replace(bench, imported_from=None), design.state
+        ):
+            design.state = kept_copy(bench)
+
+
 def edit_design(designs: list[NamedDesign], name: str, new_name: str, note: str) -> None:
     """Rename a design and change its note.
 
@@ -145,6 +168,27 @@ def remove_design(designs: list[NamedDesign], name: str) -> None:
         If there is no such design.
     """
     designs.remove(find(designs, name))
+
+
+def design_to_show_after_deleting(
+    designs: list[NamedDesign], name: str, recently_shown: list[str]
+) -> str | None:
+    """The design to put on the bench once design ``name`` is deleted.
+
+    The one shown most recently before it (``recently_shown``, oldest first); if none of those
+    is left, the next one in the list, going round to the first. None if there is no other.
+
+    Raises
+    ------
+    ValueError
+        If there is no design called ``name``.
+    """
+    position = designs.index(find(designs, name))
+    others = [design.name for design in designs[position + 1 :] + designs[:position]]
+    for shown in reversed(recently_shown):
+        if shown in others:
+            return shown
+    return others[0] if others else None
 
 
 def design_for_bench(designs: list[NamedDesign], name: str, bench: OpticalState) -> OpticalState:

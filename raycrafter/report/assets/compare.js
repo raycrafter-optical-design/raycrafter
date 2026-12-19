@@ -1,7 +1,15 @@
 // The comparison page (see raycrafter/report/comparison.py). A click on a plot shows it large;
 // the left and right arrow keys step to the same plot of the other designs; Escape, or a click
 // outside the plot, closes it. A click on a row's title folds the row away, and again opens it.
+// The designs' names stay in view below the bar of section names (--bar-height).
 (function () {
+  const bar = document.querySelector("nav.sections");
+  function keepNamesBelowBar() {
+    if (bar) document.documentElement.style.setProperty("--bar-height", bar.offsetHeight + "px");
+  }
+  keepNamesBelowBar();
+  window.addEventListener("resize", keepNamesBelowBar);
+
   const overlay = document.getElementById("enlarged");
   const title = overlay.querySelector(".enlarged-title");
   const holder = overlay.querySelector(".enlarged-plot");
@@ -31,7 +39,7 @@
   });
   document.querySelectorAll(".row-toggle").forEach(function (button) {
     button.addEventListener("click", function () {
-      const folded = button.closest("tr").classList.toggle("folded");
+      const folded = button.closest("tbody").classList.toggle("folded");
       button.setAttribute("aria-expanded", String(!folded));
     });
   });

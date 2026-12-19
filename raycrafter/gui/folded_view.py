@@ -31,9 +31,12 @@ from raycrafter.gui.lens_shapes import (
     LENS_FILL_ALPHA,
     MIRROR_LINE_WIDTH_PX,
     NO_SIZE_LINE_WIDTH_PX,
+    OBSTRUCTION_LINE_WIDTH_PX,
     PARAXIAL_LINE_WIDTH_PX,
+    VANE_LINE_WIDTH_PX,
     StampLabel,
 )
+from raycrafter.gui.mirror_graphics import LINE_WIDTH_PX as MIRROR_SWING_LINE_WIDTH_PX
 from raycrafter.gui.style import colour_with_alpha, join_with_gaps, style_plot
 
 FIT_PADDING = 0.06  # room round the design, as a fraction of its size
@@ -45,6 +48,7 @@ OUT_OF_PLANE_NOTE = (
 PLANE_LINE_WIDTH_PX = 2
 IMAGE_LINE_WIDTH_PX = 3
 DETECTOR_LINE_WIDTH_PX = 6
+SWING_LINE_WIDTH_PX = MIRROR_SWING_LINE_WIDTH_PX  # a scanning mirror at the ends of its scan
 
 
 def _joined(pieces: list[Polyline]) -> tuple:
@@ -152,6 +156,10 @@ class FoldedSideView(pg.PlotWidget):
             self._draw_element(
                 element.kind, element.bodies, element.lines, side_view, element.index
             )
+            if element.thin_lines:
+                # A mirror's thin lines are its swing as it scans, an obstruction's its vanes.
+                thin_kind = "swing" if element.kind == "mirror" else "vanes"
+                self._draw_element(thin_kind, [], element.thin_lines, side_view, element.index)
             if element.stamp is not None:
                 label = StampLabel(plot)
                 label.show_stamp(element.stamp, side_view.element_colour(element.index))
@@ -184,10 +192,15 @@ class FoldedSideView(pg.PlotWidget):
             "aperture": APERTURE_LINE_WIDTH_PX,
             "no size": NO_SIZE_LINE_WIDTH_PX,
             "mirror": MIRROR_LINE_WIDTH_PX,
+            "obstruction": OBSTRUCTION_LINE_WIDTH_PX,
+            "vanes": VANE_LINE_WIDTH_PX,
+            "swing": SWING_LINE_WIDTH_PX,
         }
         style = Qt.PenStyle.DashLine if kind == "no size" else Qt.PenStyle.SolidLine
+        if kind == "swing":  # faint, as the straight view's ``MirrorGraphics`` draws it
+            colour = colour_with_alpha(colour, round(255 * palette.FAINT_MIRROR_ALPHA))
         pen = pg.mkPen(colour, width=widths[kind], style=style)
-        if kind in ("aperture", "mirror"):
+        if kind in ("aperture", "mirror", "obstruction", "vanes"):
             pen.setCapStyle(Qt.PenCapStyle.FlatCap)  # as the straight view draws them
         outline = pg.PlotCurveItem(*_joined(lines), connect="finite", pen=pen)
         plot.addItem(outline)

@@ -101,7 +101,7 @@ def test_a_plossl_pair_is_locked_and_splitting_it_unlocks_it():
     model = OpticalModel()
     model.make_plossl(0)
     assert model.air_gaps()[0].locked and model.air_gaps()[0].in_assembly
-    with pytest.raises(ValueError, match="always locked"):
+    with pytest.raises(ValueError, match="fixed: split it"):
         model.set_gap_locked(0, False)
     model.split_assembly(0)
     assert not model.air_gaps()[0].locked

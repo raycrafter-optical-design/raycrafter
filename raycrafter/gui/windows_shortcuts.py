@@ -13,7 +13,7 @@ from PyQt6.QtCore import QBuffer, QIODevice
 from PyQt6.QtWidgets import QMainWindow, QMessageBox
 
 from raycrafter import shortcuts
-from raycrafter.gui.style import make_app_icon
+from raycrafter.gui.app_icon import make_app_icon
 
 ICON_SIZES_PX = (16, 24, 32, 48, 64, 128, 256)  # the sizes Windows picks from
 

@@ -18,6 +18,8 @@ tracing is done by [Optiland](https://github.com/optiland/optiland).
   [offered](https://github.com/raycrafter-optical-design/raycrafter/issues/144). Some Thorlabs
   scan lenses are offered as black boxes, traced from a surrogate fitted to the vendor's data
   (they are not exported to ZMX or STEP).
+  You can also design a glass singlet of your own from its focal length and diameter (plano,
+  biconvex, best form or meniscus; spherical or with an aspheric front face): My parts > New….
 - **Layout:** type the gaps between lenses and lock them; group lenses into assemblies (such
   as Plossl pairs) and save them as your own parts.
 - **Beams:** any number, each with its own width, angle, vergence, offset and wavelength; or
@@ -32,11 +34,11 @@ tracing is done by [Optiland](https://github.com/optiland/optiland).
   fold mirrors, galvo scans and ray aiming.
 - **Scripting:** drive it from Python, or let an AI agent do so (see below).
 
-[Documentation](https://raycrafter-optical-design.github.io/raycrafter-docs/)
+[Documentation](https://raycrafter.org/)
 
 **Status:** pre-alpha. Expect anything to change, including the API.
 RayCrafter is compared with Zemax design by design, and the results are published at
-[raycrafter-optical-design.github.io/evaluation](https://raycrafter-optical-design.github.io/evaluation/).
+[raycrafter.org/evaluation](https://raycrafter.org/evaluation/).
 
 
 ## Install and run
@@ -87,10 +89,10 @@ uvx --from git+https://github.com/raycrafter-optical-design/raycrafter@main rayc
 
 ## Export to CAD (STEP)
 
-File > Export STEP writes the lenses (a solid for each glass element) and, if wanted,
+File > Export > Export STEP writes the lenses (a solid for each glass element) and, if wanted,
 the rays (as thin rods), in mm with z along the optical axis. It needs an optional CAD library
 (about 60 MB to download, 225 MB once installed, so it is not part of the default install).
-File > Export STEP offers to install it and restart RayCrafter. By hand, with uv:
+File > Export > Export STEP offers to install it and restart RayCrafter. By hand, with uv:
 `uv tool install --force "raycrafter[cad]"`; with pip: `pip install "raycrafter[cad]"`.
 
 Edge flats and chamfers are not modelled, and paraxial lenses, black boxes,

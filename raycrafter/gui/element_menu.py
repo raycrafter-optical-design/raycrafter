@@ -6,9 +6,10 @@ from typing import TYPE_CHECKING
 
 from PyQt6.QtWidgets import QInputDialog, QMenu
 
-from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.back_aperture import back_aperture_problem, has_no_size
+from raycrafter.core.instruments import instrument_id
 from raycrafter.core.plot_geometry import black_box_facing
-from raycrafter.core.state import PlacedLens, PlacedMirror
+from raycrafter.core.state import PlacedLens, PlacedMirror, PlacedObstruction
 from raycrafter.gui.move_to_menu import add_move_to_menu
 
 SUGGESTED_PUPIL_DIAMETER_MM = 10.0  # what "Set pupil diameter…" starts with
@@ -72,9 +73,11 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     """
     element = window.model.state.elements[element_index]
     in_assembly = element.assembly_id is not None
+    # An instrument's elements change only through its inputs (#377): no entry that edits one.
+    in_instrument = instrument_id(window.model.state, element_index) is not None
     menu = QMenu(window)
 
-    if not isinstance(element, PlacedMirror):  # which cannot be turned round
+    if not isinstance(element, PlacedMirror) and not in_instrument:  # mirrors cannot turn
         flip_action = menu.addAction("Flip assembly\tF" if in_assembly else "Flip\tF")
         flip_action.setEnabled(
             in_assembly or (isinstance(element, PlacedLens) and not element.is_paraxial)
@@ -89,14 +92,21 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
             menu.setToolTipsVisible(True)
         if in_assembly and holds_mirror(window, element_index):
             flip_action.setEnabled(False)
-            flip_action.setToolTip("An assembly that holds a fold mirror cannot be turned round")
+            flip_action.setToolTip("An assembly that holds a mirror cannot be turned round")
             menu.setToolTipsVisible(True)
 
     name_action = menu.addAction("Name\u2026")
     name_action.triggered.connect(lambda: ask_element_name(window, element_index))
     if in_assembly:
-        assembly_name_action = menu.addAction("Name assembly\u2026")
+        assembly_name_action = menu.addAction(
+            "Name instrument\u2026" if in_instrument else "Name assembly\u2026"
+        )
         assembly_name_action.triggered.connect(lambda: ask_assembly_name(window, element_index))
+
+    if in_instrument:  # naming it, moving it as a whole, Detach and Remove
+        add_move_to_menu(menu, window.model.state, element_index, window.move_element_to)
+        window.instruments.add_menu_entries(menu, element_index)
+        return menu
 
     delete_action = menu.addAction("Delete\tDel")
     delete_action.triggered.connect(lambda: window.delete_element(element_index))
@@ -114,16 +124,22 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
 
     add_move_to_menu(menu, window.model.state, element_index, window.move_element_to)
 
-    if not isinstance(element, PlacedMirror):  # which is neither the stop nor a back aperture
+    # A curved mirror may be the stop (#373), never the back aperture; a fold mirror or an
+    # obstruction is neither.
+    may_be_stop = isinstance(element, PlacedMirror) and element.is_curved
+    may_be_stop = may_be_stop or not isinstance(element, (PlacedMirror, PlacedObstruction))
+    may_be_stop = may_be_stop and not is_objective  # its back aperture is the limit
+    may_be_back_aperture = not back_aperture_problem(element)  # a lens or an aperture
+    if may_be_stop or may_be_back_aperture:
         menu.addSeparator()
-        if not is_objective:  # its back aperture is the limit; it is not the stop
-            stop_action = menu.addAction("Aperture stop")
-            stop_action.setCheckable(True)
-            stop_action.setChecked(element.is_stop)
-            stop_action.triggered.connect(
-                lambda chosen: window.set_stop(element_index if chosen else None)
-            )
-
+    if may_be_stop:
+        stop_action = menu.addAction("Aperture stop")
+        stop_action.setCheckable(True)
+        stop_action.setChecked(element.is_stop)
+        stop_action.triggered.connect(
+            lambda chosen: window.set_stop(element_index if chosen else None)
+        )
+    if may_be_back_aperture:
         back_action = menu.addAction("Back aperture")
         back_action.setCheckable(True)
         back_action.setChecked(element.is_back_aperture)

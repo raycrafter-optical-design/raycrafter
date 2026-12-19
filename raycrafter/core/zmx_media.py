@@ -133,7 +133,7 @@ def medium_surface_numbers(state: OpticalState) -> list[int]:
     behind which a medium begins: the object surface if the object is in a medium, and the last
     surface of each element whose gap holds one.
 
-    ``state`` is the bench without its mirrors (``zmx_fold_export.without_mirrors``).
+    ``state`` is the bench without its fold mirrors (``zmx_fold_export.without_fold_mirrors``).
     """
     surfaced = [element for element in state.elements if element.surface_count]
     if not surfaced:
@@ -253,7 +253,7 @@ def medium_for_glass(glass_name: str) -> str | None:
     Parameters
     ----------
     glass_name : str
-        What ``zmx_import._material_name`` gives: "air", a model glass's name
+        What ``zmx_import_catalogue.material_name`` gives: "air", a model glass's name
         (``prescription.model_glass_name``) or a catalogue glass's name.
 
     Returns
@@ -307,7 +307,12 @@ def face_semi_diameter_mm(face: MediumFace, ray_reach_mm: float | None) -> tuple
     neither, ``DEFAULT_SEMI_APERTURE_MM``. The medium must not be lost, so a face always has a size.
     """
     if face.aperture is not None:
-        return face.aperture.semi_aperture_mm, "the file's aperture there"
+        source = "the file's aperture there"
+        if face.aperture.square_half_widths_mm is not None:  # apertures are round (#416)
+            source = f"the circle inside the file's {face.aperture.describe()[2:]} there"
+        if face.aperture.is_off_centre:
+            source += ", centred on the axis, as RayCrafter's apertures are"
+        return face.aperture.semi_aperture_mm, source
     sizes_mm = [size for size in (face.semi_diameter_mm, ray_reach_mm) if size]
     if not sizes_mm:
         return DEFAULT_SEMI_APERTURE_MM, "a default size, as the file gives none"

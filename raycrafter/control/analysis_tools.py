@@ -58,6 +58,7 @@ class AnalysisTools:
             "limit_tangential": _thinned(result.limit_tangential, indices),
             "limit_sagittal": _thinned(result.limit_sagittal, indices),
             "note": result.unavailable_reason,
+            "notes": result.notes,
         }
 
     def get_ray_fan(self) -> dict:

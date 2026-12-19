@@ -1,12 +1,16 @@
 """A page comparing named designs side by side (#81).
 
 One column per design, one row per readout or plot, so the same plot of every design is in
-one row. Each row's plots share their axis limits, so a sharper spot looks smaller. A plot
-with nothing to show (e.g. distortion with every field on the axis) is left out, and so is a
-row with none. A click on a plot shows it large; the arrow keys then step through the
-designs (``assets/compare.js``). A click on a row's title folds the row away, and again to open
-it. The rays at focus are those of each design's largest field angle, the worst case, so they
-are not the selected field's as in the window. Like the report, the page is one self-contained
+one row. Each row's plots share their axis limits (and the field curvature its unit), so a
+sharper spot looks smaller; the rays at focus are drawn out over the whole shared z range. A
+plot with nothing to show (e.g. distortion with every field on the axis) is left out, and so is
+a row with none. Each figure is drawn at about the width of its column, so its text is read at
+the size of the page's. A click on a plot shows it large; the arrow keys then step through the
+designs (``assets/compare.js``). A row's title is a line of its own above it; a click on it
+folds the row away, and again opens it. The rays at focus are those of each design's largest
+field angle, the worst case, so they are not the selected field's as in the window. The
+through-focus and RMS against field angle curves are in the overlay, every design on one pair
+of axes, so they are not in the side-by-side table. Like the report, the page is one self-contained
 HTML file, and it is built in the report's worker process (``raycrafter.report.report_process``),
 never in the window's.
 
@@ -28,9 +32,13 @@ from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.fields import largest_angle_field_index
+from raycrafter.core.focal_rays import compute_focal_rays
+from raycrafter.core.focus_curves import compute_field_curvature
 from raycrafter.core.plot_geometry import (
+    chief_ray_angle_deg,
     collimation_text,
     f_number_text,
+    largest_magnitude,
     magnification_text,
 )
 from raycrafter.core.state import OpticalState, state_from_dict, state_to_dict
@@ -44,44 +52,59 @@ from raycrafter.report import (
 from raycrafter.report.charts import chart_html
 from raycrafter.report.collection_report import headline_text
 
-# The plots compared, in order, with their row titles.
+# The plots compared, in order, with their row titles. Through-focus and RMS against field angle
+# are in the overlay (``comparison_charts``) instead.
 COMPARED_PLOTS = (
     ("ray_diagram", "Ray diagram"),
     ("spot_diagram", "Spot diagram"),
     ("focal_rays", "Rays at focus"),
-    ("through_focus", "Through-focus"),
     ("mtf", "MTF"),
     ("ray_fan", "Ray fan"),
     ("field_curvature", "Field curvature"),
-    ("rms_vs_field", "RMS spot radius against field angle"),
     ("grid_distortion", "Grid distortion"),
     ("distortion", "Distortion"),
 )
 
+# The figures are drawn at about the width of their column on a page of PAGE_WIDTH_PX, so that
+# the browser scales their text by about TEXT_SCALE (matplotlib's 9 pt ticks become ~12 px).
+PAGE_WIDTH_PX = 1216  # the page's content width: report.css's main, less its padding
+COLUMN_GAP_PX = 12
+CELL_PADDING_PX = 18  # a cell's padding and border, both sides
+TEXT_SCALE = 1.33
+SVG_POINTS_PER_INCH = 72
+# Height over width of the figures that are not drawn at the report's shape: the rays at focus
+# are a full-width strip there, and the MTF's near-square plot filled the screen (Rob 261214).
+FIGURE_ASPECTS = {"focal_rays": 0.6, "mtf": 0.65 * 4.4 / 4.6}
+# The ray diagram's rays (1.3 pt in the report) are thinner here, as the figure is drawn about
+# half as wide, which makes every line look twice as thick.
+RAY_LINE_WIDTH = 0.6
+
 PAGE_STYLE = """
-.compare { overflow: auto; max-height: 92vh; margin-top: 8px; }
-.compare table { border-collapse: separate; border-spacing: 12px 0;
-  width: max(100%, calc(140px + var(--n) * 330px)); table-layout: fixed; }
-.compare col.label { width: 140px; }
+.compare { margin: 8px -12px 0; }  /* the table's outer spacing lies outside the page's edges */
+.compare table { border-collapse: separate; border-spacing: 12px 0; table-layout: fixed; width: 100%; }
 .compare th, .compare td { vertical-align: top; }
-.compare th.row { text-align: left; font-size: 13px; color: var(--page-muted);
-  font-weight: 600; padding-top: 14px; position: sticky; left: 0; z-index: 1; background: var(--page-bg); }
-.compare thead th { text-align: left; padding-bottom: 8px; position: sticky; top: 0; z-index: 2;
-  background: var(--page-bg); }
-.compare thead th:first-child { left: 0; z-index: 3; }
+.compare thead th { text-align: left; padding: 8px 0; position: sticky; top: var(--bar-height, 44px);
+  z-index: 2; background: var(--page-bg); border-bottom: 1px solid var(--page-rule); }
 .compare thead h2 { margin: 0; font-size: 18px; color: var(--page-text); }
 .compare thead p { margin: 2px 0 0; font-size: 13px; color: var(--page-muted); font-weight: 400; }
+.compare tr.row-head th { text-align: left; padding: 22px 0 6px; }
 .compare td { background: var(--card); border: 1px solid var(--faint); border-radius: 10px;
   padding: 8px; color: var(--text); overflow-wrap: anywhere; }
-.compare tr + tr td, .compare tr + tr th { padding-top: 8px; }
-.compare td.number { font-size: 15px; font-variant-numeric: tabular-nums; }
-.compare tbody tr { height: 1px; }
+.compare td.readouts { background: none; border: 0; padding: 12px 0 0; }
+.compare .readouts-panel { background: var(--card); border: 1px solid var(--faint); border-radius: 10px;
+  padding: 10px 14px; height: 100%; }
+.compare td.readouts p { margin: 0; padding: 3px 0; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.compare td.readouts .readout-name { color: var(--muted); margin-right: 6px; }
+.compare td.readouts .readout-name::after { content: ":"; }
 .compare td.plot { cursor: zoom-in; }
-.compare .row-toggle { font: inherit; color: inherit; background: none; border: 0; padding: 0;
-  cursor: pointer; text-align: left; }
-.compare .row-toggle::before { content: "▾ "; }
-.compare tr.folded .row-toggle::before { content: "▸ "; }
-.compare tr.folded td { display: none; }
+.compare td.plot svg { display: block; width: 100%; height: auto; }
+.compare .row-toggle { display: flex; align-items: center; gap: 8px; font: inherit; font-size: 16px;
+  font-weight: 620; color: var(--page-text); background: none; border: 0; padding: 0; cursor: pointer;
+  text-align: left; }
+.compare .row-toggle::before { content: "\\25BC"; font-size: 14px; line-height: 1; width: 20px;
+  text-align: center; color: var(--accent); transition: transform .15s ease; }
+.compare tbody.folded .row-toggle::before { transform: rotate(-90deg); }
+.compare tbody.folded tr.row-cells { display: none; }
 .compare td.missing { color: var(--muted); font-size: 13px; background: none; border-style: dashed; }
 table.summary { margin-top: 0; font-size: 14px; background: var(--card); border-radius: 12px; }
 table.summary th, table.summary td { padding: 8px 14px; border-bottom: 1px solid var(--faint); color: var(--text); }
@@ -106,7 +129,6 @@ table.summary small { color: var(--muted); font-weight: 400; }
 #enlarged .enlarged-hint { position: absolute; right: 18px; bottom: 8px; font-size: 13px;
   color: var(--muted); }
 """
-FOCAL_RAYS_HEIGHT_SCALE = 2.0  # the rays at focus are drawn twice as tall as in the report
 
 
 @dataclass
@@ -143,7 +165,7 @@ def summary_rows(state: OpticalState) -> dict[str, str]:
     The two focal lengths share a row, as do the RMS and Airy radii of the selected field's
     spot, so that each number says what it is (e.g. "BFL = 12.00, EFL = 50.00 mm").
     """
-    if not state.lenses:
+    if not state.focusing_elements:
         return {"Elements": "no lens"}
     fast_trace = analysis.trace_fast(state)
     rows = {"Elements": ", ".join(element.name for element in state.elements)}
@@ -211,20 +233,89 @@ def _plot_cell(figure: Figure, title: str, design_name: str) -> str:
     )
 
 
-def _row_title(title: str) -> str:
-    """A row's title, a button: a click folds the row away (``assets/compare.js``)."""
+def _row_html(title: str, column_count: int, cells: str) -> str:
+    """One row of the table: its title on a line of its own, a button that folds the row away
+    (``assets/compare.js``), then its cells."""
     return (
-        '<th class="row"><button type="button" class="row-toggle" aria-expanded="true">'
-        f"{html.escape(title)}</button></th>"
+        '<tbody class="row-group"><tr class="row-head">'
+        f'<th colspan="{column_count}"><button type="button" class="row-toggle" '
+        f'aria-expanded="true">{html.escape(title)}</button></th></tr>'
+        f'<tr class="row-cells">{cells}</tr></tbody>'
     )
 
 
-def _plot_figure(state: OpticalState, kind: str) -> Figure:
-    """One design's figure for a row. The rays at focus are those of its largest field angle,
-    the worst case, so that the rows show the same thing for every design."""
+def _readouts_row(summaries: list[dict[str, str]]) -> str:
+    """The readouts of every design (``summary_rows``), a panel each with one line per readout,
+    named; a readout that a design does not have is left out of its panel. Not folded."""
+    cells = "".join(
+        '<td class="readouts"><div class="readouts-panel">'
+        + "".join(
+            f'<p><span class="readout-name">{html.escape(name)}</span> {html.escape(value)}</p>'
+            for name, value in summary.items()
+        )
+        + "</div></td>"
+        for summary in summaries
+    )
+    return f'<tbody class="readouts"><tr class="row-cells">{cells}</tr></tbody>'
+
+
+def thin_rays(figure: Figure) -> None:
+    """Draw the ray diagram's rays at ``RAY_LINE_WIDTH``; they are found by their field's gid
+    (``linking``), which the lenses and planes do not have."""
+    for line in figure.axes[0].lines:
+        if (line.get_gid() or "").startswith("field-"):
+            line.set_linewidth(RAY_LINE_WIDTH)
+
+
+def _row_figures(states: list[OpticalState], kind: str) -> list[Figure]:
+    """Every design's figure for one row.
+
+    The rays at focus are those of each design's largest field angle, the worst case, so that
+    the row shows the same thing for every design, and every design's rays are drawn over the
+    z range of them all, so that none leaves part of the shared axis empty. The field curvature
+    of every design is drawn in the unit of the largest shift among them, as the row's plots
+    share their numbers.
+    """
     if kind == "focal_rays":
-        return figures.draw_focal_rays_of_field(state, largest_angle_field_index(state))
-    return figures.draw_named_plot(state, kind)
+        results = [compute_focal_rays(state, largest_angle_field_index(state)) for state in states]
+        ranges = [result.z_range_mm for result in results if not result.unavailable_reason]
+        z_range = (
+            (min(each[0] for each in ranges), max(each[1] for each in ranges)) if ranges else None
+        )
+        return [
+            figures.draw_focal_rays(result, figures.focus_label(state, result), z_range)
+            for state, result in zip(states, results)
+        ]
+    if kind == "field_curvature":
+        curvatures = [compute_field_curvature(state) for state in states]
+        shifts = [
+            largest_magnitude(each.tangential_shift, each.sagittal_shift)
+            for each in curvatures
+            if not each.unavailable_reason
+        ]
+        largest_shift = max(shifts) if shifts else None
+        return [
+            figures.draw_field_curvature(
+                curvature, chief_ray_angle_deg(state, state.selected_field), largest_shift
+            )
+            for state, curvature in zip(states, curvatures)
+        ]
+    return [figures.draw_named_plot(state, kind) for state in states]
+
+
+def figure_width_inches(design_count: int) -> float:
+    """The width to draw a figure at so that, at its column's width, its text is scaled by about
+    ``TEXT_SCALE``."""
+    column_px = (PAGE_WIDTH_PX - COLUMN_GAP_PX * (design_count - 1)) / design_count
+    return (column_px - CELL_PADDING_PX) / TEXT_SCALE / SVG_POINTS_PER_INCH
+
+
+def fit_to_column(figure: Figure, width_inches: float, aspect: float | None = None) -> None:
+    """Redraw ``figure`` at ``width_inches``, keeping its shape (or with height over width
+    ``aspect``), and lay out its margins again for the new size, so that no label is cut."""
+    width, height = figure.get_size_inches()
+    figure.set_size_inches(width_inches, width_inches * (aspect or height / width))
+    figure.set_layout_engine("tight")
 
 
 def _missing_cell(figure: Figure) -> str:
@@ -254,36 +345,30 @@ def build_comparison_html(designs: list[ComparedDesign]) -> str:
     """
     if not designs:
         raise ValueError("There are no designs to compare")
+    count = len(designs)
+    states = [each.state for each in designs]
     heads = "".join(
         f"<th><h2>{html.escape(each.name)}</h2><p>{html.escape(each.note)}</p></th>"
         for each in designs
     )
-    summaries = [summary_rows(each.state) for each in designs]
-    titles = list(dict.fromkeys(title for summary in summaries for title in summary))
-    rows = [
-        f"<tr>{_row_title(title)}"
-        + "".join(
-            f'<td class="number">{html.escape(summary.get(title, "–"))}</td>'
-            for summary in summaries
-        )
-        + "</tr>"
-        for title in titles
-    ]
+    summaries = [summary_rows(state) for state in states]
+    rows = [_readouts_row(summaries)]
+    width_inches = figure_width_inches(count)
     for kind, title in COMPARED_PLOTS:
-        row = [_plot_figure(each.state, kind) for each in designs]
-        if kind == "focal_rays":
-            for figure in row:
-                width, height = figure.get_size_inches()
-                figure.set_size_inches(width, height * FOCAL_RAYS_HEIGHT_SCALE)
+        row = _row_figures(states, kind)
         drawn = [bool(figure.axes) and _has_data(figure.axes[0]) for figure in row]
         if not any(drawn):
             continue  # no design has this plot: no row
+        for figure in row:
+            fit_to_column(figure, width_inches, FIGURE_ASPECTS.get(kind))
+            if kind == "ray_diagram":
+                thin_rays(figure)
         share_axis_limits(row)
         cells = "".join(
             _plot_cell(figure, title, each.name) if has_plot else _missing_cell(figure)
             for figure, has_plot, each in zip(row, drawn, designs)
         )
-        rows.append(f"<tr>{_row_title(title)}{cells}</tr>")
+        rows.append(_row_html(title, count, cells))
 
     names = [each.name for each in designs]
     metrics = [comparison_metrics.design_metrics(each.state) for each in designs]
@@ -291,12 +376,9 @@ def build_comparison_html(designs: list[ComparedDesign]) -> str:
         f'<div class="card span-3"><div class="card-head"><div><h2>{html.escape(title)}</h2>'
         f'<p class="sub">Every design on one pair of axes</p></div></div>'
         f"{chart_html(chart)}</div>"
-        for title, chart in comparison_charts.overlay_charts(
-            names, [each.state for each in designs]
-        )
+        for title, chart in comparison_charts.overlay_charts(names, states)
     )
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
-    count = len(designs)
     sections = (
         report_sections.part_html(
             "summary",
@@ -315,9 +397,8 @@ def build_comparison_html(designs: list[ComparedDesign]) -> str:
             "plots",
             "Side by side",
             "plots in a row share their scales",
-            f'<div class="compare" style="--n:{count}"><table>'
-            f'<colgroup><col class="label"></colgroup><thead><tr><th></th>{heads}</tr></thead>'
-            f"<tbody>{''.join(rows)}</tbody></table></div>",
+            f'<div class="compare"><table><thead><tr>{heads}</tr></thead>'
+            f"{''.join(rows)}</table></div>",
         )
         + """<div id="enlarged" hidden><div class="enlarged-box">
   <p class="enlarged-title"></p><div class="enlarged-plot"></div>

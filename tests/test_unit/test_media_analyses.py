@@ -15,7 +15,7 @@ from raycrafter.core.mtf import compute_mtf
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.transmission import compute_transmission
-from raycrafter.core.wavefront import compute_psf
+from raycrafter.core.wavefront_results import compute_psf
 from tests.act508 import act508_model
 
 

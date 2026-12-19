@@ -9,7 +9,7 @@ import pytest
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
 from raycrafter.core.beam_profile import ray_weights
-from raycrafter.core.image_simulation import _lighting
+from raycrafter.core.image_simulation import scene_lighting
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import project_from_dict, project_to_dict
 from raycrafter.core.ray_launch import (
@@ -180,5 +180,5 @@ def test_save_zmx_says_a_tilted_round_beam_is_left_out_unless_it_has_no_effect()
 def test_a_scene_is_imaged_with_light_that_is_not_round_across_the_beam():
     model = act508_model()
     model.set_field_value(0, "round_across_beam", True)
-    lit, _ = _lighting(model.state)
+    lit, _ = scene_lighting(model.state)
     assert lit.fields[0].round_across_beam is False

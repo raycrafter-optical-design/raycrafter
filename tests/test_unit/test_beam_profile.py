@@ -13,16 +13,17 @@ from raycrafter.core import (
     focus_curves,
     plot_geometry,
     polychromatic,
-    wavefront,
+    wavefront_results,
 )
 from raycrafter.core.beam_profile import (
     gaussian_diffraction_limit,
     mirror_power_shares,
     ray_weights,
+    root_of_mean_square,
 )
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import compute_back_aperture, compute_rms_vs_field
-from raycrafter.core.image_simulation import _lighting
+from raycrafter.core.image_simulation import scene_lighting
 from raycrafter.core.plot_geometry import beam_profile_text, power_curves
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.spot_pupil import spot_pupil
@@ -379,7 +380,7 @@ def test_a_gaussian_beam_changes_the_psf_and_a_perfect_one_stays_perfect():
 
 def test_a_scene_is_imaged_with_uniform_light():
     model = paraxial_model()
-    lit, _notes = _lighting(model.state)
+    lit, _notes = scene_lighting(model.state)
     assert lit.beam_profile == BeamProfile.UNIFORM
     assert model.state.beam_profile == BeamProfile.GAUSSIAN
 
@@ -408,7 +409,7 @@ def test_with_a_gaussian_beam_the_airy_radius_is_said_to_be_that_of_a_uniform_pu
 
     results = [
         focus_curves.compute_through_focus(state, fast_trace),
-        wavefront.compute_psf(state),
+        wavefront_results.compute_psf(state),
         compute_rms_vs_field(state),
         polychromatic.compute_polychromatic_spot(state),
     ]
@@ -500,3 +501,14 @@ def test_scripts_and_agents_set_the_fill_factor():
     assert (bench.beam_profile, bench.gaussian_fill_factor) == ("gaussian", 2.0)
     reply = DesignTools(act508_model()).set_beam_profile(fill_factor=0.5)
     assert (reply["beam_profile"], reply["gaussian_fill_factor"]) == ("uniform", 0.5)
+
+
+def test_a_mean_square_just_below_zero_is_rounding():
+    """Rays with negative weights (vanes taken off, #414) can leave the weighted mean square of
+    a point spot just below zero (#423): its RMS is then 0, not NaN. Further below, no RMS is
+    known: NaN, never an error."""
+    assert root_of_mean_square(4.0) == 2.0
+    assert root_of_mean_square(-1e-28) == 0.0
+    assert np.array_equal(root_of_mean_square(np.array([9.0, -1e-30])), [3.0, 0.0])
+    assert math.isnan(root_of_mean_square(float("nan")))
+    assert math.isnan(root_of_mean_square(-1e-12))

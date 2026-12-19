@@ -75,8 +75,8 @@ def cosine_jacobian(
         grid = np.full(shape, np.nan)
         grid[row, column] = values
         grids.append(grid)
-    dl_dx, dm_dx = (_derivative(grid, 1, step_x) for grid in grids)
-    dl_dy, dm_dy = (_derivative(grid, 0, step_y) for grid in grids)
+    dl_dx, dm_dx = (grid_derivative(grid, 1, step_x) for grid in grids)
+    dl_dy, dm_dy = (grid_derivative(grid, 0, step_y) for grid in grids)
     jacobian = np.abs(dl_dx * dm_dy - dl_dy * dm_dx)[row, column]
     known = np.isfinite(jacobian) & (jacobian > 0.0)
     if not known.any():
@@ -109,8 +109,10 @@ def _grid_step(index: np.ndarray, coordinate: np.ndarray, lines: int) -> float:
     return step if step > 0.0 else 1.0
 
 
-def _derivative(grid: np.ndarray, axis: int, step: float) -> np.ndarray:
-    """The derivative of a grid with NaN holes along an axis, as ``cosine_jacobian`` says."""
+def grid_derivative(grid: np.ndarray, axis: int, step: float) -> np.ndarray:
+    """The derivative of a grid with NaN holes along an axis (``step`` apart): central
+    differences where both neighbours are there, else second order one-sided ones, else first
+    order; NaN where a place has no neighbour along the axis."""
     values = np.moveaxis(grid, axis, 0)
     padded = np.pad(values, ((2, 2),) + ((0, 0),) * (values.ndim - 1), constant_values=np.nan)
     behind2, behind1, here, ahead1, ahead2 = (
@@ -141,3 +143,23 @@ def psf_weight_factor(jacobian: np.ndarray, cosine_n: np.ndarray) -> np.ndarray:
 def cosine_amplitude_factor(jacobian: np.ndarray, cosine_n: np.ndarray) -> np.ndarray:
     """(J N)^-1/2: the factor on the amplitude of the pupil per unit area of (l, m)."""
     return 1.0 / np.sqrt(jacobian * cosine_n**OBLIQUITY_EXPONENT)
+
+
+def grid_holes(row: np.ndarray, column: np.ndarray) -> np.ndarray:
+    """Boolean over a wave's grid (rows x columns), given the places of the rays that get
+    through: True for a place whose ray does not, but has rays that do on both sides of it
+    along its row or its column. Those are holes in the light (an obstruction's body or a vane,
+    #374). The edge of a convex pupil has none.
+
+    Anything that fills the space between the rays (an interpolation over their convex hull)
+    must leave these out (``mtf``)."""
+    lit = np.zeros((int(row.max()) + 1, int(column.max()) + 1), dtype=bool)
+    lit[row, column] = True
+
+    def between_lit(grid: np.ndarray) -> np.ndarray:
+        """Along each row of ``grid``: True where a lit place is on either side."""
+        before = np.maximum.accumulate(grid, axis=1)
+        after = np.maximum.accumulate(grid[:, ::-1], axis=1)[:, ::-1]
+        return before & after
+
+    return ~lit & (between_lit(lit) | between_lit(lit.T).T)

@@ -8,11 +8,8 @@ from matplotlib.figure import Figure
 
 from raycrafter import palette
 from raycrafter.core.plot_geometry import PSF_LOG_DECADES, psf_levels
-from raycrafter.core.wavefront import (
-    DIFFRACTION_LIMIT_STREHL,
-    PsfResult,
-    WavefrontVsFieldResult,
-)
+from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
+from raycrafter.core.wavefront_results import PsfResult, WavefrontVsFieldResult
 from raycrafter.report.figures import new_axes, note_airy, style_axes
 
 PSF_FIGURE_SIZE = (5.6, 4.2)  # inches
@@ -65,7 +62,7 @@ def draw_wavefront_vs_field(result: WavefrontVsFieldResult) -> Figure:
     for axes, label in ((strehl_axes, "Strehl ratio"), (rms_axes, "RMS wavefront (waves)")):
         style_axes(axes)
         axes.set_ylabel(label, fontsize=10, color=palette.TEXT)
-    rms_axes.set_xlabel("field angle (deg)", fontsize=10, color=palette.TEXT)
+    rms_axes.set_xlabel(result.angle_label, fontsize=10, color=palette.TEXT)
     if result.unavailable_reason:
         strehl_axes.set_title(result.unavailable_reason, fontsize=8.5, color=palette.TEXT)
         return figure

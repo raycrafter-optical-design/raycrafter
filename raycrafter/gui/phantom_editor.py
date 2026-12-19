@@ -39,9 +39,15 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
+from raycrafter.core.field_colours import wavelength_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_layout import phantom_layout
-from raycrafter.core.phantom_settings import PRESETS, emitter_in_use, phantom_warnings
+from raycrafter.core.phantom_settings import (
+    PRESETS,
+    emitter_in_use,
+    phantom_warnings,
+    preset_of,
+)
 from raycrafter.core.tissue_scattering import Emitter, TissuePhantom
 from raycrafter.gui.bar_controls import drop_down, number_box
 from raycrafter.gui.phantom_results import PhantomResultsTable
@@ -51,7 +57,7 @@ from raycrafter.gui.undo_keys import leave_undo_keys_to_window
 DEFAULT_PRESET = "ZINTER_2011_LS100"  # what choosing "Tissue phantom" puts under the design
 CUSTOM = ""  # the preset drop-down's data for a phantom that is no preset
 BOX_WIDTH_PX = 92  # holds "5000.0 µm"
-HALF_BOX_WIDTH_PX = 66  # each of the box emitter's two sides, side by side (holds "1000.0")
+HALF_BOX_WIDTH_PX = 80  # each of the box emitter's two sides, side by side (holds "1000.0")
 PRESET_BOX_WIDTH_PX = 150
 SHAPES = [("Disc", "disc"), ("Box", "box")]
 PENCIL = ("Pencil (test)", "pencil")  # offered only while a script has set one
@@ -354,7 +360,12 @@ class PhantomEditor(QWidget):
             widget.blockSignals(False)
 
         self.sketch.show_phantom(
-            shown, emitter, phantom_layout(state), in_use, default_emitter=state.emitter is None
+            shown,
+            emitter,
+            phantom_layout(state),
+            in_use,
+            default_emitter=state.emitter is None,
+            ray_colour=wavelength_colours(state).get(shown.wavelength_nm) if in_use else None,
         )
         warnings = phantom_warnings(state)
         self.warnings_area.show_lines(warnings)
@@ -484,11 +495,16 @@ class PhantomEditor(QWidget):
         self._set_phantom(None, key)
 
     def set_phantom_value(self, attribute: str, value: float) -> None:
-        """One of the phantom's boxes was changed; 0 in a length's box is none (infinite)."""
+        """One of the phantom's boxes was changed; 0 in a length's box is none (infinite). A
+        new wavelength scales a preset's scattering with it (#362)."""
         if attribute in INFINITE_WHEN_ZERO and value == 0.0:
             value = math.inf
         setting: dict[str, Any] = {attribute: value}
-        self._set_phantom(("tissue phantom", attribute), **setting)
+        phantom = self.model.state.tissue_phantom
+        preset = None
+        if attribute == "wavelength_nm" and phantom is not None:
+            preset = preset_of(phantom)
+        self._set_phantom(("tissue phantom", attribute), preset, **setting)
 
     def on_shape_chosen(self, _index: int) -> None:
         """Another emitter shape was chosen."""

@@ -1,16 +1,27 @@
 # optics: building the OL system, launching and tracing rays, fields
 
 ## Scope
-`c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.light_guide` `c.beam_profile`
+`c.optic_builder` `c.ray_launch` `c.aiming` `c.aim_maps` `c.scan_mirror` `c.light_guide` `c.beam_profile`
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
-`c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
-`c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit`
-`c.objective_optiland`.
+`c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
+`c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design` `c.hubble_design`
+`c.objective_optiland` `c.mirror_optiland` `c.off_axis_parabola` `c.scanners` `c.scanner_optiland` `c.cylinders`
+`c.cylinder_focus`.
+Tests (#365, #403): unit `test_cylinders` (a plano-convex cylinder's power section against the
+sphere's, BFL 46.70 mm; no bend in the other; crossed pair = each section's sphere with the other as
+a plate, 43.407 mm; 90 deg swaps x and y; turns other than 0/90 refused; each section's EFL and BFL
+against a real paraxial ray in it (one, crossed, apart, thick, mixed), its f-number against its own
+beam width; rectangle clipping; refusals; fast trace against a sphere), `test_cylinder_files`
+(project file, user part, ZMX lines and refusals, ZMX round trips at 0/90 deg, crossed, acylinder,
+drawing, 3D, tools).
+Tests (#375): unit `test_scanning_mirror` (against a 3D vector reflection of the turned face, unfolded: points, directions, optical paths to 1e-10; at rest bit for bit the fold mirror; clip at the turned face; ideal 4f: no walk, slope x f1/f2; pivot walk = t (1 - cos phi) / cos(45 + phi); zero wavefront behind an ideal lens; scanned beam = beam tilted about the mirror; joined = alone), `test_scanners` (patterns and counts, wavelengths, shared edits, refusals, caps, undo, files, user parts, fast trace, aiming through a scanner).
+Tests (#376): unit `test_off_axis_parabola` (perfect focus at RFL on axis; real rays against an independent 3D reflection; paraxial f = RFL; a Z of two OAPs; rules, file, Bench, tools, scene).
+Tests (#373): unit `test_curved_mirror` (unfolded against OL's folded mirror, bit for bit, in air and in water (#382); paraboloid on axis and its coma; a sphere's exact spherical aberration; f, f-number; the wavefront's reference sphere; bench aiming at 2 and 5 deg against the folded trace (#385); clearance of the sag (#384); Seidel (#381); rules).
 Tests (#355): unit `test_objective` (sine mapping, 2fNA in water, zero on-axis OPD, no linear coma against an ideal-lens control, telecentricity, limits), `test_objective_field_limit` (front aperture, fall-off, calibration against the Olympus table), `test_objective_optiland` (the surface and the prototype's known values, ~1e-9 mm), `test_objective_bench` (a bench with one: wavefront, Strehl, PSF, MTF, file, tools, refusals).
 Tests: unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
 workaround against an ideal lens, forwards and backwards), `test_black_box_part` (a packaged
 box on the bench: build, wavelength checks, warnings, refusals, project file), `test_black_box_stop` (the Cousa's 10 mm input stop, #294), `test_black_box_reversed` (a box turned round: the inverse, the round trip, collection from point sources, #299), `test_black_box_reversed_speed` (its work counted: polynomial evaluations, no Jacobian, Rob's collimate without warnings, #302), `test_black_box_bands` (a surrogate in separate wavelength bands, the packaged Cousa's visible and infrared, #299), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
-`test_stop` `test_rim_inset` `test_fields` `test_vignetting_factors` `test_field_colours` `test_finite_object` `test_paraxial_lens`
+`test_stop` `test_rim_inset` `test_rim_tolerance` `test_fields` `test_vignetting_factors` `test_field_colours` `test_finite_object` `test_paraxial_lens`
 `test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
 (materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`
 `test_overlapping_surfaces` `test_perturbation` (each build error against an exact result)
@@ -18,6 +29,37 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
 transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans from its own terms; stop shift, algebra and its row behind a real lens against the traced W, beam and finite object; file; agent tools; report not ideal-only; H from the light's field: opposite terms in contact cancel, both orders, beams and a finite object, 10 mm apart, the arriving vergence follows what is in front, a finite object at the stop unmixed, LA1509-A corrected by its negated Seidel W).
 
 ## Map
+- `c.objective_design` (#420): designs a refractor's objective (`c.refractor`) from type, D and N:
+  `OBJECTIVE_TYPES` (`ObjectiveType`: glasses front to back, start shapes, default N): achromat
+  N-BK7/N-F2 (secondary ~f/1970), ED doublet S-FPL53/N-KZFS2, triplet S-FPL53/N-KZFS2/S-FPL53
+  (~f/82000); air-spaced. `design_objective` (lru-cached) solves every curvature and the image
+  distance by least squares (`_Merit`: own exact meridional trace at C, d, F; EFL at d = N D and
+  paraxial C = F as constraints, weighted lightly then heavily (`solve`); on-axis rings; coma of a
+  0.5 deg fan). Thickness follows the curvatures each step (shares of D with mm floors). Image at
+  the d line's best focus (least RMS spot), not the polychromatic one: an achromat's C/F focus is
+  half its secondary spectrum away. First element D/2 (the stop); those behind sized to pass the beam
+  to 1 deg (`semi_apertures_mm`: a triplet's last is wider). `ObjectiveDesign.lenses()` -> `PlacedLens`
+  "Objective n, glass". Starts: `objective_starts.json` (`STARTS_FILE`, per type every 0.5 of N
+  at 6 in; `stored_start` interpolates; remake with `scripts/make_objective_starts.py` after a
+  change of type, glass or merit). Times: doublet ~10 ms, triplet 0.1-0.8 s (Rebuild/dialog only,
+  never the fast path). Tests in `test_refractor` (bench.md).
+- `c.sct_design` (#421): designs an SCT (`c.sct`). `two_mirror_layout` (paraxial: d, p, convex
+  R2); `design_sct` (lru-cached) -> `SctDesign` (`elements()`, `back_focus_mm` negative = inside
+  the tube, `obstruction_share`, `tube_length_mm`). Both mirrors spheres; corrector N-BK7, D/50
+  (floor 4 mm), front sphere + back even asphere r^4, r^6, r^8 (no r^2: OL paraxial). `_solve`: least
+  squares on `_Trace` (own folded meridional real-ray trace, Newton intersections) of on-axis rings
+  (annulus outside the secondary) at d, C and F (half weight); free: corrector, plus convex R2 and d
+  (EFL = N D, image b behind primary), or the image (flat, same primary), or the primary's radius
+  (flat, slower primary, f1 = 2d + b). Flat plate: formulae exact, no solve. Image at the d line's
+  best focus. Mirrors sized by meridional fans to the field's edge (`footprint_mm`). ~0.1-0.2 s.
+- `c.hubble_design` (#422): the Hubble (`c.hubble`). Constants are Allen et al. 1990, Tables E-1/E-2
+  (`PRIMARY_RADIUS_MM`, `AS_BUILT_PRIMARY_CONIC`, `DESIGN_PRIMARY_CONIC`, ...) and Lallo 2012,
+  Table 1 (secondary 281 mm, 33 %); the source is in its docstring. `design_hubble(mirror)`
+  (lru-cached) -> `HubbleDesign` (`elements()`, `back_focus_mm`, `rms_wavefront_nm`). `_ray` traces
+  rays parallel to the axis through the two exact conics (meridional, closed-form intersections);
+  the wavefront is -(1/f) integral of the transverse aberration, and the image is where its area
+  weighted RMS is least (`_best_refocus_mm`), over the annulus the baffle leaves. The Zemax
+  comparison designs are in the evaluation repo (`hubble_*`).
 - `c.objective` (#355): the datasheet objective, an aplanatic virtual objective with no lenses
   (provenance `datasheet-only`). `AplanaticObjective` (frozen: f, NA, object index n, working
   distance, back aperture diameter (default 2 f NA) and distance behind the principal plane
@@ -34,6 +76,44 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   puts it on a paraxial-typed surface carrying f, so OL's paraxial tools see an ideal lens;
   `c.ideal_lens_path` leaves it out (its path is already right). The `PlacedLens` is paraxial
   (`objective` payload, `is_objective`); `c.placement.make_objective`, `set_objective`.
+- `c.mirror_optiland` (#373): a curved mirror traced unfolded. `UnfoldedMirrorModel` (OL
+  `BaseInteractionModel` on a conic of OL radius -`radius_mm`, in air): reflects at the real face,
+  then mirrors the ray through the vertex plane (z, N -> -z, -N); `give_curved_mirror` also makes the
+  surface type "paraxial" with `f` = R/2, so OL's first-order tools see a thin element (they never call
+  the model). Rays are recorded on the face's mirror image (`c.fold_mirrors.face_sag_mm`). In a medium
+  (#382) the model's `f` is f / n (OL's paraxial surface takes f as a power in air), n at the build's
+  wavelength (`optic_builder._mirror_medium_index`, which also refuses different media either side;
+  `c.media` joins the gaps either side of a curved mirror). Real rays do not depend on n.
+  Off-axis parabola (#376, `PlacedMirror.is_off_axis`): `give_off_axis_parabola` puts
+  `OffAxisParabolaGeometry` (the parent paraboloid in `c.off_axis_parabola`'s `ParentFrame`; its
+  own root: the first crossing ahead inside the rim, else the nearer behind inside it (a source plane
+  on the mirror), else the first ahead; `face_z_mm` (sag) takes the one nearer P), `OffAxisOutline`
+  (round about P, across the parent axis) and `UnfoldedOffAxisModel` (reflect, then mirror through
+  the tangent plane at P) on a plain surface at P; paraxial f = RFL (checked against real rays:
+  both sections, finite conjugates, chief ray).
+- `c.off_axis_parabola` (#376): the OAP's geometry, no OL: RFL = 2 f_p / (1 + cos theta),
+  `parent_frame` (local axes: origin P, z the incoming light; focusing: light along the parent axis;
+  `collimates`: light from the focus), `line_crossing`, `surface_normal`, `unfolded`, `rim_local`
+  (a cylinder along the parent axis, the cut-out), `face_grid_local` (3D mesh), `stop_radius_mm`
+  (the disc the flds fill as the stop, #406: the mirror's radius focusing; collimating, the disc about
+  the axis holding the rim seen from the focus, which is a plane curve, so an off-centre ellipse).
+- `c.scanner_optiland` (#375): a scanning mirror traced unfolded. `ScanningMirrorModel` (OL
+  `BaseInteractionModel` on the fold mirror's tilted `_MirrorFace`, which loses its aperture to the
+  model): per ray, on to the turned face (+ n s to the path), clip by the outline there, reflect, mirror
+  through the face at rest. Exact rigid motion: no path correction, tau (pivot behind the face) comes
+  out by itself. Angle per ray from `rays.scan_angles_deg` (`SCAN_ANGLES_ATTRIBUTE`: element_id ->
+  array), set by `ray_launch.give_scan_angles` (in `_launch_as_described` and `_Aim._rays`) and kept by
+  `join_rays`; rays without it (probes) see the mirror at rest. Paraxial: identity (at rest).
+- `c.scanners` (#375): the rules. `PlacedMirror.scan` (`MirrorScan`: optical max angle, count,
+  pivot depth); a laser off the mirror's middle is the fld's offset (#136); fields carry
+  `scan_angles_deg` (tuple, one optical angle per scanner in path order,
+  `scanning_mirrors`). `scan_points` (one scanner: its angles; 2+: `OS.scan_pattern`, lines and corners,
+  lines and outline (default), grid), `make_scan_fields` (position x point x wavelength; position =
+  field less wavelength, colour, angles), `sync_fields` (called by `placement` insert/append/delete,
+  `set_scan`, `set_scan_pattern`, `OM.record_undo_step`), `set_scan`, `make_scan`, guards
+  (`check_may_scan`, `check_design_may_scan`, `check_may_add_or_remove`, `fields_sharing`,
+  `check_field_count`: `MAX_ANGLE_COUNT` 11, `MAX_FIELD_COUNT` 100), ZMX both ways in `c.zmx_scanner` (files.md),
+  `ray_angles_by_mirror`, `scan_label`. OM `set_mirror_scan`, `set_scan_pattern`.
 - `c.aberrated_lens` (#323): the paraxial lens with aberrations, for teaching. A paraxial
   `PlacedLens` with `aberrations` (`c.state.LensAberrations`: `full_field_deg`, W040 W131 W222
   W220 W311 in um; None = plain). `AberratedThinLens` (OL's `ThinLensInteractionModel` subclass,
@@ -70,6 +150,20 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   module docstring has the formula and where it came from. Do not use OL's `AbbeMaterial`.
 - `c.materials`: materials offered by name (`WINDOW_MATERIALS`), the OL data set where OL's
   pick by name is poor (`optiland_source`: diamond = Peter 1923), labels (`material_label`), `named_material` and `resolve_material` (name, label or custom index + Abbe number, for scripts and agents).
+- `c.plate_tilt` (#425): a flat plate tilted on the bench (`PlacedLens.tilt_x_deg`, `tilt_y_deg`;
+  `is_flat_plate`, `tilt_problem`, `set_plate_tilt`, at most `MAX_PLATE_TILT_DEG`). Turned about its
+  centre when built (`turn_tilted_plates`, before `misalign`; `place_turned` is shared with it), the
+  parts behind left on the axis. Optiland's z anchor of a turned first element:
+  `first_vertex_local_z`, used by `ray_launch.local_z` and every other bench-to-OL z conversion.
+  About x or y, never both (`TILT_AXES`, `tilt_angles_deg`); round plates only (a rectangle's reach
+  and section would need its extent across the tilt). Turned round (`c.assemblies` `_mirror`,
+  `flip_lens`) a lean about x reverses; `c.windows.set_window` keeps the tilt. `rim_reach_mm`: how far a tilted rim
+  reaches past its vertex plane; `c.gaps.closest_sag_difference_mm` subtracts it, so neighbours and
+  drags keep clear of the rim, and `set_plate_tilt` refuses a tilt whose rim would reach one.
+  `plate_section` -> `PlateSection`: the side view's cut through the centre (tilted about y: near
+  rims solid, far rims faint, `LensOutline.faint_lines`). `tilted_plates`. Paraxial values take
+  a plate as straight (OL's warning filtered here and in `pyproject.toml`); the status bar marks
+  the BFL "(plates straight)".
 - `c.perturbation` (#252): build errors for tolerancing, never bench state. `ElementErrors` (per
   element: decentre, tilt, wedge in x/y, focal length %, centre thickness, gap; `ERROR_KINDS`);
   `perturbed(OS, errors by element index)` -> a copy: radii scaled by (1 + %), first glass
@@ -85,9 +179,12 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   fields traced (`moved_light`: a beam's offset/angle, an object point's position). With the
   scan mirror on, `c.ray_launch` adds a beam's offset (0 for the mirror's own) to the mirror's
   rays, so it moves the scanner across.
-- `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
+- `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; a cylinder is OL's
+  toroid (`radius_x` inf) with `rz` (0 or 90 deg), a rectangular lens a turned `_InclusiveRectangle` (#365); `glass` (cached,
   shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris is a flat surface,
-  an open one has none; the OL stop is the first lens surface, or the element the flds fill
+  an open one has none; an obstruction (#374) is a flat surface whose aperture is
+  `ObstructionAperture` (clips what `c.obstructions.blocked` says; none if it blocks nothing);
+  `obstructions_seen_through(optic)` lets reference rays pass it; the OL stop is the first lens surface, or the element the flds fill
   (`filled_stop`); `is_afocal` (a focal length of 1000 km or more is
   infinite, #57; use it, not `isfinite`); `build_optic_for_beam` /
   `build_optic_for_object` (OL's own object + entrance pupil, for ZMX export,
@@ -95,12 +192,22 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - `c.ray_launch`: each fld's rays made in numpy (`launch_beam`, `launch_from_point`,
   `pupil_points`), joined and traced in one call (`trace_rays`, via `optic.surfaces.trace`);
   `beam_at_first_lens` carries a beam from SP to the first lens (ZMX export).
+  Reference rays (chief rays, field curvature's and distortion's rays, the f-number's probes,
+  telecentricity, overlays, glass path, collimation, aiming's "gets through") are traced with
+  `trace_reference_rays`, which sees through obstructions, as Zemax traces them through an
+  obscuration (#374); `reference_copy` keeps the chief rays traced together with the light.
   `launch_fields` is the entry point: when the flds fill the stop it aims them together
-  (`_Aim`; `unaimable_fields`). A design cut off at the EP (`c.state.EvaluatedState`, bench.md)
+  (`_Aim`; `unaimable_fields`). An OAP stop is aimed on the plane across the path at P, before the
+  face (`_Aim.stop_is_plane`, #406), the disc `c.off_axis_parabola.stop_radius_mm`; its outline trims the rest. A design cut off at the EP (`c.state.EvaluatedState`, bench.md)
   is aimed by its whole design when the stop is behind the EP (`_aiming`, `c.stop.aiming_design`),
   the rays then traced through the cut one. `AimMemory` (OM's `aim_memory`, used by `trace_fast`) starts
   each redraw from the last solution. `ChiefMemory` (`launch_rays(..., chiefs)`) keeps a field's
   chief rays across launches at other pupil points on the same optic: `c.pupil_fit`'s probes (#293).
+  `AimMemory` also keeps, by fld (`_light_key`), its `c.aim_maps` map and its chief ray with the
+  optic it was solved on; a launch on that very optic takes the chief ray as found, and any aiming
+  of the fld starts from its map (`_start_from_maps`), then solves to the same tolerance; a ray left
+  off target is aimed again from the linear start (a map of a system since changed). At most
+  `MAX_KEPT_MAPS`; chief rays of other optics dropped.
   A chief-ray first guess that a surface blocks (pupil aberration of a wide-angle retrofocus lens)
   is replaced by a scan for one that reaches the stop (`_Aim._reaching_start`); else the field was
   "unaimable" and launched as typed, i.e. vignetted. A search that ends short of the stop's centre
@@ -151,7 +258,35 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   When the fields fill a stop (`_Aim`) the ray goes to (px, py) of the stop, i.e. real aiming,
   and NA is not used, as in Zemax with real aiming. A point on or behind the lens plane (virtual
   object, d <= 0) keeps the old round cone about its chief ray, even in sin(theta).
-- `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
+- `c.cylinders` (#365): cylindrical lenses. `LensSurface.is_cylinder` (the curve in the surface's own
+  y-z section, flat in x-z); `PlacedLens.rotation_deg` (turned about the axis, +x towards +y, OL's
+  `rz` in radians), 0 or 90 deg only (#403, Rob: `checked_rotation_deg`, any multiple of 90 kept as
+  0/90, else `ValueError`; used by `set_lens_rotation` and the project file) and
+  `PlacedLens.rectangle_mm` (width, height in its own x, y; `semi_aperture` = half the height).
+  `is_shaped` (cylindrical or rectangular: may be turned), `is_quarter_turned`, `power_axis` ("y"
+  at 0, "x" at 90, for a cylinder made with its power in its own y), `power_angle_deg` (90 or 0).
+  `side_section` (the y-z section as a lens of revolution: a cylinder's curve or a flat; what the
+  SV, the report and the gap media draw). `set_lens_rotation` (OM wrapper; refused for a round
+  lens of revolution). Refusals (#401): `NOT_FOR_CYLINDERS` (image simulation, Seidel, field
+  curvature, distortion, teaching, star test) -> `CYLINDER_REASON` (`cylinder_reason`, asked by each compute
+  function after `light_guide_reason`; `availability.unavailable_reasons`), plus tolerancing
+  (`tolerancing_unavailable_reason`, #402). The wavefront analyses and autofocus on the wavefront
+  work (#400: `c.cylinder_wavefront`, analyses.md). With a cylinder, autofocus on the spot also
+  takes a line focus (`focusing._narrows_to_a_line`).
+- `c.cylinder_focus` (#365, #404): both sections' first order, exact as every turn is 0/90. OL's
+  paraxial trace is y-only and reads only `geometry.radius`, so `c.optic_builder` sets each
+  cylinder's to its y section (`_paraxial_section`, OL workaround): every single paraxial number
+  is the y-z section's. `x_section_state` (every shaped lens turned a quarter turn more, so the
+  rectangles turn too), `section_summaries` -> `SectionSummaries` (`y`, `x`: EFL, BFL,
+  magnification; `y_f_number`, `x_f_number`: `compute_f_number` of each, the beam width along
+  each section; `differ`). Slow path only (four builds): status bar, report chips,
+  `get_summary`'s `sections`. Still y-only (#404): focal points, principal planes, pupils, the
+  paraxial marks in the SV, planes put on focal points.
+- `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics); `AimingEffort` (`EXACT`,
+  `WHILE_DRAGGING`: 12 steps, no retry from the linear start, #447) rides on `ChiefMemory.effort` to `ray_launch._Aim.launch`.
+- `c.aim_maps`: `AimMap`, a polynomial in stop position fitted to a fld's solved unknowns
+  (`fit_map`): its guesses and slopes start the next aiming of the fld at any pupil points
+  (`ray_launch._Aim._known_maps`), inside the box of the rays it was fitted to only.
 - `c.scan_mirror`: the mirror on SP, over- (#79) or underfilled (`ScanMirror.underfilled`, #208): `set_scan_mirror` (rules: the scan it
   takes from the flds and the flds it then makes; an SP on the first lens goes to the axis start,
   unlocked, #265), what may be edited meanwhile
@@ -282,11 +417,14 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   picking: `raycrafter.palette` (gui.md).
 
 ## Rules and pitfalls
+- Optiland's z is anchored on its first surface: convert bench z with `ray_launch.local_z` or
+  `plate_tilt.first_vertex_local_z`, never `optic.surfaces[1].geometry.cs.z` (a tilted or
+  misaligned first element moves that vertex, #425).
 - A beam angle must be under 90 deg either way (`c.fields.check_field_angle`, #209): launch
   slopes are tan(angle). `set_field_value` and the ZMX import refuse others; the GUI caps 45.
 - A fld's diameter is read in one place, `launch_beam`. Anything that makes beams from a beam
   (`replace`, `beam_at_first_lens`) keeps `round_across_beam`; on axis
-  it changes nothing (`_probe_transmitted_beam`, f-number). `image_simulation._lighting` turns
+  it changes nothing (`_probe_transmitted_beam`, f-number). `image_simulation.scene_lighting` turns
   it off: a scene fills a round pupil. Gaussian weights use pupil coordinates, so stay round
   across the beam.
 - A surface is more than its radius: use `surface_sag(surface, h)`, `LensSurface.is_flat`
@@ -302,6 +440,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   terms stays a standard surface (exact, faster).
 - A fold mirror is a tilted `_MirrorFace` surface in air: `aperture.r_max` may not exist, and
   a surface's rays are not all near its vertex z. Rays that would meet its back get NaN.
+- A curved mirror (#373) is a conic surface whose recorded rays are unfolded: they lie on the
+  mirror image of OL's geometry (sag of the other sign). Code that reads a surface's geometry to
+  place rays (e.g. `c.analysis._ray_paths` for blocked rays) must use `c.fold_mirrors.face_sag_mm`.
 - A model glass (index and Abbe number, at the d or e line, and perhaps Zemax's dPgF: `MODEL nd=.. Vd=..`
   `[dPgF=..]` / `MODEL ne=.. Ve=..`) is a material name; `glass` makes a `c.model_glass.ZemaxModelGlass`
   for it (Zemax's formula, 1e-9 of Zemax's index; an e-line one is first turned into the d-line
@@ -327,6 +468,11 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   a face's shape out to the element's edge (drawing: report3d.md). Designs get it from
   a catalogue (catalog.md), and ZMX import of lenses not in the catalogue from the file's
   apertures (files.md, #148).
+- With a scanning mirror part way along the path (#375) the flds are its scan (`c.scanners`):
+  never set `scan_angles_deg` by hand, and launch rays only through `launch_fields*` (or call
+  `give_scan_angles`), or the scanner traces them at rest. Code that builds its own `RealRays` from a
+  fld would see the scanners at rest: the collection paths from tissue refuse scanners
+  (`scanners.COLLECTION_REASON`, in `collection.unavailable_reason`, #388).
 - With the scan mirror on, the flds are its scan (every angle x every wavelength, ordered by
   angle then wavelength) and `launch_beam` takes only a fld's angle and vergence: the rays fill
   the mirror's outline. Edit flds only through `c.fields.set_field_value` and the model's
@@ -362,6 +508,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   is the stop has it there (`c.stop.stop_surface_number`, `stop_z_mm`), else at its front. OL's
   stop is there only while the flds fill it; flds launched as typed keep OL's pupil at the front
   of the first lens, where they are centred.
+- Rims are inclusive, to `RIM_TOLERANCE_MM` (1e-9 mm, `c.optic_builder`; #390): every rim built
+  there (iris, lens, mirror outlines) is that much wider, and an obstruction that much smaller,
+  so a beam as wide as an opening loses no rays to rounding. New rims use `_radial_aperture`.
 - Rim rays are aimed inside the stop by `STOP_FILL_FRACTION` (1e-7 of its radius); it must stay
   further inside than the coarsest aiming tolerance (`c.ray_launch.AIM_TOLERANCE`,
   `WARM_AIM_TOLERANCE`: 1e-8, 3e-8), or edge rays are blocked. Zemax's rim rays are at exactly 1,
@@ -374,6 +523,10 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   wavefront too); only ZMX export and Seidel use OL's object model
   (`build_optic_for_beam`, `build_optic_for_object`).
 - Every OL bug workaround: one marked place + `optiland_fix.md` entry (dev.md).
+- A cylindrical or rectangular lens is turned by 0 or 90 deg only (#403, Rob): then x and y never
+  mix, and each section is a system of revolution (`c.cylinder_focus`). Every way in goes through
+  `c.cylinders.checked_rotation_deg`. Another angle would need a 4x4 (x, y) paraxial matrix, the
+  turned-section conics and ZMX coordinate breaks back: do not let one in by another path.
 
 ## Log
 In `log/optics.md`: read it only before changing or reversing a decision; add new entries there.

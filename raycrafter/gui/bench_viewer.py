@@ -3,10 +3,10 @@
 Scripts and AI agents refer to elements and fields by index (``bench.elements[0]``, ``element=0``),
 so the user needs a way to see which number is which. This small, non-modal window lists the
 lenses and apertures (index, name, where they sit on the axis, and details such as a lens's
-vendor, diameter and focal length), the fields and the image plane, and keeps the positions up
-to date while elements are dragged. Clicking a row highlights that item in the side view. The selected
-element or fields can be deleted from here, and an element named by double-clicking its name
-(#109); nothing else is edited.
+vendor, diameter, focal length and the assembly or live instrument it is in), the fields and
+the image plane, and keeps the positions up to date while elements are dragged. Clicking a row
+highlights that item in the side view. The selected element or fields can be deleted from here,
+and an element named by double-clicking its name (#109); nothing else is edited.
 
 The window shows the model; it does not change it. Highlighting, deleting and naming are
 requested with signals, which the main window carries out.
@@ -14,13 +14,16 @@ requested with signals, which the main window carries out.
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QModelIndex, QPointF, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QKeyEvent, QPainter, QPen
+from PyQt6.QtCore import QModelIndex, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QKeyEvent, QPainter
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QDialog,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
+    QPushButton,
+    QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
     QToolButton,
@@ -31,6 +34,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
+from raycrafter.core import instruments, obstructions
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
@@ -48,8 +52,10 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
 )
 from raycrafter.gui.field_editor import colour_swatch
+from raycrafter.gui.style import section_label, serif_family
 from raycrafter.gui.tool_icons import delete_icon
 from raycrafter.lenscatalog import whitebox
 
@@ -58,26 +64,46 @@ ELEMENT, FIELD, IMAGE = "element", "field", "image"  # the kinds of row
 ROW_KIND_ROLE = Qt.ItemDataRole.UserRole  # where each row keeps (kind, index)
 NAME_ROLE = Qt.ItemDataRole.UserRole + 1  # an element's name cell keeps (label, usual name)
 NAME_COLUMN = 1
-WINDOW_SIZE_PX = (720, 360)
-WINDOW_MARGIN_PX = 6  # round the list, which takes the rest of the window
+WINDOW_SIZE_PX = (760, 410)
+WINDOW_MARGIN_PX = 16  # round the list, which takes the rest of the window
 DELETE_ICON_PX = 14
-SECTION_GAP_FRACTION = 1 / 3  # extra room above a later section, as a share of a row's height
-SECTION_RULE_PX = 2  # the line that closes a section, above the next one's heading
 INDEX_TIP = "The indices the Python API and AI agents use, e.g. bench.elements[0] or element=0"
 
 
 def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str]:
     """A lens as a part: vendor and mount (if known), clear diameter and focal length; an
-    aperture's opening; a fold mirror's shape, size and what the unfolded drawing leaves out.
+    aperture's opening; a fold mirror's shape, size and what the unfolded drawing leaves out;
+    an obstruction's body and vanes.
     ``focal_length_mm`` is None for an aperture or a mirror."""
     if isinstance(element, PlacedAperture):
         if element.is_open:
             return ["open"]
         return [f"Ø{element.diameter_mm:g} mm"]
+    if isinstance(element, PlacedObstruction):
+        return [obstructions.description(element)]
+    if isinstance(element, PlacedMirror) and element.is_off_axis:  # (#376)
+        return [
+            f"{mirror_size_text(element)}, {element.off_axis_deg:g}\u00b0 off axis, "
+            f"parent f {element.parent_focal_length_mm:.4g} mm",
+            f"turns light {mirror_turn_text(element.turn_deg)}"
+            + (", collimates" if element.collimates else ""),
+        ]
+    if isinstance(element, PlacedMirror) and element.is_curved:
+        conic = f", K {element.conic:g}" if element.conic != 0.0 else ""
+        return [
+            f"{mirror_size_text(element)}, R {element.radius_mm:g} mm{conic}",
+            "sends light back",
+        ]
     if isinstance(element, PlacedMirror):
+        turns = (
+            "0\u00b0, sends light back"
+            if element.is_normal_incidence
+            else f"{element.incidence_deg:g}\u00b0, turns light {mirror_turn_text(element.turn_deg)}"
+        )
         return [
             f"{element.shape.value}, {mirror_size_text(element)}",
-            f"{element.incidence_deg:g}\u00b0, turns light {mirror_turn_text(element.turn_deg)}",
+            turns,
+            *([f"offset {element.offset_mm:.3g} mm"] if element.offset_mm != 0.0 else []),
         ]
     details = [element.vendor, element.mount_type, f"Ø{2.0 * element.semi_aperture:g} mm"]
     if element.is_black_box:
@@ -88,6 +114,18 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
     if focal_length_mm is not None:
         details.append(focal_length_label(focal_length_mm, with_units=True))
     return [detail for detail in details if detail is not None]
+
+
+def assembly_text(state: OpticalState, assembly_id: int) -> str:
+    """Which assembly an element is in, e.g. "in Plossl (2)"; for a live instrument's, that it
+    is one and, if renamed, its kind: "in instrument My scope (3, Newtonian telescope)" (#398)."""
+    name = state.assembly_names[assembly_id]
+    instrument = state.instruments.get(assembly_id)
+    if instrument is None:
+        return f"in {name} ({assembly_id})"
+    title = instruments.kind_of(instrument.kind).title
+    kind_note = "" if name == title else f", {title}"
+    return f"in instrument {name} ({assembly_id}{kind_note})"
 
 
 def element_rows(
@@ -110,8 +148,7 @@ def element_rows(
         elif isinstance(element, PlacedLens) and element.flipped:
             details.append("flipped")
         if element.assembly_id is not None:
-            name = state.assembly_names[element.assembly_id]
-            details.append(f"in {name} ({element.assembly_id})")
+            details.append(assembly_text(state, element.assembly_id))
         if isinstance(element, PlacedLens) and element.is_objective:
             details.append(f"datasheet objective ({element.provenance})")
         elif isinstance(element, PlacedLens) and element.is_paraxial:
@@ -124,6 +161,8 @@ def element_rows(
         if element.thickness > 0.0:
             position += f" – {element.back_z:.1f}"
         usual_name = "Aperture" if isinstance(element, PlacedAperture) else element.usual_name
+        if isinstance(element, PlacedObstruction):  # its size is in the details
+            usual_name = "Obstruction"
         name = element.label or usual_name
         rows.append((ELEMENT, index, [str(index), name, position, ", ".join(details)]))
     return rows
@@ -148,20 +187,7 @@ def field_rows(state: OpticalState) -> list[tuple[str, int, list[str]]]:
 
 
 class BenchRowDelegate(QStyledItemDelegate):
-    """Draws the bench list's rules, which Qt's tree has no setting for.
-
-    The list is in sections ("Elements", "Fields", "Other"), each a top-level row with its
-    rows inside it. A faint line follows each column but the last, on every row except the
-    headings, and each heading after the first has a third of a row more room above it, under
-    a heavier line that closes the section before.
-    """
-
-    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
-        """The usual size; a heading after the first is taller by ``SECTION_GAP_FRACTION``."""
-        size = super().sizeHint(option, index)
-        if is_later_heading(index):
-            size.setHeight(round(size.height() * (1.0 + SECTION_GAP_FRACTION)))
-        return size
+    """Paint section bands and selection marks and edit only the element label."""
 
     def setEditorData(self, editor: QWidget, index: QModelIndex) -> None:
         """An element's name is edited as its label: blank shows its usual name, greyed."""
@@ -174,36 +200,13 @@ class BenchRowDelegate(QStyledItemDelegate):
         editor.setPlaceholderText(usual_name)
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
-        """The cell as usual (the heading's text at the bottom of its taller row), then its
-        rules."""
-        rect = option.rect
-        if is_later_heading(index):
-            option = QStyleOptionViewItem(option)
-            extra_px = round(rect.height() * SECTION_GAP_FRACTION / (1.0 + SECTION_GAP_FRACTION))
-            option.rect = rect.adjusted(0, extra_px, 0, 0)
+        """Give headings a paper band and mark the selected row at its left edge."""
+        if not index.parent().isValid():
+            painter.fillRect(option.rect, QColor(palette.BAR))
         super().paint(painter, option, index)
-
-        painter.save()
-        last_column = index.column() == index.model().columnCount() - 1
-        if not is_heading(index) and not last_column:
-            painter.setPen(QPen(QColor(palette.TABLE_RULE), 1))
-            right = rect.right() + 0.5
-            painter.drawLine(QPointF(right, rect.top()), QPointF(right, rect.bottom() + 1))
-        if is_later_heading(index):
-            painter.setPen(QPen(QColor(palette.BORDER), SECTION_RULE_PX))
-            top = rect.top() + SECTION_RULE_PX / 2
-            painter.drawLine(QPointF(rect.left(), top), QPointF(rect.right() + 1, top))
-        painter.restore()
-
-
-def is_heading(index: QModelIndex) -> bool:
-    """True for a cell of a section heading: every top-level row is one."""
-    return not index.parent().isValid()
-
-
-def is_later_heading(index: QModelIndex) -> bool:
-    """True for a cell of a section heading other than the first."""
-    return is_heading(index) and index.row() > 0
+        if index.column() == 0 and option.state & QStyle.StateFlag.State_Selected:
+            rect = option.rect
+            painter.fillRect(rect.left(), rect.top(), 3, rect.height(), QColor(palette.ACCENT_DARK))
 
 
 class BenchViewer(QDialog):
@@ -250,26 +253,35 @@ class BenchViewer(QDialog):
         self.tree.setHeaderLabels(COLUMNS)
         self.tree.headerItem().setToolTip(0, INDEX_TIP)
         self.tree.setRootIsDecorated(False)
-        self.tree.setAlternatingRowColors(True)
+        self.tree.headerItem().setTextAlignment(
+            2, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        self.tree.setIndentation(0)
         self.tree.setItemDelegate(BenchRowDelegate(self.tree))
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         # Only an element's name is edited, by double-clicking it (on_double_click).
         self.tree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.element_section = QTreeWidgetItem(["", "Elements"])
-        self.field_section = QTreeWidgetItem(["", "Fields"])
+        self.element_section = QTreeWidgetItem(["Elements"])
+        self.field_section = QTreeWidgetItem(["Fields"])
         # Whatever is neither an element nor a field: for now, the image plane.
-        self.other_section = QTreeWidgetItem(["", "Other"])
+        self.other_section = QTreeWidgetItem(["Other"])
         self.image_row = QTreeWidgetItem(["", "Image plane"])
+        self.image_row.setTextAlignment(
+            2, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
         self.image_row.setData(0, ROW_KIND_ROLE, (IMAGE, 0))
         self.other_section.addChild(self.image_row)
         self.sections = [self.element_section, self.field_section, self.other_section]
         for section in self.sections:
             section.setFlags(Qt.ItemFlag.ItemIsEnabled)  # a heading: not selectable
-            font = section.font(1)
+            font = section.font(0)
+            font.setFamily(serif_family())
+            font.setPixelSize(15)
             font.setBold(True)
-            section.setFont(1, font)
+            section.setFont(0, font)
         self.tree.addTopLevelItems(self.sections)
         for section in self.sections:
+            section.setFirstColumnSpanned(True)
             section.setExpanded(True)
 
         self.delete_button = QToolButton()
@@ -277,14 +289,26 @@ class BenchViewer(QDialog):
         self.delete_button.setIcon(delete_icon(DELETE_ICON_PX))
         self.delete_button.setIconSize(QSize(DELETE_ICON_PX, DELETE_ICON_PX))
         self.delete_button.setAutoRaise(True)
+        self.delete_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.count_label = QLabel()
+        self.count_label.setObjectName("panelValue")
+        heading = QHBoxLayout()
+        heading.addWidget(section_label("Bench", 21))
+        heading.addStretch()
+        heading.addWidget(self.count_label)
+        close_button = QPushButton("Close")
+        close_button.setAutoDefault(False)
+        close_button.clicked.connect(self.close)
         self.delete_button.setToolTip("Delete the selected element or fields (Del)")
         buttons = QHBoxLayout()
-        buttons.addStretch(1)
         buttons.addWidget(self.delete_button)
+        buttons.addStretch(1)
+        buttons.addWidget(close_button)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(*[WINDOW_MARGIN_PX] * 4)
-        layout.setSpacing(2)
+        layout.setSpacing(10)
+        layout.addLayout(heading)
         layout.addWidget(self.tree, stretch=1)
         layout.addLayout(buttons)
 
@@ -316,10 +340,16 @@ class BenchViewer(QDialog):
             self.element_section, element_rows(state, focal_lengths_mm)
         )
         fields_changed = self._fill_section(self.field_section, field_rows(state))
+        ne, nf = len(state.elements), len(state.fields)
+        self.count_label.setText(
+            f"{ne} element{'s' if ne != 1 else ''}   ·   {nf} field{'s' if nf != 1 else ''}"
+        )
         self.image_row.setText(2, f"{state.image_z:.1f}")
         if elements_changed or fields_changed:
             for column in range(len(COLUMNS)):
                 self.tree.resizeColumnToContents(column)
+                if column < 3:
+                    self.tree.setColumnWidth(column, self.tree.columnWidth(column) + 15)
 
         for row in self._rows():
             kind, index = row.data(0, ROW_KIND_ROLE)
@@ -340,7 +370,9 @@ class BenchViewer(QDialog):
         while section.childCount() > len(rows):
             section.removeChild(section.child(section.childCount() - 1))
         while section.childCount() < len(rows):
-            section.addChild(QTreeWidgetItem())
+            item = QTreeWidgetItem()
+            item.setTextAlignment(2, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            section.addChild(item)
         colours = field_colours(self.model.state)
         for position, (kind, index, texts) in enumerate(rows):
             row = section.child(position)
@@ -423,6 +455,12 @@ class BenchViewer(QDialog):
             and len(field_indices) < len(self.model.state.fields)
             and not self.model.state.scan_mirror.enabled  # it makes the fields
         )
+        label = "Delete"
+        if field_indices:
+            label = "Delete field" if len(field_indices) == 1 else "Delete fields"
+        elif element_indices:
+            label = "Delete element"
+        self.delete_button.setText(label)
         self.delete_button.setEnabled(can_delete_element or can_delete_fields)
 
     def delete_selected(self) -> None:

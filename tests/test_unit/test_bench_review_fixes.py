@@ -20,12 +20,12 @@ def test_undo_after_choosing_a_design_gives_back_which_design_the_bench_was():
     model.record_undo_step()
     model.state.image_z += 5.0  # edit A
     model.record_undo_step()
-    model.choose_named_design("B")  # discarding the edit
+    model.choose_named_design("B")  # "A" keeps the edit
     model.record_undo_step()
 
     model.undo()
 
-    assert model.current_design() == "A" and model.design_is_edited()
+    assert model.current_design() == "A" and not model.design_is_edited()
     model.redo()
     assert model.current_design() == "B"
 

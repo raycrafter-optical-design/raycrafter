@@ -192,7 +192,7 @@ def _size_from_rays(
 
 def in_path_order(
     elements: Sequence[AnyElement],
-    first_surfaces: Sequence[int],
+    first_surfaces: Sequence[float],
     folds: Sequence[ZmxFold],
     mirrors: Sequence[PlacedMirror],
 ) -> list[AnyElement]:

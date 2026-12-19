@@ -4,12 +4,14 @@ the GDD the glass adds (#87), for the selected field. Pressing it opens the wind
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtWidgets import QPushButton, QWidget
 
+from raycrafter.core.dispersion import GlassDispersion
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import gdd_text, percent_text
 from raycrafter.gui.glass_dialog import GlassDialog
+from raycrafter.gui.status_readouts import footer_width, paint_readouts
 
 
 class GlassReadout(QPushButton):
@@ -43,15 +45,22 @@ class GlassReadout(QPushButton):
         self.clicked.connect(self.show_dialog)
         self.hide()
 
-    def refresh(self) -> None:
-        """Recompute the numbers from the design as it is now."""
+    def sizeHint(self) -> QSize:  # noqa: N802
+        """Allow for the heavier values and divider."""
+        return QSize(footer_width(self), super().sizeHint().height())
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        paint_readouts(self)
+
+    def refresh(self) -> list[GlassDispersion]:
+        """Return the same per-piece results for the bench engraving."""
         model: OpticalModel = self._model_source()
         lenses = model.state.lenses
         has_glass = any(not lens.is_paraxial for lens in lenses)
         self.setVisible(has_glass)
         dialog_open = self.dialog is not None and self.dialog.isVisible()
         if not has_glass and not dialog_open:
-            return
+            return []
         transmission = model.compute_transmission()
         dispersion = model.compute_dispersion()
         # Each number on its own: a black box gives the GDD from its surrogate, but no
@@ -69,6 +78,7 @@ class GlassReadout(QPushButton):
             self.setToolTip(self.normal_tooltip)
         if self.dialog is not None:
             self.dialog.show_results(transmission, dispersion)
+        return dispersion.pieces
 
     def show_dialog(self) -> None:
         """Open the window of numbers, or bring it to the front."""

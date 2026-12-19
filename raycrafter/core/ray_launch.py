@@ -40,7 +40,8 @@ tolerance analysis's scanner placed off it, #254).
 that use Optiland's own object and pupil there.
 
 When the fields fill the aperture stop (``raycrafter.core.stop``), a ray's pupil point says
-instead where it crosses the stop: (px, py) times the stop's radius, times
+instead where it crosses the stop (for an off-axis parabola, the plane across the path at the
+point the axis meets it, #406): (px, py) times the stop's radius, times
 ``OpticalState.stop_fill_fraction``; turned round (-px, -py) where the stop is an inverted
 image of the entrance pupil, so that a pupil point stays at the entrance, as in Zemax
 (``_pupil_signs``). The ray that does so is
@@ -63,9 +64,12 @@ from optiland.distribution import create_distribution
 from optiland.optic import Optic
 from optiland.rays import RealRays
 
-from raycrafter.core import aiming, scan_mirror
+from raycrafter.core import aiming, obstructions, scan_mirror, scanners
+from raycrafter.core.aim_maps import AimMap, fit_map
 from raycrafter.core.media import medium_index
-from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.optic_builder import build_optic, obstructions_seen_through
+from raycrafter.core.plate_tilt import first_vertex_local_z
+from raycrafter.core.scanner_optiland import SCAN_ANGLES_ATTRIBUTE
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyField,
@@ -74,12 +78,14 @@ from raycrafter.core.state import (
     GuideRays,
     ObjectPoint,
     OpticalState,
+    PlacedMirror,
 )
 from raycrafter.core.stop import STOP_FILL_FRACTION, FilledStop, aiming_design, filled_stop
 
 # A field is not aimed if filling the stop would need a beam wider than this at the source
-# plane, or rays from an object point steeper than this slope (dy/dz; 5 is 79 degrees).
-MAX_AIMED_BEAM_RADIUS_MM = 1000.0
+# plane, or rays from an object point steeper than this slope (dy/dz; 5 is 79 degrees). The
+# radius is more than the Hubble's 1.2 m stop (#422).
+MAX_AIMED_BEAM_RADIUS_MM = 2000.0
 MAX_AIMED_SLOPE = 5.0
 REACHING_SCAN_SPAN_MM = 200.0  # a beam's offset is searched this far either way ...
 REACHING_SCAN_POINTS = 801  # ... in this many steps, for a start that is not blocked
@@ -89,6 +95,7 @@ POINT_PROBE_STEP_SLOPE = 1e-5
 # inside the rim inset ``stop.STOP_FILL_FRACTION``, or rim rays are blocked.
 AIM_TOLERANCE = 1e-8
 WARM_AIM_TOLERANCE = 3e-8  # a little coarser when starting from the last solution ...
+MAX_KEPT_MAPS = 64  # aiming maps an ``AimMemory`` keeps (``keep_maps``)
 MIN_AIM_TOLERANCE_MM = 1e-8  # ... but no finer than this, e.g. for a closed aperture
 # An entrance pupil further than this from an object point is at infinity (telecentric), as
 # for the pupils drawn on the bench (``overlays.LARGEST_PUPIL_DISTANCE_MM``).
@@ -176,6 +183,21 @@ class AimMemory:
 
     def __init__(self) -> None:
         self.solutions: dict[tuple, _Solution] = {}
+        # Each field's aiming map (``aim_maps``) from its last fresh aiming, by
+        # ``_light_key``: a start for aiming it again, at any pupil points.
+        self.maps: dict[tuple, AimMap] = {}
+        # Each field's chief ray, by ``_light_key``, with the Optiland system it was solved on:
+        # taken as found only by a launch on that very system (``_Aim.launch``).
+        self.chief_rays: dict[tuple, tuple[Optic, _OneChief]] = {}
+
+    def keep_maps(self, maps: dict[tuple, AimMap]) -> None:
+        """Keep these fields' maps (by ``_light_key``), with at most ``MAX_KEPT_MAPS``: the
+        oldest go first, as fields edited step by step leave one behind at each step."""
+        for key, fitted in maps.items():
+            self.maps.pop(key, None)  # to the end, as the newest
+            self.maps[key] = fitted
+        while len(self.maps) > MAX_KEPT_MAPS:
+            del self.maps[next(iter(self.maps))]
 
     def recall(self, key: tuple, pupil_x: np.ndarray, pupil_y: np.ndarray) -> _Solution | None:
         """The last solution for this kind of launch, if it was for the same pupil points."""
@@ -200,9 +222,22 @@ class _Chiefs:
     signs: np.ndarray  # 2
 
 
+@dataclass
+class _OneChief:
+    """One field's share of a ``_Chiefs``: what a launch of that field alone can start from."""
+
+    chief: np.ndarray  # 2
+    chief_slopes: np.ndarray  # 2 x 2
+    slopes: np.ndarray  # 2 x 2
+    aimable: bool
+    centre: np.ndarray | None  # 2, a beam's only
+    signs: np.ndarray  # 2: those found with the other fields of its launch
+
+
 class ChiefMemory:
     """Keeps the chief rays found for one launch, for more launches of the same fields at
-    other pupil points, on the same system (#293).
+    other pupil points, on the same system (#293), and each field's aiming map
+    (``aim_maps``), from which their other rays start.
 
     Each launch at a filled stop first solves every field's chief ray, which does not depend
     on the pupil points. Probing a cut beam's pupil (``pupil_fit``) launches one field many
@@ -210,8 +245,16 @@ class ChiefMemory:
     it each time. Use a memory only while the bench, the system and the fields stay the same.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self, memory: AimMemory | None = None, effort: aiming.AimingEffort = aiming.EXACT
+    ) -> None:
         self.found: _Chiefs | None = None
+        # How hard the launches that use this memory try for a ray that will not aim (#447).
+        self.effort = effort
+        self.maps: dict[int, AimMap] = {}  # by field number; the first fitted is kept
+        # Where to find a map for a field this memory has none for yet: one from a launch of
+        # the same field on (nearly) the same system, such as the redraw it is part of.
+        self.memory = memory
 
 
 def transmitted(rays) -> np.ndarray:
@@ -347,13 +390,53 @@ def launch_fields_reporting(
         key = (stop.element_index, aim.beams, len(lights), pupil_x.size)
         last = memory.recall(key, pupil_x, pupil_y)
         from_last = None if last is None else aim.launch_again(last)
-        # With nothing to start from, or a start that led nowhere, aim afresh.
-        launched = aim.launch(pupil_x, pupil_y) if from_last is None else from_last
+        # With nothing to start from, or a start that led nowhere, aim afresh, from the maps
+        # of the last fresh aiming of these fields if there was one.
+        if from_last is None:
+            keys = [_light_key(stop, aim.beams, light) for light in lights]
+            known = {
+                number: memory.maps[key] for number, key in enumerate(keys) if key in memory.maps
+            }
+            # The chief rays found are kept in the memory, for the launches of single fields
+            # on this same system that may follow (a cut spot's pupil probed, ``pupil_fit``).
+            launched = aim.launch(pupil_x, pupil_y, ChiefMemory(memory), maps=known)
+            memory.keep_maps({keys[number]: fitted for number, fitted in aim.maps.items()})
+        else:
+            launched = from_last
         if aim.solution is not None:
             memory.solutions[key] = aim.solution
     if aim_optic is not optic:
         _move_to_optic(launched, local_z(state, optic, 0.0) - local_z(aimed_by, aim_optic, 0.0))
     return launched, unaimable()
+
+
+def _start_from_maps(
+    maps: dict[int, AimMap],
+    rows: np.ndarray,
+    targets: np.ndarray,
+    chiefs: np.ndarray,
+    start: np.ndarray,
+    slopes: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """The first guesses and slopes of the rays (by ``rows``, their field's number), taken
+    from the field's map (``aim_maps``) where it covers the target and can be inverted."""
+    if not maps:
+        return start, slopes
+    start, slopes = start.copy(), slopes.copy()
+    for number, field_map in maps.items():
+        mine = np.flatnonzero((rows == number) & field_map.covers(targets))
+        if mine.size == 0:
+            continue
+        offsets, map_slopes = field_map.guess(targets[mine])
+        usable = np.isfinite(offsets).all(axis=1) & np.isfinite(map_slopes).all(axis=(1, 2))
+        start[mine[usable]] = chiefs[mine[usable]] + offsets[usable]
+        slopes[mine[usable]] = map_slopes[usable]
+    return start, slopes
+
+
+def _light_key(stop: FilledStop, beams: bool, light: AnyField) -> tuple:
+    """What an ``AimMemory`` keeps a field's aiming map by: the stop and the field itself."""
+    return (stop.element_index, beams, repr(light))
 
 
 def _aiming(state: OpticalState, optic: Optic) -> tuple[OpticalState, Optic]:
@@ -401,10 +484,25 @@ def _launch_as_described(
     pupil_y: np.ndarray,
     draw_guide_beams: bool = False,
 ) -> RealRays:
-    """One field's rays as the field describes them, whatever the stop."""
+    """One field's rays as the field describes them, whatever the stop, with the field's scan
+    angles (``give_scan_angles``)."""
     if isinstance(light, ObjectPoint):
-        return launch_from_point(state, light, optic, pupil_x, pupil_y, draw_guide_beams)
-    return launch_beam(state, light, optic, pupil_x, pupil_y)
+        rays = launch_from_point(state, light, optic, pupil_x, pupil_y, draw_guide_beams)
+    else:
+        rays = launch_beam(state, light, optic, pupil_x, pupil_y)
+    give_scan_angles(rays, state, [light], np.zeros(np.size(rays.x), dtype=int))
+    return rays
+
+
+def give_scan_angles(
+    rays: RealRays, state: OpticalState, lights: list[AnyField], rows: np.ndarray
+) -> None:
+    """Give launched rays the scan angles of their fields (#375): ``rows`` says which of
+    ``lights`` each ray belongs to. A scanning mirror reads them while the rays are traced
+    (``scanner_optiland``); fields with none leave the rays without them."""
+    angles = scanners.ray_angles_by_mirror(state, lights, rows)
+    if angles:
+        setattr(rays, SCAN_ANGLES_ATTRIBUTE, angles)
 
 
 def launch_beam(
@@ -679,6 +777,8 @@ class _Aim:
     ) -> None:
         self.state, self.lights, self.optic, self.stop = state, lights, optic, stop
         self.beams = not isinstance(lights[0], ObjectPoint)
+        stop_element = state.elements[stop.element_index]
+        self.stop_is_plane = isinstance(stop_element, PlacedMirror) and stop_element.is_off_axis
         self.wavelengths_um = np.array([light.wavelength_um for light in lights])
         self.step = BEAM_PROBE_STEP_MM if self.beams else POINT_PROBE_STEP_SLOPE
         self.tolerance_mm = max(AIM_TOLERANCE * stop.filled_radius_mm, MIN_AIM_TOLERANCE_MM)
@@ -687,6 +787,7 @@ class _Aim:
         self.centres: np.ndarray | None = None
         self.aimable = np.zeros(len(lights), dtype=bool)
         self.solution: _Solution | None = None
+        self.maps: dict[int, AimMap] = {}  # fitted by ``launch`` (``aim_maps``)
 
     def find_chiefs(self) -> None:
         """Solve each field's chief ray, through the centre of the stop, and see how a ray's
@@ -813,44 +914,174 @@ class _Aim:
         rays = self._rays(unknowns, rows)
         # The probes span far past the stop on purpose: a ray that misses a surface turns NaN
         # on the way, which ``transmitted`` counts as blocked, so numpy need not warn of it.
-        with np.errstate(invalid="ignore"):
+        # Obstructions do not count: aiming is about the stop (#374).
+        with np.errstate(invalid="ignore"), obstructions_seen_through(self.optic):
             for surface in self.optic.surfaces.surfaces:
                 surface.trace(rays, record=False)
         return transmitted(rays)
 
     def launch(
-        self, pupil_x: np.ndarray, pupil_y: np.ndarray, chiefs: ChiefMemory | None = None
+        self,
+        pupil_x: np.ndarray,
+        pupil_y: np.ndarray,
+        chiefs: ChiefMemory | None = None,
+        maps: dict[int, AimMap] | None = None,
     ) -> list[RealRays]:
         """Each field's rays, crossing the stop at (pupil_x, pupil_y) times its radius; the
-        chief rays are taken from ``chiefs`` if it holds them, else found and kept there."""
-        if chiefs is not None and chiefs.found is not None:
-            self._recall_chiefs(chiefs.found)
+        chief rays are taken from ``chiefs`` if it holds them, else found and kept there.
+
+        The rays start from each field's aiming map (``aim_maps``) where there is one: from
+        ``chiefs``, else from ``maps``. The maps fitted to the rays solved here are kept in
+        ``maps`` (the attribute), and in ``chiefs`` for a field it has none for."""
+        chiefs_memory = chiefs
+        effort = aiming.EXACT if chiefs is None else chiefs.effort
+        remembered = self._chiefs_on_this_system(chiefs_memory)
+        if chiefs_memory is not None and chiefs_memory.found is not None:
+            self._recall_chiefs(chiefs_memory.found)
+        elif remembered is not None:
+            self._recall_chiefs(remembered)
+            if chiefs_memory is not None:
+                chiefs_memory.found = remembered
         else:
             self.find_chiefs()
-            if chiefs is not None:
-                chiefs.found = _Chiefs(
-                    self.chiefs.copy(),
-                    self.chief_slopes.copy(),
-                    self.slopes.copy(),
-                    self.aimable.copy(),
-                    None if self.centres is None else self.centres.copy(),
-                    self.signs.copy(),
-                )
+            self._keep_chiefs(chiefs_memory)
         aimed = np.flatnonzero(self.aimable)
         rows = np.repeat(aimed, pupil_x.size)
         targets = self._targets(pupil_x, pupil_y, aimed)
 
-        chiefs, slopes = self.chiefs[rows], self.slopes[rows]
-        unknowns, on_target = chiefs, np.empty(0, dtype=bool)
+        chief_unknowns, slopes = self.chiefs[rows], self.slopes[rows]
+        unknowns, on_target = chief_unknowns, np.empty(0, dtype=bool)
         if rows.size:
-            # First guesses as if the stop's coordinates changed evenly with the unknowns.
-            start = chiefs + aiming.solve_2x2(slopes, targets)
-            unknowns, on_target, slopes = aiming.aim(
-                self._positions, start, targets, slopes, rows, self.tolerance_mm, safe=chiefs
+            # First guesses as if the stop's coordinates changed evenly with the unknowns,
+            # or from a field's map of an earlier aiming where it covers the target.
+            linear_start = chief_unknowns + aiming.solve_2x2(slopes, targets)
+            known = self._known_maps(chiefs_memory, maps)
+            start, map_slopes = _start_from_maps(
+                known, rows, targets, chief_unknowns, linear_start, slopes
             )
+            unknowns, on_target, solved_slopes = aiming.aim(
+                self._positions,
+                start,
+                targets,
+                map_slopes,
+                rows,
+                self.tolerance_mm,
+                safe=chief_unknowns,
+                max_steps=effort.max_steps,
+            )
+            # A map can be of another system (an edit that jumped, an undo): a ray its start
+            # leaves off target is aimed again from the linear start, so that a map never
+            # loses a ray the linear start would have found. Not while dragging (#447): the
+            # rays that fail again would use every step twice.
+            again = np.flatnonzero(~on_target & np.any(start != linear_start, axis=1))
+            if again.size and effort.retry_from_linear_start:
+                unknowns[again], on_target[again], solved_slopes[again] = aiming.aim(
+                    self._positions,
+                    linear_start[again],
+                    targets[again],
+                    slopes[again],
+                    rows[again],
+                    self.tolerance_mm,
+                    safe=chief_unknowns[again],
+                    max_steps=effort.max_steps,
+                )
+            slopes = solved_slopes
+            self.maps = self._fit_maps(rows, targets, unknowns - chief_unknowns, on_target)
+            if chiefs_memory is not None:
+                for number, fitted in self.maps.items():
+                    chiefs_memory.maps.setdefault(number, fitted)
         if aimed.size == len(self.lights):
             self._remember(pupil_x, pupil_y, unknowns, slopes, on_target)
         return self._launched(pupil_x, pupil_y, aimed, rows, unknowns, on_target)
+
+    def _chiefs_on_this_system(self, chiefs_memory: ChiefMemory | None) -> _Chiefs | None:
+        """The chief rays of all these fields, as a launch on this very system found them
+        (``AimMemory.chief_rays``, through ``chiefs_memory``); None if any is not there."""
+        memory = None if chiefs_memory is None else chiefs_memory.memory
+        if memory is None:
+            return None
+        found = []
+        for light in self.lights:
+            kept = memory.chief_rays.get(_light_key(self.stop, self.beams, light))
+            if kept is None or kept[0] is not self.optic:
+                return None
+            found.append(kept[1])
+        signs = found[0].signs
+        if any(not np.array_equal(each.signs, signs) for each in found):
+            return None
+        centres = [each.centre for each in found]
+        return _Chiefs(
+            np.array([each.chief for each in found]),
+            np.array([each.chief_slopes for each in found]),
+            np.array([each.slopes for each in found]),
+            np.array([each.aimable for each in found]),
+            None if any(centre is None for centre in centres) else np.array(centres),
+            signs.copy(),
+        )
+
+    def _keep_chiefs(
+        self, chiefs_memory: ChiefMemory | None, memory: AimMemory | None = None
+    ) -> None:
+        """Keep the chief rays just found in ``chiefs_memory`` and, by field, in the
+        ``AimMemory`` (``memory``, else that of ``chiefs_memory``), with this system."""
+        found = _Chiefs(
+            self.chiefs.copy(),
+            self.chief_slopes.copy(),
+            self.slopes.copy(),
+            self.aimable.copy(),
+            None if self.centres is None else self.centres.copy(),
+            self.signs.copy(),
+        )
+        if chiefs_memory is not None:
+            chiefs_memory.found = found
+            memory = memory or chiefs_memory.memory
+        if memory is None:
+            return
+        # Only those of this system are of use: the others go, and the systems with them.
+        memory.chief_rays = {
+            key: kept for key, kept in memory.chief_rays.items() if kept[0] is self.optic
+        }
+        for number, light in enumerate(self.lights):
+            memory.chief_rays[_light_key(self.stop, self.beams, light)] = (
+                self.optic,
+                _OneChief(
+                    found.chiefs[number],
+                    found.chief_slopes[number],
+                    found.slopes[number],
+                    bool(found.aimable[number]),
+                    None if found.centres is None else found.centres[number],
+                    found.signs,
+                ),
+            )
+
+    def _known_maps(
+        self, chiefs_memory: ChiefMemory | None, maps: dict[int, AimMap] | None
+    ) -> dict[int, AimMap]:
+        """The aiming maps to start from, by field number: those of ``chiefs_memory`` (fitted on
+        this very system), else those its ``AimMemory`` holds for the same fields, else
+        ``maps``."""
+        known = dict(maps or {})
+        if chiefs_memory is None:
+            return known
+        if chiefs_memory.memory is not None:
+            for number, light in enumerate(self.lights):
+                key = _light_key(self.stop, self.beams, light)
+                if key in chiefs_memory.memory.maps:
+                    known[number] = chiefs_memory.memory.maps[key]
+        known.update(chiefs_memory.maps)
+        return known
+
+    def _fit_maps(
+        self, rows: np.ndarray, targets: np.ndarray, offsets: np.ndarray, on_target: np.ndarray
+    ) -> dict[int, AimMap]:
+        """Each aimed field's map (``aim_maps.fit_map``) of its rays that got to their targets."""
+        maps = {}
+        for number in np.unique(rows):
+            mine = (rows == number) & on_target
+            fitted = fit_map(targets[mine], offsets[mine], self.stop.filled_radius_mm)
+            if fitted is not None:
+                maps[int(number)] = fitted
+        return maps
 
     def _recall_chiefs(self, found: _Chiefs) -> None:
         """Take the chief rays ``find_chiefs`` found for these fields before (copies, as a
@@ -1001,7 +1232,16 @@ class _Aim:
         self, unknowns: np.ndarray, rows: np.ndarray, height_shifts: np.ndarray | None = None
     ) -> RealRays:
         """The rays with these unknowns; ``rows`` says which field each belongs to. An object
-        point's rays can start ``height_shifts`` (n x 2, mm) away from the point."""
+        point's rays can start ``height_shifts`` (n x 2, mm) away from the point. They carry
+        their fields' scan angles, so a scanning mirror in front of the stop turns them."""
+        rays = self._rays_at_rest(unknowns, rows, height_shifts)
+        give_scan_angles(rays, self.state, self.lights, rows)
+        return rays
+
+    def _rays_at_rest(
+        self, unknowns: np.ndarray, rows: np.ndarray, height_shifts: np.ndarray | None = None
+    ) -> RealRays:
+        """``_rays`` without the scan angles."""
         wavelengths_um = self.wavelengths_um[rows]
         if not self.beams:
             heights = np.array(
@@ -1047,8 +1287,22 @@ class _Aim:
         """Where the rays with these unknowns cross the stop surface (n x 2, mm); see ``_rays``
         for ``height_shifts``."""
         rays = self._rays(unknowns, rows, height_shifts)
+        surfaces = self.optic.surfaces.surfaces
+        if self.stop_is_plane:
+            # An off-axis parabola's stop is a disc across the path at P (#406): where the rays
+            # cross the plane of its surface, before they meet the face.
+            for surface in surfaces[: self.stop.surface_index]:
+                surface.trace(rays, record=False)
+            surfaces[self.stop.surface_index].geometry.localize(rays)
+            along = -np.asarray(rays.z, dtype=float) / np.asarray(rays.N, dtype=float)
+            return np.column_stack(
+                [
+                    np.asarray(rays.x, dtype=float) + along * np.asarray(rays.L, dtype=float),
+                    np.asarray(rays.y, dtype=float) + along * np.asarray(rays.M, dtype=float),
+                ]
+            )
         # Only as far as the stop: the surfaces behind it are not needed.
-        for surface in self.optic.surfaces.surfaces[: self.stop.surface_index + 1]:
+        for surface in surfaces[: self.stop.surface_index + 1]:
             surface.trace(rays, record=False)
         return np.column_stack([np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)])
 
@@ -1059,7 +1313,7 @@ def local_z(state: OpticalState, optic: Optic, bench_z: float) -> float:
     Optiland's z has its own origin, anchored on its first surface, which is at
     ``state.first_surface_z()`` on the bench.
     """
-    first_surface_local_z = float(optic.surfaces[1].geometry.cs.z)
+    first_surface_local_z = first_vertex_local_z(state, optic)
     return first_surface_local_z - (state.first_surface_z() - bench_z)
 
 
@@ -1102,7 +1356,7 @@ def join_rays(bundles: list[RealRays]) -> RealRays:
     """
     names = ("x", "y", "z", "L", "M", "N", "i", "w")
     joined = {name: np.concatenate([getattr(rays, name) for rays in bundles]) for name in names}
-    return RealRays(
+    together = RealRays(
         x=joined["x"],
         y=joined["y"],
         z=joined["z"],
@@ -1112,6 +1366,26 @@ def join_rays(bundles: list[RealRays]) -> RealRays:
         intensity=joined["i"],
         wavelength=joined["w"],
     )
+    _join_scan_angles(together, bundles)
+    return together
+
+
+def _join_scan_angles(together: RealRays, bundles: list[RealRays]) -> None:
+    """Give the joined rays the scan angles of the bundles (0, at rest, where one has none)."""
+    tagged = [getattr(rays, SCAN_ANGLES_ATTRIBUTE, None) or {} for rays in bundles]
+    element_ids = sorted({key for angles in tagged for key in angles})
+    if not element_ids:
+        return
+    joined = {
+        element_id: np.concatenate(
+            [
+                angles.get(element_id, np.zeros(np.size(rays.x)))
+                for angles, rays in zip(tagged, bundles, strict=True)
+            ]
+        )
+        for element_id in element_ids
+    }
+    setattr(together, SCAN_ANGLES_ATTRIBUTE, joined)
 
 
 def trace_rays(optic: Optic, rays: RealRays) -> RealRays:
@@ -1122,3 +1396,32 @@ def trace_rays(optic: Optic, rays: RealRays) -> RealRays:
     """
     optic.surfaces.trace(rays)
     return rays
+
+
+def trace_reference_rays(optic: Optic, rays: RealRays) -> RealRays:
+    """As ``trace_rays``, with the system's obstructions blocking nothing: for chief rays and
+    the other rays that are references, not light (``optic_builder.obstructions_seen_through``,
+    #374)."""
+    with obstructions_seen_through(optic):
+        optic.surfaces.trace(rays)
+    return rays
+
+
+def reference_copy(state: OpticalState, rays: RealRays, chosen: np.ndarray) -> RealRays | None:
+    """A copy of the chosen rays (indices), with their scan angles, to trace as references
+    (``trace_reference_rays``: chief rays, which an obstruction must not stop, #374) beside the
+    trace of all of them; None if the design has no obstruction, as their own trace is then
+    the same. Take it before ``rays`` are traced."""
+    if not obstructions.has_obstructions(state):
+        return None
+    copied = RealRays(
+        *(np.asarray(getattr(rays, name))[chosen] for name in "xyzLMN"),
+        intensity=np.asarray(rays.i)[chosen],
+        wavelength=np.asarray(rays.w)[chosen],
+    )
+    angles = getattr(rays, SCAN_ANGLES_ATTRIBUTE, None)
+    if angles:
+        setattr(
+            copied, SCAN_ANGLES_ATTRIBUTE, {key: value[chosen] for key, value in angles.items()}
+        )
+    return copied

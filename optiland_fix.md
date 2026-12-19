@@ -24,6 +24,23 @@ entry to "Retired".
 
 ## Active workarounds
 
+### The paraxial trace of a cylinder (toroid) uses its sphere seed
+- **Tracked in:** RayCrafter [#365](https://github.com/raycrafter-optical-design/raycrafter/issues/365)
+  (stage 0 findings).
+- **Where:** `raycrafter/core/optic_builder.py`, `_paraxial_section` (marked block "Optiland's
+  paraxial trace of a cylinder").
+- **Problem (0.6.3):** the paraxial trace (`surface_group.radii`) reads only a surface's
+  `geometry.radius`; for a `ToroidalGeometry` that is `radius_y`, whatever `rz` turns it by, and
+  `radius_x` is never used. So a turned cylinder had the paraxial power of an unturned one.
+- **Workaround:** set each cylinder's `geometry.radius` to the radius of its section in the y-z
+  plane: its own radius unturned, flat turned by 90 deg (lenses turn by 0 or 90 deg only, #403);
+  the real trace uses `radius` only to seed its sag iteration, so it is unchanged. The x section
+  is a second build turned 90 deg (`cylinder_focus.x_section_state`).
+- **Upstream status:** this is by design (the paraxial trace is of the y-z plane), not a bug; a
+  toroid-aware y section is a possible feature request, not drafted.
+- **Remove when:** never on its own: only if Optiland's paraxial trace takes `rz` into account
+  (`test_cylinders.py` checks each section's paraxial focus against real rays at 0 and 90 deg).
+
 ### The paraxial trace ignores a surface's interaction model (black boxes)
 - **Tracked in:** [evaluation#119](https://github.com/raycrafter-optical-design/evaluation/issues/119);
   RayCrafter [#266](https://github.com/raycrafter-optical-design/raycrafter/issues/266).
@@ -278,8 +295,9 @@ entry to "Retired".
 - **Problem (0.6.3):** the writer omits a `PARM` of 1e-16 or less in size. High-order
   coefficients are often smaller: on Thorlabs AL7560 those left out add 0.3 mm of sag at the
   rim.
-- **Upstream status:** unchanged on `main` (checked 2026-12-01). Not filed (searched
-  2026-12-01); drafted for Rob.
+- **Upstream status:** filed 2026-12-14 as
+  [optiland#1356](https://github.com/optiland/optiland/issues/1356), with our fix in
+  [PR #1358](https://github.com/optiland/optiland/pull/1358) (open).
 - **Remove when:** a release writes every non-zero `PARM`:
   `test_optiland_still_needs_the_coefficient_workaround` (`tests/test_unit/test_aspheres.py`)
   then fails.
@@ -289,14 +307,18 @@ entry to "Retired".
 - **Temporary:** remove this patch once the upstream fix is released.
 - **Tracked in:** [evaluation#55](https://github.com/raycrafter-optical-design/evaluation/issues/55).
 - **Where:** `raycrafter/core/zmx_toroid.py` (the whole module), used by `zmx_import.load_zmx`
-  and `zmx_export.save_zmx` for a toroidal image surface (RayCrafter#191).
+  and `zmx_export.save_zmx` for a toroidal image surface (RayCrafter#191), by `save_zmx` for a
+  cylindrical lens's faces (`write_lens_toroids`, RayCrafter#365), and by `load_zmx` for them
+  (`take_out_lens_toroids`, RayCrafter#403: each read as a surface of revolution of its curve,
+  then marked a cylinder).
 - **Problem (0.6.3):** the writer puts 1 / radius in `PARM 1`, where Zemax has the radius, and
   the reader takes the radius from the wrong parameter.
 - **Upstream status:** fixed by PR [#1181](https://github.com/optiland/optiland/pull/1181)
   (merged 2026-11-20), **not yet released**.
 - **Remove when:** a release contains #1181: `test_optiland_still_needs_the_toroid_workaround`
   (`tests/test_unit/test_image_surface.py`) then fails. Delete the module, take both radii from
-  Optiland's `ToroidalGeometry`, and check with the toroid tests there.
+  Optiland's `ToroidalGeometry` (image and lens faces), and check with the toroid tests there
+  and the cylinder round trips (`tests/test_unit/test_cylinder_files.py`).
 
 
 ## Waiting for a release
@@ -313,6 +335,60 @@ Gaps RayCrafter does not work around, but refuses.
   [#1131](https://github.com/optiland/optiland/pull/1131).
 - **Allow when:** a release contains #1131. RayCrafter's own uses of 1 / radius as the vertex
   curvature then need the term too.
+
+
+### Thin lens sends back a ray travelling towards -z (tests of folded files only)
+- **Tracked in:** [evaluation#21](https://github.com/raycrafter-optical-design/evaluation/issues/21).
+- **Where:** no workaround in RayCrafter's code: it never traces a folded system in Optiland.
+  Only tests that read an exported folded file with Optiland's own reader meet it; they keep
+  ideal (PARAXIAL) lenses behind an even number of mirrors (`tests/test_unit/test_zmx_scanner.py`).
+- **Problem (0.6.3):** `ThinLensInteractionModel` reverses a ray travelling towards -z (behind an
+  odd number of mirrors), so an ideal lens there traces wrongly (2.9 mm at the image in a plain
+  fold test). The exported file is right: Zemax agrees with RayCrafter (`fold_SMOD45`, 4e-15 mm).
+- **Upstream status:** fixed on `main` by PR [#1109](https://github.com/optiland/optiland/pull/1109),
+  **not yet released**.
+- **When released:** an ideal lens behind one mirror may join those tests' benches.
+
+
+### Zemax reader turns coordinate breaks in the wrong order (tests of OAP files only)
+- **Tracked in:** [evaluation#202](https://github.com/raycrafter-optical-design/evaluation/issues/202);
+  RayCrafter [#407](https://github.com/raycrafter-optical-design/raycrafter/issues/407).
+- **Where:** no workaround in RayCrafter's code: its own ZMX import reads coordinate breaks
+  itself. Only tests that read an exported off-axis parabola file with Optiland's own reader
+  meet it; they use focusing OAPs turned by right angles only
+  (`tests/test_unit/test_zmx_off_axis_mirror.py`). Collimating OAPs are checked by round trip.
+- **Problem (0.6.3):** `ZemaxToOpticConverter._consume_coordinate_break` gives a break's tilts
+  to `CoordinateSystem`, which turns by Rz.Ry.Rx; Zemax's order-0 break turns by Rx.Ry.Rz
+  (confirmed in Zemax: evaluation `coordbrk_tilt_order`, to 6e-16). They differ for a break
+  tilted about more than one axis: a collimating OAP gives NaN, a focusing OAP turned 45 deg
+  misses its focus by 1.2e5 um. Our files are right: Zemax collimates `oap_collimating_90deg`
+  to 5e-8 urad.
+- **Upstream status:** not yet reported; the draft and a ~25-line fix (suggested as a PR) are
+  in evaluation#202, for Rob to file. Same on Optiland `master` ba55d86a.
+- **When released:** collimating and 45 deg OAPs may join those tests' native traces.
+
+
+### A decentred first surface moves the entrance pupil with it (tests of OAP stop files only)
+- **Tracked in:** RayCrafter [#406](https://github.com/raycrafter-optical-design/raycrafter/issues/406)
+  (a note: no upstream report drafted, as Optiland documents it as intended).
+- **Where:** no workaround in RayCrafter's code: its own ZMX import finds the pupil itself
+  (`zmx_curved_mirror.pivot_at_zemax_pupil`). Only Optiland's native trace of a file with the stop
+  on a decentred mirror meets it, which no test makes: such files are checked by round trip
+  (`tests/test_unit/test_zmx_off_axis_mirror.py`).
+- **Problem (0.6.3):** with the first physical surface decentred (an off-axis parabola's mirror,
+  behind a COORDBRK that moves its vertex off the path, the stop on it, as Thorlabs' files and
+  Save ZMX write it where the beams pivot in the parent's vertex plane), `SurfaceGroup._entry_frame`
+  anchors the object-space axis at that vertex, so the beam is launched centred on the decentred
+  stop. Zemax (ray aiming off) keeps the object-space axis and puts the paraxial pupil on it,
+  ignoring the decentre. Reproduction: `load_zemax_file` of evaluation
+  `designs/from_raycrafter/oap_stop_pivot_MPD129/oap_stop_pivot_MPD129.zmx` and an on-axis
+  trace: the rays start at y -62.1 to -39.5 mm (centred on the vertex at -50.8), not -11.4 to
+  11.4, and miss the face (a spot of about 54 mm; Zemax: a point). The docstring of
+  `_entry_frame` says this is meant ("a decentered first vertex shifts the pupil line with it"),
+  for a system moved off the z axis as a whole.
+- **Upstream status:** not reported. A Zemax file differs from such a system: only the mirror is
+  decentred. Rob may raise it as a question (an option to keep Zemax's object-space axis).
+- **When changed:** a native-trace test of `oap_stop_pivot_MPD129` may join the OAP tests.
 
 
 ### Zemax reader ignores SCBD

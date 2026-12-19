@@ -102,6 +102,7 @@ class AberrationPanel(QFrame):
         self.wavelength_nm = DEFAULT_WAVELENGTH_NM  # the waves shown are of this wavelength
         self.has_lens = False  # False: nothing to show (see show_no_lens)
         self.fillable = False  # a lens on the bench, not the next one: "Fill this lens" works
+        self.editable = True  # False: shown greyed, as an instrument's lens changes only with it
         self.sliders: dict[str, CentredSlider] = {}
         self.term_rows: dict[str, list[QWidget]] = {}
 
@@ -263,6 +264,7 @@ class AberrationPanel(QFrame):
         fillable: bool,
         note: str = "",
         switched_off: LensAberrations | None = None,
+        editable: bool = True,
     ) -> None:
         """Show a lens's aberrations (None: a plain paraxial lens) in waves of
         ``wavelength_nm``, without emitting ``aberrations_changed``.
@@ -270,10 +272,12 @@ class AberrationPanel(QFrame):
         ``title`` names the lens (the panel's tooltip); ``fillable`` is False for the next lens to be placed, which
         has no beams to fit; ``note`` is the line on how much of the lens the design uses. A
         plain lens shows ``switched_off`` greyed (the terms it had before the box was unticked,
-        which ticking it gives back), or zeros.
+        which ticking it gives back), or zeros. With ``editable`` False (a lens of a live
+        instrument, #398) every control is greyed.
         """
         self.has_lens = True
         self.fillable = fillable
+        self.editable = editable
         self.wavelength_nm = wavelength_nm
         self.setToolTip(title)
         self.wavelength_label.set_full_text(f"{wavelength_nm:g} nm")
@@ -285,6 +289,7 @@ class AberrationPanel(QFrame):
         """Show that there is no lens to set: everything greyed, the values cleared."""
         self.has_lens = False
         self.fillable = False
+        self.editable = True
         self.setToolTip(NO_LENS_TEXT)
         self.wavelength_label.set_full_text("")
         self.note_label.set_full_text(NO_LENS_TEXT)
@@ -335,13 +340,13 @@ class AberrationPanel(QFrame):
     def _show_derived(self, aberrations: LensAberrations | None) -> None:
         """Grey the rows while the box is not ticked; show the Petzval term."""
         on = aberrations is not None
-        self.enabled_box.setEnabled(self.has_lens)
+        self.enabled_box.setEnabled(self.has_lens and self.editable)
         rows = [widget for row in self.term_rows.values() for widget in row]
         for widget in (self.full_field_label, self.full_field, *rows):
-            widget.setEnabled(on)
+            widget.setEnabled(on and self.editable)
         for widget in (self.petzval_name, self.petzval_label):
             widget.setEnabled(on)
-        self.fill_button.setEnabled(on and self.fillable)
+        self.fill_button.setEnabled(on and self.fillable and self.editable)
         if aberrations is None:
             self.petzval_label.setText(NO_VALUE)
             return

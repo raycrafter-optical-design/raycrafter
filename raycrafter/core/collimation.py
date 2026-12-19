@@ -30,6 +30,7 @@ from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields,
     trace_rays,
+    trace_reference_rays,
 )
 from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import AXIS_START_Z, AnyField, BeamField, OpticalState
@@ -71,7 +72,7 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
     Elements behind the last lens (apertures) only cut rays off.
     """
     number = state.selected_field_index
-    if not state.lenses:
+    if not state.focusing_elements:
         return CollimationResult(number, unavailable_reason="No lens on the bench")
     light = state.selected_field
     optic = build_optic(state)
@@ -117,7 +118,7 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
     divergence_urad = rms_divergence_urad(direction, weights)
 
     # Carry the straight rays back from the image plane to the back of the last lens.
-    back_mm = state.lenses[-1].back_z - state.image_z
+    back_mm = state.focusing_elements[-1].back_z - state.image_z
     at_lens = np.column_stack([rays.x, rays.y])[through]
     at_lens = at_lens + back_mm * direction[:, :2] / direction[:, 2:]
     output_diameter_mm = _diameter_mm(at_lens, direction)
@@ -178,7 +179,9 @@ def _angular_magnification(state: OpticalState, beam: BeamField, optic: Optic) -
         replace(beam, angle_deg=angle, angle_x_deg=0.0) for angle in (0.0, TILT_STEP_DEG)
     ]
     centre = np.zeros(1)
-    rays = trace_rays(optic, join_rays(launch_fields(state, tilted, optic, centre, centre)))
+    rays = trace_reference_rays(
+        optic, join_rays(launch_fields(state, tilted, optic, centre, centre))
+    )
     if not transmitted(rays).all():
         return float("nan")
     direction = _directions(rays)

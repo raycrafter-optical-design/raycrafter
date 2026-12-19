@@ -7,12 +7,17 @@ is not built on a thread (see ``raycrafter.worker_process``). The design goes to
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import TextIO
 
+from raycrafter.core.state import state_from_dict
 from raycrafter.report.comparison import build_comparison_from_data
+from raycrafter.report.figures import PlotChoices
 from raycrafter.report.html_report import build_report_from_data
+from raycrafter.report.svg_figures import write_svgs
 from raycrafter.worker_process import WorkerProcess, answer_requests, run_worker, worker_command
 
+SVG_REQUEST_KEY = "svg_export"  # the key of a request to write SVG files (``svg_figures``)
 WORKER_COMMAND = worker_command("raycrafter.report.report_process")
 
 
@@ -41,9 +46,48 @@ class ReportProcess(WorkerProcess):
             raise RuntimeError(reply["error"])
         return reply["report"]
 
+    def write_svgs(
+        self,
+        state_data: dict,
+        directory: str,
+        stem: str,
+        kinds: list[str],
+        choices: PlotChoices = PlotChoices(),
+    ) -> list[str]:
+        """Write the graphs ``kinds`` of a design (``state_to_dict`` data) as SVG files
+        (``svg_figures.write_svgs``); the names of the files written.
+
+        Raises
+        ------
+        RuntimeError
+            If a file could not be written, or the worker stopped.
+        """
+        job = {
+            "design": state_data,
+            "directory": directory,
+            "stem": stem,
+            "kinds": kinds,
+            "choices": asdict(choices),
+        }
+        reply = self.exchange({SVG_REQUEST_KEY: job})
+        if "error" in reply:
+            raise RuntimeError(reply["error"])
+        return reply["written"]
+
 
 def _build(request: dict) -> dict:
     """The worker's reply to one request."""
+    if SVG_REQUEST_KEY in request:  # see ``ReportProcess.write_svgs``
+        job = request[SVG_REQUEST_KEY]
+        state = state_from_dict(job["design"])
+        written = write_svgs(
+            state,
+            job["directory"],
+            job["stem"],
+            job["kinds"],
+            choices=PlotChoices(**job["choices"]),
+        )
+        return {"written": [path.name for path in written]}
     if "comparison" in request:  # see raycrafter.report.comparison
         return {"report": build_comparison_from_data(request)}
     return {"report": build_report_from_data(request)}

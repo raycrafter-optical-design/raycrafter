@@ -16,7 +16,13 @@ import math
 from dataclasses import replace
 
 from raycrafter.core import gaps, placement
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror
+from raycrafter.core.state import (
+    AnyElement,
+    OpticalState,
+    PlacedLens,
+    PlacedMirror,
+    PlacedObstruction,
+)
 
 PLOSSL_NAME = "Plossl pair"
 
@@ -140,8 +146,8 @@ def flip_assembly(state: OpticalState, element_index: int) -> list[int]:
     The order of the elements is reversed and each catalogue lens is flipped, so the
     assembly is the mirror image of what it was, with the gaps inside it in reverse order. A
     paraxial lens and an aperture are the same both ways round, so only their positions
-    change. Flipping twice restores the assembly. An element in no assembly is mirrored on
-    its own.
+    change; an obstruction, turned about the vertical axis, is mirrored in x. Flipping twice
+    restores the assembly. An element in no assembly is mirrored on its own.
 
     Returns
     -------
@@ -155,11 +161,19 @@ def flip_assembly(state: OpticalState, element_index: int) -> list[int]:
         If the assembly holds the first lens and turning it would break the rules for the
         source plane (``placement.source_plane_problem``), if its turned ends would overlap
         a neighbour, if it holds a fold mirror, as light would then meet the fold from the
-        other side, or if it holds a datasheet objective (#355), which works one way only.
-        Nothing is changed then.
+        other side, or a curved mirror (``curved_mirror_turn_reason``, #383), or if it holds
+        a datasheet objective (#355), which works one way only. Nothing is changed then.
     """
     members = assembly_indices(state, element_index)
-    if any(isinstance(state.elements[index], PlacedMirror) for index in members):
+    mirrors = [
+        element
+        for element in (state.elements[index] for index in members)
+        if isinstance(element, PlacedMirror)
+    ]
+    curved = [mirror for mirror in mirrors if mirror.is_curved]
+    if curved:
+        raise ValueError(curved_mirror_turn_reason(curved[0], alone=len(members) == 1))
+    if mirrors:
         raise ValueError("A fold mirror, or an assembly that holds one, cannot be turned round")
     if any(getattr(state.elements[index], "objective", None) for index in members):
         raise ValueError(
@@ -197,6 +211,12 @@ def _mirror(elements: list[AnyElement], members: list[int]) -> None:
         element.z = start_z + end_z - element.back_z
         if isinstance(element, PlacedLens) and not element.is_paraxial:
             element.flipped = not element.flipped
+        if isinstance(element, PlacedLens) and element.tilt_x_deg != 0.0:
+            element.tilt_x_deg = -element.tilt_x_deg  # turned about y, a lean about x reverses
+        if isinstance(element, PlacedObstruction):
+            # Turned round about the vertical (y) axis, it is mirrored in x.
+            element.centre_x_mm = -element.centre_x_mm
+            element.vane_angle_deg = (180.0 - element.vane_angle_deg) % 360.0
 
     elements[first : last + 1] = elements[first : last + 1][::-1]
     # A lock belongs to a gap, not to an element. The gaps inside the assembly are all
@@ -207,19 +227,34 @@ def _mirror(elements: list[AnyElement], members: list[int]) -> None:
         elements[index].medium_after = medium
 
 
+def curved_mirror_turn_reason(mirror: PlacedMirror, alone: bool = True) -> str:
+    """Why a curved mirror, or an assembly that holds one (``alone`` False), is not turned
+    round (#383): the mirror is coated on one side, the side the light meets. A convex mirror
+    is a mirror of negative radius (``PlacedMirror``: positive is concave)."""
+    what = mirror.name if alone else "An assembly that holds a curved mirror"
+    reason = f"{what} cannot be turned round: a curved mirror is coated on one side only"
+    if mirror.is_off_axis:
+        return f"{reason}."
+    return f"{reason}. For a convex mirror give it a negative radius (positive is concave)."
+
+
 def flip_lens(state: OpticalState, element_index: int) -> None:
     """Turn one lens around.
 
     Lenses in an assembly cannot be flipped on their own (see ``flip_assembly``). A
-    paraxial lens and an aperture are the same both ways round. None of those changes.
+    paraxial lens and an aperture are the same both ways round. None of those changes, nor
+    does any other element on its own (a lone obstruction is not mirrored, #396).
 
     Raises
     ------
     ValueError
         If the lens is a datasheet objective (its object side is its front), or the turned
-        lens would overlap a neighbour. Nothing is changed then.
+        lens would overlap a neighbour, or the element is a curved mirror
+        (``curved_mirror_turn_reason``). Nothing is changed then.
     """
     element = state.elements[element_index]
+    if isinstance(element, PlacedMirror) and element.is_curved:
+        raise ValueError(curved_mirror_turn_reason(element))
     if isinstance(element, PlacedLens) and element.is_objective:
         raise ValueError(f"{element.name} cannot be turned round: its object side is its front")
     if isinstance(element, PlacedLens) and element.assembly_id is None and not element.is_paraxial:
@@ -227,6 +262,8 @@ def flip_lens(state: OpticalState, element_index: int) -> None:
         if problem is not None:
             raise ValueError(f"The lens cannot be turned round here. {problem}")
         element.flipped = not element.flipped
+        if element.tilt_x_deg != 0.0:
+            element.tilt_x_deg = -element.tilt_x_deg  # turned about y, as ``_mirror`` turns it
 
 
 def overlap_when_turned(

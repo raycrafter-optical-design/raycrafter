@@ -5,15 +5,14 @@ An element moves with its *block*: the elements joined to it by locked gaps
 lens in it changes places with that block.
 
 Apertures are treated differently, as an iris is slipped in and out of a system without
-disturbing the lenses. A single aperture that is on its own, or held between locked gaps
-among lenses (``gaps.is_held_aperture``), moves by itself to the free place nearest where it is
-wanted: past lenses, and into or out of locked gaps and assemblies, which close up behind it
-and open to take it in, as when it is deleted and placed afresh (``placement``). A block of
-apertures alone likewise goes past lenses, though not into locked gaps, and a lens dragged
-past apertures leaves them where they stand. Dragging a lens of a block moves the whole
-block, the apertures in it too. (An aperture that a locked gap joins to the image plane and
-to nothing in front moves like a lens, taking the image plane with it.) A fold mirror, which has
-no thickness along the path either, follows the rules for apertures throughout.
+disturbing the lenses. A single aperture with no locked gap beside it moves by itself to the
+free place nearest where it is wanted: past lenses, and into locked gaps and assemblies, which
+open to take it in, as when it is placed afresh (``placement``). A block of apertures alone
+likewise goes past lenses, though not into locked gaps, and a lens dragged past apertures
+leaves them where they stand. An aperture that a locked gap joins to anything else is in a
+block, and honours the lock: dragging it moves the whole block, as for a lens (unlock the gap
+to move it alone). A fold mirror, which has no thickness along the path either, follows the
+rules for apertures throughout.
 
 No move leaves surfaces overlapping: neighbours with concave facing surfaces stop where these
 touch towards the rim (``gaps.Clearances``, which lets a bench that already overlaps be
@@ -79,7 +78,7 @@ def _move_unchecked(
     members = gaps.block_indices(state, element_index)
     loose = _loose_apertures(state)
     is_loose = _contains(loose, state.elements[element_index])
-    if gaps.is_held_aperture(state, element_index) or (is_loose and len(members) == 1):
+    if is_loose and len(members) == 1:
         return _move_single_aperture(state, element_index, requested_front_z)
     shift_wanted = requested_front_z - state.elements[element_index].z
     if is_loose:
@@ -127,21 +126,6 @@ def _move_single_aperture(
     may be in a locked gap; only the locks and assembly around it follow."""
     before = list(state.elements)
     aperture = before[element_index]
-    # Between the same two neighbours nothing but its position changes.
-    if gaps.is_held_aperture(state, element_index):
-        clearances = gaps.Clearances(before)
-        in_front = before[element_index - 1]  # a held aperture is never the first element
-        if element_index == len(before) - 1:
-            behind_z = highest_z = state.image_z - gaps.MIN_IMAGE_GAP_MM
-        else:
-            behind = before[element_index + 1]
-            behind_z = behind.z
-            highest_z = behind.z - clearances.gap_mm(aperture, behind)
-        if in_front.back_z <= requested_z <= behind_z:
-            lowest_z = in_front.back_z + clearances.gap_mm(in_front, aperture)
-            aperture.z = float(np.clip(requested_z, lowest_z, highest_z))
-            return None
-
     # Taken out and put back, so that what was around it closes up and what is around its
     # new place opens to take it. If it cannot go back in, everything is put back as it was.
     saved = (
@@ -259,11 +243,11 @@ def _slide_or_swap(
 
     shift_min = lowest_front_z - block[0].z
     shift_max = highest_front_z - block[0].z
-    has_first_lens = bool(state.lenses) and _contains(block, state.lenses[0])
+    has_first_lens = bool(state.focusing_elements) and _contains(block, state.focusing_elements[0])
     if has_first_lens and state.source_gap_locked:
         shift_min = max(shift_min, -state.source_z)  # the source plane moves too
     elif has_first_lens:
-        shift_min = max(shift_min, state.source_z - state.lenses[0].z)
+        shift_min = max(shift_min, state.source_z - state.focusing_elements[0].z)
     if shift_max < shift_min:
         return
     shift = float(np.clip(shift_wanted, shift_min, shift_max))
@@ -444,7 +428,11 @@ def _step_clear_of(
             element.z += shift
         if image_moves:
             state.image_z += shift
-        if state.source_gap_locked and state.lenses and _contains(moved, state.lenses[0]):
+        if (
+            state.source_gap_locked
+            and state.lenses
+            and _contains(moved, state.focusing_elements[0])
+        ):
             state.source_z += shift
         return
 

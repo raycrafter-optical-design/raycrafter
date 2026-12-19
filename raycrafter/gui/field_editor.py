@@ -16,8 +16,8 @@ points takes the phantom away again.
 
 "Light guide" puts the end of a fibre on the source plane (``raycrafter.core.light_guide``,
 #330): its core diameter and NA replace the points' heights and NA, and the profile drop-down
-beside the switch weighs its cones. It makes the fields, so "+" and "-" are greyed; "λ" still
-adds wavelengths, and the list names its points (centre, rim above, rim below). Choosing
+beside the switch weighs its cones. The list shows wavelengths, edited by "+", "-" and "λ".
+The fibre and its cone sit below the colour and ray controls on the right. Choosing
 anything else takes it away and puts back the fields it stood in for.
 
 Beside it, for beams, is the beam profile (``raycrafter.core.beam_profile``). Below the
@@ -75,6 +75,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from raycrafter.core import scanners
 from raycrafter.core.analysis import StopSetValues
 from raycrafter.core.beam_profile import FILL_FACTOR_RANGE, is_gaussian
 from raycrafter.core.field_colours import (
@@ -233,6 +234,9 @@ BEAM_CONTROLS = [
     ValueControl("angle_deg", "Angle (deg)", (-10.0, 10.0), (-45.0, 45.0), 0.1, 1),
     ValueControl("vergence_dioptres", "Vergence (D)", (-5.0, 5.0), (-50.0, 50.0), 0.05, 2),
     ValueControl("offset_mm", "Offset (mm)", (-25.0, 25.0), (-100.0, 100.0), 0.5, 1),
+    # No row of its own: its box (no slider) sits beside the offset in y's, in the same row
+    # (``_add_offset_x_box``), so that the panel is no taller (#399)
+    ValueControl("offset_x_mm", "Offset x (mm)", (-25.0, 25.0), (-100.0, 100.0), 0.5, 1),
     WAVELENGTH_CONTROL,
 ]
 OBJECT_POINT_CONTROLS = [
@@ -485,8 +489,8 @@ class FieldEditor(QWidget):
         self.bottom_part = QWidget()
         bottom = QHBoxLayout(self.bottom_part)
         bottom.setContentsMargins(0, 0, 0, 0)
+        bottom.setSpacing(12)
         bottom.addLayout(self._build_field_list())
-        bottom.addSpacing(12)
         bottom.addLayout(self._build_settings(), stretch=1)
         layout.addWidget(self.bottom_part, stretch=1)
         self.refresh()
@@ -556,25 +560,22 @@ class FieldEditor(QWidget):
             slider.drag_finished.connect(self.drag_finished.emit)
             _size_slider(slider)
             self.value_sliders[control.attribute] = slider
-            self.form.addRow(control.label, slider)
+            if control.attribute == "offset_x_mm":
+                self._add_offset_x_box(slider)
+            else:
+                self.form.addRow(control.label, slider)
             if control.attribute in MIRROR_CONTROLS:
                 self._add_mirror_slider(MIRROR_CONTROLS[control.attribute])
         self.value_boxes = {name: slider.box for name, slider in self.value_sliders.items()}
-        # Tilt and offset in x, which a ZMX import's galvo beams have: shown, not edited here.
+        # Tilt in x, which a ZMX import's galvo beams have: shown, not edited here.
         self.tilt_x_label = QLabel()
-        self.tilt_x_label.setToolTip(
-            "The beam also leans or sits to the side (x), out of the side view. It comes from an\n"
-            "imported ZMX file (a tilted galvo's beams). Set it from a script: set_field."
-        )
+        self.tilt_x_label.setToolTip("Beam angle in x, out of the side view")
         self.form.addRow(self.tilt_x_label)
         # Zemax's vignetting factors, which a ZMX import's beams may have: shown, not edited.
         self.vignetting_label = QLabel()
         self.vignetting_label.setWordWrap(True)
         self.vignetting_label.setToolTip(VIGNETTING_TIP)
         self.form.addRow(self.vignetting_label)
-        # A light guide's drawing, under its sliders (#330)
-        self.fibre_sketch = FibreSketch()
-        self.form.addRow(self.fibre_sketch)
         # These are in the settings, under the checkboxes: "Round across the beam" or, with a
         # scan mirror, "Underfilled", and "Fill ... % of the stop".
         self.beam_shape_row = self._build_beam_shape_row()
@@ -689,6 +690,21 @@ class FieldEditor(QWidget):
             widget.setToolTip(control.tip)
         self.form.addRow(label, slider)
 
+    def _add_offset_x_box(self, offset_x: ScaledSlider) -> None:
+        """Put the offset in x's box in the offset in y's row, after its box, each marked "y" or
+        "x" (#399). The slider of ``offset_x`` is not used: the box is all of it that shows."""
+        offset_y = self.value_sliders["offset_mm"]
+        row_layout = offset_y.layout()
+        assert isinstance(row_layout, QHBoxLayout)
+        offset_x.slider.hide()
+        offset_x.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        offset_y.box.setToolTip("Offset in y")
+        offset_x.box.setToolTip("Offset in x")
+        for box, name in ((offset_y.box, "y"), (offset_x.box, "x")):
+            box.setPrefix(f"{name} ")
+        row_layout.addWidget(offset_x)
+        self.form.labelForField(offset_y).setToolTip("Offset of the beam, in mm")
+
     def _build_fill_group(self) -> QWidget:
         """The fill factor of a Gaussian beam, a label and its box, shown and hidden together."""
         self.fill_box = QDoubleSpinBox()
@@ -754,7 +770,6 @@ class FieldEditor(QWidget):
         """The list of fields with its "+" and "-" directly below it."""
         self.field_list = QListWidget()
         self.field_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.field_list.setFixedWidth(LIST_WIDTH_PX)
         self.add_button = QPushButton("+")
         self.remove_button = QPushButton("−")  # a minus sign, the width of the "+"
         for button in (self.add_button, self.remove_button):
@@ -785,13 +800,13 @@ class FieldEditor(QWidget):
         # A light guide is not a list of fields (Rob, 261209): its wavelengths take the list's
         # place; "+" and "-" add and remove them, and "λ" sets them all.
         self.guide_wavelength_list = QListWidget()
-        self.guide_wavelength_list.setFixedWidth(LIST_WIDTH_PX)
         self.guide_wavelength_list.setSelectionMode(
             QAbstractItemView.SelectionMode.ExtendedSelection
         )
         self.guide_wavelength_list.setToolTip("The light guide's wavelengths")
         self.guide_wavelength_list.itemSelectionChanged.connect(self.update_remove_button)
         self.list_stack = QStackedWidget()
+        self.list_stack.setFixedWidth(LIST_WIDTH_PX)
         self.list_stack.addWidget(self.field_list)
         self.list_stack.addWidget(self.guide_wavelength_list)
         column = QVBoxLayout()
@@ -864,9 +879,13 @@ class FieldEditor(QWidget):
         grid.addWidget(self.fill_fraction_row, 5, 0, 1, 2)
         _keep_room(self.fill_fraction_row)
         self._add_mirror_boxes(grid, first_row=5)
+        # The guide has no beam-shape or mirror controls. Its diagram uses their
+        # reserved rows and the remaining space beneath the ray count.
+        grid.setRowStretch(grid.rowCount(), 1)
+        self.fibre_sketch = FibreSketch()
+        grid.addWidget(self.fibre_sketch, 4, 0, -1, 2)
         column = QVBoxLayout()
         column.addLayout(grid)
-        column.addStretch(1)
         return column
 
     # ------------------------------------------------------------------ showing the fields
@@ -877,7 +896,7 @@ class FieldEditor(QWidget):
         self.field_list.blockSignals(True)
         self.field_list.clear()
         for index in range(len(state.fields)):
-            self.field_list.addItem(QListWidgetItem(field_name(index)))
+            self.field_list.addItem(QListWidgetItem(_list_name(state, index)))
         self.field_list.setCurrentRow(state.selected_field_index)
         self.field_list.blockSignals(False)
 
@@ -905,7 +924,8 @@ class FieldEditor(QWidget):
         shown = controls_of(light, state)
         shown_attributes = {control.attribute for control in shown}
         for attribute, slider in self.value_sliders.items():
-            self.form.setRowVisible(slider, attribute in shown_attributes)
+            if attribute != "offset_x_mm":  # in the offset in y's row
+                self.form.setRowVisible(slider, attribute in shown_attributes)
         for control in shown:
             slider = self.value_sliders[control.attribute]
             show_slider_value(slider, control, control_value(control, light, state))
@@ -916,13 +936,13 @@ class FieldEditor(QWidget):
         self.set_values_height()
 
     def show_guide(self) -> None:
-        """With a light guide, its drawing under its sliders, its wavelengths in place of the
+        """With a light guide, its drawing below the ray controls, its wavelengths in place of the
         list of fields, and no colour to pick for one field (its colours are its
         wavelengths'); otherwise the list."""
         state = self.model.state
         guide = state.light_guide
         self.list_stack.setCurrentIndex(0 if guide is None else 1)
-        self.form.setRowVisible(self.fibre_sketch, guide is not None)
+        self.fibre_sketch.setVisible(guide is not None)
         self.guide_rays_box.setVisible(guide is not None)
         if guide is not None:
             self.guide_rays_box.blockSignals(True)
@@ -971,13 +991,15 @@ class FieldEditor(QWidget):
 
     def set_values_height(self) -> None:
         """Hold the values at ``VALUES_HEIGHT_PX`` (more if a ZMX file's notes need it), so the
-        list and settings stay put; the phantom's page takes the whole panel."""
+        list and settings stay put. The guide needs just two rows, the phantom the whole panel."""
         if self.values_stack.currentWidget() is self.phantom_editor:
             self.values_stack.setMinimumHeight(0)
             self.values_stack.setMaximumHeight(QWIDGETSIZE_MAX)
             return
         needed = self.values_page.minimumSizeHint().height()
-        self.values_stack.setFixedHeight(max(VALUES_HEIGHT_PX, needed))
+        self.values_stack.setFixedHeight(
+            needed if self.model.state.light_guide is not None else max(VALUES_HEIGHT_PX, needed)
+        )
 
     def follow_phantom(self) -> None:
         """Once changes settle: a script or an agent may have set or cleared the phantom or
@@ -1008,6 +1030,14 @@ class FieldEditor(QWidget):
         self.colour_rule_box.setCurrentIndex(self.colour_rule_box.findData(shown))
         self.colour_rule_box.blockSignals(False)
 
+    def _scan_labels_changed(self) -> bool:
+        """True if the list's names no longer show the fields' scan angles (#375)."""
+        state = self.model.state
+        return any(
+            self.field_list.item(index).text() != _list_name(state, index)
+            for index in range(len(state.fields))
+        )
+
     def update_remove_button(self) -> None:
         """ "-" works only when something is selected and at least one would remain: a field,
         or with a light guide a wavelength."""
@@ -1018,7 +1048,8 @@ class FieldEditor(QWidget):
         else:
             selected_count = len(self.field_list.selectedIndexes())
             count = len(state.fields)
-        mirrored = state.scan_mirror.enabled  # it makes the fields
+        # The scan mirror, or scanning mirrors part way along the path, make the fields.
+        mirrored = state.scan_mirror.enabled or scanners.has_scanners(state)
         self.remove_button.setEnabled(0 < selected_count < count and not mirrored)
 
     def is_dragging(self) -> bool:
@@ -1058,8 +1089,8 @@ class FieldEditor(QWidget):
         """Show the rows and settings that go with the scan mirror, on or off. Cheap enough
         for every redraw."""
         state = self.model.state
-        if self.field_list.count() != len(state.fields):  # the scan made or removed beams
-            self.refresh()
+        if self.field_list.count() != len(state.fields) or self._scan_labels_changed():
+            self.refresh()  # the scan made or removed beams, or turned them
             return
         if self.field_list.currentRow() != state.selected_field_index:
             self.field_list.blockSignals(True)
@@ -1087,9 +1118,12 @@ class FieldEditor(QWidget):
             if not slider.is_dragging():
                 show_slider_value(slider, control, getattr(mirror, control.attribute))
         if mirror.enabled:
-            offset_slider = self.value_sliders["offset_mm"]
-            offset_slider.set_value(0.0)
-            offset_slider.setEnabled(False)
+            for attribute in ("offset_mm", "offset_x_mm"):  # the mirror's beams are centred
+                self.value_sliders[attribute].set_value(0.0)
+                self.value_sliders[attribute].setEnabled(False)
+        else:
+            # (the offset in y is enabled by the stop code above, as the stop may set it)
+            self.value_sliders["offset_x_mm"].setEnabled(True)
         self.show_round_across_beam()
         self.show_tilt_in_x()
         self.show_vignetting()
@@ -1108,7 +1142,7 @@ class FieldEditor(QWidget):
         self.laser_box.blockSignals(True)
         self.laser_box.setValue(mirror.laser_diameter_mm)
         self.laser_box.blockSignals(False)
-        self.add_button.setEnabled(not mirror.enabled)
+        self.add_button.setEnabled(not mirror.enabled and not scanners.has_scanners(state))
         guide = state.light_guide is not None
         self.add_button.setToolTip(
             "Add a wavelength" if guide else "Add a field: a copy of the selected one"
@@ -1119,15 +1153,12 @@ class FieldEditor(QWidget):
         self.update_remove_button()
 
     def show_tilt_in_x(self) -> None:
-        """Say so when the selected beam leans or sits to the side (x); the sliders are for y."""
+        """Say so when the selected beam leans to the side (x); the angle slider is for y. Its
+        offset in x has a row of its own."""
         light = self.model.state.selected_field
-        leans = isinstance(light, BeamField) and (
-            light.angle_x_deg != 0.0 or light.offset_x_mm != 0.0
-        )
+        leans = isinstance(light, BeamField) and light.angle_x_deg != 0.0
         if isinstance(light, BeamField) and leans:
-            self.tilt_x_label.setText(
-                f"Also in x: angle {light.angle_x_deg:+.3f}°, offset {light.offset_x_mm:+.2f} mm"
-            )
+            self.tilt_x_label.setText(f"Also in x: angle {light.angle_x_deg:+.3f}°")
         self.form.setRowVisible(self.tilt_x_label, leans)
 
     def show_vignetting(self) -> None:
@@ -1444,3 +1475,10 @@ class FieldEditor(QWidget):
         self.model.set_field_colour(self.model.state.selected_field_index, colour)
         self.show_colours()
         self.fields_changed.emit(None)
+
+
+def _list_name(state: OpticalState, index: int) -> str:
+    """A field's name in the list; with scanning mirrors part way along the path (#375) a
+    field is a scan position, and its angles follow the name."""
+    scan = scanners.scan_label(state, state.fields[index])
+    return f"{field_name(index)}  {scan}" if scan else field_name(index)

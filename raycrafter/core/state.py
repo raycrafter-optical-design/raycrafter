@@ -124,6 +124,7 @@ class PlacedLens:
     semi_aperture : float
         Half the clear diameter, in mm. Where surfaces have their own
         (``surface_semi_apertures_mm``), the widest: what the lens is listed and labelled by.
+        Of a rectangular lens (``rectangle_mm``), half its height.
     z : float
         z of the front vertex, in mm.
     flipped : bool
@@ -176,6 +177,23 @@ class PlacedLens:
         length at its principal plane (``z``, zero thickness, no surfaces), whose rays are
         bent by the objective's own mapping (``raycrafter.core.objective_optiland``). It cannot
         be flipped, have aberrations or be paired.
+    rotation_deg : float
+        How far the lens is turned about the optical axis, in degrees, from +x towards +y (the
+        sense of ``PlacedMirror.turn_deg``); 0 as made. It matters only to a lens that is not
+        round: one with cylinders (``is_cylindrical``, #365) or a rectangular outline. A
+        cylinder made with its power in its own y (as ``singlet_design`` makes one) has it
+        along 90 + ``rotation_deg`` degrees.
+    rectangle_mm : tuple of float or None
+        The width and height (mm) of a rectangular lens, along its own x and y (for a cylinder
+        made with its power in y: along the cylinder's axis, and across it, in the power
+        section); None for a round lens. Each surface is clipped to it, turned with the lens;
+        ``semi_aperture`` is half the height.
+    tilt_x_deg, tilt_y_deg : float
+        How far a flat plate (a dichroic, filter or window) is tilted, in degrees: about the
+        bench's x axis, then about its y axis, each by the right-hand rule (#425). It turns
+        about its centre, the middle of its thickness on the axis, as in a cube or holder;
+        the elements behind stay on the axis, and only the light is shifted and aberrated.
+        Only a flat plate is tilted (``plate_tilt``); 0 for every other lens.
     """
 
     part_number: str
@@ -198,6 +216,21 @@ class PlacedLens:
     label: str = ""
     aberrations: LensAberrations | None = None
     objective: AplanaticObjective | None = None
+    rotation_deg: float = 0.0
+    rectangle_mm: tuple[float, float] | None = None
+    tilt_x_deg: float = 0.0
+    tilt_y_deg: float = 0.0
+
+    @property
+    def is_tilted(self) -> bool:
+        """True for a flat plate that is tilted (``tilt_x_deg``, ``tilt_y_deg``, #425)."""
+        return self.tilt_x_deg != 0.0 or self.tilt_y_deg != 0.0
+
+    @property
+    def is_cylindrical(self) -> bool:
+        """True for a lens with a cylindrical surface (#365): its power differs between its
+        two sections."""
+        return any(surface.is_cylinder for surface in self.surfaces)
 
     @property
     def is_paraxial(self) -> bool:
@@ -374,13 +407,69 @@ class MirrorShape(StrEnum):
     ELLIPSE = "ellipse"  # made for 45 degrees: seen along the beam there, it is round
 
 
+@dataclass(frozen=True)
+class MirrorScan:
+    """How a flat fold mirror scans: a galvo or resonant scanner part way along the path (#375).
+
+    The mirror turns about the line in its face across the tilt, so it scans in its own plane of
+    incidence: unfolded, the light after it turns towards the mirror's ``turn_deg`` direction (up
+    in the side view for a mirror that turns the light to +y). The scan's angles are carried by
+    the fields (``BeamField.scan_angles_deg``), which ``scanners`` makes.
+
+    Attributes
+    ----------
+    max_angle_deg : float
+        The scan reaches this optical angle (the light's, twice the mirror's turn) to each side.
+    angle_count : int
+        How many angles the scan has, from -``max_angle_deg`` to +``max_angle_deg``.
+    pivot_depth_mm : float
+        How far behind the face the mirror turns (mm); 0 puts the pivot on the face.
+    """
+
+    max_angle_deg: float = 5.0
+    angle_count: int = 3
+    pivot_depth_mm: float = 0.0
+
+
+class ScanPattern(StrEnum):
+    """Which combinations of the angles of two or more scanners are made fields (#375)."""
+
+    LINES_AND_CORNERS = "lines_and_corners"  # each scanner swept alone, and the corners
+    LINES_AND_OUTLINE = "lines_and_outline"  # each swept alone, and the edges of the scan
+    GRID = "grid"  # every combination
+
+
 @dataclass
 class PlacedMirror:
-    """A flat fold mirror on the light path (#150), perfectly reflecting.
+    """A mirror on the light path, perfectly reflecting: a flat fold mirror (#150), a curved
+    mirror (#373) or an off-axis parabola (#376).
 
     The design stays a straight path: z is distance along the light, and the mirror has no
-    thickness along it. It is traced unfolded, as a tilted flat surface in air that blocks rays
-    outside its outline; ``fold_path`` says where the folded path is in space.
+    thickness along it. It is traced unfolded: a flat mirror as a tilted flat surface in air that
+    blocks rays outside its outline, a curved one as a conic surface in air that reflects each
+    ray at the real face and then mirrors it through the vertex plane (``mirror_optiland``).
+    ``fold_path`` says where the folded path is in space.
+
+    "Fold mirror" in RayCrafter means a flat one (``is_fold_mirror``), at 5 to 85 degrees of
+    incidence or exactly 0 (``is_normal_incidence``, #421: the light goes straight back; the mirror
+    is then round, centred and does not scan, and ``turn_deg`` has no effect). A curved mirror
+    is, for now, at normal incidence only (``incidence_deg`` 0), so it sends the light back along the
+    axis; a tilted one needs a paraxial trace with two sections (#365).
+
+    The exception is an off-axis parabola (OAP, ``off_axis_deg`` > 0): a piece of a concave
+    paraboloid cut away from its parent's axis (``off_axis_parabola``). ``radius_mm`` is then
+    the parent's vertex radius (twice the parent focal length) and ``conic`` -1. It turns the
+    path by the off-axis angle theta, as a fold mirror at ``incidence_deg`` = theta / 2 would,
+    towards ``turn_deg``; ``z`` is where the axis meets its face. It focuses collimated light
+    that arrives along the parent's axis (or, with ``collimates``, sends light from its focus
+    out along that axis) at its reflected focal length 2 f_p / (1 + cos theta), which is its
+    ``focal_length_mm`` both in real rays and in the paraxial trace.
+
+    The sign of ``radius_mm`` (the one place it is defined): positive for a **concave** mirror,
+    which makes light converge, as a positive lens does. In the unfolded path its centre of
+    curvature is on the side the light goes on to (+z), as for ``OpticalState``'s image radii;
+    its focal length is ``radius_mm / 2``. Negative is convex. Zemax and Optiland, with the light
+    along +z, write a concave mirror's radius as negative: ``-radius_mm``.
 
     Light meets the mirror along +z and is turned towards the transverse direction
     t = (cos(turn), sin(turn)) in x and y. With angle of incidence i, the mirror's unit normal is
@@ -404,12 +493,34 @@ class PlacedMirror:
     width_mm, length_mm : float
         Of a rectangular face: across the tilt and along it. The sizes of the other shapes are
         kept, so that changing back restores them.
+    radius_mm : float or None
+        The radius of curvature at the vertex (mm; sign as above); None for a flat mirror.
+    conic : float
+        The conic constant of a curved face: 0 a sphere, -1 a paraboloid, below -1 a
+        hyperboloid, between -1 and 0 a prolate ellipsoid, above 0 an oblate one. 0 if flat.
+    offset_mm : float
+        How far the centre of a flat mirror's face is from where the axis meets it (mm), along
+        the tilt: positive moves it back towards the light coming in and away from the side
+        the light turns to, as a Newtonian's diagonal is offset (#369). 0 for a centred face,
+        and always 0 for a curved or scanning mirror.
     label : str
         As for ``PlacedLens``: the user's name for the mirror, or "".
     assembly_id, locked_to_next, element_id, medium_after
         As for ``PlacedLens``.
-    is_stop, is_back_aperture : bool
-        Always False: a mirror takes neither role. Here so that every element has them.
+    is_stop : bool
+        True if it is the aperture stop: only a curved mirror may be (``stop.set_stop``).
+    is_back_aperture : bool
+        Always False: a mirror is never the back aperture. Here so that every element has it.
+    scan : MirrorScan or None
+        Set for a flat mirror that scans (a galvo part way along the path, #375); None for
+        one that stands still.
+    off_axis_deg : float
+        The off-axis angle of an off-axis parabola (degrees): the angle between its parent's
+        axis and the light it sends to (or takes from) its focus. 0 for any other mirror.
+    collimates : bool
+        For an off-axis parabola: True if its parent focus is on the side the light comes
+        from, so it collimates light from there (the second mirror of a pair); False (the
+        default) if it focuses a collimated beam. Always False for other mirrors.
     """
 
     z: float
@@ -419,6 +530,9 @@ class PlacedMirror:
     diameter_mm: float = 25.4
     width_mm: float = 25.4
     length_mm: float = 36.0
+    radius_mm: float | None = None
+    conic: float = 0.0
+    offset_mm: float = 0.0
     label: str = ""
     assembly_id: int | None = None
     locked_to_next: bool = False
@@ -426,6 +540,9 @@ class PlacedMirror:
     is_back_aperture: bool = False
     element_id: str = field(default_factory=new_element_id, compare=False)
     medium_after: str = "air"
+    scan: MirrorScan | None = None
+    off_axis_deg: float = 0.0
+    collimates: bool = False
 
     @property
     def name(self) -> str:
@@ -435,8 +552,57 @@ class PlacedMirror:
 
     @property
     def usual_name(self) -> str:
-        """What the mirror is called when the user has not named it."""
-        return "Fold mirror"
+        """What the mirror is called when the user has not named it: "Fold mirror" ("Scanning
+        mirror" if it scans, "Flat mirror" at normal incidence), or for a
+        curved one its kind and focal length, e.g. "Parabolic mirror f 500 mm"; an off-axis
+        parabola its angle and reflected focal length, e.g. "Off-axis parabola 90° RFL 50.8 mm"."""
+        if self.radius_mm is None:
+            if self.scan is not None:
+                return "Scanning mirror"
+            return "Flat mirror" if self.incidence_deg == 0.0 else "Fold mirror"
+        if self.is_off_axis:
+            return (
+                f"Off-axis parabola {self.off_axis_deg:g}\u00b0 RFL {self.focal_length_mm:.4g} mm"
+            )
+        if self.conic == -1.0:
+            kind = "Parabolic"
+        elif self.conic != 0.0:
+            kind = "Conic"
+        else:
+            kind = "Concave" if self.radius_mm > 0 else "Convex"
+        return f"{kind} mirror f {self.focal_length_mm:g} mm"
+
+    @property
+    def is_curved(self) -> bool:
+        """True for a curved mirror (a radius is set), False for a flat fold mirror."""
+        return self.radius_mm is not None
+
+    @property
+    def is_normal_incidence(self) -> bool:
+        """True for a flat mirror at normal incidence (#421): it sends the light straight back."""
+        return self.radius_mm is None and self.incidence_deg == 0.0
+
+    @property
+    def is_off_axis(self) -> bool:
+        """True for an off-axis parabola (#376)."""
+        return self.radius_mm is not None and self.off_axis_deg != 0.0
+
+    @property
+    def parent_focal_length_mm(self) -> float:
+        """The focal length of the parent mirror (mm): ``radius_mm / 2``; infinite if flat.
+        For a mirror on axis it is its ``focal_length_mm``."""
+        return math.inf if self.radius_mm is None else 0.5 * self.radius_mm
+
+    @property
+    def focal_length_mm(self) -> float:
+        """Its focal length (mm): ``radius_mm / 2``, positive for a concave mirror; infinite
+        for a flat one. For an off-axis parabola its reflected focal length (RFL), from the
+        face to the focus: 2 f_p / (1 + cos theta) with f_p the parent focal length."""
+        if self.radius_mm is None:
+            return math.inf
+        if self.is_off_axis:
+            return self.radius_mm / (1.0 + math.cos(math.radians(self.off_axis_deg)))
+        return 0.5 * self.radius_mm
 
     @property
     def surface_count(self) -> int:
@@ -467,17 +633,167 @@ class PlacedMirror:
         return 0.5 * self.diameter_mm * stretch
 
 
+class ObstructionShape(StrEnum):
+    """The outline of an obstruction's body."""
+
+    ROUND = "round"
+    ELLIPSE = "ellipse"
+    RECTANGLE = "rectangle"
+
+
+DEFAULT_VANE_COUNT = 4  # spider vanes of a new obstruction (Rob, #374)
+DEFAULT_VANE_WIDTH_MM = 1.0
+# A new obstruction's vanes make an "x", not a "+", so that the ray fans along x and y run between
+# them and are not hidden.
+DEFAULT_VANE_ANGLE_DEG = 45.0
+
+
+@dataclass
+class PlacedObstruction:
+    """An opaque obstruction across the beam: a body (a disc, an ellipse or a rectangle),
+    perhaps off the axis, held by spider vanes (#374).
+
+    It blocks the rays that meet it and lets the rest through: a telescope's secondary mirror
+    or a Newtonian's diagonal seen from the front (its shadow), with the vanes that hold it. It
+    is flat and has no thickness, and is placed and moved as an aperture is
+    (``is_thin_insert``). It is never the stop or the back aperture. Rules and geometry:
+    ``raycrafter.core.obstructions``.
+
+    Each vane is a straight strip of width ``vane_width_mm`` that runs from the body's centre
+    outwards without end (as far as the tube, which is not modelled). The first runs at
+    ``vane_angle_deg`` from +x towards +y, and the others are spread evenly round.
+
+    Attributes
+    ----------
+    z : float
+        Its position (mm).
+    shape : ObstructionShape
+        The outline of the body.
+    diameter_mm : float
+        Of a round body; 0 for none (vanes alone).
+    width_mm, height_mm : float
+        Of an elliptical or rectangular body: across x and across y. The sizes of the other
+        shapes are kept, so that changing back restores them.
+    centre_x_mm, centre_y_mm : float
+        Where the body's centre is (mm from the axis), and where the vanes meet.
+    vane_count : int
+        How many spider vanes hold it; 0 for none.
+    vane_width_mm : float
+        The width of each vane (mm).
+    vane_angle_deg : float
+        The direction of the first vane, from +x towards +y (degrees).
+    label, assembly_id, locked_to_next, element_id, medium_after
+        As for ``PlacedLens``.
+    is_stop, is_back_aperture : bool
+        Always False: an obstruction is neither. Here so that every element has them.
+    """
+
+    z: float
+    shape: ObstructionShape = ObstructionShape.ROUND
+    diameter_mm: float = 3.0
+    width_mm: float = 3.0
+    height_mm: float = 3.0
+    centre_x_mm: float = 0.0
+    centre_y_mm: float = 0.0
+    vane_count: int = DEFAULT_VANE_COUNT
+    vane_width_mm: float = DEFAULT_VANE_WIDTH_MM
+    vane_angle_deg: float = DEFAULT_VANE_ANGLE_DEG
+    label: str = ""
+    assembly_id: int | None = None
+    locked_to_next: bool = False
+    is_stop: bool = False
+    is_back_aperture: bool = False
+    element_id: str = field(default_factory=new_element_id, compare=False)
+    medium_after: str = "air"
+
+    @property
+    def name(self) -> str:
+        """What the obstruction is called on the bench: the user's name for it, else
+        ``usual_name``."""
+        return self.label or self.usual_name
+
+    @property
+    def usual_name(self) -> str:
+        """What it is called when the user has not named it, e.g. "Obstruction \u00d83 mm"."""
+        if self.shape == ObstructionShape.ROUND:
+            size = f"\u00d8{self.diameter_mm:g} mm"
+        else:
+            size = f"{self.width_mm:g} \u00d7 {self.height_mm:g} mm"
+        return f"Obstruction {size}"
+
+    @property
+    def half_width_mm(self) -> float:
+        """Half the body's size across x (mm)."""
+        return 0.5 * (self.diameter_mm if self.shape == ObstructionShape.ROUND else self.width_mm)
+
+    @property
+    def half_height_mm(self) -> float:
+        """Half the body's size across y (mm)."""
+        return 0.5 * (self.diameter_mm if self.shape == ObstructionShape.ROUND else self.height_mm)
+
+    @property
+    def has_body(self) -> bool:
+        """True if the body blocks any light (it has an area)."""
+        return self.half_width_mm > 0.0 and self.half_height_mm > 0.0
+
+    @property
+    def has_vanes(self) -> bool:
+        """True if there are vanes and they have a width."""
+        return self.vane_count > 0 and self.vane_width_mm > 0.0
+
+    @property
+    def blocks_nothing(self) -> bool:
+        """True if it blocks no light: no body and no vanes. It then has no surface."""
+        return not self.has_body and not self.has_vanes
+
+    @property
+    def surface_count(self) -> int:
+        """How many surfaces it adds to the optical system: one, none if it blocks nothing."""
+        return 0 if self.blocks_nothing else 1
+
+    @property
+    def thickness(self) -> float:
+        """Zero: an obstruction is flat."""
+        return 0.0
+
+    @property
+    def back_z(self) -> float:
+        """The same as ``z``, as it has no thickness (mm)."""
+        return self.z
+
+
 # Anything that stands on the axis between the source plane and the image plane.
-AnyElement = PlacedLens | PlacedAperture | PlacedMirror
+AnyElement = PlacedLens | PlacedAperture | PlacedMirror | PlacedObstruction
+
+
+def is_fold_mirror(element: AnyElement) -> bool:
+    """True for a flat fold mirror, which bends no light: it only folds the path (and may
+    block light outside its outline). False for a curved mirror, which focuses."""
+    return isinstance(element, PlacedMirror) and element.radius_mm is None
+
+
+def bends_nothing(element: AnyElement) -> bool:
+    """True for a flat fold mirror or an obstruction: elements that do nothing to the light
+    but block some of it, so that what lies behind them is seen from the lens in front."""
+    return is_fold_mirror(element) or isinstance(element, PlacedObstruction)
+
+
+def is_focusing(element: AnyElement) -> bool:
+    """True for an element that focuses light: a lens or a curved mirror."""
+    return isinstance(element, PlacedLens) or (
+        isinstance(element, PlacedMirror) and element.radius_mm is not None
+    )
 
 
 def is_thin_insert(element: AnyElement) -> bool:
-    """True for an element with no thickness that bends no light: an aperture or a fold mirror.
+    """True for an element with no thickness that bends no light: an aperture, an obstruction
+    or a flat fold mirror.
 
     Unlike a lens it may be put into a locked gap or an assembly, and taken out again, without
-    disturbing what is around it (see ``placement`` and ``moving``).
+    disturbing what is around it (see ``placement`` and ``moving``). A curved mirror focuses,
+    so it is placed as a (paraxial) lens is.
     """
-    return isinstance(element, (PlacedAperture, PlacedMirror))
+    return isinstance(element, (PlacedAperture, PlacedObstruction)) or is_fold_mirror(element)
 
 
 class BeamProfile(StrEnum):
@@ -603,6 +919,10 @@ class BeamField(_FieldWavelength):
         -(``pivot_z_mm`` - source z) tan(angle)). ``fields.swung_to_angle`` keeps it, so a
         sweep of angles pivots there (#224). None (the default): the offset is kept as it is.
         Editing the offset clears it.
+    scan_angles_deg : tuple of float
+        The optical angle (degrees) of each scanning mirror part way along the path for this
+        field (#375), in the order the light meets them (``scanners.scanning_mirrors``); empty
+        without one. Made by ``scanners``, as is every field while there is a scanner.
     """
 
     diameter_mm: float = 10.0
@@ -616,6 +936,7 @@ class BeamField(_FieldWavelength):
     offset_x_mm: float = 0.0
     vignetting: VignettingFactors = field(default_factory=VignettingFactors)
     pivot_z_mm: float | None = None
+    scan_angles_deg: tuple[float, ...] = ()
 
     @property
     def angle_to_axis_deg(self) -> float:
@@ -656,6 +977,8 @@ class ObjectPoint(_FieldWavelength):
     colour : str or None
         The user's own hex colour for the point's rays, or None for the colour of their
         wavelength. Used only under ``ColourRule.CUSTOM``.
+    scan_angles_deg : dict
+        As for ``BeamField``.
     """
 
     height_x_mm: float = 0.0
@@ -663,6 +986,7 @@ class ObjectPoint(_FieldWavelength):
     numerical_aperture: float = 0.1
     wavelength_nm: float = DEFAULT_WAVELENGTH_NM
     colour: str | None = None
+    scan_angles_deg: tuple[float, ...] = ()
 
 
 # Either kind of field. Every field of one design is of the same kind.
@@ -884,6 +1208,31 @@ class Detector:
         return size
 
 
+# The value of one input of an instrument: a number, or the name of a choice.
+InstrumentInput = float | str
+
+
+@dataclass
+class Instrument:
+    """A live instrument (#377): the recipe of an assembly that rebuilds when its inputs change.
+
+    The elements it made are an ordinary assembly on the bench; ``OpticalState.instruments``
+    holds this recipe under that assembly's id. Its elements change only through its inputs
+    (``raycrafter.core.instruments``, which has the rules); moving the whole assembly is
+    allowed, and detaching it leaves a plain assembly.
+
+    Attributes
+    ----------
+    kind : str
+        Which builder made it, a key of ``instruments.KINDS`` (e.g. "relay_4f").
+    inputs : dict of str to float or str
+        The value of each of the kind's inputs, by name (numbers in the units the kind gives).
+    """
+
+    kind: str
+    inputs: dict[str, InstrumentInput] = field(default_factory=dict)
+
+
 @dataclass
 class ScanMirror:
     """The scan mirror on the source plane, over- or underfilled by the laser (see ``scan_mirror``).
@@ -928,7 +1277,7 @@ class OpticalState:
 
     Attributes
     ----------
-    elements : list of PlacedLens, PlacedAperture or PlacedMirror
+    elements : list of PlacedLens, PlacedAperture, PlacedMirror or PlacedObstruction
         What is on the bench, ordered left to right along the axis. ``lenses`` gives only
         the lenses.
     next_assembly_id : int
@@ -1025,6 +1374,12 @@ class OpticalState:
         The end of a light guide on the source plane, which then makes the fields (object
         points across its core, ``raycrafter.core.light_guide``); None (the default) if the
         fields are the user's own.
+    scan_pattern : ScanPattern
+        Which combinations of the angles of two or more scanning mirrors are fields (#375,
+        ``scanners``); unused with fewer.
+    instruments : dict of int to Instrument
+        The live instruments (#377), by the id of the assembly of the elements each made
+        (``raycrafter.core.instruments``). An assembly that is not here is a plain one.
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -1062,6 +1417,8 @@ class OpticalState:
     source_medium_before_phantom: str | None = None
     source_gap_tissue: str | None = None
     light_guide: LightGuide | None = None
+    scan_pattern: ScanPattern = ScanPattern.LINES_AND_OUTLINE
+    instruments: dict[int, Instrument] = field(default_factory=dict)
 
     @property
     def selected_field(self) -> AnyField:
@@ -1077,6 +1434,22 @@ class OpticalState:
     def lenses(self) -> list[PlacedLens]:
         """The lenses among the elements, left to right (a new list: do not edit it)."""
         return [element for element in self.elements if isinstance(element, PlacedLens)]
+
+    @property
+    def focusing_elements(self) -> list[PlacedLens | PlacedMirror]:
+        """The elements that focus light (``is_focusing``): the lenses and the curved mirrors,
+        left to right (a new list). The same as ``lenses`` on a bench with no curved mirror.
+
+        The rules about "the first lens" (the source gap, object points aimed at it) and the
+        analyses that need something to focus the light use these, so that a curved mirror
+        alone (a telescope's primary, #373) is a design to analyse.
+        """
+        return [
+            element
+            for element in self.elements
+            if isinstance(element, PlacedLens)
+            or (isinstance(element, PlacedMirror) and element.radius_mm is not None)
+        ]
 
     def medium_behind(self, element_index: int) -> str:
         """What fills the gap behind an element (``medium_after``); for -1 (the gap from the
@@ -1104,21 +1477,23 @@ class OpticalState:
         return self.elements[-1].back_z if self.elements else AXIS_START_Z
 
     def last_back_z_ignoring_mirrors(self) -> float:
-        """z of the back of the rightmost element that is not a fold mirror (0 if none).
+        """z of the back of the rightmost element that is not a (flat) fold mirror (0 if none).
 
         A fold mirror bends nothing and the design is traced unfolded, so the light is straight
         behind the last lens, as seen from there and not from a mirror behind it. The same as
-        ``last_back_z`` on a bench with no mirror.
+        ``last_back_z`` on a bench with no fold mirror. A curved mirror counts: it focuses. An
+        obstruction (#374), which bends nothing either, is passed over too.
         """
-        flat = [element for element in self.elements if not isinstance(element, PlacedMirror)]
+        flat = [element for element in self.elements if not bends_nothing(element)]
         return flat[-1].back_z if flat else AXIS_START_Z
 
     def first_surface_z_ignoring_mirrors(self) -> float:
         """z of the front of the leftmost element with a surface that is not a fold mirror (the
         start of the axis if none): where the light first meets something that is not a fold.
-        ``first_surface_z`` on a bench with no mirror."""
+        ``first_surface_z`` on a bench with no fold mirror. A curved mirror counts; an
+        obstruction (#374) does not."""
         for element in self.elements:
-            if element.surface_count and not isinstance(element, PlacedMirror):
+            if element.surface_count and not bends_nothing(element):
                 return element.z
         return AXIS_START_Z
 
@@ -1160,8 +1535,9 @@ class OpticalState:
 
         Which field is selected, how many rays are drawn, whether the colour rule is automatic,
         the detector, which element is the back aperture, the evaluation plane, the tolerances,
-        the tissue phantom and its emitter, and the names of elements and assemblies do not
-        count, as none of them changes the optics.
+        the tissue phantom and its emitter, the names of elements and assemblies and the
+        instruments' recipes (not the elements they made) do not count, as none of them changes
+        the optics.
         """
         if self.imported_from is None:
             return None
@@ -1173,6 +1549,7 @@ class OpticalState:
                     replace(element, is_back_aperture=False, label="") for element in state.elements
                 ],
                 assembly_names={},
+                instruments={},  # the recipes: the elements they made are compared
                 imported_from=None,
                 selected_field_index=0,
                 rays_per_field=DEFAULT_RAYS_PER_FIELD,
@@ -1200,12 +1577,13 @@ class OpticalState:
         return self.source_z
 
     def first_lens_z(self) -> float:
-        """z of the front vertex of the first lens (mm), or the start of the axis with none.
+        """z of the front vertex of the first lens or curved mirror (``focusing_elements``),
+        in mm, or the start of the axis with none.
 
         Object points are aimed at it, and the source plane keeps its gap to it.
         """
-        lenses = self.lenses
-        return lenses[0].z if lenses else AXIS_START_Z
+        focusing = self.focusing_elements
+        return focusing[0].z if focusing else AXIS_START_Z
 
     def first_surface_z(self) -> float:
         """z of the optical system's first surface (mm), where Optiland's z is anchored.
@@ -1258,7 +1636,16 @@ def state_to_dict(state: OpticalState) -> dict:
 def _element_from_dict(data: dict) -> AnyElement:
     """One element of ``state_to_dict`` output, whose kind its keys tell."""
     if "incidence_deg" in data:
-        return PlacedMirror(**{**data, "shape": MirrorShape(data["shape"])})
+        scan = data.get("scan")
+        return PlacedMirror(
+            **{
+                **data,
+                "shape": MirrorShape(data["shape"]),
+                "scan": None if scan is None else MirrorScan(**scan),
+            }
+        )
+    if "vane_count" in data:
+        return PlacedObstruction(**{**data, "shape": ObstructionShape(data["shape"])})
     if "diameter_mm" in data:
         return PlacedAperture(**data)
     surfaces = [LensSurface(**surface) for surface in data["surfaces"]]
@@ -1280,13 +1667,21 @@ def _element_from_dict(data: dict) -> AnyElement:
 
 def _beam_from_dict(data: dict) -> BeamField:
     """A ``BeamField`` from ``asdict`` output, whose vignetting factors are a nested dict."""
-    return BeamField(**{**data, "vignetting": VignettingFactors(**data["vignetting"])})
+    return BeamField(
+        **{
+            **data,
+            "vignetting": VignettingFactors(**data["vignetting"]),
+            "scan_angles_deg": tuple(data.get("scan_angles_deg", ())),
+        }
+    )
 
 
 def _field_from_dict(data: dict) -> AnyField:
     """A field from ``asdict`` output: it does not record the class, but only an object point
     has an NA."""
-    return ObjectPoint(**data) if "numerical_aperture" in data else _beam_from_dict(data)
+    if "numerical_aperture" in data:
+        return ObjectPoint(**{**data, "scan_angles_deg": tuple(data.get("scan_angles_deg", ()))})
+    return _beam_from_dict(data)
 
 
 def _light_guide_from_dict(data: dict) -> LightGuide:
@@ -1347,5 +1742,11 @@ def state_from_dict(data: dict) -> OpticalState:
             "imported_from": imported_from,
             "colour_rule": ColourRule(data["colour_rule"]),
             "tolerances": tolerance_set_from_dict(data["tolerances"]),
+            "scan_pattern": ScanPattern(data.get("scan_pattern", ScanPattern.LINES_AND_OUTLINE)),
+            # JSON turns the assembly ids into text, as for the names.
+            "instruments": {
+                int(key): Instrument(**recipe)
+                for key, recipe in data.get("instruments", {}).items()
+            },
         },
     )

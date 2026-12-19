@@ -14,11 +14,11 @@ from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront import (
     _directions_from_sphere,
     _to_reference_sphere_mm,
-    compute_psf,
     pupil_grid,
     trace_pupil_points,
     trace_wavefronts,
 )
+from raycrafter.core.wavefront_results import compute_psf
 from raycrafter.report import build_report_html
 from tests.act508 import act508_bench, act508_model
 

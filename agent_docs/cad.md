@@ -3,7 +3,7 @@
 ## Scope
 `c.step_export` `c.step_kernel`. GUI end: File > Export STEP (`g.file_actions`, gui.md);
 `Bench.save_step` and the `save_step` agent tool (scripting.md).
-Tests: unit `test_step_export`; the layers' tests in `test_api`, `test_mcp_tools`, gui
+Tests: unit `test_step_export` (curved mirrors: volume from the face formula, real rays' hits on the solid); the layers' tests in `test_api`, `test_mcp_tools`, gui
 `test_files`.
 
 ## Map
@@ -13,7 +13,8 @@ Tests: unit `test_step_export`; the layers' tests in `test_api`, `test_mcp_tools
   No OCP import. OM wrapper: `save_step`.
 - `c.step_kernel`: the only importer of OCP: `glass_solid` (profile revolved about z; spheres
   and flats exact, conics and aspheres a spline through `ASPHERE_PROFILE_POINTS`; validity
-  checked), `rods` (rays), `plate` (fold mirror), `write_assembly` (XDE document: names, colours, see-through).
+  checked), `rods` (rays), `plate` (fold mirror), `mirror_solid` (a centred curved mirror, via
+  `glass_solid`), `off_axis_mirror_solid` (parent solid cut by a cylinder, #385), `write_assembly` (XDE document: names, colours, see-through).
 - Glass pieces of a lens: `glass_elements` in `c.prescription`, shared with `c.scene`.
 
 ## Dependency
@@ -30,9 +31,17 @@ installed, first import ~10 s, later ~0.4 s). Also in the `dev` extra, so tests 
 - Coordinates are the bench's (z = optical axis); with fold mirrors they are space, as in
   `c.scene` (leg by element order, `c.fold_path`). Each lens part's origin is its front vertex,
   placed by `Part.origin_mm` + `Part.rotation`: OCC refuses a reflection, and a left-handed leg
-  is one, so a lens gets the proper rotation with the same z axis (`_lens_placement`: y turned
+  is one, so a lens gets the proper rotation with the same z axis (`_lens_placement`; a tilted plate,
+  #425: `_tilted_placement`, turned about its centre by `plate_tilt.own_turn`: y turned
   over; a lens is symmetric about its axis). Mirrors are named solid plates built directly in
-  space (`plate`, `MIRROR_THICKNESS_MM` of `c.scene`, behind the face), named by `mirror.name`.
+  space (`plate`, `MIRROR_THICKNESS_MM` of `c.scene`, behind the face, centred `offset_mm` back along the
+  tilt for an offset face), named by `mirror.name`.
+  A curved mirror (#385) is a solid with its real face, as `c.scene` draws it (back
+  `MIRROR_THICKNESS_MM` behind the furthest face point): centred, a lens-like solid placed by its
+  vertex (`_curved_mirror_part`); an OAP, its parent's solid cut by the round cylinder along the
+  parent axis, made in the parent's axes (`_off_axis_mirror_part`; a left-handed leg: the cut-out
+  is made mirrored across the parent's x-z plane and placed by a proper rotation). A design of
+  mirrors alone exports.
   Rays use `rays_in_space`: they bend on the faces.
 - Rays: from `trace_ray_bundles`, cut where blocked (`ray_lines` in `c.scene`), written as
   solid cylinders (`rods`, `RAY_DIAMETER_MM`): online viewers drew nothing for bare STEP lines.

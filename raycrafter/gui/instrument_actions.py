@@ -1,0 +1,365 @@
+"""The Instruments menu and the live instruments on the bench (#377), for the main window.
+
+Instruments > (a kind) opens ``InstrumentDialog`` for its inputs (the refractor's, the
+SCT's and the Hubble's ``TelescopeDialog``, which shows the telescope designed from them), then starts a new design
+holding the instrument (asking about unsaved changes first) and selects it. While one of its
+elements is selected with Move, the context bar shows its inputs and results
+(``gui.instrument_settings``; a kind with many inputs has them in ``InstrumentDialog``, opened
+by "Inputs…"): Rebuild builds it again from the inputs, Detach makes it a plain assembly. The
+element menu adds Detach and Remove for an instrument's element. Every edit goes through
+``OpticalModel``; the rules, and the reason an edit of one of its elements is refused, are those
+of ``raycrafter.core.instruments``."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING
+
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QVBoxLayout,
+    QWidget,
+)
+
+from raycrafter import palette
+from raycrafter.core import eyepieces, hubble, instruments, newtonian, refractor, relay_4f, sct
+from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind
+from raycrafter.core.state import InstrumentInput, OpticalState
+from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.eyepiece_control import EyepieceControl
+from raycrafter.gui.instrument_settings import box_value, input_box, set_box_value
+from raycrafter.gui.newtonian_preview import NewtonianPreview
+from raycrafter.gui.style import section_label
+from raycrafter.gui.telescope_dialogs import TelescopeDialog
+from raycrafter.gui.telescope_sketch import HUBBLE, REFRACTOR, SCT
+from raycrafter.gui.tool_palette import Tool
+
+if TYPE_CHECKING:
+    from raycrafter.gui.main_window import MainWindow
+
+STATUS_MESSAGE_MS = 5000
+DESCRIPTION_WIDTH_PX = 320
+SUMMARY_LINES = 8  # the longest summary, with a line or two wrapped
+
+
+class InstrumentDialog(QDialog):
+    """Asks for the inputs of an instrument of one kind: a new one, starting from their
+    defaults, or one on the bench, starting from its ``inputs``."""
+
+    def __init__(
+        self,
+        parent: QWidget | None,
+        kind: InstrumentKind,
+        inputs: Mapping[str, InstrumentInput] | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"New {kind.title}" if inputs is None else f"{kind.title} inputs")
+        self.kind = kind
+        self.boxes = {}
+        # A telescope's eyepiece inputs are one control (#419), not a box each.
+        self.eyepiece_control = (
+            EyepieceControl(with_barrel=all(spec.name != "barrel" for spec in kind.inputs))
+            if kind.telescope_optics is not None
+            else None
+        )
+        if self.eyepiece_control is not None:
+            self.eyepiece_control.set_values({} if inputs is None else inputs)
+        for spec in self._own_inputs():
+            box = input_box(spec)
+            set_box_value(box, spec.default if inputs is None else inputs[spec.name])
+            self.boxes[spec.name] = box
+        self.preview = NewtonianPreview() if kind is newtonian.KIND else None
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        self.ok_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        if self.preview is not None:
+            self.heading = self.preview.heading
+            self._layout_newtonian(self.preview, buttons)
+        else:
+            form = QFormLayout(self)
+            self.heading = QLabel(kind.description)
+            self.heading.setWordWrap(True)
+            self.heading.setFixedWidth(DESCRIPTION_WIDTH_PX)
+            form.addRow(self.heading)
+            for spec in self._own_inputs():
+                form.addRow(f"{spec.label} =", self.boxes[spec.name])
+            if self.eyepiece_control is not None:
+                form.addRow(self.eyepiece_control)
+            form.addRow(buttons)
+            if kind.summary is not None:
+                self.heading.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+                self.heading.setFixedHeight(
+                    SUMMARY_LINES * self.heading.fontMetrics().lineSpacing()
+                )
+        if self.eyepiece_control is not None:
+            self.eyepiece_control.changed.connect(self.show_summary)
+        if kind.summary is not None:
+            for box in self.boxes.values():
+                changed = (
+                    box.currentIndexChanged
+                    if isinstance(box, CurrentFirstComboBox)
+                    else box.valueChanged
+                )
+                changed.connect(self.show_summary)
+            self.show_summary()
+
+    def _layout_newtonian(self, preview: NewtonianPreview, buttons: QDialogButtonBox) -> None:
+        """Keep editable inputs together beside the live section."""
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 16, 20, 16)
+        columns = QHBoxLayout()
+        columns.setSpacing(26)
+        form = QFormLayout()
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+        form.setVerticalSpacing(12)
+        for spec in self._own_inputs():
+            box = self.boxes[spec.name]
+            if not isinstance(box, CurrentFirstComboBox):
+                box.setKeyboardTracking(
+                    True
+                )  # the preview follows typing without editing the bench
+            if spec.name == "primary_diameter_mm":
+                form.addRow(section_label("Primary mirror"))
+            if spec.name == "barrel":
+                form.addRow(section_label("Field and focuser"))
+            if spec.name == "coma_corrector":
+                form.addRow(section_label(spec.label))
+                box.setFixedWidth(max(260, box.width()))
+                form.addRow(box)
+            else:
+                box.setFixedWidth(122)
+                form.addRow(spec.label, box)
+        if self.eyepiece_control is not None:
+            form.addRow(section_label("Eyepiece"))
+            form.addRow(self.eyepiece_control)
+        columns.addLayout(form)
+        columns.addWidget(preview)
+        layout.addLayout(columns)
+        layout.addWidget(buttons)
+
+    def _own_inputs(self) -> list[InputSpec]:
+        """The inputs that have a box of their own: all but a telescope's eyepiece inputs."""
+        if self.eyepiece_control is None:
+            return list(self.kind.inputs)
+        return [spec for spec in self.kind.inputs if spec.name not in eyepieces.INPUT_NAMES]
+
+    def show_summary(self) -> None:
+        """Say what the inputs make, or why they make nothing (in the warning colour)."""
+        if self.eyepiece_control is not None:
+            self._show_eyepiece()
+        if self.preview is not None:
+            self.ok_button.setEnabled(self.preview.refresh(self.input_values()))
+            return
+        assert self.kind.summary is not None
+        try:
+            text, style = self.kind.summary(self.input_values()), ""
+        except ValueError as error:
+            text, style = str(error), f"color: {palette.WARNING_TEXT};"
+        self.heading.setText(text)
+        self.heading.setStyleSheet(style)
+
+    def _show_eyepiece(self) -> None:
+        """Show the magnifications and the eyepiece's results for the telescope the inputs
+        make (nothing if they make none)."""
+        control = self.eyepiece_control
+        assert control is not None and self.kind.telescope_optics is not None
+        values = self.input_values()
+        try:
+            scope = self.kind.telescope_optics(self.kind.checked_inputs(values))
+        except ValueError:
+            control.set_telescope_focal_length(None)
+            control.readout([])
+            return
+        control.set_telescope_focal_length(scope.focal_length_mm)
+        control.readout(eyepieces.readout(scope, values))
+
+    def input_values(self) -> dict[str, InstrumentInput]:
+        """Every input as its box shows it, by name."""
+        values = {name: box_value(box) for name, box in self.boxes.items()}
+        if self.eyepiece_control is not None:
+            values.update(self.eyepiece_control.values())
+        return values
+
+
+class InstrumentActions:
+    """Carries out the Instruments menu and the instrument page for the main window.
+
+    Parameters
+    ----------
+    window : MainWindow
+        Its ``model``, ``context_bar`` and ``side_view`` are used.
+    """
+
+    def __init__(self, window: MainWindow) -> None:
+        self.window = window
+        self.settings = window.context_bar.instrument_settings
+        self.settings.rebuild_requested.connect(self.rebuild_selected)
+        self.settings.inputs_requested.connect(self.edit_selected_inputs)
+        self.settings.detach_requested.connect(self.detach_selected)
+
+    def build_menu(self, menu: QMenu) -> None:
+        """Fill the Instruments menu: one entry per kind, which asks for its inputs. The 4f
+        relay is left out: files, scripts and agents still have it."""
+        for kind in instruments.KINDS.values():
+            if kind is relay_4f.KIND:
+                continue
+
+            action = menu.addAction(f"{kind.title}…")
+            action.triggered.connect(lambda _checked=False, kind=kind: self.add(kind))
+
+    def _input_dialog(
+        self, kind: InstrumentKind, values: Mapping[str, InstrumentInput] | None
+    ) -> InstrumentDialog | TelescopeDialog:
+        """The dialog that asks for a kind's inputs, starting from ``values`` (None: the
+        defaults): the refractor's, the SCT's and the Hubble's ``TelescopeDialog``, else
+        ``InstrumentDialog``."""
+        if kind is refractor.KIND:
+            return TelescopeDialog(self.window, REFRACTOR, values)
+        if kind is sct.KIND:
+            return TelescopeDialog(self.window, SCT, values)
+        if kind is hubble.KIND:
+            return TelescopeDialog(self.window, HUBBLE, values)
+        return InstrumentDialog(self.window, kind, values)
+
+    def add(self, kind: InstrumentKind) -> None:
+        """Ask for the inputs of an instrument of ``kind``, then start a new design that holds
+        it (offering to save the one on the bench) and select it. If the inputs are refused,
+        the reason is in the status bar and the dialog opens again with them."""
+        values = None
+        while True:
+            dialog = self._input_dialog(kind, values)
+            dialog.setWindowTitle(f"New {kind.title}")
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            values = dialog.input_values()
+            try:
+                # On a bench of its own, so that nothing is lost to inputs that are refused.
+                instruments.add_instrument(OpticalState(), kind.name, values)
+                break
+            except ValueError as error:
+                self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+        model = self.window.model
+        if not self.window.files.new_design_with(lambda: model.add_instrument(kind.name, values)):
+            return
+        self.window.tools.choose_tool(Tool.MOVE)
+        self.window.side_view.set_selected_element(0)
+
+    def selected_index(self) -> int | None:
+        """The selected element's index if it belongs to an instrument, else None."""
+        index = self.window.side_view.selected_index
+        state = self.window.model.state
+        if index is None or index >= len(state.elements):
+            return None
+        return index if instruments.instrument_id(state, index) is not None else None
+
+    def show_for(self, element_index: int | None) -> bool:
+        """If the element belongs to an instrument, show the instrument's page in the context
+        bar and return True; else change nothing and return False."""
+        state = self.window.model.state
+        if element_index is None or element_index >= len(state.elements):
+            return False
+        instrument_id = instruments.instrument_id(state, element_index)
+        if instrument_id is None:
+            return False
+        instrument = state.instruments[instrument_id]
+        kind = instruments.kind_of(instrument.kind)
+        self.settings.show_instrument(
+            instruments.instrument_name(state, instrument_id),
+            kind,
+            instrument.inputs,
+            instruments.instrument_results(state, element_index),
+        )
+        self.window.context_bar.show_instrument_page()
+        return True
+
+    def refresh_results(self) -> None:
+        """Show the selected instrument's results again, if its page is shown: they depend on
+        the bench's beams too (an element that clips them). Called once changes have settled;
+        the inputs' boxes are left as the user has them."""
+        index = self.selected_index()
+        context_bar = self.window.context_bar
+        if index is None or context_bar.pages.currentWidget() is not (
+            context_bar.instrument_page.parentWidget()
+        ):
+            return
+        self.settings.show_results(instruments.instrument_results(self.window.model.state, index))
+
+    def rebuild_selected(self, values: dict[str, InstrumentInput]) -> bool:
+        """Rebuild the selected instrument from the inputs in the bar (one undo step), or say
+        why not and show its inputs as they are. True if it was rebuilt."""
+        index = self.selected_index()
+        if index is None:
+            return False
+        try:
+            self.window.model.set_instrument_inputs(index, values)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            self.show_for(index)
+            return False
+        self._redraw_with_selected(index)
+        return True
+
+    def edit_selected_inputs(self) -> None:
+        """Open the selected instrument's inputs in a dialog (for a kind with more inputs than
+        the bar has room for) and rebuild it from them on OK. If they are refused, the reason
+        is in the status bar and the dialog opens again with the values the user gave."""
+        index = self.selected_index()
+        if index is None:
+            return
+        instrument = instruments.instrument_of(self.window.model.state, index)
+        kind = instruments.kind_of(instrument.kind)
+        values = dict(instrument.inputs)
+        while True:
+            dialog = self._input_dialog(kind, values)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            values = dialog.input_values()
+            if self.rebuild_selected(values):
+                return
+
+    def detach_selected(self) -> None:
+        """Make the selected instrument a plain assembly; the bar then shows the element's own
+        settings."""
+        index = self.selected_index()
+        if index is not None:
+            self.detach(index)
+
+    def detach(self, element_index: int) -> None:
+        """Make the instrument of this element a plain assembly (one undo step)."""
+        self.window.model.detach_instrument(element_index)
+        self.window.tools.on_element_selected(element_index)  # its own settings now
+        self.window.request_update()
+
+    def remove(self, element_index: int) -> None:
+        """Take the whole instrument of this element off the bench, or say why not."""
+        try:
+            self.window.model.remove_instrument(element_index)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            return
+        self.window.side_view.rebuild_element_graphics()
+        self.window.request_update()
+
+    def add_menu_entries(self, menu: QMenu, element_index: int) -> None:
+        """Add Detach and Remove to the element menu of an instrument's element."""
+        menu.addSeparator()
+        menu.addAction("Detach instrument").triggered.connect(lambda: self.detach(element_index))
+        menu.addAction("Remove instrument").triggered.connect(lambda: self.remove(element_index))
+
+    def _redraw_with_selected(self, element_index: int) -> None:
+        """After a rebuild (its elements may differ in number): new graphics, the same element
+        selected again, its page brought up to date, and a redraw."""
+        side_view = self.window.side_view
+        side_view.rebuild_element_graphics()  # this clears the selection
+        side_view.set_selected_element(element_index)
+        self.show_for(element_index)
+        self.window.request_update()

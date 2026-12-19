@@ -141,7 +141,6 @@ def test_a_window_shows_in_the_design_as_a_lens_with_a_spec(tools):
         (lambda tools: tools.add_window(line="e"), "goes with a refractive index"),
         (lambda tools: tools.add_window(refractive_index=0.9, abbe_number=50.0), "above 1"),
         (lambda tools: tools.set_window(1, thickness_mm=3.0), "is not a window"),
-        (lambda tools: tools.set_window(0, thickness_mm=60.0), "overlap"),
         (lambda tools: tools.set_window(5, thickness_mm=3.0), "5"),
     ],
 )
@@ -157,8 +156,16 @@ def test_a_refused_window_edit_changes_nothing(tools):
     tools.add_paraxial_lens(100.0, front_z_mm=40.0)
     before = tools.get_design()
     with pytest.raises(ValueError):
-        tools.set_window(0, thickness_mm=60.0)
+        tools.set_window(1, thickness_mm=60.0)  # a lens, not a window
     assert tools.get_design() == before
+
+
+def test_a_thicker_window_pushes_back_the_lens_behind_it(tools):
+    tools.add_window(front_z_mm=0.0)
+    tools.add_paraxial_lens(100.0, front_z_mm=40.0)
+    tools.set_window(0, thickness_mm=60.0)
+    window, lens = tools.get_design()["elements"][:2]
+    assert lens["front_z_mm"] >= window["back_z_mm"]
 
 
 # ----------------------------------------------------------------------------- media

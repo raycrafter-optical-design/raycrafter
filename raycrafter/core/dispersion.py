@@ -40,6 +40,7 @@ from raycrafter.core.glass_path import (
     central_ray_path,
     dispersion_range_nm,
     has_dispersion_formula,
+    mirrors_word,
     refractive_index,
     substitution_notes,
 )
@@ -256,7 +257,7 @@ def compute_dispersion(state: OpticalState, field_index: int | None = None) -> D
         )
     notes += substitution_notes([piece.glass for piece in path.pieces])
     if any(isinstance(element, PlacedMirror) for element in state.elements):
-        notes.append("Fold mirrors are taken to add no dispersion")
+        notes.append(f"{mirrors_word(state)} are taken to add no dispersion")
     return DispersionResult(
         path.field_index,
         path.wavelength_nm,

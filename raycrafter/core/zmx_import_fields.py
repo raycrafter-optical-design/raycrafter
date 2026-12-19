@@ -115,9 +115,15 @@ def mark_stop(optic, grouping: SurfaceGrouping, notes: list[str], file_numbers: 
     pupil instead (``launches_at_paraxial_pupil``, #204). At the front surface of the first
     lens the beam is the file's entrance pupil as it is.
 
-    A stop in air is not on any lens (see ``stop_in_air``).
+    A stop on a curved mirror (#380) makes it the stop in the same way. A stop in air is not on
+    any lens (see ``stop_in_air``).
     """
     stop_number = int(optic.surfaces.stop_index)
+    first = grouping.first_element()
+    for mirror, number in zip(grouping.curved_mirrors, grouping.curved_mirror_surface_numbers):
+        if number == stop_number:
+            mirror.is_stop = True
+            return first is not None and stop_number > first[1]
     for lens, numbers in zip(grouping.lenses, grouping.lens_surface_numbers):
         if stop_number not in numbers:
             continue
@@ -127,7 +133,7 @@ def mark_stop(optic, grouping: SurfaceGrouping, notes: list[str], file_numbers: 
             # The file's surfaces run front to back; a flipped catalogue lens is stored the other way.
             stored = len(lens.surfaces) - 1 - position if lens.flipped else position
             lens.surfaces[stored] = replace(lens.surfaces[stored], is_own_stop=True)
-        return stop_number > grouping.lens_surface_numbers[0][0]
+        return first is not None and stop_number > first[1]
     return False
 
 
@@ -196,7 +202,9 @@ def stop_in_air(
     number = int(optic.surfaces.stop_index)
     from_file = False
     on_a_lens = any(number in numbers for numbers in grouping.lens_surface_numbers)
-    if on_a_lens or not grouping.lenses or number <= grouping.lens_surface_numbers[0][0]:
+    on_a_lens = on_a_lens or number in grouping.curved_mirror_surface_numbers
+    first = grouping.first_element()
+    if on_a_lens or first is None or number <= first[1]:
         return None
     file_number = file_numbers[number]
     own = next(
@@ -725,18 +733,23 @@ def vignetting_factor_notes(text: str, state: OpticalState, field_count: int) ->
     return [note]
 
 
-def set_fill_fraction_to_the_pupil(optic, state: OpticalState, notes: list[str]) -> None:
+def set_fill_fraction_to_the_pupil(
+    optic, state: OpticalState, notes: list[str], pupil_radius_mm: float | None = None
+) -> None:
     """Where the fields fill a stop whose rim is wider than the file's pupil there, fill only
     the pupil: ``stop_fill_fraction`` = h / R (#204).
 
-    h is the on-axis real marginal ray's height at the stop for the file's aperture
-    (``marginal_ray_radius_at_stop_mm``), which is the radius Zemax's real aiming fills; R is
+    h is ``pupil_radius_mm`` if given (the stop disc on an off-axis parabola,
+    ``zmx_curved_mirror.stop_disc``), else the on-axis real marginal ray's height at the stop
+    for the file's aperture (``marginal_ray_radius_at_stop_mm``), which is the radius Zemax's
+    real aiming fills; R is
     the radius of the stop RayCrafter has (a lens face's rim, or an aperture). With h at or
     above R (a pupil bigger than the rim) the fraction stays 1 and ``aiming_notes`` says the
     rim is the smaller. A fraction below the least RayCrafter holds is set to that.
     """
     index = stop_index(state)
-    pupil_radius_mm = marginal_ray_radius_at_stop_mm(optic)
+    if pupil_radius_mm is None:
+        pupil_radius_mm = marginal_ray_radius_at_stop_mm(optic)
     if not state.fields_fill_stop or index is None or pupil_radius_mm is None:
         return
     rim_radius_mm = stop_radius_mm(state.elements[index])

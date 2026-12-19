@@ -1,4 +1,4 @@
-"""GUI tests: File > Export STEP without the CAD library offers to install it (#329)."""
+"""GUI tests: File > Export > Export STEP without the CAD library offers to install it (#329)."""
 
 import pytest
 from PyQt6.QtWidgets import QMessageBox

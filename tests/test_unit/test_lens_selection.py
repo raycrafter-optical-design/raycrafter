@@ -6,6 +6,7 @@ from raycrafter.lenscatalog import other, thorlabs
 from raycrafter.lenscatalog.catalog import (
     ACHROMATS,
     CAMERA_LENSES,
+    COMA_CORRECTORS,
     EYEPIECES,
     MICROSCOPE_OBJECTIVES,
     SPHERICAL_LENSES,
@@ -97,7 +98,7 @@ def test_tree_is_ordered_by_category_diameter_sign_and_focal_length(entries):
 def test_designs_are_listed_by_category_alone(entries):
     tree = group_for_tree([*other.load_lenses().values(), *entries])
 
-    assert list(tree)[-3:] == [MICROSCOPE_OBJECTIVES, EYEPIECES, CAMERA_LENSES]
+    assert list(tree)[-4:] == [MICROSCOPE_OBJECTIVES, EYEPIECES, COMA_CORRECTORS, CAMERA_LENSES]
     assert list(tree[CAMERA_LENSES]) == [None]  # no diameter groups
     magnitudes = [abs(entry.focal_length) for entry in tree[CAMERA_LENSES][None]]
     assert magnitudes == sorted(magnitudes)

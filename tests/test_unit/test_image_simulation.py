@@ -13,7 +13,6 @@ from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.image_simulation import (
     WHITE_WAVELENGTHS_NM,
     ImageSimulationResult,
-    _lighting,
     _trace_radii,
     as_picture,
     chessboard,
@@ -24,6 +23,7 @@ from raycrafter.core.image_simulation import (
     load_picture,
     prepare_image_simulation,
     render_image,
+    scene_lighting,
 )
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import launch_fields, trace_rays
@@ -465,7 +465,7 @@ def test_a_stop_behind_the_evaluation_plane_still_sets_the_blur():
         bench.set_fields_fill_stop(True)
         bench.set_image_z(600.0)
         bench.evaluation_plane = 140.0  # in front of the iris; the light is converging
-        lit, _notes = _lighting(evaluated_state(bench.state()))
+        lit, _notes = scene_lighting(evaluated_state(bench.state()))
         # The copy that is imaged and the design that aims it are the same design.
         assert lit.whole_design.fields[0] == lit.fields[0]
         assert lit.whole_design.source_z == lit.source_z

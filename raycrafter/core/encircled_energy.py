@@ -14,7 +14,11 @@ Three curves, for the selected field at its wavelength:
 - **Geometric**: from where the same rays land, each counted by its brightness, about their
   centroid. Close to the diffraction curve once the spot is several Airy radii across.
 - **Diffraction limit**: a perfect lens of the same NA with a uniform pupil,
-  1 - J0(v)^2 - J1(v)^2 with v = 2 pi NA r / lambda (Born and Wolf, 8.5).
+  1 - J0(v)^2 - J1(v)^2 with v = 2 pi NA r / lambda (Born and Wolf, 8.5). Where the light has
+  a hole in it (an obstruction and its vanes, #374), or a cylindrical lens may make the pupil
+  an ellipse (#400, ``cylinder_wavefront``), it is instead the curve of the same pupil with no
+  aberrations, worked out as the diffraction curve is. Where a cylinder's light is not focused
+  across a section (``cylinder_wavefront.NOT_FOCUSED_REASON``) there is none (an empty array).
 
 A collimated output has no image, so none. Where the wavefront is too steep for the sum over
 the rays (``wavefront.TOO_ABERRATED_PSF_REASON``) only the geometric curve is given, which is
@@ -25,13 +29,16 @@ It has no Qt code.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from scipy.special import j0, j1
 
+from raycrafter.core import obstructions
 from raycrafter.core.beam_profile import airy_note
+from raycrafter.core.cylinder_wavefront import MIN_FRESNEL_NUMBER, NOT_FOCUSED_REASON
 from raycrafter.core.light_guide import light_guide_reason
+from raycrafter.core.pupil_density import grid_holes
 from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront import (
     FINE_PUPIL_SAMPLES,
@@ -59,7 +66,7 @@ class EncircledEnergyResult:
     radius_um: np.ndarray = field(default_factory=lambda: np.empty(0))
     diffraction: np.ndarray = field(default_factory=lambda: np.empty(0))  # empty if none
     geometric: np.ndarray = field(default_factory=lambda: np.empty(0))
-    limit: np.ndarray = field(default_factory=lambda: np.empty(0))  # the perfect lens
+    limit: np.ndarray = field(default_factory=lambda: np.empty(0))  # the perfect lens, if any
     airy_radius_um: float = float("nan")
     airy_note: str = ""  # see ``beam_profile.airy_note``
     notes: list[str] = field(default_factory=list)
@@ -81,22 +88,26 @@ def compute_encircled_energy(state: OpticalState) -> EncircledEnergyResult:
     result.unavailable_reason = light_guide_reason(state, "encircled_energy")
     if result.unavailable_reason:
         return result
-    (wave,) = trace_wavefronts(state, [light], PSF_PUPIL_SAMPLES)
+    (wave,) = trace_wavefronts(state, [light], PSF_PUPIL_SAMPLES, vane_shares=True)
     reason = no_image_reason(wave)
     if reason:
         result.unavailable_reason = reason
         return result
     if not wave.is_resolved:
-        (wave,) = trace_wavefronts(state, [light], FINE_PUPIL_SAMPLES)
+        (wave,) = trace_wavefronts(state, [light], FINE_PUPIL_SAMPLES, vane_shares=True)
+    # A cylinder's section that the sum over the pupil cannot focus (#400) has no diffraction
+    # curve, as a wavefront too steep for the rays has none.
+    unfocused = wave.fresnel_number < MIN_FRESNEL_NUMBER
+    diffracts = wave.is_resolved and not unfocused
 
     result.airy_radius_um = wave.airy_radius_mm * 1000.0
     result.airy_note = airy_note(state)
-    weights = wave.amplitude**2
+    weights = wave.ray_light
     centroid = np.average(wave.image_mm, axis=0, weights=weights)
     distances_mm = np.hypot(*(wave.image_mm - centroid).T)
 
     reach_mm = max(REACH_AIRY_RADII * wave.airy_radius_mm, REACH_SPOT_RADII * wave.spot_rms_mm)
-    if wave.is_resolved:
+    if diffracts:
         reach_mm = min(reach_mm, widest_without_aliasing_mm(wave))
     else:
         reach_mm = max(reach_mm, float(distances_mm.max()))
@@ -106,8 +117,23 @@ def compute_encircled_energy(state: OpticalState) -> EncircledEnergyResult:
     order = np.argsort(distances_mm)
     shares = np.cumsum(weights[order]) / weights.sum()
     result.geometric = np.interp(radius_mm, distances_mm[order], shares, left=0.0)
+    # The limit is a perfect lens's. Without an obstruction it is the Airy curve of the wave's
+    # NA, uniformly lit. With one that leaves a hole in the light (#374) it is the pupil as
+    # it is lit, with the same hole, vignetting and apodisation, but no aberrations; vanes
+    # weighed into the cells (#413) count as a hole. Rays lost inside the pupil for another
+    # reason (total internal reflection) keep the Airy curve.
     result.limit = _perfect_lens(radius_mm, wave)
-    if wave.is_resolved:
+    holes = wave.open_share.size or grid_holes(wave.row, wave.column).any()
+    # A pupil on the reference sphere (a cylindrical lens, #400) may be an ellipse: the two
+    # sections' NAs differ, and the Airy curve of the larger would be no limit.
+    anamorphic = wave.has_cylinder and diffracts
+    if (obstructions.has_obstructions(state) and holes) or anamorphic:
+        result.limit = _from_psf(_without_aberrations(wave), radius_mm)
+    if unfocused:  # no lens of its NA would be a limit: not drawn
+        result.limit = np.empty(0)
+        why = NOT_FOCUSED_REASON.split(". ")[0]
+        result.notes.append(f"{why}: the geometric curve alone is given")
+    elif diffracts:
         result.diffraction = _from_psf(wave, radius_mm)
         if result.diffraction[-1] < 0.98:
             result.notes.append(
@@ -123,6 +149,13 @@ def _perfect_lens(radius_mm: np.ndarray, wave: PupilWave) -> np.ndarray:
     """The encircled energy of a perfect lens of the wave's NA, uniformly lit."""
     v = 2.0 * np.pi * wave.numerical_aperture * radius_mm / wave.wavelength_mm
     return 1.0 - j0(v) ** 2 - j1(v) ** 2
+
+
+def _without_aberrations(wave: PupilWave) -> PupilWave:
+    """The same pupil, lit the same way, with every wave in step at P: a perfect lens's."""
+    return replace(
+        wave, phase_mm=np.zeros_like(wave.phase_mm), wavelet_l=np.empty(0), wavelet_m=np.empty(0)
+    )
 
 
 def _from_psf(wave: PupilWave, radius_mm: np.ndarray) -> np.ndarray:

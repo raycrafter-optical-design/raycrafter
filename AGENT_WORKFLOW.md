@@ -96,6 +96,7 @@ git checkout dev
 git merge fields-ui          # then run the full tests on the combined code
 git worktree remove ~/worktrees/raycrafter-fields-ui
 git branch -d fields-ui
+git push origin --delete fields-ui    # only if the branch was pushed
 rm -rf ~/uv_venvs/raycrafter_fields-ui
 ```
 

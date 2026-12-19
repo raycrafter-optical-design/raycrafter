@@ -1,5 +1,5 @@
 """The File menu of the main window: New, New from Example, Open, Open Recent, Save, Save As,
-Import ZMX, Export ZMX and Export STEP.
+Import ZMX, and Export > ZMX, STEP and SVG.
 
 A design is saved as a RayCrafter project (``raycrafter.core.project_file``), which keeps
 everything. A Zemax file is a lossy exchange format: Import ZMX replaces the design with the
@@ -11,6 +11,8 @@ also names the Zemax file and says whether the design has changed since the impo
 An imported design keeps the original ZMX file and the bench as imported, in its project
 file too. "Save Without Original ZMX" saves the project without them, so from then on the
 design is no longer an import.
+
+Export SVG writes the bench and the plots as SVG files (``raycrafter.gui.svg_export_dialog``).
 
 Export STEP writes the lenses' shapes, and if wanted the rays, for CAD tools. It needs the optional CAD library, and
 offers to install it (and restart) if it is missing.
@@ -27,10 +29,11 @@ are removed from the list.
 from __future__ import annotations
 
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtGui import QAction, QKeySequence
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox
 
@@ -46,6 +49,9 @@ from raycrafter.core.zmx_left_out import left_out_message
 from raycrafter.gui import recent_files
 from raycrafter.gui.cad_install import offer_cad_install
 from raycrafter.gui.step_export_dialog import StepExportDialog
+from raycrafter.gui.svg_export_dialog import SvgExportDialog
+from raycrafter.gui.tool_icons import unsaved_design_icon
+from raycrafter.report.report_process import ReportProcess
 
 if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
@@ -55,6 +61,19 @@ ZMX_FILTER = "Zemax files (*.zmx)"
 STEP_FILTER = "STEP files (*.step *.stp)"
 UNTITLED_NAME = "Untitled"
 STATUS_MESSAGE_MS = 5000
+
+
+def _ask_to_save(window: MainWindow, text: str) -> QMessageBox.StandardButton:
+    """Ask about the edited design with the same choices as Qt's standard question."""
+    dialog = QMessageBox(window)
+    dialog.setWindowTitle("Unsaved changes")
+    dialog.setText(text)
+    dialog.setIconPixmap(unsaved_design_icon().pixmap(QSize(56, 56), window.devicePixelRatioF()))
+    buttons = QMessageBox.StandardButton
+    dialog.setStandardButtons(buttons.Save | buttons.Discard | buttons.Cancel)
+    dialog.setDefaultButton(buttons.Save)
+    dialog.setEscapeButton(buttons.Cancel)
+    return buttons(dialog.exec())
 
 
 class FileActions:
@@ -72,6 +91,7 @@ class FileActions:
         self.reimport_zmx_action: QAction | None = None  # set by build_menu
         self.recent_menu: QMenu | None = None  # set by build_menu
         self.step_ray_rings = 0  # the last choice of rays for a STEP file
+        self.svg_process: ReportProcess | None = None  # writes SVG files; started when first used
 
     def build_menu(self, file_menu: QMenu) -> None:
         """Fill the window's File menu with these actions."""
@@ -99,8 +119,13 @@ class FileActions:
         file_menu.addSeparator()
         add_action("Import ZMX...", self.import_zmx)
         self.reimport_zmx_action = add_action("Re-import Original ZMX...", self.reimport_zmx)
-        add_action("Export ZMX...", self.export_zmx)
-        add_action("Export STEP...", self.export_step)
+        export_menu = file_menu.addMenu("Export")
+        for text, slot in (
+            ("Export ZMX...", self.export_zmx),
+            ("Export STEP...", self.export_step),
+            ("Export SVG...", self.export_svg),
+        ):
+            export_menu.addAction(text).triggered.connect(slot)
 
     def add_examples_menu(self, menu: QMenu, title: str) -> None:
         """Add a submenu of the example designs to ``menu``: File's and Help's list the same."""
@@ -138,14 +163,9 @@ class FileActions:
         """
         if not self.model.has_unsaved_changes():
             return True
-        answer = QMessageBox.question(
+        answer = _ask_to_save(
             self.window,
-            "Unsaved changes",
             f"The design has changed since it was last saved. Save it before {action_text}?",
-            QMessageBox.StandardButton.Save
-            | QMessageBox.StandardButton.Discard
-            | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Save,
         )
         if answer == QMessageBox.StandardButton.Save:
             return self.save()
@@ -167,6 +187,24 @@ class FileActions:
             return
         self.model.new_design_from_example(name)
         self._show_replaced_design()
+
+    def new_design_with(self, build: Callable[[], object]) -> bool:
+        """Start a new design and let ``build`` put what it is made of on the empty bench, as
+        the Instruments menu does, asking first as File > New does. The result is unsaved, and
+        undo starts from it.
+
+        Returns
+        -------
+        bool
+            False if the user chose to stop; nothing is changed then.
+        """
+        if not self.ready_to_replace("starting a new design"):
+            return False
+        self.model.new_design()
+        build()
+        self.model.clear_undo_history()
+        self._show_replaced_design(counts_as_saved=False)
+        return True
 
     def open_project(self) -> None:
         """File > Open: replace the design with a saved project."""
@@ -208,7 +246,7 @@ class FileActions:
 
     def _load_project(self, file_path: str) -> None:
         try:
-            self.model.load_project(file_path)
+            notes = self.model.load_project(file_path)
         except ProjectFileError as error:
             QMessageBox.critical(
                 self.window, "Open failed", f"Could not open {file_path}:\n{error}"
@@ -216,7 +254,9 @@ class FileActions:
             return
         self._show_replaced_design()
         self._remember(file_path)
-        self._show_status(f"Opened {file_path}")
+        self._show_status(
+            " ".join([f"Opened {file_path}.", *notes]) if notes else f"Opened {file_path}"
+        )
 
     def open_downloaded_design(self, data: bytes, name: str) -> str:
         """Open a design that arrived as bytes, as File > Open would (#292).
@@ -397,7 +437,7 @@ class FileActions:
         self._show_status(f"Re-imported {file_name}")
 
     def export_zmx(self) -> bool:
-        """File > Export ZMX: write the system as a Zemax file (the design stays unsaved).
+        """File > Export > Export ZMX: write the system as a Zemax file (the design stays unsaved).
 
         Returns
         -------
@@ -426,10 +466,22 @@ class FileActions:
             )
         return True
 
+    def export_svg(self) -> None:
+        """File > Export > Export SVG: choose graphs and write each as an SVG file."""
+        if self.svg_process is None:
+            self.svg_process = ReportProcess()
+        SvgExportDialog(self.window, self.svg_process.write_svgs).exec()
+
+    def stop(self) -> None:
+        """Stop the process that writes SVG files, if one was started (the window is closing)."""
+        if self.svg_process is not None:
+            self.svg_process.close()
+            self.svg_process = None
+
     # ------------------------------------------------------------------- CAD files
 
     def export_step(self) -> bool:
-        """File > Export STEP: write the lenses' shapes for a CAD tool.
+        """File > Export > Export STEP: write the lenses' shapes for a CAD tool.
 
         Returns
         -------
@@ -506,10 +558,10 @@ class FileActions:
         if self.reimport_zmx_action is not None:
             self.reimport_zmx_action.setEnabled(self.model.can_reimport_original_zmx())
 
-    def _show_replaced_design(self) -> None:
+    def _show_replaced_design(self, counts_as_saved: bool = True) -> None:
         self.window.lock_focus_released = False  # that was for the design before
         self.window.aberrations.forget_lens()  # its lens was in the design before
-        self.window.show_replaced_design(counts_as_saved=True)
+        self.window.show_replaced_design(counts_as_saved=counts_as_saved)
         self.update_title()
 
     def _remember(self, file_path: str | Path) -> None:

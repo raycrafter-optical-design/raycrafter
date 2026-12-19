@@ -2,6 +2,7 @@
 
 Decisions behind `analyses.md` (format: README "Maintaining these docs").
 
+
 ### 261123 Modelling choices in the analyses (pilot)
 D: through-focus and the spot autofocus propagate traced image-plane rays in straight lines (no
 re-trace). Airy radius uses NA from the traced rays.
@@ -514,7 +515,7 @@ N: no Zemax number: the fix only names the stop and lets the relative illuminati
 ### 261206 RMS wavefront of an uncut pupil from polar Gauss-Legendre points (#271)
 D: `with_quadrature` traces an uncut, smooth field a second time at `c.pupil_quadrature.polar_nodes` (12 rings Gauss-Legendre in r^2, 36 spokes) and `PupilWave.nodes` integrates the RMS over them, in `compute_psf`, `compute_wavefront_vs_field` and the map's RMS without tilt. The grid stays for PSF, Strehl, MTF and cut or non-smooth pupils. Amplitude weighting (#244) unchanged. Chosen by the worker; Rob has not been asked.
 W: the grid RMS was 1.0 to 1.5 % short at 33 across (15 rows partial, evaluation #141 B). 48 x 160 points agree with 12 x 36 to 1e-8 on the default bench, to 1e-5 on aspheres up to 72 waves and US designs; 6 x 16 would do, 12 x 36 is the margin and adds 1 to 10 % to the sweep. Rejected: raising the grid (129 across costs 13 s in the sweep and is still 0.15 % short), edge rays on every field (only fix the rim).
-N: `wavefront.py` is about 1270 lines (soft limit ~1000; 1173 before this); the quadrature itself is a separate module. Not split before v0.0.10: when it next grows, move `compute_psf` and `compute_wavefront_vs_field` (the results, not the trace) to their own module.
+N: `wavefront.py` was about 1270 lines (soft limit ~1000; 1173 before this); the quadrature itself is a separate module. Done (move only): `compute_psf`, `compute_wavefront_vs_field` and their two result classes are in `wavefront_results.py` (264 lines); `wavefront.py` is 1205 lines (1362 before; back over the limit with #395, #413 and #424's obstructions weighed into the grid), most of it the `PupilWave` class and the trace, which share its fields and are not split without moving the class.
 
 ### 261206 Seidel allowed with a black box behind the evaluation plane (#276)
 D: `_unavailable_reason` refuses a black box only if it is in the cut at the EP (in front of it), as it does an ideal lens; with no EP every lens is in front, so a box still refuses. The rows kept are those in front, so they equal the design's without the box (`test_seidel`: box behind, rows equal; box in front, refused). Report and Bench use `unavailable_reason`, so they follow with no change of their own.
@@ -555,3 +556,23 @@ W: review: the band, the table and the density views asked for the same Stage A 
 ### 261209 A light guide's core is sampled evenly by area (review)
 D: `core_sample_points` is a 19-point sunflower (equal areas, equal weights) in place of a hexagonal grid; the fast path's 3 points weigh centre 1/2, rims 1/4 each.
 W: the hex grid's rim points hold ~0.61/19 of the area, the centre and inner ring ~1.31/19: equal weights made a uniform 0.2 mm core image 79.5 um RMS, not 70.7 (r/sqrt 2). The sunflower gives the disc's mean r^2 exactly; area weights on the hex grid were rejected as needing a numerical clipped-Voronoi area.
+
+### 261216 File sizes after the obstruction (#374)
+N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".
+
+### 261216 The window keeps the pattern of a lightly cut spot; exact after 5 s still (#129, #412)
+D: `c.light_cut_policy`: in the window, a spot with 90 % or more of its drawn rays through (no
+obstruction) keeps its pattern instead of being refitted to its light; `g.exact_spots` measures
+it exactly once the bench has been still 5 s. The report, scripts and MCP always refit. Rob agreed.
+W: the refit costs 0.3 to 0.8 s per settle on objectives of ~30 surfaces; above 90 % through, the
+pattern's RMS was within 1.4 % of the refitted one on every cut field of the evaluation designs
+(78 % through: 3.5 %; 48 %: 32 %; a beam nearly all stopped: no spot). Rejected: refitting only
+in the report (the window's numbers would stay off).
+N: the sweeps (RMS against field, footprint) stay quick in the window; a refocus is exact.
+
+### 261216 Field curvature's optional zero is the curves' own axial focus (#443)
+D: "Zero on axial focus" subtracts the on-axis thin-pencil focus (`FieldCurvatureResult.axial_shift_mm`,
+paraxial focus), not the whole beam's RMS best focus, which the issue's "best-focus plane" might
+suggest. Window and its SVG export only; report, tools and `Bench` stay from the image surface (Zemax's plot).
+W: Rob agreed: the image plane is usually at RMS best focus already, so that zero would leave the
+spherical-aberration offset which hides the curvature.

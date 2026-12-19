@@ -30,11 +30,10 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
-import numpy as np
 from matplotlib.figure import Figure
 
 import raycrafter
-from raycrafter.core import availability
+from raycrafter.core import availability, instruments
 from raycrafter.core.analysis import StopSetValues, airy_radius
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_crossing import BeamCrossingResult
@@ -63,7 +62,6 @@ from raycrafter.core.plot_geometry import (
     field_name,
     field_of_view_text,
     field_position_text,
-    focal_length_text,
     focal_shift_text,
     image_point_text,
     magnification_text,
@@ -461,7 +459,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     str
         A complete, self-contained HTML document. With no lens on the bench it only says so.
     """
-    if not model.state.lenses:
+    if not model.state.focusing_elements:
         return message_html("There is no lens on the bench: add one to see its report.")
     # The report is of the image plane; a separate evaluation plane gets its own section (#245).
     evaluation_plane_z = evaluation_z(model.state)
@@ -532,18 +530,17 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         chips.append(chip_html("Evaluation plane", f"z = {evaluation_plane_z:.1f} mm"))
     chips.append(plane_chips["rms"])
     summary, f_number = availability.first_order(state, summary, collimation)
-    if summary is not None and (
-        state.has_finite_object or has_image or np.isfinite(summary.effective_focal_length)
-    ):
+    sections = model.compute_section_summaries()  # a cylindrical lens: both sections (#365)
+    if summary is not None or sections is not None:
+        shown = has_image or state.has_finite_object
         chips += [
-            chip_html("EFL", focal_length_text(summary.effective_focal_length)),
-            chip_html("BFL", focal_length_text(summary.back_focal_length)),
+            chip_html(*each) for each in report_header.focal_length_chips(summary, sections, shown)
         ]
-    if summary is not None and summary.magnification is not None:
+    if summary is not None and summary.magnification is not None and sections is None:
         chips.append(chip_html("Magnification", magnification_text(summary.magnification)))
     if "image height" in plane_chips:
         chips.append(plane_chips["image height"])
-    if f_number is not None:
+    if f_number is not None and sections is None:  # else each section's, above (#365)
         chips.append(chip_html("f-number", f_number_text(f_number), F_NUMBER_HELP))
     if "airy" in plane_chips:
         chips.append(plane_chips["airy"])
@@ -552,6 +549,8 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         filled = "filled by the fields" if state.fields_fill_stop else "not filled"
         name = html.escape(state.elements[stop].name)
         chips.append(chip_html("Aperture stop", f"{name}, {filled}"))
+    for assembly_id in sorted(state.instruments):  # live instruments: kind and inputs (#377)
+        chips.append(chip_html("Instrument", html.escape(instruments.describe(state, assembly_id))))
     if state.scan_mirror.enabled:
         chips.append(chip_html("Scan mirror", html.escape(scan_mirror_text(state))))
     if beam_profile_text(state):
@@ -653,8 +652,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             "MTF",
             mtf.unavailable_reason,
             angle_text,
-            lambda: chart_specs.plot_html(
-                chart_specs.mtf_chart(mtf), lambda: figures.draw_mtf(mtf)
+            lambda: (
+                chart_specs.plot_html(chart_specs.mtf_chart(mtf), lambda: figures.draw_mtf(mtf))
+                + figures.notes_html(mtf.notes)
             ),
             "span-2",
         ),
@@ -764,7 +764,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
                 figures.figure_to_inline_svg(
                     figures.draw_focal_rays(focal, figures.focus_label(state, focal))
                 ),
-                "span-6",
+                "span-3",
             )
         )
 
@@ -778,7 +778,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
                 figures.figure_to_inline_svg(
                     footprint_figures.draw_footprint_diagram(state, diagram)
                 ),
-                "span-6",
+                "span-3",
             )
         )
 
@@ -981,6 +981,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             core_rms_um=core_rms_um,
             ballistic=phantom_run is not None,
             afocal_phantom=afocal_phantom,
+            section_note="of the y-z section" if sections is not None else "",  # (#365)
         ),
         report_header.indicators(facts),
         "".join(chips),

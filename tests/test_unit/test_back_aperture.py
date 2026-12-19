@@ -13,11 +13,19 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
+from raycrafter.core import fold_mirrors
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.field_sweep import compute_back_aperture
+from raycrafter.core.footprint_diagram import compute_footprint_diagram
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import back_aperture_text
-from raycrafter.core.project_file import load_project, save_project
+from raycrafter.core.project_file import (
+    ProjectFileError,
+    load_project,
+    project_from_dict,
+    project_to_dict,
+    save_project,
+)
 from raycrafter.core.state import BeamField, state_from_dict, state_to_dict
 
 BACK_APERTURE_Z_MM = 550.0
@@ -185,3 +193,68 @@ def test_bench_and_agent_tools():
     with pytest.raises(ValueError, match="no element 7"):
         tools.set_back_aperture(7)
     assert tools.set_back_aperture()["elements"][2]["is_back_aperture"] is False
+
+
+# ------------------------------------------------------------------ a curved mirror (#385)
+
+MIRROR_RADIUS_MM = 300.0  # concave, f = 150 mm
+MIRROR_DISTANCE_MM = 100.0  # from the source plane, where the scanned beam pivots
+
+
+def curved_mirror_model(**settings) -> OpticalModel:
+    """A 4 mm beam from the source plane onto a curved mirror 100 mm on, at z = 150."""
+    model = OpticalModel(empty=True)
+    state = model.state
+    settings = {"radius_mm": MIRROR_RADIUS_MM, "diameter_mm": 25.4, **settings}
+    state.elements.append(fold_mirrors.make_mirror(50.0 + MIRROR_DISTANCE_MM, **settings))
+    state.source_z = 50.0
+    state.image_z = 300.0
+    state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=550.0)]
+    return model
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [{}, fold_mirrors.off_axis_settings(100.0, 90.0), {"radius_mm": None, "incidence_deg": 45.0}],
+    ids=["centred curved", "off-axis parabola", "fold"],
+)
+def test_no_mirror_can_be_the_back_aperture(settings):
+    """Rob (#373, #385): a mirror, curved or flat, is never the back aperture. The bench, the
+    analysis and the project file refuse it (the element menu: gui test_curved_mirror)."""
+    model = curved_mirror_model(**settings)
+    with pytest.raises(ValueError, match="mirror cannot be the back aperture"):
+        model.set_back_aperture(0)
+    with pytest.raises(ValueError, match="mirror cannot be the back aperture"):
+        compute_back_aperture(model.state, 0)
+    data = project_to_dict(model.state)
+    data["elements"][0]["is_back_aperture"] = True
+    with pytest.raises(ProjectFileError, match="mirror cannot be the back aperture"):
+        project_from_dict(data)
+
+
+def test_a_mirror_made_flat_gives_up_the_stop(tmp_path):
+    """Made off axis, a curved mirror stays the stop; made flat, it is not, and the fields no
+    longer fill a stop. The design still saves and opens."""
+    model = curved_mirror_model()
+    model.set_stop(0)
+    model.state.fields_fill_stop = True
+    model.set_mirror(0, **fold_mirrors.off_axis_settings(100.0, 90.0))
+    mirror = model.state.elements[0]
+    assert mirror.is_stop
+    model.set_mirror(0, off_axis_deg=0.0)
+    model.set_mirror(0, radius_mm=None)
+    assert (mirror.is_stop, model.state.fields_fill_stop) == (False, False)
+    save_project(model.state, tmp_path / "flat.raycrafter")
+    load_project(tmp_path / "flat.raycrafter")
+
+
+def test_the_footprint_on_a_centred_curved_mirror_has_its_rim():
+    """#385: ``clear_radius_mm`` gives a centred curved mirror its half diameter, so the
+    footprint diagram (and the phantom footprint) draw its rim and count the share of an even
+    beam inside it, though it is never the back aperture: (12.7 / 15)^2 of a 30 mm beam (the
+    face is nearly flat: the hit heights are the beam's to 0.1%)."""
+    model = curved_mirror_model()
+    model.state.fields = [BeamField(diameter_mm=30.0, wavelength_nm=550.0)]
+    result = compute_footprint_diagram(model.state, 0)
+    assert result.radius_mm == 12.7
+    assert result.fraction_inside == pytest.approx((12.7 / 15.0) ** 2, abs=0.01)

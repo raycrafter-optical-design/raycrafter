@@ -9,6 +9,7 @@ from __future__ import annotations
 import html
 import math
 
+from raycrafter.core import obstructions
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.plot_geometry import (
     black_box_side_text,
@@ -17,7 +18,13 @@ from raycrafter.core.plot_geometry import (
     focal_length_text,
 )
 from raycrafter.core.replacement import focal_length_mm
-from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens, PlacedMirror
+from raycrafter.core.state import (
+    OpticalState,
+    PlacedAperture,
+    PlacedLens,
+    PlacedMirror,
+    PlacedObstruction,
+)
 
 AIR = "air"
 
@@ -26,8 +33,12 @@ def element_kind(element) -> str:
     """What an element is, in a word, for the table."""
     if isinstance(element, PlacedAperture):
         return "aperture"
+    if isinstance(element, PlacedObstruction):
+        return "obstruction"
     if isinstance(element, PlacedMirror):
-        return "fold mirror"
+        if element.is_off_axis:
+            return "off-axis parabola"
+        return "curved mirror" if element.is_curved else "fold mirror"
     if element.is_black_box:
         return "black box"
     if element.is_objective:
@@ -46,9 +57,12 @@ def glass_names(element) -> str:
 
 
 def clear_diameter_mm(element) -> float | None:
-    """The clear diameter of an element, or None where it has none to give (an open aperture)."""
+    """The clear diameter of an element, or None where it has none to give (an open aperture,
+    an obstruction)."""
     if isinstance(element, PlacedAperture):
         return element.diameter_mm
+    if isinstance(element, PlacedObstruction):
+        return None
     if isinstance(element, PlacedMirror):
         return element.diameter_mm
     return 2.0 * element.semi_aperture
@@ -60,6 +74,8 @@ def row_values(element, wavelength_nm: float) -> dict[str, str]:
     if isinstance(element, PlacedLens):
         length = focal_length_mm(element, wavelength_nm)
         focal = "" if math.isinf(length) else focal_length_text(length)
+    elif isinstance(element, PlacedMirror) and element.is_curved:
+        focal = focal_length_text(element.focal_length_mm)
     diameter = clear_diameter_mm(element)
     notes = []
     if isinstance(element, PlacedLens):
@@ -69,11 +85,18 @@ def row_values(element, wavelength_nm: float) -> dict[str, str]:
             notes.append("flipped")
         if element.is_stop:
             notes.append("aperture stop")
+    elif isinstance(element, PlacedMirror) and element.is_curved and element.is_stop:
+        notes.append("aperture stop")
+    elif isinstance(element, PlacedObstruction):
+        notes.append(obstructions.description(element))
+    shown_diameter = "open" if diameter is None else f"{diameter:.4g}"
+    if isinstance(element, PlacedObstruction):
+        shown_diameter = ""  # it blocks the middle: its size is in the notes
     return {
         "name": element.name,
         "kind": element_kind(element),
         "z": f"{element.z:.1f}",
-        "diameter": "open" if diameter is None else f"{diameter:.4g}",
+        "diameter": shown_diameter,
         "focal": focal,
         "glass": glass_names(element),
         "notes": ", ".join(notes),
@@ -85,9 +108,10 @@ def tip_text(values: dict[str, str]) -> str:
     pieces = [values["name"], f"z = {values['z']} mm"]
     if values["focal"]:
         pieces.append(f"f = {values['focal']}")
-    pieces.append(
-        "clear Ø " + ("open" if values["diameter"] == "open" else values["diameter"] + " mm")
-    )
+    if values["diameter"]:
+        pieces.append(
+            "clear Ø " + ("open" if values["diameter"] == "open" else values["diameter"] + " mm")
+        )
     if values["glass"]:
         pieces.append(values["glass"])
     return " · ".join(pieces)

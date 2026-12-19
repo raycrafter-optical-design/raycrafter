@@ -15,7 +15,10 @@ A Zemax file has one stop, and its tilted beams turn about it. RayCrafter's beam
 the source plane, so when that is in front of the first surface (a scan mirror, say) and the
 fields do not fill a stop, the file gets one more surface: a flat one in air at the source
 plane, which carries the stop, with the beam's width there as the entrance pupil diameter.
-It is surface 1, so every later surface has a number one higher than in RayCrafter.
+It is surface 1, so every later surface has a number one higher than in RayCrafter. Beams
+imported to pivot in the pupil of a stop on an off-axis parabola keep it: the stop goes on the
+mirror's surface instead (``zmx_off_axis_mirror.stop_on_the_face``, #406); any other pivot is
+listed as left out (``file_pivot_z_mm``, ``zmx_left_out``).
 
 If the output is afocal (``availability.has_afocal_output``), the file ticks Zemax's "Afocal
 Image Space", so that its distortion is measured on the angles of the leaving rays.
@@ -24,14 +27,27 @@ A Gaussian beam profile is written as Zemax's Gaussian pupil apodization, with t
 that gives its fill factor (``set_gaussian_apodization``), where the file's entrance pupil is
 the beam's edge.
 
+An obstruction is a flat surface with Zemax's obscuration of its body's shape (``OBSC``,
+``ELOB`` or ``SQOB``, decentred by ``OBDC``); its spider vanes are Zemax's spider (``SPID``) on
+a second surface, turned by coordinate breaks about z where they are off Zemax's arm directions
+(``zmx_obstructions``, #374, #393, #418).
+
 A gap's medium is the glass of the surface in front of it, and is written as a model glass
 (``zmx_media``, which says how a window's material and the image's medium are written too).
 
-Fold mirrors are not in the system Optiland writes (a mirror changes no distance). Their
+Fold mirrors are not in the system Optiland writes (a fold mirror changes no distance). Their
 folds are put into the corrected text as the last step, by ``zmx_fold_export``: a coordinate
 break, the mirror and a second break for each, with the signs of the surfaces behind an odd
-number of them reversed. A mirror that turns the light in a direction a file cannot hold is
-refused with ``ValueError`` before anything is written, so there is never a partial file.
+number of them reversed. A curved mirror is in the system Optiland writes, as the surface the
+light meets; ``zmx_fold_export`` makes it a Zemax mirror and folds back what is behind it (#380).
+A scanning mirror part way along the path gets breaks of its own round its mirror, and the
+file one configuration per scan position (``zmx_scanner``, #387).
+A cylindrical lens is Zemax's ``TOROIDAL``, and a rectangular one has a rectangular aperture,
+turned by 0 or 90 degrees only (``zmx_cylinders``, #365).
+A tilted flat plate gets a coordinate break on each side, which turn it as the bench does and
+bring the axis behind back to the bench's (``zmx_plate_export``, #425).
+A mirror that turns the light in a direction a file cannot hold is refused with ``ValueError``
+before anything is written, so there is never a partial file.
 """
 
 from __future__ import annotations
@@ -42,7 +58,7 @@ from pathlib import Path
 
 import numpy as np
 from optiland.fileio import save_zemax_file
-from optiland.geometries import EvenAsphere
+from optiland.geometries import EvenAsphere, Plane
 from optiland.optic import Optic
 
 from raycrafter.core import ray_launch
@@ -52,6 +68,7 @@ from raycrafter.core.glass_catalogues import find_glass
 from raycrafter.core.image_surface import (
     image_shape,
 )
+from raycrafter.core.mirror_optiland import OffAxisParabolaGeometry
 from raycrafter.core.model_glass import ZemaxModelGlass
 from raycrafter.core.optic_builder import (
     build_optic_for_beam,
@@ -60,7 +77,8 @@ from raycrafter.core.optic_builder import (
 )
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
 from raycrafter.core.stop import filled_stop
-from raycrafter.core.zmx_fold_export import check_foldable, insert_folds, without_mirrors
+from raycrafter.core.zmx_cylinders import check_writable, take_out_turns, write_rectangles
+from raycrafter.core.zmx_fold_export import check_foldable, insert_folds, without_fold_mirrors
 from raycrafter.core.zmx_import_surfaces import MATERIAL_MARKER, MEDIUM_MARKER
 from raycrafter.core.zmx_media import (
     medium_surface_numbers,
@@ -68,7 +86,15 @@ from raycrafter.core.zmx_media import (
     named_model_glasses,
     window_catalogues,
 )
-from raycrafter.core.zmx_toroid import write_image_toroid
+from raycrafter.core.zmx_obstructions import (
+    separate_spiders,
+    turn_spiders,
+    write_obscurations,
+)
+from raycrafter.core.zmx_off_axis_mirror import stop_on_the_face, vertex_plane_z
+from raycrafter.core.zmx_plate_export import mark_plates, untilted_plates, write_plate_tilts
+from raycrafter.core.zmx_scanner import write_scanners
+from raycrafter.core.zmx_toroid import write_image_toroid, write_lens_toroids
 from raycrafter.lenscatalog import vendors
 
 DEFAULT_GLASS_CATALOGUE = "SCHOTT"  # named when no lens on the bench says which it needs
@@ -79,9 +105,11 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     """Write the system to a Zemax .zmx file (see this module's docstring for what is kept).
 
     Fold mirrors are left out of the system Optiland writes, and put into its text last
-    (``zmx_fold_export``). A design that cannot be written (a mirror turning the light in a
-    direction other than up, down, towards or away, a black box, or a datasheet objective)
-    raises ``ValueError``, and no file is written.
+    (``zmx_fold_export``), which also makes each curved mirror's surface a mirror. A design
+    that cannot be written (a mirror turning the light in a direction other than up, down,
+    towards or away, a mirror in a medium, a black box, a datasheet objective, or a cylindrical
+    or rectangular lens turned other than by 0 or 90 degrees) raises
+    ``ValueError``, and no file is written.
 
     Parameters
     ----------
@@ -104,8 +132,14 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
             "no prescription (a paraxial lens would change its rays: a tangent, not a sine "
             "mapping)"
         )
-    straight = without_mirrors(state)  # a mirror changes no distance; it is added to the text
-    optic = _optic_for_export(straight)
+    check_writable(state)  # no acylinder turned by 90 degrees (#365, #403)
+    # A fold mirror changes no distance; it is added to the text. Curved mirrors stay.
+    straight = without_fold_mirrors(state)
+    # Decided on the whole bench: a fold mirror in front of the mirror rules it out.
+    stop_on_mirror = stop_on_the_face(state) is not None
+    # A tilted plate is written untilted, and its breaks put round it last (#425).
+    optic = _optic_for_export(untilted_plates(straight), stop_on_mirror)
+    toroids, rectangles = take_out_turns(optic)
     with tempfile.TemporaryDirectory() as folder:
         scratch = Path(folder) / "design.zmx"
         with warnings.catch_warnings():
@@ -114,6 +148,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
             warnings.simplefilter("ignore")
             save_zemax_file(optic, str(scratch))
         lines = scratch.read_text(encoding="utf-8").split("\n")
+    lines = mark_plates(lines, straight)
     # First, as it numbers the surfaces as the optic does.
     lines = write_aspheric_coefficients(lines, aspheric_coefficients(optic))
     named_glasses = named_model_glasses(optic)
@@ -122,7 +157,10 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = take_out_image_glass(lines)
     lines = mark_media(lines, medium_surface_numbers(straight))
     lines = write_image_aperture(lines, straight.image_semi_aperture_mm)
+    lines = write_obscurations(lines, straight)
     lines = fix_semi_diameters(lines)
+    lines = write_lens_toroids(lines, toroids)
+    lines = write_rectangles(lines, rectangles)
     lines = write_image_toroid(lines, image_shape(straight))
     lines = set_glass_catalogues(lines, glass_catalogues(straight))
     lines = set_paraxial_opd_mode(lines)
@@ -132,13 +170,17 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         lines = set_gaussian_apodization(lines, straight.gaussian_fill_factor)
     if has_afocal_output(straight):
         lines = set_afocal_image_space(lines)
-    gap_mm = source_plane_stop_gap_mm(straight)
+    gap_mm = source_plane_stop_gap_mm(straight, stop_on_mirror)
     if gap_mm is not None:
         beam = straight.selected_field
         assert isinstance(beam, BeamField)  # an object point gets no stop there
         distance_mm = object_distance_mm(beam.vergence_dioptres)
         lines = put_stop_at_source_plane(lines, gap_mm, distance_mm)
-    lines = insert_folds(lines, state)  # last: it renumbers the surfaces
+    lines = insert_folds(lines, state)  # it renumbers the surfaces
+    lines = write_plate_tilts(lines, state)  # breaks round each tilted plate; renumbers too
+    lines = separate_spiders(lines)  # a second surface for a spider beside a body
+    lines = turn_spiders(lines, straight)  # breaks about z round a spider turned off Zemax's arms
+    lines = write_scanners(lines, state)  # then the scanners' own breaks, and configurations
     Path(file_path).write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -184,9 +226,10 @@ def write_vignetting_factors(lines: list[str], state: OpticalState) -> list[str]
     return written
 
 
-def _optic_for_export(state: OpticalState) -> Optic:
+def _optic_for_export(state: OpticalState, stop_on_mirror: bool = False) -> Optic:
     """The Optiland system to write, with the selected field's object and pupil and every
-    field's angle (or object height) and wavelength."""
+    field's angle (or object height) and wavelength (``stop_on_mirror`` as for
+    ``source_plane_stop_gap_mm``)."""
     selected = state.selected_field
     if isinstance(selected, ObjectPoint):
         heights_mm = sorted(
@@ -200,7 +243,7 @@ def _optic_for_export(state: OpticalState) -> Optic:
     else:
         # Each field's angles in y and x (signs dropped: a bench of round lenses cannot tell).
         angles = exported_tilts(state)
-        if source_plane_stop_gap_mm(state) is None:
+        if source_plane_stop_gap_mm(state, stop_on_mirror) is None:
             # Zemax's object and pupil are at the first lens, so describe the beam there.
             beam = ray_launch.beam_at_first_lens(state, selected)
         else:
@@ -214,22 +257,48 @@ def _optic_for_export(state: OpticalState) -> Optic:
     for wavelength_nm in sorted({field.wavelength_nm for field in state.fields}):
         if wavelength_nm != selected.wavelength_nm:
             optic.wavelengths.add(wavelength_nm / 1000.0)
+    _plain_off_axis_mirrors(optic)
     return optic
 
 
-def source_plane_stop_gap_mm(state: OpticalState) -> float | None:
+def _plain_off_axis_mirrors(optic: Optic) -> None:
+    """Make each off-axis parabola's surface a flat one with no aperture, which Optiland can
+    write: ``zmx_fold_export`` puts the mirror and its breaks in its place (#376)."""
+    for surface in optic.surfaces.surfaces:
+        if isinstance(surface.geometry, OffAxisParabolaGeometry):
+            surface.geometry = Plane(surface.geometry.cs)
+            surface.aperture = None
+
+
+def source_plane_stop_gap_mm(state: OpticalState, stop_on_mirror: bool = False) -> float | None:
     """How far (mm) the source plane is in front of the first surface, if the file's stop
     belongs there; None if the stop stays on a surface of the bench.
 
     It belongs at the source plane for beams that do not fill a stop, when the source plane
-    is in front of the first lens or set aperture.
+    is in front of the first lens or set aperture, unless ``stop_on_mirror``: the beams pivot
+    where a stop on an off-axis parabola's own surface puts the pupil, and it goes there
+    (``zmx_off_axis_mirror.stop_on_the_face`` of the whole bench, #406).
     """
     if not isinstance(state.selected_field, BeamField) or filled_stop(state) is not None:
+        return None
+    if stop_on_mirror:
         return None
     if not any(element.surface_count for element in state.elements):
         return None
     gap_mm = state.first_surface_z() - state.source_z
     return gap_mm if gap_mm > MIN_SOURCE_GAP_MM else None
+
+
+def file_pivot_z_mm(state: OpticalState) -> float | None:
+    """Where (bench z, mm) the file's beams pivot: Zemax's paraxial entrance pupil, through
+    whose centre it aims them with ray aiming off. That is the parent's vertex plane of an
+    off-axis parabola whose surface carries the stop (``stop_on_the_face``, #406), else the
+    source plane (the stop is there, or on the first surface, at the source plane). None while
+    the fields fill a stop (they are aimed through it) or are object points."""
+    if not isinstance(state.selected_field, BeamField) or filled_stop(state) is not None:
+        return None
+    mirror = stop_on_the_face(state)
+    return state.source_z if mirror is None else vertex_plane_z(mirror)
 
 
 def put_stop_at_source_plane(
@@ -288,7 +357,7 @@ def write_aspheric_coefficients(
     Optiland 0.6.3 leaves out a ``PARM`` of 1e-16 or less, but the coefficients of high
     powers of h are often smaller than that, and matter: 1e-19 h^16 is 0.2 um at h = 12 mm,
     and far more on a larger lens. ``PARM n`` is the coefficient of h^(2n); a missing one is
-    zero.
+    zero. Upstream: https://github.com/optiland/optiland/issues/1356 (fix in PR #1358).
 
     Parameters
     ----------

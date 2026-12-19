@@ -19,7 +19,7 @@ little or no AI. If something would confuse a careful human reader, it is wrong.
   (each drag event or slider tick): only what the user is watching while they drag. Anything
   else goes on the slow path (after changes settle) or runs only once nothing is being
   dragged, as the f-number does (`MainWindow.is_dragging`). Measure what you add to the fast
-  path; the side view shows the trace and draw times.
+  path; the side view shows the trace and draw times (View > Show timings).
 - **The model is a thin front.** `OpticalModel` (`core/model.py`) holds only what needs more
   than the bench state: the catalogue, the user parts folder, undo and files. Any editing rule
   or calculation goes in a topic module of `core` as a function of an `OpticalState`
@@ -123,10 +123,14 @@ raycrafter/
 
 # Workflow
 
-- **Branches.** All work goes onto the long-lived `dev` branch; only Rob merges `dev` into
-  `main`. A feature branch is used for risky or experimental work, or for a parallel agent: it
-  branches from `dev`, merges back into `dev`, and is then deleted. Pull requests (from forks
-  or feature branches) target `dev`, never `main`.
+- **Branches.** Commit straight to the long-lived `dev` branch; only Rob merges `dev` into
+  `main`. Use a feature branch only for big or risky changes, work that may
+  be thrown away, code written in parallel with another agent's, or when Rob asks for one. Docs and small fixes never need one: if the checkout is in use
+  by another session, make a detached worktree (`git worktree add --detach <path> origin/dev`),
+  commit there and `git push origin HEAD:dev`. Push a feature branch to GitHub only when a pull
+  request or a person needs it. Whoever merges a branch deletes it in the same step, locally and
+  on GitHub, with its worktree and venv. Pull requests (from forks or feature branches) target
+  `dev`, never `main`.
 - **CI** runs on pushes to `main`, on every pull request, on tags, and by hand from the
   Actions tab. Pushes to `dev` or feature branches are not tested by CI, so the local checks
   below are what stand between them and `main`.
@@ -145,7 +149,11 @@ raycrafter/
 - **Check at merge time.** When a feature is finished and about to go onto `dev`, the session
   that built it re-reads its own diff for slips while its context is still loaded: a stale doc,
   a missing test, an unhandled case (a medium, a finite object, a mirror, no light). This is a
-  quick check, not a review; the release review (`agent_docs/dev.md` "Releases") stays.
+  quick check, not a review; the release review (`agent_docs/releasing.md`) stays.
+- **Offer to commit when a feature is done.** Once a feature works and its tests pass, ask Rob
+  whether to commit it (to `dev`, or its feature branch); never end a session with finished work
+  left uncommitted without asking. Uncommitted work is easily mistaken for committed, and gets
+  mixed up with the next session's changes.
 - **Full suite.** `uv run pytest -n auto` runs in full before merging `dev` into `main`, and again
   before a release. A release made straight after that merge does not need a second run.
 - Agents may create or comment on issues, push `dev` and feature branches, and open pull
@@ -163,7 +171,7 @@ raycrafter/
 ## Releases
 
 Merging `dev` into `main`, tagging and releasing need Rob's explicit approval. When preparing a
-release, follow `agent_docs/dev.md` "Releases" (Optiland check, adversarial review, release
+release, follow `agent_docs/releasing.md` (Optiland check, adversarial review, release
 order, release message and `Changelog.md`).
 
 

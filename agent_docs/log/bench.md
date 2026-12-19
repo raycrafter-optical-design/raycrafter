@@ -34,7 +34,7 @@ fields are aimed through the stop" (files.md).
 ### 261126 Replacing a lens keeps its rear PP (#63)
 D: "Replace with same f…", "Swap lens…", "Replace with paraxial" put the new lens's rear PP
 where the old one's was. Locked gap in front keeps the front vertex; behind keeps the back
-vertex; overlap refused. Plossl member: replace both or split. Picker coating filter defaults
+vertex; an overlap opens a free gap (see 261203 below). Plossl member: replace both or split. Picker coating filter defaults
 to "suits the beams"; "same f" = same sign, ±10%.
 W: Rob's choice, for teaching: focus barely moves. Keeping front vertex or centre shifts focus.
 
@@ -87,8 +87,10 @@ W: a stop needs a size of its own, as the rays follow it; a replacement keeps th
 
 ### 261128 Apertures may stand in a locked gap or inside an assembly
 D: a zero-thickness aperture may be placed or dragged into a locked gap or asm (a drag puts it in the
-free place nearest the pointer, in or out of locked gaps and asms); deleted or dragged out, it leaves
-the gap locked. Real and paraxial lenses still need the gap unlocked. Rob's rule.
+free place nearest the pointer, into locked gaps and asms); deleted, it leaves the gap locked. Real
+and paraxial lenses still need the gap unlocked. Rob's rule. A drag of an aperture that a locked
+gap joins to a neighbour moves the whole block, as for a lens (261217: dragging it out alone ignored
+the lock; Rob called it a bug). To move it alone, unlock its gaps.
 W: it changes no lens spacing; needed for a stop at the intermediate focus of a fixed relay.
 
 ### 261129 Focal points are marked, and elements snap or move to them (#77, #107)
@@ -106,8 +108,12 @@ rather than an element left to named planes (#96).
 
 ### 261129 Named designs are kept beside the bench, not in it (#81)
 D: OM holds `named_designs` (name, note, bench copy), saved in the project file. The current one
-is the design the bench matches, else the last chosen ("edited"). Choosing one is an undo step;
-keeping, renaming and forgetting are not. A named design has no import record. Rob chose named
+is the last chosen, else the one the bench matches. Choosing one is an undo step;
+keeping, renaming and deleting are not. The design on the bench takes its changes when left or
+saved, with no prompt or Update button (Rob: always updated anyway). Not as they are made:
+"change, then keep as new" must leave the original alone.
+Deleting the design on the bench shows the one shown before it, else the next, else an empty
+bench (Rob). A named design has no import record. Rob chose named
 designs over sending snapshots to the browser or comparing saved files.
 W: outside OS, undo snapshots stay small and undo never changes the list. Matching by content
 keeps the current design right after undo. Lessons (#92) reuse the idea for their steps.
@@ -205,15 +211,25 @@ circles, no sphere when the radii are equal.
 
 ### 261202 One test for a real focus, measured from the last lens (#167)
 D: `focusing.real_focus_z` for autofocus, through-focus, rays through focus and focal shift; a
-focus counts up to 3000 mm behind the last lens, collimated or not. Rob chose this.
+focus counts up to 3000 mm behind the last lens, collimated or not; beyond that only if the light
+converges to it as a real cone faster than f/100 (beam width at the last lens, from the spot's
+rays, / distance >= 1/100: `focus_is_near_enough`), as the Hubble's is (f/24, focus 6.4 m behind
+the secondary, #422). The wavefront search uses the same rule, from the last lens. Rob chose the
+cone rule (Rob, 261219) after the review found that an earlier rule of max(3000 mm, 2 x |EFL|)
+broke afocal outputs: with the EFL huge the limit vanished, so an eyepiece's or misadjusted
+beam reducer's output (f/800 and slower) got a "focus" metres away instead of reading as
+collimated (#167). It builds no system.
 W: they disagreed (600 mm for a collimated output vs 2000 mm, NA > 1e-4), both from the IP, so
 autofocus depended on where the IP was. 3000 covers the f = 2500 catalogue lens. Rejected: 2000;
-600 for collimated outputs (a 1 mm beam through f = 1000 mm would have no focus).
+600 for collimated outputs (a 1 mm beam through f = 1000 mm would have no focus); 2 x EFL (above).
 
 ### 261203 Flips and replacements that overlap at the rim are refused (#194)
-D: refused, not made by opening the gap. An overlap the bench already had may stay but not grow
-(`gaps.new_overlap_mm`). Rob agreed.
-W: as other edits that do not fit. `Clearances` is for moves; these edits change shapes.
+D: an overlap the bench already had may stay but not grow (`gaps.new_overlap_mm`). A replacement
+that would overlap opens a free gap to make room (261217, Rob: refusing looked like a bug): the
+run moves back from what is in front, and what is behind it moves back with all beyond. Only a
+locked gap is never changed: a rim overlap across one is refused, saying to unlock it. A flip is
+still refused. Rob agreed.
+W: a replacement should just work; `Clearances` is for moves; these edits change shapes.
 
 ### 261203 Every element can be named; `name` is the name (#109)
 D: `label` on lenses and apertures as on mirrors; `name` returns it, else the usual name, so
@@ -355,3 +371,122 @@ W: Rob (261208): use the paper's 520 nm values, add a way to set other wavelengt
 
 ### 261213 A detector can have an acceptance half-angle (2p_tissue_phantom #27)
 D: `Detector.acceptance_half_angle_deg` (None: any angle), beside `acceptance_na`, tested in `detector.within_acceptance` so `accepted` and every caller get it (`compute_detector`, `c.collection` loss `OUTSIDE_DETECTOR_NA`, `c.phantom_footprint._delivered`; `contains` callers are all paired with it). Normal = +z (the image-plane axis, facing the light); the angle is geometric (no index); a ray moving away never counts; it combines with the NA. No format bump: the issue asked for one, but files.md (#341) says a new key goes in a table of added keys: `ADDED_DETECTOR_KEYS`, so format stays 35 and no files need re-saving. GUI: "Half-angle =" box in the detector bar ("any" at 0). Tools: `set_detector(acceptance_half_angle_deg=)`, in `get_design`.
+
+### 261215 Curved mirrors: a PlacedMirror with a radius, traced unfolded (#373)
+D: a curved mirror (sphere, paraboloid, any conic) is a `PlacedMirror` with `radius_mm` (None =
+flat) and `conic`. It stays on the straight path: reflected at the real face, then mirrored
+through its vertex plane (`c.mirror_optiland`); paraxially a thin element of f = R/2 (OL's
+"paraxial" surface type). Normal incidence only until #365. Rob, 261215.
+W: as #150, every length rule and analysis carries over; OL's folded paraxial trace is wrong or
+refuses (evaluation 1, 2, 8). Stage 0: equal to OL's own folded mirror to the last bit.
+
+### 261215 A flat mirror may scan (#375)
+D: `PlacedMirror.scan`; adding, removing or changing one makes the flds again. See optics.md 261215.
+
+### 261216 File sizes after the obstruction (#374)
+N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".
+
+### 261216 The Newtonian's coma corrector is a builder input, for every mirror (#411)
+D: input `coma_corrector` (none, or any part of `l.other.coma_correctors()`), offered whatever the
+mirror's size or f-ratio, labelled with its design f-ratio; placed at its fixed design spacing in front
+of the mirror's focus, image at its paraxial focus; a note, never a refusal, beyond 1 stop. Rob, 261216
+("only focal ratio" matters: such correctors are used on a range of mirrors).
+W: rejected: a tunable spacing (not modelled yet), one corrector per mirror.
+
+### 261216 An instrument kind loads the catalogue parts it needs itself (#411)
+D: the Newtonian reads its correctors from `l.other.coma_correctors()` (Qt-free, cached) rather than
+`build(inputs)` receiving a catalogue. Rob, 261216.
+W: rejected for now: `build(inputs, context)` with the catalogue and wavelengths (#405), a larger
+framework change; revisit when a kind needs user parts or the bench's wavelengths.
+
+### 261216 Gaps joined across a curved mirror, open aperture or obstruction hold one medium (#382)
+D: a curved mirror sends light back into the medium in front, as light passes an open aperture or
+obstruction, so the gaps either side are one medium (`media.joined_gaps`). After every element edit
+(`model._keeps_instruments`) `media.join_gap_media` gives them the medium of the gap in front; a mirror
+cannot be made curved between two media. Rob, 261216.
+W: rejected: refusing every edit that would part them (moves and deletions then fail for a medium
+rule); one stored medium per joined run (changes `OpticalState`).
+
+### 261216 The OAP scanner relay is a parabolic scan engine by default; old ones stay as saved (#367)
+D: a `layout` input: "at_foci" (the PSE of Holdsworth et al. 2011, scanners at the OAPs' foci: one
+pivot, exactly) is the default; "on_axes" (the relay as first built, its beam walking on scanner 2)
+stays for comparison. A file or user part without `layout` opens "on_axes" (`InputSpec.when_absent`).
+New defaults: U (only the U undoes OAP 1's coma), RFL 152.4 and 50.8 mm OAPs (MPD269: at 50.8 mm
+the PSE clips mirror 2 and leaves 1.4 waves). PSE in-plane scan (~4 waves) warns. Rob, 261216.
+
+### 261216 The x-y galvo pair's y mirror is sized from the x mirror, a rectangle each way (#428)
+D: in the close-coupled "galvo_pair" the user buys the x mirror (scanner 1, fixed x then y); the y
+mirror is the smallest rectangle (width along the walk, length along the tilt, each rounded up to
+0.5 mm) on which a round beam as wide as the x mirror, clipped by it, never spills at any designed
+angle of both scans. Analyses sweep scanner 1. Rob, 261216.
+W: as real units are specified (a beam aperture; y long along its shaft). Rejected: the whole tilted
+x face's outline (over-sizes by up to ~1.4 mm at 20 deg), an ellipse (wastes length).
+
+### 261217 The Newtonian's diagonal is exact and its spider fixed (#444)
+D: no inputs for stock or exact size (always exact), vane count (4) or width (1 mm); the offset stays
+an input. A kind lists such dropped names (`retired_inputs`), so files holding them still open. Rob, 261217.
+W: simpler inputs; another spider is had by Detach and editing the obstruction.
+
+### 261218 Flat mirror at normal incidence (#421)
+D: a flat mirror may be at incidence exactly 0 anywhere on the bench (not only in the SCT): round,
+centred, no scan, `turn_deg` ignored; written to ZMX as a bare flat MIRROR surface (no breaks) and
+read back so. Rob, 261218.
+W: the SCT's flat secondary needs one. Rejected: a near-flat curved mirror (huge radius), and an
+SCT-only rule (a bench-wide one keeps files, the drawing and the MCP consistent).
+
+### 261218 The SCT's secondary is sized by an illuminated field; back focus 150 mm (#421)
+D: `c.sct` has an "Illuminated field" input (mm at the focus, default 18) that sizes the secondary
+and so the obstruction; default back focus 150 mm behind the primary; corrector N-BK7, D/50 thick
+(floor 4 mm). Rob, 261218.
+W: the field drives the obstruction (23 % on the axis alone at 8 in f/10, real SCTs ~33 %); 150 mm
+gives the issue's own numbers (focus 220 mm inside the tube, f/3.8, 60 %); N-BK7 is in Zemax's
+standard catalogue. Rejected: a fixed 0.5 deg field, the on-axis beam only.
+
+### 261219 The refractor's image, glasses, stored starts and Inputs dialog (#420)
+D: the image is at the d line's best focus (where the eye focuses), not the C-d-F best focus; each
+type has fixed glasses (achromat N-BK7 / N-F2; ED doublet and triplet S-FPL53 / N-KZFS2); the solve
+starts from `objective_starts.json`, every 0.5 in focal ratio, interpolated, any ratio allowed; the
+inputs live in the dialog (`inputs_in_dialog`: no room in the context bar); the triplet's rear
+elements are widened to pass the beam the middle element spreads, the first lens being the stop at D. Rob, 261219.
+W: C-d-F focus would give the achromat a d Strehl of 0.08. Zemax (evaluation, 5 designs): glass
+indices, EFL, `AXCL` and the secondary spectrum agree to 1e-6 mm; the standard set 115 match, 5 partial.
+
+### 261219 The SCT: all-spherical mirrors, r^4 r^6 r^8 corrector, merit at d, d best focus (#421)
+D: classic all-spherical mirrors, coma left in; the corrector is a front sphere plus r^4, r^6, r^8
+terms on a flat back, no r^2 term; its merit is the on-axis rays at d, with C and F at half weight;
+the image is at the d line's best focus; the secondary's vertex is 1 mm behind the corrector
+(`SECONDARY_GAP_MM`); the dialog's inputs are not greyed out for the flat secondaries. Rob, 261219.
+W: the front sphere is the Schmidt plate's weak r^2 term (Optiland's paraxial trace ignores an
+asphere's r^2). Zemax (evaluation, 5 designs): EFL, `AXCL`, d best focus (< 0.08 mm), Seidel S_I and S_II agree.
+
+### 261219 Eyepieces for the telescopes: Plössl, Kellner, Erfle, scaled; focusing rule (#419)
+D: one eyepiece input shared by every telescope kind (`c.eyepieces.with_eyepiece`): none, or a
+generic form scaled from lens-vault's catalogue forms (radii, thicknesses, apertures, eye relief
+by f / f_form; apparent field kept; field stop 2 f tan(half field)). Only Plössl, Kellner and Erfle
+this round (Rob, 261219; the others get a known-problem issue). The eyepiece is placed with its
+front focal point on the telescope's d-line image so the output is afocal on the axis, and the
+eye view puts an ideal 17 mm eye at the traced exit pupil (pupil = exit pupil capped at 7 mm).
+Warnings, not refusals, for an exit pupil over 7 mm and a field stop wider than the barrel's.
+The focusing rule was confirmed by Rob (261219).
+W: the d line is where the eye focuses (as #420, #421); a relaxed eye wants collimated light.
+The exit pupil is traced (`compute_annotations`), not the stop's distance, because an SCT's
+corrector (the stop) is imaged by both mirrors. Rejected: a different eyepiece class per kind.
+
+### 261219 The Hubble: Allen report prescription, original and corrected primary, no double star yet (#422)
+D: `c.hubble` is a live telescope kind with one input of its own, the primary: `original` (as flown)
+or `corrected` (Rob, 261219). Built without the double star tester (#417), which stays for later:
+the star test, PSF and encircled energy show it (Rob, 261219). COSTAR and the instruments' optics
+are not part of it, no atmosphere. Confirmed by Rob (261219): the prescription is Allen et al., *The Hubble
+Space Telescope Optical Systems Failure Report* (NASA, 1990), Appendix E, Table E-2 (as built:
+R1 11041.70 mm, K1 -1.013236, R2 1358.065 mm, K2 -1.496, separation 4906.888 mm), "corrected" being
+the same with K1 = Table E-1's -1.0022985 (the report's own observation (2): as-built parts with
+the design conic would have been ideal); secondary 281 mm and 33 % obstruction by diameter from
+Lallo 2012 (arXiv:1203.0002, Table 1); the image at the wavefront's best focus (as the report's
+observation (8)), not the nominal 1500 mm; no spider (no published vane width); a round 792 mm
+baffle for the obstruction. Raised for it: mirror size limit 1000 to 3000 mm, aimable stop radius
+1000 to 2000 mm. The default is original.
+W: the flaw is the point of showing it. The report calls its as-built figures preliminary: traced,
+they give 248 nm RMS (report 253 nm, later estimates up to 277 nm) and 13 % of the light within
+0.1 arcsec (report's curve about 10-15 %; 70 % within 0.7 arcsec at "an average focal position",
+ours within about 0.5 arcsec at best focus). Rejected: the double star targets of the earlier
+preview, a Zernike model of the flaw.

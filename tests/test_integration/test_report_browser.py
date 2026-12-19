@@ -378,18 +378,27 @@ def test_three_designs_fit_a_wide_window_without_scrolling_sideways(comparison_p
     assert errors == []
 
 
-def test_the_headers_and_row_labels_stay_while_the_table_scrolls(comparison_page):
-    page, _errors = comparison_page
-    page.set_viewport_size({"width": 700, "height": 600})  # too narrow for three columns
-    box = page.locator(".compare")
-    box.scroll_into_view_if_needed()
-    box.evaluate("element => { element.scrollLeft = 200; element.scrollTop = 150; }")
+def test_the_design_names_stay_below_the_bar_while_the_page_scrolls(comparison_page):
+    page, errors = comparison_page
+    page.locator(".compare tbody").last.scroll_into_view_if_needed()
     page.wait_for_timeout(100)
-    outer = box.bounding_box()
-    head = page.locator(".compare thead th").nth(1).bounding_box()
-    label = page.locator(".compare th.row").first.bounding_box()
-    assert abs(head["y"] - outer["y"]) < 3  # the column header is still at the top
-    assert abs(label["x"] - outer["x"]) < 3  # the row label is still at the left
+    bar = page.locator("nav.sections").bounding_box()
+    head = page.locator(".compare thead th").first.bounding_box()
+    assert abs(head["y"] - (bar["y"] + bar["height"])) < 3
+    assert errors == []
+
+
+def test_a_click_on_a_row_title_folds_the_row_and_moves_nothing_beside_it(comparison_page):
+    page, errors = comparison_page
+    group = page.locator(".compare tbody.row-group").nth(1)
+    toggle = group.locator(".row-toggle")
+    toggle.scroll_into_view_if_needed()
+    toggle.click()
+    assert not group.locator("tr.row-cells").is_visible()
+    assert toggle.get_attribute("aria-expanded") == "false"
+    toggle.click()
+    assert group.locator("tr.row-cells").is_visible()
+    assert errors == []
 
 
 def test_an_overlay_chart_reads_every_design(comparison_page):

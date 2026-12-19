@@ -92,14 +92,14 @@ exclude = ["tests*"]
 # The lens catalogues (gzipped JSON) ship inside the package.
 "raycrafter.lenscatalog" = ["data/*.json.gz"]
 # The HTML report's style sheet and scripts, and the copy of three.js its 3D view uses.
-"raycrafter.report" = ["assets/*.css", "assets/*.js", "assets/three/*"]
+"raycrafter.report" = ["assets/*.css", "assets/*.js", "assets/*.png", "assets/three/*"]
 # Dispersion data of immersion oils that Optiland does not have (#186), and the glasses of
 # Zemax's catalogues that it lacks or has other data for (#216), and the design a fresh start opens.
-"raycrafter.core" = ["material_data/*.yml", "material_data/zemax_glass/*.json", "default_design.raycrafter"]
+"raycrafter.core" = ["material_data/*.yml", "material_data/zemax_glass/*.json", "default_design.raycrafter", "objective_starts.json"]
 # The lessons' text (their steps are Python modules) and their RayMan scenes and pictures.
 "raycrafter.lessons" = ["*/lesson.md", "*/*.json", "*/*.png", "assets/*.js", "assets/*.css"]
 
-# The picture of the default bench that the start-up splash screen is drawn over.
+# The pictures of the start-up splash screen and the app icon.
 "raycrafter.gui" = ["assets/*.png"]
 
 [tool.pytest.ini_options]
@@ -109,6 +109,8 @@ filterwarnings = [
     "error",
     # Optiland 0.6.x still uses parts of its own deprecated API internally.
     "ignore::DeprecationWarning:optiland.*",
+    # Paraxial analyses take a tilted flat plate as untilted, as intended (core/plate_tilt.py).
+    "ignore:.*scalar first-order results ignore surface tilts:optiland.paraxial_path.ParaxialDomainWarning",
 ]
 
 [tool.setuptools_scm]

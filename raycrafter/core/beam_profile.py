@@ -153,6 +153,29 @@ def weighted_mean(values: np.ndarray, weights: np.ndarray) -> float:
     return float(np.average(values, weights=weights))
 
 
+# A weighted mean square below zero by no more than this (mm^2, a spread of 1 pm) is rounding.
+ROUNDING_MEAN_SQUARE_MM2 = 1e-18
+
+
+def root_of_mean_square(mean_square_mm2: float | np.ndarray) -> float | np.ndarray:
+    """The RMS (mm) from a weighted mean square of distances (mm^2, one or many), taken about
+    the weighted centroid.
+
+    A mean square cannot be negative, but the measuring rays of a spot may carry negative
+    weights (``shadow_quadrature`` takes vanes' shadows off that way, #414). For a spot that is
+    nearly a point (an ideal lens, off the axis) the squares are then rounding, 1e-26 mm^2, and
+    their weighted mean can come out just below zero: its root was NaN (#423). Such a value is
+    taken as 0. One further below zero than ``ROUNDING_MEAN_SQUARE_MM2`` is not rounding but
+    weights that are wrong; ``shadow_quadrature.measured_spot`` does not keep such rays, so it
+    should not happen, and gives NaN, as no RMS is known.
+    """
+    mean_square = np.asarray(mean_square_mm2, dtype=float)
+    rounding = (mean_square < 0.0) & (mean_square >= -ROUNDING_MEAN_SQUARE_MM2)
+    with np.errstate(invalid="ignore"):  # below zero beyond rounding: NaN, with no warning
+        root = np.sqrt(np.where(rounding, 0.0, mean_square))  # NaN (no rays) stays NaN
+    return float(root) if root.ndim == 0 else root
+
+
 def share(chosen: np.ndarray, weights: np.ndarray) -> float:
     """The share of the light (0 to 1) of the rays ``chosen`` picks out of all those
     ``weights`` is of."""

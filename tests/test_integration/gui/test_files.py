@@ -1,20 +1,25 @@
 """GUI tests: the File menu: new, save, open, import, export and unsaved changes."""
 
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
 from matplotlib.image import imsave
+from PyQt6.QtCore import QEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from raycrafter.core import image_simulation
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.model import OpticalModel
-from raycrafter.gui import file_actions, recent_files
+from raycrafter.gui import file_actions, recent_files, svg_export_dialog
 from raycrafter.gui.main_window import EDIT_MENU_TITLE, MainWindow
 from raycrafter.gui.step_export_dialog import StepExportDialog
-from raycrafter.report import build_report_html
+from raycrafter.gui.svg_export_dialog import SvgExportDialog
+from raycrafter.report import build_report_html, svg_figures
+from raycrafter.report.figures import PlotChoices
+from raycrafter.report.report_process import ReportProcess
 from tests.act508 import act508_model
 
 
@@ -28,6 +33,7 @@ def test_file_menu_new_save_open_import_and_export(
         "File",
         EDIT_MENU_TITLE,
         "View",
+        "Instruments",
         "Analyse",
         "Teaching",
         "Help",
@@ -36,7 +42,11 @@ def test_file_menu_new_save_open_import_and_export(
     assert [action.text() for action in file_menu.actions() if action.text()] == [
         "New", "New from Example", "Open...", "Open Recent", "Save", "Save As...",
         "Save Without Original ZMX...", "Import ZMX...", "Re-import Original ZMX...",
-        "Export ZMX...", "Export STEP...",
+        "Export",
+    ]  # fmt: skip
+    export_action = next(action for action in file_menu.actions() if action.text() == "Export")
+    assert [action.text() for action in export_action.menu().actions()] == [
+        "Export ZMX...", "Export STEP...", "Export SVG...",
     ]  # fmt: skip
     assert not window.model.has_unsaved_changes()  # the start-up bench counts as saved
     assert window.windowTitle() == "Untitled[*] - RayCrafter"
@@ -134,7 +144,9 @@ def test_file_menu_new_save_open_import_and_export(
 def test_unsaved_changes_can_cancel_new(application, monkeypatch):
     window = MainWindow(act508_model())
     window.model.add_lens("AC254-050-A")
-    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Cancel)
+    monkeypatch.setattr(
+        file_actions, "_ask_to_save", lambda *_args: QMessageBox.StandardButton.Cancel
+    )
     window.files.new_design()
     assert len(window.model.state.elements) == 2  # nothing was thrown away
     window.model.mark_saved()  # so the window can close without asking
@@ -181,7 +193,7 @@ def test_new_from_example_opens_the_microscope_with_its_readouts(application):
     window.model.select_field(1)
     window.show_tab(window.mtf_panel)
     window.update_shown_plots()
-    assert "y = +0.50 mm" in window.mtf_panel.getPlotItem().titleLabel.text
+    assert "y = +0.50 mm" in window.mtf_panel.property("headingValue")
     assert "Magnification" in build_report_html(window.model)
 
 
@@ -248,6 +260,193 @@ def test_open_recent_lists_files_opens_them_and_drops_missing_ones(
     second.unlink()
     assert listed() == ["system.zmx", "first.raycrafter"]
     assert recent_files.read_recent_files() == [zmx_path, first]
+
+
+def make_svg_dialog(window, written=None):
+    """An SVG exporter whose writer records its calls instead of starting the worker."""
+    calls = written if written is not None else []
+
+    def fake_writer(design, directory, stem, kinds, choices):
+        calls.append((directory, stem, kinds, choices))
+        return [svg_figures.svg_file_name(stem, kind) for kind in kinds]
+
+    return SvgExportDialog(window, fake_writer), calls
+
+
+def wait_until_written(dialog):
+    """Let the dialog's writing thread finish (its result comes back through the event loop)."""
+    end = time.monotonic() + 5
+    while dialog.is_writing and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    assert not dialog.is_writing
+
+
+def test_svg_dialog_starts_with_the_bench_and_a_name_from_the_project(
+    application, monkeypatch, tmp_path
+):
+    window = MainWindow(act508_model())
+    monkeypatch.setattr(
+        svg_export_dialog, "default_directory", lambda project_path: tmp_path
+    )  # not the real Desktop
+    dialog, _calls = make_svg_dialog(window)
+    assert dialog.stem() == ""  # an unsaved design has no name to start from
+    assert dialog.checked_kinds() == ["2D_bench"]
+    assert list(dialog.boxes)[:3] == ["2D_bench", "spot_diagram", "through_focus"]
+    assert set(dialog.boxes) == set(svg_figures.SVG_KINDS)
+    assert dialog.count.text() == "1 selected"
+    assert not dialog.write_button.isEnabled()  # no name yet
+
+    window.model.save_project(tmp_path / "my_design.raycrafter")
+    named_dialog, _calls = make_svg_dialog(window)
+    assert named_dialog.stem() == "my_design"
+    assert named_dialog.directory_box.text() == str(tmp_path)
+    assert named_dialog.write_button.isEnabled()
+    named_dialog.boxes["2D_bench"].setChecked(False)
+    assert not named_dialog.write_button.isEnabled()  # nothing checked
+    assert named_dialog.count.text() == "0 selected"
+    window.close()
+
+
+def test_svg_dialog_defaults_to_the_desktop_without_a_project_file(application):
+    assert svg_export_dialog.default_directory(None).is_dir()
+    assert svg_export_dialog.default_directory(Path("/a/b/c.raycrafter")) == Path("/a/b")
+
+
+def test_svg_dialog_defaults_to_home_where_there_is_no_desktop_folder(monkeypatch, tmp_path):
+    """#441: Qt names a Desktop even where there is none."""
+    monkeypatch.setattr(
+        svg_export_dialog.QStandardPaths,
+        "writableLocation",
+        lambda _location: str(tmp_path / "Desktop"),
+    )
+    assert svg_export_dialog.default_directory(None) == Path.home()
+
+
+def test_svg_dialog_greys_out_graphs_the_design_lacks(application):
+    window = MainWindow(act508_model())
+    dialog, _calls = make_svg_dialog(window)
+    assert not dialog.boxes["detector"].isEnabled()  # no detector on the bench
+    assert dialog.boxes["detector"].toolTip()
+    assert dialog.boxes["spot_diagram"].isEnabled()
+    window.close()
+
+
+def test_svg_dialog_shows_the_hovered_graphs_picture_and_the_size_stays(application):
+    window = MainWindow(act508_model())
+    dialog, _calls = make_svg_dialog(window)
+    dialog.show()
+    size = dialog.thumbnail.size()
+    pictures = []
+    for kind in ("2D_bench", "spot_diagram", "mtf"):
+        assert (svg_export_dialog.THUMBNAIL_FOLDER / f"{kind}.png").exists()
+        QApplication.sendEvent(dialog.boxes[kind], QEvent(QEvent.Type.Enter))
+        pictures.append(dialog.thumbnail.pixmap().toImage())
+        assert dialog.thumbnail.size() == size
+    assert pictures[0] != pictures[1] != pictures[2]
+    QApplication.sendEvent(dialog.boxes["mtf"], QEvent(QEvent.Type.Leave))
+    assert dialog.thumbnail.pixmap().toImage() == pictures[0]  # back to the bench's
+    for kind, checkbox in dialog.boxes.items():
+        QApplication.sendEvent(checkbox, QEvent(QEvent.Type.FocusIn))
+        assert dialog.example_title.text() == svg_figures.KIND_LABELS[kind]
+        assert dialog.caption.text()
+        assert dialog.thumbnail.pixmap().width() >= 2 * size.width()
+    assert dialog.checked_kinds() == ["2D_bench"]
+    dialog.close()
+    window.close()
+
+
+def test_svg_dialog_writes_the_checked_graphs(application, tmp_path):
+    window = MainWindow(act508_model())
+    dialog, calls = make_svg_dialog(window)
+    dialog.stem_box.setText("paper")
+    dialog.directory_box.setText(str(tmp_path))
+    dialog.boxes["mtf"].setChecked(True)
+    dialog.write()
+    wait_until_written(dialog)
+    assert calls == [(str(tmp_path), "paper", ["2D_bench", "mtf"], PlotChoices())]
+    assert "Wrote 2 files" in dialog.status_label.text()
+    window.close()
+
+
+def test_svg_dialog_asks_before_overwriting_and_none_writes_only_new_files(
+    application, monkeypatch, tmp_path
+):
+    window = MainWindow(act508_model())
+    dialog, calls = make_svg_dialog(window)
+    dialog.stem_box.setText("paper")
+    dialog.directory_box.setText(str(tmp_path))
+    dialog.boxes["mtf"].setChecked(True)
+    (tmp_path / "paper_2D_bench.svg").write_text("old")
+    asked = []
+
+    def choose(names):
+        asked.append(names)
+        return answers.pop(0)
+
+    monkeypatch.setattr(dialog, "ask_overwrite", choose)
+    answers = [svg_export_dialog.OVERWRITE_CANCEL, svg_export_dialog.OVERWRITE_NONE,
+               svg_export_dialog.OVERWRITE_ALL]  # fmt: skip
+
+    dialog.write()  # cancel: nothing is written
+    assert asked == [["paper_2D_bench.svg"]] and calls == []
+    dialog.write()  # none: only the new file
+    wait_until_written(dialog)
+    assert calls == [(str(tmp_path), "paper", ["mtf"], PlotChoices())]
+    dialog.write()  # all
+    wait_until_written(dialog)
+    assert calls[-1][2] == ["2D_bench", "mtf"]
+    window.close()
+
+
+def test_svg_dialog_passes_on_the_plot_choices(application, tmp_path):
+    window = MainWindow(act508_model())
+    for ticked in (False, True):
+        window.curvature_distortion_panel.zero_checkbox.setChecked(ticked)
+        window.curvature_distortion_panel.centroid_checkbox.setChecked(ticked)
+        dialog, calls = make_svg_dialog(window)
+        dialog.stem_box.setText(f"x{ticked}")
+        dialog.directory_box.setText(str(tmp_path))
+        dialog.write()
+        wait_until_written(dialog)
+        reference = "centroid" if ticked else "chief_ray"
+        assert calls[-1][3] == PlotChoices(ticked, reference)
+    window.close()
+
+
+def test_svg_dialog_reports_an_error_from_the_writer(application, tmp_path):
+    window = MainWindow(act508_model())
+
+    def failing_writer(*_arguments):
+        raise RuntimeError("disk full")
+
+    dialog = SvgExportDialog(window, failing_writer)
+    dialog.stem_box.setText("x")
+    dialog.directory_box.setText(str(tmp_path))
+    dialog.write()
+    wait_until_written(dialog)
+    assert "disk full" in dialog.status_label.text()
+    window.close()
+
+
+def test_svg_dialog_really_writes_files_through_the_worker(application, tmp_path):
+    window = MainWindow(act508_model())
+    worker = ReportProcess()
+    dialog = SvgExportDialog(window, worker.write_svgs)
+    dialog.stem_box.setText("real")
+    dialog.directory_box.setText(str(tmp_path))
+    dialog.boxes["spot_diagram"].setChecked(True)
+    dialog.write()
+    end = time.monotonic() + 60
+    while dialog.is_writing and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.05)
+    worker.close()
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "real_2D_bench.svg",
+        "real_spot_diagram.svg",
+    ]
+    window.close()
 
 
 def test_export_step_writes_a_file_or_offers_to_install_the_library(

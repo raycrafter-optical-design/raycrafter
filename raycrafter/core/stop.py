@@ -8,6 +8,9 @@ one aperture, one lens or nothing (the default): ``is_stop`` on the element.
 - A lens that is the stop limits the light at one of its surfaces, to that surface's clear
   aperture: at a complete design's own stop (``LensSurface.is_own_stop``), which may be inside
   it; otherwise at its front surface.
+- A curved mirror that is the stop limits the light at its rim; an off-axis parabola's stop is
+  a disc across the path where the axis meets the face (``off_axis_parabola.stop_radius_mm``,
+  as a Zemax file holds it, #406), which the face's rim trims.
 
 With ``OpticalState.fields_fill_stop`` on, every field is launched so that its rays fill the
 stop, or ``stop_fill_fraction`` of its radius (``ray_launch`` aims them): a beam keeps its
@@ -30,6 +33,7 @@ import copy
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
+from raycrafter.core import off_axis_parabola
 from raycrafter.core.evaluation_plane import cut_off
 from raycrafter.core.state import (
     AnyElement,
@@ -38,6 +42,8 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
+    is_focusing,
 )
 
 # Rays are aimed this fraction of the way to the stop's edge, so that the outermost ones, which
@@ -125,7 +131,11 @@ def stop_radius_mm(element: AnyElement) -> float:
     if isinstance(element, PlacedAperture):
         assert element.diameter_mm is not None  # a stop aperture is never open
         return 0.5 * element.diameter_mm
-    assert isinstance(element, PlacedLens)  # a mirror is never the stop
+    if isinstance(element, PlacedMirror):  # only a curved one is ever the stop
+        if element.is_off_axis:
+            return off_axis_parabola.stop_radius_mm(element)  # a disc across the path (#406)
+        return element.half_width_mm
+    assert not isinstance(element, PlacedObstruction)  # never the stop (``set_stop``)
     return element.surface_semi_apertures_mm()[stop_surface_number(element)]
 
 
@@ -139,7 +149,8 @@ def set_stop(
     state : OpticalState
         The bench.
     element_index : int or None
-        A lens or an aperture; None for no stop, which also stops the fields filling one.
+        A lens, an aperture or a curved mirror; None for no stop, which also stops the fields
+        filling one.
     open_diameter_mm : float, optional
         The diameter an open aperture is set to as it becomes the stop.
 
@@ -148,7 +159,8 @@ def set_stop(
     IndexError
         If there is no such element.
     ValueError
-        If the element is a fold mirror, or an open aperture and no diameter is given for it.
+        If the element is a (flat) fold mirror or an obstruction, or an open aperture and no
+        diameter is given for it.
         Nothing is changed then.
     """
     element = None
@@ -156,8 +168,10 @@ def set_stop(
         if not 0 <= element_index < len(state.elements):
             raise IndexError(f"There is no element {element_index}")
         element = state.elements[element_index]
-        if isinstance(element, PlacedMirror):
+        if isinstance(element, PlacedMirror) and not element.is_curved:
             raise ValueError("A fold mirror cannot be the aperture stop")
+        if isinstance(element, PlacedObstruction):
+            raise ValueError("An obstruction cannot be the aperture stop")
         if isinstance(element, PlacedLens) and element.is_objective:
             raise ValueError("An objective's stop is its back aperture, not a stop to set")
         if isinstance(element, PlacedAperture) and element.is_open:
@@ -247,8 +261,8 @@ def with_stop_filled(state: OpticalState) -> OpticalState:
     index = stop_index(stopped)
     if index is None:
         index = next(n for n, element in enumerate(stopped.elements) if element.surface_count)
-        if not isinstance(stopped.elements[index], PlacedLens):  # an aperture or mirror in front
-            index = stopped.elements.index(stopped.lenses[0])
+        if not is_focusing(stopped.elements[index]):  # an aperture or fold mirror in front
+            index = stopped.elements.index(stopped.focusing_elements[0])
         chosen = stopped.elements[index]
         if (
             isinstance(chosen, PlacedLens) and chosen.is_objective

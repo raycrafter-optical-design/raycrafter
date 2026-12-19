@@ -20,7 +20,8 @@ import numpy as np
 
 from raycrafter.core.analysis import SpotResult, airy_radius
 from raycrafter.core.availability import AFOCAL_PHANTOM
-from raycrafter.core.plot_geometry import f_number_text, focal_length_text
+from raycrafter.core.cylinder_focus import SectionSummaries
+from raycrafter.core.plot_geometry import f_number_text, focal_length_text, magnification_text
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
 
 # Thresholds, each "within" (the first) and "near" (the second); beyond the second is "beyond".
@@ -505,6 +506,39 @@ def field_of_view_tile(footprint) -> tuple[str, str]:
     return value, f"x {x} × y {y} mm image field"
 
 
+def focal_length_chips(
+    summary, sections: SectionSummaries | None, has_image: bool
+) -> list[tuple[str, str]]:
+    """The focal length chips, as (label, value): "EFL" and "BFL" of the design, shown if it
+    has an image or a finite focal length (``has_image``: an image or a finite object).
+
+    With a cylindrical lens (#365, ``sections``) they are those of both sections, labelled
+    "(y section)" and "(x section)", with each section's magnification and f-number where it
+    has one."""
+    if sections is not None:
+        chips = []
+        for name, values, f_number in (
+            ("y", sections.y, sections.y_f_number),
+            ("x", sections.x, sections.x_f_number),
+        ):
+            chips += [
+                (f"EFL ({name} section)", focal_length_text(values.effective_focal_length)),
+                (f"BFL ({name} section)", focal_length_text(values.back_focal_length)),
+            ]
+            if values.magnification is not None:
+                magnification = magnification_text(values.magnification)
+                chips.append((f"Magnification ({name} section)", magnification))
+            if f_number is not None:
+                chips.append((f"f-number ({name} section)", f_number_text(f_number)))
+        return chips
+    if summary is None or not (has_image or math.isfinite(summary.effective_focal_length)):
+        return []
+    return [
+        ("EFL", focal_length_text(summary.effective_focal_length)),
+        ("BFL", focal_length_text(summary.back_focal_length)),
+    ]
+
+
 def key_numbers(
     spot: SpotResult,
     plane_note: str,
@@ -521,6 +555,7 @@ def key_numbers(
     core_rms_um: float | None = None,
     ballistic: bool = False,
     afocal_phantom: bool = False,
+    section_note: str = "",
 ) -> list[str]:
     """The large numbers at the top: focal length, f-number, field of view, RMS radius (with its
     ratio to the Airy radius), worst Strehl ratio, the light delivered (``delivered``: its
@@ -535,20 +570,23 @@ def key_numbers(
     Strehl ratio, which is of one field (#331). ``ballistic``: the design has a tissue phantom,
     whose scattered light the fields' rays do not carry, so the spot and Strehl tiles say they
     are of the ballistic light (#334). ``afocal_phantom``: no spot or Strehl tile (#335).
+    ``section_note``: said of the focal length and f-number when they are of one section only
+    (a design with a cylindrical lens, #365), e.g. "of the y-z section".
     """
     tiles = []
     of_ballistic = ["of the ballistic light"] if ballistic else []
     if summary is not None and math.isfinite(summary.effective_focal_length):
         back = focal_length_text(summary.back_focal_length)
+        section = f", {section_note}" if section_note else ""
         tiles.append(
             kpi_html(
                 "Focal length",
                 focal_length_text(summary.effective_focal_length),
-                f"back focal length {back}",
+                f"back focal length {back}{section}",
             )
         )
     if f_number is not None:
-        tiles.append(kpi_html("f-number", html.escape(f_number_text(f_number))))
+        tiles.append(kpi_html("f-number", html.escape(f_number_text(f_number)), section_note))
     if footprint is not None:
         value, note = field_of_view_tile(footprint)
         tiles.append(kpi_html("Field of view", html.escape(value), note))

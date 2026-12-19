@@ -4,7 +4,7 @@ import pytest
 from PyQt6.QtWidgets import QMessageBox
 
 from raycrafter.core.overlays import RAYS
-from raycrafter.gui import window_switching
+from raycrafter.gui import file_actions, window_switching
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.lessons import progress
 
@@ -149,13 +149,13 @@ def test_a_saved_copy_of_a_step_is_asked_about_before_leaving_it(window, monkeyp
         asked.append(args)
         return QMessageBox.StandardButton.Cancel
 
-    monkeypatch.setattr(QMessageBox, "question", cancel)
+    monkeypatch.setattr(file_actions, "_ask_to_save", cancel)
     window.lessons.step_requested.emit("camera_lenses", 3)
     window.close()
 
     assert len(asked) == 2 and window.isVisible()
     assert window.model.state.elements[0].z == 105.0
-    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Discard)
+    monkeypatch.setattr(file_actions, "_ask_to_save", lambda *_: QMessageBox.StandardButton.Discard)
 
 
 def test_lock_focus_is_off_during_a_lesson_and_back_afterwards(window):

@@ -47,7 +47,7 @@ def test_a_fresh_window_starts_in_summary_with_one_pane_per_stage(application):
             "Vignetting",
             "Back aperture",
         ],
-        ["OPD fan", "Wavefront map", "PSF", "MTF"],
+        ["OPD fan", "Wavefront map", "PSF", "MTF"],  # no telescope: no star tabs
     ]
     for mode, button in window.mode_buttons.buttons.items():
         assert button.toolTip() == MODE_TIPS[mode]
@@ -78,7 +78,7 @@ def test_each_stage_puts_its_main_plots_side_by_side(application, mode, labels):
     for panel in window.panes.front_panels():
         assert window.is_in_front(panel)
     if mode == Mode.WAVEFRONT:
-        assert "MTF at" in window.mtf_panel.getPlotItem().titleLabel.text
+        assert window.right_tabs.heading.value.text() == window.field_position()
         assert "Strehl" in window.psf_panel.plot_widget.getPlotItem().titleLabel.text
     window.close()
 
@@ -100,7 +100,7 @@ def test_a_double_click_in_summary_opens_that_tabs_stage_with_it_in_front(applic
     left.tabBarDoubleClicked.emit(left.indexOf(window.ray_fan_panel))
     assert window.panes.mode == Mode.RAYS
     assert window.middle_tabs.currentWidget() is window.ray_fan_panel
-    assert "Ray fan at" in window.ray_fan_panel.getPlotItem().titleLabel.text
+    assert window.middle_tabs.heading.value.text() == window.field_position()
 
     # Outside Summary a double click switches nothing.
     window.left_tabs.tabBarDoubleClicked.emit(0)
@@ -288,4 +288,70 @@ def test_every_panes_tabs_fit_without_scroll_arrows_at_1450_px(application):
         application.processEvents()
         for pane in window.panes.panes:
             assert pane.tabBar().sizeHint().width() <= pane.width(), (mode, tab_labels(window))
+    window.close()
+
+
+def test_compact_plot_chooser_follows_modes_and_remembers_the_choice(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    pane = window.left_tabs
+    heading = pane.heading
+    heading.populate()
+    actions = heading.choices.actions()
+    assert [a.text() for a in actions] == tab_labels(window)[0]
+    assert actions[pane.currentIndex()].isChecked()
+    actions[pane.indexOf(window.ray_fan_panel)].trigger()
+    assert pane.currentWidget() is window.ray_fan_panel
+    assert heading.selector.text() == "Ray fan"
+    assert heading.value.text() == window.field_position()
+    window.set_analysis_mode(Mode.FIELD)
+    heading.populate()
+    assert [a.text() for a in heading.choices.actions()] == tab_labels(window)[0]
+    window.set_analysis_mode(Mode.SUMMARY)
+    assert pane.currentWidget() is window.ray_fan_panel
+    window.close()
+
+
+def test_plot_headings_share_one_row_across_modes(application):
+    from PyQt6.QtCore import QPoint
+
+    window = off_axis_window()
+    window.resize(1440, 840)
+    for mode in Mode:
+        window.set_analysis_mode(mode)
+        application.processEvents()
+        tops = set()
+        for pane in window.panes.panes:
+            heading = pane.heading
+            tops.add(heading.mapTo(window, QPoint()).y())
+            assert (heading.selector.menu() is not None) == (pane.count() > 1)
+            heading.populate()
+            assert all(
+                action.isIconVisibleInMenu() and not action.icon().pixmap(32).isNull()
+                for action in heading.choices.actions()
+            )
+        assert len(tops) == 1
+    window.close()
+
+
+def test_field_controls_follow_their_plot_into_the_narrow_menu(application):
+    window = off_axis_window()
+    window.set_analysis_mode(Mode.FIELD)
+    panel = window.footprint_diagram_panel
+    window.show_tab(panel)
+    window.resize(1150, 700)
+    application.processEvents()
+    heading = window.left_tabs.heading
+    assert heading.options.isVisible()
+    heading.options.click()
+    assert panel.surface_box.isVisible()
+    heading.popup.hide()
+    window.resize(1650, 900)
+    application.processEvents()
+    assert heading.isAncestorOf(panel.surface_box) and panel.surface_box.isVisible()
+    window.set_analysis_mode(Mode.SUMMARY)
+    window.show_tab(panel)
+    application.processEvents()
+    assert window.middle_tabs.heading.isAncestorOf(panel.surface_box)
     window.close()

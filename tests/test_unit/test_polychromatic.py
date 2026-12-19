@@ -144,13 +144,13 @@ def test_two_wavelengths_landing_apart_cancel_where_their_fringes_are_out_of_ste
     (wave,) = polychromatic.trace_wavefronts(state, [state.selected_field], 129)
     apart_mm = 0.02
     frequency = np.linspace(0.0, 40.0, mtf_module.MTF_FREQUENCIES)
-    here = mtf_module._resampled_pupil(wave, wave.chief_point_mm, frequency[1])
+    here = mtf_module._resampled_pupil(wave, wave.chief_point_mm, frequency[1]).phasor
     # The same wavefront, but tilted so that its image is apart_mm further along y.
     wave.phase_mm = wave.phase_mm - apart_mm * wave.cosine_m
-    there = mtf_module._resampled_pupil(wave, wave.chief_point_mm, frequency[1])
+    there = mtf_module._resampled_pupil(wave, wave.chief_point_mm, frequency[1]).phasor
 
-    one = mtf_module._transfer(here, axis=0)
-    both = 0.5 * (one + mtf_module._transfer(there, axis=0))
+    one = mtf_module._transfer(here, None, axis=0)
+    both = 0.5 * (one + mtf_module._transfer(there, None, axis=0))
 
     assert np.abs(both) == pytest.approx(
         np.abs(one) * np.abs(np.cos(np.pi * frequency * apart_mm)), abs=0.005
@@ -194,3 +194,24 @@ def test_scripts_agents_and_the_report_have_the_colour_analyses():
     one_colour = colour_bench("AC254-100-A", 4.0, wavelengths=(D_LINE_NM,))
     model.state = one_colour.state()
     assert 'data-key="colour_mtf"' not in build_report_html(model)
+
+
+def test_the_colour_spot_plots_only_the_drawn_rays():
+    """#414: with spider vanes, a spot's measuring rays include points with negative weights
+    over the vanes' shadows. The colour spot plots only its drawn rays, none of them in that
+    shadow (72 of 450 plotted points were), and its numbers still come from the measuring
+    rays."""
+    from tests.vane_references import vaned_bench
+
+    bench = vaned_bench("off-centre hub")
+    spot = bench.spots()[0]
+    assert (spot.weight < 0.0).any()  # the vanes' shadows are taken off
+    result = bench.polychromatic_spot()
+    (only,) = result.wavelengths
+    assert only.x_um.size == only.y_um.size == int(spot.drawn.sum())
+    assert (spot.weight[spot.drawn] >= 0.0).all()
+    plotted_from_centre = np.column_stack([only.x_um, only.y_um])
+    drawn = np.column_stack([spot.drawn_position_x, spot.drawn_position_y]) * 1000.0
+    offset = drawn - plotted_from_centre  # the combined centroid, the same for every ray
+    assert np.allclose(offset, offset[0])
+    assert result.rms_radius_um == pytest.approx(spot.rms_radius * 1000.0, rel=1e-9)

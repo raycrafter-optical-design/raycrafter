@@ -8,23 +8,27 @@ picture.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 
 import numpy as np
 
 from raycrafter import palette
+from raycrafter.core import obstructions
 from raycrafter.core.analysis import FNumberResult, RayPaths, SpotResult, airy_radius
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.beam_profile import (
     airy_name,
     is_gaussian,
 )
+from raycrafter.core.box_shells import box_shell
 from raycrafter.core.collimation import CollimationResult
+from raycrafter.core.cylinders import power_axis, side_section
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.focal_rays import WavelengthRays
-from raycrafter.core.fold_mirrors import rim_points
+from raycrafter.core.fold_mirrors import face_profile_mm, rim_points, swing_rims
 from raycrafter.core.gaps import SOURCE_GAP_INDEX, facing_surface
 from raycrafter.core.materials import (
     CARGILLE_FF,
@@ -34,6 +38,7 @@ from raycrafter.core.materials import (
     WATER,
 )
 from raycrafter.core.overlays import Annotations
+from raycrafter.core.plate_tilt import plate_section
 from raycrafter.core.polychromatic import FocalShiftResult, PolychromaticSpotResult
 from raycrafter.core.prescription import (
     face_sag,
@@ -54,10 +59,11 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
 )
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.vignetting import VignettingResult
-from raycrafter.core.wavefront import PsfResult
+from raycrafter.core.wavefront_results import PsfResult
 from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.vendors import vendor_code
 
@@ -86,7 +92,10 @@ NO_SIZE_PLANE_HALF_HEIGHT_MM = 15.0
 
 
 def axis_ranges(
-    state: OpticalState, close_z: bool = False, reach_z: float | None = None
+    state: OpticalState,
+    close_z: bool = False,
+    reach_z: float | None = None,
+    incoming: Sequence[AnyElement] = (),
 ) -> tuple[tuple[float, float], tuple[float, float]]:
     """The z and y ranges (mm) of the side view that show the whole design.
 
@@ -107,6 +116,8 @@ def axis_ranges(
         short the design, for a side view that has little width.
     reach_z : float, optional
         A z (mm) to be shown too, e.g. an evaluation plane behind the image plane.
+    incoming : sequence of elements, optional
+        Elements about to be placed: the height makes room for them already.
 
     Returns
     -------
@@ -116,6 +127,8 @@ def axis_ranges(
     mirror_outlines = [
         mirror_outline_mm(mirror) for mirror in state.elements if isinstance(mirror, PlacedMirror)
     ]
+    elements = [*state.elements, *incoming]
+    lenses = [element for element in elements if isinstance(element, PlacedLens)]
     content_end_z = max(state.image_z, state.last_back_z())
     if reach_z is not None:
         content_end_z = max(content_end_z, reach_z)
@@ -128,13 +141,24 @@ def axis_ranges(
     elif content_end_z > z_max - IMAGE_EDGE_GAP_MM:
         z_max = content_end_z + AXIS_Z_ROOM_FRACTION * (content_end_z - AXIS_START_Z)
 
-    tallest_semi_aperture = max((lens.semi_aperture for lens in state.lenses), default=0.0)
+    tallest_semi_aperture = max((lens.semi_aperture for lens in lenses), default=0.0)
+    for element in incoming:
+        if isinstance(element, PlacedMirror):
+            height_mm = float(np.abs(mirror_outline_mm(element)[1]).max())
+            tallest_semi_aperture = max(tallest_semi_aperture, height_mm)
+    for lens in lenses:  # a black box's housing is wider than its optics
+        if (shell := box_shell(lens)) is not None:
+            tallest_semi_aperture = max(tallest_semi_aperture, shell.radius_mm)
     if state.detector is not None:
         tallest_semi_aperture = max(tallest_semi_aperture, state.detector.half_height_mm)
     for _z, outline_y, _faint in scan_mirror_outlines(state):
         tallest_semi_aperture = max(tallest_semi_aperture, float(np.abs(outline_y).max()))
     for _outline_z, outline_y in mirror_outlines:
         tallest_semi_aperture = max(tallest_semi_aperture, float(np.abs(outline_y).max()))
+    for element in elements:
+        if isinstance(element, PlacedObstruction) and element.has_body:
+            lowest, highest = obstructions.y_extent_mm(element)
+            tallest_semi_aperture = max(tallest_semi_aperture, abs(lowest), abs(highest))
     y_half_height = max(
         DEFAULT_AXIS_Y_RANGE[1], tallest_semi_aperture * (1.0 + AXIS_Y_ROOM_FRACTION)
     )
@@ -191,10 +215,14 @@ class LensOutline:
         Closed shapes to fill as glass.
     lines : list of (numpy.ndarray, numpy.ndarray)
         Lines to draw: the surfaces, the edges, and the blades of any opening in air.
+    faint_lines : list of (numpy.ndarray, numpy.ndarray)
+        Lines to draw faint (dashed): what is behind the plane of the view, such as the far
+        rims of a plate tilted across it (``plate_tilt.plate_section``).
     """
 
     bodies: list[tuple[np.ndarray, np.ndarray]]
     lines: list[tuple[np.ndarray, np.ndarray]]
+    faint_lines: list[tuple[np.ndarray, np.ndarray]] = field(default_factory=list)
 
 
 def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
@@ -204,7 +232,8 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
     surface to its last, with every surface drawn across it. Where surfaces have their own
     (a complete design, #146), each glass element is a body of its own, its narrower face
     flat out to the wider one's rim, and a surface in air is drawn as the blades about its
-    opening.
+    opening. A cylindrical or rectangular lens is drawn as its y-z section
+    (``cylinders.side_section``, #365), a tilted flat plate as ``plate_tilt.plate_section``.
 
     Parameters
     ----------
@@ -232,6 +261,10 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
             for side in (1.0, -1.0):
                 box.lines.append((blade_z, side * np.array([stop.radius_mm, lens.semi_aperture])))
         return box
+    if lens.is_tilted:  # a flat plate (#425): cut through its centre, its far rims faint
+        section = plate_section(lens, point_count)
+        return LensOutline([section.body], [section.body, *section.near_rims], section.far_rims)
+    lens = side_section(lens)
     if all(surface.semi_aperture_mm is None for surface in lens.surfaces):
         return _single_body_outline(lens, point_count)
 
@@ -318,9 +351,28 @@ def black_box_side_text(lens: PlacedLens) -> str | None:
 
 
 def element_stamp(lens: PlacedLens) -> BoxStamp | None:
-    """The name stamped across a black box or a datasheet objective, or None for any other
+    """The name stamped across a black box or a datasheet objective, the power's direction
+    across a cylindrical lens, or None for any other lens."""
+    return objective_stamp(lens) or black_box_stamp(lens) or cylinder_stamp(lens)
+
+
+def cylinder_text(lens: PlacedLens) -> str:
+    """Which way a cylindrical lens has its power (#365): "cyl y" for power in the y-z section
+    the side view shows, "cyl x" for none in it (``cylinders.power_axis``). "" for any other
     lens."""
-    return objective_stamp(lens) or black_box_stamp(lens)
+    axis = power_axis(lens)
+    return f"cyl {axis}" if axis else ""
+
+
+def cylinder_stamp(lens: PlacedLens) -> BoxStamp | None:
+    """The stamp across a cylindrical lens: which way it has its power (``cylinder_text``),
+    centred on the lens and as wide as it is drawn high, so that it can be read across a thin
+    lens; None for any other lens."""
+    text = cylinder_text(lens)
+    if not text:
+        return None
+    height_mm = 2.0 * side_section(lens).semi_aperture
+    return BoxStamp(text, 0.5 * (lens.z + lens.back_z), 0.0, height_mm, height_mm)
 
 
 def objective_stamp(lens: PlacedLens) -> BoxStamp | None:
@@ -513,6 +565,10 @@ def _face_z(element: AnyElement, heights: np.ndarray, at_back: bool) -> np.ndarr
     """z (mm) of an element's back or front face at these heights; flat beyond its rim, and
     flat for an aperture, a mirror or a paraxial lens."""
     vertex_z = element.back_z if at_back else element.z
+    if isinstance(element, PlacedLens):
+        element = side_section(element)  # a cylinder's y-z section (#365)
+    if not isinstance(element, PlacedLens):
+        return np.full_like(heights, vertex_z)  # a curved mirror's face too: drawn unfolded
     face = facing_surface(element, at_back)
     if face is None:
         return np.full_like(heights, vertex_z)
@@ -576,8 +632,14 @@ def lens_label_text(lens: PlacedLens, focal_length_mm: float) -> str:
     supplier = vendor_code(lens.vendor) or lens.vendor
     if supplier:
         parts.append(supplier)
-    parts.append(f"\u00d8{short_number(2.0 * lens.semi_aperture)}")
+    if lens.rectangle_mm is None:
+        parts.append(f"\u00d8{short_number(2.0 * lens.semi_aperture)}")
+    else:
+        width_mm, height_mm = lens.rectangle_mm
+        parts.append(f"{short_number(width_mm)}x{short_number(height_mm)}")
     parts.append(focal_length_label(focal_length_mm, with_units=False))
+    if lens.is_cylindrical:
+        parts.append(cylinder_text(lens))
     return ", ".join(parts)
 
 
@@ -607,10 +669,45 @@ TURN_DIRECTIONS: tuple[tuple[float, str], ...] = (
 
 
 def mirror_outline_mm(mirror: PlacedMirror) -> tuple[np.ndarray, np.ndarray]:
-    """The z and y (mm) of a fold mirror's face as the side view draws it, at true size and
-    angle, closed."""
+    """The z and y (mm) of a mirror's face as the side view draws it, at true size: a fold
+    mirror's outline at its true angle, closed; a curved mirror's profile as the unfolded path
+    sees it (``fold_mirrors.face_profile_mm``: a concave one curves towards +z, where the rays
+    go on); an off-axis parabola's rim as the unfolded path sees it, closed, as a fold
+    mirror's."""
+    if mirror.is_curved and not mirror.is_off_axis:
+        return face_profile_mm(mirror)
     rim = rim_points(mirror)
     return rim[:, 2], rim[:, 1]
+
+
+def mirror_swing_outlines_mm(mirror: PlacedMirror) -> list[tuple[np.ndarray, np.ndarray]]:
+    """The z and y (mm) of a scanning mirror's face turned to each end of its scan
+    (``fold_mirrors.swing_rims``), which the drawings show faint beside the face at rest (as
+    the scan mirror's, ``scan_mirror_poses``). Empty for a mirror that does not scan."""
+    return [(rim[:, 2], rim[:, 1]) for rim in swing_rims(mirror)]
+
+
+@dataclass(frozen=True)
+class ObstructionLines:
+    """An obstruction (#374) as the side view draws it, each a line (z, y in mm) across the
+    axis at its z: ``body`` the span of its body, drawn thick; ``vanes`` the span of its vanes
+    seen from the side, drawn thin. None for what it does not have."""
+
+    body: tuple[np.ndarray, np.ndarray] | None
+    vanes: tuple[np.ndarray, np.ndarray] | None
+
+
+def obstruction_lines_mm(state: OpticalState, obstruction: PlacedObstruction) -> ObstructionLines:
+    """What the side view draws of an obstruction, its vanes out to
+    ``obstructions.drawn_reach_mm``."""
+    body, vanes = obstructions.side_profile_mm(
+        obstruction, obstructions.drawn_reach_mm(state, obstruction)
+    )
+    z = np.full(2, obstruction.z)
+    return ObstructionLines(
+        body=None if body is None else (z, np.array(body)),
+        vanes=None if vanes is None else (z, np.array(vanes)),
+    )
 
 
 def mirror_turn_text(turn_deg: float, short: bool = False) -> str:
@@ -637,14 +734,37 @@ def mirror_size_text(mirror: PlacedMirror) -> str:
 
 
 def mirror_text(mirror: PlacedMirror) -> str:
-    """A fold mirror's name and what the unfolded drawing leaves out, e.g.
-    "Fold mirror: 45\u00b0, turns light up"."""
-    return f"{mirror.name}: {mirror.incidence_deg:g}\u00b0, turns light {mirror_turn_text(mirror.turn_deg)}"
+    """A mirror's name and what the unfolded drawing leaves out, e.g.
+    "Fold mirror: 45\u00b0, turns light up" (with ", offset 2.73 mm" for a face off centre; a flat
+    mirror at normal incidence "Flat mirror: 0\u00b0, sends light back"),
+    or for a curved one "Concave mirror f 100 mm: R 200 mm, sends light back", or for an
+    off-axis parabola "Off-axis parabola 90\u00b0 RFL 50.8 mm: parent f 25.4 mm, turns light
+    down"."""
+    if mirror.is_off_axis:
+        turns = mirror_turn_text(mirror.turn_deg)
+        way = ", collimates" if mirror.collimates else ""
+        return (
+            f"{mirror.name}: parent f {mirror.parent_focal_length_mm:.4g} mm{way}, "
+            f"turns light {turns}"
+        )
+    if mirror.is_curved:
+        conic = f", K {mirror.conic:g}" if mirror.conic != 0.0 else ""
+        return f"{mirror.name}: R {mirror.radius_mm:g} mm{conic}, sends light back"
+    if mirror.is_normal_incidence:
+        return f"{mirror.name}: 0\u00b0, sends light back"
+    offset = f", offset {mirror.offset_mm:.3g} mm" if mirror.offset_mm != 0.0 else ""
+    turns = mirror_turn_text(mirror.turn_deg)
+    return f"{mirror.name}: {mirror.incidence_deg:g}\u00b0, turns light {turns}{offset}"
 
 
 def mirror_tag_text(mirror: PlacedMirror) -> str:
-    """The short tag the side view puts by a fold mirror to say that the path is drawn
-    straight past it, e.g. "fold, turns up"."""
+    """The short tag the side view puts by a mirror to say that the path is drawn straight past
+    it, e.g. "fold, turns up", or "mirror, light back" for a curved one ("OAP, turns up" for an
+    off-axis parabola)."""
+    if mirror.is_off_axis:
+        return f"OAP, turns {mirror_turn_text(mirror.turn_deg, short=True)}"
+    if mirror.is_curved:
+        return "mirror, light back"
     return f"fold, turns {mirror_turn_text(mirror.turn_deg, short=True)}"
 
 

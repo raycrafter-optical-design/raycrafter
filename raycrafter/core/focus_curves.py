@@ -17,14 +17,20 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from raycrafter.core import availability, focusing
+from raycrafter.core import availability, focusing, scanners
 from raycrafter.core.analysis import FastTrace, airy_radius, rms_through_focus
 from raycrafter.core.beam_profile import airy_note
+from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.fields import largest_field_angle_deg, swung_to_angle
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays, transmitted
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields,
+    trace_reference_rays,
+    transmitted,
+)
 from raycrafter.core.state import OpticalState
 
 FIELD_CURVATURE_POINTS = 11  # from 0 to the design's largest field angle
@@ -67,11 +73,24 @@ class FieldCurvatureResult:
     tangential_shift: np.ndarray
     sagittal_shift: np.ndarray
     unavailable_reason: str = ""
+    angle_label: str = scanners.FIELD_ANGLE_LABEL  # the angle axis (``sweep_angle_label``)
 
     @property
     def max_angle_deg(self) -> float:
         """The last angle, the design's most oblique field (NaN with nothing to show)."""
         return float(self.angles[-1]) if self.angles.size else float("nan")
+
+    @property
+    def axial_shift_mm(self) -> float:
+        """Where both curves start: the on-axis focus of the thin pencil (the paraxial focus),
+        from the image surface. It differs from the best focus of the whole beam by the
+        spherical aberration. Where the chief ray is blocked on the axis, the first angle with a
+        value is used; 0 with no curves."""
+        both = np.concatenate([self.tangential_shift[:, None], self.sagittal_shift[:, None]], 1)
+        for at_angle in both:
+            if np.isfinite(at_angle).any():
+                return float(at_angle[np.isfinite(at_angle)].mean())
+        return 0.0
 
 
 def compute_through_focus(state: OpticalState, fast_trace: FastTrace) -> ThroughFocusResult:
@@ -150,13 +169,19 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     version gave, mixes in spherical aberration and coma (#215).
     Optiland's ``FieldCurvature`` class is not used (see agent_docs/analyses.md).
 
+    With scanning mirrors part way along the path (#375) the first scanner is turned instead,
+    and the tangential plane is the one it scans in: where that is nearer x than y (a mirror
+    turning the light to the side), the fans in x and y swap roles.
+
     An object point is moved instead, below the axis, so that its chief ray rises through
     the same angles (see ``fields.swung_to_angle``). There is a result only for a design with
     a field off the axis whose light comes to a focus
     (``availability.field_curvature_reason``).
     """
-    reason = light_guide_reason(state, "field_curvature") or availability.field_curvature_reason(
-        state
+    reason = (
+        light_guide_reason(state, "field_curvature")
+        or cylinder_reason(state, "field_curvature")
+        or availability.field_curvature_reason(state)
     )
     if reason:
         return FieldCurvatureResult(np.empty(0), np.empty(0), np.empty(0), reason)
@@ -168,7 +193,11 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     step = FIELD_CURVATURE_PUPIL_STEP
     pupil_x = np.array([0.0, 0.0, 0.0, step, -step])
     pupil_y = np.array([0.0, step, -step, 0.0, 0.0])
-    rays = trace_rays(optic, join_rays(launch_fields(state, swung_fields, optic, pupil_x, pupil_y)))
+    # Obstructions do not count: a central one would block every chief ray (#374), and Zemax's
+    # field curvature sees no apertures either.
+    rays = trace_reference_rays(
+        optic, join_rays(launch_fields(state, swung_fields, optic, pupil_x, pupil_y))
+    )
 
     def per_angle(values: np.ndarray) -> np.ndarray:
         return np.asarray(values, dtype=float).reshape(angles.size, pupil_x.size)
@@ -186,14 +215,18 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     # Where the chief ray itself is blocked or lost there is no light to curve over (the plot
     # would run off to huge values where a lens or mirror cuts the beam off).
     chief_found = per_angle(transmitted(rays))[:, 0].astype(bool) & np.isfinite(chief_z)
-    tangential = _crossing_shift(y[:, 1], slope_y[:, 1], z[:, 1], y[:, 2], slope_y[:, 2], z[:, 2])
-    sagittal = _crossing_shift(x[:, 3], slope_x[:, 3], z[:, 3], x[:, 4], slope_x[:, 4], z[:, 4])
+    in_y = _crossing_shift(y[:, 1], slope_y[:, 1], z[:, 1], y[:, 2], slope_y[:, 2], z[:, 2])
+    in_x = _crossing_shift(x[:, 3], slope_x[:, 3], z[:, 3], x[:, 4], slope_x[:, 4], z[:, 4])
     # Along z from the chief ray's own point on the surface (the crossing is measured from the
     # first of its two rays, which are a hair either side of it).
-    tangential = tangential + z[:, 1] - chief_z
-    sagittal = sagittal + z[:, 3] - chief_z
+    in_y = in_y + z[:, 1] - chief_z
+    in_x = in_x + z[:, 3] - chief_z
+    # The tangential plane is the plane of the sweep: y, unless a scanner sweeps nearer x.
+    sweep_x, sweep_y = scanners.sweep_direction(state, state.selected_field)
+    tangential, sagittal = (in_x, in_y) if abs(sweep_x) > abs(sweep_y) else (in_y, in_x)
     return FieldCurvatureResult(
         angles,
         np.where(chief_found, tangential, np.nan),
         np.where(chief_found, sagittal, np.nan),
+        angle_label=scanners.sweep_angle_label(state),
     )

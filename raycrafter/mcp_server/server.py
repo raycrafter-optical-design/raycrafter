@@ -101,7 +101,9 @@ def _plot_tool(get_plot_png: Callable[[str], bytes]) -> Callable:
         else the first lens; get_footprint_diagram takes any surface), rms_vs_field, back_aperture,
         pupil_walk, pupil_power, vignetting (against field angle), psf, wavefront_vs_field (Strehl and
         wavefront error), colour_spot, colour_mtf and focal_shift (all the design's wavelengths
-        together), image_simulation (a chessboard as the design images it), focal_rays,
+        together), image_simulation (a chessboard as the design images it), star_field (a
+        field of stars, each traced) and star_test (one star in and out of focus, from the PSF),
+        focal_rays,
         teaching (the ray diagram with the teaching overlays), transmission and dispersion
         (against wavelength). MTF, ray fan, through-focus, transmission and dispersion show the
         selected field, and rms_vs_field sweeps it. The detector plot needs a detector, the

@@ -12,7 +12,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import light_guide, media, scan_mirror
+from raycrafter.core import light_guide, media, scan_mirror, scanners
 from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import (
@@ -24,6 +24,7 @@ from raycrafter.core.state import (
     ColourRule,
     ObjectPoint,
     OpticalState,
+    PlacedLens,
     VignettingFactors,
 )
 
@@ -105,7 +106,12 @@ def chief_ray_angle_deg(state: OpticalState, light: AnyField) -> float:
     point to the centre of the first lens (its chief ray, see ``ray_launch``). Its size comes
     from the point's distance from the axis, and its sign from the height in y: positive
     (rising) for a point below the axis. It is 0 for a point on the lens's vertex plane.
+
+    A scan position of scanning mirrors part way along the path (#375) has the angle of the
+    first scanner instead (``scanners.swept_angle_deg``): its field angle is the scan angle.
     """
+    if scanners.is_scanned(state, light):
+        return scanners.swept_angle_deg(light)
     if isinstance(light, BeamField):
         if light.angle_x_deg == 0.0:
             return light.angle_deg
@@ -219,7 +225,13 @@ def swung_to_angle(state: OpticalState, light: AnyField, angle_deg: float) -> An
     -d tan(angle) at a distance d in front of the first lens, so that its chief ray rises at
     that angle (see ``chief_ray_angle_deg``); with the object on the first lens (d = 0) every
     angle gives the point on the axis.
+
+    A scan position (#375) is swept by its first scanner instead: the light before the
+    scanners is kept, and that scanner is turned to the (optical) angle
+    (``scanners.with_swept_angle``).
     """
+    if scanners.is_scanned(state, light):
+        return scanners.with_swept_angle(light, angle_deg)
     if isinstance(light, BeamField):
         if light.angle_x_deg == 0.0:
             swung = replace(light, angle_deg=float(angle_deg))
@@ -347,7 +359,8 @@ def set_field_value(
     """Set one value of a field, e.g. its ``angle_deg`` (or ``round_across_beam``, a flag).
 
     Under a scan mirror a wavelength changes at every angle and a vergence in every beam
-    (``scan_mirror.fields_sharing``); under a light guide a wavelength at each of its points
+    (``scan_mirror.fields_sharing``); with scanning mirrors part way along the path a value
+    changes at every scan point (``scanners.fields_sharing``); under a light guide a wavelength at each of its points
     (``light_guide.fields_sharing``).
 
     Raises
@@ -362,6 +375,8 @@ def set_field_value(
     if attribute in ("angle_deg", "angle_x_deg"):
         check_field_angle(float(value))
     sharing = light_guide.fields_sharing(state, field_index, attribute)
+    if sharing is None:
+        sharing = scanners.fields_sharing(state, field_index, attribute)
     if sharing is None:
         sharing = scan_mirror.fields_sharing(state, field_index, attribute)
     old_values = [getattr(light, attribute) for light in sharing]
@@ -416,6 +431,7 @@ def set_wavelengths(state: OpticalState, wavelengths_nm: list[float]) -> None:
             scan_mirror.set_wavelengths(state, wavelengths)
         else:
             _cross_with_wavelengths(state, wavelengths)
+        scanners.check_field_count(state)
         media.check_numerical_apertures(state)
     except ValueError:
         state.fields, state.selected_field_index = old_fields, old_selected
@@ -520,8 +536,10 @@ def place_object_in_front(state: OpticalState) -> None:
     lens or a flat plate) gets the object DEFAULT_OBJECT_DISTANCE_MM in front instead. Either
     way the source plane stops at the start of the axis if there is not room.
     """
-    first_lens = state.lenses[0]
-    if first_lens.objective is not None:  # its focus is n f in front, in its own medium
+    first_lens = state.focusing_elements[0]
+    if (
+        isinstance(first_lens, PlacedLens) and first_lens.objective is not None
+    ):  # focus n f in front
         state.source_gap_locked = False
         state.source_z = max(
             first_lens.z - first_lens.objective.object_sphere_radius_mm, AXIS_START_Z

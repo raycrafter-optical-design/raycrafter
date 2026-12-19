@@ -1,0 +1,462 @@
+"""Scanning mirrors part way along the path, and the fields they make (#375).
+
+A scanning mirror is a flat fold mirror with a ``MirrorScan`` (``PlacedMirror.scan``): a galvo
+or resonant scanner that turns about the line in its face across the tilt, so it scans in its
+own plane of incidence. It is traced unfolded by ``scanner_optiland``. Rob's decisions
+(2026-12-15): the path stays straight, and **scan positions are fields**: each field is an input
+beam (or object point) together with the angle of every scanner (``BeamField.scan_angles_deg``,
+in the order the light meets them; the optical angle, twice the mirror's turn, as for the scan
+mirror on the source plane, #79).
+So an analysis "against field" is one against scan angle.
+
+While there is a scanner the fields are made here (``make_scan_fields``):
+
+- A **position** is the light the user describes: the fields that differ only in wavelength,
+  colour and scan angles are one position (as ``fields.set_wavelengths`` groups them).
+- The **scan points** are the combinations of the scanners' angles (``scan_points``). One
+  scanner of n angles gives its n angles (``scan_angles``: from -max to +max). Two or more
+  combine by the design's ``ScanPattern``: each scanner swept with the others at 0 (the scan
+  lines through the centre) and the corners, or those lines and the whole outline (the edges of
+  the scan, the perimeter of the square for two), or every combination (a grid). The corners are
+  always there.
+- The fields are every position at every scan point at every wavelength, in that order.
+
+They are made again whenever a scanner, the pattern or the scanners on the bench change
+(``sync_fields``), so a field's scan angles are never typed. A value of a position (its
+diameter, angle, offset, ...) is changed in all its fields at once (``fields_sharing``); fields
+are not added or removed one by one (``check_may_add_or_remove``). At most
+``MAX_ANGLE_COUNT`` angles per scanner and ``MAX_FIELD_COUNT`` fields in all.
+
+A laser beam off the middle of a scanning mirror (#136) is the field's offset
+(``offset_mm``, ``offset_x_mm``): the beam meets the mirror off its pivot, and walks where the
+pivot is imaged (``test_scan_analyses``).
+
+What a scanner cannot be with: the scan mirror on the source plane (#79) or a light guide (the
+light before a scanner is a laser beam, Rob). The scanning mirror itself is flat; curved mirrors
+elsewhere on the bench are allowed. A ZMX file holds it as configurations (``zmx_scanner``,
+#387).
+
+**Sweeps against scan angle.** The analyses that swing the selected field through a range of
+field angles (``fields.swung_to_angle``) swing the angle of the **first** scanner the light
+meets instead (``with_swept_angle``), the others keeping the field's angles; a scanned field's
+field angle (``fields.chief_ray_angle_deg``) is that scanner's angle, and the plane it scans in
+(``sweep_direction``: its turn direction, unfolded) is the analyses' tangential plane.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+from dataclasses import replace
+from typing import Any
+
+import numpy as np
+
+from raycrafter.core.state import (
+    AnyField,
+    MirrorScan,
+    OpticalState,
+    PlacedMirror,
+    ScanPattern,
+)
+
+MAX_ANGLE_COUNT = 11
+MAX_FIELD_COUNT = 100
+SCAN_ANGLE_RANGE_DEG = (0.0, 45.0)  # the optical angle each way
+PIVOT_DEPTH_RANGE_MM = (0.0, 50.0)
+DEFAULT_SCAN = MirrorScan(max_angle_deg=5.0, angle_count=3, pivot_depth_mm=0.0)
+SCAN_SETTING_NAMES = ("max_angle_deg", "angle_count", "pivot_depth_mm")
+ANGLE_DECIMALS = 9  # scan angles are rounded to this, so that 0 is exactly 0
+
+
+def scanning_mirrors(state: OpticalState) -> list[PlacedMirror]:
+    """The scanning mirrors on the bench, in the order the light meets them."""
+    return [
+        element
+        for element in state.elements
+        if isinstance(element, PlacedMirror) and element.scan is not None
+    ]
+
+
+def has_scanners(state: OpticalState) -> bool:
+    """True if a mirror part way along the path scans."""
+    return bool(scanning_mirrors(state))
+
+
+def scan_angles(scan: MirrorScan) -> np.ndarray:
+    """The optical angles (degrees) of one scanner, from -max to +max."""
+    if scan.angle_count == 1 or scan.max_angle_deg == 0.0:
+        return np.zeros(1)
+    angles = np.linspace(-scan.max_angle_deg, scan.max_angle_deg, scan.angle_count)
+    return np.round(angles, ANGLE_DECIMALS) + 0.0  # an exact 0 in the middle, never -0.0
+
+
+def scan_points(state: OpticalState) -> list[tuple[float, ...]]:
+    """The combinations of the scanners' angles that are fields, one angle per scanner in
+    ``scanning_mirrors`` order, sorted (see the module docstring)."""
+    mirrors = scanning_mirrors(state)
+    if not mirrors:
+        return [()]
+    angle_lists = [
+        [float(angle) for angle in scan_angles(mirror.scan)]
+        for mirror in mirrors
+        if mirror.scan is not None
+    ]
+    if len(mirrors) == 1:
+        return [(angle,) for angle in angle_lists[0]]
+    if state.scan_pattern == ScanPattern.GRID:
+        return sorted(itertools.product(*angle_lists))
+    extremes = [{angles[0], angles[-1]} for angles in angle_lists]
+    points: set[tuple[float, ...]] = set()
+    # The scan lines through the centre: one scanner swept, the others at 0.
+    for number, angles in enumerate(angle_lists):
+        for angle in angles:
+            line_point = [0.0] * len(mirrors)
+            line_point[number] = angle
+            points.add(tuple(line_point))
+    if state.scan_pattern == ScanPattern.LINES_AND_CORNERS:
+        points.update(itertools.product(*[sorted(each) for each in extremes]))
+    else:
+        # The outline: every grid point with all but one angle at an end of its scanner's
+        # range (the edges of the scan box; for two scanners the perimeter of the square).
+        for point in itertools.product(*angle_lists):
+            at_ends = sum(angle in ends for angle, ends in zip(point, extremes, strict=True))
+            if at_ends >= len(mirrors) - 1:
+                points.add(point)
+    return sorted(points)
+
+
+def _position(light: AnyField) -> AnyField:
+    """The light a field describes, without its wavelength, colour and scan angles."""
+    return replace(light, wavelength_nm=0.0, colour=None, scan_angles_deg=())
+
+
+def _wavelengths(fields: list[AnyField]) -> list[float]:
+    """The fields' wavelengths, in the order they first appear."""
+    seen: list[float] = []
+    for light in fields:
+        if light.wavelength_nm not in seen:
+            seen.append(light.wavelength_nm)
+    return seen
+
+
+def scan_field_count(state: OpticalState) -> int:
+    """How many fields ``make_scan_fields`` would make."""
+    positions: list[AnyField] = []
+    for light in state.fields:
+        if _position(light) not in positions:
+            positions.append(_position(light))
+    return len(positions) * len(scan_points(state)) * len(_wavelengths(state.fields))
+
+
+def check_field_count(state: OpticalState) -> None:
+    """ValueError if the scanners would make more than ``MAX_FIELD_COUNT`` fields."""
+    if not has_scanners(state):
+        return
+    count = scan_field_count(state)
+    if count > MAX_FIELD_COUNT:
+        raise ValueError(
+            f"The scan would make {count} fields (positions x scan points x wavelengths); "
+            f"at most {MAX_FIELD_COUNT}: use fewer angles or wavelengths"
+        )
+
+
+def make_scan_fields(state: OpticalState) -> list[AnyField]:
+    """The fields of the scan: every position at every scan point at every wavelength (module
+    docstring). A field keeps the values and colour of the field it comes from."""
+    wavelengths = _wavelengths(state.fields)
+    positions: list[AnyField] = []
+    by_wavelength: dict[tuple[int, float], AnyField] = {}
+    for light in state.fields:
+        position = _position(light)
+        if position not in positions:
+            positions.append(position)
+        by_wavelength.setdefault((positions.index(position), light.wavelength_nm), light)
+    made: list[AnyField] = []
+    for number in range(len(positions)):
+        first = next(
+            by_wavelength[(number, wavelength)]
+            for wavelength in wavelengths
+            if (number, wavelength) in by_wavelength
+        )
+        for point in scan_points(state):
+            for wavelength in wavelengths:
+                source = by_wavelength.get((number, wavelength))
+                if source is None:
+                    source = replace(first, wavelength_nm=wavelength, colour=None)
+                made.append(replace(source, scan_angles_deg=point))
+    return made
+
+
+def sync_fields(state: OpticalState) -> None:
+    """Make the fields those of the scanners on the bench now, if they are not (module
+    docstring). Fields with angles of scanners no longer there lose them; with no scanner
+    left, positions that were scan points of one beam become that one beam again.
+
+    The selected field stays at its position and wavelength, at the nearest scan point.
+    """
+    has_angles = any(light.scan_angles_deg for light in state.fields)
+    if not has_scanners(state) and not has_angles:
+        return
+    selected = state.selected_field
+    made = make_scan_fields(state)
+    if made == state.fields:
+        return
+    state.fields = made
+    state.selected_field_index = _nearest(made, selected)
+
+
+def _nearest(fields: list[AnyField], selected: AnyField) -> int:
+    """The field most like ``selected``: the same position and wavelength, then the nearest
+    scan angles."""
+
+    def distance(light: AnyField) -> tuple[bool, bool, float]:
+        spread = sum(
+            (angle - other) ** 2
+            for angle, other in itertools.zip_longest(
+                light.scan_angles_deg, selected.scan_angles_deg, fillvalue=0.0
+            )
+        )
+        return (
+            _position(light) != _position(selected),
+            light.wavelength_nm != selected.wavelength_nm,
+            spread,
+        )
+
+    return min(range(len(fields)), key=lambda number: distance(fields[number]))
+
+
+def make_scan(settings: dict[str, Any], scan: MirrorScan | None = None) -> MirrorScan:
+    """A ``MirrorScan`` from ``scan`` (or the default) with some settings changed.
+
+    Raises
+    ------
+    ValueError
+        For a setting that does not exist or is out of range.
+    """
+    values = {
+        "max_angle_deg": (scan or DEFAULT_SCAN).max_angle_deg,
+        "angle_count": (scan or DEFAULT_SCAN).angle_count,
+        "pivot_depth_mm": (scan or DEFAULT_SCAN).pivot_depth_mm,
+    }
+    for name, value in settings.items():
+        if name not in SCAN_SETTING_NAMES:
+            raise ValueError(
+                f"A scan has no setting {name!r}; it has {', '.join(SCAN_SETTING_NAMES)}"
+            )
+        try:
+            values[name] = int(value) if name == "angle_count" else float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"A scan's {name} must be a number, not {value!r}") from None
+        if name == "angle_count" and value != values[name]:
+            raise ValueError(f"A scan's number of angles must be a whole number, not {value!r}")
+    lowest, highest = SCAN_ANGLE_RANGE_DEG
+    if not lowest <= values["max_angle_deg"] <= highest:
+        raise ValueError(
+            f"A scan's largest angle must be from {lowest:g} to {highest:g} degrees "
+            "(the optical angle, each way)"
+        )
+    if not 1 <= values["angle_count"] <= MAX_ANGLE_COUNT:
+        raise ValueError(f"A scan has from 1 to {MAX_ANGLE_COUNT} angles")
+    lowest, highest = PIVOT_DEPTH_RANGE_MM
+    if not lowest <= values["pivot_depth_mm"] <= highest:
+        raise ValueError(f"A scan's pivot depth must be from {lowest:g} to {highest:g} mm")
+    return MirrorScan(**values)  # type: ignore[arg-type]
+
+
+def check_may_scan(state: OpticalState, element_index: int) -> None:
+    """ValueError if this mirror cannot scan, or the design cannot have a scanner."""
+    mirror = state.elements[element_index]
+    if not isinstance(mirror, PlacedMirror) or mirror.is_curved:
+        raise ValueError("Only a flat mirror can scan")
+    if mirror.is_normal_incidence:
+        raise ValueError("A flat mirror at normal incidence cannot scan: tilt it first")
+    if mirror.offset_mm != 0.0:
+        raise ValueError("A mirror off centre on its face cannot scan: set its offset to 0")
+    check_design_may_scan(state)
+
+
+def check_design_may_scan(state: OpticalState) -> None:
+    """ValueError if the design cannot have a scanning mirror part way along the path."""
+    if state.scan_mirror.enabled:
+        raise ValueError(
+            "The scan mirror on the source plane is on: switch it off to scan with a mirror "
+            "part way along the path"
+        )
+    if state.light_guide is not None:
+        raise ValueError("A scanning mirror needs a laser beam, not a light guide")
+
+
+def set_scan(state: OpticalState, element_index: int, scan: MirrorScan | None) -> None:
+    """Make a flat mirror on the bench scan, change its scan, or stop it (None), and make the
+    fields again (``sync_fields``).
+
+    Raises
+    ------
+    ValueError
+        If the element is not a flat mirror, the design cannot have a scanner
+        (``check_may_scan``), or there would be too many fields. Nothing is changed then.
+    """
+    if not 0 <= element_index < len(state.elements):
+        raise IndexError(f"There is no element {element_index}")
+    mirror = state.elements[element_index]
+    if not isinstance(mirror, PlacedMirror):
+        raise ValueError(f"Element {element_index} ({mirror.name}) is not a mirror")
+    if scan is not None:
+        check_may_scan(state, element_index)
+    old_scan = mirror.scan
+    mirror.scan = scan
+    try:
+        check_field_count(state)
+    except ValueError:
+        mirror.scan = old_scan
+        raise
+    sync_fields(state)
+
+
+def set_scan_pattern(state: OpticalState, pattern: str) -> None:
+    """Choose which combinations of two or more scanners' angles are fields, and make them.
+
+    Raises
+    ------
+    ValueError
+        For an unknown pattern, or one that would make too many fields.
+    """
+    try:
+        new_pattern = ScanPattern(pattern)
+    except ValueError:
+        names = ", ".join(each.value for each in ScanPattern)
+        raise ValueError(f"A scan pattern is one of {names}, not {pattern!r}") from None
+    old_pattern = state.scan_pattern
+    state.scan_pattern = new_pattern
+    try:
+        check_field_count(state)
+    except ValueError:
+        state.scan_pattern = old_pattern
+        raise
+    sync_fields(state)
+
+
+def check_may_add_or_remove(state: OpticalState) -> None:
+    """ValueError if fields cannot be added or removed, as the scanners make them."""
+    if has_scanners(state):
+        raise ValueError(
+            "The scanning mirrors make the fields: change their angles, or the input beam"
+        )
+
+
+def fields_sharing(state: OpticalState, field_index: int, attribute: str) -> list[AnyField] | None:
+    """The fields that take a new value of ``attribute`` together with field ``field_index``
+    while there are scanners, or None if there are none.
+
+    A wavelength changes in every field of that wavelength; any other value in every field of
+    the position (the same light at the other scan points and wavelengths).
+    """
+    if not has_scanners(state):
+        return None
+    chosen = state.fields[field_index]
+    if attribute == "wavelength_nm":
+        return [light for light in state.fields if light.wavelength_nm == chosen.wavelength_nm]
+    return [light for light in state.fields if _position(light) == _position(chosen)]
+
+
+def scan_label(state: OpticalState, light: AnyField) -> str:
+    """The field's scan angles for lists and legends, e.g. "scan 2.5°, -5°" (one angle per
+    scanner, in the order the light meets them); "" without scanners."""
+    if not has_scanners(state):
+        return ""
+    return "scan " + ", ".join(f"{angle:g}\N{DEGREE SIGN}" for angle in light.scan_angles_deg)
+
+
+def is_scanned(state: OpticalState, light: AnyField) -> bool:
+    """True if the field is a scan position: scanning mirrors are on the bench and the field
+    carries their angles."""
+    return bool(light.scan_angles_deg) and has_scanners(state)
+
+
+def swept_angle_deg(light: AnyField) -> float:
+    """The optical angle (degrees) of the scanner a sweep turns, the first the light meets."""
+    return float(light.scan_angles_deg[0])
+
+
+def with_scan_angle(light: AnyField, number: int, angle_deg: float) -> AnyField:
+    """A copy of a scanned field with scanner ``number`` (0 the first the light meets) at
+    ``angle_deg`` (optical, degrees) and the others where the field has them."""
+    angles = list(light.scan_angles_deg)
+    angles[number] = round(float(angle_deg), ANGLE_DECIMALS) + 0.0  # + 0.0: no -0
+    return replace(light, scan_angles_deg=tuple(angles))
+
+
+def with_swept_angle(light: AnyField, angle_deg: float) -> AnyField:
+    """A copy of a scanned field with the first scanner at ``angle_deg`` (``with_scan_angle``):
+    what a sweep against scan angle traces."""
+    return with_scan_angle(light, 0, angle_deg)
+
+
+# What a plot against the swept angle names its axis (``sweep_angle_label``).
+FIELD_ANGLE_LABEL = "field angle (deg)"
+SCAN_ANGLE_LABEL = "scan angle (deg)"
+
+
+def sweep_angle_label(state: OpticalState) -> str:
+    """The name, with its unit, of the angle a sweep of the selected field is plotted against:
+    the first scanner's scan angle for a scanned field, else the field angle."""
+    return SCAN_ANGLE_LABEL if is_scanned(state, state.selected_field) else FIELD_ANGLE_LABEL
+
+
+def sweep_direction(state: OpticalState, light: AnyField) -> tuple[float, float]:
+    """The unit (x, y) direction, unfolded, in which a sweep moves the field: the first
+    scanner's (``scan_direction``) for a scanned field, else y (0, 1), as for any field."""
+    if not is_scanned(state, light):
+        return 0.0, 1.0
+    return scan_direction(scanning_mirrors(state)[0])
+
+
+# Why the analyses that need it refuse a design with a scanner (#375).
+NOT_BEHIND_LENS_REASON = "Not yet with a scanning mirror behind a lens"
+IMAGE_SIMULATION_REASON = "Not yet with scanning mirrors part way along the path"
+# The light from tissue (``collection``, ``scattered_collection``) is launched by its own rays,
+# which carry no scan angles, and which scan angle would be wanted (the one that brings the
+# excitation to the emitter, descanning its light) is not modelled (#388).
+COLLECTION_REASON = (
+    "Not yet with scanning mirrors part way along the path: the light from the object would "
+    "be traced with every scanner at rest"
+)
+
+
+def scanner_behind_lens(state: OpticalState) -> bool:
+    """True if a scanning mirror is behind a lens (or curved mirror), where its angle is not
+    the angle of the light in front of the first lens."""
+    mirrors = scanning_mirrors(state)
+    return (
+        bool(mirrors)
+        and bool(state.focusing_elements)
+        and (max(mirror.z for mirror in mirrors) > state.focusing_elements[0].z)
+    )
+
+
+def ray_angles_by_mirror(
+    state: OpticalState, lights: list[AnyField], rows: np.ndarray
+) -> dict[str, np.ndarray]:
+    """For rays of these fields (``rows``: which of ``lights`` each ray belongs to), each
+    scanning mirror's optical angle, by the mirror's ``element_id``: what the traced rays carry
+    (``ray_launch.give_scan_angles``). Empty if no field has scan angles."""
+    if not any(light.scan_angles_deg for light in lights):
+        return {}
+    by_mirror = {}
+    for number, mirror in enumerate(scanning_mirrors(state)):
+        per_light = [
+            light.scan_angles_deg[number] if number < len(light.scan_angles_deg) else 0.0
+            for light in lights
+        ]
+        by_mirror[mirror.element_id] = np.asarray(per_light, dtype=float)[rows]
+    return by_mirror
+
+
+def scan_direction(mirror: PlacedMirror) -> tuple[float, float]:
+    """The unit (x, y) direction a positive scan angle turns the light towards, unfolded: the
+    mirror's turn direction."""
+    turn = math.radians(mirror.turn_deg)
+    return math.cos(turn), math.sin(turn)

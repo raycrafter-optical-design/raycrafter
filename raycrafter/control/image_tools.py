@@ -1,4 +1,5 @@
-"""The agent tool for image simulation: a picture as the design images it.
+"""The agent tools for pictures of what the design images: image simulation and the star
+pictures (#379).
 
 ``DesignTools`` (``raycrafter.control.tools``) inherits it. It is kept apart from that
 module to keep it a manageable size.
@@ -6,13 +7,13 @@ module to keep it a manageable size.
 
 from __future__ import annotations
 
-from raycrafter.core import image_simulation
+from raycrafter.core import image_simulation, star_field, star_test
 from raycrafter.core.model import OpticalModel
 from raycrafter.report import figures, image_figures
 
 
 class ImageTools:
-    """Image simulation, for ``DesignTools`` to inherit."""
+    """Image simulation and the star pictures, for ``DesignTools`` to inherit."""
 
     model: OpticalModel
 
@@ -39,3 +40,35 @@ class ImageTools:
             self.model.state, picture, width, pixels=pixels
         )
         return figures.figure_to_png_bytes(image_figures.draw_image_simulation(result))
+
+    def get_star_field(
+        self, width_deg: float | None = None, magnification: float | None = None
+    ) -> dict:
+        """The numbers of a field of stars at infinity as the design images them (#379): each
+        star traced (geometric, so no diffraction), coma, vignetting and colour. For the picture
+        call get_plot("star_field").
+
+        width_deg is the square patch of sky's width (by default its corners reach the farthest
+        field, or with every field on the axis the angle where vignetting takes half the
+        light). magnification enlarges each star's image about its centre in the picture (by
+        default chosen so the largest blur shows). Gives largest_blur_um (95 % of a star's rays
+        within it, true size), least_light (the dimmest star's light against one on the axis
+        with no vignetting), stars_with_no_light and the notes. A design imaging a near object
+        has no stars; a collimated output no image.
+        """
+        return star_field.compute_star_field(self.model.state, width_deg, magnification).summary()
+
+    def get_star_test(
+        self, largest_defocus_waves: float = star_test.DEFAULT_LARGEST_DEFOCUS_WAVES
+    ) -> dict:
+        """The numbers of the star test (#379): one star at the selected field's wavelength, on
+        the axis (and at the selected field if it is off the axis), at the best focus and at
+        steps either side of it up to largest_defocus_waves (waves of defocus at the rim of the
+        pupil), from the PSF with diffraction: the obstruction's hole out of focus, the spider's
+        spikes in focus. For the picture call get_plot("star_test").
+
+        Gives the steps in waves and mm (+ behind the focus), each frame's width (um), the peak
+        in focus of each star (the Strehl ratio on the frame's pixels), best_focus_mm (from the
+        image plane) and the notes.
+        """
+        return star_test.compute_star_test(self.model.state, largest_defocus_waves).summary()

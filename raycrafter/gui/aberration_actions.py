@@ -10,6 +10,9 @@ controls leave it open. It shows:
   showed (if it is still on the bench: not after it is deleted or another design is opened);
 - else nothing ("Select a paraxial lens").
 
+A lens of a live instrument (#398) is shown greyed, with a note: it changes only through the
+instrument's inputs, until it is detached.
+
 It opens only from the paraxial lens's "Aberrations" button in the context bar or its
 right-click menu, never on a click on a lens: that would narrow the side view under the
 pointer as a drag starts.
@@ -32,6 +35,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, TypeGuard
 
+from raycrafter.core import instruments
 from raycrafter.core.height_colours import HEIGHT_RAY_COUNT, colour_by_height_reason
 from raycrafter.core.seidel import compute_seidel
 from raycrafter.core.state import AnyElement, LensAberrations, PlacedLens
@@ -191,11 +195,23 @@ class AberrationActions:
             self.panel.show_no_lens()
             return
         index, lens = shown
+        instrument_id = instruments.instrument_id(state, index)
         note = ""
-        if lens.aberrations is not None and self.is_open():
+        if instrument_id is not None:  # changed only through the instrument's inputs (#398)
+            name = instruments.instrument_name(state, instrument_id)
+            note = f"Part of the {name}: Detach it to edit"
+        elif lens.aberrations is not None and self.is_open():
             note = compute_seidel(state).lens_brief_notes.get(index, "")
         off = self._switched_off_terms(lens)
-        self.panel.show_lens(lens.name, lens.aberrations, wavelength_nm, True, note, off)
+        self.panel.show_lens(
+            lens.name,
+            lens.aberrations,
+            wavelength_nm,
+            True,
+            note,
+            off,
+            editable=instrument_id is None,
+        )
 
     def _switched_off_terms(self, lens: PlacedLens | None) -> LensAberrations | None:
         """The terms a lens (None: the next lens) had when its box was unticked, if any."""

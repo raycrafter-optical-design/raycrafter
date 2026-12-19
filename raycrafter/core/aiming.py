@@ -11,11 +11,39 @@ optics. It has no Qt code.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import numpy as np
 
 MAX_STEPS = 30  # a ray not on target after this many is given up
+MAX_STEPS_WHILE_DRAGGING = 12  # as MAX_STEPS, for the quick pupil probes of a drag frame (#447)
 MAX_HALVINGS = 8  # of a first guess that misses a surface
+
+
+@dataclass(frozen=True)
+class AimingEffort:
+    """How hard aiming tries for a ray that is hard to place on its target.
+
+    A ray that no aiming can bring to its target (a filled stop's beam heavily cut by the
+    system, #447) uses every step it is given, which makes a drag frame slow. While something
+    is dragged the pupil probes may give up sooner: a ray lost then only thins the light
+    box's estimate slightly, and the redraw on release aims exactly (``EXACT``).
+
+    Attributes
+    ----------
+    max_steps : int
+        Newton steps given to each ray.
+    retry_from_linear_start : bool
+        Whether a ray that a remembered aiming map's start leaves off target is aimed again
+        from the linear start (``ray_launch``), so that an out-of-date map loses no ray.
+    """
+
+    max_steps: int = MAX_STEPS
+    retry_from_linear_start: bool = True
+
+
+EXACT = AimingEffort()
+WHILE_DRAGGING = AimingEffort(max_steps=MAX_STEPS_WHILE_DRAGGING, retry_from_linear_start=False)
 
 # evaluate(unknowns, rows) -> positions: ``rows`` says which ray each row of ``unknowns``
 # (n x 2) belongs to; the result (n x 2) is where it crosses the plane, NaN if it never does.
@@ -50,6 +78,7 @@ def aim(
     rows: np.ndarray,
     tolerance: float,
     safe: np.ndarray,
+    max_steps: int = MAX_STEPS,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Find each ray's unknowns so that it crosses the plane at its target.
 
@@ -70,6 +99,8 @@ def aim(
     safe : numpy.ndarray
         For each ray, unknowns known to reach the plane (n x 2): a first guess that misses a
         surface is drawn back towards these until it does not.
+    max_steps : int
+        Most Newton steps to give a ray (``AimingEffort.max_steps``).
 
     Returns
     -------
@@ -90,7 +121,7 @@ def aim(
         unknowns[lost] = 0.5 * (unknowns[lost] + safe[lost])
         errors[lost] = evaluate(unknowns[lost], rows[lost]) - targets[lost]
 
-    for _ in range(MAX_STEPS):
+    for _ in range(max_steps):
         error_size = np.hypot(errors[:, 0], errors[:, 1])
         unsolved = np.flatnonzero(~(error_size <= tolerance) & np.isfinite(error_size))
         if unsolved.size == 0:

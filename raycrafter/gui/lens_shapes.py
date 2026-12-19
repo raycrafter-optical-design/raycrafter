@@ -1,9 +1,11 @@
-"""How lenses, apertures and fold mirrors are drawn on the side view: shape and drag handle.
+"""How lenses, apertures, mirrors and obstructions are drawn on the side view: shape and drag
+handle.
 
 ``LensShape`` draws a lens (a glass body, or for a paraxial lens a line with arrowheads),
-``ApertureShape`` an aperture (a blade each side of its opening) and ``MirrorShapeOnPlot`` a
-fold mirror (its tilted face, at true angle and size, the path carrying straight on past it);
-``shape_for`` picks one.
+``ApertureShape`` an aperture (a blade each side of its opening), ``MirrorShapeOnPlot`` a
+fold mirror (its tilted face, at true angle and size, the path carrying straight on past it)
+and ``ObstructionShapeOnPlot`` an obstruction (its body thick, its vanes thin); ``shape_for``
+picks one.
 ``ElementGraphics`` adds the invisible region by which an element on the bench is dragged.
 ``Placement`` holds the dashed "ghost" of elements being placed, before they are on the
 bench. They are kept apart from ``raycrafter.gui.side_view``, which arranges them, to keep
@@ -12,17 +14,32 @@ that file a manageable size.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QFontMetricsF, QPainterPath, QPainterPathStroker, QTransform
+from PyQt6.QtGui import (
+    QBrush,
+    QFontMetricsF,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPainterPathStroker,
+    QPen,
+    QPixmap,
+    QTransform,
+)
 from PyQt6.QtWidgets import QGraphicsPathItem
 
 from raycrafter import palette
+from raycrafter.core import obstructions
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.box_shells import BoxShell, box_shell
+from raycrafter.core.cylinders import side_section
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
     STAMP_ALPHA,
@@ -36,14 +53,25 @@ from raycrafter.core.plot_geometry import (
     objective_shape,
     stamp_font_px,
 )
-from raycrafter.core.state import AnyElement, PlacedAperture, PlacedLens, PlacedMirror
+from raycrafter.core.state import (
+    AnyElement,
+    Instrument,
+    PlacedAperture,
+    PlacedLens,
+    PlacedMirror,
+    PlacedObstruction,
+)
 from raycrafter.gui.style import colour_with_alpha, join_with_gaps
 
 LENS_FILL_ALPHA = 70  # fill opacity (0-255) of a lens on the bench
+SHELL_FILL_ALPHA = 150  # of a black box's housing
 GHOST_FILL_ALPHA = 35  # fill opacity of a lens being placed
+FAINT_LINE_ALPHA = 110  # opacity (0-255) of what is behind the view's plane: a far plate rim
 PARAXIAL_LINE_WIDTH_PX = 3  # a paraxial lens is drawn as a line this thick
 APERTURE_LINE_WIDTH_PX = 5  # an aperture's blades are drawn this thick
 MIRROR_LINE_WIDTH_PX = 3.5  # the outline of a fold mirror's face
+OBSTRUCTION_LINE_WIDTH_PX = 5  # an obstruction's body, seen from the side
+VANE_LINE_WIDTH_PX = 1.5  # its spider vanes, seen from the side
 NO_SIZE_LINE_WIDTH_PX = 2.5  # the dashed plane of a back aperture with no size
 PARAXIAL_ARROW_SIZE_PX = 11  # size of the arrowheads at each end of a paraxial lens
 PARAXIAL_GRAB_HALF_WIDTH_PX = 5  # a paraxial lens can be hovered and dragged this far either side
@@ -144,6 +172,56 @@ class StampLabel(pg.TextItem):
         self.plot_item.removeItem(self)  # not only the view box's: the plot item lists it too
 
 
+def hatch_pitch(gdd_fs2: float) -> int | None:
+    """Pixel pitch for glass. The default doublet at 647 nm gives 9 and 6 px.
+
+    A soft floor and ceiling keep weak glass visible and dense flint quiet.
+    """
+    if not math.isfinite(gdd_fs2):
+        return None
+    return round(5 + 8 / (1 + (min(abs(gdd_fs2), 2000) / 650) ** 4))
+
+
+@lru_cache(maxsize=18)
+def _hatch(pitch: int, reverse: bool) -> QBrush:
+    """Mirror alternate pieces so adjacent hatching meets at right angles."""
+    tile = QPixmap(pitch * 2, pitch * 2)
+    tile.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(tile)
+    painter.setPen(QPen(colour_with_alpha(palette.TOOL_HATCH, 94), 1.5))
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    for offset in (-pitch, 0, pitch):
+        painter.drawLine(-2, offset * 2 - 2, 2 * pitch + 2, 2 * (pitch + offset) + 2)
+    painter.end()
+    brush = QBrush(tile)
+    brush.setTransform(QTransform.fromScale(-0.5 if reverse else 0.5, 0.5))
+    return brush
+
+
+class GlassFill(QGraphicsPathItem):
+    """Keep hatch pitch in screen pixels and clip each pattern to its glass."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.bodies: list[QPainterPath] = []
+        self.pitches: list[int | None] = []
+
+    def paint(self, painter, option, widget=None) -> None:
+        super().paint(painter, option, widget)
+        if not self.pitches or len(self.pitches) != len(self.bodies):
+            return
+        transform = painter.worldTransform()
+        painter.save()
+        painter.setWorldTransform(QTransform())
+        for index, (body, pitch) in enumerate(zip(self.bodies, self.pitches, strict=True)):
+            if pitch is None:
+                continue
+            outline = transform.map(body)
+            if outline.boundingRect().width() >= 4:
+                painter.fillPath(outline, _hatch(pitch, reverse=bool(index % 2)))
+        painter.restore()
+
+
 class LensShape(ElementShape):
     """The pyqtgraph items that draw a lens.
 
@@ -166,9 +244,13 @@ class LensShape(ElementShape):
             self.items = [self.outline, self.arrowheads]
         else:
             # The fill is one path holding every glass body; the outline curve draws the lines.
-            self.fill = QGraphicsPathItem()
+            self.fill = GlassFill()
             self.fill.setPen(pg.mkPen(None))
-            self.items = [self.fill, self.outline]
+            # The far rims of a plate tilted across the view (#425), faint and dashed.
+            self.faint = pg.PlotCurveItem(connect="finite")
+            self.band = QGraphicsPathItem()  # a painted ring on a black box's housing
+            self.band.setPen(pg.mkPen(None))
+            self.items = [self.fill, self.band, self.faint, self.outline]
         for item in self.items:
             plot_item.addItem(item)
         self.stamp: StampLabel | None = None  # made when a black box is drawn
@@ -185,14 +267,74 @@ class LensShape(ElementShape):
             return
 
         shapes = lens_outline(element)
+        shell = box_shell(element)
+        if shell is not None:
+            self._draw_shell(shell, shapes, line_style, ghost=dashed)
+            self._draw_stamp(element, palette.TOOL_INK)
+            return
         path = pg.arrayToQPath(*_joined(shapes.bodies), connect="finite")
         path.setFillRule(Qt.FillRule.WindingFill)
         self.fill.setPath(path)
+        self.fill.bodies = []
+        real_glass = not (dashed or element.is_black_box or element.is_objective)
+        if real_glass:
+            if (
+                len(shapes.bodies) == 1
+                and not element.is_tilted
+                and all(surface.semi_aperture_mm is None for surface in element.surfaces)
+            ):
+                # The standard outline combines cemented pieces. Split at its actual
+                # surface arcs, skipping air gaps. The last two lines are the rims.
+                for i, surface in enumerate(element.surfaces_in_use()[:-1]):
+                    if surface.material_after != "air":
+                        front, back = shapes.lines[i : i + 2]
+                        x = np.concatenate((front[0], back[0][::-1]))
+                        y = np.concatenate((front[1], back[1][::-1]))
+                        self.fill.bodies.append(pg.arrayToQPath(x, y))
+            else:
+                self.fill.bodies = [pg.arrayToQPath(x, y) for x, y in shapes.bodies]
         self.outline.setData(*_joined(shapes.lines))
+        if shapes.faint_lines:
+            self.faint.setData(*_joined(shapes.faint_lines))
+            faint_colour = colour_with_alpha(colour, FAINT_LINE_ALPHA)
+            self.faint.setPen(pg.mkPen(faint_colour, width=1.2, style=Qt.PenStyle.DashLine))
+        else:
+            self.faint.setData([], [])
 
         self.outline.setPen(pg.mkPen(colour, width=1.8, style=line_style))
         fill_alpha = GHOST_FILL_ALPHA if dashed else LENS_FILL_ALPHA
-        self.fill.setBrush(pg.mkBrush(colour_with_alpha(colour, fill_alpha)))
+        if real_glass and colour == palette.LENS:
+            self.fill.setBrush(pg.mkBrush(colour_with_alpha(palette.TOOL_BRASS, 39)))
+            self.outline.setPen(pg.mkPen(palette.TOOL_INK, width=1.35))
+        else:
+            self.fill.setBrush(pg.mkBrush(colour_with_alpha(colour, fill_alpha)))
+        self._draw_stamp(element, colour)
+
+    def _draw_shell(self, shell: BoxShell, shapes, line_style, ghost: bool) -> None:
+        """A black box that has its housing drawn: pale blue, shaded as a round thing is, in
+        ink, with the blades of its stop (``shapes.lines`` after the plain body's two)."""
+        path = pg.arrayToQPath(*shell.silhouette, connect="all")
+        self.fill.setPath(path)
+        self.fill.bodies = []
+        alpha = GHOST_FILL_ALPHA if ghost else SHELL_FILL_ALPHA
+        # In plot coordinates, so it follows the zoom: light from above, dark at both edges.
+        shade = QLinearGradient(0.0, shell.radius_mm, 0.0, -shell.radius_mm)
+        light, plain, edge = palette.SHELL_TINTS[shell.tint]
+        for place, colour in ((0.0, edge), (0.3, light), (0.65, plain), (1.0, edge)):
+            shade.setColorAt(place, colour_with_alpha(colour, alpha))
+        self.fill.setBrush(QBrush(shade))
+        band_path = QPainterPath()
+        for z, y in shell.bands:
+            band_path.addPath(pg.arrayToQPath(z, y, connect="all"))
+        self.band.setPath(band_path)
+        self.band.setBrush(pg.mkBrush(colour_with_alpha(palette.SHELL_BAND, alpha)))
+        self.outline.setData(*shell.silhouette)
+        self.outline.setPen(pg.mkPen(palette.TOOL_INK, width=1.35, style=line_style))
+        self.faint.setData(*_joined([*shell.details, *shapes.lines[2:]]))
+        self.faint.setPen(pg.mkPen(colour_with_alpha(palette.TOOL_INK, FAINT_LINE_ALPHA), width=1))
+
+    def _draw_stamp(self, element: PlacedLens, colour: str) -> None:
+        """The name across a black box, objective or cylinder."""
         stamp = element_stamp(element)
         if stamp is not None and self.stamp is None:  # no cost to any other lens
             self.stamp = StampLabel(self.plot_item)
@@ -294,8 +436,48 @@ class MirrorShapeOnPlot(ElementShape):
         self.outline.setPen(pen)
 
 
+class ObstructionShapeOnPlot(ElementShape):
+    """An obstruction (#374) seen from the side: its body a thick line over the height it
+    covers, its vanes a thin one over theirs (``plot_geometry.obstruction_lines_mm``). With no
+    body the vanes are the outline, which the selection glows round.
+
+    Attributes
+    ----------
+    reach_mm : float
+        How far from the axis the vanes are drawn (``obstructions.drawn_reach_mm``).
+    """
+
+    def __init__(self, plot_item: pg.PlotItem) -> None:
+        super().__init__(plot_item)
+        self.reach_mm = obstructions.MINIMUM_REACH_MM
+        self.outline = pg.PlotCurveItem(connect="finite")
+        self.vanes = pg.PlotCurveItem(connect="finite")
+        self.items = [self.vanes, self.outline]
+        for item in self.items:
+            plot_item.addItem(item)
+
+    def draw(self, element: AnyElement, colour: str, dashed: bool = False) -> None:
+        """Draw the body and the vanes at the obstruction's z."""
+        assert isinstance(element, PlacedObstruction)
+        body, vanes = obstructions.side_profile_mm(element, self.reach_mm)
+        z = [element.z, element.z]
+        style = Qt.PenStyle.DotLine if dashed else Qt.PenStyle.SolidLine
+        thick = pg.mkPen(colour, width=OBSTRUCTION_LINE_WIDTH_PX, style=style)
+        thin = pg.mkPen(colour, width=VANE_LINE_WIDTH_PX, style=style)
+        for pen in (thick, thin):
+            pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+        if body is None:
+            self.outline.setData(z, list(vanes) if vanes is not None else [0.0, 0.0], pen=thin)
+            self.vanes.setData([], [])
+            return
+        self.outline.setData(z, list(body), pen=thick)
+        self.vanes.setData(z if vanes is not None else [], list(vanes or ()), pen=thin)
+
+
 def shape_for(plot_item: pg.PlotItem, element: AnyElement) -> ElementShape:
     """A new shape of the right kind for this element, on the plot."""
+    if isinstance(element, PlacedObstruction):
+        return ObstructionShapeOnPlot(plot_item)
     if isinstance(element, PlacedAperture):
         return ApertureShape(plot_item)
     if isinstance(element, PlacedMirror):
@@ -313,8 +495,15 @@ def drawn_half_height_mm(
         return aperture_blade_mm(aperture_radius_mm(element, open_diameter_mm))[1]
     if isinstance(element, PlacedMirror):
         return float(np.abs(mirror_outline_mm(element)[1]).max())
+    if isinstance(element, PlacedObstruction):
+        body, vanes = obstructions.side_profile_mm(element, obstructions.MINIMUM_REACH_MM)
+        return max(abs(value) for value in (*(body or ()), *(vanes or ()), 1.0))
     if isinstance(element, PlacedLens) and element.is_objective:
         return objective_shape(element).barrel_radius
+    if isinstance(element, PlacedLens) and (shell := box_shell(element)) is not None:
+        return shell.radius_mm
+    if isinstance(element, PlacedLens) and element.rectangle_mm is not None:
+        return side_section(element).semi_aperture  # a turned rectangle, cut by y-z (#365)
     return element.semi_aperture
 
 
@@ -327,6 +516,8 @@ def drawn_extent_z(element: AnyElement) -> tuple[float, float]:
     if isinstance(element, PlacedLens) and element.is_objective:
         shape = objective_shape(element)
         return shape.front_z, shape.back_z
+    if isinstance(element, PlacedLens) and (shell := box_shell(element)) is not None:
+        return shell.front_z, shell.back_z
     return element.z, element.back_z
 
 
@@ -441,9 +632,9 @@ class ElementGraphics:
             edge_line.setPen(pg.mkPen(None))
             edge_line.setHoverPen(pg.mkPen(None))  # pyqtgraph's own is red (#287)
         self.set_movable(True)
-        if isinstance(element, (PlacedAperture, PlacedMirror)):
-            # An aperture or mirror against a lens must still be grabbable: its region lies
-            # on top.
+        if isinstance(element, (PlacedAperture, PlacedMirror, PlacedObstruction)):
+            # An aperture, mirror or obstruction against a lens must still be grabbable: its
+            # region lies on top.
             self.region.setZValue(self.region.zValue() + 1)
         plot_item.addItem(self.region)
 
@@ -517,6 +708,9 @@ class Placement:
         Their dashed outlines on the plot, one per element.
     assembly_name : str or None
         For a user part, its name, which the new assembly is given.
+    instrument : Instrument or None
+        For a user part saved from a live instrument, its recipe: the elements go on as that
+        instrument (#398).
     fits : bool
         True if the lenses fit at the ghost's current position.
     """
@@ -524,6 +718,7 @@ class Placement:
     elements: list[AnyElement]
     ghosts: list[ElementShape] = field(default_factory=list)
     assembly_name: str | None = None
+    instrument: Instrument | None = None
     fits: bool = False
 
     @property
@@ -567,7 +762,8 @@ class Placement:
 
 
 def ghost_colour(placement: Placement) -> str:
-    """Lens blue (dark for an aperture, steel for a fold mirror) where the new elements fit;
+    """Lens blue (dark for an aperture, steel for a fold mirror, near black for an obstruction)
+    where the new elements fit;
     red where they do not."""
     if not placement.fits:
         return palette.GHOST_BLOCKED
@@ -575,4 +771,6 @@ def ghost_colour(placement: Placement) -> str:
         return palette.APERTURE
     if all(isinstance(element, PlacedMirror) for element in placement.elements):
         return palette.FOLD_MIRROR
+    if all(isinstance(element, PlacedObstruction) for element in placement.elements):
+        return palette.OBSTRUCTION
     return palette.LENS

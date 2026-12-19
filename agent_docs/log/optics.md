@@ -324,3 +324,127 @@ Conrady (5) and Sellmeier 4 (9) are converted to refractiveindex.info formulas 7
 `DEFAULT_CATALOGUES`: no name known before resolves differently (checked over all 3299 AGF names).
 W: Rob (2026-12-13), to offer the catalogue lenses made of them. Crystals as their ordinary index,
 as Zemax does on a surface that is not birefringent.
+
+### 261215 Scanning mirrors part way along the path; scan positions are fields (#375)
+D: (Rob, 2026-12-15) a scanner is a flat fold mirror that turns in its plane of incidence
+(`PlacedMirror.scan`), traced unfolded: per ray, reflect at the turned face, then mirror through the
+face at rest (`c.scanner_optiland`). Each fld = input light + every scanner's optical angle (as #79);
+defaults 3 angles, +-5 deg, pivot on the face; at most 11 angles and 100 flds. 2+ scanners: a design
+setting, corners always: lines and corners, lines and outline (default), grid. Drawn at rest. Not with
+#79's mirror or a light guide (the light before is a laser); no ZMX yet.
+W: stays on the straight path (#60). Stage 0 (issue comment): exact against a vector reflection, 2.4 ms
+per scan position against 14.6 ms per rebuild; per-ray angles keep joined traces (21 flds: 5.1 ms with,
+5.2 ms at rest). Angles are a tuple in path order, not keyed by element id: ids are not saved, so
+reloaded designs would never equal (named designs, history).
+
+### 261215 Analyses against scan angle: the sweeps turn the first scanner (#375, #136)
+D: (Rob, 2026-12-15: field sweep, distortion, field curvature, beam crossing, vignetting, #136 walk
+in this branch) a scanned fld's field angle is the first scanner's optical angle; every sweep turns
+that scanner, the others kept (`fields.swung_to_angle`). Distortion of 2 scanners is over the scan
+square of their angles with ideal f tan(a) d1 + f tan(b) d2, so a galvo pair's pincushion shows.
+X: an angle per scanner on every plot (a choice of scanner per sweep): later, if wanted.
+W: one place changes every sweep; checked against the equivalent tilted-beam design. Image
+simulation refused (its scene is beam angles before the lenses); Seidel refused for a scanner behind
+a lens; plot axes still say "field angle".
+
+### 261216 File sizes after the obstruction (#374)
+N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".
+
+### 261216 Cylindrical and rectangular lenses turn by 0 or 90 deg only (#403)
+D: `PlacedLens.rotation_deg` is 0 or 90 (`cylinders.checked_rotation_deg`; any multiple of 90 kept as
+one of them, else refused, in files too). x and y then never mix: each section is a system of
+revolution with exact EFL, BFL, magnification and f-number (`c.cylinder_focus`). Rob, 261216.
+W: any other angle couples x and y (two cylinders at 45/135 deg: paraxial BFL 28.5 against 20.1 mm
+real), needing a 4x4 paraxial matrix and ZMX coordinate breaks; the arbitrary-angle code was removed.
+
+### 261216 A curved mirror in a medium: paraxial f divided by n (#382)
+D: the unfolded mirror's thin paraxial element gets f/n (`mirror_optiland`, n of the medium in front at
+the build's wavelength): OL's paraxial surface bends by u' = (n u - y/f)/n', while reflection gives
+u + 2yc whatever the index. Equal to OL's own folded mirror in water to 1e-9. Rob, 261216.
+N: n at one wavelength: in a dispersing medium the paraxial focus at other wavelengths is off by the
+index ratio (0.4 % in water); real rays are exact.
+
+### 261216 Aiming starts from a fitted map of the field's last aiming (speed)
+D: (Rob agreed to the speed fixes, 261216) each fld's solved aiming is fitted by a polynomial in stop
+position (`c.aim_maps`, degree <= 5, 2 rays a term) and kept in `AimMemory`; the next aiming of the
+fld, at any pupil points (a redraw, a cut spot's probes), starts from it; a ray a map's start leaves
+off target (a map of a system since changed a lot: undo, typed value) is aimed again from the linear
+start, so no ray is lost that it would find. Chief rays are reused only on the very same Optiland
+system. Answers unchanged: the solve still runs to its tolerance.
+W: the linear start missed by ~0.5 mm in a 27-surface objective (8 traces a solve); from the map,
+~0.002 mm (3-4). Cut spots re-solved their chief rays per probe. A design with such an objective:
+drag frame 274 -> 186 ms, settling after a fld deleted 8.1 -> 4.4 s (with availability tracing the
+selected fld's wavefront once, and its spot taken from the redraw).
+
+### 261216 Tilted flat plates follow the hardware (#425)
+D: (Rob, 261216) a tilted plate (`PlacedLens.tilt_x_deg`, `tilt_y_deg`, `c.plate_tilt`) turns about its
+centre, as in a cube or holder, and the elements behind stay on the axis: only the light is shifted
+(`plate_shift_mm`) and aberrated. Flat plates only.
+X: Zemax's convention (tilt about the front vertex, axis carried on through the tilted back vertex,
+everything behind `t sin(i)` to the side): the same light, but it puts the parts behind where no
+lens tube would. Documented, not modelled.
+W: checked against the shift formula and Coddington's astigmatism of a converging beam (1 %).
+D: a plate tilts about x or about y, not both: a dichroic or tilted filter does, and a ZMX file of a
+turn about both needs a break's order flag (`PARM 6`), which Optiland's reader does not follow as
+Zemax does (its trace of such a file differed by 0.03 % in spot size). Paraxial analyses take the
+plate untilted (it has no power); Optiland's `ParaxialDomainWarning` saying so is silenced in
+`c.plate_tilt` and in pytest's settings.
+D: ZMX export writes a tilted plate as breaks round it that turn it about the bench's planes and bring
+the axis back (`c.zmx_plate_export`), so a file holds the hardware; it reads back exactly.
+D: (Rob, 261216) the side view draws a plate tilted about y (across the view) as its cut through the
+centre, with the halves of its rims nearer the viewer solid and the far halves faint and dashed
+(`plate_section`), so which way it leans shows; tilted about x it is a slanted slab.
+D: (Rob, 261216) neighbours keep clear of a tilted plate's rim, not just its vertices: the rim's reach
+(`rim_reach_mm`) counts in the gap rules (`c.gaps`), and a tilt whose rim would reach a neighbour is
+refused. A 32 mm plate at 45 deg reaches ~11 mm further each side than its thickness.
+
+### 261216 An OAP used as the stop is a disc across the path at P (#406)
+D: (Rob agreed, 261216) the stop of an OAP is a disc across the path at P, centred on the axis
+(`c.off_axis_parabola.stop_radius_mm`): a focusing one's is the mirror's circle; a collimating one's
+the smallest disc about the axis holding the rim seen from the focus, so the whole face is lit and
+the rim cuts some rays (~28% on axis at 90 deg). Aimed in that plane (`_Aim.stop_is_plane`).
+W: it is what a Zemax file holds (a flat STOP surface at P, filled by real aiming), so files round-trip
+exactly; the mirror's circle would leave part of a collimating face unlit, a non-round stop is not
+something Zemax's aiming fills. The disc assumes light from the focus (focusing: from infinity).
+
+### 261216 The OAP paper's Fig. 5 verdicts do not hold for light along the axis (#367)
+D: tests pin that a paraboloid focuses a collimated beam along its parent axis perfectly, so the
+paper's "RFL > 15 beam diameters" rule (Fig. 5) is not RayCrafter's; its Fig. 6 rule (RFL > 25 D,
+light from the focus) is. Fig. 5's spots are consistent with its 2 m point source. Rob, 261216.
+
+### 261216 A cylinder design's exit pupil and reference sphere are the y-z section's (#400)
+D: (Rob, 261216) the wavefront of a design with a cylindrical lens is referred to the usual sphere
+(centred on the chief ray's image), its radius the y-z section's exit pupil distance, as Zemax's
+paraxial data (its trace is in y-z). RMS = Zemax's to 2e-5 on cylinder_pcx and crossed_pair.
+W: a per-section pupil is #404; an astigmatic design then just shows its astigmatism, as in Zemax.
+
+### 261216 With cylinders the pupil is laid on the reference sphere; a line focus is an image (#400)
+D: (Rob, 261216) for designs with a cylindrical lens only, `PupilWave.cosine_l/m` are the wavelets'
+cosines on the reference sphere (`laid_on_sphere`; the rays' own where the sphere is a plane), and
+a light narrowed across one direction is an image (`cylinder_wavefront.narrowest_ratio`). Autofocus
+on the wavefront is allowed with cylinders.
+W: behind a lone cylinder every ray has one x cosine, so the pupil had no width; for all designs it
+would change existing numbers by ~1% out of focus.
+
+### 261216 With cylinders the MTF is checked frequency by frequency (#400, #440)
+D: (Rob, 261216) with a cylindrical lens the MTF puts the quadratic part of the phase back exactly
+(`QuadraticPart`) and stops each curve (NaN, a note) at the first frequency whose product's phase
+is not resolved (`resolved_shift_count`), instead of refusing it all (`is_resolved`).
+W: at a line focus the unfocused section has hundreds of waves; the focused one's MTF is exact.
+N: cylinder-only for now; #440 considers it for every design.
+
+### 261216 With cylinders, no diffraction image below a Fresnel number of 10 (#400)
+D: (Rob, 261216) with a cylindrical lens, the PSF, MTF and Strehl ratio are refused when a
+section's Fresnel number seen from the image (a theta / lambda) is below `MIN_FRESNEL_NUMBER` = 10
+(`NOT_FOCUSED_REASON`); encircled energy is then geometric only. RMS wavefront and fans are given.
+W: a section whose light reaches the image nearly parallel (e.g. telecentric, exit pupil at
+infinity) has no diffraction image the Debye sum can describe; normal cylinder designs are at 170+.
+N: image simulation stays refused for cylinders; Rob, 261216: not needed.
+
+### 261219 Drag frames give up sooner on rays that will not aim (#447)
+D: (Rob, 261219, option B) the pupil probes of the drag route (`analysis.quickly_refit_spots` -> `pupil_fit.trace_fitted`)
+aim with `aiming.WHILE_DRAGGING`: at most 12 steps a ray (`MAX_STEPS` is 30) and no second aiming from the linear start
+of a ray a remembered map's start left off target. The exact pass on release is unchanged (`aiming.EXACT`).
+W: a filled stop's beam heavily cut by the system has many hopeless probes, each using every step twice (~1.9 s a frame on
+the Nikon CFI75 LWD 16XW). Checked: same rays through and light share on that and both Olympus objectives (0 % lost).
+Rejected: a global switch; capping the exact pass too.

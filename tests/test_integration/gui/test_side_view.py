@@ -315,11 +315,30 @@ def test_the_object_label_is_readable_with_the_object_plane_at_zero(application)
     window.close()
 
 
+def test_the_timings_are_hidden_until_asked_for_and_the_choice_is_kept(application):
+    window = MainWindow(act508_model())
+    item = window.side_view.timings.item
+    assert not item.isVisible()
+    assert window.timings_action.text() == "Show timings"
+
+    window.timings_action.trigger()
+    assert item.isVisible()
+    assert window.timings_action.text() == "Hide timings"
+    window.close()
+
+    reopened = MainWindow(act508_model())
+    assert reopened.timings_action.text() == "Hide timings"
+    reopened.timings_action.trigger()
+    assert not reopened.side_view.timings.item.isVisible()
+    reopened.close()
+
+
 def test_the_timings_sit_bottom_right_clear_of_the_image_label(application):
     window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     side_view = window.side_view
+    window.timings_action.trigger()
     window.model.state.image_z = side_view.image_max_z()  # its label is in the top-right
     window.recompute_and_redraw()
     application.processEvents()
@@ -394,4 +413,26 @@ def test_clicking_a_paraxial_lens_after_placing_one_opens_its_editor(application
             window.tools.bar.pages.currentWidget()
             is window.tools.bar.page_of_tool[Tool.ADD_PARAXIAL_LENS]
         )
+    window.close()
+
+
+def test_glass_hatching_uses_each_pieces_dispersion(application):
+    from raycrafter.gui.lens_shapes import _hatch, hatch_pitch
+
+    window = MainWindow()
+    window.show()
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    fill = window.side_view.element_graphics[0].shape.fill
+    assert len(fill.bodies) == 2
+    assert fill.pitches == [9, 6]
+    assert _hatch(9, False).transform().m11() == -_hatch(6, True).transform().m11()
+    window.model.state.selected_field_index = 0
+    window.side_view.set_glass_hatching(window.model.compute_dispersion().pieces)
+    assert fill.pitches == [6, 5]
+    window.side_view.set_glass_hatching([])
+    assert not fill.pitches
+    assert hatch_pitch(float("nan")) is None
+    assert hatch_pitch(-650) == hatch_pitch(650) == 9
+    assert hatch_pitch(0) == 13 and hatch_pitch(10000) == 5
     window.close()

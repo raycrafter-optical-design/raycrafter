@@ -13,7 +13,8 @@ catalogues' coating tables).
 A window that is edited keeps its place as a replaced lens does (``replacement``): a locked
 gap in front keeps its front face, else a locked gap behind keeps its back face; otherwise,
 as it has no power, it stays centred where it was. An edit that would make it overlap a
-neighbour is refused. It has no Qt code.
+neighbour makes room by growing free gaps, as a replacement does; it is refused only where
+the overlap is across a locked gap. It has no Qt code.
 """
 
 from __future__ import annotations
@@ -199,4 +200,6 @@ def set_window(
         window.window.coating if coating is None else coating,
         window.z,
     )
+    # It keeps its tilt (#425); the overlap check then counts the new size's tilted rim.
+    new_window.tilt_x_deg, new_window.tilt_y_deg = window.tilt_x_deg, window.tilt_y_deg
     replacement.replace_lens(state, element_index, new_window)

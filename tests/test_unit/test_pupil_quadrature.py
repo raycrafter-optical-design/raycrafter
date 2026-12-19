@@ -17,11 +17,11 @@ from raycrafter.core.pupil_quadrature import QUADRATURE_RINGS, QUADRATURE_SPOKES
 from raycrafter.core.wavefront import (
     SWEEP_PUPIL_SAMPLES,
     PupilWave,
-    compute_wavefront_vs_field,
     pupil_grid,
     trace_wavefronts,
     with_quadrature,
 )
+from raycrafter.core.wavefront_results import compute_wavefront_vs_field
 from tests.act508 import act508_bench
 
 WAVELENGTH_NM = 587.6

@@ -51,7 +51,7 @@ def test_the_drop_down_lists_every_surface_and_the_diagram_follows_the_choice(wi
         "ACT508-200-A (back)",
         "Image plane",
     ]
-    assert title(panel) == "ACT508-200-A (front)"
+    assert panel.surface_box.currentText() == "ACT508-200-A (front)"
     assert legend_entries(panel) == ["Field 0: +0.0 deg", "Field 1: +2.0 deg"]
     assert "max radius" in panel.plot_widget.toolTip()  # the numbers: no text under the plot
     assert "50.8 mm aperture" in panel.plot_widget.toolTip()
@@ -72,7 +72,7 @@ def test_the_choice_is_kept_as_the_design_changes_and_dropped_with_its_element(w
     window.model.state.fields[1].angle_deg = 3.0
     settle(window)
     assert panel.surface_box.currentText() == "ACT508-200-A (back)"
-    assert title(panel) == "ACT508-200-A (back)"
+    assert not panel.plot_widget.getPlotItem().titleLabel.isVisible()
 
     window.model.delete_element(0)
     window.side_view.rebuild_element_graphics()
@@ -86,11 +86,11 @@ def test_until_one_is_chosen_the_diagram_follows_the_back_aperture(window):
     window.model.insert_element(window.model.make_aperture(320.0, 7.0))
     window.side_view.rebuild_element_graphics()
     settle(window)
-    assert title(panel) == "ACT508-200-A (front)"  # the first lens
+    assert panel.surface_box.currentText() == "ACT508-200-A (front)"  # the first lens
     element_menu_action(window, 1, "Back aperture").trigger()  # the right-click route still works
     window.show_tab(panel)  # marking it brought the back aperture's tab to the front
     settle(window)
-    assert title(panel) == "Aperture Ø7 mm [back aperture]"
+    assert panel.surface_box.currentText() == "Aperture Ø7 mm [back aperture]"
     assert "7 mm aperture" in panel.plot_widget.toolTip()
 
 

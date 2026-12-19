@@ -1,0 +1,101 @@
+"""First-order properties of the two sections of a design with cylindrical lenses (#365, #404).
+
+Every cylindrical or rectangular lens is turned by 0 or 90 degrees (``cylinders``), so a ray in
+the y-z section stays in it, and so does one in the x-z section: each section is exactly a
+system of revolution of its own, and has its own paraxial numbers.
+
+Optiland's paraxial trace is of the y-z section only, so every single paraxial number of a
+design (``analysis.system_summary``: effective and back focal length, magnification; and the
+f-number, focal points and pupils) is that of the y-z section, the one the side view shows:
+``optic_builder`` gives each cylinder the radius of its section along y. The x-z section's are
+those of the same design with every cylindrical or rectangular lens turned by a further quarter
+turn (``x_section_state``), whose y-z section is the design's x-z section. The f-number of each
+section is that of its own focal length and the width of the beam that gets through along it
+(``analysis.compute_f_number`` measures the width along y).
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, replace
+
+from raycrafter.core.analysis import (
+    FNumberResult,
+    SystemSummary,
+    compute_f_number,
+    system_summary,
+)
+from raycrafter.core.cylinders import QUARTER_TURN_DEG, has_cylinders, is_shaped
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.state import OpticalState, PlacedLens
+
+
+@dataclass(frozen=True)
+class SectionSummaries:
+    """The first-order properties of a design's two sections.
+
+    Attributes
+    ----------
+    y : SystemSummary
+        Of the y-z section, the one the side view shows; the design's single numbers.
+    x : SystemSummary
+        Of the x-z section.
+    y_f_number, x_f_number : FNumberResult or None
+        Each section's f-number (``analysis.compute_f_number``); None where it has none (an
+        afocal section, an object point, no beam).
+    """
+
+    y: SystemSummary
+    x: SystemSummary
+    y_f_number: FNumberResult | None = None
+    x_f_number: FNumberResult | None = None
+
+    @property
+    def differ(self) -> bool:
+        """True if the two sections have different focal lengths: the design is
+        astigmatic."""
+        return not all(
+            _same_mm(getattr(self.y, name), getattr(self.x, name))
+            for name in ("effective_focal_length", "back_focal_length")
+        )
+
+
+def _same_mm(first: float, second: float) -> bool:
+    """True for two lengths (mm) equal to rounding, both infinite counting as equal."""
+    if math.isinf(first) or math.isinf(second):
+        return first == second
+    return math.isclose(first, second, rel_tol=1e-9, abs_tol=1e-9)
+
+
+def x_section_state(state: OpticalState) -> OpticalState:
+    """A copy of the design with every cylindrical or rectangular lens turned by a further
+    quarter turn (0 to 90 degrees and 90 to 0, the same as 180): its y-z section is the
+    design's x-z section. Only for the paraxial trace and the f-number: nothing else of the
+    design (its fields, say) is turned."""
+    return replace(
+        state,
+        elements=[
+            replace(element, rotation_deg=QUARTER_TURN_DEG - element.rotation_deg)
+            if isinstance(element, PlacedLens) and is_shaped(element)
+            else element
+            for element in state.elements
+        ],
+    )
+
+
+def section_summaries(state: OpticalState) -> SectionSummaries | None:
+    """The first-order properties and f-numbers of both sections of a design with a
+    cylindrical lens; None for a design with none, or with no lens. Builds four systems and
+    traces two beams: not for the fast path."""
+    if not has_cylinders(state):
+        return None
+    y = system_summary(state, build_optic(state))
+    turned = x_section_state(state)
+    x = system_summary(turned, build_optic(turned))
+    if y is None or x is None:
+        return None
+    return SectionSummaries(
+        y=y, x=x, y_f_number=compute_f_number(state), x_f_number=compute_f_number(turned)
+    )

@@ -189,9 +189,10 @@ nav.sections .tools button { padding: 3px 12px; border: 1px solid var(--page-rul
 nav.sections .tools button:hover, nav.sections .tools button:focus-visible { color: var(--page-text); outline: none; border-color: var(--page-muted); }
 .part { margin: 0 0 30px; scroll-margin-top: 56px; }
 .part-head { margin: 0 0 12px; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; }
-.part-toggle { display: flex; align-items: baseline; gap: 14px; width: 100%; padding: 4px 0; border: 0; border-bottom: 1px solid var(--page-rule);
+.part-toggle { display: flex; align-items: center; gap: 14px; width: 100%; padding: 4px 0; border: 0; border-bottom: 1px solid var(--page-rule);
   background: transparent; color: var(--page-text); font: inherit; text-align: left; cursor: pointer; }
-.part-toggle::before { content: "▾"; font-size: 13px; color: var(--page-muted); transition: transform .15s ease; }
+.part-toggle::before { content: "▼"; font-size: 16px; line-height: 1; width: 20px; text-align: center; color: var(--accent);
+  transition: transform .15s ease; }
 .part.folded .part-toggle::before { transform: rotate(-90deg); }
 .part-name { flex: none; }
 .part-toggle .reading { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

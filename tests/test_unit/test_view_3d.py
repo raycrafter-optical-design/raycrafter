@@ -49,6 +49,7 @@ def test_every_kind_of_scene_object_has_a_line_width():
         scene.LENS,
         scene.APERTURE,
         scene.MIRROR,
+        scene.OBSTRUCTION,
         scene.DETECTOR,
         scene.RAYS,
         scene.PLANE,

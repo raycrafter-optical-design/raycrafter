@@ -113,11 +113,11 @@ step. Project file, named designs and undo stay; refused if modified since impor
 W: copying Import ZMX (fresh, saved, no project) silently lost a project's named designs.
 
 ### 261202 Imported lenses keep each surface's clear aperture (#148)
-D: an unmatched lens: each surface with a file aperture (CLAP/FLAP; SQAP its inscribed circle)
-gets it as `semi_aperture_mm`, others None; lens size = max(file apertures, DIAM of surfaces with
+D: an unmatched lens: each surface with a file aperture (CLAP/FLAP) gets it as `semi_aperture_mm`, others None; lens size = max(file apertures, DIAM of surfaces with
 none), default 12.7. Annular, off-centre and obscured lens surfaces: outer circle / left out, with
 a note (they were silent). Notes on blocking are per surface. Matching complete designs dropped
 (Rob, #173: an export is not meant to come back).
+N: a SQAP on any face now makes the lens rectangular (`rectangle_mm`, `zmx_import_lenses.file_rectangle`, #416); faces then have no size of their own.
 W: the old size was min(file apertures): it blocked more than Zemax at wider surfaces. Max keeps
 `PlacedLens.semi_aperture` the widest (its documented meaning, used for outlines and the edge).
 Lens-building code moved to `c.zmx_import_lenses` to keep `zmx_import` under 800 lines.
@@ -164,15 +164,18 @@ W: Zemax clips there: in the TWINKLE excitation file 270 of 331 pupil rays are v
 beams (0.0459, 0.1222), not 4.39 mm. Its `configurations.csv` RMS columns do NOT clip (they equal
 the RMS of all 331 rays): compare with the per-angle `spot.txt` / `wavefront_map.txt` instead.
 
-### 261203 A tilted flat plate in collimated light is imported untilted (#206)
+### 261203 A tilted flat plate in a ZMX file is imported (#206, #151, #425)
 D: SCBD front tilt (word 1 = before surface) and back tilt (word 2 = after), flat plate in air, is
-imported untilted, if tracing every field to the plate gives under 0.01 waves of astigmatism for
-the tilt: A = t (n^2-1) sin^2 i / (n^3 cos^3 i') (foci separation, checked to 1% against Optiland),
-RMS = A u^2 / (4 sqrt 6) for marginal rays u from the chief ray, at incidence tilt + chief angle.
-W: excitation dichroic: u = 0.03 degrees, 1e-5 waves. Zemax's decentre (-0.37 = the ray shift 0.365)
-does NOT restore the axis: its axis moves t sin 45 = 0.78 mm, so beams leave 0.78 mm off axis
-(Zemax's chief slope 0.108 at its f = 7.2 objective confirms); noted, not modelled (no effect on
-an ideal objective's spot).
+imported, and since #425 (261216) tilted on the bench (`tilt_imported_plates`); before, it was
+imported untilted with the astigmatism left out noted, and before #206 refused. The plate is placed
+so that its faces, turned about its centre (log/optics.md 261216), lie in the file's planes, and the
+elements behind keep the file's distances along the axis: the same light as Zemax's (spots to 1e-15
+mm against Optiland's trace of the file).
+W: Zemax's decentre (-0.37 = the ray shift 0.365) does NOT restore the axis: its axis moves
+t sin 45 = 0.78 mm, so beams leave 0.78 mm off axis (Zemax's chief slope 0.108 at its f = 7.2
+objective confirms). The bench keeps the objective on its axis (the hardware): the TWINKLE
+excitation wavefront then differs from Zemax's by up to 0.0031 waves at +10 degrees (0.0021
+untilted, and again with the objective decentred as the file has it).
 
 ### 261203 The TWINKLE excitation file is tested against Zemax (#175)
 D: `tests/data/zemax/twinkle_excitation.zmx`: chief ray, RMS spot (1.2 %, 2.5 % at +-10 deg)
@@ -285,3 +288,74 @@ for a rename, restructure or new meaning, at most once per release. Release v0.1
 older files with v0.0.15 first.
 W: 34 bumps, 31 only adding keys, because strict loading needed an upgrade step per key. Counting
 on from 35, not from 1, so an older RaCr refuses newer files rather than misreading them.
+
+### 261216 Files over the ~1000-line limit that grew with the obstruction (#374)
+D: each grew by what an element type needs in it; none was split for #374.
+- `c.state` 1490 -> 1629: `PlacedObstruction`, `ObstructionShape`, its defaults, `bends_nothing`, its `element_from_dict` branch (every element type lives there).
+- `c.project_file` 1467 -> 1521: `OBSTRUCTION_KEYS` and its element branch; the elements' (de)serialisation is now `c.project_elements` (#389).
+- `c.analysis` 1119 -> 1189: the see-through check that skips `pupil_fit` for a spot cut only by obstructions (fast path).
+- `c.model` 1367 -> 1385: the one-line obstruction wrappers. `c.ray_launch` 1169 -> 1199: `trace_reference_rays`, `reference_copy`.
+- `c.plot_geometry` 1367 -> 1396: `ObstructionLines`. `raycrafter.api` 1094 -> 1133: `ElementInfo`'s obstruction fields (methods in `obstruction_methods`).
+- `raycrafter.control.tools` 1423 -> 1445: obstruction properties and the tools' registration. `g.side_view` 1144 -> 1164: picking, colour and hover.
+- `c.plot_geometry` 1396 -> 1403 (#388): `mirror_swing_outlines_mm`, a scanning mirror's face at the ends of its scan.
+W: CLAUDE.md asks the reason for a file over ~1000 lines to be in its topic's log; the others point here.
+N: the lit-pupil measuring rays of rim-cut spots (#412) grew `c.analysis` 1179 -> 1263: `SpotResult.measured_by`, the reworked `refit_sparse_spots`, `_fitted_spot` and the drag route `quickly_refit_spots` with `trace_fast`'s `exact_lit_pupil`; `c.model` 1496 -> 1509 and `g.main_window` 1758 -> 1761 pass that flag on. The spot code of `c.analysis` (`refit_sparse_spots` and its helpers) is the part to split out if it grows again.
+
+### 261216 Files over the ~1000-line limit that grew with live instruments (#377)
+D: each grew by the wrappers, fields or keys instruments need in it; none was split for #377.
+- `c.model` 1383 -> 1470: the instrument wrappers and the guard `_keeps_instruments` (on every element edit).
+- `c.state` 1629 -> 1665: `Instrument`, `OS.instruments`, its `state_from_dict` line.
+- `c.project_file` 1521 -> 1531: the `instruments` key (read and written by `c.instruments`).
+- `g.main_window` 1717 -> 1733: the Instruments menu and refusals of the guard to the status bar.
+- `r.html_report` 998 -> 1000: the instrument chip.
+W: CLAUDE.md asks the reason for a file over ~1000 lines to be in its topic's log; the others point here.
+N: the Newtonian's diagonal offset (#369) added `PlacedMirror.offset_mm` to `c.state` (1665 -> 1671), its file key to `c.project_file` (1531 -> 1538; since split into `c.project_elements`/`c.project_fields`, #389), its hover text to `c.plot_geometry` (1403 -> 1405) and its `get_design` line to `raycrafter.control.tools` (1455 -> 1457).
+N: cylindrical lenses (#365) added `PlacedLens.rotation_deg`/`rectangle_mm` to `c.state` (1671 -> 1691), their file keys to `c.project_file` (1538 -> 1572; since split into `c.project_elements`/`c.project_fields`, #389), the section drawing and stamp to `c.plot_geometry` (1405 -> 1436), two wrappers to `c.model` (1470 -> 1482), the cylinder properties and sections to `raycrafter.control.tools` (1457 -> 1468), the mixin to `raycrafter.api` (1136 -> 1138) and refusals to `c.wavefront` (1302 -> 1304); `r.html_report` stays at 998 (its EFL chips moved to `r.report_header.focal_length_chips`).
+N: the off-axis parabola (#376) added `PlacedMirror.off_axis_deg`/`collimates` and the RFL to `c.state` (1691 -> 1730), their file keys to `c.project_file` (1572 -> 1589; since split into `c.project_elements`/`c.project_fields`, #389), its hover and tag text to `c.plot_geometry` (1436 -> 1449), its `get_design` keys to `raycrafter.control.tools` (1468 -> 1474), `ElementInfo` fields to `raycrafter.api` (1138 -> 1147) and its ray-path line to `c.analysis` (1189 -> 1190). `c.zmx_unfold` went over the limit (987 -> 1024): the unfolder's `_off_axis_mirror` step (it keeps the unfolder's state, so it stays a method); the reading and the kept lines are in `c.zmx_off_axis_mirror`. Splitting the unfolder (its fold, galvo and scanner steps) is the way back under it.
+
+### 261216 Instrument inputs added later take their defaults in older files (#411)
+D: an `InputSpec` with `may_be_absent` may be missing from a file and takes its default; any other
+missing input, and any unknown one, is refused. Rob, 261216.
+W: rejected: defaults for every missing input (a truncated file would load silently, its inputs at
+odds with its stored elements); a format bump (files stay readable without re-saving).
+N: an input whose meaning changed may set `when_absent`, the value a file without it opens with
+(the OAP relay's `layout`, "on_axes", #367; bench log).
+
+### 261216 A plate tilted by coordinate breaks is the same plate as an SCBD one (#151)
+D: COORDBRK (tilt about x or y, no thickness), a flat glass face, a flat air face of no thickness, and a
+COORDBRK tilting back exactly is read as a tilted plate (`read_break_plate`) and imported as the SCBD
+plate is (#206, #425). The break behind may also decentre the axis back onto the one in front (as our
+export writes a plate). Anything else after a tilted break is still a fold or refused.
+W: both forms put the faces and the axis behind in the same places. Met in a collection design (two
+dichroics in converging light, about 1 wave of astigmatism, which #425 now keeps).
+
+### 261216 Flat dummy surfaces out of order along the path are left out (#151)
+D: in an unfolded file, a flat standard surface in air (no stop, obscuration, tilt) that steps back, or
+that a backward step lands on, is left out with a note naming its aperture; its distances are merged
+into its neighbour's, so every other surface keeps its place. Any other backward step is still refused.
+Rob agreed, 261216.
+W: files place mount apertures (a cube's ports, a lens tube) by stepping back into a lens; RayCrafter's
+surfaces must be in order. The apertures lost are usually wider than the lenses beside them.
+N: `c.zmx_unfold` 1024 -> 1111 (the plate and out-of-order steps keep the unfolder's state, so they are
+methods; the readings are in `c.zmx_plate` and `c.zmx_out_of_order`). Splitting the unfolder is the
+way back under the limit (see the #376 note above).
+
+### 261216 Save ZMX puts STOP on an OAP's surface where the beams pivot in its vertex plane (#406)
+D: (Rob agreed, 261216) with the beams pivoting in a focusing OAP's parent vertex plane (as imported
+from Thorlabs' files) and the OAP the first element, not filled, `off_axis_blocks` writes STOP on the
+mirror surface itself (`stop_on_the_face`), as Thorlabs' files do; otherwise a flat STOP disc at P.
+W: Zemax's paraxial trace ignores the decentre, so its pupil (aiming off) is then the vertex plane: the
+pivot, which the stop at the source plane loses (MPD129 1 deg: 145.960 um, Zemax 144.804). Other
+pivots stay listed as left out (a known problem: a virtual stop at the pivot plane).
+N: `c.zmx_import` 996 -> 1003: reading back a filled OAP stop disc (`zmx_curved_mirror.stop_disc`). `load_zmx` is the part to split if it grows again.
+N: ZMX gaps (#416, #418) grew `c.zmx_import` 1003 -> 1019 (`_clear_aperture` reads OBDC beside SQAP; `finish_lens` turns a cylinder before sizing its rectangle) and `c.zmx_unfold` 1128 -> 1156 (`_spider_turn`, `_take_turned_spider`; the pattern itself is read in `c.zmx_obstructions`). Splitting the unfolder's fold, galvo and scanner steps is the way back under the limit.
+
+### 261219 Files over the size limit before the merge into main (pre-merge review)
+D: seven files are over ~1000 lines and stay so for now; each is one cohesive class or a list of one-line wrappers. Lines counted 261219.
+N: `c.shadow_quadrature` 1014 (new, #410, #412): one algorithm (the grid, its traces, `_Light`'s lit-pupil rays, the vanes' lines); `_Light` (about 300 lines) and the vane helpers are the part to split out if it grows.
+N: `c.ray_launch` 1427 (last logged 1199): the aiming class `_Aim` (about 550 lines: chief rays, their memory, scan angles, guide beams, #421, #422) is most of the growth; its split into a module of its own is planned in #461.
+N: `g.main_window` 1869 (last logged 1761): one `QMainWindow` that wires every tool, menu and analysis tab (instruments, scanners, eyepieces, mirrors added since); its sections (controls, undo, files, redraw) could become mixins.
+N: `c.model` 1550 (last logged 1509): thin one-line wrappers for each new editing operation (mirrors, scanners, instruments); by the rules their work is in topic modules.
+N: `c.analysis` 1382 (last logged 1263): the spot results and their refits (`refit_sparse_spots`, #412) and every image-plane analysis share the result dataclasses and helpers; the spot code is the part to split out.
+N: `c.zmx_unfold` 1194 (last logged 1156): the unfolder's folds, galvo, scanner, plate and spider steps keep its state, so they stay methods; splitting the unfolder is the way back under the limit (see the #376 and #151 notes above).
+N: `c.state` 1752 (last logged 1730): the dataclass of every element type, field and instrument with their dict readers (`element_from_dict`, `state_from_dict`), which must live beside them.

@@ -30,6 +30,7 @@ BALL_LENSES = "Ball lenses"  # balls and half-balls
 ROD_LENSES = "Rod and drum lenses"
 MICROSCOPE_OBJECTIVES = "Microscope objectives"
 EYEPIECES = "Eyepieces"
+COMA_CORRECTORS = "Coma correctors"  # placed behind a telescope's paraboloid (#397)
 CAMERA_LENSES = "Camera lenses"
 SCAN_LENSES = "Scan lenses"
 CATEGORY_ORDER = [
@@ -43,12 +44,19 @@ CATEGORY_ORDER = [
     ROD_LENSES,
     MICROSCOPE_OBJECTIVES,
     EYEPIECES,
+    COMA_CORRECTORS,
     CAMERA_LENSES,
     SCAN_LENSES,
 ]
 # Complete designs rather than single parts. Hardly any two share a diameter, so the lens
 # picker lists them without diameter groups.
-DESIGN_CATEGORIES = {MICROSCOPE_OBJECTIVES, EYEPIECES, CAMERA_LENSES, SCAN_LENSES}
+DESIGN_CATEGORIES = {
+    MICROSCOPE_OBJECTIVES,
+    EYEPIECES,
+    COMA_CORRECTORS,
+    CAMERA_LENSES,
+    SCAN_LENSES,
+}
 
 UNCOATED = "Uncoated"  # the coating name of a lens with no anti-reflection coating
 COATING_NOT_STATED = "Not stated"  # the vendor's file does not say what coating, if any
@@ -72,6 +80,11 @@ PROVENANCE_MEANINGS = {
     "full-prescription": (
         "The maker's own complete prescription (surfaces, glasses and apertures), not a "
         "reconstruction."
+    ),
+    "generic": "A classical eyepiece form, from published prescription data.",
+    "published-design": (
+        "A prescription transcribed from a published design, not a patent or a maker's file: "
+        "check it against the stated f-ratio."
     ),
     "measured": "A pupil aberration map measured on the real objective (phase retrieval).",
     "black-box": (

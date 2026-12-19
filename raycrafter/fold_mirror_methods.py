@@ -1,4 +1,5 @@
-"""The ``Bench`` methods for flat fold mirrors, and for asking where a point is in space.
+"""The ``Bench`` methods for mirrors (flat fold mirrors and curved ones, #373), and for asking
+where a point is in space.
 
 ``Bench`` (``raycrafter.api``) inherits these, so a script calls them on a bench. A fold mirror
 is an element of the bench like a lens, so the methods for moving, deleting, gaps and
@@ -10,6 +11,10 @@ rules and limits are those of ``raycrafter.core.fold_mirrors``.
 Light turns towards ``turn_deg`` seen along the light in front of the mirror: 0 is +x, 90 is
 up (+y), 180 is -x and 270 is down. The angle of incidence is the angle between the light and
 the mirror's normal: at 45 degrees the path turns by 90 degrees.
+
+A curved mirror has a ``radius_mm`` (positive concave, so it focuses: focal length radius / 2)
+and a ``conic`` constant (0 sphere, -1 paraboloid). It is round and at normal incidence for now:
+it sends the light back, and the design goes on straight behind it.
 
 >>> from raycrafter import Bench
 >>> bench = Bench(empty=True)
@@ -57,8 +62,14 @@ class FoldMirrorMethods:
         width_mm: float | None = None,
         length_mm: float | None = None,
         label: str | None = None,
+        radius_mm: float | None = None,
+        conic: float | None = None,
+        off_axis_deg: float | None = None,
+        reflected_focal_length_mm: float | None = None,
+        collimates: bool | None = None,
     ) -> ElementInfo:
-        """Put a flat fold mirror on the bench and return its snapshot.
+        """Put a mirror on the bench (a flat fold mirror, or a curved one with ``radius_mm``) and
+        return its snapshot.
 
         The design stays straight: ``z`` is the distance along the light, also behind the
         mirror, and no focal length, gap or analysis changes because of the fold (the mirror's
@@ -73,8 +84,10 @@ class FoldMirrorMethods:
             nearest this z (use ``insert_mirror`` to say it plainly). Without it, just behind
             the last element.
         incidence_deg : float, optional
-            The angle between the light and the mirror's normal, 5 to 85. 45 (the default)
-            turns the path by 90 degrees; the path turns by 180 minus twice this.
+            The angle between the light and the mirror's normal, 5 to 85, or exactly 0.
+            45 (the default) turns the path by 90 degrees; the path turns by 180 minus twice
+            this. At 0 (a "Flat mirror", #421) the light goes straight back: the mirror is
+            then round and centred, cannot scan, and ``turn_deg`` has no effect.
         turn_deg : float, optional
             The direction the light turns towards, seen along the light in front of the
             mirror: 0 is +x, 90 is up (+y, the default), 180 is -x, 270 is down. After a
@@ -84,11 +97,29 @@ class FoldMirrorMethods:
             "ellipse" (the default), "round" or "rectangle".
         diameter_mm : float, optional
             Of a round face; of an ellipse the minor diameter, across the tilt (along it the
-            face is sqrt(2) times longer). 0.1 to 1000 mm; 25.4 by default.
+            face is sqrt(2) times longer). 0.1 to 3000 mm; 25.4 by default.
         width_mm, length_mm : float, optional
             Of a rectangular face: across the tilt and along it (25.4 and 36 by default).
         label : str, optional
             A name for the mirror.
+        radius_mm : float, optional
+            Makes it a curved mirror (#373): the radius of curvature at the vertex, positive for
+            a concave mirror (focal length radius_mm / 2), negative for a convex one. It is
+            then round and at normal incidence (``incidence_deg`` 0), sends the light back, and
+            is placed as a lens is; it may be the aperture stop.
+        conic : float, optional
+            A curved mirror's conic constant: 0 a sphere (the default), -1 a paraboloid.
+        off_axis_deg : float, optional
+            Makes it an off-axis parabola (#376) with this off-axis angle (0.5 to 150; 90 is
+            the usual): round, conic -1, concave, turning the path by this angle towards
+            ``turn_deg``. Its focal length is the reflected focal length.
+        reflected_focal_length_mm : float, optional
+            Of an off-axis parabola: its reflected focal length (RFL, from the face to the
+            focus, as vendors list it), instead of ``radius_mm`` (the parent's radius,
+            RFL (1 + cos angle)).
+        collimates : bool, optional
+            True turns an off-axis parabola round: light from its focus leaves collimated
+            along the parent's axis (the second mirror of a pair).
 
         Raises
         ------
@@ -104,7 +135,18 @@ class FoldMirrorMethods:
         (180.0, 'rectangle', 30.0, 36.0)
         """
         settings = _settings(
-            incidence_deg, turn_deg, shape, diameter_mm, width_mm, length_mm, label
+            incidence_deg,
+            turn_deg,
+            shape,
+            diameter_mm,
+            width_mm,
+            length_mm,
+            label,
+            radius_mm,
+            conic,
+            off_axis_deg,
+            reflected_focal_length_mm,
+            collimates,
         )
         if z_mm is None:
             result = self._call("add_mirror", **settings)
@@ -122,6 +164,11 @@ class FoldMirrorMethods:
         width_mm: float | None = None,
         length_mm: float | None = None,
         label: str | None = None,
+        radius_mm: float | None = None,
+        conic: float | None = None,
+        off_axis_deg: float | None = None,
+        reflected_focal_length_mm: float | None = None,
+        collimates: bool | None = None,
     ) -> ElementInfo:
         """Put a flat fold mirror where the axis meets its face at ``z_mm``, along the light.
 
@@ -135,7 +182,18 @@ class FoldMirrorMethods:
         0
         """
         settings = _settings(
-            incidence_deg, turn_deg, shape, diameter_mm, width_mm, length_mm, label
+            incidence_deg,
+            turn_deg,
+            shape,
+            diameter_mm,
+            width_mm,
+            length_mm,
+            label,
+            radius_mm,
+            conic,
+            off_axis_deg,
+            reflected_focal_length_mm,
+            collimates,
         )
         result = self._call("insert_mirror", z_mm=float(z_mm), **settings)
         return self.elements[result["new_element_index"]]
@@ -150,11 +208,20 @@ class FoldMirrorMethods:
         width_mm: float | None = None,
         length_mm: float | None = None,
         label: str | None = None,
+        radius_mm: float | None = None,
+        conic: float | None = None,
+        off_axis_deg: float | None = None,
+        reflected_focal_length_mm: float | None = None,
+        collimates: bool | None = None,
     ) -> ElementInfo:
         """Change a fold mirror's settings and return its snapshot.
 
         The settings left out (None) stay as they are; those are described in ``add_mirror``.
-        The sizes of the shapes not in use are kept. A label of "" removes the name.
+        The sizes of the shapes not in use are kept. A label of "" removes the name. A
+        ``radius_mm`` makes a flat mirror curved (round, at incidence 0); a radius of 0 makes a
+        curved mirror flat again (at 45 degrees unless ``incidence_deg`` is given). An
+        ``off_axis_deg`` above 0 makes it an off-axis parabola, keeping its radius (the
+        parent's) unless ``reflected_focal_length_mm`` is given; 0 puts one back on the axis.
 
         Raises
         ------
@@ -170,10 +237,74 @@ class FoldMirrorMethods:
         270.0
         """
         settings = _settings(
-            incidence_deg, turn_deg, shape, diameter_mm, width_mm, length_mm, label
+            incidence_deg,
+            turn_deg,
+            shape,
+            diameter_mm,
+            width_mm,
+            length_mm,
+            label,
+            radius_mm,
+            conic,
+            off_axis_deg,
+            reflected_focal_length_mm,
+            collimates,
         )
         self._call("set_mirror", element=plain_reference(element), **settings)
         return self.element(element)
+
+    def set_mirror_scan(
+        self,
+        element: int | str,
+        scanning: bool = True,
+        max_angle_deg: float | None = None,
+        angle_count: int | None = None,
+        pivot_depth_mm: float | None = None,
+    ) -> ElementInfo:
+        """Make a flat mirror scan (a galvo part way along the path, #375), change its scan, or
+        stop it (``scanning=False``), and return its snapshot.
+
+        It scans in its own plane of incidence: the light after it turns towards the mirror's
+        ``turn_deg``. ``max_angle_deg`` is the optical angle each way (twice the mirror's
+        turn), ``angle_count`` the number of angles, ``pivot_depth_mm`` how far behind the
+        face it turns; left out, kept. The fields become every input beam at every scan
+        position at every wavelength (``FieldInfo.scan_angles_deg``).
+
+        Raises
+        ------
+        ValueError
+            If the element is not a flat mirror, a setting is out of range, the design has the
+            scan mirror on the source plane or a light guide, or there would be more than 100
+            fields. Nothing changes then.
+
+        Example
+        -------
+        >>> bench = Bench(empty=True)
+        >>> index = bench.add_mirror(z_mm=60.0).index
+        >>> bench.set_mirror_scan(index, max_angle_deg=4.0).scan["angle_count"]
+        3
+        >>> [field.scan_angles_deg for field in bench.fields]
+        [(-4.0,), (0.0,), (4.0,)]
+        """
+        settings = {
+            name: value
+            for name, value in (
+                ("max_angle_deg", max_angle_deg),
+                ("angle_count", angle_count),
+                ("pivot_depth_mm", pivot_depth_mm),
+            )
+            if value is not None
+        }
+        self._call(
+            "set_mirror_scan", element=plain_reference(element), scanning=scanning, **settings
+        )
+        return self.element(element)
+
+    def set_scan_pattern(self, pattern: str) -> None:
+        """Choose which combinations of two or more scanning mirrors' angles are fields:
+        "lines_and_outline" (the default), "lines_and_corners" or "grid"; the corners are
+        always there (see ``set_mirror_scan``)."""
+        self._call("set_scan_pattern", pattern=pattern)
 
     def position_in_space(
         self, z_mm: float, x_mm: float = 0.0, y_mm: float = 0.0
@@ -221,6 +352,11 @@ def _settings(
     width_mm: float | None,
     length_mm: float | None,
     label: str | None,
+    radius_mm: float | None = None,
+    conic: float | None = None,
+    off_axis_deg: float | None = None,
+    reflected_focal_length_mm: float | None = None,
+    collimates: bool | None = None,
 ) -> dict:
     """The mirror settings that were given, in plain Python (None means leave as it is)."""
     numbers = {
@@ -229,8 +365,14 @@ def _settings(
         "diameter_mm": diameter_mm,
         "width_mm": width_mm,
         "length_mm": length_mm,
+        "radius_mm": radius_mm,
+        "conic": conic,
+        "off_axis_deg": off_axis_deg,
+        "reflected_focal_length_mm": reflected_focal_length_mm,
     }
     settings: dict = {name: float(value) for name, value in numbers.items() if value is not None}
+    if collimates is not None:
+        settings["collimates"] = bool(collimates)
     if shape is not None:
         settings["shape"] = str(shape)
     if label is not None:

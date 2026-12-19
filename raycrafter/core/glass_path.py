@@ -33,8 +33,8 @@ from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import absorption_source, material_label
 from raycrafter.core.optic_builder import build_optic, glass
 from raycrafter.core.prescription import model_glass_numbers
-from raycrafter.core.ray_launch import launch_fields, trace_rays
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.ray_launch import launch_fields, trace_reference_rays
+from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror, is_focusing
 
 AIR = "air"
 
@@ -111,20 +111,21 @@ def central_ray_path(state: OpticalState, field_index: int | None = None) -> Cen
         for index, element in enumerate(state.elements)
         if isinstance(element, PlacedLens) and not element.is_paraxial and not element.is_black_box
     ]
-    if not state.lenses:
+    if not state.focusing_elements:
         path.unavailable_reason = "No lens on the bench"
         return path
     optic = build_optic(state)
     centre = np.zeros(1)
     (rays,) = launch_fields(state, [light], optic, centre, centre)
-    trace_rays(optic, rays)
-    # Where the ray met every surface, and whether it was still there: only the lenses matter,
+    trace_reference_rays(optic, rays)  # an obstruction does not stop it (#374)
+    # Where the ray met every surface, and whether it was still there: only the lenses (and
+    # curved mirrors) matter,
     # so an aperture behind the last one may block it.
     points = np.column_stack(
         [np.asarray(getattr(optic.surfaces, name), dtype=float)[:, 0] for name in "xyz"]
     )
     intensity = np.asarray(optic.surfaces.intensity, dtype=float)[:, 0]
-    last_lens = max(i for i, e in enumerate(state.elements) if isinstance(e, PlacedLens))
+    last_lens = max(i for i, e in enumerate(state.elements) if is_focusing(e))
     last_number = state.surface_range(last_lens)[1]
     if not intensity[last_number] > 0.0 or not np.isfinite(points[1 : last_number + 1]).all():
         path.unavailable_reason = "The central ray of the field is blocked"
@@ -300,3 +301,12 @@ def substitution_notes(materials: list[str]) -> list[str]:
         for name in dict.fromkeys(materials)
         if model_glass_numbers(name) is not None
     ]
+
+
+def mirrors_word(state: OpticalState) -> str:
+    """How the notes name the bench's mirrors: "Fold mirrors" if every one is flat, else
+    "Mirrors" (a curved one is there)."""
+    curved = any(
+        isinstance(element, PlacedMirror) and element.is_curved for element in state.elements
+    )
+    return "Mirrors" if curved else "Fold mirrors"

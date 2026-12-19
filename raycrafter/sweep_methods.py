@@ -198,7 +198,7 @@ class SweepMethods:
         Raises
         ------
         ValueError
-            If there is no such element.
+            If there is no such element, or it is a mirror or an obstruction.
         """
         self._call(
             "set_back_aperture",

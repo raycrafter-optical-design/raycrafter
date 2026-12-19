@@ -34,7 +34,8 @@ from raycrafter.core.plot_geometry import (
 from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import TransmissionSpectrum
 from raycrafter.core.vignetting import VignettingResult
-from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL, WavefrontVsFieldResult
+from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
+from raycrafter.core.wavefront_results import WavefrontVsFieldResult
 from raycrafter.report import figures
 from raycrafter.report.charts import (
     DASH_DOT,
@@ -151,7 +152,7 @@ def field_curvature_chart(curvature: FieldCurvatureResult, current_angle: float)
     )
     return Chart(
         f"focus shift from image plane ({unit})",
-        "field angle (deg)",
+        curvature.angle_label,
         (-half_range, half_range),
         (0.0, curvature.max_angle_deg * 1.02),
         [
@@ -190,14 +191,12 @@ def distortion_chart(result: DistortionResult, current_value: float) -> Chart | 
             (result.f_tan_percent, MAPPING_NAMES["f-tan"], palette.TANGENTIAL, None),
             (result.f_theta_percent, MAPPING_NAMES["f-theta"], palette.SAGITTAL, DASHED),
         ]
-        value_label = "field angle (deg)"
     else:
         curves = [(result.height_distortion_percent, "distortion", palette.TANGENTIAL, None)]
-        value_label = "object height (mm)"
     limit = distortion_limit_percent(result)
     return Chart(
         "distortion (%)",
-        value_label,
+        result.curve_label,
         (-limit, limit),
         (0.0, float(result.curve_values[-1]) * 1.02),
         [
@@ -241,7 +240,7 @@ def rms_vs_field_chart(result) -> Chart | None:
             )
         )
     return Chart(
-        "field angle (deg)",
+        result.angle_label,
         "RMS spot radius (µm)",
         (0.0, float(result.angles_deg[-1]) * 1.02),
         (0.0, (largest_magnitude(rms_um, airy_um) or 1.0) * 1.1),
@@ -261,7 +260,7 @@ def vignetting_chart(result: VignettingResult) -> Chart | None:
     # Relative illumination can pass 100%, where the image is brighter off the axis.
     top = largest_magnitude(*[values for _name, values, _colour, _dashed in curves], floor=100.0)
     return Chart(
-        "field angle (deg)",
+        result.angle_label,
         "percent",
         (0.0, float(result.angles_deg[-1])),
         (-2.0, 1.04 * top),
@@ -315,7 +314,7 @@ def wavefront_vs_field_charts(result: WavefrontVsFieldResult) -> list[Chart] | N
         ]
         charts.append(
             Chart(
-                "field angle (deg)",
+                result.angle_label,
                 label,
                 (0.0, float(result.angles_deg[-1]) * 1.02),
                 y_range,
@@ -338,10 +337,13 @@ def encircled_energy_chart(result, view_um: float) -> Chart | None:
     series = []
     if result.diffraction.size:
         series.append(Series("diffraction", radius, result.diffraction, palette.TANGENTIAL))
-    series += [
-        Series("geometric (rays)", radius, result.geometric, palette.SAGITTAL, DASHED, 1.6),
-        Series("diffraction limit", radius, result.limit, palette.AIRY, DASH_DOT, 1.2),
-    ]
+    series.append(
+        Series("geometric (rays)", radius, result.geometric, palette.SAGITTAL, DASHED, 1.6)
+    )
+    if result.limit.size:  # none for a cylinder's unfocused section (#400)
+        series.append(
+            Series("diffraction limit", radius, result.limit, palette.AIRY, DASH_DOT, 1.2)
+        )
     references = []
     if np.isfinite(result.airy_radius_um) and result.airy_radius_um <= radius[-1]:
         references.append(

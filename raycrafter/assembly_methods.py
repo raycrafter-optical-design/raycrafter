@@ -121,7 +121,8 @@ class AssemblyMethods:
 
         Parts are kept in the user's parts folder (see
         ``raycrafter.core.user_parts.default_parts_folder``) and can be inserted in any
-        design with ``insert_user_part``.
+        design with ``insert_user_part``. A live instrument's part keeps its recipe: inserted,
+        it is a live instrument again.
 
         Parameters
         ----------
@@ -181,10 +182,95 @@ class AssemblyMethods:
         """
         self._call("delete_user_part", name=name)
 
+    def make_singlet_part(
+        self,
+        focal_length_mm: float,
+        diameter_mm: float,
+        glass: str = "N-BK7",
+        wavelength_nm: float | None = None,
+        shape: str = "best form",
+        shape_factor: float | None = None,
+        asphere: str = "none",
+        min_thickness_mm: float | None = None,
+        centre_thickness_mm: float | None = None,
+        name: str | None = None,
+        overwrite: bool = False,
+        cylinder: bool = False,
+        width_mm: float | None = None,
+    ) -> str:
+        """Design a real glass singlet for an object at infinity and save it as a user part;
+        return the part's name, for ``insert_user_part``.
+
+        The design is ``raycrafter.core.singlet_design``'s: radii from the thick-lens formula
+        for the shape, the centre thickness from the minimum thickness rule, and, if asked
+        for, an aspheric front face that removes the on-axis spherical aberration.
+
+        Parameters
+        ----------
+        focal_length_mm : float
+            Effective focal length at ``wavelength_nm``; negative for a diverging lens.
+        diameter_mm : float
+            Clear diameter.
+        glass : str
+            A catalogue glass name, e.g. "N-BK7", "SILICA", "N-SF11", "CAF2".
+        wavelength_nm : float, optional
+            Where the focal length is meant; the selected field's wavelength if left out.
+        shape : str
+            "plano", "equi", "best form" or "meniscus".
+        shape_factor : float, optional
+            Coddington's q of a meniscus (|q| > 1); only for a meniscus.
+        asphere : str
+            "none", "conic" or "even" (a conic with h^4, h^6 and h^8 terms).
+        min_thickness_mm : float, optional
+            The thinnest the glass may be; by default 8 % of the diameter, at least 1 mm.
+        centre_thickness_mm : float, optional
+            The centre thickness, instead of the minimum thickness rule.
+        name : str, optional
+            The part's name; by default one made from the design.
+        overwrite : bool
+            Replace a part of that name.
+        cylinder : bool
+            True for a cylindrical lens (#365), with its power in its own y-z section only
+            (turn it with ``set_lens_rotation``).
+        width_mm : float, optional
+            Makes the lens rectangular, this wide along its own x and ``diameter_mm`` high.
+
+        Raises
+        ------
+        ValueError
+            If no such lens can be made, the glass is unknown, or the name is taken and
+            ``overwrite`` is False.
+
+        Example
+        -------
+        >>> from raycrafter import Bench
+        >>> bench = Bench(empty=True)
+        >>> bench.make_singlet_part(100.0, 25.4, asphere="conic")  # doctest: +SKIP
+        'N-BK7 f=100 Ø25.4 best form, conic asphere'
+        """
+        result = self._call(
+            "make_singlet_part",
+            focal_length_mm=float(focal_length_mm),
+            diameter_mm=float(diameter_mm),
+            glass=glass,
+            wavelength_nm=None if wavelength_nm is None else float(wavelength_nm),
+            shape=shape,
+            shape_factor=None if shape_factor is None else float(shape_factor),
+            asphere=asphere,
+            min_thickness_mm=None if min_thickness_mm is None else float(min_thickness_mm),
+            centre_thickness_mm=None if centre_thickness_mm is None else float(centre_thickness_mm),
+            name=name,
+            overwrite=bool(overwrite),
+            cylinder=bool(cylinder),
+            width_mm=None if width_mm is None else float(width_mm),
+        )
+        return result["name"]
+
     def insert_user_part(self, name: str, front_z_mm: float) -> list[ElementInfo]:
         """Place a user part with its front as near ``front_z_mm`` as fits.
 
-        A part of several elements goes in as one assembly.
+        A part of several elements goes in as one assembly; one saved from a live instrument
+        goes in as that instrument, with its inputs.
 
         Returns
         -------

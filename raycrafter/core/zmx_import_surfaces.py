@@ -13,7 +13,14 @@ import math
 import re
 from dataclasses import dataclass, field
 
-from raycrafter.core.state import PlacedLens
+from raycrafter.core.state import PlacedLens, PlacedMirror
+from raycrafter.core.zmx_obstructions import SHAPES as OBSCURATION_KEYWORDS
+from raycrafter.core.zmx_obstructions import (
+    SPIDER,
+    ZmxObscuration,
+    read_obscuration,
+    turned_obscuration,
+)
 from raycrafter.core.zmx_unfold import ZmxImportError
 
 FIRST_SURFACE_Z = 100.0  # mm; a Zemax file has no axis start, so its surface 1 is put here
@@ -84,7 +91,12 @@ class SurfaceExtras:
         is ``zmx_export``'s fit of it; empty if none. The marker is taken out of ``comment``.
     unsupported_aperture : str
         What the surface has that RayCrafter cannot import and Optiland does not read, in
-        words ("an obscuration", "an elliptical aperture"); empty if nothing.
+        words ("an obscuration", "an elliptical aperture"); empty if nothing. An obscuration
+        on a flat surface in air becomes an obstruction (#374, ``obscuration``); anywhere else
+        it is not imported.
+    obscuration : ZmxObscuration or None
+        The surface's obscuration (``OBSC``, ``ELOB`` or ``SQOB``) or spider (``SPID``),
+        decentred by ``OBDC``.
     """
 
     comment: str = ""
@@ -96,6 +108,7 @@ class SurfaceExtras:
     semi_diameter_mm: float | None = None
     fixed_semi_diameter: bool = False
     square_half_widths_mm: tuple[float, float] | None = None
+    obscuration: ZmxObscuration | None = None
 
 
 # The comment (COMM) of every surface where a medium starts: the glass written after it is a
@@ -114,24 +127,30 @@ UNSUPPORTED_APERTURES = {
     "SQOB": "a rectangular obscuration",
     "ELOB": "an elliptical obscuration",
     "ELAP": "an elliptical aperture",
+    SPIDER: "a spider",
 }
 
 _SURFACE_START = re.compile(r"^SURF\s+\d+", re.MULTILINE)
 
 
-def read_surface_extras(text: str, surface_count: int) -> list[SurfaceExtras]:
+def read_surface_extras(
+    text: str, surface_count: int, spider_turns_deg: dict[int, float] | None = None
+) -> list[SurfaceExtras]:
     """Comment, semi-diameter and square aperture of every surface, from the file text.
 
     ``text`` is what Optiland read: with folds, the unfolded text, so that its surfaces are
     Optiland's. Returns ``surface_count`` empty entries if the text cannot be matched to
     Optiland's surfaces (a different count), so that the import goes on without these details.
+    ``spider_turns_deg`` gives, by surface number in ``text``, the turn of a spider whose
+    coordinate breaks about z were taken out (``zmx_unfold``, #418): its obscuration is read
+    turned (``zmx_obstructions.turned_obscuration``).
     """
     starts = [match.start() for match in _SURFACE_START.finditer(text)]
     blocks = [text[start:end] for start, end in zip(starts, starts[1:] + [len(text)])]
     if len(blocks) != surface_count:
         return [SurfaceExtras() for _ in range(surface_count)]
 
-    extras = []
+    extras: list[SurfaceExtras] = []
     for block in blocks:
         surface = SurfaceExtras()
         for line in block.splitlines()[1:]:
@@ -153,6 +172,8 @@ def read_surface_extras(text: str, surface_count: int) -> list[SurfaceExtras]:
                 if words[0] == "DIAM" and len(words) > 1:
                     surface.semi_diameter_mm = float(words[1])
                     surface.fixed_semi_diameter = len(words) > 2 and float(words[2]) == 1.0
+                elif words[0] in (*OBSCURATION_KEYWORDS, SPIDER, "OBDC"):
+                    surface.obscuration = read_obscuration(words, surface.obscuration)
                 elif words[0] == "SQAP" and len(words) > 2:
                     surface.square_half_widths_mm = (float(words[1]), float(words[2]))
                 elif words[:2] == ["GLAS", MODEL_GLASS] and len(words) > 5:
@@ -166,6 +187,9 @@ def read_surface_extras(text: str, surface_count: int) -> list[SurfaceExtras]:
                 raise ZmxImportError(
                     f"The file has a value that is not a number: {line.strip()!r}"
                 ) from error
+        turn_deg = (spider_turns_deg or {}).get(len(extras))
+        if turn_deg is not None and surface.obscuration is not None:
+            surface.obscuration = turned_obscuration(surface.obscuration, turn_deg)
         extras.append(surface)
     return extras
 
@@ -214,11 +238,13 @@ class AirAperture:
     comment: str
     aperture: ClearAperture | None
     unsupported: str = ""
+    obscuration: ZmxObscuration | None = None  # becomes an obstruction (``zmx_obstructions``)
 
 
 @dataclass
 class MediumFace:
-    """A flat surface with a medium behind it, to become an aperture element that holds it (#189).
+    """A flat surface with a medium behind it, to become an aperture element that holds it (#189),
+    or an obstruction if the file gives it an obscuration (#374).
 
     It is the wall of a chamber, or a dummy surface inside a medium: no lens of its own, but
     where the medium of a gap begins. ``zmx_media`` says when a surface is one. Sizes as for
@@ -233,6 +259,7 @@ class MediumFace:
     aperture: ClearAperture | None = None
     semi_diameter_mm: float | None = None
     unsupported: str = ""
+    obscuration: ZmxObscuration | None = None  # makes it an obstruction (``zmx_obstructions``)
 
 
 @dataclass
@@ -255,8 +282,19 @@ class SurfaceGrouping:
     medium_faces : list of MediumFace
         The flat surfaces behind which a medium begins and that no lens holds; they become
         apertures in the same way (``zmx_import_apertures.apertures_from_air``).
+    curved_mirrors : list of PlacedMirror
+        The curved mirrors (#380, ``zmx_curved_mirror``), each one surface.
+    curved_mirror_surface_numbers : list of int
+        For each curved mirror, the number of its surface.
+    unsized_mirrors : list of tuple
+        The curved mirrors the file gives no aperture, with their surface numbers (Optiland's
+        and the file's) and semi-diameter, for ``zmx_curved_mirror.size_curved_mirrors``.
     image_z : float
         z of the image plane.
+    face_obscurations : list of tuple
+        The obscurations and spiders on a lens's outer face, a paraxial lens or a curved mirror
+        (#396), each with the side of the surface its obstruction stands on (-1 in front, +1
+        behind): ``zmx_import`` makes them obstructions at the surface's vertex.
     """
 
     lenses: list[PlacedLens] = field(default_factory=list)
@@ -264,8 +302,24 @@ class SurfaceGrouping:
     lens_surface_has_file_aperture: list[list[bool]] = field(default_factory=list)
     air_apertures: list[AirAperture] = field(default_factory=list)
     medium_faces: list[MediumFace] = field(default_factory=list)
+    curved_mirrors: list[PlacedMirror] = field(default_factory=list)
+    curved_mirror_surface_numbers: list[int] = field(default_factory=list)
+    unsized_mirrors: list[tuple[PlacedMirror, int, int, float | None]] = field(default_factory=list)
+    face_obscurations: list[tuple[AirAperture, int]] = field(default_factory=list)
     image_z: float = 0.0
     image_in_glass: bool = False
+
+    def first_element(self) -> tuple[float, int] | None:
+        """The z (mm) and surface number of the front of the first lens or curved mirror (the
+        elements the beam is described at); None if there are neither."""
+        fronts = [
+            (lens.z, numbers[0]) for lens, numbers in zip(self.lenses, self.lens_surface_numbers)
+        ]
+        fronts += [
+            (mirror.z, number)
+            for mirror, number in zip(self.curved_mirrors, self.curved_mirror_surface_numbers)
+        ]
+        return min(fronts, key=lambda front: front[1]) if fronts else None
 
     def add(
         self,

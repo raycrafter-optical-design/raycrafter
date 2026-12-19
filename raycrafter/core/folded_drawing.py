@@ -11,10 +11,10 @@ this way. ``folded_drawing`` says when a design has others, and the window shows
 
 Which leg each thing is on follows ``raycrafter.core.scene``, so the 3D view and this drawing
 agree: an element is on the leg after the mirrors in front of it in the order of the elements
-(never decided by its z); a mirror's face is drawn on the leg in front of it (it is the same
-seen from both legs); a ray's row k is on the leg after the mirrors with a lower surface
-number; the source plane is on the leg after the mirrors with ``z < source_z``; the image
-plane and detector are on the last leg.
+(never decided by its z); a fold mirror's face is drawn on the leg in front of it (it is the same
+seen from both legs), a curved mirror's (unfolded) face on the leg after it; a ray's row k is on
+the leg after the mirrors with a lower surface number; the source plane is on the leg after the
+mirrors with ``z < source_z``; the image plane and detector are on the last leg.
 
 The drawing's coordinates are those of space seen from the same side as the straight view:
 horizontal is the space Z (the first leg's z, to the right) and vertical is the space Y (up).
@@ -39,6 +39,8 @@ from raycrafter.core.plot_geometry import (
     element_stamp,
     lens_outline,
     mirror_outline_mm,
+    mirror_swing_outlines_mm,
+    obstruction_lines_mm,
     scan_mirror_outlines,
 )
 from raycrafter.core.scene import MINIMUM_PLANE_RADIUS_MM, rays_in_space
@@ -48,6 +50,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
 )
 
 # A pair of arrays: horizontal and vertical positions (mm) of a polyline in the drawing.
@@ -69,11 +72,15 @@ class ElementDrawing:
         Its index in ``OpticalState.elements``, so the view can give it the side view's colour.
     kind : str
         "lens", "paraxial", "aperture", "no size" (a back aperture with no size, drawn as a
-        dashed plane) or "mirror".
+        dashed plane), "mirror" or "obstruction" (#374).
     bodies : list of Polyline
         Closed shapes to fill as glass (lenses with glass only).
     lines : list of Polyline
-        Lines to draw: surfaces and edges, blades, a paraxial lens's line or a mirror's face.
+        Lines to draw: surfaces and edges, blades, a paraxial lens's line, a mirror's face or
+        an obstruction's body.
+    thin_lines : list of Polyline
+        Lines to draw thin: an obstruction's vanes; a scanning mirror's face turned to the
+        ends of its scan, drawn faint (``plot_geometry.mirror_swing_outlines_mm``).
     stamp : BoxStamp or None
         For a black box drawn square to the page (not turned by a mirror before it), the name
         to stamp across it, in the drawing's coordinates; None otherwise.
@@ -84,6 +91,7 @@ class ElementDrawing:
     bodies: list[Polyline] = field(default_factory=list)
     lines: list[Polyline] = field(default_factory=list)
     stamp: BoxStamp | None = None
+    thin_lines: list[Polyline] = field(default_factory=list)
 
 
 @dataclass
@@ -149,10 +157,23 @@ def folded_drawing(
     elements = []
     mirrors_before = 0
     for index, element in enumerate(state.elements):
-        drawn = _element_drawing(index, element, open_diameters_mm.get(index))
+        if isinstance(element, PlacedObstruction):
+            lines = obstruction_lines_mm(state, element)
+            drawn = ElementDrawing(
+                index,
+                "obstruction",
+                lines=[] if lines.body is None else [lines.body],
+                thin_lines=[] if lines.vanes is None else [lines.vanes],
+            )
+        else:
+            drawn = _element_drawing(index, element, open_diameters_mm.get(index))
         straight_body = drawn.bodies[0] if drawn.bodies else None
-        drawn.bodies = [_placed(legs_list, piece, mirrors_before) for piece in drawn.bodies]
-        drawn.lines = [_placed(legs_list, piece, mirrors_before) for piece in drawn.lines]
+        # A curved mirror's outline is its face as the unfolded path sees it (the mirror image
+        # of the real face), so it is the real face put on the leg after the mirror.
+        leg = mirrors_before + (isinstance(element, PlacedMirror) and element.is_curved)
+        drawn.bodies = [_placed(legs_list, piece, leg) for piece in drawn.bodies]
+        drawn.lines = [_placed(legs_list, piece, leg) for piece in drawn.lines]
+        drawn.thin_lines = [_placed(legs_list, piece, leg) for piece in drawn.thin_lines]
         if drawn.stamp is not None and straight_body is not None:
             drawn.stamp = _stamp_in_drawing(drawn.stamp, drawn.bodies[0], straight_body)
         elements.append(drawn)
@@ -178,7 +199,9 @@ def folded_drawing(
             _placed(legs_list, (outline_z, outline_y), source_leg)
             for outline_z, outline_y, _faint in scan_mirror_outlines(state)
         ]
-    elif state.has_finite_object or not (state.lenses and state.source_z == state.first_lens_z()):
+    elif state.has_finite_object or not (
+        state.focusing_elements and state.source_z == state.first_lens_z()
+    ):
         plane = (np.full(2, state.source_z), np.array([-1.0, 1.0]) * plane_half_height_mm)
         source = [_placed(legs_list, plane, source_leg)]
 
@@ -205,7 +228,12 @@ def _element_drawing(
 ) -> ElementDrawing:
     """An element's outlines in path coordinates (z, y), as the straight side view draws it."""
     if isinstance(element, PlacedMirror):
-        return ElementDrawing(index, "mirror", lines=[mirror_outline_mm(element)])
+        return ElementDrawing(
+            index,
+            "mirror",
+            lines=[mirror_outline_mm(element)],
+            thin_lines=mirror_swing_outlines_mm(element),
+        )
     if isinstance(element, PlacedAperture):
         if has_no_size(element):
             reach = NO_SIZE_PLANE_HALF_HEIGHT_MM
@@ -225,7 +253,12 @@ def _element_drawing(
         return ElementDrawing(index, "paraxial", lines=[line])
     shapes = lens_outline(element)
     return ElementDrawing(
-        index, "lens", bodies=shapes.bodies, lines=shapes.lines, stamp=element_stamp(element)
+        index,
+        "lens",
+        bodies=shapes.bodies,
+        lines=shapes.lines,
+        stamp=element_stamp(element),
+        thin_lines=shapes.faint_lines,  # a tilted plate's far rims (#425)
     )
 
 
