@@ -92,6 +92,7 @@ class EyepieceViewResult:
     seeing: str = ""  # ``seeing_text``
     zoom: float = 1.0  # the whole field's width over the picture's
     when: datetime | None = None  # the moment shown, for a planet (UTC)
+    separations: list[str] = field(default_factory=list)  # of a double star's pairs
     notes: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
 
@@ -99,7 +100,7 @@ class EyepieceViewResult:
         """The lines in the picture's top left corner: what the eyepiece shows."""
         if self.setup is None:
             return []
-        lines = self.setup.corner_lines()
+        lines = [*self.setup.corner_lines(), *self.separations]
         if self.when is not None:
             lines.append(self.when.strftime("%Y-%m-%d %H:%M UTC"))
         if self.zoom > 1.0:
@@ -120,6 +121,7 @@ class EyepieceViewResult:
             "height_arcsec": None if self.picture is None else self.picture.height_arcsec,
             "zoom": self.zoom,
             "time_utc": None if self.when is None else self.when.isoformat(),
+            "separations": list(self.separations),
             "notes": list(self.notes),
             "unavailable_reason": self.unavailable_reason,
         }
@@ -260,6 +262,7 @@ def compute_eyepiece_view(
         result.picture = render_stars(
             pupil, target.sky_stars(), pixel_arcsec, columns, rows, seeing, frame
         )
+        result.separations = target.separation_lines()
     result.zoom = FIELD_MARGIN * pupil.setup.true_field_deg * 3600.0 / span_arcsec
     result.notes = [*pupil.notes, "north up, east left"]
     if jupiter is not None:

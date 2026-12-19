@@ -78,7 +78,12 @@ CHROMATIC_NONE_MAGNITUDE = 1.0
 # share of the seeing's FWHM, or without seeing this many lambda / D (``SkyPicture.shown``).
 COLOUR_SMOOTHING = 0.5
 COLOUR_SMOOTHING_AIRY = 1.5
+SRGB_TABLE_SIZE = 4096  # steps of linear light in ``SkyPicture.screen_bytes``'s table
 SKY_SHOWN = 0.008  # the least shown inside the field (before sRGB): a dark sky, not black
+
+
+# The sRGB curve as 8-bit values, for SRGB_TABLE_SIZE steps of linear light from 0 to 1.
+_SRGB_BYTES = np.rint(255.0 * to_srgb(np.linspace(0.0, 1.0, SRGB_TABLE_SIZE))).astype(np.uint8)
 
 
 @dataclass(frozen=True)
@@ -172,29 +177,45 @@ class SkyPicture:
         stars' colour is taken from the light smoothed over the seeing or the Airy rings
         (``colour_smoothing_arcsec``), and only ``chromatic_detail`` of the finer colour is
         added back. A colour spread wider, as a refractor's halo, is kept."""
-        brightness = self.light.mean(axis=2, keepdims=True)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            hue = np.where(brightness > 0.0, self.light / brightness, 1.0)
-            if self.colour_smoothing_arcsec > 0.0:
-                sigma_pixels = self.colour_smoothing_arcsec / self.pixel_arcsec
-                smoothed = _smoothed(self.light, sigma_pixels)
-                smoothed_brightness = smoothed.mean(axis=2, keepdims=True)
-                own = np.where(smoothed_brightness > 0.0, smoothed / smoothed_brightness, 1.0)
-                hue = own + self.chromatic_detail * (hue - own)
-        stretched = np.arcsinh(self.stretch * brightness) / np.arcsinh(self.stretch)
+        return to_srgb(self._linear_shown())
+
+    def screen_bytes(self) -> np.ndarray:
+        """``shown`` as 8-bit values (rows x columns x 3, uint8), made with a table of the sRGB
+        curve (``SRGB_TABLE_SIZE`` steps) instead of its power: quick enough for every frame."""
+        steps = np.rint(self._linear_shown() * (SRGB_TABLE_SIZE - 1)).astype(np.intp)
+        return _SRGB_BYTES[steps]
+
+    def _linear_shown(self) -> np.ndarray:
+        """``shown`` before the sRGB curve: light 0 to 1 on the screen."""
+        # In single precision, and without boolean indexing: this runs for every frame.
+        light = self.light.astype(np.float32)
+        tiny = np.float32(1e-30)  # a black pixel gets hue 1 (grey)
+        brightness = light.mean(axis=2, keepdims=True)
+        if self.colour_smoothing_arcsec > 0.0:
+            sigma_pixels = self.colour_smoothing_arcsec / self.pixel_arcsec
+            smoothed = _smoothed(light, sigma_pixels)
+            hue = (smoothed + tiny) / (smoothed.mean(axis=2, keepdims=True) + tiny)
+            if self.chromatic_detail > 0.0:
+                own_hue = hue
+                hue = own_hue + np.float32(self.chromatic_detail) * (
+                    (light + tiny) / (brightness + tiny) - own_hue
+                )
+        else:
+            hue = (light + tiny) / (brightness + tiny)
+        stretched = np.arcsinh(np.float32(self.stretch) * brightness) / np.float32(
+            np.arcsinh(self.stretch)
+        )
         # The eye sees little colour in faint light: below COLOURLESS_BELOW of white the colour
         # fades towards grey (as the square root of the light).
-        saturation = np.sqrt(np.clip(brightness / COLOURLESS_BELOW, 0.0, 1.0))
+        saturation = np.sqrt(np.clip(brightness / np.float32(COLOURLESS_BELOW), 0.0, 1.0))
         colour = stretched * (1.0 + saturation * (hue - 1.0))
-        largest = colour.max(axis=2, keepdims=True)
-        colour = np.where(largest > 1.0, colour / np.maximum(largest, 1.0), colour)
-        rows, columns = self.light.shape[:2]
+        colour /= np.maximum(colour.max(axis=2, keepdims=True), 1.0)  # hue kept, fitted
+        rows, columns = light.shape[:2]
         across = (np.arange(columns) - 0.5 * (columns - 1)) * self.pixel_arcsec
         down = (np.arange(rows) - 0.5 * (rows - 1)) * self.pixel_arcsec
-        outside = np.hypot(*np.meshgrid(across, down)) > self.field_radius_arcsec
-        colour[outside] = 0.0
-        colour[~outside] = np.maximum(colour[~outside], SKY_SHOWN)
-        return to_srgb(colour)
+        outside = across[None, :] ** 2 + down[:, None] ** 2 > self.field_radius_arcsec**2
+        colour = np.where(outside[..., None], np.float32(0.0), np.maximum(colour, SKY_SHOWN))
+        return colour
 
 
 def render_stars(
@@ -312,9 +333,27 @@ def _smoothed(light: np.ndarray, sigma_pixels: float) -> np.ndarray:
     small = ndimage.gaussian_filter(small, (sigma_pixels / shrink, sigma_pixels / shrink, 0))
     if shrink == 1:
         return small
-    scale = (rows / small.shape[0], columns / small.shape[1], 1.0)
-    enlarged = ndimage.zoom(small, scale, order=1, grid_mode=True, mode="nearest")
-    return enlarged[:rows, :columns]
+    # Enlarged by linear interpolation along each axis, as two small matrices.
+    along_rows = _linear_matrix(small.shape[0], rows, shrink)
+    along_columns = _linear_matrix(small.shape[1], columns, shrink)
+    return np.einsum("rs,sct,kc->rkt", along_rows, small, along_columns, optimize=True)
+
+
+def _linear_matrix(blocks: int, pixels: int, shrink: int) -> np.ndarray:
+    """Linear interpolation from block means (the centre of block b at pixel (b + 0.5) shrink
+    - 0.5) to every pixel, held at the ends."""
+    places = np.clip((np.arange(pixels) + 0.5) / shrink - 0.5, 0.0, blocks - 1.0)
+    lower = (
+        np.minimum(np.floor(places).astype(int), blocks - 2)
+        if blocks > 1
+        else np.zeros(pixels, int)
+    )
+    upper_share = places - lower
+    matrix = np.zeros((pixels, blocks), dtype=np.float32)
+    matrix[np.arange(pixels), lower] = 1.0 - upper_share
+    if blocks > 1:
+        matrix[np.arange(pixels), lower + 1] = upper_share
+    return matrix
 
 
 def reference_peak(pupil: TelescopePupil, pixel_arcsec: float) -> float:

@@ -37,10 +37,12 @@ although each screen does. A high layer is seen by stars a few arcseconds apart 
 different parts of it (``LAYERS`` heights), so the two stars of a wide pair move apart a
 little, as they do at the eyepiece.
 
-**The eye.** The eye sums the light of a tenth to a fifth of a second (``EYE_INTEGRATION_S``);
-a frame of the view is the mean of ``SUB_EXPOSURES`` instants across that time, so that a large
-telescope's speckles blur into a boiling halo while a small one's single image dances. (Four
-instants left the speckles of each sharp, which the eye does not see.)
+**The eye.** Speckles change in a few milliseconds (0.31 r0 / wind: 3 ms for r0 = 10 cm in a
+10 m/s wind), much faster than the eye can follow; it sums the light of about a twentieth of a
+second (``EYE_INTEGRATION_S``) in bright light. A frame of the view is the mean of
+``SUB_EXPOSURES`` instants across that time, and the animation shows a frame each
+``EYE_INTEGRATION_S``, in real time: a large telescope's speckles boil, a small one's image
+dances.
 
 It has no Qt code.
 """
@@ -90,10 +92,10 @@ class Layer:
 # an ordinary site).
 LAYERS = (
     Layer(share=0.6, height_m=0.0, wind_m_per_s=3.0, wind_direction_deg=0.0),
-    Layer(share=0.4, height_m=8000.0, wind_m_per_s=12.0, wind_direction_deg=120.0),
+    Layer(share=0.4, height_m=8000.0, wind_m_per_s=20.0, wind_direction_deg=120.0),
 )
-EYE_INTEGRATION_S = 0.2
-SUB_EXPOSURES = 12  # instants summed in a frame
+EYE_INTEGRATION_S = 0.05
+SUB_EXPOSURES = 6  # instants summed in a frame
 
 
 def seeing_arcsec(pickering: int) -> float:

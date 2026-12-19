@@ -339,9 +339,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Target, seeing (Pickering or none), zoom drop-downs; the picture takes the pane's shape
   (`aspect`, re-asked on resize); the corner `TextItem` at the picture's top left holds
   `EyepieceViewResult.corner_lines`; its `EyepieceViewCache` keeps pupil and seeing. Animate:
-  `frame_timer` (`FRAME_INTERVAL_MS` = the eye's 0.2 s) asks for the next frame of the last
-  refresh's design copy; a tick is skipped while hidden, busy or `is_paused` (= `MW.is_dragging`).
-  The thread also makes the 8-bit `screen_image`, so a frame draws in about 1 ms.
+  `frame_timer` (`FRAME_INTERVAL_MS` = the eye's 0.05 s) asks for the frame of the time now
+  (real speed whatever is dropped) of the last refresh's design copy; a tick is skipped while
+  hidden, busy or `is_paused` (= `MW.is_dragging`). The thread also makes the 8-bit
+  `screen_image`, so a frame draws in about 1 ms.
   Jupiter: the UTC minute and the Red Spot's track are part of the settings; `clock_timer` (20 s)
   asks again when the minute passes; the Red Spot's track is fetched once on a thread
   (`fetch_red_spot`, `red_spot_fetched`).

@@ -421,7 +421,7 @@ choose, as Zemax's plot, else -1 to 1) and
   wavelengths, instants added) Lanczos-interpolated once per colour; `BAND` without seeing;
   pupil binned 2x2 when r0 allows (`_binning`); light 1 = the brightest star's peak with no
   seeing (`reference_peak`), or with seeing the long-exposure blur's peak if lower (`seeing_peak`);
-  `shown` stretches brightness, keeps the stars' own colour (smoothed over the seeing or
+  `shown` (`screen_bytes`: 8-bit by an sRGB table, for frames) stretches brightness, keeps the stars' own colour (smoothed over the seeing or
   the Airy rings; faded below `COLOURLESS_BELOW`), the colour of speckles and rings only for
   really bright stars (`chromatic_detail`, magnitude 0 to 1), sky grey inside the field stop, black beyond. Checks: transform's dark
   ring 1.22 lambda/D, drawn Airy profile to 0.4 %, Rayleigh dip 73.5 % (one wavelength).
@@ -451,10 +451,11 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.seeing` (#417): Pickering grade -> seeing (`PICKERING_SEEING_ARCSEC`, 127 mm reading) -> r0
   with von Kármán L0 25 m (Tokovinin's FWHM); `PhaseScreen` (Fourier, about L0 wide, bilinear);
   `Seeing`: `LAYERS` (ground and 8 km, own winds; off-axis stars see the high layer shifted),
-  `path_nm(x, y, time, angle)`; a frame is the mean of `SUB_EXPOSURES` (12) across
-  `EYE_INTEGRATION_S` (0.2 s).
+  `path_nm(x, y, time, angle)`; a frame is the mean of `SUB_EXPOSURES` (6) across
+  `EYE_INTEGRATION_S` (0.05 s); high layer 20 m/s.
 - `c.double_stars` (#417): `DOUBLE_STARS` (WDS last measures, orbits at 2026.9 for movers;
-  sources per `Component`), `DoubleStar.sky_stars` centred on `centre_on`.
+  sources per `Component`), `DoubleStar.sky_stars` centred on `centre_on`; `separation_lines`
+  ("A–B 34.3″", in the corner via `EyepieceViewResult.separations`).
 
 ## Fold mirrors (#157)
 A mirror (`PlacedMirror`) bends nothing and is traced as a tilted flat air surface that only clips,

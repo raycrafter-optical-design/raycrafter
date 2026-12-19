@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import QApplication
 from raycrafter.core import eyepiece_sky, jupiter, newtonian
 from raycrafter.core.eyepiece_view import NO_EYEPIECE_REASON
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.seeing import EYE_INTEGRATION_S
 from raycrafter.gui.analysis_modes import Mode
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.eyepiece_view_panel import screen_image
@@ -71,6 +72,7 @@ def test_the_view_is_worked_out_on_a_thread_when_its_tab_comes_to_the_front(wind
     result = panel.result
     assert not result.unavailable_reason
     assert title(panel).startswith("Albireo (β Cyg), Pickering 6 (good)")
+    assert "A–B 34.3″" in panel.corner.toPlainText()
     corner = panel.corner.toPlainText()
     assert "true field 32′" in corner and "apparent field 50°" in corner and "100×" in corner
     assert np.array_equal(panel.image.image, screen_image(result))
@@ -142,16 +144,19 @@ def test_animate_steps_the_seeing_on_and_waits_while_something_is_dragged(window
     assert panel.frame_timer.isActive()
     panel.frame_timer.stop()  # the ticks are given by hand below, so none comes meanwhile
 
-    panel._next_frame()  # the timer's tick
-    assert panel.frame == 1 and panel.job.busy
+    time.sleep(1.5 * EYE_INTEGRATION_S)
+    panel._next_frame()  # the timer's tick: the frame of the time now
+    assert panel.frame >= 1 and panel.job.busy
+    shown_frame = panel.frame
     assert not title(panel).endswith("working it out…")  # frames come without a caption
     wait_for(panel)
     assert not np.allclose(panel.result.picture.light, still)  # the seeing moved on
-    assert panel.job.shown_key.endswith("frame 1")
+    assert panel.job.shown_key.endswith(f"frame {shown_frame}")
 
     panel.is_paused = lambda: True  # something is being dragged
+    time.sleep(1.5 * EYE_INTEGRATION_S)
     panel._next_frame()
-    assert panel.frame == 1 and not panel.job.busy
+    assert panel.frame == shown_frame and not panel.job.busy
 
     panel.animate_button.setChecked(False)
     panel.animate_button.setChecked(True)

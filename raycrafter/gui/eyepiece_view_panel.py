@@ -12,18 +12,19 @@ each minute (``clock_timer``) while it is shown. When it is first shown, where i
 Spot is now is fetched on a thread (``raycrafter.red_spot_fetch``); until it comes, or with no
 network, the stored track is used.
 
-**Animate** steps the seeing on in real time: every ``FRAME_INTERVAL_MS`` the next frame (the
-eye's ``EYE_INTEGRATION_S`` of seeing) is worked out on the thread, from the copy of the design
-made at the last refresh, so a frame never copies the design. A tick is skipped while the tab
-is hidden, while something is being dragged (``is_paused``, the main window's ``is_dragging``)
-or while the last frame is still being worked out, so a slow machine shows fewer frames, never
-a queue of old ones.
+**Animate** runs the seeing in real time: every ``FRAME_INTERVAL_MS`` the frame of the time now
+(each frame the eye's ``EYE_INTEGRATION_S`` of seeing) is worked out on the thread, from the copy
+of the design made at the last refresh, so a frame never copies the design. A tick is skipped
+while the tab is hidden, while something is being dragged (``is_paused``, the main window's
+``is_dragging``) or while the last frame is still being worked out, so a slow machine shows
+fewer frames, never a queue of old ones, and the seeing still changes at its real speed.
 """
 
 from __future__ import annotations
 
 import copy
 import threading
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 
@@ -81,7 +82,8 @@ class EyepieceViewPanel(PicturePanel):
         self.cache = EyepieceViewCache()
         self.result: EyepieceViewResult | None = None
         self.is_paused: Callable[[], bool] = lambda: False  # the main window's is_dragging
-        self.frame = 0  # of the seeing, counted on while animating
+        self.frame = 0  # of the seeing: while animating, the time since it started, in frames
+        self._animation_started_s = 0.0  # time.monotonic() when it started
         # The design and settings of the last refresh, which the animation's frames use, and
         # their design_key.
         self._latest: tuple[OpticalState, tuple, str] | None = None
@@ -190,6 +192,8 @@ class EyepieceViewPanel(PicturePanel):
 
     def _set_animating(self, on: bool) -> None:
         if on:
+            # Go on from the frame shown, in real time (``_next_frame``).
+            self._animation_started_s = time.monotonic() - self.frame * EYE_INTEGRATION_S
             self.frame_timer.start()
         else:
             self.frame_timer.stop()
@@ -234,7 +238,12 @@ class EyepieceViewPanel(PicturePanel):
             or self.is_paused()
         ):
             return
-        self.frame += 1
+        # The frame of the time now: the seeing runs at its real speed however many frames
+        # the machine manages to show.
+        frame = int((time.monotonic() - self._animation_started_s) / EYE_INTEGRATION_S)
+        if frame == self.frame:
+            return
+        self.frame = frame
         self._request_frame(self._latest)
 
     def show_result(self, drawn: tuple[EyepieceViewResult, np.ndarray | None]) -> None:
@@ -270,5 +279,4 @@ def screen_image(result: EyepieceViewResult) -> np.ndarray | None:
     up)."""
     if result.picture is None:
         return None
-    shown = result.picture.shown[::-1]
-    return np.ascontiguousarray(np.rint(255.0 * shown).astype(np.uint8))
+    return np.ascontiguousarray(result.picture.screen_bytes()[::-1])

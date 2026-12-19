@@ -94,6 +94,16 @@ class DoubleStar:
             )
         return places
 
+    def separation_lines(self) -> list[str]:
+        """Each pair's separation, as the catalogue gives it, e.g. "A–B 34.3″"."""
+        lines = []
+        for component in self.components[1:]:
+            base = self.components[component.relative_to or 0]
+            separation = component.separation_arcsec
+            digits = 2 if separation < 10.0 else 1 if separation < 100.0 else 0
+            lines.append(f"{base.name}–{component.name} {separation:.{digits}f}″")
+        return lines
+
     def sky_stars(self) -> list[SkyStar]:
         """The stars, placed in the view (x west, y north, from its middle)."""
         places = self.offsets_arcsec()
