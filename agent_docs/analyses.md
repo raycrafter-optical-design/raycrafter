@@ -285,7 +285,9 @@ choose, as Zemax's plot, else -1 to 1) and
   re-export them; `with_quadrature` is called as `wavefront.with_quadrature` so that a
   test's patch of it takes effect). Collimated output:
   `PupilWave.against_plane_wave` (`collimated` in the result; no PSF; phases on a plane across the
-  chief ray, `_on_plane_across_chief_ray`, #219). IP far from any focus and
+  chief ray, `_on_plane_across_chief_ray`, #219). Collimated is the design's, not the field's: an
+  aberrated off-axis field over the divergence limit, its axial light collimated, is compared
+  with the plane too (`wavefront._mark_collimated_off_axis`, `PupilWave.axis_collimated`, #406). IP far from any focus and
   not collimated (#218): the wavefront and RMS are given as Zemax's (defocus included); PSF and
   Strehl only where `is_resolved`, else `PsfResult.unavailable_reason` = `OUT_OF_FOCUS_PSF_REASON`
   (with `rms_wavefront_waves` set) and a NaN Strehl in the sweep. Grids: `pupil_grid`,
