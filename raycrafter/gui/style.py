@@ -172,10 +172,10 @@ QTabBar::tab:disabled { color: $text_disabled; }
 QToolBar#contextBar { background: transparent; border: none;
                       spacing: 6px; }
 QToolBar#contextBar::separator { width: 1px; background: $border; margin: 12px 2px; }
-QPushButton#sourceTab { background: $panel; border: 1px solid $border; border-radius: 3px;
-    padding: 2px 9px 2px 14px; text-align: left; font-family: "$serif_family"; }
-QPushButton#sourceTab:checked { background: $bar; border-left: 3px solid $text_secondary; color: $text; }
-QPushButton#sourceTab:hover, QPushButton#sourceTab:focus { background: $paper; color: $text; }
+QPushButton#sourceButton { background: $panel; border: 1px solid $border; border-radius: 6px;
+    padding: 0px; font-family: "$serif_family"; }
+QPushButton#sourceButton:hover { background: $accent_tint; }
+QPushButton#sourceButton:checked { background: $text; color: $paper; }
 QScrollArea#illuminationEditor { border: none; background: $paper; }
 QWidget#catalogueDrawer { background: $bar; border-right: 1px solid $border; }
 QToolBar#toolPalette { background: $bar; border: none; border-right: 1px solid $border;

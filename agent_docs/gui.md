@@ -10,7 +10,8 @@ file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_vi
 report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
-- `illumination`: retractable source tabs on the right. R opens the existing model.
+- `illumination`: `SourceButton`, far right of the footer, names the source and opens its editor
+  (R too); the source is changed by the editor's "Light" switch.
   Only explicit activation switches via the editor's Light combo. Short windows scroll the form.
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
   per-tool pages, drawn in the title bar on macOS). The status bar starts with the Spot/Wavefront split button followed by

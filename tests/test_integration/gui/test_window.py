@@ -14,6 +14,7 @@ from raycrafter.gui.about_dialog import DOCS_URL, EVALUATION_URL, PROJECT_URL, A
 from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.field_editor import PHANTOM_LIGHT
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
@@ -262,10 +263,9 @@ def test_the_footer_with_a_tissue_phantom_fits_a_small_laptop(application):
     window = MainWindow(act508_model())
     window.resize(NARROW_SCREEN_PX, 700)
     window.show()
-    tabs = window.source_tabs
-    tabs.buttons[-1].click()  # the tissue phantom
+    choose_light(window, PHANTOM_LIGHT)
     application.processEvents()
-    assert tabs.buttons[-1].isChecked()
+    assert window.source_button.button.text() == "Phantom"
     window.recompute_and_redraw()
     window.update_slow_plots()
     application.processEvents()
@@ -479,47 +479,48 @@ def test_graph_paper_shares_optical_origin_across_window(application, width, hei
 
 
 @pytest.mark.parametrize("width,height", [(1150, 760), (2560, 1440)])
-def test_source_tabs_preserve_live_plots(application, width, height):
+def test_the_source_button_opens_the_editor_over_the_right_plot_only(application, width, height):
     window = MainWindow(act508_model())
     window.resize(width, height)
     window.show()
     application.processEvents()
-    tabs = window.source_tabs
+    button = window.source_button.button
     plots = [window.left_tabs, window.middle_tabs]
     before = [plot.geometry() for plot in plots]
     shown = [pane.currentWidget() for pane in window.panes.panes]
-    mode = window.panes.mode
-    tabs.slide.setCurrentTime(tabs.slide.duration())
-    assert tabs.width() == tabs.tab_width
-    assert not window.field_editor.isVisible()
-    assert not window.model.state.has_finite_object
-    tabs.buttons[0].click()
+    assert button.text() == "Field" and not button.isChecked()
+    assert window.width() - button.mapTo(window, button.rect().topRight()).x() >= 20
+    button.click()
     application.processEvents()
-    assert window.field_editor.isVisible()
+    assert window.field_editor.isVisible() and button.isChecked()
     assert [plot.geometry() for plot in plots] == before
-    tabs.buttons[1].click()
+    left_edge, wide = button.x(), button.width()
+    choose_light(window, True)
     application.processEvents()
-    assert window.model.state.has_finite_object
-    assert tabs.buttons[1].isChecked()
-    tabs.buttons[1].click()
+    assert button.text() == "Object"
+    assert (button.x(), button.width()) == (left_edge, wide)  # nothing moves
+    button.click()
     application.processEvents()
-    assert not window.field_editor.isVisible()
+    assert not window.field_editor.isVisible() and not button.isChecked()
     assert window.model.state.has_finite_object
     assert [plot.geometry() for plot in plots] == before
     assert [pane.currentWidget() for pane in window.panes.panes] == shown
-    assert window.panes.mode == mode
 
 
-def test_source_tabs_work_from_the_keyboard(application):
-    """#454: hover is optional. A focused tab opens and collapses its editor with Space."""
+def test_the_source_button_works_from_the_keyboard(application):
     window = MainWindow(act508_model())
     window.show()
     application.processEvents()
-    tab = window.source_tabs.buttons[0]
-    assert tab.focusPolicy() & Qt.FocusPolicy.TabFocus
+    button = window.source_button.button
     for opened in (True, False):
-        tab.setFocus()
-        QTest.keyClick(tab, Qt.Key.Key_Space)
+        button.setFocus()
+        QTest.keyClick(button, Qt.Key.Key_Space)
         application.processEvents()
         assert window.field_editor.isVisible() == opened
     window.close()
+
+
+def choose_light(window: MainWindow, kind: object) -> None:
+    """Change the source as the editor's "Light" switch does."""
+    box = window.field_editor.light_kind_box
+    box.setCurrentIndex(box.findData(kind))

@@ -185,7 +185,7 @@ from raycrafter.gui.folded_view import FoldedViewSwitch
 from raycrafter.gui.footprint_diagram_panel import FootprintDiagramPanel
 from raycrafter.gui.gap_optimiser import GapOptimiser
 from raycrafter.gui.glass_readout import GlassReadout
-from raycrafter.gui.illumination import TAB_EDGE, IlluminationTabs
+from raycrafter.gui.illumination import SourceButton
 from raycrafter.gui.image_simulation_window import ImageSimulationWindow
 from raycrafter.gui.image_surface_view import set_aperture as set_image_aperture
 from raycrafter.gui.image_surface_view import set_radius as set_image_radius
@@ -491,7 +491,7 @@ class MainWindow(QMainWindow):
 
         bottom_row = QHBoxLayout()
         bottom_row.setSpacing((COLUMN_GAP_PX - 1) // 2)  # half each side of a 1 px rule
-        bottom_row.setContentsMargins(0, 0, TAB_EDGE, 0)
+        bottom_row.setContentsMargins(0, 0, 0, 0)
         for tab_widget in (self.left_tabs, self.middle_tabs, self.bottom_right):
             # macOS otherwise subtracts native tab margins only on the two unstacked panes.
             tab_widget.setAttribute(Qt.WidgetAttribute.WA_LayoutUsesWidgetRect)
@@ -605,8 +605,9 @@ class MainWindow(QMainWindow):
             lambda semi_aperture_mm: set_image_aperture(self, semi_aperture_mm)
         )
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.context_bar)
-        self.source_tabs = IlluminationTabs(central, self.bottom_right, self.field_editor)
-        self.source_tabs.toggle_editor.connect(self._toggle_source_editor)
+        self.source_button = SourceButton(self.field_editor)
+        self.source_button.button.clicked.connect(self._toggle_source_editor)
+        self.statusBar().addPermanentWidget(self.source_button)  # last: at the far right
         self.catalogue_drawer = CatalogueDrawer(central, self.mode_buttons, self.lens_browser)
 
     def _build_menus(self) -> None:
@@ -1907,6 +1908,7 @@ class MainWindow(QMainWindow):
     def show_in_bottom_right(self, widget: QWidget) -> None:
         """Show the right pane's plots, or a tool's panel, bottom right."""
         self.catalogue_drawer.set_open(widget is self.lens_browser)
+        self.source_button.button.setChecked(widget is self.field_editor)
         if widget is self.lens_browser:
             widget = self.right_tabs
         if widget is self.field_editor:

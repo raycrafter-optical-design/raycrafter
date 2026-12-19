@@ -14,10 +14,11 @@ X: 261129 combined "Curv./dist." tab with a shared y axis.
 
 ### 261218 Two side drawers (#454)
 D: the catalogue and its filters slide over the left half of Analysis; the source editor takes the
-right column, chosen from tabs that slide out from the right edge. Neither moves the other plots.
+right column, opened by a button at the footer's far right that names the source. Neither moves
+the other plots.
 W: hardware picking may interrupt reading the analysis, but illumination is adjusted while watching
-it. X: catalogue filters in the context bar; permanent vertical source labels; hover that changes
-the light.
+it. X: catalogue filters in the context bar; source tabs sliding out from the right edge on hover
+(built and tried; Rob: "just not good").
 
 ### 261218 Focus lives in the footer (#454)
 D: the focus action, its criterion menu and the lock sit at the left of the status bar, not in the
