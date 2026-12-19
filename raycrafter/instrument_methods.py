@@ -128,6 +128,11 @@ class InstrumentMethods:
         """Change inputs of the instrument ``element`` belongs to, and rebuild it in place
         (its front stays; what is behind it moves by the change in its length).
 
+        A telescope (Newtonian, refractor, SCT) also takes an eyepiece (#419): ``eyepiece``
+        ("none", "plossl", "kellner" or "erfle"), ``eyepiece_focal_length_mm`` and
+        ``eyepiece_view`` ("eyepiece", or "eye" to add an ideal eye); its results then give the
+        magnification, true field and exit pupil.
+
         Raises
         ------
         ValueError

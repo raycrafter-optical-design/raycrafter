@@ -164,6 +164,22 @@ class InstrumentResult:
 
 
 @dataclass(frozen=True)
+class TelescopeOptics:
+    """What an eyepiece needs to know of a telescope (#419).
+
+    Attributes
+    ----------
+    focal_length_mm : float
+        The telescope's effective focal length, with any corrector (mm).
+    aperture_mm : float
+        Its clear aperture, the diameter of its entrance pupil (mm).
+    """
+
+    focal_length_mm: float
+    aperture_mm: float
+
+
+@dataclass(frozen=True)
 class InstrumentKind:
     """A kind of instrument: its inputs, how it is built, and the results it shows.
 
@@ -206,6 +222,9 @@ class InstrumentKind:
         ``summary(inputs)``: a few lines on what these inputs make, which the window's dialog
         shows in place of the description and updates as they change. Raises ``ValueError``
         with the reason if they make no instrument. None to show the description.
+    telescope_optics : callable or None
+        ``telescope_optics(inputs)``: the ``TelescopeOptics`` of a telescope kind, which an
+        eyepiece (``raycrafter.core.eyepieces.with_eyepiece``) needs; None for any other.
     inputs_in_dialog : bool
         True to have the window keep the inputs in its dialog ("Inputs…" on the context bar)
         even when there are few enough of them for the bar, e.g. the refractor, whose dialog
@@ -226,6 +245,7 @@ class InstrumentKind:
     retired_inputs: tuple[str, ...] = ()
     summary: Callable[[Mapping[str, InstrumentInput]], str] | None = None
     inputs_in_dialog: bool = False
+    telescope_optics: Callable[[Mapping[str, InstrumentInput]], TelescopeOptics] | None = None
 
     def input_spec(self, name: str) -> InputSpec:
         """The input called ``name``.

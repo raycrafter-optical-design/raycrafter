@@ -21,7 +21,13 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 
-from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind, InstrumentResult
+from raycrafter.core.eyepieces import with_eyepiece
+from raycrafter.core.instrument_kinds import (
+    InputSpec,
+    InstrumentKind,
+    InstrumentResult,
+    TelescopeOptics,
+)
 from raycrafter.core.objective_design import D_LINE_NM
 from raycrafter.core.sct_design import (
     ASPHERE,
@@ -189,84 +195,100 @@ def summary(inputs: Mapping[str, InstrumentInput]) -> str:
     )
 
 
-KIND = InstrumentKind(
-    name="sct",
-    title="Schmidt-Cassegrain telescope",
-    description=(
-        "A Schmidt corrector, a spherical primary and a convex spherical secondary, designed "
-        "live from the aperture D (inches), the primary and system focal ratios and the back "
-        "focus. A flat corrector shows the mirrors' spherical aberration; a flat secondary "
-        "shows why the secondary is convex."
+def telescope_optics(inputs: Mapping[str, InstrumentInput]) -> TelescopeOptics:
+    """The telescope's focal length and aperture, for an eyepiece."""
+    sct = design(inputs)
+    return TelescopeOptics(sct.focal_length_mm, sct.diameter_mm)
+
+
+def focus_problem(inputs: Mapping[str, InstrumentInput]) -> str | None:
+    """Why no eyepiece can reach the focus: it is inside the tube (``focus_text``)."""
+    sct = design(inputs)
+    return focus_text(sct) if sct.focus_inside_tube else None
+
+
+KIND = with_eyepiece(
+    InstrumentKind(
+        name="sct",
+        title="Schmidt-Cassegrain telescope",
+        description=(
+            "A Schmidt corrector, a spherical primary and a convex spherical secondary, designed "
+            "live from the aperture D (inches), the primary and system focal ratios and the back "
+            "focus. A flat corrector shows the mirrors' spherical aberration; a flat secondary "
+            "shows why the secondary is convex."
+        ),
+        inputs=(
+            InputSpec(
+                "aperture_in",
+                "Aperture",
+                DEFAULT_APERTURE_IN,
+                "in",
+                *APERTURE_RANGE_IN,
+                decimals=2,
+                description="Clear aperture of the corrector",
+            ),
+            InputSpec(
+                "primary_ratio",
+                "Primary f-ratio",
+                DEFAULT_PRIMARY_RATIO,
+                "",
+                *PRIMARY_RATIO_RANGE,
+                decimals=2,
+                description="Primary mirror's focal ratio",
+            ),
+            InputSpec(
+                "focal_ratio",
+                "System f-ratio",
+                DEFAULT_FOCAL_RATIO,
+                "",
+                *FOCAL_RATIO_RANGE,
+                decimals=1,
+                description="Focal ratio f/D of the telescope",
+            ),
+            InputSpec(
+                "back_focus_mm",
+                "Back focus",
+                DEFAULT_BACK_FOCUS_MM,
+                "mm",
+                *BACK_FOCUS_RANGE_MM,
+                decimals=0,
+                description="Focus behind the primary",
+            ),
+            InputSpec(
+                "field_mm",
+                "Illuminated field",
+                DEFAULT_FIELD_MM,
+                "mm",
+                *FIELD_RANGE_MM,
+                decimals=1,
+                description="Field diameter fully lit at the focus",
+            ),
+            InputSpec(
+                "corrector",
+                "Corrector",
+                ASPHERE,
+                choices=tuple(CORRECTORS),
+                choice_labels=tuple(CORRECTORS.values()),
+                description="Corrector plate",
+            ),
+            InputSpec(
+                "secondary",
+                "Secondary",
+                CONVEX,
+                choices=tuple(SECONDARIES),
+                choice_labels=tuple(SECONDARIES.values()),
+                description="Secondary mirror",
+            ),
+        ),
+        build=build,
+        results=results,
+        stop_index=0,
+        focus_behind_mm=focus_behind_mm,
+        is_telescope=True,
+        summary=summary,
+        # Seven inputs, and the dialog shows the design.
+        inputs_in_dialog=True,
+        telescope_optics=telescope_optics,
     ),
-    inputs=(
-        InputSpec(
-            "aperture_in",
-            "Aperture",
-            DEFAULT_APERTURE_IN,
-            "in",
-            *APERTURE_RANGE_IN,
-            decimals=2,
-            description="Clear aperture of the corrector",
-        ),
-        InputSpec(
-            "primary_ratio",
-            "Primary f-ratio",
-            DEFAULT_PRIMARY_RATIO,
-            "",
-            *PRIMARY_RATIO_RANGE,
-            decimals=2,
-            description="Primary mirror's focal ratio",
-        ),
-        InputSpec(
-            "focal_ratio",
-            "System f-ratio",
-            DEFAULT_FOCAL_RATIO,
-            "",
-            *FOCAL_RATIO_RANGE,
-            decimals=1,
-            description="Focal ratio f/D of the telescope",
-        ),
-        InputSpec(
-            "back_focus_mm",
-            "Back focus",
-            DEFAULT_BACK_FOCUS_MM,
-            "mm",
-            *BACK_FOCUS_RANGE_MM,
-            decimals=0,
-            description="Focus behind the primary",
-        ),
-        InputSpec(
-            "field_mm",
-            "Illuminated field",
-            DEFAULT_FIELD_MM,
-            "mm",
-            *FIELD_RANGE_MM,
-            decimals=1,
-            description="Field diameter fully lit at the focus",
-        ),
-        InputSpec(
-            "corrector",
-            "Corrector",
-            ASPHERE,
-            choices=tuple(CORRECTORS),
-            choice_labels=tuple(CORRECTORS.values()),
-            description="Corrector plate",
-        ),
-        InputSpec(
-            "secondary",
-            "Secondary",
-            CONVEX,
-            choices=tuple(SECONDARIES),
-            choice_labels=tuple(SECONDARIES.values()),
-            description="Secondary mirror",
-        ),
-    ),
-    build=build,
-    results=results,
-    stop_index=0,
-    focus_behind_mm=focus_behind_mm,
-    is_telescope=True,
-    summary=summary,
-    # Seven inputs, and the dialog shows the design.
-    inputs_in_dialog=True,
+    focus_problem,
 )

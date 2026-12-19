@@ -59,8 +59,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from raycrafter.core import fold_mirrors, obstructions, placement
+from raycrafter.core.eyepieces import BARREL_FIELD_STOPS_MM, with_eyepiece
 from raycrafter.core.glass_path import refractive_index
-from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind, InstrumentResult
+from raycrafter.core.instrument_kinds import (
+    InputSpec,
+    InstrumentKind,
+    InstrumentResult,
+    TelescopeOptics,
+)
 from raycrafter.core.prescription import prescription_from_zmx_text
 from raycrafter.core.state import (
     DEFAULT_VANE_COUNT,
@@ -71,11 +77,6 @@ from raycrafter.core.state import (
     ObstructionShape,
 )
 from raycrafter.lenscatalog.other import ComaCorrector, coma_correctors
-
-# The field stops of the widest eyepieces of each size (mm): the fully illuminated field
-# can be no wider. 27 mm and 46 mm are the usual largest field stops of 1.25 and 2 inch
-# eyepieces (the barrels' inner diameters are about 28 and 48 mm).
-BARREL_FIELD_STOPS_MM = {"1.25 inch": 27.0, "2 inch": 46.0}
 
 # The default L, from the diagonal to the focal plane, is the tube's inner radius plus the
 # focuser's height: the radius is D / 2 and TUBE_CLEARANCE_MM, and the focal plane is
@@ -490,88 +491,96 @@ def summary(inputs: Mapping[str, InstrumentInput]) -> str:
     return "\n".join(lines)
 
 
-KIND = InstrumentKind(
-    name="newtonian",
-    title="Newtonian telescope",
-    description=(
-        "A paraboloid primary of focal length f = N D and an elliptical flat diagonal that "
-        "turns the light to the focuser, sized to fully light a field d at the focal plane, "
-        "with its shadow and four spider vanes in front of the primary. Prime focus, or through "
-        "a coma corrector from the catalogue at its design spacing."
-    ),
-    inputs=(
-        InputSpec(
-            "primary_diameter_mm",
-            "Primary diameter",
-            200.0,
-            "mm",
-            SMALLEST_DIAMETER_MM,
-            LARGEST_DIAMETER_MM,
-            description="Primary mirror's diameter",
+def telescope_optics(inputs: Mapping[str, InstrumentInput]) -> TelescopeOptics:
+    """The focal length (with any corrector) and the primary's diameter, for an eyepiece."""
+    return TelescopeOptics(system_focal_length_mm(inputs), float(inputs["primary_diameter_mm"]))
+
+
+KIND = with_eyepiece(
+    InstrumentKind(
+        name="newtonian",
+        title="Newtonian telescope",
+        description=(
+            "A paraboloid primary of focal length f = N D and an elliptical flat diagonal that "
+            "turns the light to the focuser, sized to fully light a field d at the focal plane, "
+            "with its shadow and four spider vanes in front of the primary. Prime focus, or through "
+            "a coma corrector from the catalogue at its design spacing."
         ),
-        InputSpec(
-            "focal_ratio",
-            "Focal ratio",
-            5.0,
-            "",
-            *FOCAL_RATIO_RANGE,
-            decimals=2,
-            description="Primary's focal ratio f/D",
-        ),
-        InputSpec(
-            "barrel",
-            "Eyepiece size",
-            "1.25 inch",
-            choices=tuple(BARREL_FIELD_STOPS_MM),
-            description="Largest eyepiece",
-        ),
-        InputSpec(
-            "illuminated_field_mm",
-            "Illuminated field",
-            12.7,
-            "mm",
-            0.0,
-            max(BARREL_FIELD_STOPS_MM.values()),
-            description="Fully illuminated field at the focal plane",
-        ),
-        InputSpec(
-            "diagonal_to_focus_mm",
-            "Secondary to focus",
-            AUTOMATIC,
-            "mm",
-            0.0,
-            10000.0,
-            minimum_text="auto",
-            description="Diagonal to focal plane; 0 = auto",
-        ),
-        InputSpec(
-            "offset",
-            "Offset secondary",
-            ON,
-            choices=(ON, OFF),
-            description="Diagonal offset from the axis",
-        ),
-        InputSpec(
-            "coma_corrector",
-            "Coma corrector",
-            NO_CORRECTOR,
-            choices=(NO_CORRECTOR, *coma_correctors()),
-            choice_labels=(
-                NO_CORRECTOR,
-                *(
-                    f"{part_number}, designed for f/{corrector.design_f_ratio:g}"
-                    for part_number, corrector in coma_correctors().items()
-                ),
+        inputs=(
+            InputSpec(
+                "primary_diameter_mm",
+                "Primary diameter",
+                200.0,
+                "mm",
+                SMALLEST_DIAMETER_MM,
+                LARGEST_DIAMETER_MM,
+                description="Primary mirror's diameter",
             ),
-            description="Coma corrector in front of the focus",
-            may_be_absent=True,  # added after release (#411): older files open with none
+            InputSpec(
+                "focal_ratio",
+                "Focal ratio",
+                5.0,
+                "",
+                *FOCAL_RATIO_RANGE,
+                decimals=2,
+                description="Primary's focal ratio f/D",
+            ),
+            InputSpec(
+                "barrel",
+                "Eyepiece size",
+                "1.25 inch",
+                choices=tuple(BARREL_FIELD_STOPS_MM),
+                description="Largest eyepiece",
+            ),
+            InputSpec(
+                "illuminated_field_mm",
+                "Illuminated field",
+                12.7,
+                "mm",
+                0.0,
+                max(BARREL_FIELD_STOPS_MM.values()),
+                description="Fully illuminated field at the focal plane",
+            ),
+            InputSpec(
+                "diagonal_to_focus_mm",
+                "Secondary to focus",
+                AUTOMATIC,
+                "mm",
+                0.0,
+                10000.0,
+                minimum_text="auto",
+                description="Diagonal to focal plane; 0 = auto",
+            ),
+            InputSpec(
+                "offset",
+                "Offset secondary",
+                ON,
+                choices=(ON, OFF),
+                description="Diagonal offset from the axis",
+            ),
+            InputSpec(
+                "coma_corrector",
+                "Coma corrector",
+                NO_CORRECTOR,
+                choices=(NO_CORRECTOR, *coma_correctors()),
+                choice_labels=(
+                    NO_CORRECTOR,
+                    *(
+                        f"{part_number}, designed for f/{corrector.design_f_ratio:g}"
+                        for part_number, corrector in coma_correctors().items()
+                    ),
+                ),
+                description="Coma corrector in front of the focus",
+                may_be_absent=True,  # added after release (#411): older files open with none
+            ),
         ),
-    ),
-    build=build,
-    results=results,
-    stop_index=1,
-    focus_behind_mm=focus_behind_mm,
-    is_telescope=True,
-    retired_inputs=("diagonal", "vane_count", "vane_width_mm"),
-    summary=summary,
+        build=build,
+        results=results,
+        stop_index=1,
+        focus_behind_mm=focus_behind_mm,
+        is_telescope=True,
+        retired_inputs=("diagonal", "vane_count", "vane_width_mm"),
+        summary=summary,
+        telescope_optics=telescope_optics,
+    )
 )

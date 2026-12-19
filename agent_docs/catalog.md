@@ -45,6 +45,8 @@ gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in
   behind), then the caveats. `coma_correctors()` (cached): every record with a `coma_corrector` block as a
   `ComaCorrector` (entry, `design_f_ratio`, `to_mirror_focus_mm`, `back_focus_mm`); the Newtonian's
   "coma corrector" input offers them all (#411, bench.md), so a new one appears there by itself.
+  `generic_eyepieces()` (cached): the seven generic eyepiece forms as `GenericEyepiece` (entry, `half_field_deg`,
+  `eye_relief_mm`), which `c.eyepieces` scales (#419).
 - `l.whitebox` (`short_name`: the name without its maker, for the stamp on the drawings; `BOX_TRANSMISSION` / `transmission`: a box's measured whole-box transmission, #289; `BOX_INPUT_STOP_MM` / `input_stop` / `input_stop_diameter_mm`: the vendor file's stop on a box's input plane, put on `surrogate(...)`, #294, optics.md): vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
   black-box lenses as fitted surrogates (`c.black_box`), listed by maker and part number
   ("Thorlabs LSM54-850"), category `SCAN_LENSES`, or `MICROSCOPE_OBJECTIVES` for "Pacific Optica

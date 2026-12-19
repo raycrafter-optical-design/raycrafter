@@ -451,3 +451,16 @@ the image is at the d line's best focus; the secondary's vertex is 1 mm behind t
 (`SECONDARY_GAP_MM`); the dialog's inputs are not greyed out for the flat secondaries. Rob, 261219.
 W: the front sphere is the Schmidt plate's weak r^2 term (Optiland's paraxial trace ignores an
 asphere's r^2). Zemax (evaluation, 5 designs): EFL, `AXCL`, d best focus (< 0.08 mm), Seidel S_I and S_II agree.
+
+### 261219 Eyepieces for the telescopes: Plössl, Kellner, Erfle, scaled; focusing rule (#419)
+D: one eyepiece input shared by every telescope kind (`c.eyepieces.with_eyepiece`): none, or a
+generic form scaled from lens-vault's catalogue forms (radii, thicknesses, apertures, eye relief
+by f / f_form; apparent field kept; field stop 2 f tan(half field)). Only Plössl, Kellner and Erfle
+this round (Rob, 261219; the others get a known-problem issue). The eyepiece is placed with its
+front focal point on the telescope's d-line image so the output is afocal on the axis, and the
+eye view puts an ideal 17 mm eye at the traced exit pupil (pupil = exit pupil capped at 7 mm).
+Warnings, not refusals, for an exit pupil over 7 mm and a field stop wider than the barrel's.
+The focusing rule is proposed (coordinating agent, 261219), to be confirmed by Rob.
+W: the d line is where the eye focuses (as #420, #421); a relaxed eye wants collimated light.
+The exit pupil is traced (`compute_annotations`), not the stop's distance, because an SCT's
+corrector (the stop) is imaged by both mirrors. Rejected: a different eyepiece class per kind.
