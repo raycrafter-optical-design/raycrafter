@@ -80,6 +80,9 @@ MIN_GAP_MM = 1.0  # the eyepiece starts at least this far behind the telescope's
 BARREL_FIELD_STOPS_MM = {"1.25 inch": 27.0, "2 inch": 46.0}
 
 BARRELS = tuple(BARREL_FIELD_STOPS_MM)
+# The inputs every telescope shares for its eyepiece (``eyepiece_barrel`` only where the kind
+# has no ``barrel`` of its own).
+INPUT_NAMES = ("eyepiece", "eyepiece_focal_length_mm", "eyepiece_view", "eyepiece_barrel")
 
 FOCAL_PLANE, EYEPIECE_VIEW, EYE_VIEW = "focal_plane", "eyepiece", "eye"
 VIEWS = (EYEPIECE_VIEW, EYE_VIEW)
@@ -279,12 +282,17 @@ def magnification(telescope_focal_length_mm: float, eyepiece_focal_length_mm: fl
     return telescope_focal_length_mm / eyepiece_focal_length_mm
 
 
+def power_text(power: float) -> str:
+    """A magnification for display: three figures, whole above 1000 (not "2.3e+03")."""
+    return f"{power:.0f}" if power >= 1000.0 else f"{power:.3g}"
+
+
 def entry_text(form_key: str, focal_length_mm: float, telescope_focal_length_mm: float) -> str:
     """A drop-down entry, e.g. "25 mm Plössl, 80×" ("none" for no eyepiece)."""
     if form_key == NO_EYEPIECE:
         return NO_EYEPIECE
     power = magnification(telescope_focal_length_mm, focal_length_mm)
-    return f"{focal_length_mm:g} mm {FORMS[form_key].label}, {power:.3g}×"
+    return f"{focal_length_mm:g} mm {FORMS[form_key].label}, {power_text(power)}×"
 
 
 def entries(telescope_focal_length_mm: float) -> list[tuple[str, float, str]]:
@@ -454,12 +462,26 @@ def _telescope_optics(
 def _results(
     kind: InstrumentKind, inputs: Mapping[str, InstrumentInput], assembled: _Assembled
 ) -> list[InstrumentResult]:
-    """Magnification, true field and exit pupil of the telescope with its eyepiece, then the
-    warnings first (the results of a kind put warnings first)."""
+    """The ``readout`` of the telescope the kind builds from ``inputs``."""
+    return readout(_telescope_optics(kind, inputs), inputs, assembled.eye_relief_mm)
+
+
+def readout(
+    scope: TelescopeOptics,
+    inputs: Mapping[str, InstrumentInput],
+    eye_relief_mm: float | None = None,
+) -> list[InstrumentResult]:
+    """Eyepiece, magnification, true field and exit pupil of a telescope with the eyepiece the
+    inputs choose, then the warnings; empty for the focal plane.
+
+    Worked out from the scaled form alone (no build), so a dialog can show it as the user
+    chooses. ``eye_relief_mm`` is the one the build uses (None: the form's).
+    """
     eyepiece = eyepiece_of(inputs)
     if eyepiece is None:
         return []
-    scope = _telescope_optics(kind, inputs)
+    if eye_relief_mm is None:
+        eye_relief_mm = eyepiece.eye_relief_mm
     power = magnification(scope.focal_length_mm, eyepiece.focal_length_mm)
     barrel_stop_mm = BARREL_FIELD_STOPS_MM[barrel_of(inputs)]
     field_stop_mm = min(eyepiece.field_stop_mm, barrel_stop_mm)
@@ -472,7 +494,7 @@ def _results(
             eyepiece.focal_length_mm,
             "mm",
             display=f"eyepiece {eyepiece.label()}, apparent field "
-            f"{eyepiece.apparent_field_deg:g}°, eye relief {assembled.eye_relief_mm:.1f} mm",
+            f"{eyepiece.apparent_field_deg:g}°, eye relief {eye_relief_mm:.1f} mm",
         ),
         InstrumentResult("magnification", "magnification", power, "×"),
         InstrumentResult("true_field_deg", "true field", true_field_deg, "°"),

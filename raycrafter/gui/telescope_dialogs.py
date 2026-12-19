@@ -6,8 +6,9 @@ telescope designed from them (its prescription, focal length and focus) and, on 
 Instruments menu puts it on the bench (``gui.instrument_actions``). The Hubble is a preview
 only, and changes nothing.
 
-The viewing controls are a preview in every dialog (#419): the magnification, true field and
-exit pupil use nominal eyepieces, and nothing is put on the bench for them.
+The viewing controls are the ``EyepieceControl`` every telescope shares (#419): the eyepiece, its
+view and size are inputs of the instrument, put on the bench with it. For the Hubble preview they
+only show the figures.
 """
 
 from __future__ import annotations
@@ -29,14 +30,15 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core import refractor, sct
-from raycrafter.core.instrument_kinds import InstrumentKind
+from raycrafter.core import eyepieces, refractor, sct
+from raycrafter.core.instrument_kinds import InstrumentKind, TelescopeOptics
 from raycrafter.core.objective_design import OBJECTIVE_TYPES, ObjectiveDesign
 from raycrafter.core.objective_design import TRIPLET as TRIPLET_OBJECTIVE
 from raycrafter.core.sct_design import CORRECTORS, SECONDARIES, SctDesign
 from raycrafter.core.state import InstrumentInput
 from raycrafter.gui.bar_controls import drop_down, number_box
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.eyepiece_control import EyepieceControl
 from raycrafter.gui.style import section_label
 from raycrafter.gui.telescope_sketch import (
     ASPHERE,
@@ -53,22 +55,15 @@ from raycrafter.gui.telescope_sketch import (
     TelescopeSketch,
 )
 
-# Example apparent fields for the UI. These are not traced eyepieces.
-EXAMPLE_FIELDS = {
-    "Plössl": 50,
-    "Huygenian": 30,
-    "Ramsden": 35,
-    "Kellner": 45,
-    "Orthoscopic": 42,
-    "Erfle": 65,
-    "Modified Erfle": 68,
-}
-FOCAL_LENGTHS = (4, 6, 10, 15, 25, 32, 40)
 # The telescopes the dialog puts on the bench, by the sketch's name for them.
 LIVE_KINDS: dict[str, InstrumentKind] = {REFRACTOR: refractor.KIND, SCT: sct.KIND}
-NONE = "None"
-CUSTOM = "Custom"
 WIDTH = 233
+# The sketch's names for the views, by the eyepiece inputs' view.
+SKETCH_VIEWS = {
+    eyepieces.FOCAL_PLANE: FOCAL_PLANE,
+    eyepieces.EYEPIECE_VIEW: EYEPIECE,
+    eyepieces.EYE_VIEW: EYE,
+}
 
 
 class TelescopeDialog(QDialog):
@@ -105,19 +100,10 @@ class TelescopeDialog(QDialog):
         self.form.setHorizontalSpacing(10)
         self._instrument_inputs()
         self.form.addRow(section_label("Viewing"))
-        self.view = self._choice("View", (FOCAL_PLANE, EYEPIECE, EYE))
-        self.barrel = self._choice("Barrel", ("1.25 inch", "2 inch"))
-        self.eyepiece_type = self._choice("Eyepiece type", tuple(EXAMPLE_FIELDS))
-        self.eyepiece = drop_down(WIDTH)
-        self.eyepiece.addItem(NONE, NONE)
-        for length in FOCAL_LENGTHS:
-            self.eyepiece.addItem(str(length), length)
-        self.eyepiece.addItem(CUSTOM, CUSTOM)
-        self.form.addRow("Eyepiece", self.eyepiece)
-        self.custom = self._number("Custom length", 25, (1, 100), " mm", 1)
-        self.view.currentIndexChanged.connect(self._change_view)
-        self.eyepiece.currentIndexChanged.connect(self._change_eyepiece)
-        self.last_length: int | str = 25
+        # The refractor and the SCT have no barrel input of their own; the Hubble's is a preview.
+        self.eyepiece_control = EyepieceControl(with_barrel=True)
+        self.eyepiece_control.set_values(self._start_inputs)
+        self.form.addRow(self.eyepiece_control)
 
         if kind == REFRACTOR:
             self._prescription_table()
@@ -166,7 +152,7 @@ class TelescopeDialog(QDialog):
         layout.addLayout(columns)
         footer = QHBoxLayout()
         hint = QLabel(
-            "The drawing is schematic. Eyepieces are a preview: none is put on the bench."
+            "The drawing is schematic."
             if self.live_kind is not None
             else "UI preview only. The drawing is schematic and the bench stays unchanged."
         )
@@ -191,15 +177,20 @@ class TelescopeDialog(QDialog):
         buttons.button(QDialogButtonBox.StandardButton.Reset).clicked.connect(self._reset)
         footer.addWidget(buttons)
         layout.addLayout(footer)
+        own_boxes = self.eyepiece_control.findChildren(QWidget)
         self._defaults = [
-            (box, box.currentData()) for box in self.findChildren(CurrentFirstComboBox)
+            (box, box.currentData())
+            for box in self.findChildren(CurrentFirstComboBox)
+            if box not in own_boxes
         ]
-        self._numbers = [(box, box.value()) for box in self.findChildren(QDoubleSpinBox)]
+        self._numbers = [
+            (box, box.value()) for box in self.findChildren(QDoubleSpinBox) if box not in own_boxes
+        ]
         for box, _ in self._numbers:
             box.valueChanged.connect(self.refresh)
         for choice, _ in self._defaults:
-            if choice not in (self.eyepiece, self.view):
-                choice.currentIndexChanged.connect(self.refresh)
+            choice.currentIndexChanged.connect(self.refresh)
+        self.eyepiece_control.changed.connect(self.refresh)
         self.refresh()
 
     def _choice(self, label: str, choices: tuple[str, ...]) -> CurrentFirstComboBox:
@@ -327,12 +318,13 @@ class TelescopeDialog(QDialog):
             }
             values["corrector"] = self.corrector.currentData()
             values["secondary"] = self.secondary.currentData()
-            return values
-        return {
-            "objective": self.objective.currentData(),
-            "aperture_in": self.aperture.value(),
-            "focal_ratio": self.ratio.value(),
-        }
+        else:
+            values = {
+                "objective": self.objective.currentData(),
+                "aperture_in": self.aperture.value(),
+                "focal_ratio": self.ratio.value(),
+            }
+        return {**values, **self.eyepiece_control.values()}
 
     def _prescription_table(self) -> None:
         """Lay out the objective's glass and surface data, filled by ``_show_prescription``."""
@@ -423,34 +415,15 @@ class TelescopeDialog(QDialog):
             box.blockSignals(False)
         for number, default in self._numbers:
             number.setValue(default)
-        self.last_length = 25
+        self.eyepiece_control.set_values(self._start_inputs)
         if self.kind == REFRACTOR:
             self._set_refractor_inputs(self._start_inputs)
         elif self.kind == SCT:
             self._set_sct_inputs(self._start_inputs)
         self.refresh()
 
-    def _change_view(self) -> None:
-        length = self.eyepiece.currentData()
-        if self.view.currentData() == FOCAL_PLANE:
-            length = NONE
-        elif length == NONE:
-            length = self.last_length
-        self.eyepiece.setCurrentIndex(self.eyepiece.findData(length))
-        self.refresh()
-
-    def _change_eyepiece(self) -> None:
-        length = self.eyepiece.currentData()
-        if length == NONE:
-            self.view.setCurrentIndex(self.view.findData(FOCAL_PLANE))
-        else:
-            self.last_length = length
-            if self.view.currentData() == FOCAL_PLANE:
-                self.view.setCurrentIndex(self.view.findData(EYEPIECE))
-        self.refresh()
-
     def _options(self) -> SketchOptions:
-        view = self.view.currentData()
+        view = SKETCH_VIEWS[eyepieces.view_of(self.eyepiece_control.values())]
         if self.kind == HUBBLE:
             return SketchOptions(self.kind, view, 2400 / 25.4, 24, mirror=self.mirror.currentData())
         diameter = self.aperture.value()
@@ -553,41 +526,35 @@ class TelescopeDialog(QDialog):
         self.values["Aperture"].setText(f"{diameter:g} mm")
         self.values["Focal ratio"].setText(f"f/{ratio:.3g}" if focal else "—")
         self.values["Focal length"].setText(f"{focal:.5g} mm" if focal else "—")
-        for length in FOCAL_LENGTHS:
-            suffix = f"  ·  {focal / length:.0f}×" if focal else ""
-            label = f"{length} mm {self.eyepiece_type.currentData()}{suffix}"
-            self.eyepiece.setItemText(self.eyepiece.findData(length), label)
-        selected = self.eyepiece.currentData()
-        self.custom.setEnabled(selected == CUSTOM)
+        self.eyepiece_control.set_telescope_focal_length(focal)
         for name in ("Magnification", "True field", "Exit pupil"):
             self.values[name].setText("—")
         self.notice.setText(problem)
-        self.values["True field"].setToolTip("")
         if isinstance(self.design, SctDesign) and self.design.focus_inside_tube:
+            self.eyepiece_control.readout([])
             self.notice.setText(
                 f"The focus is {sct.focus_text(self.design)}: no eyepiece can reach it."
             )
             return
-        if selected == NONE or not focal:
+        if not focal:
+            self.eyepiece_control.readout([])
             return
-        eyepiece_mm = self.custom.value() if selected == CUSTOM else float(selected)
-        power = focal / eyepiece_mm
-        pupil = diameter / power
-        apparent = EXAMPLE_FIELDS[self.eyepiece_type.currentData()]
-        limit = 27 if self.barrel.currentData() == "1.25 inch" else 46
-        field = min(apparent / power, 57.3 * limit / focal)
-        self.values["Magnification"].setText(f"{power:.1f}×")
-        self.values["Exit pupil"].setText(f"{pupil:.2f} mm")
-        self.values["True field"].setText(f"≈ {field:.3g}°")
-        notes = []
-        if pupil > 7:
-            notes.append("Exit pupil exceeds 7 mm. Light may be lost.")
-        if field < apparent / power:
-            notes.append("Field limited by the barrel.")
-        self.notice.setText(" ".join(notes))
-        self.values["True field"].setToolTip(
-            f"Illustrative estimate using a {apparent}° apparent field"
-        )
+        scope = TelescopeOptics(focal_length_mm=focal, aperture_mm=diameter)
+        results = eyepieces.readout(scope, self.eyepiece_control.values())
+        self.eyepiece_control.readout(results)
+        figures = {result.name: result for result in results}
+        for name, key in (
+            ("Magnification", "magnification"),
+            ("True field", "true_field_deg"),
+            ("Exit pupil", "exit_pupil_mm"),
+        ):
+            if key in figures:
+                result = figures[key]
+                if key == "magnification":
+                    text = f"{eyepieces.power_text(result.value)}×"
+                else:
+                    text = f"{result.value:.3g}{'' if result.unit == '°' else ' '}{result.unit}"
+                self.values[name].setText(text)
 
 
 def _radius_text(radius_mm: float) -> str:

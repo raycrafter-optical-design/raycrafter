@@ -28,10 +28,11 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core import instruments, newtonian, refractor, relay_4f, sct
-from raycrafter.core.instrument_kinds import InstrumentKind
+from raycrafter.core import eyepieces, instruments, newtonian, refractor, relay_4f, sct
+from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind
 from raycrafter.core.state import InstrumentInput, OpticalState
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.eyepiece_control import EyepieceControl
 from raycrafter.gui.instrument_settings import box_value, input_box, set_box_value
 from raycrafter.gui.newtonian_preview import NewtonianPreview
 from raycrafter.gui.style import section_label
@@ -61,7 +62,15 @@ class InstrumentDialog(QDialog):
         self.setWindowTitle(f"New {kind.title}" if inputs is None else f"{kind.title} inputs")
         self.kind = kind
         self.boxes = {}
-        for spec in kind.inputs:
+        # A telescope's eyepiece inputs are one control (#419), not a box each.
+        self.eyepiece_control = (
+            EyepieceControl(with_barrel=all(spec.name != "barrel" for spec in kind.inputs))
+            if kind.telescope_optics is not None
+            else None
+        )
+        if self.eyepiece_control is not None:
+            self.eyepiece_control.set_values({} if inputs is None else inputs)
+        for spec in self._own_inputs():
             box = input_box(spec)
             set_box_value(box, spec.default if inputs is None else inputs[spec.name])
             self.boxes[spec.name] = box
@@ -81,14 +90,18 @@ class InstrumentDialog(QDialog):
             self.heading.setWordWrap(True)
             self.heading.setFixedWidth(DESCRIPTION_WIDTH_PX)
             form.addRow(self.heading)
-            for spec in kind.inputs:
+            for spec in self._own_inputs():
                 form.addRow(f"{spec.label} =", self.boxes[spec.name])
+            if self.eyepiece_control is not None:
+                form.addRow(self.eyepiece_control)
             form.addRow(buttons)
             if kind.summary is not None:
                 self.heading.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
                 self.heading.setFixedHeight(
                     SUMMARY_LINES * self.heading.fontMetrics().lineSpacing()
                 )
+        if self.eyepiece_control is not None:
+            self.eyepiece_control.changed.connect(self.show_summary)
         if kind.summary is not None:
             for box in self.boxes.values():
                 changed = (
@@ -108,7 +121,7 @@ class InstrumentDialog(QDialog):
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
         form.setVerticalSpacing(12)
-        for spec in self.kind.inputs:
+        for spec in self._own_inputs():
             box = self.boxes[spec.name]
             if not isinstance(box, CurrentFirstComboBox):
                 box.setKeyboardTracking(
@@ -125,13 +138,24 @@ class InstrumentDialog(QDialog):
             else:
                 box.setFixedWidth(122)
                 form.addRow(spec.label, box)
+        if self.eyepiece_control is not None:
+            form.addRow(section_label("Eyepiece"))
+            form.addRow(self.eyepiece_control)
         columns.addLayout(form)
         columns.addWidget(preview)
         layout.addLayout(columns)
         layout.addWidget(buttons)
 
+    def _own_inputs(self) -> list[InputSpec]:
+        """The inputs that have a box of their own: all but a telescope's eyepiece inputs."""
+        if self.eyepiece_control is None:
+            return list(self.kind.inputs)
+        return [spec for spec in self.kind.inputs if spec.name not in eyepieces.INPUT_NAMES]
+
     def show_summary(self) -> None:
         """Say what the inputs make, or why they make nothing (in the warning colour)."""
+        if self.eyepiece_control is not None:
+            self._show_eyepiece()
         if self.preview is not None:
             self.ok_button.setEnabled(self.preview.refresh(self.input_values()))
             return
@@ -143,9 +167,27 @@ class InstrumentDialog(QDialog):
         self.heading.setText(text)
         self.heading.setStyleSheet(style)
 
+    def _show_eyepiece(self) -> None:
+        """Show the magnifications and the eyepiece's results for the telescope the inputs
+        make (nothing if they make none)."""
+        control = self.eyepiece_control
+        assert control is not None and self.kind.telescope_optics is not None
+        values = self.input_values()
+        try:
+            scope = self.kind.telescope_optics(self.kind.checked_inputs(values))
+        except ValueError:
+            control.set_telescope_focal_length(None)
+            control.readout([])
+            return
+        control.set_telescope_focal_length(scope.focal_length_mm)
+        control.readout(eyepieces.readout(scope, values))
+
     def input_values(self) -> dict[str, InstrumentInput]:
         """Every input as its box shows it, by name."""
-        return {name: box_value(box) for name, box in self.boxes.items()}
+        values = {name: box_value(box) for name, box in self.boxes.items()}
+        if self.eyepiece_control is not None:
+            values.update(self.eyepiece_control.values())
+        return values
 
 
 class InstrumentActions:

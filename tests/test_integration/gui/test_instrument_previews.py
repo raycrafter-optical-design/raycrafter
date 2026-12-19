@@ -4,6 +4,8 @@ dialog (#420) designs its objective live, and the SCT's (#421) its corrector and
 import pytest
 from PyQt6.QtWidgets import QDialogButtonBox
 
+from raycrafter.core.eyepieces import EYE_VIEW, EYEPIECE_VIEW
+from raycrafter.core.eyepieces import FOCAL_PLANE as FOCAL_PLANE_VIEW
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.objective_design import ED_DOUBLET
 from raycrafter.core.objective_design import TRIPLET as TRIPLET_OBJECTIVE
@@ -12,17 +14,18 @@ from raycrafter.core.sct_design import FLAT_PLATE, FLAT_SAME_PRIMARY, FLAT_SLOWE
 from raycrafter.core.state import PlacedLens, PlacedMirror, PlacedObstruction
 from raycrafter.gui.component_previews import OPTOMECH, PAIR, SCANNER, ComponentPreview
 from raycrafter.gui.main_window import MainWindow
-from raycrafter.gui.telescope_dialogs import CUSTOM, NONE, TelescopeDialog
-from raycrafter.gui.telescope_sketch import (
-    EYE,
-    EYEPIECE,
-    FOCAL_PLANE,
-    HUBBLE,
-    REFRACTOR,
-    SCT,
-)
+from raycrafter.gui.telescope_dialogs import TelescopeDialog
+from raycrafter.gui.telescope_sketch import HUBBLE, REFRACTOR, SCT
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
+
+# What the dialogs give for the eyepiece when none is chosen.
+NO_EYEPIECE_INPUTS = {
+    "eyepiece": "none",
+    "eyepiece_focal_length_mm": 25.0,
+    "eyepiece_view": "eyepiece",
+    "eyepiece_barrel": "1.25 inch",
+}
 
 
 def select(box, value):
@@ -45,7 +48,9 @@ def test_all_three_preview_actions_leave_the_bench_and_tool_alone(application, m
     def try_dialog(dialog):
         opened.append(dialog.kind)
         if isinstance(dialog, TelescopeDialog):
-            dialog.view.setCurrentIndex(dialog.view.findData(EYE))
+            dialog.eyepiece_control.view.setCurrentIndex(
+                dialog.eyepiece_control.view.findData(EYE_VIEW)
+            )
         else:
             dialog.rotation.setCurrentIndex(dialog.rotation.findData("90°"))
         return dialog.DialogCode.Accepted
@@ -74,26 +79,68 @@ def test_view_eyepiece_and_reset_stay_in_sync(application, kind):
     dialog = TelescopeDialog(None, kind)
     dialog.show()
     application.processEvents()
+    control = dialog.eyepiece_control
     assert dialog.width() < 1150 and dialog.height() < 700
     initial = dialog.sketch.grab().toImage()
-    select(dialog.view, EYE)
-    assert dialog.eyepiece.currentData() == 25
-    assert "×" in dialog.eyepiece.currentText()
+    select(control.view, EYEPIECE_VIEW)
+    assert control.eyepiece.currentData() == "plossl:25"
+    assert "×" in control.eyepiece.currentText()
     if kind == HUBBLE:
-        assert "2304" in dialog.eyepiece.currentText()
+        assert "2304×" in control.eyepiece.currentText()
+    select(control.view, EYE_VIEW)
     assert dialog.sketch.grab().toImage() != initial
-    select(dialog.eyepiece, CUSTOM)
-    assert dialog.custom.isEnabled()
+    select(control.eyepiece, "custom:kellner")
+    assert control.custom.isVisible()
     previous = dialog.values["Magnification"].text()
-    dialog.custom.setValue(12)
+    control.custom.setValue(12)
     assert dialog.values["Magnification"].text() != previous
-    select(dialog.eyepiece, NONE)
-    assert dialog.view.currentData() == FOCAL_PLANE
-    select(dialog.eyepiece, 10)
-    assert dialog.view.currentData() == EYEPIECE
+    assert control.values()["eyepiece"] == "kellner"
+    select(control.eyepiece, "none")
+    assert control.view.currentData() == FOCAL_PLANE_VIEW
+    select(control.eyepiece, "erfle:10")
+    assert control.view.currentData() == EYE_VIEW  # the view last chosen
     dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Reset).click()
-    assert dialog.eyepiece.currentData() == NONE and dialog.custom.value() == 25
+    assert control.eyepiece.currentData() == "none"
     assert dialog.sketch.grab().toImage() == initial
+    dialog.close()
+
+
+def test_the_dialog_gives_the_eyepiece_as_inputs_and_shows_warnings(application):
+    dialog = TelescopeDialog(None, REFRACTOR)
+    dialog.show()
+    control = dialog.eyepiece_control
+    select(control.eyepiece, "kellner:40")
+    values = dialog.input_values()
+    assert values["eyepiece"] == "kellner" and values["eyepiece_focal_length_mm"] == 40.0
+    assert values["eyepiece_view"] == "eyepiece" and values["eyepiece_barrel"] == "1.25 inch"
+    assert dialog.values["Exit pupil"].text().endswith(" mm")
+    assert dialog.values["Magnification"].text().endswith("×")
+    # An f/7 telescope of 4 in aperture: the 40 mm eyepiece's exit pupil is 4 in / 17.9 = 5.7 mm.
+    select(control.eyepiece, "custom:plossl")
+    control.custom.setValue(60.0)
+    dialog.aperture.setValue(12.0)
+    assert control.results.styleSheet() != ""  # in the warning colour
+    assert "exit pupil" in control.results.text()
+    dialog.close()
+
+
+def test_the_custom_box_moves_nothing_when_it_appears(application):
+    dialog = TelescopeDialog(None, REFRACTOR)
+    dialog.show()
+    application.processEvents()
+    control = dialog.eyepiece_control
+    widgets = [control.eyepiece, control.view, control.barrel, control.results, dialog.sketch]
+    before = [widget.mapTo(dialog, widget.rect().topLeft()) for widget in widgets]
+    size = dialog.size()
+    select(control.eyepiece, "custom:erfle")
+    application.processEvents()
+    assert control.custom.isVisible()
+    assert [w.mapTo(dialog, w.rect().topLeft()) for w in widgets] == before
+    assert dialog.size() == size
+    select(control.eyepiece, "plossl:6")
+    application.processEvents()
+    assert not control.custom.isVisible()
+    assert [w.mapTo(dialog, w.rect().topLeft()) for w in widgets] == before
     dialog.close()
 
 
@@ -137,6 +184,7 @@ def test_the_refractor_dialog_shows_the_designed_objective(application):
         "objective": "achromat",
         "aperture_in": 4.0,
         "focal_ratio": 10.0,
+        **NO_EYEPIECE_INPUTS,
     }
     assert [label.text() for label in dialog.elements[0][1:2]] == ["N-BK7"]
     assert dialog.elements[0][2].text() != "—"
@@ -210,6 +258,7 @@ def test_the_sct_dialog_shows_the_designed_telescope(application):
         "field_mm": 18.0,
         "corrector": "asphere",
         "secondary": "convex",
+        **NO_EYEPIECE_INPUTS,
     }
     assert dialog.values["Focal length"].text() == "2032 mm"
     assert [row[0].text() for row in dialog.elements] == ["Corrector", "Primary", "Secondary"]
