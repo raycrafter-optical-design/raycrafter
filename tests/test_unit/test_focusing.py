@@ -373,11 +373,16 @@ def test_a_telescope_eyepiece_output_is_collimated_not_focused_metres_away(kind)
         kind, eyepiece="plossl", eyepiece_focal_length_mm=25.0, eyepiece_view="eyepiece"
     )
     state = bench._tools.model.state
+    exit_pupil_z = state.image_z  # where the eyepiece put the image plane
     spot = trace_spot(state)
     last_z = state.last_back_z_ignoring_mirrors()
 
     assert focusing.real_focus_z(state, spot) is None
     assert availability.focus_reason(state, spot) == "No focus: the output is collimated"
+    # With the telescope's edge field (#459) the beams cross at the exit pupil: it stays there.
+    assert bench.autofocus() == pytest.approx(exit_pupil_z, abs=0.5)
+    # With beams on the axis alone, the image plane goes just behind the last lens.
+    bench.remove_fields([index for index, light in enumerate(bench.fields) if light.angle_deg])
     assert bench.autofocus() - last_z < 3.0
 
 

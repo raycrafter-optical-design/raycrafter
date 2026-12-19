@@ -5,7 +5,8 @@ SCT's and the Hubble's ``TelescopeDialog``, which shows the telescope designed f
 holding the instrument (asking about unsaved changes first) and selects it. While one of its
 elements is selected with Move, the context bar shows its inputs and results
 (``gui.instrument_settings``; a kind with many inputs has them in ``InstrumentDialog``, opened
-by "Inputs…"): Rebuild builds it again from the inputs, Detach makes it a plain assembly. The
+by "Inputs…"; a telescope's eyepiece and view are on the bar too, #459): Rebuild builds it
+again from the inputs, Detach makes it a plain assembly. The
 element menu adds Detach and Remove for an instrument's element. Every edit goes through
 ``OpticalModel``; the rules, and the reason an edit of one of its elements is refused, are those
 of ``raycrafter.core.instruments``."""
@@ -357,9 +358,11 @@ class InstrumentActions:
 
     def _redraw_with_selected(self, element_index: int) -> None:
         """After a rebuild (its elements may differ in number): new graphics, the same element
-        selected again, its page brought up to date, and a redraw."""
+        selected again, its page brought up to date, the field editor too (a telescope sets
+        the fields, #459), and a redraw."""
         side_view = self.window.side_view
         side_view.rebuild_element_graphics()  # this clears the selection
         side_view.set_selected_element(element_index)
         self.show_for(element_index)
+        self.window.field_editor.refresh()
         self.window.request_update()

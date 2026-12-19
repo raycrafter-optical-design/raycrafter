@@ -256,6 +256,7 @@ def test_the_classic_design_keeps_its_coma():
     )
     third_order_mm = abs(3 * sum_ii / (2 * image_slope))
     telescope = bench()
+    telescope.remove_fields([1])  # the edge field (#459): the Seidel sums are for one angle
     telescope.set_field(0, angle_deg=angle_deg)
     errors_mm = telescope.ray_fan().tangential_error
     coma_mm = np.nanmax(np.abs(0.5 * (errors_mm + errors_mm[::-1])))

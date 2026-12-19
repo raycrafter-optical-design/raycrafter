@@ -2,13 +2,13 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.instrument_clipping` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.scanner_relay` `c.oap_scanner_relay` `c.galvo_pair` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.instrument_clipping` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.scanner_relay` `c.oap_scanner_relay` `c.galvo_pair` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
-`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_scanner_relay` (incl. `c.instrument_clipping`) `test_oap_scanner_relay` `test_oap_scanner_relay_paper` `test_galvo_pair`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_telescope_fields` `test_scanner_relay` (incl. `c.instrument_clipping`) `test_oap_scanner_relay` `test_oap_scanner_relay_paper` `test_galvo_pair`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
 
 ## Map
@@ -281,6 +281,11 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `entry_text` ("25 mm Plössl, 80×"), `STANDARD_FOCAL_LENGTHS_MM`. An SCT whose
   focus is inside the tube refuses an eyepiece (`sct.focus_problem`). `Bench` and MCP need nothing new:
   `add_instrument` / `set_instrument_inputs` take these inputs (`list_instrument_kinds` shows them).
+  `visible_field_stop_mm`: the field seen (eyepiece's stop capped by the barrel's, or the barrel's).
+- `c.telescope_fields` (#459): `set_telescope_fields`, called by `c.instruments` after placing or
+  rebuilding a telescope kind: the fields become on axis + edge (`edge_field_deg`: half the visible
+  field, capped by `lit_field_mm`), each at every wavelength the fields had; the user's fields are
+  replaced. Object points, scan mirror, scanners, light guide: left alone. Tests `test_telescope_fields`.
 - `c.scanner_relay` (#366): `KIND` "scanner_relay". Unfolded: scanner 1 (z = 0), ideal lens f1 (f1),
   ideal lens f2 (2 f1 + f2), scanner 2 (2 f1 + 2 f2): a 4f relay imaging scanner 1 onto scanner 2.
   Scanners: 45 degree elliptical flat mirrors with `MirrorScan` (pivot on the face); input "mirror 1 ⌀"

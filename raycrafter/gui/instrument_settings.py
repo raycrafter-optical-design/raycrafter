@@ -7,7 +7,8 @@ box for a number, a drop-down for a choice. Changed inputs are applied by Rebuil
 the instrument again from them; Detach makes it a plain assembly. A kind with more inputs than
 the bar has room for (``MAX_INPUTS_ON_BAR``, e.g. the Newtonian telescope) shows an "Inputs…"
 pill instead, which opens them in a dialog that rebuilds on OK, and gives its results the
-room. The rules are those of ``raycrafter.core.instruments``; ``gui.instrument_actions``
+room. A telescope also has its eyepiece and view beside it (``EyepieceBar``, #459), which
+rebuild at once. The rules are those of ``raycrafter.core.instruments``; ``gui.instrument_actions``
 carries the requests out.
 """
 
@@ -23,6 +24,7 @@ from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind, Instrume
 from raycrafter.core.state import InstrumentInput
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, drop_down, group, number_box, page_row
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.eyepiece_control import EyepieceBar
 
 NUMBER_BOX_WIDTH_PX = 106  # holds "10000.0 mm", with room for Linux's wider serif
 CHOICE_BOX_WIDTH_PX = 110
@@ -33,6 +35,7 @@ RESULTS_WIDTH_PX = 170  # "M = -2, length = 600 mm"; longer results are cut, who
 MAX_INPUTS_ON_BAR = 4
 WIDE_TITLE_WIDTH_PX = 140  # holds "Newtonian telescope"
 WIDE_RESULTS_WIDTH_PX = 330
+TELESCOPE_RESULTS_WIDTH_PX = 150  # beside the eyepiece and view; the whole in the tooltip
 BUTTON_WIDTH_PX = 74
 TITLE_WIDTH_PX = 90
 
@@ -81,7 +84,8 @@ class InstrumentSettings(QWidget):
     Signals
     -------
     rebuild_requested(dict)
-        Rebuild was pressed: every input by name, as the boxes show them.
+        Rebuild was pressed: every input by name, as the boxes show them; or a telescope's
+        eyepiece or view was chosen: its ``eyepiece*`` inputs.
     inputs_requested
         "Inputs…" was pressed (a kind with its inputs in a dialog).
     detach_requested
@@ -106,6 +110,7 @@ class InstrumentSettings(QWidget):
         self.kind_shown: str | None = None
         self.boxes: dict[str, QDoubleSpinBox | CurrentFirstComboBox] = {}
         self.inputs_button: QPushButton | None = None
+        self.eyepiece_bar: EyepieceBar | None = None
         self.inputs_in_dialog = False
 
         self.results_label = QLabel()
@@ -122,10 +127,7 @@ class InstrumentSettings(QWidget):
         self.detach_button.clicked.connect(lambda _checked: self.detach_requested.emit())
         for button in (self.rebuild_button, self.detach_button):
             button.setFixedSize(BUTTON_WIDTH_PX, BOX_HEIGHT_PX)
-        # Hidden for a kind whose inputs are in a dialog; Detach keeps its place.
-        policy = self.rebuild_button.sizePolicy()
-        policy.setRetainSizeWhenHidden(True)
-        self.rebuild_button.setSizePolicy(policy)
+        # Hidden for a kind whose inputs are in a dialog, its room kept (``_make_boxes``).
         layout.addWidget(group(self.rebuild_button, self.detach_button))
 
     def _make_boxes(self, kind: InstrumentKind) -> None:
@@ -136,6 +138,7 @@ class InstrumentSettings(QWidget):
                 item.widget().deleteLater()
         self.boxes = {}
         self.inputs_button = None
+        self.eyepiece_bar = None
         self.inputs_in_dialog = kind.inputs_in_dialog or len(kind.inputs) > MAX_INPUTS_ON_BAR
         if self.inputs_in_dialog:
             self.inputs_button = QPushButton("Inputs…")
@@ -143,18 +146,30 @@ class InstrumentSettings(QWidget):
             self.inputs_button.setFixedSize(BUTTON_WIDTH_PX, BOX_HEIGHT_PX)
             self.inputs_button.clicked.connect(lambda _checked: self.inputs_requested.emit())
             self.inputs_row.addWidget(self.inputs_button)
+            if kind.telescope_optics is not None:
+                self.eyepiece_bar = EyepieceBar()
+                self.eyepiece_bar.changed.connect(self.rebuild_requested)
+                self.inputs_row.addWidget(self.eyepiece_bar)
         else:
             for spec in kind.inputs:
                 box = input_box(spec)
                 self.boxes[spec.name] = box
                 self.inputs_row.addWidget(group(f"{spec.label} =", box))
         self.rebuild_button.setVisible(not self.inputs_in_dialog)  # the dialog's OK rebuilds
+        # A telescope's page needs the hidden button's room for its eyepiece and view.
+        policy = self.rebuild_button.sizePolicy()
+        policy.setRetainSizeWhenHidden(self.eyepiece_bar is None)
+        self.rebuild_button.setSizePolicy(policy)
         self.title_label.setFixedWidth(
             WIDE_TITLE_WIDTH_PX if self.inputs_in_dialog else TITLE_WIDTH_PX
         )
-        self.results_label.setFixedWidth(
-            WIDE_RESULTS_WIDTH_PX if self.inputs_in_dialog else RESULTS_WIDTH_PX
-        )
+        if self.eyepiece_bar is not None:
+            results_width_px = TELESCOPE_RESULTS_WIDTH_PX
+        elif self.inputs_in_dialog:
+            results_width_px = WIDE_RESULTS_WIDTH_PX
+        else:
+            results_width_px = RESULTS_WIDTH_PX
+        self.results_label.setFixedWidth(results_width_px)
         self.kind_shown = kind.name
 
     def show_instrument(
@@ -171,6 +186,13 @@ class InstrumentSettings(QWidget):
         self.title_label.setToolTip(kind.title)
         for input_name, box in self.boxes.items():
             set_box_value(box, inputs[input_name])
+        if self.eyepiece_bar is not None:
+            assert kind.telescope_optics is not None
+            try:
+                focal_length_mm = kind.telescope_optics(inputs).focal_length_mm
+            except ValueError:
+                focal_length_mm = None  # no magnifications for a telescope that cannot be made
+            self.eyepiece_bar.set_values(inputs, focal_length_mm)
         self.show_results(results)
 
     def show_results(self, results: list[InstrumentResult]) -> None:

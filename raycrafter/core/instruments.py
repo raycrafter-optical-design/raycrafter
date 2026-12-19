@@ -36,6 +36,9 @@ The rules (Rob, 2026-12-15):
   rebuilding it is refused if the design cannot have a scanner (the scan mirror on the source
   plane, a light guide) or the scan would make too many fields, and the fields of the scan are
   made again after each.
+- **A telescope sets the fields** (#459): placing or rebuilding one makes them a beam on the
+  axis and one at the edge of the field seen, at the wavelengths they had
+  (``telescope_fields``), so the edge follows the eyepiece.
 - **Its results** (``instrument_results``) are its kind's, with a warning for each element
   that clips the bench's beams for a kind that names its elements (``instrument_clipping``,
   #405): a warning, never a refusal.
@@ -71,6 +74,7 @@ from raycrafter.core import (
     scanners,
     sct,
     stop,
+    telescope_fields,
 )
 from raycrafter.core.instrument_kinds import InstrumentKind, InstrumentResult
 from raycrafter.core.materials import AIR, material_label
@@ -294,6 +298,7 @@ def insert_instrument(
     assert assembly_id is not None  # two or more elements become an assembly
     state.instruments[assembly_id] = Instrument(kind.name, checked)
     _take_up_stop_and_focus(state, kind, checked, new_indices)
+    telescope_fields.set_telescope_fields(state, kind, checked)
     return new_indices
 
 
@@ -346,7 +351,8 @@ def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, ob
         If the element is in no instrument, an input is unknown or not allowed, the new
         elements would overlap a neighbour or break the rules for the source plane, or they
         scan and the design cannot have their scanners (``_check_scanners``). Nothing is
-        changed then. The fields of its scanners are made again (``scanners.sync_fields``).
+        changed then. The fields of its scanners are made again (``scanners.sync_fields``), and
+        a telescope sets them afresh (``telescope_fields``).
     """
     assembly_id = instrument_id(state, element_index)
     if assembly_id is None:
@@ -405,6 +411,7 @@ def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, ob
         state.fields_fill_stop = False  # the stop has gone, and with it what was to be filled
     state.instruments[assembly_id] = Instrument(kind.name, inputs)
     scanners.sync_fields(state)
+    telescope_fields.set_telescope_fields(state, kind, inputs)
 
 
 def _check_scanners(

@@ -496,3 +496,11 @@ they give 248 nm RMS (report 253 nm, later estimates up to 277 nm) and 13 % of t
 0.1 arcsec (report's curve about 10-15 %; 70 % within 0.7 arcsec at "an average focal position",
 ours within about 0.5 arcsec at best focus). Rejected: the double star targets of the earlier
 preview, a Zernike model of the flaw.
+
+### 261219 A telescope sets its fields: the axis and the edge of the field seen (#459)
+D: placing or rebuilding a telescope makes the fields on axis + edge at the wavelengths they had
+(`c.telescope_fields`), replacing the user's on every rebuild (Rob, 261219). Edge = half the
+visible field (eyepiece's field stop or the barrel's, capped by the barrel), capped by the fully
+lit field so the edge beam is unvignetted (Rob, 261219).
+W: a telescope opened with the axis alone, which shows nothing of the field. Rejected: updating
+only while the fields were untouched (needs tracking); the vignetted edge; a 0.7-field angle.

@@ -131,7 +131,8 @@ class InstrumentMethods:
         A telescope (Newtonian, refractor, SCT) also takes an eyepiece (#419): ``eyepiece``
         ("none", "plossl", "kellner" or "erfle"), ``eyepiece_focal_length_mm`` and
         ``eyepiece_view`` ("eyepiece", or "eye" to add an ideal eye); its results then give the
-        magnification, true field and exit pupil.
+        magnification, true field and exit pupil. A telescope, placed or rebuilt, makes the
+        fields beams on the axis and at the edge of the field seen (#459).
 
         Raises
         ------

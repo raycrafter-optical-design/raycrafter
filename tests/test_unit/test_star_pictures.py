@@ -52,6 +52,11 @@ def newtonian(**inputs) -> OpticalModel:
     return model
 
 
+def corner_angle_deg(result: star_field.StarFieldResult) -> float:
+    """The angle to the axis (degrees) of a corner of a star field."""
+    return math.degrees(math.atan(math.tan(math.radians(result.width_deg / 2)) * math.sqrt(2)))
+
+
 def ring_average(
     frame: star_test.StarTestFrame, largest_um: float
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -143,12 +148,18 @@ def test_the_newtonian_has_a_star_field_with_its_spider_and_offset():
     the offset diagonal are no reason to refuse (the image simulation refuses them)."""
     model = newtonian()
     assert image_simulation.compute_image_simulation(model.state).unavailable_reason
+    # The telescope's own fields (#459): the star field's corner is at the edge field.
+    result = star_field.compute_star_field(model.state)
+    edge_deg = max(light.angle_deg for light in model.state.fields)
+    assert corner_angle_deg(result) == pytest.approx(edge_deg, rel=0.02)
+
+    model.remove_fields(
+        [index for index, light in enumerate(model.state.fields) if light.angle_deg]
+    )
     result = star_field.compute_star_field(model.state)
     assert not result.unavailable_reason
     # With every field on the axis, the field reaches where half the light is vignetted.
-    corner_deg = math.degrees(
-        math.atan(math.tan(math.radians(result.width_deg / 2)) * math.sqrt(2))
-    )
+    corner_deg = corner_angle_deg(result)
     lit, _notes = image_simulation.scene_lighting(model.state)
     assert corner_deg == pytest.approx(star_field.half_light_angle_deg(lit), rel=0.02)
     assert result.light.min() == pytest.approx(0.5, abs=0.12)

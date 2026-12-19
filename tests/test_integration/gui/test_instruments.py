@@ -324,6 +324,68 @@ def test_choosing_an_eyepiece_rebuilds_the_newtonian_as_one_undo_step(
     window.close()
 
 
+def test_the_bar_switches_the_newtonian_s_eyepiece_and_view(application, accept_dialogs):
+    """#459: the eyepiece and the view on the bar; each choice is one undo step, moves nothing
+    on the page and brings the edge field with it."""
+    window = window_with_newtonian(application)
+    model, settings = window.model, window.context_bar.instrument_settings
+    window.recompute_and_redraw()
+    application.processEvents()
+    bar = settings.eyepiece_bar
+    assert bar is not None and bar.isVisible()
+    assert window.design_bar.isVisible() and window.width() <= NARROW_SCREEN_PX
+    assert bar.eyepiece.currentData() == "none" and bar.view.currentData() == "focal_plane"
+    texts = [bar.eyepiece.itemText(row) for row in range(bar.eyepiece.count())]
+    assert texts[0] == "None (focal plane)" and "25 mm Plössl, 40×" in texts
+    others = [settings.title_label, settings.inputs_button, settings.results_label]
+    others.append(settings.detach_button)
+    before = [widget.mapTo(settings, widget.rect().topLeft()) for widget in others]
+    edge_before = max(light.angle_deg for light in model.state.fields)
+    elements_before = len(model.state.elements)
+
+    bar.eyepiece.setCurrentIndex(bar.eyepiece.findData("plossl:10"))
+    window.recompute_and_redraw()
+    application.processEvents()
+    names = [getattr(element, "part_number", "") for element in model.state.elements]
+    assert "10 mm Plössl eyepiece" in names
+    assert bar.view.currentData() == "eyepiece"  # the eyepiece brings its view
+    assert "magnification = 100" in settings.results_label.toolTip()
+    assert max(light.angle_deg for light in model.state.fields) < edge_before
+    assert [widget.mapTo(settings, widget.rect().topLeft()) for widget in others] == before
+
+    bar.view.setCurrentIndex(bar.view.findData("eye"))
+    window.recompute_and_redraw()
+    assert "Eye" in [getattr(element, "part_number", "") for element in model.state.elements]
+    assert bar.eyepiece.currentData() == "plossl:10"
+
+    bar.view.setCurrentIndex(bar.view.findData("focal_plane"))  # takes the eyepiece out
+    window.recompute_and_redraw()
+    assert len(model.state.elements) == elements_before
+    assert bar.eyepiece.currentData() == "none"
+    window.undo()
+    window.undo()
+    instrument = next(iter(model.state.instruments.values()))
+    assert instrument.inputs["eyepiece_view"] == "eyepiece"  # each choice was one step
+    assert instrument.inputs["eyepiece"] == "plossl"
+    window.close()
+
+
+def test_the_bar_lists_a_custom_eyepiece_while_it_is_on(application, accept_dialogs):
+    window = window_with_newtonian(application)
+    index = window.instruments.selected_index()
+    assert index is not None
+    window.instruments.rebuild_selected(
+        {"eyepiece": "erfle", "eyepiece_focal_length_mm": 18.0, "eyepiece_view": "eyepiece"}
+    )
+    bar = window.context_bar.instrument_settings.eyepiece_bar
+    assert bar.eyepiece.currentText() == "18 mm Erfle, 55.6×"  # a 1000 mm Newtonian
+    count = bar.eyepiece.count()
+    bar.eyepiece.setCurrentIndex(bar.eyepiece.findData("erfle:25"))
+    assert bar.eyepiece.count() == count - 1  # gone once it is off
+    assert bar.eyepiece.findData("erfle:18") < 0
+    window.close()
+
+
 def test_refused_inputs_reopen_the_dialog_with_the_users_values(
     application, accept_dialogs, monkeypatch
 ):

@@ -374,6 +374,16 @@ def barrel_of(inputs: Mapping[str, InstrumentInput]) -> str:
     return str(inputs.get("barrel", inputs.get("eyepiece_barrel", BARRELS[0])))
 
 
+def visible_field_stop_mm(inputs: Mapping[str, InstrumentInput]) -> float:
+    """The diameter (mm) at the telescope's focus of the field seen: the eyepiece's field stop
+    capped by the barrel's, or the barrel's alone with no eyepiece (the focal plane)."""
+    barrel_stop_mm = BARREL_FIELD_STOPS_MM[barrel_of(inputs)]
+    eyepiece = eyepiece_of(inputs)
+    if eyepiece is None:
+        return barrel_stop_mm
+    return min(eyepiece.field_stop_mm, barrel_stop_mm)
+
+
 # ------------------------------------------------------------------------- the build
 
 
@@ -488,7 +498,7 @@ def readout(
         eye_relief_mm = eyepiece.eye_relief_mm
     power = magnification(scope.focal_length_mm, eyepiece.focal_length_mm)
     barrel_stop_mm = BARREL_FIELD_STOPS_MM[barrel_of(inputs)]
-    field_stop_mm = min(eyepiece.field_stop_mm, barrel_stop_mm)
+    field_stop_mm = visible_field_stop_mm(inputs)
     true_field_deg = math.degrees(2.0 * math.atan(0.5 * field_stop_mm / scope.focal_length_mm))
     pupil_mm = scope.aperture_mm / power
     results = [

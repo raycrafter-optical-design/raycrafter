@@ -104,8 +104,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   used), the eyepiece size where the kind has no `barrel`, and a readout (magnification, true
   field, exit pupil, warnings in the warning colour, from `c.eyepieces.readout`). `values` /
   `set_values` are the kind's `eyepiece*` inputs; the dialogs leave those out of their own boxes
-  (`InstrumentDialog._own_inputs`). Not on the context bar: the bar's "Inputs…" opens the dialog;
-  the instrument's results (magnification etc.) are in the bar's results label.
+  (`InstrumentDialog._own_inputs`). On the context bar, `EyepieceBar` (#459): eyepiece and view
+  drop-downs only (a custom eyepiece listed last while it is on), each choice rebuilding at once
+  through `rebuild_requested`; custom focal length and barrel stay in the dialog ("Inputs…").
   The Scanner and Optomechanical component actions open `component_previews.ComponentPreview`.
   Local choices only, no instrument registration or placement. Tests: `test_instrument_previews`.
 - `instrument_actions` (#377): `InstrumentActions` (`MW.instruments`): the Instruments menu (one entry per
@@ -125,7 +126,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Rebuild and Detach pills); inputs apply on Rebuild only. A kind
   with more than `MAX_INPUTS_ON_BAR` inputs (the Newtonian, #369), or `inputs_in_dialog` (the refractor, #420), shows an "Inputs…" pill instead
   (`inputs_requested` -> `InstrumentActions.edit_selected_inputs`: `InstrumentDialog` with its inputs,
-  rebuild on OK), wider title and results, and Rebuild hidden with its room kept.
+  rebuild on OK), wider title and results, and Rebuild hidden with its room kept; a telescope also
+  gets `EyepieceBar` there, narrower results and no room kept for Rebuild (#459).
   Refused edits of its elements reach the status bar (MW's `delete_element`, `set_stop`, `make_assembly`,
   `split_assembly`, `SV.on_element_dragged` catch the guard's `ValueError`).
 - `mirror_settings`: the context bar's page for a mirror (`MirrorSettings`: shape drop-down, which
