@@ -166,7 +166,7 @@ def test_the_distortion_is_computed_when_shown_and_follows_the_design(applicatio
     window.show_replaced_design()
     window.update_slow_plots()
     field_of_view = window.footprint_panel
-    combined = window.curvature_distortion_panel
+    combined = window.distortion_panel
     plot_widget = field_of_view.plot_widget
 
     # The field of view: the largest distortion in the title, and the chief rays' grid alone,
@@ -178,15 +178,14 @@ def test_the_distortion_is_computed_when_shown_and_follows_the_design(applicatio
     lines = plot_widget.getPlotItem().listDataItems()
     assert not [item for item in lines if item.opts["pen"].style() == Qt.PenStyle.DashLine]
 
-    # "Spot centroid" lives in the Curv./dist. tab and applies to both (Rob 261213).
+    # "Spot centroid" lives in the Distortion tab and applies to both (Rob 261213).
     combined.centroid_checkbox.setChecked(True)
     assert combined.reference == "centroid"
     assert "distortion" in plot_widget.getPlotItem().titleLabel.text
 
-    # Beside the field curvature, against object height (no shared axis with it).
+    # Against object height.
     window.show_tab(combined)
     assert combined.distortion.curve.getData()[1][-1] == pytest.approx(0.5)
-    assert combined.distortion.getPlotItem().getViewBox().linkedView(1) is None
 
     # With beams that pivot where the microscope images, there is nothing to show, and the
     # title says why.
@@ -211,16 +210,14 @@ def test_the_distortion_of_beams_follows_either_rule(application):
     assert "<br>" not in title
     assert "f-tan θ, " in title and title.endswith(" f-θ")
 
-    # Against field angle, on the field curvature's axis, both rules drawn.
-    combined = window.curvature_distortion_panel
+    # Against field angle, both rules drawn.
+    combined = window.distortion_panel
     window.show_tab(combined)
     assert combined.distortion.theta_curve.getData()[1][-1] == pytest.approx(5.0)
-    linked = combined.distortion.getPlotItem().getViewBox().linkedView(1)
-    assert linked is combined.field_curvature.getPlotItem().getViewBox()
 
 
 def test_the_narrow_plots_keep_their_legends_off_the_curves(application):
-    """In the Curv./dist. tab the legends sat on the curves and the curvature's axis label was
+    """When the two shared a tab the legends sat on the curves and the curvature's axis label was
     clipped (#345 review): short names, a short label, the legend in an empty corner; both
     plots reach the design's most oblique field (12 degrees, the curvature stopped at 10)."""
     from raycrafter.gui.analysis_panels import corner_away_from_data
@@ -229,17 +226,19 @@ def test_the_narrow_plots_keep_their_legends_off_the_curves(application):
     window.model.state.fields.append(BeamField(angle_deg=12.0))
     window.show_replaced_design()
     window.recompute_and_redraw()
-    combined = window.curvature_distortion_panel
-    window.show_tab(combined)
+    window.show_tab(window.curvature_panel)
     window.update_shown_plots()
-    curvature = combined.field_curvature
+    curvature = window.curvature_panel.field_curvature
     assert curvature.tangential_curve.getData()[1][-1] == pytest.approx(12.0)
-    assert combined.distortion.curve.getData()[1][-1] == pytest.approx(12.0)
+    window.show_tab(window.distortion_panel)
+    window.update_shown_plots()
+    distortion = window.distortion_panel.distortion
+    assert distortion.curve.getData()[1][-1] == pytest.approx(12.0)
     names = [label.text for _sample, label in curvature.legend.items]
     assert names == ["T", "S"]
     assert curvature.getPlotItem().getAxis("bottom").labelText.startswith("focus shift (")
     # The legend's corner has no curve point under it.
-    for plot in (curvature, combined.distortion):
+    for plot in (curvature, distortion):
         (x_low, x_high), (y_low, y_high) = plot.getPlotItem().getViewBox().viewRange()
         curves = [item.getData() for item in plot.getPlotItem().listDataItems()]
         offset = plot.legend.opts["offset"]

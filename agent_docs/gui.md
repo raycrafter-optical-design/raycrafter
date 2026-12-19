@@ -316,7 +316,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   distortion, #345: the faint chief-ray grid alone, its bending shows the distortion (no undistorted grid, Rob
   261213); no controls, axes fitted to the grid (`c.plot_geometry.footprint_view_ranges_mm`), one
   title line with the largest distortion by both rules (`c.plot_geometry.field_of_view_title`), so the
-  plot gets the room on a laptop (Rob 261213); its distortion's "Spot centroid" is the Curv./dist.
+  plot gets the room on a laptop (Rob 261213); its distortion's "Spot centroid" is the Distortion
   tab's), `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
 - `footprint_diagram_panel`: `FootprintDiagramPanel`, the "Footprints" tab (#238): a
   `CurrentFirstComboBox` of every surface (`c.footprint_diagram.footprint_surfaces`), the rays of
@@ -341,10 +341,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Dismiss (#279). The same action is in the source gap's menu while there is a scanner or
   object plane (`MW.build_gap_menu`, `MW.put_source_on_focus`). The source gap label's off-F warning with a scanner is `c.focal_links.gap_notes`.
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `FieldCurvaturePanel`);
-  `FieldCurvatureDistortionPanel` (the "Curv./dist." tab, #345: the curvature and
-  `DistortionCurvePanel` side by side, y linked while both are against field angle, as Zemax;
-  above the curvature "Zero on axial focus" (#443, redraws only, `FieldCurvatureResult.axial_shift_mm`;
-  the report stays from the image plane, SVG export follows the box), above the distortion "Spot centroid", whose `settings_changed` recomputes this tab and the field of view).
+  `FieldCurvatureTab` and `DistortionTab` (the "Field curv." and "Distortion" tabs, one pane
+  choosing between them: `FieldCurvaturePanel` with "Zero on axial focus" (#443, redraws only,
+  `FieldCurvatureResult.axial_shift_mm`; the report stays from the image plane, SVG export follows
+  the box), `DistortionCurvePanel` with "Spot centroid", whose `settings_changed` recomputes that
+  tab and the field of view).
   `make_tabs`, `grey_out_tabs`, `note_on_tabs`.
 - `field_settings`: `FieldSettings`, the context bar's page for the fields (Rob 261214), shown with Move while nothing is selected and with Add field (`add_field_page`; a selected thing with no settings gets `show_empty_page`, see `ToolActions.show_unselected_page`). Beams: fld drop-down ("All fields" or one, the selected fld), width/angle/offset; points: height y, NA; guide: profile, core, NA; phantom: l_s, thickness, depth (made through `PhantomEditor`). "All fields" rules in `c.all_fields`. Changes -> `MW.on_bar_fields_changed`.
 - `field_editor` (the Field tool's panel, `MW.field_editor`): with a light guide the list is its wavelengths, and "+", "-" (`ask_for_new_wavelength`) and λ edit them. must fit a 13" screen (`test_field_editor_fit`: no box outside a parent). Boxes are `BOX_HEIGHT_PX`; the values are held at `VALUES_HEIGHT_PX` (5 rows, only two for a guide), the list and settings take the rest; `MW.showEvent` gives the pane the editor's least height. A new row must fit this. "Light" switch (beams, object points, light guide `GUIDE_LIGHT` with its own sliders `GUIDE_CONTROLS` -> `set_guide_value`, #330, and below the ray count on the right `fibre_sketch.FibreSketch`, its wavelengths in `guide_wavelength_list` in the list's place (`list_stack`, `show_guide`); tissue phantom), value sliders (`VALUE_CONTROLS`), fld list ("λ" button: `ask_for_wavelengths` / `set_wavelengths_from_text`, every angle at each wavelength, #137), colour and ray

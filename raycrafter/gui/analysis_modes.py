@@ -71,7 +71,7 @@ STAGE_PANES: dict[Mode, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]
     Mode.RAYS: (("spot", "detector"), ("ray_fan",), ("through_focus", "focal_rays")),
     Mode.FIELD: (
         ("field_of_view", "footprint_diagram"),
-        ("curvature_distortion",),
+        ("field_curvature", "distortion"),
         ("quality", "vignetting", "back_aperture"),
     ),
     Mode.WAVEFRONT: (("opd_fan", "wavefront_map"), ("psf", "star_test"), ("mtf", "star_field")),

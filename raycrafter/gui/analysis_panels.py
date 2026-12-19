@@ -59,7 +59,6 @@ HEIGHT_DOT_SIZE_PX = 8  # the ray fan's points of the rays coloured by height (#
 _PREVIEWS = {
     "spot": "spot_diagram",
     "field_of_view": "footprint",
-    "curvature_distortion": "field_curvature",
     "quality": "rms_vs_field",
 }
 
@@ -810,78 +809,54 @@ class DistortionCurvePanel(pg.PlotWidget):
             self.legend.setOffset(corner_away_from_data(curves, (-limit, limit), (0.0, top)))
 
 
-class FieldCurvatureDistortionPanel(QWidget):
-    """The "Curv./dist." tab (#345): best focus against field angle and the
-    distortion beside it, as Zemax's "Field Curvature and Distortion" plot. While both are
-    against field angle (beams) they share the y axis; for a finite object the distortion is
-    against object height. Each plot says on its own if it has nothing to show.
+def _plot_with_choice(tab: QWidget, checkbox: QCheckBox, plot: pg.PlotWidget) -> None:
+    """Lay out a tab of one plot with its checkbox in the heading above it."""
+    checkbox.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys stay with the bench
+    controls = QHBoxLayout()
+    controls.setContentsMargins(0, 0, 0, 0)
+    controls.addStretch()
+    controls.addWidget(checkbox)
+    heading = QWidget()
+    heading.setLayout(controls)
+    layout = QVBoxLayout(tab)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(2)
+    layout.addWidget(heading)
+    layout.addWidget(plot, stretch=1)
+    tab.heading_controls = heading
+    tab.plots = (plot,)
 
-    Above the curvature, "Zero on axial focus" measures its shifts from where its curves start
-    instead of from the image plane. Above the distortion, "Spot centroid" locates the image
-    points by spot centroid instead of chief ray, for the distortion here and in the "Field of
-    view" tab's title; ``settings_changed`` is emitted when it is used (the distortion must be
-    computed again).
-    """
+
+class FieldCurvatureTab(QWidget):
+    """The "Field curv." tab: best focus against field angle. "Zero on axial focus" measures
+    its shifts from where its curves start instead of from the image plane."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.field_curvature = FieldCurvaturePanel()
+        self.zero_checkbox = QCheckBox("Zero on axial focus")
+        self.zero_checkbox.setToolTip("Curvature from its on-axis focus, not the image plane")
+        self.zero_checkbox.toggled.connect(self.field_curvature.set_zero_on_axis)
+        _plot_with_choice(self, self.zero_checkbox, self.field_curvature)
+
+
+class DistortionTab(QWidget):
+    """The "Distortion" tab. "Spot centroid" locates the image points by spot centroid instead
+    of chief ray, here and in the "Field of view" tab's title; ``settings_changed`` is emitted
+    when it is used (the distortion must be computed again)."""
 
     settings_changed = pyqtSignal()
 
     def __init__(self) -> None:
         super().__init__()
-        self.field_curvature = FieldCurvaturePanel()
         self.distortion = DistortionCurvePanel()
-        self.plots = (self.field_curvature, self.distortion)
         self.centroid_checkbox = QCheckBox("Spot centroid")
         self.centroid_checkbox.setToolTip("Distortion of the spots' centroids, not chief rays")
-        self.centroid_checkbox.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys stay with the bench
         self.centroid_checkbox.toggled.connect(lambda _checked: self.settings_changed.emit())
-        self.zero_checkbox = QCheckBox("Zero on axial focus")
-        self.zero_checkbox.setToolTip("Curvature from its on-axis focus, not the image plane")
-        self.zero_checkbox.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.zero_checkbox.toggled.connect(self.field_curvature.set_zero_on_axis)
-        controls = QHBoxLayout()
-        controls.addWidget(self.zero_checkbox)
-        controls.addStretch()
-        controls.addWidget(self.centroid_checkbox)
-        plots = QHBoxLayout()
-        plots.setContentsMargins(0, 0, 0, 0)
-        plots.setSpacing(2)
-        for plot_widget in self.plots:
-            plots.addWidget(plot_widget, stretch=1)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
-        self.heading_controls = QWidget()
-        controls.setContentsMargins(0, 0, 0, 0)
-        self.heading_controls.setLayout(controls)
-        layout.addWidget(self.heading_controls)
-        layout.addLayout(plots, stretch=1)
+        _plot_with_choice(self, self.centroid_checkbox, self.distortion)
 
     @property
     def reference(self) -> str:
         """How the image points are located for the distortion: ``"chief_ray"`` or
         ``"centroid"``."""
         return "centroid" if self.centroid_checkbox.isChecked() else "chief_ray"
-
-    def show_result(
-        self,
-        curvature: FieldCurvatureResult | None,
-        field_angle: float,
-        distortion: DistortionResult | None,
-        selected_value: float,
-    ) -> None:
-        """Draw either plot whose result is given (None leaves it as it is): the curvature
-        with the selected field's angle (degrees), the distortion with its angle or height."""
-        if curvature is not None:
-            self.field_curvature.show_result(curvature, field_angle)
-        if distortion is not None:
-            self.distortion.show_result(distortion, selected_value)
-            # One field-angle axis for both, as long as both are against angle: both run to the
-            # design's most oblique field (``fields.largest_field_angle_deg``).
-            angle_field = distortion.is_angle_field
-            curvature_plot = self.field_curvature.getPlotItem()
-            self.distortion.getPlotItem().setYLink(curvature_plot if angle_field else None)
-            if angle_field and distortion.has_grid:
-                top = float(distortion.curve_values[-1])
-                if curvature is not None and curvature.angles.size:
-                    top = max(top, curvature.max_angle_deg)
-                curvature_plot.setYRange(0, top, padding=0.02)

@@ -155,7 +155,8 @@ from raycrafter.gui.analysis_modes import (
 )
 from raycrafter.gui.analysis_panels import (
     AnalysisPane,
-    FieldCurvatureDistortionPanel,
+    DistortionTab,
+    FieldCurvatureTab,
     MtfPanel,
     RayFanPanel,
     SpotPanel,
@@ -354,7 +355,8 @@ class MainWindow(QMainWindow):
         self.mtf_panel = MtfPanel()
         self.ray_fan_panel = RayFanPanel()
         # Field curvature with the distortion beside it (#345)
-        self.curvature_distortion_panel = FieldCurvatureDistortionPanel()
+        self.curvature_panel = FieldCurvatureTab()
+        self.distortion_panel = DistortionTab()
         self.footprint_panel = FootprintPanel()  # the field of view, with the distortion (#345)
         self.footprint_diagram_panel = FootprintDiagramPanel()
         self.quality_panel = QualityVsFieldPanel()  # RMS spot, RMS wavefront or Strehl (#345)
@@ -380,7 +382,8 @@ class MainWindow(QMainWindow):
             self.psf_panel.plot_widget,
             self.opd_fan_panel,
             self.wavefront_map_panel,
-            *self.curvature_distortion_panel.plots,
+            *self.curvature_panel.plots,
+            *self.distortion_panel.plots,
             *self.back_aperture_panel.plots,
             *self.focal_rays_panel.plots,
             *self.star_field_panel.plots,
@@ -404,7 +407,8 @@ class MainWindow(QMainWindow):
                 "field_of_view": ("Field of view", self.footprint_panel),
                 # Short labels: Summary's middle pane holds six (#345 review).
                 "footprint_diagram": ("Footprints", self.footprint_diagram_panel),
-                "curvature_distortion": ("Curv./dist.", self.curvature_distortion_panel),
+                "field_curvature": ("Field curv.", self.curvature_panel),
+                "distortion": ("Distortion", self.distortion_panel),
                 "quality": ("Quality", self.quality_panel),
                 "vignetting": ("Vignetting", self.vignetting_panel),
                 "back_aperture": ("Back aperture", self.back_aperture_panel),
@@ -434,10 +438,11 @@ class MainWindow(QMainWindow):
             self.footprint_panel: lambda: self.footprint_panel.refresh(
                 self.model,
                 not self.unavailable.get("distortion"),
-                self.curvature_distortion_panel.reference,
+                self.distortion_panel.reference,
             ),
             self.footprint_diagram_panel: lambda: self.footprint_diagram_panel.refresh(self.model),
-            self.curvature_distortion_panel: self.update_curvature_distortion,
+            self.curvature_panel: self.update_field_curvature,
+            self.distortion_panel: self.update_distortion,
             self.quality_panel: lambda: self.quality_panel.refresh(self.model),
             self.vignetting_panel: lambda: self.vignetting_panel.refresh(self.model),
             self.back_aperture_panel: lambda: self.back_aperture_panel.refresh(self.model),
@@ -798,9 +803,9 @@ class MainWindow(QMainWindow):
         self.panes.front_changed.connect(self.update_pane)
         self.panes.mode_changed.connect(self.on_mode_changed)
         self.mode_buttons.chosen.connect(self.panes.set_mode)
-        # The distortion's setting, in the Curv./dist. tab, applies to both its plots.
-        for panel in (self.footprint_panel, self.curvature_distortion_panel):
-            self.curvature_distortion_panel.settings_changed.connect(
+        # The distortion's setting, in the Distortion tab, applies to the footprint too.
+        for panel in (self.footprint_panel, self.distortion_panel):
+            self.distortion_panel.settings_changed.connect(
                 lambda panel=panel: self.update_panel_if_shown(panel)
             )
         self.quality_panel.settings_changed.connect(
@@ -1762,7 +1767,8 @@ class MainWindow(QMainWindow):
             self.ray_fan_panel: why("ray_fan", ""),
             self.quality_panel: both("rms_vs_field", "wavefront_vs_field"),
             self.vignetting_panel: why("vignetting", ""),
-            self.curvature_distortion_panel: both("field_curvature", "distortion"),
+            self.curvature_panel: why("field_curvature", ""),
+            self.distortion_panel: why("distortion", ""),
             self.star_field_panel: why("star_field", ""),
             self.star_test_panel: why("star_test", ""),
         }
@@ -1911,14 +1917,19 @@ class MainWindow(QMainWindow):
         if widget is self.right_tabs:
             self.update_pane(self.right_tabs)  # it was not kept up to date while hidden
 
-    def update_curvature_distortion(self) -> None:
-        """Compute the field curvature and the distortion beside it (both rules are drawn, so
-        the f-tan one is computed: the rule only sets the grid's scale)."""
+    def update_field_curvature(self) -> None:
+        """Compute and draw the field curvature, marking the selected field's angle."""
         state = self.model.state
-        panel = self.curvature_distortion_panel
-        panel.show_result(
+        self.curvature_panel.field_curvature.show_result(
             self.model.compute_field_curvature(),
             chief_ray_angle_deg(state, state.selected_field),
+        )
+
+    def update_distortion(self) -> None:
+        """Compute and draw the distortion (both rules are drawn, so the f-tan one is
+        computed: the rule only sets the grid's scale)."""
+        panel = self.distortion_panel
+        panel.distortion.show_result(
             self.model.compute_distortion(panel.reference, "f-tan"),
-            distortion_current_value(state),
+            distortion_current_value(self.model.state),
         )

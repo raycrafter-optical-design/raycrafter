@@ -75,7 +75,7 @@ class FootprintPanel(QWidget):
     the largest distortion, for beams by both rules (f-tan θ and f-θ).
 
     It has no controls of its own, so that the plot gets all the room (Rob 261213): the
-    distortion's "Spot centroid" choice is in the "Curv./dist." tab.
+    distortion's "Spot centroid" choice is in the "Distortion" tab.
     """
 
     def __init__(self) -> None:

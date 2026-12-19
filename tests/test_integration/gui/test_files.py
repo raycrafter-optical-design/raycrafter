@@ -402,8 +402,8 @@ def test_svg_dialog_asks_before_overwriting_and_none_writes_only_new_files(
 def test_svg_dialog_passes_on_the_plot_choices(application, tmp_path):
     window = MainWindow(act508_model())
     for ticked in (False, True):
-        window.curvature_distortion_panel.zero_checkbox.setChecked(ticked)
-        window.curvature_distortion_panel.centroid_checkbox.setChecked(ticked)
+        window.curvature_panel.zero_checkbox.setChecked(ticked)
+        window.distortion_panel.centroid_checkbox.setChecked(ticked)
         dialog, calls = make_svg_dialog(window)
         dialog.stem_box.setText(f"x{ticked}")
         dialog.directory_box.setText(str(tmp_path))

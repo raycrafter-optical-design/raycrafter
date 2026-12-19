@@ -6,6 +6,12 @@ Decisions behind `gui.md` (format: README "Maintaining these docs").
 D: Rob chose graph paper through the context bar and one charcoal hairline above the open analysis surface.
 W: the grid distinguishes manipulation from observation without panel frames or a heavy divider.
 
+### 261219 Curvature, distortion and detector tabs (#454)
+D: field curvature and distortion are two tabs of one pane; the Detector tab is there only with a
+detector or a tissue phantom. Rob's requests.
+W: side by side each was too narrow; a tab with nothing to show invites a wasted click.
+X: 261129 combined "Curv./dist." tab with a shared y axis.
+
 ### 261218 Two side drawers (#454)
 D: the catalogue and its filters slide over the left half of Analysis; the source editor takes the
 right column, chosen from tabs that slide out from the right edge. Neither moves the other plots.
@@ -406,8 +412,7 @@ Tests: `test_design_download.py` (unit), `test_open_from_browser.py` (gui).
 D: no Distortion tab. The field of view keeps its faint chief-ray grid alone, adds the largest distortion in
 its one-line title by both rules (f-tan θ, f-θ), with no controls and axes fitted to the grid (Rob 261213: on a laptop a
 controls row, a second title line and loose margins shrank the plot; the rule drop-down only changed the title's number, and
-the curve tab draws both rules); "Spot centroid" sits in the Curv./dist. tab. The distortion curve sits beside the field curvature
-("Field curvature / distortion", y linked for beams, as Zemax). RMS/field and Strehl/field are one "Quality/field" tab with
+the curve tab draws both rules); "Spot centroid" sits in the Distortion tab (261219). RMS/field and Strehl/field are one "Quality/field" tab with
 RMS spot / RMS wavefront / Strehl buttons. The HTML report keeps its separate grid distortion and distortion cards.
 W: fewer tabs, each answering one question; the field of view already showed the chief-ray grid. An undistorted
 reference over it was tried (dashed grid, then points under a blue grid) and dropped: Rob 261213 found the plain grid
@@ -453,11 +458,8 @@ Rays a step naming the field of view or back aperture showed nothing.
 ### 261212 Field curvature spans the design's fields (#345 review)
 D: `c.focus_curves.compute_field_curvature` runs from 0 to `fields.largest_field_angle_deg` (the distortion curve's range,
 as Zemax's plot), 11 angles in one trace as before; the window, report figure and chart follow `max_angle_deg`.
-W: it stopped at a fixed 10 deg while the distortion beside it reached 12 deg in a 12 deg design (and showed 0-10 deg
-for a 2 deg design).
-
 ### 261212 Analysis tabs fit at 1450 px; narrow plots' legends (#345 review)
-D: tab labels "Footprints", "Curv./dist.", "Quality" (were "Footprint diagram", "Field curvature / distortion",
+D: tab labels "Footprints", "Quality" (were "Footprint diagram",
 "Quality/field") and narrower tabs in the analysis panes (`QTabWidget#analysisPane`: min-width 28 px, padding 5 px):
 Summary's six middle tabs take 417 of 438 px at 1450 px (agent's choice of labels). The field curvature's legend is "T"/"S"
 and its axis "focus shift (unit)"; both narrow plots put their legend in the corner with fewest curve points

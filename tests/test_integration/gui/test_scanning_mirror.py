@@ -68,10 +68,12 @@ def test_sweep_plots_name_their_axis_scan_angle(application):
     model = window.model
     # The window's own panels.
     quality = window.quality_panel
-    curvature = window.curvature_distortion_panel
     panels = {
         "bottom": [quality.rms_panel, quality.wavefront_panel, window.vignetting_panel],
-        "left": [curvature.field_curvature, curvature.distortion],
+        "left": [
+            window.curvature_panel.field_curvature,
+            window.distortion_panel.distortion,
+        ],
     }
 
     # Quality plots can append the swept field after a middle dot. The axis

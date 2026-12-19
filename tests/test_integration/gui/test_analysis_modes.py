@@ -43,7 +43,8 @@ def test_a_fresh_window_starts_in_summary_with_one_pane_per_stage(application):
         [
             "Field of view",
             "Footprints",
-            "Curv./dist.",
+            "Field curv.",
+            "Distortion",
             "Quality",
             "Vignetting",
             "Back aperture",
@@ -63,7 +64,7 @@ def test_a_fresh_window_starts_in_summary_with_one_pane_per_stage(application):
             Mode.FIELD,
             [
                 ["Field of view", "Footprints"],
-                ["Curv./dist."],
+                ["Field curv.", "Distortion"],
                 ["Quality", "Vignetting", "Back aperture"],
             ],
         ),
@@ -259,7 +260,7 @@ def test_the_evaluation_plane_works_in_every_mode(application):
         (["field_of_view"], Mode.RAYS, Mode.SUMMARY),
         (["back_aperture"], Mode.RAYS, Mode.SUMMARY),
         (["spot", "field_of_view", "psf"], Mode.WAVEFRONT, Mode.SUMMARY),
-        (["curvature_distortion", "quality"], Mode.SUMMARY, Mode.FIELD),
+        (["distortion", "quality"], Mode.SUMMARY, Mode.FIELD),
         (["spot"], Mode.FIELD, Mode.SUMMARY),
         (["mtf"], Mode.WAVEFRONT, Mode.WAVEFRONT),  # kept when it shows them all
         # No mode shows all: the most, with the first named, the current one of equals.

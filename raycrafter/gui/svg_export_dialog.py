@@ -320,8 +320,10 @@ class SvgExportDialog(QDialog):
                     return
         design = state_to_dict(replace(self.main_window.model.state, imported_from=None))
         # The window's choices that change a plot, read here: not from the writing thread.
-        panel = self.main_window.curvature_distortion_panel
-        choices = PlotChoices(panel.zero_checkbox.isChecked(), panel.reference)
+        choices = PlotChoices(
+            self.main_window.curvature_panel.zero_checkbox.isChecked(),
+            self.main_window.distortion_panel.reference,
+        )
         self.is_writing = True
         self._update_write_button()
         self.status_label.setText(f"Writing {len(kinds)} file{'s' if len(kinds) > 1 else ''}...")
