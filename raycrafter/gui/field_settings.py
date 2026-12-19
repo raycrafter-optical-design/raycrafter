@@ -255,6 +255,10 @@ class FieldSettings(QWidget):
 
     def _list_fields(self) -> None:
         state = self.model.state
+        several = len(state.fields) > 1
+        if not several:
+            self.all_chosen = False  # the one field is shown by name
+        self.field_box.setEnabled(several)  # nothing to choose between
         self.field_box.blockSignals(True)
         self.field_box.clear()
         self.field_box.addItem("All fields", ALL_FIELDS)

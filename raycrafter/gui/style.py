@@ -201,6 +201,9 @@ QToolBar#contextBar QLabel, QToolBar#contextBar QCheckBox { color: $text_seconda
 QToolBar#contextBar QComboBox#fieldSelector {
     font-size: 16px; font-weight: bold; background: transparent; border: none; }
 QToolBar#contextBar QComboBox#fieldSelector:hover { background: $paper; }
+/* One field: the name stays dark, as a title; only the arrow is greyed. */
+QToolBar#contextBar QComboBox#fieldSelector:disabled { color: $text; background: transparent; }
+QToolBar#contextBar QComboBox#fieldSelector::down-arrow:disabled { image: url($down_arrow_dim); }
 QToolBar#contextBar QLabel#italicF { font-family: 'Times New Roman'; font-style: italic;
                                      font-size: 20px; color: $text; min-height: 34px; }
 QToolBar#contextBar QLabel#diameterSign { font-size: 15px; color: $text; }
@@ -321,10 +324,13 @@ def write_arrow_image(*, spin: bool = False, up: bool = False, dim: bool = False
         if dim:
             name += "_dim"
     else:
-        name = "combo_arrow"
+        name = "combo_arrow_dim" if dim else "combo_arrow"
+        colour = QColor(palette.TEXT_SECONDARY)
+        if dim:
+            colour = QColor(0, 0, 0, 128)  # 50 % black: nothing to choose
         painter.setPen(
             QPen(
-                QColor(palette.TEXT_SECONDARY),
+                colour,
                 2.4,
                 Qt.PenStyle.SolidLine,
                 Qt.PenCapStyle.RoundCap,
@@ -423,6 +429,7 @@ def style_sheet() -> str:
         values[name] = _checkbox_image(checked=checked, dim=False)
         values[name + "_dim"] = _checkbox_image(checked=checked, dim=True)
     values["down_arrow"] = write_arrow_image()
+    values["down_arrow_dim"] = write_arrow_image(dim=True)
     for key, up in (("spin_up", True), ("spin_down", False)):
         values[key] = write_arrow_image(spin=True, up=up)
         values[key + "_dim"] = write_arrow_image(spin=True, up=up, dim=True)

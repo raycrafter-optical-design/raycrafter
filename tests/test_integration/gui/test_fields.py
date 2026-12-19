@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from PyQt6.QtCore import QPoint, QPointF, Qt
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QInputDialog
+from PyQt6.QtWidgets import QComboBox, QInputDialog
 
 from raycrafter.core.field_colours import AUTOMATIC, field_colours
 from raycrafter.core.state import BeamField, BeamProfile, ColourRule, VignettingFactors
@@ -870,4 +870,17 @@ def test_the_offset_in_x_box_stays_put_when_the_light_changes_kind(application):
     assert editor.value_sliders["offset_mm"].box.toolTip() == "Offset in y"
     label = editor.form.labelForField(editor.value_sliders["offset_mm"])
     assert label.text() == "Offset (mm)"
+    window.close()
+
+
+def test_the_field_selector_is_disabled_with_only_one_field(application):
+    """#454: with one field there is nothing to choose."""
+    window = MainWindow(act508_model())
+    window.show()
+    window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
+    box = window.context_bar.page_of_tool[Tool.ADD_FIELD].findChild(QComboBox, "fieldSelector")
+    assert not box.isEnabled()
+    window.field_editor.add_button.click()
+    application.processEvents()
+    assert box.isEnabled()
     window.close()
