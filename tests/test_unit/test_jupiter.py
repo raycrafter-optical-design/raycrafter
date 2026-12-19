@@ -1,0 +1,99 @@
+"""Tests for Jupiter and its moons in the eyepiece view (#417): ``core.jupiter`` against
+Meeus's worked examples, and ``core.jupiter_view``'s light and notes."""
+
+import math
+from datetime import UTC, datetime
+
+import numpy as np
+import pytest
+
+from raycrafter.core import jupiter as jupiter_module
+from raycrafter.core.eyepiece_sky import JUPITER, compute_eyepiece_view, target_names
+from raycrafter.core.jupiter import MOONS, _moon_now, jupiter_at, jupiter_now
+from raycrafter.core.jupiter_view import jupiter_object, moon_notes
+from raycrafter.core.model import OpticalModel
+
+# J. Meeus, Astronomical Algorithms (2nd ed.), examples 43.a, 43.b and 44.a: 1992 December 16
+# at 0h dynamical time.
+MEEUS_JDE = 2448972.50068
+MEEUS_MOONS = {  # example 44.a, in Jupiter's radii
+    "Io": (-3.44, 0.21),
+    "Europa": (7.44, 0.25),
+    "Ganymede": (1.24, 0.65),
+    "Callisto": (7.08, 1.10),
+}
+
+
+def test_the_moons_are_where_meeus_puts_them():
+    jupiter = jupiter_at(MEEUS_JDE)
+    for moon in jupiter.moons:
+        x, y = MEEUS_MOONS[moon.moon.name]
+        assert moon.x == pytest.approx(x, abs=0.006)
+        assert moon.y == pytest.approx(y, abs=0.006)
+
+
+def test_jupiters_tilt_and_axis_are_meeuss():
+    jupiter = jupiter_at(MEEUS_JDE)
+    # Example 43.b, the accurate method: DE = -2.48 degrees, P = 24.80 degrees. The low-accuracy
+    # DE is good to a few hundredths; P comes from Standish's elements here.
+    assert jupiter.earth_latitude_deg == pytest.approx(-2.48, abs=0.03)
+    assert jupiter.axis_angle_deg == pytest.approx(24.80, abs=0.1)
+    assert jupiter.semi_diameter_arcsec == pytest.approx(98.44 / jupiter.distance_au)
+
+
+def test_a_moon_behind_in_front_or_in_the_shadow():
+    io = MOONS[0]
+    args = dict(radius=5.9, psi_deg=10.0, earth_latitude_deg=0.0, sun_au=5.2, distance_au=4.5)
+    behind = _moon_now(io, 180.0, **args)
+    assert behind.hidden_by == "behind Jupiter"
+    crossing = _moon_now(io, 3.0, **args)
+    assert crossing.crossing and not crossing.hidden_by
+    # The Sun is 10 degrees from the Earth's direction: the shadow falls beside the moon.
+    assert crossing.shadow is not None and crossing.shadow[0] < crossing.x
+    # Opposite the Sun, the moon is in the shadow though clear of the disc as seen from here.
+    eclipsed = _moon_now(io, 190.0, **args)
+    assert abs(eclipsed.x) > 1.0 and eclipsed.hidden_by == "in Jupiter's shadow"
+
+
+def test_jupiters_light_is_its_magnitudes_and_a_moon_is_as_bright_as_its_surface():
+    jupiter = jupiter_at(MEEUS_JDE)
+    pixel = 0.25
+    light = jupiter_object(jupiter, (656.3, 587.6, 486.1), pixel, 600, 600)
+    places = (np.arange(600) - 299.5) * pixel
+    x, y = jupiter.jovian_xy(*np.meshgrid(places, -places))
+    on_disc = np.hypot(x, y) < 1.1  # Ganymede, the nearest moon, is 1.4 radii out
+    assert light.mean(axis=2)[on_disc].sum() == pytest.approx(
+        10 ** (-0.4 * jupiter.magnitude), rel=0.01
+    )
+    # A moon covering whole pixels: its light per area is its magnitude over its disc.
+    ganymede = jupiter.moons[2]
+    west, north = jupiter.sky_offset_arcsec(ganymede.x, ganymede.y)
+    column, row = round(west / pixel + 299.5), round(-north / pixel + 299.5)
+    radius = (
+        ganymede.moon.radius_km / jupiter_module.JUPITER_RADIUS_KM * jupiter.semi_diameter_arcsec
+    )
+    surface = 10 ** (-0.4 * ganymede.magnitude) / (math.pi * radius**2) * pixel**2
+    assert light[row, column].mean() == pytest.approx(surface, rel=0.05)
+
+
+def test_the_notes_list_the_moons_from_left_to_right():
+    notes = moon_notes(jupiter_at(MEEUS_JDE))
+    # West is to the right: Io (x = -3.44) is left of Jupiter, the others right of it.
+    assert notes[0] == "left to right: Io, Jupiter, Ganymede, Callisto, Europa"
+
+
+def test_jupiter_is_a_target_shown_at_a_moment():
+    assert (JUPITER, "Jupiter") in target_names()
+    model = OpticalModel(empty=True)
+    model.add_instrument("newtonian", {"eyepiece": "plossl", "eyepiece_focal_length_mm": 10.0})
+    when = datetime(2026, 12, 19, 22, 0, tzinfo=UTC)
+    result = compute_eyepiece_view(model.state, JUPITER, 6, pixels=120, when=when)
+    assert not result.unavailable_reason
+    assert "2026-12-19 22:00 UTC" in result.corner_lines()
+    assert result.notes[0].startswith("left to right:")
+    shown = result.picture.shown
+    rows, columns = shown.shape[:2]
+    assert shown[rows // 2, columns // 2].min() > 0.5  # Jupiter in the middle
+    # Now, by default: the moment is the time of the call.
+    assert abs((jupiter_now().when - datetime.now(UTC)).total_seconds()) < 5.0
+    assert np.isfinite(result.picture.light).all()

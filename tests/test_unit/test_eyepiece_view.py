@@ -309,3 +309,17 @@ def test_a_stars_own_colour_is_kept_and_speckle_colour_only_on_really_bright_sta
     assert picture.chromatic_detail == 0.0
     vega = SkyStar("vega", 0.0, 0.0, 0.03, 0.0)
     assert draw(pupil, [vega], 20.0, 81, Seeing(5, 200.0)).chromatic_detail > 0.9
+
+
+def test_an_extended_object_is_blurred_with_its_light_kept():
+    pupil = perfect_pupil()
+    pixel = 0.2
+    places = (np.arange(121) - 60) * pixel
+    disc = (np.hypot(*np.meshgrid(places, places)) < 5.0).astype(float)[..., None]
+    sharp = sky_picture.render_object(pupil, disc, pixel)
+    blurred = sky_picture.render_object(pupil, disc, pixel, Seeing(3, 200.0), frame=0)
+    for picture in (sharp, blurred):
+        assert picture.light.sum() == pytest.approx(disc.sum(), rel=0.03)
+    # The seeing softens the disc's edge: light falls beyond it.
+    beyond = np.hypot(*np.meshgrid(places, places)) > 6.0
+    assert blurred.light[beyond].sum() > 5.0 * sharp.light[beyond].sum()

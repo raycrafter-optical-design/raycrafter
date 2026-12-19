@@ -44,7 +44,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
-from scipy import ndimage
+from scipy import ndimage, signal
 
 from raycrafter.core.eyepiece_view import TelescopePupil
 from raycrafter.core.image_simulation import to_srgb
@@ -146,6 +146,7 @@ class SkyPicture:
     # 0 to 1 (``shown``).
     colour_smoothing_arcsec: float = 0.0
     chromatic_detail: float = 1.0
+    stretch: float = STRETCH  # of the arcsinh in ``shown``; a planet's is gentler
 
     @property
     def width_arcsec(self) -> float:
@@ -180,7 +181,7 @@ class SkyPicture:
                 smoothed_brightness = smoothed.mean(axis=2, keepdims=True)
                 own = np.where(smoothed_brightness > 0.0, smoothed / smoothed_brightness, 1.0)
                 hue = own + self.chromatic_detail * (hue - own)
-        stretched = np.arcsinh(STRETCH * brightness) / np.arcsinh(STRETCH)
+        stretched = np.arcsinh(self.stretch * brightness) / np.arcsinh(self.stretch)
         # The eye sees little colour in faint light: below COLOURLESS_BELOW of white the colour
         # fades towards grey (as the square root of the light).
         saturation = np.sqrt(np.clip(brightness / COLOURLESS_BELOW, 0.0, 1.0))
@@ -233,6 +234,55 @@ def render_stars(
         field_radius_arcsec=0.5 * pupil.setup.true_field_deg * 3600.0,
         colour_smoothing_arcsec=_colour_smoothing_arcsec(pupil, seeing),
         chromatic_detail=float(np.clip(chromatic_detail, 0.0, 1.0)),
+    )
+
+
+def render_object(
+    pupil: TelescopePupil,
+    object_light: np.ndarray,
+    pixel_arcsec: float,
+    seeing: Seeing | None = None,
+    frame: int = 0,
+    stretch: float = STRETCH,
+) -> SkyPicture:
+    """A frame of the view of an extended object (a planet): ``object_light`` (rows x columns
+    x colour, the light in each pixel, centred on the view) blurred by the telescope's image of
+    a star in the middle of the view, with the seeing's frame ``frame``.
+
+    One image of a star serves the whole object: the design's aberrations change little across
+    a planet, but the seeing does, as its high layer is seen through different air from one
+    side of the disc to the other, so the real disc ripples where this one shimmers as a whole.
+    The image of a star is light already summed over pixels, so the object is in effect blurred
+    by one pixel more, which only matters where the pixels are as wide as the blur. 1 is the
+    object's brightest pixel."""
+    if pupil.unavailable_reason:
+        raise ValueError(pupil.unavailable_reason)
+    rows, columns = object_light.shape[:2]
+    widest_arcsec = max(
+        _window_half_width_arcsec(pupil, wavelength_nm, seeing)
+        for wavelength_nm in pupil.wavelengths_nm
+    )
+    half = min(math.ceil(widest_arcsec / pixel_arcsec), max(rows, columns) // 2)
+    centre = SkyStar("point", 0.0, 0.0, 0.0, 0.0)
+    ones = np.ones(len(pupil.wavelengths_nm))
+    star_image = _light(
+        pupil, [(centre, ones)], pixel_arcsec, 2 * half + 1, 2 * half + 1, seeing, frame
+    )
+    light = np.stack(
+        [
+            signal.fftconvolve(object_light[:, :, channel], star_image[:, :, channel], mode="same")
+            for channel in range(object_light.shape[2])
+        ],
+        axis=2,
+    )
+    white = float(object_light.mean(axis=2).max()) or 1.0
+    return SkyPicture(
+        light=np.maximum(light, 0.0) / white,
+        pixel_arcsec=pixel_arcsec,
+        field_radius_arcsec=0.5 * pupil.setup.true_field_deg * 3600.0,
+        colour_smoothing_arcsec=_colour_smoothing_arcsec(pupil, seeing),
+        chromatic_detail=0.0,  # the colour of speckles averages out over a disc
+        stretch=stretch,
     )
 
 

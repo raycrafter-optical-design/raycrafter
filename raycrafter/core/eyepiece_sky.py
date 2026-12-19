@@ -2,14 +2,17 @@
 
 ``compute_eyepiece_view`` is what the window's "Eyepiece" tab and scripts call: the design's
 pupil (``eyepiece_view.telescope_pupil``), the seeing (``seeing.Seeing``) and one frame of the
-chosen target, at a zoom. The pupil and the seeing take a fraction of a second to make and
-change only with the design or the grade, so an ``EyepieceViewCache`` keeps the last of each
+chosen target, at a zoom. The targets are the double stars of ``core.double_stars`` and Jupiter
+(``JUPITER``) with its moons as they are now (``core.jupiter``, ``core.jupiter_view``). The
+pupil and the seeing take a fraction of a second to make and change only with the design or
+the grade, so an ``EyepieceViewCache`` keeps the last of each
 between calls (an animation's frames, a change of target or zoom).
 
 **Zoom.** 1 shows the whole field (the true field, just inside the picture's shorter side); 2,
 4, ... that much less sky. ``AUTOMATIC`` (None) shows the target's closest pair at about a
 fifth of the shorter side (``AUTO_SPAN``), but never less than ``AUTO_LEAST_AIRY`` lambda / D,
-so that the diffraction pattern is seen whole, and never more than the field. The picture may
+so that the diffraction pattern is seen whole, and never more than the field; for Jupiter it
+reaches the farthest moon (``jupiter_view.view_extent_arcsec``). The picture may
 be wider than it is tall (``aspect``), to fill the window's pane.
 
 It has no Qt code.
@@ -19,6 +22,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from raycrafter.core.double_stars import DOUBLE_STARS, double_star
 from raycrafter.core.eyepiece_view import (
@@ -27,8 +31,15 @@ from raycrafter.core.eyepiece_view import (
     eyepiece_view_reason,
     telescope_pupil,
 )
+from raycrafter.core.jupiter import jupiter_now
+from raycrafter.core.jupiter_view import (
+    JUPITER_STRETCH,
+    jupiter_object,
+    moon_notes,
+    view_extent_arcsec,
+)
 from raycrafter.core.seeing import PICKERING_SEEING_ARCSEC, Seeing
-from raycrafter.core.sky_picture import SkyPicture, render_stars
+from raycrafter.core.sky_picture import SkyPicture, render_object, render_stars
 from raycrafter.core.state import OpticalState, state_to_dict
 
 AUTOMATIC = None
@@ -51,9 +62,12 @@ PICKERING_NAMES = {
 }
 
 
+JUPITER = "jupiter"  # the target key of Jupiter and its moons
+
+
 def target_names() -> list[tuple[str, str]]:
     """The targets the view offers, in order: (key, name)."""
-    return [(target.key, target.name) for target in DOUBLE_STARS]
+    return [(target.key, target.name) for target in DOUBLE_STARS] + [(JUPITER, "Jupiter")]
 
 
 def seeing_text(pickering: int | None) -> str:
@@ -77,6 +91,7 @@ class EyepieceViewResult:
     designation: str = ""
     seeing: str = ""  # ``seeing_text``
     zoom: float = 1.0  # the whole field's width over the picture's
+    when: datetime | None = None  # the moment shown, for a planet (UTC)
     notes: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
 
@@ -85,6 +100,8 @@ class EyepieceViewResult:
         if self.setup is None:
             return []
         lines = self.setup.corner_lines()
+        if self.when is not None:
+            lines.append(self.when.strftime("%Y-%m-%d %H:%M UTC"))
         if self.zoom > 1.0:
             lines.append(f"picture enlarged ×{self.zoom:.3g}")
         return lines
@@ -102,6 +119,7 @@ class EyepieceViewResult:
             "width_arcsec": None if self.picture is None else self.picture.width_arcsec,
             "height_arcsec": None if self.picture is None else self.picture.height_arcsec,
             "zoom": self.zoom,
+            "time_utc": None if self.when is None else self.when.isoformat(),
             "notes": list(self.notes),
             "unavailable_reason": self.unavailable_reason,
         }
@@ -140,11 +158,19 @@ class EyepieceViewCache:
         return made
 
 
-def view_span_arcsec(pupil: TelescopePupil, closest_arcsec: float, zoom: float | None) -> float:
-    """How much sky the picture's shorter side spans (see the module docstring)."""
+def view_span_arcsec(
+    pupil: TelescopePupil,
+    closest_arcsec: float,
+    zoom: float | None,
+    reach_arcsec: float | None = None,
+) -> float:
+    """How much sky the picture's shorter side spans (see the module docstring): for a double
+    star from its closest pair, for a planet from its view's ``reach_arcsec`` from the middle."""
     whole = FIELD_MARGIN * pupil.setup.true_field_deg * 3600.0
     if zoom is not None:
         return whole / zoom
+    if reach_arcsec is not None:
+        return min(whole, 2.0 * reach_arcsec)
     middle_nm = pupil.wavelengths_nm[len(pupil.wavelengths_nm) // 2]
     least = AUTO_LEAST_AIRY * pupil.diffraction_arcsec(middle_nm)
     return min(whole, max(least, AUTO_SPAN * closest_arcsec))
@@ -159,6 +185,7 @@ def compute_eyepiece_view(
     aspect: float = 1.0,
     frame: int = 0,
     cache: EyepieceViewCache | None = None,
+    when: datetime | None = None,
 ) -> EyepieceViewResult:
     """One frame of the eyepiece view of a target (see the module docstring).
 
@@ -180,13 +207,16 @@ def compute_eyepiece_view(
         Of the seeing's animation (0 for a still picture).
     cache : EyepieceViewCache, optional
         Keeps the pupil and seeing for the next call.
+    when : datetime, optional
+        For Jupiter, the moment shown (UTC); now if not given.
 
     Raises
     ------
     ValueError
         If the target, the grade or the zoom is unknown.
     """
-    target = double_star(target_key)
+    planet = target_key == JUPITER
+    target = None if planet else double_star(target_key)
     if pickering is not None and pickering not in PICKERING_SEEING_ARCSEC:
         raise ValueError("The Pickering scale runs from 1 (worst) to 10 (perfect)")
     if zoom is not None and not zoom >= 1.0:
@@ -194,7 +224,9 @@ def compute_eyepiece_view(
     if not 0.2 <= aspect <= 5.0:
         raise ValueError("The picture's width over its height must be 0.2 to 5")
     result = EyepieceViewResult(
-        target=target.name, designation=target.designation, seeing=seeing_text(pickering)
+        target="Jupiter" if target is None else target.name,
+        designation="" if target is None else target.designation,
+        seeing=seeing_text(pickering),
     )
     reason = eyepiece_view_reason(state)
     if reason:
@@ -206,19 +238,30 @@ def compute_eyepiece_view(
         result.unavailable_reason = pupil.unavailable_reason
         return result
     seeing = None if pickering is None else cache.seeing(pickering, pupil.entrance_pupil_mm)
-    span_arcsec = view_span_arcsec(pupil, target.closest_arcsec, zoom)
-    columns, rows = (
-        (round(pixels * aspect), pixels)
-        if aspect >= 1.0
-        else (
-            pixels,
-            round(pixels / aspect),
-        )
-    )
+    if aspect >= 1.0:
+        columns, rows = round(pixels * aspect), pixels
+    else:
+        columns, rows = pixels, round(pixels / aspect)
     result.setup = pupil.setup
-    result.picture = render_stars(
-        pupil, target.sky_stars(), span_arcsec / pixels, columns, rows, seeing, frame
-    )
+    jupiter = None
+    if target is None:
+        jupiter = jupiter_now(when)
+        span_arcsec = view_span_arcsec(pupil, 0.0, zoom, view_extent_arcsec(jupiter))
+        pixel_arcsec = span_arcsec / pixels
+        bodies = jupiter_object(jupiter, pupil.wavelengths_nm, pixel_arcsec, columns, rows)
+        result.picture = render_object(
+            pupil, bodies, pixel_arcsec, seeing, frame, stretch=JUPITER_STRETCH
+        )
+        result.when = jupiter.when
+        result.designation = f"Jupiter {2 * jupiter.semi_diameter_arcsec:.1f}″ across"
+    else:
+        span_arcsec = view_span_arcsec(pupil, target.closest_arcsec, zoom)
+        pixel_arcsec = span_arcsec / pixels
+        result.picture = render_stars(
+            pupil, target.sky_stars(), pixel_arcsec, columns, rows, seeing, frame
+        )
     result.zoom = FIELD_MARGIN * pupil.setup.true_field_deg * 3600.0 / span_arcsec
     result.notes = [*pupil.notes, "north up, east left"]
+    if jupiter is not None:
+        result.notes = [*moon_notes(jupiter), *result.notes]
     return result

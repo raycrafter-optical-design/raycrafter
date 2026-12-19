@@ -7,7 +7,8 @@
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.wavefront_map`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.height_colours`
 `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront`
-`c.eyepiece_view` `c.sky_picture` `c.eyepiece_sky` `c.seeing` `c.double_stars`.
+`c.eyepiece_view` `c.sky_picture` `c.eyepiece_sky` `c.seeing` `c.double_stars` `c.jupiter`
+  `c.jupiter_view`.
 Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
@@ -424,9 +425,21 @@ choose, as Zemax's plot, else -1 to 1) and
   the Airy rings; faded below `COLOURLESS_BELOW`), the colour of speckles and rings only for
   really bright stars (`chromatic_detail`, magnitude 0 to 1), sky grey inside the field stop, black beyond. Checks: transform's dark
   ring 1.22 lambda/D, drawn Airy profile to 0.4 %, Rayleigh dip 73.5 % (one wavelength).
+- `c.sky_picture.render_object` (#417): an extended object (rows x columns x colour) blurred by
+  FFT convolution with one image of a star at the middle (`_light`), seeing's frame included; 1 =
+  its brightest pixel; `stretch` gentler (`jupiter_view.JUPITER_STRETCH`), `chromatic_detail` 0.
+- `c.jupiter` (#417): `jupiter_now(when)` / `jupiter_at(jde)` -> `JupiterNow` (distance, semi-
+  diameter, DE, axis position angle P, magnitude, `moons`: `MoonNow` x, y in Jupiter radii,
+  `hidden_by`, `crossing`, `shadow`). Meeus ch. 43/44 low accuracy; P from Standish elements +
+  IAU pole; TT = UTC + `TT_MINUS_UTC_S`. `sky_offset_arcsec` / `jovian_xy`; `disc_light`: drawn
+  belts (`BELTS`), flattening, limb darkening (no GRS). Checks: Meeus 44.a moons, 43.b DE and P.
+- `c.jupiter_view` (#417): `jupiter_object` (disc supersampled, scaled to its magnitude; shadows;
+  moons as discs, a sub-pixel moon fills its pixel at its surface brightness), `moon_notes`,
+  `view_extent_arcsec` (auto zoom to the farthest moon).
 - `c.eyepiece_sky` (#417): `compute_eyepiece_view(state, target, pickering, zoom, pixels,
   aspect, frame, cache)` -> `EyepieceViewResult` (`corner_lines`, `summary`); `EyepieceViewCache`
-  keeps the pupil and seeing (thread-safe); zoom 1 = whole field on the shorter side, None =
+  keeps the pupil and seeing (thread-safe); target `JUPITER` (`when`, default now; result
+  `when` in the corner); zoom 1 = whole field on the shorter side, None =
   auto (`AUTO_SPAN`, `AUTO_LEAST_AIRY`). GUI `g.eyepiece_view_panel`.
 - `c.seeing` (#417): Pickering grade -> seeing (`PICKERING_SEEING_ARCSEC`, 127 mm reading) -> r0
   with von Kármán L0 25 m (Tokovinin's FWHM); `PhaseScreen` (Fourier, about L0 wide, bilinear);

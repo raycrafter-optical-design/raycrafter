@@ -7,6 +7,9 @@ thread (``PicturePanel``, as the star pictures), only while its tab is in front 
 changes have settled; the design's pupil and the seeing are kept between pictures
 (``EyepieceViewCache``), so a new target or zoom comes in a fraction of a second.
 
+Jupiter is shown as it is now: the time is in the corner, and the view is worked out again
+each minute (``clock_timer``) while it is shown.
+
 **Animate** steps the seeing on in real time: every ``FRAME_INTERVAL_MS`` the next frame (the
 eye's ``EYE_INTEGRATION_S`` of seeing) is worked out on the thread, from the copy of the design
 made at the last refresh, so a frame never copies the design. A tick is skipped while the tab
@@ -19,6 +22,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 import numpy as np
 import pyqtgraph as pg
@@ -28,6 +32,7 @@ from PyQt6.QtWidgets import QToolButton
 from raycrafter import palette
 from raycrafter.core.eyepiece_sky import (
     AUTOMATIC,
+    JUPITER,
     PICKERING_NAMES,
     ZOOMS,
     EyepieceViewCache,
@@ -47,6 +52,7 @@ AUTOMATIC_ZOOM = 0.0  # the zoom drop-down's data for automatic
 ASPECT_RANGE = (0.5, 3.0)  # of the picture, which takes the pane's shape
 ASPECT_STEP = 0.1  # the picture's shape is rounded to this, so a small resize keeps it
 FRAME_INTERVAL_MS = round(1000 * EYE_INTEGRATION_S)  # the animation runs in real time
+CLOCK_INTERVAL_MS = 20_000  # how often a planet's view checks whether its minute has changed
 
 
 class EyepieceViewPanel(PicturePanel):
@@ -71,6 +77,11 @@ class EyepieceViewPanel(PicturePanel):
         self.frame_timer = QTimer(self)
         self.frame_timer.setInterval(FRAME_INTERVAL_MS)
         self.frame_timer.timeout.connect(self._next_frame)
+        # A planet is shown as it is now: its view is worked out again each minute.
+        self.clock_timer = QTimer(self)
+        self.clock_timer.setInterval(CLOCK_INTERVAL_MS)
+        self.clock_timer.timeout.connect(self._clock_tick)
+        self.clock_timer.start()
 
         # What the eyepiece shows, in the picture's top left corner.
         self.corner = pg.TextItem("", color=palette.ON_DARK, anchor=(0.0, 0.0))
@@ -137,7 +148,7 @@ class EyepieceViewPanel(PicturePanel):
 
     def refresh(self, model: OpticalModel) -> None:
         """Work out the view on a thread; it is drawn when it comes."""
-        settings = (*self.settings(), self.aspect())
+        settings = (*self.settings(), self.aspect(), self._minute())
         key = design_key(model.state, *settings)
         if self._latest is None or key != self._latest[2]:
             self._latest = (copy.deepcopy(model.state), settings, key)
@@ -147,7 +158,7 @@ class EyepieceViewPanel(PicturePanel):
     def _request_frame(self, latest: tuple[OpticalState, tuple, str]) -> bool:
         """Ask for the current frame of the last refresh's design; True if it will be worked
         out (it is not already shown or under way)."""
-        state, (target, grade, zoom, aspect), key = latest
+        state, (target, grade, zoom, aspect, _minute), key = latest
         frame = self.frame if grade is not None else 0  # without seeing every frame is alike
 
         def work() -> tuple[EyepieceViewResult, np.ndarray | None]:
@@ -172,6 +183,19 @@ class EyepieceViewPanel(PicturePanel):
     def _enable_animate(self) -> None:
         """No seeing, nothing to animate: the button is greyed (and stays pressed)."""
         self.animate_button.setEnabled(self.seeing_box.currentData() != NO_SEEING)
+
+    def _minute(self) -> str:
+        """The minute shown, for a planet (it is part of what its view depends on)."""
+        if self.target_box.currentData() != JUPITER:
+            return ""
+        return datetime.now(UTC).strftime("%Y-%m-%d %H:%M")
+
+    def _clock_tick(self) -> None:
+        """Ask for the view again if a planet is shown and its minute has passed."""
+        if self._latest is None or not self.isVisible() or self.is_paused():
+            return
+        if self._latest[1][-1] not in ("", self._minute()):
+            self.settings_changed.emit()
 
     def _next_frame(self) -> None:
         """The timer's tick: the next frame, unless now is no time for one (module docstring)."""

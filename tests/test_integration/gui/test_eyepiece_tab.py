@@ -168,3 +168,16 @@ def test_without_seeing_there_is_nothing_to_animate(window):
     assert not panel.animate_button.isEnabled() and not panel.animating
     panel._next_frame()
     assert panel.frame == 0
+
+
+def test_jupiter_is_shown_now_with_the_time_in_the_corner(window):
+    panel = window.eyepiece_view_panel
+    window.show_tab(panel)
+    wait_for(panel)
+    panel.target_box.setCurrentIndex(panel.target_box.findData("jupiter"))
+    panel.target_box.activated.emit(panel.target_box.currentIndex())
+    wait_for(panel)
+    assert title(panel).startswith("Jupiter, Pickering 6")
+    assert "UTC" in panel.corner.toPlainText()
+    assert panel.clock_timer.isActive()
+    assert panel._latest[1][-1] == panel._minute() != ""
