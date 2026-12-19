@@ -8,6 +8,7 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import availability
+from raycrafter.core.eyepiece_sky import compute_eyepiece_view
 from raycrafter.core.model import OpticalModel
 from raycrafter.report import build_report_html, figures
 from tests.act508 import act508_bench, act508_model
@@ -100,6 +101,9 @@ def test_the_rules_the_window_uses_match_the_results():
             "mtf": bench.mtf().unavailable_reason,
             "star_field": bench.star_field().unavailable_reason,
             "star_test": bench.star_test().unavailable_reason,
+            "eyepiece_view": compute_eyepiece_view(
+                bench.state(), "albireo", None
+            ).unavailable_reason,
         }
 
 

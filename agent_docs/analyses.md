@@ -7,7 +7,7 @@
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.wavefront_map`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.height_colours`
 `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront`
-`c.eyepiece_view` `c.seeing` `c.double_stars`.
+`c.eyepiece_view` `c.sky_picture` `c.eyepiece_sky` `c.seeing` `c.double_stars`.
 Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
@@ -407,20 +407,28 @@ choose, as Zemax's plot, else -1 to 1) and
   GUI `g.star_panels` ("Stars" and "Star test" tabs, Wavefront stage, on a thread, only with a telescope instrument on the bench:
   `instruments.has_telescope`; `Bench.star_field`/`star_test` and the agents' tools work on any bench); report
   `r.star_figures` (`PLOT_KINDS` only, not a card).
-- `c.eyepiece_view` (#417): the sky through a telescope's eyepiece, north up, east left (the
-  design's flips not applied). `eyepiece_setup` (cheap: magnification, true and apparent field
-  from the first telescope with an eyepiece), `eyepiece_view_reason`. `telescope_pupil` traces
-  the on-axis pupil once (`trace_wavefronts`, 129 across, `vane_shares`, R G B; against a
-  plane wave where collimated) -> `TelescopePupil`. `render_stars` -> `EyepieceViewPicture`:
-  each `SkyStar` a matrix Fourier transform of the pupil (times the seeing's phase) onto the
-  pixels (sub-sampled and summed if coarse, amplitude interpolated if fine), each colour the
-  mean over `BAND`; light 1 = the brightest star's peak with no seeing (`reference_peak`);
-  `shown` stretches brightness, keeps colour (faded below `COLOURLESS_BELOW`), black beyond
-  the field stop. Checks: Airy ring 1.22 lambda/D, Rayleigh dip 73.5 % (one wavelength).
+- `c.eyepiece_view` (#417): the eyepiece and the pupil. `eyepiece_setup` (cheap: magnification,
+  true and apparent field from the first telescope with an eyepiece), `eyepiece_view_reason`
+  (`availability`'s "eyepiece_view"). `telescope_pupil` traces the on-axis pupil once
+  (`trace_wavefronts`, 129 across, `vane_shares`, R G B; against a plane wave where
+  collimated) -> `TelescopePupil` (amplitudes, errors in waves, `field_at` any wavelength).
+- `c.sky_picture` (#417): `render_stars` -> `SkyPicture` (rows x columns, north up, east left):
+  each `SkyStar` the matrix Fourier transform of the pupil times the seeing's phase; coarse
+  pixels sub-sampled and summed, fine pixels from one grid 0.2 lambda/D apart (all stars,
+  wavelengths, instants added) Lanczos-interpolated once per colour; `BAND` without seeing;
+  pupil binned 2x2 when r0 allows (`_binning`); light 1 = the brightest star's peak with no
+  seeing (`reference_peak`); `shown` stretches brightness, keeps colour (faded below
+  `COLOURLESS_BELOW`), sky grey inside the field stop, black beyond. Checks: transform's dark
+  ring 1.22 lambda/D, drawn Airy profile to 0.4 %, Rayleigh dip 73.5 % (one wavelength).
+- `c.eyepiece_sky` (#417): `compute_eyepiece_view(state, target, pickering, zoom, pixels,
+  aspect, frame, cache)` -> `EyepieceViewResult` (`corner_lines`, `summary`); `EyepieceViewCache`
+  keeps the pupil and seeing (thread-safe); zoom 1 = whole field on the shorter side, None =
+  auto (`AUTO_SPAN`, `AUTO_LEAST_AIRY`). GUI `g.eyepiece_view_panel`.
 - `c.seeing` (#417): Pickering grade -> seeing (`PICKERING_SEEING_ARCSEC`, 127 mm reading) -> r0
   with von Kármán L0 25 m (Tokovinin's FWHM); `PhaseScreen` (Fourier, about L0 wide, bilinear);
   `Seeing`: `LAYERS` (ground and 8 km, own winds; off-axis stars see the high layer shifted),
-  `path_nm(x, y, time, angle)`; a frame sums `SUB_EXPOSURES` across `EYE_INTEGRATION_S`.
+  `path_nm(x, y, time, angle)`; a frame is the mean of `SUB_EXPOSURES` (12) across
+  `EYE_INTEGRATION_S` (0.2 s).
 - `c.double_stars` (#417): `DOUBLE_STARS` (WDS last measures, orbits at 2026.9 for movers;
   sources per `Component`), `DoubleStar.sky_stars` centred on `centre_on`.
 

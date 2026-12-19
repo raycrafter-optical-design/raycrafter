@@ -177,6 +177,7 @@ from raycrafter.gui.evaluation_plane_view import (
     set_z,
 )
 from raycrafter.gui.exact_spots import ExactSpots
+from raycrafter.gui.eyepiece_view_panel import EyepieceViewPanel
 from raycrafter.gui.field_editor import GUIDE_RAYS, GUIDE_RAYS_LONG_NAMES, FieldEditor
 from raycrafter.gui.field_settings import FieldSettings
 from raycrafter.gui.file_actions import FileActions
@@ -369,6 +370,7 @@ class MainWindow(QMainWindow):
         # The star pictures (#379), worked out on a thread of their own.
         self.star_field_panel = StarFieldPanel()
         self.star_test_panel = StarTestPanel()
+        self.eyepiece_view_panel = EyepieceViewPanel()  # #417
 
         # The slower plots fade while a drag leaves them out of date. The effect is switched
         # off (not set to full opacity) when they are current, so it costs nothing then.
@@ -389,6 +391,7 @@ class MainWindow(QMainWindow):
             *self.focal_rays_panel.plots,
             *self.star_field_panel.plots,
             *self.star_test_panel.plots,
+            *self.eyepiece_view_panel.plots,
         )
         for panel in slow_plots:
             fade = QGraphicsOpacityEffect(panel)
@@ -419,6 +422,7 @@ class MainWindow(QMainWindow):
                 "mtf": ("MTF", self.mtf_panel),
                 "star_field": ("Stars", self.star_field_panel),
                 "star_test": ("Star test", self.star_test_panel),
+                "eyepiece_view": ("Eyepiece", self.eyepiece_view_panel),
             }
         )
         self.left_tabs, self.middle_tabs, self.right_tabs = self.panes.panes
@@ -452,6 +456,7 @@ class MainWindow(QMainWindow):
             self.psf_panel: lambda: self.psf_panel.refresh(self.model),
             self.star_field_panel: lambda: self.refresh_star_picture(self.star_field_panel),
             self.star_test_panel: lambda: self.refresh_star_picture(self.star_test_panel),
+            self.eyepiece_view_panel: lambda: self.refresh_star_picture(self.eyepiece_view_panel),
             self.mtf_panel: lambda: self.mtf_panel.show_result(
                 self.model.compute_mtf(), self.field_position()
             ),
@@ -833,7 +838,7 @@ class MainWindow(QMainWindow):
         self.footprint_diagram_panel.choice_changed.connect(
             lambda: self.update_panel_if_shown(self.footprint_diagram_panel)
         )
-        for star_panel in (self.star_field_panel, self.star_test_panel):
+        for star_panel in (self.star_field_panel, self.star_test_panel, self.eyepiece_view_panel):
             star_panel.settings_changed.connect(
                 lambda panel=star_panel: self.update_panel_if_shown(panel)
             )
@@ -1793,6 +1798,7 @@ class MainWindow(QMainWindow):
             self.distortion_panel: why("distortion", ""),
             self.star_field_panel: why("star_field", ""),
             self.star_test_panel: why("star_test", ""),
+            self.eyepiece_view_panel: why("eyepiece_view", ""),
         }
         # Said on the tabs of the pictures of the image if folds mirror it (hover over a tab).
         note = image_orientation_text(self.model.state)
@@ -1910,8 +1916,10 @@ class MainWindow(QMainWindow):
         if isinstance(pane, AnalysisPane):
             pane.heading.refresh()
 
-    def refresh_star_picture(self, panel: StarFieldPanel | StarTestPanel) -> None:
-        """Work out a star picture (#379) for the design, unless something is being dragged:
+    def refresh_star_picture(
+        self, panel: StarFieldPanel | StarTestPanel | EyepieceViewPanel
+    ) -> None:
+        """Work out a star picture (#379, #417) for the design, unless something is being dragged:
         the plots that follow the evaluation plane live while it is dragged leave these until
         it is released (each request copies the design)."""
         if not self.is_dragging():

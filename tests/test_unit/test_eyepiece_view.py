@@ -1,4 +1,5 @@
-"""The eyepiece view of double stars (#417): ``raycrafter.core.eyepiece_view`` and
+"""The eyepiece view of double stars (#417): ``raycrafter.core.eyepiece_view``,
+``raycrafter.core.sky_picture``, ``raycrafter.core.eyepiece_sky`` and
 ``raycrafter.core.double_stars``.
 
 Checked against known values: the Airy pattern's first dark ring at 1.22 lambda / D, the light
@@ -13,18 +14,21 @@ import math
 
 import numpy as np
 import pytest
+from scipy.special import j1
 
-from raycrafter.core import double_stars, eyepiece_view, newtonian, refractor
-from raycrafter.core.double_stars import DOUBLE_STARS
-from raycrafter.core.eyepiece_view import (
-    EyepieceSetup,
-    SkyStar,
-    TelescopePupil,
-    render_stars,
-    telescope_pupil,
+from raycrafter.core import (
+    double_stars,
+    eyepiece_view,
+    newtonian,
+    refractor,
+    sky_picture,
 )
+from raycrafter.core.double_stars import DOUBLE_STARS
+from raycrafter.core.eyepiece_view import EyepieceSetup, TelescopePupil, telescope_pupil
+from raycrafter.core.image_simulation import to_srgb
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seeing import ARCSEC_PER_RADIAN, Seeing
+from raycrafter.core.sky_picture import SkyPicture, SkyStar, render_stars
 
 WAVELENGTH_NM = 550.0
 
@@ -56,6 +60,11 @@ def star(x_arcsec: float = 0.0, y_arcsec: float = 0.0) -> SkyStar:
     return SkyStar("test", x_arcsec, y_arcsec, 0.0, 0.0)
 
 
+def draw(pupil, stars, width_arcsec, pixels, seeing=None, frame=0) -> SkyPicture:
+    """A square picture ``width_arcsec`` across ``pixels``."""
+    return render_stars(pupil, stars, width_arcsec / pixels, pixels, pixels, seeing, frame)
+
+
 def light_of(picture) -> np.ndarray:
     """The light of a one-wavelength picture (its first channel), before normalising."""
     return picture.light[:, :, 0]
@@ -67,20 +76,32 @@ def light_of(picture) -> np.ndarray:
 @pytest.fixture
 def one_wavelength(monkeypatch):
     """Light of one wavelength, as the known values below are for (no band, ``BAND``)."""
-    monkeypatch.setattr(eyepiece_view, "BAND", (1.0,))
+    monkeypatch.setattr(sky_picture, "BAND", (1.0,))
 
 
-def test_first_dark_ring_is_at_1_22_lambda_over_d(one_wavelength):
+def test_the_transform_puts_the_first_dark_ring_at_1_22_lambda_over_d():
+    pupil = perfect_pupil()
+    wavelength_mm = WAVELENGTH_NM * 1e-6
+    radii = np.linspace(1.0, 1.4, 401)  # in lambda / D
+    angles = radii * wavelength_mm / pupil.entrance_pupil_mm
+    amplitude = sky_picture._pattern_amplitude(
+        pupil, pupil.amplitudes[0].astype(complex), wavelength_mm, angles, np.zeros(1)
+    )
+    assert radii[np.argmin(np.abs(amplitude[0]))] == pytest.approx(1.22, abs=0.002)
+
+
+def test_a_perfect_star_is_drawn_as_the_airy_pattern(one_wavelength):
     pupil = perfect_pupil()
     scale = lambda_over_d_arcsec(pupil)
     pixels = 201
-    picture = render_stars(pupil, [star()], width_arcsec=4.0 * scale, pixels=pixels)
+    picture = draw(pupil, [star()], 4.0 * scale, pixels)
     middle = pixels // 2
     profile = light_of(picture)[middle, middle:]
     radii = np.arange(profile.size) * picture.pixel_arcsec / scale
-    inner = radii < 1.6  # inside the first bright ring
-    first_minimum = radii[inner][np.argmin(profile[inner])]
-    assert first_minimum == pytest.approx(1.22, abs=0.02)
+    argument = math.pi * radii[1:]
+    airy = (2.0 * j1(argument) / argument) ** 2
+    # The pattern is interpolated from samples 0.2 lambda / D apart (``sky_picture``).
+    assert profile[1:] / profile[0] == pytest.approx(airy, abs=0.004)
 
 
 @pytest.mark.parametrize("pixel_in_lambda_over_d", [0.05, 0.3, 2.0])
@@ -88,10 +109,8 @@ def test_light_is_conserved_however_coarse_the_pixels(pixel_in_lambda_over_d):
     pupil = perfect_pupil()
     scale = lambda_over_d_arcsec(pupil)
     pixels = 2 * math.ceil(13.0 / pixel_in_lambda_over_d) + 1  # wider than the star's window
-    picture = render_stars(
-        pupil, [star(0.1 * scale)], pixels * pixel_in_lambda_over_d * scale, pixels
-    )
-    total = light_of(picture).sum() * eyepiece_view.reference_peak(
+    picture = draw(pupil, [star(0.1 * scale)], pixels * pixel_in_lambda_over_d * scale, pixels)
+    total = light_of(picture).sum() * sky_picture.reference_peak(
         pupil, picture.pixel_arcsec
     )  # undo the normalising
     # The Airy pattern holds 98 % to 99 % of its light within 12 lambda / D.
@@ -104,12 +123,13 @@ def test_white_light_fills_the_dark_ring(monkeypatch):
     ring = SkyStar("test", 0.0, 0.0, 0.0, 0.0)
 
     def light_at_ring() -> float:
-        picture = render_stars(pupil, [ring], width_arcsec=2.44 * scale * 101 / 100, pixels=101)
+        picture = draw(pupil, [ring], 2.44 * scale * 101 / 100, 101)
         return float(light_of(picture)[50, 100] / light_of(picture)[50, 50])
 
     white = light_at_ring()
-    monkeypatch.setattr(eyepiece_view, "BAND", (1.0,))
-    assert light_at_ring() < 1e-3 < white < 0.02
+    monkeypatch.setattr(sky_picture, "BAND", (1.0,))
+    one_wavelength = light_at_ring()
+    assert one_wavelength < 0.003 and 2.0 * one_wavelength < white < 0.02
 
 
 def test_two_equal_stars_at_the_rayleigh_limit_dip_to_73_5_percent(one_wavelength):
@@ -117,7 +137,7 @@ def test_two_equal_stars_at_the_rayleigh_limit_dip_to_73_5_percent(one_wavelengt
     separation = 1.22 * lambda_over_d_arcsec(pupil)
     pixels = 201
     pair = [star(-0.5 * separation), star(0.5 * separation)]
-    picture = render_stars(pupil, pair, width_arcsec=4.0 * separation, pixels=pixels)
+    picture = draw(pupil, pair, 4.0 * separation, pixels)
     row = light_of(picture)[pixels // 2]
     assert row[pixels // 2] / row.max() == pytest.approx(0.735, abs=0.01)
 
@@ -132,7 +152,7 @@ def test_long_exposure_blur_is_the_grades_seeing():
     for second in range(24):  # a second apart, the wind has moved each layer metres on
         path_nm = night.path_nm(pupil.x_mm, pupil.y_mm, float(second))
         instant = TelescopePupil(**{**pupil.__dict__, "errors_waves": [path_nm / WAVELENGTH_NM]})
-        total += light_of(render_stars(instant, [star()], width_arcsec, pixels))
+        total += light_of(draw(instant, [star()], width_arcsec, pixels))
     # The FWHM of the azimuthal mean about the light's centre.
     centres = (np.arange(pixels) - pixels // 2) * width_arcsec / pixels
     x, y = np.meshgrid(centres, -centres)
@@ -152,21 +172,22 @@ def test_long_exposure_blur_is_the_grades_seeing():
 def test_seeing_dims_and_spreads_a_star():
     pupil = perfect_pupil()
     width = 10.0
-    sharp = render_stars(pupil, [star()], width, 101)
-    blurred = render_stars(pupil, [star()], width, 101, Seeing(3, 200.0), frame=0)
+    sharp = draw(pupil, [star()], width, 101)
+    blurred = draw(pupil, [star()], width, 101, Seeing(3, 200.0), frame=0)
     assert sharp.light.max() == pytest.approx(1.0, abs=0.02)
     assert blurred.light.max() < 0.5 * sharp.light.max()
 
 
 def test_shown_keeps_colour_and_blackens_beyond_the_field():
-    pupil = perfect_pupil()
-    picture = render_stars(pupil, [star()], width_arcsec=10.0, pixels=51)
-    picture.light[:, :, 1:] = 0.0  # only red
-    picture.light[25, 25, 0] = 50.0  # far brighter than white
+    light = np.zeros((51, 51, 3))
+    light[25, 25, 0] = 50.0  # only red, far brighter than white
+    picture = SkyPicture(light, pixel_arcsec=0.2, field_radius_arcsec=10.0)
     shown = picture.shown
     assert shown[25, 25, 0] == pytest.approx(1.0)
-    assert shown[25, 25, 1] == 0.0
-    shrunk = eyepiece_view.EyepieceViewPicture(picture.light, 10.0, field_radius_arcsec=2.0)
+    sky = float(to_srgb(np.array(sky_picture.SKY_SHOWN)))
+    assert shown[25, 25, 1] == pytest.approx(sky)  # no green: the sky's grey
+    assert shown[0, 0] == pytest.approx([sky, sky, sky])
+    shrunk = SkyPicture(picture.light, picture.pixel_arcsec, field_radius_arcsec=2.0)
     assert shrunk.shown[0, 0].max() == 0.0
 
 

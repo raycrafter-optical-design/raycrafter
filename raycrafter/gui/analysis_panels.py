@@ -89,6 +89,11 @@ def _preview(key: str, checked: bool) -> QIcon:
                 painter.drawEllipse(QPoint(x, 36), radius, radius)
         painter.setBrush(QColor(palette.ACCENT_DARK))
         painter.drawEllipse(QPoint(36, 36), 3, 3)
+    elif key == "eyepiece_view":  # the round field with a double star in it
+        painter.drawEllipse(QPoint(36, 36), 28, 28)
+        painter.setBrush(QColor(palette.ACCENT_DARK))
+        painter.drawEllipse(QPoint(31, 39), 4, 4)
+        painter.drawEllipse(QPoint(43, 31), 2, 2)
     else:
         folder = Path(__file__).parent / "assets" / "svg_thumbnails"
         painter.drawPixmap(picture.rect(), QPixmap(str(folder / f"{_PREVIEWS.get(key, key)}.png")))

@@ -1,0 +1,416 @@
+"""Stars drawn as the telescope's pupil and the seeing image them (#417): the eyepiece view's
+picture.
+
+**A star's image** is the far field of the design's pupil (``eyepiece_view.TelescopePupil``)
+times the seeing's phase (``seeing``), as a matrix Fourier transform from the pupil's grid to
+sky angles: the angles of the entrance pupil's coordinates (angles at the eye are these times
+the magnification). Each star is worked out over its own window (``_window_half_width_arcsec``):
+wide enough for the Airy pattern's first rings, the seeing's halo and the design's geometric
+blur, and cut to the picture.
+
+**Pixels.** Where the pixels are wider than ``SAMPLE_STEP`` lambda / D (a large telescope's
+whole field), each is sampled ``k`` times across and the samples summed. Where they are
+narrower (zoomed in), every star, wavelength and instant is added up on one grid of sky angles
+``SAMPLE_STEP`` lambda / D apart, and that is interpolated at the pixels' centres once for each
+colour (Lanczos, ``_lanczos_matrix``): the light of a pupil of width D varies no faster than
+that grid resolves (its spectrum ends at D / lambda), so little is lost, and the work does not
+grow with the pixels. Either way the light is conserved (Parseval, ``_density``).
+
+**Colour.** A star's light is 10^(-0.4 m) of its V magnitude, split between red, green and blue
+as a black body at its colour temperature (from B - V, Ballesteros's formula, EPL 97, 34008,
+2012), relative to a white of ``WHITE_TEMPERATURE_K``. With no seeing, each colour is the mean
+over ``BAND`` around its wavelength, so that the rings of white light blur into each other as
+they do, not three sharp coloured sets; with seeing, the instants of a frame blur them, and
+each colour is worked out at its wavelength alone.
+
+**Seeing.** A frame with seeing is the mean of the eye's instants (``seeing.sub_exposure_times_s``).
+Where the seeing allows (``_binning``), the pupil is binned 2 x 2 first: four times less work,
+and the turbulence still has several points across r0.
+
+**Shown.** The picture is scaled so that 1 is the in-focus peak of the brightest star with no
+seeing (``reference_peak``), so that poor seeing dims the stars as it spreads them, and shown
+(``SkyPicture.shown``) with an arcsinh stretch, which keeps a faint companion visible beside a
+bright star, as the eye does.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+
+import numpy as np
+
+from raycrafter.core.eyepiece_view import TelescopePupil
+from raycrafter.core.image_simulation import to_srgb
+from raycrafter.core.seeing import (
+    ARCSEC_PER_RADIAN,
+    Seeing,
+    seeing_arcsec,
+    sub_exposure_times_s,
+)
+
+# The pattern is worked out at sky angles this many lambda / D apart at most (the light's
+# Nyquist step is 0.5).
+SAMPLE_STEP = 0.2
+LARGEST_SUB_SAMPLES = 6  # across a pixel wider than that
+LANCZOS_LOBES = 3
+# Without seeing, each colour is the mean of its wavelength times these (a band about 15 % wide).
+BAND = (0.93, 1.0, 1.07)
+AIRY_WINDOW = 12.0  # a star's window reaches at least this many lambda / D from it
+SEEING_WINDOW = 2.5  # ... and this many times the seeing's FWHM
+BLUR_WINDOW = 1.5  # ... and this many times the geometric blur, plus 3 lambda / D
+POINTS_PER_R0 = 3.0  # the pupil is binned only if r0 still spans this many of its points
+WHITE_TEMPERATURE_K = 6500.0
+STRETCH = 10.0  # of the arcsinh in ``SkyPicture.shown``
+COLOURLESS_BELOW = 0.1  # of white: fainter light is shown with less colour
+SKY_SHOWN = 0.008  # the least shown inside the field (before sRGB): a dark sky, not black
+
+
+@dataclass(frozen=True)
+class SkyStar:
+    """A star of the view: where it is from the middle and how bright and what colour.
+
+    Attributes
+    ----------
+    name : str
+    x_arcsec, y_arcsec : float
+        From the middle of the view: x to the west (right), y to the north (up).
+    magnitude : float
+        Its V magnitude.
+    b_minus_v : float
+        Its colour index B - V.
+    """
+
+    name: str
+    x_arcsec: float
+    y_arcsec: float
+    magnitude: float
+    b_minus_v: float
+
+    @property
+    def light(self) -> float:
+        """Its light, relative to a star of magnitude 0."""
+        return 10.0 ** (-0.4 * self.magnitude)
+
+
+def colour_temperature_k(b_minus_v: float) -> float:
+    """A star's colour temperature from B - V (Ballesteros 2012, see the module docstring)."""
+    return 4600.0 * (1.0 / (0.92 * b_minus_v + 1.7) + 1.0 / (0.92 * b_minus_v + 0.62))
+
+
+def colour_weights(b_minus_v: float, wavelengths_nm: Sequence[float]) -> np.ndarray:
+    """How a star's light is shared between the wavelengths (mean 1): a black body at its
+    colour temperature over one at ``WHITE_TEMPERATURE_K``."""
+    temperature = colour_temperature_k(b_minus_v)
+    weights = np.array(
+        [_planck(nm, temperature) / _planck(nm, WHITE_TEMPERATURE_K) for nm in wavelengths_nm]
+    )
+    return weights / weights.mean()
+
+
+def _planck(wavelength_nm: float, temperature_k: float) -> float:
+    """A black body's radiance at a wavelength, to a constant factor."""
+    second_constant_nm_k = 1.4388e7  # h c / k
+    return wavelength_nm**-5 / math.expm1(second_constant_nm_k / (wavelength_nm * temperature_k))
+
+
+@dataclass
+class SkyPicture:
+    """One frame of the view: the light at each pixel, red, green and blue.
+
+    ``light`` has one row for each pixel down (north at the top) and one column for each pixel
+    across (east at the left), centred on the middle of the view; 1 is the peak of the
+    brightest star with no seeing.
+    """
+
+    light: np.ndarray  # rows x columns x 3
+    pixel_arcsec: float
+    field_radius_arcsec: float  # of the eyepiece's field stop on the sky
+
+    @property
+    def width_arcsec(self) -> float:
+        """The sky across the picture."""
+        return self.pixel_arcsec * self.light.shape[1]
+
+    @property
+    def height_arcsec(self) -> float:
+        """The sky down the picture."""
+        return self.pixel_arcsec * self.light.shape[0]
+
+    @property
+    def shown(self) -> np.ndarray:
+        """The picture as a screen shows it (sRGB, 0 to 1): the sky a dark grey (``SKY_SHOWN``),
+        so that the field stop's edge is seen, and black beyond it. The brightness (the mean of
+        the three) is stretched by arcsinh (``STRETCH``) and the colour kept, but faded in faint
+        light (``COLOURLESS_BELOW``); a pixel brighter than white keeps its hue and is scaled
+        down to fit."""
+        brightness = self.light.mean(axis=2, keepdims=True)
+        stretched = np.arcsinh(STRETCH * brightness) / np.arcsinh(STRETCH)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            colour = np.where(brightness > 0.0, self.light * stretched / brightness, 0.0)
+        # The eye sees little colour in faint light: below COLOURLESS_BELOW of white the colour
+        # fades towards grey (as the square root of the light).
+        saturation = np.sqrt(np.clip(brightness / COLOURLESS_BELOW, 0.0, 1.0))
+        grey = colour.mean(axis=2, keepdims=True)
+        colour = grey + saturation * (colour - grey)
+        largest = colour.max(axis=2, keepdims=True)
+        colour = np.where(largest > 1.0, colour / np.maximum(largest, 1.0), colour)
+        rows, columns = self.light.shape[:2]
+        across = (np.arange(columns) - 0.5 * (columns - 1)) * self.pixel_arcsec
+        down = (np.arange(rows) - 0.5 * (rows - 1)) * self.pixel_arcsec
+        outside = np.hypot(*np.meshgrid(across, down)) > self.field_radius_arcsec
+        colour[outside] = 0.0
+        colour[~outside] = np.maximum(colour[~outside], SKY_SHOWN)
+        return to_srgb(colour)
+
+
+def render_stars(
+    pupil: TelescopePupil,
+    stars: Sequence[SkyStar],
+    pixel_arcsec: float,
+    columns: int,
+    rows: int,
+    seeing: Seeing | None = None,
+    frame: int = 0,
+) -> SkyPicture:
+    """A frame of the view of ``stars``: ``columns`` by ``rows`` pixels of ``pixel_arcsec``,
+    centred on the middle of the view; with ``seeing``, frame ``frame`` of its animation.
+
+    Raises
+    ------
+    ValueError
+        If the pupil has no picture to give (``TelescopePupil.unavailable_reason``).
+    """
+    if pupil.unavailable_reason:
+        raise ValueError(pupil.unavailable_reason)
+    lit = [
+        (star, star.light * colour_weights(star.b_minus_v, pupil.wavelengths_nm)) for star in stars
+    ]
+    light = _light(pupil, lit, pixel_arcsec, columns, rows, seeing, frame)
+    brightest = max((star.light for star in stars), default=1.0)
+    return SkyPicture(
+        light=light / (brightest * reference_peak(pupil, pixel_arcsec)),
+        pixel_arcsec=pixel_arcsec,
+        field_radius_arcsec=0.5 * pupil.setup.true_field_deg * 3600.0,
+    )
+
+
+def reference_peak(pupil: TelescopePupil, pixel_arcsec: float) -> float:
+    """The light in the pixel of a star of light 1 (magnitude 0) at the middle wavelength with
+    no seeing, centred on the pixel: the white of ``render_stars``."""
+    middle = len(pupil.wavelengths_nm) // 2
+    weights = np.zeros(len(pupil.wavelengths_nm))
+    weights[middle] = 1.0
+    centre = SkyStar("reference", 0.0, 0.0, 0.0, 0.0)
+    return float(_light(pupil, [(centre, weights)], pixel_arcsec, 1, 1, None, 0)[0, 0, middle])
+
+
+def _light(
+    pupil: TelescopePupil,
+    lit: list[tuple[SkyStar, np.ndarray]],
+    pixel_arcsec: float,
+    columns: int,
+    rows: int,
+    seeing: Seeing | None,
+    frame: int,
+) -> np.ndarray:
+    """The light of the stars (each with its light at each wavelength) in each pixel, rows by
+    columns by colour (see the module docstring)."""
+    light = np.zeros((rows, columns, len(pupil.wavelengths_nm)))
+    times_s = sub_exposure_times_s(frame) if seeing is not None else np.zeros(1)
+    band = (1.0,) if seeing is not None else BAND
+    working = _binned(pupil, _binning(pupil, seeing))
+    # The sky angles of the pixels' centres (arcsec): x to the right, y up; rows go down.
+    pixel_x = (np.arange(columns) - 0.5 * (columns - 1)) * pixel_arcsec
+    pixel_y = -(np.arange(rows) - 0.5 * (rows - 1)) * pixel_arcsec
+    shortest_nm = min(pupil.wavelengths_nm) * min(band)
+    step_arcsec = SAMPLE_STEP * pupil.diffraction_arcsec(shortest_nm)
+    fine = pixel_arcsec < step_arcsec
+    if fine:
+        sample_x = _samples_over(pixel_x, step_arcsec)
+        sample_y = _samples_over(pixel_y, step_arcsec)
+        sums = np.zeros((len(pupil.wavelengths_nm), sample_y.size, sample_x.size))
+    share = 1.0 / (times_s.size * len(band))
+    for time_s in times_s:
+        for star, star_light in lit:
+            path_nm = None
+            if seeing is not None:
+                angle = (star.x_arcsec, star.y_arcsec)
+                path_nm = seeing.path_nm(working.x_mm, working.y_mm, time_s, angle)
+            for channel, channel_light in enumerate(star_light):
+                if channel_light == 0.0:
+                    continue
+                for factor in band:
+                    wavelength_nm = factor * pupil.wavelengths_nm[channel]
+                    pupil_field = working.field_at(channel, wavelength_nm, path_nm)
+                    half_width = _window_half_width_arcsec(working, wavelength_nm, seeing)
+                    weight = share * channel_light
+                    if fine:
+                        near_x = np.abs(sample_x - star.x_arcsec) <= half_width
+                        near_y = np.abs(sample_y - star.y_arcsec) <= half_width
+                        if not near_x.any() or not near_y.any():
+                            continue
+                        amplitude = _pattern_amplitude(
+                            working,
+                            pupil_field,
+                            wavelength_nm * 1e-6,
+                            (sample_x[near_x] - star.x_arcsec) / ARCSEC_PER_RADIAN,
+                            (sample_y[near_y] - star.y_arcsec) / ARCSEC_PER_RADIAN,
+                        )
+                        sums[channel][np.ix_(near_y, near_x)] += weight * _density(
+                            working, amplitude, wavelength_nm * 1e-6
+                        )
+                    else:
+                        _add_coarse(
+                            light[:, :, channel],
+                            working,
+                            pupil_field,
+                            wavelength_nm * 1e-6,
+                            star,
+                            weight,
+                            pixel_arcsec,
+                            pixel_x,
+                            pixel_y,
+                            half_width,
+                        )
+    if fine:
+        # Per unit solid angle at the samples, to light in the pixels.
+        along_rows = _lanczos_matrix(sample_y, pixel_y)
+        along_columns = _lanczos_matrix(sample_x, pixel_x)
+        pixel_sr = (pixel_arcsec / ARCSEC_PER_RADIAN) ** 2
+        for channel, channel_sums in enumerate(sums):
+            at_pixels = along_rows @ channel_sums @ along_columns.T
+            light[:, :, channel] = np.maximum(at_pixels, 0.0) * pixel_sr
+    return light
+
+
+def _add_coarse(
+    channel_light: np.ndarray,
+    pupil: TelescopePupil,
+    pupil_field: np.ndarray,
+    wavelength_mm: float,
+    star: SkyStar,
+    weight: float,
+    pixel_arcsec: float,
+    pixel_x: np.ndarray,
+    pixel_y: np.ndarray,
+    half_width_arcsec: float,
+) -> None:
+    """Adds a star's light at one wavelength to coarse pixels (each wider than
+    ``SAMPLE_STEP`` lambda / D): ``k`` sub-samples across each, summed."""
+    near_x = np.flatnonzero(np.abs(pixel_x - star.x_arcsec) <= half_width_arcsec)
+    near_y = np.flatnonzero(np.abs(pixel_y - star.y_arcsec) <= half_width_arcsec)
+    if not near_x.size or not near_y.size:
+        return
+    pixel_rad = pixel_arcsec / ARCSEC_PER_RADIAN
+    step_rad = SAMPLE_STEP * wavelength_mm / pupil.entrance_pupil_mm
+    sub_samples = min(LARGEST_SUB_SAMPLES, max(1, math.ceil(pixel_rad / step_rad)))
+    within = ((np.arange(sub_samples) + 0.5) / sub_samples - 0.5) * pixel_rad
+    across = (
+        (pixel_x[near_x] - star.x_arcsec)[:, None] / ARCSEC_PER_RADIAN + within[None, :]
+    ).ravel()
+    up = ((pixel_y[near_y] - star.y_arcsec)[:, None] / ARCSEC_PER_RADIAN - within[None, :]).ravel()
+    amplitude = _pattern_amplitude(pupil, pupil_field, wavelength_mm, across, up)
+    sub_light = _density(pupil, amplitude, wavelength_mm) * (pixel_rad / sub_samples) ** 2
+    shape = (near_y.size, sub_samples, near_x.size, sub_samples)
+    channel_light[np.ix_(near_y, near_x)] += weight * sub_light.reshape(shape).sum(axis=(1, 3))
+
+
+def _window_half_width_arcsec(
+    pupil: TelescopePupil, wavelength_nm: float, seeing: Seeing | None
+) -> float:
+    """How far from a star its light is worked out (see the module docstring)."""
+    diffraction = pupil.diffraction_arcsec(wavelength_nm)
+    half_width = max(AIRY_WINDOW * diffraction, BLUR_WINDOW * pupil.blur_arcsec + 3 * diffraction)
+    if seeing is not None:
+        half_width = max(half_width, SEEING_WINDOW * seeing_arcsec(seeing.pickering))
+    # Beyond half of lambda / spacing the pupil's grid would repeat the pattern.
+    widest = 0.5 * wavelength_nm * 1e-6 / pupil.spacing_mm * ARCSEC_PER_RADIAN
+    return min(half_width, widest)
+
+
+def _samples_over(places: np.ndarray, step: float) -> np.ndarray:
+    """Even samples ``step`` apart, on a grid through 0, reaching ``LANCZOS_LOBES`` steps
+    beyond ``places`` either side."""
+    first = math.floor(places.min() / step) - LANCZOS_LOBES
+    last = math.ceil(places.max() / step) + LANCZOS_LOBES
+    return np.arange(first, last + 1) * step
+
+
+def _lanczos_matrix(samples: np.ndarray, places: np.ndarray) -> np.ndarray:
+    """The matrix that takes values at the even ``samples`` to their Lanczos interpolation
+    (``LANCZOS_LOBES`` lobes) at ``places``, which lie at least that many steps inside."""
+    step = samples[1] - samples[0] if samples.size > 1 else 1.0
+    distance = (places[:, None] - samples[None, :]) / step
+    lobes = LANCZOS_LOBES
+    kernel = np.where(np.abs(distance) < lobes, np.sinc(distance) * np.sinc(distance / lobes), 0.0)
+    return kernel / kernel.sum(axis=1, keepdims=True)  # its weights add up to 1
+
+
+def _pattern_amplitude(
+    pupil: TelescopePupil,
+    pupil_field: np.ndarray,
+    wavelength_mm: float,
+    angle_x_rad: np.ndarray,
+    angle_y_rad: np.ndarray,
+) -> np.ndarray:
+    """The far field of the pupil field (rows: ``angle_y_rad`` up, columns: ``angle_x_rad``),
+    as a matrix Fourier transform."""
+    along_x = np.exp(-2j * math.pi * np.outer(angle_x_rad, pupil.x_mm) / wavelength_mm)
+    along_y = np.exp(-2j * math.pi * np.outer(angle_y_rad, pupil.y_mm) / wavelength_mm)
+    return along_y @ pupil_field @ along_x.T
+
+
+def _density(pupil: TelescopePupil, amplitude: np.ndarray, wavelength_mm: float) -> np.ndarray:
+    """The light per steradian of a far field's amplitude: |A|^2 times the pupil cell's area
+    over lambda^2 conserves the light (Parseval: it integrates to the sum of |field|^2, the
+    light through)."""
+    cell_mm2 = pupil.spacing_mm * float(pupil.y_mm[1] - pupil.y_mm[0])
+    return np.abs(amplitude) ** 2 * cell_mm2 / wavelength_mm**2
+
+
+def _binning(pupil: TelescopePupil, seeing: Seeing | None) -> int:
+    """2 if the pupil may be binned 2 x 2 for this seeing (r0 at the bluest wavelength still
+    spans ``POINTS_PER_R0`` binned points), else 1. Never without seeing: the design's own
+    pattern keeps its full grid."""
+    if seeing is None:
+        return 1
+    r0_mm = seeing.r0_mm * (min(pupil.wavelengths_nm) / 550.0) ** 1.2
+    return 2 if 2.0 * pupil.spacing_mm * POINTS_PER_R0 <= r0_mm else 1
+
+
+def _binned(pupil: TelescopePupil, factor: int) -> TelescopePupil:
+    """The pupil with its grid binned ``factor`` x ``factor``: the points' places averaged, the
+    error averaged with the light as weight, and the amplitude summed over a bin and divided by
+    ``factor``, which keeps the sum of its squares times the cell's area, and so the light."""
+    if factor == 1:
+        return pupil
+    rows, columns = pupil.amplitudes[0].shape
+    padded_rows, padded_columns = -(-rows // factor) * factor, -(-columns // factor) * factor
+    step_x, step_y = pupil.spacing_mm, float(pupil.y_mm[1] - pupil.y_mm[0])
+    x_mm = pupil.x_mm[0] + step_x * np.arange(padded_columns)
+    y_mm = pupil.y_mm[0] + step_y * np.arange(padded_rows)
+
+    def binned_sum(values: np.ndarray) -> np.ndarray:
+        padded = np.zeros((padded_rows, padded_columns))
+        padded[:rows, :columns] = values
+        shape = (padded_rows // factor, factor, padded_columns // factor, factor)
+        return padded.reshape(shape).sum(axis=(1, 3))
+
+    amplitudes, errors = [], []
+    for amplitude, error in zip(pupil.amplitudes, pupil.errors_waves):
+        power = binned_sum(amplitude**2)
+        weighted_error = binned_sum(error * amplitude**2)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            errors.append(np.where(power > 0.0, weighted_error / power, 0.0))
+        amplitudes.append(binned_sum(amplitude) / factor)
+    return replace(
+        pupil,
+        x_mm=x_mm.reshape(-1, factor).mean(axis=1),
+        y_mm=y_mm.reshape(-1, factor).mean(axis=1),
+        amplitudes=amplitudes,
+        errors_waves=errors,
+    )

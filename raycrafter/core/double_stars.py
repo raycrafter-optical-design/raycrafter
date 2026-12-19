@@ -22,7 +22,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from raycrafter.core.eyepiece_view import SkyStar
+from raycrafter.core.sky_picture import SkyStar
 
 
 @dataclass(frozen=True)

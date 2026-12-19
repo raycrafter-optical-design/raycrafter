@@ -7,7 +7,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - #454: the illumination editor uses the analysis paper. On wide windows its column spans
@@ -327,12 +327,17 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   shown, switching to a stale one emits `settings_changed`) (#47); `OpdFanPanel` (tangential and
   sagittal plots, y linked, every wavelength; title: largest P-V of a fan) and `WavefrontMapPanel`
   (`RdBu_r` image, NaN transparent, colour bar; title RMS and P-V, tooltip RMS without tilt) (#346).
-- `star_panels` (#379): `StarFieldPanel` ("Stars": RGB picture, zoomable, width box with "auto",
+- `star_panels` (#379): `PicturePanel` (the base: settings row, picture, `NoteLine`, `PhantomJob`), `StarFieldPanel` ("Stars": RGB picture, zoomable, width box with "auto",
   "stars drawn" drop-down) and `StarTestPanel` ("Star test": the frames as one mosaic of
   `ImageItem`s with titles and widths, largest defocus box), both in the Wavefront stage, there only while a telescope is on the bench (`AnalysisPanes.set_hidden(TELESCOPE_TABS)`,
   `MW.show_present_tabs` on every redraw, which also leaves the Detector tab out without a detector or phantom; hidden tabs are left out of `_fill_panes`, so nothing is computed or moved); each works
   out its picture with `phantom_density.PhantomJob` on a copy, only while in front (slow path); a
   `NoteLine` under the picture keeps its room when empty and is cut to its width (`full_text`).
+- `eyepiece_view_panel` (#417): `EyepieceViewPanel` ("Eyepiece", Wavefront stage right pane, in
+  `TELESCOPE_TABS`; greyed without an eyepiece): a `star_panels.PicturePanel` (thread, notes line).
+  Target, seeing (Pickering or none), zoom drop-downs; the picture takes the pane's shape
+  (`aspect`, re-asked on resize); the corner `TextItem` at the picture's top left holds
+  `EyepieceViewResult.corner_lines`; its `EyepieceViewCache` keeps pupil and seeing.
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, ⋯ (rename,
   delete), Compare; Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW). Choosing
   one switches "Lock focus" off if it would move its image plane, and back on at the next it

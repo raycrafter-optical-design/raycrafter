@@ -38,6 +38,7 @@ from raycrafter.core import analysis, focusing, star_field, wavefront
 from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.collimation import CollimationResult, compute_collimation
 from raycrafter.core.cylinders import CYLINDER_REASON, NOT_FOR_CYLINDERS, has_cylinders
+from raycrafter.core.eyepiece_view import eyepiece_view_reason
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, swung_to_angle
 from raycrafter.core.light_guide import LIGHT_GUIDE_REASON, NOT_FOR_LIGHT_GUIDE
@@ -286,6 +287,7 @@ def unavailable_reasons(
         star_field.COLLIMATED_REASON if reasons["mtf"] == COLLIMATED_MTF_REASON else ""
     )
     reasons["star_test"] = star_test_reason(state) or reasons["psf"]
+    reasons["eyepiece_view"] = eyepiece_view_reason(state)  # its own trace finds the rest
     if is_afocal_phantom(state):
         reasons.update({kind: AFOCAL_PHANTOM_REASON for kind in NOT_FOR_AFOCAL_PHANTOM})
     if has_cylinders(state):  # #365, #401: what assumes symmetry about the axis

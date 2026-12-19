@@ -1,4 +1,5 @@
-"""GUI tests: the "Stars" and "Star test" tabs are there only while a telescope is on the bench."""
+"""GUI tests: the "Stars", "Star test" and "Eyepiece" tabs are there only while a telescope is
+on the bench."""
 
 import pytest
 from PyQt6.QtWidgets import QApplication, QDialog
@@ -25,14 +26,14 @@ def settle(window: MainWindow) -> None:
 
 
 def star_tabs_shown(window: MainWindow) -> bool:
-    """True if both star tabs are in a pane (they are shown or hidden together)."""
+    """True if the telescope's tabs are in a pane (they are shown or hidden together)."""
     held = [window.tabs_holding(panel) is not None for panel in star_panels(window)]
-    assert held[0] == held[1]
+    assert len(set(held)) == 1
     return held[0]
 
 
 def star_panels(window: MainWindow) -> list:
-    return [window.star_field_panel, window.star_test_panel]
+    return [window.star_field_panel, window.star_test_panel, window.eyepiece_view_panel]
 
 
 def other_geometry(window: MainWindow) -> list:

@@ -23,7 +23,7 @@ the user last clicked in each pane. The mode and those tabs are
 window settings (``QSettings``), not part of the design: a fresh install starts in Summary,
 afterwards in the mode last used.
 
-The star pictures' two tabs (``TELESCOPE_TABS``) are there only while a telescope is on the
+The star pictures' two tabs and the eyepiece view (``TELESCOPE_TABS``) are there only while a telescope is on the
 bench (``AnalysisPanes.set_hidden``): without one they are left out of the panes, and nothing
 else moves.
 
@@ -74,15 +74,20 @@ STAGE_PANES: dict[Mode, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]
         ("field_curvature", "distortion"),
         ("quality", "vignetting", "back_aperture"),
     ),
-    Mode.WAVEFRONT: (("opd_fan", "wavefront_map"), ("psf", "star_test"), ("mtf", "star_field")),
+    Mode.WAVEFRONT: (
+        ("opd_fan", "wavefront_map"),
+        ("psf", "star_test"),
+        ("mtf", "star_field", "eyepiece_view"),
+    ),
 }
 # Summary: each pane holds every tab of one stage.
 PANES: dict[Mode, tuple[tuple[str, ...], ...]] = {
     Mode.SUMMARY: tuple(sum(STAGE_PANES[stage], ()) for stage in STAGES),
     **STAGE_PANES,
 }
-# The tabs of the star pictures (#379), shown only with a telescope on the bench.
-TELESCOPE_TABS = frozenset({"star_field", "star_test"})
+# The tabs of the star pictures (#379) and the eyepiece view (#417), shown only with a telescope
+# on the bench.
+TELESCOPE_TABS = frozenset({"star_field", "star_test", "eyepiece_view"})
 STAGE_OF = {key: stage for stage in STAGES for pane in STAGE_PANES[stage] for key in pane}
 
 # QSettings keys
