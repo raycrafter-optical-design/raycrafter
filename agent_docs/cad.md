@@ -23,8 +23,8 @@ installed, first import ~10 s, later ~0.4 s). Also in the `dev` extra, so tests 
 
 ## Rules and pitfalls
 - Nothing but `c.step_kernel` imports OCP, and only `c.step_export` loads it, on
-  first use. A
-  base install must start and run without it.
+  first use. Outside the package, `scripts/make_optomech.py` imports it too: it reads
+  vendor STEP files offline (optomech.md). A base install must start and run without it.
 - OpenCascade prints to stdout unless its printers are silenced (`write_assembly` does): stdout
   is the MCP server's channel.
 - OCP names: static methods have an _s suffix; its collections count from 1.
@@ -45,7 +45,8 @@ installed, first import ~10 s, later ~0.4 s). Also in the `dev` extra, so tests 
   Rays use `rays_in_space`: they bend on the faces.
 - Rays: from `trace_ray_bundles`, cut where blocked (`ray_lines` in `c.scene`), written as
   solid cylinders (`rods`, `RAY_DIAMETER_MM`): online viewers drew nothing for bare STEP lines.
-- No mounts or other mechanics: they are designed downstream, in CAD (see the log).
+- No mounts or other mechanics: they are designed downstream, in CAD (see the log). Exception:
+  the cage cubes of #450, read offline from vendor STEP files.
 - Not exported: paraxial lenses, apertures (a design's stop too), detector (`left_out`). Not modelled:
   catalogue flats and chamfers; the clear diameter is used even where the ZMX data gives a larger
   mechanical one. Faces with their own clear diameters end flat at the wider one (#146).
