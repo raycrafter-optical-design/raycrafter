@@ -141,6 +141,17 @@ def format_mm(value_mm: float) -> str:
     return f"{value_mm:.1f}" if value_mm < 10 else f"{value_mm:.0f}"
 
 
+# What the "Type" column shows where a supplier's family name is not used as it is (#454).
+# Only the text shown: categories go by the family itself.
+TYPE_NAMES = {
+    "Molded glass aspheres, mounted (C series)": "Molded glass aspheres, mounted",
+    "Molded glass aspheres (numbered, e.g. 354xxx)": "Molded glass aspheres",
+    "Positive meniscus lenses": "Meniscus",
+    "Meniscus lenses": "Meniscus",
+    'Achromatic doublets, Ø2" long focal length': "Achromatic doublets",
+}
+
+
 @dataclass
 class ChosenRange:
     """The ends of a range the user chose on a slider, in mm.
@@ -693,7 +704,8 @@ class LensBrowser(QWidget):
     def _add_lens_item(parent: QTreeWidgetItem, entry: CatalogEntry) -> None:
         """One lens row: part number, focal length, vendor and product family. A complete
         design has a short name for its part number, which its tooltip gives."""
-        texts = [entry.list_name, f"{entry.focal_length:g}", entry.vendor, entry.family]
+        family = TYPE_NAMES.get(entry.family, entry.family)
+        texts = [entry.list_name, f"{entry.focal_length:g}", entry.vendor, family]
         item = QTreeWidgetItem(parent, texts)
         item.setTextAlignment(
             FOCAL_LENGTH_COLUMN, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
