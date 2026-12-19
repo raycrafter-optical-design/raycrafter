@@ -28,6 +28,7 @@ from optiland.optic import Optic
 from optiland.rays import RealRays
 
 from raycrafter.core import (
+    aiming,
     detector,
     light_cut_policy,
     obstructions,
@@ -528,7 +529,8 @@ def quickly_refit_spots(
     cut it (#374), or only the rim of an off-axis parabola's filled stop, inside its disc
     (``pupil_fit.cut_only_inside_oap_stop``, #406): its light then spans (most of) the whole
     pupil, and it is measured by the rings of ``spot_pupil``, which may be about 1 % off as
-    well (#410). No grid is traced.
+    well (#410). No grid is traced. The rays that will not aim are given up on sooner
+    (``aiming.WHILE_DRAGGING``, #447).
 
     ``memory`` speeds up aiming their fields at the stop (``ray_launch.AimMemory``). This
     traces again, which overwrites what ``optic`` holds of its last trace.
@@ -536,7 +538,7 @@ def quickly_refit_spots(
     refitted = []
     for light, spot, keep in zip(lights, spots, keep_pattern, strict=True):
         if pattern_is_cut(spot.pattern_rays_through, rings) and not keep:
-            spot = _fitted_spot(state, optic, light, spot, rings, memory)
+            spot = _fitted_spot(state, optic, light, spot, rings, memory, aiming.WHILE_DRAGGING)
         refitted.append(spot)
     return refitted
 
@@ -590,12 +592,14 @@ def _fitted_spot(
     spot: SpotResult,
     rings: int,
     memory: AimMemory | None = None,
+    effort: aiming.AimingEffort = aiming.EXACT,
 ) -> SpotResult:
     """A cut ``spot`` measured by the pattern fitted to its light (``pupil_fit``), where that
     is better (``fit_is_better``); else the spot as it is. ``memory``: a start for aiming
-    the field (``pupil_fit.trace_fitted``)."""
+    the field, and ``effort`` how hard to try for rays that will not aim
+    (``pupil_fit.trace_fitted``)."""
     pattern = spot_pupil(rings)
-    fit = pupil_fit.trace_fitted(state, optic, light, pattern.x, pattern.y, memory)
+    fit = pupil_fit.trace_fitted(state, optic, light, pattern.x, pattern.y, memory, effort)
     if fit is None:
         return spot
     new = spot_from_rays(

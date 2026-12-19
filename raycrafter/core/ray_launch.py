@@ -244,8 +244,12 @@ class ChiefMemory:
     it each time. Use a memory only while the bench, the system and the fields stay the same.
     """
 
-    def __init__(self, memory: AimMemory | None = None) -> None:
+    def __init__(
+        self, memory: AimMemory | None = None, effort: aiming.AimingEffort = aiming.EXACT
+    ) -> None:
         self.found: _Chiefs | None = None
+        # How hard the launches that use this memory try for a ray that will not aim (#447).
+        self.effort = effort
         self.maps: dict[int, AimMap] = {}  # by field number; the first fitted is kept
         # Where to find a map for a field this memory has none for yet: one from a launch of
         # the same field on (nearly) the same system, such as the redraw it is part of.
@@ -929,6 +933,7 @@ class _Aim:
         ``chiefs``, else from ``maps``. The maps fitted to the rays solved here are kept in
         ``maps`` (the attribute), and in ``chiefs`` for a field it has none for."""
         chiefs_memory = chiefs
+        effort = aiming.EXACT if chiefs is None else chiefs.effort
         remembered = self._chiefs_on_this_system(chiefs_memory)
         if chiefs_memory is not None and chiefs_memory.found is not None:
             self._recall_chiefs(chiefs_memory.found)
@@ -961,12 +966,14 @@ class _Aim:
                 rows,
                 self.tolerance_mm,
                 safe=chief_unknowns,
+                max_steps=effort.max_steps,
             )
             # A map can be of another system (an edit that jumped, an undo): a ray its start
             # leaves off target is aimed again from the linear start, so that a map never
-            # loses a ray the linear start would have found.
+            # loses a ray the linear start would have found. Not while dragging (#447): the
+            # rays that fail again would use every step twice.
             again = np.flatnonzero(~on_target & np.any(start != linear_start, axis=1))
-            if again.size:
+            if again.size and effort.retry_from_linear_start:
                 unknowns[again], on_target[again], solved_slopes[again] = aiming.aim(
                     self._positions,
                     linear_start[again],
@@ -975,6 +982,7 @@ class _Aim:
                     rows[again],
                     self.tolerance_mm,
                     safe=chief_unknowns[again],
+                    max_steps=effort.max_steps,
                 )
             slopes = solved_slopes
             self.maps = self._fit_maps(rows, targets, unknowns - chief_unknowns, on_target)

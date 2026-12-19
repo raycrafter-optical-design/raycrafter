@@ -505,7 +505,8 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 - **The spot of a cut beam is approximate while dragged, exact once settled (#412).** `trace_fast(exact_lit_pupil=False)`
   (the GUI's redraw while `MainWindow.is_dragging`) measures cut spots as before #410/#412 (`quickly_refit_spots`: the
   fitted pattern, or the rings for a spot only obstructions cut, or only an OAP stop's rim inside its filled disc,
-  `c.pupil_fit.cut_only_inside_oap_stop`, #406; up to about 1 % off, no grid traced), at dev's drag cost.
+  `c.pupil_fit.cut_only_inside_oap_stop`, #406; up to about 1 % off, no grid traced), at dev's drag cost. Its pupil probes aim with
+  `aiming.WHILE_DRAGGING` (#447); the exact route never does.
   The redraw on release, and every other caller (Bench, report, scripting, agent tools), uses the default `True`: the
   lit-pupil rays of `c.shadow_quadrature`. Never show or export a number from the drag route as final.
 - **Measuring rays are not light to draw (#414).** A spot's measuring rays (`~SpotResult.drawn`) may have

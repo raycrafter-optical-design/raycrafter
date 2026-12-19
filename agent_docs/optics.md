@@ -274,7 +274,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   each section; `differ`). Slow path only (four builds): status bar, report chips,
   `get_summary`'s `sections`. Still y-only (#404): focal points, principal planes, pupils, the
   paraxial marks in the SV, planes put on focal points.
-- `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
+- `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics); `AimingEffort` (`EXACT`,
+  `WHILE_DRAGGING`: 12 steps, no retry from the linear start, #447) rides on `ChiefMemory.effort` to `ray_launch._Aim.launch`.
 - `c.aim_maps`: `AimMap`, a polynomial in stop position fitted to a fld's solved unknowns
   (`fit_map`): its guesses and slopes start the next aiming of the fld at any pupil points
   (`ray_launch._Aim._known_maps`), inside the box of the rays it was fitted to only.
