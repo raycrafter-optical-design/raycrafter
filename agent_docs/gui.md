@@ -342,7 +342,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `frame_timer` (`FRAME_INTERVAL_MS` = the eye's 0.2 s) asks for the next frame of the last
   refresh's design copy; a tick is skipped while hidden, busy or `is_paused` (= `MW.is_dragging`).
   The thread also makes the 8-bit `screen_image`, so a frame draws in about 1 ms.
-  Jupiter: the UTC minute is part of the settings; `clock_timer` (20 s) asks again when it passes.
+  Jupiter: the UTC minute and the Red Spot's track are part of the settings; `clock_timer` (20 s)
+  asks again when the minute passes; the Red Spot's track is fetched once on a thread
+  (`fetch_red_spot`, `red_spot_fetched`).
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, ⋯ (rename,
   delete), Compare; Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW). Choosing
   one switches "Lock focus" off if it would move its image plane, and back on at the next it

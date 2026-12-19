@@ -21,10 +21,10 @@
   5. Run the full tests and pre-commit hooks.
   Only then start the adversarial code review below. Update the "last checked" date in
   `optiland_fix.md` even when there is no new release.
-- **Great Red Spot.** Update `RED_SPOT_TRACKED` in `raycrafter/core/jupiter.py` (the eyepiece
-  view, #417): the Red Spot's System II longitude on a recent date and its drift, from JUPOS or
-  Sky & Telescope's Red Spot transit times. It drifts unevenly, so a value over six months old
-  may be 10 degrees off.
+- **Great Red Spot.** Run `uv run python scripts/update_red_spot.py`: it refreshes
+  `STORED_RED_SPOT` in `raycrafter/core/jupiter.py` (the eyepiece view, #417) from IMCCE's JGRS
+  service. The window fetches a fresh value itself when Jupiter is shown; the stored one is for
+  no network and for scripts. Commit the changed line.
 - When it is time for a new release, you will first conduct an adversarial code review of
   work down between now and the last release. The main tasks of the review will be to find
   bugs that may have been introduced and check that there are no mistakes in the optical

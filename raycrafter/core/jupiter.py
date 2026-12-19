@@ -25,10 +25,12 @@ Jupiter usually shows, at their usual latitudes, with its flattening, its limb d
 tilt of its equator to us. The belts' changes from year to year are not drawn (there is no
 offline source for them). The Great Red Spot is, where it is now: Jupiter turns under us as
 Meeus's System II central meridian says (``JupiterNow.central_meridian_deg``), and the spot's
-System II longitude is a value tracked by amateur observers (JUPOS) on a date, moved on by its
-average drift since (``red_spot_longitude_deg``). It drifts unevenly (by a few degrees about
-the average over months), so the tracked value is to be updated by hand from time to time
-(``RED_SPOT_TRACKED``; ``agent_docs/releasing.md`` says when).
+System II longitude is a ``RedSpotTrack``: its longitude on a date and its drift since
+(``red_spot_longitude_deg``). The spot drifts unevenly (a few degrees about its average over
+months), so the track is kept fresh: the window fetches one when Jupiter is first shown
+(``raycrafter.red_spot_fetch``, from IMCCE's JGRS service, which follows JUPOS's measures) and
+hands it to ``use_red_spot_track``; without a network the one stored here,
+``STORED_RED_SPOT``, refreshed at each release (``scripts/update_red_spot.py``), is used.
 
 It has no Qt code.
 """
@@ -387,10 +389,35 @@ POLAR_DARKNESS = 0.40  # ... to this at the poles
 BELT_TINT = np.array([1.15, 0.97, 0.78])  # a belt's colour against the zones' (red, green, blue)
 POLAR_TINT = np.array([0.96, 1.0, 1.04])
 
-# The Great Red Spot: its System II longitude (deg) on a date, as tracked by JUPOS, and its
-# average drift since (deg per day, to larger longitudes). Sky & Telescope's Red Spot transit
-# times (2026) take 91 deg on 2026-06-01 and 1.75 deg a month.
-RED_SPOT_TRACKED = (91.0, date(2026, 6, 1), 1.75 / 30.44)
+
+@dataclass(frozen=True)
+class RedSpotTrack:
+    """The Great Red Spot's System II longitude on a date, its drift since (degrees per day,
+    to larger longitudes), and where they come from (for the note line)."""
+
+    longitude_deg: float
+    on: date
+    drift_deg_per_day: float
+    source: str
+
+
+# From IMCCE's JGRS service (JUPOS's measures) on that date; ``scripts/update_red_spot.py``
+# rewrites this line at each release.
+STORED_RED_SPOT = RedSpotTrack(105.04, date(2026, 12, 19), 0.0531, "IMCCE JGRS, 2026-12-19")
+_red_spot_track = STORED_RED_SPOT  # the one in use: the stored one until a fresh one comes
+
+
+def use_red_spot_track(track: RedSpotTrack) -> None:
+    """Draw the Red Spot from ``track`` from now on (a fresh one, fetched)."""
+    global _red_spot_track
+    _red_spot_track = track
+
+
+def red_spot_track() -> RedSpotTrack:
+    """The track the Red Spot is drawn from (``use_red_spot_track``)."""
+    return _red_spot_track
+
+
 RED_SPOT_LATITUDE_DEG = -22.5  # planetographic
 RED_SPOT_HALF_LENGTH_DEG = 6.5  # of longitude
 RED_SPOT_HALF_WIDTH_DEG = 4.5  # of latitude
@@ -399,26 +426,22 @@ RED_SPOT_TINT = np.array([1.3, 0.9, 0.7])
 
 
 def red_spot_longitude_deg(when: datetime) -> float:
-    """The Great Red Spot's System II longitude at ``when``: the tracked value moved on by the
-    average drift (``RED_SPOT_TRACKED``)."""
-    longitude, tracked_on, drift_per_day = RED_SPOT_TRACKED
-    tracked = datetime(tracked_on.year, tracked_on.month, tracked_on.day, tzinfo=UTC)
+    """The Great Red Spot's System II longitude at ``when``: the track's longitude moved on by
+    its drift (``red_spot_track``)."""
+    track = red_spot_track()
+    tracked = datetime(track.on.year, track.on.month, track.on.day, tzinfo=UTC)
     if when.tzinfo is None:
         when = when.replace(tzinfo=UTC)
     days = (when - tracked).total_seconds() / 86400.0
-    return (longitude + drift_per_day * days) % 360.0
+    return (track.longitude_deg + track.drift_deg_per_day * days) % 360.0
 
 
 def red_spot_note(jupiter: JupiterNow) -> str:
     """Where the Great Red Spot is, for the note line: on the side facing us or not."""
     longitude = red_spot_longitude_deg(jupiter.when)
     from_middle = (longitude - jupiter.central_meridian_deg + 180.0) % 360.0 - 180.0
-    _, tracked_on, _ = RED_SPOT_TRACKED
     side = "facing us" if abs(from_middle) < 90.0 else "on the far side"
-    return (
-        f"Great Red Spot {side} (System II {longitude:.0f}°, "
-        f"from its {tracked_on:%Y-%m-%d} longitude and drift)"
-    )
+    return f"Great Red Spot {side} (System II {longitude:.0f}°, from {red_spot_track().source})"
 
 
 def disc_light(jupiter: JupiterNow, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

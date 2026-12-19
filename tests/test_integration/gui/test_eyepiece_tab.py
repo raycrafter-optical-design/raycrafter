@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from PyQt6.QtWidgets import QApplication
 
-from raycrafter.core import eyepiece_sky, newtonian
+from raycrafter.core import eyepiece_sky, jupiter, newtonian
 from raycrafter.core.eyepiece_view import NO_EYEPIECE_REASON
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui.analysis_modes import Mode
@@ -170,8 +170,12 @@ def test_without_seeing_there_is_nothing_to_animate(window):
     assert panel.frame == 0
 
 
-def test_jupiter_is_shown_now_with_the_time_in_the_corner(window):
+def test_jupiter_is_shown_now_with_the_time_in_the_corner(window, monkeypatch):
     panel = window.eyepiece_view_panel
+    fresh = jupiter.RedSpotTrack(200.0, jupiter.STORED_RED_SPOT.on, 0.05, "a test")
+    monkeypatch.setattr(jupiter, "_red_spot_track", jupiter.STORED_RED_SPOT)  # put back after
+    asked = []
+    panel.fetch_red_spot = lambda: asked.append(1) or fresh
     window.show_tab(panel)
     wait_for(panel)
     panel.target_box.setCurrentIndex(panel.target_box.findData("jupiter"))
@@ -181,3 +185,13 @@ def test_jupiter_is_shown_now_with_the_time_in_the_corner(window):
     assert "UTC" in panel.corner.toPlainText()
     assert panel.clock_timer.isActive()
     assert panel._latest[1][-1] == panel._minute() != ""
+    # Where the Red Spot is now was fetched once, on a thread, and the view drawn again.
+    end = time.monotonic() + 10.0
+    while jupiter.red_spot_track() is not fresh and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    wait_for(panel)
+    assert asked == [1] and jupiter.red_spot_track() is fresh
+    assert any("from a test" in note for note in panel.result.notes)
+    settle(window)
+    assert asked == [1]

@@ -583,7 +583,8 @@ turns not applied); 14 doubles from the WDS (Albireo to pairs below 1″), then 
 not settable). Ephemeris from published formulas only (Meeus ch. 43/44, Standish, IAU pole), no
 Stellarium code. Each star keeps its own colour; the colour of speckles and rings only when the
 brightest star is magnitude 1 or brighter. Jupiter's belts are drawn, not today's; the Great Red
-Spot is drawn at a hand-updated JUPOS longitude plus drift (`releasing.md`). Rob decided all of these.
+Spot is drawn where IMCCE's JGRS (JUPOS) says, fetched when Jupiter is shown, with a stored value
+refreshed at releases for no network. Rob decided all of these.
 W: Rob: the eye sees a star's colour even at magnitude 3, but the colour of seeing only on
 really bright white stars. Rejected: fading all colour by the light reaching the eye; today's
 clouds from downloaded maps (licensing, out of date in weeks).

@@ -2,8 +2,10 @@
 Meeus's worked examples, and ``core.jupiter_view``'s light and notes."""
 
 import dataclasses
+import io
+import json
 import math
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import numpy as np
 import pytest
@@ -49,8 +51,9 @@ def test_the_middle_of_the_disc_turns_as_meeus_says():
 
 
 def test_the_red_spot_drifts_from_its_tracked_longitude_and_is_drawn_there():
-    longitude, tracked_on, drift_per_day = jupiter_module.RED_SPOT_TRACKED
-    on_the_day = datetime(tracked_on.year, tracked_on.month, tracked_on.day, tzinfo=UTC)
+    track = jupiter_module.red_spot_track()
+    longitude, drift_per_day = track.longitude_deg, track.drift_deg_per_day
+    on_the_day = datetime(track.on.year, track.on.month, track.on.day, tzinfo=UTC)
     assert jupiter_module.red_spot_longitude_deg(on_the_day) == pytest.approx(longitude)
     later = on_the_day + timedelta(days=100)
     assert jupiter_module.red_spot_longitude_deg(later) == pytest.approx(
@@ -142,3 +145,34 @@ def test_scripts_see_the_eyepiece_view():
     assert summary["magnification"] == pytest.approx(100.0)
     assert summary["target"] == "The Double Double (ε Lyr)" and not summary["unavailable_reason"]
     assert Bench(empty=True).eyepiece_view().unavailable_reason == NO_TELESCOPE_REASON
+
+
+def test_a_fetched_red_spot_track_is_read_from_imcces_answer(monkeypatch):
+    from raycrafter import red_spot_fetch
+
+    answer = {"data": [{"GRS long": 359.0}, {"GRS long": 1.4}]}  # across 0: 2.4 deg in 30 days
+    asked = []
+
+    def answering(url, timeout):
+        asked.append(url)
+        return io.BytesIO(json.dumps(answer).encode())
+
+    monkeypatch.setattr(red_spot_fetch.urllib.request, "urlopen", answering)
+    track = red_spot_fetch.fetch_red_spot_track(today=date(2027, 3, 1))
+    assert track.longitude_deg == 359.0 and track.on == date(2027, 3, 1)
+    assert track.drift_deg_per_day == pytest.approx(2.4 / 30, abs=1e-4)
+    assert "-ep=2027-03-01" in asked[0] and "-from=RayCrafter" in asked[0]
+
+    def offline(url, timeout):
+        raise OSError("no network")
+
+    monkeypatch.setattr(red_spot_fetch.urllib.request, "urlopen", offline)
+    assert red_spot_fetch.fetch_red_spot_track() is None
+
+
+def test_a_fresh_track_moves_the_red_spot(monkeypatch):
+    monkeypatch.setattr(jupiter_module, "_red_spot_track", jupiter_module.STORED_RED_SPOT)
+    fresh = jupiter_module.RedSpotTrack(10.0, date(2027, 1, 1), 0.0, "fetched")
+    jupiter_module.use_red_spot_track(fresh)
+    assert jupiter_module.red_spot_longitude_deg(datetime(2027, 5, 1, tzinfo=UTC)) == 10.0
+    assert "from fetched" in jupiter_module.red_spot_note(jupiter_now())

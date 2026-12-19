@@ -8,7 +8,9 @@ changes have settled; the design's pupil and the seeing are kept between picture
 (``EyepieceViewCache``), so a new target or zoom comes in a fraction of a second.
 
 Jupiter is shown as it is now: the time is in the corner, and the view is worked out again
-each minute (``clock_timer``) while it is shown.
+each minute (``clock_timer``) while it is shown. When it is first shown, where its Great Red
+Spot is now is fetched on a thread (``raycrafter.red_spot_fetch``); until it comes, or with no
+network, the stored track is used.
 
 **Animate** steps the seeing on in real time: every ``FRAME_INTERVAL_MS`` the next frame (the
 eye's ``EYE_INTEGRATION_S`` of seeing) is worked out on the thread, from the copy of the design
@@ -21,12 +23,13 @@ a queue of old ones.
 from __future__ import annotations
 
 import copy
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QRectF, QTimer
+from PyQt6.QtCore import QRectF, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QToolButton
 
 from raycrafter import palette
@@ -40,12 +43,14 @@ from raycrafter.core.eyepiece_sky import (
     compute_eyepiece_view,
     target_names,
 )
+from raycrafter.core.jupiter import RedSpotTrack, red_spot_track, use_red_spot_track
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seeing import DEFAULT_PICKERING, EYE_INTEGRATION_S
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, drop_down, group, page_row
 from raycrafter.gui.phantom_density import design_key
 from raycrafter.gui.star_panels import COMPUTING_SUFFIX, PicturePanel
+from raycrafter.red_spot_fetch import fetch_red_spot_track
 
 NO_SEEING = 0  # the seeing drop-down's data for none
 AUTOMATIC_ZOOM = 0.0  # the zoom drop-down's data for automatic
@@ -58,8 +63,14 @@ CLOCK_INTERVAL_MS = 20_000  # how often a planet's view checks whether its minut
 class EyepieceViewPanel(PicturePanel):
     """The "Eyepiece" tab: the target in the eyepiece's field, as the eye sees it."""
 
+    red_spot_fetched = pyqtSignal(object)  # from the fetching thread: a RedSpotTrack
+
     def __init__(self) -> None:
         super().__init__("", "", zoomable=False)
+        # Where the Red Spot is now is fetched once, when Jupiter is first shown.
+        self.fetch_red_spot = fetch_red_spot_track
+        self._red_spot_asked = False
+        self.red_spot_fetched.connect(self._use_red_spot)
         plot = self.plot_widget.getPlotItem()
         plot.setAspectLocked(True)
         plot.hideAxis("left")
@@ -148,6 +159,9 @@ class EyepieceViewPanel(PicturePanel):
 
     def refresh(self, model: OpticalModel) -> None:
         """Work out the view on a thread; it is drawn when it comes."""
+        if self.target_box.currentData() == JUPITER and not self._red_spot_asked:
+            self._red_spot_asked = True
+            threading.Thread(target=self._fetch_red_spot, daemon=True).start()
         settings = (*self.settings(), self.aspect(), self._minute())
         key = design_key(model.state, *settings)
         if self._latest is None or key != self._latest[2]:
@@ -185,10 +199,23 @@ class EyepieceViewPanel(PicturePanel):
         self.animate_button.setEnabled(self.seeing_box.currentData() != NO_SEEING)
 
     def _minute(self) -> str:
-        """The minute shown, for a planet (it is part of what its view depends on)."""
+        """The minute shown, for a planet, and the Red Spot's track (its view depends on both)."""
         if self.target_box.currentData() != JUPITER:
             return ""
-        return datetime.now(UTC).strftime("%Y-%m-%d %H:%M")
+        return f"{datetime.now(UTC):%Y-%m-%d %H:%M} {red_spot_track().source}"
+
+    def _fetch_red_spot(self) -> None:
+        """On a thread: fetch the Red Spot's track; hand it to the window's thread if it came."""
+        track = self.fetch_red_spot()
+        if track is not None:
+            try:
+                self.red_spot_fetched.emit(track)
+            except RuntimeError:  # the panel was deleted meanwhile (its window closed)
+                pass
+
+    def _use_red_spot(self, track: RedSpotTrack) -> None:
+        use_red_spot_track(track)
+        self.settings_changed.emit()  # drawn again where it is now, if Jupiter is shown
 
     def _clock_tick(self) -> None:
         """Ask for the view again if a planet is shown and its minute has passed."""
