@@ -256,6 +256,24 @@ def test_the_window_can_be_made_narrow_enough_for_a_small_laptop(application):
     window.close()
 
 
+def test_the_footer_with_a_tissue_phantom_fits_a_small_laptop(application):
+    """#454: the longest footer (focus controls and the phantom's readouts) must not widen
+    the window."""
+    window = MainWindow(act508_model())
+    window.resize(NARROW_SCREEN_PX, 700)
+    window.show()
+    tabs = window.source_tabs
+    tabs.buttons[-1].click()  # the tissue phantom
+    application.processEvents()
+    assert tabs.buttons[-1].isChecked()
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    application.processEvents()
+    assert window.minimumSizeHint().width() <= NARROW_SCREEN_PX
+    assert window.width() == NARROW_SCREEN_PX
+    window.close()
+
+
 @pytest.mark.parametrize("keep_a_design", [False, True])
 def test_a_narrow_context_bar_keeps_the_tool_settings_and_designs(application, keep_a_design):
     """Issue #128: nothing the user needs drops into the toolbar's overflow menu."""
