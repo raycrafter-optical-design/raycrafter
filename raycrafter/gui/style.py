@@ -24,6 +24,7 @@ from PyQt6.QtGui import (
     QPolygonF,
 )
 from PyQt6.QtWidgets import QApplication, QButtonGroup, QHBoxLayout, QLabel, QPushButton, QWidget
+from pyqtgraph.graphicsItems.ScatterPlotItem import drawSymbol
 
 from raycrafter import palette
 
@@ -530,12 +531,30 @@ def style_plot(
         widget.viewport().installEventFilter(WheelIgnorer(widget.viewport()))
 
 
+class LegendSample(pg.ItemSample):
+    """A legend's sample with the symbol on its line: pyqtgraph draws the line at y = 11 and
+    the symbol at y = 10, which shows in a legend, though not on a plot."""
+
+    def paint(self, painter, *args) -> None:
+        options = self.item.opts
+        symbol = options.get("symbol")
+        if not (symbol and isinstance(self.item, pg.PlotDataItem) and self.item.isVisible()):
+            super().paint(painter, *args)
+            return
+        painter.setRenderHint(painter.RenderHint.Antialiasing)
+        painter.setPen(pg.mkPen(options["pen"]))
+        painter.drawLine(0, 11, 20, 11)
+        dots = self.item.scatter.opts
+        painter.translate(10, 11)
+        drawSymbol(painter, symbol, dots["size"], pg.mkPen(dots["pen"]), pg.mkBrush(dots["brush"]))
+
+
 def add_legend(plot: pg.PlotItem, **options) -> pg.LegendItem:
     """A plot's legend (``PlotItem.addLegend`` and its options) with a tight border.
 
     Every legend is made here: pyqtgraph's own pads it by 12 px all round (Rob 261214).
     """
-    legend = plot.addLegend(**options)
+    legend = plot.addLegend(sampleType=LegendSample, **options)
     legend.layout.setContentsMargins(*LEGEND_MARGINS_PX)
     return legend
 
