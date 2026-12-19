@@ -390,7 +390,10 @@ def _numbers(result) -> dict[str, np.ndarray]:
 
 SINGLE_FIELD_ANALYSES = {
     "mtf": lambda state: compute_mtf(state),
-    "psf": lambda state: compute_psf(state),
+    # On a fixed grid (``pixel_um``) about the chief ray: left to itself, the PSF is centred on
+    # its brightest peak, and this field's PSF (Strehl 0.014) has mirror-twin peaks equal to
+    # 3e-4: rounding picks between them (the other one on Linux, #441), 37 um apart.
+    "psf": lambda state: compute_psf(state, pixel_um=2.0),
     "ray fan": lambda state: compute_ray_fan(state),
     "OPD fan": lambda state: compute_opd_fan(state),
     "wavefront map": lambda state: compute_wavefront_map(state),

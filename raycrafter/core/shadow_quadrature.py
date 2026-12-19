@@ -104,7 +104,9 @@ NEWTON_TOLERANCE = 1e-10  # the last Newton step must be shorter than this (grid
 FINITE_STEP = 1e-6  # grid radii: the step for the slopes of where rays cross a surface
 DISC_OUTLINE = 4 * SPOKES  # points round the grid's disc, carried onto each vaned surface
 # A drawn ray this near an edge of the light (in pupil radii) may fall either side of it.
-NEAR_EDGE = 0.01
+# Not 0.01: a drawn ray of the wide-bar designs (#423) lies 0.0101 from an edge, so the check
+# flipped with the last digits of the arithmetic (it failed on Linux, #441).
+NEAR_EDGE = 0.02
 # The spokes start at the middle of the light, not of the pupil, if those are this far apart
 # (in pupil radii).
 OFF_MIDDLE = 0.05
