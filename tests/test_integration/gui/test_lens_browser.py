@@ -269,3 +269,9 @@ def test_the_type_column_renames_families_that_the_catalogue_has(application):
     catalog = load_catalog()
     families = {entry.family for entry in catalog.values()}
     assert set(TYPE_NAMES) <= families
+
+
+def test_no_type_is_shown_with_brackets():
+    """#454: series numbers and other asides are left out of the "Type" column."""
+    shown = {TYPE_NAMES.get(entry.family, entry.family) for entry in load_catalog().values()}
+    assert not [name for name in shown if "(" in name]

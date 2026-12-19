@@ -148,6 +148,8 @@ TYPE_NAMES = {
     "Molded glass aspheres (numbered, e.g. 354xxx)": "Molded glass aspheres",
     "Positive meniscus lenses": "Meniscus",
     "Meniscus lenses": "Meniscus",
+    "Molded glass aspheres (N series)": "Molded glass aspheres",
+    "Air-spaced doublets (high power)": "Air-spaced doublets",
     "Negative meniscus lenses": "Meniscus",
     "Molded glass aspheres, unmounted (A series)": "Molded glass aspheres",
     'Achromatic doublets, Ø2" long focal length': "Achromatic doublets",
