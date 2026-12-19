@@ -2,6 +2,10 @@
 
 Decisions behind `bench.md` (format: README "Maintaining these docs").
 
+### 261219 Switching beams and object points loses nothing (#454)
+D: the fields of the other kind are set aside in `OpticalState.set_aside_fields` and matched by
+position on switching back; chief-ray angle, wavelength and colour come from the fields in use.
+Not saved in files (would need a new file version). Rob: it should not reset.
 ### 261126 Undo = whole-OS snapshots (#37)
 D: `c.history.UndoHistory` stores OS copies, recorded when nothing held (drag = 1 step). Quick
 edits to one value merge. New/Load clear history.

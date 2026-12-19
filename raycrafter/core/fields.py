@@ -8,6 +8,7 @@ switch (``set_finite_object``) converts every field at once.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import replace
 
 import numpy as np
@@ -479,9 +480,10 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
     Each field keeps its wavelength and colour, and its chief ray keeps its angle (see
     ``chief_ray_angle_deg``): a beam at angle a becomes a point at height -d tan(a), d in
     front of the first lens (and -d tan of its angle in x, in x), with the default NA; a point
-    becomes a beam of the default width. Other properties (a beam's offset and vergence, a
-    point's x height) have no counterpart and are not kept. Nothing changes if the fields are
-    already of the asked kind. Beams have no light guide (``light_guide``): it goes.
+    becomes a beam of the default width. What the other kind cannot hold (a beam's width,
+    offset and vergence, a point's NA) is set aside (``OpticalState.set_aside_fields``) and
+    comes back on switching back, though not from a saved file. Nothing changes if the fields
+    are already of the asked kind. Beams have no light guide (``light_guide``): it goes.
 
     An object on the first lens would make no image, so when switching to object points with
     the source plane there (the default, a locked gap of 0 mm), the source gap is first
@@ -500,25 +502,43 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
         state.source_z = min(state.source_z, state.elements[0].z)
     distance_mm = source_to_lens_mm(state)
     converted: list[AnyField] = []
-    for light in state.fields:
+    earlier = state.set_aside_fields
+    state.set_aside_fields = tuple(copy.deepcopy(state.fields))
+    for number, light in enumerate(state.fields):
+        before = earlier[number] if number < len(earlier) else None
         if finite:
             # A beam tilted in x too becomes a point off the axis in x too.
             if isinstance(light, BeamField):
                 angle_deg, angle_x_deg = light.angle_deg, light.angle_x_deg
             else:
                 angle_deg, angle_x_deg = chief_ray_angle_deg(state, light), 0.0
+            point = before if isinstance(before, ObjectPoint) else ObjectPoint()
+            # An NA kept from before may no longer fit the medium the object is in.
+            if point.numerical_aperture >= media.medium_index(
+                state.medium_at_source(), light.wavelength_nm
+            ):
+                point = ObjectPoint()
             converted.append(
-                ObjectPoint(
+                replace(
+                    point,
                     height_x_mm=-distance_mm * float(np.tan(np.radians(angle_x_deg))) + 0.0,
                     height_y_mm=-distance_mm * float(np.tan(np.radians(angle_deg))) + 0.0,
                     wavelength_nm=light.wavelength_nm,
                     colour=light.colour,
+                    scan_angles_deg=(),
                 )
             )
         else:
+            angle_deg = chief_ray_angle_deg(state, light)
+            beam = BeamField()
+            if isinstance(before, BeamField):
+                x_height_mm = light.height_x_mm if isinstance(light, ObjectPoint) else 0.0
+                angle_x_deg = float(np.degrees(np.arctan2(-x_height_mm, distance_mm)))
+                beam = replace(before, angle_x_deg=angle_x_deg + 0.0, scan_angles_deg=())
             converted.append(
-                BeamField(
-                    angle_deg=chief_ray_angle_deg(state, light),
+                replace(
+                    beam,
+                    angle_deg=angle_deg,
                     wavelength_nm=light.wavelength_nm,
                     colour=light.colour,
                 )

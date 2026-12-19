@@ -524,3 +524,20 @@ def choose_light(window: MainWindow, kind: object) -> None:
     """Change the source as the editor's "Light" switch does."""
     box = window.field_editor.light_kind_box
     box.setCurrentIndex(box.findData(kind))
+
+
+def test_switching_to_object_points_and_back_keeps_the_beam(application):
+    """#454: the beam's width and offset, and the point's NA, survive the round trip."""
+    window = MainWindow(act508_model())
+    window.show()
+    application.processEvents()
+    beam = window.model.state.selected_field
+    beam.diameter_mm, beam.offset_mm = 7.0, 1.0
+    choose_light(window, True)
+    window.model.state.selected_field.numerical_aperture = 0.2
+    choose_light(window, False)
+    beam = window.model.state.selected_field
+    assert (beam.diameter_mm, beam.offset_mm) == (7.0, 1.0)
+    choose_light(window, True)
+    assert window.model.state.selected_field.numerical_aperture == 0.2
+    window.close()

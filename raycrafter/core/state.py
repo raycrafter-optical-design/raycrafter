@@ -1399,6 +1399,10 @@ class OpticalState:
     source_z: float = AXIS_START_Z
     source_gap_locked: bool = True
     imported_from: ImportedSource | None = None
+    # The fields as they were before the last switch between beams and object points, so that
+    # switching back restores what the other kind cannot hold (``fields.set_finite_object``).
+    # Not saved in files.
+    set_aside_fields: tuple[AnyField, ...] = field(default=(), compare=False)
     rays_per_field: int = DEFAULT_RAYS_PER_FIELD
     colour_rule: ColourRule = ColourRule.WAVELENGTH
     colour_rule_automatic: bool = True
@@ -1629,8 +1633,11 @@ def state_to_dict(state: OpticalState) -> dict:
 
     A flat surface has an infinite radius. Python's ``json`` module writes and reads that as
     ``Infinity``, which is enough for RayCrafter talking to itself (``state_from_dict``).
+    ``set_aside_fields`` is left out: it belongs to the session, not the design.
     """
-    return asdict(state)
+    data = asdict(replace(state, set_aside_fields=()))
+    del data["set_aside_fields"]
+    return data
 
 
 def _element_from_dict(data: dict) -> AnyElement:
