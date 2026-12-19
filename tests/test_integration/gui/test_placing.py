@@ -2,7 +2,7 @@
 
 import numpy as np
 import pytest
-from PyQt6.QtCore import QPointF, Qt
+from PyQt6.QtCore import QPoint, QPointF, Qt
 from PyQt6.QtTest import QTest
 
 from raycrafter.core.optic_builder import build_optic
@@ -48,8 +48,6 @@ def test_add_catalogue_lens_tool_places_the_lens_chosen_in_the_browser(applicati
     window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS].trigger()
     assert not window.catalogue_drawer.isHidden()
     assert browser.isAncestorOf(browser.filter_controls)
-    from PyQt6.QtCore import QPoint
-
     from raycrafter.gui.side_readouts import analysis_top
 
     workspace = window.mode_buttons.parentWidget()
@@ -77,6 +75,24 @@ def test_add_catalogue_lens_tool_places_the_lens_chosen_in_the_browser(applicati
     window.tools.escape()
     assert window.catalogue_drawer.isHidden()
     assert side_view.placement is None
+    assert window.tool_palette.current_tool() == Tool.MOVE
+    window.close()
+
+
+def test_clicking_the_wash_beside_the_catalogue_closes_it(application):
+    """#454: the faded analysis beside the drawer dismisses it; the drawer itself does not."""
+    window = MainWindow(act508_model())
+    window.show()
+    application.processEvents()
+    window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS].trigger()
+    drawer = window.catalogue_drawer
+    drawer.slide.setCurrentTime(drawer.slide.duration())
+    QTest.mouseClick(drawer, Qt.MouseButton.LeftButton, pos=drawer.browser.geometry().center())
+    assert not drawer.isHidden()
+    QTest.mouseClick(
+        drawer, Qt.MouseButton.LeftButton, pos=drawer.rect().topRight() + QPoint(-5, 5)
+    )
+    assert drawer.isHidden()
     assert window.tool_palette.current_tool() == Tool.MOVE
     window.close()
 
