@@ -219,7 +219,7 @@ def summary(inputs: Mapping[str, InstrumentInput]) -> str:
 def telescope_optics(inputs: Mapping[str, InstrumentInput]) -> TelescopeOptics:
     """The telescope's focal length and aperture, for an eyepiece."""
     sct = design(inputs)
-    return TelescopeOptics(sct.focal_length_mm, sct.diameter_mm)
+    return TelescopeOptics(sct.focal_length_mm, sct.diameter_mm, sct.field_diameter_mm)
 
 
 def focus_problem(inputs: Mapping[str, InstrumentInput]) -> str | None:

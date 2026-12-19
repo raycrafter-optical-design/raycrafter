@@ -173,10 +173,14 @@ class TelescopeOptics:
         The telescope's effective focal length, with any corrector (mm).
     aperture_mm : float
         Its clear aperture, the diameter of its entrance pupil (mm).
+    lit_field_mm : float or None
+        The diameter at the focus of the field the telescope's design lights fully (mm);
+        None for a design that sets no such limit.
     """
 
     focal_length_mm: float
     aperture_mm: float
+    lit_field_mm: float | None = None
 
 
 @dataclass(frozen=True)

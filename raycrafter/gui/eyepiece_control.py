@@ -34,7 +34,7 @@ VIEW_LABELS = {
 }
 CUSTOM_PREFIX = "custom:"
 BOX_WIDTH_PX = 233
-READOUT_HEIGHT_LINES = 3  # room for the three lines of a figure and its warnings
+READOUT_HEIGHT_LINES = 7  # room for the figures and every warning under them
 
 
 class EyepieceControl(QWidget):

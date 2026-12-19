@@ -28,8 +28,10 @@ rays of ``overlays.compute_annotations``), so a telescope whose stop is far from
 (an SCT's corrector) is placed right.
 
 **Results.** Magnification (telescope f / eyepiece f), true field, exit pupil, and warnings (not
-refusals) for an exit pupil above 7 mm and a field stop wider than the barrel's
-(``BARREL_FIELD_STOPS_MM``). The barrel is the kind's ``barrel`` input if it has one
+refusals) for an exit pupil above 7 mm, a field stop wider than the barrel's
+(``BARREL_FIELD_STOPS_MM``), glass wider than the barrel (``BARREL_DIAMETERS_MM``) and a true
+field wider than the telescope fully lights (``TelescopeOptics.lit_field_mm``, #458): the true
+field reported stays the eyepiece's. The barrel is the kind's ``barrel`` input if it has one
 (the Newtonian), else the shared ``eyepiece_barrel``.
 
 Everything here runs when an instrument is built or rebuilt, never on the drag path; the build
@@ -81,6 +83,8 @@ MIN_GAP_MM = 1.0  # the eyepiece starts at least this far behind the telescope's
 # no wider. 27 mm and 46 mm are the usual largest field stops of 1.25 and 2 inch eyepieces (the
 # barrels' inner diameters are about 28 and 48 mm).
 BARREL_FIELD_STOPS_MM = {"1.25 inch": 27.0, "2 inch": 46.0}
+# The barrels' nominal diameters (mm): an eyepiece whose glass is wider cannot be one.
+BARREL_DIAMETERS_MM = {"1.25 inch": 31.75, "2 inch": 50.8}
 
 BARRELS = tuple(BARREL_FIELD_STOPS_MM)
 # The inputs every telescope shares for its eyepiece (``eyepiece_barrel`` only where the kind
@@ -507,8 +511,7 @@ def readout(
                 "exit pupil too large",
                 pupil_mm,
                 "mm",
-                display=f"exit pupil {pupil_mm:.1f} mm: the eye takes at most "
-                f"{LARGEST_EYE_PUPIL_MM:g} mm, the rest of the light is lost",
+                display=f"exit pupil {pupil_mm:.1f} mm: over the eye's {LARGEST_EYE_PUPIL_MM:g} mm",
                 warning=True,
             )
         )
@@ -519,8 +522,34 @@ def readout(
                 "field stop exceeds barrel",
                 eyepiece.field_stop_mm,
                 "mm",
-                display=f"field stop {eyepiece.field_stop_mm:.1f} mm is wider than the "
-                f"{barrel_of(inputs)} barrel's {barrel_stop_mm:g} mm: the field is cut",
+                display=f"field stop {eyepiece.field_stop_mm:.1f} mm cut to the barrel's "
+                f"{barrel_stop_mm:g} mm",
+                warning=True,
+            )
+        )
+    glass_mm = 2.0 * eyepiece.lens.semi_aperture
+    barrel_mm = BARREL_DIAMETERS_MM[barrel_of(inputs)]
+    if glass_mm > barrel_mm:
+        results.append(
+            InstrumentResult(
+                "glass_exceeds_barrel",
+                "glass exceeds barrel",
+                glass_mm,
+                "mm",
+                display=f"glass {glass_mm:.1f} mm is wider than the barrel",
+                warning=True,
+            )
+        )
+    if scope.lit_field_mm is not None and field_stop_mm > scope.lit_field_mm:
+        lit_deg = math.degrees(2.0 * math.atan(0.5 * scope.lit_field_mm / scope.focal_length_mm))
+        results.append(
+            InstrumentResult(
+                "lit_field_deg",
+                "fully lit field",
+                lit_deg,
+                "°",
+                display=f"only {lit_deg:.2f}° of {true_field_deg:.2f}° visible: lit field "
+                f"{scope.lit_field_mm:g} mm",
                 warning=True,
             )
         )

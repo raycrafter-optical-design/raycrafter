@@ -24,6 +24,7 @@ from raycrafter.core import (
     sct,
 )
 from raycrafter.core.eyepieces import D_LINE_NM, EYE_VIEW, EYEPIECE_VIEW
+from raycrafter.core.instrument_kinds import InstrumentResult, TelescopeOptics
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_reference_rays
@@ -302,3 +303,46 @@ def test_a_file_saved_before_eyepieces_opens_at_the_focal_plane():
     (instrument,) = project_file.project_from_dict(data).instruments.values()
     assert instrument.inputs["eyepiece"] == eyepieces.NO_EYEPIECE
     assert eyepieces.view_of(instrument.inputs) == eyepieces.FOCAL_PLANE
+
+
+# ------------------------------------------------- the telescope's lit field, wide glass (#458)
+
+
+def readout_warnings(scope: TelescopeOptics, **inputs) -> dict[str, InstrumentResult]:
+    """The warnings for a Plössl (or as ``inputs`` say) on this telescope, by name."""
+    chosen = {"eyepiece": "plossl", "eyepiece_focal_length_mm": 25.0, **inputs}
+    return {result.name: result for result in eyepieces.readout(scope, chosen) if result.warning}
+
+
+def test_a_true_field_beyond_the_telescopes_lit_field_is_a_warning():
+    """2000 mm focal length: the 25 mm Plössl's 23.3 mm field stop is 0.67 degrees, of which an
+    18 mm lit field is 0.52."""
+    warned = readout_warnings(TelescopeOptics(2000.0, 200.0, 18.0))["lit_field_deg"]
+    assert warned.value == pytest.approx(math.degrees(2 * math.atan(9.0 / 2000.0)))
+    assert "only 0.52° of 0.67°" in warned.text()
+    assert "lit_field_deg" not in readout_warnings(TelescopeOptics(2000.0, 200.0, 30.0))
+    assert "lit_field_deg" not in readout_warnings(TelescopeOptics(2000.0, 200.0))
+    # The reported true field stays the eyepiece's.
+    inputs = {"eyepiece": "plossl", "eyepiece_focal_length_mm": 25.0}
+    shown = eyepieces.readout(TelescopeOptics(2000.0, 200.0, 18.0), inputs)
+    [true_field] = [each.value for each in shown if each.name == "true_field_deg"]
+    assert true_field > warned.value
+
+
+def test_glass_wider_than_the_barrel_is_a_warning():
+    scope = TelescopeOptics(2000.0, 200.0)
+    long_erfle = {"eyepiece": "erfle", "eyepiece_focal_length_mm": 32.0}
+    assert "glass_exceeds_barrel" in readout_warnings(scope, **long_erfle)
+    assert "glass_exceeds_barrel" not in readout_warnings(scope)  # 28.3 mm in a 31.75 mm barrel
+    two_inch = {**long_erfle, "eyepiece_focal_length_mm": 25.0, "eyepiece_barrel": "2 inch"}
+    assert "glass_exceeds_barrel" not in readout_warnings(scope, **two_inch)
+
+
+@pytest.mark.parametrize("kind", ["newtonian", "sct"])
+def test_the_telescopes_lit_field_reaches_the_eyepiece(kind):
+    """The Newtonian's illuminated field and the SCT's are what the warning uses."""
+    spec = instruments.KINDS[kind]
+    inputs = spec.default_inputs()
+    scope = spec.telescope_optics(inputs)
+    name = "illuminated_field_mm" if kind == "newtonian" else "field_mm"
+    assert scope.lit_field_mm == pytest.approx(inputs[name])

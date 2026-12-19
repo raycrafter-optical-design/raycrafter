@@ -11,7 +11,7 @@ from raycrafter.core.objective_design import ED_DOUBLET
 from raycrafter.core.objective_design import TRIPLET as TRIPLET_OBJECTIVE
 from raycrafter.core.project_file import project_to_dict
 from raycrafter.core.sct_design import FLAT_PLATE, FLAT_SAME_PRIMARY, FLAT_SLOWER_PRIMARY
-from raycrafter.core.state import PlacedLens, PlacedMirror, PlacedObstruction
+from raycrafter.core.state import PlacedAperture, PlacedLens, PlacedMirror, PlacedObstruction
 from raycrafter.gui.component_previews import OPTOMECH, PAIR, SCANNER, ComponentPreview
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.telescope_dialogs import TelescopeDialog
@@ -320,10 +320,12 @@ def test_the_sct_menu_entry_puts_the_telescope_on_the_bench(application, monkeyp
     assert [type(element) for element in state.elements] == [
         PlacedLens,
         PlacedObstruction,
+        PlacedObstruction,  # the primary's hole (#456)
         PlacedMirror,
         PlacedMirror,
+        PlacedAperture,  # the light back through the hole
     ]
-    assert state.elements[3].radius_mm is None and state.elements[3].incidence_deg == 0.0
+    assert state.elements[4].radius_mm is None and state.elements[4].incidence_deg == 0.0
     [instrument] = state.instruments.values()
     assert instrument.inputs["secondary"] == FLAT_SLOWER_PRIMARY
     settings = window.context_bar.instrument_settings
@@ -337,7 +339,7 @@ def test_the_sct_menu_entry_puts_the_telescope_on_the_bench(application, monkeyp
 
     monkeypatch.setattr(TelescopeDialog, "exec", back_to_convex)
     settings.inputs_button.click()
-    assert window.model.state.elements[3].radius_mm < 0
+    assert window.model.state.elements[4].radius_mm < 0  # the secondary
     window.close()
 
 
