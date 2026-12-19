@@ -94,6 +94,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import (
     QGraphicsOpacityEffect,
+    QGridLayout,
     QHBoxLayout,
     QInputDialog,
     QMainWindow,
@@ -489,19 +490,25 @@ class MainWindow(QMainWindow):
         for panel in (self.right_tabs, self.editor_scroll):
             self.bottom_right.addWidget(panel)
 
-        bottom_row = QHBoxLayout()
-        bottom_row.setSpacing((COLUMN_GAP_PX - 1) // 2)  # half each side of a 1 px rule
+        bottom_row = QGridLayout()
+        self.analysis_layout = bottom_row
+        bottom_row.setHorizontalSpacing((COLUMN_GAP_PX - 1) // 2)
+        bottom_row.setVerticalSpacing(12)
         bottom_row.setContentsMargins(0, 0, 0, 0)
-        for tab_widget in (self.left_tabs, self.middle_tabs, self.bottom_right):
-            # macOS otherwise subtracts native tab margins only on the two unstacked panes.
+        bottom_row.setRowStretch(1, 1)
+        for index, tab_widget in enumerate((self.left_tabs, self.middle_tabs, self.bottom_right)):
             tab_widget.setAttribute(Qt.WidgetAttribute.WA_LayoutUsesWidgetRect)
-            if bottom_row.count():
+            column_index = index * 2
+            if index:
                 rule = QWidget()
                 rule.setObjectName("columnRule")
                 rule.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
                 rule.setFixedWidth(1)
-                bottom_row.addWidget(rule)
-            bottom_row.addWidget(tab_widget, stretch=1)
+                bottom_row.addWidget(rule, 1, column_index - 1)
+                if index == 2:
+                    self.editor_rule = rule
+            bottom_row.addWidget(tab_widget, 1, column_index)
+            bottom_row.setColumnStretch(column_index, 1)
 
         central = Workspace(self.side_view, self.middle_tabs, self.mode_buttons)
         self.side_view.grid_changed.connect(central.update)
@@ -540,7 +547,7 @@ class MainWindow(QMainWindow):
         bar_row.addWidget(rule)
         bar_row.addWidget(self.evaluation_bar)
         bar_row.addStretch()  # the room to the right, above the right plot, stays clear
-        layout.addLayout(bar_row)
+        bottom_row.addLayout(bar_row, 0, 0, 1, 5)
         layout.addLayout(bottom_row, stretch=3)
         # A native main-window status bar spans under every toolbar. Keep the
         # footer inside the central column so the tool palette reaches the sill.
@@ -1921,8 +1928,31 @@ class MainWindow(QMainWindow):
         if self.bottom_right.currentWidget() is widget:
             return
         self.bottom_right.setCurrentWidget(widget)
+        self._fit_source_editor()
         if widget is self.right_tabs:
             self.update_pane(self.right_tabs)  # it was not kept up to date while hidden
+
+    def resizeEvent(self, event) -> None:
+        """Let the source form use the spare row above its plot on wider windows."""
+        super().resizeEvent(event)
+        if hasattr(self, "analysis_layout"):
+            QTimer.singleShot(0, self._fit_source_editor)
+
+    def _fit_source_editor(self) -> None:
+        if not hasattr(self, "editor_scroll"):
+            return
+        opened = self.bottom_right.currentWidget() is self.editor_scroll
+        room = self.bottom_right.x() > self.evaluation_bar.geometry().right() + 8
+        top = 0 if opened and room else 1
+        item = self.analysis_layout.indexOf(self.bottom_right)
+        row, _, _, _ = self.analysis_layout.getItemPosition(item)
+        if row != top:
+            self.analysis_layout.removeWidget(self.bottom_right)
+            self.analysis_layout.addWidget(self.bottom_right, top, 4, 2 - top, 1)
+            self.analysis_layout.removeWidget(self.editor_rule)
+            self.analysis_layout.addWidget(self.editor_rule, top, 3, 2 - top, 1)
+            self.bottom_right.raise_()
+        self.field_editor.fit_list_height(self.bottom_right.height())
 
     def update_field_curvature(self) -> None:
         """Compute and draw the field curvature, marking the selected field's angle."""

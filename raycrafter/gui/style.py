@@ -184,6 +184,10 @@ QPushButton#sourceButton { background: $panel; border: 1px solid $border; border
     padding: 0px; font-family: "$serif_family"; }
 QPushButton#sourceButton:hover { background: $accent_tint; }
 QPushButton#sourceButton:checked { background: $text; color: $paper; }
+QWidget#fieldEditor { background: $paper; }
+QWidget#fieldTableHeadings { border-bottom: 1px solid $border_soft; }
+QWidget#fieldTableHeadings QLabel { font-weight: 600; }
+QListWidget#fieldTable { background: $paper; border: none; border-bottom: 1px solid $border_soft; }
 QScrollArea#illuminationEditor { border: none; background: $paper; }
 QWidget#catalogueDrawer { background: $bar; border-right: 1px solid $border; }
 QToolBar#toolPalette { background: $bar; border: none; border-right: 1px solid $border;

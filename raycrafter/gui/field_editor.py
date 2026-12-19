@@ -53,7 +53,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtCore import QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QConicalGradient, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -67,12 +67,17 @@ from PyQt6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QPushButton,
     QSizePolicy,
     QSpinBox,
     QStackedWidget,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
 from raycrafter.core import scanners
@@ -114,11 +119,12 @@ from raycrafter.gui.fibre_sketch import FibreSketch
 from raycrafter.gui.hue_strip import HueStrip
 from raycrafter.gui.phantom_editor import PhantomEditor
 from raycrafter.gui.scaled_slider import CentredSlider, ScaledSlider
+from raycrafter.gui.style import section_label
 from raycrafter.gui.undo_keys import leave_undo_keys_to_window
 
 SWATCH_SIZE_PX = 12  # the colour square beside each field in the list
 COLOUR_RULE_BOX_WIDTH_PX = 206
-LIST_WIDTH_PX = 143
+LIST_WIDTH_PX = 110
 VALUE_BOX_WIDTH_PX = 82
 RAYS_BOX_WIDTH_PX = 70
 # Every drop-down and number box here is as slim as the context bar's: the panel must fit a
@@ -447,6 +453,59 @@ def _keep_wide_enough(box: CurrentFirstComboBox, least_width_px: int) -> None:
     box.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
 
+class FieldRowDelegate(QStyledItemDelegate):
+    """Draw the field list as a table while preserving its selection and keyboard behaviour."""
+
+    def __init__(self, model: OpticalModel, parent: QListWidget) -> None:
+        super().__init__(parent)
+        self.model = model
+
+    def sizeHint(self, option, index) -> QSize:
+        return QSize(0, max(21, option.fontMetrics.height() + 4))
+
+    def paint(self, painter, option, index) -> None:
+        if index.row() >= len(self.model.state.fields):
+            return
+        field = self.model.state.fields[index.row()]
+        cells = (
+            (f"{field.height_y_mm:g} mm", f"{field.numerical_aperture:g}")
+            if isinstance(field, ObjectPoint)
+            else (f"{field.diameter_mm:g} mm", f"{field.angle_deg:g}°")
+        )
+        texts = (index.data(), f"{field.wavelength_nm:g} nm", *cells)
+        prepared = QStyleOptionViewItem(option)
+        self.initStyleOption(prepared, index)
+        prepared.text = ""
+        prepared.icon = QIcon()
+        prepared.widget.style().drawControl(
+            QStyle.ControlElement.CE_ItemViewItem, prepared, painter
+        )
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        role = (
+            option.palette.ColorRole.HighlightedText if selected else option.palette.ColorRole.Text
+        )
+        painter.save()
+        painter.setPen(option.palette.color(role))
+        left = option.rect.x()
+        width = option.rect.width()
+        icon = index.data(Qt.ItemDataRole.DecorationRole)
+        if isinstance(icon, QIcon):
+            icon.paint(painter, QRect(left + 4, option.rect.center().y() - 6, 12, 12))
+        for column, (start, end) in enumerate(zip((0, 0.31, 0.56, 0.79), (0.31, 0.56, 0.79, 1))):
+            inset = 20 if column == 0 else 3
+            rect = QRect(
+                left + round(start * width) + inset,
+                option.rect.y(),
+                max(0, round((end - start) * width) - inset - 3),
+                option.rect.height(),
+            )
+            text = option.fontMetrics.elidedText(
+                texts[column], Qt.TextElideMode.ElideRight, rect.width()
+            )
+            painter.drawText(rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+        painter.restore()
+
+
 class FieldEditor(QWidget):
     """The current field's values, the list of fields, and the colour and ray settings.
 
@@ -481,23 +540,44 @@ class FieldEditor(QWidget):
         self.drawn_ray_count: int | None = None
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
-        # The values take the height they need, the list and settings the rest.
-        layout.addLayout(self._build_values())
-        # The list and settings give way to the phantom's controls, which need the whole panel.
+        self.setObjectName("fieldEditor")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        layout.setContentsMargins(8, 4, 8, 4)
+        layout.setSpacing(4)
+        self._build_values()
+        layout.addWidget(self.light_header)
+        self.list_panel = QWidget()
+        list_layout = QVBoxLayout(self.list_panel)
+        list_layout.setContentsMargins(0, 0, 0, 0)
+        list_layout.setSpacing(0)
+        list_layout.addLayout(self._build_field_list())
+        layout.addWidget(self.list_panel)
+        layout.addWidget(self.values_stack, stretch=1)
         self.bottom_part = QWidget()
-        bottom = QHBoxLayout(self.bottom_part)
+        bottom = QVBoxLayout(self.bottom_part)
         bottom.setContentsMargins(0, 0, 0, 0)
-        bottom.setSpacing(12)
-        bottom.addLayout(self._build_field_list())
-        bottom.addLayout(self._build_settings(), stretch=1)
+        bottom.setSpacing(4)
+        bottom.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.guide_list_slot = QHBoxLayout()
+        self.guide_list_slot.setAlignment(Qt.AlignmentFlag.AlignTop)
+        bottom.addLayout(self.guide_list_slot)
+        self.settings_layout = self._build_settings()
+        self.settings_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.guide_list_slot.addLayout(self.settings_layout, stretch=1)
+        bottom.addWidget(self.fibre_sketch, stretch=1)
         layout.addWidget(self.bottom_part, stretch=1)
+        self.editor_layout = layout
         self.refresh()
+
+    def fit_list_height(self, available_height: int) -> None:
+        """Use four rows on laptops and additional rows on taller desktops."""
+        row = max(21, self.field_list.fontMetrics().height() + 4)
+        rows = 4 + max(0, (available_height - 530) // row)
+        self.list_stack.setFixedHeight(min(rows, 12) * row + 2)
 
     # ------------------------------------------------------------------ building
 
-    def _build_values(self) -> QVBoxLayout:
+    def _build_values(self) -> None:
         """The "Light" switch, and under it a slider and box for each value, or the tissue
         phantom's controls while the switch is on "Tissue phantom"."""
         self.light_kind_box = CurrentFirstComboBox()
@@ -505,6 +585,7 @@ class FieldEditor(QWidget):
             self.light_kind_box.addItem(text, finite_object)
         _size_drop_down(self.light_kind_box)
         _keep_wide_enough(self.light_kind_box, LIGHT_BOX_WIDTH_PX)
+        self.light_kind_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.light_kind_box.setToolTip("Kind of light")
         self.light_kind_box.currentIndexChanged.connect(self.on_light_kind_changed)
 
@@ -536,14 +617,20 @@ class FieldEditor(QWidget):
         _keep_room(self.fill_group)
         # One row across both columns of the form: beside the long labels of the other rows,
         # the two drop-downs would have no room for their text.
-        light_row = QHBoxLayout()
-        light_row.setSpacing(4)  # its own, not the rows' below it (it must fit 1150 px)
-        light_row.addWidget(QLabel("Light"))  # no extra gaps: Linux's wider font needs them
-        light_row.addWidget(self.light_kind_box)
-        light_row.addWidget(self.profile_box)
-        light_row.addWidget(self.guide_rays_box)  # a light guide's rays, beside its profile
-        light_row.addWidget(self.fill_group)
-        light_row.addStretch(1)
+        self.light_header = QWidget()
+        light_row = QHBoxLayout(self.light_header)
+        self.light_row = light_row
+        light_row.setContentsMargins(0, 0, 0, 0)
+        light_row.setSpacing(8)
+        light_row.addWidget(section_label("Light"))
+        light_row.addWidget(self.light_kind_box, 1)
+        profile_row = QHBoxLayout()
+        profile_row.setSpacing(4)
+        self.selected_heading = section_label("Field 0")
+        profile_row.addWidget(self.selected_heading)
+        profile_row.addWidget(self.profile_box, 1)
+        profile_row.addWidget(self.guide_rays_box)
+        profile_row.addWidget(self.fill_group)
         self.value_sliders: dict[str, ScaledSlider] = {}
         self.mirror_sliders: dict[str, ScaledSlider] = {}
         for control in VALUE_CONTROLS:
@@ -587,6 +674,7 @@ class FieldEditor(QWidget):
         values_page = QWidget()
         page_layout = QVBoxLayout(values_page)
         page_layout.setContentsMargins(0, 0, 0, 0)
+        page_layout.addLayout(profile_row)
         page_layout.addLayout(self.form)
         page_layout.addStretch(1)
         # Its height does not count towards the stack's least: the fields' values, which show
@@ -596,11 +684,6 @@ class FieldEditor(QWidget):
         self.values_stack.addWidget(values_page)
         self.values_stack.addWidget(self.phantom_editor)
         self.values_page = values_page
-        column = QVBoxLayout()
-        column.setSpacing(self.form.verticalSpacing())
-        column.addLayout(light_row)
-        column.addWidget(self.values_stack, stretch=1)
-        return column
 
     def _build_fill_fraction_row(self) -> QWidget:
         """ "Fill [ 100 ] % of the stop", for while the fields fill the stop. It is in the
@@ -738,7 +821,7 @@ class FieldEditor(QWidget):
         return group
 
     def _add_mirror_boxes(self, grid: QGridLayout, first_row: int) -> None:
-        """The mirror's boxes, in rows of ``grid`` that keep their room while hidden."""
+        """The mirror’s boxes, in rows at the bottom of the settings."""
         self.mirror_boxes: dict[str, QSpinBox | QDoubleSpinBox] = {}
         self.mirror_box_rows: list[tuple[QLabel, QSpinBox | QDoubleSpinBox]] = []
         for row, (attribute, text, tip) in enumerate(MIRROR_BOXES, start=first_row):
@@ -762,16 +845,14 @@ class FieldEditor(QWidget):
             label = QLabel(text)
             grid.addWidget(label, row, 0)
             grid.addWidget(box, row, 1, Qt.AlignmentFlag.AlignLeft)
-            for widget in (label, box):
-                policy = widget.sizePolicy()
-                policy.setRetainSizeWhenHidden(True)
-                widget.setSizePolicy(policy)
             self.mirror_boxes[attribute] = box
             self.mirror_box_rows.append((label, box))
 
     def _build_field_list(self) -> QVBoxLayout:
         """The list of fields with its "+" and "-" directly below it."""
         self.field_list = QListWidget()
+        self.field_list.setObjectName("fieldTable")
+        self.field_list.setItemDelegate(FieldRowDelegate(self.model, self.field_list))
         self.field_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.add_button = QPushButton("+")
         self.remove_button = QPushButton("−")  # a minus sign, the width of the "+"
@@ -794,12 +875,13 @@ class FieldEditor(QWidget):
 
         # No gaps: the buttons sit tight against the list's bottom edge and each other, and
         # a stretch keeps them at the left rather than spread across the column.
-        plus_minus_row = QHBoxLayout()
+        self.field_actions = QWidget()
+        plus_minus_row = QHBoxLayout(self.field_actions)
+        plus_minus_row.setContentsMargins(0, 0, 0, 0)
         plus_minus_row.setSpacing(0)
         plus_minus_row.addWidget(self.add_button)
         plus_minus_row.addWidget(self.remove_button)
         plus_minus_row.addWidget(self.wavelengths_button)
-        plus_minus_row.addStretch(1)
         # A light guide is not a list of fields (Rob, 261209): its wavelengths take the list's
         # place; "+" and "-" add and remove them, and "λ" sets them all.
         self.guide_wavelength_list = QListWidget()
@@ -809,13 +891,25 @@ class FieldEditor(QWidget):
         self.guide_wavelength_list.setToolTip("The light guide's wavelengths")
         self.guide_wavelength_list.itemSelectionChanged.connect(self.update_remove_button)
         self.list_stack = QStackedWidget()
-        self.list_stack.setFixedWidth(LIST_WIDTH_PX)
+
         self.list_stack.addWidget(self.field_list)
         self.list_stack.addWidget(self.guide_wavelength_list)
         column = QVBoxLayout()
         column.setSpacing(0)
+        self.table_headings = QWidget()
+        self.table_headings.setObjectName("fieldTableHeadings")
+        self.table_headings.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        headers = QHBoxLayout(self.table_headings)
+        headers.setContentsMargins(4, 0, 4, 0)
+        headers.setSpacing(0)
+        self.column_labels = [QLabel(text) for text in ("Field", "Wavelength", "Width", "Angle")]
+        for label, weight in zip(self.column_labels, (31, 25, 23, 21), strict=True):
+            headers.addWidget(label, weight)
+        column.addWidget(self.table_headings)
         column.addWidget(self.list_stack)
-        column.addLayout(plus_minus_row)
+        column.addWidget(self.field_actions, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.list_column = column
+        self.fit_list_height(0)
         return column
 
     def _build_settings(self) -> QVBoxLayout:
@@ -824,6 +918,7 @@ class FieldEditor(QWidget):
         _size_drop_down(self.colour_rule_box)
         # Room over "Automatic (by wavelength)" for Linux's wider serif.
         self.colour_rule_box.setMinimumWidth(COLOUR_RULE_BOX_WIDTH_PX)
+        self.colour_rule_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.colour_rule_box.setToolTip("How all the fields are coloured")
         self.colour_rule_box.currentIndexChanged.connect(self.on_colour_rule_changed)
 
@@ -837,8 +932,15 @@ class FieldEditor(QWidget):
         self.wheel_button.setIcon(colour_wheel_icon())
         self.wheel_button.setFixedSize(WHEEL_BUTTON_SIZE_PX, WHEEL_BUTTON_SIZE_PX)
         self.wheel_button.setIconSize(self.wheel_button.size() * 0.8)
-        self.wheel_button.setToolTip("More colours: greys, browns and finer control")
+        self.wheel_button.setToolTip("Choose field colour")
         self.wheel_button.clicked.connect(self.choose_colour)
+        self.colour_menu = QMenu(self.wheel_button)
+        hue_action = QWidgetAction(self.colour_menu)
+        self.hue_strip.setMinimumWidth(180)
+        hue_action.setDefaultWidget(self.hue_strip)
+        self.colour_menu.addAction(hue_action)
+        self.colour_menu.addAction("More colours…", self.choose_colour)
+        self.wheel_button.setMenu(self.colour_menu)
 
         self.rays_box = QSpinBox()
         self.rays_box.setRange(MIN_RAYS_PER_FIELD, MAX_RAYS_PER_FIELD)
@@ -854,20 +956,17 @@ class FieldEditor(QWidget):
         leave_undo_keys_to_window(self.rays_box)
         self.rays_box.valueChanged.connect(self.set_rays_per_field)
 
-        hue_row = QHBoxLayout()
-        hue_row.addWidget(self.hue_strip, 1)
-        hue_row.addWidget(self.wheel_button)
         grid = QGridLayout()
         grid.setVerticalSpacing(ROW_SPACING_PX)
+        grid.setAlignment(Qt.AlignmentFlag.AlignTop)
         grid.setColumnStretch(1, 1)
         left = Qt.AlignmentFlag.AlignLeft
         # Across both columns: "Automatic (by wavelength)" is wider than the second column.
         colour_row = QHBoxLayout()
         colour_row.addWidget(QLabel("Colour by"))
         colour_row.addWidget(self.colour_rule_box)
-        colour_row.addStretch(1)
-        grid.addLayout(colour_row, 0, 0, 1, 2)
-        grid.addLayout(hue_row, 1, 0, 1, 2)
+        colour_row.addWidget(self.wheel_button)
+        grid.addLayout(colour_row, 0, 0, 1, 3)
         grid.addWidget(QLabel("Rays per field"), 2, 0)
         grid.addWidget(self.rays_box, 2, 1, left)
         self.fill_stop_box = QCheckBox("Fields fill the stop")
@@ -876,17 +975,15 @@ class FieldEditor(QWidget):
         self.mirror_box.toggled.connect(self.set_mirror_enabled)
         grid.addWidget(self.fill_stop_box, 3, 0, left)
         grid.addWidget(self.mirror_box, 3, 1, left)
-        grid.addWidget(self.beam_shape_row, 4, 0, 1, 2)
+        self.beam_shape_row.layout().removeWidget(self.round_box)
+        grid.addWidget(self.round_box, 3, 2, left)
+        grid.addWidget(self.beam_shape_row, 4, 0, 1, 3)
         # In the row of the scan mirror's first box: the mirror and the stop do not both set
         # the beams, so one of them is always hidden.
-        grid.addWidget(self.fill_fraction_row, 5, 0, 1, 2)
-        _keep_room(self.fill_fraction_row)
+        grid.addWidget(self.fill_fraction_row, 5, 0, 1, 3)
         self._add_mirror_boxes(grid, first_row=5)
-        # The guide has no beam-shape or mirror controls. Its diagram uses their
-        # reserved rows and the remaining space beneath the ray count.
-        grid.setRowStretch(grid.rowCount(), 1)
         self.fibre_sketch = FibreSketch()
-        grid.addWidget(self.fibre_sketch, 4, 0, -1, 2)
+
         column = QVBoxLayout()
         column.addLayout(grid)
         return column
@@ -945,6 +1042,22 @@ class FieldEditor(QWidget):
         state = self.model.state
         guide = state.light_guide
         self.list_stack.setCurrentIndex(0 if guide is None else 1)
+        self.table_headings.setVisible(guide is None)
+        self.selected_heading.setVisible(guide is None)
+        actions_layout = self.list_column if guide is not None else self.light_row
+        if actions_layout.indexOf(self.field_actions) < 0:
+            actions_layout.addWidget(self.field_actions)
+        self.field_actions.setVisible(state.tissue_phantom is None)
+        if guide is not None:
+            self.list_panel.setFixedWidth(LIST_WIDTH_PX)
+            if self.guide_list_slot.indexOf(self.list_panel) < 0:
+                self.guide_list_slot.insertWidget(0, self.list_panel)
+        else:
+            self.list_panel.setMinimumWidth(0)
+            self.list_panel.setMaximumWidth(QWIDGETSIZE_MAX)
+            if self.editor_layout.indexOf(self.list_panel) < 0:
+                self.editor_layout.insertWidget(1, self.list_panel)
+        self.list_panel.setVisible(state.tissue_phantom is None)
         self.fibre_sketch.setVisible(guide is not None)
         self.guide_rays_box.setVisible(guide is not None)
         if guide is not None:
@@ -960,6 +1073,7 @@ class FieldEditor(QWidget):
         self.guide_wavelength_list.clear()
         for nm, colour in wavelengths:
             item = QListWidgetItem(f"{nm:g} nm")
+            item.setSizeHint(QSize(0, max(21, self.field_list.fontMetrics().height() + 4)))
             item.setIcon(colour_swatch(colour))
             item.setData(Qt.ItemDataRole.UserRole, nm)
             self.guide_wavelength_list.addItem(item)
@@ -993,6 +1107,8 @@ class FieldEditor(QWidget):
         self.light_shown.emit()
         self.values_stack.setCurrentIndex(1 if phantom else 0)
         self.bottom_part.setVisible(not phantom)
+        self.editor_layout.setStretch(self.editor_layout.indexOf(self.values_stack), int(phantom))
+        self.list_panel.setVisible(not phantom)
         self.set_values_height()
 
     def set_values_height(self) -> None:
@@ -1029,6 +1145,11 @@ class FieldEditor(QWidget):
             if item is not None:
                 item.setIcon(colour_swatch(colour))
         self.hue_strip.show_colour(colours[state.selected_field_index])
+        self.wheel_button.setIcon(colour_swatch(colours[state.selected_field_index]))
+        self.selected_heading.setText(_list_name(state, state.selected_field_index))
+        self.column_labels[2].setText("Height y" if state.has_finite_object else "Width")
+        self.column_labels[3].setText("NA" if state.has_finite_object else "Angle")
+        self.field_list.viewport().update()
         self.colour_rule_box.blockSignals(True)
         automatic_row = self.colour_rule_box.findData(AUTOMATIC)
         self.colour_rule_box.setItemText(automatic_row, automatic_colour_text(state))
@@ -1195,6 +1316,7 @@ class FieldEditor(QWidget):
         self.fill_fraction_box.blockSignals(False)
         shown = isinstance(light, BeamField) and not state.scan_mirror.enabled and not filling
         self.round_box.setVisible(shown)
+        self.beam_shape_row.setVisible(isinstance(light, BeamField) and state.scan_mirror.enabled)
         if not isinstance(light, BeamField) or not shown:
             return
         self.round_box.setToolTip(

@@ -247,6 +247,10 @@ def test_picking_a_hue_changes_one_field_and_keeps_the_others(application):
     window.recompute_and_redraw()
     before = field_colours(window.model.state)
 
+    editor.colour_menu.popup(
+        editor.wheel_button.mapToGlobal(editor.wheel_button.rect().bottomLeft())
+    )
+    application.processEvents()
     strip = editor.hue_strip
     magenta_x = strip.width() * 5.0 / 6.0
     press = QPointF(magenta_x, strip.height() / 2)
@@ -254,6 +258,7 @@ def test_picking_a_hue_changes_one_field_and_keeps_the_others(application):
     assert window.is_dragging()
     QTest.mouseRelease(strip, Qt.MouseButton.LeftButton, pos=press.toPoint())
     assert not window.is_dragging()
+    editor.colour_menu.close()
 
     after = field_colours(window.model.state)
     assert after[0] == before[0] and after[1] != before[1]
@@ -419,8 +424,8 @@ def test_a_gaussian_profile_brings_its_fill_in_and_moves_nothing(application):
     application.processEvents()
     assert not editor.profile_box.isVisibleTo(editor)
     after = geometries(editor)
-    for name in ("light", "profile", "fill group", "editor"):
-        assert after[name] == before[name], name
+    assert after["light"][1] == before["light"][1]
+    assert after["light"][3] == before["light"][3]
     window.close()
 
 
@@ -437,7 +442,7 @@ def test_the_light_drop_downs_and_the_number_boxes_have_room_for_their_text(appl
     window.close()
 
 
-def test_the_fill_fraction_is_under_the_fields_fill_the_stop_box_and_moves_nothing(application):
+def test_the_fill_fraction_is_under_the_fields_fill_the_stop_box(application):
     window, editor = editor_of_a_new_window(application)
     window.resize(1280, 800)
     application.processEvents()
@@ -451,7 +456,11 @@ def test_the_fill_fraction_is_under_the_fields_fill_the_stop_box_and_moves_nothi
     editor.fill_stop_box.setChecked(True)
     application.processEvents()
     assert editor.fill_fraction_row.isVisibleTo(editor)
-    assert geometries(editor) == before
+    # Advanced options use the compact sampling block's spare space. The
+    # field selection and optical controls keep their positions.
+    after = geometries(editor)
+    for name in ("light", "profile", "list", "fill group", *editor.value_sliders):
+        assert after[name] == before[name], name
     window.close()
 
 

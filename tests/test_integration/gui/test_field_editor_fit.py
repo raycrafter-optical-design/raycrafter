@@ -52,7 +52,6 @@ def test_nothing_in_the_field_editor_is_cut_off_on_a_small_laptop(application, w
         assert cut_off(editor) == [], mode
 
     settled("beams")
-    original_top = editor.bottom_part.y()
     editor.mirror_box.setChecked(True)
     settled("scan mirror")
     editor.mirror_box.setChecked(False)
@@ -62,13 +61,31 @@ def test_nothing_in_the_field_editor_is_cut_off_on_a_small_laptop(application, w
         sketch = editor.fibre_sketch
         assert sketch.isVisibleTo(editor) == (kind == GUIDE_LIGHT)
         if kind == GUIDE_LIGHT:
-            assert editor.bottom_part.y() < original_top
-            assert sketch.y() > editor.rays_box.geometry().bottom()
+            assert (
+                sketch.y()
+                > editor.rays_box.mapTo(editor.bottom_part, QPoint(0, editor.rays_box.height())).y()
+            )
             # The list's container must not leave an empty column beside the visible list.
             assert editor.list_stack.width() == editor.guide_wavelength_list.width()
-            assert sketch.x() == editor.hue_strip.x() == editor.list_stack.width() + 12
+            assert sketch.x() == 0
             assert sketch.geometry().right() == editor.bottom_part.rect().right()
             assert editor.bottom_part.rect().contains(sketch.geometry())
         else:
-            assert editor.bottom_part.y() == original_top
+            assert editor.list_panel.geometry().bottom() < editor.values_stack.geometry().top()
+    window.close()
+
+
+def test_field_rows_scroll_without_expanding_the_form(application):
+    window = MainWindow()
+    window.resize(1450, 900)
+    window.show()
+    window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
+    editor = window.field_editor
+    for _ in range(5):
+        editor.add_button.click()
+    application.processEvents()
+    assert editor.field_list.count() > 4
+    assert editor.field_list.verticalScrollBar().maximum() > 0
+    assert editor.field_list.currentRow() == editor.field_list.count() - 1
+    assert editor.values_stack.y() > editor.list_panel.y()
     window.close()
