@@ -49,6 +49,7 @@ from raycrafter.core.state import (
     AnyElement,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -219,6 +220,8 @@ def _half_height_mm(state: OpticalState, trace: FastTrace) -> float:
         elif isinstance(element, PlacedObstruction):
             lines = obstruction_lines_mm(state, element)
             heights += [float(np.abs(line[1]).max()) for line in (lines.body, lines.vanes) if line]
+        elif isinstance(element, PlacedCubeSection):
+            continue
         elif not has_no_size(element):
             open_mm = trace.aperture_open_diameters_mm.get(index, DEFAULT_OPEN_DIAMETER_MM)
             heights.append(aperture_blade_mm(aperture_radius_mm(element, open_mm))[1])
@@ -297,6 +300,8 @@ def _draw_elements(drawing: _Drawing, state: OpticalState, trace: FastTrace) -> 
                 assembly_layers[element.assembly_id] = drawing.layer(name, elements)
             parent = assembly_layers[element.assembly_id]
         layer = drawing.layer(element.name, parent)
+        if isinstance(element, PlacedCubeSection):
+            continue  # a cage cube's cut is drawn with the cube (#450)
         if isinstance(element, PlacedObstruction):
             _draw_obstruction(drawing, layer, state, element)
             continue

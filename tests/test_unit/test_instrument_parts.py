@@ -22,6 +22,13 @@ INPUTS = {
     "scanner_relay": {"f1_mm": 40.0, "f2_mm": 80.0, "scanner_1_angle_count": 2.0},
     "oap_scanner_relay": {"rfl1_mm": 50.8, "rfl2_mm": 101.6, "arrangement": "U"},
     "galvo_pair": {"mirror_diameter_mm": 8.0, "gap_mm": 11.0, "scanner_2_angle_count": 2.0},
+    "cage_cube": {
+        "part": "DFM2",
+        "insert": "dichroic_passes",
+        "entry_face": "+x",
+        "roll": "90",
+        "dichroic_thickness_mm": 2.0,
+    },
 }
 
 

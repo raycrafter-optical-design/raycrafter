@@ -763,8 +763,89 @@ class PlacedObstruction:
         return self.z
 
 
+@dataclass
+class PlacedCubeSection:
+    """Part of a cage cube on the light's path (#450): its openings over a length of the path.
+
+    A cage cube is a live instrument (``raycrafter.core.cage_cubes``): a front section, then
+    the optic it holds (a fold mirror or a tilted dichroic, or none), then a back section.
+    A section bends no light; it only blocks what meets the cube's metal, at each opening the
+    light passes along its length, as the cube's packaged part says (``raycrafter.optomech``).
+
+    The section is the stretch from ``from_mm`` to ``to_mm`` of one of the part's channels,
+    measured from the face the light enters (unfolded past a turn). ``z`` is where that
+    stretch starts on the bench.
+
+    Attributes
+    ----------
+    z : float
+        Where the section starts (mm).
+    part_number : str
+        The cube's part, e.g. "DFM1/M" (``raycrafter.optomech.load_part``).
+    entry_face : str
+        The cube's face the light enters, in the part's own axes, e.g. "-x".
+    roll : int
+        How far the cube is turned about the light's axis, in quarter turns (0 to 3); see
+        ``cage_cubes.bench_rotation``.
+    holder : str
+        What the channel holds: ``raycrafter.optomech.EMPTY`` or ``OPTIC``.
+    turned : bool
+        True if the channel is turned by the cube's optic.
+    from_mm, to_mm : float
+        The stretch of the channel the section covers (mm from the entry face).
+    label, assembly_id, locked_to_next, element_id, medium_after
+        As for ``PlacedLens``.
+    is_stop, is_back_aperture : bool
+        Always False: a section is neither. Here so that every element has them.
+    """
+
+    z: float
+    part_number: str
+    entry_face: str
+    roll: int
+    holder: str
+    turned: bool
+    from_mm: float
+    to_mm: float
+    label: str = ""
+    assembly_id: int | None = None
+    locked_to_next: bool = False
+    is_stop: bool = False
+    is_back_aperture: bool = False
+    element_id: str = field(default_factory=new_element_id, compare=False)
+    medium_after: str = "air"
+
+    @property
+    def name(self) -> str:
+        """What the section is called on the bench: the user's name for it, else
+        ``usual_name``."""
+        return self.label or self.usual_name
+
+    @property
+    def usual_name(self) -> str:
+        """Its cube's part number, e.g. "DFM1/M"."""
+        return self.part_number
+
+    @property
+    def surface_count(self) -> int:
+        """How many surfaces it adds to the optical system: one for each opening plane."""
+        from raycrafter.core import cage_cubes  # it reads the packaged part
+
+        return len(cage_cubes.section_planes(self))
+
+    @property
+    def thickness(self) -> float:
+        """The length of the stretch it covers (mm)."""
+        return self.to_mm - self.from_mm
+
+    @property
+    def back_z(self) -> float:
+        """Where the section ends (mm)."""
+        return self.z + self.thickness
+
+
 # Anything that stands on the axis between the source plane and the image plane.
-AnyElement = PlacedLens | PlacedAperture | PlacedMirror | PlacedObstruction
+AnyElement = PlacedLens | PlacedAperture | PlacedMirror | PlacedObstruction | PlacedCubeSection
 
 
 def is_fold_mirror(element: AnyElement) -> bool:
@@ -774,9 +855,10 @@ def is_fold_mirror(element: AnyElement) -> bool:
 
 
 def bends_nothing(element: AnyElement) -> bool:
-    """True for a flat fold mirror or an obstruction: elements that do nothing to the light
-    but block some of it, so that what lies behind them is seen from the lens in front."""
-    return is_fold_mirror(element) or isinstance(element, PlacedObstruction)
+    """True for a flat fold mirror, an obstruction or a cage cube's section: elements that do
+    nothing to the light but block some of it, so that what lies behind them is seen from the
+    lens in front."""
+    return is_fold_mirror(element) or isinstance(element, (PlacedObstruction, PlacedCubeSection))
 
 
 def is_focusing(element: AnyElement) -> bool:
@@ -1666,6 +1748,8 @@ def _element_from_dict(data: dict) -> AnyElement:
                 "scan": None if scan is None else MirrorScan(**scan),
             }
         )
+    if "entry_face" in data:
+        return PlacedCubeSection(**data)
     if "vane_count" in data:
         return PlacedObstruction(**{**data, "shape": ObstructionShape(data["shape"])})
     if "diameter_mm" in data:

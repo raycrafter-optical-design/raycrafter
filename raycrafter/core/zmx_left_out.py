@@ -20,6 +20,7 @@ from raycrafter.core.state import (
     ColourRule,
     ObjectPoint,
     OpticalState,
+    PlacedCubeSection,
 )
 from raycrafter.core.zmx_export import file_pivot_z_mm, writes_gaussian_apodization
 from raycrafter.core.zmx_media import has_coated_window, uses_named_medium
@@ -56,6 +57,12 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
             "the instrument's recipe (its inputs: it comes back as plain elements)"
             if len(state.instruments) == 1
             else "the instruments' recipes (their inputs: they come back as plain elements)"
+        )
+    if any(isinstance(element, PlacedCubeSection) for element in state.elements):
+        # (#450) A cube's opening is an outline a radius at each angle, which Zemax's
+        # apertures cannot be (``zmx_export.save_zmx``).
+        left_out.append(
+            "the cage cubes' bores, which clip the light (only their optics are written)"
         )
     if state.fields_fill_stop and state.stop_fill_fraction < 1.0:
         left_out.append(

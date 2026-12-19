@@ -44,7 +44,7 @@ from types import ModuleType
 import numpy as np
 
 from raycrafter import palette
-from raycrafter.core import fold_path, off_axis_parabola
+from raycrafter.core import cage_cubes, fold_path, off_axis_parabola
 from raycrafter.core.analysis import trace_ray_bundles
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fold_mirrors import face_axes, face_sag_mm
@@ -414,6 +414,8 @@ def _left_out(state: OpticalState) -> list[str]:
     obstruction_count = sum(isinstance(element, PlacedObstruction) for element in state.elements)
     if obstruction_count:
         notes.append(f"Obstructions were left out ({obstruction_count}).")
+    if cube_count := cage_cubes.cube_count(state):
+        notes.append(f"Cage cubes' bodies were left out ({cube_count}); their optics are in.")
     if state.detector is not None:
         notes.append("The detector was left out.")
     return notes

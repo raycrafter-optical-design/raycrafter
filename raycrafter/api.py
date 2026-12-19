@@ -83,7 +83,7 @@ from raycrafter.assembly_methods import AssemblyMethods
 from raycrafter.collimation_methods import CollimationMethods
 from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import gaps
+from raycrafter.core import cage_cubes, gaps
 from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.materials import material_label
@@ -95,6 +95,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedMirror,
     PlacedObstruction,
     plain_reference,
@@ -140,7 +141,9 @@ class ElementInfo:
 
     An element is a lens (``kind`` "lens"), a variable aperture, an iris (``kind``
     "aperture"), a flat fold mirror (``kind`` "fold_mirror"), a curved mirror (``kind``
-    "curved_mirror", #373) or an obstruction with spider vanes (``kind`` "obstruction", #374).
+    "curved_mirror", #373), an obstruction with spider vanes (``kind`` "obstruction", #374)
+    or a section of a cage cube (``kind`` "cube_section", #450: the openings either side of
+    its optic; the cube is a live instrument, ``Bench.instruments``).
     The properties only a lens has are None (or False) for the others, and the mirror's own
     properties (``incidence_deg`` to ``length_mm``, ``radius_mm`` and
     ``conic``) are None for the others. Every z is a distance along the light path, which a
@@ -154,7 +157,7 @@ class ElementInfo:
     id : str
         Names this element wherever it is moved to (see ``Bench.element``).
     kind : str
-        "lens", "aperture", "fold_mirror", "curved_mirror" or "obstruction".
+        "lens", "aperture", "fold_mirror", "curved_mirror", "obstruction" or "cube_section".
     part_number : str or None
         Catalogue part number, e.g. ``"AC254-100-A"``. A paraxial lens is called e.g.
         ``"Paraxial f=+100 mm"``; a lens loaded from a ZMX file that matched no catalogue
@@ -1043,6 +1046,18 @@ class Bench(
                 kind="aperture",
                 part_number=None,
                 clear_diameter_mm=None if diameter_mm is None else float(diameter_mm),
+                focal_length_mm=None,
+                flipped=False,
+                is_paraxial=False,
+                vendor=None,
+                mount_type=None,
+                **common,
+            )
+        if isinstance(element, PlacedCubeSection):
+            return ElementInfo(
+                kind="cube_section",
+                part_number=element.part_number,
+                clear_diameter_mm=float(cage_cubes.section_clear_diameter_mm(element)),
                 focal_length_mm=None,
                 flipped=False,
                 is_paraxial=False,

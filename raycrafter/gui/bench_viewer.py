@@ -34,7 +34,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core import instruments, obstructions
+from raycrafter.core import cage_cubes, instruments, obstructions
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
@@ -50,6 +50,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -81,6 +82,8 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
         return [f"Ø{element.diameter_mm:g} mm"]
     if isinstance(element, PlacedObstruction):
         return [obstructions.description(element)]
+    if isinstance(element, PlacedCubeSection):
+        return [f"clear \u00d8{cage_cubes.section_clear_diameter_mm(element):.3g} mm"]
     if isinstance(element, PlacedMirror) and element.is_off_axis:  # (#376)
         return [
             f"{mirror_size_text(element)}, {element.off_axis_deg:g}\u00b0 off axis, "

@@ -61,6 +61,7 @@ import numpy as np
 
 from raycrafter.core import (
     assemblies,
+    cage_cubes,
     galvo_pair,
     gaps,
     hubble,
@@ -98,6 +99,7 @@ KINDS: dict[str, InstrumentKind] = {
         scanner_relay.KIND,
         oap_scanner_relay.KIND,
         galvo_pair.KIND,
+        cage_cubes.KIND,
     )
 }
 
@@ -257,7 +259,7 @@ def insert_instrument(
     max_image_z : float
         As in ``placement.insert_elements``.
     assembly_name : str, optional
-        The name of the new assembly; by default the kind's title.
+        The name of the new assembly; by default the kind's (``InstrumentKind.default_name``).
 
     Returns
     -------
@@ -288,7 +290,7 @@ def insert_instrument(
             )
     try:
         new_indices = placement.insert_elements(
-            state, new_elements, max_image_z, assembly_name or kind.title
+            state, new_elements, max_image_z, assembly_name or kind.default_name(checked)
         )
     except ValueError:
         for element, was_stop in zip(new_elements, stop_marks):
@@ -409,6 +411,8 @@ def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, ob
         )
     if lost_stop:
         state.fields_fill_stop = False  # the stop has gone, and with it what was to be filled
+    if state.assembly_names.get(assembly_id) == kind.default_name(instrument.inputs):
+        state.assembly_names[assembly_id] = kind.default_name(inputs)  # not renamed by the user
     state.instruments[assembly_id] = Instrument(kind.name, inputs)
     scanners.sync_fields(state)
     telescope_fields.set_telescope_fields(state, kind, inputs)

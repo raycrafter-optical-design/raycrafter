@@ -47,7 +47,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   refuses fields that are not the scan (`scanners.make_scan_fields`). ZMX: `c.zmx_scanner` (#387). Element types include `black_box` (by part number, rebuilt from `l.whitebox`, #266;
   `flipped`, #299; an `objective` element (#355): `front_z_mm` and an `objective` dict of the datasheet values, `field_limit` typed `FrontAperture` or `FieldFalloff`; no format bump, not in the added-keys tables) and `aberrated_paraxial` (a paraxial lens with `aberrations`
   {`ABERRATION_KEYS`: full field, W terms in um}, #323; ZMX export writes it as a plain paraxial
-  lens and `c.zmx_left_out` says so).
+  lens and `c.zmx_left_out` says so), and `cube_section` (#450: a cage cube's section,
+  `CUBE_SECTION_KEYS`, checked against its packaged part by `cage_cubes.section_problem`; no format
+  bump). ZMX export leaves sections out (`cage_cubes.without_sections`); STEP leaves cube bodies out.
 - `c.project_elements` (split from `project_file`, #389): the element types' file keys (`*_KEYS`,
   `ADDED_*_KEYS`, `ABERRATION_KEYS`, `OBJECTIVE_*`, `FOLD_MIRROR_KEYS`, `MIRROR_SCAN_KEYS`, ...) and
   `element_to_dict`/`element_from_dict` (+ `_lens_from_dict`, `_surface_from_dict`, ...; `c.user_parts`

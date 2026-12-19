@@ -56,7 +56,7 @@ from optiland.physical_apertures import (
 from optiland.rays import RealRays
 from optiland.surfaces import Surface
 
-from raycrafter.core import glass_catalogues, materials, obstructions
+from raycrafter.core import cage_cubes, glass_catalogues, materials, obstructions
 from raycrafter.core.aberrated_lens import give_aberrations, set_arriving_vergences
 from raycrafter.core.black_box import (
     BlackBoxInteraction,
@@ -89,6 +89,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -413,8 +414,11 @@ def _add_element_and_image_surfaces(
         return
 
     first_lens = next((element for element in surfaced if isinstance(element, PlacedLens)), None)
-    # An obstruction is never the stop (#374), unless nothing else has a surface.
-    unobstructing = [e for e in surfaced if not isinstance(e, PlacedObstruction)] or surfaced
+    # An obstruction is never the stop (#374), nor a cage cube's section (#450), unless nothing
+    # else has a surface.
+    unobstructing = [
+        e for e in surfaced if not isinstance(e, (PlacedObstruction, PlacedCubeSection))
+    ] or surfaced
     stop_element = unobstructing[0] if first_lens is None else first_lens
     stop = filled_stop(state)
     if stop is not None:
@@ -449,6 +453,26 @@ def _add_element_and_image_surfaces(
                 **medium,
             )
             surface_index += 1
+            continue
+
+        if isinstance(element, PlacedCubeSection):
+            # A cage cube's openings (#450): a flat surface in air at each opening plane, which
+            # blocks the rays outside the opening's outline.
+            planes = cage_cubes.section_apertures(element)
+            for plane_number, (depth_mm, opening) in enumerate(planes):
+                if plane_number + 1 < len(planes):
+                    thickness = planes[plane_number + 1][0] - depth_mm
+                else:
+                    thickness = element.back_z - (element.z + depth_mm) + gap_after
+                optic.surfaces.add(
+                    index=surface_index,
+                    radius=np.inf,
+                    thickness=thickness,
+                    is_stop=is_stop and plane_number == 0,
+                    aperture=opening,
+                    **medium,
+                )
+                surface_index += 1
             continue
 
         if isinstance(element, PlacedMirror) and element.is_off_axis:

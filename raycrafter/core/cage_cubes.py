@@ -1,0 +1,546 @@
+"""Cage cubes on the bench (#450): a vendor's cube that the light passes through, as a live
+instrument.
+
+A cube is one of the packaged parts of ``raycrafter.optomech`` (Thorlabs cage cubes made from
+their STEP files), turned so that the light enters one of its open faces, and holding a fold
+mirror, a dichroic or (a C4W only) nothing. It is a live instrument
+(``raycrafter.core.instruments``), so the user sees and edits one thing; its elements are
+
+- a front section (``PlacedCubeSection``): the cube's openings from the entry face to its optic,
+- the optic: a fold mirror (``PlacedMirror``, for a mirror or a dichroic that reflects) at the
+  cube's centre, or a window tilted by 45 degrees (``plate_tilt``, a dichroic the light passes),
+  or none,
+- a back section: the openings from the optic to the exit face.
+
+**Openings.** A section clips the light where it meets the cube's metal, at each opening plane
+in its length (``section_planes``): the opening's outline, a radius at each angle about the
+light's axis, as the part's channel gives it. A channel has an opening at every 0.2 mm; only
+the planes that clip more than their neighbours are kept (``channel_planes``). Past a turn the channel is unfolded, as
+the bench traces a fold mirror, so the back section's planes lie straight on.
+
+**Orientation.** The cube's own axes are turned onto the bench's by ``bench_rotation``: the
+light enters through ``entry_face`` along the bench's +z, and ``roll`` quarter turns about the
+axis set which way up it is. Only orientations whose channel exists are offered (the light
+enters and leaves through open bores; Rob, 261219): ``orientation_problem`` says why another is
+refused.
+
+**Approximations.** A dichroic the light passes is a round plate as wide as the optic is long
+(only round plates tilt, #425); the cube's holder clips the light before the plate's edge
+would. Its two faces lie either side of the cube's centre, so the openings within half its
+thickness of the centre are left out. The optic's face lies through the cube's centre.
+
+This module has no Qt code.
+"""
+
+from __future__ import annotations
+
+import functools
+import math
+from collections.abc import Mapping
+from dataclasses import replace
+
+import numpy as np
+from optiland.physical_apertures.base import BaseAperture
+
+from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind, InstrumentResult
+from raycrafter.core.state import (
+    AnyElement,
+    InstrumentInput,
+    MirrorShape,
+    OpticalState,
+    PlacedCubeSection,
+    PlacedMirror,
+)
+from raycrafter.optomech import (
+    EMPTY,
+    FACES,
+    OPTIC,
+    Channel,
+    load_part,
+    part_numbers,
+    transverse_axes,
+)
+
+KIND_NAME = "cage_cube"
+
+# What the cube holds (the "insert" input).
+NOTHING = "nothing"  # a C4W only: no clip, no optic
+MIRROR = "mirror"
+DICHROIC_REFLECTS = "dichroic_reflects"
+DICHROIC_PASSES = "dichroic_passes"
+INSERTS = (MIRROR, DICHROIC_REFLECTS, DICHROIC_PASSES, NOTHING)
+INSERT_LABELS = ("Mirror", "Dichroic, reflected", "Dichroic, transmitted", "Nothing")
+ROLLS = ("0", "90", "180", "270")  # degrees about the light's axis
+
+DICHROIC_GLASS = "N-BK7"
+DEFAULT_DICHROIC_THICKNESS_MM = 1.0
+MIN_DICHROIC_THICKNESS_MM = 0.1
+MAX_DICHROIC_THICKNESS_MM = 5.0
+
+# A channel's openings are taken in bins along its length (``channel_planes``): at most this
+# many, and none shorter than MIN_BIN_MM.
+BIN_COUNT = 20
+MIN_BIN_MM = 1.0
+# An opening plane is left out if no ray passing the planes kept either side of it could come
+# nearer than this to its metal (mm).
+PLANE_TOLERANCE_MM = 0.1
+# A ray exactly on an opening's edge passes, as at every rim (``optic_builder``).
+RIM_TOLERANCE_MM = 1e-9
+
+
+# ------------------------------------------------------------------ orientation
+
+
+def bench_rotation(entry_face: str, roll: int) -> np.ndarray:
+    """The rotation (3 x 3) from the cube's own axes to the bench's.
+
+    The light enters through ``entry_face`` travelling along the bench's +z. With ``roll`` 0
+    the first axis across the path (``transverse_axes``: the cube's +y, its top, unless the
+    light goes along y) points up the bench (+y), and the second to -x; each quarter turn of
+    ``roll`` turns the cube a further 90 degrees about +z, from +x towards +y.
+    """
+    direction = -np.array(FACES[entry_face], dtype=float)
+    first, second = transverse_axes(direction)
+    own = np.column_stack([first, second, direction])  # the cube's axes for the path
+    bench = np.column_stack([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+    angle = math.radians(90.0 * roll)
+    turn = np.array(
+        [
+            [math.cos(angle), -math.sin(angle), 0.0],
+            [math.sin(angle), math.cos(angle), 0.0],
+            [0.0, 0.0, 1.0],
+        ]
+    )
+    return turn @ bench @ own.T
+
+
+def holder_and_turn(insert: str) -> tuple[str, bool]:
+    """Which channel an insert uses: what it holds (``EMPTY`` or ``OPTIC``) and whether the
+    light is turned."""
+    if insert == NOTHING:
+        return EMPTY, False
+    return OPTIC, insert in (MIRROR, DICHROIC_REFLECTS)
+
+
+def channel_of(part_number: str, entry_face: str, holder: str, turned: bool) -> Channel | None:
+    """The part's channel entering through ``entry_face`` with this holder and turn; None if
+    the light cannot take that path."""
+    for channel in load_part(part_number).channels_from(entry_face):
+        if channel.holder == holder and channel.turned == turned:
+            return channel
+    return None
+
+
+def orientation_problem(part_number: str, entry_face: str, insert: str) -> str:
+    """Why a cube cannot stand so (the light entering through ``entry_face``, holding
+    ``insert``), or "" if it can."""
+    part = load_part(part_number)
+    if insert == NOTHING and part.clip is None:
+        return f"A {part_number} always holds its optic: choose a mirror or a dichroic"
+    holder, turned = holder_and_turn(insert)
+    if channel_of(part_number, entry_face, holder, turned) is not None:
+        return ""
+    if turned:
+        return (
+            f"Light entering a {part_number} through its {entry_face} face cannot be turned by "
+            "its optic: it would meet the optic's back or leave through no bore"
+        )
+    return f"Light entering a {part_number} through its {entry_face} face meets no bore"
+
+
+def usable_entry_faces(part_number: str, insert: str) -> list[str]:
+    """The faces light may enter a cube through, holding ``insert``, in ``FACES`` order. Every
+    roll of each is usable."""
+    return [face for face in FACES if not orientation_problem(part_number, face, insert)]
+
+
+# ------------------------------------------------------------------ openings
+
+
+@functools.cache
+def channel_planes(
+    part_number: str, entry_face: str, holder: str, turned: bool
+) -> tuple[tuple[float, np.ndarray], ...]:
+    """The opening planes of a channel that clip the light: (depth from the entry face in mm,
+    radius at each angle in mm), in order of depth.
+
+    The channel is cut into bins along its length, each at most ``BIN_COUNT``-th of it and
+    no shorter than ``MIN_BIN_MM``; a bin becomes one plane at its middle, as narrow at each
+    angle as the narrowest opening within it, so that it clips at least as much as the
+    metal does (and a ray slanting by s more by at most s times half a bin). The cube's
+    holder and side ports sweep round the axis with depth, so there is no handful of planes
+    that would do. Then most planes are not needed: a straight ray between two planes is
+    nowhere further from the axis than at one of them, so a plane clips nothing more than its
+    neighbours if it is, at every angle, at least as wide as the wider of them
+    (``_needed_planes``, to within ``PLANE_TOLERANCE_MM``).
+    """
+    channel = channel_of(part_number, entry_face, holder, turned)
+    if channel is None:
+        raise ValueError(f"A {part_number} has no such channel from its {entry_face} face")
+    bin_count = max(1, min(BIN_COUNT, int(channel.length_mm / MIN_BIN_MM)))
+    edges = np.linspace(0.0, channel.length_mm, bin_count + 1)
+    candidates: list[tuple[float, np.ndarray]] = []
+    for start_mm, end_mm in zip(edges, edges[1:]):
+        within = [
+            run.radii_mm for run in channel.runs if run.to_mm >= start_mm and run.from_mm <= end_mm
+        ]
+        candidates.append((0.5 * (start_mm + end_mm), np.min(within, axis=0)))
+    return tuple(candidates[index] for index in _needed_planes(candidates))
+
+
+def _needed_planes(candidates: list[tuple[float, np.ndarray]]) -> list[int]:
+    """Which of the candidate planes to keep (indices, in order): the first and last, then,
+    one at a time, whichever is narrowest beyond the wider of its kept neighbours, while one
+    is by more than ``PLANE_TOLERANCE_MM`` at some angle."""
+    radii = np.array([radii_mm for _depth, radii_mm in candidates])
+    kept = [0, len(candidates) - 1]
+    while True:
+        kept.sort()
+        worst_excess_mm, worst = PLANE_TOLERANCE_MM, None
+        for before, after in zip(kept, kept[1:]):
+            if after - before < 2:
+                continue
+            bound = np.maximum(radii[before], radii[after])
+            excess = (bound - radii[before + 1 : after]).max(axis=1)
+            position = int(np.argmax(excess))
+            if excess[position] > worst_excess_mm:
+                worst_excess_mm, worst = float(excess[position]), before + 1 + position
+        if worst is None:
+            return kept
+        kept.append(worst)
+
+
+@functools.cache
+def _section_planes(
+    part_number: str, entry_face: str, holder: str, turned: bool, from_mm: float, to_mm: float
+) -> tuple[tuple[float, np.ndarray], ...]:
+    return tuple(
+        (depth - from_mm, radii)
+        for depth, radii in channel_planes(part_number, entry_face, holder, turned)
+        if from_mm <= depth < to_mm
+    )
+
+
+def section_problem(section: PlacedCubeSection) -> str:
+    """Why a section names no part or channel this RayCrafter has, or "" if it is one."""
+    if section.part_number not in part_numbers():
+        return (
+            f"there is no cage cube {section.part_number!r} (there are {', '.join(part_numbers())})"
+        )
+    if section.entry_face not in FACES:
+        return f"a cube's face is one of {', '.join(FACES)}, not {section.entry_face!r}"
+    if section.roll not in range(len(ROLLS)):
+        return f"a cube's roll is 0 to {len(ROLLS) - 1} quarter turns, not {section.roll}"
+    channel = channel_of(section.part_number, section.entry_face, section.holder, section.turned)
+    if channel is None:
+        return f"a {section.part_number} has no such path from its {section.entry_face} face"
+    if not 0.0 <= section.from_mm < section.to_mm <= channel.length_mm + 1e-6:
+        return f"a section of a {section.part_number} lies within its length"
+    return ""
+
+
+def section_planes(section: PlacedCubeSection) -> tuple[tuple[float, np.ndarray], ...]:
+    """A section's opening planes: (distance from the section's front in mm, radius at each
+    angle in mm), in order. Cached: cheap on the fast path."""
+    return _section_planes(
+        section.part_number,
+        section.entry_face,
+        section.holder,
+        section.turned,
+        section.from_mm,
+        section.to_mm,
+    )
+
+
+def section_clear_diameter_mm(section: PlacedCubeSection) -> float:
+    """The widest round beam a section passes on its axis (mm): twice its narrowest opening;
+    infinite if it has no opening plane."""
+    planes = section_planes(section)
+    if not planes:
+        return math.inf
+    return 2.0 * min(float(radii.min()) for _depth, radii in planes)
+
+
+def transverse_on_bench(section: PlacedCubeSection) -> tuple[np.ndarray, np.ndarray]:
+    """The bench's (x, y) directions of a section's angles 0 and 90 degrees."""
+    direction = -np.array(FACES[section.entry_face], dtype=float)
+    first, second = transverse_axes(direction)
+    rotation = bench_rotation(section.entry_face, section.roll)
+    return (rotation @ first)[:2], (rotation @ second)[:2]
+
+
+class CubeOpening(BaseAperture):
+    """Optiland's aperture for one opening plane of a cube: it lets through the rays inside
+    the opening's outline (a radius at each angle about the axis, straight between them).
+
+    ``r_max`` is the widest radius, so that code reading a rim's radius finds one.
+    """
+
+    def __init__(self, radii_mm: np.ndarray, first: np.ndarray, second: np.ndarray) -> None:
+        self.radii_mm = np.asarray(radii_mm, dtype=float)
+        self.first, self.second = first, second
+        self.r_max = float(self.radii_mm.max())
+
+    @property
+    def extent(self) -> tuple[float, float, float, float]:
+        """The opening's widest extent in x and y (mm)."""
+        return -self.r_max, self.r_max, -self.r_max, self.r_max
+
+    def radius_at(self, angle: np.ndarray) -> np.ndarray:
+        """The opening's radius (mm) at each angle (radians, from the first axis towards the
+        second), straight between the measured angles."""
+        count = len(self.radii_mm)
+        position = np.mod(angle, 2.0 * math.pi) * count / (2.0 * math.pi)
+        below = np.floor(position).astype(int) % count
+        above = (below + 1) % count
+        fraction = position - np.floor(position)
+        return (1.0 - fraction) * self.radii_mm[below] + fraction * self.radii_mm[above]
+
+    def contains(self, x, y):
+        """True for each point (bench x, y in mm) inside the opening."""
+        x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+        along_first = x * self.first[0] + y * self.first[1]
+        along_second = x * self.second[0] + y * self.second[1]
+        radius = np.hypot(along_first, along_second)
+        angle = np.arctan2(along_second, along_first)
+        return radius <= self.radius_at(angle) + RIM_TOLERANCE_MM
+
+    def scale(self, scale_factor: float) -> None:
+        """Not used: RayCrafter rebuilds the system rather than scaling it."""
+        raise NotImplementedError("A cube's opening is not scaled")
+
+
+def section_side_profile_mm(
+    section: PlacedCubeSection,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The section's openings in the side view's plane (bench y-z): z at each opening plane
+    (mm), and the opening's edge above and below the axis there (y, mm; below is negative)."""
+    first, second = transverse_on_bench(section)
+    planes = section_planes(section)
+    z = np.array([section.z + depth for depth, _radii in planes])
+    edges = []
+    for direction in (1.0, -1.0):
+        angle = math.atan2(direction * second[1], direction * first[1])  # bench +y or -y
+        edges.append(
+            [
+                float(CubeOpening(radii, first, second).radius_at(np.array(angle)))
+                for _depth, radii in planes
+            ]
+        )
+    return z, np.array(edges[0]), -np.array(edges[1])
+
+
+def section_apertures(section: PlacedCubeSection) -> list[tuple[float, CubeOpening]]:
+    """Each opening plane of a section as (distance from its front in mm, Optiland aperture)."""
+    first, second = transverse_on_bench(section)
+    return [(depth, CubeOpening(radii, first, second)) for depth, radii in section_planes(section)]
+
+
+def without_sections(state: OpticalState) -> OpticalState:
+    """A copy of the bench without its cubes' sections (their optics stay), for a file that
+    cannot hold a cube's openings: a ZMX file (#450). The same state if it has none."""
+    if not any(isinstance(element, PlacedCubeSection) for element in state.elements):
+        return state
+    kept: list[AnyElement] = [
+        element for element in state.elements if not isinstance(element, PlacedCubeSection)
+    ]
+    return replace(state, elements=kept)
+
+
+def cube_count(state: OpticalState) -> int:
+    """How many cage cubes are on the bench."""
+    return sum(instrument.kind == KIND_NAME for instrument in state.instruments.values())
+
+
+# ------------------------------------------------------------------ the instrument
+
+
+def _centre_depth_mm(part_number: str, entry_face: str) -> float:
+    """How far the cube's centre is from its entry face (mm)."""
+    extent = load_part(part_number).extent_mm
+    outward = np.array(FACES[entry_face])
+    axis = int(np.argmax(np.abs(outward)))
+    return float(extent[axis, 1] if outward[axis] > 0 else -extent[axis, 0])
+
+
+def _turn_deg(channel: Channel, rotation: np.ndarray) -> float:
+    """The fold mirror's ``turn_deg``: the bench direction the light leaves the cube in."""
+    leaving = rotation @ np.array(FACES[channel.exit_face], dtype=float)
+    return math.degrees(math.atan2(leaving[1], leaving[0])) % 360.0
+
+
+def _plate_tilts_deg(part_number: str, rotation: np.ndarray) -> tuple[float, float]:
+    """The tilts (about x, about y; degrees) that lay a plate on the cube's optic's face."""
+    normal = rotation @ load_part(part_number).holder_normal
+    if normal[2] < 0:
+        normal = -normal  # a plate's two faces are alike
+    if abs(normal[1]) > abs(normal[0]):
+        # Turning (0, 0, 1) about x by a gives (0, -sin a, cos a) (``plate_tilt.rotation_xy``).
+        return -math.degrees(math.atan2(normal[1], normal[2])), 0.0
+    return 0.0, math.degrees(math.atan2(normal[0], normal[2]))
+
+
+def _section(
+    part_number: str,
+    channel: Channel,
+    roll: int,
+    from_mm: float,
+    to_mm: float,
+) -> PlacedCubeSection:
+    return PlacedCubeSection(
+        z=from_mm,
+        part_number=part_number,
+        entry_face=channel.entry_face,
+        roll=roll,
+        holder=channel.holder,
+        turned=channel.turned,
+        from_mm=from_mm,
+        to_mm=to_mm,
+    )
+
+
+def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
+    """The cube's elements, its entry face at z = 0: front section, optic (if any), back
+    section (see the module docstring)."""
+    part_number, entry_face = str(inputs["part"]), str(inputs["entry_face"])
+    insert, roll = str(inputs["insert"]), ROLLS.index(str(inputs["roll"]))
+    problem = orientation_problem(part_number, entry_face, insert)
+    if problem:
+        raise ValueError(problem)
+    holder, turned = holder_and_turn(insert)
+    channel = channel_of(part_number, entry_face, holder, turned)
+    assert channel is not None  # ``orientation_problem`` found it
+    part = load_part(part_number)
+    rotation = bench_rotation(entry_face, roll)
+    width_mm, length_mm, _thickness = part.optic_mm
+    if turned:
+        assert channel.turn_depth_mm is not None
+        centre_mm = channel.turn_depth_mm
+        mirror = PlacedMirror(
+            z=centre_mm,
+            incidence_deg=45.0,
+            turn_deg=_turn_deg(channel, rotation),
+            label="Dichroic" if insert == DICHROIC_REFLECTS else "",
+        )
+        if width_mm == length_mm:  # a round optic, as the C4W's made-up clip holds
+            mirror.shape, mirror.diameter_mm = MirrorShape.ROUND, width_mm
+        else:
+            mirror.shape, mirror.width_mm, mirror.length_mm = (
+                MirrorShape.RECTANGLE,
+                width_mm,
+                length_mm,
+            )
+        return [
+            _section(part_number, channel, roll, 0.0, centre_mm),
+            mirror,
+            _section(part_number, channel, roll, centre_mm, channel.length_mm),
+        ]
+    centre_mm = _centre_depth_mm(part_number, entry_face)
+    if insert == NOTHING:
+        return [
+            _section(part_number, channel, roll, 0.0, centre_mm),
+            _section(part_number, channel, roll, centre_mm, channel.length_mm),
+        ]
+    from raycrafter.core.windows import make_window  # windows imports the optic builder
+
+    thickness_mm = float(inputs["dichroic_thickness_mm"])
+    front_mm, back_mm = centre_mm - thickness_mm / 2.0, centre_mm + thickness_mm / 2.0
+    plate = make_window(
+        diameter_mm=length_mm, thickness_mm=thickness_mm, material=DICHROIC_GLASS, z=front_mm
+    )
+    plate.label = "Dichroic"
+    plate.tilt_x_deg, plate.tilt_y_deg = _plate_tilts_deg(part_number, rotation)
+    back = _section(part_number, channel, roll, back_mm, channel.length_mm)
+    return [_section(part_number, channel, roll, 0.0, front_mm), plate, back]
+
+
+def clear_diameter_mm(inputs: Mapping[str, InstrumentInput]) -> float:
+    """The widest round beam the cube passes on its axis (mm): twice its narrowest opening."""
+    holder, turned = holder_and_turn(str(inputs["insert"]))
+    channel = channel_of(str(inputs["part"]), str(inputs["entry_face"]), holder, turned)
+    if channel is None:
+        raise ValueError(
+            orientation_problem(
+                str(inputs["part"]), str(inputs["entry_face"]), str(inputs["insert"])
+            )
+        )
+    return 2.0 * channel.narrowest_radius_mm()
+
+
+def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
+    """Its clear diameter and its length along the light."""
+    holder, turned = holder_and_turn(str(inputs["insert"]))
+    channel = channel_of(str(inputs["part"]), str(inputs["entry_face"]), holder, turned)
+    if channel is None:
+        return []
+    return [
+        InstrumentResult("clear_diameter_mm", "clear ⌀", clear_diameter_mm(inputs), "mm"),
+        InstrumentResult("length_mm", "length", channel.length_mm, "mm"),
+    ]
+
+
+def assembly_name(inputs: Mapping[str, InstrumentInput]) -> str:
+    """What a cube is called on the bench: its part number."""
+    return str(inputs["part"])
+
+
+def _kind() -> InstrumentKind:
+    parts = part_numbers()
+    return InstrumentKind(
+        name=KIND_NAME,
+        title="Cage cube",
+        description=(
+            "A vendor's cage cube the light passes through, turned so that the light enters one "
+            "of its open faces; it holds a fold mirror, a dichroic that reflects or passes the "
+            "light, or (a C4W) nothing. Its bores clip the light as the real cube's do."
+        ),
+        inputs=(
+            InputSpec(
+                "part",
+                "Part",
+                "DFM1/M" if "DFM1/M" in parts else parts[0],
+                choices=parts,
+                description="The cube's part number",
+            ),
+            InputSpec(
+                "insert",
+                "Holds",
+                MIRROR,
+                choices=INSERTS,
+                choice_labels=INSERT_LABELS,
+                description="What the cube holds at its centre",
+            ),
+            InputSpec(
+                "entry_face",
+                "Entry face",
+                "-x",
+                choices=tuple(FACES),
+                description="The cube's face the light enters, in its own axes",
+            ),
+            InputSpec(
+                "roll",
+                "Roll",
+                "90",  # the default cube turns the light up, in the side view's plane
+                choices=ROLLS,
+                choice_labels=("0°", "90°", "180°", "270°"),
+                description="How far the cube is turned about the light's axis",
+            ),
+            InputSpec(
+                "dichroic_thickness_mm",
+                "Dichroic thickness",
+                DEFAULT_DICHROIC_THICKNESS_MM,
+                "mm",
+                MIN_DICHROIC_THICKNESS_MM,
+                MAX_DICHROIC_THICKNESS_MM,
+                decimals=2,
+                description="Thickness of the dichroic the light passes",
+            ),
+        ),
+        build=build,
+        results=results,
+        assembly_name=assembly_name,
+        in_instruments_menu=False,
+    )
+
+
+KIND = _kind()

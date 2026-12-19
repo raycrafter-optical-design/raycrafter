@@ -74,6 +74,7 @@ from raycrafter.core.state import (
     ImportedSource,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -722,6 +723,10 @@ def _check_stop(elements: list[AnyElement], prefix: str) -> None:
         if isinstance(element, PlacedObstruction) and (element.is_stop or element.is_back_aperture):
             raise ProjectFileError(
                 f"The {prefix}design has an obstruction as its stop or back aperture."
+            )
+        if isinstance(element, PlacedCubeSection) and (element.is_stop or element.is_back_aperture):
+            raise ProjectFileError(
+                f"The {prefix}design has a cage cube as its stop or back aperture."
             )
     stops = [element for element in elements if element.is_stop]
     if len(stops) > 1:

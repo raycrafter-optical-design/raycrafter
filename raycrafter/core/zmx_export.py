@@ -61,7 +61,7 @@ from optiland.fileio import save_zemax_file
 from optiland.geometries import EvenAsphere, Plane
 from optiland.optic import Optic
 
-from raycrafter.core import field_launch
+from raycrafter.core import cage_cubes, field_launch
 from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.beam_profile import is_gaussian
 from raycrafter.core.glass_catalogues import find_glass
@@ -118,6 +118,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     file_path : str
         Where to write the file.
     """
+    # A cage cube's openings cannot be Zemax apertures: only its optic is written (#450).
+    state = cage_cubes.without_sections(state)
     check_foldable(state)
     boxes = [lens.name for lens in state.lenses if lens.is_black_box]
     if boxes:

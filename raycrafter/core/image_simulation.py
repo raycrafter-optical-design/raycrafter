@@ -90,6 +90,7 @@ from raycrafter.core.state import (
     BeamProfile,
     EvaluatedState,
     OpticalState,
+    PlacedCubeSection,
     PlacedObstruction,
     ScanMirror,
     VignettingFactors,
@@ -572,7 +573,9 @@ def _with_limiting_aperture_filled(state: OpticalState) -> OpticalState:
         return with_stop_filled(state)
     candidates = []
     for index, element in enumerate(state.elements):
-        never_stop = is_fold_mirror(element) or isinstance(element, PlacedObstruction)
+        never_stop = is_fold_mirror(element) or isinstance(
+            element, (PlacedObstruction, PlacedCubeSection)
+        )
         if element.surface_count and not never_stop:
             candidate = copy.deepcopy(_replaced(state, imported_from=None))
             set_stop(candidate, index)

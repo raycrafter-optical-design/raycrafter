@@ -196,7 +196,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `InstrumentResult` (`display`: words in place of "label = value"; `warning`: shown first), `InstrumentKind`
   (`build(inputs)` -> elements from z = 0; `results(inputs)`; `checked_inputs`; optional `stop_index`,
   `focus_behind_mm`, `element_roles` (names its elements and turns on the clipping check), `is_telescope` (the window shows the star
-  tabs while one is on the bench: `instruments.has_telescope`)).
+  tabs while one is on the bench: `instruments.has_telescope`), `assembly_name(inputs)` (its name follows
+  its inputs until renamed: a cage cube's part number, `default_name`), `in_instruments_menu` (False: placed
+  from a window of its own, the optomech drawer, #450)).
 - `c.relay_4f`: the first kind, `KIND` "relay_4f": two ideal lenses f1 + f2 apart (inputs f1, f2, ⌀;
   results M = -f2/f1, length 2 (f1 + f2)). Physics test in `test_instruments`. Not in the Instruments
   menu (Rob does not need it there); scripts, agents and files still have it.

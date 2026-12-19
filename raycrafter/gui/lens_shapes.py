@@ -35,7 +35,7 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import QGraphicsPathItem
 
 from raycrafter import palette
-from raycrafter.core import obstructions
+from raycrafter.core import cage_cubes, obstructions
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.box_shells import BoxShell, box_shell
@@ -57,6 +57,7 @@ from raycrafter.core.state import (
     AnyElement,
     Instrument,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -412,6 +413,35 @@ class ApertureShape(ElementShape):
         self.outline.setPen(pen)
 
 
+class CubeSectionShape(ElementShape):
+    """A cage cube's section (#450): the walls of its bore in the plane of the view, where its
+    openings clip the light."""
+
+    def __init__(self, plot_item: pg.PlotItem) -> None:
+        super().__init__(plot_item)
+        self.outline = pg.PlotCurveItem(connect="finite")
+        self.items = [self.outline]
+        plot_item.addItem(self.outline)
+
+    def draw(self, element: AnyElement, colour: str, dashed: bool = False) -> None:
+        """Draw the bore's wall above and below the axis, stepping at each opening plane."""
+        assert isinstance(element, PlacedCubeSection)
+        z, above, below = cage_cubes.section_side_profile_mm(element)
+        if not len(z):
+            self.outline.setData([], [])
+            return
+        # Each plane's opening holds from it to the next plane (the last to the section's end).
+        ends = np.append(z[1:], element.back_z)
+        step_z = np.column_stack([z, ends]).ravel()
+        walls_z = np.concatenate([step_z, [np.nan], step_z])
+        walls_y = np.concatenate([np.repeat(above, 2), [np.nan], np.repeat(below, 2)])
+        self.outline.setData(walls_z, walls_y)
+        pen = pg.mkPen(colour, width=APERTURE_LINE_WIDTH_PX)
+        if dashed:
+            pen.setStyle(Qt.PenStyle.DotLine)
+        self.outline.setPen(pen)
+
+
 class MirrorShapeOnPlot(ElementShape):
     """A fold mirror: the outline of its tilted face, as seen from the side.
 
@@ -489,6 +519,8 @@ class ObstructionShapeOnPlot(ElementShape):
 
 def shape_for(plot_item: pg.PlotItem, element: AnyElement) -> ElementShape:
     """A new shape of the right kind for this element, on the plot."""
+    if isinstance(element, PlacedCubeSection):
+        return CubeSectionShape(plot_item)
     if isinstance(element, PlacedObstruction):
         return ObstructionShapeOnPlot(plot_item)
     if isinstance(element, PlacedAperture):
@@ -511,6 +543,9 @@ def drawn_half_height_mm(
     if isinstance(element, PlacedObstruction):
         body, vanes = obstructions.side_profile_mm(element, obstructions.MINIMUM_REACH_MM)
         return max(abs(value) for value in (*(body or ()), *(vanes or ()), 1.0))
+    if isinstance(element, PlacedCubeSection):
+        _z, above, below = cage_cubes.section_side_profile_mm(element)
+        return float(max(np.max(above, initial=1.0), -np.min(below, initial=-1.0)))
     if isinstance(element, PlacedLens) and element.is_objective:
         return objective_shape(element).barrel_radius
     if isinstance(element, PlacedLens) and (shell := box_shell(element)) is not None:

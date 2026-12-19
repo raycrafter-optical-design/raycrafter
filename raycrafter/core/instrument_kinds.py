@@ -234,6 +234,13 @@ class InstrumentKind:
     telescope_optics : callable or None
         ``telescope_optics(inputs)``: the ``TelescopeOptics`` of a telescope kind, which an
         eyepiece (``raycrafter.core.eyepieces.with_eyepiece``) needs; None for any other.
+    assembly_name : callable or None
+        ``assembly_name(inputs)``: what the instrument is called on the bench, for a kind
+        whose name depends on its inputs (a cage cube's part number); None for its title.
+        While the user has not renamed it, it is renamed when its inputs change.
+    in_instruments_menu : bool
+        False for a kind placed from a window of its own (cage cubes, from the optomechanics
+        drawer) rather than from the Instruments menu.
     inputs_in_dialog : bool
         True to have the window keep the inputs in its dialog ("Inputs…" on the context bar)
         even when there are few enough of them for the bar, e.g. the refractor, whose dialog
@@ -256,6 +263,13 @@ class InstrumentKind:
     summary: Callable[[Mapping[str, InstrumentInput]], str] | None = None
     inputs_in_dialog: bool = False
     telescope_optics: Callable[[Mapping[str, InstrumentInput]], TelescopeOptics] | None = None
+    assembly_name: Callable[[Mapping[str, InstrumentInput]], str] | None = None
+    in_instruments_menu: bool = True
+
+    def default_name(self, inputs: Mapping[str, InstrumentInput]) -> str:
+        """What an instrument of this kind with these inputs is called on the bench until the
+        user renames it (``assembly_name``, else the title)."""
+        return self.title if self.assembly_name is None else self.assembly_name(inputs)
 
     def input_spec(self, name: str) -> InputSpec:
         """The input called ``name``.

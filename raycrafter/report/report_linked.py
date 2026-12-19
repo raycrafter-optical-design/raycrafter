@@ -9,7 +9,7 @@ from __future__ import annotations
 import html
 import math
 
-from raycrafter.core import obstructions
+from raycrafter.core import cage_cubes, obstructions
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.plot_geometry import (
     black_box_side_text,
@@ -21,6 +21,7 @@ from raycrafter.core.replacement import focal_length_mm
 from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -35,6 +36,8 @@ def element_kind(element) -> str:
         return "aperture"
     if isinstance(element, PlacedObstruction):
         return "obstruction"
+    if isinstance(element, PlacedCubeSection):
+        return "cage cube"
     if isinstance(element, PlacedMirror):
         if element.is_off_axis:
             return "off-axis parabola"
@@ -63,6 +66,8 @@ def clear_diameter_mm(element) -> float | None:
         return element.diameter_mm
     if isinstance(element, PlacedObstruction):
         return None
+    if isinstance(element, PlacedCubeSection):
+        return cage_cubes.section_clear_diameter_mm(element)
     if isinstance(element, PlacedMirror):
         return element.diameter_mm
     return 2.0 * element.semi_aperture

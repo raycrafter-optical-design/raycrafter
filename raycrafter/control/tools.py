@@ -44,7 +44,7 @@ from raycrafter.control.sweep_tools import SweepTools
 from raycrafter.control.tolerance_tools import ToleranceTools
 from raycrafter.control.wavefront_tools import WavefrontTools
 from raycrafter.control.window_tools import WindowTools, window_properties
-from raycrafter.core import analysis, availability, media, scan_mirror
+from raycrafter.core import analysis, availability, cage_cubes, media, scan_mirror
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
@@ -57,6 +57,7 @@ from raycrafter.core.state import (
     AnyField,
     ObjectPoint,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -282,8 +283,15 @@ def first_sentence(text: str) -> str:
 
 
 def _element_properties(element: AnyElement) -> dict:
-    """An element's type ("lens", "aperture", "fold_mirror", "curved_mirror" or
-    "obstruction") and the properties of that type."""
+    """An element's type ("lens", "aperture", "fold_mirror", "curved_mirror", "obstruction"
+    or "cube_section") and the properties of that type."""
+    if isinstance(element, PlacedCubeSection):
+        # A cage cube's openings either side of its optic (#450); the cube is an instrument.
+        return {
+            "type": "cube_section",
+            "part_number": element.part_number,
+            "clear_diameter_mm": json_number(cage_cubes.section_clear_diameter_mm(element)),
+        }
     if isinstance(element, PlacedObstruction):
         return {
             "type": "obstruction",

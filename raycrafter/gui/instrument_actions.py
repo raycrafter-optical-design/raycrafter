@@ -238,9 +238,10 @@ class InstrumentActions:
 
     def build_menu(self, menu: QMenu) -> None:
         """Fill the Instruments menu: one entry per kind, which asks for its inputs. The 4f
-        relay is left out: files, scripts and agents still have it."""
+        relay is left out: files, scripts and agents still have it. So are the kinds placed from
+        a window of their own (``InstrumentKind.in_instruments_menu``: cage cubes)."""
         for kind in instruments.KINDS.values():
-            if kind is relay_4f.KIND:
+            if kind is relay_4f.KIND or not kind.in_instruments_menu:
                 continue
 
             action = menu.addAction(f"{kind.title}…")

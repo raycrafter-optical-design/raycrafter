@@ -26,6 +26,7 @@ from raycrafter.core.prescription import LensSurface, face_sag
 from raycrafter.core.state import (
     AnyElement,
     OpticalState,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
 )
@@ -230,9 +231,15 @@ def closest_sag_difference_mm(left: AnyElement, right: AnyElement) -> float:
     towards the rim.
 
     An aperture is flat. Its mount is taken to be at least as wide as the lens it faces,
-    whatever its opening, so it cannot sit inside a concave surface. A curved mirror's face
+    whatever its opening, so it cannot sit inside a concave surface. A cage cube's section
+    keeps no clearance at all (#450): a curved lens may reach a little into the cube's bore,
+    and the cube's own optic sits between its sections. A curved mirror's face
     is a surface as a lens's is (``facing_surface``).
     """
+    if isinstance(left, PlacedCubeSection) or isinstance(right, PlacedCubeSection):
+        # A cage cube's section has no faces, only openings in metal around the light; its
+        # optic sits in a holder between the two sections, which has room for it (#450).
+        return 0.0
     back = facing_surface(left, at_back=True)
     front = facing_surface(right, at_back=False)
     element_radii = [face[2] for face in (back, front) if face is not None]

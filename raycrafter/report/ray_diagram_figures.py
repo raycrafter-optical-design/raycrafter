@@ -48,6 +48,7 @@ from raycrafter.core.scattered_paths import ScatteredPaths
 from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -465,6 +466,8 @@ def draw_ray_diagram(
             if isinstance(element, PlacedObstruction):
                 draw_obstruction(axes, state, element)
                 continue
+            if isinstance(element, PlacedCubeSection):
+                continue  # a cage cube's cut is drawn with the cube (#450)
             draw_element(
                 axes,
                 element,

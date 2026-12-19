@@ -40,6 +40,7 @@ from raycrafter.core.state import (
     EvaluatedState,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -135,7 +136,8 @@ def stop_radius_mm(element: AnyElement) -> float:
         if element.is_off_axis:
             return off_axis_parabola.stop_radius_mm(element)  # a disc across the path (#406)
         return element.half_width_mm
-    assert not isinstance(element, PlacedObstruction)  # never the stop (``set_stop``)
+    # Never the stop (``set_stop``).
+    assert not isinstance(element, (PlacedObstruction, PlacedCubeSection))
     return element.surface_semi_apertures_mm()[stop_surface_number(element)]
 
 
@@ -172,6 +174,9 @@ def set_stop(
             raise ValueError("A fold mirror cannot be the aperture stop")
         if isinstance(element, PlacedObstruction):
             raise ValueError("An obstruction cannot be the aperture stop")
+        if isinstance(element, PlacedCubeSection):
+            # Its openings clip the light as vignetting does (#450); a lens or aperture is the stop.
+            raise ValueError("A cage cube cannot be the aperture stop")
         if isinstance(element, PlacedLens) and element.is_objective:
             raise ValueError("An objective's stop is its back aperture, not a stop to set")
         if isinstance(element, PlacedAperture) and element.is_open:

@@ -49,6 +49,7 @@ from raycrafter.core.state import (
     AXIS_START_Z,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -158,7 +159,9 @@ def folded_drawing(
     elements = []
     mirrors_before = 0
     for index, element in enumerate(state.elements):
-        if isinstance(element, PlacedObstruction):
+        if isinstance(element, PlacedCubeSection):
+            drawn = ElementDrawing(index, "cube")  # its cut is drawn with the cube (#450)
+        elif isinstance(element, PlacedObstruction):
             lines = obstruction_lines_mm(state, element)
             drawn = ElementDrawing(
                 index,

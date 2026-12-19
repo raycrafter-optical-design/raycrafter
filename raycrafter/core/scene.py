@@ -94,6 +94,7 @@ from raycrafter.core.state import (
     DetectorShape,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -876,6 +877,8 @@ def build_scene(state: OpticalState) -> Scene:
             ]
             mirrors_before += 1
             continue
+        if isinstance(element, PlacedCubeSection):
+            continue  # a cage cube's cut is drawn with the cube (#450)
         if isinstance(element, PlacedObstruction):
             if is_mirror_hole(state, element):
                 continue

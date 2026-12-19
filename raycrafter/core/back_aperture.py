@@ -18,6 +18,7 @@ from raycrafter.core.state import (
     AnyElement,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -58,6 +59,8 @@ def back_aperture_problem(element: AnyElement) -> str:
     (module docstring)."""
     if isinstance(element, PlacedObstruction):
         return "An obstruction cannot be the back aperture"
+    if isinstance(element, PlacedCubeSection):
+        return "A cage cube cannot be the back aperture"
     if isinstance(element, PlacedMirror):
         return "A mirror cannot be the back aperture"
     return ""

@@ -85,6 +85,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -621,6 +622,8 @@ def _element_labels(element) -> list[str | None]:
         return [element.name]
     if isinstance(element, (PlacedAperture, PlacedMirror, PlacedObstruction)):
         return [None]
+    if isinstance(element, PlacedCubeSection):
+        return [None] * element.surface_count  # a cage cube's openings (#450)
     if element.is_paraxial:
         return [element.name]
     assert isinstance(element, PlacedLens)

@@ -9,7 +9,15 @@ from __future__ import annotations
 
 import math
 
-from raycrafter.core import cylinders, fold_mirrors, obstructions, plate_tilt, scanners, windows
+from raycrafter.core import (
+    cage_cubes,
+    cylinders,
+    fold_mirrors,
+    obstructions,
+    plate_tilt,
+    scanners,
+    windows,
+)
 from raycrafter.core.aberrated_lens import check_aberrations
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.objective import AplanaticObjective
@@ -34,6 +42,7 @@ from raycrafter.core.state import (
     AnyElement,
     LensAberrations,
     PlacedAperture,
+    PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
@@ -105,6 +114,18 @@ OBSTRUCTION_KEYS = [
     "vane_width_mm",
     "vane_angle_deg",
 ]
+# A cage cube's section (#450): which stretch of which of the part's channels it is.
+CUBE_SECTION_KEYS = [
+    "type",
+    "front_z_mm",
+    "part_number",
+    "entry_face",
+    "roll",
+    "holder",
+    "turned",
+    "from_mm",
+    "to_mm",
+]
 WINDOW_KEYS = [
     "type",
     "front_z_mm",
@@ -172,7 +193,7 @@ ADDED_SURFACE_KEYS: dict[str, object] = {"cylinder": False}
 
 
 def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
-    """One lens, aperture, obstruction or mirror as a dictionary ready for JSON.
+    """One lens, aperture, obstruction, mirror or cage cube section as a dictionary ready for JSON.
 
     With ``on_bench`` False, for an element of a user part, the keys that join it to its
     neighbours (its assembly and lock) are left out; its role (``ROLE_KEYS``) is kept.
@@ -182,6 +203,18 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "type": "aperture",
             "front_z_mm": element.z,
             "diameter_mm": element.diameter_mm,  # null while open
+        }
+    elif isinstance(element, PlacedCubeSection):
+        data = {
+            "type": "cube_section",
+            "front_z_mm": element.z,
+            "part_number": element.part_number,
+            "entry_face": element.entry_face,
+            "roll": element.roll,
+            "holder": element.holder,
+            "turned": element.turned,
+            "from_mm": element.from_mm,
+            "to_mm": element.to_mm,
         }
     elif isinstance(element, PlacedObstruction):
         data = {
@@ -320,6 +353,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         "aberrated_paraxial": COMMON_LENS_KEYS + PARAXIAL_LENS_KEYS + ["aberrations"],
         "aperture": APERTURE_KEYS,
         "obstruction": OBSTRUCTION_KEYS,
+        "cube_section": CUBE_SECTION_KEYS,
         "fold_mirror": FOLD_MIRROR_KEYS,
         "window": WINDOW_KEYS,
         "black_box": BLACK_BOX_KEYS,
@@ -341,6 +375,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         element = _aperture_from_dict(data, where)
     elif element_type == "obstruction":
         element = _obstruction_from_dict(data, where)
+    elif element_type == "cube_section":
+        element = _cube_section_from_dict(data, where)
     elif element_type == "fold_mirror":
         element = _fold_mirror_from_dict(data, where)
     elif element_type == "window":
@@ -388,6 +424,26 @@ def _obstruction_from_dict(data: dict, where: str) -> PlacedObstruction:
         )
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def _cube_section_from_dict(data: dict, where: str) -> PlacedCubeSection:
+    """A cage cube's section, checked against its packaged part: a file may only name a part
+    and channel this RayCrafter has. Whether the section is the one its cube's inputs build is
+    checked with the cube (``instruments.instruments_from_file``)."""
+    section = PlacedCubeSection(
+        z=read_number(data["front_z_mm"], f"{where} front_z_mm"),
+        part_number=read_text(data["part_number"], f"{where} part_number"),
+        entry_face=read_text(data["entry_face"], f"{where} entry_face"),
+        roll=read_integer(data["roll"], f"{where} roll"),
+        holder=read_text(data["holder"], f"{where} holder"),
+        turned=read_boolean(data["turned"], f"{where} turned"),
+        from_mm=read_number(data["from_mm"], f"{where} from_mm"),
+        to_mm=read_number(data["to_mm"], f"{where} to_mm"),
+    )
+    problem = cage_cubes.section_problem(section)
+    if problem:
+        raise ProjectFileError(f"{where}: {problem}.")
+    return section
 
 
 def _window_from_dict(data: dict, where: str) -> PlacedLens:
