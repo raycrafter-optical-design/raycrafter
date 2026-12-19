@@ -316,6 +316,21 @@ def set_scan(state: OpticalState, element_index: int, scan: MirrorScan | None) -
     sync_fields(state)
 
 
+def change_scan(
+    state: OpticalState, element_index: int, scanning: bool, settings: dict[str, Any]
+) -> None:
+    """Make a mirror scan with ``settings`` changed from its present scan (or the default), or
+    stop it (``scanning`` False).
+
+    Raises
+    ------
+    ValueError
+        As ``make_scan`` and ``set_scan``. Nothing is changed then.
+    """
+    old_scan = getattr(state.elements[element_index], "scan", None)
+    set_scan(state, element_index, make_scan(settings, old_scan) if scanning else None)
+
+
 def set_scan_pattern(state: OpticalState, pattern: str) -> None:
     """Choose which combinations of two or more scanners' angles are fields, and make them.
 

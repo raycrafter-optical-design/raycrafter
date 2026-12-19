@@ -477,11 +477,8 @@ class OpticalModel:
     @_edits_fields
     @_keeps_instruments
     def set_mirror_scan(self, element_index: int, scanning: bool = True, **settings: Any) -> None:
-        """Make a flat mirror scan, change its scan or stop it (see ``scanners.set_scan``)."""
-        mirror = self.state.elements[element_index]
-        old_scan = getattr(mirror, "scan", None)
-        scan = scanners.make_scan(settings, old_scan) if scanning else None
-        scanners.set_scan(self.state, element_index, scan)
+        """Make a flat mirror scan, change its scan or stop it (see ``scanners.change_scan``)."""
+        scanners.change_scan(self.state, element_index, scanning, settings)
 
     @_edits_fields
     def set_scan_pattern(self, pattern: str) -> None:
@@ -1328,8 +1325,7 @@ class OpticalModel:
         if not on_bench:
             return
         if successor is None:
-            # The import record belongs to the project, so it stays (as when choosing a design).
-            self.state = OpticalState(imported_from=self.state.imported_from)
+            self.state = named_designs.empty_bench(self.state)
         else:
             self.choose_named_design(successor)
 

@@ -61,6 +61,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import threading
 from collections import OrderedDict
 from dataclasses import dataclass
 
@@ -136,6 +137,7 @@ class SlopeFit:
 
 # What was fitted, for a design and a field: {lens surface number: SlopeFit or None}.
 _fits: OrderedDict[tuple[str, str], dict[int, SlopeFit | None]] = OrderedDict()
+_fits_lock = threading.Lock()  # the window's exact-spot pass traces on a thread of its own
 
 
 def ideal_lens_surfaces(state: OpticalState) -> list[tuple[int, float]]:
@@ -219,17 +221,19 @@ def slope_fits(
     the lens, or the field cannot be launched): from the cache where the design and field were
     fitted before, else from ``SAMPLING_RINGS`` hexapolar rings traced now."""
     keys = [(_design_key(state), repr(light)) for light in lights]
-    missing = [number for number, key in enumerate(keys) if key not in _fits]
-    if missing:
+    with _fits_lock:
+        known = {key: _fits[key] for key in keys if key in _fits}
+    missing = [number for number, key in enumerate(keys) if key not in known]
+    if missing:  # traced outside the lock, so that the other thread never waits for a fit
         fitted = _fit_fields(state, optic, [lights[number] for number in missing])
-        for number, fit in zip(missing, fitted):
-            _fits[keys[number]] = fit
-    found = [_fits[key] for key in keys]  # before any is forgotten
-    for key in keys:
-        _fits.move_to_end(key)
-    while len(_fits) > REMEMBERED_FITS:
-        _fits.popitem(last=False)
-    return found
+        known.update({keys[number]: fit for number, fit in zip(missing, fitted)})
+    with _fits_lock:
+        for key in keys:
+            _fits[key] = known[key]
+            _fits.move_to_end(key)
+        while len(_fits) > REMEMBERED_FITS:
+            _fits.popitem(last=False)
+    return [known[key] for key in keys]
 
 
 def _design_key(state: OpticalState) -> str:
