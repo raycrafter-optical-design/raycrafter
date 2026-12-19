@@ -62,7 +62,7 @@ file lists its own tests.
 | File format change | files, bench |
 | STEP export, anything CAD | cad, then scripting, gui |
 | New lesson, or the lesson format | lessons, then scripting (`Bench`, which steps use) |
-| Release / OL upgrade | dev |
+| Release / OL upgrade | dev; for a release, also releasing.md |
 
 ## Checklist: adding something to a design
 
