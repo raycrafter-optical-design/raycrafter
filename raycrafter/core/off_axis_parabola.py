@@ -57,12 +57,6 @@ def parent_focal_length_mm(reflected_focal_length_mm: float, off_axis_deg: float
     return 0.5 * reflected_focal_length_mm * (1.0 + math.cos(math.radians(off_axis_deg)))
 
 
-def off_axis_distance_mm(parent_focal_length_mm: float, off_axis_deg: float) -> float:
-    """How far the point where the path meets the face is from the parent's axis (mm):
-    2 f_p tan(theta / 2), the decentre of vendors' Zemax files."""
-    return 2.0 * parent_focal_length_mm * math.tan(math.radians(0.5 * off_axis_deg))
-
-
 @dataclass(frozen=True)
 class ParentFrame:
     """Where the parent paraboloid is in the mirror's local axes (module docstring).
@@ -320,12 +314,6 @@ def _rim_seen_from_focus_mm(
     curvature = before - 2.0 * middle + after
     shift = 0.5 * (before - after) / curvature if curvature < 0.0 else 0.0
     return math.sqrt(float(squared_reach(np.array([best + shift * step]))[0]))
-
-
-def parent_axis_direction(mirror: PlacedMirror) -> np.ndarray:
-    """The parent's axis (local axes): the unit vector from the vertex away from the face,
-    towards the focus side."""
-    return -parent_frame(mirror).axes[2]
 
 
 def face_depth_range_mm(mirror: PlacedMirror) -> tuple[float, float]:

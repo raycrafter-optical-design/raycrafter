@@ -85,14 +85,6 @@ def has_scanners(state: OpticalState) -> bool:
     return bool(scanning_mirrors(state))
 
 
-def scanner_index(state: OpticalState, element_id: str) -> int | None:
-    """The element index of the scanning mirror with this id, or None."""
-    for index, element in enumerate(state.elements):
-        if element.element_id == element_id:
-            return index
-    return None
-
-
 def scan_angles(scan: MirrorScan) -> np.ndarray:
     """The optical angles (degrees) of one scanner, from -max to +max."""
     if scan.angle_count == 1 or scan.max_angle_deg == 0.0:

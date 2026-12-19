@@ -269,7 +269,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   elements are remembered per inputs (`lru_cache`); never on the drag path. Results: `eyepiece`,
   `magnification`, `true_field_deg` (field stop capped by the barrel), `exit_pupil_mm`, and warnings
   `exit_pupil_too_large` (> 7 mm), `field_stop_exceeds_barrel`. Helpers for the window: `entries(f)`,
-  `entry_text` ("25 mm Plössl, 80×"), `standard_eyepieces`, `STANDARD_FOCAL_LENGTHS_MM`. An SCT whose
+  `entry_text` ("25 mm Plössl, 80×"), `STANDARD_FOCAL_LENGTHS_MM`. An SCT whose
   focus is inside the tube refuses an eyepiece (`sct.focus_problem`). `Bench` and MCP need nothing new:
   `add_instrument` / `set_instrument_inputs` take these inputs (`list_instrument_kinds` shows them).
 - `c.scanner_relay` (#366): `KIND` "scanner_relay". Unfolded: scanner 1 (z = 0), ideal lens f1 (f1),

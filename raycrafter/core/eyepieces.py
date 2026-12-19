@@ -272,11 +272,6 @@ def make_eyepiece(form_key: str, focal_length_mm: float) -> Eyepiece:
     )
 
 
-def standard_eyepieces(form_key: str) -> list[Eyepiece]:
-    """The form at each of the standard focal lengths (``STANDARD_FOCAL_LENGTHS_MM``)."""
-    return [make_eyepiece(form_key, focal) for focal in STANDARD_FOCAL_LENGTHS_MM]
-
-
 # ------------------------------------------------------------- the inputs and entries
 
 
