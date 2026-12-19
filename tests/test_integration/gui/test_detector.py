@@ -5,7 +5,6 @@ from PyQt6.QtCore import QEvent, QPointF, Qt
 
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.state import Detector, DetectorShape
-from raycrafter.gui.detector_panel import NO_DETECTOR_TITLE
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
@@ -232,8 +231,7 @@ def test_undoing_the_placement_takes_the_detector_off(window):
 
 
 def test_the_tab_shows_the_fraction_and_traces_only_while_shown(window, monkeypatch):
-    window.show_tab(window.detector_panel)
-    assert title(window) == NO_DETECTOR_TITLE
+    assert window.tabs_holding(window.detector_panel) is None  # no detector: no tab
     place_detector(window, window.model.state.image_z)
     window.model.set_detector(diameter_mm=100.0)
     window.recompute_and_redraw()

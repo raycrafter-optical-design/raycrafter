@@ -417,7 +417,7 @@ class MainWindow(QMainWindow):
             }
         )
         self.left_tabs, self.middle_tabs, self.right_tabs = self.panes.panes
-        self.show_telescope_tabs()
+        self.show_present_tabs()
         self.mode_buttons = ModeButtons()
         self.mode_buttons.show_mode(self.panes.mode)
         # What brings each plot up to date while its tab is in front; the spot and the
@@ -1446,7 +1446,7 @@ class MainWindow(QMainWindow):
     def _recompute_and_redraw(self) -> None:
         state = self.model.state
         self.exact_spots.changed()
-        self.show_telescope_tabs()
+        self.show_present_tabs()
         start = time.perf_counter()
         try:
             self.apply_image_gap_lock()
@@ -1718,16 +1718,21 @@ class MainWindow(QMainWindow):
         self.set_slow_plots_faded(False)
         self.shown_plots_ms = (time.perf_counter() - start) * 1000
 
-    def show_telescope_tabs(self) -> None:
-        """Show the star pictures' tabs only while a telescope is on the bench (cheap: it only
-        looks at the instruments), on every redraw. Quiet: the slow path updates the plots in
+    def show_present_tabs(self) -> None:
+        """Show the star pictures' tabs only with a telescope on the bench, and the Detector
+        tab only with a detector or a tissue phantom (whose photons it draws). Cheap: it only
+        looks at what is there, on every redraw. Quiet: the slow path updates the plots in
         front (``update_shown_plots``)."""
-        self.panes.set_hidden(frozenset() if has_telescope(self.model.state) else TELESCOPE_TABS)
+        state = self.model.state
+        hidden = set() if has_telescope(state) else set(TELESCOPE_TABS)
+        if state.detector is None and state.tissue_phantom is None:
+            hidden.add("detector")
+        self.panes.set_hidden(frozenset(hidden))
 
     def update_tab_availability(self) -> None:
-        """Show the star pictures' tabs only with a telescope on the bench, and grey out the
-        plots that mean nothing for this design (``core.availability``)."""
-        self.panes.set_hidden(frozenset() if has_telescope(self.model.state) else TELESCOPE_TABS)
+        """Leave out the tabs of what is not on the bench, and grey out the plots that mean
+        nothing for this design (``core.availability``)."""
+        self.show_present_tabs()
         # The last exact redraw's spot, if it was of the design as it is now (an edit or a
         # newly opened design not yet redrawn traces it afresh).
         evaluated = self.model.evaluated_state()
@@ -1789,6 +1794,7 @@ class MainWindow(QMainWindow):
 
     def show_tab(self, panel: QWidget) -> None:
         """Bring the tab of a plot panel to the front, if the mode shows it."""
+        self.show_present_tabs()  # what was just added has its tab only from now
         self.panes.show_tab(panel)
 
     def is_in_front(self, panel: QWidget) -> bool:

@@ -283,7 +283,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `star_panels` (#379): `StarFieldPanel` ("Stars": RGB picture, zoomable, width box with "auto",
   "stars drawn" drop-down) and `StarTestPanel` ("Star test": the frames as one mosaic of
   `ImageItem`s with titles and widths, largest defocus box), both in the Wavefront stage, there only while a telescope is on the bench (`AnalysisPanes.set_hidden(TELESCOPE_TABS)`,
-  `MW.show_telescope_tabs` on every redraw; hidden tabs are left out of `_fill_panes`, so nothing is computed or moved); each works
+  `MW.show_present_tabs` on every redraw, which also leaves the Detector tab out without a detector or phantom; hidden tabs are left out of `_fill_panes`, so nothing is computed or moved); each works
   out its picture with `phantom_density.PhantomJob` on a copy, only while in front (slow path); a
   `NoteLine` under the picture keeps its room when empty and is cut to its width (`full_text`).
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, ⋯ (rename,

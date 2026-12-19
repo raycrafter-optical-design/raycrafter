@@ -38,7 +38,7 @@ def test_a_fresh_window_starts_in_summary_with_one_pane_per_stage(application):
     assert window.mode_buttons.buttons[Mode.SUMMARY].isChecked()
     assert window.mode_actions[Mode.SUMMARY].isChecked()
     assert tab_labels(window) == [
-        ["Spot", "Detector", "Ray fan", "Through-focus", "Focus rays"],
+        ["Spot", "Ray fan", "Through-focus", "Focus rays"],  # no detector: no tab
         [
             "Field of view",
             "Footprints",
@@ -57,7 +57,7 @@ def test_a_fresh_window_starts_in_summary_with_one_pane_per_stage(application):
 @pytest.mark.parametrize(
     "mode, labels",
     [
-        (Mode.RAYS, [["Spot", "Detector"], ["Ray fan"], ["Through-focus", "Focus rays"]]),
+        (Mode.RAYS, [["Spot"], ["Ray fan"], ["Through-focus", "Focus rays"]]),
         (
             Mode.FIELD,
             [

@@ -532,6 +532,8 @@ def test_the_footprint_and_detector_show_the_phantoms_photons_and_follow_its_sca
     choose_light(window, PHANTOM_LIGHT)
     window.model.set_emitter(depth_um=300.0)
     settle(window, application)
+    window.show_tab(detector)  # its tab appears with the phantom
+    settle(window, application)
     finish_phantom_jobs(window, application)
     assert "Tissue phantom photons" in footprint.plot_widget.toolTip()
     assert "inside the \u00d820 mm aperture" in footprint.plot_widget.toolTip()
@@ -553,7 +555,7 @@ def test_the_footprint_and_detector_show_the_phantoms_photons_and_follow_its_sca
     settle(window, application)
     assert "Tissue phantom" not in footprint.plot_widget.toolTip()
     assert footprint.fill_beams_box.isEnabled()
-    assert not detector.density.item.isVisible()
+    assert window.tabs_holding(detector) is None  # no phantom, no detector: no tab
     window.close()
 
 

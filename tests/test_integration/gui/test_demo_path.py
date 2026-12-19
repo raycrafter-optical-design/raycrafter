@@ -143,7 +143,7 @@ def test_the_demo_examples_open_and_every_tab_draws(application, example):
     settle(window, application)
     state = window.model.state
     assert (state.tissue_phantom is not None) or (state.light_guide is not None)
-    assert every_tab(window, application) >= 5
+    assert every_tab(window, application) >= 4
     assert 'data-card="rays"' in build_report_from_data(state_to_dict(state))
     window.close()
 
