@@ -541,3 +541,21 @@ def test_switching_to_object_points_and_back_keeps_the_beam(application):
     choose_light(window, True)
     assert window.model.state.selected_field.numerical_aperture == 0.2
     window.close()
+
+
+def test_opening_the_catalogue_or_the_light_editor_closes_the_other(application):
+    """#454: only one of the two is open at a time."""
+    window = MainWindow(act508_model())
+    window.show()
+    application.processEvents()
+    button = window.source_button.button
+    catalogue = window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS]
+    catalogue.trigger()
+    button.click()
+    application.processEvents()
+    assert window.field_editor.isVisible() and window.catalogue_drawer.isHidden()
+    catalogue.trigger()
+    application.processEvents()
+    assert not window.catalogue_drawer.isHidden()
+    assert not window.field_editor.isVisible() and not button.isChecked()
+    window.close()
