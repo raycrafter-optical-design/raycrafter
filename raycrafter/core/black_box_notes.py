@@ -2,7 +2,7 @@
 
 A black box is known only for the rays its surrogate was fitted to (``black_box.Domain``: a
 beam of a given radius on its input plane, up to a given angle). A ray outside that leaves the
-box as NaN, and so is not counted as reaching the image (``ray_launch.transmitted``); a box
+box as NaN, and so is not counted as reaching the image (``field_launch.transmitted``); a box
 turned round stops it and marks it (``BlackBoxInteraction.outside_fit``). That loss is not the
 lens's doing, so it must never pass for vignetting: ``black_box_warnings`` says, for each field
 that has such rays, how many of its rays they are.
@@ -13,9 +13,15 @@ from __future__ import annotations
 import numpy as np
 
 from raycrafter.core.black_box_paraxial import is_black_box
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.plot_geometry import field_name
-from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.state import OpticalState
 
 RINGS = 6  # of the hexapolar pattern each field is checked with (127 rays)

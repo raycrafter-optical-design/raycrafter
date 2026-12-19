@@ -22,7 +22,11 @@ from raycrafter.core import fold_path, instruments, placement, scanner_relay, sc
 from raycrafter.core.field_sweep import compute_back_aperture
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields_reporting,
+    trace_rays,
+)
 from raycrafter.core.state import (
     LightGuide,
     OpticalState,

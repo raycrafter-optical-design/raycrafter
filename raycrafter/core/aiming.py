@@ -4,7 +4,7 @@ Many rays are solved at once, as one trace of them all costs little more than a 
 one. Each ray has two unknowns (e.g. where it crosses the source plane) and two targets (x
 and y on the stop). Newton's method is used, with the slopes (the Jacobian) measured once
 and then updated from each step (Broyden's method), so later steps cost one trace each.
-What the unknowns mean is the caller's business (``ray_launch``); this module knows no
+What the unknowns mean is the caller's business (``stop_aiming``); this module knows no
 optics. It has no Qt code.
 """
 
@@ -35,7 +35,7 @@ class AimingEffort:
         Newton steps given to each ray.
     retry_from_linear_start : bool
         Whether a ray that a remembered aiming map's start leaves off target is aimed again
-        from the linear start (``ray_launch``), so that an out-of-date map loses no ray.
+        from the linear start (``stop_aiming``), so that an out-of-date map loses no ray.
     """
 
     max_steps: int = MAX_STEPS

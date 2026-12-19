@@ -52,7 +52,11 @@ from raycrafter.core.image_simulation import (
 )
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields_reporting,
+    trace_rays,
+)
 from raycrafter.core.state import AnyField, BeamField, OpticalState
 from raycrafter.core.stop import with_stop_filled
 from raycrafter.core.vignetting import covered_area, light_from_scene

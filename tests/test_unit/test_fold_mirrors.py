@@ -8,9 +8,15 @@ import numpy as np
 import pytest
 
 from raycrafter.core import OpticalModel, analysis, fold_mirrors, scanners
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
-from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.state import (
     BeamField,
     MirrorShape,

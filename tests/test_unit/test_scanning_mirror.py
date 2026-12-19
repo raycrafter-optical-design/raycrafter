@@ -15,12 +15,14 @@ import numpy as np
 import pytest
 
 from raycrafter.core import fold_mirrors, placement
+from raycrafter.core.field_launch import (
+    local_z,
+    pupil_points,
+)
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields,
-    local_z,
-    pupil_points,
     trace_rays,
 )
 from raycrafter.core.state import BeamField, MirrorScan, OpticalState

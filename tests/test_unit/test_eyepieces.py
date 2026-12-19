@@ -27,7 +27,11 @@ from raycrafter.core.eyepieces import D_LINE_NM, EYE_VIEW, EYEPIECE_VIEW
 from raycrafter.core.instrument_kinds import InstrumentResult, TelescopeOptics
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_reference_rays
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields_reporting,
+    trace_reference_rays,
+)
 from raycrafter.core.state import BeamField, OpticalState, PlacedLens
 from raycrafter.lenscatalog.other import generic_eyepieces
 

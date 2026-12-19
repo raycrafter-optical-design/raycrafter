@@ -17,8 +17,10 @@ from collections.abc import Callable
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
+from raycrafter.core.aim_memory import (
+    AimMemory,
+)
 from raycrafter.core.analysis import FastTrace, has_kept_patterns, trace_fast
-from raycrafter.core.ray_launch import AimMemory
 from raycrafter.core.state import OpticalState
 
 logger = logging.getLogger(__name__)

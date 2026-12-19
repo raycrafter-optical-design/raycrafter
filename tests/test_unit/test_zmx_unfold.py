@@ -597,8 +597,14 @@ def test_surfaces_in_notes_and_errors_are_the_files_numbers(tmp_path):
 
 def rays_passed_and_launched(state, field_index: int) -> tuple[int, int]:
     """How many of a field's rays reach the image plane, and how many were launched."""
+    from raycrafter.core.field_launch import (
+        pupil_points,
+    )
     from raycrafter.core.optic_builder import build_optic
-    from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
+    from raycrafter.core.ray_launch import (
+        launch_rays,
+        trace_rays,
+    )
 
     optic = build_optic(state)
     pupil_x, pupil_y = pupil_points("hexapolar", 8)
@@ -628,7 +634,10 @@ def lens_blocks(sign: float, stop: bool, gap: float) -> list[str]:
 def chief_ray_height_at_first_lens_in_raycrafter(state) -> float:
     """Where the 3 degree beam's chief ray crosses the first lens, in the imported design (mm)."""
     from raycrafter.core.optic_builder import build_optic
-    from raycrafter.core.ray_launch import launch_rays, trace_rays
+    from raycrafter.core.ray_launch import (
+        launch_rays,
+        trace_rays,
+    )
 
     optic = build_optic(state)
     rays = trace_rays(optic, launch_rays(state, state.fields[1], optic, np.zeros(1), np.zeros(1)))

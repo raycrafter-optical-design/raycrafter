@@ -23,7 +23,11 @@ import pytest
 from raycrafter.core import galvo_pair, instruments, scanner_relay, scanners
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields_reporting,
+    trace_rays,
+)
 from raycrafter.core.state import MirrorShape, OpticalState, PlacedMirror, ScanPattern
 
 PAIR = galvo_pair.KIND.name

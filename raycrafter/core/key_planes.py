@@ -33,7 +33,10 @@ from raycrafter.core.fields import diverging_point_distance_mm, has_angled_beams
 from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.plate_tilt import first_vertex_local_z
-from raycrafter.core.ray_launch import launch_rays, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.spot_pupil import quadrature_pupil
 from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, bends_nothing

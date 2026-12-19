@@ -1,6 +1,6 @@
 """A first guess for aiming rays at a filled stop, from the field's last aiming.
 
-Aiming a ray at a filled stop (``ray_launch._Aim``) solves its two unknowns (where a beam's ray
+Aiming a ray at a filled stop (``stop_aiming.Aim``) solves its two unknowns (where a beam's ray
 crosses the reference plane, or an object point's slopes) so that it crosses the stop where
 wanted, by Newton's method (``aiming``). Starting from the straight-line guess about the chief
 ray, a lens with strong pupil aberrations (a microscope objective, say) needs about eight traces
@@ -11,7 +11,7 @@ cross the stop to their unknowns (about the chief ray), and the next aiming of t
 from the map, and from the slopes it implies. Only the start changes: every ray is solved to
 the same targets and tolerance as before. A map may be of a system since changed a lot (an
 undo, a typed value): a ray its start leaves off target is aimed again from the straight-line
-guess (``ray_launch._Aim.launch``), so a map never loses a ray that guess would find.
+guess (``stop_aiming.Aim.launch``), so a map never loses a ray that guess would find.
 
 The map is used only for targets inside the box its rays covered (with ``BOX_MARGIN``): a
 polynomial is not to be trusted beyond the points it was fitted to. Elsewhere the

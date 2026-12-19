@@ -24,8 +24,14 @@ import numpy as np
 
 from raycrafter import Bench
 from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.field_launch import (
+    transmitted,
+)
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import launch_rays, trace_rays, transmitted
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.state import OpticalState
 
 # name: (beam diameter mm, body diameter mm, body centre x and y mm, vane count, vane angle deg)

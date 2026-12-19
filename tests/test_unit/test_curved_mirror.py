@@ -38,7 +38,10 @@ from raycrafter.core.project_file import (
     project_to_dict,
     save_project,
 )
-from raycrafter.core.ray_launch import launch_rays, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.seidel import compute_seidel
 from raycrafter.core.state import (
     BeamField,

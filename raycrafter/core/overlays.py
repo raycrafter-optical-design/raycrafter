@@ -39,7 +39,11 @@ from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.fields import pivoted
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic, is_afocal
-from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_reference_rays
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields_reporting,
+    trace_reference_rays,
+)
 from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.state import (
     AnyField,

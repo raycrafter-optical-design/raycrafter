@@ -17,7 +17,10 @@ from raycrafter.core.black_box import SPEED_OF_LIGHT_UM_PER_FS
 from raycrafter.core.dispersion import compute_dispersion, compute_dispersion_spectrum
 from raycrafter.core.glass_path import central_ray_path
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import launch_fields, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_fields,
+    trace_rays,
+)
 from raycrafter.core.transmission import compute_transmission, compute_transmission_spectrum
 from raycrafter.lenscatalog import whitebox
 from tests.act508 import act508_model

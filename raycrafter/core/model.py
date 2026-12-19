@@ -128,6 +128,9 @@ from raycrafter.core import (
     zmx_left_out,
     zmx_reimport,
 )
+from raycrafter.core.aim_memory import (
+    AimMemory,
+)
 from raycrafter.core.history import UndoHistory, same_design
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
@@ -136,7 +139,6 @@ from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
     LENS_GAP_MM,
 )
 from raycrafter.core.plossl import PLOSSL_GAP_MM  # noqa: F401  (imported from here too)
-from raycrafter.core.ray_launch import AimMemory
 from raycrafter.core.singlet_design import SingletDesign, SingletSpec
 from raycrafter.core.state import (
     AnyElement,

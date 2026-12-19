@@ -26,7 +26,10 @@ from raycrafter.core.image_simulation import (
     scene_lighting,
 )
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import launch_fields, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_fields,
+    trace_rays,
+)
 from raycrafter.report.image_figures import draw_image_simulation
 from tests.act508 import act508_bench
 

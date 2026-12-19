@@ -32,6 +32,9 @@ import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core import detector, scanners
+from raycrafter.core.aim_memory import (
+    AimMemory,
+)
 from raycrafter.core.analysis import (
     SpotResult,
     airy_radius,
@@ -60,7 +63,6 @@ from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.plate_tilt import first_vertex_local_z
 from raycrafter.core.ray_launch import (
-    AimMemory,
     join_rays,
     launch_fields_reporting,
     reference_copy,

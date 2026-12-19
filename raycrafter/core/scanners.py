@@ -457,7 +457,7 @@ def ray_angles_by_mirror(
 ) -> dict[str, np.ndarray]:
     """For rays of these fields (``rows``: which of ``lights`` each ray belongs to), each
     scanning mirror's optical angle, by the mirror's ``element_id``: what the traced rays carry
-    (``ray_launch.give_scan_angles``). Empty if no field has scan angles."""
+    (``field_launch.give_scan_angles``). Empty if no field has scan angles."""
     if not any(light.scan_angles_deg for light in lights):
         return {}
     by_mirror = {}

@@ -351,9 +351,7 @@ N: `c.zmx_import` 996 -> 1003: reading back a filled OAP stop disc (`zmx_curved_
 N: ZMX gaps (#416, #418) grew `c.zmx_import` 1003 -> 1019 (`_clear_aperture` reads OBDC beside SQAP; `finish_lens` turns a cylinder before sizing its rectangle) and `c.zmx_unfold` 1128 -> 1156 (`_spider_turn`, `_take_turned_spider`; the pattern itself is read in `c.zmx_obstructions`). Splitting the unfolder's fold, galvo and scanner steps is the way back under the limit.
 
 ### 261219 Files over the size limit before the merge into main (pre-merge review)
-D: seven files are over ~1000 lines and stay so for now; each is one cohesive class or a list of one-line wrappers. Lines counted 261219.
-N: `c.shadow_quadrature` 1014 (new, #410, #412): one algorithm (the grid, its traces, `_Light`'s lit-pupil rays, the vanes' lines); `_Light` (about 300 lines) and the vane helpers are the part to split out if it grows.
-N: `c.ray_launch` 1427 (last logged 1199): the aiming class `_Aim` (about 550 lines: chief rays, their memory, scan angles, guide beams, #421, #422) is most of the growth; its split into a module of its own is planned in #461.
+D: five files are over ~1000 lines and stay so for now; each is one cohesive class or a list of one-line wrappers. Lines counted 261219.
 N: `g.main_window` 1869 (last logged 1761): one `QMainWindow` that wires every tool, menu and analysis tab (instruments, scanners, eyepieces, mirrors added since); its sections (controls, undo, files, redraw) could become mixins.
 N: `c.model` 1550 (last logged 1509): thin one-line wrappers for each new editing operation (mirrors, scanners, instruments); by the rules their work is in topic modules.
 N: `c.analysis` 1382 (last logged 1263): the spot results and their refits (`refit_sparse_spots`, #412) and every image-plane analysis share the result dataclasses and helpers; the spot code is the part to split out.

@@ -18,10 +18,17 @@ from optiland.fileio import load_zemax_file
 
 from raycrafter.core import fold_mirrors, off_axis_parabola, pupil_fit, zmx_off_axis_mirror
 from raycrafter.core.analysis import PATTERN, SPOT_RINGS, spot_pupil, trace_fast
+from raycrafter.core.field_launch import (
+    pupil_points,
+    transmitted,
+)
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays, transmitted
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedMirror
 from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_export import save_zmx
@@ -435,7 +442,7 @@ def test_optiland_traces_a_filled_focusing_oap_stop_as_the_bench(tmp_path):
         both = passed & bench_passed
         assert both.sum() > 0.9 * len(pupil_x)
         # Optiland gives the hits in global axes: the spread is measured in 3D. RayCrafter's
-        # rays are aimed at the stop to a tolerance (``ray_launch.AIM_TOLERANCE``).
+        # rays are aimed at the stop to a tolerance (``stop_aiming.AIM_TOLERANCE``).
         bench = np.column_stack([np.asarray(rays.x), np.asarray(rays.y)])[both]
         assert rms_radius_um(points[both]) == pytest.approx(
             rms_radius_um(bench), rel=1e-6, abs=1e-9

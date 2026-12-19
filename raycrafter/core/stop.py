@@ -13,7 +13,7 @@ one aperture, one lens or nothing (the default): ``is_stop`` on the element.
   as a Zemax file holds it, #406), which the face's rim trims.
 
 With ``OpticalState.fields_fill_stop`` on, every field is launched so that its rays fill the
-stop, or ``stop_fill_fraction`` of its radius (``ray_launch`` aims them): a beam keeps its
+stop, or ``stop_fill_fraction`` of its radius (``stop_aiming`` aims them): a beam keeps its
 angle and vergence, and the stop sets its offset and width; an object point keeps its
 position, and the stop sets its direction and cone. The chief ray passes through the centre
 of the stop. With the setting off, or no stop, rays are launched as the fields describe them.
@@ -47,7 +47,7 @@ from raycrafter.core.state import (
 )
 
 # Rays are aimed this fraction of the way to the stop's edge, so that the outermost ones, which
-# are solved only to a tolerance (``ray_launch.AIM_TOLERANCE``), never end up outside it,
+# are solved only to a tolerance (``stop_aiming.AIM_TOLERANCE``), never end up outside it,
 # where they would be blocked. It must be nearer the edge than 1 by more than any aiming
 # tolerance (``test_stop_fill_fraction`` checks), and as near as that allows: Zemax's outermost
 # rays are at exactly the edge, and a ray pairs with Zemax's only as well as it is aimed there

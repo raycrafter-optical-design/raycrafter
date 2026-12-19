@@ -11,7 +11,10 @@ from optiland.fileio import load_zemax_file
 from raycrafter.core import OpticalModel
 from raycrafter.core.examples import EXAMPLES, basic_microscope, galilean_telescope, scan_relay
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import launch_rays, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.zmx_export import (
     glass_catalogues,
     save_zmx,

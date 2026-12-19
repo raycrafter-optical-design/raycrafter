@@ -9,7 +9,10 @@ import pytest
 from raycrafter.core.distortion import compute_distortion
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import launch_rays, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.zmx_import import load_zmx
 from raycrafter.lenscatalog import vendors
 

@@ -20,7 +20,9 @@ from raycrafter.core.prescription import (
     surface_sag,
 )
 from raycrafter.core.project_file import project_from_dict, project_to_dict
-from raycrafter.core.ray_launch import launch_fields
+from raycrafter.core.ray_launch import (
+    launch_fields,
+)
 from raycrafter.core.scene import element_meshes, lens_object
 from raycrafter.core.state import PlacedAperture, PlacedLens, state_from_dict, state_to_dict
 from raycrafter.core.stop import (

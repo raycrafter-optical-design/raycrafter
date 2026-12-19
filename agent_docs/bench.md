@@ -99,7 +99,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   of each); a kept own stop (`has_own_stop`) has the flds fill it, as `take_up_own_stop` would;
   otherwise `fields_fill_stop` is untouched (`c.moving` re-inserts apertures this way). `OS.stop_fill_fraction` (#204,
   0.05 to 1, `set_stop_fill_fraction`): the flds' rays fill that part of the stop's radius;
-  `FilledStop.filled_radius_mm` is what `ray_launch._Aim` aims at (and scales its tolerance and
+  `FilledStop.filled_radius_mm` is what `stop_aiming.Aim` aims at (and scales its tolerance and
   warm start by). `with_stop_filled` (overlays, vignetting, image simulation: "the whole stop lit")
   sets it to 1 in its copy. Uses that follow it by themselves: the rays (width, NA in
   `StopSetValues`), f-number (the beam through, so ~1/f), Gaussian edge (`ray_weights` use pupil
@@ -253,7 +253,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `prescription_rows`, `source_text` (the dialog's). No COSTAR, no atmosphere, no spider (width not
   in the sources). `inputs_in_dialog`: `g.telescope_dialogs.TelescopeDialog`. Raised for it: a
   mirror may be 3000 mm (`c.fold_mirrors.SIZE_RANGE_MM`), a stop 2000 mm in radius can be filled
-  (`c.ray_launch.MAX_AIMED_BEAM_RADIUS_MM`). Physics tests in `test_hubble` (EFL and f/24, the
+  (`c.stop_aiming.MAX_AIMED_BEAM_RADIUS_MM`). Physics tests in `test_hubble` (EFL and f/24, the
   obstruction, the as-built RMS wavefront against the Allen report's 0.4 wave / 253 nm, encircled
   energy at 0.1", corrected Strehl > 0.95, a 25 mm Plössl 2304x).
 - `c.eyepieces` (#419, stage 1: core): the eyepiece every telescope kind shares. `with_eyepiece(KIND,

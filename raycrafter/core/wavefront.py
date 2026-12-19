@@ -84,6 +84,9 @@ from typing import NamedTuple
 import numpy as np
 from optiland.optic import Optic
 
+from raycrafter.core.aim_memory import (
+    ChiefMemory,
+)
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import (
     ray_weights,
@@ -120,7 +123,6 @@ from raycrafter.core.pupil_fit import (
 )
 from raycrafter.core.pupil_quadrature import polar_nodes
 from raycrafter.core.ray_launch import (
-    ChiefMemory,
     join_rays,
     launch_fields_reporting,
     trace_rays,

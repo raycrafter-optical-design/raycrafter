@@ -8,12 +8,14 @@ import pytest
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
 from raycrafter.core.analysis import transmitted_beam_diameter
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.field_sweep import compute_back_aperture
 from raycrafter.core.image_simulation import scene_lighting
 from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.plot_geometry import axis_ranges, scan_mirror_outlines
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
-from raycrafter.core.ray_launch import pupil_points
 from raycrafter.core.scan_mirror import mirror_rays, scan_angles_deg
 from raycrafter.core.state import (
     AXIS_START_Z,

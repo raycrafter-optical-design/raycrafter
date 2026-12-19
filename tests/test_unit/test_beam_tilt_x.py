@@ -6,6 +6,9 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from raycrafter.core.field_launch import (
+    launch_beam,
+)
 from raycrafter.core.fields import (
     chief_ray_angle_deg,
     set_finite_object,
@@ -14,9 +17,17 @@ from raycrafter.core.fields import (
 )
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import project_from_dict, project_to_dict
-from raycrafter.core.ray_launch import AXIS_START_Z, launch_beam, launch_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+)
 from raycrafter.core.scan_mirror import fields_match_mirror, set_scan_mirror
-from raycrafter.core.state import BeamField, ObjectPoint, state_from_dict, state_to_dict
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    BeamField,
+    ObjectPoint,
+    state_from_dict,
+    state_to_dict,
+)
 from raycrafter.core.zmx_left_out import left_out_of_zmx
 from tests.act508 import act508_bench, act508_model
 

@@ -8,6 +8,9 @@ import pytest
 
 from raycrafter.core import OpticalModel
 from raycrafter.core.analysis import trace_fast
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.gaps import SOURCE_GAP_INDEX, gap_index_at
 from raycrafter.core.glass_path import refractive_index
 from raycrafter.core.materials import (
@@ -25,7 +28,9 @@ from raycrafter.core.project_file import (
     load_project,
     save_project,
 )
-from raycrafter.core.ray_launch import launch_fields, pupil_points
+from raycrafter.core.ray_launch import (
+    launch_fields,
+)
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
 from raycrafter.core.transmission import COATED, IMMERSED, compute_transmission
 

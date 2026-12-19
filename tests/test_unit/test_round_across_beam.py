@@ -9,16 +9,22 @@ import pytest
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
 from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.field_launch import (
+    beam_at_first_lens,
+    launch_beam,
+)
 from raycrafter.core.image_simulation import scene_lighting
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import project_from_dict, project_to_dict
 from raycrafter.core.ray_launch import (
-    AXIS_START_Z,
-    beam_at_first_lens,
-    launch_beam,
     launch_rays,
 )
-from raycrafter.core.state import BeamField, state_from_dict, state_to_dict
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    BeamField,
+    state_from_dict,
+    state_to_dict,
+)
 from raycrafter.core.zmx_left_out import left_out_of_zmx
 from tests.act508 import act508_bench, act508_model
 

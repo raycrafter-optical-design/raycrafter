@@ -44,10 +44,12 @@ from optiland.optic import Optic
 from optiland.rays import RealRays
 
 from raycrafter.core.collection import objective_element_index, objective_last_surface
+from raycrafter.core.field_launch import (
+    transmitted,
+)
 from raycrafter.core.fold_path import is_folded
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.plate_tilt import first_vertex_local_z
-from raycrafter.core.ray_launch import transmitted
 from raycrafter.core.scattered_collection import (
     PHOTONS,
     REPLICATES,

@@ -23,9 +23,11 @@ import numpy as np
 from optiland.rays import RealRays
 
 from raycrafter.core import gaps
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
 from raycrafter.core.placement import Z_TOLERANCE_MM
-from raycrafter.core.ray_launch import pupil_points
 from raycrafter.core.state import (
     AnyField,
     BeamField,

@@ -9,8 +9,15 @@ from optiland.geometries import StandardGeometry
 from optiland.rays import RealRays
 
 from raycrafter.core import OpticalModel
+from raycrafter.core.field_launch import (
+    pupil_points,
+    transmitted,
+)
 from raycrafter.core.optic_builder import _ConicNearestVertexPlane, build_optic
-from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays, transmitted
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.zmx_import import load_zmx
 
 # US08964096-2, surface 5 (radius 78.28 mm), met by a ray that left the aspheric surface in front

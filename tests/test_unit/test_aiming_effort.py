@@ -13,8 +13,10 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.core import aiming, pupil_fit
 from raycrafter.core.analysis import SPOT_RINGS, spot_pupil
+from raycrafter.core.field_launch import (
+    transmitted,
+)
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import transmitted
 
 NIKON = "NIKON-CFI75-LWD16XW-JP2005189732-EX1"
 

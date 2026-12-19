@@ -12,7 +12,10 @@ from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens
 from raycrafter.core.plot_geometry import lens_outline
 from raycrafter.core.project_file import ProjectFileError
-from raycrafter.core.ray_launch import launch_rays, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.seidel import BLACK_BOX_REASON, compute_seidel
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.tolerances import BLACK_BOX_BASIS, lens_tolerances

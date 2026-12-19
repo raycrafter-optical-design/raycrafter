@@ -18,6 +18,9 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import fold_mirrors, fold_path, folded_drawing, off_axis_parabola, scene
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
@@ -27,7 +30,10 @@ from raycrafter.core.project_file import (
     project_to_dict,
     save_project,
 )
-from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedMirror
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
 from raycrafter.core.wavefront_map import compute_wavefront_map
