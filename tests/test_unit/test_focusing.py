@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from raycrafter.api import Bench
-from raycrafter.core import focusing, key_planes
+from raycrafter.core import availability, focusing, key_planes
 from raycrafter.core.analysis import trace_fast, trace_spot
 from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
@@ -311,14 +311,8 @@ def test_a_narrow_beam_through_the_longest_catalogue_lens_is_focused():
 
 
 def test_a_focus_further_than_the_limit_behind_the_last_lens_is_none():
-    # The limit is max(FURTHEST_FOCUS_MM, 2 x EFL) (#422). A paraxial lens of f = 3100 mm
-    # focuses at 3100 mm, within 2 x EFL, so it counts; a point 1 mm beyond the focal point
-    # of an f = 100 mm lens images 10 m away, 100 times the EFL, so it does not.
-    near = Bench(empty=True)
-    near.set_field(0, diameter_mm=1.0)
-    near.add_paraxial_lens(focusing.FURTHEST_FOCUS_MM + 100.0, 100.0)
-    assert near.autofocus() == pytest.approx(3200.0, abs=1.0)
-
+    # A point 1 mm beyond the focal point of an f = 100 mm lens images 10 m away, as an f/2000
+    # cone (a 5 mm beam): slower than f/100, so it is none (#167).
     bench = Bench(empty=True)
     bench.add_paraxial_lens(100.0, 200.0)
     bench.set_finite_object(True)
@@ -329,14 +323,62 @@ def test_a_focus_further_than_the_limit_behind_the_last_lens_is_none():
     assert bench.rays_through_focus().unavailable_reason
 
 
-def test_the_furthest_focus_grows_with_the_focal_length():
-    short = Bench(empty=True)
-    short.add_paraxial_lens(100.0, 100.0)
-    long = Bench(empty=True)
-    long.add_paraxial_lens(5000.0, 100.0)
+def test_a_far_focus_counts_only_as_a_real_cone_faster_than_the_limit():
+    # A paraxial lens of f = 5000 mm takes a 100 mm beam to a focus 5 m behind it, an f/50 cone:
+    # beyond FURTHEST_FOCUS_MM but faster than f/SLOWEST_FAR_FOCUS_F_NUMBER, so it counts. With
+    # a 25 mm beam it is f/200 and does not (#422).
+    for diameter_mm, counts in [(100.0, True), (25.0, False)]:
+        bench = Bench(empty=True)
+        bench.set_field(0, diameter_mm=diameter_mm)
+        bench.add_paraxial_lens(5000.0, 100.0, diameter_mm=150.0)
+        state = bench.state()
+        found = focusing.real_focus_z(state, trace_spot(state))
 
-    assert focusing.furthest_focus_mm(short.state()) == focusing.FURTHEST_FOCUS_MM
-    assert focusing.furthest_focus_mm(long.state()) == pytest.approx(10000.0, rel=1e-6)
+        assert (found is not None) == counts
+        if counts:
+            assert found == pytest.approx(5100.0, abs=1.0)
+
+
+def test_the_focus_limit_rule():
+    assert focusing.focus_is_near_enough(2999.0, 1.0)
+    assert focusing.focus_is_near_enough(6400.0, 6400.0 / focusing.SLOWEST_FAR_FOCUS_F_NUMBER)
+    assert not focusing.focus_is_near_enough(6400.0, 6400.0 / 101.0)
+    assert not focusing.focus_is_near_enough(-1.0, 100.0)
+    assert not focusing.focus_is_near_enough(float("nan"), 100.0)
+
+
+@pytest.mark.parametrize("delta_mm", [0.5, 1.0, 2.0])
+def test_a_beam_reducer_a_little_out_of_adjustment_has_no_far_focus(delta_mm):
+    # A 2:1 beam reducer (f = 200 then f = 100 mm) with the second lens delta_mm too far back
+    # leaves slightly converging light whose focus is 20, 10 and 5.5 m behind it: a 5 mm beam
+    # at f/4000 to f/1100, which is collimated for practical purposes (#167).
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(200.0, front_z_mm=100.0, diameter_mm=25.4)
+    bench.add_paraxial_lens(100.0, front_z_mm=400.0 + delta_mm, diameter_mm=25.4)
+    state = bench.state()
+    spot = trace_spot(state)
+
+    assert focusing.real_focus_z(state, spot) is None
+    assert focusing.is_collimated(spot)
+    assert availability.focus_reason(state, spot) == "No focus: the output is collimated"
+    assert bench.autofocus() < 400.0 + delta_mm + 3.0  # just behind the last lens
+
+
+@pytest.mark.parametrize("kind", ["refractor", "newtonian", "sct"])
+def test_a_telescope_eyepiece_output_is_collimated_not_focused_metres_away(kind):
+    # The output of a 25 mm Plossl (the eyepiece view, #419) is afocal to within a micro-radian
+    # or so; its "focus" lies 7 to 14 m behind it, an f/800 or slower cone, so it is none.
+    bench = Bench(empty=True)
+    bench.add_instrument(
+        kind, eyepiece="plossl", eyepiece_focal_length_mm=25.0, eyepiece_view="eyepiece"
+    )
+    state = bench._tools.model.state
+    spot = trace_spot(state)
+    last_z = state.last_back_z_ignoring_mirrors()
+
+    assert focusing.real_focus_z(state, spot) is None
+    assert availability.focus_reason(state, spot) == "No focus: the output is collimated"
+    assert bench.autofocus() - last_z < 3.0
 
 
 def test_a_real_4f_system_focuses_near_the_tube_lens_back_focal_plane():

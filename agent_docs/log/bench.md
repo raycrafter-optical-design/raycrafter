@@ -211,12 +211,17 @@ circles, no sphere when the radii are equal.
 
 ### 261202 One test for a real focus, measured from the last lens (#167)
 D: `focusing.real_focus_z` for autofocus, through-focus, rays through focus and focal shift; a
-focus counts up to max(3000 mm, 2 x |EFL|) behind the last lens, collimated or not (3000 mm where
-the EFL is infinite). Rob chose this (Rob, 261219: scaled with the EFL for the Hubble, #422: its
-focus is 6.4 m behind the secondary). The EFL is built only for a focus beyond 3000 mm.
+focus counts up to 3000 mm behind the last lens, collimated or not; beyond that only if the light
+converges to it as a real cone faster than f/100 (beam width at the last lens, from the spot's
+rays, / distance >= 1/100: `focus_is_near_enough`), as the Hubble's is (f/24, focus 6.4 m behind
+the secondary, #422). The wavefront search uses the same rule, from the last lens. Rob chose the
+cone rule (Rob, 261219) after the review found that an earlier rule of max(3000 mm, 2 x |EFL|)
+broke afocal outputs: with the EFL huge the limit vanished, so an eyepiece's or misadjusted
+beam reducer's output (f/800 and slower) got a "focus" metres away instead of reading as
+collimated (#167). It builds no system.
 W: they disagreed (600 mm for a collimated output vs 2000 mm, NA > 1e-4), both from the IP, so
 autofocus depended on where the IP was. 3000 covers the f = 2500 catalogue lens. Rejected: 2000;
-600 for collimated outputs (a 1 mm beam through f = 1000 mm would have no focus).
+600 for collimated outputs (a 1 mm beam through f = 1000 mm would have no focus); 2 x EFL (above).
 
 ### 261203 Flips and replacements that overlap at the rim are refused (#194)
 D: an overlap the bench already had may stay but not grow (`gaps.new_overlap_mm`). A replacement
