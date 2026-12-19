@@ -315,11 +315,30 @@ def test_the_object_label_is_readable_with_the_object_plane_at_zero(application)
     window.close()
 
 
+def test_the_timings_are_hidden_until_asked_for_and_the_choice_is_kept(application):
+    window = MainWindow(act508_model())
+    item = window.side_view.timings.item
+    assert not item.isVisible()
+    assert window.timings_action.text() == "Show timings"
+
+    window.timings_action.trigger()
+    assert item.isVisible()
+    assert window.timings_action.text() == "Hide timings"
+    window.close()
+
+    reopened = MainWindow(act508_model())
+    assert reopened.timings_action.text() == "Hide timings"
+    reopened.timings_action.trigger()
+    assert not reopened.side_view.timings.item.isVisible()
+    reopened.close()
+
+
 def test_the_timings_sit_bottom_right_clear_of_the_image_label(application):
     window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     side_view = window.side_view
+    window.timings_action.trigger()
     window.model.state.image_z = side_view.image_max_z()  # its label is in the top-right
     window.recompute_and_redraw()
     application.processEvents()

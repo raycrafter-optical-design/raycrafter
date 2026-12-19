@@ -19,7 +19,7 @@ little or no AI. If something would confuse a careful human reader, it is wrong.
   (each drag event or slider tick): only what the user is watching while they drag. Anything
   else goes on the slow path (after changes settle) or runs only once nothing is being
   dragged, as the f-number does (`MainWindow.is_dragging`). Measure what you add to the fast
-  path; the side view shows the trace and draw times.
+  path; the side view shows the trace and draw times (View > Show timings).
 - **The model is a thin front.** `OpticalModel` (`core/model.py`) holds only what needs more
   than the bench state: the catalogue, the user parts folder, undo and files. Any editing rule
   or calculation goes in a topic module of `core` as a function of an `OpticalState`
