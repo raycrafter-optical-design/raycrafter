@@ -43,7 +43,7 @@ from pathlib import Path
 
 import contourpy
 import numpy as np
-from OCP.BRep import BRep_Tool
+from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
@@ -61,7 +61,7 @@ from OCP.STEPControl import STEPControl_Reader
 from OCP.TopAbs import TopAbs_FACE, TopAbs_REVERSED
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS, TopoDS_Shape
+from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shape
 from scipy import ndimage
 
 from raycrafter.optomech import EMPTY, FACES, OPTIC, transverse_axes
@@ -85,6 +85,11 @@ CUT_TOLERANCE_MM = 0.02
 # Gaps in the metal seen from outside narrower than this are seams between faces (mm).
 SEAM_MM = 0.6
 
+# The seat of a part's own holder (``holder_normal``): at least this large (mm2), this near
+# the centre (mm).
+SEAT_AREA_MM2 = 20.0
+SEAT_REACH_MM = 1.0
+
 # The made-up clip of a C4W (see the module docstring): a plate on the diagonal, behind the
 # optic's front face, with a round hole a little smaller than the optic.
 CLIP_HOLE_DIAMETER_MM = 22.9
@@ -101,17 +106,29 @@ class PartSource:
     step_file: str
     cage: str
     holder: str  # "frame": the part holds its optic itself; "clip": the made-up clip
-    # The optic the frame holds, (width, length, thickness) in mm, for drawing it.
+    # The largest rectangular optic the holder takes, (width, length, thickness) in mm, for
+    # drawing it (the holder, not the optic, clips the light). The C4W's is the clip's round one.
     optic_mm: tuple[float, float, float]
+    # The STEP file of an insert that holds the optic, if the part's own file has none. It
+    # shares the part's axes: it is only moved so that its bores line up with the part's.
+    insert_file: str | None = None
 
 
 PARTS = [
     PartSource("C4W", "C4W-Step.step", "30 mm cage", "clip", (25.4, 25.4, 1.0)),
-    PartSource("DFM05R1", "DFM05R1-Step.step", "16 mm cage", "frame", (12.0, 17.0, 1.0)),
-    PartSource("DFM1/M", "DFM1_M-Step.step", "30 mm cage", "frame", (25.2, 35.6, 1.05)),
-    PartSource("DFM1L/M", "DFM1L_M-Step.step", "30 mm cage", "frame", (25.2, 35.6, 1.05)),
-    PartSource("DFM2", "DFM2-Step.step", "60 mm cage", "frame", (50.0, 70.0, 1.0)),
-    PartSource("DFM32R1/M", "DFM32R1_M-Step.step", "?", "frame", (32.0, 45.0, 1.0)),
+    # The DFM05R1's optic: not given by Rob (261219); an estimate.
+    PartSource(
+        "DFM05R1",
+        "DFM05R1-Step.step",
+        "16 mm cage",
+        "frame",
+        (12.0, 17.0, 1.0),
+        "DFM05T1-Step.step",
+    ),
+    PartSource("DFM1/M", "DFM1_M-Step.step", "30 mm cage", "frame", (25.0, 36.0, 1.0)),
+    PartSource("DFM1L/M", "DFM1L_M-Step.step", "30 mm cage", "frame", (25.0, 36.0, 1.0)),
+    PartSource("DFM2", "DFM2-Step.step", "60 mm cage", "frame", (50.8, 72.0, 1.0)),
+    PartSource("DFM32R1/M", "DFM32R1_M-Step.step", "30 mm cage", "frame", (32.0, 44.0, 1.0)),
 ]
 
 
@@ -137,6 +154,16 @@ def moved(shape: TopoDS_Shape, offset: np.ndarray) -> TopoDS_Shape:
     transform = gp_Trsf()
     transform.SetTranslation(gp_Vec(*map(float, offset)))
     return BRepBuilderAPI_Transform(shape, transform, True).Shape()
+
+
+def compound(*shapes: TopoDS_Shape) -> TopoDS_Shape:
+    """The shapes together as one."""
+    builder = BRep_Builder()
+    together = TopoDS_Compound()
+    builder.MakeCompound(together)
+    for shape in shapes:
+        builder.Add(together, shape)
+    return together
 
 
 def bore_centre(shape: TopoDS_Shape) -> np.ndarray:
@@ -174,13 +201,16 @@ def bore_centre(shape: TopoDS_Shape) -> np.ndarray:
 
 
 def holder_normal(shape: TopoDS_Shape) -> np.ndarray:
-    """The normal of the part's own 45-degree seat through its centre: the largest flat face
-    at 45 degrees between x and z that passes within 0.3 mm of the centre.
+    """The normal of the part's own 45-degree seat for its optic: of the flat faces at 45
+    degrees between x and z, larger than ``SEAT_AREA_MM2`` and within ``SEAT_REACH_MM`` of
+    the centre, the nearest to the centre (the largest of those as near).
 
-    It points out of the holder, towards the optic: the optic's front face lies on the seat,
-    and the light it reflects comes from the holder's side (through the holder's opening).
+    It points out of the holder, towards the optic, and the light the optic reflects comes
+    from the holder's side (through the holder's opening). The optic's face itself is taken
+    to pass through the centre, wherever the seat is: only then is the turned beam centred
+    in the exit bore, as the cube is designed.
     """
-    best_area, best_normal = 0.0, None
+    best_key, best_normal = None, None
     for face in faces_of(shape):
         surface = BRepAdaptor_Surface(face)
         if surface.GetType() != GeomAbs_Plane:
@@ -194,12 +224,14 @@ def holder_normal(shape: TopoDS_Shape) -> np.ndarray:
         if abs(plane.Axis().Direction().Y()) > 1e-3 or abs(abs(normal[0]) - abs(normal[2])) > 1e-3:
             continue
         location = plane.Location()
-        if abs(normal @ np.array([location.X(), location.Y(), location.Z()])) > 0.3:
-            continue
+        distance = abs(normal @ np.array([location.X(), location.Y(), location.Z()]))
         properties = GProp_GProps()
         BRepGProp.SurfaceProperties_s(face, properties)
-        if properties.Mass() > best_area:
-            best_area, best_normal = properties.Mass(), normal
+        if distance > SEAT_REACH_MM or properties.Mass() < SEAT_AREA_MM2:
+            continue
+        key = (round(distance, 2), -properties.Mass())
+        if best_key is None or key < best_key:
+            best_key, best_normal = key, normal
     if best_normal is None:
         raise ValueError("No 45-degree seat through the centre")
     return best_normal / np.linalg.norm(best_normal)
@@ -509,8 +541,10 @@ def extent_of(vertices: np.ndarray) -> np.ndarray:
 def make_part(source: PartSource, step_folder: Path) -> dict:
     """The packaged record of one part."""
     shape = read_step(step_folder / source.step_file)
-    centre = bore_centre(shape)
-    shape = moved(shape, -centre)
+    shape = moved(shape, -bore_centre(shape))
+    if source.insert_file:
+        insert = read_step(step_folder / source.insert_file)
+        shape = compound(shape, moved(insert, -bore_centre(insert)))
     vertices, triangles = mesh(shape)
     extent = extent_of(vertices)
     record: dict = {
@@ -534,14 +568,7 @@ def make_part(source: PartSource, step_folder: Path) -> dict:
             "mesh": {"vertices_mm": clip_vertices.tolist(), "triangles": clip_triangles.tolist()},
             "cuts": {name: drawn_cut(clip_caster, axis, []) for axis, name in enumerate("xyz")},
         }
-        from OCP.BRep import BRep_Builder
-        from OCP.TopoDS import TopoDS_Compound
-
-        builder = BRep_Builder()
-        with_holder = TopoDS_Compound()
-        builder.MakeCompound(with_holder)
-        builder.Add(with_holder, shape)
-        builder.Add(with_holder, clip)
+        with_holder = compound(shape, clip)
     record["holder_normal"] = np.round(normal, 6).tolist()
     channels = []
     plain = ChannelCaster(shape, extent)

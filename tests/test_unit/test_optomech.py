@@ -5,7 +5,7 @@ import pytest
 
 from raycrafter.optomech import EMPTY, FACES, OPTIC, load_part, part_numbers, transverse_axes
 
-PACKAGED = ["C4W", "DFM1/M", "DFM1L/M", "DFM2", "DFM32R1/M"]
+PACKAGED = ["C4W", "DFM05R1", "DFM1/M", "DFM1L/M", "DFM2", "DFM32R1/M"]
 
 
 def test_every_part_is_packaged_and_loads():

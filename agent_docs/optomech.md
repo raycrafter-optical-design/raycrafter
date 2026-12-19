@@ -12,8 +12,8 @@ Tests: unit `test_optomech`.
   light's axis, depth from the entry face); `FACES`, `transverse_axes` (angle 0 and 90 degrees
   across a path; the same axes go on past a turn, unfolded). No Qt, no OCP.
 - `scripts/make_optomech.py`: `PARTS` (part number, STEP file, cage, `holder` "frame" or
-  "clip", the optic's size), `bore_centre`, `holder_normal`, `made_up_clip`, `mesh`,
-  `ChannelCaster` (rays cast outwards from the path's axis at each depth; a folded path is
+  "clip", the optic's size, an insert's STEP file: the DFM05R1's DFM05T1), `bore_centre`,
+  `holder_normal`, `made_up_clip`, `mesh`, `ChannelCaster` (rays cast outwards from the path's axis at each depth; a folded path is
   measured unfolded), `drawn_cut`. Needs the CAD extra; slow (minutes a part).
 - `scripts/optomech_check.py`: `draw_check`, a picture of a part's cuts and channels.
 
@@ -26,9 +26,10 @@ Tests: unit `test_optomech`.
   from the nearest depth (`_fill_unknown`). Cuts are not cut from the faces: they are the metal
   neither seen from outside along the plane's axes nor inside the straight channels
   (`drawn_cut`), so the drawing shows exactly the openings that clip the light.
-- The optic's face lies on the holder's seat, through the centre; `holder_normal` points out of
-  the seat, towards the optic. Light is turned only from the holder's side: from the other it
-  would meet the optic's back.
+- `holder_normal` points out of the holder's seat (the 45-degree face nearest the centre),
+  towards the optic. The optic's face is taken through the centre even where the seat is not
+  (DFM05T1: 0.6 mm off): only then is the turned beam centred in the exit bore. Light is
+  turned only from the holder's side: from the other it would meet the optic's back.
 - Only channels a beam of `SMALLEST_USEFUL_RADIUS_MM` gets through are kept: those are the
   orientations offered (Rob, 261219).
 
