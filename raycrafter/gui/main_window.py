@@ -686,6 +686,9 @@ class MainWindow(QMainWindow):
                 lambda shown, group=group: self.show_teaching_group(group, shown)
             )
             self.teaching_actions[group] = action
+        timings = self.side_view.timings
+        self.timings_action = view_menu.addAction(timings.menu_text())
+        self.timings_action.triggered.connect(self.toggle_timings)
 
         self.instruments.build_menu(menu_bar.addMenu("Instruments"))
 
@@ -710,6 +713,11 @@ class MainWindow(QMainWindow):
             help_menu.addAction(
                 "Create desktop and Start menu shortcuts", lambda: create_shortcuts(self)
             )
+
+    def toggle_timings(self) -> None:
+        """Show or hide the side view's trace and draw times (View > Show timings)."""
+        self.side_view.timings.toggle()
+        self.timings_action.setText(self.side_view.timings.menu_text())
 
     def _build_teaching_menu(self, menu: QMenu) -> None:
         """Teaching: the lessons."""

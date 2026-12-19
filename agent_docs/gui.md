@@ -183,7 +183,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `plane_guide`: the SV's focal point marks and the snapping during drags and placing
   (`PlaneGuide`; Alt drags freely; the moving lens's own F/F′ are marked too, redrawn by
   `PlaneGuide.arrived`). `move_to_menu`: the element menu's "Move to".
-- `side_readouts`: Workspace draws the bench grid and column rules. ContextBar shares the optical origin via SideView.grid_origin. Also trace/draw timings.
+- `side_readouts`: Workspace draws the bench grid and column rules. ContextBar shares the optical origin via SideView.grid_origin. Also trace/draw timings (hidden by default; View > Show timings, kept in `window_settings`).
 - `ray_curves`: width, colour and antialiasing of the SV's rays.
 - `role_markers`: the SV's "stop" and "back aperture" tags (`RoleMarkers`). Both roles are
   chosen from the element menu (`MW.set_stop`, `MW.set_back_aperture`); the "Fields fill the
@@ -492,7 +492,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `element_index_at`, the element menu, `BenchViewer`, `axis_ranges`, the report's figure. Grep
   `isinstance(..., PlacedAperture)` and `PlacedLens` in `g.*`.
 - MW holds no optical state beyond what it draws; all edits go through OM.
-- Measure anything added to the fast path (SV timings). Must stay smooth on Rob's slow Windows PC.
+- Measure anything added to the fast path (SV timings, View > Show timings). Must stay smooth on Rob's slow Windows PC.
   The SV "draw" time leaves out Qt's painting: time `side_view.grab()` for that.
 - Antialiased lines wider than 1 px paint tens of times slower. Many or often redrawn lines are
   1 px, or have antialiasing off (`curve.opts["antialias"]`). SV rays: above 15 in total,

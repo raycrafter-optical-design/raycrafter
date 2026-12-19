@@ -18,9 +18,11 @@ from PyQt6.QtGui import QColor, QFont, QPainter, QTextOption
 from PyQt6.QtWidgets import QWidget
 
 from raycrafter import palette
+from raycrafter.gui.analysis_modes import window_settings
 
 COLUMN_GAP_PX = 10
 SIDE_GRID_CELL_PX = 40  # grid cells are this many screen pixels on each side
+SHOWN_KEY = "view/show_timings"  # QSettings key
 TIMING_EDGE_GAP_PX = 7  # timings sit this far from the plot's right edge
 TIMING_BOTTOM_GAP_PX = 24  # and this far above its bottom edge, clear of the gap dimensions
 
@@ -81,7 +83,8 @@ class Workspace(QWidget):
 
 class TimingReadout:
     """The trace and draw times: small grey text in the bottom-right corner of the plot,
-    above the row of gap dimensions (the plane captions take the top corners).
+    above the row of gap dimensions (the plane captions take the top corners). Hidden unless
+    the user asks for it (View > Show timings), which is remembered between sessions.
 
     Parameters
     ----------
@@ -94,8 +97,19 @@ class TimingReadout:
         self.item = pg.TextItem(color=palette.TIMING, anchor=(1, 1))
         self.item.setZValue(50)
         plot_item.addItem(self.item, ignoreBounds=True)
+        self.item.setVisible(window_settings().value(SHOWN_KEY, False, type=bool))
         self.view_box.sigResized.connect(self.place)  # it is placed in screen pixels
         self.place()
+
+    def menu_text(self) -> str:
+        """What the View menu entry that shows or hides the timings says now."""
+        return "Hide timings" if self.item.isVisible() else "Show timings"
+
+    def toggle(self) -> None:
+        """Show the timings if they are hidden, else hide them, and remember which."""
+        shown = not self.item.isVisible()
+        self.item.setVisible(shown)
+        window_settings().setValue(SHOWN_KEY, shown)
 
     def set_font(self, font: QFont) -> None:
         """Set the text's font."""
