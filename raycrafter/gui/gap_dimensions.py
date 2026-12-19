@@ -17,7 +17,7 @@ import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QEvent, QPointF, Qt, pyqtSignal
 from PyQt6.QtGui import QFocusEvent, QKeyEvent
-from PyQt6.QtWidgets import QAbstractSpinBox, QDoubleSpinBox, QWidget
+from PyQt6.QtWidgets import QDoubleSpinBox, QWidget
 
 from raycrafter import palette
 from raycrafter.core.focal_links import GapNote
@@ -217,7 +217,9 @@ class GapEditor(QDoubleSpinBox):
         super().__init__(parent)
         self.element_index = gap.element_index
         self.is_open = True
-        self.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        # No arrows, by the style sheet (#gapEditor). Not setButtonSymbols(NoButtons): a styled
+        # box then gets a text field 1 px wide, and what is typed cannot be seen.
+        self.setObjectName("gapEditor")
         self.setDecimals(3)
         self.setRange(0.0, MAX_TYPED_GAP_MM)
         self.setSuffix(" mm")

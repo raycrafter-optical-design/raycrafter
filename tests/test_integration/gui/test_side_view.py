@@ -1,13 +1,16 @@
 """GUI tests: the side view: drawing, fitting, and what is done during a drag."""
 
+from types import SimpleNamespace
+
 import pytest
 from PyQt6.QtCore import QPoint, QPointF, Qt
 from PyQt6.QtGui import QWheelEvent
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from raycrafter import palette
 from raycrafter.gui.analysis_panels import MtfPanel
+from raycrafter.gui.gap_dimensions import GapEditor
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.ray_curves import (
     HIGHLIGHTED_RAY_WIDTH_PX,
@@ -16,6 +19,7 @@ from raycrafter.gui.ray_curves import (
     RAY_WIDTH_PX,
     THIN_RAY_WIDTH_PX,
 )
+from raycrafter.gui.style import style_sheet
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 
@@ -436,3 +440,17 @@ def test_glass_hatching_uses_each_pieces_dispersion(application):
     assert hatch_pitch(-650) == hatch_pitch(650) == 9
     assert hatch_pitch(0) == 13 and hatch_pitch(10000) == 5
     window.close()
+
+
+def test_the_typed_gap_can_be_seen(application):
+    """#454: the styled gap box had a text field 1 px wide, so typing showed nothing."""
+    before = application.styleSheet()
+    application.setStyleSheet(style_sheet())
+    host = QWidget()
+    host.resize(400, 200)
+    host.show()
+    editor = GapEditor(SimpleNamespace(element_index=0, width_mm=190.6), QPointF(200, 100), host)
+    application.processEvents()
+    assert editor.lineEdit().width() > 70
+    host.close()
+    application.setStyleSheet(before)
