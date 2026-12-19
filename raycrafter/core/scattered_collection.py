@@ -40,7 +40,7 @@ layers again, geometrically, so nothing is counted twice.
 
 Each escaping photon is refracted (Snell, a flat face) from the tissue into the source gap's
 medium (no change if that is the tissue's own index), then stepped back along its direction to
-the source plane, as ``ray_launch._rays_through_reference`` does, so that it crosses the tissue
+the source plane, as ``field_launch.rays_through_reference`` does, so that it crosses the tissue
 top where it escaped. The design's surfaces do the rest of the refraction; nothing is refracted
 twice. Light lost between the tissue and the objective is reported in two shares:
 
@@ -107,13 +107,16 @@ from raycrafter.core.collection import (
     objective_element_index,
     objective_only,
 )
+from raycrafter.core.field_launch import (
+    local_z,
+    transmitted,
+)
 from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.prescription import (
     D_LINE,
     model_glass_name,
 )
-from raycrafter.core.ray_launch import local_z, transmitted
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tissue_scattering import (
     Emitter,

@@ -6,9 +6,15 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.core import key_planes
 from raycrafter.core.analysis import trace_spot
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.focal_rays import compute_focal_rays
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.spot_pupil import SPOT_RINGS, quadrature_pupil, spot_pupil
 
 F_MM = 100.0

@@ -23,15 +23,16 @@ that a medium belongs to the gap:
 A medium changes only at a surface. An open aperture has none, so the gaps either side of it
 always hold the same medium: filling one fills the other (``set_gap_medium``), and an aperture
 between two different media cannot be opened (``open_aperture_problem``). An obstruction is no
-interface either (#374): the gaps either side of it are joined in the same way. Nor is a curved
-mirror (#382): it sends the light back into the medium in front of it, so unfolded the gap
-behind it holds that medium too; a mirror between two different media cannot be made curved
-(``curved_mirror_problem``). An edit that would leave joined gaps with different media (a move
-or a deletion) is followed by ``join_gap_media``: the gap in front decides. A curved mirror's
-paraxial focal length allows for the index (``mirror_optiland``). A live instrument's inside
-is its own (#398): the gaps inside it keep the media it was built with (air), so an aperture,
-obstruction or curved mirror at its front or back joins nothing across its edge, and filling
-the gaps around it, or an edit followed by ``join_gap_media``, never changes its inside.
+interface either (#374): the gaps either side of it are joined in the same way. Nor is a mirror,
+curved (#382) or flat (#432): it sends the light back into the medium in front of it, so unfolded
+the gap behind it holds that medium too. An edit that would leave joined gaps with different
+media (a move or a deletion) is followed by ``join_gap_media``: the gap in front decides. A
+curved mirror's paraxial focal length allows for the index (``mirror_optiland``). A live
+instrument's inside is its own (#398): the gaps inside it keep the media it was built with
+(air), so an aperture, obstruction or mirror at its front or back joins nothing across its edge,
+and filling the gaps around it, or an edit followed by ``join_gap_media``, never changes its
+inside. An edit that would leave such a mirror between two media is refused
+(``edge_mirror_problem``).
 
 The numerical aperture of an object point is n sin(theta) in the medium it is in, so it must
 be less than that medium's index (``check_numerical_apertures``). Beam angles are angles in
@@ -71,16 +72,14 @@ def image_index(state: OpticalState, wavelength_nm: float) -> float:
 
 
 def _joins_gaps(state: OpticalState, element_index: int) -> bool:
-    """True for an open aperture, an obstruction (#374) or a curved mirror (#382): none is an
+    """True for an open aperture, an obstruction (#374) or a mirror (#382, #432): none is an
     interface between two media. Not for the first or last element of a live instrument
     (#398): the gaps inside it keep the media it was built with, whatever is around it."""
     element = state.elements[element_index]
     if element.assembly_id in state.instruments and _on_instrument_edge(state, element_index):
         return False
-    if isinstance(element, PlacedObstruction):
+    if isinstance(element, (PlacedObstruction, PlacedMirror)):
         return True
-    if isinstance(element, PlacedMirror):
-        return element.is_curved
     return isinstance(element, PlacedAperture) and element.diameter_mm is None
 
 
@@ -96,7 +95,7 @@ def _on_instrument_edge(state: OpticalState, element_index: int) -> bool:
 
 def joined_gaps(state: OpticalState, gap_index: int) -> list[int]:
     """The gaps that hold one medium with this one: it, and those beside it across open
-    apertures, obstructions and curved mirrors (``SOURCE_GAP_INDEX`` for the gap from the
+    apertures, obstructions and mirrors (``SOURCE_GAP_INDEX`` for the gap from the
     source plane)."""
     first = last = gap_index
     while first >= 0 and _joins_gaps(state, first):
@@ -108,7 +107,7 @@ def joined_gaps(state: OpticalState, gap_index: int) -> list[int]:
 
 def set_gap_medium(state: OpticalState, gap_index: int, medium: str) -> None:
     """Fill a gap with a medium ("air" to empty it), with the gaps joined to it across open
-    apertures, obstructions and curved mirrors (``joined_gaps``).
+    apertures, obstructions and mirrors (``joined_gaps``).
 
     Parameters
     ----------
@@ -121,7 +120,8 @@ def set_gap_medium(state: OpticalState, gap_index: int, medium: str) -> None:
     ValueError
         If there is no such gap, the medium is not offered, or an object point's NA would no
         longer be less than the index of the medium it is in, or the gap is beside a black box
-        (which needs air on both sides). Nothing is changed then.
+        (which needs air on both sides), or a mirror at the edge of an instrument would be
+        between two media (``edge_mirror_problem``). Nothing is changed then.
     """
     if not SOURCE_GAP_INDEX <= gap_index < len(state.elements):
         raise ValueError(f"There is no gap {gap_index}")
@@ -132,6 +132,8 @@ def set_gap_medium(state: OpticalState, gap_index: int, medium: str) -> None:
         _set_medium_behind(trial, index, medium)
     check_numerical_apertures(trial)
     check_black_box_media(trial)  # a box has air on both sides (#270)
+    if problem := edge_mirror_problem(trial):
+        raise ValueError(f"{problem}.")
     at_source = state.medium_at_source()
     for index in joined_gaps(state, gap_index):
         _set_medium_behind(state, index, medium)
@@ -161,7 +163,7 @@ def open_aperture_problem(state: OpticalState, element_index: int) -> str | None
 
 
 def join_gap_media(state: OpticalState) -> None:
-    """Make the gaps joined across each open aperture, obstruction and curved mirror hold one
+    """Make the gaps joined across each open aperture, obstruction and mirror hold one
     medium again (``joined_gaps``): the gap in front decides, as each takes the medium of the
     gap before it, front to back. The source plane's medium never changes.
 
@@ -174,17 +176,32 @@ def join_gap_media(state: OpticalState) -> None:
             state.elements[index].medium_after = state.medium_behind(index - 1)
 
 
-def curved_mirror_problem(state: OpticalState, element_index: int) -> str | None:
-    """Why this mirror cannot be curved, as it holds two media apart; None if it can (#382)."""
+def mirror_problem(state: OpticalState, element_index: int) -> str | None:
+    """Why this mirror cannot stand here, as it holds two media apart; None if it can (#382,
+    #432)."""
     in_front = state.medium_behind(element_index - 1)
     behind = state.medium_behind(element_index)
     if in_front == behind:
         return None
     return (
-        f"It holds {material_label(in_front)} and {material_label(behind)} apart, and a curved "
-        "mirror sends the light back into the medium in front of it: give both gaps the same "
-        "medium first"
+        f"It holds {material_label(in_front)} and {material_label(behind)} apart, and a mirror "
+        "sends the light back into the medium in front of it: give both gaps the same medium"
     )
+
+
+def edge_mirror_problem(state: OpticalState) -> str | None:
+    """Why some mirror would be between two media; None if none would (#432).
+
+    ``join_gap_media`` sees to a mirror on its own, so this can only be one at the front or back
+    of a live instrument, whose inside stays in air.
+    """
+    for index, element in enumerate(state.elements):
+        if isinstance(element, PlacedMirror) and (problem := mirror_problem(state, index)):
+            return (
+                f"{element.name} would be between two media. {problem} (an instrument is built "
+                "in air; a new medium can start at a window or aperture behind its mirror)"
+            )
+    return None
 
 
 def check_numerical_apertures(state: OpticalState) -> None:

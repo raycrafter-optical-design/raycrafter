@@ -22,7 +22,11 @@ import numpy as np
 
 from raycrafter.core.instrument_kinds import InstrumentKind, InstrumentResult
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields_reporting,
+    trace_rays,
+)
 from raycrafter.core.state import OpticalState
 
 RIM_RAY_COUNT = 24  # around the rim of each field's pupil

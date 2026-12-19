@@ -19,6 +19,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   such as `f_number_text`). Change a drawing here once. A mirror's drawing: `mirror_outline_mm`
   (the face seen from the side, true angle and size; a curved one's profile as the unfolded path
   sees it, `c.fold_mirrors.face_profile_mm`; `axis_ranges` counts its height and reach),
+  a central hole (an obstruction on the face: `c.fold_mirrors.hole_radius_mm`, `is_mirror_hole`,
+  #456) leaves a gap, and the obstruction is not drawn,
   its texts `mirror_text` `mirror_tag_text` `mirror_size_text` `mirror_turn_text`, and
   `TURN_DIRECTIONS` (0 deg is away from the viewer of the side view, 90 up). The report draws a
   mirror with `ray_diagram_figures.draw_fold_mirror` (same look and the same tag as the window).

@@ -412,35 +412,41 @@ def _joined_spiders(
     its vanes, and the spider is taken out of ``made``. Returns what is left, the names of
     joined surfaces together."""
     for spider in [each for each in made if not each[0].has_body]:
-        body = next(
-            (
-                each
-                for each in made
-                if each[0].has_body
-                and not each[0].has_vanes
-                and abs(each[0].z - spider[0].z) <= Z_TOLERANCE_MM
-                # a turned spider's centre was turned back (#418): equal up to rounding
-                and abs(each[0].centre_x_mm - spider[0].centre_x_mm) <= CENTRE_TOLERANCE_MM
-                and abs(each[0].centre_y_mm - spider[0].centre_y_mm) <= CENTRE_TOLERANCE_MM
-            ),
-            None,
-        )
+        body = next((each for each in made if takes_vanes(each[0], spider[0])), None)
         if body is None:
             continue
         made.remove(spider)
         position = made.index(body)
-        vanes = spider[0]
         made[position] = (
-            replace(
-                body[0],
-                vane_count=vanes.vane_count,
-                vane_width_mm=vanes.vane_width_mm,
-                vane_angle_deg=vanes.vane_angle_deg,
-            ),
+            with_vanes(body[0], spider[0]),
             body[1],
             f"{body[2]}, with {spider[2][0].lower()}{spider[2][1:]} behind it,",
         )
     return made
+
+
+def takes_vanes(body: PlacedObstruction, spider: PlacedObstruction) -> bool:
+    """True if ``spider`` (vanes with no body) belongs to ``body``: a body with no vanes yet, at
+    the same place and centre (as ``separate_spiders`` writes the two)."""
+    return (
+        body.has_body
+        and not body.has_vanes
+        and not spider.has_body
+        and abs(body.z - spider.z) <= Z_TOLERANCE_MM
+        # a turned spider's centre was turned back (#418): equal up to rounding
+        and abs(body.centre_x_mm - spider.centre_x_mm) <= CENTRE_TOLERANCE_MM
+        and abs(body.centre_y_mm - spider.centre_y_mm) <= CENTRE_TOLERANCE_MM
+    )
+
+
+def with_vanes(body: PlacedObstruction, spider: PlacedObstruction) -> PlacedObstruction:
+    """``body`` with the vanes of ``spider``."""
+    return replace(
+        body,
+        vane_count=spider.vane_count,
+        vane_width_mm=spider.vane_width_mm,
+        vane_angle_deg=spider.vane_angle_deg,
+    )
 
 
 def _imported_as(obstruction: PlacedObstruction) -> str:

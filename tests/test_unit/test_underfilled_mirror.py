@@ -11,9 +11,16 @@ from raycrafter.core import OpticalModel
 from raycrafter.core.beam_profile import mirror_power_shares, ray_weights
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
-from raycrafter.core.ray_launch import AXIS_START_Z, launch_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+)
 from raycrafter.core.scan_mirror import mirror_rays
-from raycrafter.core.state import BeamField, state_from_dict, state_to_dict
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    BeamField,
+    state_from_dict,
+    state_to_dict,
+)
 
 LASER_MM = 4.0
 EDGE_POINTS = (np.array([1.0, -1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0, -1.0]))

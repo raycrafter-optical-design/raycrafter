@@ -11,7 +11,11 @@ from raycrafter.core import OpticalModel, apertures, placement
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
-from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields,
+    trace_rays,
+)
 from raycrafter.core.state import (
     MirrorScan,
     ScanPattern,

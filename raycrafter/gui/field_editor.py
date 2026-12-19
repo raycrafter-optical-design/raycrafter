@@ -676,10 +676,7 @@ class FieldEditor(QWidget):
         self.value_boxes = {name: slider.box for name, slider in self.value_sliders.items()}
         # Tilt in x, which a ZMX import's galvo beams have: shown, not edited here.
         self.tilt_x_label = QLabel()
-        self.tilt_x_label.setToolTip(
-            "The beam also leans to the side (x), out of the side view. It comes from an\n"
-            "imported ZMX file (a tilted galvo's beams). Set it from a script: set_field."
-        )
+        self.tilt_x_label.setToolTip("Beam angle in x, out of the side view")
         self.form.addRow(self.tilt_x_label)
         # Zemax's vignetting factors, which a ZMX import's beams may have: shown, not edited.
         self.vignetting_label = QLabel()

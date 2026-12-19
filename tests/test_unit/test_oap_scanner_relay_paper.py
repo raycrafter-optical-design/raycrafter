@@ -32,13 +32,15 @@ import pytest
 
 from raycrafter.core import examples, fold_mirrors, instruments, off_axis_parabola
 from raycrafter.core import oap_scanner_relay as relay
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields_reporting,
     launch_rays,
-    pupil_points,
     trace_rays,
 )
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState

@@ -2,11 +2,14 @@
 
 from dataclasses import replace
 
+import numpy as np
 import pytest
 from PyQt6.QtWidgets import QDialog, QMessageBox
 
 from raycrafter import palette
 from raycrafter.core import galvo_pair, newtonian, relay_4f, scanner_relay, user_parts
+from raycrafter.core.analysis import trace_fast
+from raycrafter.core.folded_drawing import folded_drawing
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui import file_actions
 from raycrafter.gui.bench_viewer import assembly_text
@@ -265,6 +268,59 @@ def test_the_newtonian_inputs_dialog_rebuilds_it(application, accept_dialogs, mo
     window.recompute_and_redraw()
     window.undo()
     assert model.state.elements[1].radius_mm == pytest.approx(2000.0)
+    window.close()
+
+
+def test_the_newtonian_dialog_has_the_shared_eyepiece_control(application):
+    """#419: None first, then the generated eyepieces with their magnification; no raw boxes."""
+    dialog = InstrumentDialog(None, newtonian.KIND)
+    dialog.show()
+    application.processEvents()
+    control = dialog.eyepiece_control
+    assert not {"eyepiece", "eyepiece_view", "eyepiece_focal_length_mm"} & set(dialog.boxes)
+    texts = [control.eyepiece.itemText(row) for row in range(control.eyepiece.count())]
+    assert texts[0] == "None (focal plane)"
+    assert "25 mm Plössl, 40×" in texts  # a 1000 mm Newtonian
+    assert any(text.startswith("Custom Erfle") for text in texts)
+    assert control.view.currentData() == "focal_plane"
+    assert dialog.input_values()["eyepiece"] == "none"
+    other = [dialog.boxes["focal_ratio"], control.view, control.eyepiece]
+    before = [widget.mapTo(dialog, widget.rect().topLeft()) for widget in other]
+    control.eyepiece.setCurrentIndex(control.eyepiece.findData("custom:plossl"))
+    application.processEvents()
+    assert [w.mapTo(dialog, w.rect().topLeft()) for w in other] == before
+    control.custom.setValue(60.0)
+    assert dialog.input_values()["eyepiece_focal_length_mm"] == 60.0
+    # An f/5 200 mm Newtonian with a 60 mm eyepiece: exit pupil 12 mm, over the eye's 7 mm.
+    assert control.results.styleSheet() != "" and "exit pupil" in control.results.text()
+    dialog.close()
+
+
+def test_choosing_an_eyepiece_rebuilds_the_newtonian_as_one_undo_step(
+    application, accept_dialogs, monkeypatch
+):
+    window = window_with_newtonian(application)
+    model, settings = window.model, window.context_bar.instrument_settings
+    window.recompute_and_redraw()
+    before = len(model.state.elements)
+
+    def choose_a_plossl_and_the_eye(dialog):
+        control = dialog.eyepiece_control
+        control.eyepiece.setCurrentIndex(control.eyepiece.findData("plossl:25"))
+        control.view.setCurrentIndex(control.view.findData("eye"))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(InstrumentDialog, "exec", choose_a_plossl_and_the_eye)
+    settings.inputs_button.click()
+    window.recompute_and_redraw()
+    names = [getattr(element, "part_number", "") for element in model.state.elements]
+    assert len(model.state.elements) > before
+    assert "25 mm Plössl eyepiece" in names and "Eye" in names
+    text = settings.results_label.toolTip()
+    assert "magnification = 40" in text and "true field" in text and "exit pupil" in text
+    assert window.side_view.element_graphics  # the eyepiece and the eye are drawn
+    window.undo()
+    assert len(model.state.elements) == before
     window.close()
 
 
@@ -570,3 +626,26 @@ def test_a_renamed_instrument_is_listed_with_its_kind():
     assert assembly_text(model.state, instrument_id) == (
         f"in instrument My scope ({instrument_id}, Newtonian telescope)"
     )
+
+
+# ------------------------------------------------------------------ the SCT's primary (#456)
+
+
+def test_the_scts_primary_is_drawn_with_its_hole(application):
+    """Straight and folded: the mirror's outline has a gap, and the obstruction that stands for
+    the hole is not drawn as a body (the folded view once failed on its empty outline)."""
+    model = OpticalModel(empty=True)
+    model.add_instrument("sct", {})
+    window = MainWindow(model)
+    window.resize(NARROW_SCREEN_PX, 800)
+    window.show()
+    window.recompute_and_redraw()
+    hole, primary = (window.side_view.element_graphics[index].shape for index in (2, 3))
+    assert hole.outline.getData()[0] is None or len(hole.outline.getData()[0]) == 0
+    heights = primary.outline.getData()[1]
+    assert np.nanmin(np.abs(heights)) == pytest.approx(0.5 * model.state.elements[2].diameter_mm)
+
+    trace = trace_fast(model.state)
+    drawing = folded_drawing(model.state, trace.paths, trace.aperture_open_diameters_mm)
+    window.folded.view.show_drawing(drawing, window.side_view)  # raised before
+    window.close()

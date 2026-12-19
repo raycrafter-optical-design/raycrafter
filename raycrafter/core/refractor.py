@@ -20,7 +20,13 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 
-from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind, InstrumentResult
+from raycrafter.core.eyepieces import with_eyepiece
+from raycrafter.core.instrument_kinds import (
+    InputSpec,
+    InstrumentKind,
+    InstrumentResult,
+    TelescopeOptics,
+)
 from raycrafter.core.objective_design import (
     ACHROMAT,
     D_LINE_NM,
@@ -64,8 +70,14 @@ def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
 
 
 def focus_behind_mm(inputs: Mapping[str, InstrumentInput]) -> float:
-    """From the objective's last surface to its image, the best focus of C, d and F (mm)."""
+    """From the objective's last surface to its image, the d line's best focus (mm)."""
     return objective(inputs).back_focus_mm
+
+
+def collimating_focus_behind_mm(inputs: Mapping[str, InstrumentInput]) -> float:
+    """From the objective's last surface to its paraxial focus at the d line (mm): where an
+    eyepiece's front focal point goes, so that the d line leaves it collimated on the axis."""
+    return objective(inputs).paraxial_back_focus_mm[D_LINE_NM]
 
 
 def secondary_spectrum_text(design: ObjectiveDesign) -> str:
@@ -133,49 +145,59 @@ def summary(inputs: Mapping[str, InstrumentInput]) -> str:
     )
 
 
-KIND = InstrumentKind(
-    name="refractor",
-    title="Refractor telescope",
-    description=(
-        "An objective of aperture D (inches) and focal ratio N, designed live: an achromat "
-        "(N-BK7 and N-F2), an ED doublet apochromat or a triplet apochromat (S-FPL53 and "
-        "N-KZFS2), air-spaced, with C and F brought to one focus and spherical aberration and "
-        "coma corrected. Prime focus."
-    ),
-    inputs=(
-        InputSpec(
-            "objective",
-            "Objective",
-            ACHROMAT,
-            choices=tuple(OBJECTIVE_TYPES),
-            choice_labels=tuple(kind.label for kind in OBJECTIVE_TYPES.values()),
-            description="Objective lens type",
+def telescope_optics(inputs: Mapping[str, InstrumentInput]) -> TelescopeOptics:
+    """The objective's focal length and aperture, for an eyepiece."""
+    design = objective(inputs)
+    return TelescopeOptics(design.focal_length_mm, design.diameter_mm)
+
+
+KIND = with_eyepiece(
+    InstrumentKind(
+        name="refractor",
+        title="Refractor telescope",
+        description=(
+            "An objective of aperture D (inches) and focal ratio N, designed live: an achromat "
+            "(N-BK7 and N-F2), an ED doublet apochromat or a triplet apochromat (S-FPL53 and "
+            "N-KZFS2), air-spaced, with C and F brought to one focus and spherical aberration and "
+            "coma corrected. Prime focus."
         ),
-        InputSpec(
-            "aperture_in",
-            "Aperture",
-            DEFAULT_APERTURE_IN,
-            "in",
-            *APERTURE_RANGE_IN,
-            decimals=2,
-            description="Clear aperture of the objective",
+        inputs=(
+            InputSpec(
+                "objective",
+                "Objective",
+                ACHROMAT,
+                choices=tuple(OBJECTIVE_TYPES),
+                choice_labels=tuple(kind.label for kind in OBJECTIVE_TYPES.values()),
+                description="Objective lens type",
+            ),
+            InputSpec(
+                "aperture_in",
+                "Aperture",
+                DEFAULT_APERTURE_IN,
+                "in",
+                *APERTURE_RANGE_IN,
+                decimals=2,
+                description="Clear aperture of the objective",
+            ),
+            InputSpec(
+                "focal_ratio",
+                "Focal ratio",
+                OBJECTIVE_TYPES[ACHROMAT].default_focal_ratio,
+                "",
+                *FOCAL_RATIO_RANGE,
+                decimals=1,
+                description="Focal ratio f/D",
+            ),
         ),
-        InputSpec(
-            "focal_ratio",
-            "Focal ratio",
-            OBJECTIVE_TYPES[ACHROMAT].default_focal_ratio,
-            "",
-            *FOCAL_RATIO_RANGE,
-            decimals=1,
-            description="Focal ratio f/D",
-        ),
-    ),
-    build=build,
-    results=results,
-    stop_index=0,
-    focus_behind_mm=focus_behind_mm,
-    is_telescope=True,
-    summary=summary,
-    # The objective's types are long names, and its dialog shows the prescription.
-    inputs_in_dialog=True,
+        build=build,
+        results=results,
+        stop_index=0,
+        focus_behind_mm=focus_behind_mm,
+        collimating_focus_behind_mm=collimating_focus_behind_mm,
+        is_telescope=True,
+        summary=summary,
+        # The objective's types are long names, and its dialog shows the prescription.
+        inputs_in_dialog=True,
+        telescope_optics=telescope_optics,
+    )
 )

@@ -202,6 +202,8 @@ class FoldedSideView(pg.PlotWidget):
         pen = pg.mkPen(colour, width=widths[kind], style=style)
         if kind in ("aperture", "mirror", "obstruction", "vanes"):
             pen.setCapStyle(Qt.PenCapStyle.FlatCap)  # as the straight view draws them
+        if not lines:  # a mirror's hole, which the mirror's outline shows
+            return
         outline = pg.PlotCurveItem(*_joined(lines), connect="finite", pen=pen)
         plot.addItem(outline)
         self.element_items.append(outline)

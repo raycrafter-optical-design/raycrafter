@@ -21,8 +21,16 @@ from optiland.fileio import load_zemax_file
 from optiland.rays import RealRays
 
 from raycrafter.core import OpticalModel, fold_mirrors, fold_path, scanners
+from raycrafter.core.field_launch import (
+    local_z,
+    pupil_points,
+)
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields, local_z, pupil_points, trace_rays
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields,
+    trace_rays,
+)
 from raycrafter.core.state import (
     BeamField,
     MirrorScan,

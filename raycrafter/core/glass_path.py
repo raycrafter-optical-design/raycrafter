@@ -33,7 +33,10 @@ from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import absorption_source, material_label
 from raycrafter.core.optic_builder import build_optic, glass
 from raycrafter.core.prescription import model_glass_numbers
-from raycrafter.core.ray_launch import launch_fields, trace_reference_rays
+from raycrafter.core.ray_launch import (
+    launch_fields,
+    trace_reference_rays,
+)
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror, is_focusing
 
 AIR = "air"

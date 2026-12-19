@@ -571,11 +571,7 @@ class MainWindow(QMainWindow):
         self.lock_focus_button.setIcon(focus_lock_icon())
         self.lock_focus_button.setIconSize(QSize(20, 20))
         self.lock_focus_button.setFixedSize(28, 22)
-        self.lock_focus_button.setToolTip(
-            "Lock focus: keep the image plane at best focus as lenses or the beams change, "
-            "whenever that focus is in view. Not available while the gap to the image plane "
-            "is locked."
-        )
+        self.lock_focus_button.setToolTip("Lock focus")
         self.statusBar().addWidget(self.lock_focus_button)
         self.status_label = StatusReadouts()
         self.status_label.setContentsMargins(STATUS_LOCK_GAP_PX, 0, 0, 0)

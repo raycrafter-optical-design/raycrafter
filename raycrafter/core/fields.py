@@ -313,7 +313,7 @@ def _factors_lean_in_x(state: OpticalState) -> bool:
 
 def _turned(factors: VignettingFactors, turn_deg: float) -> VignettingFactors:
     """The window of ``factors`` turned by ``turn_deg`` about the pupil's centre, the way
-    ``ray_launch.vignetted_pupil`` turns it by the tilt (VAN): its decentre turned and the
+    ``field_launch.vignetted_pupil`` turns it by the tilt (VAN): its decentre turned and the
     tilt added, so every point of the window is turned. The compressions are kept."""
     if turn_deg == 0.0 or factors.is_default:
         return factors

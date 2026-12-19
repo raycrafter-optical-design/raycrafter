@@ -27,7 +27,7 @@ the paraxial trace (one section) cannot hold (#365). It focuses, so it is placed
 with its face kept clear of its neighbours (``gaps.facing_surface``, #384), and may be the
 aperture stop (the primary of a telescope), but not the back aperture (Rob, #385: it never
 needs to be). It is coated on one side and never turned round (#383); the gaps either side of it hold
-one medium (``media``, #382). The sign of its radius is defined in ``PlacedMirror`` (positive =
+one medium (``media``, #382; flat ones too, #432). The sign of its radius is defined in ``PlacedMirror`` (positive =
 concave, converging).
 
 An off-axis parabola (#376, ``off_axis_deg`` > 0; its geometry is ``off_axis_parabola``) is a
@@ -46,15 +46,22 @@ from typing import Any
 
 import numpy as np
 
-from raycrafter.core import media, off_axis_parabola, scanners, stop
+from raycrafter.core import off_axis_parabola, scanners, stop
 from raycrafter.core.off_axis_parabola import OFF_AXIS_RANGE_DEG
-from raycrafter.core.state import MirrorScan, MirrorShape, OpticalState, PlacedMirror
+from raycrafter.core.state import (
+    MirrorScan,
+    MirrorShape,
+    ObstructionShape,
+    OpticalState,
+    PlacedMirror,
+    PlacedObstruction,
+)
 
 # A tilted flat mirror's angle of incidence (lowest, highest): the axis meets the face at that
 # angle to the normal; nearly along the normal, the tilt is too small to tell from none, and
 # nearly along the face the light would miss it. A flat mirror may also be at exactly 0 (#421).
 INCIDENCE_RANGE_DEG = (5.0, 85.0)
-SIZE_RANGE_MM = (0.1, 1000.0)
+SIZE_RANGE_MM = (0.1, 3000.0)  # up to the Hubble's 2.4 m primary (#422)
 SIZE_NAMES = ("diameter_mm", "width_mm", "length_mm")
 RIM_POINTS = 64  # of a round or elliptical face
 PROFILE_POINTS = 41  # along a curved face's profile, for drawing
@@ -325,8 +332,7 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     IndexError
         If there is no such element.
     ValueError
-        If the element is not a mirror, or as ``make_mirror``, or if it would become curved
-        between two different media (``media.curved_mirror_problem``). Nothing is changed then.
+        If the element is not a mirror, or as ``make_mirror``. Nothing is changed then.
     """
     if not 0 <= element_index < len(state.elements):
         raise IndexError(f"There is no element {element_index}")
@@ -363,10 +369,6 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     if scan_given and scan is None:
         trial.scan = None  # so that it may become curved
     _apply(trial, settings)  # tried on a copy first: a refusal changes nothing
-    if trial.is_curved and not element.is_curved:
-        # A mirror sends the light back into the medium in front of it (#382)
-        if problem := media.curved_mirror_problem(state, element_index):
-            raise ValueError(f"{element.name} cannot be made curved. {problem}.")
     if scan_given and scan is None:
         scanners.set_scan(state, element_index, None)  # before it may become curved
     before = copy.copy(element)
@@ -530,10 +532,60 @@ def face_sag_mm(mirror: PlacedMirror, height_mm: float | np.ndarray) -> float | 
     return curvature * squared / (1.0 + root)
 
 
-def face_profile_mm(mirror: PlacedMirror) -> tuple[np.ndarray, np.ndarray]:
+HOLE_REACH_MM = 1.0  # an obstruction this close in front of a face (beyond its sag) is a hole
+
+
+def is_mirror_hole(state: OpticalState, obstruction: PlacedObstruction) -> bool:
+    """True if this obstruction is a hole in a mirror (``hole_radius_mm``): the drawings leave
+    it out and leave the mirror open there instead."""
+    return any(
+        _is_hole_in(element, obstruction)
+        for element in state.elements
+        if isinstance(element, PlacedMirror)
+    )
+
+
+def hole_radius_mm(state: OpticalState, mirror: PlacedMirror) -> float:
+    """The radius (mm) of the mirror's central hole, 0 if it has none.
+
+    A hole is traced as an opaque disc on the face, so it is any obstruction that acts as one:
+    round, centred, without vanes, narrower than the mirror and just in front of it (no
+    further than the face's sag and ``HOLE_REACH_MM``). Only for a mirror at normal incidence.
+    """
+    return max(
+        (
+            0.5 * element.diameter_mm
+            for element in state.elements
+            if isinstance(element, PlacedObstruction) and _is_hole_in(mirror, element)
+        ),
+        default=0.0,
+    )
+
+
+def _is_hole_in(mirror: PlacedMirror, obstruction: PlacedObstruction) -> bool:
+    """True if the obstruction is a hole in this mirror (``hole_radius_mm``)."""
+    if mirror.is_off_axis or not (mirror.is_curved or mirror.is_normal_incidence):
+        return False
+    if obstruction.shape != ObstructionShape.ROUND or obstruction.has_vanes:
+        return False
+    if not obstruction.has_body or obstruction.centre_x_mm or obstruction.centre_y_mm:
+        return False
+    if obstruction.diameter_mm >= mirror.diameter_mm:
+        return False
+    sag_mm = abs(float(face_sag_mm(mirror, mirror.half_width_mm))) if mirror.is_curved else 0.0
+    return 0.0 <= mirror.z - obstruction.z <= sag_mm + HOLE_REACH_MM
+
+
+def face_profile_mm(
+    mirror: PlacedMirror, hole_radius_mm: float = 0.0
+) -> tuple[np.ndarray, np.ndarray]:
     """The z and y (mm) of a curved mirror's face in the y-z plane of the unfolded path (see
-    ``face_sag_mm``), from the bottom of its rim to the top."""
+    ``face_sag_mm``), from the bottom of its rim to the top; with a central hole, the two
+    halves with a NaN point between them."""
     heights = np.linspace(-0.5, 0.5, PROFILE_POINTS) * mirror.diameter_mm
+    if hole_radius_mm > 0.0:
+        upper = np.linspace(hole_radius_mm, mirror.half_width_mm, PROFILE_POINTS // 2)
+        heights = np.concatenate([-upper[::-1], [np.nan], upper])
     return mirror.z + face_sag_mm(mirror, heights), heights
 
 

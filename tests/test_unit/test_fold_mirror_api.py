@@ -146,7 +146,7 @@ def test_the_bench_refuses_what_the_core_refuses(bench):
     with pytest.raises(ValueError, match="diameter_mm"):
         bench.set_mirror(mirror.index, diameter_mm=0.0)
     with pytest.raises(ValueError, match="length_mm"):
-        bench.add_mirror(length_mm=2000.0)
+        bench.add_mirror(length_mm=4000.0)
     with pytest.raises(ValueError, match="finite"):
         bench.insert_mirror(float("nan"))
     with pytest.raises(ValueError, match="not a mirror"):
@@ -417,3 +417,14 @@ def test_the_mcp_server_refuses_bad_mirror_requests_with_the_reason():
         anyio.run(server.call_tool, "add_mirror", {"shape": "triangle"})
     with pytest.raises(ToolError, match="not a mirror"):
         anyio.run(server.call_tool, "set_mirror", {"element": 0, "label": "x"})
+
+
+def test_the_documented_mirror_size_range_is_the_one_the_core_enforces():
+    """The docstrings of ``Bench.add_mirror`` and the MCP tool quote the size limits."""
+    from raycrafter.control.fold_mirror_tools import FoldMirrorTools
+    from raycrafter.core.fold_mirrors import SIZE_RANGE_MM
+
+    smallest, largest = SIZE_RANGE_MM
+    expected = f"{smallest:g} to {largest:g} mm"
+    assert expected in (Bench.add_mirror.__doc__ or "")
+    assert expected in " ".join((FoldMirrorTools.add_mirror.__doc__ or "").split())

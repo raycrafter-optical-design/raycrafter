@@ -61,7 +61,7 @@ from optiland.fileio import save_zemax_file
 from optiland.geometries import EvenAsphere, Plane
 from optiland.optic import Optic
 
-from raycrafter.core import ray_launch
+from raycrafter.core import field_launch
 from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.beam_profile import is_gaussian
 from raycrafter.core.glass_catalogues import find_glass
@@ -245,7 +245,7 @@ def _optic_for_export(state: OpticalState, stop_on_mirror: bool = False) -> Opti
         angles = exported_tilts(state)
         if source_plane_stop_gap_mm(state, stop_on_mirror) is None:
             # Zemax's object and pupil are at the first lens, so describe the beam there.
-            beam = ray_launch.beam_at_first_lens(state, selected)
+            beam = field_launch.beam_at_first_lens(state, selected)
         else:
             beam = selected  # the pupil is the beam as it is at the source plane
         optic = build_optic_for_beam(

@@ -89,9 +89,20 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   the objective drop-down's data are `c.objective_design` type names, the sketch gets the label),
   opened by `InstrumentActions._input_dialog` for New and Inputs…; the SCT's likewise (#421; `SCT`,
   boxes from `c.sct.KIND`'s specs, drop-down data the choice names, the prescription table
-  `_sct_prescription_table` and the asphere line; a focus inside the tube in `notice`). `LIVE_KINDS`
-  maps the sketch's names to kinds. Viewing (eyepieces) is a preview in all three (#419). UI preview
-  only: Hubble, listed after the SCT.
+  `_parts_table` and the asphere line; a focus inside the tube in `notice`), and the Hubble's
+  (#422; `HUBBLE`, one Mirror drop-down, a two-row table with conic constants and the source line,
+  no preview any more). `LIVE_KINDS` maps the sketch's names to kinds. Viewing is the shared
+  `eyepiece_control.EyepieceControl` in all three (#419).
+- `eyepiece_control.EyepieceControl` (#419): the one eyepiece control of every telescope (in
+  `InstrumentDialog` for the Newtonian, in `TelescopeDialog`): eyepiece drop-down (None, the
+  generated forms at standard focal lengths with the magnification, "Custom X…" with a focal
+  length box in an always-shown row so that it moves nothing), view (focal plane / eyepiece /
+  eye: focal plane = no eyepiece, an eyepiece with the focal plane shown brings up the view last
+  used), the eyepiece size where the kind has no `barrel`, and a readout (magnification, true
+  field, exit pupil, warnings in the warning colour, from `c.eyepieces.readout`). `values` /
+  `set_values` are the kind's `eyepiece*` inputs; the dialogs leave those out of their own boxes
+  (`InstrumentDialog._own_inputs`). Not on the context bar: the bar's "Inputs…" opens the dialog;
+  the instrument's results (magnification etc.) are in the bar's results label.
   The Scanner and Optomechanical component actions open `component_previews.ComponentPreview`.
   Local choices only, no instrument registration or placement. Tests: `test_instrument_previews`.
 - `instrument_actions` (#377): `InstrumentActions` (`MW.instruments`): the Instruments menu (one entry per

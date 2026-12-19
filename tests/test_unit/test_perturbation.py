@@ -26,7 +26,9 @@ from raycrafter.core.perturbation import (
     moved_light,
     perturbed,
 )
-from raycrafter.core.ray_launch import launch_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+)
 from raycrafter.core.state import ObjectPoint, PlacedLens
 from raycrafter.core.wavefront import trace_wavefronts
 

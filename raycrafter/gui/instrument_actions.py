@@ -1,7 +1,7 @@
 """The Instruments menu and the live instruments on the bench (#377), for the main window.
 
-Instruments > (a kind) opens ``InstrumentDialog`` for its inputs (the refractor's and the
-SCT's ``TelescopeDialog``, which shows the telescope designed from them), then starts a new design
+Instruments > (a kind) opens ``InstrumentDialog`` for its inputs (the refractor's, the
+SCT's and the Hubble's ``TelescopeDialog``, which shows the telescope designed from them), then starts a new design
 holding the instrument (asking about unsaved changes first) and selects it. While one of its
 elements is selected with Move, the context bar shows its inputs and results
 (``gui.instrument_settings``; a kind with many inputs has them in ``InstrumentDialog``, opened
@@ -28,10 +28,11 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core import instruments, newtonian, refractor, relay_4f, sct
-from raycrafter.core.instrument_kinds import InstrumentKind
+from raycrafter.core import eyepieces, hubble, instruments, newtonian, refractor, relay_4f, sct
+from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind
 from raycrafter.core.state import InstrumentInput, OpticalState
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.eyepiece_control import EyepieceControl
 from raycrafter.gui.instrument_settings import box_value, input_box, set_box_value
 from raycrafter.gui.newtonian_preview import NewtonianPreview
 from raycrafter.gui.style import section_label
@@ -61,7 +62,15 @@ class InstrumentDialog(QDialog):
         self.setWindowTitle(f"New {kind.title}" if inputs is None else f"{kind.title} inputs")
         self.kind = kind
         self.boxes = {}
-        for spec in kind.inputs:
+        # A telescope's eyepiece inputs are one control (#419), not a box each.
+        self.eyepiece_control = (
+            EyepieceControl(with_barrel=all(spec.name != "barrel" for spec in kind.inputs))
+            if kind.telescope_optics is not None
+            else None
+        )
+        if self.eyepiece_control is not None:
+            self.eyepiece_control.set_values({} if inputs is None else inputs)
+        for spec in self._own_inputs():
             box = input_box(spec)
             set_box_value(box, spec.default if inputs is None else inputs[spec.name])
             self.boxes[spec.name] = box
@@ -81,14 +90,18 @@ class InstrumentDialog(QDialog):
             self.heading.setWordWrap(True)
             self.heading.setFixedWidth(DESCRIPTION_WIDTH_PX)
             form.addRow(self.heading)
-            for spec in kind.inputs:
+            for spec in self._own_inputs():
                 form.addRow(f"{spec.label} =", self.boxes[spec.name])
+            if self.eyepiece_control is not None:
+                form.addRow(self.eyepiece_control)
             form.addRow(buttons)
             if kind.summary is not None:
                 self.heading.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
                 self.heading.setFixedHeight(
                     SUMMARY_LINES * self.heading.fontMetrics().lineSpacing()
                 )
+        if self.eyepiece_control is not None:
+            self.eyepiece_control.changed.connect(self.show_summary)
         if kind.summary is not None:
             for box in self.boxes.values():
                 changed = (
@@ -108,7 +121,7 @@ class InstrumentDialog(QDialog):
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
         form.setVerticalSpacing(12)
-        for spec in self.kind.inputs:
+        for spec in self._own_inputs():
             box = self.boxes[spec.name]
             if not isinstance(box, CurrentFirstComboBox):
                 box.setKeyboardTracking(
@@ -125,13 +138,24 @@ class InstrumentDialog(QDialog):
             else:
                 box.setFixedWidth(122)
                 form.addRow(spec.label, box)
+        if self.eyepiece_control is not None:
+            form.addRow(section_label("Eyepiece"))
+            form.addRow(self.eyepiece_control)
         columns.addLayout(form)
         columns.addWidget(preview)
         layout.addLayout(columns)
         layout.addWidget(buttons)
 
+    def _own_inputs(self) -> list[InputSpec]:
+        """The inputs that have a box of their own: all but a telescope's eyepiece inputs."""
+        if self.eyepiece_control is None:
+            return list(self.kind.inputs)
+        return [spec for spec in self.kind.inputs if spec.name not in eyepieces.INPUT_NAMES]
+
     def show_summary(self) -> None:
         """Say what the inputs make, or why they make nothing (in the warning colour)."""
+        if self.eyepiece_control is not None:
+            self._show_eyepiece()
         if self.preview is not None:
             self.ok_button.setEnabled(self.preview.refresh(self.input_values()))
             return
@@ -143,9 +167,27 @@ class InstrumentDialog(QDialog):
         self.heading.setText(text)
         self.heading.setStyleSheet(style)
 
+    def _show_eyepiece(self) -> None:
+        """Show the magnifications and the eyepiece's results for the telescope the inputs
+        make (nothing if they make none)."""
+        control = self.eyepiece_control
+        assert control is not None and self.kind.telescope_optics is not None
+        values = self.input_values()
+        try:
+            scope = self.kind.telescope_optics(self.kind.checked_inputs(values))
+        except ValueError:
+            control.set_telescope_focal_length(None)
+            control.readout([])
+            return
+        control.set_telescope_focal_length(scope.focal_length_mm)
+        control.readout(eyepieces.readout(scope, values))
+
     def input_values(self) -> dict[str, InstrumentInput]:
         """Every input as its box shows it, by name."""
-        return {name: box_value(box) for name, box in self.boxes.items()}
+        values = {name: box_value(box) for name, box in self.boxes.items()}
+        if self.eyepiece_control is not None:
+            values.update(self.eyepiece_control.values())
+        return values
 
 
 class InstrumentActions:
@@ -165,9 +207,8 @@ class InstrumentActions:
         self.settings.detach_requested.connect(self.detach_selected)
 
     def build_menu(self, menu: QMenu) -> None:
-        """Fill the Instruments menu: one entry per kind, which asks for its inputs, and after
-        the SCT the Hubble preview. The 4f relay is left out: files, scripts and
-        agents still have it."""
+        """Fill the Instruments menu: one entry per kind, which asks for its inputs. The 4f
+        relay is left out: files, scripts and agents still have it."""
         for kind in instruments.KINDS.values():
             if kind is relay_4f.KIND:
                 continue
@@ -175,26 +216,18 @@ class InstrumentActions:
             action = menu.addAction(f"{kind.title}…")
             action.triggered.connect(lambda _checked=False, kind=kind: self.add(kind))
 
-            if kind is sct.KIND:
-                preview = menu.addAction(f"{HUBBLE}…")
-                preview.triggered.connect(lambda: self._preview_telescope(HUBBLE))
-
-    def _preview_telescope(self, name: str) -> None:
-        """Try the controls without going through the new-design workflow."""
-        dialog = TelescopeDialog(self.window, name)
-        dialog.exec()
-        dialog.deleteLater()
-
     def _input_dialog(
         self, kind: InstrumentKind, values: Mapping[str, InstrumentInput] | None
     ) -> InstrumentDialog | TelescopeDialog:
         """The dialog that asks for a kind's inputs, starting from ``values`` (None: the
-        defaults): the refractor's and the SCT's ``TelescopeDialog``, else
+        defaults): the refractor's, the SCT's and the Hubble's ``TelescopeDialog``, else
         ``InstrumentDialog``."""
         if kind is refractor.KIND:
             return TelescopeDialog(self.window, REFRACTOR, values)
         if kind is sct.KIND:
             return TelescopeDialog(self.window, SCT, values)
+        if kind is hubble.KIND:
+            return TelescopeDialog(self.window, HUBBLE, values)
         return InstrumentDialog(self.window, kind, values)
 
     def add(self, kind: InstrumentKind) -> None:

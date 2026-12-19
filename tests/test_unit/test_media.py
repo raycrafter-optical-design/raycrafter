@@ -1,9 +1,16 @@
 """Tests of immersion media: water, oils and custom media filling a gap (#186)."""
 
+import copy
+import warnings
+
 import numpy as np
 import pytest
 
 from raycrafter.core import OpticalModel
+from raycrafter.core.analysis import trace_fast
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.gaps import SOURCE_GAP_INDEX, gap_index_at
 from raycrafter.core.glass_path import refractive_index
 from raycrafter.core.materials import (
@@ -21,7 +28,9 @@ from raycrafter.core.project_file import (
     load_project,
     save_project,
 )
-from raycrafter.core.ray_launch import launch_fields, pupil_points
+from raycrafter.core.ray_launch import (
+    launch_fields,
+)
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
 from raycrafter.core.transmission import COATED, IMMERSED, compute_transmission
 
@@ -323,3 +332,53 @@ def test_a_medium_is_drawn_against_the_curved_face_of_the_lens():
 
 def test_air_is_not_drawn():
     assert medium_regions(three_lenses().state) == []
+
+
+def _mirror_bench(medium: str) -> OpticalModel:
+    """A lens, a flat fold mirror at 45 degrees behind it and the image, all in ``medium``."""
+    model = OpticalModel()
+    model.add_mirror(incidence_deg=45.0)
+    model.set_gap_medium(0, medium)
+    return model
+
+
+def test_a_fold_mirror_holds_one_medium(tmp_path):
+    """#432: filling one side of a flat mirror fills the other, so nothing refracts at it."""
+    model = _mirror_bench("WATER")
+    state = model.state
+    assert [element.medium_after for element in state.elements] == ["WATER", "WATER"]
+
+    straight = copy.deepcopy(state)
+    del straight.elements[1]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        folded_spot = trace_fast(state, build_optic(state)).spot
+        straight_spot = trace_fast(straight, build_optic(straight)).spot
+    assert folded_spot.rms_radius == pytest.approx(straight_spot.rms_radius, rel=1e-6)
+
+
+def test_a_file_with_a_fold_mirror_between_two_media_is_joined(tmp_path):
+    model = _mirror_bench("WATER")
+    model.state.elements[1].medium_after = "air"  # as an earlier version could leave it
+    model.save_project(tmp_path / "old.raycrafter")
+    reopened = OpticalModel(empty=True)
+    notes = reopened.load_project(tmp_path / "old.raycrafter")
+    assert reopened.state.elements[1].medium_after == "WATER"
+    assert any("one medium" in note for note in notes)
+
+
+@pytest.mark.parametrize("kind", ["scanner_relay", "newtonian"])
+def test_an_instrument_mirror_is_never_between_two_media(kind):
+    """#432: an instrument's inside is air, so its end mirror cannot border a medium."""
+    model = OpticalModel(empty=True)
+    model.set_gap_medium(SOURCE_GAP_INDEX, "WATER")
+    with pytest.raises(ValueError, match="mirror"):
+        model.add_instrument(kind)
+    assert not model.state.elements
+
+    model.set_gap_medium(SOURCE_GAP_INDEX, "air")
+    model.add_instrument(kind)
+    last = len(model.state.elements) - 1
+    with pytest.raises(ValueError, match="mirror"):
+        model.set_gap_medium(last, "WATER")
+    assert model.state.elements[last].medium_after == "air"

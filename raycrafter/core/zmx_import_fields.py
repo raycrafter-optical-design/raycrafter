@@ -35,10 +35,16 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.beam_profile import FILL_FACTOR_RANGE, set_beam_profile, set_fill_factor
+from raycrafter.core.field_launch import (
+    transmitted,
+)
 from raycrafter.core.fields import check_field_angle
 from raycrafter.core.materials import AIR
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import launch_rays, trace_rays, transmitted
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.state import (
     AnyField,
     BeamField,

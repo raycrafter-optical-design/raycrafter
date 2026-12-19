@@ -128,6 +128,9 @@ from raycrafter.core import (
     zmx_left_out,
     zmx_reimport,
 )
+from raycrafter.core.aim_memory import (
+    AimMemory,
+)
 from raycrafter.core.history import UndoHistory, same_design
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
@@ -136,7 +139,6 @@ from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
     LENS_GAP_MM,
 )
 from raycrafter.core.plossl import PLOSSL_GAP_MM  # noqa: F401  (imported from here too)
-from raycrafter.core.ray_launch import AimMemory
 from raycrafter.core.singlet_design import SingletDesign, SingletSpec
 from raycrafter.core.state import (
     AnyElement,
@@ -181,8 +183,8 @@ def _keeps_instruments(method: _Edit) -> _Edit:
     The bench is copied before the edit only while it holds an instrument (~0.3 ms).
 
     Every edit it marks is also followed by ``media.join_gap_media``, so that gaps joined across
-    an open aperture, obstruction or curved mirror never hold two media after a move or a
-    deletion (#382).
+    an open aperture, obstruction or mirror never hold two media after a move or a
+    deletion (#382); one that would leave an instrument's mirror between two is refused (#432).
     """
 
     @functools.wraps(method)
@@ -194,7 +196,9 @@ def _keeps_instruments(method: _Edit) -> _Edit:
         before = copy.deepcopy(self.state)
         result = method(self, *args, **kwargs)
         media.join_gap_media(self.state)
-        problem = instruments.edit_problem(before, self.state)
+        problem = instruments.edit_problem(before, self.state) or media.edge_mirror_problem(
+            self.state
+        )
         if problem is not None:
             # In place, so that whatever holds the state object sees it as it was.
             for state_field in dataclass_fields(before):
@@ -477,11 +481,8 @@ class OpticalModel:
     @_edits_fields
     @_keeps_instruments
     def set_mirror_scan(self, element_index: int, scanning: bool = True, **settings: Any) -> None:
-        """Make a flat mirror scan, change its scan or stop it (see ``scanners.set_scan``)."""
-        mirror = self.state.elements[element_index]
-        old_scan = getattr(mirror, "scan", None)
-        scan = scanners.make_scan(settings, old_scan) if scanning else None
-        scanners.set_scan(self.state, element_index, scan)
+        """Make a flat mirror scan, change its scan or stop it (see ``scanners.change_scan``)."""
+        scanners.change_scan(self.state, element_index, scanning, settings)
 
     @_edits_fields
     def set_scan_pattern(self, pattern: str) -> None:
@@ -1333,8 +1334,7 @@ class OpticalModel:
         if not on_bench:
             return
         if successor is None:
-            # The import record belongs to the project, so it stays (as when choosing a design).
-            self.state = OpticalState(imported_from=self.state.imported_from)
+            self.state = named_designs.empty_bench(self.state)
         else:
             self.choose_named_design(successor)
 

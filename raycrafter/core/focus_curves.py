@@ -21,6 +21,9 @@ from raycrafter.core import availability, focusing, scanners
 from raycrafter.core.analysis import FastTrace, airy_radius, rms_through_focus
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.cylinders import cylinder_reason
+from raycrafter.core.field_launch import (
+    transmitted,
+)
 from raycrafter.core.fields import largest_field_angle_deg, swung_to_angle
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
@@ -29,7 +32,6 @@ from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields,
     trace_reference_rays,
-    transmitted,
 )
 from raycrafter.core.state import OpticalState
 

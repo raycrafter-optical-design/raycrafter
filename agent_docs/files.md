@@ -325,7 +325,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (`ZmxObscuration`); a flat surface in air passes it to `AirAperture.obscuration`, and
   `obstructions_from_air` (before `apertures_from_air`) makes a `PlacedObstruction` (a spider:
   vanes at the file's turn, 0 unless turned, no body), joins a spider to a body at the same z and centre, and notes
-  each after joining; kept also in front of the SP (beams are traced back through it; not with a
+  each after joining (in a medium both are medium faces: `zmx_import_apertures.elements_for_media`
+  joins them the same way, `takes_vanes` / `with_vanes`, #436); kept also in front of the SP (beams are traced back through it; not with a
   finite object). `OBSC` with r_min > 0 (a ring) is left out with a note. On a lens's outer face,
   a paraxial lens or a centred curved mirror (#396, `zmx_import._take_face_obscuration` ->
   `SurfaceGrouping.face_obscurations`) it becomes an obstruction at the surface's vertex, in

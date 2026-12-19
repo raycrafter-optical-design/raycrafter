@@ -568,9 +568,10 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
             if problem is not None:
                 raise ProjectFileError(f"{prefix}element {index} is an open aperture. {problem}.")
         if isinstance(element, PlacedMirror) and element.is_curved:
-            problem = media.curved_mirror_problem(state, index)
+            problem = media.mirror_problem(state, index)
             if problem is not None:
                 raise ProjectFileError(f"{prefix}element {index} is a curved mirror. {problem}.")
+    _join_fold_mirror_media(state, prefix, notes)
     try:
         media.check_numerical_apertures(state)
         # A black box with no data for a beam would stop every trace (#268).
@@ -579,6 +580,28 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
     except ValueError as error:
         raise ProjectFileError(f"{prefix}{error}.") from error
     return state
+
+
+def _join_fold_mirror_media(state: OpticalState, prefix: str, notes: list[str] | None) -> None:
+    """Earlier files could hold a flat mirror between two media (#432): the medium in front of
+    it now fills the gap behind it too, with a note; an instrument's mirror is refused."""
+    mismatched = [
+        index
+        for index, element in enumerate(state.elements)
+        if isinstance(element, PlacedMirror) and media.mirror_problem(state, index) is not None
+    ]
+    if not mismatched:
+        return
+    media.join_gap_media(state)
+    if problem := media.edge_mirror_problem(state):
+        raise ProjectFileError(f"{prefix}{problem}.")
+    if notes is None:
+        return
+    for index in mismatched:
+        notes.append(
+            f"{prefix}element {index} is a mirror that had two different media either side; a "
+            "mirror reflects in one medium, so the medium in front of it is now behind it too."
+        )
 
 
 def _read_evaluation_plane(state: OpticalState, data: dict, prefix: str) -> None:

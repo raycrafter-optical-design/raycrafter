@@ -58,6 +58,8 @@ from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fold_mirrors import (
     face_axes,
     face_sag_mm,
+    hole_radius_mm,
+    is_mirror_hole,
     rim_points,
     turned_face,
 )
@@ -521,7 +523,7 @@ def _flat_shape(outline: np.ndarray) -> Mesh:
     return Mesh(vertices, np.array(faces))
 
 
-def mirror_object(mirror: PlacedMirror) -> SceneObject:
+def mirror_object(mirror: PlacedMirror, hole_mm: float = 0.0) -> SceneObject:
     """A mirror: a plate of MIRROR_THICKNESS_MM, its reflecting face towards the light.
 
     In the path's own coordinates, on the leg in front of the mirror. The face is the outline
@@ -533,7 +535,7 @@ def mirror_object(mirror: PlacedMirror) -> SceneObject:
     if mirror.is_off_axis:
         return _off_axis_mirror_object(mirror)
     if mirror.is_curved:
-        return _curved_mirror_object(mirror)
+        return _curved_mirror_object(mirror, hole_mm)
     front = rim_points(mirror)[:-1]  # the outline, closed: drop the repeated first point
     back_step = MIRROR_THICKNESS_MM * face_axes(mirror)[:, 2]
     mesh, lines = _plate(front, np.array([0.0, 0.0, mirror.z]), back_step)
@@ -576,29 +578,33 @@ def swing_objects(mirror: PlacedMirror) -> list[SceneObject]:
     return objects
 
 
-def _curved_mirror_object(mirror: PlacedMirror) -> SceneObject:
+def _curved_mirror_object(mirror: PlacedMirror, hole_mm: float = 0.0) -> SceneObject:
     """A curved mirror (#373) as a solid of revolution, on the leg in front of it: the real
     face (towards the light, the mirror image of ``fold_mirrors.face_sag_mm``), a round edge
     and a flat back MIRROR_THICKNESS_MM behind its furthest point. The three are meshed
-    separately, as a lens's faces are, so that the rims stay sharp when shaded (#385)."""
+    separately, as a lens's faces are, so that the rims stay sharp when shaded (#385). With a
+    central hole (``hole_mm``, its radius) the face and back are rings, and it has a wall."""
     radius = mirror.half_width_mm
-    radii = np.linspace(0.0, radius, RADIAL_STEPS + 1)
+    radii = np.linspace(hole_mm, radius, RADIAL_STEPS + 1)
     face_z = mirror.z - np.asarray(face_sag_mm(mirror, radii))
     back_z = max(float(face_z.max()), mirror.z) + MIRROR_THICKNESS_MM
-    mesh = join_meshes(
-        [
-            _revolve(radii, face_z),
-            _revolve(np.full(2, radius), np.array([face_z[-1], back_z])),
-            _revolve(radii[::-1], np.full(radii.size, back_z)),
-        ]
-    )
+    parts = [
+        _revolve(radii, face_z),
+        _revolve(np.full(2, radius), np.array([face_z[-1], back_z])),
+        _revolve(radii[::-1], np.full(radii.size, back_z)),
+    ]
+    lines = [circle(radius, float(face_z[-1])), circle(radius, back_z)]
+    if hole_mm > 0.0:
+        parts.append(_revolve(np.full(2, hole_mm), np.array([back_z, face_z[0]])))
+        lines += [circle(hole_mm, float(face_z[0])), circle(hole_mm, back_z)]
+    mesh = join_meshes(parts)
     return SceneObject(
         name=mirror.name,
         kind=MIRROR,
         colour=palette.MIRROR,
         opacity=MIRROR_OPACITY,
         meshes=(mesh,),
-        lines=(circle(radius, float(face_z[-1])), circle(radius, back_z)),
+        lines=tuple(lines),
     )
 
 
@@ -863,13 +869,16 @@ def build_scene(state: OpticalState) -> Scene:
     for index, element in enumerate(state.elements):
         if isinstance(element, PlacedMirror):
             # The face, which both legs of the mirror agree on, is drawn on the leg in front.
-            objects.append(in_space(mirror_object(element), legs_list, mirrors_before))
+            hole_mm = hole_radius_mm(state, element)
+            objects.append(in_space(mirror_object(element, hole_mm), legs_list, mirrors_before))
             objects += [
                 in_space(each, legs_list, mirrors_before) for each in swing_objects(element)
             ]
             mirrors_before += 1
             continue
         if isinstance(element, PlacedObstruction):
+            if is_mirror_hole(state, element):
+                continue
             reach_mm = obstructions.drawn_reach_mm(state, element)
             made = obstruction_object(element, reach_mm)
         elif isinstance(element, PlacedAperture):

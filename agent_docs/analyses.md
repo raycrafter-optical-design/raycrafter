@@ -28,16 +28,17 @@ choose, as Zemax's plot, else -1 to 1) and
   `Bench.spots(rings=)`, `trace_fast(spot_rings=)`; ring r has 6r points from angle 0, area 0) then Gauss-Legendre rings in r^2 (`quadrature_pupil`, 126),
   which alone give centroid, RMS and focus; `SpotPupil.weights` = brightness x area.
 - `c.shadow_quadrature` (#410, #412): a spot's measuring rays where rims or obstructions cut its
-  light. `grid_pupil` (6 Gauss rings in r^2 x 36 spokes) is launched with each fld (`trace_fast`,
+  light. `c.grid_trace`: `grid_pupil` (6 Gauss rings in r^2 x 36 spokes) is launched with each fld (`trace_fast`,
   or `trace_grids`) and traced within `apertures_seen_through` (every aperture's `clip` swapped
   for a recorder: rays go on through rims and obstructions, their local x, y at each kept as
   `Crossing`s) -> `GridTrace`. A grid ray missing a surface (beyond a rim) -> `complete_grids`
-  retraces over the disc inside the rings all through. `shadow_rays` -> `ShadowRays`: spokes
+  retraces over the disc inside the rings all through. `c.shadow_quadrature.shadow_rays` (edges found by
+  `c.pupil_light.Light`) -> `ShadowRays`: spokes
   from the pupil's middle (or the light's centroid if >= `OFF_MIDDLE` off it), edges where
   interpolated crossings leave an aperture (samples + bisection; along each spoke the grid is
   interpolated only at 17 Chebyshev points), corners where the edges' sequence changes between
   spokes (Gauss-Legendre spokes between corners), 6 Gauss points in r^2 on each lit stretch,
-  vanes taken off by `_Light.vane_points` (#414: `VANE_LINES` Gauss lines along each vane in its
+  vanes taken off by `c.pupil_light.Light.vane_points` (#414: `VANE_LINES` Gauss lines along each vane in its
   own plane, pupil points by Newton through the interpolation, lit stretches by bisection,
   negative shares, so `SpotResult.weight` can be < 0); then the rays laid out are traced
   (`_traced_at`, within `apertures_seen_through`) for their image positions and slopes: not
@@ -60,7 +61,7 @@ choose, as Zemax's plot, else -1 to 1) and
   rays through and no obstruction keeps its pattern (`analysis.refit_sparse_spots`; RMS within
   1.4 % on every cut field of the evaluation designs); `analysis.has_kept_patterns` says one was.
   The report (own process), `Bench`, MCP: default, exact. `g.exact_spots` measures them exactly later.
-- `c.pupil_grid_map`: interpolation through `c.shadow_quadrature`'s grid (`SPOKES` x `GRID_RINGS`):
+- `c.pupil_grid_map`: interpolation through `c.grid_trace`'s grid (`SPOKES` x `GRID_RINGS`):
   `values_at` (along diameters, then round by `angle_basis`), `values_on_spokes`, `values_along_spokes`;
   `chebyshev_nodes` / `chebyshev_basis` (`ALONG_NODES`) carry values along a line.
 - `c.rim_quadrature`: `lit_triangles` -> `LitTriangles`: the lit part of a lattice cut by a rim as
@@ -285,7 +286,9 @@ choose, as Zemax's plot, else -1 to 1) and
   re-export them; `with_quadrature` is called as `wavefront.with_quadrature` so that a
   test's patch of it takes effect). Collimated output:
   `PupilWave.against_plane_wave` (`collimated` in the result; no PSF; phases on a plane across the
-  chief ray, `_on_plane_across_chief_ray`, #219). IP far from any focus and
+  chief ray, `_on_plane_across_chief_ray`, #219). Collimated is the design's, not the field's: an
+  aberrated off-axis field over the divergence limit, its axial light collimated, is compared
+  with the plane too (`wavefront._mark_collimated_off_axis`, `PupilWave.axis_collimated`, #406). IP far from any focus and
   not collimated (#218): the wavefront and RMS are given as Zemax's (defocus included); PSF and
   Strehl only where `is_resolved`, else `PsfResult.unavailable_reason` = `OUT_OF_FOCUS_PSF_REASON`
   (with `rms_wavefront_waves` set) and a NaN Strehl in the sweep. Grids: `pupil_grid`,
@@ -431,7 +434,7 @@ so with one that clips nothing every result equals the bench without it
 
 ## Scanning mirrors part way along the path (#375)
 Flds are scan positions (`c.scanners`). Every launch gives rays their flds' scan angles
-(`ray_launch.give_scan_angles`), so single-fld analyses trace the selected fld's scan; sweeps
+(`field_launch.give_scan_angles`), so single-fld analyses trace the selected fld's scan; sweeps
 "against fld angle" are against the **first** scanner's optical angle: `fields.swung_to_angle`
 turns it (`scanners.with_swept_angle`, others kept), `fields.chief_ray_angle_deg` returns it.
 Rules:
@@ -505,7 +508,8 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 - **The spot of a cut beam is approximate while dragged, exact once settled (#412).** `trace_fast(exact_lit_pupil=False)`
   (the GUI's redraw while `MainWindow.is_dragging`) measures cut spots as before #410/#412 (`quickly_refit_spots`: the
   fitted pattern, or the rings for a spot only obstructions cut, or only an OAP stop's rim inside its filled disc,
-  `c.pupil_fit.cut_only_inside_oap_stop`, #406; up to about 1 % off, no grid traced), at dev's drag cost.
+  `c.pupil_fit.cut_only_inside_oap_stop`, #406; up to about 1 % off, no grid traced), at dev's drag cost. Its pupil probes aim with
+  `aiming.WHILE_DRAGGING` (#447); the exact route never does.
   The redraw on release, and every other caller (Bench, report, scripting, agent tools), uses the default `True`: the
   lit-pupil rays of `c.shadow_quadrature`. Never show or export a number from the drag route as final.
 - **Measuring rays are not light to draw (#414).** A spot's measuring rays (`~SpotResult.drawn`) may have

@@ -30,7 +30,11 @@ from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.image_surface import image_sag_mm, image_shape
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_reference_rays
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields_reporting,
+    trace_reference_rays,
+)
 from raycrafter.core.state import OpticalState
 
 POINTS = 21  # field angles from 0 to the largest

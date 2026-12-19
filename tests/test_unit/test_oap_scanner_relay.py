@@ -28,7 +28,11 @@ from raycrafter.core import fold_path, instruments, oap_scanner_relay
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import project_from_dict, project_to_dict
-from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields_reporting,
+    trace_rays,
+)
 from raycrafter.core.state import BeamField, OpticalState, PlacedMirror
 from raycrafter.core.wavefront import trace_wavefronts
 

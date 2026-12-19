@@ -7,6 +7,12 @@ import pytest
 
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import analysis
+from raycrafter.core.aim_memory import (
+    ChiefMemory,
+)
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import (
@@ -16,15 +22,13 @@ from raycrafter.core.project_file import (
     save_project,
 )
 from raycrafter.core.ray_launch import (
-    ChiefMemory,
-    _Aim,
     launch_rays,
-    pupil_points,
     trace_rays,
     unaimable_fields,
 )
 from raycrafter.core.state import AXIS_START_Z, BeamField, ObjectPoint
 from raycrafter.core.stop import filled_stop, stop_index
+from raycrafter.core.stop_aiming import Aim
 from raycrafter.report import build_report_html
 from tests.act508 import act508_bench, act508_model
 
@@ -243,8 +247,8 @@ def test_a_cut_beam_is_probed_with_its_chief_ray_solved_once(monkeypatch):
     model = bench(("lens", 100.0, 100.0, 4.0), ("iris", 150.0, 5.0))
     fill(model, 1)
     solved = []
-    find_chiefs = _Aim.find_chiefs
-    monkeypatch.setattr(_Aim, "find_chiefs", lambda aim: solved.append(1) or find_chiefs(aim))
+    find_chiefs = Aim.find_chiefs
+    monkeypatch.setattr(Aim, "find_chiefs", lambda aim: solved.append(1) or find_chiefs(aim))
 
     spot = model.trace_fast().spot
 
@@ -579,7 +583,7 @@ def test_a_chief_ray_search_that_starts_where_the_slopes_mislead_restarts_from_a
     model = bench(("iris", 100.0, 6.0), ("AC254-100-A", 110.0), ("iris", 190.0, 6.0))
     model.state.fields = [BeamField(angle_deg=20.0)]
     fill(model, 2)
-    aim = _Aim(model.state, model.state.fields, build_optic(model.state), filled_stop(model.state))
+    aim = Aim(model.state, model.state.fields, build_optic(model.state), filled_stop(model.state))
 
     def place_on_stop(unknowns: np.ndarray, rows: np.ndarray) -> np.ndarray:
         y = unknowns[:, 1]
@@ -595,7 +599,7 @@ def test_a_chief_ray_search_that_starts_where_the_slopes_mislead_restarts_from_a
     assert aim.chiefs[0, 1] == pytest.approx(-10.04, abs=0.01)
 
 
-def _chief_search_with_a_blocked_sliver(through_range: tuple[float, float] | None) -> _Aim:
+def _chief_search_with_a_blocked_sliver(through_range: tuple[float, float] | None) -> Aim:
     # US005899585 at 36.4 degrees (486 nm): the beam's own offset (y = 0) is blocked before
     # the stop. The offsets that reach the stop are a wide range, crossing its centre at
     # y = -19.2, and a one-mm sliver crossing it at y = -43.5; a surface behind the stop blocks
@@ -604,7 +608,7 @@ def _chief_search_with_a_blocked_sliver(through_range: tuple[float, float] | Non
     model = bench(("iris", 100.0, 6.0), ("AC254-100-A", 110.0), ("iris", 190.0, 6.0))
     model.state.fields = [BeamField(angle_deg=20.0)]
     fill(model, 2)
-    aim = _Aim(model.state, model.state.fields, build_optic(model.state), filled_stop(model.state))
+    aim = Aim(model.state, model.state.fields, build_optic(model.state), filled_stop(model.state))
 
     def place_on_stop(unknowns: np.ndarray, rows: np.ndarray) -> np.ndarray:
         y = unknowns[:, 1]

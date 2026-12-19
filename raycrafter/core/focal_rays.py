@@ -32,11 +32,18 @@ from raycrafter.core.analysis import (
     transmitted,
 )
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.image_surface import image_shape, on_vertex_plane
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields,
+    trace_rays,
+)
 from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import AnyField, OpticalState
 

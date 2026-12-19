@@ -19,6 +19,7 @@ from raycrafter.core.analysis import FastTrace
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.box_shells import BoxShell, box_shell
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.fold_mirrors import hole_radius_mm
 from raycrafter.core.image_surface import image_aperture_marks, image_half_height_mm, image_profile
 from raycrafter.core.overlays import Annotations
 from raycrafter.core.plot_geometry import (
@@ -171,12 +172,14 @@ def draw_box_shell(axes, shell: BoxShell, blades) -> None:
     axes.plot(*shell.silhouette, color=palette.TOOL_INK, linewidth=1.1, zorder=4)
 
 
-def draw_fold_mirror(axes, mirror: PlacedMirror, y_range: tuple[float, float]) -> None:
+def draw_fold_mirror(
+    axes, mirror: PlacedMirror, y_range: tuple[float, float], hole_mm: float = 0.0
+) -> None:
     """A fold mirror: its tilted face at true angle and size, with a tag saying that the path
     is drawn straight past it (as the window's side view does); a scanning mirror's face also
     faint at the ends of its scan."""
     colour = palette.ASSEMBLY if mirror.assembly_id is not None else palette.FOLD_MIRROR
-    outline_z, outline_y = mirror_outline_mm(mirror)
+    outline_z, outline_y = mirror_outline_mm(mirror, hole_mm)
     axes.plot(outline_z, outline_y, color=colour, linewidth=2.4, zorder=4, solid_capstyle="butt")
     for swing_z, swing_y in mirror_swing_outlines_mm(mirror):  # a scanning mirror's swing
         axes.plot(
@@ -189,7 +192,7 @@ def draw_fold_mirror(axes, mirror: PlacedMirror, y_range: tuple[float, float]) -
         )
     axes.text(
         mirror.z,
-        min(float(outline_y.max()) + 1.0, y_range[1] * 0.95),
+        min(float(np.nanmax(outline_y)) + 1.0, y_range[1] * 0.95),
         mirror_tag_text(mirror),
         color="white",
         fontsize=9.0,
@@ -210,13 +213,15 @@ def draw_obstruction(axes, state: OpticalState, element: PlacedObstruction) -> N
         axes.plot(*lines.body, color=colour, linewidth=3.2, solid_capstyle="butt", zorder=4)
 
 
-def draw_element(axes, element, open_diameter_mm: float, y_range: tuple[float, float]) -> None:
+def draw_element(
+    axes, element, open_diameter_mm: float, y_range: tuple[float, float], hole_mm: float = 0.0
+) -> None:
     """One lens, aperture or mirror of the side view (an obstruction: ``draw_obstruction``)."""
     if isinstance(element, PlacedAperture):
         draw_aperture(axes, element, open_diameter_mm)
         return
     if isinstance(element, PlacedMirror):
-        draw_fold_mirror(axes, element, y_range)
+        draw_fold_mirror(axes, element, y_range, hole_mm)
         return
     colour = palette.ASSEMBLY if element.assembly_id is not None else palette.LENS
     if element.is_ideal_thin_lens:
@@ -465,6 +470,7 @@ def draw_ray_diagram(
                 element,
                 fast_trace.aperture_open_diameters_mm.get(element_index, 0.0),
                 y_range,
+                hole_radius_mm(state, element) if isinstance(element, PlacedMirror) else 0.0,
             )
 
     stop = stop_index(state)

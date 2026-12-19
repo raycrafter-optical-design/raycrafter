@@ -13,13 +13,15 @@ from raycrafter.core import examples, fields, scan_mirror, stop
 from raycrafter.core.aberrated_lens_fit import fit_beams_to_lens
 from raycrafter.core.beam_profile import is_gaussian, ray_weights, set_beam_profile
 from raycrafter.core.collection import compute_collection
+from raycrafter.core.field_launch import (
+    launch_from_point,
+)
 from raycrafter.core.light_guide import emission_weights, fields_match_guide, set_light_guide
 from raycrafter.core.media import SOURCE_GAP_INDEX
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import set_lens_aberrations
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
-from raycrafter.core.ray_launch import launch_from_point
 from raycrafter.core.state import BeamProfile, LensAberrations, LightGuide, ObjectPoint
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_export import writes_gaussian_apodization

@@ -247,7 +247,9 @@ def passing_area_mm2(mirror, beam_radius_mm: float) -> float:
     the lens, by brute force: a grid of rays through ``launch_rays`` and ``trace_rays`` with the
     face tested by hand (``test_fold_mirrors.expected_passes``)."""
     from raycrafter.core.optic_builder import build_optic
-    from raycrafter.core.ray_launch import launch_rays
+    from raycrafter.core.ray_launch import (
+        launch_rays,
+    )
     from tests.test_unit.test_fold_mirrors import expected_passes
 
     state = beam_bench([], BeamField(diameter_mm=2.0 * beam_radius_mm))
@@ -349,8 +351,14 @@ def test_image_simulation_with_a_mirror_that_clips_nothing_is_that_without_it():
 def test_the_picture_of_a_beam_clipped_in_x_only_would_be_wrong_by_rotation():
     """The old way (one radius turned round) showed full light where the mirror passes none:
     here the light of beams tilted in x and in y is not the same."""
+    from raycrafter.core.field_launch import (
+        launch_beam,
+        pupil_points,
+    )
     from raycrafter.core.optic_builder import build_optic
-    from raycrafter.core.ray_launch import launch_beam, pupil_points, trace_rays
+    from raycrafter.core.ray_launch import (
+        trace_rays,
+    )
 
     state = beam_bench(
         [(280.0, {"shape": "rectangle", "width_mm": 8.0, "length_mm": 100.0})],

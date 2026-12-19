@@ -2,13 +2,13 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.instrument_clipping` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.scanner_relay` `c.oap_scanner_relay` `c.galvo_pair` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.instrument_clipping` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.scanner_relay` `c.oap_scanner_relay` `c.galvo_pair` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
-Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
+Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
-`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_scanner_relay` (incl. `c.instrument_clipping`) `test_oap_scanner_relay` `test_oap_scanner_relay_paper` `test_galvo_pair`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_scanner_relay` (incl. `c.instrument_clipping`) `test_oap_scanner_relay` `test_oap_scanner_relay_paper` `test_galvo_pair`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
 
 ## Map
@@ -64,8 +64,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (`LensAberrations`) set: `c.placement.make_paraxial_lens(..., aberrations)`, `set_lens_aberrations`
   (None makes it plain again; OM wrappers). Physics and the decision: optics.md, `c.aberrated_lens`.
 - `c.media`: a medium in a gap (#186): `set_gap_medium` (with `joined_gaps` across open
-  apertures, obstructions and curved mirrors), `open_aperture_problem`, `curved_mirror_problem`
-  (#382), `join_gap_media` (after every `_keeps_instruments` edit of OM: joined gaps take the
+  apertures, obstructions and mirrors, #432), `open_aperture_problem`, `mirror_problem`,
+  `edge_mirror_problem` (a mirror at an instrument's edge between two media is refused: by
+  `set_gap_medium`, placing and moving), `join_gap_media` (after every `_keeps_instruments` edit of OM: joined gaps take the
   medium of the gap in front, so moves and deletions never leave them two media; nothing joins
   across a live instrument's edge, so its inside keeps its built air, #398), `check_numerical_apertures`, `medium_index`. Kept as
   `medium_after` of the element in front (`OS.source_medium` for the SP gap); the reorder
@@ -98,7 +99,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   of each); a kept own stop (`has_own_stop`) has the flds fill it, as `take_up_own_stop` would;
   otherwise `fields_fill_stop` is untouched (`c.moving` re-inserts apertures this way). `OS.stop_fill_fraction` (#204,
   0.05 to 1, `set_stop_fill_fraction`): the flds' rays fill that part of the stop's radius;
-  `FilledStop.filled_radius_mm` is what `ray_launch._Aim` aims at (and scales its tolerance and
+  `FilledStop.filled_radius_mm` is what `stop_aiming.Aim` aims at (and scales its tolerance and
   warm start by). `with_stop_filled` (overlays, vignetting, image simulation: "the whole stop lit")
   sets it to 1 in its copy. Uses that follow it by themselves: the rays (width, NA in
   `StopSetValues`), f-number (the beam through, so ~1/f), Gaussian edge (`ray_weights` use pupil
@@ -205,7 +206,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   w = d + (D - d) L / F (`cone_width_mm`; F = f less the rim's sag, `rim_to_focus_mm`), slope
   b = (D - d) / (2 F); the minor axis holds the cone's oblique section on the face
   (`minor_axis_mm`, exact, no stock sizes, #444): w / (1 - b^2) offset, w / (1 - b) centred. Never use the textbook w alone: it vignettes the field.
-  d is capped by the eyepiece's field stop (`BARREL_FIELD_STOPS_MM`); L = 0 means D / 2 + 50 mm.
+  d is capped by the eyepiece's field stop (`BARREL_FIELD_STOPS_MM`, now defined in `c.eyepieces`); L = 0 means D / 2 + 50 mm.
   Offset "on": `offset_across_mm` = h b / (1 - b^2), h = w / 2 (derivations in the docstrings), the
   diagonal's `offset_mm` that times sqrt 2, the shadow's `centre_y_mm` minus it (light turns to +y).
   Physics tests in `test_newtonian` (cone, minor axis and offset by hand, the field lit to its edge
@@ -231,8 +232,11 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `field_mm` 0-46 (18, fully lit at focus; sizes the secondary), `corrector` (`c.sct_design.CORRECTORS`:
   asphere, flat), `secondary` (`SECONDARIES`: convex, flat_same_primary, flat_slower_primary).
   `build` = `design(inputs).elements()` (`c.sct_design`, cached): corrector lens (stop, z = 0),
-  the secondary's shadow (round, no vanes), spherical primary, secondary (convex, or a flat mirror
-  at incidence 0), unfolded; `focus_behind_mm` from the secondary to the d line's best focus.
+  the secondary's shadow (round, no vanes), the primary's hole (#456: an obstruction just in front
+  of the primary; as wide as the secondary's shadow, wider
+  only if the lit field needs it), spherical primary, secondary (convex, or a flat mirror at incidence 0), a set
+  aperture where the light goes back through the hole, unfolded; no hole or aperture with the focus
+  inside the tube. `focus_behind_mm` from the last element to the d line's best focus.
   A focus inside the tube (flat secondary, same primary) is built: the back-focus result is a
   `warning`. Results: f, N, D, focus, primary N, secondary, obstruction %, corrector to primary,
   RMS spot (C, d, F), Airy radius; `summary`, `prescription_rows`, `asphere_text` (the dialog's).
@@ -241,6 +245,40 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   asphere, secondary = on-axis cone, field fully lit to its edge, S_I cancelled, flat plate's S_I and
   the classic coma against Welford's sums for two spheres, the two flat secondaries' focus and
   primary).
+- `c.hubble` (#422): `KIND` "hubble", the 2.4 m f/24 Ritchey-Chretien. One input `mirror`
+  (`c.hubble_design.MIRRORS`: `original` as flown, `corrected`; default original). `build` =
+  `design(inputs).elements()` (`c.hubble_design`, cached): the secondary's baffle (round, 33 % of D,
+  no vanes), the primary (the stop, `stop_index` 1, 2400 mm, conic as `mirror`), the secondary
+  (281 mm), unfolded; `focus_behind_mm` from the secondary to the wavefront's best focus. Results:
+  f, N, D, focus behind primary, obstruction %, RMS wavefront (nm), Airy radius; `summary`,
+  `prescription_rows`, `source_text` (the dialog's). No COSTAR, no atmosphere, no spider (width not
+  in the sources). `inputs_in_dialog`: `g.telescope_dialogs.TelescopeDialog`. Raised for it: a
+  mirror may be 3000 mm (`c.fold_mirrors.SIZE_RANGE_MM`), a stop 2000 mm in radius can be filled
+  (`c.stop_aiming.MAX_AIMED_BEAM_RADIUS_MM`). Physics tests in `test_hubble` (EFL and f/24, the
+  obstruction, the as-built RMS wavefront against the Allen report's 0.4 wave / 253 nm, encircled
+  energy at 0.1", corrected Strehl > 0.95, a 25 mm Plössl 2304x).
+- `c.eyepieces` (#419, stage 1: core): the eyepiece every telescope kind shares. `with_eyepiece(KIND,
+  focus_problem)` wraps a telescope kind (it needs `InstrumentKind.telescope_optics` -> `TelescopeOptics`
+  f and D, `stop_index`, `focus_behind_mm`); `newtonian`, `refractor`, `sct` end in it. Adds the inputs
+  `eyepiece` (`none`, `plossl`, `kellner`, `erfle`: `FORMS`), `eyepiece_focal_length_mm` (2-60),
+  `eyepiece_view` (`eyepiece` afocal, image plane at the exit pupil / `eye`: an ideal 17 mm lens at the
+  exit pupil, its pupil the exit pupil up to 7 mm, retina 17 mm behind) and, for a kind with no `barrel`
+  input of its own, `eyepiece_barrel`; all `may_be_absent` (old files: none = focal plane, `view_of`).
+  `make_eyepiece(form, f)` (cached; `Eyepiece`: lens, eye relief, front focal distance, apparent field,
+  field stop 2 f tan(half field)) scales lens-vault's generic form (`l.other.generic_eyepieces`:
+  radii, thicknesses, apertures, eye relief by f / f_form; one `PlacedLens`, telescope side first, not a
+  catalogue part). Placed with its front focal point on the telescope's d-line image (`focus_behind_mm`),
+  so the output is collimated on the axis; the eye at the traced exit pupil (`compute_annotations`, the
+  stop imaged by all behind it; build refused if it is not behind the eyepiece). The assembled
+  elements are remembered per inputs (`lru_cache`); never on the drag path. Results: `eyepiece`,
+  `magnification`, `true_field_deg` (field stop capped by the barrel), `exit_pupil_mm`, and warnings
+  `exit_pupil_too_large` (> 7 mm), `field_stop_exceeds_barrel`, `glass_exceeds_barrel` (glass wider
+  than the barrel's nominal diameter, `BARREL_DIAMETERS_MM`) and `lit_field_deg` (#458: the true field
+  is wider than `TelescopeOptics.lit_field_mm`, the Newtonian's and SCT's illuminated field; the
+  reported true field stays the eyepiece's). Helpers for the window: `entries(f)`,
+  `entry_text` ("25 mm Plössl, 80×"), `STANDARD_FOCAL_LENGTHS_MM`. An SCT whose
+  focus is inside the tube refuses an eyepiece (`sct.focus_problem`). `Bench` and MCP need nothing new:
+  `add_instrument` / `set_instrument_inputs` take these inputs (`list_instrument_kinds` shows them).
 - `c.scanner_relay` (#366): `KIND` "scanner_relay". Unfolded: scanner 1 (z = 0), ideal lens f1 (f1),
   ideal lens f2 (2 f1 + f2), scanner 2 (2 f1 + 2 f2): a 4f relay imaging scanner 1 onto scanner 2.
   Scanners: 45 degree elliptical flat mirrors with `MirrorScan` (pivot on the face); input "mirror 1 ⌀"
@@ -311,7 +349,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `gap_optimisation.apply_optimisation` does the same
   after collimating the system (#57). Its tests `real_focus_z` and `is_collimated` are also
   those of `c.availability` (analyses.md), and `real_focus_z` also of rays through focus and the
-  focal shift. A real focus: behind the last lens, within `FURTHEST_FOCUS_MM` (3000) of it,
+  focal shift. A real focus: behind the last lens, within 3000 mm of it, or further only as a real cone faster than f/100
+  (`focus_is_near_enough`: the Hubble, #422; an eyepiece's output is not),
   collimated or not, and narrower than `FOCUS_SHRINK` of the light at the lens (#167).
   A collimated output whose SP has no real image refuses with `no_source_image_error`: a
   `SourceOffFocusError` (a `ValueError`; the GUI offers the cure) naming the SP, its distance
@@ -367,7 +406,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
    A kind with more than `g.instrument_settings.MAX_INPUTS_ON_BAR` inputs has them in the dialog
    ("Inputs…" on its page). A new input type beyond number and choice needs
    `g.instrument_settings.input_box` and `InputSpec.checked`.
-4. Optional: `inputs_in_dialog=True` (inputs behind "Inputs…" even if few; the refractor's dialog
+4. A telescope: set `telescope_optics`, then wrap the kind: `KIND = eyepieces.with_eyepiece(InstrumentKind(...))`.
+   Optional: `inputs_in_dialog=True` (inputs behind "Inputs…" even if few; the refractor's dialog
    shows its design), `is_telescope=True` (shows the "Stars" and "Star test" tabs), `stop_index` (the element to make the stop, filled), `focus_behind_mm` (an image of its
    own: the IP is put there), `InputSpec.minimum_text`, `element_roles` (names its elements; the results
    then warn of any that clips the bench's beams: only for a kind none of whose elements should block light).

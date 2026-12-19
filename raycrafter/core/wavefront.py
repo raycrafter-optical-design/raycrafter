@@ -84,6 +84,9 @@ from typing import NamedTuple
 import numpy as np
 from optiland.optic import Optic
 
+from raycrafter.core.aim_memory import (
+    ChiefMemory,
+)
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import (
     ray_weights,
@@ -98,6 +101,8 @@ from raycrafter.core.cylinder_wavefront import (
     narrowest_ratio,
 )
 from raycrafter.core.cylinders import has_cylinders
+from raycrafter.core.field_sweep import why_no_sweep
+from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.ideal_lens_path import path_correction
 from raycrafter.core.media import image_index, medium_index
 from raycrafter.core.optic_builder import build_optic
@@ -118,7 +123,6 @@ from raycrafter.core.pupil_fit import (
 )
 from raycrafter.core.pupil_quadrature import polar_nodes
 from raycrafter.core.ray_launch import (
-    ChiefMemory,
     join_rays,
     launch_fields_reporting,
     trace_rays,
@@ -297,6 +301,9 @@ class PupilWave:
     plane_phase_mm: np.ndarray = field(default_factory=lambda: np.empty(0))
     across_mm: np.ndarray = field(default_factory=lambda: np.empty((0, 2)))
     unavailable_reason: str = ""
+    # The design's axial light leaves collimated, though aberration makes this field's rays
+    # diverge by more than the limit (``_mark_collimated_off_axis``).
+    axis_collimated: bool = False
 
     @property
     def wavelength_mm(self) -> float:
@@ -310,8 +317,9 @@ class PupilWave:
 
     @property
     def is_collimated(self) -> bool:
-        """True if the rays leave the lenses collimated."""
-        return self.divergence_urad < COLLIMATED_DIVERGENCE_URAD
+        """True if the rays leave the lenses collimated, or are an aberrated off-axis field of
+        a design whose axial light does."""
+        return self.axis_collimated or self.divergence_urad < COLLIMATED_DIVERGENCE_URAD
 
     def against_plane_wave(self) -> PupilWave:
         """This wavefront compared with a plane wave: as a perfect lens on the plane would
@@ -725,11 +733,45 @@ def trace_wavefronts(
             fitted.fraction_through = wave.fraction_through
         fitted.some_rays_cut, fitted.rays_stopped = True, wave.rays_stopped
         waves[number] = fitted
+    _mark_collimated_off_axis(state, optic, lights, waves, pupil_mm)
     if edge_rays:
         waves = [with_edge_rays(state, light, wave) for light, wave in zip(lights, waves)]
     if quadrature:
         waves = with_quadrature(state, lights, waves)
     return waves
+
+
+def _mark_collimated_off_axis(
+    state: OpticalState,
+    optic: Optic,
+    lights: list[AnyField],
+    waves: list[PupilWave],
+    pupil_mm: float,
+) -> None:
+    """Sets ``axis_collimated`` on the waves that make no image and are not collimated by
+    their own divergence, where the same light on the axis is. Whether the output is collimated
+    is the design's, not each field's: an off-axis field's aberrations spread its rays by more
+    than the limit, and against a sphere its wavefront error was that of a huge defocus (427
+    waves against Zemax's 11 for a collimating off-axis parabola, #406). The RMS against field
+    angle already decides on the axis (``wavefront_results``)."""
+    doubtful = [
+        number
+        for number, wave in enumerate(waves)
+        if not wave.unavailable_reason and not wave.has_image and not wave.is_collimated
+    ]
+    if not doubtful or has_cylinders(state) or why_no_sweep(state):
+        return
+    on_axis = [
+        replace(
+            swung_to_angle(state, lights[number], 0.0), wavelength_nm=lights[number].wavelength_nm
+        )
+        for number in doubtful
+    ]
+    grid_x, grid_y, row, column = pupil_grid(SWEEP_PUPIL_SAMPLES)
+    traced = _trace_lights(state, optic, on_axis, grid_x, grid_y, row, column, pupil_mm)
+    for number, axial in zip(doubtful, traced):
+        if not axial.unavailable_reason and not axial.has_image and axial.is_collimated:
+            waves[number].axis_collimated = True
 
 
 def trace_pupil_points(

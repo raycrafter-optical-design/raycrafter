@@ -4,18 +4,21 @@ An ideal lens has no aberrations, so a system of ideal lenses in focus must have
 wavefront and a Strehl ratio of 1, on and off the axis, wherever the light comes from.
 """
 
+import dataclasses
+from collections import OrderedDict
+
 import numpy as np
 import pytest
 
 from raycrafter.api import Bench
-from raycrafter.core import wavefront
+from raycrafter.core import ideal_lens_path, wavefront
 from raycrafter.core.ideal_lens_path import (
     POLYNOMIAL_DEGREE,
     _degree_for,
     _path_added,
     fit_slopes,
 )
-from raycrafter.core.state import BeamField
+from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.wavefront import trace_pupil_points, trace_wavefronts
 
 
@@ -594,7 +597,7 @@ def test_more_fields_than_are_remembered_are_all_fitted(monkeypatch):
     from raycrafter.core import ideal_lens_path
 
     monkeypatch.setattr(ideal_lens_path, "REMEMBERED_FITS", 2)
-    ideal_lens_path._fits.clear()
+    monkeypatch.setattr(ideal_lens_path, "_fits", OrderedDict())
     state = collimated(0.0).state()
     state.fields = [BeamField(diameter_mm=10.0, angle_deg=angle) for angle in (0, 1, 2, 3, 4)]
 
@@ -618,3 +621,21 @@ def test_a_lower_highest_degree_is_not_served_from_the_fits_of_a_higher_one(monk
 
     assert full < 0.002
     assert capped > 0.1
+
+
+def test_a_fit_forgotten_by_another_thread_while_tracing_is_still_returned(monkeypatch):
+    """The window's exact-spot pass fits on its own thread and may forget any design (#462)."""
+    monkeypatch.setattr(ideal_lens_path, "_fits", OrderedDict())
+    state = OpticalState()
+    lights = list(state.fields)
+    first = lights[0]
+    second = dataclasses.replace(first, angle_deg=first.angle_deg + 1.0)
+
+    def forget_everything_and_fit(state, optic, lights):
+        ideal_lens_path._fits.clear()
+        return [{} for _ in lights]
+
+    monkeypatch.setattr(ideal_lens_path, "_fit_fields", forget_everything_and_fit)
+    ideal_lens_path.slope_fits(state, None, [first])
+
+    assert ideal_lens_path.slope_fits(state, None, [first, second]) == [{}, {}]

@@ -569,6 +569,28 @@ def test_an_obstruction_in_a_medium_comes_back_from_a_zmx_file(tmp_path):
     )
 
 
+@pytest.mark.parametrize("vane_angle_deg", [0.0, 45.0])
+def test_a_body_and_spider_in_a_medium_come_back_as_one_obstruction(tmp_path, vane_angle_deg):
+    """#436: the two surfaces they are written on were imported as two obstructions."""
+    model = act508_model()
+    model.set_gap_medium(0, WATER)
+    z = model.state.elements[0].back_z + 20.0
+    model.insert_element(
+        model.make_obstruction(z, diameter_mm=3.0, vane_count=4, vane_angle_deg=vane_angle_deg)
+    )
+    path = tmp_path / "water_body_spider.zmx"
+    model.save_zmx(str(path))
+    loaded = load_zmx(str(path), model.catalog)
+    (obstruction,) = [e for e in loaded.state.elements if isinstance(e, PlacedObstruction)]
+    assert obstruction.diameter_mm == pytest.approx(3.0)
+    assert (obstruction.vane_count, obstruction.vane_angle_deg) == (4, vane_angle_deg)
+    assert obstruction.medium_after == WATER
+    assert (
+        trace_fast(loaded.state).spots[0].pattern_rays_through
+        == model.trace_fast().spots[0].pattern_rays_through
+    )
+
+
 def test_an_obscuration_on_a_lens_face_in_water_keeps_the_water_in_front(tmp_path):
     """The obstruction in front of a lens stands in the gap's medium: in air it would make the
     lens's front face refract from air, not water (f2 354 -> 170 mm before the fix, #396)."""

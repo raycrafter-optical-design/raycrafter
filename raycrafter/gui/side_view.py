@@ -53,6 +53,7 @@ from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.dispersion import GlassDispersion
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.focal_links import gap_notes
+from raycrafter.core.fold_mirrors import hole_radius_mm, is_mirror_hole
 from raycrafter.core.gaps import (
     MIN_IMAGE_GAP_MM,
     SOURCE_GAP_INDEX,
@@ -92,6 +93,7 @@ from raycrafter.gui.lens_shapes import (
     ApertureShape,
     ElementGraphics,
     LensShape,
+    MirrorShapeOnPlot,
     ObstructionShapeOnPlot,
     Placement,
     drawn_extent_z,
@@ -711,6 +713,10 @@ class SideView(pg.PlotWidget):
             if isinstance(graphics.shape, ObstructionShapeOnPlot):
                 assert isinstance(element, PlacedObstruction)
                 graphics.shape.reach_mm = obstructions.drawn_reach_mm(self.model.state, element)
+                graphics.shape.is_hole = is_mirror_hole(self.model.state, element)
+            if isinstance(graphics.shape, MirrorShapeOnPlot):
+                assert isinstance(element, PlacedMirror)
+                graphics.shape.hole_mm = hole_radius_mm(self.model.state, element)
             selected = index == self.selected_index
             graphics.update(element, self.element_colour(index), selected)
         self.place_name_tag()

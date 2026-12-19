@@ -45,7 +45,11 @@ from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.mtf import MTF_PUPIL_SAMPLES, checked_field, mtf_of_waves
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields,
+    trace_rays,
+)
 from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import AnyField, OpticalState
 from raycrafter.core.wavefront import trace_wavefronts

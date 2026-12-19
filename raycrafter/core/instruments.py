@@ -60,6 +60,7 @@ from raycrafter.core import (
     assemblies,
     galvo_pair,
     gaps,
+    hubble,
     instrument_clipping,
     newtonian,
     oap_scanner_relay,
@@ -72,6 +73,7 @@ from raycrafter.core import (
     stop,
 )
 from raycrafter.core.instrument_kinds import InstrumentKind, InstrumentResult
+from raycrafter.core.materials import AIR, material_label
 from raycrafter.core.state import (
     AnyElement,
     Instrument,
@@ -88,6 +90,7 @@ KINDS: dict[str, InstrumentKind] = {
         newtonian.KIND,
         refractor.KIND,
         sct.KIND,
+        hubble.KIND,
         scanner_relay.KIND,
         oap_scanner_relay.KIND,
         galvo_pair.KIND,
@@ -271,6 +274,7 @@ def insert_instrument(
         built_elements(kind, checked, new_elements[0].z), new_elements, ignore_marks=True
     ):
         raise ValueError(f"These elements are not the {kind.title} that its inputs build")
+    _check_mirrors_in_air(state, kind, new_elements)
     _check_scanners(state, replace(state, elements=state.elements + new_elements), new_elements)
     stop_marks = [element.is_stop for element in new_elements]
     if kind.stop_index is not None:
@@ -307,6 +311,21 @@ def _take_up_stop_and_focus(
             stop.set_fields_fill_stop(state, True)
     if kind.focus_behind_mm is not None and new_indices[-1] == len(state.elements) - 1:
         state.image_z = state.elements[-1].back_z + kind.focus_behind_mm(inputs)
+
+
+def _check_mirrors_in_air(
+    state: OpticalState, kind: InstrumentKind, new_elements: list[AnyElement]
+) -> None:
+    """Refuse an instrument with a mirror at its front or back in a gap with a medium: its
+    inside is air, and a mirror reflects in one medium (#432)."""
+    elements_in_front = sum(element.z < new_elements[0].z for element in state.elements)
+    medium = state.medium_behind(elements_in_front - 1)
+    edges = (new_elements[0], new_elements[-1])
+    if medium != AIR and any(isinstance(element, PlacedMirror) for element in edges):
+        raise ValueError(
+            f"The {kind.title} cannot stand in {material_label(medium).lower()}: it is built in "
+            "air, and its mirror would be between two media. Put it in an air gap."
+        )
 
 
 def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, object]) -> None:

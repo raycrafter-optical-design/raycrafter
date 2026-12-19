@@ -57,7 +57,7 @@ from raycrafter.gui.undo_keys import leave_undo_keys_to_window
 DEFAULT_PRESET = "ZINTER_2011_LS100"  # what choosing "Tissue phantom" puts under the design
 CUSTOM = ""  # the preset drop-down's data for a phantom that is no preset
 BOX_WIDTH_PX = 92  # holds "5000.0 µm"
-HALF_BOX_WIDTH_PX = 66  # each of the box emitter's two sides, side by side (holds "1000.0")
+HALF_BOX_WIDTH_PX = 80  # each of the box emitter's two sides, side by side (holds "1000.0")
 PRESET_BOX_WIDTH_PX = 150
 SHAPES = [("Disc", "disc"), ("Box", "box")]
 PENCIL = ("Pencil (test)", "pencil")  # offered only while a script has set one

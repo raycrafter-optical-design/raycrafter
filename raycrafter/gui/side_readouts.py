@@ -19,7 +19,7 @@ from PyQt6.QtGui import QColor, QFont, QPainter, QTextOption
 from PyQt6.QtWidgets import QWidget
 
 from raycrafter import palette
-from raycrafter.gui.analysis_modes import window_settings
+from raycrafter.gui import analysis_modes
 
 COLUMN_GAP_PX = 10
 LEAST_GRID_CELL_PX = 25  # a major grid cell is at least this many screen pixels
@@ -118,7 +118,7 @@ class TimingReadout:
         self.item = pg.TextItem(color=palette.TIMING, anchor=(1, 1))
         self.item.setZValue(50)
         plot_item.addItem(self.item, ignoreBounds=True)
-        self.item.setVisible(window_settings().value(SHOWN_KEY, False, type=bool))
+        self.item.setVisible(analysis_modes.window_settings().value(SHOWN_KEY, False, type=bool))
         self.view_box.sigResized.connect(self.place)  # it is placed in screen pixels
         self.place()
 
@@ -130,7 +130,7 @@ class TimingReadout:
         """Show the timings if they are hidden, else hide them, and remember which."""
         shown = not self.item.isVisible()
         self.item.setVisible(shown)
-        window_settings().setValue(SHOWN_KEY, shown)
+        analysis_modes.window_settings().setValue(SHOWN_KEY, shown)
 
     def set_font(self, font: QFont) -> None:
         """Set the text's font."""

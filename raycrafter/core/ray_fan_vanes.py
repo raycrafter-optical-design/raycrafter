@@ -30,7 +30,10 @@ import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core import obstructions
-from raycrafter.core.ray_launch import launch_rays, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.state import AnyField, OpticalState
 from raycrafter.core.vane_shares import VaneCrossing, obstructions_recorded
 

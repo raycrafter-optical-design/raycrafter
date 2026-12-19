@@ -494,3 +494,10 @@ sized to its entries; zoom 2x about the image plane.
 
 ### 261216 File sizes after the obstruction (#374)
 N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".
+
+### 261219 One eyepiece control for every telescope (#419)
+D: `EyepieceControl` in the three telescope dialogs; none on the context bar (its "Inputs…" opens the
+dialog, its results label shows magnification, true field and exit pupil). W: the bar has no room
+for eyepiece, custom focal length and view beside the results; one place is simpler. Custom focal
+length box sits in an always-shown row (a form layout drops the room of a hidden row). A bar control for quick
+eyepiece swaps is deferred (Rob, 261219; #459).

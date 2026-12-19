@@ -215,10 +215,17 @@ circles, no sphere when the radii are equal.
 
 ### 261202 One test for a real focus, measured from the last lens (#167)
 D: `focusing.real_focus_z` for autofocus, through-focus, rays through focus and focal shift; a
-focus counts up to 3000 mm behind the last lens, collimated or not. Rob chose this.
+focus counts up to 3000 mm behind the last lens, collimated or not; beyond that only if the light
+converges to it as a real cone faster than f/100 (beam width at the last lens, from the spot's
+rays, / distance >= 1/100: `focus_is_near_enough`), as the Hubble's is (f/24, focus 6.4 m behind
+the secondary, #422). The wavefront search uses the same rule, from the last lens. Rob chose the
+cone rule (Rob, 261219) after the review found that an earlier rule of max(3000 mm, 2 x |EFL|)
+broke afocal outputs: with the EFL huge the limit vanished, so an eyepiece's or misadjusted
+beam reducer's output (f/800 and slower) got a "focus" metres away instead of reading as
+collimated (#167). It builds no system.
 W: they disagreed (600 mm for a collimated output vs 2000 mm, NA > 1e-4), both from the IP, so
 autofocus depended on where the IP was. 3000 covers the f = 2500 catalogue lens. Rejected: 2000;
-600 for collimated outputs (a 1 mm beam through f = 1000 mm would have no focus).
+600 for collimated outputs (a 1 mm beam through f = 1000 mm would have no focus); 2 x EFL (above).
 
 ### 261203 Flips and replacements that overlap at the rim are refused (#194)
 D: an overlap the bench already had may stay but not grow (`gaps.new_overlap_mm`). A replacement
@@ -438,3 +445,52 @@ and so the obstruction; default back focus 150 mm behind the primary; corrector 
 W: the field drives the obstruction (23 % on the axis alone at 8 in f/10, real SCTs ~33 %); 150 mm
 gives the issue's own numbers (focus 220 mm inside the tube, f/3.8, 60 %); N-BK7 is in Zemax's
 standard catalogue. Rejected: a fixed 0.5 deg field, the on-axis beam only.
+
+### 261219 The refractor's image, glasses, stored starts and Inputs dialog (#420)
+D: the image is at the d line's best focus (where the eye focuses), not the C-d-F best focus; each
+type has fixed glasses (achromat N-BK7 / N-F2; ED doublet and triplet S-FPL53 / N-KZFS2); the solve
+starts from `objective_starts.json`, every 0.5 in focal ratio, interpolated, any ratio allowed; the
+inputs live in the dialog (`inputs_in_dialog`: no room in the context bar); the triplet's rear
+elements are widened to pass the beam the middle element spreads, the first lens being the stop at D. Rob, 261219.
+W: C-d-F focus would give the achromat a d Strehl of 0.08. Zemax (evaluation, 5 designs): glass
+indices, EFL, `AXCL` and the secondary spectrum agree to 1e-6 mm; the standard set 115 match, 5 partial.
+
+### 261219 The SCT: all-spherical mirrors, r^4 r^6 r^8 corrector, merit at d, d best focus (#421)
+D: classic all-spherical mirrors, coma left in; the corrector is a front sphere plus r^4, r^6, r^8
+terms on a flat back, no r^2 term; its merit is the on-axis rays at d, with C and F at half weight;
+the image is at the d line's best focus; the secondary's vertex is 1 mm behind the corrector
+(`SECONDARY_GAP_MM`); the dialog's inputs are not greyed out for the flat secondaries. Rob, 261219.
+W: the front sphere is the Schmidt plate's weak r^2 term (Optiland's paraxial trace ignores an
+asphere's r^2). Zemax (evaluation, 5 designs): EFL, `AXCL`, d best focus (< 0.08 mm), Seidel S_I and S_II agree.
+
+### 261219 Eyepieces for the telescopes: Plössl, Kellner, Erfle, scaled; focusing rule (#419)
+D: one eyepiece input shared by every telescope kind (`c.eyepieces.with_eyepiece`): none, or a
+generic form scaled from lens-vault's catalogue forms (radii, thicknesses, apertures, eye relief
+by f / f_form; apparent field kept; field stop 2 f tan(half field)). Only Plössl, Kellner and Erfle
+this round (Rob, 261219; the others get a known-problem issue). The eyepiece is placed with its
+front focal point on the telescope's d-line image so the output is afocal on the axis, and the
+eye view puts an ideal 17 mm eye at the traced exit pupil (pupil = exit pupil capped at 7 mm).
+Warnings, not refusals, for an exit pupil over 7 mm and a field stop wider than the barrel's.
+The focusing rule was confirmed by Rob (261219).
+W: the d line is where the eye focuses (as #420, #421); a relaxed eye wants collimated light.
+The exit pupil is traced (`compute_annotations`), not the stop's distance, because an SCT's
+corrector (the stop) is imaged by both mirrors. Rejected: a different eyepiece class per kind.
+
+### 261219 The Hubble: Allen report prescription, original and corrected primary, no double star yet (#422)
+D: `c.hubble` is a live telescope kind with one input of its own, the primary: `original` (as flown)
+or `corrected` (Rob, 261219). Built without the double star tester (#417), which stays for later:
+the star test, PSF and encircled energy show it (Rob, 261219). COSTAR and the instruments' optics
+are not part of it, no atmosphere. Confirmed by Rob (261219): the prescription is Allen et al., *The Hubble
+Space Telescope Optical Systems Failure Report* (NASA, 1990), Appendix E, Table E-2 (as built:
+R1 11041.70 mm, K1 -1.013236, R2 1358.065 mm, K2 -1.496, separation 4906.888 mm), "corrected" being
+the same with K1 = Table E-1's -1.0022985 (the report's own observation (2): as-built parts with
+the design conic would have been ideal); secondary 281 mm and 33 % obstruction by diameter from
+Lallo 2012 (arXiv:1203.0002, Table 1); the image at the wavefront's best focus (as the report's
+observation (8)), not the nominal 1500 mm; no spider (no published vane width); a round 792 mm
+baffle for the obstruction. Raised for it: mirror size limit 1000 to 3000 mm, aimable stop radius
+1000 to 2000 mm. The default is original.
+W: the flaw is the point of showing it. The report calls its as-built figures preliminary: traced,
+they give 248 nm RMS (report 253 nm, later estimates up to 277 nm) and 13 % of the light within
+0.1 arcsec (report's curve about 10-15 %; 70 % within 0.7 arcsec at "an average focal position",
+ours within about 0.5 arcsec at best focus). Rejected: the double star targets of the earlier
+preview, a Zernike model of the flaw.

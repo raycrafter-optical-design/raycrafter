@@ -17,10 +17,16 @@ from optiland.fileio import load_zemax_file
 from raycrafter.core import OpticalModel
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.field_launch import (
+    pupil_points,
+)
 from raycrafter.core.materials import WATER
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.prescription import model_glass_name
-from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
+from raycrafter.core.ray_launch import (
+    launch_rays,
+    trace_rays,
+)
 from raycrafter.core.state import ColourRule, ObjectPoint
 from raycrafter.core.zmx_export import save_zmx
 from raycrafter.core.zmx_import import ZmxImportError, load_zmx

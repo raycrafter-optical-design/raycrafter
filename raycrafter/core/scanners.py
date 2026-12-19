@@ -85,14 +85,6 @@ def has_scanners(state: OpticalState) -> bool:
     return bool(scanning_mirrors(state))
 
 
-def scanner_index(state: OpticalState, element_id: str) -> int | None:
-    """The element index of the scanning mirror with this id, or None."""
-    for index, element in enumerate(state.elements):
-        if element.element_id == element_id:
-            return index
-    return None
-
-
 def scan_angles(scan: MirrorScan) -> np.ndarray:
     """The optical angles (degrees) of one scanner, from -max to +max."""
     if scan.angle_count == 1 or scan.max_angle_deg == 0.0:
@@ -324,6 +316,21 @@ def set_scan(state: OpticalState, element_index: int, scan: MirrorScan | None) -
     sync_fields(state)
 
 
+def change_scan(
+    state: OpticalState, element_index: int, scanning: bool, settings: dict[str, Any]
+) -> None:
+    """Make a mirror scan with ``settings`` changed from its present scan (or the default), or
+    stop it (``scanning`` False).
+
+    Raises
+    ------
+    ValueError
+        As ``make_scan`` and ``set_scan``. Nothing is changed then.
+    """
+    old_scan = getattr(state.elements[element_index], "scan", None)
+    set_scan(state, element_index, make_scan(settings, old_scan) if scanning else None)
+
+
 def set_scan_pattern(state: OpticalState, pattern: str) -> None:
     """Choose which combinations of two or more scanners' angles are fields, and make them.
 
@@ -450,7 +457,7 @@ def ray_angles_by_mirror(
 ) -> dict[str, np.ndarray]:
     """For rays of these fields (``rows``: which of ``lights`` each ray belongs to), each
     scanning mirror's optical angle, by the mirror's ``element_id``: what the traced rays carry
-    (``ray_launch.give_scan_angles``). Empty if no field has scan angles."""
+    (``field_launch.give_scan_angles``). Empty if no field has scan angles."""
     if not any(light.scan_angles_deg for light in lights):
         return {}
     by_mirror = {}

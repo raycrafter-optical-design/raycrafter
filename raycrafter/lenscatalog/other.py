@@ -467,6 +467,45 @@ def coma_correctors() -> dict[str, ComaCorrector]:
     return correctors
 
 
+@dataclass(frozen=True)
+class GenericEyepiece:
+    """A generic classical eyepiece form of the catalogue, with what scaling it needs (#419).
+
+    Attributes
+    ----------
+    entry : CatalogEntry
+        The part, as lens-vault's file gives it: eye side first, its first surface the eye's
+        pupil (a flat, whose thickness is the eye relief).
+    half_field_deg : float
+        The apparent half field (degrees) the form is stated to cover.
+    eye_relief_mm : float
+        From the eye's pupil to the first glass surface at the entry's focal length (mm): the
+        eye relief lens-vault found passes the lens apertures at the whole field.
+    """
+
+    entry: CatalogEntry
+    half_field_deg: float
+    eye_relief_mm: float
+
+
+@functools.cache
+def generic_eyepieces() -> dict[str, GenericEyepiece]:
+    """The catalogue's generic eyepiece forms: part number (e.g. "Plossl-1in") ->
+    ``GenericEyepiece``, read from their ``generic_eyepiece`` records. Loaded once."""
+    records = read_packaged_catalog(CATALOG_FILE_NAME)["lenses"]
+    forms = {}
+    for part_number, record in sorted(records.items()):
+        stated = record.get("generic_eyepiece")
+        if stated is None:
+            continue
+        forms[part_number] = GenericEyepiece(
+            entry=entry_from_lens_record(part_number, record),
+            half_field_deg=float(stated["half_field_deg"]),
+            eye_relief_mm=float(stated["eye_relief_mm"]),
+        )
+    return forms
+
+
 def load_lenses() -> dict[str, CatalogEntry]:
     """Load the packaged designs: part number -> CatalogEntry."""
     records = read_packaged_catalog(CATALOG_FILE_NAME)["lenses"]

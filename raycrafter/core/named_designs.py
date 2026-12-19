@@ -191,6 +191,12 @@ def design_to_show_after_deleting(
     return others[0] if others else None
 
 
+def empty_bench(bench: OpticalState) -> OpticalState:
+    """An empty bench with ``bench``'s import record, which belongs to the project: what is
+    shown when the last design is deleted."""
+    return OpticalState(imported_from=bench.imported_from)
+
+
 def design_for_bench(designs: list[NamedDesign], name: str, bench: OpticalState) -> OpticalState:
     """The bench that choosing design ``name`` gives: a copy of it, with the bench's import
     record (which belongs to the project).

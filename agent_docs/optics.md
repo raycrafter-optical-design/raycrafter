@@ -1,10 +1,10 @@
 # optics: building the OL system, launching and tracing rays, fields
 
 ## Scope
-`c.optic_builder` `c.ray_launch` `c.aiming` `c.aim_maps` `c.scan_mirror` `c.light_guide` `c.beam_profile`
+`c.optic_builder` `c.ray_launch` `c.field_launch` `c.stop_aiming` `c.aim_memory` `c.aiming` `c.aim_maps` `c.scan_mirror` `c.light_guide` `c.beam_profile`
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
-`c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design`
+`c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design` `c.hubble_design`
 `c.objective_optiland` `c.mirror_optiland` `c.off_axis_parabola` `c.scanners` `c.scanner_optiland` `c.cylinders`
 `c.cylinder_focus`.
 Tests (#365, #403): unit `test_cylinders` (a plano-convex cylinder's power section against the
@@ -51,7 +51,17 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   (annulus outside the secondary) at d, C and F (half weight); free: corrector, plus convex R2 and d
   (EFL = N D, image b behind primary), or the image (flat, same primary), or the primary's radius
   (flat, slower primary, f1 = 2d + b). Flat plate: formulae exact, no solve. Image at the d line's
-  best focus. Mirrors sized by meridional fans to the field's edge (`footprint_mm`). ~0.1-0.2 s.
+  best focus. Mirrors and the primary's hole (#456: where the light back from the secondary
+  crosses the primary's vertex plane) sized by meridional fans to the field's edge
+  (`footprint_mm`). ~0.1-0.2 s.
+- `c.hubble_design` (#422): the Hubble (`c.hubble`). Constants are Allen et al. 1990, Tables E-1/E-2
+  (`PRIMARY_RADIUS_MM`, `AS_BUILT_PRIMARY_CONIC`, `DESIGN_PRIMARY_CONIC`, ...) and Lallo 2012,
+  Table 1 (secondary 281 mm, 33 %); the source is in its docstring. `design_hubble(mirror)`
+  (lru-cached) -> `HubbleDesign` (`elements()`, `back_focus_mm`, `rms_wavefront_nm`). `_ray` traces
+  rays parallel to the axis through the two exact conics (meridional, closed-form intersections);
+  the wavefront is -(1/f) integral of the transverse aberration, and the image is where its area
+  weighted RMS is least (`_best_refocus_mm`), over the annulus the baffle leaves. The Zemax
+  comparison designs are in the evaluation repo (`hubble_*`).
 - `c.objective` (#355): the datasheet objective, an aplanatic virtual objective with no lenses
   (provenance `datasheet-only`). `AplanaticObjective` (frozen: f, NA, object index n, working
   distance, back aperture diameter (default 2 f NA) and distance behind the principal plane
@@ -94,7 +104,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   model): per ray, on to the turned face (+ n s to the path), clip by the outline there, reflect, mirror
   through the face at rest. Exact rigid motion: no path correction, tau (pivot behind the face) comes
   out by itself. Angle per ray from `rays.scan_angles_deg` (`SCAN_ANGLES_ATTRIBUTE`: element_id ->
-  array), set by `ray_launch.give_scan_angles` (in `_launch_as_described` and `_Aim._rays`) and kept by
+  array), set by `field_launch.give_scan_angles` (in `launch_as_described` and `Aim._rays`) and kept by
   `join_rays`; rays without it (probes) see the mirror at rest. Paraxial: identity (at rest).
 - `c.scanners` (#375): the rules. `PlacedMirror.scan` (`MirrorScan`: optical max angle, count,
   pivot depth); a laser off the mirror's middle is the fld's offset (#136); fields carry
@@ -146,7 +156,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `is_flat_plate`, `tilt_problem`, `set_plate_tilt`, at most `MAX_PLATE_TILT_DEG`). Turned about its
   centre when built (`turn_tilted_plates`, before `misalign`; `place_turned` is shared with it), the
   parts behind left on the axis. Optiland's z anchor of a turned first element:
-  `first_vertex_local_z`, used by `ray_launch.local_z` and every other bench-to-OL z conversion.
+  `first_vertex_local_z`, used by `field_launch.local_z` and every other bench-to-OL z conversion.
   About x or y, never both (`TILT_AXES`, `tilt_angles_deg`); round plates only (a rectangle's reach
   and section would need its extent across the tilt). Turned round (`c.assemblies` `_mirror`,
   `flip_lens`) a lean about x reverses; `c.windows.set_window` keeps the tilt. `rim_reach_mm`: how far a tilted rim
@@ -169,7 +179,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   go under `SOURCE_INDEX` (-1; "source" in plain errors, `errors_from_plain`): its `gap_mm`
   moves `OS.source_z` away from the first lens in `perturbed`; decentre and tilt change the
   fields traced (`moved_light`: a beam's offset/angle, an object point's position). With the
-  scan mirror on, `c.ray_launch` adds a beam's offset (0 for the mirror's own) to the mirror's
+  scan mirror on, `c.field_launch` adds a beam's offset (0 for the mirror's own) to the mirror's
   rays, so it moves the scanner across.
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; a cylinder is OL's
   toroid (`radius_x` inf) with `rz` (0 or 90 deg), a rectangular lens a turned `_InclusiveRectangle` (#365); `glass` (cached,
@@ -181,34 +191,38 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   infinite, #57; use it, not `isfinite`); `build_optic_for_beam` /
   `build_optic_for_object` (OL's own object + entrance pupil, for ZMX export,
   `c.zmx_export`, and `c.seidel`).
-- `c.ray_launch`: each fld's rays made in numpy (`launch_beam`, `launch_from_point`,
-  `pupil_points`), joined and traced in one call (`trace_rays`, via `optic.surfaces.trace`);
-  `beam_at_first_lens` carries a beam from SP to the first lens (ZMX export).
+- `c.ray_launch`: the entry points (`launch_fields`, `launch_rays`, `unaimable_fields`); rays are
+  joined and traced in one call (`join_rays`, `trace_rays`, via `optic.surfaces.trace`).
+- `c.field_launch`: a fld's rays as it describes them, made in numpy (`launch_beam`,
+  `launch_from_point`, `pupil_points`), `transmitted`, `local_z`; `beam_at_first_lens` carries a
+  beam from SP to the first lens (ZMX export).
+- `c.stop_aiming`: `Aim`, the fields aimed at a filled stop (below). `c.aim_memory`: what it
+  starts from (`AimMemory`, `ChiefMemory`).
   Reference rays (chief rays, field curvature's and distortion's rays, the f-number's probes,
   telecentricity, overlays, glass path, collimation, aiming's "gets through") are traced with
   `trace_reference_rays`, which sees through obstructions, as Zemax traces them through an
   obscuration (#374); `reference_copy` keeps the chief rays traced together with the light.
-  `launch_fields` is the entry point: when the flds fill the stop it aims them together
-  (`_Aim`; `unaimable_fields`). An OAP stop is aimed on the plane across the path at P, before the
-  face (`_Aim.stop_is_plane`, #406), the disc `c.off_axis_parabola.stop_radius_mm`; its outline trims the rest. A design cut off at the EP (`c.state.EvaluatedState`, bench.md)
+  `launch_fields`: when the flds fill the stop it aims them together
+  (`Aim`; `unaimable_fields`). An OAP stop is aimed on the plane across the path at P, before the
+  face (`Aim.stop_is_plane`, #406), the disc `c.off_axis_parabola.stop_radius_mm`; its outline trims the rest. A design cut off at the EP (`c.state.EvaluatedState`, bench.md)
   is aimed by its whole design when the stop is behind the EP (`_aiming`, `c.stop.aiming_design`),
   the rays then traced through the cut one. `AimMemory` (OM's `aim_memory`, used by `trace_fast`) starts
   each redraw from the last solution. `ChiefMemory` (`launch_rays(..., chiefs)`) keeps a field's
   chief rays across launches at other pupil points on the same optic: `c.pupil_fit`'s probes (#293).
-  `AimMemory` also keeps, by fld (`_light_key`), its `c.aim_maps` map and its chief ray with the
+  `AimMemory` also keeps, by fld (`light_key`), its `c.aim_maps` map and its chief ray with the
   optic it was solved on; a launch on that very optic takes the chief ray as found, and any aiming
   of the fld starts from its map (`_start_from_maps`), then solves to the same tolerance; a ray left
   off target is aimed again from the linear start (a map of a system since changed). At most
   `MAX_KEPT_MAPS`; chief rays of other optics dropped.
   A chief-ray first guess that a surface blocks (pupil aberration of a wide-angle retrofocus lens)
-  is replaced by a scan for one that reaches the stop (`_Aim._reaching_start`); else the field was
+  is replaced by a scan for one that reaches the stop (`Aim._reaching_start`); else the field was
   "unaimable" and launched as typed, i.e. vignetted. A search that ends short of the stop's centre
-  is run again from that scan's start (`_Aim._aim_chiefs_again`, 261204); so is one started from the
-  scan that reaches the stop but that a surface behind it blocks (`_Aim._gets_through`; that second
+  is run again from that scan's start (`Aim._aim_chiefs_again`, 261204); so is one started from the
+  scan that reaches the stop but that a surface behind it blocks (`Aim._gets_through`; that second
   scan prefers rays that reach the image, #242, 261206).
   `BeamField.vignetting` (#222, Zemax's VDX VDY VCX VCY VAN): `vignetted_pupil` maps a beam's pupil
   points to the window (compress, turn by VAN, shift), the first thing `launch_beam` does and what
-  `_Aim._targets` aims at, so every analysis follows (fans: `RayFanResult.pupil` is then the window).
+  `Aim._targets` aims at, so every analysis follows (fans: `RayFanResult.pupil` is then the window).
   `fields.vignetting_at_angle` gives a swung beam the factors interpolated from the design's beams
   (linear in angle^2): the beams on the query's side of the axis as they are (a beam gets its own at its
   own angle, of either sign, #234), the others mirrored (decentre along its lean, tilt) where the side
@@ -228,11 +242,11 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `BeamField.round_across_beam` (#208): `launch_beam` makes the SP section an ellipse stretched by
   1/cos(angle to the axis) along the tilt's projection (`_section_offsets`; vergence works from
   the stretched position); the only place the geometry lives. No effect while the flds fill the
-  stop (`_Aim`, which takes the x tilt and `offset_x_mm` into its guess) or the scan mirror is on
+  stop (`Aim`, which takes the x tilt and `offset_x_mm` into its guess) or the scan mirror is on
   (`fields_match_mirror` refuses a mirror with x tilts in a file; switching it on makes new beams).
   Pupil coordinates mean the entrance pupil also while the stop is filled (#212): `_pupil_signs`
   reads from the aiming's Jacobian (stop position per unknown) whether the stop is an inverted
-  image of the entrance pupil, per axis, and `_Aim._targets` then aims at -(px, py) of the stop.
+  image of the entrance pupil, per axis, and `Aim._targets` then aims at -(px, py) of the stop.
   Fans, spots by pupil point, wavefront maps and the like then run as in Zemax, whose (px, py)
   is at the entrance pupil. Assumed for real aiming too (no Zemax run has an inverted stop with
   RAIM on). A beam's unknowns are its place at SP, whose Jacobian is the pupil-to-stop
@@ -247,7 +261,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   off-axis point's cone is the pupil disc seen obliquely (not round); chief ray as before.
   That plane is the entrance pupil whenever the fields are not aimed at a stop (a stop in front
   of the lens or the lens itself; RaCr's unaimed rays have always been centred on the first lens).
-  When the fields fill a stop (`_Aim`) the ray goes to (px, py) of the stop, i.e. real aiming,
+  When the fields fill a stop (`Aim`) the ray goes to (px, py) of the stop, i.e. real aiming,
   and NA is not used, as in Zemax with real aiming. A point on or behind the lens plane (virtual
   object, d <= 0) keeps the old round cone about its chief ray, even in sin(theta).
 - `c.cylinders` (#365): cylindrical lenses. `LensSurface.is_cylinder` (the curve in the surface's own
@@ -274,10 +288,11 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   each section; `differ`). Slow path only (four builds): status bar, report chips,
   `get_summary`'s `sections`. Still y-only (#404): focal points, principal planes, pupils, the
   paraxial marks in the SV, planes put on focal points.
-- `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
+- `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics); `AimingEffort` (`EXACT`,
+  `WHILE_DRAGGING`: 12 steps, no retry from the linear start, #447) rides on `ChiefMemory.effort` to `stop_aiming.Aim.launch`.
 - `c.aim_maps`: `AimMap`, a polynomial in stop position fitted to a fld's solved unknowns
   (`fit_map`): its guesses and slopes start the next aiming of the fld at any pupil points
-  (`ray_launch._Aim._known_maps`), inside the box of the rays it was fitted to only.
+  (`stop_aiming.Aim._known_maps`), inside the box of the rays it was fitted to only.
 - `c.scan_mirror`: the mirror on SP, over- (#79) or underfilled (`ScanMirror.underfilled`, #208): `set_scan_mirror` (rules: the scan it
   takes from the flds and the flds it then makes; an SP on the first lens goes to the axis start,
   unlocked, #265), what may be edited meanwhile
@@ -408,7 +423,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   picking: `raycrafter.palette` (gui.md).
 
 ## Rules and pitfalls
-- Optiland's z is anchored on its first surface: convert bench z with `ray_launch.local_z` or
+- Optiland's z is anchored on its first surface: convert bench z with `field_launch.local_z` or
   `plate_tilt.first_vertex_local_z`, never `optic.surfaces[1].geometry.cs.z` (a tilted or
   misaligned first element moves that vertex, #425).
 - A beam angle must be under 90 deg either way (`c.fields.check_field_angle`, #209): launch
@@ -503,7 +518,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   there (iris, lens, mirror outlines) is that much wider, and an obstruction that much smaller,
   so a beam as wide as an opening loses no rays to rounding. New rims use `_radial_aperture`.
 - Rim rays are aimed inside the stop by `STOP_FILL_FRACTION` (1e-7 of its radius); it must stay
-  further inside than the coarsest aiming tolerance (`c.ray_launch.AIM_TOLERANCE`,
+  further inside than the coarsest aiming tolerance (`c.stop_aiming.AIM_TOLERANCE`,
   `WARM_AIM_TOLERANCE`: 1e-8, 3e-8), or edge rays are blocked. Zemax's rim rays are at exactly 1,
   so the inset is the error of a ray-by-ray comparison with Zemax: keep it small (#239).
 - Launch several flds with one `launch_fields` call: aiming them one by one costs a set of
@@ -522,4 +537,4 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 ## Log
 In `log/optics.md`: read it only before changing or reversing a decision; add new entries there.
 
-- Light guide `rays` (`GuideRays`, #96): a display choice. `points` (default): the guide's three object points each launch their cone. `directions`: `ray_launch._launch_guide_beam` launches, for each point, one beam across the whole core (px R, py R on the source plane, parallel, leaning by the sine of the cone's edge: up for the point above the axis, down for the one below, none for the centre), so each beam focuses to a point (the second set of Koehler conjugates). Beams are drawn only: `launch_fields_reporting(draw_guide_beams=True)` (default False, so no analysis gets them), used by `analysis.trace_fast` (`_guide_beam_paths`, one extra trace for the paths) and `trace_ray_bundles`; spots, core image, detector, collection and the light delivered are those of `points`. File: `light_guide.rays` via `ADDED_LIGHT_GUIDE_KEYS` (no format bump); legend names "Straight ahead/Upward/Downward" (`light_guide.point_place`).
+- Light guide `rays` (`GuideRays`, #96): a display choice. `points` (default): the guide's three object points each launch their cone. `directions`: `field_launch._launch_guide_beam` launches, for each point, one beam across the whole core (px R, py R on the source plane, parallel, leaning by the sine of the cone's edge: up for the point above the axis, down for the one below, none for the centre), so each beam focuses to a point (the second set of Koehler conjugates). Beams are drawn only: `launch_fields_reporting(draw_guide_beams=True)` (default False, so no analysis gets them), used by `analysis.trace_fast` (`_guide_beam_paths`, one extra trace for the paths) and `trace_ray_bundles`; spots, core image, detector, collection and the light delivered are those of `points`. File: `light_guide.rays` via `ADDED_LIGHT_GUIDE_KEYS` (no format bump); legend names "Straight ahead/Upward/Downward" (`light_guide.point_place`).

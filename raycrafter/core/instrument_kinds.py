@@ -164,6 +164,26 @@ class InstrumentResult:
 
 
 @dataclass(frozen=True)
+class TelescopeOptics:
+    """What an eyepiece needs to know of a telescope (#419).
+
+    Attributes
+    ----------
+    focal_length_mm : float
+        The telescope's effective focal length, with any corrector (mm).
+    aperture_mm : float
+        Its clear aperture, the diameter of its entrance pupil (mm).
+    lit_field_mm : float or None
+        The diameter at the focus of the field the telescope's design lights fully (mm);
+        None for a design that sets no such limit.
+    """
+
+    focal_length_mm: float
+    aperture_mm: float
+    lit_field_mm: float | None = None
+
+
+@dataclass(frozen=True)
 class InstrumentKind:
     """A kind of instrument: its inputs, how it is built, and the results it shows.
 
@@ -192,6 +212,11 @@ class InstrumentKind:
         ``focus_behind_mm(inputs)``: how far behind its last element its image is (mm), for an
         instrument that forms one of its own (a telescope at prime focus). The image plane is
         put there while the instrument is the last thing on the bench. None for none.
+    collimating_focus_behind_mm : callable or None
+        ``collimating_focus_behind_mm(inputs)``: for a telescope whose ``focus_behind_mm`` is not
+        the d line's paraxial focus (a refractor's is a compromise), where that focus is, which
+        an eyepiece's front focal point goes on so that the d line leaves it collimated. None:
+        the eyepiece goes on ``focus_behind_mm``.
     element_roles : tuple of str
         What its elements are called, in order, e.g. ("mirror 1", "lens 1", ...), for a kind
         whose elements should pass all the light the bench sends through them: those that clip
@@ -206,6 +231,9 @@ class InstrumentKind:
         ``summary(inputs)``: a few lines on what these inputs make, which the window's dialog
         shows in place of the description and updates as they change. Raises ``ValueError``
         with the reason if they make no instrument. None to show the description.
+    telescope_optics : callable or None
+        ``telescope_optics(inputs)``: the ``TelescopeOptics`` of a telescope kind, which an
+        eyepiece (``raycrafter.core.eyepieces.with_eyepiece``) needs; None for any other.
     inputs_in_dialog : bool
         True to have the window keep the inputs in its dialog ("Inputs…" on the context bar)
         even when there are few enough of them for the bar, e.g. the refractor, whose dialog
@@ -221,11 +249,13 @@ class InstrumentKind:
     results: Callable[[Mapping[str, InstrumentInput]], list[InstrumentResult]]
     stop_index: int | None = None
     focus_behind_mm: Callable[[Mapping[str, InstrumentInput]], float] | None = None
+    collimating_focus_behind_mm: Callable[[Mapping[str, InstrumentInput]], float] | None = None
     element_roles: tuple[str, ...] = ()
     is_telescope: bool = False
     retired_inputs: tuple[str, ...] = ()
     summary: Callable[[Mapping[str, InstrumentInput]], str] | None = None
     inputs_in_dialog: bool = False
+    telescope_optics: Callable[[Mapping[str, InstrumentInput]], TelescopeOptics] | None = None
 
     def input_spec(self, name: str) -> InputSpec:
         """The input called ``name``.

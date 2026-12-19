@@ -38,12 +38,14 @@ from optiland.rays import RealRays
 from raycrafter.core import detector as detector_module
 from raycrafter.core.back_aperture import clear_radius_mm
 from raycrafter.core.collection import _going, objective_last_surface
+from raycrafter.core.field_launch import (
+    local_z,
+)
 from raycrafter.core.footprint_diagram import FootprintSurface
 from raycrafter.core.image_surface import inside_image_aperture
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.phantom_settings import design_phantom
-from raycrafter.core.ray_launch import local_z
 from raycrafter.core.scattered_collection import (
     PHOTONS,
     REPLICATES,

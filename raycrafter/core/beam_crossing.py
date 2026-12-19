@@ -131,7 +131,7 @@ class BeamCrossingResult:
         slope = self.slope - self.slope[0]
         with np.errstate(divide="ignore", invalid="ignore"):
             crossing = self.image_z_mm - height / slope
-        crossing[~(np.abs(crossing) <= FURTHEST_IMAGE_MM)] = np.nan
+        crossing[~(np.abs(crossing - self.last_lens_z_mm) <= FURTHEST_IMAGE_MM)] = np.nan
         crossing[0] = np.nan
         return crossing
 
@@ -288,7 +288,8 @@ def _pivot(state: OpticalState) -> tuple[str, float]:
 def _least_shift_z(result: BeamCrossingResult) -> float:
     """The plane behind the lenses where the beam's centre moves least; NaN if that is at the
     last lens or beyond reach, as for beams that cross only virtually."""
-    low, high = result.last_lens_z_mm, FURTHEST_IMAGE_MM
+    low = result.last_lens_z_mm
+    high = low + FURTHEST_IMAGE_MM
     # The largest of several |straight line| is convex, so a bounded search finds its minimum.
     found = minimize_scalar(
         result.max_shift_mm, bounds=(low, high), method="bounded", options={"xatol": 1e-3}

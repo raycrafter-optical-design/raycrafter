@@ -837,7 +837,7 @@ class VignettingFactors:
     sets them to the light that gets through, as a shortcut for tracing it; RayCrafter finds
     that light itself (``raycrafter.core.pupil_fit``), so it only keeps them for a design
     that came with them (a ZMX file) and so reproduces the pupil the file's own numbers are
-    for. The default does nothing. See ``ray_launch.vignetted_pupil``.
+    for. The default does nothing. See ``field_launch.vignetted_pupil``.
 
     Attributes
     ----------
@@ -960,7 +960,7 @@ class ObjectPoint(_FieldWavelength):
     of rays whose on-axis marginal ray has half-angle asin(``numerical_aperture`` / n), n being
     the index of the medium the point is in (air: 1; see ``raycrafter.core.media``). The rays
     are launched as Zemax does: each goes to a point of the entrance pupil, the plane of the
-    first lens's front, which they fill evenly in height (``ray_launch.launch_from_point``). The
+    first lens's front, which they fill evenly in height (``field_launch.launch_from_point``). The
     chief ray is aimed at the centre of the first lens. A design has either beams or object points, never
     both (``OpticalState.has_finite_object``).
 

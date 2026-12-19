@@ -23,7 +23,11 @@ import pytest
 from raycrafter.core import galvo_pair, instruments, scanner_relay, scanners
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields_reporting,
+    trace_rays,
+)
 from raycrafter.core.state import MirrorShape, OpticalState, PlacedMirror, ScanPattern
 
 PAIR = galvo_pair.KIND.name
@@ -286,6 +290,15 @@ def test_a_gap_too_small_for_the_mirrors_is_warned_of(gap_mm, problems):
     warnings = [result.text() for result in results if result.warning]
     assert set(warnings) >= problems
     assert all(result.warning for result in results[: len(warnings)])  # warnings first
+
+
+@pytest.mark.parametrize("gap_mm", [8.0, 8.25, 8.5, 8.75])
+def test_the_room_warnings_come_in_a_fixed_order(gap_mm):
+    """With both problems at once, the faces crossing is named first (commit 312067c). Found
+    in the order of the scan angles tried, the beam check came first here, and the list
+    reordered as the user widened the gap."""
+    problems = galvo_pair.room_problems({**galvo_pair.KIND.default_inputs(), "gap_mm": gap_mm})
+    assert problems == [galvo_pair.FACES_CROSS, galvo_pair.Y_MIRROR_IN_BEAM]
 
 
 def test_the_beam_check_agrees_with_a_point_of_the_y_face_on_the_axis():

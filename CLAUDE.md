@@ -120,10 +120,14 @@ raycrafter/
 
 # Workflow
 
-- **Branches.** All work goes onto the long-lived `dev` branch; only Rob merges `dev` into
-  `main`. A feature branch is used for risky or experimental work, or for a parallel agent: it
-  branches from `dev`, merges back into `dev`, and is then deleted. Pull requests (from forks
-  or feature branches) target `dev`, never `main`.
+- **Branches.** Commit straight to the long-lived `dev` branch; only Rob merges `dev` into
+  `main`. Use a feature branch only for big or risky changes, work that may
+  be thrown away, code written in parallel with another agent's, or when Rob asks for one. Docs and small fixes never need one: if the checkout is in use
+  by another session, make a detached worktree (`git worktree add --detach <path> origin/dev`),
+  commit there and `git push origin HEAD:dev`. Push a feature branch to GitHub only when a pull
+  request or a person needs it. Whoever merges a branch deletes it in the same step, locally and
+  on GitHub, with its worktree and venv. Pull requests (from forks or feature branches) target
+  `dev`, never `main`.
 - **CI** runs on pushes to `main`, on every pull request, on tags, and by hand from the
   Actions tab. Pushes to `dev` or feature branches are not tested by CI, so the local checks
   below are what stand between them and `main`.
@@ -142,7 +146,7 @@ raycrafter/
 - **Check at merge time.** When a feature is finished and about to go onto `dev`, the session
   that built it re-reads its own diff for slips while its context is still loaded: a stale doc,
   a missing test, an unhandled case (a medium, a finite object, a mirror, no light). This is a
-  quick check, not a review; the release review (`agent_docs/dev.md` "Releases") stays.
+  quick check, not a review; the release review (`agent_docs/releasing.md`) stays.
 - **Offer to commit when a feature is done.** Once a feature works and its tests pass, ask Rob
   whether to commit it (to `dev`, or its feature branch); never end a session with finished work
   left uncommitted without asking. Uncommitted work is easily mistaken for committed, and gets
@@ -164,7 +168,7 @@ raycrafter/
 ## Releases
 
 Merging `dev` into `main`, tagging and releasing need Rob's explicit approval. When preparing a
-release, follow `agent_docs/dev.md` "Releases" (Optiland check, adversarial review, release
+release, follow `agent_docs/releasing.md` (Optiland check, adversarial review, release
 order, release message and `Changelog.md`).
 
 
