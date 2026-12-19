@@ -466,7 +466,8 @@ class ThroughFocusPanel(pg.PlotWidget):
             y=0,
             pen=pg.mkPen(palette.AIRY, width=1.2, style=Qt.PenStyle.DashLine),
             label="Airy radius",
-            labelOpts={"position": 0.12, "color": palette.AIRY},
+            # Anchored by its left end: centred on its position, its start ran off the plot.
+            labelOpts={"position": 0.02, "anchors": [(0, 1), (0, 1)], "color": palette.AIRY},
         )
         self.current_curve = plot.plot(pen=pg.mkPen(palette.TANGENTIAL, width=2))
 
