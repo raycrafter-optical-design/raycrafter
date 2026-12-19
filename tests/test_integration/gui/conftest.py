@@ -11,7 +11,7 @@ from PyQt6.QtGui import QGuiApplication, QWindow  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
-from raycrafter.gui import analysis_modes, file_actions, recent_files  # noqa: E402
+from raycrafter.gui import analysis_modes, file_actions, recent_files, side_readouts  # noqa: E402
 from raycrafter.gui.main_window import MainWindow  # noqa: E402
 
 
@@ -56,11 +56,12 @@ def private_window_settings(monkeypatch, tmp_path):
     own: every window of a test starts as after a fresh install, in Summary. Returns the
     settings' file."""
     settings_path = tmp_path / "window_settings.ini"
-    monkeypatch.setattr(
-        analysis_modes,
-        "window_settings",
-        lambda: QSettings(str(settings_path), QSettings.Format.IniFormat),
-    )
+    for module in (analysis_modes, side_readouts):  # each holds its own name for it
+        monkeypatch.setattr(
+            module,
+            "window_settings",
+            lambda: QSettings(str(settings_path), QSettings.Format.IniFormat),
+        )
     return settings_path
 
 
