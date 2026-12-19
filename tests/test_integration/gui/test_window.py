@@ -489,7 +489,7 @@ def test_the_source_button_opens_the_editor_over_the_right_plot_only(application
     before = [plot.geometry() for plot in plots]
     shown = [pane.currentWidget() for pane in window.panes.panes]
     assert button.text() == "Field" and not button.isChecked()
-    assert window.width() - button.mapTo(window, button.rect().topRight()).x() >= 20
+    assert 8 <= window.width() - button.mapTo(window, button.rect().topRight()).x() <= 16
     button.click()
     application.processEvents()
     assert window.field_editor.isVisible() and button.isChecked()

@@ -9,7 +9,7 @@ from raycrafter.gui.field_editor import GUIDE_LIGHT, PHANTOM_LIGHT, FieldEditor
 
 # The button's word for each kind of light (the "Light" switch's data).
 SOURCE_NAMES = {False: "Field", True: "Object", GUIDE_LIGHT: "Fibre", PHANTOM_LIGHT: "Phantom"}
-CORNER_GAP_PX = 28  # keeps the button clear of the window's corner
+CORNER_GAP_PX = 10  # ends where the rounded corner of the window starts
 BUTTON_PADDING_PX = 32
 
 
