@@ -124,8 +124,8 @@ raycrafter/
 # Workflow
 
 - **Branches.** Commit straight to the long-lived `dev` branch; only Rob merges `dev` into
-  `main`. Use a feature branch only for work that may be thrown away, or for code written in
-  parallel with another agent's. Docs and small fixes never need one: if the checkout is in use
+  `main`. Use a feature branch only for big or risky changes, work that may
+  be thrown away, code written in parallel with another agent's, or when Rob asks for one. Docs and small fixes never need one: if the checkout is in use
   by another session, make a detached worktree (`git worktree add --detach <path> origin/dev`),
   commit there and `git push origin HEAD:dev`. Push a feature branch to GitHub only when a pull
   request or a person needs it. Whoever merges a branch deletes it in the same step, locally and
