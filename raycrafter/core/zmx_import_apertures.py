@@ -40,7 +40,7 @@ from raycrafter.core.zmx_import_surfaces import (
     SurfaceGrouping,
 )
 from raycrafter.core.zmx_media import face_semi_diameter_mm, medium_name_in_text
-from raycrafter.core.zmx_obstructions import obstruction_of
+from raycrafter.core.zmx_obstructions import obstruction_of, takes_vanes, with_vanes
 
 RAY_CHECK_RINGS = 6  # hexapolar rings per field and wavelength when checking apertures
 
@@ -549,7 +549,8 @@ def elements_for_media(
 ) -> list[tuple[PlacedAperture | PlacedObstruction, int]]:
     """Make an aperture of each flat surface that has a medium behind it and no lens of its own
     (``MediumFace``; see ``zmx_media``), and tell the user. A surface with an obscuration
-    becomes an obstruction that holds the medium instead (#374, ``zmx_obstructions``); one
+    becomes an obstruction that holds the medium instead (#374, ``zmx_obstructions``), and a
+    spider joins the body it was written with, as in air (#436); one
     that cannot be an obstruction becomes the aperture, with a note that its obscuration is
     left out.
 
@@ -582,6 +583,14 @@ def elements_for_media(
             problem = "is at or in front of the source plane, where RayCrafter's beams start"
         elif lens_name is not None:
             problem = f"does not fit beside {lens_name}"
+        elif (body := _body_for(element, kept)) is not None:
+            # The spider ``separate_spiders`` put behind its body (#436).
+            body_element, number = kept[body]
+            assert isinstance(body_element, PlacedObstruction)
+            assert isinstance(element, PlacedObstruction)
+            kept[body] = (with_vanes(body_element, element), number)
+            notes.append(f"{name} has the spider of the obstruction in front of it.")
+            continue
         else:
             kept.append((element, face.surface_number))
             if isinstance(element, PlacedObstruction):
@@ -602,6 +611,24 @@ def elements_for_media(
             "(that gap is air or the medium in front of it)."
         )
     return kept
+
+
+def _body_for(
+    element: PlacedAperture | PlacedObstruction,
+    kept: list[tuple[PlacedAperture | PlacedObstruction, int]],
+) -> int | None:
+    """The index in ``kept`` of the body this spider's vanes belong to, in the same medium;
+    None if ``element`` is no spider or has no such body."""
+    if not isinstance(element, PlacedObstruction):
+        return None
+    for index, (body, _number) in enumerate(kept):
+        if (
+            isinstance(body, PlacedObstruction)
+            and body.medium_after == element.medium_after
+            and takes_vanes(body, element)
+        ):
+            return index
+    return None
 
 
 def _imported_note(air: AirAperture, aperture: PlacedAperture, ray_extent: RayExtent | None) -> str:
