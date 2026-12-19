@@ -14,7 +14,15 @@ import math
 import numpy as np
 import pytest
 
-from raycrafter.core import eyepieces, instruments, newtonian, project_file, refractor, sct
+from raycrafter.core import (
+    eyepieces,
+    hubble,
+    instruments,
+    newtonian,
+    project_file,
+    refractor,
+    sct,
+)
 from raycrafter.core.eyepieces import D_LINE_NM, EYE_VIEW, EYEPIECE_VIEW
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
@@ -27,12 +35,19 @@ TELESCOPES = {
     "newtonian": newtonian.KIND.name,
     "refractor": refractor.KIND.name,
     "sct": sct.KIND.name,
+    "hubble": hubble.KIND.name,
 }
+
+
+# What a telescope needs for these checks to see the eyepiece alone: the Hubble's as-flown mirror
+# has spherical aberration, and its 3800x makes a field of 0.05 degrees far too wide (#422).
+EXTRA_INPUTS = {hubble.KIND.name: {"mirror": "corrected"}}
+FIELD_DEG = {hubble.KIND.name: 0.0005}
 
 
 def model_with(kind: str, **inputs) -> OpticalModel:
     model = OpticalModel(empty=True)
-    model.add_instrument(kind, inputs)
+    model.add_instrument(kind, {**EXTRA_INPUTS.get(kind, {}), **inputs})
     return model
 
 
@@ -102,14 +117,13 @@ def test_the_magnification_is_the_telescopes_f_over_the_eyepieces(kind, form_key
     )
     scope = instruments.kind_of(kind).telescope_optics(model.state.instruments[1].inputs)
     state = model.state
+    angle_deg = FIELD_DEG.get(kind, SMALL_ANGLE_DEG)
     chief, _optic = trace(
         state,
-        BeamField(
-            diameter_mm=scope.aperture_mm, angle_deg=SMALL_ANGLE_DEG, wavelength_nm=D_LINE_NM
-        ),
+        BeamField(diameter_mm=scope.aperture_mm, angle_deg=angle_deg, wavelength_nm=D_LINE_NM),
     )
     out_deg = math.degrees(math.atan2(float(chief.M[0]), float(chief.N[0])))
-    assert abs(out_deg) / SMALL_ANGLE_DEG == pytest.approx(scope.focal_length_mm / 15.0, rel=5e-3)
+    assert abs(out_deg) / angle_deg == pytest.approx(scope.focal_length_mm / 15.0, rel=5e-3)
 
     results = {result.name: result for result in instruments.instrument_results(state, 0)}
     assert results["magnification"].value == pytest.approx(scope.focal_length_mm / 15.0)

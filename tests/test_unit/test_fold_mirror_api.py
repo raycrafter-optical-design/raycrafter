@@ -146,7 +146,7 @@ def test_the_bench_refuses_what_the_core_refuses(bench):
     with pytest.raises(ValueError, match="diameter_mm"):
         bench.set_mirror(mirror.index, diameter_mm=0.0)
     with pytest.raises(ValueError, match="length_mm"):
-        bench.add_mirror(length_mm=2000.0)
+        bench.add_mirror(length_mm=4000.0)
     with pytest.raises(ValueError, match="finite"):
         bench.insert_mirror(float("nan"))
     with pytest.raises(ValueError, match="not a mirror"):

@@ -4,7 +4,7 @@
 `c.optic_builder` `c.ray_launch` `c.aiming` `c.aim_maps` `c.scan_mirror` `c.light_guide` `c.beam_profile`
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
-`c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design`
+`c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design` `c.hubble_design`
 `c.objective_optiland` `c.mirror_optiland` `c.off_axis_parabola` `c.scanners` `c.scanner_optiland` `c.cylinders`
 `c.cylinder_focus`.
 Tests (#365, #403): unit `test_cylinders` (a plano-convex cylinder's power section against the
@@ -52,6 +52,14 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   (EFL = N D, image b behind primary), or the image (flat, same primary), or the primary's radius
   (flat, slower primary, f1 = 2d + b). Flat plate: formulae exact, no solve. Image at the d line's
   best focus. Mirrors sized by meridional fans to the field's edge (`footprint_mm`). ~0.1-0.2 s.
+- `c.hubble_design` (#422): the Hubble (`c.hubble`). Constants are Allen et al. 1990, Tables E-1/E-2
+  (`PRIMARY_RADIUS_MM`, `AS_BUILT_PRIMARY_CONIC`, `DESIGN_PRIMARY_CONIC`, ...) and Lallo 2012,
+  Table 1 (secondary 281 mm, 33 %); the source is in its docstring. `design_hubble(mirror)`
+  (lru-cached) -> `HubbleDesign` (`elements()`, `back_focus_mm`, `rms_wavefront_nm`). `_ray` traces
+  rays parallel to the axis through the two exact conics (meridional, closed-form intersections);
+  the wavefront is -(1/f) integral of the transverse aberration, and the image is where its area
+  weighted RMS is least (`_best_refocus_mm`), over the annulus the baffle leaves. The Zemax
+  comparison designs are in the evaluation repo (`hubble_*`).
 - `c.objective` (#355): the datasheet objective, an aplanatic virtual objective with no lenses
   (provenance `datasheet-only`). `AplanaticObjective` (frozen: f, NA, object index n, working
   distance, back aperture diameter (default 2 f NA) and distance behind the principal plane

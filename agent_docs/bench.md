@@ -2,9 +2,9 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.instrument_clipping` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.eyepieces` `c.scanner_relay` `c.oap_scanner_relay` `c.galvo_pair` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.instrument_clipping` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.scanner_relay` `c.oap_scanner_relay` `c.galvo_pair` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
-Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
+Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
@@ -241,6 +241,18 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   asphere, secondary = on-axis cone, field fully lit to its edge, S_I cancelled, flat plate's S_I and
   the classic coma against Welford's sums for two spheres, the two flat secondaries' focus and
   primary).
+- `c.hubble` (#422): `KIND` "hubble", the 2.4 m f/24 Ritchey-Chretien. One input `mirror`
+  (`c.hubble_design.MIRRORS`: `original` as flown, `corrected`; default original). `build` =
+  `design(inputs).elements()` (`c.hubble_design`, cached): the secondary's baffle (round, 33 % of D,
+  no vanes), the primary (the stop, `stop_index` 1, 2400 mm, conic as `mirror`), the secondary
+  (281 mm), unfolded; `focus_behind_mm` from the secondary to the wavefront's best focus. Results:
+  f, N, D, focus behind primary, obstruction %, RMS wavefront (nm), Airy radius; `summary`,
+  `prescription_rows`, `source_text` (the dialog's). No COSTAR, no atmosphere, no spider (width not
+  in the sources). `inputs_in_dialog`: `g.telescope_dialogs.TelescopeDialog`. Raised for it: a
+  mirror may be 3000 mm (`c.fold_mirrors.SIZE_RANGE_MM`), a stop 2000 mm in radius can be filled
+  (`c.ray_launch.MAX_AIMED_BEAM_RADIUS_MM`). Physics tests in `test_hubble` (EFL and f/24, the
+  obstruction, the as-built RMS wavefront against the Allen report's 0.4 wave / 253 nm, encircled
+  energy at 0.1", corrected Strehl > 0.95, a 25 mm Plössl 2304x).
 - `c.eyepieces` (#419, stage 1: core): the eyepiece every telescope kind shares. `with_eyepiece(KIND,
   focus_problem)` wraps a telescope kind (it needs `InstrumentKind.telescope_optics` -> `TelescopeOptics`
   f and D, `stop_index`, `focus_behind_mm`); `newtonian`, `refractor`, `sct` end in it. Adds the inputs

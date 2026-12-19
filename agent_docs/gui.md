@@ -56,9 +56,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   the objective drop-down's data are `c.objective_design` type names, the sketch gets the label),
   opened by `InstrumentActions._input_dialog` for New and Inputs…; the SCT's likewise (#421; `SCT`,
   boxes from `c.sct.KIND`'s specs, drop-down data the choice names, the prescription table
-  `_sct_prescription_table` and the asphere line; a focus inside the tube in `notice`). `LIVE_KINDS`
-  maps the sketch's names to kinds. Viewing is the shared `eyepiece_control.EyepieceControl` in all three (#419; the Hubble's
-  figures only: nothing goes on the bench). UI preview only: Hubble, listed after the SCT.
+  `_parts_table` and the asphere line; a focus inside the tube in `notice`), and the Hubble's
+  (#422; `HUBBLE`, one Mirror drop-down, a two-row table with conic constants and the source line,
+  no preview any more). `LIVE_KINDS` maps the sketch's names to kinds. Viewing is the shared
+  `eyepiece_control.EyepieceControl` in all three (#419).
 - `eyepiece_control.EyepieceControl` (#419): the one eyepiece control of every telescope (in
   `InstrumentDialog` for the Newtonian, in `TelescopeDialog`): eyepiece drop-down (None, the
   generated forms at standard focal lengths with the magnification, "Custom X…" with a focal

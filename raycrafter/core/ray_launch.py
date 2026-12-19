@@ -83,8 +83,9 @@ from raycrafter.core.state import (
 from raycrafter.core.stop import STOP_FILL_FRACTION, FilledStop, aiming_design, filled_stop
 
 # A field is not aimed if filling the stop would need a beam wider than this at the source
-# plane, or rays from an object point steeper than this slope (dy/dz; 5 is 79 degrees).
-MAX_AIMED_BEAM_RADIUS_MM = 1000.0
+# plane, or rays from an object point steeper than this slope (dy/dz; 5 is 79 degrees). The
+# radius is more than the Hubble's 1.2 m stop (#422).
+MAX_AIMED_BEAM_RADIUS_MM = 2000.0
 MAX_AIMED_SLOPE = 5.0
 REACHING_SCAN_SPAN_MM = 200.0  # a beam's offset is searched this far either way ...
 REACHING_SCAN_POINTS = 801  # ... in this many steps, for a start that is not blocked

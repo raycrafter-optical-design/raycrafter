@@ -1,14 +1,13 @@
-"""Telescope dialogs (#419–422): the refractor's and the SCT's inputs, and a preview of the Hubble.
+"""Telescope dialogs (#419–422): the inputs of the refractor, the SCT and the Hubble.
 
-The refractor (#420) and the Schmidt-Cassegrain (SCT, #421) are live instruments: the dialog
-asks for their inputs (``raycrafter.core.refractor``, ``raycrafter.core.sct``), shows the
-telescope designed from them (its prescription, focal length and focus) and, on OK, the
-Instruments menu puts it on the bench (``gui.instrument_actions``). The Hubble is a preview
-only, and changes nothing.
+The refractor (#420), the Schmidt-Cassegrain (SCT, #421) and the Hubble Space Telescope (#422)
+are live instruments: the dialog asks for their inputs (``raycrafter.core.refractor``,
+``raycrafter.core.sct``, ``raycrafter.core.hubble``), shows the telescope designed from them (its
+prescription, focal length and focus) and, on OK, the Instruments menu puts it on the bench
+(``gui.instrument_actions``).
 
 The viewing controls are the ``EyepieceControl`` every telescope shares (#419): the eyepiece, its
-view and size are inputs of the instrument, put on the bench with it. For the Hubble preview they
-only show the figures.
+view and size are inputs of the instrument, put on the bench with it.
 """
 
 from __future__ import annotations
@@ -30,7 +29,8 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core import eyepieces, refractor, sct
+from raycrafter.core import eyepieces, hubble, refractor, sct
+from raycrafter.core.hubble_design import MIRRORS, HubbleDesign
 from raycrafter.core.instrument_kinds import InstrumentKind, TelescopeOptics
 from raycrafter.core.objective_design import OBJECTIVE_TYPES, ObjectiveDesign
 from raycrafter.core.objective_design import TRIPLET as TRIPLET_OBJECTIVE
@@ -56,7 +56,11 @@ from raycrafter.gui.telescope_sketch import (
 )
 
 # The telescopes the dialog puts on the bench, by the sketch's name for them.
-LIVE_KINDS: dict[str, InstrumentKind] = {REFRACTOR: refractor.KIND, SCT: sct.KIND}
+LIVE_KINDS: dict[str, InstrumentKind] = {
+    REFRACTOR: refractor.KIND,
+    SCT: sct.KIND,
+    HUBBLE: hubble.KIND,
+}
 WIDTH = 233
 # The sketch's names for the views, by the eyepiece inputs' view.
 SKETCH_VIEWS = {
@@ -67,8 +71,7 @@ SKETCH_VIEWS = {
 
 
 class TelescopeDialog(QDialog):
-    """The refractor's or the SCT's inputs, with the telescope designed from them; or a preview
-    of the Hubble, which changes nothing.
+    """The refractor's, the SCT's or the Hubble's inputs, with the telescope designed from them.
 
     Parameters
     ----------
@@ -77,7 +80,7 @@ class TelescopeDialog(QDialog):
     kind : str
         ``REFRACTOR``, ``SCT`` or ``HUBBLE``.
     inputs : mapping, optional
-        For the refractor or the SCT, the inputs to start from (its kind's defaults if None).
+        The inputs to start from (its kind's defaults if None).
     """
 
     def __init__(
@@ -88,19 +91,19 @@ class TelescopeDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.kind = kind
-        self.live_kind = LIVE_KINDS.get(kind)
-        self.design: ObjectiveDesign | SctDesign | None = None
-        self._start_inputs: dict[str, InstrumentInput] = {}
-        if self.live_kind is not None:
-            self._start_inputs = dict(self.live_kind.default_inputs() if inputs is None else inputs)
-        self.setWindowTitle(kind if self.live_kind is not None else f"{kind} — preview")
+        if kind not in LIVE_KINDS:
+            raise ValueError(kind)
+        self.live_kind = LIVE_KINDS[kind]
+        self.design: ObjectiveDesign | SctDesign | HubbleDesign | None = None
+        self._start_inputs = dict(self.live_kind.default_inputs() if inputs is None else inputs)
+        self.setWindowTitle(kind)
         self.form = QFormLayout()
         self.form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
         self.form.setVerticalSpacing(9)
         self.form.setHorizontalSpacing(10)
         self._instrument_inputs()
         self.form.addRow(section_label("Viewing"))
-        # The refractor and the SCT have no barrel input of their own; the Hubble's is a preview.
+        # None of the telescopes has a barrel input of its own.
         self.eyepiece_control = EyepieceControl(with_barrel=True)
         self.eyepiece_control.set_values(self._start_inputs)
         self.form.addRow(self.eyepiece_control)
@@ -108,7 +111,9 @@ class TelescopeDialog(QDialog):
         if kind == REFRACTOR:
             self._prescription_table()
         elif kind == SCT:
-            self._sct_prescription_table()
+            self._parts_table(("Part", "Shape", "R (mm)", "⌀ (mm)", "Gap (mm)"), 3)
+        else:
+            self._parts_table(("Part", "R (mm)", "Conic", "⌀ (mm)", "Gap (mm)"), 2)
         self.heading = section_label("", 21)
         self.sketch = TelescopeSketch()
         self.detail = QLabel()
@@ -151,27 +156,17 @@ class TelescopeDialog(QDialog):
         layout.setContentsMargins(20, 16, 20, 16)
         layout.addLayout(columns)
         footer = QHBoxLayout()
-        hint = QLabel(
-            "The drawing is schematic."
-            if self.live_kind is not None
-            else "UI preview only. The drawing is schematic and the bench stays unchanged."
-        )
+        hint = QLabel("The drawing is schematic.")
         hint.setStyleSheet(f"color: {palette.TEXT_SECONDARY};")
         footer.addWidget(hint)
         footer.addStretch()
-        if self.live_kind is not None:
-            buttons = QDialogButtonBox(
-                QDialogButtonBox.StandardButton.Reset
-                | QDialogButtonBox.StandardButton.Cancel
-                | QDialogButtonBox.StandardButton.Ok
-            )
-            buttons.accepted.connect(self.accept)
-            self.ok_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
-        else:
-            buttons = QDialogButtonBox(
-                QDialogButtonBox.StandardButton.Reset | QDialogButtonBox.StandardButton.Close
-            )
-            self.ok_button = None
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Reset
+            | QDialogButtonBox.StandardButton.Cancel
+            | QDialogButtonBox.StandardButton.Ok
+        )
+        buttons.accepted.connect(self.accept)
+        self.ok_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
         buttons.button(QDialogButtonBox.StandardButton.Reset).setAutoDefault(False)
         buttons.rejected.connect(self.reject)
         buttons.button(QDialogButtonBox.StandardButton.Reset).clicked.connect(self._reset)
@@ -192,13 +187,6 @@ class TelescopeDialog(QDialog):
             choice.currentIndexChanged.connect(self.refresh)
         self.eyepiece_control.changed.connect(self.refresh)
         self.refresh()
-
-    def _choice(self, label: str, choices: tuple[str, ...]) -> CurrentFirstComboBox:
-        box = drop_down(WIDTH)
-        for name in choices:
-            box.addItem(name, name)
-        self.form.addRow(label, box)
-        return box
 
     def _number(
         self,
@@ -251,24 +239,17 @@ class TelescopeDialog(QDialog):
             self.corrector = self._spec_choice("corrector", CORRECTORS)
             self.secondary = self._spec_choice("secondary", SECONDARIES)
             self._set_sct_inputs(self._start_inputs)
-        elif self.kind == HUBBLE:
-            self.form.addRow(section_label("Ritchey–Chrétien"))
-            self.mirror = self._choice("Primary mirror", (ORIGINAL, "Corrected"))
-            self.form.addRow("Aperture", QLabel("2.4 m"))
-            self.form.addRow("Focal ratio", QLabel("f/24"))
-            self.form.addRow("Atmosphere", QLabel("None"))
-            self.form.addRow(section_label("Double star"))
-            self.target = self._choice(
-                "Target", ("Close pair", "Faint companion", "Albireo", "Double Double")
-            )
-            self.target.setToolTip("Target selection only")
         else:
-            raise ValueError(self.kind)
+            # The Hubble's one input, as ``hubble.KIND`` defines it; no COSTAR, no atmosphere.
+            self.form.addRow(section_label("Ritchey–Chrétien"))
+            self.mirror = self._spec_choice("mirror", MIRRORS)
+            self.form.addRow("Atmosphere", QLabel("None"))
+            self._set_hubble_inputs(self._start_inputs)
 
     def _spec_number(self, name: str, unit: str, step: float) -> QDoubleSpinBox:
-        """A number box for the SCT's input ``name``, with its kind's label, limits and
+        """A number box for the input ``name`` of this dialog's kind, with its label, limits and
         default."""
-        spec = sct.KIND.input_spec(name)
+        spec = self.live_kind.input_spec(name)
         box = self._number(
             spec.label, float(spec.default), (spec.minimum, spec.maximum), unit, step
         )
@@ -277,8 +258,8 @@ class TelescopeDialog(QDialog):
         return box
 
     def _spec_choice(self, name: str, labels: Mapping[str, str]) -> CurrentFirstComboBox:
-        """A drop-down for the SCT's choice ``name``: each choice's label, its name as data."""
-        spec = sct.KIND.input_spec(name)
+        """A drop-down for this kind's choice ``name``: each choice's label, its name as data."""
+        spec = self.live_kind.input_spec(name)
         box = drop_down(WIDTH)
         for choice in spec.choices:
             box.addItem(labels[choice], choice)
@@ -292,6 +273,10 @@ class TelescopeDialog(QDialog):
             box.setValue(float(inputs[name]))
         self.corrector.setCurrentIndex(self.corrector.findData(inputs["corrector"]))
         self.secondary.setCurrentIndex(self.secondary.findData(inputs["secondary"]))
+
+    def _set_hubble_inputs(self, inputs: Mapping[str, InstrumentInput]) -> None:
+        """Show these inputs in the Hubble's box."""
+        self.mirror.setCurrentIndex(self.mirror.findData(inputs["mirror"]))
 
     def _sct_numbers(self) -> dict[str, QDoubleSpinBox]:
         """The SCT's number boxes, by input name."""
@@ -311,11 +296,11 @@ class TelescopeDialog(QDialog):
         self._suggested = OBJECTIVE_TYPES[str(inputs["objective"])].default_focal_ratio
 
     def input_values(self) -> dict[str, InstrumentInput]:
-        """The refractor's or the SCT's inputs as the boxes show them, by name."""
-        if self.kind == SCT:
-            values: dict[str, InstrumentInput] = {
-                name: box.value() for name, box in self._sct_numbers().items()
-            }
+        """The telescope's inputs as the boxes show them, by name."""
+        if self.kind == HUBBLE:
+            values: dict[str, InstrumentInput] = {"mirror": self.mirror.currentData()}
+        elif self.kind == SCT:
+            values = {name: box.value() for name, box in self._sct_numbers().items()}
             values["corrector"] = self.corrector.currentData()
             values["secondary"] = self.secondary.currentData()
         else:
@@ -361,18 +346,18 @@ class TelescopeDialog(QDialog):
         for label in self.elements[-1]:
             label.setVisible(self.objective.currentData() == TRIPLET_OBJECTIVE)
 
-    def _sct_prescription_table(self) -> None:
-        """Lay out the SCT's parts, filled by ``_show_sct_prescription``."""
+    def _parts_table(self, headings: tuple[str, ...], row_count: int) -> None:
+        """Lay out a mirror telescope's parts, filled by its ``_show_..._prescription``; below
+        it a line of notes."""
         self.form.addRow(section_label("Prescription"))
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
-        headings = ("Part", "Shape", "R (mm)", "⌀ (mm)", "Gap (mm)")
         for column, text in enumerate(headings):
             label = QLabel(text)
             label.setStyleSheet(f"color: {palette.TEXT_SECONDARY};")
             grid.addWidget(label, 0, column)
         self.elements = []
-        for row in range(1, 4):
+        for row in range(1, row_count + 1):
             labels = [QLabel("—") for _ in headings]
             for column, label in enumerate(labels):
                 grid.addWidget(label, row, column, Qt.AlignmentFlag.AlignCenter)
@@ -401,6 +386,25 @@ class TelescopeDialog(QDialog):
                 label.setText(text)
         self.asphere.setText("" if design is None else sct.asphere_text(design))
 
+    def _show_hubble_prescription(self, design: HubbleDesign | None) -> None:
+        """Fill the Hubble's table from the design (dashes for no design)."""
+        rows = [] if design is None else hubble.prescription_rows(design)
+        for number, labels in enumerate(self.elements):
+            if number < len(rows):
+                part, radius_mm, conic, diameter_mm, gap_mm = rows[number]
+                texts = [
+                    part,
+                    _radius_text(radius_mm),
+                    f"{conic:.7f}",
+                    f"{diameter_mm:.0f}",
+                    f"{gap_mm:.1f}",
+                ]
+            else:
+                texts = ["—"] * len(labels)
+            for label, text in zip(labels, texts, strict=True):
+                label.setText(text)
+        self.asphere.setText("" if design is None else hubble.source_text())
+
     def _suggest_ratio(self) -> None:
         """Move the focal ratio to the new type's usual one, if it was at the old type's."""
         suggested = OBJECTIVE_TYPES[self.objective.currentData()].default_focal_ratio
@@ -420,12 +424,21 @@ class TelescopeDialog(QDialog):
             self._set_refractor_inputs(self._start_inputs)
         elif self.kind == SCT:
             self._set_sct_inputs(self._start_inputs)
+        else:
+            self._set_hubble_inputs(self._start_inputs)
         self.refresh()
 
     def _options(self) -> SketchOptions:
         view = SKETCH_VIEWS[eyepieces.view_of(self.eyepiece_control.values())]
         if self.kind == HUBBLE:
-            return SketchOptions(self.kind, view, 2400 / 25.4, 24, mirror=self.mirror.currentData())
+            ratio = 24.0 if self.design is None else self.design.focal_ratio
+            return SketchOptions(
+                self.kind,
+                view,
+                hubble.APERTURE_MM / 25.4,
+                ratio,
+                mirror=self.mirror.currentText(),  # the sketch knows the choices by label
+            )
         diameter = self.aperture.value()
         if self.kind == REFRACTOR:
             return SketchOptions(
@@ -464,12 +477,19 @@ class TelescopeDialog(QDialog):
             )
         if self.kind == HUBBLE:
             self.heading.setText("Hubble Space Telescope")
-            mirror = (
-                "The original primary has spherical aberration."
-                if options.mirror == ORIGINAL
-                else "The primary has its intended figure. No COSTAR optics."
+            telescope_design = self.design if isinstance(self.design, HubbleDesign) else None
+            self._show_hubble_prescription(telescope_design)
+            if telescope_design is None:
+                return ""
+            if options.mirror == ORIGINAL:
+                mirror = "The original primary has spherical aberration."
+            else:
+                mirror = "The primary has its intended figure."
+            return (
+                f"{mirror} No COSTAR optics, no atmosphere. Focus "
+                f"{telescope_design.back_focus_mm:.0f} mm behind the primary; "
+                f"RMS wavefront {telescope_design.rms_wavefront_nm:.0f} nm on the axis."
             )
-            return f"{mirror}  Target: {self.target.currentData()} (selection only)."
         self.heading.setText(f"Schmidt-Cassegrain · {options.secondary}")
         telescope = self.design if isinstance(self.design, SctDesign) else None
         self._show_sct_prescription(telescope)
@@ -492,15 +512,15 @@ class TelescopeDialog(QDialog):
         )
 
     def _design(self) -> str:
-        """Design the telescope from the inputs (``self.design``, None if it cannot be made, or
-        for a preview); the reason it cannot, or ""."""
+        """Design the telescope from the inputs (``self.design``, None if it cannot be made); the
+        reason it cannot, or ""."""
         self.design = None
-        if self.live_kind is None:
-            return ""
         try:
             inputs = self.live_kind.checked_inputs(self.input_values())
             if self.kind == REFRACTOR:
                 self.design = refractor.objective(inputs)
+            elif self.kind == HUBBLE:
+                self.design = hubble.design(inputs)
             else:
                 self.design = sct.design(inputs)
         except ValueError as error:
@@ -508,21 +528,16 @@ class TelescopeDialog(QDialog):
         return ""
 
     def refresh(self) -> None:
-        """Update the artwork and readouts: for the refractor and the SCT from the telescope
-        designed, for the preview from the dialog's settings."""
+        """Update the artwork and readouts from the telescope designed from the inputs."""
         problem = self._design()
-        if self.ok_button is not None:
-            self.ok_button.setEnabled(self.design is not None)
+        self.ok_button.setEnabled(self.design is not None)
         options = self._options()
         self.sketch.options = options
         self.sketch.update()
         self.detail.setText(self._describe(options))
         diameter = options.aperture_inches * 25.4
-        ratio = options.ratio
-        focal: float | None = diameter * ratio
-        if self.live_kind is not None:
-            focal = None if self.design is None else self.design.focal_length_mm
-            ratio = 0.0 if self.design is None else self.design.focal_ratio
+        focal: float | None = None if self.design is None else self.design.focal_length_mm
+        ratio = 0.0 if self.design is None else self.design.focal_ratio
         self.values["Aperture"].setText(f"{diameter:g} mm")
         self.values["Focal ratio"].setText(f"f/{ratio:.3g}" if focal else "—")
         self.values["Focal length"].setText(f"{focal:.5g} mm" if focal else "—")

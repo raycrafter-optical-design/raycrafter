@@ -54,7 +54,7 @@ from raycrafter.core.state import MirrorScan, MirrorShape, OpticalState, PlacedM
 # angle to the normal; nearly along the normal, the tilt is too small to tell from none, and
 # nearly along the face the light would miss it. A flat mirror may also be at exactly 0 (#421).
 INCIDENCE_RANGE_DEG = (5.0, 85.0)
-SIZE_RANGE_MM = (0.1, 1000.0)
+SIZE_RANGE_MM = (0.1, 3000.0)  # up to the Hubble's 2.4 m primary (#422)
 SIZE_NAMES = ("diameter_mm", "width_mm", "length_mm")
 RIM_POINTS = 64  # of a round or elliptical face
 PROFILE_POINTS = 41  # along a curved face's profile, for drawing

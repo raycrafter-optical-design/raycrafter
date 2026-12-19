@@ -464,3 +464,22 @@ The focusing rule is proposed (coordinating agent, 261219), to be confirmed by R
 W: the d line is where the eye focuses (as #420, #421); a relaxed eye wants collimated light.
 The exit pupil is traced (`compute_annotations`), not the stop's distance, because an SCT's
 corrector (the stop) is imaged by both mirrors. Rejected: a different eyepiece class per kind.
+
+### 261219 The Hubble: Allen report prescription, original and corrected primary, no double star yet (#422)
+D: `c.hubble` is a live telescope kind with one input of its own, the primary: `original` (as flown)
+or `corrected` (Rob, 261219). Built without the double star tester (#417), which stays for later:
+the star test, PSF and encircled energy show it (Rob, 261219). COSTAR and the instruments' optics
+are not part of it, no atmosphere. Proposed, for Rob: the prescription is Allen et al., *The Hubble
+Space Telescope Optical Systems Failure Report* (NASA, 1990), Appendix E, Table E-2 (as built:
+R1 11041.70 mm, K1 -1.013236, R2 1358.065 mm, K2 -1.496, separation 4906.888 mm), "corrected" being
+the same with K1 = Table E-1's -1.0022985 (the report's own observation (2): as-built parts with
+the design conic would have been ideal); secondary 281 mm and 33 % obstruction by diameter from
+Lallo 2012 (arXiv:1203.0002, Table 1); the image at the wavefront's best focus (as the report's
+observation (8)), not the nominal 1500 mm; no spider (no published vane width); a round 792 mm
+baffle for the obstruction. Raised for it: mirror size limit 1000 to 3000 mm, aimable stop radius
+1000 to 2000 mm. The default is original.
+W: the flaw is the point of showing it. The report calls its as-built figures preliminary: traced,
+they give 248 nm RMS (report 253 nm, later estimates up to 277 nm) and 13 % of the light within
+0.1 arcsec (report's curve about 10-15 %; 70 % within 0.7 arcsec at "an average focal position",
+ours within about 0.5 arcsec at best focus). Rejected: the double star targets of the earlier
+preview, a Zernike model of the flaw.

@@ -34,7 +34,7 @@ def select(box, value):
     box.setCurrentIndex(index)
 
 
-def test_all_three_preview_actions_leave_the_bench_and_tool_alone(application, monkeypatch):
+def test_the_two_preview_actions_leave_the_bench_and_tool_alone(application, monkeypatch):
     window = MainWindow(act508_model())
     window.resize(1150, 700)
     window.show()
@@ -63,12 +63,11 @@ def test_all_three_preview_actions_leave_the_bench_and_tool_alone(application, m
         "Schmidt-Cassegrain telescope…",
         HUBBLE + "…",
     ]
-    next(a for a in menu.actions() if a.text() == HUBBLE + "…").trigger()
     for action in (toolbar.scanner_action, toolbar.optomech_action):
         assert not action.icon().isNull()
         assert toolbar.widgetForAction(action).isVisible()
         action.trigger()
-    assert opened == [HUBBLE, SCANNER, OPTOMECH]
+    assert opened == [SCANNER, OPTOMECH]
     assert toolbar.current_tool() == Tool.ADD_FIELD
     assert project_to_dict(window.model.state) == before
     window.close()
@@ -157,7 +156,7 @@ def test_telescope_specific_controls_update_the_section(application):
     assert "f/3.8" in sct.detail.text() and sct.notice.text() == ""
     hubble = TelescopeDialog(None, HUBBLE)
     original = hubble.sketch.grab().toImage()
-    select(hubble.mirror, "Corrected")
+    select(hubble.mirror, "corrected")
     assert hubble.sketch.grab().toImage() != original
 
 
@@ -313,4 +312,71 @@ def test_the_sct_menu_entry_puts_the_telescope_on_the_bench(application, monkeyp
     monkeypatch.setattr(TelescopeDialog, "exec", back_to_convex)
     settings.inputs_button.click()
     assert window.model.state.elements[3].radius_mm < 0
+    window.close()
+
+
+def test_the_hubble_dialog_shows_the_telescope_and_both_mirrors(application):
+    """#422: the Mirror input, the figures of the telescope designed (f/24, 57.6 m), the
+    prescription with the conic constants, and the shared eyepiece control."""
+    dialog = TelescopeDialog(None, HUBBLE)
+    dialog.show()
+    application.processEvents()
+    assert dialog.input_values() == {"mirror": "original", **NO_EYEPIECE_INPUTS}
+    assert dialog.windowTitle() == HUBBLE
+    assert [box.currentText() for box in (dialog.mirror,)] == ["Original (as flown)"]
+    assert dialog.values["Aperture"].text() == "2400 mm"
+    assert dialog.values["Focal ratio"].text() == "f/24"
+    assert dialog.values["Focal length"].text() == "57612 mm"
+    assert [row[0].text() for row in dialog.elements] == ["Primary", "Secondary"]
+    assert dialog.elements[0][2].text() == "-1.0132360"
+    assert "Failure Report" in dialog.asphere.text()
+    assert "spherical aberration" in dialog.detail.text()
+    select(dialog.mirror, "corrected")
+    assert dialog.elements[0][2].text() == "-1.0022985"
+    assert "intended figure" in dialog.detail.text()
+    assert dialog.ok_button.isEnabled()
+    select(dialog.eyepiece_control.eyepiece, "plossl:25")
+    assert dialog.values["Magnification"].text() == "2304×"
+    assert dialog.input_values()["mirror"] == "corrected"
+    dialog.close()
+
+
+def test_the_hubble_menu_entry_puts_the_telescope_on_the_bench(application, monkeypatch):
+    window = MainWindow(OpticalModel(empty=True))
+    window.resize(1150, 800)
+    window.show()
+    application.processEvents()
+
+    def choose_the_corrected_mirror(dialog):
+        select(dialog.mirror, "corrected")
+        select(dialog.eyepiece_control.eyepiece, "plossl:25")
+        return dialog.DialogCode.Accepted
+
+    monkeypatch.setattr(TelescopeDialog, "exec", choose_the_corrected_mirror)
+    menu = next(a.menu() for a in window.menuBar().actions() if a.text() == "Instruments")
+    next(a for a in menu.actions() if a.text() == HUBBLE + "…").trigger()
+    window.recompute_and_redraw()
+    state = window.model.state
+    assert [type(element) for element in state.elements[:3]] == [
+        PlacedObstruction,
+        PlacedMirror,
+        PlacedMirror,
+    ]
+    assert state.elements[1].conic == pytest.approx(-1.0022985) and state.elements[1].is_stop
+    [instrument] = state.instruments.values()
+    assert instrument.kind == "hubble"
+    assert instrument.inputs["mirror"] == "corrected"
+    assert instrument.inputs["eyepiece"] == "plossl"
+    settings = window.context_bar.instrument_settings
+    application.processEvents()
+    assert settings.inputs_in_dialog and settings.inputs_button.isVisible()
+
+    def back_to_the_original(dialog):
+        assert dialog.input_values()["mirror"] == "corrected"  # opens with its inputs
+        select(dialog.mirror, "original")
+        return dialog.DialogCode.Accepted
+
+    monkeypatch.setattr(TelescopeDialog, "exec", back_to_the_original)
+    settings.inputs_button.click()
+    assert window.model.state.elements[1].conic == pytest.approx(-1.013236)
     window.close()
