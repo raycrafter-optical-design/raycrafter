@@ -313,16 +313,16 @@ def test_a_flat_secondary_done_properly_needs_a_slower_primary_and_a_large_secon
 
 
 @pytest.mark.parametrize(("field_mm", "back_focus_mm"), [(0.0, 150.0), (18.0, 150.0), (40.0, 80.0)])
-def test_the_hole_is_the_cone_of_the_fully_lit_field_where_it_crosses_the_primary(
-    field_mm, back_focus_mm
-):
-    """By hand: the light's edge runs straight from the secondary's rim (radius s) to the
-    field's edge (h = half the field) at the focus, b behind the primary and d + b behind the
-    secondary, so at the primary it is h + (s - h) b / (d + b) from the axis."""
+def test_the_hole_is_as_wide_as_the_secondarys_shadow(field_mm, back_focus_mm):
+    """Which passes the fully lit field: by hand, the light's edge runs straight from the
+    secondary's rim (radius s) to the field's edge (h = half the field) at the focus, b behind
+    the primary and d + b behind the secondary, so at the primary it is h + (s - h) b / (d + b)
+    from the axis."""
     design = default_design(field_mm=field_mm, back_focus_mm=back_focus_mm)
     s, h = design.secondary_semi_aperture_mm, 0.5 * field_mm
     by_hand = h + (s - h) * design.back_focus_mm / design.image_distance_mm
-    assert design.hole_semi_aperture_mm == pytest.approx(by_hand, abs=0.3)
+    assert design.hole_semi_aperture_mm == s
+    assert by_hand < s
     assert not design.hole_wider_than_secondary
 
 

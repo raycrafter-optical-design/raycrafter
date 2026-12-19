@@ -64,11 +64,12 @@ The mirrors are as wide as the beams need to fully light the field asked for, at
 
 The primary's hole (#456)
 -------------------------
-The hole passes the fully lit field's light on its way back from the secondary: its radius is
-the furthest any such ray is from the axis where it crosses the primary's vertex plane (about
-h + (s - h) b / (d + b), with h half the field and s the secondary's semi-aperture). It stays
-within the secondary's shadow (no wider than the secondary) unless h is more than s; then it
-is still as wide as the light needs, and the results warn. It is two elements: an obstruction
+The hole is as wide as the secondary's shadow (Rob, #456), so that it takes no more of the light
+coming in than the secondary already does, and clips as little as it can on the way back. The
+fully lit field's light crosses the primary's vertex plane at most about
+h + (s - h) b / (d + b) from the axis, with h half the field and s the secondary's
+semi-aperture; only where h is more than s does it need more than the shadow, and then the hole
+is as wide as the light needs and the results warn. It is two elements: an obstruction
 just in front of the primary (the light coming in that lands on the hole is not reflected) and
 a set aperture where the unfolded path crosses the primary again. A focus inside the tube has
 no hole, as no light goes through the primary there.
@@ -430,6 +431,8 @@ def design_sct(
     secondary_semi_mm, primary_semi_mm, hole_semi_mm = trace.footprint_mm(field_diameter_mm)
     if image_z < trace.primary_z:  # the focus is inside the tube: nothing goes through
         hole_semi_mm = 0.0
+    else:  # as wide as the shadow, wider only where the fully lit field's light needs it
+        hole_semi_mm = max(hole_semi_mm, secondary_semi_mm)
     if secondary_semi_mm > LARGEST_SECONDARY_SHARE * 0.5 * diameter_mm:
         raise ValueError(
             f"The secondary would be {200.0 * secondary_semi_mm / diameter_mm:.0f} % of the "
