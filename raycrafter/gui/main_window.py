@@ -533,8 +533,13 @@ class MainWindow(QMainWindow):
         bar_row.setSpacing(14)
         bar_row.addWidget(section_label("Analysis", 18))
         bar_row.addWidget(self.mode_buttons)
-        bar_row.addStretch()
+        rule = QWidget()  # a short, faint divider before the evaluation plane
+        rule.setObjectName("columnRule")
+        rule.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        rule.setFixedSize(1, 16)
+        bar_row.addWidget(rule)
         bar_row.addWidget(self.evaluation_bar)
+        bar_row.addStretch()  # the room to the right, above the right plot, stays clear
         layout.addLayout(bar_row)
         layout.addLayout(bottom_row, stretch=3)
         # A native main-window status bar spans under every toolbar. Keep the
