@@ -22,8 +22,13 @@ into the view's x (west, right) and y (north, up).
 
 **The disc** (``disc_light``) is a drawing, not a map of today's clouds: the belts and zones
 Jupiter usually shows, at their usual latitudes, with its flattening, its limb darkening and the
-tilt of its equator to us. The Great Red Spot and the belts' changes from year to year are not
-drawn (there is no offline source for them).
+tilt of its equator to us. The belts' changes from year to year are not drawn (there is no
+offline source for them). The Great Red Spot is, where it is now: Jupiter turns under us as
+Meeus's System II central meridian says (``JupiterNow.central_meridian_deg``), and the spot's
+System II longitude is a value tracked by amateur observers (JUPOS) on a date, moved on by its
+average drift since (``red_spot_longitude_deg``). It drifts unevenly (by a few degrees about
+the average over months), so the tracked value is to be updated by hand from time to time
+(``RED_SPOT_TRACKED``; ``agent_docs/releasing.md`` says when).
 
 It has no Qt code.
 """
@@ -32,7 +37,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import numpy as np
 
@@ -121,6 +126,8 @@ class JupiterNow:
         The Earth's latitude seen from Jupiter (Meeus's DE): the tilt of its equator to us.
     axis_angle_deg : float
         The position angle of its north pole on the sky, from north towards east.
+    central_meridian_deg : float
+        The System II longitude of the middle of the disc, as we see it (Meeus's omega 2).
     magnitude : float
     moons : tuple[MoonNow, ...]
     """
@@ -131,6 +138,7 @@ class JupiterNow:
     semi_diameter_arcsec: float
     earth_latitude_deg: float
     axis_angle_deg: float
+    central_meridian_deg: float
     magnitude: float
     moons: tuple[MoonNow, ...]
 
@@ -214,6 +222,10 @@ def jupiter_at(jde: float, when: datetime | None = None) -> JupiterNow:
         14.9883 - 0.0216 * cos(rad(g)),
         26.3627 - 0.1939 * cos(rad(h)),
     ]
+    # Chapter 43: the System II longitude of the disc's middle, for the light time and the
+    # phase (the lit disc's middle is turned from ours by about 57.3 sin^2(psi / 2) degrees).
+    phase_turn = -math.copysign(57.3 * sin(rad(psi / 2.0)) ** 2, psi)
+    central_meridian = (187.23 + 870.1869088 * t + psi - b + phase_turn) % 360.0
     moons = tuple(
         _moon_now(moon, angle, radius, psi, earth_latitude, sun_au, distance_au)
         for moon, angle, radius in zip(MOONS, corrected, radii, strict=True)
@@ -225,6 +237,7 @@ def jupiter_at(jde: float, when: datetime | None = None) -> JupiterNow:
         semi_diameter_arcsec=SEMI_DIAMETER_AT_1_AU_ARCSEC / distance_au,
         earth_latitude_deg=earth_latitude,
         axis_angle_deg=axis_position_angle_deg(jde),
+        central_meridian_deg=central_meridian,
         magnitude=JUPITER_V10 + 5.0 * math.log10(sun_au * distance_au) + 0.005 * abs(psi),
         moons=moons,
     )
@@ -374,6 +387,39 @@ POLAR_DARKNESS = 0.40  # ... to this at the poles
 BELT_TINT = np.array([1.15, 0.97, 0.78])  # a belt's colour against the zones' (red, green, blue)
 POLAR_TINT = np.array([0.96, 1.0, 1.04])
 
+# The Great Red Spot: its System II longitude (deg) on a date, as tracked by JUPOS, and its
+# average drift since (deg per day, to larger longitudes). Sky & Telescope's Red Spot transit
+# times (2026) take 91 deg on 2026-06-01 and 1.75 deg a month.
+RED_SPOT_TRACKED = (91.0, date(2026, 6, 1), 1.75 / 30.44)
+RED_SPOT_LATITUDE_DEG = -22.5  # planetographic
+RED_SPOT_HALF_LENGTH_DEG = 6.5  # of longitude
+RED_SPOT_HALF_WIDTH_DEG = 4.5  # of latitude
+RED_SPOT_DARKNESS = 0.3
+RED_SPOT_TINT = np.array([1.3, 0.9, 0.7])
+
+
+def red_spot_longitude_deg(when: datetime) -> float:
+    """The Great Red Spot's System II longitude at ``when``: the tracked value moved on by the
+    average drift (``RED_SPOT_TRACKED``)."""
+    longitude, tracked_on, drift_per_day = RED_SPOT_TRACKED
+    tracked = datetime(tracked_on.year, tracked_on.month, tracked_on.day, tzinfo=UTC)
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    days = (when - tracked).total_seconds() / 86400.0
+    return (longitude + drift_per_day * days) % 360.0
+
+
+def red_spot_note(jupiter: JupiterNow) -> str:
+    """Where the Great Red Spot is, for the note line: on the side facing us or not."""
+    longitude = red_spot_longitude_deg(jupiter.when)
+    from_middle = (longitude - jupiter.central_meridian_deg + 180.0) % 360.0 - 180.0
+    _, tracked_on, _ = RED_SPOT_TRACKED
+    side = "facing us" if abs(from_middle) < 90.0 else "on the far side"
+    return (
+        f"Great Red Spot {side} (System II {longitude:.0f}°, "
+        f"from its {tracked_on:%Y-%m-%d} longitude and drift)"
+    )
+
 
 def disc_light(jupiter: JupiterNow, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """The brightness of the disc (1 at its middle, 0 off it) and its tint (red, green, blue
@@ -387,6 +433,10 @@ def disc_light(jupiter: JupiterNow, x: np.ndarray, y: np.ndarray) -> tuple[np.nd
     tilt = math.radians(jupiter.earth_latitude_deg)
     sin_latitude = np.clip(squashed_y * math.cos(tilt) + toward_us * math.sin(tilt), -1.0, 1.0)
     centric_deg = np.degrees(np.arcsin(sin_latitude))
+    # Longitude from the disc's middle: the point turned back into Jupiter's equatorial frame.
+    # West of the middle (x > 0) has crossed it already, so its System II longitude is less.
+    toward_us_equatorial = -squashed_y * math.sin(tilt) + toward_us * math.cos(tilt)
+    longitude_deg = jupiter.central_meridian_deg - np.degrees(np.arctan2(x, toward_us_equatorial))
     # Planetographic latitude (the belts' are), from the planetocentric.
     latitude_deg = np.degrees(np.arctan(np.tan(np.radians(centric_deg)) / polar**2))
     darkness = np.zeros_like(x)
@@ -399,6 +449,12 @@ def disc_light(jupiter: JupiterNow, x: np.ndarray, y: np.ndarray) -> tuple[np.nd
     beyond = np.clip((np.abs(latitude_deg) - POLAR_FROM_DEG) / (90.0 - POLAR_FROM_DEG), 0.0, 1.0)
     darkness = darkness + POLAR_DARKNESS * np.sqrt(beyond)
     tint = tint * (1.0 + beyond[..., None] * (POLAR_TINT - 1.0))
+    spot_longitude = red_spot_longitude_deg(jupiter.when)
+    along = ((longitude_deg - spot_longitude + 180.0) % 360.0 - 180.0) / RED_SPOT_HALF_LENGTH_DEG
+    across = (latitude_deg - RED_SPOT_LATITUDE_DEG) / RED_SPOT_HALF_WIDTH_DEG
+    spot = np.exp(-((along**2 + across**2) ** 2))  # an oval with a soft edge
+    darkness = darkness + RED_SPOT_DARKNESS * spot
+    tint = tint * (1.0 + spot[..., None] * (RED_SPOT_TINT - 1.0))
     brightness = np.where(
         on_disc, (1.0 - np.clip(darkness, 0.0, 0.8)) * toward_us**LIMB_EXPONENT, 0.0
     )

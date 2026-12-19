@@ -1,8 +1,9 @@
 """Tests for Jupiter and its moons in the eyepiece view (#417): ``core.jupiter`` against
 Meeus's worked examples, and ``core.jupiter_view``'s light and notes."""
 
+import dataclasses
 import math
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pytest
@@ -40,6 +41,36 @@ def test_jupiters_tilt_and_axis_are_meeuss():
     assert jupiter.earth_latitude_deg == pytest.approx(-2.48, abs=0.03)
     assert jupiter.axis_angle_deg == pytest.approx(24.80, abs=0.1)
     assert jupiter.semi_diameter_arcsec == pytest.approx(98.44 / jupiter.distance_au)
+
+
+def test_the_middle_of_the_disc_turns_as_meeus_says():
+    # Example 43.a: omega 2 = 72.74 degrees (with the phase's correction).
+    assert jupiter_at(MEEUS_JDE).central_meridian_deg == pytest.approx(72.74, abs=0.1)
+
+
+def test_the_red_spot_drifts_from_its_tracked_longitude_and_is_drawn_there():
+    longitude, tracked_on, drift_per_day = jupiter_module.RED_SPOT_TRACKED
+    on_the_day = datetime(tracked_on.year, tracked_on.month, tracked_on.day, tzinfo=UTC)
+    assert jupiter_module.red_spot_longitude_deg(on_the_day) == pytest.approx(longitude)
+    later = on_the_day + timedelta(days=100)
+    assert jupiter_module.red_spot_longitude_deg(later) == pytest.approx(
+        longitude + 100 * drift_per_day
+    )
+    # With the spot on the middle of the disc it is there, darker and redder than beside it.
+    jupiter = dataclasses.replace(
+        jupiter_now(on_the_day), central_meridian_deg=longitude, earth_latitude_deg=0.0
+    )
+    latitude = math.radians(jupiter_module.RED_SPOT_LATITUDE_DEG)
+    y = (1.0 - jupiter_module.FLATTENING) * math.sin(
+        math.atan(math.tan(latitude) * (1 - jupiter_module.FLATTENING) ** 2)
+    )
+    places = np.array([0.0, 0.5])  # on the spot, and well west of it
+    brightness, tint = jupiter_module.disc_light(jupiter, places, np.full(2, y))
+    assert brightness[0] < 0.9 * brightness[1]
+    assert tint[0, 0] / tint[0, 2] > 1.3 * tint[1, 0] / tint[1, 2]
+    assert "Great Red Spot facing us" in jupiter_module.red_spot_note(jupiter)
+    far = dataclasses.replace(jupiter, central_meridian_deg=longitude + 180.0)
+    assert "far side" in jupiter_module.red_spot_note(far)
 
 
 def test_a_moon_behind_in_front_or_in_the_shadow():
@@ -92,6 +123,7 @@ def test_jupiter_is_a_target_shown_at_a_moment():
     assert not result.unavailable_reason
     assert "2026-12-19 22:00 UTC" in result.corner_lines()
     assert result.notes[0].startswith("left to right:")
+    assert any(note.startswith("Great Red Spot") for note in result.notes)
     shown = result.picture.shown
     rows, columns = shown.shape[:2]
     assert shown[rows // 2, columns // 2].min() > 0.5  # Jupiter in the middle

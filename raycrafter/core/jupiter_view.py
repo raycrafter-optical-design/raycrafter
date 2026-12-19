@@ -28,6 +28,7 @@ from raycrafter.core.jupiter import (
     JUPITER_RADIUS_KM,
     JupiterNow,
     disc_light,
+    red_spot_note,
 )
 from raycrafter.core.sky_picture import colour_weights
 
@@ -177,4 +178,4 @@ def moon_notes(jupiter: JupiterNow) -> list[str]:
         if moon.shadow is not None:
             events.append(f"{name}'s shadow on Jupiter")
     order = ", ".join(name for _, name in sorted(seen))
-    return [f"left to right: {order}", *events]
+    return [f"left to right: {order}", *events, red_spot_note(jupiter)]

@@ -432,7 +432,9 @@ choose, as Zemax's plot, else -1 to 1) and
   diameter, DE, axis position angle P, magnitude, `moons`: `MoonNow` x, y in Jupiter radii,
   `hidden_by`, `crossing`, `shadow`). Meeus ch. 43/44 low accuracy; P from Standish elements +
   IAU pole; TT = UTC + `TT_MINUS_UTC_S`. `sky_offset_arcsec` / `jovian_xy`; `disc_light`: drawn
-  belts (`BELTS`), flattening, limb darkening (no GRS). Checks: Meeus 44.a moons, 43.b DE and P.
+  belts (`BELTS`), flattening, limb darkening, the Great Red Spot at `red_spot_longitude_deg`
+  (`RED_SPOT_TRACKED` + drift; updated at releases) under `central_meridian_deg` (System II).
+  Checks: Meeus 44.a moons, 43.a omega 2, 43.b DE and P.
 - `c.jupiter_view` (#417): `jupiter_object` (disc supersampled, scaled to its magnitude; shadows;
   moons as discs, a sub-pixel moon fills its pixel at its surface brightness), `moon_notes`,
   `view_extent_arcsec` (auto zoom to the farthest moon).
