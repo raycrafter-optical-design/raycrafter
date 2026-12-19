@@ -1,0 +1,251 @@
+"""The eyepiece view of double stars (#417): ``raycrafter.core.eyepiece_view`` and
+``raycrafter.core.double_stars``.
+
+Checked against known values: the Airy pattern's first dark ring at 1.22 lambda / D, the light
+conserved, the 73.5 % dip between two equal stars at the Rayleigh limit, and the long-exposure
+blur of the seeing. Then on real telescopes: the eyepiece's numbers, the obstruction's light
+and an achromat's colour.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+
+from raycrafter.core import double_stars, eyepiece_view, newtonian, refractor
+from raycrafter.core.double_stars import DOUBLE_STARS
+from raycrafter.core.eyepiece_view import (
+    EyepieceSetup,
+    SkyStar,
+    TelescopePupil,
+    render_stars,
+    telescope_pupil,
+)
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.seeing import ARCSEC_PER_RADIAN, Seeing
+
+WAVELENGTH_NM = 550.0
+
+
+def perfect_pupil(diameter_mm: float = 200.0, samples: int = 129) -> TelescopePupil:
+    """An unobstructed, perfect pupil at one wavelength, all the light through."""
+    radius_mm = 0.5 * diameter_mm
+    x_mm = np.linspace(-radius_mm, radius_mm, samples)
+    inside = np.hypot(*np.meshgrid(x_mm, x_mm)) <= radius_mm
+    amplitude = inside / math.sqrt(inside.sum())
+    return TelescopePupil(
+        setup=EyepieceSetup(100.0, 1.0, 50.0, "test", diameter_mm),
+        wavelengths_nm=(WAVELENGTH_NM,),
+        x_mm=x_mm,
+        y_mm=x_mm.copy(),
+        amplitudes=[amplitude],
+        errors_waves=[np.zeros_like(amplitude)],
+        entrance_pupil_mm=diameter_mm,
+        fraction_through=1.0,
+        rms_waves=[0.0],
+    )
+
+
+def lambda_over_d_arcsec(pupil: TelescopePupil) -> float:
+    return pupil.diffraction_arcsec(WAVELENGTH_NM)
+
+
+def star(x_arcsec: float = 0.0, y_arcsec: float = 0.0) -> SkyStar:
+    return SkyStar("test", x_arcsec, y_arcsec, 0.0, 0.0)
+
+
+def light_of(picture) -> np.ndarray:
+    """The light of a one-wavelength picture (its first channel), before normalising."""
+    return picture.light[:, :, 0]
+
+
+# ------------------------------------------------------------------ against known values
+
+
+@pytest.fixture
+def one_wavelength(monkeypatch):
+    """Light of one wavelength, as the known values below are for (no band, ``BAND``)."""
+    monkeypatch.setattr(eyepiece_view, "BAND", (1.0,))
+
+
+def test_first_dark_ring_is_at_1_22_lambda_over_d(one_wavelength):
+    pupil = perfect_pupil()
+    scale = lambda_over_d_arcsec(pupil)
+    pixels = 201
+    picture = render_stars(pupil, [star()], width_arcsec=4.0 * scale, pixels=pixels)
+    middle = pixels // 2
+    profile = light_of(picture)[middle, middle:]
+    radii = np.arange(profile.size) * picture.pixel_arcsec / scale
+    inner = radii < 1.6  # inside the first bright ring
+    first_minimum = radii[inner][np.argmin(profile[inner])]
+    assert first_minimum == pytest.approx(1.22, abs=0.02)
+
+
+@pytest.mark.parametrize("pixel_in_lambda_over_d", [0.05, 0.3, 2.0])
+def test_light_is_conserved_however_coarse_the_pixels(pixel_in_lambda_over_d):
+    pupil = perfect_pupil()
+    scale = lambda_over_d_arcsec(pupil)
+    pixels = 2 * math.ceil(13.0 / pixel_in_lambda_over_d) + 1  # wider than the star's window
+    picture = render_stars(
+        pupil, [star(0.1 * scale)], pixels * pixel_in_lambda_over_d * scale, pixels
+    )
+    total = light_of(picture).sum() * eyepiece_view.reference_peak(
+        pupil, picture.pixel_arcsec
+    )  # undo the normalising
+    # The Airy pattern holds 98 % to 99 % of its light within 12 lambda / D.
+    assert 0.975 < total <= 1.0
+
+
+def test_white_light_fills_the_dark_ring(monkeypatch):
+    pupil = perfect_pupil()
+    scale = lambda_over_d_arcsec(pupil)
+    ring = SkyStar("test", 0.0, 0.0, 0.0, 0.0)
+
+    def light_at_ring() -> float:
+        picture = render_stars(pupil, [ring], width_arcsec=2.44 * scale * 101 / 100, pixels=101)
+        return float(light_of(picture)[50, 100] / light_of(picture)[50, 50])
+
+    white = light_at_ring()
+    monkeypatch.setattr(eyepiece_view, "BAND", (1.0,))
+    assert light_at_ring() < 1e-3 < white < 0.02
+
+
+def test_two_equal_stars_at_the_rayleigh_limit_dip_to_73_5_percent(one_wavelength):
+    pupil = perfect_pupil()
+    separation = 1.22 * lambda_over_d_arcsec(pupil)
+    pixels = 201
+    pair = [star(-0.5 * separation), star(0.5 * separation)]
+    picture = render_stars(pupil, pair, width_arcsec=4.0 * separation, pixels=pixels)
+    row = light_of(picture)[pixels // 2]
+    assert row[pixels // 2] / row.max() == pytest.approx(0.735, abs=0.01)
+
+
+def test_long_exposure_blur_is_the_grades_seeing():
+    pupil = perfect_pupil(diameter_mm=500.0, samples=257)
+    grade = 4
+    night = Seeing(grade, pupil.entrance_pupil_mm, seed=11)
+    pixels = 121
+    width_arcsec = 12.0
+    total = np.zeros((pixels, pixels))
+    for second in range(24):  # a second apart, the wind has moved each layer metres on
+        path_nm = night.path_nm(pupil.x_mm, pupil.y_mm, float(second))
+        instant = TelescopePupil(**{**pupil.__dict__, "errors_waves": [path_nm / WAVELENGTH_NM]})
+        total += light_of(render_stars(instant, [star()], width_arcsec, pixels))
+    # The FWHM of the azimuthal mean about the light's centre.
+    centres = (np.arange(pixels) - pixels // 2) * width_arcsec / pixels
+    x, y = np.meshgrid(centres, -centres)
+    middle_x = np.sum(x * total) / total.sum()
+    middle_y = np.sum(y * total) / total.sum()
+    radius = np.hypot(x - middle_x, y - middle_y).ravel()
+    edges = np.arange(0.0, 5.0, 0.1)
+    which = np.digitize(radius, edges)
+    profile = np.array([total.ravel()[which == n].mean() for n in range(1, edges.size)])
+    half = np.argmax(profile < 0.5 * profile[0])
+    fwhm = 2.0 * edges[half]
+    diffraction = 1.03 * WAVELENGTH_NM * 1e-6 / 500.0 * ARCSEC_PER_RADIAN
+    expected = math.hypot(2.5, diffraction)  # grade 4: 2.5"
+    assert fwhm == pytest.approx(expected, rel=0.2)
+
+
+def test_seeing_dims_and_spreads_a_star():
+    pupil = perfect_pupil()
+    width = 10.0
+    sharp = render_stars(pupil, [star()], width, 101)
+    blurred = render_stars(pupil, [star()], width, 101, Seeing(3, 200.0), frame=0)
+    assert sharp.light.max() == pytest.approx(1.0, abs=0.02)
+    assert blurred.light.max() < 0.5 * sharp.light.max()
+
+
+def test_shown_keeps_colour_and_blackens_beyond_the_field():
+    pupil = perfect_pupil()
+    picture = render_stars(pupil, [star()], width_arcsec=10.0, pixels=51)
+    picture.light[:, :, 1:] = 0.0  # only red
+    picture.light[25, 25, 0] = 50.0  # far brighter than white
+    shown = picture.shown
+    assert shown[25, 25, 0] == pytest.approx(1.0)
+    assert shown[25, 25, 1] == 0.0
+    shrunk = eyepiece_view.EyepieceViewPicture(picture.light, 10.0, field_radius_arcsec=2.0)
+    assert shrunk.shown[0, 0].max() == 0.0
+
+
+# ------------------------------------------------------------------ real telescopes
+
+
+def model_with(kind: str, **inputs) -> OpticalModel:
+    model = OpticalModel(empty=True)
+    model.add_instrument(kind, inputs)
+    return model
+
+
+def test_a_bench_with_no_telescope_or_no_eyepiece_has_no_view():
+    assert eyepiece_view.eyepiece_view_reason(OpticalModel(empty=True).state) == (
+        eyepiece_view.NO_TELESCOPE_REASON
+    )
+    bare = model_with(newtonian.KIND.name)
+    assert eyepiece_view.eyepiece_view_reason(bare.state) == eyepiece_view.NO_EYEPIECE_REASON
+    assert telescope_pupil(bare.state).unavailable_reason == eyepiece_view.NO_EYEPIECE_REASON
+
+
+def test_newtonian_eyepiece_numbers_and_obstruction():
+    model = model_with(newtonian.KIND.name, eyepiece="plossl", eyepiece_focal_length_mm=10.0)
+    setup = eyepiece_view.eyepiece_setup(model.state)
+    assert setup.magnification == pytest.approx(100.0)  # 1000 mm / 10 mm
+    assert setup.apparent_field_deg == pytest.approx(50.0)
+    assert setup.true_field_deg == pytest.approx(0.534, abs=0.002)
+    assert setup.aperture_mm == pytest.approx(200.0)
+    pupil = telescope_pupil(model.state)
+    assert not pupil.unavailable_reason
+    assert pupil.entrance_pupil_mm == pytest.approx(200.0)
+    # The diagonal and its vanes take a few per cent of the light.
+    assert 0.9 < pupil.fraction_through < 0.99
+    assert np.sum(pupil.amplitudes[1] ** 2) == pytest.approx(pupil.fraction_through)
+    assert setup.corner_lines()[0] == "true field 32′"
+
+
+def test_an_achromats_red_and_blue_are_out_of_focus():
+    model = model_with(refractor.KIND.name, eyepiece="plossl", eyepiece_focal_length_mm=10.0)
+    pupil = telescope_pupil(model.state)
+    red, green, blue = pupil.rms_waves
+    assert green < 0.07
+    assert red > 2 * green and blue > 2 * green
+
+
+# ------------------------------------------------------------------ the double stars
+
+
+def test_albireos_companion_is_north_east_and_the_right_distance():
+    albireo = double_stars.double_star("albireo")
+    primary, companion = albireo.sky_stars()
+    west = companion.x_arcsec - primary.x_arcsec
+    north = companion.y_arcsec - primary.y_arcsec
+    assert math.hypot(west, north) == pytest.approx(34.3)
+    assert west < 0.0 and north > 0.0  # east is to the left, north up
+    assert math.degrees(math.atan2(-west, north)) == pytest.approx(54.0)
+    # Centred on the pair.
+    assert primary.x_arcsec == pytest.approx(-companion.x_arcsec)
+
+
+def test_double_double_places_epsilon2s_companion_from_epsilon2():
+    target = double_stars.double_star("double_double")
+    places = target.offsets_arcsec()
+    west, north = places[3][0] - places[2][0], places[3][1] - places[2][1]
+    assert math.hypot(west, north) == pytest.approx(2.4)
+    assert target.closest_arcsec == pytest.approx(2.1)
+
+
+def test_every_double_star_is_complete():
+    keys = [target.key for target in DOUBLE_STARS]
+    assert len(set(keys)) == len(keys)
+    assert min(target.closest_arcsec for target in DOUBLE_STARS) < 1.0
+    for target in DOUBLE_STARS:
+        first = target.components[0]
+        assert first.separation_arcsec == 0.0
+        assert all(component.magnitude >= first.magnitude for component in target.components)
+        assert all(-0.4 < component.b_minus_v < 2.0 for component in target.components)
+
+
+def test_an_unknown_double_star_is_refused():
+    with pytest.raises(ValueError, match="albireo"):
+        double_stars.double_star("sirius")
