@@ -148,6 +148,7 @@ QToolButton#deleteButton:hover { background: $accent_tint; }
 QLabel#sliderLabel { color: $text_secondary; }
 QLabel#hintLabel { color: $text_muted; font-size: 11px; }
 QTabWidget::pane { border: none; }
+QWidget#columnRule { background: $border_soft; }
 QTabWidget::tab-bar { alignment: left; }
 QTabBar { font-size: 11px; }
 QTabBar::tab { background: transparent; color: $text_muted; padding: 1px 7px 2px 7px; min-width: 64px;

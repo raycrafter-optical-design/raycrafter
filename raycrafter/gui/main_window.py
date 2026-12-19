@@ -485,11 +485,17 @@ class MainWindow(QMainWindow):
             self.bottom_right.addWidget(panel)
 
         bottom_row = QHBoxLayout()
-        bottom_row.setSpacing(COLUMN_GAP_PX)
+        bottom_row.setSpacing((COLUMN_GAP_PX - 1) // 2)  # half each side of a 1 px rule
         bottom_row.setContentsMargins(0, 0, TAB_EDGE, 0)
         for tab_widget in (self.left_tabs, self.middle_tabs, self.bottom_right):
             # macOS otherwise subtracts native tab margins only on the two unstacked panes.
             tab_widget.setAttribute(Qt.WidgetAttribute.WA_LayoutUsesWidgetRect)
+            if bottom_row.count():
+                rule = QWidget()
+                rule.setObjectName("columnRule")
+                rule.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+                rule.setFixedWidth(1)
+                bottom_row.addWidget(rule)
             bottom_row.addWidget(tab_widget, stretch=1)
 
         central = Workspace(self.side_view, self.middle_tabs, self.mode_buttons)
