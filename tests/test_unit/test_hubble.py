@@ -167,3 +167,23 @@ def test_a_mirror_that_is_neither_is_refused():
     model = OpticalModel(empty=True)
     with pytest.raises(ValueError, match="Primary mirror must be one of"):
         model.add_instrument(HUBBLE, {"mirror": "costar"})
+
+
+@pytest.mark.parametrize("mirror", [ORIGINAL, CORRECTED])
+def test_the_telescope_has_a_real_focus_far_behind_its_last_mirror(mirror):
+    """The focus is about 6.4 m behind the secondary, beyond the 3 m that a lens focus counts
+    up to; the limit grows with twice the focal length (#422, #167). Through-focus and rays
+    through focus are then available, and the focus is where the instrument puts its image."""
+    from raycrafter.core import focusing
+    from raycrafter.core.analysis import trace_spot
+
+    telescope = bench(mirror)
+    state = telescope._tools.model.state
+    last_z = state.last_back_z_ignoring_mirrors()
+    focus_z = focusing.real_focus_z(state, trace_spot(state))
+
+    assert focus_z is not None
+    assert focus_z - last_z > focusing.FURTHEST_FOCUS_MM
+    assert focus_z == pytest.approx(state.image_z, abs=5.0)
+    assert telescope.rays_through_focus().unavailable_reason == ""
+    assert not telescope.through_focus().unavailable_reason

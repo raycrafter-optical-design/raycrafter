@@ -211,7 +211,9 @@ circles, no sphere when the radii are equal.
 
 ### 261202 One test for a real focus, measured from the last lens (#167)
 D: `focusing.real_focus_z` for autofocus, through-focus, rays through focus and focal shift; a
-focus counts up to 3000 mm behind the last lens, collimated or not. Rob chose this.
+focus counts up to max(3000 mm, 2 x |EFL|) behind the last lens, collimated or not (3000 mm where
+the EFL is infinite). Rob chose this (Rob, 261219: scaled with the EFL for the Hubble, #422: its
+focus is 6.4 m behind the secondary). The EFL is built only for a focus beyond 3000 mm.
 W: they disagreed (600 mm for a collimated output vs 2000 mm, NA > 1e-4), both from the IP, so
 autofocus depended on where the IP was. 3000 covers the f = 2500 catalogue lens. Rejected: 2000;
 600 for collimated outputs (a 1 mm beam through f = 1000 mm would have no focus).

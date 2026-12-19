@@ -342,7 +342,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `gap_optimisation.apply_optimisation` does the same
   after collimating the system (#57). Its tests `real_focus_z` and `is_collimated` are also
   those of `c.availability` (analyses.md), and `real_focus_z` also of rays through focus and the
-  focal shift. A real focus: behind the last lens, within `FURTHEST_FOCUS_MM` (3000) of it,
+  focal shift. A real focus: behind the last lens, within `furthest_focus_mm` of it (3000, or 2 x EFL if more: the Hubble, #422),
   collimated or not, and narrower than `FOCUS_SHRINK` of the light at the lens (#167).
   A collimated output whose SP has no real image refuses with `no_source_image_error`: a
   `SourceOffFocusError` (a `ValueError`; the GUI offers the cure) naming the SP, its distance

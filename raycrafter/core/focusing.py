@@ -35,10 +35,12 @@ line to less than FOCUS_SHRINK of what it is across the same direction as it lea
 element, though its RMS radius shrinks only to about 1/sqrt(2) (``_narrows_to_a_line``). The
 place is still where the RMS radius is smallest.
 
-A real focus counts only up to FURTHEST_FOCUS_MM behind the last lens, collimated or not
-(#167): far enough for a narrow beam through the longest catalogue lens (f = 2500 mm). It is
-measured from the lens, not the image plane, so that whether there is a focus does not depend
-on where the image plane happens to be. Rays through focus and the focal shift use the same
+A real focus counts only up to ``furthest_focus_mm`` behind the last lens, collimated or not
+(#167): FURTHEST_FOCUS_MM, far enough for a narrow beam through the longest catalogue lens
+(f = 2500 mm), or twice the system's effective focal length if that is more, which a long
+telescope such as the Hubble (#422) needs. It is measured from the lens, not the image plane,
+so that whether there is a focus does not depend on where the image plane happens to be.
+Rays through focus and the focal shift use the same
 test, so every analysis agrees on whether there is a focus.
 
 "Lock focus" moves only the image plane (``focus_z``), never the source plane.
@@ -71,7 +73,9 @@ FOCUS_ON_WAVEFRONT = "wavefront"  # the smallest RMS wavefront error
 FOCUS_CRITERIA = (FOCUS_ON_SPOT, FOCUS_ON_WAVEFRONT)
 
 FOCUS_SHRINK = 0.5  # a focus narrows the light to less than this much of what leaves the lenses
-FURTHEST_FOCUS_MM = 3000.0  # a focus further than this behind the last lens is none
+# A focus further than this behind the last lens is none, unless 2 x |EFL| is more (#422).
+FURTHEST_FOCUS_MM = 3000.0
+FURTHEST_FOCUS_PER_EFL = 2.0
 WAVEFRONT_FOCUS_STEPS = 6  # most steps of the search for the smallest RMS wavefront error
 WAVEFRONT_FOCUS_TOLERANCE_MM = 1e-5  # it stops when a step is shorter than this
 FURTHEST_IMAGE_MM = 10000.0  # a focus or image further along the axis than this is none
@@ -306,6 +310,20 @@ def source_image_z(state: OpticalState) -> float | None:
     return image_z
 
 
+def furthest_focus_mm(state: OpticalState) -> float:
+    """How far behind the last lens (mm) a focus still counts: FURTHEST_FOCUS_MM, or
+    FURTHEST_FOCUS_PER_EFL times the effective focal length if that is more (#422). An afocal
+    system, or one whose paraxial properties are unknown, keeps FURTHEST_FOCUS_MM.
+
+    This builds the Optiland system, so ``real_focus_z`` asks for it only for a focus beyond
+    FURTHEST_FOCUS_MM, which no system of the catalogue lenses has but a long telescope does.
+    """
+    summary = analysis.system_summary(state, build_optic(state))
+    if summary is None or not np.isfinite(summary.effective_focal_length):
+        return FURTHEST_FOCUS_MM
+    return max(FURTHEST_FOCUS_MM, FURTHEST_FOCUS_PER_EFL * abs(summary.effective_focal_length))
+
+
 def real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None:
     """The z (mm) of a real focus of a spot's light, or None if it comes to none (see the
     module docstring). The spot must have been traced to the current image plane.
@@ -327,7 +345,10 @@ def real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None
     # The light is straight behind the last lens, so a focus there counts, even in front of a fold
     # mirror (``focus_z`` then cannot put the image plane there).
     last_lens_z = state.last_back_z_ignoring_mirrors()
-    if not last_lens_z < best_z <= last_lens_z + FURTHEST_FOCUS_MM:  # also False for NaN
+    if not last_lens_z < best_z:  # also False for NaN
+        return None
+    # The EFL (a build of the system) is looked up only for a focus beyond the usual limit.
+    if best_z - last_lens_z > FURTHEST_FOCUS_MM and best_z - last_lens_z > furthest_focus_mm(state):
         return None
     # The light is straight behind the last lens: a mirror after it does not change the test.
     offsets = [last_lens_z - state.image_z, best_z - state.image_z]

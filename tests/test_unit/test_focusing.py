@@ -311,13 +311,32 @@ def test_a_narrow_beam_through_the_longest_catalogue_lens_is_focused():
 
 
 def test_a_focus_further_than_the_limit_behind_the_last_lens_is_none():
+    # The limit is max(FURTHEST_FOCUS_MM, 2 x EFL) (#422). A paraxial lens of f = 3100 mm
+    # focuses at 3100 mm, within 2 x EFL, so it counts; a point 1 mm beyond the focal point
+    # of an f = 100 mm lens images 10 m away, 100 times the EFL, so it does not.
+    near = Bench(empty=True)
+    near.set_field(0, diameter_mm=1.0)
+    near.add_paraxial_lens(focusing.FURTHEST_FOCUS_MM + 100.0, 100.0)
+    assert near.autofocus() == pytest.approx(3200.0, abs=1.0)
+
     bench = Bench(empty=True)
-    bench.set_field(0, diameter_mm=1.0)
-    bench.add_paraxial_lens(focusing.FURTHEST_FOCUS_MM + 100.0, 100.0)
+    bench.add_paraxial_lens(100.0, 200.0)
+    bench.set_finite_object(True)
+    bench.set_source_gap(101.0)
     spot = trace_spot(bench.state())
 
     assert focusing.real_focus_z(bench.state(), spot) is None
     assert bench.rays_through_focus().unavailable_reason
+
+
+def test_the_furthest_focus_grows_with_the_focal_length():
+    short = Bench(empty=True)
+    short.add_paraxial_lens(100.0, 100.0)
+    long = Bench(empty=True)
+    long.add_paraxial_lens(5000.0, 100.0)
+
+    assert focusing.furthest_focus_mm(short.state()) == focusing.FURTHEST_FOCUS_MM
+    assert focusing.furthest_focus_mm(long.state()) == pytest.approx(10000.0, rel=1e-6)
 
 
 def test_a_real_4f_system_focuses_near_the_tube_lens_back_focal_plane():
