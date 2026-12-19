@@ -487,6 +487,8 @@ def test_source_tabs_preserve_live_plots(application, width, height):
     tabs = window.source_tabs
     plots = [window.left_tabs, window.middle_tabs]
     before = [plot.geometry() for plot in plots]
+    shown = [pane.currentWidget() for pane in window.panes.panes]
+    mode = window.panes.mode
     tabs.slide.setCurrentTime(tabs.slide.duration())
     assert tabs.width() == tabs.tab_width
     assert not window.field_editor.isVisible()
@@ -504,6 +506,8 @@ def test_source_tabs_preserve_live_plots(application, width, height):
     assert not window.field_editor.isVisible()
     assert window.model.state.has_finite_object
     assert [plot.geometry() for plot in plots] == before
+    assert [pane.currentWidget() for pane in window.panes.panes] == shown
+    assert window.panes.mode == mode
 
 
 def test_source_tabs_work_from_the_keyboard(application):
