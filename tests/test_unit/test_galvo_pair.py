@@ -288,6 +288,15 @@ def test_a_gap_too_small_for_the_mirrors_is_warned_of(gap_mm, problems):
     assert all(result.warning for result in results[: len(warnings)])  # warnings first
 
 
+@pytest.mark.parametrize("gap_mm", [8.0, 8.25, 8.5, 8.75])
+def test_the_room_warnings_come_in_a_fixed_order(gap_mm):
+    """With both problems at once, the faces crossing is named first (commit 312067c). Found
+    in the order of the scan angles tried, the beam check came first here, and the list
+    reordered as the user widened the gap."""
+    problems = galvo_pair.room_problems({**galvo_pair.KIND.default_inputs(), "gap_mm": gap_mm})
+    assert problems == [galvo_pair.FACES_CROSS, galvo_pair.Y_MIRROR_IN_BEAM]
+
+
 def test_the_beam_check_agrees_with_a_point_of_the_y_face_on_the_axis():
     """Independently of the sampling: at rest, the y face's point nearest the axis (on its line
     at 45 degrees, half way across at z = -W/2 ... W/2) is d / sqrt 2 from it."""
