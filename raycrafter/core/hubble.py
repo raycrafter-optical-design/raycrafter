@@ -6,8 +6,9 @@ The prescription and its source are in ``raycrafter.core.hubble_design``. COSTAR
 instruments' own corrective optics are not part of it, and there is no atmosphere. The eyepiece,
 the view and its size are the inputs every telescope has (``raycrafter.core.eyepieces``).
 
-The elements are the secondary's baffle (the central obstruction), the primary (the aperture
-stop) and the secondary, unfolded along the light; the image is the wavefront's best focus.
+The elements are the secondary's baffle (the central obstruction), the primary's central hole,
+the primary (the aperture stop), the secondary and the hole again, unfolded along the light; the
+image is the wavefront's best focus.
 Its kind is ``KIND``. This module has no Qt code.
 """
 
@@ -50,13 +51,14 @@ def design(inputs: Mapping[str, InstrumentInput]) -> HubbleDesign:
 
 
 def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
-    """The secondary's baffle (z = 0), the primary and the secondary."""
+    """The telescope's elements (``HubbleDesign.elements``), the secondary's baffle at z = 0."""
     return design(inputs).elements()
 
 
 def focus_behind_mm(inputs: Mapping[str, InstrumentInput]) -> float:
-    """From the secondary to the image, the wavefront's best focus (mm)."""
-    return design(inputs).image_distance_mm
+    """From the last element (the aperture in the primary's hole) to the image, the wavefront's
+    best focus (mm)."""
+    return design(inputs).back_focus_mm
 
 
 def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
@@ -161,7 +163,7 @@ KIND = with_eyepiece(
         ),
         build=build,
         results=results,
-        stop_index=1,
+        stop_index=2,
         focus_behind_mm=focus_behind_mm,
         is_telescope=True,
         summary=summary,

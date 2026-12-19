@@ -35,12 +35,18 @@ design conic would have been ideal. The image is at the best focus of the wavefr
 position that minimises its RMS error), as the report's observation (8) puts it, not at the
 nominal 1500 mm.
 
+The primary's central hole is 0.6 m across: the European Space Agency's rounded figure
+(sci.esa.int, "Hubble primary mirror": "a two-foot (0.6 m) hole"), as neither report above
+gives it. It is inside the 33 % obstruction.
+
 The model
 ---------
 The telescope is traced unfolded, as everything is on RayCrafter's one straight path, the
 light going first past the obstruction (the secondary and its baffle, z = 0), to the primary
-(the stop, one spacing behind), back to the secondary (a spacing further), and on to the
-image. ``_trace`` follows rays parallel to the axis through the two exact conics, in the
+(the stop, one spacing behind), back to the secondary (a spacing further), and through the
+primary's hole to the image. The hole is two elements, as for the Schmidt-Cassegrain (#456): an
+obstruction just in front of the primary and an aperture where the light goes back through it.
+``_trace`` follows rays parallel to the axis through the two exact conics, in the
 meridional plane: from them come the effective focal length and the wavefront on the axis, by
 integrating the rays' transverse aberration (the relation dW/dh = -TA / f, exact to a tenth of
 a per cent at f/24).
@@ -60,7 +66,7 @@ import numpy as np
 from scipy.optimize import minimize_scalar
 
 from raycrafter.core import fold_mirrors, obstructions
-from raycrafter.core.state import AnyElement, ObstructionShape
+from raycrafter.core.state import AnyElement, ObstructionShape, PlacedAperture
 
 # The mirror choices (their names are saved in files: never rename them).
 ORIGINAL = "original"
@@ -78,6 +84,9 @@ BACK_FOCUS_MM = 1500.0  # the nominal focus behind the primary's vertex (the ins
 # Lallo 2012, Table 1.
 APERTURE_MM = 2400.0
 SECONDARY_DIAMETER_MM = 281.0
+HOLE_DIAMETER_MM = 600.0  # the primary's central hole (module docstring)
+HOLE_LABEL = "Primary's hole"
+_HOLE_CLEARANCE_MM = 0.5  # the hole's obstruction stands this far in front of the face's rim
 OBSTRUCTION_SHARE = 0.33  # of the diameter
 TEST_WAVELENGTH_NM = 632.8  # at which the report states the flaw in waves
 
@@ -127,8 +136,8 @@ class HubbleDesign:
         return OBSTRUCTION_SHARE * APERTURE_MM
 
     def elements(self) -> list[AnyElement]:
-        """The obstruction (z = 0), the primary (the stop) and the secondary, unfolded along the
-        light (module docstring)."""
+        """The obstruction (z = 0), the primary's hole, the primary (the stop), the secondary
+        and the hole again, unfolded along the light (module docstring)."""
         shadow = obstructions.make_obstruction(
             0.0,
             shape=ObstructionShape.ROUND,
@@ -150,7 +159,16 @@ class HubbleDesign:
             diameter_mm=SECONDARY_DIAMETER_MM,
             label="Secondary",
         )
-        return [shadow, primary, secondary]
+        rim_sag_mm = float(fold_mirrors.face_sag_mm(primary, 0.5 * APERTURE_MM))
+        hole = obstructions.make_obstruction(
+            SEPARATION_MM - rim_sag_mm - _HOLE_CLEARANCE_MM,
+            shape=ObstructionShape.ROUND,
+            diameter_mm=HOLE_DIAMETER_MM,
+            vane_count=0,
+            label=HOLE_LABEL,
+        )
+        back = PlacedAperture(z=3.0 * SEPARATION_MM, diameter_mm=HOLE_DIAMETER_MM, label=HOLE_LABEL)
+        return [shadow, hole, primary, secondary, back]
 
 
 def primary_conic(mirror: str) -> float:

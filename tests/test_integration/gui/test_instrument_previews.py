@@ -385,12 +385,14 @@ def test_the_hubble_menu_entry_puts_the_telescope_on_the_bench(application, monk
     next(a for a in menu.actions() if a.text() == HUBBLE + "…").trigger()
     window.recompute_and_redraw()
     state = window.model.state
-    assert [type(element) for element in state.elements[:3]] == [
+    assert [type(element) for element in state.elements[:5]] == [
+        PlacedObstruction,
         PlacedObstruction,
         PlacedMirror,
         PlacedMirror,
+        PlacedAperture,
     ]
-    assert state.elements[1].conic == pytest.approx(-1.0022985) and state.elements[1].is_stop
+    assert state.elements[2].conic == pytest.approx(-1.0022985) and state.elements[2].is_stop
     [instrument] = state.instruments.values()
     assert instrument.kind == "hubble"
     assert instrument.inputs["mirror"] == "corrected"
@@ -406,5 +408,5 @@ def test_the_hubble_menu_entry_puts_the_telescope_on_the_bench(application, monk
 
     monkeypatch.setattr(TelescopeDialog, "exec", back_to_the_original)
     settings.inputs_button.click()
-    assert window.model.state.elements[1].conic == pytest.approx(-1.013236)
+    assert window.model.state.elements[2].conic == pytest.approx(-1.013236)
     window.close()
