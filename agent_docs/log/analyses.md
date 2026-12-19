@@ -576,3 +576,12 @@ paraxial focus), not the whole beam's RMS best focus, which the issue's "best-fo
 suggest. Window and its SVG export only; report, tools and `Bench` stay from the image surface (Zemax's plot).
 W: Rob agreed: the image plane is usually at RMS best focus already, so that zero would leave the
 spherical-aberration offset which hides the curvature.
+
+### 261219 The eyepiece view: what it shows and from what (#417)
+D: telescopes with an eyepiece only (greyed otherwise); north up, east left (the design's flips and
+turns not applied); 14 doubles from the WDS (Albireo to pairs below 1″), then Jupiter now (UTC,
+not settable). Ephemeris from published formulas only (Meeus ch. 43/44, Standish, IAU pole), no
+Stellarium code. Each star keeps its own colour; the colour of speckles and rings only when the
+brightest star is magnitude 1 or brighter. Rob decided all of these.
+W: Rob: the eye sees a star's colour even at magnitude 3, but the colour of seeing only on
+really bright white stars. Rejected: fading all colour by the light reaching the eye.

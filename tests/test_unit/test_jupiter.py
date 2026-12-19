@@ -9,6 +9,7 @@ import pytest
 
 from raycrafter.core import jupiter as jupiter_module
 from raycrafter.core.eyepiece_sky import JUPITER, compute_eyepiece_view, target_names
+from raycrafter.core.eyepiece_view import NO_TELESCOPE_REASON
 from raycrafter.core.jupiter import MOONS, _moon_now, jupiter_at, jupiter_now
 from raycrafter.core.jupiter_view import jupiter_object, moon_notes
 from raycrafter.core.model import OpticalModel
@@ -97,3 +98,15 @@ def test_jupiter_is_a_target_shown_at_a_moment():
     # Now, by default: the moment is the time of the call.
     assert abs((jupiter_now().when - datetime.now(UTC)).total_seconds()) < 5.0
     assert np.isfinite(result.picture.light).all()
+
+
+def test_scripts_see_the_eyepiece_view():
+    from raycrafter import Bench
+
+    bench = Bench(empty=True)
+    bench.add_instrument("newtonian", eyepiece="plossl", eyepiece_focal_length_mm=10.0)
+    result = bench.eyepiece_view("double_double", pickering=None, pixels=100)
+    summary = result.summary()
+    assert summary["magnification"] == pytest.approx(100.0)
+    assert summary["target"] == "The Double Double (ε Lyr)" and not summary["unavailable_reason"]
+    assert Bench(empty=True).eyepiece_view().unavailable_reason == NO_TELESCOPE_REASON

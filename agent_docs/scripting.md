@@ -117,8 +117,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   their spectra; local, on a copy).
 - `ct.image_tools`: `DesignTools` mixin: `get_image_simulation` (returns a PNG; `m.server`
   wraps it as an image); `get_star_field`, `get_star_test` (#379: the results' `summary()`; the
-  pictures by `get_plot`; background tools). Bench side: `raycrafter.image_methods`
-  (`image_simulation`, `star_field`, `star_test`).
+  pictures by `get_plot`; background tools); `get_eyepiece_view` (#417: a PNG of
+  `r.star_figures.draw_eyepiece_view`, wrapped by `m.server`; background tool). Bench side:
+  `raycrafter.image_methods` (`image_simulation`, `star_field`, `star_test`, `eyepiece_view`).
 - `ct.polychromatic_tools`: `DesignTools` mixin: `get_polychromatic_spot`,
   `get_polychromatic_mtf`, `get_focal_shift`. Bench side: `raycrafter.polychromatic_methods`.
 - `ct.tolerance_tools` (#252): `DesignTools` mixin: `get_tolerances`, `set_tolerances` and

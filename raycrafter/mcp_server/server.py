@@ -22,6 +22,7 @@ from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.tolerance_jobs import ToleranceJobs
 from raycrafter.control.tools import TOOL_NAMES, DesignTools
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.seeing import DEFAULT_PICKERING
 from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.report import image_figures
 
@@ -131,6 +132,21 @@ def _image_simulation_tool(get_png: Callable[..., bytes]) -> Callable:
     return get_image_simulation
 
 
+def _eyepiece_view_tool(get_png: Callable[..., bytes]) -> Callable:
+    """The get_eyepiece_view tool: as ``DesignTools``' method, its PNG bytes wrapped as the
+    Image MCP wants."""
+
+    def get_eyepiece_view(
+        target: str = "albireo",
+        pickering: int | None = DEFAULT_PICKERING,
+        zoom: float | None = None,
+    ) -> Image:
+        return Image(data=get_png(target=target, pickering=pickering, zoom=zoom), format="png")
+
+    get_eyepiece_view.__doc__ = get_png.__doc__  # described once, on the method
+    return get_eyepiece_view
+
+
 def _tolerance_job_tools(
     tools: DesignTools, link_client: LinkClient, jobs: ToleranceJobs
 ) -> list[Callable]:
@@ -237,6 +253,8 @@ def build_server(
             tool = _plot_tool(tool)
         elif tool_name == "get_image_simulation":
             tool = _image_simulation_tool(tool)
+        elif tool_name == "get_eyepiece_view":
+            tool = _eyepiece_view_tool(tool)
         server.add_tool(_report_value_errors(tool), name=tool_name)
     jobs = ToleranceJobs()
     tools.report_source = jobs.report_snapshot  # with no window: the jobs' latest result (#295)

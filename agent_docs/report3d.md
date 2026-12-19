@@ -195,6 +195,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   "image_simulation"; takes seconds, so it is not a report card).
 - `r.star_figures` (#379): `draw_star_field`, `draw_star_test` (`PLOT_KINDS` "star_field",
   "star_test"; up to a second each, so not report cards; left out of SVG export).
+  `draw_eyepiece_view` (#417, for the agents' `get_eyepiece_view`; not a plot kind).
 - `r.polychromatic_figures`: `draw_colour_spot`, `draw_colour_mtf`, `draw_focal_shift`,
   `draw_colour_plot` (by `PLOT_KINDS` name); cards only for two or more wavelengths
   (`colour_cards`).
