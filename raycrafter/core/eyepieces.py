@@ -369,6 +369,15 @@ def eyepiece_of(inputs: Mapping[str, InstrumentInput]) -> Eyepiece | None:
     return make_eyepiece(str(inputs["eyepiece"]), float(inputs["eyepiece_focal_length_mm"]))
 
 
+def separate_optics_behind(inputs: Mapping[str, InstrumentInput]) -> int:
+    """How many of an instrument's last elements are optics of their own, not part of the
+    telescope in front: the eyepiece, and the eye in the eye view (0 for the focal plane, or
+    an instrument with no eyepiece input). Their focal points are their own (``key_planes``)."""
+    if "eyepiece" not in inputs or view_of(inputs) == FOCAL_PLANE:
+        return 0
+    return 2 if view_of(inputs) == EYE_VIEW else 1
+
+
 def barrel_of(inputs: Mapping[str, InstrumentInput]) -> str:
     """The eyepiece barrel: the kind's own ``barrel`` input, else ``eyepiece_barrel``."""
     return str(inputs.get("barrel", inputs.get("eyepiece_barrel", BARRELS[0])))
@@ -597,8 +606,9 @@ def with_eyepiece(
         return assembled_for(inputs).focus_behind_mm
 
     def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
+        # The eyepiece's first: they are what changes as the user swaps eyepieces (#459).
         extra = _results(kind, inputs, assembled_for(inputs))
-        return [*kind.results(inputs), *extra]
+        return [*extra, *kind.results(inputs)]
 
     def summary(inputs: Mapping[str, InstrumentInput]) -> str:
         text = kind.summary(inputs) if kind.summary else kind.description

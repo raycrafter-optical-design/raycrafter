@@ -504,3 +504,10 @@ visible field (eyepiece's field stop or the barrel's, capped by the barrel), cap
 lit field so the edge beam is unvignetted (Rob, 261219).
 W: a telescope opened with the axis alone, which shows nothing of the field. Rejected: updating
 only while the fields were untouched (needs tracking); the vignetted edge; a 0.7-field angle.
+
+### 261219 A telescope's eyepiece and eye have their own focal points; nearly afocal assemblies none (#459)
+D: in `c.key_planes`, a live telescope's eyepiece and eye are optics of their own, its lenses
+(objective) another, and a telescope with mirrors gives its lenses (correctors) none; an assembly
+whose focal length is 1000x its strongest lens's has none (Rob, 261219).
+W: the refractor and eyepiece are afocal at the d line only; at other wavelengths the whole had F
+2 km in front and F' 2.5 m behind, and the SCT's Schmidt plate alone F 105 m away.

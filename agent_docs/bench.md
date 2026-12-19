@@ -107,7 +107,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - `c.back_aperture`: which element the beams are looked at on (`is_back_aperture`, one at most):
   `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`, `back_aperture_problem` (a lens or an
   aperture only: never a mirror or an obstruction). Analysed by `c.field_sweep`.
-- `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`), foci of the
+- `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`: a telescope's eyepiece
+  and eye are units of their own, its lenses none if it has mirrors, #459; `is_nearly_afocal`: none for an asm
+  1000x longer than its strongest lens), foci of the
   selected fld (`foci`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused). `source_planes`:
   the source as a target when it has a place of its own: scan mirror, object plane, the pivot of beams
   at several angles (`fields.has_angled_beams`, #286) or the point diverging beams come from

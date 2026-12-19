@@ -501,3 +501,10 @@ dialog, its results label shows magnification, true field and exit pupil). W: th
 for eyepiece, custom focal length and view beside the results; one place is simpler. Custom focal
 length box sits in an always-shown row (a form layout drops the room of a hidden row). A bar control for quick
 eyepiece swaps is deferred (Rob, 261219; #459).
+
+### 261219 An instrument's warnings above the side view; its results in its dialog (#459)
+D: off the bar. Only warnings (clipping, exit pupil, barrel, lit field) go in the side view's title
+row, from the y axis across the plot; the row is kept, empty, while the design holds an instrument.
+The full results are in the instrument's dialog; a kind with no summary lists them live (Rob, 261219).
+W: on the bar they were cut to a few words and hidden by Detach. All results above the plot was too
+much text (Rejected, Rob 261219); also rejected: a Summary-tab section, a "Results…" pill.

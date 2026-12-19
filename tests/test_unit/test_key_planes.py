@@ -392,3 +392,57 @@ def test_move_to_puts_a_lens_with_its_f_on_the_point_source():
     model.move_to(0, point.z_mm - anchor.offset_mm)
     assert model.state.elements[0].z == pytest.approx(source_z + 100.0)
     assert model.state.source_z == source_z
+
+
+# ------------------------------------------------------------- telescopes (#459)
+
+
+def telescope_planes(kind: str, **inputs) -> list[tuple[str, str, float]]:
+    """(owner, kind, distance) of every focal point of an empty bench with this telescope."""
+    model = OpticalModel(empty=True)
+    model.add_instrument(kind, inputs)
+    return [
+        (plane.owner, plane.kind, plane.distance_mm)
+        for plane in key_planes.all_focal_planes(model.state)
+    ]
+
+
+@pytest.mark.parametrize("wavelength_nm", [486.1, 587.5618, 656.3])
+def test_a_refractor_s_eyepiece_has_its_own_focal_points_not_the_afocal_whole_s(wavelength_nm):
+    """The objective and the eyepiece are afocal together at the d line only: at other
+    wavelengths they had F kilometres in front and F' metres behind (#459)."""
+    model = OpticalModel(empty=True)
+    model.add_instrument(
+        "refractor",
+        {"eyepiece": "plossl", "eyepiece_focal_length_mm": 15.0, "eyepiece_view": "eye"},
+    )
+    for light in model.state.fields:
+        light.wavelength_nm = wavelength_nm
+    planes = key_planes.all_focal_planes(model.state)
+    owners = {plane.owner for plane in planes}
+    assert owners == {"Refractor telescope", "15 mm Plössl eyepiece", "Eye"}
+    assert all(abs(plane.distance_mm) < 1100.0 for plane in planes)
+    [prime_focus] = [
+        p for p in planes if p.owner == "Refractor telescope" and p.kind == "rear focal point"
+    ]
+    [eyepiece_front] = [
+        p for p in planes if p.owner == "15 mm Plössl eyepiece" and p.kind == "front focal point"
+    ]
+    # The eyepiece's front focal point is on the objective's focus (at the d line exactly).
+    assert prime_focus.z_mm == pytest.approx(eyepiece_front.z_mm, abs=2.0)
+
+
+def test_a_telescope_with_mirrors_gives_its_corrector_no_focal_points():
+    """The SCT's Schmidt plate alone would have them about 100 m away."""
+    assert telescope_planes("sct") == []
+    planes = telescope_planes("sct", eyepiece="plossl", eyepiece_focal_length_mm=15.0)
+    assert {owner for owner, _kind, _distance in planes} == {"15 mm Plössl eyepiece"}
+
+
+def test_a_nearly_afocal_assembly_has_no_focal_points():
+    model = act508_model()
+    model.add_lens("AC254-050-A")
+    lenses = [element for element in model.state.elements]
+    assert not key_planes.is_nearly_afocal(lenses, 120.0, 587.6, "air")
+    assert key_planes.is_nearly_afocal(lenses, 3.0e5, 587.6, "air")  # over 1000 x 50 mm
+    assert not key_planes.is_nearly_afocal(lenses[:1], 3.0e5, 587.6, "air")  # one lens: real

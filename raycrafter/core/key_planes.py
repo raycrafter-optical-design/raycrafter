@@ -4,7 +4,10 @@ Three kinds of plane are found:
 
 - The **focal points** of every lens, and of every assembly taken as one optic (a Plossl
   pair has one pair of focal points, not two): F in front and F′ behind, paraxial, at the
-  selected field's wavelength, with their distance from the outermost glass.
+  selected field's wavelength, with their distance from the outermost glass. A telescope's
+  eyepiece and eye are optics of their own, apart from the telescope (#459). An assembly that
+  is nearly afocal (``is_nearly_afocal``: an afocal telescope at a wavelength other than its
+  design's) has none, rather than points kilometres away.
 - The **source plane**, where it is a thing to build on: the scan mirror, the object plane
   (#260) or the pivot of beams at several angles (#286). Only a lens's focal points go on it,
   and only while it stays where it is.
@@ -26,7 +29,7 @@ from dataclasses import dataclass, fields, replace
 
 import numpy as np
 
-from raycrafter.core import evaluation_plane, gaps, moving, placement
+from raycrafter.core import evaluation_plane, eyepieces, gaps, moving, placement
 from raycrafter.core.beam_profile import weighted_mean
 from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.fields import diverging_point_distance_mm, has_angled_beams
@@ -39,7 +42,13 @@ from raycrafter.core.ray_launch import (
 )
 from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.spot_pupil import quadrature_pupil
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, bends_nothing
+from raycrafter.core.state import (
+    AnyElement,
+    OpticalState,
+    PlacedLens,
+    PlacedMirror,
+    bends_nothing,
+)
 
 FRONT_FOCAL = "front focal point"
 REAR_FOCAL = "rear focal point"
@@ -53,6 +62,10 @@ FOCUS_SHRINK = 0.25
 FOCUS_REACH_MM = 2000.0  # a focus further than this behind the last element is not offered
 MOVE_TOLERANCE_MM = 1e-6
 NO_GAP_MM = 1e-6  # a source gap this small is none
+# An assembly whose focal length is this many times its strongest lens's is afocal but for a
+# rounding or a little colour (#459); its lenses are looked at only past NEARLY_AFOCAL_FROM_MM.
+NEARLY_AFOCAL_RATIO = 1000.0
+NEARLY_AFOCAL_FROM_MM = 10_000.0
 
 
 @dataclass(frozen=True)
@@ -119,16 +132,28 @@ class Anchor:
 def lens_unit(state: OpticalState, element_index: int) -> tuple[int, ...]:
     """The lenses that act with this one as one optic: those of its assembly, or itself.
 
-    Empty for an aperture that is in no assembly.
+    Empty for an aperture that is in no assembly. A live telescope's eyepiece and eye are each
+    one optic of their own (``eyepieces.separate_optics_behind``); its other elements' are
+    the telescope's lenses, unless it has mirrors: then its lenses are correctors (a Schmidt
+    plate, focal points 100 m away), which have none.
     """
     element = state.elements[element_index]
     if element.assembly_id is None:
         return (element_index,) if isinstance(element, PlacedLens) else ()
-    return tuple(
+    members = [
         index
         for index, other in enumerate(state.elements)
-        if other.assembly_id == element.assembly_id and isinstance(other, PlacedLens)
-    )
+        if other.assembly_id == element.assembly_id
+    ]
+    instrument = state.instruments.get(element.assembly_id)
+    separate = 0 if instrument is None else eyepieces.separate_optics_behind(instrument.inputs)
+    if separate and element_index in members[-separate:]:
+        return (element_index,)
+    in_front = members[: len(members) - separate]
+    is_telescope = instrument is not None and "eyepiece" in instrument.inputs
+    if is_telescope and any(isinstance(state.elements[index], PlacedMirror) for index in in_front):
+        return ()
+    return tuple(index for index in in_front if isinstance(state.elements[index], PlacedLens))
 
 
 def focal_planes(state: OpticalState, indices: tuple[int, ...]) -> list[KeyPlane]:
@@ -158,8 +183,11 @@ def focal_planes(state: OpticalState, indices: tuple[int, ...]) -> list[KeyPlane
             # rear one relative to the image surface.
             front_z = first.z + float(np.squeeze(paraxial.F1()))
             rear_z = alone.image_z + float(np.squeeze(paraxial.F2()))
-            if is_afocal(float(np.squeeze(paraxial.f2()))):
+            focal_length_mm = float(np.squeeze(paraxial.f2()))
+            if is_afocal(focal_length_mm):
                 return []
+        if is_nearly_afocal(glass, focal_length_mm, wavelength_nm, in_front):
+            return []
     if len(indices) == 1:
         owner = first.name
     else:
@@ -171,6 +199,24 @@ def focal_planes(state: OpticalState, indices: tuple[int, ...]) -> list[KeyPlane
         KeyPlane(rear_z, REAR_FOCAL, indices, owner, rear_z - last.back_z),
     ]
     return [plane for plane in found if np.isfinite(plane.z_mm)]
+
+
+def is_nearly_afocal(
+    lenses: list[PlacedLens], focal_length_mm: float, wavelength_nm: float, in_front: str
+) -> bool:
+    """True if several lenses of focal length ``focal_length_mm`` together are afocal but for
+    a little: it is ``NEARLY_AFOCAL_RATIO`` times their strongest lens's or more, as an afocal
+    refractor's is at a wavelength other than its design's (tens of metres)."""
+    if len(lenses) < 2 or not abs(focal_length_mm) > NEARLY_AFOCAL_FROM_MM:
+        return False
+    strongest_mm = np.inf
+    for lens in lenses:
+        alone = lenses_alone([lens], wavelength_nm, in_front)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            own_mm = abs(float(np.squeeze(build_optic(alone).paraxial.f2())))
+        if np.isfinite(own_mm):
+            strongest_mm = min(strongest_mm, own_mm)
+    return abs(focal_length_mm) >= NEARLY_AFOCAL_RATIO * strongest_mm
 
 
 def all_focal_planes(state: OpticalState) -> list[KeyPlane]:

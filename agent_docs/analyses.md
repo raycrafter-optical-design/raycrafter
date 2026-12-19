@@ -176,7 +176,9 @@ choose, as Zemax's plot, else -1 to 1) and
   `NOT_FOR_AFOCAL_PHANTOM` get `AFOCAL_PHANTOM_REASON` (`afocal_phantom_reason`); with a cylindrical
   lens `c.cylinders.NOT_FOR_CYLINDERS` get `CYLINDER_REASON` (#365, #401); the report's
   left-out cards and the window's greyed tabs alike (#335, #348). `first_order`: focal lengths and f-number worth
-  quoting (none if `is_nearly_afocal`), for the summary and the reports (#130).
+  quoting (none if `is_nearly_afocal`), for the summary and the reports (#130). `is_nearly_afocal`
+  judges a beam at an angle by the same beam on the axis (#459: an eyepiece's edge beam leaves a
+  little out of collimation); `design_is_nearly_afocal` for the window's status bar.
   `has_afocal_output`: beams by `is_nearly_afocal`, object points by `images_at_infinity`
   (collimated, image > 10x the longest lens f from the last lens, #166); EFL still quoted.
 - `c.distortion`: `compute_distortion` -> `DistortionResult`: grid distortion, and the curve

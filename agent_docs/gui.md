@@ -120,14 +120,15 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Rebuild (`set_instrument_inputs`, one undo step, graphics rebuilt and the element reselected), Detach, and
   the element menu's Detach / Remove (`add_menu_entries`; `build_element_menu` leaves out every editing entry
   for an instrument's element). `instrument_settings`: `InstrumentSettings`, the bar page (name, a box per
-  input made for the kind (a choice by its `choice_label`, the drop-down as wide as the longest), results elided
-  (`show_results`: `c.instruments.instrument_results`, warnings first and the label in `palette.WARNING_TEXT`
-  if any; `InstrumentActions.refresh_results` redoes them on MW's slow path, as they depend on the beams, #405),
-  Rebuild and Detach pills); inputs apply on Rebuild only. A kind
+  input made for the kind (a choice by its `choice_label`, the drop-down as wide as the longest),
+  Rebuild and Detach pills); inputs apply on Rebuild only. Its results are not on the bar (#459): its
+  dialog shows them (telescopes their own readouts; a kind with no `summary` a live "Results" list,
+  `InstrumentDialog._show_results`), and only the warnings of every instrument go above the side view
+  (`InstrumentActions.refresh_results`, MW's slow path, as they depend on the beams, #405; `SV.instrument_caption`). A kind
   with more than `MAX_INPUTS_ON_BAR` inputs (the Newtonian, #369), or `inputs_in_dialog` (the refractor, #420), shows an "Inputs…" pill instead
   (`inputs_requested` -> `InstrumentActions.edit_selected_inputs`: `InstrumentDialog` with its inputs,
-  rebuild on OK), wider title and results, and Rebuild hidden with its room kept; a telescope also
-  gets `EyepieceBar` there, narrower results and no room kept for Rebuild (#459).
+  rebuild on OK), a wider title, and Rebuild hidden with its room kept; a telescope also gets
+  `EyepieceBar` there (#459).
   Refused edits of its elements reach the status bar (MW's `delete_element`, `set_stop`, `make_assembly`,
   `split_assembly`, `SV.on_element_dragged` catch the guard's `ValueError`).
 - `mirror_settings`: the context bar's page for a mirror (`MirrorSettings`: shape drop-down, which
@@ -230,7 +231,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `plane_guide`: the SV's focal point marks and the snapping during drags and placing
   (`PlaneGuide`; Alt drags freely; the moving lens's own F/F′ are marked too, redrawn by
   `PlaneGuide.arrived`). `move_to_menu`: the element menu's "Move to".
-- `side_readouts`: Workspace draws the bench grid and column rules. ContextBar shares the optical origin via SideView.grid_origin. Also trace/draw timings (hidden by default; View > Show timings, kept in `window_settings`).
+- `side_readouts`: Workspace draws the bench grid and column rules. ContextBar shares the optical origin via SideView.grid_origin. Also trace/draw timings (hidden by default; View > Show timings, kept in `window_settings`), and `InstrumentCaption` (#459): the instruments' warnings only, in `palette.WARNING_TEXT`, in the plot's title row (from the y axis across the plot; the row kept, empty when nothing warns, while the design holds an instrument, so a warning moves nothing), elided to the width, whole in its tooltip.
 - `ray_curves`: width, colour and antialiasing of the SV's rays.
 - `role_markers`: the SV's "stop" and "back aperture" tags (`RoleMarkers`). Both roles are
   chosen from the element menu (`MW.set_stop`, `MW.set_back_aperture`); the "Fields fill the
@@ -243,7 +244,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   dragged for fine focus (#360): `image_dragged` -> `MW.on_focal_image_dragged` (clamped as in
   the side view); the frame stays still during the drag (`frame_shift_mm`); counts in
   `MW.is_dragging`; not movable when `side_view.image_line_fixed`.
-- `status_readouts`: the status bar's line (`StatusReadouts.show_trace`). `text()` is the whole line; `paintEvent` draws only the whole readouts that fit (`fitted_readouts`, ends " …"), using the actual bold value widths. The same `paint_readouts` draws the glass and collection values, so with the phantom and glass readouts at 1150 px no word is cut in half (#332).
+- `status_readouts`: the status bar's line (`StatusReadouts.show_trace`). EFL and BFL shown as ∞ and no f-number when the design is nearly afocal (`OM.is_nearly_afocal`, slow path, #459). `text()` is the whole line; `paintEvent` draws only the whole readouts that fit (`fitted_readouts`, ends " …"), using the actual bold value widths. The same `paint_readouts` draws the glass and collection values, so with the phantom and glass readouts at 1150 px no word is cut in half (#332).
 - `glass_readout`: `GlassReadout` the button at the right of the status bar (glass and coating transmission and
   GDD of the selected fld; slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).
 - `phantom_readout`: `PhantomReadout`, "Tissue phantom: <name>" left of the light delivered, only while the design has

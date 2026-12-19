@@ -107,7 +107,9 @@ def is_nearly_afocal(
     length is far longer than the lenses' own. Coming out collimated is not enough: a narrow
     beam through one weak lens does so too, and that lens has a focal length. No fixed length
     would do, as a telescope a little out of adjustment and such a lens can have the same one.
-    Lenses with no power (windows) are not counted.
+    Lenses with no power (windows) are not counted. The focal length is a property of the
+    axis: a beam at an angle that leaves a little out of collimation (an eyepiece's astigmatism
+    at the edge of its field, #459) is judged by the same beam on the axis.
 
     ``summary`` and ``collimation`` are those of the state. Builds each lens's system: not for
     the fast path.
@@ -115,7 +117,7 @@ def is_nearly_afocal(
     light = state.selected_field
     if not isinstance(light, BeamField) or light.vergence_dioptres != 0.0:
         return False
-    if not collimation.is_collimated:
+    if not collimation.is_collimated and not _collimated_on_axis(state):
         return False
     wavelength_nm = light.wavelength_um * 1000.0
     own_mm = [abs(focal_length_mm(lens, wavelength_nm)) for lens in state.lenses]
@@ -123,6 +125,30 @@ def is_nearly_afocal(
     if longest_mm is None:
         return is_afocal(summary.effective_focal_length)
     return abs(summary.effective_focal_length) > NEARLY_AFOCAL_RATIO * longest_mm
+
+
+def _collimated_on_axis(state: OpticalState) -> bool:
+    """True if the selected beam is at an angle and, put on the axis, leaves collimated."""
+    light = state.selected_field
+    if chief_ray_angle_deg(state, light) == 0.0:
+        return False
+    on_axis = swung_to_angle(state, light, 0.0)
+    fields = [
+        on_axis if index == state.selected_field_index else other
+        for index, other in enumerate(state.fields)
+    ]
+    return compute_collimation(replace(state, fields=fields)).is_collimated
+
+
+def design_is_nearly_afocal(state: OpticalState) -> bool:
+    """``is_nearly_afocal`` for the state as it is (it builds and traces: not for the fast
+    path)."""
+    if not state.focusing_elements:
+        return False
+    summary = analysis.system_summary(state, build_optic(state))
+    if summary is None:
+        return False
+    return is_nearly_afocal(state, summary, compute_collimation(state))
 
 
 def has_afocal_output(state: OpticalState, optic: Optic | None = None) -> bool:

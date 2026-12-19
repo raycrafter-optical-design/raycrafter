@@ -1,4 +1,4 @@
-"""The side view's square grid and its trace and draw timings.
+"""The side view's square grid, its trace and draw timings, and the instrument's caption.
 
 Both are placed according to the plot's size in screen pixels. They are kept apart from
 ``raycrafter.gui.side_view`` to keep that file a manageable size.
@@ -6,6 +6,7 @@ Both are placed according to the plot's size in screen pixels. They are kept apa
 
 from __future__ import annotations
 
+import html
 import math
 from typing import TYPE_CHECKING
 
@@ -14,8 +15,8 @@ import pyqtgraph as pg
 if TYPE_CHECKING:
     from raycrafter.gui.side_view import SideView
 
-from PyQt6.QtCore import QLine, QPoint, QPointF, QRect
-from PyQt6.QtGui import QColor, QFont, QPainter, QTextOption
+from PyQt6.QtCore import QLine, QPoint, QPointF, QRect, Qt
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter, QTextOption
 from PyQt6.QtWidgets import QWidget
 
 from raycrafter import palette
@@ -27,6 +28,8 @@ LEAST_MINOR_CELL_PX = 8  # a minor one (a fifth of a major cell, else a half) at
 SHOWN_KEY = "view/show_timings"  # QSettings key
 TIMING_EDGE_GAP_PX = 7  # timings sit this far from the plot's right edge
 TIMING_BOTTOM_GAP_PX = 24  # and this far above its bottom edge, clear of the gap dimensions
+CAPTION_ROW_PX = 20  # the height of the row above the plot that holds an instrument's caption
+CAPTION_MARGIN_PX = 16  # cut this much short of the plot's right-hand edge (the text box's margins)
 
 
 def grid_step_mm(mm_per_px: float) -> float:
@@ -158,3 +161,60 @@ class TimingReadout:
         corner = self.view_box.sceneBoundingRect().bottomRight()
         wanted = QPointF(corner.x() - TIMING_EDGE_GAP_PX, corner.y() - TIMING_BOTTOM_GAP_PX)
         self.item.setPos(self.view_box.mapSceneToView(wanted))
+
+
+class InstrumentCaption:
+    """Warnings about the instruments on the bench, in one line above the side view's plot
+    (#459): from just right of the y axis across the plot's whole width, in the warning colour.
+    Only what the user must know (an element that clips the beam, an exit pupil too large for
+    the eye); the rest of an instrument's results are in its dialog. Cut to the width, whole in
+    its tooltip.
+
+    The row it is in is kept while the design holds an instrument, empty when nothing warns, so
+    a warning coming or going moves nothing; adding or removing an instrument moves the plot by
+    the row.
+
+    Parameters
+    ----------
+    plot_item : pg.PlotItem
+        The plot whose title row it uses.
+    """
+
+    def __init__(self, plot_item: pg.PlotItem) -> None:
+        self.plot_item = plot_item
+        self.label = plot_item.titleLabel
+        self.label.setAttr("justify", "left")
+        self.text = ""  # the whole caption, as last shown
+        self.has_row = False
+        plot_item.vb.sigResized.connect(self._fit)
+
+    def set_font(self, font: QFont) -> None:
+        """Set the caption's font (the axis numbers', once known)."""
+        self.label.item.setFont(font)  # the font it is measured in, for cutting it
+        self._fit()
+
+    def show(self, warnings: list[str], has_instrument: bool) -> None:
+        """Show the warnings (none: an empty line), in a row kept while ``has_instrument``."""
+        self.has_row = has_instrument
+        self.text = ", ".join(warnings) if has_instrument else ""
+        self.label.setToolTip(self.text)
+        if not has_instrument:
+            self.plot_item.setTitle(None)
+            return
+        self._fit()
+
+    def _fit(self, *_args) -> None:
+        """Show the caption cut to the plot's width (it would otherwise widen the plot)."""
+        if not self.has_row:
+            return
+        font = self.label.item.font()
+        width_px = int(self.plot_item.vb.width()) - CAPTION_MARGIN_PX
+        shown = QFontMetrics(font).elidedText(self.text, Qt.TextElideMode.ElideRight, width_px)
+        # The label puts a size of its own (11 pt) in its HTML: give it the font's.
+        if font.pixelSize() > 0:
+            size = f"{font.pixelSize()}px"
+        else:
+            size = f"{font.pointSizeF():g}pt"
+        self.plot_item.setTitle(html.escape(shown), color=palette.WARNING_TEXT, size=size)
+        self.plot_item.layout.setRowFixedHeight(0, CAPTION_ROW_PX)
+        self.label.setMaximumHeight(CAPTION_ROW_PX)

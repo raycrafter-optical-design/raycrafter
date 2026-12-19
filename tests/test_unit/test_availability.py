@@ -181,3 +181,20 @@ def test_a_lens_that_collimates_a_diverging_beam_keeps_its_focal_length():
     bench.set_field(0, diameter_mm=5.0, vergence_dioptres=-10.0)
     assert bench.collimation().is_collimated
     assert bench.summary().effective_focal_length_mm == pytest.approx(100.0)
+
+
+def test_a_telescope_s_edge_field_does_not_give_it_a_focal_length():
+    """#459: through an eyepiece the edge beam leaves 2.7 mrad out of collimation (the
+    eyepiece's astigmatism there), which made the afocal refractor's EFL -168 m and BFL 2.5 m.
+    The focal length is the axis's: judged by the beam put on the axis."""
+    model = OpticalModel(empty=True)
+    model.add_instrument("refractor", {"eyepiece": "plossl", "eyepiece_focal_length_mm": 15.0})
+    edge_index = max(range(len(model.state.fields)), key=lambda i: model.state.fields[i].angle_deg)
+    model.select_field(edge_index)
+    assert not model.compute_collimation().is_collimated
+    assert model.is_nearly_afocal()
+    bench = Bench(empty=True)
+    bench.add_instrument("refractor", eyepiece="plossl", eyepiece_focal_length_mm=15.0)
+    bench.select_field(1)
+    summary = bench.summary()
+    assert np.isinf(summary.effective_focal_length_mm) and summary.f_number is None

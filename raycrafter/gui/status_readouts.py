@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PyQt6.QtWidgets import QLabel, QPushButton
@@ -155,6 +156,8 @@ class StatusReadouts(QLabel):
         self._black_box_warnings: list[str] = []
         self._immersion_warnings: list[str] = []  # objectives whose water is missing (#318)
         self._measured = False  # whether the f-number and output have been computed
+        # Afocal but for a little (#130, #459): its focal lengths are shown as infinite
+        self._nearly_afocal = False
         # With a cylindrical lens (#365): both sections' first-order properties, once settled
         self._sections: SectionSummaries | None = None
         self._fast_trace: FastTrace | None = None  # as last shown
@@ -208,7 +211,8 @@ class StatusReadouts(QLabel):
         self._output = model.compute_collimation()
         self._f_number = None
         self._sections = model.compute_section_summaries()
-        if not self._output.is_collimated:
+        self._nearly_afocal = not self._output.is_collimated and model.is_nearly_afocal()
+        if not self._output.is_collimated and not self._nearly_afocal:
             sections = self._sections
             if sections is None:
                 f_number = model.compute_f_number()
@@ -260,6 +264,9 @@ class StatusReadouts(QLabel):
             readouts = [f"RMS={rms_radius_text(spot_trace.spot)}{at_ep}"]
 
         summary = fast_trace.summary
+        if summary is not None and self._nearly_afocal:
+            infinite = float("inf")
+            summary = replace(summary, effective_focal_length=infinite, back_focal_length=infinite)
         sections = self._sections
         if summary is not None and has_cylinders(state):
             # Two sections (#365): y live, as the side view; x as last settled.

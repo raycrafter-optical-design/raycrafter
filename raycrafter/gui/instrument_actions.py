@@ -3,7 +3,8 @@
 Instruments > (a kind) opens ``InstrumentDialog`` for its inputs (the refractor's, the
 SCT's and the Hubble's ``TelescopeDialog``, which shows the telescope designed from them), then starts a new design
 holding the instrument (asking about unsaved changes first) and selects it. While one of its
-elements is selected with Move, the context bar shows its inputs and results
+elements is selected with Move, the context bar shows its inputs (its warnings are above the
+side view, its results in its dialog)
 (``gui.instrument_settings``; a kind with many inputs has them in ``InstrumentDialog``, opened
 by "Inputs…"; a telescope's eyepiece and view are on the bar too, #459): Rebuild builds it
 again from the inputs, Detach makes it a plain assembly. The
@@ -47,6 +48,7 @@ if TYPE_CHECKING:
 STATUS_MESSAGE_MS = 5000
 DESCRIPTION_WIDTH_PX = 320
 SUMMARY_LINES = 8  # the longest summary, with a line or two wrapped
+RESULTS_LINES = 8  # the most results a kind with no summary has (7, the OAP relay), and one wrapped
 
 
 class InstrumentDialog(QDialog):
@@ -76,6 +78,7 @@ class InstrumentDialog(QDialog):
             set_box_value(box, spec.default if inputs is None else inputs[spec.name])
             self.boxes[spec.name] = box
         self.preview = NewtonianPreview() if kind is newtonian.KIND else None
+        self.results: QLabel | None = None  # a kind with no summary lists its results here
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -95,6 +98,17 @@ class InstrumentDialog(QDialog):
                 form.addRow(f"{spec.label} =", self.boxes[spec.name])
             if self.eyepiece_control is not None:
                 form.addRow(self.eyepiece_control)
+            if kind.summary is None:
+                # Its results, live (#459): they are nowhere else in the window.
+                form.addRow(section_label("Results"))
+                self.results = QLabel()
+                self.results.setWordWrap(True)
+                self.results.setFixedWidth(DESCRIPTION_WIDTH_PX)
+                self.results.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+                self.results.setFixedHeight(
+                    RESULTS_LINES * self.results.fontMetrics().lineSpacing()
+                )
+                form.addRow(self.results)
             form.addRow(buttons)
             if kind.summary is not None:
                 self.heading.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
@@ -103,7 +117,7 @@ class InstrumentDialog(QDialog):
                 )
         if self.eyepiece_control is not None:
             self.eyepiece_control.changed.connect(self.show_summary)
-        if kind.summary is not None:
+        if kind.summary is not None or self.results is not None:
             for box in self.boxes.values():
                 changed = (
                     box.currentIndexChanged
@@ -160,6 +174,9 @@ class InstrumentDialog(QDialog):
         if self.preview is not None:
             self.ok_button.setEnabled(self.preview.refresh(self.input_values()))
             return
+        if self.results is not None:
+            self._show_results()
+            return
         assert self.kind.summary is not None
         try:
             text, style = self.kind.summary(self.input_values()), ""
@@ -167,6 +184,18 @@ class InstrumentDialog(QDialog):
             text, style = str(error), f"color: {palette.WARNING_TEXT};"
         self.heading.setText(text)
         self.heading.setStyleSheet(style)
+
+    def _show_results(self) -> None:
+        """List the results of the inputs, one a line, or why they make nothing (in the
+        warning colour); OK only if they make something."""
+        assert self.results is not None
+        try:
+            results = self.kind.results(self.kind.checked_inputs(self.input_values()))
+            text, style = "\n".join(result.text() for result in results), ""
+        except ValueError as error:
+            text, style = str(error), f"color: {palette.WARNING_TEXT};"
+        self.results.setText(text)
+        self.results.setStyleSheet(style)
 
     def _show_eyepiece(self) -> None:
         """Show the magnifications and the eyepiece's results for the telescope the inputs
@@ -274,25 +303,29 @@ class InstrumentActions:
         instrument = state.instruments[instrument_id]
         kind = instruments.kind_of(instrument.kind)
         self.settings.show_instrument(
-            instruments.instrument_name(state, instrument_id),
-            kind,
-            instrument.inputs,
-            instruments.instrument_results(state, element_index),
+            instruments.instrument_name(state, instrument_id), kind, instrument.inputs
         )
         self.window.context_bar.show_instrument_page()
         return True
 
     def refresh_results(self) -> None:
-        """Show the selected instrument's results again, if its page is shown: they depend on
-        the bench's beams too (an element that clips them). Called once changes have settled;
-        the inputs' boxes are left as the user has them."""
-        index = self.selected_index()
-        context_bar = self.window.context_bar
-        if index is None or context_bar.pages.currentWidget() is not (
-            context_bar.instrument_page.parentWidget()
-        ):
-            return
-        self.settings.show_results(instruments.instrument_results(self.window.model.state, index))
+        """Show the warnings of every instrument on the bench above the side view
+        (``side_readouts.InstrumentCaption``); its row only while there is one. They depend on
+        the bench's beams too (an element that clips them), so this is called once changes
+        have settled."""
+        state = self.window.model.state
+        firsts: dict[int, int] = {}  # instrument id -> its first element
+        for index in range(len(state.elements)):
+            instrument_id = instruments.instrument_id(state, index)
+            if instrument_id is not None:
+                firsts.setdefault(instrument_id, index)
+        warnings = [
+            result.text()
+            for index in firsts.values()
+            for result in instruments.instrument_results(state, index)
+            if result.warning
+        ]
+        self.window.side_view.instrument_caption.show(warnings, bool(firsts))
 
     def rebuild_selected(self, values: dict[str, InstrumentInput]) -> bool:
         """Rebuild the selected instrument from the inputs in the bar (one undo step), or say

@@ -111,6 +111,7 @@ from raycrafter.gui.ray_curves import style_ray_curves
 from raycrafter.gui.role_markers import RoleMarkers
 from raycrafter.gui.side_readouts import (
     LEAST_GRID_CELL_PX,
+    InstrumentCaption,
     TimingReadout,
     draw_grid,
     grid_step_mm,
@@ -289,6 +290,7 @@ class SideView(pg.PlotWidget):
         self.evaluation_plane = SideEvaluationPlane(self)  # drawn while separate (#245)
 
         self.timings = TimingReadout(side)  # its font is set in showEvent
+        self.instrument_caption = InstrumentCaption(side)  # an instrument's results (#459)
 
         # Lens name tag: centred just above the hovered lens, text a little smaller than default.
         self.name_tag = TagLabel("", palette.LENS_HOVER, anchor=(0.5, 1))
@@ -632,6 +634,7 @@ class SideView(pg.PlotWidget):
                 side.getAxis(axis_name).setStyle(tickFont=scaled_font(axis_font, TICK_FONT_SCALE))
             self.tick_fonts_scaled = True
             self.timings.set_font(scaled_font(axis_font, TIMING_FONT_SCALE))
+            self.instrument_caption.set_font(scaled_font(axis_font, TICK_FONT_SCALE))
         self.axis_glyph.place()
 
     # ------------------------------------------------------------- hover and colours
