@@ -434,3 +434,20 @@ and so the obstruction; default back focus 150 mm behind the primary; corrector 
 W: the field drives the obstruction (23 % on the axis alone at 8 in f/10, real SCTs ~33 %); 150 mm
 gives the issue's own numbers (focus 220 mm inside the tube, f/3.8, 60 %); N-BK7 is in Zemax's
 standard catalogue. Rejected: a fixed 0.5 deg field, the on-axis beam only.
+
+### 261219 The refractor's image, glasses, stored starts and Inputs dialog (#420)
+D: the image is at the d line's best focus (where the eye focuses), not the C-d-F best focus; each
+type has fixed glasses (achromat N-BK7 / N-F2; ED doublet and triplet S-FPL53 / N-KZFS2); the solve
+starts from `objective_starts.json`, every 0.5 in focal ratio, interpolated, any ratio allowed; the
+inputs live in the dialog (`inputs_in_dialog`: no room in the context bar); the triplet's rear
+elements are widened to pass the beam the middle element spreads, the first lens being the stop at D. Rob, 261219.
+W: C-d-F focus would give the achromat a d Strehl of 0.08. Zemax (evaluation, 5 designs): glass
+indices, EFL, `AXCL` and the secondary spectrum agree to 1e-6 mm; the standard set 115 match, 5 partial.
+
+### 261219 The SCT: all-spherical mirrors, r^4 r^6 r^8 corrector, merit at d, d best focus (#421)
+D: classic all-spherical mirrors, coma left in; the corrector is a front sphere plus r^4, r^6, r^8
+terms on a flat back, no r^2 term; its merit is the on-axis rays at d, with C and F at half weight;
+the image is at the d line's best focus; the secondary's vertex is 1 mm behind the corrector
+(`SECONDARY_GAP_MM`); the dialog's inputs are not greyed out for the flat secondaries. Rob, 261219.
+W: the front sphere is the Schmidt plate's weak r^2 term (Optiland's paraxial trace ignores an
+asphere's r^2). Zemax (evaluation, 5 designs): EFL, `AXCL`, d best focus (< 0.08 mm), Seidel S_I and S_II agree.
