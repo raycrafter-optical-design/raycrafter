@@ -1,6 +1,7 @@
 """GUI tests: the main window: style, Help and About, the bench viewer and the agent link."""
 
 import gc
+import math
 
 import pytest
 from PyQt6.QtCore import QPoint, QRect, Qt
@@ -558,4 +559,17 @@ def test_opening_the_catalogue_or_the_light_editor_closes_the_other(application)
     application.processEvents()
     assert not window.catalogue_drawer.isHidden()
     assert not window.field_editor.isVisible() and not button.isChecked()
+    window.close()
+
+
+def test_the_bench_grid_lines_fall_on_round_values(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    side = window.side_view
+    box = side.getPlotItem().vb
+    for cell_px, mm_per_px in zip(side.grid_cell_px(), box.viewPixelSize(), strict=True):
+        cell_mm = cell_px * mm_per_px
+        mantissa = cell_mm / 10 ** math.floor(math.log10(cell_mm) + 1e-9)
+        assert round(mantissa, 6) in (1, 2, 5)
     window.close()

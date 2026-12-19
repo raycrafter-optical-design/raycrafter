@@ -30,7 +30,8 @@ copying its value.
 ## Main workspace
 
 - Keep one faint grid from the context controls through the optical bench. Anchor it to
-  optical zero, including outside the axes. A single logical pixel of warm charcoal ends the grid above Analysis.
+  optical zero, including outside the axes, with major lines at round z and y values (1, 2 or
+  5 times a power of ten) so that they match the axis ticks; cells need not be square. A single logical pixel of warm charcoal ends the grid above Analysis.
 - Keep analysis plots unboxed on paper, with fine rules between columns, at the tool
   palette and above the footer. Check laptop and desktop sizes on macOS, Windows and Linux.
 

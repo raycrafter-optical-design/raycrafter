@@ -107,7 +107,12 @@ from raycrafter.gui.mirror_graphics import MirrorGraphics
 from raycrafter.gui.plane_guide import PlaneGuide
 from raycrafter.gui.ray_curves import style_ray_curves
 from raycrafter.gui.role_markers import RoleMarkers
-from raycrafter.gui.side_readouts import TimingReadout, draw_grid
+from raycrafter.gui.side_readouts import (
+    LEAST_GRID_CELL_PX,
+    TimingReadout,
+    draw_grid,
+    grid_step_mm,
+)
 from raycrafter.gui.style import PLOT_BOTTOM_GAP_PX, join_with_gaps, scaled_font, style_plot
 from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel, TagLabel
 from raycrafter.gui.teaching_overlays import TeachingOverlays
@@ -493,7 +498,12 @@ class SideView(pg.PlotWidget):
         """Paint in viewport pixels so the grid continues through the plot margins."""
         painter.save()
         painter.resetTransform()
-        draw_grid(painter, self.viewport().rect(), self.grid_origin(self.viewport()))
+        draw_grid(
+            painter,
+            self.viewport().rect(),
+            self.grid_origin(self.viewport()),
+            self.grid_cell_px(),
+        )
         painter.restore()
 
     def update_grid(self, *_args) -> None:
@@ -501,6 +511,15 @@ class SideView(pg.PlotWidget):
         self.grid_changed.emit()
 
     grid_changed = pyqtSignal()
+
+    def grid_cell_px(self) -> tuple[float, float]:
+        """The screen size of a major grid cell, whose lines fall on round z and y values, as
+        the axis ticks do. The two axes have their own scales, so it need not be square."""
+        box = self.getPlotItem().vb
+        if box.width() <= 0 or box.height() <= 0:  # not laid out yet
+            return (LEAST_GRID_CELL_PX, LEAST_GRID_CELL_PX)
+        z_mm, y_mm = box.viewPixelSize()
+        return (grid_step_mm(z_mm) / z_mm, grid_step_mm(y_mm) / y_mm)
 
     def grid_origin(self, target: QWidget) -> QPoint:
         """Map optical zero to a sibling widget through the common window."""

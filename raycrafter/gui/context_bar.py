@@ -215,7 +215,12 @@ class ContextBar(QToolBar):
     def paintEvent(self, event) -> None:
         """Continue the optical grid under the controls."""
         if self.bench is not None and self.bench.isVisible():
-            draw_grid(QPainter(self), self.rect(), self.bench.grid_origin(self))
+            draw_grid(
+                QPainter(self),
+                self.rect(),
+                self.bench.grid_origin(self),
+                self.bench.grid_cell_px(),
+            )
         else:
             super().paintEvent(event)
 
