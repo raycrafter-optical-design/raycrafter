@@ -417,10 +417,16 @@ class MirrorShapeOnPlot(ElementShape):
 
     The face is drawn at its true angle and size; the light path is drawn straight on past it
     (the side view is unfolded), which the mirror's tag says (``side_view``).
+
+    Attributes
+    ----------
+    hole_mm : float
+        The radius of its central hole (``fold_mirrors.hole_radius_mm``), left open.
     """
 
     def __init__(self, plot_item: pg.PlotItem) -> None:
         super().__init__(plot_item)
+        self.hole_mm = 0.0
         self.outline = pg.PlotCurveItem(connect="finite")
         self.items = [self.outline]
         plot_item.addItem(self.outline)
@@ -428,7 +434,7 @@ class MirrorShapeOnPlot(ElementShape):
     def draw(self, element: AnyElement, colour: str, dashed: bool = False) -> None:
         """Draw the outline of the face at its true angle and size."""
         assert isinstance(element, PlacedMirror)
-        outline_z, outline_y = mirror_outline_mm(element)
+        outline_z, outline_y = mirror_outline_mm(element, self.hole_mm)
         self.outline.setData(outline_z, outline_y)
         style = Qt.PenStyle.DotLine if dashed else Qt.PenStyle.SolidLine
         pen = pg.mkPen(colour, width=MIRROR_LINE_WIDTH_PX, style=style)
@@ -445,11 +451,14 @@ class ObstructionShapeOnPlot(ElementShape):
     ----------
     reach_mm : float
         How far from the axis the vanes are drawn (``obstructions.drawn_reach_mm``).
+    is_hole : bool
+        True if it is a mirror's hole (``fold_mirrors.is_mirror_hole``): nothing is drawn.
     """
 
     def __init__(self, plot_item: pg.PlotItem) -> None:
         super().__init__(plot_item)
         self.reach_mm = obstructions.MINIMUM_REACH_MM
+        self.is_hole = False
         self.outline = pg.PlotCurveItem(connect="finite")
         self.vanes = pg.PlotCurveItem(connect="finite")
         self.items = [self.vanes, self.outline]
@@ -459,6 +468,10 @@ class ObstructionShapeOnPlot(ElementShape):
     def draw(self, element: AnyElement, colour: str, dashed: bool = False) -> None:
         """Draw the body and the vanes at the obstruction's z."""
         assert isinstance(element, PlacedObstruction)
+        if self.is_hole:
+            self.outline.setData([], [])
+            self.vanes.setData([], [])
+            return
         body, vanes = obstructions.side_profile_mm(element, self.reach_mm)
         z = [element.z, element.z]
         style = Qt.PenStyle.DotLine if dashed else Qt.PenStyle.SolidLine

@@ -232,8 +232,10 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `field_mm` 0-46 (18, fully lit at focus; sizes the secondary), `corrector` (`c.sct_design.CORRECTORS`:
   asphere, flat), `secondary` (`SECONDARIES`: convex, flat_same_primary, flat_slower_primary).
   `build` = `design(inputs).elements()` (`c.sct_design`, cached): corrector lens (stop, z = 0),
-  the secondary's shadow (round, no vanes), spherical primary, secondary (convex, or a flat mirror
-  at incidence 0), unfolded; `focus_behind_mm` from the secondary to the d line's best focus.
+  the secondary's shadow (round, no vanes), the primary's hole (#456: an obstruction just in front
+  of the primary), spherical primary, secondary (convex, or a flat mirror at incidence 0), a set
+  aperture where the light goes back through the hole, unfolded; no hole or aperture with the focus
+  inside the tube. `focus_behind_mm` from the last element to the d line's best focus.
   A focus inside the tube (flat secondary, same primary) is built: the back-focus result is a
   `warning`. Results: f, N, D, focus, primary N, secondary, obstruction %, corrector to primary,
   RMS spot (C, d, F), Airy radius; `summary`, `prescription_rows`, `asphere_text` (the dialog's).

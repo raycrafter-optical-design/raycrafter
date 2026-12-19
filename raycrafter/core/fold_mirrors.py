@@ -48,7 +48,14 @@ import numpy as np
 
 from raycrafter.core import off_axis_parabola, scanners, stop
 from raycrafter.core.off_axis_parabola import OFF_AXIS_RANGE_DEG
-from raycrafter.core.state import MirrorScan, MirrorShape, OpticalState, PlacedMirror
+from raycrafter.core.state import (
+    MirrorScan,
+    MirrorShape,
+    ObstructionShape,
+    OpticalState,
+    PlacedMirror,
+    PlacedObstruction,
+)
 
 # A tilted flat mirror's angle of incidence (lowest, highest): the axis meets the face at that
 # angle to the normal; nearly along the normal, the tilt is too small to tell from none, and
@@ -525,10 +532,60 @@ def face_sag_mm(mirror: PlacedMirror, height_mm: float | np.ndarray) -> float | 
     return curvature * squared / (1.0 + root)
 
 
-def face_profile_mm(mirror: PlacedMirror) -> tuple[np.ndarray, np.ndarray]:
+HOLE_REACH_MM = 1.0  # an obstruction this close in front of a face (beyond its sag) is a hole
+
+
+def is_mirror_hole(state: OpticalState, obstruction: PlacedObstruction) -> bool:
+    """True if this obstruction is a hole in a mirror (``hole_radius_mm``): the drawings leave
+    it out and leave the mirror open there instead."""
+    return any(
+        _is_hole_in(element, obstruction)
+        for element in state.elements
+        if isinstance(element, PlacedMirror)
+    )
+
+
+def hole_radius_mm(state: OpticalState, mirror: PlacedMirror) -> float:
+    """The radius (mm) of the mirror's central hole, 0 if it has none.
+
+    A hole is traced as an opaque disc on the face, so it is any obstruction that acts as one:
+    round, centred, without vanes, narrower than the mirror and just in front of it (no
+    further than the face's sag and ``HOLE_REACH_MM``). Only for a mirror at normal incidence.
+    """
+    return max(
+        (
+            0.5 * element.diameter_mm
+            for element in state.elements
+            if isinstance(element, PlacedObstruction) and _is_hole_in(mirror, element)
+        ),
+        default=0.0,
+    )
+
+
+def _is_hole_in(mirror: PlacedMirror, obstruction: PlacedObstruction) -> bool:
+    """True if the obstruction is a hole in this mirror (``hole_radius_mm``)."""
+    if mirror.is_off_axis or not (mirror.is_curved or mirror.is_normal_incidence):
+        return False
+    if obstruction.shape != ObstructionShape.ROUND or obstruction.has_vanes:
+        return False
+    if not obstruction.has_body or obstruction.centre_x_mm or obstruction.centre_y_mm:
+        return False
+    if obstruction.diameter_mm >= mirror.diameter_mm:
+        return False
+    sag_mm = abs(float(face_sag_mm(mirror, mirror.half_width_mm))) if mirror.is_curved else 0.0
+    return 0.0 <= mirror.z - obstruction.z <= sag_mm + HOLE_REACH_MM
+
+
+def face_profile_mm(
+    mirror: PlacedMirror, hole_radius_mm: float = 0.0
+) -> tuple[np.ndarray, np.ndarray]:
     """The z and y (mm) of a curved mirror's face in the y-z plane of the unfolded path (see
-    ``face_sag_mm``), from the bottom of its rim to the top."""
+    ``face_sag_mm``), from the bottom of its rim to the top; with a central hole, the two
+    halves with a NaN point between them."""
     heights = np.linspace(-0.5, 0.5, PROFILE_POINTS) * mirror.diameter_mm
+    if hole_radius_mm > 0.0:
+        upper = np.linspace(hole_radius_mm, mirror.half_width_mm, PROFILE_POINTS // 2)
+        heights = np.concatenate([-upper[::-1], [np.nan], upper])
     return mirror.z + face_sag_mm(mirror, heights), heights
 
 

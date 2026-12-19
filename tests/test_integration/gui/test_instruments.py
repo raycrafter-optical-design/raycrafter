@@ -2,11 +2,14 @@
 
 from dataclasses import replace
 
+import numpy as np
 import pytest
 from PyQt6.QtWidgets import QDialog, QMessageBox
 
 from raycrafter import palette
 from raycrafter.core import galvo_pair, newtonian, relay_4f, scanner_relay, user_parts
+from raycrafter.core.analysis import trace_fast
+from raycrafter.core.folded_drawing import folded_drawing
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui import file_actions
 from raycrafter.gui.bench_viewer import assembly_text
@@ -623,3 +626,26 @@ def test_a_renamed_instrument_is_listed_with_its_kind():
     assert assembly_text(model.state, instrument_id) == (
         f"in instrument My scope ({instrument_id}, Newtonian telescope)"
     )
+
+
+# ------------------------------------------------------------------ the SCT's primary (#456)
+
+
+def test_the_scts_primary_is_drawn_with_its_hole(application):
+    """Straight and folded: the mirror's outline has a gap, and the obstruction that stands for
+    the hole is not drawn as a body (the folded view once failed on its empty outline)."""
+    model = OpticalModel(empty=True)
+    model.add_instrument("sct", {})
+    window = MainWindow(model)
+    window.resize(NARROW_SCREEN_PX, 800)
+    window.show()
+    window.recompute_and_redraw()
+    hole, primary = (window.side_view.element_graphics[index].shape for index in (2, 3))
+    assert hole.outline.getData()[0] is None or len(hole.outline.getData()[0]) == 0
+    heights = primary.outline.getData()[1]
+    assert np.nanmin(np.abs(heights)) == pytest.approx(0.5 * model.state.elements[2].diameter_mm)
+
+    trace = trace_fast(model.state)
+    drawing = folded_drawing(model.state, trace.paths, trace.aperture_open_diameters_mm)
+    window.folded.view.show_drawing(drawing, window.side_view)  # raised before
+    window.close()

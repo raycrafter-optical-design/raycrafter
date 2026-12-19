@@ -20,8 +20,11 @@ import pytest
 
 from raycrafter.api import Bench
 from raycrafter.core import instruments, sct
+from raycrafter.core.fold_mirrors import hole_radius_mm, is_mirror_hole
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.objective_design import D_LINE_NM
+from raycrafter.core.plot_geometry import mirror_outline_mm, obstruction_lines_mm
+from raycrafter.core.scene import mirror_object
 from raycrafter.core.sct_design import (
     ASPHERE,
     CONVEX,
@@ -31,7 +34,13 @@ from raycrafter.core.sct_design import (
     design_sct,
     two_mirror_layout,
 )
-from raycrafter.core.state import PlacedLens, PlacedMirror, PlacedObstruction
+from raycrafter.core.state import (
+    PlacedAperture,
+    PlacedLens,
+    PlacedMirror,
+    PlacedObstruction,
+)
+from raycrafter.core.vignetting import compute_vignetting
 
 SCT = sct.KIND.name
 MM_PER_INCH = 25.4
@@ -142,16 +151,16 @@ def test_the_schmidt_corrector_keeps_the_focal_length_and_the_back_focus():
     assert design.back_focus_mm == pytest.approx(150.0, abs=0.01)
     model = OpticalModel(empty=True)
     model.add_instrument(SCT, {})
-    primary, secondary = model.state.elements[2], model.state.elements[3]
+    primary, secondary = model.state.elements[3], model.state.elements[4]
     assert secondary.z - primary.z == pytest.approx(design.spacing_mm)
     # Unfolded, the image is d + b behind the secondary.
     assert model.state.image_z - secondary.z - design.spacing_mm == pytest.approx(150.0, abs=0.01)
 
 
-def test_the_elements_are_corrector_shadow_primary_and_secondary():
+def test_the_elements_are_corrector_shadow_holes_primary_and_secondary():
     model = OpticalModel(empty=True)
     model.add_instrument(SCT, {})
-    corrector, shadow, primary, secondary = model.state.elements
+    corrector, shadow, hole, primary, secondary, back = model.state.elements
     assert isinstance(corrector, PlacedLens) and corrector.is_stop
     assert corrector.surfaces[0].material_after == "N-BK7"
     assert corrector.surfaces[1].aspheric_coefficients[0] == 0.0  # no r^2 term
@@ -159,6 +168,10 @@ def test_the_elements_are_corrector_shadow_primary_and_secondary():
     assert isinstance(primary, PlacedMirror) and primary.radius_mm > 0 and primary.conic == 0
     assert isinstance(secondary, PlacedMirror) and secondary.radius_mm < 0
     assert shadow.diameter_mm == pytest.approx(secondary.diameter_mm)
+    assert isinstance(hole, PlacedObstruction) and isinstance(back, PlacedAperture)
+    assert hole.diameter_mm == pytest.approx(back.diameter_mm)
+    # The light crosses the primary again d behind the secondary, unfolded.
+    assert back.z == pytest.approx(secondary.z + default_design().spacing_mm)
 
 
 # ------------------------------------------------------------------ the secondary's size
@@ -292,8 +305,71 @@ def test_a_flat_secondary_done_properly_needs_a_slower_primary_and_a_large_secon
     assert bench(secondary=FLAT_SLOWER_PRIMARY).psf().strehl > 0.99
     model = OpticalModel(empty=True)
     model.add_instrument(SCT, {"secondary": FLAT_SLOWER_PRIMARY})
-    secondary = model.state.elements[3]
+    secondary = model.state.elements[4]
     assert secondary.radius_mm is None and secondary.incidence_deg == 0.0
+
+
+# ------------------------------------------------------------------ the primary's hole
+
+
+@pytest.mark.parametrize(("field_mm", "back_focus_mm"), [(0.0, 150.0), (18.0, 150.0), (40.0, 80.0)])
+def test_the_hole_is_the_cone_of_the_fully_lit_field_where_it_crosses_the_primary(
+    field_mm, back_focus_mm
+):
+    """By hand: the light's edge runs straight from the secondary's rim (radius s) to the
+    field's edge (h = half the field) at the focus, b behind the primary and d + b behind the
+    secondary, so at the primary it is h + (s - h) b / (d + b) from the axis."""
+    design = default_design(field_mm=field_mm, back_focus_mm=back_focus_mm)
+    s, h = design.secondary_semi_aperture_mm, 0.5 * field_mm
+    by_hand = h + (s - h) * design.back_focus_mm / design.image_distance_mm
+    assert design.hole_semi_aperture_mm == pytest.approx(by_hand, abs=0.3)
+    assert not design.hole_wider_than_secondary
+
+
+def test_a_focus_inside_the_tube_has_no_hole():
+    design = default_design(secondary=FLAT_SAME_PRIMARY)
+    assert design.hole_semi_aperture_mm == 0.0
+    assert len(design.elements()) == 4
+
+
+def test_light_landing_on_the_hole_is_not_reflected():
+    """A 5 inch with the widest field: the hole is wider than the secondary's shadow, so on the
+    axis the primary loses the ring between the two, and the results warn."""
+    inputs = {"aperture_in": 5.0, "field_mm": 46.0}
+    design = default_design(**inputs)
+    assert design.hole_wider_than_secondary
+    lost = (design.hole_semi_aperture_mm / (0.5 * design.diameter_mm)) ** 2
+    result = bench(**inputs).vignetting(max_angle_deg=0.01, points=2)
+    assert result.transmitted[0] == pytest.approx(1 - lost, abs=0.005)
+    shown = {each.name: each for each in sct.results(sct.KIND.checked_inputs(inputs))}
+    assert shown["primary_hole_mm"].warning
+    assert "wider than the secondary" in shown["primary_hole_mm"].text()
+
+
+def test_the_return_beam_must_fit_through_the_hole():
+    """With the aperture in the hole shut down, the fully lit field's light is cut."""
+    model = OpticalModel(empty=True)
+    model.add_instrument(SCT, {})
+    open_share = compute_vignetting(model.state, 0.01, 2).transmitted[0]
+    back = model.state.elements[-1]
+    back.diameter_mm = 8.0  # the cone there is about 16 mm across
+    assert compute_vignetting(model.state, 0.01, 2).transmitted[0] < open_share - 0.05
+
+
+def test_the_mirror_is_drawn_with_its_hole():
+    model = OpticalModel(empty=True)
+    model.add_instrument(SCT, {})
+    state = model.state
+    hole, primary = state.elements[2], state.elements[3]
+    radius = 0.5 * hole.diameter_mm
+    assert hole_radius_mm(state, primary) == pytest.approx(radius)
+    assert hole_radius_mm(state, state.elements[4]) == 0.0  # the secondary has none
+    assert is_mirror_hole(state, hole) and not is_mirror_hole(state, state.elements[1])
+    assert obstruction_lines_mm(state, hole).body is None
+    _, outline_y = mirror_outline_mm(primary, radius)
+    assert np.nanmin(np.abs(outline_y)) == pytest.approx(radius)
+    mesh = mirror_object(primary, radius).meshes[0]
+    assert np.hypot(mesh.vertices[:, 0], mesh.vertices[:, 1]).min() == pytest.approx(radius)
 
 
 # ------------------------------------------------------------------ the instrument
@@ -306,7 +382,7 @@ def test_a_rebuild_follows_each_input():
         model.set_instrument_inputs(0, changes)
         inputs = model.state.instruments[instruments.instrument_id(model.state, 0)].inputs
         design = sct.design(inputs)
-        assert model.state.elements[2].radius_mm == pytest.approx(design.primary_radius_mm)
+        assert model.state.elements[3].radius_mm == pytest.approx(design.primary_radius_mm)
     shown = {result.name: result.value for result in instruments.instrument_results(model.state, 0)}
     assert shown["focal_length_mm"] == pytest.approx(11 * MM_PER_INCH * 12.0, rel=1e-4)
     assert shown["back_focus_mm"] == pytest.approx(120.0, abs=0.05)
@@ -338,7 +414,7 @@ def test_a_project_file_keeps_it(tmp_path):
     assert '"sct"' in json.dumps(json.loads(path.read_text()))
     reopened = OpticalModel(empty=True)
     reopened.load_project(path)
-    assert reopened.state.elements[2].radius_mm == pytest.approx(model.state.elements[2].radius_mm)
+    assert reopened.state.elements[3].radius_mm == pytest.approx(model.state.elements[3].radius_mm)
     assert reopened.state.image_z == pytest.approx(model.state.image_z)
 
 

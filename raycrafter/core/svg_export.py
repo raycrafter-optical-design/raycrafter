@@ -28,6 +28,7 @@ from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.evaluation_plane import evaluation_z
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.fold_mirrors import hole_radius_mm
 from raycrafter.core.image_surface import image_aperture_marks, image_half_height_mm, image_profile
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
@@ -300,7 +301,8 @@ def _draw_elements(drawing: _Drawing, state: OpticalState, trace: FastTrace) -> 
             _draw_obstruction(drawing, layer, state, element)
             continue
         open_mm = trace.aperture_open_diameters_mm.get(index, DEFAULT_OPEN_DIAMETER_MM)
-        _draw_element(drawing, layer, element, open_mm)
+        hole_mm = hole_radius_mm(state, element) if isinstance(element, PlacedMirror) else 0.0
+        _draw_element(drawing, layer, element, open_mm, hole_mm)
 
 
 def _draw_obstruction(
@@ -316,13 +318,17 @@ def _draw_obstruction(
 
 
 def _draw_element(
-    drawing: _Drawing, layer: ElementTree.Element, element: AnyElement, open_diameter_mm: float
+    drawing: _Drawing,
+    layer: ElementTree.Element,
+    element: AnyElement,
+    open_diameter_mm: float,
+    hole_mm: float = 0.0,
 ) -> None:
     """One lens, aperture or mirror."""
     assert not isinstance(element, PlacedObstruction)  # ``_draw_obstruction``
     if isinstance(element, PlacedMirror):
         colour = palette.ASSEMBLY if element.assembly_id is not None else palette.FOLD_MIRROR
-        outline_z, outline_y = mirror_outline_mm(element)
+        outline_z, outline_y = mirror_outline_mm(element, hole_mm)
         drawing.path(layer, outline_z, outline_y, stroke=colour, width_px=2.4)
         for swing_z, swing_y in mirror_swing_outlines_mm(element):  # a scanning mirror's swing
             drawing.path(

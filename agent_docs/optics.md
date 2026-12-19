@@ -51,7 +51,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   (annulus outside the secondary) at d, C and F (half weight); free: corrector, plus convex R2 and d
   (EFL = N D, image b behind primary), or the image (flat, same primary), or the primary's radius
   (flat, slower primary, f1 = 2d + b). Flat plate: formulae exact, no solve. Image at the d line's
-  best focus. Mirrors sized by meridional fans to the field's edge (`footprint_mm`). ~0.1-0.2 s.
+  best focus. Mirrors and the primary's hole (#456: where the light back from the secondary
+  crosses the primary's vertex plane) sized by meridional fans to the field's edge
+  (`footprint_mm`). ~0.1-0.2 s.
 - `c.hubble_design` (#422): the Hubble (`c.hubble`). Constants are Allen et al. 1990, Tables E-1/E-2
   (`PRIMARY_RADIUS_MM`, `AS_BUILT_PRIMARY_CONIC`, `DESIGN_PRIMARY_CONIC`, ...) and Lallo 2012,
   Table 1 (secondary 281 mm, 33 %); the source is in its docstring. `design_hubble(mirror)`

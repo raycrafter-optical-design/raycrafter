@@ -30,6 +30,7 @@ from raycrafter.core import fold_path
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.fold_mirrors import hole_radius_mm
 from raycrafter.core.image_surface import image_profile
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
@@ -166,7 +167,8 @@ def folded_drawing(
                 thin_lines=[] if lines.vanes is None else [lines.vanes],
             )
         else:
-            drawn = _element_drawing(index, element, open_diameters_mm.get(index))
+            hole_mm = hole_radius_mm(state, element) if isinstance(element, PlacedMirror) else 0.0
+            drawn = _element_drawing(index, element, open_diameters_mm.get(index), hole_mm)
         straight_body = drawn.bodies[0] if drawn.bodies else None
         # A curved mirror's outline is its face as the unfolded path sees it (the mirror image
         # of the real face), so it is the real face put on the leg after the mirror.
@@ -224,14 +226,17 @@ def folded_drawing(
 
 
 def _element_drawing(
-    index: int, element: PlacedLens | PlacedAperture | PlacedMirror, open_diameter_mm: float | None
+    index: int,
+    element: PlacedLens | PlacedAperture | PlacedMirror,
+    open_diameter_mm: float | None,
+    hole_mm: float = 0.0,
 ) -> ElementDrawing:
     """An element's outlines in path coordinates (z, y), as the straight side view draws it."""
     if isinstance(element, PlacedMirror):
         return ElementDrawing(
             index,
             "mirror",
-            lines=[mirror_outline_mm(element)],
+            lines=[mirror_outline_mm(element, hole_mm)],
             thin_lines=mirror_swing_outlines_mm(element),
         )
     if isinstance(element, PlacedAperture):

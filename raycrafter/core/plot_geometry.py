@@ -28,7 +28,12 @@ from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.focal_rays import WavelengthRays
-from raycrafter.core.fold_mirrors import face_profile_mm, rim_points, swing_rims
+from raycrafter.core.fold_mirrors import (
+    face_profile_mm,
+    is_mirror_hole,
+    rim_points,
+    swing_rims,
+)
 from raycrafter.core.gaps import SOURCE_GAP_INDEX, facing_surface
 from raycrafter.core.materials import (
     CARGILLE_FF,
@@ -668,15 +673,21 @@ TURN_DIRECTIONS: tuple[tuple[float, str], ...] = (
 )
 
 
-def mirror_outline_mm(mirror: PlacedMirror) -> tuple[np.ndarray, np.ndarray]:
+def mirror_outline_mm(
+    mirror: PlacedMirror, hole_radius_mm: float = 0.0
+) -> tuple[np.ndarray, np.ndarray]:
     """The z and y (mm) of a mirror's face as the side view draws it, at true size: a fold
     mirror's outline at its true angle, closed; a curved mirror's profile as the unfolded path
     sees it (``fold_mirrors.face_profile_mm``: a concave one curves towards +z, where the rays
     go on); an off-axis parabola's rim as the unfolded path sees it, closed, as a fold
-    mirror's."""
+    mirror's. A central hole (``fold_mirrors.hole_radius_mm``) leaves a gap, a NaN point."""
     if mirror.is_curved and not mirror.is_off_axis:
-        return face_profile_mm(mirror)
+        return face_profile_mm(mirror, hole_radius_mm)
     rim = rim_points(mirror)
+    if hole_radius_mm > 0.0:  # a flat mirror at normal incidence, seen edge on
+        upper = np.array([hole_radius_mm, mirror.half_width_mm])
+        heights = np.concatenate([-upper[::-1], [np.nan], upper])
+        return np.full(heights.size, mirror.z), heights
     return rim[:, 2], rim[:, 1]
 
 
@@ -699,7 +710,9 @@ class ObstructionLines:
 
 def obstruction_lines_mm(state: OpticalState, obstruction: PlacedObstruction) -> ObstructionLines:
     """What the side view draws of an obstruction, its vanes out to
-    ``obstructions.drawn_reach_mm``."""
+    ``obstructions.drawn_reach_mm``; nothing of one that is a mirror's hole."""
+    if is_mirror_hole(state, obstruction):
+        return ObstructionLines(body=None, vanes=None)
     body, vanes = obstructions.side_profile_mm(
         obstruction, obstructions.drawn_reach_mm(state, obstruction)
     )
