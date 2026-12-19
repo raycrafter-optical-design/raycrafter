@@ -248,8 +248,10 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - `c.hubble` (#422): `KIND` "hubble", the 2.4 m f/24 Ritchey-Chretien. One input `mirror`
   (`c.hubble_design.MIRRORS`: `original` as flown, `corrected`; default original). `build` =
   `design(inputs).elements()` (`c.hubble_design`, cached): the secondary's baffle (round, 33 % of D,
-  no vanes), the primary (the stop, `stop_index` 1, 2400 mm, conic as `mirror`), the secondary
-  (281 mm), unfolded; `focus_behind_mm` from the secondary to the wavefront's best focus. Results:
+  no vanes), the primary's 0.6 m hole (#466: obstruction, then a set aperture where the light goes
+  back through it, as the SCT), the primary (the stop, `stop_index` 2, 2400 mm, conic as `mirror`),
+  the secondary (281 mm), unfolded; `focus_behind_mm` from the hole's aperture to the wavefront's
+  best focus. Results:
   f, N, D, focus behind primary, obstruction %, RMS wavefront (nm), Airy radius; `summary`,
   `prescription_rows`, `source_text` (the dialog's). No COSTAR, no atmosphere, no spider (width not
   in the sources). `inputs_in_dialog`: `g.telescope_dialogs.TelescopeDialog`. Raised for it: a
