@@ -477,14 +477,12 @@ def test_on_the_bench_a_mirror_in_water_focuses_f_behind_it():
     assert model.state.image_z == pytest.approx(100.0 + FOCAL_LENGTH_MM, abs=1e-3)
 
 
-def test_a_mirror_is_not_made_curved_between_two_media():
+def test_a_flat_mirror_in_water_can_be_made_curved():
+    """A mirror's two gaps hold one medium, flat (#432) as curved (#382)."""
     model = OpticalModel(empty=True)
     model.add_mirror()
-    model.set_gap_medium(0, WATER)  # behind the flat mirror only
-    with pytest.raises(ValueError, match="sends the light back into the medium in front"):
-        model.set_mirror(0, radius_mm=500.0)
-    assert model.state.elements[0].radius_mm is None
-    model.set_gap_medium(-1, WATER)
+    model.set_gap_medium(0, WATER)
+    assert model.state.source_medium == WATER
     model.set_mirror(0, radius_mm=500.0)
     assert model.state.elements[0].is_curved
 
@@ -793,21 +791,6 @@ def test_deleting_the_lens_in_front_keeps_its_gaps_one_medium(kind):
     model.add_lens("LA1509-A")
     model.delete_element(0)
     _still_works(model)
-
-
-def test_a_refused_set_mirror_changes_nothing():
-    """The medium is checked before a scan is stopped, so the refusal leaves the scan on."""
-    model = OpticalModel(empty=True)
-    model.add_mirror()
-    model.set_mirror_scan(0)
-    model.set_gap_medium(0, WATER)
-    scan = model.state.elements[0].scan
-    fields = list(model.state.fields)
-    assert scan is not None
-    with pytest.raises(ValueError, match="cannot be made curved"):
-        model.set_mirror(0, radius_mm=500.0, scan=None)
-    assert model.state.elements[0].scan == scan
-    assert model.state.fields == fields
 
 
 def test_the_image_orientation_sentence_counts_a_curved_mirror():

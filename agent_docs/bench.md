@@ -64,8 +64,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   (`LensAberrations`) set: `c.placement.make_paraxial_lens(..., aberrations)`, `set_lens_aberrations`
   (None makes it plain again; OM wrappers). Physics and the decision: optics.md, `c.aberrated_lens`.
 - `c.media`: a medium in a gap (#186): `set_gap_medium` (with `joined_gaps` across open
-  apertures, obstructions and curved mirrors), `open_aperture_problem`, `curved_mirror_problem`
-  (#382), `join_gap_media` (after every `_keeps_instruments` edit of OM: joined gaps take the
+  apertures, obstructions and mirrors, #432), `open_aperture_problem`, `mirror_problem`,
+  `edge_mirror_problem` (a mirror at an instrument's edge between two media is refused: by
+  `set_gap_medium`, placing and moving), `join_gap_media` (after every `_keeps_instruments` edit of OM: joined gaps take the
   medium of the gap in front, so moves and deletions never leave them two media; nothing joins
   across a live instrument's edge, so its inside keeps its built air, #398), `check_numerical_apertures`, `medium_index`. Kept as
   `medium_after` of the element in front (`OS.source_medium` for the SP gap); the reorder

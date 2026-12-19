@@ -9,7 +9,7 @@ import pytest
 from raycrafter import Bench
 from raycrafter.core import instruments, user_parts
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.state import Instrument
+from raycrafter.core.state import Instrument, PlacedMirror
 
 # Inputs other than the defaults for each kind, so that a part that lost them would show it.
 # The Newtonian's coma corrector is a catalogue part, named by its part number.
@@ -268,8 +268,17 @@ def test_in_water_the_menu_and_the_part_give_the_same_media_and_the_bench_stays_
     source.save_user_part(0, "saved")
 
     from_menu = bench_in_water(tmp_path)
-    from_menu.add_instrument(kind_name, INPUTS[kind_name], front_z=100.0)
     from_part = bench_in_water(tmp_path)
+    ends = (source.state.elements[0], source.state.elements[-1])
+    if any(isinstance(element, PlacedMirror) for element in ends):
+        # An end mirror would be between the water and the air inside: refused (#432)
+        with pytest.raises(ValueError, match="between two media"):
+            from_menu.add_instrument(kind_name, INPUTS[kind_name], front_z=100.0)
+        with pytest.raises(ValueError, match="between two media"):
+            place_part(from_part, "saved", 100.0)
+        assert len(from_part.state.elements) == 2
+        return
+    from_menu.add_instrument(kind_name, INPUTS[kind_name], front_z=100.0)
     place_part(from_part, "saved", 100.0)
     assert gap_media(from_part) == gap_media(from_menu)
     media = gap_media(from_menu)

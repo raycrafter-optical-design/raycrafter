@@ -181,8 +181,8 @@ def _keeps_instruments(method: _Edit) -> _Edit:
     The bench is copied before the edit only while it holds an instrument (~0.3 ms).
 
     Every edit it marks is also followed by ``media.join_gap_media``, so that gaps joined across
-    an open aperture, obstruction or curved mirror never hold two media after a move or a
-    deletion (#382).
+    an open aperture, obstruction or mirror never hold two media after a move or a
+    deletion (#382); one that would leave an instrument's mirror between two is refused (#432).
     """
 
     @functools.wraps(method)
@@ -194,7 +194,9 @@ def _keeps_instruments(method: _Edit) -> _Edit:
         before = copy.deepcopy(self.state)
         result = method(self, *args, **kwargs)
         media.join_gap_media(self.state)
-        problem = instruments.edit_problem(before, self.state)
+        problem = instruments.edit_problem(before, self.state) or media.edge_mirror_problem(
+            self.state
+        )
         if problem is not None:
             # In place, so that whatever holds the state object sees it as it was.
             for state_field in dataclass_fields(before):
