@@ -469,7 +469,7 @@ corrector (the stop) is imaged by both mirrors. Rejected: a different eyepiece c
 D: `c.hubble` is a live telescope kind with one input of its own, the primary: `original` (as flown)
 or `corrected` (Rob, 261219). Built without the double star tester (#417), which stays for later:
 the star test, PSF and encircled energy show it (Rob, 261219). COSTAR and the instruments' optics
-are not part of it, no atmosphere. Proposed, for Rob: the prescription is Allen et al., *The Hubble
+are not part of it, no atmosphere. Confirmed by Rob (261219): the prescription is Allen et al., *The Hubble
 Space Telescope Optical Systems Failure Report* (NASA, 1990), Appendix E, Table E-2 (as built:
 R1 11041.70 mm, K1 -1.013236, R2 1358.065 mm, K2 -1.496, separation 4906.888 mm), "corrected" being
 the same with K1 = Table E-1's -1.0022985 (the report's own observation (2): as-built parts with
