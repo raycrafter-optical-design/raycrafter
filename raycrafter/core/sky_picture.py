@@ -68,12 +68,12 @@ BLUR_WINDOW = 1.5  # ... and this many times the geometric blur, plus 3 lambda /
 POINTS_PER_R0 = 3.0  # the pupil is binned only if r0 still spans this many of its points
 WHITE_TEMPERATURE_K = 6500.0
 STRETCH = 10.0  # of the arcsinh in ``SkyPicture.shown``
-# The eye sees colour only in bright light (cones; faint light is seen by the colour-blind
-# rods). Light is shown in full colour where it is as bright as a star of magnitude
-# COLOUR_FULL_MAGNITUDE seen with the naked eye, and grey where fainter than COLOUR_NONE_MAGNITUDE.
-COLOUR_FULL_MAGNITUDE = 0.0
-COLOUR_NONE_MAGNITUDE = 3.0
-EYE_PUPIL_MM = 7.0  # dark adapted: the telescope gathers (D / this)^2 times its light
+COLOURLESS_BELOW = 0.1  # of white: fainter light is shown with less colour
+# The colour of seeing and diffraction (coloured speckles and rings) is seen only on really
+# bright stars: in full where the brightest star's magnitude is at most CHROMATIC_FULL_MAGNITUDE,
+# none from CHROMATIC_NONE_MAGNITUDE (``SkyPicture.shown``).
+CHROMATIC_FULL_MAGNITUDE = 0.0
+CHROMATIC_NONE_MAGNITUDE = 1.0
 # The colour is taken from the light smoothed by a Gaussian of this standard deviation: a
 # share of the seeing's FWHM, or without seeing this many lambda / D (``SkyPicture.shown``).
 COLOUR_SMOOTHING = 0.5
@@ -141,11 +141,11 @@ class SkyPicture:
     light: np.ndarray  # rows x columns x 3
     pixel_arcsec: float
     field_radius_arcsec: float  # of the eyepiece's field stop on the sky
-    # The magnitude of a naked-eye star as bright to the eye as light 1 (``shown``'s colour).
-    white_magnitude: float
-    # The colour is taken from the light smoothed by a Gaussian this wide (its standard
-    # deviation), so speckles and rings are not each coloured (``shown``); 0: not smoothed.
+    # The stars' own colour is the light's smoothed by a Gaussian this wide (its standard
+    # deviation; 0: not smoothed), and of the colour finer than that this share is shown,
+    # 0 to 1 (``shown``).
     colour_smoothing_arcsec: float = 0.0
+    chromatic_detail: float = 1.0
 
     @property
     def width_arcsec(self) -> float:
@@ -164,30 +164,26 @@ class SkyPicture:
         the three) is stretched by arcsinh (``STRETCH``); a pixel brighter than white keeps its
         hue and is scaled down to fit.
 
-        The colour is shown as the eye sees it: only in bright light (between
-        ``COLOUR_NONE_MAGNITUDE`` and ``COLOUR_FULL_MAGNITUDE``, as bright to the eye as a
-        naked-eye star of that magnitude), so a faint star or a seeing halo is grey. It is the
-        colour of the light smoothed over the seeing or the Airy rings
-        (``colour_smoothing_arcsec``): each colour is worked out at one wavelength (or a narrow
-        band), and the speckles and rings of 486 nm and of 656 nm differ, which the eye, each
-        of whose colours spans some 100 nm, does not see. A colour spread wider, as a
-        refractor's halo, is kept."""
+        The colour is the stars' own, faded in faint light (below ``COLOURLESS_BELOW`` of white,
+        as the square root of the light). Seeing and diffraction add colour of their own: each
+        colour is worked out at one wavelength (or a narrow band), and the speckles and rings of
+        486 nm and of 656 nm differ. The eye sees that only on really bright stars, so the
+        stars' colour is taken from the light smoothed over the seeing or the Airy rings
+        (``colour_smoothing_arcsec``), and only ``chromatic_detail`` of the finer colour is
+        added back. A colour spread wider, as a refractor's halo, is kept."""
         brightness = self.light.mean(axis=2, keepdims=True)
-        hue_source = self.light
-        if self.colour_smoothing_arcsec > 0.0:
-            hue_source = _smoothed(self.light, self.colour_smoothing_arcsec / self.pixel_arcsec)
-        hue_brightness = hue_source.mean(axis=2, keepdims=True)
         with np.errstate(invalid="ignore", divide="ignore"):
-            hue = np.where(hue_brightness > 0.0, hue_source / hue_brightness, 1.0)
+            hue = np.where(brightness > 0.0, self.light / brightness, 1.0)
+            if self.colour_smoothing_arcsec > 0.0:
+                sigma_pixels = self.colour_smoothing_arcsec / self.pixel_arcsec
+                smoothed = _smoothed(self.light, sigma_pixels)
+                smoothed_brightness = smoothed.mean(axis=2, keepdims=True)
+                own = np.where(smoothed_brightness > 0.0, smoothed / smoothed_brightness, 1.0)
+                hue = own + self.chromatic_detail * (hue - own)
         stretched = np.arcsinh(STRETCH * brightness) / np.arcsinh(STRETCH)
-        with np.errstate(divide="ignore"):
-            seen_magnitude = self.white_magnitude - 2.5 * np.log10(brightness)
-        saturation = np.clip(
-            (COLOUR_NONE_MAGNITUDE - seen_magnitude)
-            / (COLOUR_NONE_MAGNITUDE - COLOUR_FULL_MAGNITUDE),
-            0.0,
-            1.0,
-        )
+        # The eye sees little colour in faint light: below COLOURLESS_BELOW of white the colour
+        # fades towards grey (as the square root of the light).
+        saturation = np.sqrt(np.clip(brightness / COLOURLESS_BELOW, 0.0, 1.0))
         colour = stretched * (1.0 + saturation * (hue - 1.0))
         largest = colour.max(axis=2, keepdims=True)
         colour = np.where(largest > 1.0, colour / np.maximum(largest, 1.0), colour)
@@ -228,13 +224,15 @@ def render_stars(
     if seeing is not None:
         white = min(white, seeing_peak(pupil, pixel_arcsec, seeing))
     brightest_magnitude = min((star.magnitude for star in stars), default=0.0)
-    gathered = (pupil.entrance_pupil_mm / EYE_PUPIL_MM) ** 2
+    chromatic_detail = (CHROMATIC_NONE_MAGNITUDE - brightest_magnitude) / (
+        CHROMATIC_NONE_MAGNITUDE - CHROMATIC_FULL_MAGNITUDE
+    )
     return SkyPicture(
         light=light / (brightest * white),
         pixel_arcsec=pixel_arcsec,
         field_radius_arcsec=0.5 * pupil.setup.true_field_deg * 3600.0,
-        white_magnitude=brightest_magnitude - 2.5 * math.log10(gathered),
         colour_smoothing_arcsec=_colour_smoothing_arcsec(pupil, seeing),
+        chromatic_detail=float(np.clip(chromatic_detail, 0.0, 1.0)),
     )
 
 
