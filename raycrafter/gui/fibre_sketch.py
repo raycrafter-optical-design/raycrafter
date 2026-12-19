@@ -16,7 +16,8 @@ from raycrafter import palette
 from raycrafter.gui.style import serif_family
 
 MARGIN_PX = 6
-MIN_HEIGHT_PX = 108
+MIN_HEIGHT_PX = 84
+FULL_CAPTION_HEIGHT_PX = 108  # below this, only the NA line: the core's size is in its box
 FIBRE_LENGTH_SHARE = 0.25  # of the width, the fibre to the left of its face
 FIBRE_MAX_PX = 80
 CLADDING_SHARE = 0.34  # of the drawing's height, the fibre's outside
@@ -74,7 +75,8 @@ class FibreSketch(QWidget):
         painter.setFont(font)
         line_px = painter.fontMetrics().height() + 2
         area = QRectF(self.rect()).adjusted(MARGIN_PX, MARGIN_PX, -MARGIN_PX, -MARGIN_PX)
-        drawing = area.adjusted(0, 0, 0, -3 * line_px - 6)
+        lines = 3 if self.height() >= FULL_CAPTION_HEIGHT_PX else 1
+        drawing = area.adjusted(0, 0, 0, -lines * line_px - 6)
         middle_y = drawing.center().y()
         face_x = drawing.left() + min(drawing.width() * FIBRE_LENGTH_SHARE, FIBRE_MAX_PX)
         cladding_half = min(22, drawing.height() * CLADDING_SHARE / 2)
@@ -92,6 +94,9 @@ class FibreSketch(QWidget):
             box,
             f"NA {self.numerical_aperture:.3g}   ·   ±{self.half_angle_deg:.1f}° in {self.medium}",
         )
+        if lines == 1:
+            painter.end()
+            return
         font.setBold(False)
         painter.setFont(font)
         self._text(painter, box.translated(0, line_px), f"Core diameter  {self.diameter_mm:.3g} mm")

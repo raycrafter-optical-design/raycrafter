@@ -546,6 +546,8 @@ class FieldEditor(QWidget):
         list_layout.setContentsMargins(0, 0, 0, 0)
         list_layout.setSpacing(0)
         list_layout.addLayout(self._build_field_list())
+        # Its own height: room to spare would otherwise open a gap under the column headings.
+        self.list_panel.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         layout.addWidget(self.list_panel)
         layout.addWidget(self.values_stack, stretch=1)
         self.bottom_part = QWidget()
