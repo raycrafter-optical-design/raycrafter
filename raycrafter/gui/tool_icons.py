@@ -458,25 +458,14 @@ def field_icon() -> QIcon:
     return _tool_icon(draw)
 
 
-FOCUS_CRITERION_LETTERS = {"spot": "S", "wavefront": "W"}
-
-
-def autofocus_icon(criterion: str = "spot", *, with_menu_mark: bool = True) -> QIcon:
-    """A reticle with the selected criterion in the free lower-left corner."""
+def autofocus_icon(*, with_menu_mark: bool = True) -> QIcon:
+    """A reticle: focus. The criterion is written beside it, not drawn on it."""
 
     def draw(ink: _Drawing) -> None:
         ink.circle(23)
         for angle in range(0, 360, 90):
             ink.stroke(_radial_point(13, angle), _radial_point(34, angle), width=3.4)
         ink.circle(6, palette.TOOL_RAY, width=1.5)
-        font = QFont(ITALIC_F_FONT_FAMILY)
-        font.setBold(True)
-        font.setPixelSize(26)
-        ink.painter.setFont(font)
-        ink.painter.setPen(QColor(palette.TOOL_INK))
-        ink.painter.drawText(
-            QRectF(0, 73, 27, 29), Qt.AlignmentFlag.AlignCenter, FOCUS_CRITERION_LETTERS[criterion]
-        )
 
     return _tool_icon(draw, menu=with_menu_mark)
 

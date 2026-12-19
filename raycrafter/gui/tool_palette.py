@@ -298,7 +298,7 @@ class ToolPalette(QToolBar):
         group = QActionGroup(self)  # exclusive
         self.focus_criterion_actions: dict[str, QAction] = {}
         for criterion, text in FOCUS_CRITERION_NAMES.items():
-            action = QAction(autofocus_icon(criterion, with_menu_mark=False), text, group)
+            action = QAction(autofocus_icon(with_menu_mark=False), text, group)
             action.setCheckable(True)
             action.setIconVisibleInMenu(True)  # see _tool_menu
             action.triggered.connect(
@@ -326,8 +326,7 @@ class ToolPalette(QToolBar):
         return button
 
     def _show_focus_criterion_on_icon(self, criterion: str) -> None:
-        """Keep the reticle, short label and tooltip in sync with the menu."""
-        self.autofocus_action.setIcon(autofocus_icon(criterion, with_menu_mark=False))
+        """Keep the short label and tooltip in sync with the menu."""
         self.autofocus_action.setText("Spot" if criterion == FOCUS_ON_SPOT else "Wavefront")
         self.autofocus_action.setToolTip(FOCUS_CRITERION_NAMES[criterion])
 
