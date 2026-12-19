@@ -100,7 +100,7 @@ def test_a_narrow_status_line_drops_whole_readouts_not_half_a_word(application):
     metrics = QFontMetrics(font)
     font.setBold(True)
     values = QFontMetrics(font)
-    line = "   ".join(["image z=182.9 mm", "RMS=0.00 µm", "EFL=-1.0 mm", "Airy radius=15.8 µm"])
+    line = "   ".join(["BFL=182.9 mm", "RMS=0.00 µm", "EFL=-1.0 mm", "Airy radius=15.8 µm"])
     assert fitted_readouts(line, 10_000, metrics, values) == line
     narrow = (
         sum(readout_width(item, metrics, values) for item in line.split("   ")[:2])
@@ -108,8 +108,7 @@ def test_a_narrow_status_line_drops_whole_readouts_not_half_a_word(application):
         + max(metrics.horizontalAdvance(MORE_MARK), values.horizontalAdvance(MORE_MARK))
     )
     assert (
-        fitted_readouts(line, narrow, metrics, values)
-        == "image z=182.9 mm   RMS=0.00 µm" + MORE_MARK
+        fitted_readouts(line, narrow, metrics, values) == "BFL=182.9 mm   RMS=0.00 µm" + MORE_MARK
     )
-    assert fitted_readouts(line, 5, metrics, values) == "image z=182.9 mm" + MORE_MARK
+    assert fitted_readouts(line, 5, metrics, values) == "BFL=182.9 mm" + MORE_MARK
     assert fitted_readouts("only one", 5, metrics, values) == "only one"

@@ -46,7 +46,7 @@ def _parts(text: str) -> tuple[str, str]:
         if text.startswith(label + " "):
             return label, text[len(label) + 1 :]
     label, _, value = text.partition("=")
-    return ("Image z" if label == "image z" else label), value
+    return label, value
 
 
 def readout_width(item: str, metrics: QFontMetrics, values: QFontMetrics) -> int:
@@ -124,7 +124,7 @@ COLLIMATED_TOOLTIP = (
 
 
 class StatusReadouts(QLabel):
-    """One line of readouts: the image plane, then those of the image there or, while the
+    """One line of readouts: those of the image at the image plane or, while the
     output is collimated and they mean little, of the output; then any stop warnings.
 
     Some readouts take extra traces. During a drag their last values stay on show. The
@@ -228,7 +228,7 @@ class StatusReadouts(QLabel):
         output = self._output
         collimated = output is not None and output.is_collimated
 
-        readouts = [f"image z={state.image_z:.1f} mm"]
+        readouts: list[str] = []  # not the image plane's z: the ruler's zero is arbitrary (#454)
         if output is not None and output.is_collimated:
             readouts += collimation_status_texts(output)
         else:
