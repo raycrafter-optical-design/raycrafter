@@ -327,6 +327,19 @@ class TelescopeDialog(QDialog):
             for column, label in enumerate(labels):
                 grid.addWidget(label, row, column, Qt.AlignmentFlag.AlignCenter)
             self.elements.append(labels)
+        # Room for the widest content of any objective type, so that changing the type moves
+        # nothing: the glasses of every type, a long radius and long thicknesses; a fifth more
+        # than a Mac needs, for Linux's wider serif.
+        glasses = [glass for kind in OBJECTIVE_TYPES.values() for glass in kind.glasses]
+        widest_texts = (["3"], glasses, ["−12345.6"], ["−12345.6"], ["0000.00"], ["0000.00"])
+        metrics = self.fontMetrics()
+        for column, (heading, texts) in enumerate(zip(headings, widest_texts, strict=True)):
+            widest = max(metrics.horizontalAdvance(text) for text in [heading, *texts])
+            grid.setColumnMinimumWidth(column, round(1.2 * widest))
+        for label in self.elements[-1]:
+            policy = label.sizePolicy()
+            policy.setRetainSizeWhenHidden(True)
+            label.setSizePolicy(policy)
         self.form.addRow(grid)
 
     def _show_prescription(self, design: ObjectiveDesign | None) -> None:

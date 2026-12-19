@@ -2,7 +2,7 @@
 dialog (#420) designs its objective live, and the SCT's (#421) its corrector and mirrors."""
 
 import pytest
-from PyQt6.QtWidgets import QDialogButtonBox
+from PyQt6.QtWidgets import QDialogButtonBox, QWidget
 
 from raycrafter.core.eyepieces import EYE_VIEW, EYEPIECE_VIEW
 from raycrafter.core.eyepieces import FOCAL_PLANE as FOCAL_PLANE_VIEW
@@ -140,6 +140,32 @@ def test_the_custom_box_moves_nothing_when_it_appears(application):
     application.processEvents()
     assert not control.custom.isVisible()
     assert [w.mapTo(dialog, w.rect().topLeft()) for w in widgets] == before
+    dialog.close()
+
+
+def test_changing_the_objective_type_moves_nothing_outside_the_table(application):
+    """The prescription grid has room for the widest type, and keeps the room of the triplet's
+    third row: no other widget moves, and the dialog keeps its size (review, 2026-12-19)."""
+    dialog = TelescopeDialog(None, REFRACTOR)
+    dialog.show()
+    application.processEvents()
+    table = {label for row in dialog.elements for label in row}
+    others = [
+        widget
+        for widget in dialog.findChildren(QWidget)
+        if widget.isVisible() and widget not in table
+    ]
+    assert len(others) > 10
+
+    def positions():
+        return [(w.mapTo(dialog, w.rect().topLeft()), w.size()) for w in others]
+
+    before, size = positions(), dialog.size()
+    for objective in (TRIPLET_OBJECTIVE, ED_DOUBLET, "achromat"):
+        select(dialog.objective, objective)
+        application.processEvents()
+        assert positions() == before
+        assert dialog.size() == size
     dialog.close()
 
 
