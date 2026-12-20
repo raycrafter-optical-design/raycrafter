@@ -23,11 +23,13 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
+from raycrafter.core.light_sheet import LightSheetResult
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import circle_outline, field_name, psf_levels, psf_text
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
 from raycrafter.core.wavefront_map import OpdFanResult, WavefrontMapResult
 from raycrafter.core.wavefront_results import PsfResult, WavefrontVsFieldResult
+from raycrafter.gui.light_sheet_plot import LightSheetPlot
 from raycrafter.gui.style import SquareView, add_legend, label_axes_inside, plot_choices, style_plot
 from raycrafter.gui.sweep_panels import RmsVsFieldPanel
 from raycrafter.report.wavefront_figures import DIFFRACTION_LIMIT_RMS_WAVES
@@ -64,10 +66,21 @@ class _SwitchedPanel(QWidget):
 
 class PsfPanel(_SwitchedPanel):
     """The PSF face-on, linear or logarithmic, with the Airy radius dashed. The title gives the
-    Strehl ratio; hover for the other numbers."""
+    Strehl ratio; hover for the other numbers.
+
+    At the line focus of a cylindrical lens it shows instead the light sheet's thickness along
+    the light (``LightSheetPlot``, #439), the Linear and Log buttons greyed."""
 
     def __init__(self) -> None:
         super().__init__("x (µm)", "y (µm)", ("Linear", "Log"))
+        # The PSF's plot and the light sheet's take turns in the same place.
+        self.light_sheet_plot = LightSheetPlot()
+        self.pictures = QStackedWidget()
+        layout = self.layout()
+        layout.removeWidget(self.plot_widget)
+        self.pictures.addWidget(self.plot_widget)
+        self.pictures.addWidget(self.light_sheet_plot)
+        layout.addWidget(self.pictures, stretch=1)
         self.plot_widget.getPlotItem().setAspectLocked(True)
         SquareView(self.plot_widget)  # the axes against the black square
         label_axes_inside(self.plot_widget, "x (µm)", "y (µm)", palette.ON_DARK, fill=None)
@@ -76,12 +89,26 @@ class PsfPanel(_SwitchedPanel):
         self.result: PsfResult | None = None
 
     def refresh(self, model: OpticalModel) -> None:
-        """Compute the selected field's PSF and draw it."""
+        """Compute the selected field's PSF and draw it; at a line focus, its light sheet."""
+        sheet = model.compute_light_sheet()
+        if not sheet.unavailable_reason:
+            self.show_light_sheet(sheet)
+            return
         self.show_result(model.compute_psf())
+
+    def show_light_sheet(self, sheet: LightSheetResult) -> None:
+        """Draw a light sheet's thickness in place of the PSF (#439)."""
+        self.result = None
+        self.pictures.setCurrentWidget(self.light_sheet_plot)
+        self.heading_controls.setEnabled(False)
+        self.setToolTip("")
+        self.light_sheet_plot.show_result(sheet)
 
     def show_result(self, result: PsfResult) -> None:
         """Draw a PSF; with none, the title says why."""
         self.result = result
+        self.pictures.setCurrentWidget(self.plot_widget)
+        self.heading_controls.setEnabled(True)
         self.redraw()
 
     def redraw(self) -> None:

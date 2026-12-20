@@ -36,7 +36,7 @@ is. Below ``MIN_FRESNEL_NUMBER`` (10) the PSF, MTF and Strehl ratio are refused
 and fans are given. On ``cylinder_pcx`` (exit pupil 83 mm) the number is 510; moving the lens
 until its y section is telecentric (the stop at its front focus) brings it to 0, and it is
 refused within 0.5 mm of that. The light's profile across a line focus, a light sheet's, is
-#439.
+``light_sheet``'s (#439).
 
 **An image.** A line focus is an image: the light has narrowed across it to less than
 ``wavefront.FOCUS_SHRINK`` of its width leaving the last element (``narrowest_ratio``), though
@@ -58,7 +58,7 @@ the MTF along the wide way sums over the narrow one. (This check is for cylindri
 it for every design.) The PSF and Strehl ratio sum the whole wavefront, so they still need
 it resolved by the rays (``PupilWave.is_resolved``); at a line focus it is not, and the Strehl
 ratio is far below the diffraction limit anyway (Zemax's Huygens PSF: 0.005 on
-``cylinder_pcx``). The profile across a line focus is #439.
+``cylinder_pcx``). The profile across a line focus is ``light_sheet``'s (#439).
 
 It has no Qt code.
 """

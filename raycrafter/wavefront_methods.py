@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from raycrafter.core.light_sheet import LightSheetResult, compute_light_sheet
 from raycrafter.core.seidel import SeidelResult, compute_seidel
 from raycrafter.core.wavefront import WAVEFRONT_POINTS
 from raycrafter.core.wavefront_results import (
@@ -59,6 +60,23 @@ class WavefrontMethods:
             If there is no such field.
         """
         return compute_psf(self._evaluated(field_index), pixel_um)
+
+    def light_sheet(self, field_index: int | None = None) -> LightSheetResult:
+        """The light sheet of one field (default: selected): its profile across the line focus
+        of a cylindrical lens, along the light (``light_sheet.compute_light_sheet``).
+
+        The result has ``across`` (the thin direction), ``z_mm`` (from the image plane) with
+        ``fwhm_um`` and ``e2_width_um`` there, ``waist_z_mm``, ``waist_fwhm_um``,
+        ``waist_e2_width_um``, ``length_mm`` (over which the FWHM stays within sqrt(2) of the
+        waist's), and the profile on the image plane (``image_offset_um``, ``image_profile``).
+        With none, ``unavailable_reason`` says why.
+
+        Raises
+        ------
+        ValueError
+            If there is no such field.
+        """
+        return compute_light_sheet(self._evaluated(field_index))
 
     def wavefront_vs_field(
         self,

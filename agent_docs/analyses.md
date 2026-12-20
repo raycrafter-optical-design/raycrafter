@@ -6,7 +6,7 @@
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.wavefront_map`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.height_colours`
-`c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront`
+`c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet`
 `c.eyepiece_view` `c.sky_picture` `c.eyepiece_sky` `c.seeing` `c.double_stars` `c.jupiter`
   `c.jupiter_view` `raycrafter.red_spot_fetch`.
 Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
@@ -82,6 +82,17 @@ choose, as Zemax's plot, else -1 to 1) and
   optimisation still fits only below `MIN_SPOT_RAYS` (19) drawn rays.
   `find_light_box` -> `LightBox` is the probe alone: `c.wavefront` lays its grid over it (#174).
   `SpotResult.pattern_rays_through` counts the whole-beam pattern: use it to ask what is cut off.
+- `c.light_sheet` (#439): a line focus's profile across its thin direction along z, from diffraction:
+  `thin_direction` (the section whose fan narrows behind the last element, the other not; else
+  `NO_LINE_FOCUS_REASON`), a 1D fan through the pupil's centre, each ray a plane wave with its
+  point eikonal T = P - n s.r (Debye in 1D; trapezoid weights, sqrt(d sine/d pupil) x beam
+  profile; `_Fan.finer` interpolates more rays where the window is wide). FWHM and 1/e^2 between
+  the outermost crossings (`full_width`: out of focus the fringes dip below half). Waist
+  (`minimize_scalar`), length = FWHM within sqrt(2) (`brentq` on fresh profiles); widths given over
+  3 lengths. Tests: sinc^2 0.443 lambda/NA and the paraxial integral's length 1.756 lambda/NA^2
+  (0.2%, 0.3%), underfilled Gaussian w0, 2 zR (0.3%). Zemax: POP in evaluation (`light_sheet` step
+  of `cylinder_pcx`). Shown in the PSF tab at a line focus (`g.light_sheet_plot`), the report's
+  PSF card, `get_light_sheet`, `Bench.light_sheet`. ~0.4 s, slow path only.
 - `c.cylinder_wavefront` (#400): the wavefront analyses with a cylindrical lens. Reference as
   always (sphere on the chief ray's image, radius = the y-z section's exit pupil distance, as
   Zemax's paraxial data). `_trace_lights` lays the pupil on the reference sphere

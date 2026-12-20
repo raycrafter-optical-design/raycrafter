@@ -111,7 +111,11 @@ from raycrafter.report.polychromatic_figures import (
 )
 from raycrafter.report.theme import report_css
 from raycrafter.report.viewer_3d import json_for_script
-from raycrafter.report.wavefront_figures import draw_psf, draw_wavefront_vs_field
+from raycrafter.report.wavefront_figures import (
+    draw_light_sheet,
+    draw_psf,
+    draw_wavefront_vs_field,
+)
 
 
 def with_orientation(state: OpticalState, subtitle_html: str) -> str:
@@ -160,15 +164,27 @@ def wavefront_cards(model: OpticalModel, psf, sweep) -> list[str]:
     """The cards of the point spread function and of the Strehl ratio across the field (the
     results, ``model.compute_psf()`` and ``model.compute_wavefront_vs_field()``)."""
     against = " &middot; against a plane wave" if sweep.collimated else ""
-    return [
-        analysis_card_html(
+    sheet = model.compute_light_sheet()
+    if sheet.unavailable_reason:
+        psf_card = analysis_card_html(
             "psf",
             "Point spread function",
             psf.unavailable_reason,
             with_orientation(model.state, html.escape(psf_text(psf)).replace("   ", " &middot; ")),
             lambda: figures.figure_to_inline_svg(draw_psf(psf)) + figures.notes_html(psf.notes),
             "span-3",
-        ),
+        )
+    else:  # a line focus: the light sheet's thickness in the PSF's place, as in the window
+        psf_card = analysis_card_html(
+            "psf",
+            "Light sheet",
+            "",
+            html.escape(sheet.summary_text()),
+            lambda: figures.figure_to_inline_svg(draw_light_sheet(sheet)),
+            "span-3",
+        )
+    return [
+        psf_card,
         analysis_card_html(
             "wavefront_vs_field",
             "Strehl ratio and wavefront error against field angle",

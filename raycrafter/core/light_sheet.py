@@ -1,0 +1,486 @@
+"""A light sheet's profile across a line focus: its thickness along the light (#439).
+
+A cylindrical lens focuses a beam to a line: a light sheet. Its PSF and Strehl ratio are not
+given (``cylinder_wavefront``): the other section is many waves out of focus, and what a
+light-sheet user wants is the sheet's profile across its thin direction, how thin it gets (the
+waist) and over what length it stays thin. This module gives that, from diffraction.
+
+**The thin direction** is the section in which the light comes to a focus behind the last
+element (``thin_direction``): its fan of rays narrows somewhere there to under
+``wavefront.FOCUS_SHRINK`` of its width at the last element, while the other section's does not.
+A design focusing in both sections, or in neither, has no line focus and is refused.
+
+**The profile** is that at the middle of the sheet: of the fan of rays through the pupil's centre
+across the thin direction (a 1D pupil), each ray a plane wave (Debye's integral in one
+dimension). A ray of the fan, at point r on the image surface with direction s, in a medium of
+index n, after optical path P, carries the phase k (T + n s . r'), T = P - n s . r, at any point
+r' near the focus: T is the point eikonal, the phase of the plane wave of direction s, so its
+sum holds for any aberration that leaves the wave smooth. The rays are weighed by the beam
+profile (``beam_profile.ray_weights``, uniform or Gaussian) and by how densely they fill the
+directions (the square root of d(direction sine) / d(pupil), so that the light along the pupil
+is that across the directions). The sheet's own section (along the line) is left out: across a
+rectangular beam the profile is the same all along it; across a round beam the fan through the
+pupil's centre is the longest, so the sheet is thinnest there.
+
+**The numbers.** The profile is worked out at ``Z_STEPS`` planes along the light, about the
+geometric line focus, over a range of the depth of focus wavelength / (n NA^2) times
+``RANGE_DEPTHS`` (widened until the sheet has grown past sqrt(2) of its waist on both sides);
+the widths given are then worked out again over ``SHOWN_LENGTHS`` times the sheet's length.
+At each plane: the full width at half maximum (FWHM) and the full width at 1/e^2 of the
+peak, each between the outermost crossings (``full_width``). The waist is the plane of the smallest
+FWHM; the sheet's length is the length over which its FWHM stays within sqrt(2) of that (the
+two Rayleigh ranges of a Gaussian beam). Checked against closed forms (an evenly lit focus:
+FWHM 0.443 wavelength / NA; an underfilled Gaussian: waist lambda / (pi theta), length
+2 pi w0^2 / lambda) and against Zemax's Physical Optics Propagation (evaluation
+``cylinder_pcx``, step ``light_sheet``).
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+from scipy.optimize import brentq, minimize_scalar
+
+from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.cylinders import has_cylinders
+from raycrafter.core.field_launch import transmitted
+from raycrafter.core.ideal_lens_path import path_correction
+from raycrafter.core.media import image_index
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
+from raycrafter.core.state import AnyField, OpticalState
+from raycrafter.core.wavefront import FOCUS_SHRINK
+
+FAN_RAYS = 401  # traced across the thin direction; more are interpolated where needed
+Z_STEPS = 81  # planes along the light at which the profile is worked out
+SHOWN_LENGTHS = 3.0  # the widths given span this many times the sheet's length
+PROFILE_POINTS = 401  # points across the sheet in each plane
+# Neighbouring rays' waves may differ in phase by at most this at the window's edge (radians);
+# the fan is interpolated more finely where they would differ more (``_fine_enough``).
+LARGEST_PHASE_STEP = np.pi / 4
+RANGE_DEPTHS = 6.0  # the first range along the light: this many depths of focus each way
+LARGEST_RANGE_DEPTHS = 200.0  # the range is widened up to this before giving up
+# Each plane's window across the sheet: the light's geometric half-width there, plus this many
+# diffraction widths (wavelength / NA), so that the profile's tails are in it.
+WINDOW_DIFFRACTION_WIDTHS = 6.0
+# A line focus is looked for from the last element to this many times its distance from the
+# image past the image (``thin_direction``).
+FOCUS_REACH = 10.0
+SQRT_2 = float(np.sqrt(2.0))
+NOT_CYLINDRICAL_REASON = "Only for cylindrical lenses"
+NO_LINE_FOCUS_REASON = "No line focus: the light comes to a point, or to no focus, near the image"
+
+
+@dataclass
+class LightSheetResult:
+    """The profile of a light sheet across its thin direction, and its waist and length.
+
+    Attributes
+    ----------
+    field_index : int
+        The field it is of.
+    wavelength_nm : float
+    across : str
+        "y" or "x": the thin direction (the section that focuses).
+    z_mm : numpy.ndarray
+        Where along the light the profile was worked out, from the image plane (mm).
+    fwhm_um, e2_width_um : numpy.ndarray
+        The sheet's full width at half maximum and at 1/e^2 of its peak there (um).
+    waist_z_mm : float
+        Where the sheet is thinnest, from the image plane (mm).
+    waist_fwhm_um, waist_e2_width_um : float
+        Its FWHM and 1/e^2 full width there (um).
+    length_mm : float
+        The length along the light over which the FWHM stays within sqrt(2) of the waist's (mm):
+        NaN if it ran past the range worked out.
+    length_start_mm, length_end_mm : float
+        Where that length starts and ends, from the image plane (mm).
+    image_offset_um : numpy.ndarray
+        Across the sheet, from its peak on the image plane (um), for ``image_profile``.
+    image_profile : numpy.ndarray
+        The profile on the image plane, its peak 1.
+    numerical_aperture : float
+        The half-width of the light's directions across the sheet (n sin of the half-angle).
+    unavailable_reason : str
+        Why there is no result; "" if there is one.
+    """
+
+    field_index: int
+    wavelength_nm: float
+    across: str = "y"
+    z_mm: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    fwhm_um: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    e2_width_um: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    waist_z_mm: float = float("nan")
+    waist_fwhm_um: float = float("nan")
+    waist_e2_width_um: float = float("nan")
+    length_mm: float = float("nan")
+    length_start_mm: float = float("nan")
+    length_end_mm: float = float("nan")
+    image_offset_um: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    image_profile: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    numerical_aperture: float = float("nan")
+    unavailable_reason: str = ""
+
+    def summary_text(self) -> str:
+        """One line: the thin direction, the waist and the length (the report's subtitle)."""
+        words = [
+            f"Field {self.field_index}, thin across {self.across}",
+            f"waist {self.waist_fwhm_um:.3g} µm FWHM ({self.waist_e2_width_um:.3g} µm at 1/e²)",
+            f"at {self.waist_z_mm:+.3g} mm",
+        ]
+        if np.isfinite(self.length_mm):
+            words.append(f"{self.length_mm:.3g} mm long")
+        return " · ".join(words)
+
+
+@dataclass
+class _Fan:
+    """A fan of rays across one direction, as plane waves near the focus (all in mm).
+
+    ``across`` is the index (0: x, 1: y) of the thin direction; ``pupil`` each ray's place in the
+    pupil across it (-1 to 1); ``sine`` the rays' direction cosines times n across it,
+    ``other_sine`` along the sheet, ``axial`` along z; ``eikonal`` T = P - n s . r; ``centre`` the
+    chief ray's point on the image plane.
+    """
+
+    across: int
+    pupil: np.ndarray
+    sine: np.ndarray
+    axial: np.ndarray
+    other_sine: np.ndarray
+    eikonal: np.ndarray
+    centre: np.ndarray
+    heights: np.ndarray  # where each ray crosses the image plane, across the sheet
+    slopes: np.ndarray  # d(height)/dz of each ray
+    last_gap_mm: float  # from the last element to the image plane
+    weights: np.ndarray  # how bright each ray is (``beam_profile.ray_weights``)
+
+    @property
+    def amplitude(self) -> np.ndarray:
+        """Each ray's wave's weight in the sum: the square root of its brightness times
+        d(sine)/d(pupil), so that an even spread of light along the pupil is the same spread
+        across the directions, times its share of the pupil by the trapezoid rule. (Giving the
+        edge rays a whole share widens the pupil by one ray's step: the FWHM came out 0.25%
+        narrow with 401 rays.)"""
+        density = np.abs(np.gradient(self.sine, self.pupil))
+        return np.sqrt(self.weights * density) * trapezoid_weights(self.pupil)
+
+    def finer(self, factor: int) -> _Fan:
+        """The fan with ``factor`` times as many rays, interpolated between those traced (its
+        waves are smooth: only the sum over them needs the finer steps)."""
+        pupil = np.linspace(self.pupil[0], self.pupil[-1], (self.pupil.size - 1) * factor + 1)
+
+        def between(values: np.ndarray) -> np.ndarray:
+            return np.interp(pupil, self.pupil, values)
+
+        # Where rays were stopped (a gap between those that got through), the new rays are dark.
+        traced_step = float(np.median(np.diff(self.pupil)))
+        interval = np.clip(np.searchsorted(self.pupil, pupil) - 1, 0, self.pupil.size - 2)
+        in_gap = np.diff(self.pupil)[interval] > 1.5 * traced_step
+
+        return replace(
+            self,
+            pupil=pupil,
+            sine=between(self.sine),
+            axial=between(self.axial),
+            other_sine=between(self.other_sine),
+            eikonal=between(self.eikonal),
+            heights=between(self.heights),
+            slopes=between(self.slopes),
+            weights=np.where(in_gap, 0.0, between(self.weights)),
+        )
+
+
+def light_sheet_unavailable_reason(state: OpticalState) -> str:
+    """Why there is no light-sheet profile; "" if there may be one (the line focus is checked
+    when it is worked out)."""
+    if not has_cylinders(state):
+        return NOT_CYLINDRICAL_REASON
+    return ""
+
+
+def compute_light_sheet(state: OpticalState) -> LightSheetResult:
+    """The light sheet of the selected field: its profile across its thin direction along the
+    light, its waist and its length (see the module's docstring)."""
+    number = state.selected_field_index
+    light = state.selected_field
+    result = LightSheetResult(number, light.wavelength_nm)
+    reason = light_sheet_unavailable_reason(state)
+    if reason:
+        result.unavailable_reason = reason
+        return result
+    across = thin_direction(state, light)
+    if across is None:
+        result.unavailable_reason = NO_LINE_FOCUS_REASON
+        return result
+    fan = _trace_fan(state, light, across)
+    if fan is None:
+        result.unavailable_reason = "No light gets through"
+        return result
+    result.across = "xy"[across]
+    wavenumber_per_mm = 2.0 * np.pi / (light.wavelength_nm * 1e-6)
+    numerical_aperture = 0.5 * float(np.ptp(fan.sine))
+    result.numerical_aperture = numerical_aperture
+    if not numerical_aperture > 0.0:
+        result.unavailable_reason = NO_LINE_FOCUS_REASON
+        return result
+    wavelength_mm = light.wavelength_nm * 1e-6
+    _fill_widths(result, fan, wavenumber_per_mm, wavelength_mm)
+    offsets_mm, profile = _profile(fan, wavenumber_per_mm, 0.0, _window_mm(fan, 0.0, wavelength_mm))
+    peak = int(np.argmax(profile))
+    result.image_offset_um = (offsets_mm - offsets_mm[peak]) * 1000.0
+    result.image_profile = profile / profile[peak]
+    return result
+
+
+def thin_direction(state: OpticalState, light: AnyField) -> int | None:
+    """The section in which the light comes to a line focus behind the last element: 0 (x) or
+    1 (y), or None if it focuses in both or in neither."""
+    narrows = []
+    for across in (0, 1):
+        fan = _trace_fan(state, light, across, ray_count=33)
+        if fan is None:
+            return None
+        # From the last element (z = -last_gap_mm) to as far again past the image (where a
+        # collimated section's least-squares "focus", 1e34 mm off on rounding, is kept out).
+        reach_mm = max(fan.last_gap_mm, 1.0) * FOCUS_REACH
+        focus_mm = float(np.clip(_geometric_focus_mm(fan), -fan.last_gap_mm, reach_mm))
+        narrowest = float(np.ptp(fan.heights + fan.slopes * focus_mm))
+        width_at_last = float(np.ptp(fan.heights - fan.slopes * fan.last_gap_mm))
+        narrows.append(narrowest < FOCUS_SHRINK * width_at_last)
+    if narrows[0] == narrows[1]:
+        return None
+    return 1 if narrows[1] else 0
+
+
+def _trace_fan(
+    state: OpticalState, light: AnyField, across: int, ray_count: int = FAN_RAYS
+) -> _Fan | None:
+    """Trace a fan of rays through the pupil's centre across ``across`` (0: x, 1: y), the chief
+    ray first; None if fewer than 3 of them get through."""
+    optic = build_optic(state)
+    line = np.linspace(-1.0, 1.0, ray_count)
+    pupil_x = np.append(0.0, line if across == 0 else np.zeros(ray_count))
+    pupil_y = np.append(0.0, line if across == 1 else np.zeros(ray_count))
+    launched, unaimable = launch_fields_reporting(state, [light], optic, pupil_x, pupil_y)
+    if unaimable:
+        return None
+    rays = join_rays(launched)
+    trace_rays(optic, rays)
+    through = transmitted(rays) & np.isfinite(np.asarray(rays.opd, dtype=float))
+    end = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "xyz"])
+    direction = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "LMN"])
+    path = np.asarray(rays.opd, dtype=float).copy()
+    # Optiland's optical path, put right for ideal lenses (WORKAROUND: ideal_lens_path). It
+    # traces rays of its own, so it comes after everything above has been read.
+    path = path + path_correction(state, optic, [light], [slice(0, pupil_x.size)])
+    if not through[0] or through[1:].sum() < 3:
+        return None
+    index = image_index(state, light.wavelength_nm)
+    keep = np.flatnonzero(through[1:]) + 1
+    weights = ray_weights(state, light, pupil_x[keep], pupil_y[keep])
+    sine = index * direction[keep, across]
+    eikonal = path[keep] - index * np.einsum("ij,ij->i", direction[keep], end[keep])
+    return _Fan(
+        across=across,
+        pupil=line[keep - 1],
+        sine=sine,
+        axial=index * direction[keep, 2],
+        other_sine=index * direction[keep, 1 - across],
+        eikonal=eikonal,
+        centre=end[0].copy(),
+        heights=end[keep, across] - end[0, across],
+        slopes=direction[keep, across] / direction[keep, 2],
+        last_gap_mm=state.image_z - state.last_back_z_ignoring_mirrors(),
+        weights=weights,
+    )
+
+
+def _profile(
+    fan: _Fan, wavenumber_per_mm: float, z_mm: float, half_window_mm: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """The intensity across the sheet (any scale) at ``z_mm`` from the image plane, at
+    ``PROFILE_POINTS`` offsets (mm) from the chief ray's point, ``half_window_mm`` each way."""
+    offsets_mm = np.linspace(-half_window_mm, half_window_mm, PROFILE_POINTS)
+    fan = _fine_enough(fan, wavenumber_per_mm, z_mm, half_window_mm)
+    other = 1 - fan.across
+    point = np.zeros((offsets_mm.size, 3))
+    point[:, fan.across] = fan.centre[fan.across] + offsets_mm
+    point[:, other] = fan.centre[other]
+    point[:, 2] = fan.centre[2] + z_mm
+    phase = fan.eikonal[None, :] + (
+        point[:, fan.across, None] * fan.sine[None, :]
+        + point[:, other, None] * fan.other_sine[None, :]
+        + point[:, 2, None] * fan.axial[None, :]
+    )
+    # The phase is taken relative to that of the first ray, so that its size (P is the whole
+    # path, hundreds of mm) does not cost precision in the exponential.
+    phase = phase - phase[:, :1]
+    field_sum = np.exp(1j * wavenumber_per_mm * phase) @ fan.amplitude
+    return offsets_mm, np.abs(field_sum) ** 2
+
+
+def _fine_enough(fan: _Fan, wavenumber_per_mm: float, z_mm: float, half_window_mm: float) -> _Fan:
+    """The fan, made finer if neighbouring rays' waves would differ in phase by more than
+    ``LARGEST_PHASE_STEP`` anywhere in the window at ``z_mm`` (away from the waist the window is
+    wide, and each wave's phase across it steep)."""
+    step_sine, step_axial = np.diff(fan.sine), np.diff(fan.axial)
+    step_eikonal, step_other = np.diff(fan.eikonal), np.diff(fan.other_sine)
+    other = 1 - fan.across
+    steepest = 0.0
+    for edge in (-half_window_mm, half_window_mm):
+        step = (
+            step_eikonal
+            + (fan.centre[fan.across] + edge) * step_sine
+            + fan.centre[other] * step_other
+            + (fan.centre[2] + z_mm) * step_axial
+        )
+        # Relative to the step of the middle ray, as the sum is (a common tilt moves nothing).
+        steepest = max(steepest, float(np.max(np.abs(step - np.median(step)))))
+    factor = int(np.ceil(wavenumber_per_mm * steepest / LARGEST_PHASE_STEP))
+    return fan.finer(factor) if factor > 1 else fan
+
+
+def _window_mm(fan: _Fan, z_mm: float, wavelength_mm: float) -> float:
+    """Half the width across the sheet over which to work out its profile at ``z_mm`` (mm)."""
+    numerical_aperture = 0.5 * float(np.ptp(fan.sine))
+    geometric = float(np.max(np.abs(fan.heights + fan.slopes * z_mm)))
+    diffraction = wavelength_mm / numerical_aperture
+    return geometric + WINDOW_DIFFRACTION_WIDTHS * diffraction
+
+
+def _fill_widths(
+    result: LightSheetResult, fan: _Fan, wavenumber_per_mm: float, wavelength_mm: float
+) -> None:
+    """Work out the widths along the light, widening the range until the sheet has grown past
+    sqrt(2) of its waist on both sides (or the range is ``LARGEST_RANGE_DEPTHS``)."""
+    numerical_aperture = result.numerical_aperture
+    depth_mm = wavelength_mm / numerical_aperture**2
+    middle_mm = _geometric_focus_mm(fan)
+    depths = RANGE_DEPTHS
+
+    def widths_at(z: float) -> tuple[float, float]:
+        window_mm = _window_mm(fan, z, wavelength_mm)
+        offsets, profile = _profile(fan, wavenumber_per_mm, z, window_mm)
+        return full_width(offsets, profile, 0.5), full_width(offsets, profile, np.exp(-2.0))
+
+    while True:
+        z_mm = middle_mm + np.linspace(-depths, depths, Z_STEPS) * depth_mm
+        fwhm_mm, e2_mm = np.array([widths_at(z) for z in z_mm]).T
+        start, end, waist = _length(z_mm, fwhm_mm)
+        grown_both_sides = np.isfinite(start) and np.isfinite(end)
+        if grown_both_sides or depths >= LARGEST_RANGE_DEPTHS:
+            break
+        # Re-centre on the waist found and widen.
+        middle_mm = z_mm[waist]
+        depths *= 2.0
+    result.z_mm = z_mm
+    result.fwhm_um, result.e2_width_um = fwhm_mm * 1000.0, e2_mm * 1000.0
+    # The steps along the light are a fortieth of the range apart: the waist and the ends of the
+    # length are found more closely between them, each from profiles of its own.
+    step_mm = z_mm[1] - z_mm[0]
+    low, high = z_mm[max(waist - 1, 0)], z_mm[min(waist + 1, z_mm.size - 1)]
+    found = minimize_scalar(
+        lambda z: widths_at(z)[0],
+        bounds=(low, high),
+        method="bounded",
+        options={"xatol": 1e-4 * step_mm},
+    )
+    waist_fwhm_mm, waist_e2_mm = widths_at(float(found.x))
+    result.waist_z_mm = float(found.x)
+    result.waist_fwhm_um, result.waist_e2_width_um = waist_fwhm_mm * 1000.0, waist_e2_mm * 1000.0
+    limit_mm = SQRT_2 * waist_fwhm_mm
+
+    def crossing(near: float) -> float:
+        if not np.isfinite(near):
+            return float("nan")
+        bracket = (near - step_mm, near + step_mm)
+        try:
+            return float(
+                brentq(lambda z: widths_at(z)[0] - limit_mm, *bracket, xtol=1e-4 * step_mm)
+            )
+        except ValueError:  # no change of sign: keep the interpolated one
+            return near
+
+    result.length_start_mm, result.length_end_mm = crossing(start), crossing(end)
+    result.length_mm = result.length_end_mm - result.length_start_mm
+    if np.isfinite(result.length_mm):
+        # The curve that is shown: SHOWN_LENGTHS times the length, about the waist.
+        half_mm = 0.5 * SHOWN_LENGTHS * result.length_mm
+        z_mm = result.waist_z_mm + np.linspace(-half_mm, half_mm, Z_STEPS)
+        fwhm_mm, e2_mm = np.array([widths_at(z) for z in z_mm]).T
+        result.z_mm = z_mm
+        result.fwhm_um, result.e2_width_um = fwhm_mm * 1000.0, e2_mm * 1000.0
+
+
+def _geometric_focus_mm(fan: _Fan) -> float:
+    """Where, from the image plane, the fan's rays are least spread across the sheet (mm): the
+    weighted least squares of height + slope z."""
+    weights = fan.weights
+    heights = fan.heights - np.average(fan.heights, weights=weights)
+    slopes = fan.slopes - np.average(fan.slopes, weights=weights)
+    spread = np.sum(weights * slopes**2)
+    return float(-np.sum(weights * heights * slopes) / spread) if spread > 0 else 0.0
+
+
+def trapezoid_weights(points: np.ndarray) -> np.ndarray:
+    """The weights of the trapezoid rule for samples at ``points`` (in order): half of the
+    intervals on either side of each."""
+    steps = np.diff(points)
+    weights = np.zeros(points.size)
+    weights[:-1] += 0.5 * steps
+    weights[1:] += 0.5 * steps
+    return weights
+
+
+def full_width(offsets: np.ndarray, profile: np.ndarray, level: float) -> float:
+    """The width of the profile at ``level`` times its peak, between its outermost crossings of
+    that level, interpolated (in the units of ``offsets``); NaN if the profile is not below it at
+    both ends of the window.
+
+    The outermost crossings, not the first from the peak: out of focus an evenly lit sheet's
+    profile ripples (Fresnel's fringes), dipping below half its peak inside the light, and the
+    first crossing then jumps from fringe to fringe. At the waist the two are the same unless a
+    side lobe rises above the level (an evenly lit focus's are 4.7% of the peak)."""
+    peak = int(np.argmax(profile))
+    threshold = level * profile[peak]
+    above = np.flatnonzero(profile >= threshold)
+    first, last = int(above[0]), int(above[-1])
+    if first == 0 or last == profile.size - 1:
+        return float("nan")
+    left_edge = np.interp(
+        threshold, [profile[first - 1], profile[first]], [offsets[first - 1], offsets[first]]
+    )
+    right_edge = np.interp(
+        threshold, [profile[last + 1], profile[last]], [offsets[last + 1], offsets[last]]
+    )
+    return float(right_edge - left_edge)
+
+
+def _length(z_mm: np.ndarray, widths: np.ndarray) -> tuple[float, float, int]:
+    """Where the sheet's width first grows past sqrt(2) of its waist's either side of the waist
+    (interpolated; NaN where it does not within the range), and the waist's index."""
+    finite = np.isfinite(widths)
+    if not finite.any():
+        return float("nan"), float("nan"), 0
+    waist = int(np.nanargmin(widths))
+    limit = SQRT_2 * widths[waist]
+    wide = ~(widths <= limit)  # NaN counts as wide
+    after = np.flatnonzero(wide[waist:])
+    before = np.flatnonzero(wide[: waist + 1][::-1])
+    end = start = float("nan")
+    if after.size and np.isfinite(widths[waist + after[0]]):
+        outside, inside = waist + after[0], waist + after[0] - 1
+        end = float(
+            np.interp(limit, [widths[inside], widths[outside]], [z_mm[inside], z_mm[outside]])
+        )
+    if before.size and np.isfinite(widths[waist - before[0]]):
+        outside, inside = waist - before[0], waist - before[0] + 1
+        start = float(
+            np.interp(limit, [widths[inside], widths[outside]], [z_mm[inside], z_mm[outside]])
+        )
+    return start, end, waist

@@ -177,3 +177,28 @@ def test_the_x_z_section_is_not_drawn_with_a_mirror(application):
     assert window.side_view.section == Y_SECTION
     assert not switch.button.isEnabled() and switch.button.toolTip() == "Not with mirrors"
     window.close()
+
+
+# ------------------------------------------------------------ the light sheet (#439)
+
+
+def test_the_psf_tab_shows_the_light_sheet_at_a_line_focus(application):
+    from tests.act508 import act508_model
+
+    window = MainWindow(cylinder_model())
+    window.show()
+    application.processEvents()
+    panel = window.psf_panel
+    panel.refresh(window.model)
+    assert panel.pictures.currentWidget() is panel.light_sheet_plot
+    assert not panel.heading_controls.isEnabled()
+    assert "thick (FWHM)" in panel.light_sheet_plot.getPlotItem().titleLabel.text
+    window.close()
+
+    window = MainWindow(act508_model())  # round lenses: the PSF
+    window.show()
+    application.processEvents()
+    window.psf_panel.refresh(window.model)
+    assert window.psf_panel.pictures.currentWidget() is window.psf_panel.plot_widget
+    assert window.psf_panel.heading_controls.isEnabled()
+    window.close()

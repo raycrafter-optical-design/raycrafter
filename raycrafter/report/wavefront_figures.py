@@ -7,6 +7,7 @@ import numpy as np
 from matplotlib.figure import Figure
 
 from raycrafter import palette
+from raycrafter.core.light_sheet import SQRT_2, LightSheetResult
 from raycrafter.core.plot_geometry import PSF_LOG_DECADES, psf_levels
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
 from raycrafter.core.wavefront_results import PsfResult, WavefrontVsFieldResult
@@ -49,6 +50,38 @@ def draw_psf(result: PsfResult, logarithmic: bool = False) -> Figure:
     label = f"log10 of intensity over {PSF_LOG_DECADES:g} decades" if logarithmic else "intensity"
     bar.set_label(label, fontsize=9, color=palette.TEXT)
     bar.ax.tick_params(labelsize=8, colors=palette.TEXT)
+    return figure
+
+
+def draw_light_sheet(result: LightSheetResult) -> Figure:
+    """A light sheet's FWHM (solid) and 1/e^2 width (dashed) against the distance from the
+    image plane, its waist a dot and its length (FWHM within sqrt(2) of the waist's) shaded
+    (#439; the window's ``LightSheetPlot``)."""
+    figure, axes = new_axes(
+        PSF_FIGURE_SIZE,
+        dict(left=0.13, right=0.96, top=0.96, bottom=0.13),
+        "from the image plane (mm)",
+        "sheet thickness (µm)",
+    )
+    if np.isfinite(result.length_mm):
+        axes.axvspan(
+            result.length_start_mm, result.length_end_mm, color=palette.TANGENTIAL, alpha=0.15
+        )
+    axes.axvline(0.0, color=palette.IMAGE, linewidth=1.5)
+    axes.axhline(SQRT_2 * result.waist_fwhm_um, color=palette.AIRY, linestyle=":", linewidth=1)
+    axes.plot(result.z_mm, result.fwhm_um, color=palette.TANGENTIAL, linewidth=1.8, label="FWHM")
+    axes.plot(
+        result.z_mm,
+        result.e2_width_um,
+        color=palette.TANGENTIAL,
+        linestyle="--",
+        linewidth=1.1,
+        label="1/e²",
+    )
+    axes.plot([result.waist_z_mm], [result.waist_fwhm_um], "o", color=palette.TANGENTIAL)
+    axes.set_xlim(result.z_mm[0], result.z_mm[-1])
+    axes.set_ylim(0.0, 1.05 * float(np.nanmax(result.e2_width_um, initial=1.0)))
+    axes.legend(fontsize=8, frameon=False)
     return figure
 
 

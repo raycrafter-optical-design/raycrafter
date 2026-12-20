@@ -90,6 +90,7 @@ from raycrafter.core import (
     labels,
     light_guide,
     light_guide_image,
+    light_sheet,
     media,
     mirror_design,
     moving,
@@ -1193,6 +1194,11 @@ class OpticalModel:
     def compute_psf(self) -> wavefront_results.PsfResult:
         """The selected field's PSF (see ``wavefront_results.compute_psf``)."""
         return wavefront_results.compute_psf(self.evaluated_state())
+
+    def compute_light_sheet(self) -> light_sheet.LightSheetResult:
+        """The selected field's light sheet across a line focus
+        (``light_sheet.compute_light_sheet``)."""
+        return light_sheet.compute_light_sheet(self.evaluated_state())
 
     def compute_star_field(
         self, width_deg: float | None = None, magnification: float | None = None
