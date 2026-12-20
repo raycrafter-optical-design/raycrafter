@@ -167,6 +167,7 @@ from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.bench_viewer import BenchViewer
 from raycrafter.gui.collection_readout import CollectionReadout
 from raycrafter.gui.context_bar import ContextBar, hide_title_text, put_in_title_bar
+from raycrafter.gui.custom_parts_panel import LENS, CustomPartsPanel
 from raycrafter.gui.design_bar import DesignBar
 from raycrafter.gui.detector_panel import DetectorPanel
 from raycrafter.gui.element_menu import build_element_menu
@@ -203,6 +204,7 @@ from raycrafter.gui.safety_net import run_guarded
 from raycrafter.gui.scattered_light import ScatteredLight
 from raycrafter.gui.side_readouts import COLUMN_GAP_PX, Workspace
 from raycrafter.gui.side_view import SideView
+from raycrafter.gui.singlet_form import SingletForm
 from raycrafter.gui.star_panels import StarFieldPanel, StarTestPanel
 from raycrafter.gui.status_readouts import StatusReadouts
 from raycrafter.gui.style import section_label, style_sheet
@@ -305,6 +307,7 @@ class MainWindow(QMainWindow):
         self.instruments = InstrumentActions(self)  # the Instruments menu and page (#377)
         self.tools = ToolActions(self)  # what the palette's tools do
         self.catalogue_drawer.dismissed.connect(self.tools.escape)
+        self.custom_drawer.dismissed.connect(self.tools.escape)
         self._build_menus()
         self._connect_signals()
 
@@ -466,6 +469,12 @@ class MainWindow(QMainWindow):
         # The right pane shows its plots or the editor of the "Add field"
         # tool while it is active (see show_in_bottom_right).
         self.lens_browser = LensBrowser(self.model.catalog)
+        # The Custom button's drawer (#368): its forms save through ``tools.custom_parts``.
+        self.singlet_form = SingletForm(
+            self.model.state.selected_field.wavelength_nm,
+            lambda spec, name: self.tools.custom_parts.save_singlet(spec, name),
+        )
+        self.custom_parts_panel = CustomPartsPanel({LENS: self.singlet_form})
         self.field_editor = FieldEditor(self.model)
         self.field_editor.fields_changed.connect(self.request_update)
         # Releasing one of its sliders brings back what is skipped during a drag.
@@ -633,6 +642,7 @@ class MainWindow(QMainWindow):
         self.source_button.button.clicked.connect(self._toggle_source_editor)
         self.statusBar().addPermanentWidget(self.source_button)  # last: at the far right
         self.catalogue_drawer = CatalogueDrawer(central, self.mode_buttons, self.lens_browser)
+        self.custom_drawer = CatalogueDrawer(central, self.mode_buttons, self.custom_parts_panel)
 
     def _build_menus(self) -> None:
         """The RayCrafter menu (About, Quit), File (see ``file_actions``), Edit, View, Analyse
@@ -1938,8 +1948,9 @@ class MainWindow(QMainWindow):
     def show_in_bottom_right(self, widget: QWidget) -> None:
         """Show the right pane's plots, or a tool's panel, bottom right."""
         self.catalogue_drawer.set_open(widget is self.lens_browser)
+        self.custom_drawer.set_open(widget is self.custom_parts_panel)
         self.source_button.button.setChecked(widget is self.field_editor)
-        if widget is self.lens_browser:
+        if widget in (self.lens_browser, self.custom_parts_panel):  # drawers over the plots
             widget = self.right_tabs
         if widget is self.field_editor:
             widget = self.editor_scroll

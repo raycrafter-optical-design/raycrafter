@@ -800,7 +800,8 @@ def _children(item: QTreeWidgetItem) -> list[QTreeWidgetItem]:
 
 
 class CatalogueDrawer(QWidget):
-    """Cover only Analysis, leaving the bench available for ghost placement.
+    """Cover only Analysis, leaving the bench available for ghost placement. It holds the
+    lens browser, or the custom parts panel (#368).
 
     The drawer lives outside the plots' layout. Its leftmost pixel covers the
     toolbar rule below the bench, joining the browser to the palette.

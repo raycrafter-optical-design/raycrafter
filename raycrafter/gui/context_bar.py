@@ -33,7 +33,6 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
-    QPushButton,
     QSizePolicy,
     QStackedWidget,
     QToolBar,
@@ -42,7 +41,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter.gui.aperture_slider import ApertureSlider
-from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED, drop_down, group, page_row
+from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED, group, page_row
 from raycrafter.gui.detector_settings import DetectorSettings
 from raycrafter.gui.field_settings import FieldSettings
 from raycrafter.gui.image_surface_view import ImageRadiusControl
@@ -73,9 +72,6 @@ FOCAL_LENGTH_SLIDER_MAXIMUM_MM = 1000.0
 FOCAL_LENGTH_SLIDER_EXPONENT = 1.5
 DIAMETER_SLIDER_MAXIMUM_MM = 100.0
 DIAMETER_SLIDER_EXPONENT = 1.3
-USER_PART_BOX_WIDTH_PX = 200
-USER_PART_BUTTON_WIDTH_PX = 80
-NO_USER_PARTS = "No user parts saved yet"
 ABERRATIONS_TOOLTIP = "Show or hide the aberrations panel"
 MIN_TITLE_WIDTH_PX = 90  # a document's name shortened to less than this says nothing
 TITLE_MARGIN_PX = 20  # the title label's padding (see raycrafter.gui.style) and a little spare
@@ -189,12 +185,6 @@ class ContextBar(QToolBar):
     -------
     paraxial_changed(float, float)
         The paraxial focal length or diameter was changed by the user (mm; f may be 0).
-    user_part_activated(str)
-        A user part was chosen from the drop-down (even the one already shown).
-    user_part_rename_requested, user_part_delete_requested
-        Rename or Delete was pressed, for the part the drop-down shows.
-    user_part_new_requested
-        New was pressed: design a glass singlet as a new part.
     aperture_changed(object)
         The user set the selected aperture's diameter (mm), or opened it (None).
     aperture_drag_finished
@@ -202,10 +192,6 @@ class ContextBar(QToolBar):
     """
 
     paraxial_changed = pyqtSignal(float, float)
-    user_part_activated = pyqtSignal(str)
-    user_part_rename_requested = pyqtSignal()
-    user_part_new_requested = pyqtSignal()
-    user_part_delete_requested = pyqtSignal()
     aperture_changed = pyqtSignal(object)
     aperture_drag_finished = pyqtSignal()
     paraxial_drag_finished = pyqtSignal()
@@ -243,7 +229,6 @@ class ContextBar(QToolBar):
         self.pages = QStackedWidget()
         self.empty_page = self._new_page()
         self.paraxial_page = self._build_paraxial_page()
-        self.user_part_page = self._build_user_part_page()
         self.aperture_page = self._build_aperture_page()
         self.detector_page = self._build_detector_page()
         self.image_page = self._build_image_page()
@@ -277,7 +262,6 @@ class ContextBar(QToolBar):
             Tool.ADD_OBJECTIVE: self.objective_page.parentWidget(),
             Tool.ADD_MEDIUM: self.medium_page.parentWidget(),
             Tool.ADD_PARAXIAL_LENS: self.paraxial_page.parentWidget(),
-            Tool.ADD_CUSTOM_LENS: self.user_part_page.parentWidget(),
         }
         self.addWidget(self.pages)
         self.pages.currentChanged.connect(lambda _row: self._fit_to_current_page())
@@ -368,39 +352,6 @@ class ContextBar(QToolBar):
 
     def _emit_paraxial_changed(self) -> None:
         self.paraxial_changed.emit(*self.paraxial_values_mm())
-
-    def _build_user_part_page(self) -> QHBoxLayout:
-        """A drop-down of the saved user parts (see ``set_user_parts``), Rename, Delete, and New
-        (a glass singlet, ``singlet_dialog``)."""
-        layout = self._new_page()
-        self.user_part_box = drop_down(USER_PART_BOX_WIDTH_PX)
-        self.user_part_box.setToolTip(
-            'Lenses and assemblies saved with "Save as user part" (right-click one)'
-        )
-        self.user_part_box.activated.connect(
-            lambda row: self.user_part_activated.emit(self.user_part_box.itemData(row))
-        )
-        layout.addWidget(group("Part", self.user_part_box))
-        self.rename_part_button = QPushButton("Rename…")
-        self.rename_part_button.setToolTip("Give the part shown another name")
-        self.rename_part_button.clicked.connect(
-            lambda _checked: self.user_part_rename_requested.emit()
-        )
-        self.delete_part_button = QPushButton("Delete…")
-        self.delete_part_button.setToolTip(
-            "Delete the saved part shown (lenses already on the bench stay)"
-        )
-        self.delete_part_button.clicked.connect(
-            lambda _checked: self.user_part_delete_requested.emit()
-        )
-        self.new_part_button = QPushButton("New…")
-        self.new_part_button.setToolTip("Design a glass singlet")
-        self.new_part_button.clicked.connect(lambda _checked: self.user_part_new_requested.emit())
-        buttons = (self.rename_part_button, self.delete_part_button, self.new_part_button)
-        for button in buttons:
-            button.setFixedSize(USER_PART_BUTTON_WIDTH_PX, BOX_HEIGHT_PX)
-        layout.addWidget(group(*buttons))
-        return layout
 
     def _build_aperture_page(self) -> QHBoxLayout:
         """The diameter of the selected aperture (see ``ApertureSlider``)."""
@@ -519,28 +470,6 @@ class ContextBar(QToolBar):
         """Show a focal length and diameter, without emitting ``paraxial_changed``."""
         self.focal_length.set_value(focal_length_mm)
         self.diameter.set_value(diameter_mm)
-
-    def set_user_parts(
-        self, part_labels: list[tuple[str, str]], chosen_name: str | None = None
-    ) -> None:
-        """Fill the user part drop-down with (label, part name) pairs.
-
-        It shows ``chosen_name``, or, without one, keeps the choice it had.
-        """
-        previous_name = chosen_name or self.user_part_box.currentData()
-        self.user_part_box.clear()
-        for label, name in part_labels:
-            self.user_part_box.addItem(label, name)
-        if not part_labels:
-            self.user_part_box.addItem(NO_USER_PARTS, None)
-        for widget in (self.user_part_box, self.rename_part_button, self.delete_part_button):
-            widget.setEnabled(bool(part_labels))
-        row = self.user_part_box.findData(previous_name)
-        self.user_part_box.setCurrentIndex(max(row, 0))
-
-    def chosen_user_part(self) -> str | None:
-        """The name of the user part shown in the drop-down, or None if there are none."""
-        return self.user_part_box.currentData()
 
     def add_before_title(self, widget: QWidget) -> None:
         """Put the named designs' bar (a ``CollapsibleWidget``) just left of the document's

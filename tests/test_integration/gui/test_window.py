@@ -306,7 +306,7 @@ def test_the_documents_name_is_shortened_only_while_the_bar_is_short_of_room(app
     name = "a_very_long_design_file_name_" * 4 + ".raycrafter"
     window.resize(NARROW_SCREEN_PX, 800)
     bar.set_document_title(name, False)
-    window.tool_palette.tool_actions[Tool.ADD_CUSTOM_LENS].trigger()
+    window.tool_palette.tool_actions[Tool.ADD_DETECTOR].trigger()
     application.processEvents()
     assert "\u2026" in bar.document_title.text() and bar.document_title.toolTip() == name
 

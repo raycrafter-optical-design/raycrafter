@@ -10,7 +10,7 @@ wavefront behind its paraboloid) `test_lens_support` `test_lens_selection` `test
 `test_user_parts` `test_instrument_parts` `test_singlet_design` (#368: f against the thick-lens formula and the trace,
 best form, third-order spherical aberration, asphere) `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
 ZMX round trips, transmission);
-gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in the wheel (dev.md).
+gui `test_lens_browser` `test_custom_parts`. A test checks the catalogue is in the wheel (dev.md).
 
 ## Map
 - `l.catalog`: `CatalogEntry` (incl. coating reflectances; for a design whose source states
@@ -76,7 +76,7 @@ gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in
   the optional part key in `ADDED_PART_KEYS`): reading it rebuilds the elements from the recipe
   (names and marks kept), placing it goes through `c.instruments.insert_instrument` (live again,
   as from the menu). A recipe this version cannot build refuses the part (`load_parts` problems;
-  OM `user_parts_and_problems`, read once per choice of the part tool (`ToolActions.read_user_parts`);
+  OM `user_parts_and_problems`, read once per choice of a custom part tool (`CustomPartActions.read_parts`);
   the hint then a count and the first reason in the status bar; MCP `list_user_parts` `unreadable`).
 - `c.singlet_design` (#368): a real glass singlet from f (+/-), diameter, glass, wavelength and
   shape (`SHAPES`: plano, equi, best form, meniscus by Coddington q), for an object at infinity;
@@ -86,7 +86,7 @@ gui `test_lens_browser` `test_singlet_dialog`. A test checks the catalogue is in
   plain `PlacedLens`, so no OS change); `save_singlet_part` saves it as a user part (OM
   `make_singlet_part`). `cylinder` makes the faces cylinders (power in its own y, #365) and
   `width_mm` a rectangle (`rectangle_mm`); mirrors wait for #373/#376.
-  GUI: `g.singlet_dialog` ("New…" on the user part page). Bench/MCP: `make_singlet_part`.
+  GUI: `g.singlet_form` (in the custom parts drawer, Custom button > Add custom lens). Bench/MCP: `make_singlet_part`.
 - `scripts/make_catalogs.py`: builds each vendor's packaged file from its full catalogue (JSON),
   keeping what `unsupported_reason` accepts. `--vendor` remakes only the named ones. A tuple
   `BUILD_INPUT_PATH` names several full catalogues, merged (`merged_catalogs`; `l.other`). A

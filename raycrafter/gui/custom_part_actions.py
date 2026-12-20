@@ -1,0 +1,167 @@
+"""What the Custom button's part tools do (#368): the link between the custom parts drawer
+(``custom_parts_panel``), the saved user parts and the bench.
+
+"Add custom lens" (U) opens the drawer with the saved lenses (and any saved assemblies) and the
+form that designs a glass singlet; "Add custom mirror" with the saved mirrors and the form that
+designs a mirror. The part chosen in the list follows the pointer and a click places it (as one
+assembly, or a live instrument, if it is one); Rename and the red cross act on the chosen part,
+and the cross asks first. A part saved from a form is added to the list, chosen, and follows the
+pointer at once.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from PyQt6.QtWidgets import QInputDialog, QMessageBox
+
+from raycrafter.core import instruments
+from raycrafter.core.singlet_design import SingletSpec
+from raycrafter.core.state import PlacedLens, PlacedMirror
+from raycrafter.core.user_parts import UserPart
+from raycrafter.gui.custom_parts_panel import LENS, MIRROR
+
+if TYPE_CHECKING:
+    from raycrafter.gui.tool_actions import ToolActions
+
+STATUS_MESSAGE_MS = 5000
+ASSEMBLY = "assembly"  # a part of two or more elements, or a live instrument
+
+
+def part_kind(part: UserPart) -> str:
+    """``LENS`` for a lone lens, ``MIRROR`` for a lone mirror, else ``ASSEMBLY``."""
+    if part.instrument is None and len(part.elements) == 1:
+        element = part.elements[0]
+        if isinstance(element, PlacedLens):
+            return LENS
+        if isinstance(element, PlacedMirror):
+            return MIRROR
+    return ASSEMBLY
+
+
+def part_label(part: UserPart) -> str:
+    """The part's name and its length (an instrument's names its kind), for the list."""
+    details = f"{part.length_mm:.1f} mm"
+    if part.instrument is not None:
+        details = f"{instruments.kind_of(part.instrument.kind).title}, {details}"
+    mirror = part.elements[0]
+    if part_kind(part) == MIRROR and isinstance(mirror, PlacedMirror):
+        details = f"⌀ {mirror.diameter_mm:g} mm"
+    return f"{part.name}  ({details})"
+
+
+class CustomPartActions:
+    """Carries out "Add custom lens" and "Add custom mirror" for the tools.
+
+    Parameters
+    ----------
+    tools : ToolActions
+        The palette's tools: its window's ``custom_parts_panel`` and model are used, and its
+        ``_replace_placement`` starts the ghost.
+    """
+
+    def __init__(self, tools: ToolActions) -> None:
+        self.tools = tools
+        self.window = tools.window
+        self.panel = self.window.custom_parts_panel
+        # The user parts as last read from disk (``read_parts``).
+        self.parts_read: list[UserPart] = []
+        self.panel.part_chosen.connect(lambda _name: self.start_placement())
+        self.panel.rename_requested.connect(self.rename_part)
+        self.panel.delete_requested.connect(self.delete_part)
+
+    def start(self, kind: str) -> None:
+        """Show the drawer's parts and form of this kind (``LENS`` or ``MIRROR``), and make
+        the part chosen follow the pointer."""
+        self.panel.show_kind(kind)
+        wavelength_nm = self.window.model.state.selected_field.wavelength_nm
+        self.window.singlet_form.set_wavelength_nm(wavelength_nm)
+        problems = self.read_parts()
+        self._fill_list()
+        self.start_placement()
+        if problems:  # e.g. an instrument this version cannot build (#398)
+            hint = self.window.statusBar().currentMessage()  # how to place the part, if any
+            count = f"{len(problems)} part{'s' if len(problems) > 1 else ''} unreadable"
+            self.window.statusBar().showMessage(f"{hint}  {count}: {problems[0]}".strip())
+
+    def read_parts(self) -> list[str]:
+        """Read the saved user parts from disk, once for the list and the ghost
+        (``parts_read``), and return why each unreadable part file was refused. (Reading
+        builds each instrument part again: a few ms for some.)"""
+        self.parts_read, problems = self.window.model.user_parts_and_problems()
+        return problems
+
+    def part_labels(self, kind: str) -> list[tuple[str, str]]:
+        """(label, name) of each part last read of this kind (``LENS``, ``MIRROR`` or
+        ``ASSEMBLY``)."""
+        return [
+            (part_label(part), part.name) for part in self.parts_read if part_kind(part) == kind
+        ]
+
+    def start_placement(self) -> None:
+        """The part chosen in the drawer follows the pointer, as one assembly (a live
+        instrument, if it holds one)."""
+        name = self.panel.chosen_part()
+        parts = {part.name: part for part in self.parts_read}
+        if name not in parts:
+            self.tools._replace_placement(None)
+            return
+        part = parts[name]
+        self.tools._replace_placement(part.elements_at(0.0), name, part.instrument)
+
+    def rename_part(self, name: str) -> None:
+        """Ask for a new name for a saved part, and rename it."""
+        new_name, accepted = QInputDialog.getText(
+            self.window, "Rename part", f"New name for {name!r}:", text=name
+        )
+        new_name = new_name.strip()
+        if not accepted or not new_name or new_name == name:
+            return
+        try:
+            self.window.model.rename_user_part(name, new_name)
+        except (OSError, ValueError) as error:
+            self._refresh(f"Could not rename the part: {error}")
+            return
+        self._refresh(f"Renamed part {name!r} to {new_name!r}", new_name)
+
+    def delete_part(self, name: str) -> None:
+        """Delete a saved part, after asking: it cannot be undone."""
+        answer = QMessageBox.question(
+            self.window,
+            "Delete part?",
+            f"Delete the saved part {name!r}? This cannot be undone. Parts already on the "
+            "bench stay.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.window.model.delete_user_part(name)
+        except (OSError, ValueError) as error:
+            self._refresh(f"Could not delete the part: {error}")
+            return
+        self._refresh(f"Deleted part {name!r}")
+
+    def save_singlet(self, spec: SingletSpec, name: str | None) -> None:
+        """Save the singlet designed in the drawer's form as a user part, then choose it.
+
+        Raises
+        ------
+        ValueError
+            If it cannot be designed or saved (the form shows why).
+        """
+        _design, part = self.window.model.make_singlet_part(spec, name)
+        self._refresh(f"Saved custom lens {part.name!r}", part.name)
+
+    def _fill_list(self, chosen_name: str | None = None) -> None:
+        kind = self.panel.kind
+        assemblies = self.part_labels(ASSEMBLY) if kind == LENS else []
+        self.panel.set_parts(self.part_labels(kind), assemblies, chosen_name)
+
+    def _refresh(self, message: str, chosen_name: str | None = None) -> None:
+        """Read the saved parts again, restart the ghost, then show ``message``."""
+        self.read_parts()
+        self._fill_list(chosen_name)
+        self.start_placement()
+        self.window.statusBar().showMessage(message, STATUS_MESSAGE_MS)

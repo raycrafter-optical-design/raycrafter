@@ -367,11 +367,18 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `element_menu`: the context menu of an element (`build_element_menu`): "Name…" for every
   element (`ask_element_name`, #109), "Name assembly…" in an asm (`ask_assembly_name`).
   `user_part_dialog`: `UserPartDialog`, name, vendor and part number of a lens saved on its own.
-  `singlet_dialog`: `SingletDialog` (#368), opened by "New…" on the user part page
-  (`ToolActions.make_singlet_part`): designs a glass singlet (`c.singlet_design`) as the boxes
-  change, OK saves it as a user part (stays open with the reason if refused), then it is placed
-  like any part. Thickness boxes at 0 read "Auto"; Width at 0 reads "Round"; "Power in y only"
+  `singlet_form`: `SingletForm` (#368), in the custom parts drawer while Add custom lens is on:
+  designs a glass singlet (`c.singlet_design`) as the boxes change; "Save part" saves it as a
+  user part (shows the reason if refused), which is then chosen and follows the pointer like
+  any part. Thickness boxes at 0 read "Auto"; Width at 0 reads "Round"; "Power in y only"
   makes a cylinder (#365).
+- `custom_parts_panel` (#368, Rob 261220): `CustomPartsPanel`, the drawer of the Custom
+  button's tools (held by a second `CatalogueDrawer`, `MW.custom_drawer`, opened by
+  `MW.show_in_bottom_right`): the saved parts of the tool's kind (`show_kind`: lenses with saved
+  assemblies under their own heading, or mirrors), Rename and a red cross, then the kind's
+  design form; `grid_form` lays a form out two pairs to a row so it fits the drawer's height.
+  `custom_part_actions`: `CustomPartActions` (`ToolActions.custom_parts`): reads the parts
+  (`part_kind`, `part_label`), places the chosen one, renames, deletes, saves the forms' designs.
 - `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan, and the
   distortion, #345: the faint chief-ray grid alone, its bending shows the distortion (no undistorted grid, Rob
   261213); no controls, axes fitted to the grid (`c.plot_geometry.footprint_view_ranges_mm`), one
@@ -439,9 +446,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
   icons (38 px ink drawings on the 44 px palette and in menus, medallions in the context bar); settings of a selected paraxial lens or aperture (`aperture_slider`). The paraxial page's
-  checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The user part
-  page has Rename, Delete and New (`ToolActions.rename_chosen_user_part`,
-  `delete_chosen_user_part`, `make_singlet_part`).
+  checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The custom
+  parts (#368) have no context bar page: their controls are in their drawer (`custom_parts_panel`).
 - `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`EXAMPLES` orders the checkboxes by expected use and supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus

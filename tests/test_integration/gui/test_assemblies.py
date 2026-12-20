@@ -67,10 +67,11 @@ def test_locked_lenses_become_an_assembly_that_flips_saves_and_is_placed_again(
     window.close()
 
 
-def test_user_parts_are_renamed_and_deleted_from_the_context_bar(
+def test_user_parts_are_renamed_and_deleted_from_the_custom_drawer(
     application, monkeypatch, tmp_path
 ):
-    """Issue #62: Rename and Delete beside the part drop-down; Delete asks first."""
+    """Issue #62, #368: Rename and the red cross under the drawer's list; the cross asks first.
+    Saved assemblies are listed under their own heading."""
     window = MainWindow(act508_model())
     window.model.parts_folder = tmp_path
     window.model.add_lens("LA1509-A")
@@ -79,33 +80,40 @@ def test_user_parts_are_renamed_and_deleted_from_the_context_bar(
     window.model.save_user_part(0, "second")
     window.show()
     window.tool_palette.tool_actions[Tool.ADD_CUSTOM_LENS].trigger()
-    bar = window.context_bar
-    assert bar.chosen_user_part() == "first"
+    panel = window.custom_parts_panel
+    assert not window.custom_drawer.isHidden()
+    rows = [panel.part_list.item(row).text() for row in range(panel.part_list.count())]
+    assert rows[:2] == ["No custom lenses yet", "Assemblies"] and len(rows) == 4
+    assert panel.chosen_part() == "first"
 
     monkeypatch.setattr(
-        "raycrafter.gui.tool_actions.QInputDialog.getText", lambda *_args, **_kw: ("third", True)
+        "raycrafter.gui.custom_part_actions.QInputDialog.getText",
+        lambda *_args, **_kw: ("third", True),
     )
-    bar.rename_part_button.click()
-    assert bar.chosen_user_part() == "third"
+    panel.rename_button.click()
+    assert panel.chosen_part() == "third"
     assert window.side_view.placement.name == "third"  # the ghost is of the renamed part
     assert window.tool_palette.current_tool() == Tool.ADD_CUSTOM_LENS
 
     answers = [QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]
     monkeypatch.setattr(
-        "raycrafter.gui.tool_actions.QMessageBox.question", lambda *_args: answers.pop(0)
+        "raycrafter.gui.custom_part_actions.QMessageBox.question", lambda *_args: answers.pop(0)
     )
-    bar.delete_part_button.click()  # answered No
+    panel.delete_button.click()  # answered No
     assert len(window.model.user_parts()) == 2
-    bar.delete_part_button.click()
+    panel.delete_button.click()
     assert [part.name for part in window.model.user_parts()] == ["second"]
     assert window.side_view.placement.name == "second"
 
     answers.append(QMessageBox.StandardButton.Yes)
-    bar.delete_part_button.click()
+    panel.delete_button.click()
     assert window.model.user_parts() == [] and window.side_view.placement is None
-    assert not bar.rename_part_button.isEnabled() and not bar.delete_part_button.isEnabled()
+    assert not panel.rename_button.isEnabled() and not panel.delete_button.isEnabled()
     assert window.tool_palette.current_tool() == Tool.ADD_CUSTOM_LENS
     assert len(window.model.state.elements) == 2
+
+    window.tools.escape()
+    assert window.custom_drawer.isHidden()
     window.close()
 
 
