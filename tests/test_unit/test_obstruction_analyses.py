@@ -30,6 +30,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from scipy.integrate import quad
+from scipy.optimize import brentq
 from scipy.special import j0, j1
 
 from raycrafter.control.tools import READ_ONLY_TOOL_NAMES
@@ -171,6 +172,25 @@ def test_encircled_energy_of_a_perfect_lens_is_the_annular_pupils(eps):
     expected = annular_encircled_energy(v, eps)
     assert result.diffraction == pytest.approx(expected, abs=0.01)
     assert result.limit == pytest.approx(expected, abs=0.01)  # the same pupil, perfect
+
+
+def test_the_obstructed_perfect_lens_radii_are_right_when_the_spot_is_wide():
+    """#472: with 2 um of spherical aberration the spot is about 10 Airy radii across; the
+    perfect lens's curve, from the PSF of the same annulus without aberrations, was worked out
+    on pixels and radii that coarse (its 80 % radius 5 % small). Against the annulus's closed
+    form at the NA of the traced cone (the result's own Airy radius, v = 3.8317 there); the
+    PSF's own sum is within 1 % of it even with no aberrations."""
+    eps = 0.3
+    result = encircled_energy.compute_encircled_energy(
+        perfect_lens(eps, LensAberrations(w040_um=2.0))
+    )
+    assert result.radius_for_share_um(0.5, "geometric") > 10.0 * result.airy_radius_um
+    um_per_v = result.airy_radius_um / 3.8317059702
+    for share in (0.5, 0.8):
+        v = brentq(
+            lambda value, share=share: annular_encircled_energy(value, eps)[0] - share, 0.1, 8
+        )
+        assert result.radius_for_share_um(share, "limit") == pytest.approx(v * um_per_v, rel=0.03)
 
 
 def test_holes_in_the_light_are_kept_only_with_an_obstruction(monkeypatch):

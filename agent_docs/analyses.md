@@ -123,6 +123,9 @@ choose, as Zemax's plot, else -1 to 1) and
   obstruction's shadow); `c.mtf._resampled_pupil` masks them (else the interpolation fills the
   hole), and `c.encircled_energy` then takes its limit numerically from the same pupil, unaberrated
   (also for vanes weighed in, `open_share`). `grid_derivative`: finite differences over a grid with holes.
+  `c.encircled_energy` radii: `RADII` out to the reach plus `NEAR_RADII` within 10 Airy radii, and the
+  PSF curves from a second square that close in (#472), so a spot many Airy radii wide keeps the
+  perfect lens's and a sharp core's radii right.
 - `c.vane_shares` (#413, #395): spider vanes narrower than a grid cell, and the cells a body's
   edge cuts. `trace_wavefronts(vane_shares=True)` (`compute_psf`, `compute_mtf`, `c.polychromatic`
   MTF, `c.encircled_energy`; not the sweep, map, tolerancing, star test, fans, rim or quadrature

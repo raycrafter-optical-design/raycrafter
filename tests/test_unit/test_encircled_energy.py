@@ -2,7 +2,10 @@
 
 import numpy as np
 import pytest
+from scipy.optimize import brentq
+from scipy.special import j0, j1
 
+from raycrafter.api import Bench
 from raycrafter.core import examples
 from raycrafter.core.encircled_energy import compute_encircled_energy
 from raycrafter.core.placement import make_paraxial_lens
@@ -49,3 +52,25 @@ def test_an_image_plane_far_from_focus_has_the_geometric_curve_alone():
     assert np.interp(half_radius_um, result.radius_um, result.geometric) == pytest.approx(
         0.25, abs=0.03
     )
+
+
+def test_the_perfect_lens_radii_are_right_when_the_spot_is_many_airy_radii_across():
+    """#472: LA1509-A flat side first, a 24 mm beam: the spot is about 50 Airy radii across, and
+    the curves' step out to it (2 um) was near the Airy radius (2.85 um), so the perfect lens's
+    80 % radius read 2.39 um, not 2.10. Against 1 - J0(v)^2 - J1(v)^2, scaled by the result's
+    own Airy radius (v = 3.8317 there)."""
+    bench = Bench(empty=True)
+    bench.add_lens("LA1509-A", front_z_mm=20.0)
+    bench.flip_lens(0)
+    bench.set_field(0, diameter_mm=24.0, wavelength_nm=587.6)
+    bench.autofocus()
+    result = compute_encircled_energy(bench.state())
+    assert result.radius_for_share_um(0.5, "geometric") > 40.0 * result.airy_radius_um
+
+    first_zero = 3.8317059702
+    for share in (0.5, 0.8):
+        v = brentq(
+            lambda value, share=share: 1.0 - j0(value) ** 2 - j1(value) ** 2 - share, 0.1, 5.0
+        )
+        expected_um = v / first_zero * result.airy_radius_um
+        assert result.radius_for_share_um(share, "limit") == pytest.approx(expected_um, rel=0.001)
