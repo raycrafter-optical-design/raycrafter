@@ -51,6 +51,7 @@ from raycrafter.gui.cad_install import offer_cad_install
 from raycrafter.gui.step_export_dialog import StepExportDialog
 from raycrafter.gui.svg_export_dialog import SvgExportDialog
 from raycrafter.gui.tool_icons import unsaved_design_icon
+from raycrafter.gui.tool_palette import Tool
 from raycrafter.report.report_process import ReportProcess
 
 if TYPE_CHECKING:
@@ -58,6 +59,7 @@ if TYPE_CHECKING:
 
 PROJECT_FILTER = f"RayCrafter projects (*{FILE_EXTENSION})"
 ZMX_FILTER = "Zemax files (*.zmx)"
+INSERT_FILTER = "Zemax and Optiland files (*.zmx *.json)"
 STEP_FILTER = "STEP files (*.step *.stp)"
 UNTITLED_NAME = "Untitled"
 STATUS_MESSAGE_MS = 5000
@@ -119,6 +121,7 @@ class FileActions:
         file_menu.addSeparator()
         add_action("Import ZMX...", self.import_zmx)
         self.reimport_zmx_action = add_action("Re-import Original ZMX...", self.reimport_zmx)
+        add_action("Insert from File...", self.insert_from_file)
         export_menu = file_menu.addMenu("Export")
         for text, slot in (
             ("Export ZMX...", self.export_zmx),
@@ -397,6 +400,31 @@ class FileActions:
                 "\n\n".join(["Some details were simplified:"] + notes),
             )
         self._show_status(f"Imported {file_path}")
+
+    def insert_from_file(self) -> None:
+        """File > Insert from File: the lenses of a ZMX or Optiland JSON file follow the
+        pointer, and a click adds them to the design."""
+        file_path, _selected_filter = QFileDialog.getOpenFileName(
+            self.window, "Insert lenses from file", self._start_folder(), INSERT_FILTER
+        )
+        if not file_path:
+            return  # dialog cancelled
+        try:
+            part, notes = self.model.part_from_file(file_path)
+        except ZmxImportError as error:
+            QMessageBox.critical(
+                self.window, "Insert failed", f"Could not read {file_path}:\n{error}"
+            )
+            return
+        if notes:
+            QMessageBox.information(
+                self.window,
+                "Read with changes",
+                "\n\n".join(["Some details were simplified:"] + notes),
+            )
+        # Ends any other tool's placement, which would end this one as it was put away.
+        self.window.tools.choose_tool(Tool.MOVE)
+        self.window.start_element_placement(part.elements_at(0.0), part.name)
 
     def reimport_zmx(self) -> None:
         """File > Re-import Original ZMX: rebuild the design from the file it was imported from.

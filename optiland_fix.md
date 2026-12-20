@@ -24,6 +24,16 @@ entry to "Retired".
 
 ## Active workarounds
 
+### The Zemax writer silently leaves out non-round apertures
+- **Tracked in:** RayCrafter [#479](https://github.com/raycrafter-optical-design/raycrafter/issues/479).
+- **Where:** `raycrafter/core/optiland_json.py`, `WRITTEN_APERTURES`.
+- **Problem (0.6.3):** `save_zemax_file` writes only radial apertures (plain and offset). A
+  rectangular or elliptical aperture is left out with no error or warning.
+- **Workaround:** an Optiland JSON file with any other aperture is refused before it is written
+  as ZMX.
+- **Upstream status:** not checked on `master`, not reported.
+- **Remove when:** the writer writes them, or says it cannot (`test_zmx_insert.py` has the case).
+
 ### The paraxial trace of a cylinder (toroid) uses its sphere seed
 - **Tracked in:** RayCrafter [#365](https://github.com/raycrafter-optical-design/raycrafter/issues/365)
   (stage 0 findings).

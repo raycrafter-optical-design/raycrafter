@@ -127,6 +127,7 @@ from raycrafter.core import (
     windows,
     zmx_export,
     zmx_import,
+    zmx_insert,
     zmx_left_out,
     zmx_reimport,
 )
@@ -735,6 +736,10 @@ class OpticalModel:
     def user_part(self, name: str) -> UserPart:
         """The user part with this name (``user_parts.find_part``)."""
         return user_parts.find_part(name, self.parts_folder)
+
+    def part_from_file(self, file_path: str) -> tuple[UserPart, list[str]]:
+        """A ZMX or Optiland JSON file's elements as a part (``zmx_insert.part_from_file``)."""
+        return zmx_insert.part_from_file(file_path, self.catalog)
 
     def rename_user_part(self, name: str, new_name: str) -> Path:
         """Rename a user part and its file (``user_parts.rename_part``)."""

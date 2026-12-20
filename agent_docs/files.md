@@ -1,6 +1,7 @@
 # files: project files and Zemax ZMX import/export
 
 ## Scope
+`c.zmx_insert` `c.optiland_json`
 `c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object`
 `c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export` `c.zmx_obstructions`
@@ -12,7 +13,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 `test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object`
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`
 `test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_scanner` `test_zmx_out_of_order`
-`test_plate_tilt_files`, `test_obstructions` (ZMX section); gui `test_files`.
+`test_plate_tilt_files`, `test_zmx_insert`, `test_obstructions` (ZMX section); gui `test_files`.
 
 ## Map
 - `core/default_design.raycrafter` (package data): the design every new `OpticalModel` starts with
@@ -22,6 +23,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   and New from Example are the empty bench / examples. A catalogue without `DEFAULT_LENS_PART` starts
   empty. `MW()` with no model opens it as saved (no autofocus); `MW(model)` autofocuses unless
   `focus_on_start=False`. Tests that need the old single lens at z = 100 use `tests/act508.py`.
+- `c.zmx_insert` (#479): File > Insert from File, `Bench.insert_from_file`, MCP `insert_from_file`.
+  `part_from_file` runs the ordinary `load_zmx` and returns its elements as a `UserPart` (not
+  saved), named after the file; fields, SP and IP are dropped, scanning mirrors refused. An
+  Optiland JSON file goes through `c.optiland_json` (Optiland writes it as a ZMX first), which
+  refuses what that writer loses or cannot name.
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION` 35, user parts 13).
   Reads only the current version (`_check_version`; older: "save it with RayCrafter 0.0.15
   first", #341); a design key missing from a file takes its value from `ADDED_DESIGN_KEYS`. A

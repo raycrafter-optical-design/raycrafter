@@ -22,6 +22,8 @@ from raycrafter.report.figures import PlotChoices
 from raycrafter.report.report_process import ReportProcess
 from tests.act508 import act508_model
 
+from .helpers import FakeClick, scene_point_on_axis
+
 
 def test_file_menu_new_save_open_import_and_export(
     application, discard_unsaved_changes, monkeypatch, tmp_path
@@ -42,6 +44,7 @@ def test_file_menu_new_save_open_import_and_export(
     assert [action.text() for action in file_menu.actions() if action.text()] == [
         "New", "New from Example", "Open...", "Open Recent", "Save", "Save As...",
         "Save Without Original ZMX...", "Import ZMX...", "Re-import Original ZMX...",
+        "Insert from File...",
         "Export",
     ]  # fmt: skip
     export_action = next(action for action in file_menu.actions() if action.text() == "Export")
@@ -691,4 +694,25 @@ def test_exporting_the_default_design_says_what_was_left_out_without_blocking(
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_args: (str(zmx_path), ""))
     assert window.files.export_zmx() and zmx_path.exists()
     assert [title for title, _text in modal_messages] == ["Exported with parts left out"]
+    window.close()
+
+
+def test_insert_from_file_places_the_files_lenses(application, tmp_path, monkeypatch):
+    source = act508_model()
+    path = tmp_path / "group.zmx"
+    source.save_zmx(str(path))
+    window = MainWindow(act508_model())
+    window.show()
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: (str(path), ""))
+    monkeypatch.setattr(QMessageBox, "information", lambda *_args: None)
+    count = len(window.model.state.elements)
+
+    window.files.insert_from_file()
+    assert window.side_view.placement is not None
+    window.side_view.on_scene_clicked(FakeClick(scene_point_on_axis(window.side_view, 30.0)))
+
+    assert len(window.model.state.elements) == count + 1
+    QTest.qWait(50)  # the window records the edit after the click
+    window.model.undo()  # one step
+    assert len(window.model.state.elements) == count
     window.close()

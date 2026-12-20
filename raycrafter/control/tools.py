@@ -63,6 +63,7 @@ from raycrafter.core.state import (
     PlacedObstruction,
     state_to_dict,
 )
+from raycrafter.core.user_parts import UserPart
 from raycrafter.core.windows import is_window
 from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.lenscatalog import whitebox
@@ -174,6 +175,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_label",
     "save_user_part",
     "insert_user_part",
+    "insert_from_file",
     "rename_user_part",
     "delete_user_part",
     "make_singlet_part",
@@ -1043,10 +1045,28 @@ class DesignTools(
         goes in as that instrument, with its inputs. The result includes
         ``new_element_indices``.
         """
-        part = self.model.user_part(name)
+        return self._place_part(self.model.user_part(name), front_z_mm)
+
+    def insert_from_file(self, file_path: str, front_z_mm: float) -> dict:
+        """Add the lenses of a Zemax .zmx or Optiland .json file to the design, with its front as
+        near ``front_z_mm`` as fits.
+
+        Its lenses, apertures and mirrors go in with their spacings, as one assembly named after
+        the file. Its fields, source plane and image plane are left behind. The result includes
+        ``new_element_indices`` and ``notes`` on anything simplified. To keep the lenses for
+        other designs, follow with ``save_user_part``.
+        """
+        try:
+            part, notes = self.model.part_from_file(file_path)
+        except (ZmxImportError, OSError) as error:
+            raise ValueError(f"Could not read {file_path}: {error}") from error
+        return {**self._place_part(part, front_z_mm), "notes": notes}
+
+    def _place_part(self, part: UserPart, front_z_mm: float) -> dict:
+        """Put a part on the bench as near ``front_z_mm`` as it fits."""
         free_z = self.model.free_front_z(part.elements, front_z_mm)
         if free_z is None:
-            raise ValueError(f"The user part {name!r} does not fit anywhere on the bench")
+            raise ValueError(f"{part.name!r} does not fit anywhere on the bench")
         new_elements = part.elements_at(free_z)
         if part.instrument is None:
             new_indices = self.model.insert_elements(new_elements, assembly_name=part.name)

@@ -347,3 +347,30 @@ class AssemblyMethods:
         result = self._call("insert_user_part", name=name, front_z_mm=float(front_z_mm))
         lenses = self.elements
         return [lenses[index] for index in result["new_element_indices"]]
+
+    def insert_from_file(
+        self, file_path: str | Path, front_z_mm: float
+    ) -> tuple[list[ElementInfo], list[str]]:
+        """Add the lenses of a Zemax ``.zmx`` or Optiland ``.json`` file to the design.
+
+        Its lenses, apertures and mirrors go in with their spacings, as one assembly named
+        after the file, with the front as near ``front_z_mm`` as fits. The file's fields,
+        source plane and image plane are left behind.
+
+        Returns
+        -------
+        tuple of (list of ElementInfo, list of str)
+            Snapshots of the new elements, and notes on anything that was simplified.
+
+        Raises
+        ------
+        ValueError
+            If the file cannot be read or inserted, or it fits nowhere.
+        """
+        result = self._call(
+            "insert_from_file",
+            file_path=str(Path(file_path).expanduser().resolve()),
+            front_z_mm=float(front_z_mm),
+        )
+        elements = self.elements
+        return [elements[index] for index in result["new_element_indices"]], result["notes"]

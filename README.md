@@ -28,7 +28,7 @@ tracing is done by [Optiland](https://github.com/optiland/optiland).
   system, not only at the image. Tolerancing gives sensitivities, a holder specification and
   Monte Carlo runs.
 - **3D view:** View > Show 3D View shows the lenses and rays in a window you can rotate.
-- **Files:** save designs as RayCrafter project files, import and export Zemax `.zmx` files,
+- **Files:** save designs as RayCrafter project files, import and export Zemax `.zmx` files, insert lenses designed in Zemax or Optiland,
   and open the Web report (Analyse menu) with a 3D view in your browser, which updates as you
   change the design and can be saved as one file to send to others. The ZMX import handles
   fold mirrors, galvo scans and ray aiming.
