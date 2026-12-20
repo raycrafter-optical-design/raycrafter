@@ -535,23 +535,25 @@ so with one that clips nothing every result equals the bench without it
 ## Scanning mirrors part way along the path (#375)
 Flds are scan positions (`c.scanners`). Every launch gives rays their flds' scan angles
 (`field_launch.give_scan_angles`), so single-fld analyses trace the selected fld's scan; sweeps
-"against fld angle" are against the **first** scanner's optical angle: `fields.swung_to_angle`
+"against fld angle" are against the **fast** scanner's optical angle (`scanners.fast_number`: the
+the user's choice or `automatic_fast_number`, bench.md; #451 stage 4): `fields.swung_to_angle`
 turns it (`scanners.with_swept_angle`, others kept), `fields.chief_ray_angle_deg` returns it.
 Rules:
 - The plane a sweep moves in is `scanners.sweep_direction` (the scanner's turn, unfolded; y
   otherwise). Field curvature swaps the x/y fans when it is nearer x; beam crossing measures the
-  centre along it and pivots on the first scanner (`beam_crossing._pivot`).
-- Distortion with scanners: grid of the first two scanners' angles (u rows, v columns, each
+  centre along it and pivots on the fast scanner (`beam_crossing._pivot`). `focusing.scanner_image_z`
+  stays the first scanner on the path.
+- Distortion with scanners: grid of the fast and slow scanners' angles (`scanners.slow_number`: the first other than the fast; u rows, v columns, each
   along its direction, the scan square; one scanner: a (n, 1) line); ideal = f proj(u) d1 +
   f proj(v) d2, scale along d1 (`distortion._ScanGrid`). Galvo-pair pincushion is the result.
-- Footprint 2D grid: first x second scanner; none with one scanner. Back aperture walk = #136:
+- Footprint 2D grid: fast x slow scanner; none with one scanner. Back aperture walk = #136:
   two mirrors a gap apart, and a laser off the middle of the mirror (the fld's `offset_mm` /
   `offset_x_mm`: (f2/f1) h (1/cos a - 1) in the scan plane, none along the pivot).
 - Axis names (#388): the sweep results (rms, vignetting, wavefront, field curvature,
   distortion) carry `angle_label` = `scanners.sweep_angle_label` ("scan angle (deg)" for a
   scanned fld, else "field angle (deg)"); GUI panels, report figures and charts draw it.
 - Vignetting's relative illumination: the side step tilts the beam across the scan about the
-  first scanner by tan(step) cos(scan) (exact for a beam meeting it along the axis).
+  fast scanner by tan(step) cos(scan) (exact for a beam meeting it along the axis).
 - Refused: image simulation (`scanners.IMAGE_SIMULATION_REASON`), Seidel with a scanner behind
   a lens (`NOT_BEHIND_LENS_REASON`), distortion of object points.
 - `test_scan_analyses` checks each sweep against the equivalent design (beams tilted about the

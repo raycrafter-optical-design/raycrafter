@@ -74,7 +74,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.fold_mirror_tools`: `DesignTools` mixin: `add_mirror`, `insert_mirror`, `set_mirror` (fold
   mirrors and curved ones: `radius_mm` + concave, `conic`; in `set_mirror` a radius of 0 makes it
   flat, #373; `c.fold_mirrors`), `set_mirror_scan`, `set_scan_pattern` (#375, `c.scanners`;
-  `get_design`: a mirror's `scan`, a fld's `scan_angles_deg`, the design's `scan_pattern`;
+  `get_design`: a mirror's `scan` (with `role`, `part`, `angle_limit_deg` = the part's cap; `control.tools.scan_properties`), a fld's `scan_angles_deg`, the design's `scan_pattern`;
   `ElementInfo.scan`, `FieldInfo.scan_angles_deg`), `get_position_in_space` (`c.fold_path`). `get_design` and
   `ElementInfo.kind`: "curved_mirror" for a curved one, with `radius_mm`, `conic`, `focal_length_mm`
   (an off-axis parabola, #376: `off_axis_deg`, `collimates`, set by `off_axis_deg`,

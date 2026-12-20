@@ -40,7 +40,6 @@ from raycrafter.core.project_values import (
     read_text,
 )
 from raycrafter.core.state import (
-    SCAN_ROLES,
     AnyElement,
     LensAberrations,
     MirrorScan,
@@ -164,11 +163,10 @@ FOLD_MIRROR_KEYS = [
     "outline_mm",
 ]
 # A scanning mirror's "scan" (#375): null for a mirror that stands still, else these keys.
-MIRROR_SCAN_KEYS = ["max_angle_deg", "angle_count", "pivot_depth_mm", "role", "part"]
+MIRROR_SCAN_KEYS = ["max_angle_deg", "angle_count", "pivot_depth_mm", "part"]
 # A scan's keys added without a new format version (#451, as ``ADDED_DESIGN_KEYS``): key -> its
-# value in a file that lacks it. A null role is given by the mirror's place on the path
-# (``scanners.assign_roles``), a null part is a plain scanning mirror (``MirrorScan.part``).
-ADDED_MIRROR_SCAN_KEYS: dict[str, object] = {"role": None, "part": None}
+# value in a file that lacks it. A null part is a plain scanning mirror (``MirrorScan.part``).
+ADDED_MIRROR_SCAN_KEYS: dict[str, object] = {"part": None}
 SCANNER_PART_KEYS = ["maker", "part_number", "mirror_index"]
 # Mirror keys added without a new format version (#373, a curved mirror: as
 # ``ADDED_DESIGN_KEYS``): key -> its value in a file that lacks it, a flat mirror. Never change a
@@ -445,12 +443,9 @@ def _scan_from_dict(scan_data: object, where: str) -> MirrorScan:
             raise ValueError(f"the scanner {part.part_number!r} is not in the catalogue") from error
         if not 0 <= part.mirror_index < len(entry.mirrors):
             raise ValueError(f"the {part.part_number} has no mirror {part.mirror_index}")
-    role = scan_data["role"]
-    if role is not None and role not in SCAN_ROLES:
-        raise ValueError(f"a scan's role is fast or slow, not {role!r}")
     scan = scanners.make_scan(
         {key: read_number(scan_data[key], f"{where} scan {key}") for key in numbers},
-        replace(scanners.DEFAULT_SCAN, role=role or scanners.DEFAULT_SCAN.role, part=part),
+        replace(scanners.DEFAULT_SCAN, part=part),
     )
     return scan
 

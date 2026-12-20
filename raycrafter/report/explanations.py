@@ -317,7 +317,8 @@ EXPLANATIONS = {
             "colours, each with a ring around its chief ray, the central ray of the beam.",
             "The <b>darker grey line</b> is the path of the chief ray as the selected field is swung "
             "up and down, with the whole spots along the way. The <b>pale grid</b> is where the "
-            "chief ray goes as it is scanned in x and y together, like a two-mirror scanner: its "
+            "chief ray goes as it is scanned in x and y together (for scanning mirrors, the fast "
+            "scanner and the next): its "
             "width and height are the <b>field of view</b> in this plane, and a bowed grid shows "
             "distortion. A teal outline is the detector.",
             "Beams swing about the point where they cross the source plane, so put the source plane "

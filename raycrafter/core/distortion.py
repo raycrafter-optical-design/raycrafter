@@ -26,11 +26,11 @@ would report a defocused image as distorted all over, even next to the axis.
 Where a point's image is can be taken from its chief ray or from the centroid of its spot.
 
 With **scanning mirrors** part way along the path (#375) the grid is of scan angles: the
-first scanner's angle along the plane it scans in (``scanners.scan_direction``) and the
-second's along its own, each from -max to +max of its scan (the scan square; with one scanner
+fast scanner's angle along the plane it scans in (``scanners.scan_direction``) and the
+slow one's along its own, each from -max to +max of its scan (the scan square; with one scanner
 a single line). The ideal image of a pair of angles is f times the sum of their projections,
 each along its scanner's direction, so the pincushion of two mirrors a distance apart shows
-as distortion. The curve runs along the first scanner, and the scale is measured on it.
+as distortion. The curve runs along the fast scanner, and the scale is measured on it.
 
 If the **output is afocal** (``availability.has_afocal_output``), there is no image plane
 position to measure: the image plane is wherever the rays cross, and the chief rays of all
@@ -93,7 +93,7 @@ class DistortionResult:
     object height or field angle.
 
     The grid arrays have shape (n, n), with y changing along the first axis and x along the
-    second (with scanning mirrors: the first scanner's angle, then the second's; (n, 1) for
+    second (with scanning mirrors: the fast scanner's angle, then the slow one's; (n, 1) for
     one scanner). Image points are NaN where no light gets through. For a finite object the curve
     is ``heights`` and ``height_distortion_percent``; for beams it is ``angles_deg`` with
     ``f_tan_percent`` and ``f_theta_percent``; the other kind's arrays are empty. With
@@ -408,27 +408,32 @@ def _beam_distortion(
 
 
 class _ScanGrid:
-    """The distortion grid of scanning mirrors (#375): the first scanner's angle u and the
-    second's v (0 with one scanner), each scanner moving the image along its own direction."""
+    """The distortion grid of scanning mirrors (#375): the fast scanner's angle u and the
+    slow one's v (0 with one scanner), each scanner moving the image along its own direction."""
 
     def __init__(self, state: OpticalState, selected: BeamField) -> None:
         mirrors = scanners.scanning_mirrors(state)
+        self.state = state
         self.selected = selected
-        self.has_second = len(mirrors) > 1
-        first_direction = scanners.scan_direction(mirrors[0])
-        if self.has_second:
-            second_direction = scanners.scan_direction(mirrors[1])
-        else:  # no second scanner: the grid is a line, and v (always 0) goes across it
+        slow_number = scanners.slow_number(state)
+        self.has_second = slow_number is not None
+        fast = mirrors[scanners.fast_number(state)]
+        first_direction = scanners.scan_direction(fast)
+        if slow_number is not None:
+            slow = mirrors[slow_number]
+            second_direction = scanners.scan_direction(slow)
+            slow_max_deg = slow.scan.max_angle_deg if slow.scan is not None else 0.0
+        else:  # no slow scanner: the grid is a line, and v (always 0) goes across it
             second_direction = (-first_direction[1], first_direction[0])
+            slow_max_deg = 0.0
         self.directions = (first_direction, second_direction)
-        self.max_angles_deg = tuple(
-            mirror.scan.max_angle_deg if mirror.scan is not None else 0.0 for mirror in mirrors[:2]
-        ) + ((0.0,) if not self.has_second else ())
+        fast_max_deg = fast.scan.max_angle_deg if fast.scan is not None else 0.0
+        self.max_angles_deg = (fast_max_deg, slow_max_deg, 0.0)
 
     def beam_at(self, u: float, v: float) -> AnyField:
-        """The selected beam with the first scanner at u and the second at v (degrees)."""
-        beam = scanners.with_scan_angle(self.selected, 0, u)
-        return scanners.with_scan_angle(beam, 1, v) if self.has_second else beam
+        """The selected beam with the fast scanner at u and the slow one at v (degrees)."""
+        beam = scanners.with_swept_angle(self.state, self.selected, u)
+        return scanners.with_slow_angle(self.state, beam, v) if self.has_second else beam
 
 
 def _projected(values, mapping: str):

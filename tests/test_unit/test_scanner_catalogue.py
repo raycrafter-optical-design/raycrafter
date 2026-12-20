@@ -83,13 +83,12 @@ def test_find_scanner_ignores_case():
         find_scanner("no such scanner")
 
 
-def test_roles_and_pairs():
+def test_pairs():
     for entry in load_scanners().values():
-        roles = [mirror.default_role for mirror in entry.mirrors]
         if entry.kind == "resonant":
-            assert roles == ["fast"]
+            assert len(entry.mirrors) == 1
         elif entry.is_pair:
-            assert roles == ["fast", "slow"]
+            assert len(entry.mirrors) == 2
             assert entry.pivot_spacing_mm > 0 and entry.face_spacing_mm > 0
             assert entry.face_spacing_mm < entry.pivot_spacing_mm
             assert entry.mirrors[0].turn_deg == 0.0
@@ -97,7 +96,7 @@ def test_roles_and_pairs():
             # the second mirror catches the beam the first one walks: it is the larger
             assert _area(entry.mirrors[1]) > _area(entry.mirrors[0])
         else:
-            assert roles == ["fast"]
+            assert len(entry.mirrors) == 1
             assert entry.pivot_spacing_mm is None
 
 

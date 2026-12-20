@@ -430,9 +430,6 @@ class ScannerPart:
     mirror_index: int = 0
 
 
-SCAN_ROLES = ("fast", "slow")
-
-
 @dataclass(frozen=True)
 class MirrorScan:
     """How a flat fold mirror scans: a galvo or resonant scanner part way along the path (#375).
@@ -450,10 +447,6 @@ class MirrorScan:
         How many angles the scan has, from -``max_angle_deg`` to +``max_angle_deg``.
     pivot_depth_mm : float
         How far behind the face the mirror turns (mm); 0 puts the pivot on the face.
-    role : str
-        ``"fast"`` or ``"slow"``: what the scanner is for (#451). The fields and legends name a
-        scanner by it. A plain scanning mirror's follows its place on the path (the first is
-        fast, later ones slow: ``scanner_parts.assign_roles``); a catalogue scanner's is chosen.
     part : ScannerPart or None
         The catalogue part this mirror is, or None for a plain scanning mirror (made with the
         Mirror tool). A mirror of a part is bound by the part's limits (``scanner_parts``).
@@ -462,7 +455,6 @@ class MirrorScan:
     max_angle_deg: float = 5.0
     angle_count: int = 3
     pivot_depth_mm: float = 0.0
-    role: str = "fast"
     part: ScannerPart | None = None
 
 
@@ -1525,6 +1517,10 @@ class OpticalState:
     scan_pattern : ScanPattern
         Which combinations of the angles of two or more scanning mirrors are fields (#375,
         ``scanners``); unused with fewer.
+    fast_scanner_id : str or None
+        The ``element_id`` of the scanning mirror the user chose as the design's fast axis (the
+        one sweeps and plots against scan angle turn); None, or the id of a mirror that is gone
+        or no longer scans, leaves it to ``scanners.fast_number``'s rules.
     instruments : dict of int to Instrument
         The live instruments (#377), by the id of the assembly of the elements each made
         (``raycrafter.core.instruments``). An assembly that is not here is a plain one.
@@ -1573,6 +1569,7 @@ class OpticalState:
     source_gap_tissue: str | None = None
     light_guide: LightGuide | None = None
     scan_pattern: ScanPattern = ScanPattern.LINES_AND_OUTLINE
+    fast_scanner_id: str | None = None
     instruments: dict[int, Instrument] = field(default_factory=dict)
 
     @property
@@ -1717,6 +1714,7 @@ class OpticalState:
                 emitter=None,
                 source_medium_before_phantom=None,
                 source_gap_tissue=None,
+                fast_scanner_id=None,  # which scan a sweep turns changes no optics
                 # The size of a mirror that is switched off changes nothing.
                 scan_mirror=state.scan_mirror if state.scan_mirror.enabled else ScanMirror(),
                 # Nor does the fill factor of beams that are uniform.

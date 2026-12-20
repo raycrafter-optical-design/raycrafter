@@ -217,8 +217,12 @@ class FoldMirrorTools:
 
         Scan positions are fields: while a mirror scans, the fields are every input beam at
         every scan position at every wavelength, and each field's ``scan_angles_deg`` gives
-        every scanner's optical angle (in the order the light meets them). Analyses of one
-        field use the selected one; those "against field" are against scan angle. Fields
+        every scanner's optical angle (in the order the light meets them; see ``get_design`` for
+        the scanners' names; ``fast_scanner`` is the one sweeps turn). Analyses of one field use the
+        selected one; those "against field" are against scan angle, the **fast** scanner's
+        (``get_design``'s ``fast_scanner``: a resonant scanner, the first mirror of a
+        close-coupled pair, a much smaller galvo, else the first on the path), and a
+        two-dimensional scan has its angle in y and the first other scanner's in x. Fields
         cannot then be added or removed; a value set on a field (``set_field``) is set at
         every scan position of its beam. At most 100 fields. Not with the scan mirror on the
         source plane or a light guide; a design with one cannot be saved as ZMX yet.
@@ -231,8 +235,8 @@ class FoldMirrorTools:
         return self.get_design()
 
     def set_scan_pattern(self, pattern: str) -> dict:
-        """Choose which combinations of two or more scanning mirrors' angles are fields:
-        "lines_and_outline" (the default: each mirror swept with the others at 0, and the
+        """Choose which combinations of two or more scanning mirrors' angles are
+        fields: "lines_and_outline" (the default: each mirror swept with the others at 0, and the
         outline of the scan, its whole perimeter for two), "lines_and_corners" (the lines and
         the corners only) or "grid" (every combination). The corners are always there. With
         5 angles each, two mirrors give 21, 13 or 25 positions."""

@@ -208,7 +208,7 @@ def test_it_is_two_scanners_at_the_relays_focal_planes():
     assert [lens_1.z - first.z, lens_2.z - lens_1.z, second.z - lens_2.z] == [50.0, 150.0, 100.0]
     assert (first.turn_deg, second.turn_deg) == (0.0, 90.0)  # x then y
     assert first.scan == scanners.MirrorScan(MAX_ANGLE_DEG, 3, 0.0)
-    assert second.scan == scanners.MirrorScan(MAX_ANGLE_DEG, 3, 0.0, role="slow")  # by path order
+    assert second.scan == scanners.MirrorScan(MAX_ANGLE_DEG, 3, 0.0)
     assert (first.diameter_mm, second.diameter_mm) == (12.0, 24.0)  # the second follows the beam
     # Wide enough for the whole scan: 2 f1 tan(8 deg) + 12 mm x 2, with 10 % to spare.
     expected_mm = 1.1 * (2.0 * 50.0 * math.tan(math.radians(8.0)) + 24.0)

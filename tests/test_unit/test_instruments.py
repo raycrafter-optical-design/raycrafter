@@ -422,7 +422,7 @@ UNGUARDED_METHODS = {
             "set_fields_value",
             "set_field_wavelengths", "set_field_colour", "set_colour_rule", "set_rays_per_field",
             "set_finite_object", "set_beam_profile", "set_gaussian_fill_factor",
-            "set_scan_mirror", "set_scan_pattern", "set_light_guide", "clear_light_guide",
+            "set_scan_mirror", "set_scan_pattern", "set_fast_scanner", "set_light_guide", "clear_light_guide",
             "set_fields_fill_stop", "set_stop_fill_fraction", "set_detector", "place_detector",
             "remove_detector", "set_image_radius", "set_image_semi_aperture",
             "set_evaluation_plane", "separate_evaluation_plane", "couple_evaluation_plane",

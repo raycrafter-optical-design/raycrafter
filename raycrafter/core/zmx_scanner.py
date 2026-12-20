@@ -116,6 +116,7 @@ def write_scanners(lines: list[str], state: OpticalState) -> list[str]:
     written: list[list[str]] = []
     folds_passed = 0
     mirrors_passed = 0
+    fast = scanners.fast_number(state)
     # For each scanner in path order: its break's and return break's place in ``written``,
     # the PARM they set and the fold's tilt.
     operands: list[tuple[int, int, int, float]] = []
@@ -141,7 +142,8 @@ def write_scanners(lines: list[str], state: OpticalState) -> list[str]:
         pivot = pivot_mm != 0.0
         if pivot:
             written.append(_coordinate_break(axis, 0.0, pivot_mm))
-        written.append(_with_comment(_coordinate_break(axis, tilt_deg, -pivot_mm), number))
+        comment = f"{mirror.name}{' (fast axis)' if number == fast else ''}"
+        written.append(_with_comment(_coordinate_break(axis, tilt_deg, -pivot_mm), comment))
         break_position = len(written) - 1
         written.append(block)
         if pivot:
@@ -188,9 +190,11 @@ def _break_tilt(block: list[str]) -> tuple[str, float]:
     return ("x", values["3"]) if values.get("3", 0.0) != 0.0 else ("y", values["4"])
 
 
-def _with_comment(block: list[str], number: int) -> list[str]:
-    """A scanner's break with the marker (and which scanner it is) as its comment."""
-    return [block[0], f"  COMM {SCANNER_MARKER} {number + 1}", *block[1:]]
+def _with_comment(block: list[str], name: str) -> list[str]:
+    """A scanner's break with the marker and the scanner's name (with "(fast axis)" for the
+    design's fast scanner) as its comment. The importer looks only for the marker: it makes
+    its own choice of the fast axis (``scanners.automatic_fast_number``)."""
+    return [block[0], f"  COMM {SCANNER_MARKER} {name}", *block[1:]]
 
 
 # ------------------------------------------------------------------------------ the import
@@ -423,14 +427,9 @@ def apply_scanners(
         return
     angles_by_configuration, active = _scan_angles(text, found)
     points = {tuple(angles) for angles in angles_by_configuration}
-    settings = []
     for number, scanner in enumerate(found):
-        scan = _mirror_scan(sorted({point[number] for point in points}), scanner)
-        mirrors[scanner.fold_index].scan = scan
-        settings.append(
-            f"surface {scanner.break_surface_number}: +/-{scan.max_angle_deg:g} degrees "
-            f"(optical), {scan.angle_count} angles, pivot {scan.pivot_depth_mm:g} mm behind "
-            "the face"
+        mirrors[scanner.fold_index].scan = _mirror_scan(
+            sorted({point[number] for point in points}), scanner
         )
     try:
         scanners.check_design_may_scan(state)
@@ -445,6 +444,16 @@ def apply_scanners(
         raise ZmxImportError(str(error)) from None
     selected = state.selected_field
     scanners.sync_fields(state)
+    settings = []
+    for number, scanner in enumerate(found):
+        fast_axis = ", the fast axis" if number == scanners.fast_number(state) else ""
+        scan = mirrors[scanner.fold_index].scan
+        assert scan is not None
+        settings.append(
+            f"surface {scanner.break_surface_number}{fast_axis}: "
+            f"+/-{scan.max_angle_deg:g} degrees (optical), {scan.angle_count} angles, pivot "
+            f"{scan.pivot_depth_mm:g} mm behind the face"
+        )
     active_point = tuple(angles_by_configuration[active])
     state.selected_field_index = next(
         (

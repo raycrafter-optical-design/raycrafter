@@ -66,17 +66,19 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - `c.scanner_parts` (#451, Stage 3): catalogue scanners on the bench, no new element type: one or two
   scanning `PlacedMirror`s whose face is the measured outline (`face_settings`: polygon, or
   `ELLIPSE_FREE` for CRS) and whose `MirrorScan` has `part` (`ScannerPart`: maker, part number,
-  mirror index), `role`, the measured pivot depth and max = min(5, part max). `make_scanner(entry, z,
-  rotation_deg, order, role, mirrors_before)`, `place_scanner` (behind the last element) /
+  mirror index), the measured pivot depth and max = min(5, part max); each mirror's `label` is the part
+  number, or "<part> fast" / "<part> slow" for a pair (first, smaller mirror = fast; made unique by
+  `_unique_labels`). `make_scanner(entry, z,
+  rotation_deg, mirrors_before, state)`, `place_scanner` (behind the last element) /
   `insert_scanner` (at z; `placement.insert_elements`, so the front-of-bench and overlap rules and
-  `sync_fields` apply), `set_scanner_role`, `scanner_warnings` (two fast scanners, and `beam_warnings`: the fields' beam diameter wider than the part's rated beam, judged only while no lens or curved mirror is in front, no trace; surfaced with the
+  `sync_fields` apply), `scanner_warnings` (= `beam_warnings`: the fields' beam diameter wider than the part's rated beam, judged only while no lens or curved mirror is in front, no trace; surfaced with the
   black-box and immersion warnings in `get_summary`, the status bar and the report), `internal_gap_mm`.
   A pair is a locked assembly named after the part. Orientation and gap: the module docstring (read it
   before touching signs; `test_scanner_parts` fits the plates to the CAD's by a rigid motion, for every
-  pair, with 0-2 mirrors in front). OM `add_scanner`, `insert_scanner`, `set_scanner_role`.
+  pair, with 0-2 mirrors in front). OM `add_scanner`, `insert_scanner`, `set_fast_scanner`.
   Rules elsewhere: `scanners.check_part_limit` / `part_limit_deg` (the cap, in `make_scan` and
-  `set_scan`; a tagged mirror's range is the part's), `scanners.assign_roles` (plain scanners by path
-  order, run by `sync_fields`), `fold_mirrors._refuse_changes_to_a_scanner_part` (no curving,
+  `set_scan`; a tagged mirror's range is the part's), `scanners.fast_number` / `automatic_fast_number` / `set_fast_scanner` (the design's fast axis,
+  below), `fold_mirrors._refuse_changes_to_a_scanner_part` (no curving,
   resizing, reshaping or stopping a tagged mirror; values sent back unchanged are fine), `scan_label`.
 - `c.obstructions`: opaque obstructions with spider vanes (`PlacedObstruction`, #374): a body
   (`ObstructionShape` round / ellipse / rectangle, optionally off centre) and N vanes (default 4 of
@@ -478,9 +480,16 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   Editing a pair's second `turn_deg` is refused; a single's turn is free. New edit paths that reorder
   or add mirrors must reach `sync_fields`.
   A pair's gap is `pivot_spacing - (depth1 + depth2) cos 45` (not `face_spacing_mm`: the straight
-  distance between the face points). Splitting a pair's assembly keeps the tags and roles. A pair
-  keeps one fast and one slow (`set_scanner_role` swaps); a single's role is free; a plain scanner's
-  follows its place on the path and cannot be set. Two fast scanners warn, never refuse.
+  distance between the face points). Splitting a pair's assembly keeps the tags and names.
+  **The fast axis** (Rob 261220): fast/slow is not a per-mirror property (only inside a close-coupled pair
+  is it meaningful, and there the first, smaller mirror is fast). The design has one fast axis, the
+  scanner sweeps and "against scan angle" plots turn: `OS.fast_scanner_id` (an `element_id`, None =
+  automatic; a gone or non-scanning mirror falls back to automatic; file key `fast_scanner` = its
+  element index), else `scanners.automatic_fast_number`: (a) the first resonant scanner, (b) the first
+  mirror of the first close-coupled pair, (c) a galvo whose face area is at most
+  `MUCH_SMALLER_AREA_RATIO` (0.8) of the next smallest's, (d) the first scanning mirror. `slow_number` =
+  the first scanner on the path that is not the fast one (the 2D grids' second axis). Scanners are
+  named by element name everywhere (`scan_label`, get_design `fast_scanner`).
 - Instruments (#377, Rob 261215): their elements change only through their inputs. OM methods that
   can change elements carry `_keeps_instruments` (model.py): with an instrument on the bench they
   deep-copy OS (~0.3 ms), run, and put it back in place (the same OS object) with a `ValueError`

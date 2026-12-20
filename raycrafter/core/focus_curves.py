@@ -182,7 +182,7 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     version gave, mixes in spherical aberration and coma (#215).
     Optiland's ``FieldCurvature`` class is not used (see agent_docs/analyses.md).
 
-    With scanning mirrors part way along the path (#375) the first scanner is turned instead,
+    With scanning mirrors part way along the path (#375) the fast scanner is turned instead,
     and the tangential plane is the one it scans in: where that is nearer x than y (a mirror
     turning the light to the side), the fans in x and y swap roles.
 

@@ -326,7 +326,7 @@ def test_a_scanner_is_its_fold_with_breaks_that_turn_the_mirror_about_the_pivot(
     assert parm(fold, 3) == parm(second, 3) == -45.0  # folding down (turn 270)
     assert (thickness(to_pivot), thickness(turning)) == (5.0, -5.0)
     assert (thickness(back_to_pivot), thickness(returning)) == (5.0, -5.0)
-    assert f"COMM {SCANNER_MARKER} 1" in turning
+    assert any(line.startswith(f"COMM {SCANNER_MARKER} ") for line in turning)
     # Saved in the configuration at rest; 5 configurations, the third active.
     assert parm(turning, 3) == parm(returning, 3) == 0.0
     text = path.read_text(encoding="ascii")
@@ -408,7 +408,7 @@ def test_a_mirror_turned_part_way_along_comes_back_as_a_scanner_without_the_mark
     """Another program's file: no marker, but the mirror is not first, so it is a scanner."""
     state = behind_a_lens(pivot_mm=2.0)
     path = exported(state, tmp_path)
-    text = re.sub(rf"(?m)^  COMM {SCANNER_MARKER} \d+\n", "", path.read_text(encoding="ascii"))
+    text = re.sub(rf"(?m)^  COMM {SCANNER_MARKER} .*\n", "", path.read_text(encoding="ascii"))
     assert SCANNER_MARKER not in text
     path.write_text(text, encoding="ascii")
     assert_same_scan(state, load_zmx(str(path), CATALOG).state)

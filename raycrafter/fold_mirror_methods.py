@@ -268,7 +268,8 @@ class FoldMirrorMethods:
         ``turn_deg``. ``max_angle_deg`` is the optical angle each way (twice the mirror's
         turn), ``angle_count`` the number of angles, ``pivot_depth_mm`` how far behind the
         face it turns; left out, kept. The fields become every input beam at every scan
-        position at every wavelength (``FieldInfo.scan_angles_deg``).
+        position at every wavelength (``FieldInfo.scan_angles_deg``, one angle per scanner in path
+        order; sweeps and plots against scan angle turn the fast scanner).
 
         Raises
         ------
@@ -301,8 +302,8 @@ class FoldMirrorMethods:
         return self.element(element)
 
     def set_scan_pattern(self, pattern: str) -> None:
-        """Choose which combinations of two or more scanning mirrors' angles are fields:
-        "lines_and_outline" (the default), "lines_and_corners" or "grid"; the corners are
+        """Choose which combinations of two or more scanning mirrors' angles are
+        fields: "lines_and_outline" (the default), "lines_and_corners" or "grid"; the corners are
         always there (see ``set_mirror_scan``)."""
         self._call("set_scan_pattern", pattern=pattern)
 

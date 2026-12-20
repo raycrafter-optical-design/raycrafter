@@ -26,8 +26,8 @@ Example
 -------
 >>> from raycrafter.lenscatalog import scanners
 >>> pair = scanners.find_scanner("GVS002")
->>> [mirror.default_role for mirror in pair.mirrors]
-['fast', 'slow']
+>>> len(pair.mirrors)
+2
 """
 
 from __future__ import annotations
@@ -106,8 +106,6 @@ class ScannerMirror:
         The plate's thickness and how far behind the face the shaft's axis is.
     max_optical_angle_deg : float
         The most the light can be turned to each side (twice the mirror's own turn).
-    default_role : str
-        ``"fast"`` or ``"slow"``: a pair's first mirror in beam order is fast.
     turn_deg : float
         The direction the light turns towards, relative to the unit: 0 for the first (or only)
         mirror; for the second of a pair 90 or 270 (the unit's handedness), in the axes
@@ -124,7 +122,6 @@ class ScannerMirror:
     thickness_mm: float
     pivot_depth_mm: float
     max_optical_angle_deg: float
-    default_role: str
     turn_deg: float
     travel_sign: int
 
@@ -195,7 +192,6 @@ def _mirror_from_record(record: dict) -> ScannerMirror:
         thickness_mm=float(record["thickness_mm"]),
         pivot_depth_mm=float(record["pivot_depth_mm"]),
         max_optical_angle_deg=float(record["max_optical_angle_deg"]),
-        default_role=record["default_role"],
         turn_deg=float(record["turn_deg"]),
         travel_sign=int(record["travel_sign"]),
     )

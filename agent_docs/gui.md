@@ -144,7 +144,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Scans box, max optical angle, count, pivot depth, and the design's pattern (enabled with 2+
   scanners; `pattern_changed` -> `ToolActions.on_scan_pattern_changed`); limits are
   `c.fold_mirrors`' and `c.scanners`' (never repeat them). The field list names a scan field
-  "Field n  scan a°, b°" (`field_editor._list_name`); + and - are off while scanners make the flds. Shown for the Mirror tool and for a selected mirror;
+  "Field n  scan <mirror name> a°, <name> b°" (`field_editor._list_name`, `scanners.scan_label`); + and - are off while scanners make the flds. Shown for the Mirror tool and for a selected mirror;
   `ToolActions.on_mirror_changed` applies it (a refusal goes to the status bar), and a run of
   edits of one box is one undo step. `fold_tags`: `FoldTags`, the "fold, turns up" tag by each
   mirror saying that the side view is drawn straight (View > Folded side view draws it folded). The element menu

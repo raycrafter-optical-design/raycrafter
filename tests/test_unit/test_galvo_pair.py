@@ -215,7 +215,7 @@ def test_it_is_an_elliptical_x_mirror_and_a_rectangular_y_mirror_the_gap_apart()
     assert (x_mirror.turn_deg, y_mirror.turn_deg) == (0.0, 90.0)  # x then y
     assert x_mirror.shape == MirrorShape.ELLIPSE and y_mirror.shape == MirrorShape.RECTANGLE
     assert x_mirror.scan == scanners.MirrorScan(5.0, 3, 0.0)
-    assert y_mirror.scan == scanners.MirrorScan(4.0, 3, 0.0, role="slow")  # by path order
+    assert y_mirror.scan == scanners.MirrorScan(4.0, 3, 0.0)
     assert x_mirror.diameter_mm == scanner_relay.DEFAULT_MIRROR_MM
     needed = galvo_pair.needed_second_mirror_mm(pair_inputs(state))
     step_mm = scanner_relay.MIRROR_SIZE_STEP_MM

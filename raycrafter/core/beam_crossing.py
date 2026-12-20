@@ -11,7 +11,7 @@ decide how still the beam is there:
   of the pupil), so no plane has every beam perfectly still.
 
 The selected field is swung from 0 to the largest angle of the design's fields. With scanning
-mirrors part way along the path (#375) the first scanner is turned instead
+mirrors part way along the path (#375) the fast scanner is turned instead
 (``fields.swung_to_angle``): the beams swing about it, so it takes the source plane's part
 below, and the centre is measured along the plane it scans in (``scanners.sweep_direction``). The centre of
 each beam (the centroid of its rays that get through) is a straight line behind the last lens,
@@ -275,10 +275,10 @@ def _relay_focal_points(state: OpticalState) -> tuple[tuple[PlaneOffset, ...], K
 
 
 def _pivot(state: OpticalState) -> tuple[str, float]:
-    """What the beams swing about, and its z (mm): the first scanning mirror part way along the
+    """What the beams swing about, and its z (mm): the fast scanning mirror part way along the
     path (#375), the aperture stop while the fields fill it, or the source plane."""
     if scanners.is_scanned(state, state.selected_field):
-        mirror = scanners.scanning_mirrors(state)[0]
+        mirror = scanners.fast_mirror(state)
         return mirror.name, mirror.z
     stop = filled_stop(state)
     if stop is not None:

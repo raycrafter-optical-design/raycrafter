@@ -115,7 +115,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `set_scan`, `set_scan_pattern`, `OM.record_undo_step`), `set_scan`, `make_scan`, guards
   (`check_may_scan`, `check_design_may_scan`, `check_may_add_or_remove`, `fields_sharing`,
   `check_field_count`: `MAX_ANGLE_COUNT` 11, `MAX_FIELD_COUNT` 100), ZMX both ways in `c.zmx_scanner` (files.md),
-  `ray_angles_by_mirror`, `scan_label` ("scan fast 2.5°, slow -5°"). `MirrorScan` also has `role` (fast|slow; `assign_roles`: plain scanners by path order, in `sync_fields`) and `part` (catalogue scanner, `c.scanner_parts`, bench.md; `check_part_limit` caps its angle, `set_scan` refuses stopping it or changing its part). OM `set_mirror_scan`, `set_scan_pattern`.
+  `ray_angles_by_mirror`, `scan_label` ("scan QS7X-AG 2.5°, GVS011 -5°": element names; the fast axis `fast_number`, bench.md). `MirrorScan` also has `part` (catalogue scanner, `c.scanner_parts`, bench.md; `check_part_limit` caps its angle, `set_scan` refuses stopping it or changing its part). OM `set_mirror_scan`, `set_scan_pattern`.
 - `c.aberrated_lens` (#323): the paraxial lens with aberrations, for teaching. A paraxial
   `PlacedLens` with `aberrations` (`c.state.LensAberrations`: `full_field_deg`, W040 W131 W222
   W220 W311 in um; None = plain). `AberratedThinLens` (OL's `ThinLensInteractionModel` subclass,

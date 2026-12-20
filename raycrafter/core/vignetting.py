@@ -30,10 +30,10 @@ the other field sweeps), and at each angle two things are found:
   the distance over which the brightness changes, and gives nothing where there is no image
   (a collimated output) or for a beam that converges or diverges.
 
-With scanning mirrors part way along the path (#375) the sweep turns the first scanner, and
+With scanning mirrors part way along the path (#375) the sweep turns the fast scanner, and
 the relative illumination is that of a scan at an even rate: the light of the laser beam that
 gets through per area of the image plane the scan covers, compared with on the axis. The
-step to the side is the beam tilted across the scan about the first scanner.
+step to the side is the beam tilted across the scan about the fast scanner.
 
 Losses in the glass and at surfaces (``transmission``) are not included.
 
@@ -357,7 +357,7 @@ def _image_area_per_patch(state: OpticalState, optic: Optic, angles_deg: np.ndar
 def _turned_to_the_side(state: OpticalState, beam: BeamField, swept: AnyField) -> BeamField:
     """The beam (``swept`` swung to some angle) turned FIELD_STEP_DEG to the side: across the
     way ``swept`` leans, the way it is swung (``fields.tilted_across``; at 0 the beam itself
-    leans no way, #473), or for a scanned beam across the scan, pivoting on the first scanner
+    leans no way, #473), or for a scanned beam across the scan, pivoting on the fast scanner
     (#375) as the scan does.
 
     A scanner at angle a turns a beam that meets it along the axis about the line across the
@@ -368,7 +368,7 @@ def _turned_to_the_side(state: OpticalState, beam: BeamField, swept: AnyField) -
         leaning_as = swept if isinstance(swept, BeamField) else None
         return tilted_across(beam, FIELD_STEP_DEG, leaning_as)
     scan_x, scan_y = scanners.sweep_direction(state, beam)
-    scan_angle = np.radians(scanners.swept_angle_deg(beam))
+    scan_angle = np.radians(scanners.swept_angle_deg(state, beam))
     step = float(np.tan(np.radians(FIELD_STEP_DEG)) * np.cos(scan_angle))
     slope_x = float(np.tan(np.radians(beam.angle_x_deg))) - step * scan_y
     slope_y = float(np.tan(np.radians(beam.angle_deg))) + step * scan_x
@@ -376,7 +376,7 @@ def _turned_to_the_side(state: OpticalState, beam: BeamField, swept: AnyField) -
         beam,
         angle_x_deg=float(np.degrees(np.arctan(slope_x))),
         angle_deg=float(np.degrees(np.arctan(slope_y))),
-        pivot_z_mm=scanners.scanning_mirrors(state)[0].z,
+        pivot_z_mm=scanners.fast_mirror(state).z,
     )
     return pivoted(state, turned)
 

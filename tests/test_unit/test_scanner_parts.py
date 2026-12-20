@@ -92,11 +92,6 @@ def scanner_bench(name: str, mirrors_in_front: int = 0, **choices) -> OpticalSta
     return state
 
 
-def fast_warnings(state: OpticalState) -> list[str]:
-    """The warnings about more than one fast scanner (not those about the beam)."""
-    return [text for text in scanner_parts.scanner_warnings(state) if "fast" in text]
-
-
 def scanner_mirrors(state: OpticalState) -> list[PlacedMirror]:
     """The scanning mirrors of the bench, in path order."""
     return scanners.scanning_mirrors(state)
@@ -242,7 +237,7 @@ def test_a_pair_is_two_tagged_mirrors_in_a_locked_assembly_named_after_the_part(
     assert first.locked_to_next
     assert state.assembly_names[first.assembly_id] == name
     assert (first.incidence_deg, second.incidence_deg) == (45.0, 45.0)
-    assert [mirror.scan.role for mirror in (first, second)] == ["fast", "slow"]
+    assert [mirror.name for mirror in (first, second)] == [f"{name} fast", f"{name} slow"]
     assert [mirror.scan.pivot_depth_mm for mirror in (first, second)] == [
         mirror.pivot_depth_mm for mirror in entry.mirrors
     ]
@@ -297,7 +292,7 @@ def test_a_single_scanner_is_one_tagged_mirror_with_the_measured_face(name):
     (mirror,) = state.elements
     assert mirror.assembly_id is None
     assert mirror.scan.part == ScannerPart(entry.maker, name, 0)
-    assert mirror.scan.role == entry.mirrors[0].default_role == "fast"
+    assert mirror.name == name
     assert mirror.scan.pivot_depth_mm == entry.mirrors[0].pivot_depth_mm
     outline = entry.mirrors[0].outline
     if outline.kind == "ellipse":
@@ -331,29 +326,29 @@ def test_a_new_scanner_scans_five_degrees_or_what_its_part_allows():
     assert mirror.scan.max_angle_deg == 3.0
 
 
-def test_the_order_swaps_the_roles_not_the_hardware():
-    fast_first = scanner_mirrors(scanner_bench("GVS002"))
-    slow_first = scanner_mirrors(scanner_bench("GVS002", order="slow then fast"))
-    assert [mirror.scan.role for mirror in slow_first] == ["slow", "fast"]
-    for kept, swapped in zip(fast_first, slow_first, strict=True):
-        assert kept.outline_mm == swapped.outline_mm
-        assert kept.scan.part == swapped.scan.part
-        assert kept.turn_deg == swapped.turn_deg
-    assert [mirror.scan.part.mirror_index for mirror in slow_first] == [0, 1]
-    (single,) = scanner_mirrors(scanner_bench("GVS001", role="slow"))
-    assert single.scan.role == "slow"
-
-
 def test_choices_the_part_does_not_have_are_refused():
-    pair, single = find_scanner("GVS002"), find_scanner("GVS001")
+    pair = find_scanner("GVS002")
     with pytest.raises(ValueError, match="0, 90, 180 or 270"):
         scanner_parts.make_scanner(pair, 0.0, rotation_deg=45.0)
-    with pytest.raises(ValueError, match="order"):
-        scanner_parts.make_scanner(pair, 0.0, order="up then down")
-    with pytest.raises(ValueError, match="pair"):
-        scanner_parts.make_scanner(pair, 0.0, role="slow")
-    with pytest.raises(ValueError, match="one mirror"):
-        scanner_parts.make_scanner(single, 0.0, order="slow then fast")
+    with pytest.raises(TypeError):
+        scanner_parts.make_scanner(pair, 0.0, order="slow then fast")  # no such choice any more
+
+
+def test_a_second_scanner_of_the_same_part_is_named_apart():
+    model = OpticalModel(empty=True)
+    model.add_scanner("GVS002")
+    model.add_scanner("GVS002")
+    model.add_scanner("QS7X-AG")
+    model.add_scanner("QS7X-AG")
+    names = [element.name for element in model.state.elements]
+    assert names == [
+        "GVS002 fast",
+        "GVS002 slow",
+        "GVS002 fast 2",
+        "GVS002 slow 2",
+        "QS7X-AG",
+        "QS7X-AG 2",
+    ]
 
 
 def test_a_scanner_goes_between_elements_and_makes_the_fields():
@@ -404,14 +399,14 @@ def test_the_scan_cannot_go_beyond_the_part_and_says_so():
         scanners.set_scan(state, 0, dataclasses.replace(state.elements[0].scan, max_angle_deg=30.0))
 
 
-def test_the_count_pivot_and_role_are_kept_when_the_angle_changes():
+def test_the_count_and_pivot_are_kept_when_the_angle_changes():
     state = scanner_bench("GVS002")
     model = OpticalModel(empty=True)
     model.state = state
     model.set_mirror_scan(1, True, max_angle_deg=10.0, angle_count=5)
     scan = state.elements[1].scan
     assert (scan.max_angle_deg, scan.angle_count) == (10.0, 5)
-    assert scan.role == "slow" and scan.part == ScannerPart("Thorlabs", "GVS002", 1)
+    assert scan.part == ScannerPart("Thorlabs", "GVS002", 1)
     assert scan.pivot_depth_mm == 0.475
 
 
@@ -446,65 +441,23 @@ def test_a_mirror_of_a_part_cannot_be_curved_resized_reshaped_or_stopped():
         )
 
 
-def test_splitting_the_assembly_keeps_the_tags_and_the_roles():
+def test_splitting_the_assembly_keeps_the_tags_and_the_names():
     state = scanner_bench("GVS002")
     assemblies.split_assembly(state, 0)
     assert [mirror.assembly_id for mirror in state.elements] == [None, None]
     assert [mirror.scan.part.mirror_index for mirror in state.elements] == [0, 1]
-    assert [mirror.scan.role for mirror in state.elements] == ["fast", "slow"]
     scanners.sync_fields(state)
-    assert [mirror.scan.role for mirror in state.elements] == ["fast", "slow"]
+    assert [mirror.name for mirror in state.elements] == ["GVS002 fast", "GVS002 slow"]
 
 
-def test_a_pairs_roles_swap_together_and_a_singles_are_free():
+def test_fields_and_legends_name_scanners_by_element_name():
     state = scanner_bench("GVS002")
-    scanner_parts.set_scanner_role(state, 1, "fast")
-    assert [mirror.scan.role for mirror in state.elements] == ["slow", "fast"]
-    scanner_parts.set_scanner_role(state, 1, "fast")  # no change
-    assert [mirror.scan.role for mirror in state.elements] == ["slow", "fast"]
-    with pytest.raises(ValueError, match="fast or slow"):
-        scanner_parts.set_scanner_role(state, 0, "medium")
-    with pytest.raises(IndexError):
-        scanner_parts.set_scanner_role(state, 5, "fast")
-    single = scanner_bench("GVS001")
-    scanner_parts.set_scanner_role(single, 0, "slow")
-    assert single.elements[0].scan.role == "slow"
-
-
-def test_a_plain_scanning_mirror_has_its_role_by_its_place_on_the_path():
-    model = OpticalModel(empty=True)
-    for _ in range(3):
-        model.add_mirror()
-    for number in range(3):
-        model.set_mirror_scan(number, True)
-    roles = lambda: [mirror.scan.role for mirror in scanner_mirrors(model.state)]  # noqa: E731
-    assert roles() == ["fast", "slow", "slow"]
-    model.delete_element(0)
-    assert roles() == ["fast", "slow"]
-    with pytest.raises(ValueError, match="plain scanning mirror"):
-        model.set_scanner_role(0, "slow")
-    # a catalogue scanner keeps the role it was given among plain ones
-    model.add_scanner("GVS001", role="fast")
-    assert roles() == ["fast", "slow", "fast"]
-    assert len(fast_warnings(model.state)) == 1
-    assert "2 scanners are fast" in fast_warnings(model.state)[0]
-
-
-def test_a_second_fast_scanner_is_a_warning_not_a_refusal():
-    model = OpticalModel(empty=True)
-    model.add_scanner("GVS001")
-    assert fast_warnings(model.state) == []
-    model.add_scanner("GVS001")  # both fast
-    (warning,) = fast_warnings(model.state)
-    assert "both" not in warning and "2 scanners are fast" in warning
-    model.set_scanner_role(1, "slow")
-    assert fast_warnings(model.state) == []
-
-
-def test_fields_and_legends_name_scanners_by_role():
-    state = scanner_bench("GVS002", order="slow then fast")
     labels = {scanners.scan_label(state, light) for light in state.fields}
-    assert "scan slow -5°, fast 5°" in labels
+    assert "scan GVS002 fast -5°, GVS002 slow 5°" in labels
+    state.elements[0].label = "Resonant"
+    assert "scan Resonant -5°, GVS002 slow 5°" in {
+        scanners.scan_label(state, light) for light in state.fields
+    }
     plain = OpticalState(source_gap_locked=False)
     assert scanners.scan_label(plain, plain.fields[0]) == ""
 
@@ -522,10 +475,10 @@ def test_adding_and_undoing_a_scanner():
     assert model.state.elements == [] and len(model.state.fields) == 1
     model.redo()
     first, second = model.state.elements
-    assert (first.scan.part.part_number, first.turn_deg, second.scan.role) == (
+    assert (first.scan.part.part_number, first.turn_deg, second.name) == (
         "GVS002",
         90.0,
-        "slow",
+        "GVS002 slow",
     )
 
 
@@ -543,10 +496,8 @@ def test_a_scanner_survives_the_project_file(name):
     assert loaded.assembly_names == state.assembly_names
 
 
-def test_a_file_from_before_the_roles_loads_with_roles_by_path_order():
-    state = OpticalState(source_gap_locked=False)
+def test_a_file_from_before_the_part_tags_loads_with_plain_scanners():
     model = OpticalModel(empty=True)
-    model.state = state
     model.add_mirror()
     model.add_mirror()
     model.set_mirror_scan(0, True)
@@ -554,22 +505,17 @@ def test_a_file_from_before_the_roles_loads_with_roles_by_path_order():
     data = project_to_dict(model.state)
     for element in data["design"]["elements"] if "design" in data else data["elements"]:
         if element.get("scan"):
-            del element["scan"]["role"], element["scan"]["part"]
+            del element["scan"]["part"]
     loaded = project_from_dict(data)
-    assert [mirror.scan.role for mirror in scanner_mirrors(loaded)] == ["fast", "slow"]
     assert all(mirror.scan.part is None for mirror in scanner_mirrors(loaded))
 
 
-def test_a_file_naming_a_part_that_is_not_in_the_catalogue_or_a_role_is_refused():
+def test_a_file_naming_a_part_that_is_not_in_the_catalogue_is_refused():
     state = scanner_bench("GVS001")
     data = project_to_dict(state)
     elements = data["design"]["elements"] if "design" in data else data["elements"]
     elements[0]["scan"]["part"]["part_number"] = "GVS999"
     with pytest.raises(ValueError, match="GVS999"):
-        project_from_dict(data)
-    elements[0]["scan"]["part"]["part_number"] = "GVS001"
-    elements[0]["scan"]["role"] = "medium"
-    with pytest.raises(ValueError, match="fast or slow"):
         project_from_dict(data)
 
 

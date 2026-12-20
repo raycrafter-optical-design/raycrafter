@@ -107,7 +107,7 @@ class ScanSettings(QFrame):
     def _value_changed(self, key: str, value: float) -> None:
         """A box changed: the mirror scans with the new value."""
         new_value = int(round(value)) if key == "angle_count" else float(value)
-        # replace keeps the scan's role and catalogue part (#451)
+        # replace keeps the catalogue part (#451)
         self.scan_changed.emit(replace(self.scan, **{key: new_value}))  # type: ignore[arg-type]
 
     def _scanning_toggled(self, scanning: bool) -> None:

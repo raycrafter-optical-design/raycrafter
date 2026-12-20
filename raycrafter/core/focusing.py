@@ -21,7 +21,7 @@ The image plane is moved only to somewhere that means something (#57):
      of the source plane, where the beams cross: the back focal plane of the tube lens when
      the source plane is at the front focal plane of the scan lens.
    - **Scanning mirrors part way along the path** (#375, #388) that turn through two or more
-     angles: the image of the first scanner (``scanner_image_z``), where its scan's beams
+     angles: the image of the first scanner on the path (``scanner_image_z``), where its scan's beams
      cross whatever angle they come in at, e.g. the back aperture behind a scan lens and tube
      lens. The source plane is never moved then: on the first lens it could be behind the
      scanner.

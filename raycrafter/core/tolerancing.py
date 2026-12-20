@@ -15,8 +15,8 @@ angle, so a pivot and the vignetting apply in x as in y. Object points are moved
 object plane (a diagonal point's components each the full angle over sqrt(2)). The grid is traced at each criterion
 wavelength (by default, that of the largest field). A build whose source is off (#254) has the
 grid's light moved and turned with it (``perturbation.moved_light``). Scan positions of
-scanning mirrors part way along the path (#375) take y from the first scanner's angle and x
-from the second's. One scanner scans a line, so its grid is the five points along it
+scanning mirrors part way along the path (#375) take y from the fast scanner's angle and x
+from the slow one's. One scanner scans a line, so its grid is the five points along it
 (``LINE_POINTS``, #388): tilting the beam in front of it would judge fields it never scans.
 
 **Criterion.** Each field's Strehl ratio comes from RayCrafter's own wavefront
@@ -204,7 +204,7 @@ class BuildResult:
         The angle of that chief ray to the axis.
     half_field_mm : float
         Half the distance between the images of the full field in +y and -y (with scanners,
-        the ends of the first scanner's scan, in whichever direction it scans).
+        the ends of the fast scanner's scan, in whichever direction it scans).
     """
 
     strehl: np.ndarray
@@ -319,11 +319,11 @@ def _grid_light(
     angle_x_deg, angle_y_deg = point[0] * max_angle_deg, point[1] * max_angle_deg
     on_axis = swung_to_angle(state, _straight(light), 0.0)
     if scanners.is_scanned(state, on_axis):
-        # Scan positions (#375): y is the first scanner's angle, x the second's (one scanner
+        # Scan positions (#375): y is the fast scanner's angle, x the slow one's (one scanner
         # has no x points, ``field_grid``).
-        swung = scanners.with_swept_angle(on_axis, angle_y_deg)
-        if len(swung.scan_angles_deg) > 1:
-            return scanners.with_scan_angle(swung, 1, angle_x_deg)
+        swung = scanners.with_swept_angle(state, on_axis, angle_y_deg)
+        if scanners.slow_number(state) is not None:
+            return scanners.with_slow_angle(state, swung, angle_x_deg)
         if angle_x_deg != 0.0:
             raise ValueError("One scanning mirror scans no field in x")
         return swung

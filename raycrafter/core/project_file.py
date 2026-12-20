@@ -125,12 +125,14 @@ DESIGN_KEYS = [
     "source_gap_tissue",
     "light_guide",
     "scan_pattern",
+    "fast_scanner",
     "instruments",
 ]
 # Design keys added without a new format version (#341): key -> its value in a file that lacks
 # it. Never change a value here, even if the default for new designs changes.
 ADDED_DESIGN_KEYS: dict[str, object] = {
     "scan_pattern": "lines_and_outline",
+    "fast_scanner": None,  # the scanner the sweeps turn: automatic (#451)
     "instruments": [],  # live instruments (#377): none
 }
 TOP_LEVEL_KEYS = [
@@ -299,6 +301,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         "source_gap_tissue": state.source_gap_tissue,
         "light_guide": light_guide_to_dict(state.light_guide),
         "scan_pattern": str(state.scan_pattern),
+        "fast_scanner": fast_scanner_to_file(state),
         "instruments": instruments_to_file(state),
     }
 
@@ -552,7 +555,7 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
     if tissue is not None:
         state.source_gap_tissue = read_medium(tissue, f"{prefix}source_gap_tissue")
     read_light_guide(state, data["light_guide"], f"{prefix}light_guide")
-    _read_scanners(state, data["scan_pattern"], prefix)
+    _read_scanners(state, data["scan_pattern"], data["fast_scanner"], prefix)
     try:
         state.instruments = instruments_from_file(data["instruments"], state.assembly_names)
     except ValueError as error:
@@ -667,17 +670,17 @@ def _read_scan_mirror(state: OpticalState, data: object, where: str) -> None:
         raise ProjectFileError(f"{where} is enabled, but the fields are not the beams it makes.")
 
 
-def _read_scanners(state: OpticalState, pattern: object, prefix: str) -> None:
-    """Set the scan pattern, and check that the fields are those the scanning mirrors make."""
+def _read_scanners(state: OpticalState, pattern: object, fast: object, prefix: str) -> None:
+    """Set the scan pattern and the fast scanner, and check that the fields are those the scanning mirrors make."""
     try:
         state.scan_pattern = ScanPattern(read_text(pattern, f"{prefix}scan_pattern"))
     except ValueError as error:
         raise ProjectFileError(f"{prefix}scan_pattern: {error}.") from error
+    state.fast_scanner_id = _read_fast_scanner(state, fast, prefix)
     if not scanners.has_scanners(state):
         if any(light.scan_angles_deg for light in state.fields):
             raise ProjectFileError(f"The {prefix}fields have scan angles, but nothing scans.")
         return
-    scanners.assign_roles(state)  # a file from before the roles has none (plain scanners)
     scanner_parts.resync_parts(state)
     try:
         scanners.check_design_may_scan(state)
@@ -687,6 +690,27 @@ def _read_scanners(state: OpticalState, pattern: object, prefix: str) -> None:
         raise ProjectFileError(
             f"The {prefix}design has scanning mirrors, but its fields are not those they make."
         )
+
+
+def fast_scanner_to_file(state: OpticalState) -> int | None:
+    """The index of the mirror the user chose as the fast scanner, or None (automatic, or the
+    chosen mirror no longer scans). The file holds the index: element ids are not saved."""
+    for index, element in enumerate(state.elements):
+        if isinstance(element, PlacedMirror) and element.scan is not None:
+            if element.element_id == state.fast_scanner_id:
+                return index
+    return None
+
+
+def _read_fast_scanner(state: OpticalState, value: object, prefix: str) -> str | None:
+    """The element id of the scanning mirror at element index ``value`` (None: automatic)."""
+    if value is None:
+        return None
+    index = int(read_number(value, f"{prefix}fast_scanner"))
+    element = state.elements[index] if 0 <= index < len(state.elements) else None
+    if not isinstance(element, PlacedMirror) or element.scan is None:
+        raise ProjectFileError(f"{prefix}fast_scanner: element {index} is not a scanning mirror.")
+    return element.element_id
 
 
 def _drop_fold_mirror_stop(state: OpticalState, prefix: str, notes: list[str] | None) -> None:

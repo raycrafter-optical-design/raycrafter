@@ -53,10 +53,13 @@ from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
 from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.project_file import ProjectFileError
 from raycrafter.core.scanner_parts import scanner_warnings
+from raycrafter.core.scanners import fast_mirror, has_scanners, part_limit_deg
 from raycrafter.core.state import (
     AnyElement,
     AnyField,
+    MirrorScan,
     ObjectPoint,
+    OpticalState,
     PlacedAperture,
     PlacedCubeSection,
     PlacedLens,
@@ -288,6 +291,23 @@ def first_sentence(text: str) -> str:
     return f"{sentence}. (get_lens has the rest)" if separator and rest else text
 
 
+def fast_scanner_name(state: OpticalState) -> str | None:
+    """The name of the design's fast scanner (``scanners.fast_mirror``), None without scanners."""
+    return fast_mirror(state).name if has_scanners(state) else None
+
+
+def scan_properties(scan: MirrorScan | None) -> dict | None:
+    """A scanning mirror's settings for ``get_design``: its scan, ``part`` (the catalogue
+    scanner it is, with ``mirror_index``; null for a plain mirror) and
+    ``angle_limit_deg`` (the part's cap on ``max_angle_deg``, optical each way; null for a
+    plain mirror)."""
+    if scan is None:
+        return None
+    properties = asdict(scan)
+    properties["angle_limit_deg"] = None if scan.part is None else part_limit_deg(scan.part)
+    return properties
+
+
 def _element_properties(element: AnyElement) -> dict:
     """An element's type ("lens", "aperture", "fold_mirror", "curved_mirror", "obstruction"
     or "cube_section") and the properties of that type."""
@@ -329,7 +349,7 @@ def _element_properties(element: AnyElement) -> dict:
             "conic": element.conic,
             "offset_mm": element.offset_mm,  # a flat face off centre (#369)
             "focal_length_mm": json_number(element.focal_length_mm),  # null for a flat one
-            "scan": None if element.scan is None else asdict(element.scan),  # a galvo, #375
+            "scan": scan_properties(element.scan),  # a galvo, #375
             "off_axis_deg": element.off_axis_deg,  # an off-axis parabola, #376
             "parent_focal_length_mm": json_number(element.parent_focal_length_mm),
             "collimates": element.collimates,
@@ -594,6 +614,9 @@ class DesignTools(
             "stop": stop_properties(state),
             "scan_mirror": mirror_properties(self.model),
             "scan_pattern": str(state.scan_pattern),
+            # The scanning mirror the sweeps turn (``scanners.fast_mirror``), by name; null
+            # without scanners
+            "fast_scanner": fast_scanner_name(state),
             "instruments": instrument_properties(state),
             "light_guide": light_guide_properties(self.model),
             "beam_profile": str(state.beam_profile),

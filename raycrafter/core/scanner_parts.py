@@ -3,9 +3,12 @@
 A placed scanner is not a new kind of element. It is one scanning mirror (``PlacedMirror`` with
 a ``MirrorScan``, #375), or two in a locked assembly named after the part, whose face is the
 mirror measured from the vendor's CAD (``lenscatalog.scanners``: a polygon, or an ellipse for a
-resonant mirror) and whose scan carries the part (``MirrorScan.part``), the mirror's ``role``
-(fast or slow), its measured pivot depth and, as its largest angle, the part's own maximum
-(``scanners.check_part_limit``). Tracing, fields and files are those of any scanning mirror.
+resonant mirror) and whose scan carries the part (``MirrorScan.part``), its measured pivot depth
+and, as its largest angle, the part's own maximum (``scanners.check_part_limit``). Tracing,
+fields and files are those of any scanning mirror. Each mirror is named at placement (its
+``label``): a single by the part number, a pair's mirrors "<part> fast" and "<part> slow" (the
+first, smaller mirror is the fast one of a close-coupled pair, the second the slow; the words
+mean nothing for separate scanners). Fields, legends and reports name a scanner by that name.
 
 **The outline in the bench mirror's axes.** The catalogue's axes ``(u, v)`` run along the
 shaft (from the motor to the mirror) and across it, counter-clockwise seen from the front
@@ -50,8 +53,8 @@ catalogue's ``face_spacing_mm`` is the straight distance between the two points 
 above the shafts, a little more: the beam of the CAD does not leave one face at 45 degrees to
 reach the other at 45 degrees exactly.)
 
-A pair's two roles are one fast and one slow (``set_scanner_role`` swaps them); a single's are
-free, and two fast scanners are allowed, with a warning (``scanner_warnings``).
+Which scanner is the design's one fast axis is not a property of a part but of the design
+(``scanners.fast_number``).
 
 It has no Qt code.
 """
@@ -59,13 +62,11 @@ It has no Qt code.
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 
 import numpy as np
 
 from raycrafter.core import fold_mirrors, placement, scanners
 from raycrafter.core.state import (
-    SCAN_ROLES,
     AnyElement,
     MirrorScan,
     MirrorShape,
@@ -77,24 +78,36 @@ from raycrafter.lenscatalog import scanners as scanner_catalogue
 from raycrafter.lenscatalog.scanners import ScannerEntry, ScannerMirror
 
 ROTATIONS_DEG = (0.0, 90.0, 180.0, 270.0)
-ORDERS = ("fast then slow", "slow then fast")
+PAIR_WORDS = ("fast", "slow")  # a pair's first and second mirror
 INCIDENCE_DEG = 45.0  # at rest
 DEFAULT_MAX_ANGLE_DEG = 5.0  # a new scanner scans this far, or its part's maximum if that is less
 DEFAULT_ANGLE_COUNT = 3
 
 
-def _check_choices(entry: ScannerEntry, rotation_deg: float, order: str, role: str | None) -> None:
-    """ValueError unless the rotation, the order and the role are ones the part has."""
+def _check_choices(rotation_deg: float) -> None:
+    """ValueError unless the rotation is one a part can be turned to."""
     if rotation_deg not in ROTATIONS_DEG:
         raise ValueError(f"A scanner is turned by 0, 90, 180 or 270 degrees, not {rotation_deg!r}")
-    if order not in ORDERS:
-        raise ValueError(f"A pair's order is one of {', '.join(ORDERS)}, not {order!r}")
-    if role is not None and role not in SCAN_ROLES:
-        raise ValueError(f"A scanner's role is fast or slow, not {role!r}")
-    if entry.is_pair and role is not None:
-        raise ValueError(f"The {entry.part_number} is a pair: choose its order, not a role")
-    if not entry.is_pair and order != ORDERS[0]:
-        raise ValueError(f"The {entry.part_number} is one mirror: choose its role, not an order")
+
+
+def mirror_label(entry: ScannerEntry, mirror_index: int) -> str:
+    """What a catalogue scanner's mirror is called at placement: the part number, and for a pair
+    the part number and "fast" or "slow" (module docstring)."""
+    if not entry.is_pair:
+        return entry.part_number
+    return f"{entry.part_number} {PAIR_WORDS[mirror_index]}"
+
+
+def _unique_labels(state: OpticalState | None, labels: list[str]) -> list[str]:
+    """The labels, each with " 2", " 3", ... added if the bench has an element of that name
+    already (a second scanner of the same part), the pair's two kept apart by their words."""
+    if state is None:
+        return labels
+    taken = {element.name for element in state.elements}
+    suffix = 1
+    while any((label if suffix == 1 else f"{label} {suffix}") in taken for label in labels):
+        suffix += 1
+    return [label if suffix == 1 else f"{label} {suffix}" for label in labels]
 
 
 def face_settings(mirror: ScannerMirror, mirrors_before: int) -> dict[str, object]:
@@ -136,9 +149,8 @@ def make_scanner(
     entry: ScannerEntry,
     z: float,
     rotation_deg: float = 0.0,
-    order: str = ORDERS[0],
-    role: str | None = None,
     mirrors_before: int = 0,
+    state: OpticalState | None = None,
 ) -> list[PlacedMirror]:
     """The mirrors of a catalogue scanner, not yet on the bench: one, or two in beam order.
 
@@ -152,26 +164,21 @@ def make_scanner(
     rotation_deg : float
         0, 90, 180 or 270: the unit turned about the light that arrives; the first mirror's
         ``turn_deg``.
-    order : str
-        For a pair, ``"fast then slow"`` (the catalogue's) or ``"slow then fast"``: this swaps
-        the mirrors' roles, not the hardware.
-    role : str, optional
-        For a single mirror, ``"fast"`` or ``"slow"`` (default: the catalogue's).
     mirrors_before : int
         How many mirrors there are before it on the path (module docstring).
+    state : OpticalState, optional
+        The bench it is for: the mirrors' names then differ from those already on it
+        (``_unique_labels``).
 
     Raises
     ------
     ValueError
-        For a rotation, order or role the part does not have.
+        For a rotation the part does not have.
     """
-    _check_choices(entry, rotation_deg, order, role)
-    if entry.is_pair:
-        roles = [mirror.default_role for mirror in entry.mirrors]
-        if order == ORDERS[1]:
-            roles.reverse()
-    else:
-        roles = [role or entry.mirrors[0].default_role]
+    _check_choices(rotation_deg)
+    labels = _unique_labels(
+        state, [mirror_label(entry, number) for number in range(len(entry.mirrors))]
+    )
     turns = unit_turns_deg(entry, rotation_deg, mirrors_before)
     placed = []
     for number, mirror in enumerate(entry.mirrors):
@@ -179,18 +186,17 @@ def make_scanner(
             max_angle_deg=min(DEFAULT_MAX_ANGLE_DEG, mirror.max_optical_angle_deg),
             angle_count=DEFAULT_ANGLE_COUNT,
             pivot_depth_mm=mirror.pivot_depth_mm,
-            role=roles[number],
             part=ScannerPart(entry.maker, entry.part_number, number),
         )
-        placed.append(
-            fold_mirrors.make_mirror(
-                z + (internal_gap_mm(entry) if number else 0.0),
-                incidence_deg=INCIDENCE_DEG,
-                turn_deg=turns[number],
-                scan=scan,
-                **face_settings(mirror, mirrors_before + number),
-            )
+        new_mirror = fold_mirrors.make_mirror(
+            z + (internal_gap_mm(entry) if number else 0.0),
+            incidence_deg=INCIDENCE_DEG,
+            turn_deg=turns[number],
+            scan=scan,
+            **face_settings(mirror, mirrors_before + number),
         )
+        new_mirror.label = labels[number]
+        placed.append(new_mirror)
     return placed
 
 
@@ -240,8 +246,6 @@ def place_scanner(
     state: OpticalState,
     entry: ScannerEntry,
     rotation_deg: float = 0.0,
-    order: str = ORDERS[0],
-    role: str | None = None,
 ) -> list[int]:
     """Put a scanner just behind the last element (as ``placement.append_element`` does one
     element), and make the fields (``insert_scanner``). Returns the new elements' indices.
@@ -252,7 +256,7 @@ def place_scanner(
         As ``make_scanner`` and ``insert_scanner``, or if there is no room: the gap to the image
         plane is locked.
     """
-    trial: list[AnyElement] = list(make_scanner(entry, 0.0, rotation_deg, order, role))  # length
+    trial: list[AnyElement] = list(make_scanner(entry, 0.0, rotation_deg, state=state))  # length
     wanted_z = (
         placement.INITIAL_LENS_Z
         if not state.elements
@@ -261,7 +265,7 @@ def place_scanner(
     front_z = placement.free_front_z(state, trial, wanted_z, into_locked_gaps=False)
     if front_z is None:
         raise ValueError("There is no room for the scanner: the gap to the image plane is locked")
-    return insert_scanner(state, entry, front_z, rotation_deg, order, role)
+    return insert_scanner(state, entry, front_z, rotation_deg)
 
 
 def insert_scanner(
@@ -269,8 +273,6 @@ def insert_scanner(
     entry: ScannerEntry,
     z: float,
     rotation_deg: float = 0.0,
-    order: str = ORDERS[0],
-    role: str | None = None,
     max_image_z: float = np.inf,
 ) -> list[int]:
     """Put a scanner on the bench with its first mirror's face at ``z`` (mm), as
@@ -290,82 +292,17 @@ def insert_scanner(
         ``placement.insert_elements`` (overlap, a locked gap). Nothing is changed then.
     """
     new_mirrors: list[AnyElement] = list(
-        make_scanner(entry, z, rotation_deg, order, role, mirrors_before=mirrors_in_front(state, z))
+        make_scanner(entry, z, rotation_deg, mirrors_before=mirrors_in_front(state, z), state=state)
     )
     return placement.insert_elements(
         state, new_mirrors, max_image_z, assembly_name=entry.part_number if entry.is_pair else None
     )
 
 
-def set_scanner_role(state: OpticalState, element_index: int, role: str) -> None:
-    """Make a catalogue scanner's mirror fast or slow. The other mirror of its pair, if it is
-    still in the pair's assembly, takes the other role: a pair is one fast and one slow.
-
-    Raises
-    ------
-    IndexError
-        If there is no such element.
-    ValueError
-        If the element is not a mirror of a catalogue scanner (a plain scanning mirror's role
-        follows its place on the path: ``scanners.assign_roles``), or the role is not fast or slow.
-    """
-    if not 0 <= element_index < len(state.elements):
-        raise IndexError(f"There is no element {element_index}")
-    mirror = state.elements[element_index]
-    if not isinstance(mirror, PlacedMirror) or mirror.scan is None or mirror.scan.part is None:
-        raise ValueError(
-            f"{mirror.name} is not a mirror of a catalogue scanner: a plain scanning mirror is "
-            "fast if it is the first scanner on the path, slow otherwise"
-        )
-    if role not in SCAN_ROLES:
-        raise ValueError(f"A scanner's role is fast or slow, not {role!r}")
-    other_role = SCAN_ROLES[1] if role == SCAN_ROLES[0] else SCAN_ROLES[0]
-    mirror.scan = _with_role(mirror.scan, role)
-    for partner in _partners(state, element_index):
-        partner.scan = _with_role(partner.scan, other_role)
-
-
-def _with_role(scan: MirrorScan | None, role: str) -> MirrorScan:
-    """The scan with another role."""
-    assert scan is not None
-    return replace(scan, role=role)
-
-
-def _partners(state: OpticalState, element_index: int) -> list[PlacedMirror]:
-    """The other mirror of this mirror's catalogue pair, if both are in one assembly."""
-    mirror = state.elements[element_index]
-    assert isinstance(mirror, PlacedMirror) and mirror.scan is not None
-    part = mirror.scan.part
-    if part is None or mirror.assembly_id is None:
-        return []
-    return [
-        element
-        for element in state.elements
-        if isinstance(element, PlacedMirror)
-        and element is not mirror
-        and element.assembly_id == mirror.assembly_id
-        and element.scan is not None
-        and element.scan.part is not None
-        and element.scan.part.part_number == part.part_number
-        and element.scan.part.maker == part.maker
-    ]
-
-
 def scanner_warnings(state: OpticalState) -> list[str]:
-    """What is odd about the scanners on the bench (not wrong): more than one fast scanner, and
-    a beam wider than a part is rated for (``beam_warnings``)."""
-    warnings = beam_warnings(state)
-    fast = [
-        mirror
-        for mirror in scanners.scanning_mirrors(state)
-        if mirror.scan is not None and mirror.scan.role == SCAN_ROLES[0]
-    ]
-    if len(fast) >= 2:
-        names = ", ".join(mirror.name for mirror in fast)
-        warnings.append(
-            f"{len(fast)} scanners are fast ({names}): a scan has one fast and one slow axis"
-        )
-    return warnings
+    """What is odd about the scanners on the bench (not wrong): a beam wider than a part is rated
+    for (``beam_warnings``)."""
+    return beam_warnings(state)
 
 
 def beam_warnings(state: OpticalState) -> list[str]:

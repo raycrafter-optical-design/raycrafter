@@ -145,8 +145,7 @@ def package_scanners(data: dict) -> dict:
     """The packaged scanner catalogue from the source data (``scripts/data/scanners.json``).
 
     Each mirror gets its ``max_optical_angle_deg`` (the datasheet's angle converted, see
-    ``optical_angle_each_side_deg``), its outline in one form for polygons and ellipses and its
-    role: a pair's first mirror is fast, its second slow, a resonant scanner's fast.
+    ``optical_angle_each_side_deg``) and its outline in one form for polygons and ellipses.
     """
     scanners = []
     for part in data["parts"]:
@@ -155,7 +154,7 @@ def package_scanners(data: dict) -> dict:
         angle = part["datasheet_angle"]
         max_angle = optical_angle_each_side_deg(angle["value"], angle["convention"])
         mirrors = []
-        for index, mirror in enumerate(part["mirrors"]):
+        for mirror in part["mirrors"]:
             if "outline_ellipse_mm" in mirror:
                 width, length = mirror["outline_ellipse_mm"]
                 outline = {"kind": "ellipse", "width_mm": width, "length_mm": length}
@@ -172,7 +171,6 @@ def package_scanners(data: dict) -> dict:
                     "thickness_mm": mirror["thickness_mm"],
                     "pivot_depth_mm": mirror["pivot_depth_mm"],
                     "max_optical_angle_deg": max_angle,
-                    "default_role": "fast" if index == 0 else "slow",
                     "turn_deg": mirror["turn_deg"],
                     # An ellipse is its own mirror image: which way the light runs does not matter.
                     "travel_sign": mirror.get("travel_sign", -1),

@@ -9,11 +9,12 @@ in the order the light meets them; the optical angle, twice the mirror's turn, a
 mirror on the source plane, #79).
 So an analysis "against field" is one against scan angle.
 
-Every scanner has a **role**, ``fast`` or ``slow`` (``MirrorScan.role``, #451), by which the
-lists and legends name it (``scan_label``): never x and y, which depend on the view. A plain
-scanning mirror's follows its place on the path (``assign_roles``); a mirror of a catalogue
-scanner (``MirrorScan.part``, ``scanner_parts``) has the role it was given, and is bound by its
-part: it cannot scan beyond the part's maximum angle (``check_part_limit``) nor stop scanning.
+Lists and legends name a scanner by its element name (``scan_label``): never x and y, which
+depend on the view. One scanner is the design's **fast axis** (``fast_number``): the one that
+sweeps and plots against scan angle turn; the user may choose it, else rules do
+(``automatic_fast_number``). A mirror of a catalogue scanner (``MirrorScan.part``,
+``scanner_parts``) is bound by its part: it cannot scan beyond the part's maximum angle
+(``check_part_limit``) nor stop scanning.
 
 While there is a scanner the fields are made here (``make_scan_fields``):
 
@@ -43,10 +44,12 @@ elsewhere on the bench are allowed. A ZMX file holds it as configurations (``zmx
 #387).
 
 **Sweeps against scan angle.** The analyses that swing the selected field through a range of
-field angles (``fields.swung_to_angle``) swing the angle of the **first** scanner the light
-meets instead (``with_swept_angle``), the others keeping the field's angles; a scanned field's
-field angle (``fields.chief_ray_angle_deg``) is that scanner's angle, and the plane it scans in
-(``sweep_direction``: its turn direction, unfolded) is the analyses' tangential plane.
+field angles (``fields.swung_to_angle``) swing the angle of the **fast** scanner instead
+(``fast_number``: the user's choice or the automatic rules; ``with_swept_angle``),
+the others keeping the field's angles; a scanned field's field angle
+(``fields.chief_ray_angle_deg``) is that scanner's angle, and the plane it scans in
+(``sweep_direction``: its turn direction, unfolded) is the analyses' tangential plane. A
+second axis (a 2D grid) is the **slow** scanner's (``slow_number``).
 
 It has no Qt code.
 """
@@ -60,10 +63,11 @@ from typing import Any
 
 import numpy as np
 
+from raycrafter.core.mirror_outline import signed_area_mm2
 from raycrafter.core.state import (
-    SCAN_ROLES,
     AnyField,
     MirrorScan,
+    MirrorShape,
     OpticalState,
     PlacedMirror,
     ScannerPart,
@@ -206,7 +210,6 @@ def sync_fields(state: OpticalState) -> None:
 
     The selected field stays at its position and wavelength, at the nearest scan point.
     """
-    assign_roles(state)
     from raycrafter.core import scanner_parts  # here: scanner_parts imports this module
 
     scanner_parts.resync_parts(state)
@@ -219,21 +222,6 @@ def sync_fields(state: OpticalState) -> None:
         return
     state.fields = made
     state.selected_field_index = _nearest(made, selected)
-
-
-def assign_roles(state: OpticalState) -> None:
-    """Give each plain scanning mirror (not a catalogue scanner's) its role by its place on the
-    path: the first scanner is fast, any later one slow. Catalogue scanners keep theirs.
-
-    Done whenever the fields are made again (``sync_fields``), so also when mirrors are added,
-    removed or moved past each other.
-    """
-    for number, mirror in enumerate(scanning_mirrors(state)):
-        scan = mirror.scan
-        if scan is not None and scan.part is None:
-            role = SCAN_ROLES[0] if number == 0 else SCAN_ROLES[1]
-            if scan.role != role:
-                mirror.scan = replace(scan, role=role)
 
 
 def _nearest(fields: list[AnyField], selected: AnyField) -> int:
@@ -276,8 +264,8 @@ def check_part_limit(scan: MirrorScan) -> None:
 
 
 def make_scan(settings: dict[str, Any], scan: MirrorScan | None = None) -> MirrorScan:
-    """A ``MirrorScan`` from ``scan`` (or the default) with some settings changed. The role and
-    the catalogue part of ``scan`` are kept.
+    """A ``MirrorScan`` from ``scan`` (or the default) with some settings changed. The catalogue part
+    of ``scan`` is kept.
 
     Raises
     ------
@@ -317,7 +305,6 @@ def make_scan(settings: dict[str, Any], scan: MirrorScan | None = None) -> Mirro
         raise ValueError(f"A scan's pivot depth must be from {lowest:g} to {highest:g} mm")
     made = MirrorScan(
         **values,  # type: ignore[arg-type]
-        role=scan.role if scan is not None else DEFAULT_SCAN.role,
         part=scan.part if scan is not None else None,
     )
     check_part_limit(made)
@@ -365,8 +352,6 @@ def set_scan(state: OpticalState, element_index: int, scan: MirrorScan | None) -
     if scan is not None:
         check_may_scan(state, element_index)
         check_part_limit(scan)
-        if scan.role not in SCAN_ROLES:
-            raise ValueError(f"A scanner's role is fast or slow, not {scan.role!r}")
     if mirror.scan is not None and mirror.scan.part is not None:
         if scan is None:
             raise ValueError(
@@ -447,14 +432,14 @@ def fields_sharing(state: OpticalState, field_index: int, attribute: str) -> lis
 
 
 def scan_label(state: OpticalState, light: AnyField) -> str:
-    """The field's scan angles for lists and legends, named by role, e.g. "scan fast 2.5°,
-    slow -5°" (one angle per scanner, in the order the light meets them); "" without scanners."""
+    """The field's scan angles for lists and legends, each named by its mirror's element name,
+    e.g. "scan QS7X-AG 2.5°, GVS011 -5°" (one angle per scanner, in the order the light meets
+    them); "" without scanners."""
     mirrors = scanning_mirrors(state)
     if not mirrors:
         return ""
-    roles = [mirror.scan.role if mirror.scan is not None else "" for mirror in mirrors]
     return "scan " + ", ".join(
-        f"{roles[number] + ' ' if number < len(roles) else ''}{angle:g}\N{DEGREE SIGN}"
+        f"{mirrors[number].name + ' ' if number < len(mirrors) else ''}{angle:g}\N{DEGREE SIGN}"
         for number, angle in enumerate(light.scan_angles_deg)
     )
 
@@ -465,23 +450,135 @@ def is_scanned(state: OpticalState, light: AnyField) -> bool:
     return bool(light.scan_angles_deg) and has_scanners(state)
 
 
-def swept_angle_deg(light: AnyField) -> float:
-    """The optical angle (degrees) of the scanner a sweep turns, the first the light meets."""
-    return float(light.scan_angles_deg[0])
+# "Much smaller" (rule c of ``automatic_fast_number``): a mirror is the fast one if its face area
+# is at most this share of the next smallest's.
+MUCH_SMALLER_AREA_RATIO = 0.8
+
+
+def face_area_mm2(mirror: PlacedMirror) -> float:
+    """The area (mm^2) of a mirror's face outline, as the rules for the fast scanner compare it:
+    a round or ellipse mirror's circle, a rectangle's, a free ellipse's, a polygon's."""
+    if mirror.shape == MirrorShape.POLYGON and mirror.outline_mm is not None:
+        return abs(signed_area_mm2(mirror.outline_mm))
+    if mirror.shape == MirrorShape.RECTANGLE:
+        return mirror.width_mm * mirror.length_mm
+    if mirror.shape == MirrorShape.ELLIPSE_FREE:
+        return math.pi / 4.0 * mirror.width_mm * mirror.length_mm
+    return math.pi / 4.0 * mirror.diameter_mm**2
+
+
+def _part_entry(mirror: PlacedMirror) -> scanner_catalogue.ScannerEntry | None:
+    """The catalogue scanner a scanning mirror is a mirror of, or None."""
+    if mirror.scan is None or mirror.scan.part is None:
+        return None
+    try:
+        return scanner_catalogue.find_scanner(mirror.scan.part.part_number)
+    except KeyError:
+        return None
+
+
+def automatic_fast_number(state: OpticalState) -> int:
+    """Which scanning mirror (its place among ``scanning_mirrors``) is the fast axis when the
+    user has not chosen: the one most likely to draw the fast line of a raster. The first rule
+    that applies decides:
+
+    a. A resonant scanner (catalogue kind "resonant"); the first on the path if several.
+    b. The first mirror of a close-coupled catalogue pair (the smaller by hardware, the second
+       being larger); the first such pair on the path.
+    c. Among the others, a galvo whose face is much smaller than every other's (its area at most
+       ``MUCH_SMALLER_AREA_RATIO`` of the next smallest's).
+    d. The first scanning mirror on the path (also the only one).
+    """
+    mirrors = scanning_mirrors(state)
+    entries = [_part_entry(mirror) for mirror in mirrors]
+    for number, entry in enumerate(entries):
+        if entry is not None and entry.kind == "resonant":
+            return number
+    for number, (mirror, entry) in enumerate(zip(mirrors, entries, strict=True)):
+        if entry is not None and entry.is_pair and mirror.scan is not None:
+            if mirror.scan.part is not None and mirror.scan.part.mirror_index == 0:
+                return number
+    if len(mirrors) >= 2:
+        areas = [face_area_mm2(mirror) for mirror in mirrors]
+        smallest = min(range(len(mirrors)), key=lambda number: areas[number])
+        next_smallest = min(area for number, area in enumerate(areas) if number != smallest)
+        if areas[smallest] <= MUCH_SMALLER_AREA_RATIO * next_smallest:
+            return smallest
+    return 0
+
+
+def fast_number(state: OpticalState) -> int:
+    """Which scanning mirror (its place among ``scanning_mirrors``) a sweep turns: the design's
+    fast axis, the user's choice (``OpticalState.fast_scanner_id``) if that mirror still scans,
+    else ``automatic_fast_number``."""
+    if state.fast_scanner_id is not None:
+        for number, mirror in enumerate(scanning_mirrors(state)):
+            if mirror.element_id == state.fast_scanner_id:
+                return number
+    return automatic_fast_number(state)
+
+
+def set_fast_scanner(state: OpticalState, element_index: int | None) -> None:
+    """Choose which scanning mirror is the design's fast axis (None: leave it to the rules,
+    ``automatic_fast_number``).
+
+    Raises
+    ------
+    ValueError
+        If the element is not a scanning mirror.
+    """
+    if element_index is None:
+        state.fast_scanner_id = None
+        return
+    if not 0 <= element_index < len(state.elements):
+        raise ValueError(f"There is no element {element_index}")
+    element = state.elements[element_index]
+    if not isinstance(element, PlacedMirror) or element.scan is None:
+        raise ValueError(f"{element.name} is not a scanning mirror")
+    state.fast_scanner_id = element.element_id
+
+
+def slow_number(state: OpticalState) -> int | None:
+    """Which scanning mirror gives a second scan axis (the slow one): the first on the path that
+    is not the fast one; None with one scanner."""
+    fast = fast_number(state)
+    for number in range(len(scanning_mirrors(state))):
+        if number != fast:
+            return number
+    return None
+
+
+def fast_mirror(state: OpticalState) -> PlacedMirror:
+    """The scanning mirror a sweep turns (``fast_number``); needs scanners on the bench."""
+    return scanning_mirrors(state)[fast_number(state)]
+
+
+def swept_angle_deg(state: OpticalState, light: AnyField) -> float:
+    """The optical angle (degrees) of the scanner a sweep turns, the fast one."""
+    return float(light.scan_angles_deg[fast_number(state)])
 
 
 def with_scan_angle(light: AnyField, number: int, angle_deg: float) -> AnyField:
-    """A copy of a scanned field with scanner ``number`` (0 the first the light meets) at
-    ``angle_deg`` (optical, degrees) and the others where the field has them."""
+    """A copy of a scanned field with scanner ``number`` (its place among ``scanning_mirrors``,
+    the order the light meets them) at ``angle_deg`` (optical, degrees) and the others where the field has them."""
     angles = list(light.scan_angles_deg)
     angles[number] = round(float(angle_deg), ANGLE_DECIMALS) + 0.0  # + 0.0: no -0
     return replace(light, scan_angles_deg=tuple(angles))
 
 
-def with_swept_angle(light: AnyField, angle_deg: float) -> AnyField:
-    """A copy of a scanned field with the first scanner at ``angle_deg`` (``with_scan_angle``):
+def with_swept_angle(state: OpticalState, light: AnyField, angle_deg: float) -> AnyField:
+    """A copy of a scanned field with the fast scanner at ``angle_deg`` (``with_scan_angle``):
     what a sweep against scan angle traces."""
-    return with_scan_angle(light, 0, angle_deg)
+    return with_scan_angle(light, fast_number(state), angle_deg)
+
+
+def with_slow_angle(state: OpticalState, light: AnyField, angle_deg: float) -> AnyField:
+    """A copy of a scanned field with the slow scanner at ``angle_deg`` (``with_scan_angle``);
+    needs two scanners."""
+    number = slow_number(state)
+    if number is None:
+        raise ValueError("There is no slow scanner")
+    return with_scan_angle(light, number, angle_deg)
 
 
 # What a plot against the swept angle names its axis (``sweep_angle_label``).
@@ -491,16 +588,16 @@ SCAN_ANGLE_LABEL = "scan angle (deg)"
 
 def sweep_angle_label(state: OpticalState) -> str:
     """The name, with its unit, of the angle a sweep of the selected field is plotted against:
-    the first scanner's scan angle for a scanned field, else the field angle."""
+    the fast scanner's scan angle for a scanned field, else the field angle."""
     return SCAN_ANGLE_LABEL if is_scanned(state, state.selected_field) else FIELD_ANGLE_LABEL
 
 
 def sweep_direction(state: OpticalState, light: AnyField) -> tuple[float, float]:
-    """The unit (x, y) direction, unfolded, in which a sweep moves the field: the first
+    """The unit (x, y) direction, unfolded, in which a sweep moves the field: the fast
     scanner's (``scan_direction``) for a scanned field, else y (0, 1), as for any field."""
     if not is_scanned(state, light):
         return 0.0, 1.0
-    return scan_direction(scanning_mirrors(state)[0])
+    return scan_direction(fast_mirror(state))
 
 
 # Why the analyses that need it refuse a design with a scanner (#375).
