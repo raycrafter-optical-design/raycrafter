@@ -103,7 +103,8 @@ Tests: unit `test_optomech`, `test_cage_cubes`, `test_cage_cube_drawing`; gui
   removes it whole, `labels.set_label` names the cube (`instruments.rename_single_part`), and
   refusals never suggest Detach.
 - ZMX files leave the sections out (`without_sections`; their outlines are no Zemax aperture);
-  STEP files leave cube bodies out. Both say so.
+  STEP files leave cube bodies out, as planned (mounts come from the vendor's file in CAD;
+  log `cad`). Both say so.
 
 ## Log
 In `log/optomech.md`.

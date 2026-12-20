@@ -19,6 +19,8 @@ files once, offline, and clipped as real openings.
 W: mounting is done downstream in CAD, from the exported file; bench edits already keep lenses
 from overlapping, so a clash check had nothing to find. Cubes are different: the light goes
 through them, so their bores clip it, and building them from apertures was needless work.
+A cube's body is still left out of STEP files, as every mount is: the export holds the optics,
+and the user takes the cube from the vendor's own STEP file (Rob, 261220).
 
 ### 261209 Export STEP offers to install the CAD library (#329)
 D: `raycrafter[cad]` stays optional (~225 MB installed). Without it File > Export STEP asks (`g.cad_install`) and
