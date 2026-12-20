@@ -43,7 +43,7 @@ entry to "Retired".
 
 ### A toroid's ray intersection starts on the sphere of its y radius
 - **Tracked in:** RayCrafter [#365](https://github.com/raycrafter-optical-design/raycrafter/issues/365)
-  (audit of 2026-12-20); Upstream draft in the `evaluation` repo (see below).
+  (audit of 2026-12-20).
 - **Where:** `raycrafter/core/cylinder_optiland.py`, `_SeededToroid` (module docstring, "Where a
   ray meets the face").
 - **Problem (0.6.3):** `NewtonRaphsonGeometry._solve_distance_primal` seeds Newton's method with
@@ -53,10 +53,14 @@ entry to "Retired".
   (R = 12.86 mm, 22 x 20 mm) at turn 0: 59.8 % through instead of 62.2 %.
 - **Workaround:** rays whose distance is NaN are traced again with `radius` set to infinity for
   the call (the seed is the vertex plane), then `radius` is put back (the paraxial trace reads it).
-- **Upstream status:** to be drafted as an `Upstream` issue in the evaluation repo.
-- **Remove when:** Optiland seeds a toroid's iteration where the toroid is defined:
+- **Upstream status:** fixed on `master`, not released: a ray that misses the base conic is
+  seeded on the vertex plane (`NewtonRaphsonGeometry._solve_distance_primal`, `no_seed`), from
+  [#935](https://github.com/optiland/optiland/pull/935) (merged 2026-10-13). Checked 2026-12-20
+  with a ray at (11, 8) mm on a cylinder of radius_y 12.86 mm: NaN on 0.6.3, the right
+  distance on `master` 275821c. No report needed.
+- **Remove when:** a release contains #935: then
   `test_cylinder_catalogue.py::test_a_steep_rectangular_cylinder_passes_light_at_its_corners`
-  without `_SeededToroid` (build with the plain toroid) then passes.
+  passes without `_SeededToroid` (give the face the plain toroid).
 
 ### The paraxial trace ignores a surface's interaction model (black boxes)
 - **Tracked in:** [evaluation#119](https://github.com/raycrafter-optical-design/evaluation/issues/119);

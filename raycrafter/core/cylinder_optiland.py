@@ -17,8 +17,9 @@ revolution. Keep this while Optiland has no paraxial trace of two sections.
 the sphere of ``geometry.radius``. A ray that misses that sphere, more than ``|radius|`` from the
 axis though within the face's height, starts from NaN and is lost: at the corners of a steep
 rectangular cylinder (LJ1075L1-A, R = 12.9 mm, 22 x 20 mm) about 4 % of a beam that fills it.
-Such rays are started again from the plane of the vertex (``_SeededToroid``). Remove this when
-Optiland seeds a toroid's iteration where it is defined (see ``optiland_fix.md``).
+Such rays are started again from the plane of the vertex (``_SeededToroid``), as Optiland's
+``master`` does since its PR #935 (https://github.com/optiland/optiland/pull/935), not yet
+released. Remove this when a release has it (see ``optiland_fix.md``).
 
 It has no Qt code.
 """
@@ -50,6 +51,8 @@ class _SeededToroid(ToroidalGeometry):
             from_plane = super().distance(rays, aperture=aperture)
         finally:
             self.radius = sphere_radius
+        # As Optiland's own fix: a root behind the ray is no meeting point.
+        from_plane = np.where(np.asarray(from_plane) > 0.0, from_plane, np.nan)
         return np.where(missed, from_plane, travelled)
 
 
