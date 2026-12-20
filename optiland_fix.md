@@ -24,15 +24,21 @@ entry to "Retired".
 
 ## Active workarounds
 
-### The Zemax writer silently leaves out non-round apertures
-- **Tracked in:** RayCrafter [#479](https://github.com/raycrafter-optical-design/raycrafter/issues/479).
+### The Zemax writer silently loses non-round apertures
+- **Tracked in:** RayCrafter [#479](https://github.com/raycrafter-optical-design/raycrafter/issues/479);
+  [evaluation#218](https://github.com/raycrafter-optical-design/evaluation/issues/218) (entry 49
+  of its `upstream/optiland_issues_found.md`).
 - **Where:** `raycrafter/core/optiland_json.py`, `WRITTEN_APERTURES`.
-- **Problem (0.6.3):** `save_zemax_file` writes only radial apertures (plain and offset). A
-  rectangular or elliptical aperture is left out with no error or warning.
-- **Workaround:** an Optiland JSON file with any other aperture is refused before it is written
-  as ZMX.
-- **Upstream status:** not checked on `master`, not reported.
-- **Remove when:** the writer writes them, or says it cannot (`test_zmx_insert.py` has the case).
+- **Problem (0.6.3):** `save_zemax_file` writes a rectangular aperture as a circle of radius
+  `x_max`, and leaves out elliptical, polygon and combined apertures, with no error or warning.
+- **Workaround:** an Optiland JSON file with any aperture but a round one is refused before it
+  is written as ZMX.
+- **Upstream status:** rectangular and elliptical are fixed on `master`
+  ([#954](https://github.com/optiland/optiland/pull/954), not released). Polygon and combined
+  apertures are still dropped on `master` 275821c: draft in evaluation#218, not filed.
+- **Remove when:** on upgrading past #954, accept rectangular and elliptical apertures (and check
+  the importer reads them back); keep refusing the rest until the writer writes them or says it
+  cannot.
 
 ### The paraxial trace of a cylinder (toroid) uses its sphere seed
 - **Tracked in:** RayCrafter [#365](https://github.com/raycrafter-optical-design/raycrafter/issues/365)
