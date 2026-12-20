@@ -84,16 +84,23 @@ choose, as Zemax's plot, else -1 to 1) and
   `SpotResult.pattern_rays_through` counts the whole-beam pattern: use it to ask what is cut off.
 - `c.light_sheet` (#439): a line focus's profile across its thin direction along z, from diffraction:
   `thin_direction` (the section whose fan narrows behind the last element, the other not; else
-  `NO_LINE_FOCUS_REASON`), a 1D fan through the pupil's centre, each ray a plane wave with its
-  point eikonal T = P - n s.r (Debye in 1D; trapezoid weights, sqrt(d sine/d pupil) x beam
-  profile; `_Fan.finer` interpolates more rays where the window is wide). FWHM and 1/e^2 between
-  the outermost crossings (`full_width`: out of focus the fringes dip below half). Waist
-  (`minimize_scalar`), length = FWHM within sqrt(2) (`brentq` on fresh profiles); widths given over
-  3 lengths. Tests: sinc^2 0.443 lambda/NA and the paraxial integral's length 1.756 lambda/NA^2
-  (0.2%, 0.3%), underfilled Gaussian w0, 2 zR (0.3%). Zemax: POP in evaluation (`light_sheet` step
-  of `cylinder_pcx`). Shown in the PSF tab at a line focus (`g.light_sheet_plot`), the report's
+  `NO_LINE_FOCUS_REASON`), a 1D fan through the pupil's centre; the wave on the plane at the
+  last element's back from the rays (`_Fan.on_start_plane`: phase from the eikonal T = P - n s.r,
+  amplitude from how densely they cross it x beam profile, trapezoid weights), carried on by the
+  exact 2D Rayleigh-Sommerfeld kernel (z/r) exp(iknr)/sqrt(r) (`_intensity`, in place: the slow
+  step). Not Debye's plane-wave sum: it misses the beam edges' diffraction, 0.035 of the peak out
+  away from the waist on `cylinder_pcx`, and puts the waist at the paraxial focus (no focal
+  shift). `_Fan.finer` interpolates more rays where neighbouring phases differ > pi/4. FWHM and
+  1/e^2 between the outermost crossings (`full_width`: out of focus the fringes dip below half);
+  in the search `_widths` looks closely (`REFINED_POINTS`) about the peak and each crossing (a wide
+  aberrated window has few points to the waist: 1.2% narrow at NA 0.19). Waist (`minimize_scalar`),
+  length = FWHM within sqrt(2) (`brentq` on fresh profiles); widths given over 3 lengths. Tests:
+  sinc^2 0.443 lambda/NA and the paraxial integral's length 1.756 lambda/NA^2 (0.2%, 0.3%), the
+  waist's focal shift (a perfect converging slit wave's), underfilled Gaussian with its focal shift
+  (w0 = w/sqrt(1+N^2)), and a hand trace + exact integral of the PCX at NA 0.1 and 0.19 (profile
+  0.005, waist 0.3%). Zemax: POP in evaluation (`light_sheet` step of `cylinder_pcx`). Shown in the PSF tab at a line focus (`g.light_sheet_plot`), the report's
   PSF card, `get_light_sheet`, `Bench.light_sheet`. `prepare_light_sheet` traces (~3 ms, Optiland);
-  `finish_light_sheet(plan, should_stop)` sums (plain numpy: ~0.4 s, ~3 s at NA 0.19 with
+  `finish_light_sheet(plan, should_stop)` sums (plain numpy: ~0.4 s, ~2.7 s at NA 0.19 with
   spherical aberration), so the GUI runs it on a `QThread`.
 - `c.cylinder_wavefront` (#400): the wavefront analyses with a cylindrical lens. Reference as
   always (sphere on the chief ray's image, radius = the y-z section's exit pupil distance, as
