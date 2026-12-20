@@ -171,6 +171,7 @@ from raycrafter.gui.context_bar import ContextBar, hide_title_text, put_in_title
 from raycrafter.gui.custom_parts_panel import LENS, MIRROR, OBJECTIVE, CustomPartsPanel
 from raycrafter.gui.design_bar import DesignBar
 from raycrafter.gui.detector_panel import DetectorPanel
+from raycrafter.gui.element_clipboard import ElementClipboard
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.evaluation_plane_view import (
     EvaluationPlaneBar,
@@ -714,6 +715,8 @@ class MainWindow(QMainWindow):
             if keys != shift_redo
         ]
         self.redo_action.setShortcuts([shift_redo, *other_redo_keys])
+        self.clipboard = ElementClipboard(self)
+        self.clipboard.add_menu_actions(edit_menu)
 
         view_menu = menu_bar.addMenu("View")
         self.view_bench_action = add_action(

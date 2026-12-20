@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from PyQt6.QtGui import QKeySequence
 from PyQt6.QtWidgets import QInputDialog, QMenu
 
 from raycrafter.core.back_aperture import back_aperture_problem, has_no_size
@@ -94,6 +95,12 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
             flip_action.setEnabled(False)
             flip_action.setToolTip("An assembly that holds a mirror cannot be turned round")
             menu.setToolTipsVisible(True)
+
+    copy_keys = QKeySequence(QKeySequence.StandardKey.Copy).toString(
+        QKeySequence.SequenceFormat.NativeText
+    )
+    copy_action = menu.addAction(f"Copy\t{copy_keys}")
+    copy_action.triggered.connect(lambda: window.clipboard.copy_element(element_index))
 
     single_part = single_part_indices(window.model.state, element_index) is not None
     name_action = menu.addAction("Name\u2026")

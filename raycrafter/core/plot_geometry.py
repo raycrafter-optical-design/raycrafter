@@ -122,7 +122,8 @@ def axis_ranges(
     reach_z : float, optional
         A z (mm) to be shown too, e.g. an evaluation plane behind the image plane.
     incoming : sequence of elements, optional
-        Elements about to be placed: the height makes room for them already.
+        Elements about to be placed: the height makes room for them already, and for two
+        or more (an assembly) the z range leaves room behind the last element to put them.
 
     Returns
     -------
@@ -139,6 +140,10 @@ def axis_ranges(
         content_end_z = max(content_end_z, reach_z)
     for outline_z, _outline_y in mirror_outlines:
         content_end_z = max(content_end_z, float(outline_z.max()))  # its tilted face reaches on
+    if len(incoming) > 1:  # a long assembly or instrument would otherwise fit nowhere
+        length_mm = incoming[-1].back_z - incoming[0].z
+        behind_z = state.last_back_z() + length_mm + 2.0 * IMAGE_EDGE_GAP_MM
+        content_end_z = max(content_end_z, behind_z)
     z_max = DEFAULT_AXIS_Z_RANGE[1]
     if close_z:
         room_mm = CLOSE_Z_ROOM_FRACTION * (content_end_z - AXIS_START_Z)

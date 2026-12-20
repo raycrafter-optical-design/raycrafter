@@ -369,6 +369,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   design go through `FileActions.ready_to_replace`, which ends the lesson first.
 - `lesson_bar`: `LessonBar` over the SV while a lesson is on. `window_switching`:
   `bring_to_front`, `frontmost_other_program`, `switch_to_program` (macOS and Windows).
+- `element_clipboard`: `ElementClipboard` (`MW.clipboard`), Edit > Copy / Paste and the element
+  menu's Copy: the selected element (else the hovered one), its asm or instrument with it
+  (`c.user_parts.copy_from_bench`); paste is an ordinary placement ghost. Its own clipboard, not
+  the system's; text boxes keep the keys for their text.
 - `element_menu`: the context menu of an element (`build_element_menu`): "Name…" for every
   element (`ask_element_name`, #109), "Name assembly…" in an asm (`ask_assembly_name`).
   `user_part_dialog`: `UserPartDialog`, name, vendor and part number of a lens saved on its own.

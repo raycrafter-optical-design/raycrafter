@@ -203,6 +203,25 @@ def part_from_bench(
     return part
 
 
+def copy_from_bench(state: OpticalState, element_index: int) -> UserPart:
+    """An unsaved part holding a copy of this element, to paste back onto the bench.
+
+    An element in an assembly copies the whole assembly, and an instrument keeps its recipe.
+    Unlike ``part_from_bench``, any element may be copied.
+    """
+    members = assembly_indices(state, element_index)
+    assembly_id = state.elements[element_index].assembly_id
+    name = (
+        state.elements[element_index].name
+        if assembly_id is None
+        else state.assembly_names[assembly_id]
+    )
+    part = part_from_elements(name, [state.elements[index] for index in members])
+    if assembly_id in state.instruments:
+        part.instrument = copy.deepcopy(state.instruments[assembly_id])
+    return part
+
+
 def part_file_path(name: str, folder: Path) -> Path:
     """The file a part of this name is saved in: the name with awkward characters replaced."""
     stem = re.sub(r"[^\w .()+-]", "_", name.strip()).strip(" .") or "part"
