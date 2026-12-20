@@ -129,3 +129,11 @@ is shared, so a key is only proposed). Names stay neutral (trademarks). Generic 
 W: Rob cleared publication (2026-12-15). lens-vault first gave apertures wider than their
 spheres (two designs refused) and ones that clipped most of the stated field; it now searches
 field and eye relief for 95 % passing. Rejected: cutting apertures here.
+
+### 261220 The vendors' cylindrical lenses are offered (#365)
+D: Thorlabs (713) and Edmund (555) cylinders, read as plain cylinders with their power in y
+(`TOROIDAL`, radius of rotation 0, as the ZMX import reads them); a rectangle from `SQAP` (the one
+inside all faces). Category `CYLINDRICAL_LENSES`, Thorlabs' 12 cylindrical achromats included.
+Thorlabs 3166 -> 3879, Edmund 5719 -> 6274; no other lens changed.
+W: Rob's plan (2026-12-20). Every file is a plain cylinder; each passes the vendor EFL check in its
+power section. ACY under Cylindrical lenses so that none is taken for a round achromat.

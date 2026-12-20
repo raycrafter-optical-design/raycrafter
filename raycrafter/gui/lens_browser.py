@@ -46,12 +46,14 @@ from raycrafter.gui.tool_icons import ITALIC_F
 from raycrafter.lenscatalog.catalog import DESIGN_CATEGORIES, CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import (
     LensFilter,
+    SizeKey,
     available_coatings,
     available_vendors,
-    diameter_label,
     diameter_span_mm,
     focal_length_span_mm,
     group_for_tree,
+    size_key,
+    size_label,
 )
 
 ALL_COATINGS = "All coatings"  # the coating drop-down's "no filter" option
@@ -651,25 +653,25 @@ class LensBrowser(QWidget):
 
         # Create the groups first, then populate only the open ones.
         groups_to_open = []
-        for category, by_diameter in group_for_tree(shown_entries).items():
-            category_count = sum(len(lenses) for lenses in by_diameter.values())
+        for category, by_size in group_for_tree(shown_entries).items():
+            category_count = sum(len(lenses) for lenses in by_size.values())
             category_item = self._add_group_item(
                 self.tree.invisibleRootItem(), category, category, category_count
             )
             category_item.setExpanded(
                 open_all or wants_open or category in self.expanded_group_keys
             )
-            for diameter_mm, lenses in by_diameter.items():
-                if diameter_mm is None:  # the lens rows go straight under the category
+            for size, lenses in by_size.items():
+                if size is None:  # the lens rows go straight under the category
                     self.unfilled_groups[category] = lenses
                     if category_item.isExpanded():
                         groups_to_open.append(category_item)
                     else:
                         _show_indicator(category_item)
                     continue
-                key = _diameter_group_key(category, diameter_mm)
+                key = _size_group_key(category, size)
                 diameter_item = self._add_group_item(
-                    category_item, diameter_label(diameter_mm), key, len(lenses)
+                    category_item, size_label(size), key, len(lenses)
                 )
                 _show_indicator(diameter_item)
                 self.unfilled_groups[key] = lenses
@@ -777,16 +779,19 @@ class LensBrowser(QWidget):
         self.update_expand_button()
 
 
-def _diameter_group_key(category: str, diameter_mm: float) -> str:
-    """What a diameter group of the tree is known by across rebuilds."""
-    return f"{category}|{diameter_mm:g}"
+def _size_group_key(category: str, size: SizeKey) -> str:
+    """What a size group of the tree (a diameter, or a rectangle's width and height) is known
+    by across rebuilds."""
+    if isinstance(size, tuple):
+        return f"{category}|{size[0]:g}x{size[1]:g}"
+    return f"{category}|{size:g}"
 
 
 def _group_key(entry: CatalogEntry) -> str:
     """The key of the group a lens's row is directly under."""
     if entry.category in DESIGN_CATEGORIES:
         return entry.category
-    return _diameter_group_key(entry.category, entry.outer_diameter_mm)
+    return _size_group_key(entry.category, size_key(entry))
 
 
 def _show_indicator(group: QTreeWidgetItem) -> None:

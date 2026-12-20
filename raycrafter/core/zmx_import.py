@@ -686,7 +686,8 @@ def _lenses_from_surfaces(
         afresh."""
         nonlocal unmatched_count
         cylindrical = any(surface.is_cylinder for surface in current_surfaces)
-        # A rectangular lens (#416) is no catalogue part or window, which are round.
+        # A cylindrical or rectangular lens (#416) is kept as the file gives it, never matched
+        # to a catalogue part (that would need its turn and rectangle too, #365) or a window.
         shaped = cylindrical or has_rectangle(current_apertures)
         rotation_deg = 0.0
         if cylindrical:

@@ -22,6 +22,7 @@ from raycrafter.lenscatalog.catalog import (
     ACHROMATS,
     AIR_SPACED_DOUBLETS,
     ASPHERES,
+    CYLINDRICAL_LENSES,
     MATCHED_ACHROMATIC_PAIRS,
     SPHERICAL_LENSES,
     UNCOATED,
@@ -47,11 +48,14 @@ FAMILY_TO_CATEGORY = {
     "Hastings achromatic triplets": ACHROMATIC_TRIPLETS,
     "Steinheil achromatic triplets": ACHROMATIC_TRIPLETS,
     "Matched achromatic pairs": MATCHED_ACHROMATIC_PAIRS,
+    # Cylinders go together, so that none is taken for a round achromat (#365).
+    "Cylindrical achromatic doublets": CYLINDRICAL_LENSES,
 }
 VENDOR_CATEGORY_TO_CATEGORY = {
     "Spherical singlets": SPHERICAL_LENSES,
     "Achromats": ACHROMATS,
     "Aspheres": ASPHERES,
+    "Cylindrical lenses": CYLINDRICAL_LENSES,
 }
 
 # Thorlabs coating suffixes. The broadband anti-reflection coatings get their design
@@ -167,7 +171,15 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
         reflectance_bands=COATING_REFLECTANCE.get(lens_record["coating"], ()),
         description=lens_record["description"],
         mechanical_diameter_mm=lens_record["mechanical_diameter_mm"],
+        rectangle_mm=_rectangle(lens_record),
     )
+
+
+def _rectangle(lens_record: dict) -> tuple[float, float] | None:
+    """The width and height (mm) of a rectangular lens, from its packaged record; None if
+    round."""
+    rectangle = lens_record.get("rectangle_mm")
+    return None if rectangle is None else (float(rectangle[0]), float(rectangle[1]))
 
 
 def load_lenses() -> dict[str, CatalogEntry]:

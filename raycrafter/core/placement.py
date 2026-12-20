@@ -94,6 +94,7 @@ def make_lens(entry: CatalogEntry, front_z: float = INITIAL_LENS_Z) -> PlacedLen
         vendor=entry.vendor,
         mount_type=entry.mount_type,
         black_box=entry.part_number if is_black_box else None,
+        rectangle_mm=entry.rectangle_mm,
     )
 
 

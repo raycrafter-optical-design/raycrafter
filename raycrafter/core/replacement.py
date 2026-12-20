@@ -39,6 +39,7 @@ import numpy as np
 
 from raycrafter.core import assemblies, gaps, optic_builder, placement
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
+from raycrafter.core.cylinders import is_shaped
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import (
     AnyElement,
@@ -147,7 +148,8 @@ def replace_lens(
     """Put ``new_lens`` in place of a lens, as the module docstring describes.
 
     The new lens takes over the old one's place in an assembly, the lock on the gap behind
-    it and, if both are catalogue lenses, whether it is flipped. It is copied; its z does not
+    it, if both are catalogue lenses whether it is flipped, and if it is cylindrical or
+    rectangular the old lens's turn about the axis. It is copied; its z does not
     matter.
 
     Parameters
@@ -188,6 +190,9 @@ def replace_lens(
         or old_lens.is_black_box != new_lens.is_black_box
     )
     new_lens.flipped = old_lens.flipped and not unturnable
+    # A cylindrical or rectangular lens in place of another keeps its turn about the axis, so
+    # that its power stays in the same section (#365); a round lens of revolution has none.
+    new_lens.rotation_deg = old_lens.rotation_deg if is_shaped(new_lens) else 0.0
 
     # Split and replace on a copy, so that a refusal leaves the pair as it was.
     trial = copy.deepcopy(replace(state, imported_from=None))  # the import record is large
