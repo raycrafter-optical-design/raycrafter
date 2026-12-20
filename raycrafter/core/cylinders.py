@@ -39,7 +39,7 @@ import math
 from dataclasses import replace
 
 from raycrafter.core.prescription import LensSurface
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
 
 CYLINDER_REASON = "Not for cylindrical lenses"
 QUARTER_TURN_DEG = 90.0
@@ -165,6 +165,23 @@ def side_section(lens: PlacedLens) -> PlacedLens:
         rotation_deg=0.0,
         rectangle_mm=None,
     )
+
+
+def quarter_turned(element: AnyElement) -> AnyElement:
+    """A cylindrical or rectangular lens turned by a further quarter turn (0 to 90 degrees and
+    90 to 0, the same as 180), so that its y-z section is its x-z section where it was; any
+    other element as it is (a round lens is the same turned)."""
+    if isinstance(element, PlacedLens) and is_shaped(element):
+        return replace(element, rotation_deg=QUARTER_TURN_DEG - element.rotation_deg)
+    return element
+
+
+def x_section_state(state: OpticalState) -> OpticalState:
+    """A copy of the design with every cylindrical or rectangular lens turned by a further
+    quarter turn (``quarter_turned``): its y-z section is the design's x-z section. For the
+    paraxial trace, the f-number and the focal points (#404): nothing else of the design (its
+    fields, say) is turned."""
+    return replace(state, elements=[quarter_turned(element) for element in state.elements])
 
 
 def check_rectangle(width_mm: float, height_mm: float) -> None:

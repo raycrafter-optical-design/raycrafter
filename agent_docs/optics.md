@@ -285,12 +285,13 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `c.cylinder_optiland.give_cylinder_face` set each cylinder's to its y section (OL workaround):
   every single paraxial number is the y-z section's. The same function gives the face
   `_SeededToroid` (OL workaround): a ray that misses the sphere OL's toroid iteration starts on
-  (corners of a steep rectangle, hypot(x, y) > |R|) is started again from the vertex plane. `x_section_state` (every shaped lens turned a quarter turn more, so the
-  rectangles turn too), `section_summaries` -> `SectionSummaries` (`y`, `x`: EFL, BFL,
+  (corners of a steep rectangle, hypot(x, y) > |R|) is started again from the vertex plane.
+  `c.cylinders.x_section_state` (every shaped lens turned a quarter turn more, `quarter_turned`,
+  so the rectangles turn too), `section_summaries` -> `SectionSummaries` (`y`, `x`: EFL, BFL,
   magnification; `y_f_number`, `x_f_number`: `compute_f_number` of each, the beam width along
   each section; `differ`). Slow path only (four builds): status bar, report chips,
-  `get_summary`'s `sections`. Still y-only (#404): focal points, principal planes, pupils, the
-  paraxial marks in the SV, planes put on focal points.
+  `get_summary`'s `sections`. Focal points of each section: `c.key_planes` (#404). Principal
+  planes and pupils are shown only by the teaching overlays, refused for cylinders (#401).
 - `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics); `AimingEffort` (`EXACT`,
   `WHILE_DRAGGING`: 12 steps, no retry from the linear start, #447) rides on `ChiefMemory.effort` to `stop_aiming.Aim.launch`.
 - `c.aim_maps`: `AimMap`, a polynomial in stop position fitted to a fld's solved unknowns

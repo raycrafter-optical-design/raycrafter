@@ -6,10 +6,11 @@ system of revolution of its own, and has its own paraxial numbers.
 
 Optiland's paraxial trace is of the y-z section only, so every single paraxial number of a
 design (``analysis.system_summary``: effective and back focal length, magnification; and the
-f-number, focal points and pupils) is that of the y-z section, the one the side view shows:
-``optic_builder`` gives each cylinder the radius of its section along y. The x-z section's are
-those of the same design with every cylindrical or rectangular lens turned by a further quarter
-turn (``x_section_state``), whose y-z section is the design's x-z section. The f-number of each
+f-number) is that of the y-z section: ``optic_builder`` gives each cylinder the radius of its
+section along y. The x-z section's are those of the same design with every cylindrical or
+rectangular lens turned by a further quarter turn (``cylinders.x_section_state``), whose y-z
+section is the design's x-z section; the focal points of each section are found the same way
+(``key_planes.focal_planes``). The f-number of each
 section is that of its own focal length and the width of the beam that gets through along it
 (``analysis.compute_f_number`` measures the width along y).
 
@@ -29,10 +30,10 @@ from raycrafter.core.analysis import (
     trace_spot,
 )
 from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD
-from raycrafter.core.cylinders import QUARTER_TURN_DEG, has_cylinders, is_shaped, side_section
+from raycrafter.core.cylinders import has_cylinders, side_section, x_section_state
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.replacement import focal_length_mm
-from raycrafter.core.state import BeamField, OpticalState, PlacedLens
+from raycrafter.core.state import BeamField, OpticalState
 
 
 @dataclass(frozen=True)
@@ -70,22 +71,6 @@ def _same_mm(first: float, second: float) -> bool:
     if math.isinf(first) or math.isinf(second):
         return first == second
     return math.isclose(first, second, rel_tol=1e-9, abs_tol=1e-9)
-
-
-def x_section_state(state: OpticalState) -> OpticalState:
-    """A copy of the design with every cylindrical or rectangular lens turned by a further
-    quarter turn (0 to 90 degrees and 90 to 0, the same as 180): its y-z section is the
-    design's x-z section. Only for the paraxial trace and the f-number: nothing else of the
-    design (its fields, say) is turned."""
-    return replace(
-        state,
-        elements=[
-            replace(element, rotation_deg=QUARTER_TURN_DEG - element.rotation_deg)
-            if isinstance(element, PlacedLens) and is_shaped(element)
-            else element
-            for element in state.elements
-        ],
-    )
 
 
 def section_summaries(state: OpticalState) -> SectionSummaries | None:

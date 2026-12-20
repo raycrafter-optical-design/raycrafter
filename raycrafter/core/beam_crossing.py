@@ -36,7 +36,7 @@ from raycrafter.core.fields import chief_ray_angle_deg, has_one_beam_angle, swun
 from raycrafter.core.focal_links import ON_FOCUS_MM, on_focus_tolerance_mm
 from raycrafter.core.focusing import FURTHEST_IMAGE_MM
 from raycrafter.core.image_surface import on_vertex_plane
-from raycrafter.core.key_planes import KeyPlane, focal_planes, lens_unit
+from raycrafter.core.key_planes import KeyPlane, focal_planes, lens_unit, one_section
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
@@ -256,7 +256,8 @@ def _relay_focal_points(state: OpticalState) -> tuple[tuple[PlaneOffset, ...], K
     """How far the planes of a two-lens (or two-assembly) design are from a 4f relay's, and F'
     of the second; nothing for any other design."""
     units = dict.fromkeys(lens_unit(state, index) for index in range(len(state.elements)))
-    planes = [focal_planes(state, unit) for unit in units if unit]
+    # In one section (#404): a relay of cylinders is judged by its y-z section's focal points
+    planes = [one_section(focal_planes(state, unit)) for unit in units if unit]
     if len(planes) != 2 or not all(planes):
         return (), None
     (first_front, first_rear), (second_front, second_rear) = planes

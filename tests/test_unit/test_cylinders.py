@@ -23,7 +23,7 @@ from raycrafter.core.analysis import (
     trace_fast,
     trace_spot,
 )
-from raycrafter.core.cylinder_focus import section_summaries, x_section_state
+from raycrafter.core.cylinder_focus import section_summaries
 from raycrafter.core.cylinders import (
     CYLINDER_REASON,
     NOT_FOR_CYLINDERS,
@@ -33,6 +33,7 @@ from raycrafter.core.cylinders import (
     power_axis,
     set_lens_rotation,
     side_section,
+    x_section_state,
 )
 from raycrafter.core.distortion import compute_distortion
 from raycrafter.core.focus_curves import compute_field_curvature
@@ -525,3 +526,49 @@ def test_with_a_cylinder_the_grid_distortion_is_the_distance_moved():
     assert abs(distortion.grid_distortion_percent[corner]) == pytest.approx(
         100.0 * moved[corner] / ideal[corner], rel=1e-9
     )
+
+
+# ------------------------------------------------------------ focal points of each section (#404)
+
+
+def test_each_cylinders_focal_points_are_in_its_power_section_alone():
+    from raycrafter.core import key_planes
+
+    state = crossed_pair_far_apart()
+    first = key_planes.focal_planes(state, (0,))
+    second = key_planes.focal_planes(state, (1,))
+
+    assert [plane.symbol for plane in first] == ["F (y-z)", "F′ (y-z)"]
+    assert [plane.symbol for plane in second] == ["F (x-z)", "F′ (x-z)"]
+    for lens, planes in zip(state.lenses, (first, second), strict=True):
+        rear = planes[1]
+        assert rear.z_mm - lens.back_z == pytest.approx(BACK_FOCAL_LENGTH_MM, abs=0.01)
+        assert rear.label == f"{rear.symbol} of PCX"
+
+
+def test_a_round_lens_has_one_pair_of_focal_points_with_no_section():
+    from raycrafter.core import key_planes
+
+    state = bench(plano_convex(False))
+    planes = key_planes.focal_planes(state, (0,))
+    assert [(plane.symbol, plane.section) for plane in planes] == [("F", ""), ("F′", "")]
+
+
+def test_the_source_goes_on_f_of_a_cylinder_with_its_power_in_x():
+    from raycrafter.core import focal_links
+
+    state = bench(plano_convex(True, rotation_deg=90.0, z=60.0))
+    state.fields = [
+        BeamField(diameter_mm=4.0, wavelength_nm=WAVELENGTH_NM, angle_deg=1.0),
+        BeamField(diameter_mm=4.0, wavelength_nm=WAVELENGTH_NM),
+    ]
+    state.source_z = 0.0
+    state.source_gap_locked = False
+    focal_links.put_source_on_focus(state)
+    front = focal_links.source_link(state)
+    assert front is not None and front.is_on
+
+
+def crossed_pair_far_apart():
+    """A cylinder with its power in y at z = 10 mm, and one with its power in x at 100 mm."""
+    return bench(plano_convex(True), plano_convex(True, rotation_deg=90.0, z=100.0))

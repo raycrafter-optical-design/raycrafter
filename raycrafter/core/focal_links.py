@@ -28,7 +28,6 @@ from collections.abc import Iterable
 from dataclasses import astuple, dataclass, replace
 
 from raycrafter.core import key_planes, placement
-from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import has_one_beam_angle
 from raycrafter.core.gaps import (
     MIN_IMAGE_GAP_MM,
@@ -277,10 +276,7 @@ def put_source_on_focus(state: OpticalState) -> None:
     noun = source_noun(state)
     link = source_link(state)
     if link is None:
-        # Focal points are found in the y-z section only (#404): a cylinder turned a quarter
-        # turn has none there, though it has one in x-z.
-        section = " in the y-z section" if has_cylinders(state) else ""
-        raise ValueError(f"The first lens has no front focal point{section} to put the {noun} on")
+        raise ValueError(f"The first lens has no front focal point to put the {noun} on")
     if link.is_on:
         return
     if state.source_gap_locked:
@@ -456,7 +452,8 @@ def _focal_distances(state: OpticalState, unit: tuple[int, ...]) -> tuple[float,
         ),
     )
     if key not in _focal_distance_cache:
-        distances = [plane.distance_mm for plane in key_planes.focal_planes(state, unit)]
+        planes = key_planes.one_section(key_planes.focal_planes(state, unit))
+        distances = [plane.distance_mm for plane in planes]
         front_and_rear = [distance for distance in distances if distance is not None]
         if len(_focal_distance_cache) >= CACHE_SIZE:
             _focal_distance_cache.clear()
@@ -474,7 +471,7 @@ def _lenses(state: OpticalState, unit: tuple[int, ...]) -> list[PlacedLens]:
 
 def _lens_key(lens: PlacedLens) -> tuple:
     """What of a lens decides its optics. The turn matters for a cylinder (#365): turned a
-    quarter turn its power is out of the y-z section, where the focal points are found."""
+    quarter turn its power moves from the y-z section to the x-z."""
     surfaces = tuple(astuple(surface) for surface in lens.surfaces)
     return (
         surfaces,

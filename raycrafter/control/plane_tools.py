@@ -10,7 +10,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from raycrafter.core import key_planes
-from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.model import OpticalModel
 
 
@@ -43,9 +42,9 @@ class PlaneTools:
         and, for a focal point, ``distance_mm`` from the outermost glass vertex on that side.
         An assembly is one optic with one pair of focal points. Focal points are paraxial, at
         the selected field's wavelength; foci are where that field's traced rays come to
-        their smallest spot. With a cylindrical lens, focal points are of the y-z section only
-        (``note`` says so), and a focus may be a line focus, labelled with its section
-        ("..., x line").
+        their smallest spot. A lens or assembly with a cylindrical lens has the focal points
+        of each section, ``section`` "y" (y-z) or "x" (x-z; "" for a round one), and a focus
+        may be a line focus, labelled with its section ("..., x line").
 
         To put an element on a plane use ``move_element_to``. ``anchors`` gives, for each
         element, the points of it that can go on a plane, as ``offset_mm`` behind its front
@@ -64,6 +63,7 @@ class PlaneTools:
                     "distance_mm": None
                     if plane.distance_mm is None
                     else round(plane.distance_mm, 4),
+                    "section": plane.section,
                 }
                 for plane in sorted(planes, key=lambda each: each.z_mm)
             ],
@@ -74,11 +74,6 @@ class PlaneTools:
                 ]
                 for index in range(len(state.elements))
             ],
-            **(
-                {"note": "Focal points are of the y-z section only (#404)."}
-                if has_cylinders(state)
-                else {}
-            ),
         }
 
     def set_image_radius(self, radius_mm: float, sagittal_radius_mm: float | None = None) -> dict:

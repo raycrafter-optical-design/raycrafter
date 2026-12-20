@@ -4,7 +4,9 @@ Three kinds of plane are found:
 
 - The **focal points** of every lens, and of every assembly taken as one optic (a Plossl
   pair has one pair of focal points, not two): F in front and F′ behind, paraxial, at the
-  selected field's wavelength, with their distance from the outermost glass. A telescope's
+  selected field's wavelength, with their distance from the outermost glass. A lens or
+  assembly with a cylindrical lens has those of each section, the y-z and the x-z (#404),
+  each marked with its section (``KeyPlane.section``); a section with no power has none. A telescope's
   eyepiece and eye are optics of their own, apart from the telescope (#459). An assembly that
   is nearly afocal (``is_nearly_afocal``: an afocal telescope at a wavelength other than its
   design's) has none, rather than points kilometres away.
@@ -32,7 +34,7 @@ import numpy as np
 from raycrafter.core import evaluation_plane, eyepieces, gaps, moving, placement
 from raycrafter.core.beam_profile import weighted_mean
 from raycrafter.core.best_focus import best_focus_offset
-from raycrafter.core.cylinders import has_cylinders
+from raycrafter.core.cylinders import has_cylinders, x_section_state
 from raycrafter.core.fields import diverging_point_distance_mm, has_angled_beams
 from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic, is_afocal
@@ -88,6 +90,9 @@ class KeyPlane:
     distance_mm : float or None
         Of a focal point: from the outermost glass vertex on that side, counted away from
         the glass (negative for a focal point inside or beyond it, as a diverging lens's).
+    section : str
+        Of a focal point of a lens or assembly with a cylindrical lens (#404): "y" for the y-z
+        section's, "x" for the x-z section's; "" otherwise.
     """
 
     z_mm: float
@@ -95,13 +100,16 @@ class KeyPlane:
     element_indices: tuple[int, ...]
     owner: str
     distance_mm: float | None = None
+    section: str = ""
 
     @property
     def symbol(self) -> str:
-        """ "F", "F′", "focus", "scanner", "object plane" or "source plane"."""
+        """ "F", "F′", "focus", "scanner", "object plane" or "source plane"; a section's
+        focal point with its section, e.g. "F′ (x-z)"."""
         if self.kind == SOURCE:
             return self.owner
-        return {FRONT_FOCAL: "F", REAR_FOCAL: "F′", FOCUS: "focus"}[self.kind]
+        symbol = {FRONT_FOCAL: "F", REAR_FOCAL: "F′", FOCUS: "focus"}[self.kind]
+        return f"{symbol} ({self.section}-z)" if self.section else symbol
 
     @property
     def label(self) -> str:
@@ -158,10 +166,23 @@ def lens_unit(state: OpticalState, element_index: int) -> tuple[int, ...]:
 
 
 def focal_planes(state: OpticalState, indices: tuple[int, ...]) -> list[KeyPlane]:
-    """The two focal points of the lenses ``indices`` taken as one optic.
+    """The two focal points of the lenses ``indices`` taken as one optic; with a cylindrical
+    lens among them, those of the y-z section, then those of the x-z section (#404).
 
     Empty if there are none (no lens, or no power, as an afocal pair has).
     """
+    lenses = [state.elements[index] for index in indices]
+    if any(isinstance(lens, PlacedLens) and lens.is_cylindrical for lens in lenses):
+        return [
+            *_focal_planes(state, indices, "y"),
+            *_focal_planes(x_section_state(state), indices, "x"),
+        ]
+    return _focal_planes(state, indices, "")
+
+
+def _focal_planes(state: OpticalState, indices: tuple[int, ...], section: str) -> list[KeyPlane]:
+    """The focal points of ``focal_planes`` in the y-z section of ``state`` (the design, or
+    ``x_section_state`` of it for the x-z section), marked with ``section``."""
     lenses = [state.elements[index] for index in indices]
     glass = [lens for lens in lenses if isinstance(lens, PlacedLens)]
     if not glass:
@@ -170,7 +191,8 @@ def focal_planes(state: OpticalState, indices: tuple[int, ...]) -> list[KeyPlane
     wavelength_nm = state.selected_field.wavelength_nm
     # The media either side count (#188): a focus in water is n times as far away.
     in_front = state.medium_behind(indices[0] - 1)
-    if len(glass) == 1 and first.paraxial_focal_length_mm is not None:
+    # A cylinder's catalogue focal length is of its power section: its sections are traced.
+    if len(glass) == 1 and first.paraxial_focal_length_mm is not None and not section:
         focal_length_mm = first.paraxial_focal_length_mm
         front_z = first.z - medium_index(in_front, wavelength_nm) * focal_length_mm
         if first.objective is not None:  # the focus is where the datasheet's medium puts it
@@ -196,10 +218,18 @@ def focal_planes(state: OpticalState, indices: tuple[int, ...]) -> list[KeyPlane
         assert assembly_id is not None  # several lenses act as one only in an assembly
         owner = state.assembly_names[assembly_id]
     found = [
-        KeyPlane(front_z, FRONT_FOCAL, indices, owner, first.z - front_z),
-        KeyPlane(rear_z, REAR_FOCAL, indices, owner, rear_z - last.back_z),
+        KeyPlane(front_z, FRONT_FOCAL, indices, owner, first.z - front_z, section),
+        KeyPlane(rear_z, REAR_FOCAL, indices, owner, rear_z - last.back_z, section),
     ]
     return [plane for plane in found if np.isfinite(plane.z_mm)]
+
+
+def one_section(planes: list[KeyPlane]) -> list[KeyPlane]:
+    """The focal points of one lens or assembly (``focal_planes``) in one section: all of them
+    for a round one; with a cylindrical lens, the y-z section's, or the x-z section's if the
+    y-z section has none (a cylinder with its power in x)."""
+    in_y = [plane for plane in planes if plane.section in ("", "y")]
+    return in_y or [plane for plane in planes if plane.section == "x"]
 
 
 def is_nearly_afocal(

@@ -114,7 +114,10 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   and eye are units of their own, its lenses none if it has mirrors, #459; `is_nearly_afocal`: none for an asm
   1000x longer than its strongest lens), foci of the
   selected fld (`foci`; with a cylinder, a line focus in either section counts, `_line_foci`, labelled
-  "..., x line"); focal points are y-z only with cylinders (#404); `anchors`, `targets`, `snap`, `move_to` (exact, or refused). `source_planes`:
+  "..., x line"); with a cylinder in a lens or asm, the focal points of each section (#404:
+  `KeyPlane.section` "y"/"x", symbol "F′ (x-z)"; the x-z ones from `cylinders.x_section_state`; a
+  section with no power has none); `one_section` (y-z, else x-z) for callers wanting one pair
+  (`focal_links`, `beam_crossing`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused). `source_planes`:
   the source as a target when it has a place of its own: scan mirror, object plane, the pivot of beams
   at several angles (`fields.has_angled_beams`, #286) or the point diverging beams come from
   (`fields.diverging_point_distance_mm`, "point source", #300), and stays put (#260); `takes`: only a
