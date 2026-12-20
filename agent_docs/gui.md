@@ -338,7 +338,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `TELESCOPE_TABS`; greyed without an eyepiece): a `star_panels.PicturePanel` (thread, notes line).
   Target, seeing (Pickering or none), zoom drop-downs; the picture takes the pane's shape
   (`aspect`, re-asked on resize); the corner `TextItem` at the picture's top left holds
-  `EyepieceViewResult.corner_lines`; its `EyepieceViewCache` keeps pupil and seeing. Animate:
+  `EyepieceViewResult.corner_lines`; its `EyepieceViewCache` keeps pupil, seeing and Jupiter's picture. Animate:
   `frame_timer` (`FRAME_INTERVAL_MS` = the eye's 0.05 s) asks for the frame of the time now
   (real speed whatever is dropped) of the last refresh's design copy; a tick is skipped while
   hidden, busy or `is_paused` (= `MW.is_dragging`). The thread also makes the 8-bit

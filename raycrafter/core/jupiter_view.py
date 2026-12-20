@@ -2,7 +2,8 @@
 
 ``jupiter_object`` lays out what ``core.jupiter`` says is there now, centred on Jupiter, before
 the telescope and the seeing blur it (``sky_picture.render_object``): the disc
-(``jupiter.disc_light``, its light summed over ``SUPER_SAMPLES`` squared points in each pixel),
+(``jupiter.disc_light``, its light summed over ``SUPER_SAMPLES`` squared points in each pixel
+unless the pixels are fine),
 the moons' shadows on it, and the moons as small uniform discs, those crossing the disc hiding
 it behind them. Each body's light is its magnitude's (``sky_picture.SkyStar.light``: 1 for
 magnitude 0), coloured by its B - V, so the moons are as bright beside Jupiter as they are.
@@ -32,7 +33,9 @@ from raycrafter.core.jupiter import (
 )
 from raycrafter.core.sky_picture import colour_weights
 
-SUPER_SAMPLES = 3  # across each pixel of the disc
+SUPER_SAMPLES = 3  # across each pixel of the disc, unless it is fine
+FINE_PIXELS = 50  # a pixel is fine if this many fit across the disc's radius
+TOTAL_POINTS_ACROSS_RADIUS = 200  # in summing the whole disc's light (_disc_total)
 MOON_SAMPLES_ACROSS = 10  # points across a moon's disc at least
 JUPITER_STRETCH = 1.5  # the arcsinh stretch of the picture: gentle, so the belts keep contrast
 AUTO_MARGIN = 1.15  # an automatic view reaches this far beyond the farthest moon
@@ -100,15 +103,18 @@ def _add_disc(
     rows_in = np.flatnonzero(np.abs(down) <= reach)
     if columns_in.size == 0 or rows_in.size == 0:
         return
-    offsets = ((np.arange(SUPER_SAMPLES) + 0.5) / SUPER_SAMPLES - 0.5) * pixel_arcsec
+    # Pixels much smaller than the disc (zoomed in) need no points within them: their light
+    # changes little across them, and summing over points costs most of a zoomed-in view.
+    samples = SUPER_SAMPLES if pixel_arcsec > jupiter.semi_diameter_arcsec / FINE_PIXELS else 1
+    offsets = ((np.arange(samples) + 0.5) / samples - 0.5) * pixel_arcsec
     west = (across[columns_in][:, None] + offsets).ravel()
     north = (down[rows_in][:, None] - offsets).ravel()
     x, y = jupiter.jovian_xy(*np.meshgrid(west, north))
     brightness, tint = disc_light(jupiter, x, y)
     weights = colour_weights(JUPITER_B_MINUS_V, wavelengths_nm)
-    samples = brightness[..., None] * tint * (weights / weights.mean())
+    sampled = brightness[..., None] * tint * (weights / weights.mean())
     channels = len(wavelengths_nm)
-    patch = samples.reshape(rows_in.size, SUPER_SAMPLES, columns_in.size, SUPER_SAMPLES, channels)
+    patch = sampled.reshape(rows_in.size, samples, columns_in.size, samples, channels)
     patch = patch.mean(axis=(1, 3))
     total = 10.0 ** (-0.4 * jupiter.magnitude)
     # The whole disc's light, which may reach beyond the picture.
@@ -120,7 +126,7 @@ def _disc_total(jupiter: JupiterNow, pixel_arcsec: float) -> float:
     """The sum over pixels of ``disc_light``'s brightness for the whole disc (as ``_add_disc``
     sums it), so that the disc's light is its magnitude's even if the picture shows a part."""
     radius = jupiter.semi_diameter_arcsec
-    step = min(pixel_arcsec / SUPER_SAMPLES, radius / 200.0)
+    step = radius / TOTAL_POINTS_ACROSS_RADIUS  # whatever the pixels: the same work at any zoom
     points = np.arange(-radius, radius + step, step)
     x, y = jupiter.jovian_xy(*np.meshgrid(points, points))
     brightness, _ = disc_light(jupiter, x, y)

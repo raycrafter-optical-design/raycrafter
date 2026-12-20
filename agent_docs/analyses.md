@@ -445,7 +445,8 @@ choose, as Zemax's plot, else -1 to 1) and
   `view_extent_arcsec` (auto zoom to the farthest moon).
 - `c.eyepiece_sky` (#417): `compute_eyepiece_view(state, target, pickering, zoom, pixels,
   aspect, frame, cache)` -> `EyepieceViewResult` (`corner_lines`, `summary`); `EyepieceViewCache`
-  keeps the pupil and seeing (thread-safe); target `JUPITER` (`when`, default now; result
+  keeps the pupil, seeing and Jupiter's unblurred picture (`bodies`: frames reuse it; up to 1 s
+  zoomed in) (thread-safe); target `JUPITER` (`when`, default now to the minute; result
   `when` in the corner); zoom 1 = whole field on the shorter side, None =
   auto (`AUTO_SPAN`, `AUTO_LEAST_AIRY`). GUI `g.eyepiece_view_panel`.
 - `c.seeing` (#417): Pickering grade -> seeing (`PICKERING_SEEING_ARCSEC`, 127 mm reading) -> r0
