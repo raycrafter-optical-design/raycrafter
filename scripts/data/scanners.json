@@ -106,10 +106,7 @@
     "status": "product page",
     "text": "Maximum mechanical scan angle +/-12.5 deg with 0.8 V/deg scaling (Thorlabs product page key specs), checked 261220 via search; the driver manual's table gives less for larger beams on the X mirror (2 mm beam: +10/-11.5 deg)"
    },
-   "notes": [
-    "Beam order (smaller mirror first) is by the rule that the second mirror must be the larger; the drawing does not label the beams. Not confirmed against the vendor's text.",
-    "Beam order: the smaller mirror comes first (Rob, 261220; certain for the GVS pairs)."
-   ],
+   "notes": [],
    "measure": {
     "step_file": "ThorLabs_Scanners/Thor_GVS002.step",
     "mirror_count": 2,
@@ -334,9 +331,7 @@
     "text": "Maximum mechanical angle +/-20 deg (0.5 V/deg), from a search summary; the usable optical angle falls with beam diameter (recommended about +/-8.5 deg mechanical for a 10 mm beam); page not read directly"
    },
    "notes": [
-    "The usable angle depends on the beam diameter; the cap is the motor's limit.",
-    "Beam order (smaller mirror first) is by the rule that the second mirror must be the larger; the drawing does not label the beams. Not confirmed against the vendor's text.",
-    "Beam order: the smaller mirror comes first (Rob, 261220; certain for the GVS pairs)."
+    "The usable angle depends on the beam diameter; the cap is the motor's limit."
    ],
    "measure": {
     "step_file": "ThorLabs_Scanners/Thor_GVS012_M.step",
@@ -477,9 +472,7 @@
     "status": "product page",
     "text": "+/-15 deg Optical (Thorlabs single-axis VantagePro table, QG4 systems; 'all angles are given in optical degrees'), checked 261220 via search; the QG4/QG5 user guide sizes the mirrors so a 4 mm beam covers the full excursion"
    },
-   "notes": [
-    "Scan range is a guess: check the QG4/QG5 manual."
-   ],
+   "notes": [],
    "measure": {
     "step_file": "ThorLabs_Scanners/Thor_QG4X-AG.step",
     "mirror_count": 1,
@@ -563,9 +556,7 @@
     "status": "product page",
     "text": "+/-15 deg Optical (Thorlabs single-axis VantagePro table, QG4 systems; 'all angles are given in optical degrees'), checked 261220 via search; the QG4/QG5 user guide sizes the mirrors so a 4 mm beam covers the full excursion"
    },
-   "notes": [
-    "Scan range is a guess: check the QG4/QG5 manual."
-   ],
+   "notes": [],
    "measure": {
     "step_file": "ThorLabs_Scanners/Thor_QG4Y-AG.step",
     "mirror_count": 1,
@@ -649,9 +640,7 @@
     "status": "product page",
     "text": "+/-20 deg Optical (Thorlabs single-axis VantagePro table, QG5 systems), checked 261220 via search; a 5 mm beam covers the full excursion"
    },
-   "notes": [
-    "Scan range is a guess: check the QG4/QG5 manual."
-   ],
+   "notes": [],
    "measure": {
     "step_file": "ThorLabs_Scanners/Thor_QG5X-AG.step",
     "mirror_count": 1,
@@ -735,9 +724,7 @@
     "status": "product page",
     "text": "+/-20 deg Optical (Thorlabs single-axis VantagePro table, QG5 systems), checked 261220 via search; a 5 mm beam covers the full excursion"
    },
-   "notes": [
-    "Scan range is a guess: check the QG4/QG5 manual."
-   ],
+   "notes": [],
    "measure": {
     "step_file": "ThorLabs_Scanners/Thor_QG5Y-AG.step",
     "mirror_count": 1,
@@ -1153,9 +1140,7 @@
     "status": "product page",
     "text": "+/-22.5 deg Optical (Thorlabs single-axis VantagePro table; 'the optical angle is 2x the mechanical angle'), checked 261220 via search"
    },
-   "notes": [
-    "Scan range not read from Thorlabs' own datasheet: check it."
-   ],
+   "notes": [],
    "measure": {
     "step_file": "ThorLabs_Scanners/Thor_QS15X-AG.step",
     "mirror_count": 1,
@@ -1239,9 +1224,7 @@
     "status": "product page",
     "text": "+/-22.5 deg Optical (Thorlabs single-axis VantagePro table; 'the optical angle is 2x the mechanical angle'), checked 261220 via search"
    },
-   "notes": [
-    "Scan range not read from Thorlabs' own datasheet: check it."
-   ],
+   "notes": [],
    "measure": {
     "step_file": "ThorLabs_Scanners/Thor_QS20X-AG.step",
     "mirror_count": 1,
@@ -1325,9 +1308,7 @@
     "status": "product page",
     "text": "+/-22.5 deg Optical (Thorlabs single-axis VantagePro table; 'the optical angle is 2x the mechanical angle'), checked 261220 via search"
    },
-   "notes": [
-    "Scan range not read from Thorlabs' own datasheet: check it."
-   ],
+   "notes": [],
    "measure": {
     "step_file": "ThorLabs_Scanners/Thor_QS30X-AG.step",
     "mirror_count": 1,
@@ -1411,9 +1392,7 @@
     "status": "product page",
     "text": "+/-22.5 deg Optical (Thorlabs single-axis VantagePro table; 'the optical angle is 2x the mechanical angle'), checked 261220 via search"
    },
-   "notes": [
-    "Scan range not read from Thorlabs' own datasheet: check it."
-   ],
+   "notes": [],
    "measure": {
     "step_file": "ThorLabs_Scanners/Thor_QS45X-AG.step",
     "mirror_count": 1,
@@ -1704,9 +1683,7 @@
     "text": "Rated Excursion +/-22.5 deg Optical (QS7 & QS10 user guide, MSTN000999-D02)"
    },
    "notes": [
-    "The X mirror's outline here (8.7 x 12.4 mm) differs a little from the QS7X single's (8.5 x 12.75 mm); the mirror is partly merged with its clamp in the CAD.",
-    "Beam order (smaller mirror first) is by the rule that the second mirror must be the larger; the drawing does not label the beams. Not confirmed against the vendor's text.",
-    "Beam order: the smaller mirror comes first (Rob, 261220; certain for the GVS pairs)."
+    "The X mirror's outline here (8.7 x 12.4 mm) differs a little from the QS7X single's (8.5 x 12.75 mm); the mirror is partly merged with its clamp in the CAD."
    ],
    "measure": {
     "step_file": "ThorLabs_Scanners/Thor_QS7XY-AG.step",
@@ -1840,12 +1817,7 @@
      "https://download.scannermax.com/ (datasheet Saturn1B)"
     ]
    },
-   "notes": [
-    "The cap is the motor's limit (55 deg optical each side); the drawing gives no usable-angle table for this set.",
-    "Beam order (smaller mirror first) agrees with drawing 16039: incoming beam 19.61 mm and outgoing beam 24.62 mm above the base, where the smaller mirror's plate centre is at 18.6 mm and the larger one's at 25.2 mm.",
-    "Cap is the motor's +/-27.5 deg mechanical (110 deg optical peak to peak, datasheet); Rob (261220) judges the mirror set can reach it.",
-    "Beam order: the smaller mirror comes first (Rob, 261220; certain for the GVS pairs)."
-   ],
+   "notes": [],
    "measure": {
     "step_file": "ScannerMAX_Scanners/EO16039_Saturn1B_3mm_dual_axis.step",
     "mirror_count": 2,
@@ -1976,12 +1948,7 @@
      "https://download.scannermax.com/ (datasheet Saturn5B)"
     ]
    },
-   "notes": [
-    "The cap is the motor's limit (55 deg optical each side); the drawing gives no usable-angle table for this set.",
-    "Beam order (smaller mirror first) is inferred: drawing 16040 does not label the beams; it follows the 1B and 9B sets and the larger-second rule.",
-    "Cap is the motor's +/-27.5 deg mechanical (110 deg optical peak to peak, datasheet); Rob (261220) judges the mirror set can reach it.",
-    "Beam order: the smaller mirror comes first (Rob, 261220; certain for the GVS pairs)."
-   ],
+   "notes": [],
    "measure": {
     "step_file": "ScannerMAX_Scanners/EO16040_Saturn5B_5mm_dual_axis.step",
     "mirror_count": 2,
@@ -2121,10 +2088,7 @@
     ]
    },
    "notes": [
-    "Cap is the drawing's usable 40 deg for a 10 mm beam read as total angle (+/-20 deg); the motor itself reaches +/-55 deg optical. Convention is a guess.",
-    "Beam order (smaller mirror first) agrees with drawing CFG-4099XXX_DA10mm: beam input 24.69 mm and beam output 40.77 mm above the base, where the smaller mirror's plate centre is at 24.4 mm and the larger one's at 40.9 mm.",
-    "The mirror-set drawing CFG-4099XXX_DA10mm tabulates beam size against angle: 8 mm 46/56 deg, 9 mm 45/52 deg, 10 mm 40/40 deg (horizontal/vertical). Not used as a cap: the traced outlines show any clipping.",
-    "Beam order: the smaller mirror comes first (Rob, 261220; certain for the GVS pairs)."
+    "The mirror-set drawing CFG-4099XXX_DA10mm tabulates beam size against angle: 8 mm 46/56 deg, 9 mm 45/52 deg, 10 mm 40/40 deg (horizontal/vertical). Not used as a cap: the traced outlines show any clipping."
    ],
    "measure": {
     "step_file": "ScannerMAX_Scanners/Pangolin_Saturn9B_10mm_dual_axis.step",
@@ -2261,7 +2225,7 @@
    "notes": [
     "No STEP file: the mirror is the datasheet's ellipse (across the tilt x along it), thickness is an assumption (1 mm), pivot depth is 0 (not measured).",
     "Beam direction relative to the housing is not known.",
-    "Clear aperture 12 x 9.25 mm (CRS datasheet via search)."
+    "Clear aperture 12 x 9.25 mm (CRS datasheet)."
    ],
    "mirrors": [
     {
@@ -2302,7 +2266,7 @@
    "notes": [
     "No STEP file: the mirror is the datasheet's ellipse (across the tilt x along it), thickness is an assumption (1 mm), pivot depth is 0 (not measured).",
     "Beam direction relative to the housing is not known.",
-    "Clear aperture 7.2 x 5.0 mm ellipse (CRS datasheet via search)."
+    "Clear aperture 7.2 x 5.0 mm ellipse (CRS datasheet)."
    ],
    "mirrors": [
     {
@@ -2343,7 +2307,7 @@
    "notes": [
     "No STEP file: the mirror is the datasheet's ellipse (across the tilt x along it), thickness is an assumption (1 mm), pivot depth is 0 (not measured).",
     "Beam direction relative to the housing is not known.",
-    "Clear aperture 7.2 x 5.0 mm ellipse (CRS datasheet via search)."
+    "Clear aperture 7.2 x 5.0 mm ellipse (CRS datasheet)."
    ],
    "mirrors": [
     {

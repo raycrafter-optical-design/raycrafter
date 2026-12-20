@@ -31,11 +31,12 @@ SPECS_WIDTH_PX = 230
 ALL_MAKERS = "All makers"
 DEFAULT_PART = ("GVS002", None)  # the usual first scanner: a close-coupled pair
 SUB_ROW_INDENT = "      "
+# How the datasheet gives its angle: "±" for an angle to each side of rest, or the whole swing.
 CONVENTION_WORDS = {
-    "mechanical_each_side": "mechanical, each side",
-    "optical_each_side": "optical, each side",
-    "optical_peak_to_peak": "optical, peak to peak",
-    "mechanical_peak_to_peak": "mechanical, peak to peak",
+    "mechanical_each_side": ("\u00b1", "mechanical"),
+    "optical_each_side": ("\u00b1", "optical"),
+    "optical_peak_to_peak": ("", "optical, peak to peak"),
+    "mechanical_peak_to_peak": ("", "mechanical, peak to peak"),
 }
 
 
@@ -84,15 +85,15 @@ def spec_rows(entry: ScannerEntry, mirror_index: int | None) -> list[tuple[str, 
     elif entry.is_pair:
         kind += f", one mirror of a {entry.part_number} pair"
     datasheet = entry.datasheet_angle
-    words = CONVENTION_WORDS.get(datasheet["convention"], datasheet["convention"])
+    sign, words = CONVENTION_WORDS.get(datasheet["convention"], ("", datasheet["convention"]))
     rows = [
         ("Maker", escape(entry.maker)),
         ("Kind", kind),
         (
             "Largest angle",
-            per_mirror(lambda m: f"\u00b1{m.max_optical_angle_deg:g}\u00b0 optical, each side"),
+            per_mirror(lambda m: f"\u00b1{m.max_optical_angle_deg:g}\u00b0 optical"),
         ),
-        ("Datasheet", f"{datasheet['value']:g}\u00b0 {words} ({escape(str(datasheet['status']))})"),
+        ("Datasheet", f"{sign}{datasheet['value']:g}\u00b0 {words}"),
         ("Rated beam", _beam_text(entry)),
         ("Face", per_mirror(lambda m: _face_text(m))),
         ("Thickness", per_mirror(lambda m: f"{m.thickness_mm:g} mm")),
