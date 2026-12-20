@@ -464,11 +464,12 @@ def summary_lines(result: FootprintDiagramResult) -> list[str]:
     ]
     if diameter is None:
         lines.append("No clear aperture: every ray counts")
-    elif result.rectangle_half_sides_mm is not None:
-        width, height = (2.0 * half for half in result.rectangle_half_sides_mm)
-        lines.append(f"Aperture = {width:.4f} x {height:.4f} mm (x by y)")
     else:
-        lines.append(f"Aperture Diameter = {diameter:.4f} mm")
+        if result.rectangle_half_sides_mm is not None:
+            width, height = (2.0 * half for half in result.rectangle_half_sides_mm)
+            lines.append(f"Aperture = {width:.4f} x {height:.4f} mm (x by y)")
+        else:
+            lines.append(f"Aperture Diameter = {diameter:.4f} mm")
         lines.append(f"Inside the aperture: {detector_fraction_text(result.fraction_inside)}")
     return lines
 

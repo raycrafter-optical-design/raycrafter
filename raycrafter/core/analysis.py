@@ -507,10 +507,12 @@ def refit_sparse_spots(
         if measured is None and is_cut and shaped:
             # A cylinder exists only within its radius of its axis, a slab, so the grid of the
             # shadow rays, a disc, may not cover the light; and the light a cylinder or a
-            # rectangle lets through is no ellipse to fit. The pattern would measure it (a cone that overfills
-            # LJ1075L1-A: 47 rays of 253 through, its RMS spot 17 % small along the cylinder's
-            # axis), or the fit (with a round rim, 2 % small): a plain grid over the light does
-            # instead, to 0.2 % of an independent trace (#365).
+            # rectangle lets through is no ellipse to fit. The pattern would measure it (a cone
+            # that overfills LJ1075L1-A: 47 rays of 253 through, its RMS spot 17 % small along
+            # the cylinder's axis), or the fit (with a round rim, 2 % small): a plain grid over
+            # the light does instead, to 0.2 % of an independent trace (#365). Off the drag path
+            # only (``exact_lit_pupil``): about 100 ms more per settled change for such a design
+            # (two cut cones on LJ1075L1-A: 0.47 to 0.57 s), none for any other.
             measured = _plain_grid_spot(state, optic, light, spot)
         refitted.append(spot if measured is None else measured)
     return refitted

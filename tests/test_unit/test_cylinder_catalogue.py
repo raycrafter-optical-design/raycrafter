@@ -317,7 +317,9 @@ def test_the_footprint_on_a_rectangular_lens_is_measured_against_its_rectangle(
     assert diagram.rectangle_half_sides_mm == half_sides
     assert diagram.fraction_inside == pytest.approx(rectangle_share, abs=0.01)
     width, height = (2 * half for half in half_sides)
-    assert f"Aperture = {width:.4f} x {height:.4f} mm (x by y)" in summary_lines(diagram)
+    lines = summary_lines(diagram)
+    assert f"Aperture = {width:.4f} x {height:.4f} mm (x by y)" in lines
+    assert any(line.startswith("Inside the aperture:") for line in lines)
 
     state.elements[0].is_back_aperture = True
     back = compute_back_aperture(state, 0, max_angle_deg=1.0, points=3)
@@ -487,3 +489,19 @@ def test_the_spot_of_a_cone_a_cylinder_cuts_is_measured_over_its_light(
     assert along_axis == pytest.approx(independent[0], rel=0.005)
     assert across == pytest.approx(independent[1], rel=0.01)
     assert (widths[0] > widths[1]) == (rotation_deg == 0.0)  # the axis is along x at turn 0
+
+
+def test_a_converging_pair_of_cylinders_keeps_its_long_focal_length(catalog):
+    """+100 and -100 mm cylinders 3 mm apart: a focal length of 3.3 m, which focuses a 10 mm
+    beam (1.5 mrad RMS), as a round pair does; it is not taken for an afocal system a little out
+    of adjustment (the section was given as afocal, with no focal length, in review)."""
+    bench = Bench(empty=True)
+    bench.add_lens("LJ1567L1-A", front_z_mm=20.0)  # f = +100 mm
+    bench.add_lens("LK1743L1-A", front_z_mm=30.0)  # f = -100 mm
+    bench.set_gap(0, 3.0)
+    bench.set_field(0, diameter_mm=10.0, wavelength_nm=WAVELENGTH_NM)
+    bench.set_image_z(3000.0)
+    sections = section_summaries(bench.state())
+    assert abs(sections.y.effective_focal_length) > 1000.0
+    assert math.isfinite(sections.y.effective_focal_length)
+    assert sections.y_f_number is not None
