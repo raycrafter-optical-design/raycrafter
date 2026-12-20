@@ -820,3 +820,32 @@ def test_the_rated_beam_is_not_judged_behind_a_lens_or_for_a_part_with_none():
     crs = scanner_bench("CRS 4 kHz")
     crs.fields = [dataclasses.replace(light, diameter_mm=30.0) for light in crs.fields]
     assert scanner_parts.scanner_warnings(crs) == []
+
+
+# ---------------------------------------------------------------- default rotation (Rob, 261220)
+
+
+@pytest.mark.parametrize("name", ["CRS 8 kHz", "QS7X-AG", "GVS001"])
+def test_a_single_scanner_first_on_the_bench_scans_in_the_side_views_plane(name):
+    """Unturned by the user, a single scanner turns the light up, as a new fold mirror does, so
+    its scan moves the beam in y (the side view's plane) and not in x."""
+    state = scanner_bench(name)
+    (mirror,) = scanner_mirrors(state)
+    assert mirror.turn_deg == scanner_parts.SINGLE_DEFAULT_ROTATION_DEG == 90.0
+    assert mirror.turn_deg == fold_mirrors.make_mirror(0.0).turn_deg
+    scanned = max(state.fields, key=lambda light: light.scan_angles_deg[0])
+    at_rest = BeamField(diameter_mm=scanned.diameter_mm, scan_angles_deg=(0.0,))
+    centre = np.zeros(1)
+    _optic, _start, _heading, moved = trace_beam(state, scanned, centre, centre)
+    _optic, _start, _heading, still = trace_beam(state, at_rest, centre, centre)
+    slope_y = float(np.asarray(moved.M)[0]) - float(np.asarray(still.M)[0])
+    slope_x = float(np.asarray(moved.L)[0]) - float(np.asarray(still.L)[0])
+    assert abs(slope_y) > 0.01
+    assert abs(slope_x) < 1e-9
+
+
+def test_a_pair_is_not_turned_unless_asked_and_a_chosen_rotation_is_kept():
+    state = scanner_bench("GVS002")
+    assert scanner_mirrors(state)[0].turn_deg == scanner_parts.PAIR_DEFAULT_ROTATION_DEG
+    state = scanner_bench("QS7X-AG", rotation_deg=0.0)
+    assert scanner_mirrors(state)[0].turn_deg == 0.0

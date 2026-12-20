@@ -78,10 +78,21 @@ from raycrafter.lenscatalog import scanners as scanner_catalogue
 from raycrafter.lenscatalog.scanners import ScannerEntry, ScannerMirror
 
 ROTATIONS_DEG = (0.0, 90.0, 180.0, 270.0)
+# A single scanner is turned by default so that it turns the light up, as a new fold mirror does
+# (``PlacedMirror.turn_deg``): it then scans in the side view's y-z plane, where it is seen (Rob,
+# 261220). A pair is not turned: its fast mirror scans across, its slow one in y-z.
+SINGLE_DEFAULT_ROTATION_DEG = 90.0
+PAIR_DEFAULT_ROTATION_DEG = 0.0
 PAIR_WORDS = ("fast", "slow")  # a pair's first and second mirror
 INCIDENCE_DEG = 45.0  # at rest
 DEFAULT_MAX_ANGLE_DEG = 5.0  # a new scanner scans this far, or its part's maximum if that is less
 DEFAULT_ANGLE_COUNT = 3
+
+
+def default_rotation_deg(entry: ScannerEntry) -> float:
+    """The rotation a new scanner of this part gets unless one is chosen: a single scanner
+    turns the light up and scans in the side view's plane, a pair is not turned."""
+    return PAIR_DEFAULT_ROTATION_DEG if entry.is_pair else SINGLE_DEFAULT_ROTATION_DEG
 
 
 def _check_choices(rotation_deg: float) -> None:
@@ -148,7 +159,7 @@ def unit_turns_deg(entry: ScannerEntry, rotation_deg: float, mirrors_before: int
 def make_scanner(
     entry: ScannerEntry,
     z: float,
-    rotation_deg: float = 0.0,
+    rotation_deg: float | None = None,
     mirrors_before: int = 0,
     state: OpticalState | None = None,
 ) -> list[PlacedMirror]:
@@ -161,9 +172,9 @@ def make_scanner(
     z : float
         Where the axis meets the first mirror's face (mm); a pair's second is
         ``internal_gap_mm`` behind it.
-    rotation_deg : float
+    rotation_deg : float, optional
         0, 90, 180 or 270: the unit turned about the light that arrives; the first mirror's
-        ``turn_deg``.
+        ``turn_deg``. By default ``default_rotation_deg``.
     mirrors_before : int
         How many mirrors there are before it on the path (module docstring).
     state : OpticalState, optional
@@ -175,6 +186,8 @@ def make_scanner(
     ValueError
         For a rotation the part does not have.
     """
+    if rotation_deg is None:
+        rotation_deg = default_rotation_deg(entry)
     _check_choices(rotation_deg)
     labels = _unique_labels(
         state, [mirror_label(entry, number) for number in range(len(entry.mirrors))]
@@ -245,7 +258,7 @@ def mirrors_in_front(state: OpticalState, front_z: float) -> int:
 def place_scanner(
     state: OpticalState,
     entry: ScannerEntry,
-    rotation_deg: float = 0.0,
+    rotation_deg: float | None = None,
 ) -> list[int]:
     """Put a scanner just behind the last element (as ``placement.append_element`` does one
     element), and make the fields (``insert_scanner``). Returns the new elements' indices.
@@ -272,7 +285,7 @@ def insert_scanner(
     state: OpticalState,
     entry: ScannerEntry,
     z: float,
-    rotation_deg: float = 0.0,
+    rotation_deg: float | None = None,
     max_image_z: float = np.inf,
 ) -> list[int]:
     """Put a scanner on the bench with its first mirror's face at ``z`` (mm), as

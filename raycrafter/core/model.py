@@ -503,7 +503,7 @@ class OpticalModel:
     def add_scanner(
         self,
         part_number: str,
-        rotation_deg: float = 0.0,
+        rotation_deg: float | None = None,
     ) -> list[int]:
         """Put a catalogue scanner just behind the last element; the new mirrors' indices (see
         ``scanner_parts.place_scanner``)."""
@@ -516,7 +516,7 @@ class OpticalModel:
         self,
         part_number: str,
         z: float,
-        rotation_deg: float = 0.0,
+        rotation_deg: float | None = None,
         max_image_z: float = np.inf,
     ) -> list[int]:
         """Put a catalogue scanner on the bench with its face at ``z`` (see

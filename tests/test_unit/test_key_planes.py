@@ -446,3 +446,90 @@ def test_a_nearly_afocal_assembly_has_no_focal_points():
     assert not key_planes.is_nearly_afocal(lenses, 120.0, 587.6, "air")
     assert key_planes.is_nearly_afocal(lenses, 3.0e5, 587.6, "air")  # over 1000 x 50 mm
     assert not key_planes.is_nearly_afocal(lenses[:1], 3.0e5, 587.6, "air")  # one lens: real
+
+
+# ------------------------------------------------------------------ scanners (#483)
+
+
+def scanner_relay(part_number: str = "GVS002") -> OpticalModel:
+    """The relay's scan lens alone at z = 100 (f = 50 mm), with a catalogue scanner inserted at
+    z = 20, in front of it."""
+    model = relay()
+    model.delete_element(1)
+    model.insert_scanner(part_number, 20.0)
+    return model
+
+
+def scanner_targets(state) -> list:
+    return [each for each in key_planes.targets(state) if each.kind == key_planes.SCANNER]
+
+
+def test_a_pair_offers_both_mirrors_and_their_midpoint_to_focal_points():
+    state = scanner_relay().state
+    fast, slow = (state.elements[index] for index in (0, 1))
+    targets = scanner_targets(state)
+    assert [each.label for each in targets] == [
+        "the GVS002 fast",
+        "the GVS002 slow",
+        "the midpoint of GVS002",
+    ]
+    assert [each.z_mm for each in targets] == pytest.approx(
+        [fast.z, slow.z, 0.5 * (fast.z + slow.z)]
+    )
+
+
+def test_a_single_scanner_offers_itself():
+    state = scanner_relay("QS7X-AG").state
+    (target,) = scanner_targets(state)
+    assert target.label == "the QS7X-AG"
+    assert target.z_mm == state.elements[0].z
+
+
+def test_a_lens_snaps_its_front_focal_point_onto_a_scanner_or_a_pairs_midpoint():
+    model = scanner_relay()
+    state = model.state
+    lens_index = 2
+    own = key_planes.anchors(state, lens_index)
+    planes = key_planes.targets(state, key_planes.moving_with(state, lens_index))
+    midpoint = 0.5 * (state.elements[0].z + state.elements[1].z)
+    # The lens's F is 50 mm in front of it: dragged near midpoint + 50, it snaps there.
+    snapped_z, anchor, target = key_planes.snap(midpoint + 50.4, own, planes, 1.0)
+    assert snapped_z == pytest.approx(midpoint + 50.0)
+    assert (anchor.name, target.label) == ("its F", "the midpoint of GVS002")
+    key_planes.move_to(state, lens_index, snapped_z)
+    focal_point = key_planes.focal_planes(state, (lens_index,))[0]
+    assert focal_point.z_mm == pytest.approx(midpoint)
+
+
+def test_only_a_focal_point_goes_on_a_scanner_and_a_pairs_own_planes_move_with_it():
+    state = scanner_relay().state
+    iris = OpticalModel().make_aperture(0.0)
+    iris_anchors = key_planes.new_element_anchors(state, iris)
+    assert not any(
+        key_planes.takes(each, anchor) for each in scanner_targets(state) for anchor in iris_anchors
+    )
+    # Dragging the pair (a locked block) leaves its own planes out.
+    moving = key_planes.moving_with(state, 0)
+    assert set(moving) >= {0, 1}
+    assert not [
+        each for each in key_planes.targets(state, moving) if each.kind == key_planes.SCANNER
+    ]
+
+
+def test_a_dragged_pair_puts_its_midpoint_or_partner_on_a_lens_focal_point():
+    state = scanner_relay().state
+    fast, slow = state.elements[0], state.elements[1]
+    gap_mm = slow.z - fast.z
+    anchors = {each.name: each.offset_mm for each in key_planes.anchors(state, 0)}
+    assert anchors == pytest.approx(
+        {"itself": 0.0, "its partner": gap_mm, "its pair's midpoint": 0.5 * gap_mm}
+    )
+    from_slow = {each.name: each.offset_mm for each in key_planes.anchors(state, 1)}
+    assert from_slow["its pair's midpoint"] == pytest.approx(-0.5 * gap_mm)
+    # Put the pair's midpoint on the scan lens's F (50 mm in front of it at z = 100).
+    planes = key_planes.targets(state, key_planes.moving_with(state, 0))
+    snapped_z, anchor, target = key_planes.snap(
+        50.0 - 0.5 * gap_mm + 0.3, key_planes.anchors(state, 0), planes, 1.0
+    )
+    assert (anchor.name, target.label) == ("its pair's midpoint", "F of Paraxial f=+50 mm")
+    assert snapped_z + 0.5 * gap_mm == pytest.approx(50.0)

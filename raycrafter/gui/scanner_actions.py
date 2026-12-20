@@ -39,7 +39,8 @@ class ScannerActions:
     def __init__(self, tools: ToolActions) -> None:
         self.tools = tools
         self.next_part_number = DEFAULT_PART_NUMBER
-        self.next_rotation_deg = 0.0
+        # None until the user turns it: each part's default (``scanner_parts.default_rotation_deg``)
+        self.chosen_rotation_deg: float | None = None
         settings = self.settings = tools.window.context_bar.scanner_settings
         settings.part_changed.connect(self.on_part_chosen)
         settings.rotation_changed.connect(self.on_rotation_chosen)
@@ -47,6 +48,14 @@ class ScannerActions:
         settings.pattern_changed.connect(tools.on_scan_pattern_changed)
         settings.fast_changed.connect(self.on_fast_axis_chosen)
         settings.show_part(self.next_part_number, self.next_rotation_deg)
+
+    @property
+    def next_rotation_deg(self) -> float:
+        """The rotation the next scanner gets: the user's choice, else its part's default."""
+        if self.chosen_rotation_deg is not None:
+            return self.chosen_rotation_deg
+        entry = scanner_catalogue.find_scanner(self.next_part_number)
+        return scanner_parts.default_rotation_deg(entry)
 
     # ------------------------------------------------------------------ placing
 
@@ -119,13 +128,14 @@ class ScannerActions:
         if self.tools.tool != Tool.ADD_SCANNER:
             return
         self.next_part_number = part_number
+        self.chosen_rotation_deg = None  # each part starts at its own default
         self.start_placement()
 
     def on_rotation_chosen(self, rotation_deg: float) -> None:
         """The rotation box: the next scanner, or the selected one, is turned."""
         window = self.tools.window
         if self.tools.tool == Tool.ADD_SCANNER:
-            self.next_rotation_deg = rotation_deg
+            self.chosen_rotation_deg = rotation_deg
             self.start_placement()
             return
         selected = self.selected_mirror()

@@ -69,7 +69,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   mirror index), the measured pivot depth and max = min(5, part max); each mirror's `label` is the part
   number, or "<part> fast" / "<part> slow" for a pair (first, smaller mirror = fast; made unique by
   `_unique_labels`). `make_scanner(entry, z,
-  rotation_deg, mirrors_before, state)`, `place_scanner` (behind the last element) /
+  rotation_deg, mirrors_before, state)` (rotation None = `default_rotation_deg`: 90 for a single, so it
+  scans in the side view's y-z like a new fold mirror; 0 for a pair; Rob 261220), `place_scanner` (behind the last element) /
   `insert_scanner` (at z; `placement.insert_elements`, so the front-of-bench and overlap rules and
   `sync_fields` apply), `scanner_warnings` (= `beam_warnings`: the fields' beam diameter wider than the part's rated beam, judged only while no lens or curved mirror is in front, no trace; surfaced with the
   black-box and immersion warnings in `get_summary`, the status bar and the report), `internal_gap_mm`.
@@ -151,7 +152,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   the source as a target when it has a place of its own: scan mirror, object plane, the pivot of beams
   at several angles (`fields.has_angled_beams`, #286) or the point diverging beams come from
   (`fields.diverging_point_distance_mm`, "point source", #300), and stays put (#260); `takes`: only a
-  lens's focal points go on it. `placement.source_gap_holds`: with no lens the lock holds only where
+  lens's focal points go on it. `scanner_planes` (#483): each scanning mirror's z and a close-coupled pair's midpoint, for a lens's focal points only (`takes`); a pair's mirror anchors also "its partner" and "its pair's midpoint" (`_pair_anchors`, from the catalogue gap). `placement.source_gap_holds`: with no lens the lock holds only where
   `fields.source_plane_is_placeless` (collimated beams at one angle, no scanner; #300).
 - `c.evaluation_plane`: the evaluation plane (EP, #245): where the image-plane analyses are worked
   out. `OS.evaluation_plane_separate` + `OS.evaluation_z` (the user's z, kept while coupled);

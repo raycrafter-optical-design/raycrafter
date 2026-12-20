@@ -20,7 +20,7 @@ from PyQt6.QtWidgets import QApplication
 
 from raycrafter import palette
 from raycrafter.core import key_planes
-from raycrafter.core.key_planes import FOCUS, SOURCE, Anchor, KeyPlane
+from raycrafter.core.key_planes import FOCUS, SCANNER, SOURCE, Anchor, KeyPlane
 from raycrafter.core.state import AnyElement, PlacedLens
 from raycrafter.gui.tag_labels import TagLabel
 
@@ -123,8 +123,10 @@ class PlaneGuide:
             self.moving = _Moving(key, PLANE_ANCHOR, planes, changes_foci=False)
             return
         # The source plane moves the foci; the image plane changes nothing. Neither of the two
-        # is put on the source plane itself.
-        planes = [plane for plane in key_planes.targets(state) if plane.kind != SOURCE]
+        # is put on the source plane itself, nor on a scanner.
+        planes = [
+            plane for plane in key_planes.targets(state) if plane.kind not in (SOURCE, SCANNER)
+        ]
         if key == "source":
             planes = [plane for plane in planes if plane.kind != FOCUS]
         self.moving = _Moving(key, PLANE_ANCHOR, planes, changes_foci=False)

@@ -13,6 +13,10 @@ Three kinds of plane are found:
 - The **source plane**, where it is a thing to build on: the scan mirror, the object plane
   (#260) or the pivot of beams at several angles (#286). Only a lens's focal points go on it,
   and only while it stays where it is.
+- The **scanners** part way along the path (#483): each scanning mirror, and the midpoint
+  between the two mirrors of a close-coupled pair (a catalogue part, #451), where a relay's
+  lens puts its focal point. As on the source plane, only a lens's focal points go on them.
+  Dragged, a pair's mirror can put its partner or the pair's midpoint on a plane too.
 - The **foci** of the selected field: in each air space after a lens or aperture, where its
   traced rays come to their smallest spot, if they do come to one there.
 
@@ -56,6 +60,7 @@ from raycrafter.core.state import (
 FRONT_FOCAL = "front focal point"
 REAR_FOCAL = "rear focal point"
 FOCUS = "focus"
+SCANNER = "scanner"
 SOURCE = "source plane"
 ITSELF = "itself"  # the anchor that is an element's own plane
 
@@ -80,13 +85,15 @@ class KeyPlane:
     z_mm : float
         Where it is.
     kind : str
-        FRONT_FOCAL, REAR_FOCAL, FOCUS or SOURCE.
+        FRONT_FOCAL, REAR_FOCAL, FOCUS, SOURCE or SCANNER.
     element_indices : tuple of int
         The lenses whose focal point it is; for a focus, the element the rays last left; for
-        the source plane, the first lens if its lock ties the plane to it, else none.
+        the source plane, the first lens if its lock ties the plane to it, else none; for a
+        scanner, its mirror, or a pair's two mirrors for their midpoint.
     owner : str
         The lens's or assembly's name; for a focus, the field's; for the source plane,
-        "scanner", "object plane" or "source plane".
+        "scanner", "object plane" or "source plane"; for a scanner, its mirror's name, or
+        "midpoint of" and the pair's assembly name.
     distance_mm : float or None
         Of a focal point: from the outermost glass vertex on that side, counted away from
         the glass (negative for a focal point inside or beyond it, as a diverging lens's).
@@ -104,17 +111,18 @@ class KeyPlane:
 
     @property
     def symbol(self) -> str:
-        """ "F", "F′", "focus", "scanner", "object plane" or "source plane"; a section's
-        focal point with its section, e.g. "F′ (x-z)"."""
-        if self.kind == SOURCE:
+        """ "F", "F′", "focus", "scanner", "object plane" or "source plane"; a scanning mirror's
+        name (e.g. "GVS002 fast"); a section's focal point with its section, e.g. "F′ (x-z)"."""
+        if self.kind in (SOURCE, SCANNER):
             return self.owner
         symbol = {FRONT_FOCAL: "F", REAR_FOCAL: "F′", FOCUS: "focus"}[self.kind]
         return f"{symbol} ({self.section}-z)" if self.section else symbol
 
     @property
     def label(self) -> str:
-        """What it is, e.g. "F′ of AC254-100-A", "focus of Field 0" or "the scanner"."""
-        if self.kind == SOURCE:
+        """What it is, e.g. "F′ of AC254-100-A", "focus of Field 0", "the scanner" or
+        "the GVS002 fast"."""
+        if self.kind in (SOURCE, SCANNER):
             return f"the {self.owner}"
         return f"{self.symbol} of {self.owner}"
 
@@ -128,7 +136,9 @@ class Anchor:
     offset_mm : float
         Behind the element's front vertex (negative: in front of it).
     name : str
-        "itself" (an aperture, or a thin lens's own plane), "its F" or "its F′".
+        "itself" (an aperture, a thin lens's or a mirror's own plane), "its F" or "its F′";
+        for a mirror of a close-coupled scanner pair also "its partner" and "its pair's
+        midpoint".
     """
 
     offset_mm: float
@@ -448,13 +458,34 @@ def new_element_focal_planes(state: OpticalState, new_element: AnyElement) -> li
 
 
 def _anchors_of(element: AnyElement, own_planes: list[KeyPlane]) -> list[Anchor]:
-    """Itself, for an aperture or a thin lens, then a lens's (or its assembly's) F and F′."""
+    """Itself, for an aperture, a thin lens or a mirror; then a lens's (or its assembly's) F
+    and F′, or a close-coupled scanner pair's partner and midpoint."""
     found = []
     if element.thickness == 0.0:
         found.append(Anchor(0.0, ITSELF))
     if isinstance(element, PlacedLens):
         found += [Anchor(plane.z_mm - element.z, f"its {plane.symbol}") for plane in own_planes]
+    if isinstance(element, PlacedMirror):
+        found += _pair_anchors(element)
     return found
+
+
+def _pair_anchors(mirror: PlacedMirror) -> list[Anchor]:
+    """A close-coupled pair's partner and midpoint, from this mirror; none for any other
+    mirror. The pair's gap is locked to the part's (``scanner_parts.internal_gap_mm``), so the
+    catalogue gives it, also for a pair not yet on the bench."""
+    from raycrafter.core import scanner_parts  # it needs this module's neighbours: import late
+
+    entry = scanner_parts.entry_of(mirror)
+    if entry is None or not entry.is_pair or mirror.scan is None or mirror.scan.part is None:
+        return []
+    gap_mm = scanner_parts.internal_gap_mm(entry)
+    # The first mirror's partner is behind it, the second's in front.
+    to_partner_mm = gap_mm if mirror.scan.part.mirror_index == 0 else -gap_mm
+    return [
+        Anchor(to_partner_mm, "its partner"),
+        Anchor(0.5 * to_partner_mm, "its pair's midpoint"),
+    ]
 
 
 def targets(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[KeyPlane]:
@@ -474,7 +505,43 @@ def targets(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[K
         if not set(plane.element_indices) & set(moving_indices)
     ]
     behind = [plane for plane in foci(state) if plane.element_indices[0] < first_moving]
-    return steady + behind + source_planes(state, moving_indices)
+    return (
+        steady
+        + behind
+        + source_planes(state, moving_indices)
+        + scanner_planes(state, moving_indices)
+    )
+
+
+def scanner_planes(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[KeyPlane]:
+    """Each scanning mirror part way along the path, and the midpoint between the two mirrors
+    of each close-coupled pair (#483), as planes to put a lens's focal point on; leaving out
+    those that move with ``moving_indices``. A scanner's plane is where the path's axis meets
+    its face (its ``z``)."""
+    found = []
+    pairs: dict[tuple[str, int], dict[int, int]] = {}  # part and assembly: index by mirror
+    for index, element in enumerate(state.elements):
+        if not isinstance(element, PlacedMirror) or element.scan is None:
+            continue
+        if index not in moving_indices:
+            found.append(KeyPlane(element.z, SCANNER, (index,), element.name))
+        part = element.scan.part
+        if part is not None and element.assembly_id is not None:
+            pairs.setdefault((part.part_number, element.assembly_id), {})[part.mirror_index] = index
+    for (_part_number, assembly_id), by_mirror in pairs.items():
+        if set(by_mirror) != {0, 1} or set(by_mirror.values()) & set(moving_indices):
+            continue
+        first, second = (state.elements[by_mirror[number]] for number in (0, 1))
+        name = state.assembly_names.get(assembly_id, first.name)
+        found.append(
+            KeyPlane(
+                0.5 * (first.z + second.z),
+                SCANNER,
+                (by_mirror[0], by_mirror[1]),
+                f"midpoint of {name}",
+            )
+        )
+    return found
 
 
 def source_planes(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[KeyPlane]:
@@ -506,9 +573,10 @@ def source_planes(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> 
 
 
 def takes(plane: KeyPlane, anchor: Anchor) -> bool:
-    """Whether this anchor can be put on this plane: on the source plane only a focal point,
-    as an element itself would stand in the scanner or the object."""
-    return plane.kind != SOURCE or anchor.name != ITSELF
+    """Whether this anchor can be put on this plane: on the source plane or a scanner only a
+    focal point, as an element itself (or a pair's mirror) would stand in the scanner or the
+    object."""
+    return plane.kind not in (SOURCE, SCANNER) or anchor.name.startswith("its F")
 
 
 def snap(

@@ -220,3 +220,18 @@ def test_a_plain_mirror_keeps_the_mirror_page(application):
     assert bar.pages.currentWidget() is bar.mirror_page.parentWidget()
     assert window.tool_palette.current_tool() == Tool.MOVE
     window.close()
+
+
+def test_a_single_scanner_starts_turned_to_scan_in_the_side_view(application):
+    """Rob (261220): a single scanner scans in y unless turned; a pair is not turned; a part
+    chosen afresh starts at its own default."""
+    window = window_with_the_scanner_tool(application, "CRS 8 kHz")
+    rotation_box = window.context_bar.scanner_settings.rotation_box
+    assert rotation_box.currentData() == 90.0
+    pick_part(window, "GVS002")
+    assert rotation_box.currentData() == 0.0
+    pick_part(window, "CRS 8 kHz")
+    click_at(window, 200.0)
+    (mirror,) = mirrors_of(window)
+    assert mirror.turn_deg == 90.0
+    window.close()
