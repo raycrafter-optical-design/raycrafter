@@ -110,6 +110,9 @@ COATING_REFLECTANCE: dict[str, ReflectanceBands] = {
     # 7-12 µm", F "AR: 8 - 12 µm"); the 1% average is assumed (like D), not read from Thorlabs.
     "E3": (((7000.0, 12000.0), 0.01),),
     "F": (((8000.0, 12000.0), 0.01),),
+    # The zinc selenide cylinders offered since #365 (LJ7003RM-G, LJ7926RM-G): "-G", AR coated
+    # 7-12 µm, average below 1.0% (Thorlabs' page for that family, read 2026-12-20).
+    "G": (((7000.0, 12000.0), 0.01),),
     **{
         code: tuple(
             ((centre - V_COAT_HALF_WIDTH_NM, centre + V_COAT_HALF_WIDTH_NM), _V_COAT_REFLECTANCE)
