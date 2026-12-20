@@ -1,11 +1,14 @@
 """Each ray of a spot counts for the area of the pupil it stands for (#170)."""
 
+import math
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
 from raycrafter.api import Bench
 from raycrafter.core import key_planes
-from raycrafter.core.analysis import trace_spot
+from raycrafter.core.analysis import PLAIN_GRID, trace_spot
 from raycrafter.core.field_launch import (
     pupil_points,
 )
@@ -200,3 +203,31 @@ def test_bench_spots_draw_the_rings_asked_for_and_measure_the_same():
     assert more.x.size == 331
     assert more.rms_radius == pytest.approx(default.rms_radius, rel=1e-12)
     assert more.centroid_y == pytest.approx(default.centroid_y, abs=1e-12)
+
+
+def test_a_cone_cut_by_total_internal_reflection_is_measured_on_a_plain_grid():
+    """#474: a point's NA 0.2 cone overfills a steep plano-convex (LJ1075L1-A's prescription made
+    spherical and round, R 12.86 mm, flat side first): its curved back face reflects the outer
+    rays back, an edge no rim makes, so no shadow rays can be laid out. The fitted pattern read
+    the RMS widths 1.652 mm; an independent Snell's-law trace of 2 million rays gives 1.6875
+    along x and 1.6853 along y (the scratch script of the #365 audit)."""
+    bench = Bench(empty=True)
+    bench.add_lens("LJ1075L1-A")
+    bench.flip_lens(0)
+    bench.set_finite_object(True)
+    bench.set_source_z(0.0)
+    bench.remove_fields(list(range(1, len(bench.fields))))
+    bench.set_field(0, height_y_mm=0.0, height_x_mm=0.0, numerical_aperture=0.2)
+    bench.set_image_z(118.0)
+    state = bench.state()
+    (cylinder,) = state.elements
+    spherical = [replace(surface, is_cylinder=False) for surface in cylinder.surfaces]
+    state = replace(state, elements=[replace(cylinder, surfaces=spherical, rectangle_mm=None)])
+
+    spot = trace_spot(state)
+    assert spot.measured_by == PLAIN_GRID
+    share = spot.weight / spot.weight.sum()
+    width_x = math.sqrt(share @ (spot.position_x - share @ spot.position_x) ** 2)
+    width_y = math.sqrt(share @ (spot.position_y - share @ spot.position_y) ** 2)
+    assert width_x == pytest.approx(1.6875, rel=0.004)
+    assert width_y == pytest.approx(1.6853, rel=0.004)

@@ -137,15 +137,15 @@ class SpotResult:
     obstructions cut the light, the rays that count are those of ``shadow_quadrature`` (#410,
     #412); the weights of those that take spider vanes' shadows off are negative (#414).
     ``measured_by`` says which rays: ``PATTERN`` (``spot_pupil``'s), ``LIT_PUPIL``
-    (``shadow_quadrature``'s), ``PLAIN_GRID`` (a grid over the light, where those were laid out
-    but their weights are not those of light: wide vanes) or ``FITTED_PATTERN`` (``pupil_fit``'s,
-    where they cannot be laid out).
+    (``shadow_quadrature``'s), ``PLAIN_GRID`` (a grid over the light, where those cannot be laid
+    out or their weights are not those of light: wide vanes) or ``FITTED_PATTERN``
+    (``pupil_fit``'s, where the plain grid finds no light either).
 
     Only rays that reach the image plane are included. If none do, the arrays are empty and
     ``rms_radius`` is NaN.
 
     Where the measuring rays of a cut beam cannot be laid out over its light, they are those of
-    a pattern fitted to it (``refit_sparse_spots``). ``pattern_rays_through`` still counts
+    a plain grid over it (``refit_sparse_spots``). ``pattern_rays_through`` still counts
     those of the pattern over the whole beam: its drawn rays that get through. Use it to ask
     how much is cut off.
     """
@@ -448,8 +448,8 @@ def refit_sparse_spots(
       (#374), are then those laid out over the part of the pupil that gets through
       (``shadow_quadrature``, #410, #412): the edge of the light falls between the rings of
       ``spot_pupil``, and the fitted pattern is an ellipse in the box about the light. Where
-      they cannot be, those of the fitted pattern stay (``SpotResult.measured_by``); with a
-      cylindrical or rectangular lens, those of a plain grid over the light (#365).
+      they cannot be, those of a plain grid over the light (#365, #474), or failing that
+      those of the fitted pattern (``SpotResult.measured_by``).
 
     Either way the new spot's weights add up to the share of the light that gets through, so
     spots can still be added together. ``grids`` are the lights'
@@ -483,6 +483,7 @@ def refit_sparse_spots(
     complete = grid_trace.complete_grids(state, optic, lights, grids, memory)
     drawn_x, drawn_y = pattern.x[pattern.drawn], pattern.y[pattern.drawn]
     shaped = any(is_shaped(lens) for lens in state.lenses)  # cylindrical or rectangular
+    obstructed = obstructions.has_obstructions(state)
     refitted = []
     for light, spot, is_cut, grid in zip(lights, spots, cut, complete, strict=True):
         shadow = None
@@ -504,15 +505,16 @@ def refit_sparse_spots(
             measured = _plain_grid_spot(state, optic, light, spot)
         if measured is None and is_cut and not fitted:
             spot = _fitted_spot(state, optic, light, spot, rings, memory)
-        if measured is None and is_cut and shaped:
-            # A cylinder exists only within its radius of its axis, a slab, so the grid of the
-            # shadow rays, a disc, may not cover the light; and the light a cylinder or a
-            # rectangle lets through is no ellipse to fit. The pattern would measure it (a cone
-            # that overfills LJ1075L1-A: 47 rays of 253 through, its RMS spot 17 % small along
-            # the cylinder's axis), or the fit (with a round rim, 2 % small): a plain grid over
-            # the light does instead, to 0.2 % of an independent trace (#365). Off the drag path
-            # only (``exact_lit_pupil``): about 100 ms more per settled change for such a design
-            # (two cut cones on LJ1075L1-A: 0.47 to 0.57 s), none for any other.
+        if measured is None and is_cut and (shaped or not obstructed):
+            # No shadow rays: the light's edge is not where a rim stops rays (total internal
+            # reflection at a steep face, a cylinder's slab, which the shadow rays' disc may not
+            # cover), or they could not be laid out. The fitted pattern (an ellipse in the box
+            # about the light) measures such a spot small: 2 % for a cone overfilling a steep
+            # plano-convex, 6 % for a light guide's NA 0.59 cone on a curved face, 17 % for a
+            # rectangular cylinder (#365, #474). A plain grid over the light measures them to
+            # 0.2 % (1 % off axis) of a grid 6 times finer. Off the drag path only
+            # (``exact_lit_pupil``): about 50 ms more per such spot per settled change. With
+            # obstructions the pattern stays (vanes narrower than the grid's cells, #413).
             measured = _plain_grid_spot(state, optic, light, spot)
         refitted.append(spot if measured is None else measured)
     return refitted

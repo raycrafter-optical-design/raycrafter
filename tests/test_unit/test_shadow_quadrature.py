@@ -30,6 +30,7 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core import (
+    analysis,
     grid_trace,
     obstructions,
     pupil_grid_map,
@@ -362,14 +363,18 @@ def test_a_small_obstruction_in_an_aberrated_beam():
     assert spot.rms_radius * 1e3 == pytest.approx(631.4897, rel=3e-4)
 
 
-def test_the_pupil_fit_measures_a_spot_the_rays_cannot_be_laid_out_for(monkeypatch):
-    """Where the lit pupil's rays cannot be laid out, the spot is measured by the pattern
-    fitted to the light (``pupil_fit``), as before #412; and a beam nothing cuts keeps the
-    pattern of ``spot_pupil``."""
+def test_a_plain_grid_measures_a_spot_the_rays_cannot_be_laid_out_for(monkeypatch):
+    """Where the lit pupil's rays cannot be laid out, the spot is measured by a plain grid over
+    the light (#474; the pattern fitted to it, ``pupil_fit``, before); and a beam nothing cuts
+    keeps the pattern of ``spot_pupil``. With no plain grid either, the fitted pattern."""
     bench = Bench.from_project(RIM_DESIGNS / "curved_mirror_parabola_f5.raycrafter")
     spots = bench.spots()
     assert spots[0].measured_by == PATTERN
     monkeypatch.setattr(shadow_quadrature, "shadow_rays", lambda *arguments: None)
+    gridded = Bench.from_project(RIM_DESIGNS / "curved_mirror_parabola_f5.raycrafter").spots()
+    assert gridded[1].measured_by == PLAIN_GRID
+    assert gridded[1].rms_radius == pytest.approx(spots[1].rms_radius, rel=1.5e-2)
+    monkeypatch.setattr(analysis, "_plain_grid_spot", lambda *arguments: None)
     fitted = Bench.from_project(RIM_DESIGNS / "curved_mirror_parabola_f5.raycrafter").spots()
     assert fitted[1].measured_by == FITTED_PATTERN
     assert fitted[1].rms_radius == pytest.approx(spots[1].rms_radius, rel=1.5e-2)
