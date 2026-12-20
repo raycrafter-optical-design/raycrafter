@@ -107,7 +107,7 @@ def direction_text(direction: np.ndarray) -> str:
     }[axis]
 
 
-class _PaperPicture(QWidget):
+class PaperPicture(QWidget):
     """A square drawing on paper, painted from a cached pixmap that is redrawn only when the
     cube or the size changes."""
 
@@ -164,7 +164,7 @@ class _PaperPicture(QWidget):
         return QPointF(self.width() / 2, (self.height() - 22) / 2 + 4), room / (2 * half_size_mm)
 
 
-class CubePicture(_PaperPicture):
+class CubePicture(PaperPicture):
     """The cube in a three-quarter view, turned as on the bench and cut by the side view's
     plane; the light's path through it, and which way the side view looks at the cut."""
 
@@ -279,7 +279,7 @@ class CubePicture(_PaperPicture):
             )
 
 
-class CutPicture(_PaperPicture):
+class CutPicture(PaperPicture):
     """The cube's cut as the side view draws it (``cage_cube_drawing.cut_on_bench_mm``), with
     the light along the axis, entering from the left."""
 

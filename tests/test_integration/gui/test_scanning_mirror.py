@@ -14,6 +14,7 @@ def test_the_scan_popup_makes_the_mirror_scan_and_the_fields_follow(application)
     window = window_with_a_placed_mirror(application)
     settings = window.context_bar.mirror_settings
     beams = len(window.model.state.fields)
+    application.processEvents()
     button_geometry = settings.scan_button.geometry()
     settings.scan_button.click()
     assert settings.scan_settings.isVisible()
@@ -26,7 +27,7 @@ def test_the_scan_popup_makes_the_mirror_scan_and_the_fields_follow(application)
     scanner_name = mirror_of(window).name
     assert names[0].endswith(f"scan {scanner_name} -5°")
     assert names[-1].endswith(f"scan {scanner_name} 5°")
-    assert settings.scan_button.text() == "Scanning"
+    assert settings.quick_scan.isVisible()  # the boxes show that it scans
     assert settings.scan_button.geometry() == button_geometry  # nothing moves
     assert not window.field_editor.add_button.isEnabled()
 

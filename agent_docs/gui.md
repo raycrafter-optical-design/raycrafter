@@ -33,11 +33,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   wavelengths, styled the same), then a left column (form; values that share a row are in
   `PAIRED_ROWS`: "Offset (mm)" x and y, a guide's "Core ⌀ (mm)" and NA; number boxes only,
   the context bar has the sliders; then the settings panel: profile + fill, colour, rays,
-  stop box, round box, scan mirror box last, bottom left) beside the end view
+  stop box, round box) beside the end view
   (`sketch_panel`). A guide's `fibre_sketch` (`fibre_drawing`) sits in the column under its
   core and NA, with a gap before the settings; its caption gives only the half-angle (core and
-  NA are in the boxes). `_arrange` shows what the light has (a guide has no stop or scan
-  mirror box; the end view hides under a scan mirror and for a guide) and spreads object
+  NA are in the boxes). `_arrange` shows what the light has (a guide has no stop box; the end view hides under a loaded scan mirror and for a guide) and spreads object
   points' fewer settings (`OBJECT_ROW_SPACING_PX`). The values' height is their layout's
   (`set_values_height`: no fixed height, which squeezed rows); spare height goes to the
   drawing. Phantom results span the form.
@@ -131,20 +130,31 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `EyepieceBar` there (#459).
   Refused edits of its elements reach the status bar (MW's `delete_element`, `set_stop`, `make_assembly`,
   `split_assembly`, `SV.on_element_dragged` catch the guard's `ValueError`).
-- `scanner_settings` (#451): `ScannerSettings`, the context bar's page for the Scanner tool (`Tool.ADD_SCANNER`,
-  "S"): a part drop-down (`parts_by_maker`: the catalogue grouped by maker, "Thorlabs GVS002 (pair, 5 mm
-  beam)", read by data = part number), a rotation drop-down (0/90/180/270, `scanner_parts.ROTATIONS_DEG`) and
-  the "Scan" pill opening `ScanSettings` (as the mirror's). `show_part` (placing: pill disabled),
-  `show_scanner` (a placed scanner: part read-only, pivot depth read-only in the popup). `scanner_actions`:
-  `ScannerActions` (`scanner_tool` of `ToolActions`): `start_placement` (ghost = `scanner_parts.make_scanner`, a pair's
-  assembly named by the part; the click, snapping and refusals are the side view's, as for any assembly: no
-  Bench path of its own), part and rotation choices (placing: a new ghost; placed: the unit's first mirror's
+- `scanner_settings` (#451, #487): `ScannerSettings`, the context bar's page for the Scanner tool (`Tool.ADD_SCANNER`,
+  "S"): the part's name (`part_label`, read-only: the part is chosen in the drawer), a rotation drop-down
+  (0/90/180/270, `scanner_parts.ROTATIONS_DEG`), the quick scan boxes (`scan_settings.QuickScanBoxes`: range
+  +- and number of angles, off while placing; the same widget sits in `mirror_settings`' flat-mirror row, shown
+  while the mirror scans, its room kept) and the "Scan" pill opening `ScanSettings` (pattern, fast axis, pivot
+  depth). `show_part` (placing), `show_scanner` (a placed scanner: the mirror's name). `scanner_actions`:
+  `ScannerActions` (`scanner_tool` of `ToolActions`): `start_placement` (ghost = `scanner_parts.make_scanner` for the
+  drawer's choice `(part_number, mirror_index)`; a whole pair is an assembly named by the part; the click, snapping
+  and refusals are the side view's, as for any assembly: no Bench path of its own), `on_scanner_chosen` (the
+  drawer: a new ghost), rotation choices (placing: a new ghost; placed: the unit's first mirror's
   `turn_deg` via `set_mirror`, one undo step, merged by key), `show_selected`, `on_fast_axis_chosen`
   (`set_fast_scanner`, one undo step). A selected mirror with a `ScannerPart` shows this page
   (`ToolActions.on_element_selected`, `show_selected_mirror`); other mirrors keep `mirror_settings`.
+  A placed pair is split by the element menu's "Split into two scanners" (the assembly split; each mirror then
+  turns on its own, names stay).
   Fast axis: `scan_settings.fast_axis_choice(state)` fills the popup's "Fast axis" drop-down ("Automatic
   (<name>)" then each scanner by element name; data -1 = automatic, else the element index), shown with 2+
   scanners with its room kept (both pages' popups). Tests: `test_scanner_tool`.
+- `scanner_browser` (#487): `ScannerBrowser`, the scanner drawer (`DrawerPage`; `MW.scanner_drawer`, share 0.82, opened
+  by the Scanner tool): list by maker (headings) with a `maker_filter` drop-down under it; a pair is a row and
+  under it "mirror 1 alone" / "mirror 2 alone" (rows' item = `(part_number, mirror_index or None)`; `chosen`,
+  `select`); `scanner_chosen(part_number, mirror_index)`; content = `ScannerPicture` + the specs grid (`spec_rows`).
+  `scanner_picture`: `ScannerPicture` (a `PaperPicture` of `optomech_browser`): each mirror face-on (the catalogue
+  outline, shaft line) and edge-on (thickness, shaft depth), width/length/thickness dimension lines, one scale;
+  `drawing_layout` is the pure geometry (pixels from the part and the picture's size; tests read it).
 - `mirror_settings`: the context bar's page for a mirror (`MirrorSettings`: shape drop-down, which
   never offers POLYGON or ELLIPSE_FREE (`READ_ONLY_SHAPES`, #451): such a mirror shows its size in
   `outline_label`, in the drop-down's own slot (`shape_slot`), and also offers the curved faces Sphere / Parabola / Other conic (#373; `face_of`), the sizes of that
@@ -454,18 +464,21 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   settings ("Colour by" has an "Automatic" entry, text "Automatic (by angle)" while on, #284);
   emits `fields_changed` and `drag_finished`, and `refused` (to the status bar) for an
   edit the model refuses, e.g. a wavelength a black box has no data for (the form then shows the
-  field again); `is_dragging` (part of `MW.is_dragging`). Scan mirror (#79): `show_mirror` shows the
-  mirror's rows (`MIRROR_CONTROLS`, `MIRROR_BOXES`), whose room is kept so nothing moves. The beam
+  field again); `is_dragging` (part of `MW.is_dragging`). The source-plane scan mirror has no
+  controls here (#487; core `scan_mirror` goes with #482): `show_field_rows` greys out what a loaded one
+  sets. With scanners (`scanners.has_scanners`) the light is beams only: `show_light_kinds_allowed` greys
+  the other "Light" entries (item disabled, `BEAMS_ONLY_TIP`), and `show_scan_set_values` greys
+  the beam's angle and offset boxes (`SCAN_LOCKED_ATTRIBUTES`; room kept), the table's angle
+  column (`FieldTable.may_edit`) and the context bar's angle and y offset (`FieldSettings.refresh`);
+  width, wavelengths and profile stay editable. Core refuses the same (`scanners.check_may_set`,
+  `check_light_may_change`). The beam
   profile's drop-down is in the settings panel for beams and beside the guide controls for fibre
   (`show_profile`, #133). "Round across the beam" box
-  (`round_box`, `show_round_across_beam`, #208): beams only, greyed out under fill stop or mirror.
+  (`round_box`, `show_round_across_beam`, #208): beams only, hidden under fill stop or a loaded mirror.
   `show_tilt_in_x` (#210): a label only (no slider) when the beam has `angle_x_deg`; set it with
   `Bench.set_field`. A beam's `offset_x_mm` has its own "Offset x" row below "Offset y" (#399);
-  both greyed with the scan mirror.
-  Scan mirror: "Underfilled" box and laser diameter box (`underfilled_row`, `underfilled_box`,
-  `laser_box`) in the form row that `round_box` has while there is no mirror: the panel has no
-  room (or width) for another row or column. The same row holds "Fill [n] % of the stop"
-  (`fill_fraction_row`, `fill_fraction_box`, #204) while the flds fill the stop; `round_box` hides.
+  both greyed with scanners or a loaded scan mirror. "Fill [n] % of the stop"
+  (`fill_fraction_row`, `fill_fraction_box`, #204) shows while the flds fill the stop; `round_box` hides.
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live above the tree in the left CatalogueDrawer:
   |f|, diameter, vendor, the vendor's coatings). Only same-focal-length replacement filters by sign. Emits `CatalogEntry` objects. Placement clears the choice but keeps the drawer open. A complete
   design's row shows its `short_name` and type; its part number is in the tooltip, with what

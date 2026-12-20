@@ -207,6 +207,8 @@ from raycrafter.gui.phantom_readout import PhantomReadout
 from raycrafter.gui.phantom_results import PhantomResults
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.safety_net import run_guarded
+from raycrafter.gui.scanner_browser import DRAWER_SHARE as SCANNER_DRAWER_SHARE
+from raycrafter.gui.scanner_browser import ScannerBrowser
 from raycrafter.gui.scattered_light import ScatteredLight
 from raycrafter.gui.side_readouts import COLUMN_GAP_PX, Workspace
 from raycrafter.gui.side_view import SideView
@@ -314,6 +316,7 @@ class MainWindow(QMainWindow):
         self.tools = ToolActions(self)  # what the palette's tools do
         self.catalogue_drawer.dismissed.connect(self.tools.escape)
         self.optomech_drawer.dismissed.connect(self.tools.escape)
+        self.scanner_drawer.dismissed.connect(self.tools.escape)
         self.custom_drawer.dismissed.connect(self.tools.escape)
         self._build_menus()
         self._connect_signals()
@@ -479,6 +482,7 @@ class MainWindow(QMainWindow):
         # tool while it is active (see show_in_bottom_right).
         self.lens_browser = LensBrowser(self.model.catalog)
         self.optomech_browser = OptomechBrowser()  # the cage cubes (#450)
+        self.scanner_browser = ScannerBrowser()  # the catalogue scanners (#487)
         # The Custom button's drawer (#368): its forms save through ``tools.custom_parts``.
         self.singlet_form = SingletForm(
             self.model.state.selected_field.wavelength_nm,
@@ -665,6 +669,9 @@ class MainWindow(QMainWindow):
         self.catalogue_drawer = CatalogueDrawer(central, self.mode_buttons, self.lens_browser)
         self.optomech_drawer = CatalogueDrawer(
             central, self.mode_buttons, self.optomech_browser, OPTOMECH_DRAWER_SHARE
+        )
+        self.scanner_drawer = CatalogueDrawer(
+            central, self.mode_buttons, self.scanner_browser, SCANNER_DRAWER_SHARE
         )
         # As wide as its list and form need (share 0), not a share of the analysis width.
         self.custom_drawer = CatalogueDrawer(
@@ -1991,10 +1998,16 @@ class MainWindow(QMainWindow):
         """Show the right pane's plots, or a tool's panel, bottom right."""
         self.catalogue_drawer.set_open(widget is self.lens_browser)
         self.optomech_drawer.set_open(widget is self.optomech_browser)
+        self.scanner_drawer.set_open(widget is self.scanner_browser)
         self.custom_drawer.set_open(widget is self.custom_parts_panel)
         self.source_button.button.setChecked(widget is self.field_editor)
         # drawers over the plots
-        if widget in (self.lens_browser, self.optomech_browser, self.custom_parts_panel):
+        if widget in (
+            self.lens_browser,
+            self.optomech_browser,
+            self.scanner_browser,
+            self.custom_parts_panel,
+        ):
             widget = self.right_tabs
         if widget is self.field_editor:
             widget = self.editor_scroll

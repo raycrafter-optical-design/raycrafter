@@ -27,7 +27,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core import light_guide, scan_mirror
+from raycrafter.core import light_guide, scan_mirror, scanners
 from raycrafter.core.analysis import StopSetValues
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import ObjectPoint
@@ -268,7 +268,7 @@ class FieldTable(QListWidget):
 
     def may_edit(self, column: int) -> bool:
         """Whether a column's value can be typed: not the name, nor a value that the scan
-        mirror or a light guide sets, nor one whose box is greyed (a width the stop sets)."""
+        mirror, a light guide or the scanners set, nor one whose box is greyed (a width the stop sets)."""
         attribute = self.attribute_of(column)
         if attribute is None or not self.box_for(attribute).isEnabled():
             return False
@@ -277,7 +277,7 @@ class FieldTable(QListWidget):
             light_guide.check_may_set(self.model_of_bench.state, [attribute])
         except ValueError:
             return False
-        return True
+        return not scanners.sets_value(self.model_of_bench.state, attribute)
 
     def column_at(self, x: int) -> int:
         """The column under the viewport's ``x``."""

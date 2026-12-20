@@ -7,7 +7,7 @@ import copy
 import numpy as np
 import pytest
 
-from raycrafter.core import OpticalModel, apertures, placement
+from raycrafter.core import OpticalModel, apertures, placement, scanners
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
@@ -275,3 +275,43 @@ def test_the_drawings_show_each_scanners_swing(tmp_path):
     assert folded_drawing(state, trace_fast(state).paths).elements[0].thin_lines == []
     names = [item.name for item in build_scene(state).objects]
     assert not any(name.startswith(f"{mirror.name} at ") for name in names)
+
+
+# ------------------------------------------------------------------ beams only (#487)
+
+
+def _scanner_model():
+    model = OpticalModel()
+    model.insert_scanner("QS7X-AG", 20.0)
+    return model
+
+
+def test_with_a_scanner_the_light_is_beams_only():
+    model = _scanner_model()
+    with pytest.raises(ValueError, match="beams only"):
+        model.set_finite_object(True)
+    with pytest.raises(ValueError, match="beams only"):
+        model.set_tissue_phantom("ZINTER_2011_LS100")
+    with pytest.raises(ValueError, match="laser beam"):
+        model.set_light_guide()
+    assert not model.state.has_finite_object and model.state.tissue_phantom is None
+
+
+def test_a_scanner_cannot_be_placed_with_object_points_or_a_phantom():
+    model = OpticalModel()
+    model.set_finite_object(True)
+    with pytest.raises(ValueError, match="beam"):
+        model.insert_scanner("QS7X-AG", 20.0)
+    assert not scanners.has_scanners(model.state)
+
+
+def test_the_scanners_set_the_beams_angle_and_offset():
+    model = _scanner_model()
+    for attribute in ("angle_deg", "angle_x_deg", "offset_mm", "offset_x_mm"):
+        with pytest.raises(ValueError, match="scanning mirrors set"):
+            model.set_field_value(0, attribute, 1.0)
+        model.set_field_value(0, attribute, 0.0)  # clearing one is allowed
+    with pytest.raises(ValueError, match="scanning mirrors set"):
+        model.set_all_fields("angle_deg", 2.0)
+    model.set_field_value(0, "diameter_mm", 4.0)  # the width is the user's
+    assert {light.diameter_mm for light in model.state.fields} == {4.0}

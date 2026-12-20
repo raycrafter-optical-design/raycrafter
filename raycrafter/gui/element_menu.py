@@ -175,7 +175,15 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     )
     assembly_action.triggered.connect(lambda: window.make_assembly(element_index))
     if in_assembly:
-        split_action = menu.addAction("Split assembly")
+        is_scanner_pair = (
+            isinstance(element, PlacedMirror)
+            and element.scan is not None
+            and element.scan.part is not None
+        )
+        # A catalogue pair's galvos can be used apart (#487): each becomes a scanner of its own.
+        split_action = menu.addAction(
+            "Split into two scanners" if is_scanner_pair else "Split assembly"
+        )
         split_action.triggered.connect(lambda: window.split_assembly(element_index))
     elif isinstance(element, PlacedLens) and not is_objective:
         plossl_action = menu.addAction("Make Plossl")

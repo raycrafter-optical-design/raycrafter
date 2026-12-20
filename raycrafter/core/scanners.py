@@ -36,12 +36,15 @@ are not added or removed one by one (``check_may_add_or_remove``). At most
 
 A laser beam off the middle of a scanning mirror (#136) is the field's offset
 (``offset_mm``, ``offset_x_mm``): the beam meets the mirror off its pivot, and walks where the
-pivot is imaged (``test_scan_analyses``).
+pivot is imaged (``test_scan_analyses``). The user cannot set it with scanners on the bench
+(#487, below), but a file or script may have given one.
 
-What a scanner cannot be with: the scan mirror on the source plane (#79) or a light guide (the
-light before a scanner is a laser beam, Rob). The scanning mirror itself is flat; curved mirrors
-elsewhere on the bench are allowed. A ZMX file holds it as configurations (``zmx_scanner``,
-#387).
+What a scanner cannot be with: the scan mirror on the source plane (#79), or any light but beams
+(object points, a light guide, a tissue phantom: the light before a scanner is a laser beam, Rob,
+#487; this reverses #375's leaving object points). The scanners set a beam's angle and offset
+(``check_may_set``): its width, wavelengths and profile are the user's. The scanning mirror
+itself is flat; curved mirrors elsewhere on the bench are allowed. A ZMX file holds it as
+configurations (``zmx_scanner``, #387).
 
 **Sweeps against scan angle.** The analyses that swing the selected field through a range of
 field angles (``fields.swung_to_angle``) swing the angle of the **fast** scanner instead
@@ -332,6 +335,41 @@ def check_design_may_scan(state: OpticalState) -> None:
         )
     if state.light_guide is not None:
         raise ValueError("A scanning mirror needs a laser beam, not a light guide")
+    if state.tissue_phantom is not None or state.has_finite_object:
+        raise ValueError(
+            "A scanning mirror needs a laser beam, not object points or a tissue phantom: "
+            "switch the light to beams first"
+        )
+
+
+# What the scanners set for a beam: it enters straight and centred, and they turn it.
+SCAN_SET_ATTRIBUTES = ("angle_deg", "angle_x_deg", "offset_mm", "offset_x_mm")
+BEAMS_ONLY_REASON = (
+    "With a scanning mirror on the bench the light is beams only: take the scanners away "
+    "to use object points, a light guide or a tissue phantom"
+)
+
+
+def sets_value(state: OpticalState, attribute: str) -> bool:
+    """True if the scanners set this value of the fields (``SCAN_SET_ATTRIBUTES``)."""
+    return has_scanners(state) and attribute in SCAN_SET_ATTRIBUTES
+
+
+def check_may_set(state: OpticalState, attribute: str, value: float | bool) -> None:
+    """ValueError if the scanners set this value of the fields: a beam's angle or offset (they
+    can still be set to 0, to clear one left from before the scanner)."""
+    if sets_value(state, attribute) and value != 0.0:
+        raise ValueError(
+            f"The scanning mirrors set the beam's angle and offset (not {attribute}): "
+            "change the scanners' angles instead"
+        )
+
+
+def check_light_may_change(state: OpticalState) -> None:
+    """ValueError if the light cannot be object points, a light guide or a tissue phantom
+    because there are scanners (``BEAMS_ONLY_REASON``)."""
+    if has_scanners(state):
+        raise ValueError(BEAMS_ONLY_REASON)
 
 
 def set_scan(state: OpticalState, element_index: int, scan: MirrorScan | None) -> None:

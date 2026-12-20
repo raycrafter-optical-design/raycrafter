@@ -171,6 +171,7 @@ class ToolActions:
         browser.replace_confirmed.connect(self.on_replacement_confirmed)
         browser.replace_cancelled.connect(lambda: self.choose_tool(Tool.MOVE))
         window.optomech_browser.cube_chosen.connect(self.on_cube_chosen)
+        window.scanner_browser.scanner_chosen.connect(self.scanner_tool.on_scanner_chosen)
 
     @property
     def tool(self) -> Tool:
@@ -204,6 +205,7 @@ class ToolActions:
         panels = {
             Tool.ADD_CATALOGUE_LENS: window.lens_browser,
             Tool.ADD_CAGE_CUBE: window.optomech_browser,
+            Tool.ADD_SCANNER: window.scanner_browser,
             **dict.fromkeys(CUSTOM_FAMILY, window.custom_parts_panel),
             Tool.ADD_FIELD: window.field_editor,
         }

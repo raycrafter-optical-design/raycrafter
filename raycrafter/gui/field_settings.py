@@ -2,7 +2,8 @@
 
 What it holds follows the kind of light:
 
-- beams: a drop-down of the fields, then width, angle and offset;
+- beams: a drop-down of the fields, then width, angle and offset (the angle and offset are
+  greyed out while scanners set them, #487);
 - object points: the drop-down, then height y and NA;
 - a light guide: the profile (Gaussian or uniform), what it draws (cones or beams), then core
   diameter and NA;
@@ -21,7 +22,7 @@ from typing import Any
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QDoubleSpinBox, QWidget
 
-from raycrafter.core import all_fields
+from raycrafter.core import all_fields, scanners
 from raycrafter.core.analysis import StopSetValues
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_settings import emitter_in_use
@@ -74,6 +75,7 @@ CONTROLS: dict[str, ValueControl] = {
     control.attribute: control for control in BEAM_CONTROLS + OBJECT_POINT_CONTROLS + GUIDE_CONTROLS
 }
 MIRROR_TIP = "The scan mirror sets the beams"
+SCANNERS_TIP = "Set by the scanners"
 STOP_TIP = "Set by the aperture stop, which the fields fill"
 
 
@@ -233,6 +235,7 @@ class FieldSettings(QWidget):
         light = state.selected_field
         for attribute, _label, _suffix in BEAM_VALUES if kind == "beams" else POINT_VALUES:
             mirrored = state.scan_mirror.enabled
+            scanned = scanners.sets_value(state, attribute)  # greyed out, with its room kept
             calculated = None
             if state.fields_fill_stop and attribute in STOP_SET_ATTRIBUTES:
                 calculated = None if stop_values is None else getattr(stop_values, attribute)
@@ -244,8 +247,9 @@ class FieldSettings(QWidget):
                 value = getattr(light, attribute)
             self._show(attribute, value)
             slider = self.sliders[attribute]
-            slider.setEnabled(not mirrored and calculated is None)
-            tip = MIRROR_TIP if mirrored else STOP_TIP if calculated is not None else ""
+            slider.setEnabled(not mirrored and not scanned and calculated is None)
+            tip = MIRROR_TIP if mirrored else SCANNERS_TIP if scanned else ""
+            tip = tip or (STOP_TIP if calculated is not None else "")
             slider.setToolTip(tip)
 
     def _show(self, attribute: str, value: float) -> None:

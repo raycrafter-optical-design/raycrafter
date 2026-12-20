@@ -23,10 +23,12 @@ from raycrafter.core.scanners import (
     SCAN_ANGLE_RANGE_DEG,
 )
 from raycrafter.core.state import MirrorScan, OpticalState, ScanPattern
-from raycrafter.gui.bar_controls import drop_down, number_box
+from raycrafter.gui.bar_controls import CONTROL_GAP_PX, drop_down, group, number_box, page_row
 
 ANGLE_BOX_WIDTH_PX = 74
 COUNT_BOX_WIDTH_PX = 56
+QUICK_ANGLE_BOX_WIDTH_PX = 54  # the bar's boxes are narrower: its mirror page is the widest
+QUICK_COUNT_BOX_WIDTH_PX = 38
 DEPTH_BOX_WIDTH_PX = 90
 PATTERN_BOX_WIDTH_PX = 150
 AUTOMATIC_DATA = -1  # the fast-axis drop-down's data for "Automatic"
@@ -68,6 +70,58 @@ def fast_axis_choice(state: OpticalState) -> FastAxisChoice:
         )
     automatic = mirrors[scanners.automatic_fast_number(state)][0]
     return FastAxisChoice(automatic, mirrors, chosen)
+
+
+class QuickScanBoxes(QWidget):
+    """The scan's range and number of angles as two boxes in the context bar, so that the
+    usual changes need no popup (#487). The popup keeps the rest of the scan.
+
+    The boxes keep their room when the mirror does not scan (the whole widget is hidden or
+    disabled by its page, never taken out of the row).
+
+    Signals
+    -------
+    scan_changed(object)
+        The user changed the scan: a ``MirrorScan`` (the shown one with the new value).
+    """
+
+    scan_changed = pyqtSignal(object)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.scan = DEFAULT_SCAN
+        layout = page_row(self)
+        layout.setSpacing(CONTROL_GAP_PX)  # close: the mirror page's bar has little room
+        self.angle_box = number_box(QUICK_ANGLE_BOX_WIDTH_PX, SCAN_ANGLE_RANGE_DEG, 1, "°")
+        self.angle_box.setToolTip("Scan range, optical, each side")
+        self.count_box = number_box(QUICK_COUNT_BOX_WIDTH_PX, (1, MAX_ANGLE_COUNT), 0)
+        self.count_box.setToolTip("Angles in the scan")
+        self.angle_box.valueChanged.connect(lambda value: self._changed("max_angle_deg", value))
+        self.count_box.valueChanged.connect(lambda value: self._changed("angle_count", value))
+        layout.addWidget(group("\u00b1", self.angle_box))
+        layout.addWidget(group("n", self.count_box))
+        # A fixed size: a widget hidden before it was ever laid out would otherwise keep less
+        # room than it needs, and the controls after it would move when it appears.
+        self.setFixedSize(layout.sizeHint())
+        policy = self.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.setSizePolicy(policy)
+
+    def _changed(self, key: str, value: float) -> None:
+        new_value = int(round(value)) if key == "angle_count" else float(value)
+        self.scan_changed.emit(replace(self.scan, **{key: new_value}))  # type: ignore[arg-type]
+
+    def show_scan(self, scan: MirrorScan | None) -> None:
+        """Show a mirror's scan (None: it stands still, the boxes are off), without signals."""
+        if scan is not None:
+            self.scan = scan
+        for box in (self.angle_box, self.count_box):
+            box.blockSignals(True)
+        self.angle_box.setValue(self.scan.max_angle_deg)
+        self.count_box.setValue(self.scan.angle_count)
+        for box in (self.angle_box, self.count_box):
+            box.blockSignals(False)
+            box.setEnabled(scan is not None)
 
 
 class ScanSettings(QFrame):

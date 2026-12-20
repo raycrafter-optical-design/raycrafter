@@ -377,12 +377,14 @@ def set_field_value(
     Raises
     ------
     ValueError
-        If the scan mirror or the light guide sets that value, a beam angle is 90 degrees or more
+        If the scan mirror, the light guide or the scanners set that value
+        (``scanners.check_may_set``), a beam angle is 90 degrees or more
         (``check_field_angle``), or an object point's NA would not be less than the index of
         the medium it is in (``media.check_numerical_apertures``).
     """
     scan_mirror.check_may_set(state, [attribute])
     light_guide.check_may_set(state, [attribute])
+    scanners.check_may_set(state, attribute, value)
     if attribute in ("angle_deg", "angle_x_deg"):
         check_field_angle(float(value))
     sharing = light_guide.fields_sharing(state, field_index, attribute)
@@ -547,6 +549,8 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
         light_guide.clear_light_guide(state)  # the user's own fields come back first
     if finite == state.has_finite_object:
         return
+    if finite:
+        scanners.check_light_may_change(state)  # scanners need beams (#487)
     source_before = (state.source_z, state.source_gap_locked, source_to_lens_mm(state))
     if finite:
         state.scan_mirror.enabled = False  # a mirror turns beams

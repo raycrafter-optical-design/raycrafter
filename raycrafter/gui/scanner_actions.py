@@ -1,13 +1,14 @@
 """What the Scanner tool does (#451): the link between the palette's tool, its context bar page
 (``scanner_settings``) and the bench.
 
-With the tool, a ghost of the chosen part (one mirror, or a pair's two) follows the pointer, and
-a click puts it on the bench, or between elements, as for the mirror tool (``ToolActions``:
-the click and its refusals are the side view's). Choosing another part or rotation makes a new
-ghost. With Move, a selected mirror of a catalogue part shows the same page: the part is
-read-only, the rotation turns the unit (by its first mirror, from which a pair's second
-follows, ``core.scanner_parts``), and the "Scan" button opens the scan's popup, which also holds
-the design's fast axis. Each change is one undo step.
+With the tool, the scanner drawer (``scanner_browser``) opens, and a ghost of the chosen part
+(one mirror, or a pair's two, or one mirror of a pair alone) follows the pointer; a click puts it
+on the bench, or between elements, as for the mirror tool (``ToolActions``: the click and its
+refusals are the side view's). Choosing another part or rotation makes a new ghost. With Move,
+a selected mirror of a catalogue part shows the same page: the part is named, the rotation turns
+the unit (by its first mirror, from which a pair's second follows, ``core.scanner_parts``), the
+boxes set the scan's range and number of angles, and the "Scan" button opens the scan's popup,
+which also holds the design's fast axis. Each change is one undo step.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING
 
 from raycrafter.core import scanner_parts, scanners
 from raycrafter.core.state import PlacedMirror
+from raycrafter.gui import scanner_browser
 from raycrafter.gui.scan_settings import fast_axis_choice
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.lenscatalog import scanners as scanner_catalogue
@@ -24,7 +26,6 @@ if TYPE_CHECKING:
     from raycrafter.gui.tool_actions import ToolActions
 
 STATUS_MESSAGE_MS = 5000
-DEFAULT_PART_NUMBER = "GVS002"  # a close-coupled pair: the usual first scanner
 
 
 class ScannerActions:
@@ -38,35 +39,56 @@ class ScannerActions:
 
     def __init__(self, tools: ToolActions) -> None:
         self.tools = tools
-        self.next_part_number = DEFAULT_PART_NUMBER
         # None until the user turns it: each part's default (``scanner_parts.default_rotation_deg``)
         self.chosen_rotation_deg: float | None = None
         settings = self.settings = tools.window.context_bar.scanner_settings
-        settings.part_changed.connect(self.on_part_chosen)
         settings.rotation_changed.connect(self.on_rotation_chosen)
         settings.scan_changed.connect(lambda scan: tools.on_mirror_changed({"scan": scan}))
         settings.pattern_changed.connect(tools.on_scan_pattern_changed)
         settings.fast_changed.connect(self.on_fast_axis_chosen)
-        settings.show_part(self.next_part_number, self.next_rotation_deg)
+        self.browser = tools.window.scanner_browser
+        settings.show_part(self.next_label, self.next_rotation_deg)
+
+    @property
+    def next_choice(self) -> tuple[str, int | None]:
+        """The part number and mirror alone (None: the whole part) the drawer has chosen."""
+        choice = self.browser.chosen()
+        assert choice is not None  # the drawer always has one chosen
+        return choice
+
+    @property
+    def next_label(self) -> str:
+        """What the page calls the part being placed."""
+        return scanner_browser.chosen_text(
+            scanner_catalogue.find_scanner(self.next_choice[0]), self.next_choice[1]
+        )
 
     @property
     def next_rotation_deg(self) -> float:
         """The rotation the next scanner gets: the user's choice, else its part's default."""
         if self.chosen_rotation_deg is not None:
             return self.chosen_rotation_deg
-        entry = scanner_catalogue.find_scanner(self.next_part_number)
-        return scanner_parts.default_rotation_deg(entry)
+        part_number, mirror_index = self.next_choice
+        return scanner_parts.default_rotation_deg(
+            scanner_catalogue.find_scanner(part_number), mirror_index
+        )
 
     # ------------------------------------------------------------------ placing
 
     def start_placement(self) -> None:
         """A ghost of the chosen scanner follows the pointer."""
-        entry = scanner_catalogue.find_scanner(self.next_part_number)
+        part_number, mirror_index = self.next_choice
+        entry = scanner_catalogue.find_scanner(part_number)
         mirrors = scanner_parts.make_scanner(
-            entry, 0.0, self.next_rotation_deg, state=self.tools.window.model.state
+            entry,
+            0.0,
+            self.next_rotation_deg,
+            state=self.tools.window.model.state,
+            mirror_index=mirror_index,
         )
-        self.settings.show_part(self.next_part_number, self.next_rotation_deg)
-        self.tools._replace_placement(mirrors, entry.part_number if entry.is_pair else None)
+        self.settings.show_part(self.next_label, self.next_rotation_deg)
+        whole_pair = entry.is_pair and mirror_index is None
+        self.tools._replace_placement(mirrors, entry.part_number if whole_pair else None)
 
     # ------------------------------------------------------------------ the selected scanner
 
@@ -113,7 +135,7 @@ class ScannerActions:
         assert isinstance(first, PlacedMirror) and mirror.scan is not None
         assert mirror.scan.part is not None
         self.settings.show_scanner(
-            mirror.scan.part.part_number,
+            mirror.name,
             first.turn_deg,
             mirror.scan,
             state.scan_pattern,
@@ -123,11 +145,11 @@ class ScannerActions:
 
     # ------------------------------------------------------------------ choices
 
-    def on_part_chosen(self, part_number: str) -> None:
-        """The drop-down: the next scanner is another part (only while placing)."""
+    def on_scanner_chosen(self, _part_number: str, _mirror_index: int | None) -> None:
+        """The drawer: the next scanner is another part, or a pair's mirror alone (only while
+        placing; the drawer is open only then)."""
         if self.tools.tool != Tool.ADD_SCANNER:
             return
-        self.next_part_number = part_number
         self.chosen_rotation_deg = None  # each part starts at its own default
         self.start_placement()
 

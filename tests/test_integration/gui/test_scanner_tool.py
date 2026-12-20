@@ -1,5 +1,6 @@
 """GUI tests: the Scanner tool, its context bar page and the fast-axis choice (#451 stage 5)."""
 
+from raycrafter.core.scanners import DEFAULT_SCAN
 from raycrafter.core.state import PlacedMirror
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
@@ -19,10 +20,11 @@ def window_with_the_scanner_tool(application, part_number: str = "GVS002") -> Ma
     return window
 
 
-def pick_part(window: MainWindow, part_number: str) -> None:
-    box = window.context_bar.scanner_settings.part_box
-    box.setCurrentIndex(box.findData(part_number))
-    box.activated.emit(box.currentIndex())
+def pick_part(window: MainWindow, part_number: str, mirror_index: int | None = None) -> None:
+    """Choose a row of the scanner drawer, as a click would."""
+    window.scanner_browser.maker_filter.setCurrentIndex(0)
+    window.scanner_browser.maker_filter.activated.emit(0)
+    assert window.scanner_browser.select(part_number, mirror_index)
 
 
 def click_at(window: MainWindow, z_mm: float) -> None:
@@ -59,9 +61,7 @@ def test_a_click_places_a_pair_as_one_tagged_assembly(application):
     # Selected afterwards: the scanner's page, with the part read-only.
     bar = window.context_bar
     assert bar.pages.currentWidget() is bar.scanner_page.parentWidget()
-    settings = bar.scanner_settings
-    assert not settings.part_box.isEnabled()
-    assert settings.part_box.currentData() == "GVS002"
+    assert bar.scanner_settings.part_label.text() == "GVS002 fast"  # the selected mirror
     window.close()
 
 
@@ -90,26 +90,110 @@ def test_a_scanner_goes_in_between_two_lenses(application):
     window.close()
 
 
-def test_the_drop_down_names_makers_and_is_a_current_first_box(application):
+def test_the_tool_opens_the_drawer_and_choosing_a_row_makes_the_ghost(application):
     from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 
     window = window_with_the_scanner_tool(application)
-    settings = window.context_bar.scanner_settings
-    box = settings.part_box
-    assert isinstance(box, CurrentFirstComboBox)
-    texts = [box.itemText(row) for row in range(box.count())]
-    assert "Thorlabs GVS002 (pair, 5 mm beam)" in texts
-    makers = [text.split(" ")[0] for text in texts]
-    assert makers == sorted(makers)  # grouped, the makers in order
-    assert box.currentData() == "GVS002"
+    browser = window.scanner_browser
+    assert window.scanner_drawer.isVisible()
+    assert browser.chosen() == ("GVS002", None)
+    assert len(window.side_view.placement.elements) == 2
     pick_part(window, "QS10X-AG")
-    assert box.currentData() == "QS10X-AG"
+    assert browser.chosen() == ("QS10X-AG", None)
     assert len(window.side_view.placement.elements) == 1  # a new, one-mirror ghost
     pick_part(window, "GVS012/M")
     assert len(window.side_view.placement.elements) == 2
-    for widget in settings.findChildren(CurrentFirstComboBox):
-        assert type(widget) is CurrentFirstComboBox
+    assert window.context_bar.scanner_settings.part_label.text() == "GVS012/M"
+    for widget in (browser, window.context_bar.scanner_settings):
+        for box in widget.findChildren(CurrentFirstComboBox):
+            assert type(box) is CurrentFirstComboBox
     window.close()
+
+
+def test_the_maker_filter_narrows_the_list(application):
+    window = window_with_the_scanner_tool(application)
+    browser = window.scanner_browser
+
+    def listed() -> list[str]:
+        return [row.text(0) for row in browser.rows()]
+
+    assert {"Thorlabs", "ScannerMAX", "Novanta"} <= set(listed())
+    assert [browser.maker_filter.itemText(row) for row in range(browser.maker_filter.count())] == [
+        "All makers",
+        "Novanta",
+        "ScannerMAX",
+        "Thorlabs",
+    ]
+    browser.maker_filter.setCurrentIndex(browser.maker_filter.findData("ScannerMAX"))
+    browser.maker_filter.activated.emit(browser.maker_filter.currentIndex())
+    texts = listed()
+    assert "ScannerMAX" in texts and "Thorlabs" not in texts and "GVS002 (pair)" not in texts
+    # The choice (GVS002) is hidden: the first listed part is chosen and made the ghost.
+    assert browser.chosen()[0] != "GVS002"
+    assert window.scanner_browser.note_label.text().startswith(browser.chosen()[0])
+    # Pairs are offered whole and as each mirror alone.
+    assert "mirror 1 alone" in " ".join(texts) and "mirror 2 alone" in " ".join(texts)
+    window.close()
+
+
+def test_one_mirror_of_a_pair_alone_is_a_single_scanner_turned_to_scan_in_y(application):
+    window = window_with_the_scanner_tool(application)
+    pick_part(window, "Saturn 5B-5mm", 1)
+    assert len(window.side_view.placement.elements) == 1
+    click_at(window, 200.0)
+    (mirror,) = mirrors_of(window)
+    assert mirror.name == "Saturn 5B-5mm mirror 2"
+    assert mirror.assembly_id is None
+    assert mirror.turn_deg == 90.0
+    assert mirror.scan.part.mirror_index == 1
+    window.close()
+
+
+def test_the_drawing_shows_the_catalogues_outlines_to_scale(application):
+    from raycrafter.gui.scanner_picture import outline_bounds_mm
+    from raycrafter.lenscatalog import scanners as catalogue
+
+    window = window_with_the_scanner_tool(application)
+    browser = window.scanner_browser
+    window.resize(1150, 700)
+    for part_number, mirror_index, expected_plates in (
+        ("GVS002", None, 2),  # a polygon pair
+        ("QS7X-AG", None, 1),  # a single
+        ("CRS 8 kHz", None, 1),  # a resonant ellipse
+        ("Saturn 5B-5mm", 0, 1),  # one mirror of a pair
+    ):
+        pick_part(window, part_number, mirror_index)
+        application.processEvents()
+        layout = browser.picture.current_layout()
+        assert layout is not None and len(layout.plates) == expected_plates
+        entry = catalogue.find_scanner(part_number)
+        for plate in layout.plates:
+            u0, u1, v0, v1 = outline_bounds_mm(entry.mirrors[plate.number])
+            assert plate.face.width() / layout.scale == pytest_approx(u1 - u0)
+            assert plate.face.height() / layout.scale == pytest_approx(v1 - v0)
+            # The picture holds it all, and painting it works.
+            assert browser.picture.rect().contains(plate.face.toRect())
+        browser.picture.grab()
+    window.close()
+
+
+def pytest_approx(value: float):
+    import pytest
+
+    return pytest.approx(value, rel=1e-6)
+
+
+def test_the_specs_name_the_catalogue_figures(application):
+    from raycrafter.gui.scanner_browser import spec_rows
+    from raycrafter.lenscatalog import scanners as catalogue
+
+    pair = dict(spec_rows(catalogue.find_scanner("GVS002"), None))
+    assert "close-coupled pair" in pair["Kind"] and "5 mm" == pair["Rated beam"]
+    assert "Shaft spacing" in pair
+    alone = dict(spec_rows(catalogue.find_scanner("GVS002"), 1))
+    assert "Shaft spacing" not in alone and "one mirror of a GVS002 pair" in alone["Kind"]
+    resonant = dict(spec_rows(catalogue.find_scanner("CRS 8 kHz"), None))
+    assert "kHz" in resonant["Frequency"]
 
 
 def test_rotation_turns_the_first_mirror_and_the_second_follows(application):
@@ -234,4 +318,90 @@ def test_a_single_scanner_starts_turned_to_scan_in_the_side_view(application):
     click_at(window, 200.0)
     (mirror,) = mirrors_of(window)
     assert mirror.turn_deg == 90.0
+    window.close()
+
+
+def test_splitting_a_placed_pair_makes_two_independent_scanners(application):
+    from raycrafter.gui.element_menu import build_element_menu
+
+    window = window_with_the_scanner_tool(application)
+    click_at(window, 200.0)
+    first_turn, second_turn = (mirror.turn_deg for mirror in mirrors_of(window))
+    menu = build_element_menu(window, 1)
+    entries = [action.text() for action in menu.actions()]
+    assert "Split into two scanners" in entries and "Split assembly" not in entries
+    window.split_assembly(1)
+    window.recompute_and_redraw()
+    first, second = mirrors_of(window)
+    assert first.assembly_id is None and second.assembly_id is None
+    assert (first.name, second.name) == ("GVS002 fast", "GVS002 slow")  # names stay
+    # The second's turn is its own now: rotating it leaves the first alone.
+    window.side_view.set_selected_element(2)
+    application.processEvents()
+    settings = window.context_bar.scanner_settings
+    settings.rotation_box.setCurrentIndex(settings.rotation_box.findData(180.0))
+    settings.rotation_box.activated.emit(settings.rotation_box.currentIndex())
+    window.recompute_and_redraw()
+    first_after, second_after = mirrors_of(window)
+    assert second_after.turn_deg == 180.0 and first_after.turn_deg == first_turn
+    window.undo()
+    window.recompute_and_redraw()
+    assert mirrors_of(window)[1].turn_deg == second_turn
+    window.close()
+
+
+def test_the_bar_changes_the_scan_range_and_count_and_refuses_above_the_cap(application):
+    window = window_with_the_scanner_tool(application)
+    click_at(window, 200.0)
+    quick = window.context_bar.scanner_settings.quick_scan
+    assert quick.angle_box.isEnabled() and quick.count_box.isEnabled()
+    quick.angle_box.setValue(12.0)
+    window.recompute_and_redraw()
+    assert mirrors_of(window)[0].scan.max_angle_deg == 12.0
+    quick.count_box.setValue(7)
+    window.recompute_and_redraw()
+    assert mirrors_of(window)[0].scan.angle_count == 7
+    before = mirrors_of(window)[0].scan
+    quick.angle_box.setValue(30.0)  # above the GVS002's 25 degrees
+    application.processEvents()
+    assert mirrors_of(window)[0].scan == before
+    assert "scans at most 25 degrees" in window.statusBar().currentMessage()
+    assert quick.angle_box.value() == before.max_angle_deg
+    window.undo()
+    window.recompute_and_redraw()
+    assert mirrors_of(window)[0].scan.angle_count == 3  # one undo step per choice
+    window.close()
+
+
+def test_the_plain_mirror_page_has_the_boxes_for_a_scanning_mirror_and_moves_nothing(
+    application,
+):
+    window = MainWindow(act508_model())
+    window.resize(1150, 700)
+    window.show()
+    application.processEvents()
+    window.tool_palette.tool_actions[Tool.ADD_MIRROR].trigger()
+    click_at(window, 200.0)
+    window.side_view.set_selected_element(1)
+    application.processEvents()
+    settings = window.context_bar.mirror_settings
+    assert not settings.quick_scan.isVisible()  # it does not scan
+    others = [
+        settings.incidence_box,
+        settings.direction_box,
+        settings.scan_button,
+        settings.shape_box,
+    ]
+    geometries = [widget.geometry() for widget in others]
+    window.model.set_mirror(1, scan=DEFAULT_SCAN)
+    window.request_update()
+    window.recompute_and_redraw()
+    window.side_view.set_selected_element(None)
+    window.side_view.set_selected_element(1)
+    application.processEvents()
+    assert settings.quick_scan.isVisible()
+    assert [widget.geometry() for widget in others] == geometries
+    settings.quick_scan.count_box.setValue(9)
+    window.recompute_and_redraw()
+    assert window.model.state.elements[1].scan.angle_count == 9
     window.close()

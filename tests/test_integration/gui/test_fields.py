@@ -394,7 +394,6 @@ def geometries(editor) -> dict[str, tuple]:
         "colour": editor.colour_rule_box,
         "rays": editor.rays_box,
         "fill stop": editor.fill_stop_box,
-        "mirror": editor.mirror_box,
         **{name: slider for name, slider in editor.value_sliders.items()},
     }
     found = {}
@@ -471,55 +470,30 @@ def test_the_fill_fraction_is_under_the_fields_fill_the_stop_box(application):
 # ------------------------------------------------------------------ the scan mirror (#79)
 
 
-def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(application):
+def test_a_loaded_scan_mirror_shows_with_no_box_to_change_it(application):
+    """The source-plane scan mirror has no controls in the window any more (#487, #482), but a
+    design that has one still traces and shows it, with the values it sets greyed out."""
     window, editor = editor_of_a_new_window(application)
     window.resize(1280, 800)  # a small laptop screen
     application.processEvents()
-    shown = lambda widget: widget.isVisibleTo(editor)  # noqa: E731
-    count_box = editor.mirror_boxes["angle_count"]
-    assert shown(editor.value_sliders["offset_mm"]) and not shown(count_box)
-    assert not shown(editor.value_sliders["diameter_mm"])  # in the table (#454)
-    application.processEvents()
+    assert not hasattr(editor, "mirror_box") and not hasattr(editor, "underfilled_box")
+    assert not hasattr(editor, "mirror_sliders")
+    assert editor.value_sliders["offset_mm"].isEnabled() and editor.add_button.isEnabled()
 
-    editor.mirror_box.setChecked(True)
+    window.model.set_scan_mirror(True, angle_count=5)
     window.recompute_and_redraw()
     application.processEvents()
-    for widget in (editor.colour_rule_box, editor.rays_box, count_box):  # none is squeezed
-        assert shows_a_line_of_text(widget)
-    for box in (editor.light_kind_box, editor.profile_box):  # nor is a drop-down's text cut
-        assert shows_its_current_text(box)
-    assert shown(editor.mirror_sliders["minor_diameter_mm"]) and shown(count_box)
-    assert shown(editor.mirror_sliders["max_scan_angle_deg"])
-    assert not shown(editor.value_sliders["diameter_mm"])
-    assert not shown(editor.value_sliders["angle_deg"])
+    editor.refresh()
     assert not editor.value_sliders["offset_mm"].isEnabled()
-    assert not editor.add_button.isEnabled() and editor.field_list.count() == 3
+    assert not editor.add_button.isEnabled() and editor.field_list.count() == 5
     assert window.side_view.source_label.toPlainText() == "scan mirror"
     assert sum(shape.isVisible() for shape in window.side_view.mirror.shapes) == 3
     assert "Scan mirror" in build_report_html(window.model)
 
-    count_box.setValue(5)
-    window.recompute_and_redraw()  # an undo step of its own
-    editor.mirror_sliders["max_scan_angle_deg"].box.setValue(8.0)
+    window.model.set_scan_mirror(False)
     window.recompute_and_redraw()
-    assert editor.field_list.count() == 5
-    assert [light.angle_deg for light in window.model.state.fields] == [-8, -4, 0, 4, 8]
-    assert editor.field_list.currentRow() == window.model.state.selected_field_index == 2
-
-    window.undo()  # the largest angle
-    assert window.model.state.scan_mirror.max_scan_angle_deg == 5.0
-    window.undo()  # the number of angles
-    assert editor.field_list.count() == 3 and count_box.value() == 3
-    window.undo()  # the mirror
-    window.recompute_and_redraw()
-    application.processEvents()
-    assert not editor.mirror_box.isChecked() and editor.field_list.count() == 1
+    editor.refresh()
     assert editor.value_sliders["offset_mm"].isEnabled() and editor.add_button.isEnabled()
-    assert not any(shape.isVisible() for shape in window.side_view.mirror.shapes)
-
-    editor.light_kind_box.setCurrentIndex(1)  # object points: no mirror to be had
-    window.recompute_and_redraw()
-    assert not editor.mirror_box.isEnabled()
     window.close()
 
 
@@ -574,7 +548,7 @@ def test_the_beam_profile_is_chosen_beside_the_end_view(application):
     window.undo()
     assert box.currentData() == BeamProfile.UNIFORM
 
-    editor.mirror_box.setChecked(True)  # a mirror makes the beams Gaussian
+    window.model.set_scan_mirror(True)  # a mirror makes the beams Gaussian
     window.recompute_and_redraw()
     assert box.currentData() == BeamProfile.GAUSSIAN
     window.tools.escape()  # the plots come back in place of the field editor
@@ -593,16 +567,6 @@ def test_the_beam_profile_is_chosen_beside_the_end_view(application):
     window.recompute_and_redraw()
     assert not box.isVisibleTo(editor)  # object points are uniform
     window.close()
-
-
-def test_the_scan_angle_is_said_to_be_the_optical_one(application):
-    """Galvos are specified by their mechanical angle, which is half of it (#172)."""
-    window, editor = editor_of_a_new_window(application)
-    slider = editor.mirror_sliders["max_scan_angle_deg"]
-    label = editor.form.labelForField(slider)
-
-    assert label.text() == "Max optical scan angle (deg)"
-    assert "mirror turns half" in label.toolTip() and slider.box.toolTip() == label.toolTip()
 
 
 def test_the_round_across_the_beam_box_sets_the_field_and_is_greyed_out_when_it_does_nothing(
@@ -637,41 +601,13 @@ def test_the_round_across_the_beam_box_sets_the_field_and_is_greyed_out_when_it_
     window.model.set_fields_fill_stop(False)
     window.model.set_scan_mirror(True)
     editor.refresh()
-    assert not editor.round_box.isVisibleTo(editor)  # the mirror's own row takes its place
+    assert not editor.round_box.isVisibleTo(editor)  # a loaded scan mirror sets the beams
     window.model.set_scan_mirror(False)
 
     # Object points have none.
     window.model.set_finite_object(True)
     editor.refresh()
     assert not editor.round_box.isVisibleTo(editor)
-    window.close()
-
-
-def test_the_underfilled_box_and_laser_diameter_set_the_mirror_and_follow_it(application):
-    window, editor = editor_of_a_new_window(application)
-    shown = lambda widget: widget.isVisibleTo(editor)  # noqa: E731
-    laser_box = editor.laser_box
-    assert not shown(editor.underfilled_box)  # only with a mirror
-
-    editor.mirror_box.setChecked(True)
-    application.processEvents()
-    assert shown(editor.underfilled_box) and shown(laser_box)
-    assert not shown(editor.round_box)
-    assert not editor.underfilled_box.isChecked() and not laser_box.isEnabled()
-
-    editor.underfilled_box.setChecked(True)
-    assert window.model.state.scan_mirror.underfilled
-    assert laser_box.isEnabled()
-    laser_box.setValue(3.0)
-    mirror = window.model.state.scan_mirror
-    assert mirror.laser_diameter_mm == 3.0
-    assert {beam.diameter_mm for beam in window.model.state.fields} == {3.0}
-    assert "laser 3 mm" in build_report_html(window.model)
-
-    window.undo()  # the diameter
-    window.undo()  # the box
-    assert not window.model.state.scan_mirror.underfilled
-    assert not editor.underfilled_box.isChecked() and not laser_box.isEnabled()
     window.close()
 
 

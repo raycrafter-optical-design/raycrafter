@@ -43,7 +43,7 @@ from raycrafter.gui.bar_controls import (
     page_row,
 )
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
-from raycrafter.gui.scan_settings import FastAxisChoice, ScanSettings
+from raycrafter.gui.scan_settings import FastAxisChoice, QuickScanBoxes, ScanSettings
 
 SHAPE_BOX_WIDTH_PX = 130
 SIZE_BOX_WIDTH_PX = 106  # holds "1000.0 mm", with room for Linux's wider serif
@@ -52,7 +52,7 @@ DIRECTION_BOX_WIDTH_PX = 116
 OTHER_DIRECTION = "other"  # the direction drop-down's data for an angle that has no name
 RADIUS_BOX_WIDTH_PX = 112  # holds "-10000.0 mm", with room for Linux's wider serif
 CONIC_BOX_WIDTH_PX = 74
-SCAN_BUTTON_WIDTH_PX = 92  # holds "Scanning", so the text changes and nothing moves
+SCAN_BUTTON_WIDTH_PX = 62  # holds "Scan" (the boxes beside it show that the mirror scans)
 DEFAULT_OFF_AXIS_DEG = 90.0  # a new off-axis parabola's, the usual one
 # The curved faces in the shape drop-down: its data and text, after the flat shapes. A sphere
 # and a paraboloid set the conic constant; an "other conic" leaves it to the box beside it.
@@ -186,7 +186,14 @@ class MirrorSettings(QWidget):
         self.direction_box, self.direction_angle_box = self._direction_boxes()
         fold_row.addWidget(group("turns", self.direction_box, self.direction_angle_box))
 
-        # A scanning mirror (#375): its settings are in a popup, as the bar has no room.
+        # A scanning mirror (#375): the range and number of angles here (#487, shown while the
+        # mirror scans, its room kept), the rest in a popup.
+        self.quick_scan = QuickScanBoxes()
+        self.quick_scan.scan_changed.connect(
+            lambda scan: self.settings_changed.emit({"scan": scan})
+        )
+        self.quick_scan.setVisible(False)
+        fold_row.addWidget(self.quick_scan)
         self.scan_button = QPushButton("Scan")
         self.scan_button.setFixedSize(SCAN_BUTTON_WIDTH_PX, BOX_HEIGHT_PX)
         self.scan_button.setToolTip("Scanning mirror settings")
@@ -302,8 +309,9 @@ class MirrorSettings(QWidget):
     ) -> None:
         """Show a mirror's settings, without emitting ``settings_changed``; ``scan_pattern``,
         ``scanner_count`` and ``fast`` are the design's, for the scan's popup."""
-        self.scan_button.setText("Scanning" if mirror.scan is not None else "Scan")
         self.scan_settings.show_scan(mirror.scan, scan_pattern, scanner_count, fast)
+        self.quick_scan.show_scan(mirror.scan)
+        self.quick_scan.setVisible(mirror.scan is not None)
         choice = face_of(mirror) if mirror.is_curved else mirror.shape
         is_fixed = mirror.shape in READ_ONLY_SHAPES
         self.shape_slot.setCurrentWidget(self.outline_label if is_fixed else self.shape_box)
