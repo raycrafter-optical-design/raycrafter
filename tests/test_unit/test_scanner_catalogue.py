@@ -39,7 +39,10 @@ CSV_EXTENTS_MM = {
     "QS45Y-AG": [(87.32, 61.68)],
     "QS10XY-AG": [(19.69, 13.21), (23.88, 17.27)],
     "QS15XY-AG": [(29.49, 19.49), (34.49, 23.50)],
-    "QS20XY-AG": [(28.28, 20.00), (45.54, 28.75)],  # its X mirror is a 20 mm circle at 45 deg
+    "QS20XY-AG": [
+        (37.46, 24.31),
+        (45.54, 28.75),
+    ],  # X mirror: the QS20X-AG's (its CAD has a bare disc)
     "QS30XY-AG": [(55.17, 34.49), (60.93, 42.49)],
     "QS45XY-AG": [(72.50, 44.00), (87.32, 61.68)],
     "Saturn 1B-3mm": [(7.11, 5.77), (12.19, 5.08)],  # the CSV lists them in no beam order

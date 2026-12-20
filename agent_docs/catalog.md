@@ -148,7 +148,9 @@ files.md Rules).
    `datasheet_angle` (the datasheet's figure, its `convention` from `ANGLE_CONVENTIONS`, `status`
    and the words) and a `measure` block (`step_file`, `mirror_count`, `beam_order`; optional
    `plate_beside_shaft` for the QS45 plates, which lie to one side of their shaft, and
-   `convex_hull`, which fills a notch in an outline: the catalogue's outlines must be convex). A
+   `convex_hull`, which fills a notch in an outline: the catalogue's outlines must be convex;
+   `outlines_from`, mirror index -> single part number, where a pair's CAD simplifies a plate:
+   QS20XY's X mirror takes the QS20X-AG's outline, Rob 261220). A
    part with no STEP file, or whose resonant mirror the script cannot find (GRS8-AG: read off the
    CAD by hand), gets its `mirrors` by hand (`outline_ellipse_mm`, thickness, pivot depth,
    `turn_deg`). A scan-head kit whose STEP file is only a housing cannot be measured: LSKGG4/M is

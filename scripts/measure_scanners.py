@@ -365,6 +365,21 @@ def measure_part(part: dict, folder: Path) -> list[str]:
     return notes
 
 
+def take_outlines_from_singles(data: dict) -> None:
+    """Give a pair's mirror the outline of the single scanner named in its ``measure`` block
+    (``outlines_from``: mirror index to part number), where the pair's CAD simplifies it: the
+    QS20XY-AG's X mirror is a bare 20 mm disc seen at 45 degrees, where the QS20X-AG, the same
+    mirror sold alone, has its real plate (Rob, 261220). Thickness, pivot depth and the pair's
+    spacing stay as measured."""
+    parts = {part["part_number"]: part for part in data["parts"]}
+    for part in data["parts"]:
+        for index, single in part.get("measure", {}).get("outlines_from", {}).items():
+            source = parts[single]["mirrors"][0]
+            mirror = part["mirrors"][int(index)]
+            for key in ("outline_vertices_mm", "outline_area_mm2", "outline_convex", "extent_mm"):
+                mirror[key] = source[key]
+
+
 def _measure_part(part: dict, folder: Path) -> list[str]:
     """The measuring itself (``measure_part`` adds the optional convex hull)."""
     notes: list[str] = []
@@ -521,6 +536,7 @@ def main() -> None:
             )
         for note in notes:
             print(f"  NOTE: {note}")
+    take_outlines_from_singles(data)
     arguments.data.write_text(
         json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
     )
