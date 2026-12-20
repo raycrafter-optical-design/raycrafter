@@ -508,3 +508,12 @@ row, from the y axis across the plot; the row is kept, empty, while the design h
 The full results are in the instrument's dialog; a kind with no summary lists them live (Rob, 261219).
 W: on the bar they were cut to a few words and hidden by Detach. All results above the plot was too
 much text (Rejected, Rob 261219); also rejected: a Summary-tab section, a "Results…" pill.
+
+### 261220 A Custom button and its drawer; Window and Immersion buttons of their own (#368)
+D: "My parts" became "Add custom lens" (U) on a Custom button with "Add custom mirror" (no key)
+and the datasheet objective (O). Their controls live in a drawer over Analysis, like the
+catalogue's: saved parts, Rename, delete, then the design form; the objective's settings for
+placing (a selected one's stay on the bar). Window (W) and Immersion (I) are buttons, before the
+Aperture. Saved assemblies are listed under a heading in the custom lens drawer (Rob, 261220).
+W: the singlet designer (behind My parts > New…) could not be found. A separate Assemblies tool
+was floated by Rob as of doubtful use; not built.

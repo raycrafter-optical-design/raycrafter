@@ -4,11 +4,11 @@
 `l.catalog` `l.vendors` `l.thorlabs` `l.edmund_optics` `l.other` `l.whitebox` `l.selection`
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`),
-`c.lens_support` `c.user_parts` `c.singlet_design`, `scripts/make_catalogs.py`.
+`c.lens_support` `c.user_parts` `c.singlet_design` `c.mirror_design`, `scripts/make_catalogs.py`.
 Tests: unit `test_lenscatalog` `test_coma_corrector` (#397: lens-vault's EFL, coma and on-axis
 wavefront behind its paraboloid) `test_lens_support` `test_lens_selection` `test_part_metadata`
 `test_user_parts` `test_instrument_parts` `test_singlet_design` (#368: f against the thick-lens formula and the trace,
-best form, third-order spherical aberration, asphere) `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
+best form, third-order spherical aberration, asphere) `test_mirror_design` (#368: R = 2 f, OAP parent f, a placed paraboloid's point focus, a sphere's spherical aberration) `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
 ZMX round trips, transmission);
 gui `test_lens_browser` `test_custom_parts`. A test checks the catalogue is in the wheel (dev.md).
 
@@ -87,6 +87,12 @@ gui `test_lens_browser` `test_custom_parts`. A test checks the catalogue is in t
   `make_singlet_part`). `cylinder` makes the faces cylinders (power in its own y, #365) and
   `width_mm` a rectangle (`rectangle_mm`); mirrors wait for #373/#376.
   GUI: `g.singlet_form` (in the custom parts drawer, Custom button > Add custom lens). Bench/MCP: `make_singlet_part`.
+- `c.mirror_design` (#368): a curved mirror from f (+ concave, - convex; an OAP's RFL) and
+  diameter, face in `FACES` (sphere, paraboloid, other conic, off-axis parabola): `MirrorSpec` ->
+  `design_mirror` -> a plain `PlacedMirror` (`c.fold_mirrors.make_mirror`'s rules), labelled with
+  `mirror_name`; `save_mirror_part` saves it as a user part (OM `make_mirror_part`), the label
+  the part's name. GUI: `g.mirror_form` (Custom button > Add custom mirror). Bench/MCP:
+  `make_mirror_part`.
 - `scripts/make_catalogs.py`: builds each vendor's packaged file from its full catalogue (JSON),
   keeping what `unsupported_reason` accepts. `--vendor` remakes only the named ones. A tuple
   `BUILD_INPUT_PATH` names several full catalogues, merged (`merged_catalogs`; `l.other`). A

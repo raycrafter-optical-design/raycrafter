@@ -11,7 +11,8 @@ Choosing a tool shows its settings in the context bar and starts it:
   the new lens selected, when the bar shows its settings. Another needs the tool chosen again.
 - Add custom lens (the Custom button, #368): the custom parts drawer opens over Analysis,
   with the saved parts and the form that designs a glass singlet; the part chosen there
-  follows the pointer and a click places it (``custom_part_actions``).
+  follows the pointer and a click places it (``custom_part_actions``). Add custom mirror: the
+  same, with the saved mirrors and the form that designs a curved mirror.
 - Add aperture: the same, for an open aperture. While an aperture is selected with Move, the
   context bar shows its diameter slider.
 - Add obstruction (#374): the same, for an obstruction with the body and spider vanes in the
@@ -28,7 +29,7 @@ Choosing a tool shows its settings in the context bar and starts it:
 - Add window: the same as a mirror, for a window of the
   diameter, thickness, material and coating in the context bar (``window_settings``).
 - Add objective (from the Custom button's menu): a datasheet objective (#355) of the values in
-  the context bar (``objective_settings``): the same as a window. Its principal plane is
+  the custom parts drawer (``objective_settings``, #368): otherwise the same as a window. Its principal plane is
   where the click is; the body is drawn out in front of it to the object's working distance.
 - Immersion: the gap under the pointer is outlined in the
   colour of the medium chosen in the context bar, and a click fills it with that medium
@@ -78,9 +79,9 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.windows import is_window
 from raycrafter.gui.custom_part_actions import CustomPartActions
-from raycrafter.gui.custom_parts_panel import LENS
+from raycrafter.gui.custom_parts_panel import LENS, MIRROR, OBJECTIVE
 from raycrafter.gui.medium_settings import FILLING_MEDIA
-from raycrafter.gui.tool_palette import Tool
+from raycrafter.gui.tool_palette import CUSTOM_FAMILY, Tool
 from raycrafter.gui.window_settings import window_settings_of
 from raycrafter.lenscatalog.catalog import CatalogEntry
 
@@ -150,6 +151,7 @@ class ToolActions:
         self.bar.plate_tilt_settings.tilt_changed.connect(self.on_plate_tilt_changed)
         self.bar.window_settings.tilt.tilt_changed.connect(self.on_plate_tilt_changed)
         self.bar.objective_settings.settings_changed.connect(self.on_objective_changed)
+        window.drawer_objective_settings.settings_changed.connect(self.on_objective_changed)
         self.bar.medium_settings.medium_changed.connect(self.on_medium_changed)
         window.side_view.media.gap_clicked.connect(self.fill_gap)
         window.side_view.media.medium_selected.connect(self.on_medium_selected)
@@ -186,15 +188,15 @@ class ToolActions:
         self.lens_to_replace = self.replace_with = None
         window.lens_browser.end_replacement()  # if one was going on, it is abandoned
         # The paraxial lens's ghost has no settings to show: the bar is empty until it is
-        # placed. A custom part's are in its drawer.
-        if tool in (Tool.ADD_PARAXIAL_LENS, Tool.ADD_CUSTOM_LENS):
+        # placed. The Custom button's tools have theirs in its drawer (#368).
+        if tool in (Tool.ADD_PARAXIAL_LENS, *CUSTOM_FAMILY):
             self.bar.show_empty_page()
         else:
             self.bar.show_page(tool)
         self._replace_placement(None)  # whatever was being placed belongs to the old tool
         panels = {
             Tool.ADD_CATALOGUE_LENS: window.lens_browser,
-            Tool.ADD_CUSTOM_LENS: window.custom_parts_panel,
+            **dict.fromkeys(CUSTOM_FAMILY, window.custom_parts_panel),
             Tool.ADD_FIELD: window.field_editor,
         }
         window.show_in_bottom_right(panels.get(tool, window.right_tabs))
@@ -205,6 +207,8 @@ class ToolActions:
             self.start_paraxial_lens_placement()
         elif tool == Tool.ADD_CUSTOM_LENS:
             self.custom_parts.start(LENS)
+        elif tool == Tool.ADD_CUSTOM_MIRROR:
+            self.custom_parts.start(MIRROR)
         elif tool == Tool.ADD_APERTURE:
             self.start_aperture_placement()
         elif tool == Tool.ADD_MIRROR:
@@ -605,9 +609,10 @@ class ToolActions:
     # ------------------------------------------------------------------ datasheet objectives
 
     def start_objective_placement(self) -> None:
-        """A ghost of an objective with the context bar's values follows the pointer."""
+        """A ghost of an objective with the drawer's values follows the pointer."""
+        self.window.custom_parts_panel.show_kind(OBJECTIVE)
         new_objective = self.window.model.make_objective(self.next_objective)
-        self.bar.objective_settings.show_objective(new_objective)
+        self.window.drawer_objective_settings.show_objective(new_objective)
         self._replace_placement([new_objective])
 
     def selected_objective_index(self) -> int | None:
@@ -620,7 +625,8 @@ class ToolActions:
         return index if isinstance(element, PlacedLens) and element.is_objective else None
 
     def on_objective_changed(self, settings: dict) -> None:
-        """The context bar's values: change the objective being placed, or the selected one.
+        """The drawer's values: change the objective being placed; or the context bar's: the
+        selected one.
         A refused value is explained in the status bar and not applied."""
         side_view = self.window.side_view
         model = self.window.model
@@ -631,7 +637,8 @@ class ToolActions:
                 ghost = side_view.placement
                 new_objective = model.make_objective(wanted, ghost.elements[0].z if ghost else 0.0)
                 self.next_objective = wanted  # only now it is known to be valid
-                self.bar.objective_settings.show_objective(wanted)  # e.g. the index of a medium
+                # e.g. the index of a medium
+                self.window.drawer_objective_settings.show_objective(wanted)
                 if ghost is not None:
                     side_view.update_ghost_elements([new_objective])  # cheap: no new placement
                 return
@@ -656,7 +663,7 @@ class ToolActions:
         if isinstance(shown, PlacedLens) and shown.objective is not None:
             self.bar.objective_settings.show_objective(shown)
         else:
-            self.bar.objective_settings.show_objective(self.next_objective)
+            self.window.drawer_objective_settings.show_objective(self.next_objective)
 
     # ------------------------------------------------------------------ immersion media
 

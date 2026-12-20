@@ -167,7 +167,7 @@ from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.bench_viewer import BenchViewer
 from raycrafter.gui.collection_readout import CollectionReadout
 from raycrafter.gui.context_bar import ContextBar, hide_title_text, put_in_title_bar
-from raycrafter.gui.custom_parts_panel import LENS, CustomPartsPanel
+from raycrafter.gui.custom_parts_panel import LENS, MIRROR, OBJECTIVE, CustomPartsPanel
 from raycrafter.gui.design_bar import DesignBar
 from raycrafter.gui.detector_panel import DetectorPanel
 from raycrafter.gui.element_menu import build_element_menu
@@ -197,6 +197,8 @@ from raycrafter.gui.ipython_mode import IPythonMode
 from raycrafter.gui.lens_browser import CatalogueDrawer, LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
+from raycrafter.gui.mirror_form import MirrorForm
+from raycrafter.gui.objective_settings import ObjectiveSettings
 from raycrafter.gui.phantom_readout import PhantomReadout
 from raycrafter.gui.phantom_results import PhantomResults
 from raycrafter.gui.report_actions import ReportActions
@@ -474,7 +476,18 @@ class MainWindow(QMainWindow):
             self.model.state.selected_field.wavelength_nm,
             lambda spec, name: self.tools.custom_parts.save_singlet(spec, name),
         )
-        self.custom_parts_panel = CustomPartsPanel({LENS: self.singlet_form})
+        self.mirror_form = MirrorForm(
+            lambda spec, name: self.tools.custom_parts.save_mirror(spec, name)
+        )
+        # The objective being placed; a selected one's settings stay in the context bar.
+        self.drawer_objective_settings = ObjectiveSettings(in_drawer=True)
+        self.custom_parts_panel = CustomPartsPanel(
+            {
+                LENS: self.singlet_form,
+                MIRROR: self.mirror_form,
+                OBJECTIVE: self.drawer_objective_settings,
+            }
+        )
         self.field_editor = FieldEditor(self.model)
         self.field_editor.fields_changed.connect(self.request_update)
         # Releasing one of its sliders brings back what is skipped during a drag.

@@ -5,7 +5,8 @@ CatalogueDrawer``), while a tool of the Custom button is on. At the top, the sav
 the tool's kind (``show_kind``): custom lenses, with any saved assemblies under their own
 heading, or custom mirrors. Choosing one makes its ghost follow the pointer; Rename and the
 red cross act on the one chosen. Below, the form that designs a new part of that kind, saved
-into the list. This module only displays; ``custom_part_actions`` does the work.
+into the list. For the datasheet objective there is no list, only its settings
+(``objective_settings``). This module only displays; ``custom_part_actions`` does the work.
 """
 
 from __future__ import annotations
@@ -19,7 +20,6 @@ from PyQt6.QtWidgets import (
     QListWidgetItem,
     QPushButton,
     QScrollArea,
-    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -27,13 +27,14 @@ from PyQt6.QtWidgets import (
 from raycrafter.gui.style import section_label
 from raycrafter.gui.tool_icons import delete_icon
 
-LENS, MIRROR = "lens", "mirror"  # the kinds of part the drawer shows
-LIST_TITLES = {LENS: "Custom lenses", MIRROR: "Custom mirrors"}
-FORM_TITLES = {LENS: "New lens", MIRROR: "New mirror"}
+LENS, MIRROR, OBJECTIVE = "lens", "mirror", "objective"  # what the drawer shows
+LIST_TITLES = {LENS: "Custom lenses", MIRROR: "Custom mirrors"}  # an objective has no list
+FORM_TITLES = {LENS: "New lens", MIRROR: "New mirror", OBJECTIVE: "Datasheet objective"}
 NO_PARTS = {LENS: "No custom lenses yet", MIRROR: "No custom mirrors yet"}
 ASSEMBLIES_HEADING = "Assemblies"
 LIST_HEIGHT_PX = 84  # about four parts: the form below needs the room more
 DELETE_BUTTON_PX = 22
+QWIDGETSIZE_MAX = (1 << 24) - 1  # Qt's largest widget size: no maximum set
 
 
 class CustomPartsPanel(QWidget):
@@ -42,7 +43,7 @@ class CustomPartsPanel(QWidget):
     Parameters
     ----------
     forms : dict
-        The design form of each kind (``LENS``, ``MIRROR``).
+        The form of each kind (``LENS``, ``MIRROR``, ``OBJECTIVE``).
 
     Signals
     -------
@@ -80,11 +81,15 @@ class CustomPartsPanel(QWidget):
         buttons.addWidget(self.delete_button)
 
         self.form_title = section_label(FORM_TITLES[LENS])
-        self.form_stack = QStackedWidget()
+        # The forms, one shown at a time; hidden ones take no room, so a short form never
+        # scrolls (a QStackedWidget is as tall as its tallest page).
+        self.form_holder = QWidget()
+        holder_layout = QVBoxLayout(self.form_holder)
+        holder_layout.setContentsMargins(0, 0, 0, 0)
         for form in forms.values():
-            self.form_stack.addWidget(form)
+            holder_layout.addWidget(form)
         form_scroll = QScrollArea()  # the form keeps its size on a small screen
-        form_scroll.setWidget(self.form_stack)
+        form_scroll.setWidget(self.form_holder)
         form_scroll.setWidgetResizable(True)
         form_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         form_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -92,19 +97,32 @@ class CustomPartsPanel(QWidget):
             "QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }"
         )
 
+        # The saved parts: the objective's drawer has none.
+        self.list_section = QWidget()
+        list_layout = QVBoxLayout(self.list_section)
+        list_layout.setContentsMargins(0, 0, 0, 0)
+        list_layout.addWidget(self.list_title)
+        list_layout.addWidget(self.part_list)
+        list_layout.addLayout(buttons)
+
         layout = QVBoxLayout(self)
-        layout.addWidget(self.list_title)
-        layout.addWidget(self.part_list)
-        layout.addLayout(buttons)
+        layout.addWidget(self.list_section)
         layout.addWidget(self.form_title)
         layout.addWidget(form_scroll, 1)
 
     def show_kind(self, kind: str) -> None:
-        """Show the list title and the form of this kind (``LENS`` or ``MIRROR``)."""
+        """Show the saved parts and the form of this kind (``LENS`` or ``MIRROR``), or the
+        objective's settings alone (``OBJECTIVE``)."""
         self.kind = kind
-        self.list_title.setText(LIST_TITLES[kind])
+        self.list_section.setVisible(kind in LIST_TITLES)
+        self.list_title.setText(LIST_TITLES.get(kind, ""))
         self.form_title.setText(FORM_TITLES[kind])
-        self.form_stack.setCurrentWidget(self.forms[kind])
+        for form_kind, form in self.forms.items():
+            form.setVisible(form_kind == kind)
+
+    def shown_form(self) -> QWidget:
+        """The form shown: that of the kind shown."""
+        return self.forms[self.kind]
 
     def set_parts(
         self,
@@ -169,10 +187,10 @@ class CustomPartsPanel(QWidget):
             signal.emit(name)
 
 
-def grid_form(parent: QWidget, rows: list[list[tuple[str, QWidget]]]) -> QGridLayout:
+def grid_form(parent: QWidget, rows: list[list[tuple[str | QLabel, QWidget]]]) -> QGridLayout:
     """Lay out a design form's labelled boxes, one or two to a row, so that it fits the
     drawer's height. A row of one pair spans the width; a pair with an empty label is a
-    widget alone (a note, a button)."""
+    widget alone (a note, a button). A label may be given as a ``QLabel`` whose text changes."""
     layout = QGridLayout(parent)
     layout.setHorizontalSpacing(6)
     layout.setVerticalSpacing(4)
@@ -183,8 +201,11 @@ def grid_form(parent: QWidget, rows: list[list[tuple[str, QWidget]]]) -> QGridLa
             if not label:
                 layout.addWidget(widget, row, 2 * column, 1, 4 if len(pairs) == 1 else 2)
                 continue
-            layout.addWidget(QLabel(label), row, 2 * column)
+            layout.addWidget(label if isinstance(label, QLabel) else QLabel(label), row, 2 * column)
             span = 3 if len(pairs) == 1 else 1
-            layout.addWidget(widget, row, 2 * column + 1, 1, span)
+            # A box of fixed width (the context bar's kind) stays beside its label.
+            fixed_width = widget.maximumWidth() < QWIDGETSIZE_MAX
+            alignment = Qt.AlignmentFlag.AlignLeft if fixed_width else Qt.AlignmentFlag(0)
+            layout.addWidget(widget, row, 2 * column + 1, 1, span, alignment)
     layout.setRowStretch(len(rows), 1)
     return layout

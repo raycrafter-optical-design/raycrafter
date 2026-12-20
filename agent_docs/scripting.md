@@ -31,7 +31,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `c.singlet_design`, saves it as a user part; `wavelength_nm` defaults to the selected field's;
   the reply has `name`, `file`, `design`). Bench side: `raycrafter.assembly_methods`
   `make_singlet_part` (returns the part's name). `cylinder`, `width_mm` make a cylinder or a
-  rectangle (#365).
+  rectangle (#365). `make_mirror_part` (#368): a curved mirror (`c.mirror_design`) as a user
+  part; reply `name`, `file`, `mirror`; Bench side the same module, returns the name.
 - `ct.cylinder_tools` (#365): `DesignTools` mixin: `set_lens_rotation` (0 or 90 deg, #403);
   `cylinder_properties` in `get_design`'s lenses (`is_cylindrical`, `power_angle_deg`,
   `rotation_deg`, `rectangle_mm`); `get_summary`'s `sections` (y and x: focal lengths,

@@ -178,11 +178,13 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   flat plate (an imported dichroic). `ToolActions.on_plate_tilt_changed` -> OM `set_plate_tilt`
   (a run of steps is one undo step; a refusal goes to the status bar). Side view: `lens_shapes`
   draws `LensOutline.faint_lines` dashed (`FAINT_LINE_ALPHA`).
-- `objective_settings`: the context bar's page for a datasheet objective (#355;
+- `objective_settings`: the settings of a datasheet objective (#355;
   `ObjectiveSettings`: f, NA, medium drop-down with its index box, working distance, back
   aperture diameter, and a "Limits…" button for `ObjectiveLimitsDialog`: back aperture
-  distance and the field limit). A size of 0 is "not given" (None). Tool `ADD_OBJECTIVE`
-  (key O, Custom button's menu); `ToolActions.on_objective_changed` applies it with
+  distance and the field limit). A size of 0 is "not given" (None). Two of them: the context
+  bar's for a selected objective, and `MW.drawer_objective_settings` (`in_drawer`, rows) in the
+  custom parts drawer for the one being placed (#368). Tool `ADD_OBJECTIVE`
+  (key O, Custom button's menu); `ToolActions.on_objective_changed` applies either with
   `dataclasses.replace` on the objective (refusal to the status bar). The objective's body is
   drawn out in front of its z, so picking, the drag region, the hover tag and the ghost's tag use
   `lens_shapes.drawn_extent_z`, not `z..back_z` (`ElementGraphics.front_offset_mm` keeps a drag
@@ -377,6 +379,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `MW.show_in_bottom_right`): the saved parts of the tool's kind (`show_kind`: lenses with saved
   assemblies under their own heading, or mirrors), Rename and a red cross, then the kind's
   design form; `grid_form` lays a form out two pairs to a row so it fits the drawer's height.
+  The objective has no list, only its settings (`OBJECTIVE`). `mirror_form`: `MirrorForm`, the
+  custom mirror's form (`c.mirror_design`; K, angle and Collimates enabled only for their face;
+  "RFL =" for an OAP).
   `custom_part_actions`: `CustomPartActions` (`ToolActions.custom_parts`): reads the parts
   (`part_kind`, `part_label`), places the chosen one, renames, deletes, saves the forms' designs.
 - `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan, and the
@@ -439,7 +444,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `_lens_items` only the rows built). The last column holds the count on group rows. A slider's free end never limits the other's
   span (`ChosenRange.chosen_limits_mm`).
 - `tool_palette` (`Tool`, `TOOL_DETAILS`; a button may hold a family of tools (`TOOL_FAMILIES`,
-  `FAMILY_OF`): the Custom button `CUSTOM_FAMILY` (custom lens, objective; #368), the
+  `FAMILY_OF`): the Custom button `CUSTOM_FAMILY` (custom lens, custom mirror (no key), objective;
+  #368), the
   Aperture button `APERTURE_FAMILY` (aperture, obstruction); Lens, Window and Immersion have
   buttons of their own (Rob 261220); chosen by corner click or right-click,
   one tool shown at a time (`show_in_button`), family shortcuts (U O, A B) as `QShortcut`s since a

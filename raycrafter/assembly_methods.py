@@ -266,6 +266,68 @@ class AssemblyMethods:
         )
         return result["name"]
 
+    def make_mirror_part(
+        self,
+        focal_length_mm: float,
+        diameter_mm: float,
+        face: str = "sphere",
+        conic: float = 0.0,
+        off_axis_deg: float = 90.0,
+        collimates: bool = False,
+        name: str | None = None,
+        overwrite: bool = False,
+    ) -> str:
+        """Design a curved mirror and save it as a user part; return the part's name, for
+        ``insert_user_part``.
+
+        The design is ``raycrafter.core.mirror_design``'s: R = 2 f, and the conic of the face.
+
+        Parameters
+        ----------
+        focal_length_mm : float
+            Positive for a concave mirror, negative for a convex one. For an off-axis
+            parabola, its reflected focal length (positive).
+        diameter_mm : float
+            Of the round face.
+        face : str
+            "sphere", "parabola", "conic" (give ``conic``) or "off-axis parabola" (give
+            ``off_axis_deg``).
+        conic : float
+            The conic constant of a "conic" face.
+        off_axis_deg : float
+            The off-axis angle of an off-axis parabola (degrees).
+        collimates : bool
+            For an off-axis parabola: True to collimate light from its focus.
+        name : str, optional
+            The part's name; by default one made from the design.
+        overwrite : bool
+            Replace a part of that name.
+
+        Raises
+        ------
+        ValueError
+            If no such mirror can be made, or the name is taken and ``overwrite`` is False.
+
+        Example
+        -------
+        >>> from raycrafter import Bench
+        >>> bench = Bench(empty=True)
+        >>> bench.make_mirror_part(100.0, 25.4, face="parabola")  # doctest: +SKIP
+        'Concave paraboloid f=100 Ø25.4'
+        """
+        result = self._call(
+            "make_mirror_part",
+            focal_length_mm=float(focal_length_mm),
+            diameter_mm=float(diameter_mm),
+            face=face,
+            conic=float(conic),
+            off_axis_deg=float(off_axis_deg),
+            collimates=bool(collimates),
+            name=name,
+            overwrite=bool(overwrite),
+        )
+        return result["name"]
+
     def insert_user_part(self, name: str, front_z_mm: float) -> list[ElementInfo]:
         """Place a user part with its front as near ``front_z_mm`` as fits.
 

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from PyQt6.QtWidgets import QInputDialog, QMessageBox
 
 from raycrafter.core import instruments
+from raycrafter.core.mirror_design import MirrorSpec
 from raycrafter.core.singlet_design import SingletSpec
 from raycrafter.core.state import PlacedLens, PlacedMirror
 from raycrafter.core.user_parts import UserPart
@@ -153,6 +154,17 @@ class CustomPartActions:
         """
         _design, part = self.window.model.make_singlet_part(spec, name)
         self._refresh(f"Saved custom lens {part.name!r}", part.name)
+
+    def save_mirror(self, spec: MirrorSpec, name: str | None) -> None:
+        """Save the mirror designed in the drawer's form as a user part, then choose it.
+
+        Raises
+        ------
+        ValueError
+            If it cannot be designed or saved (the form shows why).
+        """
+        _mirror, part = self.window.model.make_mirror_part(spec, name)
+        self._refresh(f"Saved custom mirror {part.name!r}", part.name)
 
     def _fill_list(self, chosen_name: str | None = None) -> None:
         kind = self.panel.kind

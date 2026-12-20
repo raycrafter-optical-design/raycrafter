@@ -392,6 +392,28 @@ def fold_mirror_icon() -> QIcon:
     return _tool_icon(draw)
 
 
+def custom_mirror_icon(with_menu_mark: bool = False) -> QIcon:
+    """A back-hatched concave mirror bringing two rays to a focus: a custom mirror (#368)."""
+
+    def front_x(y: float) -> float:  # the concave face, opening to the left
+        return 66 + (y - 50) ** 2 / 90
+
+    def draw(ink: _Drawing) -> None:
+        heights = range(14, 87, 4)
+        face = [(front_x(y), float(y)) for y in heights]
+        back = [(front_x(y) + 9, float(y)) for y in reversed(heights)]
+        ink.shape(face + back, palette.TOOL_GLASS, width=2.6)
+        for y in range(18, 84, 9):
+            ink.stroke((front_x(y) + 9, y), (front_x(y) + 15, y + 5), width=2)
+        for height in (30, 70):
+            hit = (front_x(height), height)
+            ink.stroke((6, height), hit, (24, 50), width=3.4, colour=palette.TOOL_RAY)
+        ink.arrow(30, 30)
+        ink.arrow(30, 70)
+
+    return _tool_icon(draw, menu=with_menu_mark)
+
+
 def scanner_icon() -> QIcon:
     """A pivoting mirror sweeping a fan of rays above its drive."""
 

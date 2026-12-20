@@ -129,3 +129,9 @@ is shared, so a key is only proposed). Names stay neutral (trademarks). Generic 
 W: Rob cleared publication (2026-12-15). lens-vault first gave apertures wider than their
 spheres (two designs refused) and ones that clipped most of the stated field; it now searches
 field and eye relief for 95 % passing. Rejected: cutting apertures here.
+
+### 261220 Custom mirrors from f and diameter (#368)
+D: `c.mirror_design`: sphere, paraboloid, other conic or OAP from f (an OAP's RFL) and
+diameter, saved as a one-mirror user part labelled with its name (no vendor). GUI in the Custom
+button's drawer (gui log 261220). W: the mirror tool sets radius, not focal length; a designed,
+saved mirror is placed like a lens part (Rob, 261220).

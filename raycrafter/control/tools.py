@@ -175,6 +175,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "rename_user_part",
     "delete_user_part",
     "make_singlet_part",
+    "make_mirror_part",
     "set_field",
     "set_finite_object",
     "add_field",
