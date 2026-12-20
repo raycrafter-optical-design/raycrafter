@@ -273,10 +273,11 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   at 0, "x" at 90, for a cylinder made with its power in its own y), `power_angle_deg` (90 or 0).
   `side_section` (the y-z section as a lens of revolution: a cylinder's curve or a flat; what the
   SV, the report and the gap media draw). `set_lens_rotation` (OM wrapper; refused for a round
-  lens of revolution). Refusals (#401): `NOT_FOR_CYLINDERS` (image simulation, Seidel, field
-  curvature, distortion, teaching, star test) -> `CYLINDER_REASON` (`cylinder_reason`, asked by each compute
-  function after `light_guide_reason`; `availability.unavailable_reasons`), plus tolerancing
-  (`tolerancing_unavailable_reason`, #402). The wavefront analyses and autofocus on the wavefront
+  lens of revolution). Refusals (#401): `NOT_FOR_CYLINDERS` (image simulation, Seidel, teaching,
+  star test, eyepiece view) -> `CYLINDER_REASON` (`cylinder_reason`, asked by each compute
+  function after `light_guide_reason`; `availability.unavailable_reasons`). Field curvature and
+  distortion are given per section (analyses.md); tolerancing too, with a turn error and
+  tolerance (#402, tolerancing.md). The wavefront analyses and autofocus on the wavefront
   work (#400: `c.cylinder_wavefront`, analyses.md). With a cylinder, autofocus on the spot also
   takes a line focus (`focusing._narrows_to_a_line`).
 - `c.cylinder_focus` (#365, #404): both sections' first order, exact as every turn is 0/90. OL's

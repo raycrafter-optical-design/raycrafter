@@ -183,8 +183,8 @@ class ToleranceDialog(QDialog):
         intro.setWordWrap(True)
         note = QLabel(
             "Each lens also has its vendor's manufacturing tolerances (focal length, centre "
-            "thickness, wedge). Set any per lens from a script or an AI agent. The report is "
-            "saved beside the design file."
+            "thickness, wedge), and a cylindrical lens a turn. Set any per lens from a script "
+            "or an AI agent. The report is saved beside the design file."
         )
         note.setWordWrap(True)
         note.setObjectName("hint")

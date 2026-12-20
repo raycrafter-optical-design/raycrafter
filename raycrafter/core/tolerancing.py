@@ -71,7 +71,6 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core import gaps, scanners
-from raycrafter.core.cylinders import CYLINDER_REASON, has_cylinders
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
@@ -307,8 +306,6 @@ def tolerancing_unavailable_reason(state: OpticalState) -> str:
     """Why a design cannot be toleranced, from the design alone ("" if it may be)."""
     if not state.focusing_elements:
         return "No tolerance analysis: there is no lens on the bench"
-    if has_cylinders(state):  # a cylinder needs a turn tolerance, kept by the builds (#402)
-        return f"No tolerance analysis: {CYLINDER_REASON.lower()}"
     reason = why_no_sweep(state)
     if reason:
         return f"No tolerance analysis: {reason.lower()}, so it cannot be swung to the field grid"

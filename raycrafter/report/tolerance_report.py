@@ -59,6 +59,7 @@ TOLERANCE_WORDS = {
     "focal_length_percent": "Focal length",
     "centre_thickness_mm": "Centre thickness",
     "wedge_deg": "Wedge",
+    "turn_deg": "Turn",
 }
 # The x error that a tolerance's holder-spec column shows (its y twin costs the same).
 ERROR_OF_COLUMN = {
@@ -68,6 +69,7 @@ ERROR_OF_COLUMN = {
     "focal_length_percent": "focal_length_percent",
     "centre_thickness_mm": "centre_thickness_mm",
     "wedge_deg": "wedge_x_deg",
+    "turn_deg": "turn_deg",
 }
 
 
@@ -197,6 +199,13 @@ def build_tolerance_report(
     )
 
 
+def _shown_names(parts: list[dict]) -> list[str]:
+    """The kinds of tolerance the tables have a column for: all but the turn, which only a
+    cylindrical or rectangular lens has (#402), unless one of ``parts`` has one."""
+    has_turn = any(part.get("turn_deg") for part in parts)
+    return [name for name in TOLERANCE_NAMES if name != "turn_deg" or has_turn]
+
+
 def _placed_parts(settings: dict) -> list[dict]:
     """The rows of the tables of tolerances: the source first (#254), if its placing is
     included and any of its tolerances means something for the design, then each lens."""
@@ -220,7 +229,7 @@ def _holder_table(result: ToleranceResult, advice: ToleranceAdvice) -> str:
     included = result.tolerance_set["included_tolerances"]
     columns = [
         name
-        for name in TOLERANCE_NAMES
+        for name in _shown_names(list(lenses.values()))
         if name in included or (SOURCE_KIND in included and name in SOURCE_TOLERANCE_OF)
     ]
     head = "".join(f'<th data-sort="number">{TOLERANCE_WORDS[name]}</th>' for name in columns)
@@ -340,8 +349,9 @@ def _method_html(result: ToleranceResult) -> str:
         "the source's placing" if name == SOURCE_KIND else TOLERANCE_WORDS[name].lower()
         for name in settings["included_tolerances"]
     )
-    lens_rows, footnotes = _tolerance_rows(_placed_parts(settings))
-    head = "".join(f"<th>{TOLERANCE_WORDS[name]}</th>" for name in TOLERANCE_NAMES)
+    parts = _placed_parts(settings)
+    lens_rows, footnotes = _tolerance_rows(parts)
+    head = "".join(f"<th>{TOLERANCE_WORDS[name]}</th>" for name in _shown_names(parts))
     monte_carlo = (
         f"{result.monte_carlo.builds} builds, every error drawn at once, independently and "
         f"uniformly within ± its tolerance (seed {result.monte_carlo.seed}: the same seed gives "
@@ -367,7 +377,8 @@ def _method_html(result: ToleranceResult) -> str:
         f"<b>Errors included</b>: {html.escape(errors)}. Decentre moves a whole lens across the "
         "axis; tilt turns it about the middle of its thickness; wedge turns its back surface "
         "(a centring error of the glass); a focal-length error scales every radius; a "
-        "centre-thickness or gap error moves everything behind along the axis. The source "
+        "centre-thickness or gap error moves everything behind along the axis; a turn turns a "
+        "cylindrical or rectangular lens about its own axis. The source "
         "(the scanner, input beam or object) may be off the axis, turned about where its light "
         "crosses the source plane, or nearer or further from the first lens; the lenses and "
         "the image plane stay put.",
@@ -409,7 +420,7 @@ def _tolerance_rows(lenses: list[dict]) -> tuple[str, str]:
     rows = []
     for lens in lenses:
         cells = []
-        for name in TOLERANCE_NAMES:
+        for name in _shown_names(lenses):
             value = f"±{tolerance_text(lens[name], ERROR_OF_COLUMN[name])}" if lens[name] else "n/a"
             basis = lens["basis"][name]
             if not basis:  # nothing to say: the source has no focal length, say

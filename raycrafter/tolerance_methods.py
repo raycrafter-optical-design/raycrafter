@@ -71,8 +71,9 @@ class ToleranceMethods:
 
     def set_element_tolerances(self, element: int | str, reset: bool = False, **values) -> dict:
         """Give one lens (index or id) its own tolerances: ``decentre_mm``, ``tilt_deg``,
-        ``gap_mm``, ``focal_length_percent``, ``centre_thickness_mm``, ``wedge_deg``. With
-        ``reset`` its own values are cleared first. Returns ``tolerances()``."""
+        ``gap_mm``, ``focal_length_percent``, ``centre_thickness_mm``, ``wedge_deg``,
+        ``turn_deg`` (a cylindrical or rectangular lens's, about the axis). With ``reset`` its
+        own values are cleared first. Returns ``tolerances()``."""
         return self._call("set_element_tolerances", element=element, reset=reset, **values)
 
     def open_tolerance_report(self, include_builds: bool = False) -> dict:

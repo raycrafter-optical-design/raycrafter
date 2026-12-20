@@ -46,6 +46,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from raycrafter.core.cylinders import is_shaped
 from raycrafter.core.evaluation_plane import evaluation_z
 from raycrafter.core.gaps import air_gaps
 from raycrafter.core.instruments import single_part_indices
@@ -102,6 +103,7 @@ ERROR_WORDS = {
     "focal_length_percent": "focal length",
     "centre_thickness_mm": "centre thickness",
     "gap_mm": "gap behind",
+    "turn_deg": "turn",
 }
 # The source's (#254), where they differ: its gap behind is its distance to the first lens.
 SOURCE_ERROR_WORDS = {**ERROR_WORDS, "gap_mm": "distance to the first lens"}
@@ -396,9 +398,12 @@ def _inside_one_part(state: OpticalState, element_index: int) -> bool:
 
 def is_round(state: OpticalState, grid: FieldGrid) -> bool:
     """True if the design is the same turned about its axis, so that an error in y does what
-    the same error in x does: no fold mirror, a scan mirror off, a round image surface and a
-    field grid made from a beam centred on the axis (or object points)."""
+    the same error in x does: no fold mirror, a scan mirror off, no cylindrical or rectangular
+    lens, a round image surface and a field grid made from a beam centred on the axis (or
+    object points)."""
     if not grid.is_symmetric or state.scan_mirror.enabled:
+        return False
+    if any(is_shaped(lens) for lens in state.lenses):  # a cylinder or rectangle (#402)
         return False
     if any(is_fold_mirror(element) for element in state.elements):
         return False

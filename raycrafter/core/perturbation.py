@@ -21,6 +21,8 @@ Two kinds of error are applied in two places:
   axis. A tilt turns the whole lens about its centre (the middle of its thickness, on the
   axis), as a lens rocking in its seat would. A wedge turns the back surface alone about its
   vertex: a centring error of the glass, as a vendor's "centration" or "wedge" figure gives it.
+  A turn turns the whole lens about its own axis, after the way it is placed: a cylinder whose
+  axis is set a little off 0 or 90 degrees (#402); nothing for a round lens.
 
 Directions: x and y are as on the bench (y up). "Tilt x" turns the lens about the x axis and
 "tilt y" about the y axis, both by the right-hand rule (Optiland's ``rx`` and ``ry``); the
@@ -51,7 +53,7 @@ from typing import Any
 import numpy as np
 from optiland.optic import Optic
 
-from raycrafter.core.plate_tilt import own_turn, place_turned, rotation_xy
+from raycrafter.core.plate_tilt import own_turn, place_turned, rotation_xy, rotation_z
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import (
     ON_PLANE_TOLERANCE_MM,
@@ -77,6 +79,7 @@ ERROR_KINDS = (
     "focal_length_percent",
     "centre_thickness_mm",
     "gap_mm",
+    "turn_deg",
 )
 
 
@@ -99,6 +102,9 @@ class ElementErrors:
         The first glass of the lens thicker by this much.
     gap_mm : float
         The air gap behind the element longer by this much.
+    turn_deg : float
+        The lens turned about its own axis (from +x towards +y), as a cylinder set off its
+        place in its holder.
     """
 
     decentre_x_mm: float = 0.0
@@ -110,6 +116,7 @@ class ElementErrors:
     focal_length_percent: float = 0.0
     centre_thickness_mm: float = 0.0
     gap_mm: float = 0.0
+    turn_deg: float = 0.0
 
     @property
     def is_zero(self) -> bool:
@@ -162,6 +169,7 @@ class Misalignment:
     tilt_y_deg: float = 0.0
     wedge_x_deg: float = 0.0
     wedge_y_deg: float = 0.0
+    turn_deg: float = 0.0
 
 
 @dataclass
@@ -345,8 +353,8 @@ def misalign(optic: Optic, state: OpticalState) -> None:
 
     Each lens is turned as one body about its centre (``plate_tilt.place_turned``): by its
     tilt error, after the way it is placed on the bench (turned about the axis, a flat plate
-    tilted, ``plate_tilt.own_turn``); its back surface further by the wedge. Called by
-    ``optic_builder`` once every surface is added.
+    tilted, ``plate_tilt.own_turn``), which its turn error adds to; its back surface further by
+    the wedge. Called by ``optic_builder`` once every surface is added.
     """
     misalignments = getattr(state, "misalignments", None)
     if not misalignments:
@@ -361,7 +369,9 @@ def misalign(optic: Optic, state: OpticalState) -> None:
             optic,
             first,
             last,
-            rotation_xy(misalignment.tilt_x_deg, misalignment.tilt_y_deg) @ placed,
+            rotation_xy(misalignment.tilt_x_deg, misalignment.tilt_y_deg)
+            @ placed
+            @ rotation_z(misalignment.turn_deg),
             offset=np.array([misalignment.decentre_x_mm, misalignment.decentre_y_mm, 0.0]),
             back_turn=rotation_xy(misalignment.wedge_x_deg, misalignment.wedge_y_deg),
         )

@@ -50,8 +50,9 @@ class ToleranceTools:
 
         decentre_mm, tilt_deg and gap_mm are the mounting tolerances (± each) of every lens
         without its own. lenses lists each lens's tolerances (decentre_mm, tilt_deg, gap_mm
-        behind it, focal_length_percent, centre_thickness_mm, wedge_deg) with the basis of
-        each: set for the lens, the mounting default, or its vendor's spec (``vendors``;
+        behind it, focal_length_percent, centre_thickness_mm, wedge_deg, turn_deg: a
+        cylindrical or rectangular lens's turn about the axis, 0 for a round one) with the
+        basis of each: set for the lens, the mounting default, or its vendor's spec (``vendors``;
         others are "assumed"). compensator_gaps are element indices whose gap behind is
         shimmed; with none and auto_pick_gap the analysis picks one. included_tolerances
         are the kinds of error drawn; wavelengths_nm the criterion's ([] = the largest
@@ -102,8 +103,8 @@ class ToleranceTools:
         unless auto_pick_gap). source_decentre_mm, source_tilt_deg and source_gap_mm: the
         placing of the source (scanner, input beam or object): across the axis, turned, and
         its distance to the first lens. included_tolerances: any of decentre_mm, tilt_deg,
-        gap_mm, focal_length_percent, centre_thickness_mm, wedge_deg, and source (its
-        placing). monte_carlo_builds 1 to 20000.
+        gap_mm, focal_length_percent, centre_thickness_mm, wedge_deg, turn_deg, and source
+        (its placing). monte_carlo_builds 1 to 20000.
         Returns get_tolerances.
         """
         self.model.set_tolerances(
@@ -133,11 +134,13 @@ class ToleranceTools:
         focal_length_percent: float | None = None,
         centre_thickness_mm: float | None = None,
         wedge_deg: float | None = None,
+        turn_deg: float | None = None,
     ) -> dict:
         """Give one lens (index or id) its own tolerances, saved with the design; a value
         left out keeps what it has. reset first clears its own values, so it takes the
         defaults (mounting and vendor) for every one not given. 0 means that error is left
-        out for this lens. Returns get_tolerances.
+        out for this lens. turn_deg (about the axis) counts only for a cylindrical or
+        rectangular lens. Returns get_tolerances.
         """
         self.model.set_element_tolerances(
             self._element_index(element),
@@ -148,6 +151,7 @@ class ToleranceTools:
             focal_length_percent=focal_length_percent,
             centre_thickness_mm=centre_thickness_mm,
             wedge_deg=wedge_deg,
+            turn_deg=turn_deg,
         )
         return self.get_tolerances()
 
