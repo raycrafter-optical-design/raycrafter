@@ -486,6 +486,7 @@ def refit_sparse_spots(
     obstructed = obstructions.has_obstructions(state)
     refitted = []
     for light, spot, is_cut, grid in zip(lights, spots, cut, complete, strict=True):
+        found = pupil_fit.FoundLight(state, optic, light, memory)  # searched for once at most
         shadow = None
         if grid is not None:
             shadow = shadow_quadrature.shadow_rays(
@@ -495,16 +496,16 @@ def refit_sparse_spots(
         # only obstructions cut keeps the pattern, whose light spans the whole pupil.
         fitted = is_cut and (shadow is None or shadow.cut_by_rims)
         if fitted:
-            spot = _fitted_spot(state, optic, light, spot, rings, memory)
+            spot = _fitted_spot(state, optic, light, spot, rings, memory, found=found)
         measured = None
         if shadow is not None:
             measured = shadow_quadrature.measured_spot(state, light, spot, shadow)
         if measured is None and shadow is not None:
             # The shadow rays' weights are not those of light (``measured_spot``; wide vanes,
             # #423 review): measured by a plain grid over the light instead.
-            measured = _plain_grid_spot(state, optic, light, spot)
+            measured = _plain_grid_spot(state, optic, light, spot, found)
         if measured is None and is_cut and not fitted:
-            spot = _fitted_spot(state, optic, light, spot, rings, memory)
+            spot = _fitted_spot(state, optic, light, spot, rings, memory, found=found)
         if measured is None and is_cut and (shaped or not obstructed):
             # No shadow rays: the light's edge is not where a rim stops rays (total internal
             # reflection at a steep face, a cylinder's slab, which the shadow rays' disc may not
@@ -513,9 +514,10 @@ def refit_sparse_spots(
             # plano-convex, 6 % for a light guide's NA 0.59 cone on a curved face, 17 % for a
             # rectangular cylinder (#365, #474). A plain grid over the light measures them to
             # 0.2 % (1 % off axis) of a grid 6 times finer. Off the drag path only
-            # (``exact_lit_pupil``): about 50 ms more per such spot per settled change. With
+            # (``exact_lit_pupil``): a grid's trace more per such spot per settled change
+            # (0.3 s on an Olympus objective, where the fitted pattern takes 1.5 s). With
             # obstructions the pattern stays (vanes narrower than the grid's cells, #413).
-            measured = _plain_grid_spot(state, optic, light, spot)
+            measured = _plain_grid_spot(state, optic, light, spot, found)
         refitted.append(spot if measured is None else measured)
     return refitted
 
@@ -566,14 +568,22 @@ def quickly_refit_spots(
 
 
 def _plain_grid_spot(
-    state: OpticalState, optic: Optic, light: AnyField, spot: SpotResult
+    state: OpticalState,
+    optic: Optic,
+    light: AnyField,
+    spot: SpotResult,
+    found: pupil_fit.FoundLight | None = None,
 ) -> SpotResult | None:
     """``spot`` with its measuring rays those of a plain square grid over the box of the pupil
     its light gets through (``pupil_fit.find_light_box``, widened by ``PLAIN_GRID_MARGIN``),
     ``PLAIN_GRID_SAMPLES`` across, each through it standing for its cell: no negative weights,
     so a sound measure, if coarser than the shadow rays (the grid's staircase at the edges of
-    the light). None if no light is found."""
-    box = pupil_fit.find_light_box(state, optic, light)
+    the light). None if no light is found. ``found``: the field's light box, if the fitted
+    pattern searched for it already, and its chief ray (searched for again, the box took an
+    objective's spot 1 s more, #474 review)."""
+    if found is None:
+        found = pupil_fit.FoundLight(state, optic, light)
+    box = found.box()
     if box is None:
         return None
     margin = PLAIN_GRID_MARGIN * (box.high - box.low)
@@ -588,7 +598,7 @@ def _plain_grid_spot(
     )
     inside = np.hypot(pupil_x, pupil_y) <= 1.0
     pupil_x, pupil_y = pupil_x[inside], pupil_y[inside]
-    rays = trace_rays(optic, launch_rays(state, light, optic, pupil_x, pupil_y))
+    rays = trace_rays(optic, launch_rays(state, light, optic, pupil_x, pupil_y, found.chiefs))
     through = transmitted(rays)
     if not through.any():
         return None
@@ -615,13 +625,14 @@ def _fitted_spot(
     rings: int,
     memory: AimMemory | None = None,
     effort: aiming.AimingEffort = aiming.EXACT,
+    found: pupil_fit.FoundLight | None = None,
 ) -> SpotResult:
     """A cut ``spot`` measured by the pattern fitted to its light (``pupil_fit``), where that
     is better (``fit_is_better``); else the spot as it is. ``memory``: a start for aiming
-    the field, and ``effort`` how hard to try for rays that will not aim
-    (``pupil_fit.trace_fitted``)."""
+    the field, and ``effort`` how hard to try for rays that will not aim, or ``found`` its
+    light box already searched for (``pupil_fit.trace_fitted``)."""
     pattern = spot_pupil(rings)
-    fit = pupil_fit.trace_fitted(state, optic, light, pattern.x, pattern.y, memory, effort)
+    fit = pupil_fit.trace_fitted(state, optic, light, pattern.x, pattern.y, memory, effort, found)
     if fit is None:
         return spot
     new = spot_from_rays(

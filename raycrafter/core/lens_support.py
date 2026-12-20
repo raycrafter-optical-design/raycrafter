@@ -29,6 +29,7 @@ from raycrafter.core.prescription import (
     model_glass_of_line,
     prescription_from_zmx_text,
     surface_sag,
+    surface_sag_xy,
     unsupported_asphere_reason,
 )
 from raycrafter.core.zmx_toroid import take_out_lens_toroids
@@ -194,6 +195,8 @@ def unsupported_reason(
         return "clear aperture wider than a surface's sphere"
     if surface_apertures and _surfaces_cross(surfaces, semi_apertures_mm):
         return "surfaces cross within their clear apertures"
+    if _shaped_glass_crosses(surfaces, clear_semi_diameter_mm, file_rectangle_mm(zmx_text)):
+        return "a cylindrical or rectangular lens's faces cross within its outline"
 
     if _glass_looked_up_differently(zmx_text, surfaces):
         return "a glass name means another glass to RayCrafter"
@@ -244,6 +247,42 @@ def _surfaces_cross(surfaces: list[LensSurface], semi_apertures_mm: list[float])
         heights = np.linspace(0.0, narrower_mm, SAG_SAMPLE_COUNT)
         gaps = front.thickness_after + surface_sag(back, heights) - surface_sag(front, heights)
         if gaps.min() < -AIR_CROSSING_MM:
+            return True
+    return False
+
+
+def _shaped_glass_crosses(
+    surfaces: list[LensSurface],
+    clear_semi_diameter_mm: float,
+    rectangle_mm: tuple[float, float] | None,
+) -> bool:
+    """True if a cylindrical or rectangular lens has glass thinner than nothing somewhere
+    within its outline (its rectangle, or its circle): no such glass can be made, and the
+    trace through it is wrong. Five of Edmund's cylinders are so (34621: -3.9 mm at the rim;
+    #475 review). Each face is taken as it is over the whole outline, as the 3D view and the
+    STEP file draw it (``prescription.surface_sag_xy``). A round lens of revolution is not
+    checked here (``_surfaces_cross`` checks a complete design's)."""
+    if rectangle_mm is None and not any(surface.is_cylinder for surface in surfaces):
+        return False
+    if rectangle_mm is not None:
+        half_width, half_height = (0.5 * size for size in rectangle_mm)
+    else:
+        half_width = half_height = clear_semi_diameter_mm
+    x, y = np.meshgrid(
+        np.linspace(-half_width, half_width, SAG_SAMPLE_COUNT),
+        np.linspace(-half_height, half_height, SAG_SAMPLE_COUNT),
+    )
+    if rectangle_mm is None:
+        inside = np.hypot(x, y) <= half_height
+        x, y = x[inside], y[inside]
+    for element in glass_elements(surfaces, clear_semi_diameter_mm):
+        thickness = (
+            element.back_z
+            + surface_sag_xy(element.back, x, y)
+            - element.front_z
+            - surface_sag_xy(element.front, x, y)
+        )
+        if thickness.min() < -GLASS_CROSSING_MM:
             return True
     return False
 

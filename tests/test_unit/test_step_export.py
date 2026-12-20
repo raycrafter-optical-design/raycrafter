@@ -7,16 +7,27 @@ import sys
 import numpy as np
 import pytest
 from OCP.Bnd import Bnd_Box
+from OCP.BRep import BRep_Tool
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
+from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.gp import gp_Pnt
 from OCP.GProp import GProp_GProps
 from OCP.STEPControl import STEPControl_Reader
-from OCP.TopAbs import TopAbs_IN, TopAbs_OUT, TopAbs_SHELL, TopAbs_SOLID
+from OCP.TopAbs import (
+    TopAbs_FACE,
+    TopAbs_IN,
+    TopAbs_OUT,
+    TopAbs_REVERSED,
+    TopAbs_SHELL,
+    TopAbs_SOLID,
+)
 from OCP.TopExp import TopExp_Explorer
+from OCP.TopLoc import TopLoc_Location
+from OCP.TopoDS import TopoDS
 
 from raycrafter.core import fold_mirrors, fold_path, step_export, step_kernel
 from raycrafter.core.analysis import trace_ray_bundles
@@ -796,3 +807,43 @@ def test_a_turned_cylinder_stands_as_the_3d_view_draws_it(tmp_path, turn_deg, mi
     for point in points[:: max(1, len(points) // 60)]:
         vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*(float(value) for value in point))).Vertex()
         assert BRepExtrema_DistShapeShape(vertex, shape).Value() < 1e-3
+
+
+def mesh_volume_mm3(shape, deflection_mm=1e-3):
+    """A solid's volume from a fine triangle mesh of its surface (the divergence theorem):
+    OCC's own integration wanders on a section pushed along x (``_section_pushed_along_x``)."""
+    BRepMesh_IncrementalMesh(shape, deflection_mm, False, 0.05, True)
+    total = 0.0
+    explorer = TopExp_Explorer(shape, TopAbs_FACE)
+    while explorer.More():
+        face = TopoDS.Face(explorer.Current())
+        location = TopLoc_Location()
+        triangles = BRep_Tool.Triangulation_s(face, location)
+        move = location.Transformation()
+        nodes = [triangles.Node(n).Transformed(move) for n in range(1, triangles.NbNodes() + 1)]
+        points = np.array([[node.X(), node.Y(), node.Z()] for node in nodes])
+        for number in range(1, triangles.NbTriangles() + 1):
+            first, second, third = triangles.Triangle(number).Get()
+            if face.Orientation() == TopAbs_REVERSED:
+                second, third = third, second
+            corners = points[[first - 1, second - 1, third - 1]]
+            total += np.dot(corners[0], np.cross(corners[1], corners[2])) / 6.0
+        explorer.Next()
+    return total
+
+
+@pytest.mark.parametrize("part_number", ["47627", "54087"])
+def test_a_rod_lens_is_a_round_rod(tmp_path, part_number):
+    """#475 review: Edmund's rod lenses, two half-cylinders of radius half the height meeting
+    at their rims: a rod of round section, as long as the lens is wide (a cut to the outline
+    met their faces at a tangent)."""
+    model = act508_model()
+    lens = model.make_lens(part_number, 100.0, vendor="Edmund Optics")
+    model.state.elements = [lens]
+    model.state.fields = [BeamField(diameter_mm=0.5)]
+    model.state.image_z = 150.0
+    shape = read_back(model.save_step(tmp_path / "rod.step").file_path)
+    width, height = lens.rectangle_mm
+    assert mesh_volume_mm3(shape) == pytest.approx(math.pi * (height / 2) ** 2 * width, rel=1e-3)
+    low, high = bounding_box(shape)
+    assert high - low == pytest.approx([width, height, height], abs=1e-3)

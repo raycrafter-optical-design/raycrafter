@@ -298,7 +298,9 @@ def shaped_glass_solid(
     #475), in the lens's own axes: a cylindrical face (``LensSurface.is_cylinder``) curves in y
     alone, the others with the distance from the axis.
 
-    Made as the glass behind the front face, and in front of the back face, cut to the lens's
+    A rectangular element whose faces are all cylinders or flat, one ending at the outline (a
+    rod), is its y-z section pushed along x (``_section_pushed_along_x``). Any other is made as
+    the glass behind the front face, and in front of the back face, cut to the lens's
     outline: a rectangle of half sides ``half_width_mm`` (x) and ``half_height_mm`` (y), or a
     circle of radius ``half_height_mm`` (``is_rectangle`` False). Each face's region is its
     profile, closed far from it, turned about the axis or, for a cylinder, pushed along x, so
@@ -323,6 +325,17 @@ def shaped_glass_solid(
     back_sag = back_z + surface_sag_xy(back, x, y)
     if np.min(back_sag - front_sag) < -SAME_POINT_MM:
         raise SolidError("its two surfaces cross before the edge of the lens.")
+    # A cylinder face that ends at the outline (a rod's half-cylinders) leaves the cut no room:
+    # the outline would meet it at a tangent.
+    no_room = any(
+        face.is_cylinder and face.reach_mm <= half_height_mm * (1.0 + 1e-9)
+        for face in (front, back)
+    )
+    if is_rectangle and no_room and not any(_of_revolution(face) for face in (front, back)):
+        glass = _section_pushed_along_x(front, front_z, back, back_z, half_width_mm, half_height_mm)
+        if not BRepCheck_Analyzer(glass).IsValid():
+            raise SolidError("the CAD library finds the solid invalid.")
+        return glass
     front_reach = _region_reach_mm(front, half_height_mm, corner_mm)
     back_reach = _region_reach_mm(back, half_height_mm, corner_mm)
     rims = [
@@ -346,6 +359,47 @@ def shaped_glass_solid(
     if not BRepCheck_Analyzer(glass).IsValid():
         raise SolidError("the CAD library finds the solid invalid.")
     return glass
+
+
+def _of_revolution(surface: LensSurface) -> bool:
+    """True for a curved face that is not a cylinder: it curves with the distance from the axis."""
+    return not surface.is_flat and not surface.is_cylinder
+
+
+def _section_pushed_along_x(
+    front: LensSurface,
+    front_z: float,
+    back: LensSurface,
+    back_z: float,
+    half_width_mm: float,
+    half_height_mm: float,
+) -> TopoDS_Shape:
+    """A rectangular element whose faces are cylinders or flat: its y-z section (the front
+    across the height, the edge, the back and the other edge) pushed along x across its width.
+    Exact, with no cut: a rod's two half-cylinders meet the outline at a tangent, where a cut
+    is unsound (#475 review). The CAD kernel's own volume integration wanders on such a
+    solid (by 0.1 % on LJ1075L1-A); a fine triangle mesh of it gives the exact volume."""
+    low, high = -half_height_mm, half_height_mm
+    front_ends = [front_z + float(surface_sag(front, np.array(y))) for y in (low, high)]
+    back_ends = [back_z + float(surface_sag(back, np.array(y))) for y in (low, high)]
+    edges = [_profile_edge(front, front_z, low, high)]
+    edges.append((_point(front_ends[1], high), _point(back_ends[1], high)))
+    edges.append(_profile_edge(back, back_z, low, high))
+    edges.append((_point(back_ends[0], low), _point(front_ends[0], low)))
+    wire = BRepBuilderAPI_MakeWire()
+    for edge in edges:
+        if isinstance(edge, tuple):
+            if edge[0].Distance(edge[1]) < SAME_POINT_MM:
+                continue  # the faces meet at the rim
+            edge = BRepBuilderAPI_MakeEdge(*edge)
+        wire.Add(edge.Edge())
+    if not wire.IsDone():
+        raise SolidError("its outline does not close.")
+    face = BRepBuilderAPI_MakeFace(wire.Wire(), True).Face()
+    moved = gp_Trsf()
+    moved.SetTranslation(gp_Vec(-half_width_mm, 0.0, 0.0))
+    face = BRepBuilderAPI_Transform(face, moved).Shape()
+    return BRepPrimAPI_MakePrism(face, gp_Vec(2.0 * half_width_mm, 0.0, 0.0)).Shape()
 
 
 def _common(first: TopoDS_Shape, second: TopoDS_Shape) -> TopoDS_Shape:

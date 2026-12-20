@@ -58,7 +58,8 @@ choose, as Zemax's plot, else -1 to 1) and
   (an edge from total internal reflection, not a rim; a cylinder's slab |y| < R the grid's disc may
   miss) is measured on the plain grid too (#365, #474: the fitted pattern read 2 % small on a steep
   PCX, 6 % on the NA 0.59 light guide, 17 % on a rectangular cylinder; the grid is within 0.2 % of an
-  independent trace, 1 % off axis). Within 0.03 % of
+  independent trace, 1 % off axis). It shares the fitted pattern's light box and chief ray
+  (`pupil_fit.FoundLight`): about 0.7 s more per such spot on an Olympus objective, settled only. Within 0.03 % of
   dense traces (rims: the pupil fit was up to 3 % off), 1e-5 of closed forms. Not used by
   `c.gap_optimisation`, `c.collimation`, `c.distortion`, `c.key_planes`, `c.beam_crossing`
   (own patterns: their sums still drop blocked rays).

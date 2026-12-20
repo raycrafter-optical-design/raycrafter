@@ -162,6 +162,34 @@ def find_light_box(
     return LightBox(low, high, close.step, close.light / whole.launched)
 
 
+class FoundLight:
+    """One field's light box (``find_light_box``), searched for once, the first time it is
+    asked for, and its chief ray kept (``aim_memory.ChiefMemory``): for more than one trace
+    of the same field on the same system (the fitted pattern and the plain grid of
+    ``analysis.refit_sparse_spots``, #474 review). ``memory`` and ``effort``: as for
+    ``trace_fitted``."""
+
+    def __init__(
+        self,
+        state: OpticalState,
+        optic: Optic,
+        light: AnyField,
+        memory: AimMemory | None = None,
+        effort: aiming.AimingEffort = aiming.EXACT,
+    ) -> None:
+        self.state, self.optic, self.light = state, optic, light
+        self.chiefs = ChiefMemory(memory, effort)
+        self._searched = False
+        self._box: LightBox | None = None
+
+    def box(self) -> LightBox | None:
+        """The light box; None if the probe finds no light."""
+        if not self._searched:
+            self._box = find_light_box(self.state, self.optic, self.light, self.chiefs)
+            self._searched = True
+        return self._box
+
+
 def trace_fitted(
     state: OpticalState,
     optic: Optic,
@@ -170,6 +198,7 @@ def trace_fitted(
     pattern_y: np.ndarray,
     memory: AimMemory | None = None,
     effort: aiming.AimingEffort = aiming.EXACT,
+    found: FoundLight | None = None,
 ) -> FittedTrace | None:
     """Trace a pattern of pupil points (within the unit disc), squeezed into the part of the
     pupil whose light gets through; None if the probe finds no light.
@@ -178,11 +207,15 @@ def trace_fitted(
     its ray is given no light. ``memory`` (``aim_memory.AimMemory``) may hold the field's
     aiming map from the redraw this is part of, which the first probe then starts from.
     ``effort`` is how hard the probes try for rays that will not aim (``aiming.AimingEffort``).
+    ``found``: the field's light box if it has been searched for already (then ``memory`` and
+    ``effort`` are those it was made with).
     """
     # The field's chief ray is solved once for all its traces (#293), and its aiming map
     # fitted once (``aim_maps``).
-    chiefs = ChiefMemory(memory, effort)
-    box = find_light_box(state, optic, light, chiefs)
+    if found is None:
+        found = FoundLight(state, optic, light, memory, effort)
+    chiefs = found.chiefs
+    box = found.box()
     if box is None:
         return None
     pupil_x = box.centre[0] + box.half_width[0] * pattern_x

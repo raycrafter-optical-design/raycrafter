@@ -17,6 +17,7 @@ from raycrafter.core.analysis import trace_spot
 from raycrafter.core.cylinder_focus import section_summaries
 from raycrafter.core.glass_path import refractive_index
 from raycrafter.core.lens_support import (
+    _shaped_glass_crosses,
     file_rectangle_mm,
     paraxial_focal_length_mm,
     unsupported_feature,
@@ -61,10 +62,29 @@ def test_both_vendors_offer_their_cylinders(catalog):
     cylinders = [entry for entry in catalog.values() if entry.category == CYLINDRICAL_LENSES]
     vendors = {entry.vendor for entry in cylinders}
     assert vendors == {"Thorlabs", "Edmund Optics"}
-    # 713 Thorlabs and 555 Edmund in the December 2026 builds.
+    # 713 Thorlabs and 550 Edmund in the December 2026 builds.
     assert len(cylinders) >= 1200
     # Thorlabs' cylindrical achromats are listed with the cylinders, not the round achromats.
     assert catalog.find(CYLINDRICAL_ACHROMAT).category == CYLINDRICAL_LENSES
+
+
+@pytest.mark.parametrize("part_number", ["34618", "34621", "34989", "35001", "35013"])
+def test_cylinders_whose_faces_cross_within_their_outline_are_not_offered(catalog, part_number):
+    """#475 review: five of Edmund's cylinders have glass thinner than nothing at their rims
+    (34621: -3.9 mm), which no solid can be, and a trace through is wrong. The catalogue build
+    leaves them out (``lens_support.unsupported_reason``)."""
+    with pytest.raises(ValueError):
+        catalog.find(part_number, "Edmund Optics")
+
+
+def test_glass_thinner_than_nothing_inside_a_rectangle_is_found():
+    """A plano-convex cylinder of R 12.86 mm, 2 mm thick at the centre: 20 mm high, its sag at
+    the top and bottom edges (4.77 mm) leaves it 2.8 mm too thin there; 4 mm high (sag 0.16 mm)
+    it is sound."""
+    convex = LensSurface(12.86, 2.0, "N-BK7", is_cylinder=True)
+    flat = LensSurface(math.inf, 0.0, "air")
+    assert _shaped_glass_crosses([convex, flat], 10.0, (22.0, 20.0))
+    assert not _shaped_glass_crosses([convex, flat], 10.0, (22.0, 4.0))
 
 
 def test_every_catalogue_cylinder_reads_as_one_with_its_power_in_y(catalog):
