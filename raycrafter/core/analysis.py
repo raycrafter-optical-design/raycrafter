@@ -19,6 +19,7 @@ has no rays (``SpotResult.has_light`` is False) and the curves are NaN or empty.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import NamedTuple
@@ -26,6 +27,7 @@ from typing import NamedTuple
 import numpy as np
 from optiland.optic import Optic
 from optiland.rays import RealRays
+from optiland.surfaces import Surface
 
 from raycrafter.core import (
     aiming,
@@ -43,6 +45,7 @@ from raycrafter.core.aim_memory import (
 )
 from raycrafter.core.apertures import open_diameter_mm
 from raycrafter.core.beam_profile import ray_weights, root_of_mean_square, weighted_mean
+from raycrafter.core.cylinders import is_shaped
 from raycrafter.core.field_launch import (
     draws_guide_beams,
     pupil_points,
@@ -445,7 +448,8 @@ def refit_sparse_spots(
       (#374), are then those laid out over the part of the pupil that gets through
       (``shadow_quadrature``, #410, #412): the edge of the light falls between the rings of
       ``spot_pupil``, and the fitted pattern is an ellipse in the box about the light. Where
-      they cannot be, those of the fitted pattern stay (``SpotResult.measured_by``).
+      they cannot be, those of the fitted pattern stay (``SpotResult.measured_by``); with a
+      cylindrical or rectangular lens, those of a plain grid over the light (#365).
 
     Either way the new spot's weights add up to the share of the light that gets through, so
     spots can still be added together. ``grids`` are the lights'
@@ -478,6 +482,7 @@ def refit_sparse_spots(
         grids = traced_grids
     complete = grid_trace.complete_grids(state, optic, lights, grids, memory)
     drawn_x, drawn_y = pattern.x[pattern.drawn], pattern.y[pattern.drawn]
+    shaped = any(is_shaped(lens) for lens in state.lenses)  # cylindrical or rectangular
     refitted = []
     for light, spot, is_cut, grid in zip(lights, spots, cut, complete, strict=True):
         shadow = None
@@ -499,6 +504,14 @@ def refit_sparse_spots(
             measured = _plain_grid_spot(state, optic, light, spot)
         if measured is None and is_cut and not fitted:
             spot = _fitted_spot(state, optic, light, spot, rings, memory)
+        if measured is None and is_cut and shaped:
+            # A cylinder exists only within its radius of its axis, a slab, so the grid of the
+            # shadow rays, a disc, may not cover the light; and the light a cylinder or a
+            # rectangle lets through is no ellipse to fit. The pattern would measure it (a cone that overfills
+            # LJ1075L1-A: 47 rays of 253 through, its RMS spot 17 % small along the cylinder's
+            # axis), or the fit (with a round rim, 2 % small): a plain grid over the light does
+            # instead, to 0.2 % of an independent trace (#365).
+            measured = _plain_grid_spot(state, optic, light, spot)
         refitted.append(spot if measured is None else measured)
     return refitted
 
@@ -731,6 +744,18 @@ def _guide_beam_paths(
     ]
 
 
+def _rim_sag(surface: Surface) -> float:
+    """How far (mm) a lens surface's rim is from its vertex along the axis, at its edge in the
+    y-z section: round, or a rectangle turned with its lens by 0 or 90 degrees (#365), whose
+    edge in that section is along its own y or its own x."""
+    aperture = surface.aperture
+    if hasattr(aperture, "r_max"):
+        return float(surface.geometry.sag(0.0, aperture.r_max))
+    if abs(math.sin(float(surface.geometry.cs.rz))) > 0.5:  # turned a quarter turn
+        return float(surface.geometry.sag(aperture.x_max, 0.0))
+    return float(surface.geometry.sag(0.0, aperture.y_max))
+
+
 def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
     """x, y and absolute z along the rays ``which`` of the most recent trace, for drawing.
 
@@ -785,7 +810,7 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
             elif surface_index in curved_mirror_rims:
                 end_z = vertex_z + curved_mirror_rims[surface_index]
             else:
-                end_z = vertex_z + float(surface.geometry.sag(0.0, surface.aperture.r_max))
+                end_z = vertex_z + _rim_sag(surface)
             z_local[surface_index, ray_index] = end_z
             distance_z = end_z - z_local[previous, ray_index]
             for position, slope in ((x_local, slope_x), (y_local, slope_y)):

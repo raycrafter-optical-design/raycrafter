@@ -46,6 +46,8 @@ from raycrafter.core.back_aperture import (
     back_aperture_index,
     back_aperture_problem,
     clear_radius_mm,
+    clear_rectangle_half_sides_mm,
+    inside_opening,
 )
 from raycrafter.core.beam_profile import (
     airy_note,
@@ -213,6 +215,9 @@ class BackApertureResult:
     scan_footprints: list[PlaneFootprint]
     unaimable_angles_deg: list[float] = field(default_factory=list)
     unavailable_reason: str = ""
+    # A rectangular lens's opening (#365), half its sides along x and y: the clear opening in
+    # place of ``radius_mm`` (``back_aperture.clear_rectangle_half_sides_mm``).
+    rectangle_half_sides_mm: tuple[float, float] | None = None
     # The share of the whole laser that comes off the scan mirror at each of these angles
     # (``beam_profile.mirror_power_shares``): empty without a mirror and a Gaussian beam.
     # It needs no back aperture.
@@ -531,6 +536,7 @@ def trace_to_surface(
         name: np.asarray(getattr(optic.surfaces, name), dtype=float)
         for name in ("x", "y", "z", "L", "M", "N", "intensity")
     }
+    rectangle_half_sides_mm = None
     if element_index is None:
         element = None
         surface = records["x"].shape[0] - 1  # the image surface is the last
@@ -539,6 +545,7 @@ def trace_to_surface(
         element = state.elements[element_index]
         surface = state.surface_range(element_index)[0] + surface_number
         radius_mm = clear_radius_mm(element, surface_number)
+        rectangle_half_sides_mm = clear_rectangle_half_sides_mm(element)
     previous = surface - 1  # 0: the object surface, where the rays start
     arrives = records["intensity"][previous] > 0
     if element is None or element.surface_count:  # where the rays meet the surface
@@ -553,7 +560,7 @@ def trace_to_surface(
             for name, direction in (("x", "L"), ("y", "M"))
         )
     arrives = arrives & np.isfinite(x) & np.isfinite(y)
-    inside = arrives if radius_mm is None else arrives & (np.hypot(x, y) <= radius_mm)
+    inside = arrives & inside_opening(x, y, radius_mm, rectangle_half_sides_mm)
 
     footprints = []
     for number in range(len(lights)):
@@ -649,6 +656,7 @@ def compute_back_aperture(
         element_name=element.name,
         z_mm=element.z,
         radius_mm=clear_radius_mm(element),
+        rectangle_half_sides_mm=clear_rectangle_half_sides_mm(element),
         field_footprints=footprints[:field_count],
         field_index=state.selected_field_index,
         angles_deg=angles,

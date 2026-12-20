@@ -27,7 +27,6 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     back_aperture_text,
     back_aperture_view_half_width_mm,
-    circle_outline,
     detector_fraction_text,
     detector_outline,
     field_name,
@@ -35,6 +34,7 @@ from raycrafter.core.plot_geometry import (
     footprint_view_ranges_mm,
     grid_polylines,
     largest_magnitude,
+    opening_outline,
     power_angles_deg,
     power_axis_label,
     power_curves,
@@ -320,7 +320,8 @@ class BackAperturePanel(QWidget):
 
         if result.radius_mm is not None:
             footprint_plot.plot(
-                *circle_outline(result.radius_mm), pen=pg.mkPen(palette.APERTURE, width=2)
+                *opening_outline(result.radius_mm, result.rectangle_half_sides_mm),
+                pen=pg.mkPen(palette.APERTURE, width=2),
             )
         for footprint, colour in zip(result.field_footprints, colours):
             footprint_plot.plot(

@@ -24,7 +24,9 @@ class CollimationTools:
         diffraction_angle_urad (1.22 wavelength / output diameter); is_collimated means
         below 1000 urad. diameter_ratio is output over input beam diameter, and
         angular_magnification how far the output turns per turn of the input beam. null
-        where a value does not apply.
+        where a value does not apply. With a cylindrical lens the beam differs between the x-z
+        and y-z sections: ``sections`` gives each one's output and input width, their ratio and
+        its angular magnification, and the single diameter and magnification are null.
         """
         result = self.model.compute_collimation()
         numbers = {
@@ -45,5 +47,27 @@ class CollimationTools:
                 name: round(float(value), 4) if np.isfinite(value) else None
                 for name, value in numbers.items()
             },
+            **_sections(result),
             "note": result.unavailable_reason,
         }
+
+
+def _sections(result) -> dict:
+    """A cylindrical design's beam in each section (#365); nothing for any other."""
+    if result.x_section is None or result.y_section is None:
+        return {}
+
+    def rounded(value: float) -> float | None:
+        return round(float(value), 4) if np.isfinite(value) else None
+
+    return {
+        "sections": {
+            name: {
+                "output_width_mm": rounded(section.output_width_mm),
+                "input_width_mm": rounded(section.input_width_mm),
+                "width_ratio": rounded(section.width_ratio),
+                "angular_magnification": rounded(section.angular_magnification),
+            }
+            for name, section in (("x", result.x_section), ("y", result.y_section))
+        }
+    }

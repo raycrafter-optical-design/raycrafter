@@ -106,11 +106,15 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   coordinates; `beam_profile_text` says so), 3D/side view/report (they draw the rays).
 - `c.back_aperture`: which element the beams are looked at on (`is_back_aperture`, one at most):
   `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`, `back_aperture_problem` (a lens or an
-  aperture only: never a mirror or an obstruction). Analysed by `c.field_sweep`.
+  aperture only: never a mirror or an obstruction). Analysed by `c.field_sweep`. A rectangular lens
+  (#365): `clear_rectangle_half_sides_mm` (turned with it) is the opening, `inside_opening` tests points;
+  the footprint diagram and back aperture results carry `rectangle_half_sides_mm`, drawn by
+  `plot_geometry.opening_outline`.
 - `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`: a telescope's eyepiece
   and eye are units of their own, its lenses none if it has mirrors, #459; `is_nearly_afocal`: none for an asm
   1000x longer than its strongest lens), foci of the
-  selected fld (`foci`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused). `source_planes`:
+  selected fld (`foci`; with a cylinder, a line focus in either section counts, `_line_foci`, labelled
+  "..., x line"); focal points are y-z only with cylinders (#404); `anchors`, `targets`, `snap`, `move_to` (exact, or refused). `source_planes`:
   the source as a target when it has a place of its own: scan mirror, object plane, the pivot of beams
   at several angles (`fields.has_angled_beams`, #286) or the point diverging beams come from
   (`fields.diverging_point_distance_mm`, "point source", #300), and stays put (#260); `takes`: only a

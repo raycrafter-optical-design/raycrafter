@@ -29,6 +29,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core import eyepieces
+from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.image_simulation import WHITE_WAVELENGTHS_NM, scene_lighting
 from raycrafter.core.instruments import KINDS
 from raycrafter.core.overlays import compute_annotations
@@ -102,12 +103,14 @@ def eyepiece_setup(state: OpticalState) -> EyepieceSetup | None:
 
 
 def eyepiece_view_reason(state: OpticalState) -> str:
-    """Why there is no eyepiece view of this design ("" if there is): no telescope, or no
-    eyepiece on it. Cheap: no trace."""
+    """Why there is no eyepiece view of this design ("" if there is): no telescope, no
+    eyepiece on it, or a cylindrical lens (#365). Cheap: no trace."""
     if not any(KINDS[instrument.kind].is_telescope for instrument in state.instruments.values()):
         return NO_TELESCOPE_REASON
     if eyepiece_setup(state) is None:
         return NO_EYEPIECE_REASON
+    if reason := cylinder_reason(state, "eyepiece_view"):
+        return reason
     return ""
 
 
@@ -160,7 +163,7 @@ class TelescopePupil:
 def telescope_pupil(state: OpticalState) -> TelescopePupil:
     """The design's pupil (see the module docstring); traced, for the slow path (0.1 to 0.5 s)."""
     setup = eyepiece_setup(state)
-    if setup is None:
+    if setup is None or cylinder_reason(state, "eyepiece_view"):
         return TelescopePupil(
             setup=EyepieceSetup(1.0, 0.0, 0.0, "", 0.0),
             unavailable_reason=eyepiece_view_reason(state) or NO_EYEPIECE_REASON,

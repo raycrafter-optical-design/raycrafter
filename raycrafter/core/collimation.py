@@ -13,17 +13,23 @@ so a spot on an image plane says little. These readouts, for the selected field,
 
 The output counts as collimated if the divergence is below COLLIMATED_DIVERGENCE_URAD.
 
+**With a cylindrical lens** (#365) the output can be wider in one section than in the other, and
+turn by different amounts in each. The beam's width and the angular magnification are then given
+for each section, x-z and y-z (``x_section``, ``y_section``), in place of the one diameter and
+magnification, which are NaN; the diffraction angle is that of the narrower width, the larger.
+
 It has no Qt code.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core.analysis import fit_is_better, pattern_is_cut, transmitted
+from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.pupil_fit import trace_fitted
 from raycrafter.core.ray_launch import (
@@ -41,6 +47,20 @@ TILT_STEP_DEG = 0.01  # the small tilt the angular magnification is measured wit
 
 
 @dataclass(frozen=True)
+class SectionBeam:
+    """The output beam in one section, x-z or y-z, of a design with a cylindrical lens."""
+
+    output_width_mm: float  # across the beam, along x or along y, where it leaves the last lens
+    input_width_mm: float = float("nan")  # a beam's, at the source plane
+    angular_magnification: float = float("nan")  # of a beam tilted in this section
+
+    @property
+    def width_ratio(self) -> float:
+        """Output width over input width; NaN if either is."""
+        return self.output_width_mm / self.input_width_mm
+
+
+@dataclass(frozen=True)
 class CollimationResult:
     """The output of the last lens, for the selected field. Values are NaN where there is
     nothing to give; ``unavailable_reason`` says why there is no output at all."""
@@ -52,6 +72,9 @@ class CollimationResult:
     input_diameter_mm: float = float("nan")  # a beam's, at the source plane
     angular_magnification: float = float("nan")  # of a beam, with a collimated output
     unavailable_reason: str = ""
+    # With a cylindrical lens, each section's beam, in place of the three above (NaN then).
+    x_section: SectionBeam | None = field(default=None)
+    y_section: SectionBeam | None = field(default=None)
 
     @property
     def is_collimated(self) -> bool:
@@ -81,6 +104,7 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
     (rays,) = launch_fields(state, [light], optic, spot_x, spot_y)
 
     input_diameter_mm = float("nan")
+    input_widths_mm = (float("nan"), float("nan"))
     if isinstance(light, BeamField):
         # Read before the trace moves the rays on; they start at the start of the axis.
         launched = np.asarray(rays.i, dtype=float) > 0
@@ -90,6 +114,7 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
         crossing = crossing + to_source_mm * direction[:, :2] / direction[:, 2:]
         if launched.any():
             input_diameter_mm = _diameter_mm(crossing, direction)
+            input_widths_mm = _widths_mm(crossing, direction)
 
     trace_rays(optic, rays)
     through = transmitted(rays)
@@ -122,9 +147,12 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
     at_lens = np.column_stack([rays.x, rays.y])[through]
     at_lens = at_lens + back_mm * direction[:, :2] / direction[:, 2:]
     output_diameter_mm = _diameter_mm(at_lens, direction)
+    sections = has_cylinders(state)
+    output_widths_mm = _widths_mm(at_lens, direction)
+    narrowest_mm = min(output_widths_mm) if sections else output_diameter_mm
     diffraction_urad = float("nan")
-    if output_diameter_mm > 0.0:
-        diffraction_urad = 1.22 * light.wavelength_um * 1e-3 / output_diameter_mm * 1e6
+    if narrowest_mm > 0.0:
+        diffraction_urad = 1.22 * light.wavelength_um * 1e-3 / narrowest_mm * 1e6
 
     result = CollimationResult(
         field_index=number,
@@ -133,9 +161,27 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
         output_diameter_mm=output_diameter_mm,
         input_diameter_mm=input_diameter_mm,
     )
+    magnifications = (float("nan"), float("nan"))
     if isinstance(light, BeamField) and result.is_collimated:
-        magnification = _angular_magnification(state, light, optic)
-        result = replace(result, angular_magnification=magnification)
+        magnifications = (
+            _angular_magnification(state, light, optic, "x") if sections else float("nan"),
+            _angular_magnification(state, light, optic, "y"),
+        )
+        result = replace(result, angular_magnification=magnifications[1])
+    if sections:
+        x_beam, y_beam = (
+            SectionBeam(output_widths_mm[axis], input_widths_mm[axis], magnifications[axis])
+            for axis in (0, 1)
+        )
+        nan = float("nan")
+        result = replace(
+            result,
+            output_diameter_mm=nan,
+            input_diameter_mm=nan,
+            angular_magnification=nan,
+            x_section=x_beam,
+            y_section=y_beam,
+        )
     return result
 
 
@@ -154,8 +200,8 @@ def _directions(rays) -> np.ndarray:
     return np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "LMN"])
 
 
-def _diameter_mm(points_mm: np.ndarray, direction: np.ndarray) -> float:
-    """Twice the farthest a ray is from the beam's middle, measured across the beam.
+def _across(points_mm: np.ndarray, direction: np.ndarray) -> np.ndarray:
+    """Each ray's offset (n x 3) from the beam's middle, across the beam.
 
     ``points_mm`` (n x 2) are where the rays cross a plane across the axis, ``direction``
     their direction cosines. The offsets from the centroid are projected across the mean
@@ -165,18 +211,35 @@ def _diameter_mm(points_mm: np.ndarray, direction: np.ndarray) -> float:
     offsets[:, :2] = points_mm - points_mm.mean(axis=0)
     mean = direction.mean(axis=0)
     mean = mean / np.linalg.norm(mean)
-    across = offsets - np.outer(offsets @ mean, mean)
-    return 2.0 * float(np.linalg.norm(across, axis=1).max())
+    return offsets - np.outer(offsets @ mean, mean)
 
 
-def _angular_magnification(state: OpticalState, beam: BeamField, optic: Optic) -> float:
-    """The output chief ray's change of angle per change of the input beam's, near the axis.
+def _diameter_mm(points_mm: np.ndarray, direction: np.ndarray) -> float:
+    """Twice the farthest a ray is from the beam's middle, measured across the beam."""
+    return 2.0 * float(np.linalg.norm(_across(points_mm, direction), axis=1).max())
 
-    The beam is traced on the axis and tilted by TILT_STEP_DEG; the ratio is of the slopes
-    (tangents) in y of the two chief rays. NaN if either is blocked.
+
+def _widths_mm(points_mm: np.ndarray, direction: np.ndarray) -> tuple[float, float]:
+    """The beam's width along x and along y: twice the farthest a ray is from its middle,
+    along each, measured across the beam."""
+    across = _across(points_mm, direction)
+    return 2.0 * float(np.abs(across[:, 0]).max()), 2.0 * float(np.abs(across[:, 1]).max())
+
+
+def _angular_magnification(
+    state: OpticalState, beam: BeamField, optic: Optic, section: str = "y"
+) -> float:
+    """The output chief ray's change of angle per change of the input beam's, near the axis,
+    in one section ("x" or "y").
+
+    The beam is traced on the axis and tilted by TILT_STEP_DEG in that section; the ratio is of
+    the slopes (tangents) in x or y of the two chief rays. NaN if either is blocked.
     """
     tilted: list[AnyField] = [
-        replace(beam, angle_deg=angle, angle_x_deg=0.0) for angle in (0.0, TILT_STEP_DEG)
+        replace(beam, angle_deg=0.0, angle_x_deg=angle)
+        if section == "x"
+        else replace(beam, angle_deg=angle, angle_x_deg=0.0)
+        for angle in (0.0, TILT_STEP_DEG)
     ]
     centre = np.zeros(1)
     rays = trace_reference_rays(
@@ -185,5 +248,5 @@ def _angular_magnification(state: OpticalState, beam: BeamField, optic: Optic) -
     if not transmitted(rays).all():
         return float("nan")
     direction = _directions(rays)
-    slopes = direction[:, 1] / direction[:, 2]
+    slopes = direction[:, 0 if section == "x" else 1] / direction[:, 2]
     return float((slopes[1] - slopes[0]) / np.tan(np.radians(TILT_STEP_DEG)))

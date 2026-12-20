@@ -27,9 +27,10 @@ from raycrafter.core.analysis import (
     compute_f_number,
     system_summary,
 )
-from raycrafter.core.cylinders import QUARTER_TURN_DEG, has_cylinders, is_shaped
+from raycrafter.core.cylinders import QUARTER_TURN_DEG, has_cylinders, is_shaped, side_section
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.replacement import focal_length_mm
+from raycrafter.core.state import BeamField, OpticalState, PlacedLens
 
 
 @dataclass(frozen=True)
@@ -96,6 +97,44 @@ def section_summaries(state: OpticalState) -> SectionSummaries | None:
     x = system_summary(turned, build_optic(turned))
     if y is None or x is None:
         return None
-    return SectionSummaries(
-        y=y, x=x, y_f_number=compute_f_number(state), x_f_number=compute_f_number(turned)
+    y_f_number, x_f_number = compute_f_number(state), compute_f_number(turned)
+    # A section afocal but for a little has no focal length worth quoting, as a round design
+    # (``availability.first_order``): an expander a hair out of adjustment would show metres.
+    if _nearly_afocal(state, y):
+        y, y_f_number = _afocal(y), None
+    if _nearly_afocal(turned, x):
+        x, x_f_number = _afocal(x), None
+    return SectionSummaries(y=y, x=x, y_f_number=y_f_number, x_f_number=x_f_number)
+
+
+# A section's focal length this many times its longest lens's (in that section) is taken for
+# that of an afocal system a little out of adjustment, as ``availability.NEARLY_AFOCAL_RATIO``.
+NEARLY_AFOCAL_RATIO = 10.0
+
+
+def _nearly_afocal(section_state: OpticalState, summary: SystemSummary) -> bool:
+    """True if the y-z section of ``section_state`` (a design, or ``x_section_state`` of it)
+    is afocal but for a little: a collimated beam goes in, and its focal length is
+    ``NEARLY_AFOCAL_RATIO`` times its lenses' own in that section or more (lenses with no
+    power there, a cylinder turned out of it or a window, are not counted)."""
+    light = section_state.selected_field
+    if not isinstance(light, BeamField) or light.vergence_dioptres != 0.0:
+        return False
+    focal_length = summary.effective_focal_length
+    if not math.isfinite(focal_length):
+        return False  # exactly afocal already
+    own_mm = [
+        abs(focal_length_mm(side_section(lens), light.wavelength_nm))
+        for lens in section_state.lenses
+    ]
+    longest_mm = max((length for length in own_mm if math.isfinite(length)), default=None)
+    return longest_mm is not None and abs(focal_length) > NEARLY_AFOCAL_RATIO * longest_mm
+
+
+def _afocal(summary: SystemSummary) -> SystemSummary:
+    """A section's first order given as an exactly afocal one's: infinite focal lengths and
+    no magnification."""
+    infinite = math.inf
+    return replace(
+        summary, effective_focal_length=infinite, back_focal_length=infinite, magnification=None
     )

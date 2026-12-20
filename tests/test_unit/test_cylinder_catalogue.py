@@ -25,7 +25,7 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import make_lens
 from raycrafter.core.prescription import LensSurface, prescription_from_zmx_text
 from raycrafter.core.replacement import lenses_alone
-from raycrafter.core.state import BeamField
+from raycrafter.core.state import BeamField, PlacedLens
 from raycrafter.core.zmx_import import load_zmx
 from raycrafter.core.zmx_import_catalogue import match_catalogue
 from raycrafter.lenscatalog.catalog import CYLINDRICAL_LENSES, LensCatalog
@@ -238,3 +238,252 @@ def test_a_cylinder_in_place_of_a_turned_one_keeps_its_turn(catalog):
     assert section_summaries(model.state).y.effective_focal_length == math.inf
     model.replace_lens(0, model.make_lens("LA1509-A"))
     assert model.state.lenses[0].rotation_deg == 0.0
+
+
+@pytest.mark.parametrize("rotation_deg", [0.0, 90.0])
+def test_a_steep_rectangular_cylinder_passes_light_at_its_corners(catalog, rotation_deg):
+    """A beam wider than the rectangle: what gets through is the rectangle's share of it. Its
+    corners are further from the axis than the face's radius (12.9 mm against a half-diagonal of
+    14.9 mm), where Optiland's toroid lost rays at turn 0 (59.8 % through, not 62.2 %;
+    ``cylinder_optiland._SeededToroid``)."""
+    from raycrafter.core.analysis import transmitted
+    from raycrafter.core.detector import pupil_points
+    from raycrafter.core.optic_builder import build_optic
+    from raycrafter.core.ray_launch import launch_rays, trace_rays
+
+    beam_diameter_mm = 30.0
+    bench = Bench(empty=True)
+    bench.add_lens(PLANO_CONVEX, front_z_mm=20.0)
+    bench.set_lens_rotation(0, rotation_deg)
+    bench.set_field(0, diameter_mm=beam_diameter_mm, wavelength_nm=WAVELENGTH_NM)
+    bench.set_image_z(60.0)
+    state = bench.state()
+    width_mm, height_mm = state.elements[0].rectangle_mm
+    assert math.hypot(width_mm, height_mm) / 2 > abs(state.elements[0].surfaces[0].radius)
+    x, y = (np.asarray(each) for each in pupil_points(600))
+    optic = build_optic(state)
+    rays = trace_rays(optic, launch_rays(state, state.fields[0], optic, x, y))
+    rectangle_share = width_mm * height_mm / (math.pi * (beam_diameter_mm / 2) ** 2)
+    assert float(np.mean(transmitted(rays))) == pytest.approx(rectangle_share, abs=0.005)
+
+
+@pytest.mark.parametrize("rotation_deg", [0.0, 90.0])
+def test_a_ray_clipped_by_a_rectangle_is_drawn_to_its_rim(catalog, rotation_deg):
+    """The side view's rays, with a beam wider than a rectangular lens: a ray its rim stops
+    ends on the plane of the rim in the y-z section (this raised AttributeError: a rectangle has
+    no ``r_max``)."""
+    from raycrafter.core.analysis import trace_fast
+
+    bench = Bench(empty=True)
+    bench.add_lens(PLANO_CONVEX, front_z_mm=20.0)
+    bench.set_lens_rotation(0, rotation_deg)
+    bench.set_field(0, diameter_mm=24.0, wavelength_nm=WAVELENGTH_NM)
+    bench.set_image_z(60.0)
+    state = bench.state()
+    paths = trace_fast(state).paths[0]
+    lens = state.elements[0]
+    stopped = np.isnan(paths.z[-1]) & np.isfinite(paths.z[1])
+    assert stopped.any()
+    # The front face's rim in the y-z section: the curve's sag at half the height at turn 0, the
+    # flat section at 90 degrees.
+    rim_z = lens.z + (
+        lens.surfaces[0].radius - math.sqrt(lens.surfaces[0].radius ** 2 - 10.0**2)
+        if rotation_deg == 0.0
+        else 0.0
+    )
+    assert np.allclose(paths.z[1][stopped], rim_z, atol=1e-6)
+
+
+@pytest.mark.parametrize("rotation_deg", [0.0, 90.0])
+def test_the_footprint_on_a_rectangular_lens_is_measured_against_its_rectangle(
+    catalog, rotation_deg
+):
+    """The share of a 30 mm beam inside a 22 x 20 mm lens is the rectangle's share, not that of
+    the circle of half its height (it was 0.444, not 0.622), at either turn; the footprint
+    diagram and the back aperture give the rectangle, turned with the lens."""
+    from raycrafter.core.field_sweep import compute_back_aperture
+    from raycrafter.core.footprint_diagram import compute_footprint_diagram, summary_lines
+
+    bench = Bench(empty=True)
+    bench.add_lens(PLANO_CONVEX, front_z_mm=20.0)
+    bench.set_lens_rotation(0, rotation_deg)
+    bench.set_field(0, diameter_mm=30.0, wavelength_nm=WAVELENGTH_NM)
+    bench.set_image_z(60.0)
+    state = bench.state()
+    rectangle_share = 22.0 * 20.0 / (math.pi * 15.0**2)
+    half_sides = (11.0, 10.0) if rotation_deg == 0.0 else (10.0, 11.0)
+
+    diagram = compute_footprint_diagram(state, 0, 0)
+    assert diagram.rectangle_half_sides_mm == half_sides
+    assert diagram.fraction_inside == pytest.approx(rectangle_share, abs=0.01)
+    width, height = (2 * half for half in half_sides)
+    assert f"Aperture = {width:.4f} x {height:.4f} mm (x by y)" in summary_lines(diagram)
+
+    state.elements[0].is_back_aperture = True
+    back = compute_back_aperture(state, 0, max_angle_deg=1.0, points=3)
+    assert back.rectangle_half_sides_mm == half_sides
+    # 500 rays (``BACK_APERTURE_RAYS``): their grid samples the rectangle's edges to about 0.02.
+    share = back.field_footprints[0].fraction_inside
+    assert share == pytest.approx(rectangle_share, abs=0.025)
+
+
+def test_turning_a_cylinder_updates_its_focal_points(catalog):
+    """The focal points beside a lens are remembered by what decides its optics; its turn is part
+    of that (they were still reported after a cylinder was turned out of the y-z section)."""
+    from raycrafter.core.focal_links import focal_links
+
+    bench = Bench(empty=True)
+    bench.add_lens(PLANO_CONVEX, front_z_mm=20.0)
+    bench.set_image_z(60.0)
+    assert focal_links(bench.state())  # its rear focal point is beside the image plane
+    bench.set_lens_rotation(0, 90.0)
+    assert focal_links(bench.state()) == []  # no power in the y-z section
+
+
+@pytest.mark.parametrize("rotation_deg", [0.0, 90.0])
+def test_a_cylinders_line_focus_is_a_focus(catalog, rotation_deg):
+    """A lone cylinder's light comes to a line focus, where autofocus puts the image; it is one
+    of the foci the evaluation plane moves to (there were none: the spot only halves)."""
+    from raycrafter.core.key_planes import foci
+
+    bench = Bench(empty=True)
+    bench.add_lens(PLANO_CONVEX, front_z_mm=20.0)
+    bench.set_lens_rotation(0, rotation_deg)
+    bench.set_field(0, diameter_mm=8.0, wavelength_nm=WAVELENGTH_NM)
+    bench.set_image_z(60.0)
+    bench.autofocus()
+    state = bench.state()
+    (focus,) = foci(state)
+    section = "y" if rotation_deg == 0.0 else "x"
+    assert focus.label.endswith(f"{section} line")
+    assert focus.z_mm == pytest.approx(state.image_z, abs=0.01)
+
+
+def test_two_crossed_cylinders_have_a_line_focus_each(catalog):
+    """Two crossed cylinders whose line foci are 20 mm apart: a focus in each section, where
+    each section's paraxial focus is (a narrow beam, so little spherical aberration). Without
+    the line foci there was none: the whole spot never shrank enough."""
+    from raycrafter.core.key_planes import foci
+
+    bench = Bench(empty=True)
+    bench.add_lens(CYLINDRICAL_ACHROMAT, front_z_mm=20.0)
+    bench.set_lens_rotation(0, 90.0)
+    bench.add_lens(PLANO_CONVEX, front_z_mm=30.0)
+    bench.set_field(0, diameter_mm=2.0, wavelength_nm=WAVELENGTH_NM)
+    bench.set_image_z(100.0)
+    state = bench.state()
+    sections = section_summaries(state)
+    found = {plane.label.rsplit(", ", 1)[1]: plane.z_mm for plane in foci(state)}
+    assert set(found) == {"x line", "y line"}
+    for name in ("x", "y"):
+        paraxial_z = state.elements[1].back_z + getattr(sections, name).back_focal_length
+        # The least spread is nearer the lens than the paraxial focus by a part of the beam's
+        # spherical aberration: about 0.02 mm on LJ1075L1-A's y section.
+        assert found[f"{name} line"] == pytest.approx(paraxial_z, abs=0.05)
+
+
+def test_the_eyepiece_view_says_it_is_not_for_cylinders(catalog):
+    """A telescope with a cylindrical lens has no eyepiece view, and says why (it said "The
+    design has no entrance pupil")."""
+    from raycrafter.core import eyepiece_view
+    from raycrafter.core.availability import unavailable_reasons
+    from raycrafter.core.cylinders import CYLINDER_REASON
+
+    model = OpticalModel(empty=True)
+    model.add_instrument("refractor", {"eyepiece": "plossl", "eyepiece_focal_length_mm": 10.0})
+    state = model.state
+    assert eyepiece_view.telescope_pupil(state).unavailable_reason == ""
+    first_z = min(element.z for element in state.elements)
+    weak_cylinder = [
+        LensSurface(1033.6, 3.0, "N-BK7", is_cylinder=True),
+        LensSurface(math.inf, 0.0, "air"),
+    ]
+    state.elements.insert(0, PlacedLens("Cylinder", weak_cylinder, 25.0, first_z - 20.0))
+    assert eyepiece_view.telescope_pupil(state).unavailable_reason == CYLINDER_REASON
+    assert unavailable_reasons(state)["eyepiece_view"] == CYLINDER_REASON
+
+
+@pytest.mark.parametrize("rotation_deg", [0.0, 90.0])
+def test_a_cylindrical_beam_expander_is_described_in_each_section(catalog, rotation_deg):
+    """A 2x Galilean expander of two cylinders: the output is twice as wide in their power
+    section only, and only there turns by half as much. Without the sections, turned 90 degrees
+    it said angle 1.00x, and "Ø8.04 mm" for an 8 x 4 mm beam."""
+    from raycrafter.core.collimation import compute_collimation
+    from raycrafter.core.plot_geometry import collimation_text
+
+    bench = Bench(empty=True)
+    bench.add_lens("LK1662L1-A", front_z_mm=20.0)  # f = -50 mm
+    bench.add_lens(CYLINDRICAL_ACHROMAT.replace("050", "100"), front_z_mm=60.0)  # f = 100 mm
+    for index in (0, 1):
+        bench.set_lens_rotation(index, rotation_deg)
+    bench.set_field(0, diameter_mm=4.0, wavelength_nm=WAVELENGTH_NM)
+    bench.set_gap(0, 47.7975)  # afocal at the d line (the evaluation design of #365)
+    bench.set_image_z(200.0)
+    result = compute_collimation(bench.state())
+    assert result.is_collimated
+    power, flat = (
+        (result.y_section, result.x_section)
+        if rotation_deg == 0.0
+        else (result.x_section, result.y_section)
+    )
+    assert power.width_ratio == pytest.approx(2.0, abs=0.01)
+    assert flat.width_ratio == pytest.approx(1.0, abs=0.001)
+    assert power.angular_magnification == pytest.approx(0.5, abs=0.01)  # Galilean: upright
+    assert flat.angular_magnification == pytest.approx(1.0, abs=1e-6)
+    assert math.isnan(result.output_diameter_mm) and math.isnan(result.angular_magnification)
+    assert "x " in collimation_text(result) and "Ø" not in collimation_text(result)
+
+
+def test_a_section_a_little_out_of_afocal_has_no_focal_length(catalog):
+    """A cylindrical expander a hair from afocal: its power section is given as afocal, as a
+    round design's would be, not as a focal length of metres (it showed "EFL 25848 mm")."""
+    from raycrafter.report.report_header import focal_length_chips
+
+    bench = Bench(empty=True)
+    bench.add_lens("LK1662L1-A", front_z_mm=20.0)
+    bench.add_lens("ACY254-100-A", front_z_mm=60.0)
+    bench.set_field(0, diameter_mm=4.0, wavelength_nm=WAVELENGTH_NM)
+    bench.set_gap(0, 47.7975 + 0.05)
+    bench.set_image_z(200.0)
+    state = bench.state()
+    sections = section_summaries(state)
+    assert math.isinf(sections.y.effective_focal_length)
+    assert sections.y_f_number is None and sections.y.magnification is None
+    chips = dict(focal_length_chips(None, sections, has_image=True))
+    assert "Magnification (y section)" not in chips
+    assert "Magnification (x section)" not in chips  # the x image is at infinity too
+
+
+@pytest.mark.parametrize("rectangular", [True, False])
+@pytest.mark.parametrize("rotation_deg", [0.0, 90.0])
+def test_the_spot_of_a_cone_a_cylinder_cuts_is_measured_over_its_light(
+    catalog, rectangular, rotation_deg
+):
+    """A point's cone of NA 0.2 overfills LJ1075L1-A (flat side first, 100 mm away): the RMS
+    spot widths 118 mm from the point, along the cylinder's axis and across it, are those of an
+    independent trace (Snell's law, 2 million rays; scratch scripts of the #365 audit). They
+    were 17 % small along the axis at turn 0, measured by the 47 pattern rays through, and 2 %
+    small with a round rim, measured by the fitted pattern."""
+    bench = Bench(empty=True)
+    bench.add_lens(PLANO_CONVEX)
+    bench.flip_lens(0)
+    bench.set_lens_rotation(0, rotation_deg)
+    bench.set_finite_object(True)
+    bench.set_source_z(0.0)
+    bench.set_field(0, height_y_mm=0.0, height_x_mm=0.0, numerical_aperture=0.2)
+    bench.remove_fields(list(range(1, len(bench.state().fields))))
+    bench.set_image_z(118.0)
+    state = bench.state()
+    if not rectangular:
+        state.elements[0].rectangle_mm = None  # round, of radius half the height: 10 mm
+    spot = trace_spot(state)
+    share = spot.weight / spot.weight.sum()
+    widths = [
+        math.sqrt(share @ (positions - share @ positions) ** 2)
+        for positions in (spot.position_x, spot.position_y)
+    ]
+    along_axis, across = sorted(widths, reverse=True)  # wider along the cylinder's axis
+    independent = (7.1437, 2.1478) if rectangular else (5.6536, 2.1075)
+    assert along_axis == pytest.approx(independent[0], rel=0.005)
+    assert across == pytest.approx(independent[1], rel=0.01)
+    assert (widths[0] > widths[1]) == (rotation_deg == 0.0)  # the axis is along x at turn 0

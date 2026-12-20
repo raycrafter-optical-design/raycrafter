@@ -53,7 +53,10 @@ choose, as Zemax's plot, else -1 to 1) and
   says which rays measured it (`PATTERN`, `LIT_PUPIL`, `PLAIN_GRID`, `FITTED_PATTERN`; tests). Shadow rays whose
   weighted moments are not those of light (`shadow_quadrature._moments_are_light`: wide vanes, whose shares
   do not add up, #423 review) are not kept: `analysis._plain_grid_spot` measures it on a plain grid over the
-  light box (`PLAIN_GRID_SAMPLES`), within 0.4 % of dense traces. Within 0.03 % of
+  light box (`PLAIN_GRID_SAMPLES`), within 0.4 % of dense traces. A cut spot with a cylindrical or
+  rectangular lens on the bench and no shadow rays (a cylinder exists only in the slab |y| < R, so the
+  grid's disc may miss the light; its light is no ellipse) is measured on the plain grid too (#365: the
+  pattern read 17 % small, the fit 2 %; within 0.2 % of an independent trace). Within 0.03 % of
   dense traces (rims: the pupil fit was up to 3 % off), 1e-5 of closed forms. Not used by
   `c.gap_optimisation`, `c.collimation`, `c.distortion`, `c.key_planes`, `c.beam_crossing`
   (own patterns: their sums still drop blocked rays).
@@ -217,6 +220,10 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.collimation`: `compute_collimation` -> `CollimationResult` for the selected fld: RMS
   divergence after the last lens (as `c.gap_optimisation`'s merit), diffraction angle, output
   and input diameter across the beam, angular magnification; `is_collimated` below 1 mrad (#39).
+  With a cylinder (#365): `x_section`, `y_section` (`SectionBeam`: output/input width along x or y,
+  `width_ratio`, angular magnification of a tilt in that section) in place of the diameter and
+  magnification (NaN); the diffraction angle is of the narrower width.
+  `plot_geometry.collimation_text`/`collimation_status_texts` show the sections.
 - `c.focal_rays`: `compute_focal_rays` -> `FocalRaysResult`: one fld's meridional fan at every
   wavelength of the design near the IP, as straight lines, with each best focus (`real_focus_mm`
   = `focusing.real_focus_z`, so it agrees with autofocus, #167); `focus_groups` = flds alike but

@@ -46,7 +46,7 @@ from raycrafter.core.phantom_footprint import (
     design_phantom_on_surface,
 )
 from raycrafter.core.phantom_footprint import view_half_width_mm as phantom_view_half_width_mm
-from raycrafter.core.plot_geometry import circle_outline
+from raycrafter.core.plot_geometry import circle_outline, opening_outline
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.analysis_panels import LEGEND_OFFSET_PX, corner_away_from_data
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
@@ -179,7 +179,10 @@ class FootprintDiagramPanel(QWidget):
             return
 
         if result.radius_mm is not None:
-            plot.plot(*circle_outline(result.radius_mm), pen=pg.mkPen(palette.APERTURE, width=2))
+            plot.plot(
+                *opening_outline(result.radius_mm, result.rectangle_half_sides_mm),
+                pen=pg.mkPen(palette.APERTURE, width=2),
+            )
         colours = field_colours(state)
         several_wavelengths = len(result.wavelengths_nm) > 1
         for number, footprint in enumerate(result.footprints):
