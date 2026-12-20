@@ -1654,9 +1654,7 @@
     }
    ],
    "measurement_notes": [
-    "reflecting face not told by the file: the larger of the two taken (the other is partly under the clamp or a little smaller)",
-    "QS45X-AG: 3 of 6 edges curved, sampled to 0.05 mm",
-    "QS45X-AG: outline has 59 vertices"
+    "reflecting face not told by the file: the larger of the two taken (the other is partly under the clamp or a little smaller)"
    ],
    "beam_rating": {
     "value_mm": 45.0,
@@ -2088,7 +2086,7 @@
     ]
    },
    "notes": [
-    "The mirror-set drawing CFG-4099XXX_DA10mm tabulates beam size against angle: 8 mm 46/56 deg, 9 mm 45/52 deg, 10 mm 40/40 deg (horizontal/vertical). Not used as a cap: the traced outlines show any clipping."
+    "The mirror-set drawing CFG-4099XXX_DA10mm tabulates beam size against angle: 8 mm 46/56 deg, 9 mm 45/52 deg, 10 mm 40/40 deg (horizontal/vertical)."
    ],
    "measure": {
     "step_file": "ScannerMAX_Scanners/Pangolin_Saturn9B_10mm_dual_axis.step",
@@ -2193,10 +2191,7 @@
      "travel_sign": 1
     }
    ],
-   "measurement_notes": [
-    "Saturn 9B-10mm mirror 1: 4 of 4 edges curved, sampled to 0.05 mm",
-    "Saturn 9B-10mm mirror 2: 8 of 8 edges curved, sampled to 0.05 mm"
-   ],
+   "measurement_notes": [],
    "beam_rating": {
     "value_mm": 10.0,
     "status": "from the name of the mirror set (3, 5, 10 mm); the datasheet's beam-size table is not used",
@@ -2222,26 +2217,22 @@
     "status": "datasheet",
     "text": "Max scan angle (optical, p-p) 24 deg (scanners/CamTech_Resonant/crs_resonant.md, from the Novanta page)"
    },
-   "notes": [
-    "No STEP file: the mirror is the datasheet's ellipse (across the tilt x along it), thickness is an assumption (1 mm), pivot depth is 0 (not measured).",
-    "Beam direction relative to the housing is not known.",
-    "Clear aperture 12 x 9.25 mm (CRS datasheet)."
-   ],
+   "notes": [],
    "mirrors": [
     {
      "outline_ellipse_mm": [
       12.7,
       12.7
      ],
-     "thickness_mm": 1.0,
-     "pivot_depth_mm": 0.0,
+     "thickness_mm": 0.56,
+     "pivot_depth_mm": 0.28,
      "turn_deg": 0.0
     }
    ],
    "beam_rating": {
-    "value_mm": null,
-    "status": "not stated: the clear aperture is in the notes",
-    "text": "No rated beam diameter given"
+    "value_mm": 12.2,
+    "status": "0.5 mm less than the mirror's minor axis (Rob, 261220); thickness and shaft depth from Rob (8 and 12 kHz 0.09 in, shaft at the mid-plane; 4 kHz 0.56 mm at the edge)",
+    "text": "Rated beam diameter: the mirror's minor axis less 0.5 mm"
    }
   },
   {
@@ -2263,26 +2254,22 @@
     "status": "datasheet",
     "text": "Max scan angle (optical, p-p) 26 deg (scanners/CamTech_Resonant/crs_resonant.md, from the Novanta page)"
    },
-   "notes": [
-    "No STEP file: the mirror is the datasheet's ellipse (across the tilt x along it), thickness is an assumption (1 mm), pivot depth is 0 (not measured).",
-    "Beam direction relative to the housing is not known.",
-    "Clear aperture 7.2 x 5.0 mm ellipse (CRS datasheet)."
-   ],
+   "notes": [],
    "mirrors": [
     {
      "outline_ellipse_mm": [
       5.5,
       7.8
      ],
-     "thickness_mm": 1.0,
-     "pivot_depth_mm": 0.0,
+     "thickness_mm": 2.3,
+     "pivot_depth_mm": 1.15,
      "turn_deg": 0.0
     }
    ],
    "beam_rating": {
-    "value_mm": null,
-    "status": "not stated: the clear aperture is in the notes",
-    "text": "No rated beam diameter given"
+    "value_mm": 5.0,
+    "status": "0.5 mm less than the mirror's minor axis (Rob, 261220); thickness and shaft depth from Rob (8 and 12 kHz 0.09 in, shaft at the mid-plane; 4 kHz 0.56 mm at the edge)",
+    "text": "Rated beam diameter: the mirror's minor axis less 0.5 mm"
    }
   },
   {
@@ -2304,26 +2291,22 @@
     "status": "datasheet",
     "text": "Max scan angle (optical, p-p) 10 deg (scanners/CamTech_Resonant/crs_resonant.md, from the Novanta page)"
    },
-   "notes": [
-    "No STEP file: the mirror is the datasheet's ellipse (across the tilt x along it), thickness is an assumption (1 mm), pivot depth is 0 (not measured).",
-    "Beam direction relative to the housing is not known.",
-    "Clear aperture 7.2 x 5.0 mm ellipse (CRS datasheet)."
-   ],
+   "notes": [],
    "mirrors": [
     {
      "outline_ellipse_mm": [
       5.5,
       7.8
      ],
-     "thickness_mm": 1.0,
-     "pivot_depth_mm": 0.0,
+     "thickness_mm": 2.3,
+     "pivot_depth_mm": 1.15,
      "turn_deg": 0.0
     }
    ],
    "beam_rating": {
-    "value_mm": null,
-    "status": "not stated: the clear aperture is in the notes",
-    "text": "No rated beam diameter given"
+    "value_mm": 5.0,
+    "status": "0.5 mm less than the mirror's minor axis (Rob, 261220); thickness and shaft depth from Rob (8 and 12 kHz 0.09 in, shaft at the mid-plane; 4 kHz 0.56 mm at the edge)",
+    "text": "Rated beam diameter: the mirror's minor axis less 0.5 mm"
    }
   }
  ]

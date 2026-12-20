@@ -290,10 +290,12 @@ def mirror_record(
         for i in range(len(uv))
     ]
     convex = all(value >= -1e-6 for value in cross)
+    # How the outline was sampled is printed for whoever runs this, not kept as a note: the
+    # drawer shows notes to users (Rob, 261220).
     if curved_count:
-        notes.append(f"{label}: {curved_count} of {edge_count} edges curved, sampled to 0.05 mm")
+        print(f"  {label}: {curved_count} of {edge_count} edges curved, sampled to 0.05 mm")
     if len(uv) > 40:
-        notes.append(f"{label}: outline has {len(uv)} vertices")
+        print(f"  {label}: outline has {len(uv)} vertices")
     return {
         "outline_vertices_mm": [[round(float(a), 3), round(float(b), 3)] for a, b in uv],
         "outline_area_mm2": round(area, 2),

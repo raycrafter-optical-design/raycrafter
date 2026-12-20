@@ -793,7 +793,7 @@ def test_each_part_has_the_beam_it_is_rated_for():
         "GVS001": 5.0, "GVS002": 5.0, "GVS011/M": 10.0, "GVS012/M": 10.0, "QG4X-AG": 4.0,
         "QG5Y-AG": 5.0, "QS7X-AG": 7.0, "QS7XY-AG": 7.0, "QS10Y-AG": 10.0, "QS15X-AG": 15.0,
         "QS20X-AG": 20.0, "QS30X-AG": 30.0, "QS45X-AG": 45.0, "Saturn 1B-3mm": 3.0,
-        "Saturn 5B-5mm": 5.0, "Saturn 9B-10mm": 10.0, "CRS 4 kHz": None, "CRS 12 kHz": None,
+        "Saturn 5B-5mm": 5.0, "Saturn 9B-10mm": 10.0, "CRS 4 kHz": 12.2, "CRS 12 kHz": 5.0,
     }  # fmt: skip
     for name, beam_mm in rated.items():
         entry = find_scanner(name)
@@ -812,15 +812,28 @@ def test_a_beam_wider_than_the_part_is_rated_for_is_a_warning(diameter_mm, warns
         assert warnings == []
 
 
-def test_the_rated_beam_is_not_judged_behind_a_lens_or_for_a_part_with_none():
+def test_the_rated_beam_is_not_judged_behind_a_lens():
     state = scanner_bench("GVS002")
     state.fields = [dataclasses.replace(light, diameter_mm=8.0) for light in state.fields]
     lens = placement.make_paraxial_lens(50.0, z=50.0, diameter_mm=30.0)
     state.elements.insert(0, lens)  # the lens is in front: the beam at the mirror is unknown
     assert scanner_parts.scanner_warnings(state) == []
-    crs = scanner_bench("CRS 4 kHz")
-    crs.fields = [dataclasses.replace(light, diameter_mm=30.0) for light in crs.fields]
-    assert scanner_parts.scanner_warnings(crs) == []
+
+
+def test_the_resonant_scanners_have_their_measured_plates():
+    # Rob (261220): the 8 and 12 kHz mirrors are 0.09 in (2.3 mm) thick and the 4 kHz one
+    # 0.56 mm at its edge, each turning about its mid-plane; rated for its minor axis less 0.5 mm
+    for name, thickness_mm, beam_mm in (
+        ("CRS 4 kHz", 0.56, 12.2),
+        ("CRS 8 kHz", 2.3, 5.0),
+        ("CRS 12 kHz", 2.3, 5.0),
+    ):
+        entry = find_scanner(name)
+        (mirror,) = entry.mirrors
+        assert mirror.thickness_mm == thickness_mm
+        assert mirror.pivot_depth_mm == pytest.approx(thickness_mm / 2)
+        assert entry.max_beam_diameter_mm == beam_mm
+        assert entry.notes == ()
 
 
 # ---------------------------------------------------------------- default rotation (Rob, 261220)
