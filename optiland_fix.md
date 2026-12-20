@@ -323,7 +323,23 @@ entry to "Retired".
 
 ## Waiting for a release
 
-Gaps RayCrafter does not work around, but refuses.
+Gaps RayCrafter does not work around, but refuses (or, for speed, simply waits for).
+
+### Material index lookups and paraxial path rebuilds are slow (speed only)
+- **Tracked in:** RayCrafter [#478](https://github.com/raycrafter-optical-design/raycrafter/issues/478)
+  (a profile of a cage cube's cost per trace).
+- **Where:** every trace: no workaround in RayCrafter.
+- **Problem (0.6.3):** each lookup of n or k, even of a constant material such as air,
+  fingerprints the material's state and builds a cache key from the wavelength array, at
+  several times the cost of the index itself; and the paraxial path is rebuilt several times
+  per trace. About 20 % of a trace (ACT508-200-A bench: 2.05 ms on 0.6.3, 1.65 ms on `master`
+  275821c) and 40 % of a cage cube's added cost.
+- **Upstream status:** reported in [#934](https://github.com/optiland/optiland/issues/934);
+  fixed on `master` by PRs [#938](https://github.com/optiland/optiland/pull/938),
+  [#939](https://github.com/optiland/optiland/pull/939) and
+  [#951](https://github.com/optiland/optiland/pull/951), **not yet released** (merged
+  13-14 October, after 0.6.3).
+- **When released:** upgrade; nothing to remove. Measure a trace again, as in #478.
 
 ### Paraxial trace ignores an asphere's r^2 term
 - **Tracked in:** [evaluation#10](https://github.com/raycrafter-optical-design/evaluation/issues/10).
