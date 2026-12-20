@@ -156,6 +156,7 @@ FOLD_MIRROR_KEYS = [
     "offset_mm",
     "off_axis_deg",
     "collimates",
+    "outline_mm",
 ]
 # A scanning mirror's "scan" (#375): null for a mirror that stands still, else these keys.
 MIRROR_SCAN_KEYS = ["max_angle_deg", "angle_count", "pivot_depth_mm"]
@@ -170,6 +171,7 @@ ADDED_FOLD_MIRROR_KEYS: dict[str, object] = {
     "offset_mm": 0.0,  # a face off centre (#369)
     "off_axis_deg": 0.0,  # an off-axis parabola (#376)
     "collimates": False,  # (#376)
+    "outline_mm": None,  # the corners of a polygon face: null, or a list of [u, v] (#451)
 }
 # What an element is for in its design (the stop, the back aperture): kept in a user part too,
 # which hands it on only to a design that has none (``placement.insert_elements``, #308)
@@ -245,6 +247,9 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "offset_mm": element.offset_mm,
             "off_axis_deg": element.off_axis_deg,
             "collimates": element.collimates,
+            "outline_mm": (
+                None if element.outline_mm is None else [list(pair) for pair in element.outline_mm]
+            ),
             "scan": (
                 None
                 if element.scan is None
@@ -523,7 +528,18 @@ def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
     radius = data["radius_mm"]
     radius_mm = None if radius is None else read_number(radius, f"{where} radius_mm")
     scan_data = data["scan"]
+    outline_data = data["outline_mm"]
     try:
+        outline = None
+        if outline_data is not None:
+            if not isinstance(outline_data, list) or not all(
+                isinstance(pair, list) and len(pair) == 2 for pair in outline_data
+            ):
+                raise ValueError("its outline_mm is not a list of [u, v] pairs")
+            outline = [
+                [read_number(value, f"{where} outline_mm") for value in pair]
+                for pair in outline_data
+            ]
         scan = None
         if scan_data is not None:
             if not isinstance(scan_data, dict):
@@ -541,6 +557,7 @@ def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
             radius_mm=radius_mm,
             scan=scan,
             collimates=collimates,
+            outline_mm=outline,
             **numbers,
         )
     except ValueError as error:

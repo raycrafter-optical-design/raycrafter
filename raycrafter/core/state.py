@@ -19,6 +19,7 @@ from enum import StrEnum
 from typing import NamedTuple
 
 import raycrafter
+from raycrafter.core import mirror_outline
 from raycrafter.core.objective import OBJECTIVE_PROVENANCE, AplanaticObjective
 from raycrafter.core.prescription import LensSurface, flipped_prescription, lens_thickness
 from raycrafter.core.tissue_scattering import Emitter, TissuePhantom
@@ -406,6 +407,10 @@ class MirrorShape(StrEnum):
     ROUND = "round"
     RECTANGLE = "rectangle"
     ELLIPSE = "ellipse"  # made for 45 degrees: seen along the beam there, it is round
+    # An ellipse with its own width (across the tilt) and length (along it) (#451).
+    ELLIPSE_FREE = "ellipse_free"
+    # A convex polygon, ``PlacedMirror.outline_mm``: a scanner's plate (#451). Only parts make one.
+    POLYGON = "polygon"
 
 
 @dataclass(frozen=True)
@@ -492,8 +497,13 @@ class PlacedMirror:
         Of a round face; of an elliptical one, the minor diameter, across the tilt. Along the
         tilt an ellipse is the square root of 2 times as long.
     width_mm, length_mm : float
-        Of a rectangular face: across the tilt and along it. The sizes of the other shapes are
-        kept, so that changing back restores them.
+        Of a rectangular or free elliptical face: across the tilt and along it. The sizes of
+        the other shapes are kept, so that changing back restores them.
+    outline_mm : tuple of (u, v) or None
+        The corners of a polygon face (``MirrorShape.POLYGON``; None for any other shape): mm in
+        the face's own axes, u across the tilt and v along it, the origin where the path's axis
+        meets the face at rest (``mirror_outline`` has the details). Convex, and need not be
+        centred on the origin.
     radius_mm : float or None
         The radius of curvature at the vertex (mm; sign as above); None for a flat mirror.
     conic : float
@@ -542,6 +552,7 @@ class PlacedMirror:
     element_id: str = field(default_factory=new_element_id, compare=False)
     medium_after: str = "air"
     scan: MirrorScan | None = None
+    outline_mm: tuple[tuple[float, float], ...] | None = None
     off_axis_deg: float = 0.0
     collimates: bool = False
 
@@ -622,13 +633,20 @@ class PlacedMirror:
 
     @property
     def half_width_mm(self) -> float:
-        """Half the face's size across the tilt."""
-        return 0.5 * (self.width_mm if self.shape == MirrorShape.RECTANGLE else self.diameter_mm)
+        """Half the face's size across the tilt. Of a polygon, how far it reaches from the
+        axis point that way (``mirror_outline.half_extents_mm``)."""
+        if self.shape == MirrorShape.POLYGON:
+            return mirror_outline.half_extents_mm(self.outline_mm or ())[0]
+        rectangular = self.shape in (MirrorShape.RECTANGLE, MirrorShape.ELLIPSE_FREE)
+        return 0.5 * (self.width_mm if rectangular else self.diameter_mm)
 
     @property
     def half_length_mm(self) -> float:
-        """Half the face's size along the tilt."""
-        if self.shape == MirrorShape.RECTANGLE:
+        """Half the face's size along the tilt. Of a polygon, how far it reaches from the axis
+        point that way."""
+        if self.shape == MirrorShape.POLYGON:
+            return mirror_outline.half_extents_mm(self.outline_mm or ())[1]
+        if self.shape in (MirrorShape.RECTANGLE, MirrorShape.ELLIPSE_FREE):
             return 0.5 * self.length_mm
         stretch = math.sqrt(2.0) if self.shape == MirrorShape.ELLIPSE else 1.0
         return 0.5 * self.diameter_mm * stretch
@@ -1749,11 +1767,13 @@ def _element_from_dict(data: dict) -> AnyElement:
     """One element of ``state_to_dict`` output, whose kind its keys tell."""
     if "incidence_deg" in data:
         scan = data.get("scan")
+        outline = data.get("outline_mm")
         return PlacedMirror(
             **{
                 **data,
                 "shape": MirrorShape(data["shape"]),
                 "scan": None if scan is None else MirrorScan(**scan),
+                "outline_mm": None if outline is None else tuple(tuple(pair) for pair in outline),
             }
         )
     if "entry_face" in data:

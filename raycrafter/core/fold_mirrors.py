@@ -47,7 +47,7 @@ from typing import Any
 
 import numpy as np
 
-from raycrafter.core import off_axis_parabola, scanners, stop
+from raycrafter.core import mirror_outline, off_axis_parabola, scanners, stop
 from raycrafter.core.off_axis_parabola import OFF_AXIS_RANGE_DEG
 from raycrafter.core.state import (
     MirrorScan,
@@ -103,8 +103,23 @@ def check_mirror(mirror: PlacedMirror) -> None:
                 f"A mirror's {name} must be from {smallest:g} to {largest:g} mm, "
                 f"not {getattr(mirror, name)!r}"
             )
+    _check_outline(mirror)
     if not mirror.is_curved:
         _check_offset(mirror)
+
+
+def _check_outline(mirror: PlacedMirror) -> None:
+    """Raise ValueError unless a polygon mirror has a convex outline (``mirror_outline``) and
+    no other mirror has one. Only a flat mirror may be a polygon."""
+    if mirror.shape != MirrorShape.POLYGON:
+        if mirror.outline_mm is not None:
+            raise ValueError("Only a polygon mirror has an outline: its shape must be polygon")
+        return
+    if mirror.outline_mm is None:
+        raise ValueError("A polygon mirror needs its outline (outline_mm: a list of (u, v) mm)")
+    mirror_outline.check_polygon(mirror.outline_mm)
+    if mirror.is_curved:
+        raise ValueError("A curved mirror is round: other outlines are not offered")
 
 
 def _check_normal_incidence(mirror: PlacedMirror) -> None:
@@ -229,6 +244,8 @@ def _check_offset(mirror: PlacedMirror) -> None:
     mirror, and small enough that the axis still meets the face."""
     if not math.isfinite(mirror.offset_mm):
         raise ValueError("A mirror's offset must be a finite number of mm")
+    if mirror.offset_mm != 0.0 and mirror.shape == MirrorShape.POLYGON:
+        raise ValueError("A polygon mirror's outline is placed by its own vertices: no offset")
     if mirror.offset_mm != 0.0 and mirror.scan is not None:
         raise ValueError("A scanning mirror is centred on the axis: its offset must be 0")
     if mirror.offset_mm != 0.0 and abs(mirror.offset_mm) >= mirror.half_length_mm:
@@ -257,7 +274,9 @@ def make_mirror(z: float, **settings: Any) -> PlacedMirror:
         Where the axis meets its face (its vertex).
     **settings
         Any of ``incidence_deg``, ``turn_deg``, ``shape`` (a ``MirrorShape`` or its value),
-        ``diameter_mm``, ``width_mm``, ``length_mm``, ``radius_mm`` (None = flat), ``conic``,
+        ``diameter_mm``, ``width_mm``, ``length_mm`` (the size of a rectangular or
+        ``ellipse_free`` face), ``outline_mm`` (the corners of a ``polygon`` face), ``radius_mm``
+        (None = flat), ``conic``,
         ``offset_mm`` (a flat mirror off centre on its face), ``off_axis_deg`` and
         ``collimates`` (an off-axis parabola), ``reflected_focal_length_mm`` (instead of a
         radius) and ``label`` (see ``PlacedMirror``). A curved mirror is at incidence 0 and
@@ -399,6 +418,7 @@ def mirror_settings(mirror: PlacedMirror) -> dict[str, Any]:
         "conic": mirror.conic,
         "offset_mm": mirror.offset_mm,
         "scan": mirror.scan,
+        "outline_mm": mirror.outline_mm,
         "off_axis_deg": mirror.off_axis_deg,
         "collimates": mirror.collimates,
     }
@@ -415,6 +435,8 @@ def _apply(mirror: PlacedMirror, settings: dict[str, Any]) -> None:
                 raise ValueError(f"A mirror's shape is one of {names}, not {value!r}") from None
         elif name == "label":
             mirror.label = "" if value is None else str(value).strip()
+        elif name == "outline_mm":  # the corners of a polygon face (``mirror_outline``)
+            mirror.outline_mm = None if value is None else mirror_outline.check_polygon(value)
         elif name == "radius_mm" and value is None:
             mirror.radius_mm = None
         elif name == "scan":  # a MirrorScan or None (``scanners.set_scan`` sets it on the bench)
@@ -440,6 +462,8 @@ def _apply(mirror: PlacedMirror, settings: dict[str, Any]) -> None:
                 raise ValueError(f"A mirror's {name} must be a number, not {value!r}") from None
         else:
             raise ValueError(f"A mirror has no setting {name!r}")
+    if mirror.shape != MirrorShape.POLYGON and "outline_mm" not in settings:
+        mirror.outline_mm = None  # a polygon made another shape forgets its corners
     check_mirror(mirror)
     mirror.turn_deg %= 360.0
     if mirror.turn_deg == 360.0:  # as a tiny negative angle rounds to
@@ -597,18 +621,23 @@ def rim_points(mirror: PlacedMirror) -> np.ndarray:
         # The real rim mirrored through the tangent plane, as the unfolded path sees it.
         rim = off_axis_parabola.unfolded(mirror, off_axis_parabola.rim_local(mirror, RIM_POINTS))
         return rim + np.array([0.0, 0.0, mirror.z])
-    if mirror.shape == MirrorShape.RECTANGLE:
-        across = np.array([-1.0, 1.0, 1.0, -1.0, -1.0])
-        along = np.array([-1.0, -1.0, 1.0, 1.0, -1.0])
+    if mirror.shape == MirrorShape.POLYGON:
+        # The corners as they are (not scaled by the half sizes), on the face's own axes.
+        corners = mirror_outline.rim_uv_mm(mirror.outline_mm or ())
+        on_face = np.column_stack([corners, np.zeros(len(corners))])
     else:
-        angle = np.linspace(0.0, 2.0 * np.pi, RIM_POINTS + 1)
-        across, along = np.cos(angle), np.sin(angle)
-    on_face = np.column_stack(
-        [
-            across * mirror.half_width_mm,
-            along * mirror.half_length_mm - mirror.offset_mm,
-            np.zeros_like(across),
-        ]
-    )
+        if mirror.shape == MirrorShape.RECTANGLE:
+            across = np.array([-1.0, 1.0, 1.0, -1.0, -1.0])
+            along = np.array([-1.0, -1.0, 1.0, 1.0, -1.0])
+        else:
+            angle = np.linspace(0.0, 2.0 * np.pi, RIM_POINTS + 1)
+            across, along = np.cos(angle), np.sin(angle)
+        on_face = np.column_stack(
+            [
+                across * mirror.half_width_mm,
+                along * mirror.half_length_mm - mirror.offset_mm,
+                np.zeros_like(across),
+            ]
+        )
     rim_sag_mm = float(face_sag_mm(mirror, mirror.half_width_mm)) if mirror.is_curved else 0.0
     return on_face @ face_axes(mirror).T + np.array([0.0, 0.0, mirror.z + rim_sag_mm])

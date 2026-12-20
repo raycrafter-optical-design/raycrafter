@@ -358,7 +358,9 @@ def round_trip(state: OpticalState, tmp_path: Path) -> OpticalState:
 
 
 @pytest.mark.parametrize("turn_deg", TURNS)
-@pytest.mark.parametrize("shape", list(MirrorShape))
+# A polygon is refused and a free ellipse comes back as the largest 45 degree ellipse inside it
+# (the importer is unchanged, #451): both are tested in test_mirror_polygon.
+@pytest.mark.parametrize("shape", [MirrorShape.ROUND, MirrorShape.RECTANGLE, MirrorShape.ELLIPSE])
 def test_a_mirror_of_each_shape_and_direction_comes_back(tmp_path, shape, turn_deg):
     state = two_lenses_between(
         mirror(

@@ -54,10 +54,12 @@ Of a tilted fold only the directions up, down, towards and away (``turn_deg`` 0,
 270) can be written: the break tilts about x or y only. Anything else is refused with ``ValueError`` before
 any file is written (``check_foldable``).
 
-The outline: a rectangle is ``SQAP``, an ellipse ``ELAP`` (its half-widths x and y in the
-mirror's own axes: for a tilt about x, x runs across the tilt and y along it) and a round one
-``CLAP 0 r 0``. ``DIAM`` and ``MEMA`` hold a semi-diameter that covers the face, as
-``zmx_export.fix_semi_diameters`` does for lenses. The label is the comment (``COMM``), in ASCII.
+The outline: a rectangle is ``SQAP``, an ellipse (or a free one, #451) ``ELAP`` (its half-widths
+x and y in the mirror's own axes: for a tilt about x, x runs across the tilt and y along it) and
+a round one ``CLAP 0 r 0``. A polygon (a scanner's plate, #451) is refused (``check_foldable``):
+Zemax takes one only from a user-defined aperture (``.uda``) file. ``DIAM`` and ``MEMA`` hold a
+semi-diameter that covers the face, as ``zmx_export.fix_semi_diameters`` does for lenses. The
+label is the comment (``COMM``), in ASCII.
 
 This module has no Qt code and does not use Optiland.
 """
@@ -102,7 +104,8 @@ def check_foldable(state: OpticalState) -> None:
     """Raise ValueError unless the direction of every fold mirror (and off-axis parabola) can
     be written to a ZMX file,
     no mirror (flat or curved) stands in a medium (the gap in front of it and behind it must be
-    air) and none is off centre on its face (``PlacedMirror.offset_mm``, not written yet)."""
+    air), none is off centre on its face (``PlacedMirror.offset_mm``, not written yet) and none
+    has a polygon outline (#451: Zemax takes one only as a ``.uda`` file, not written yet)."""
     number = 0
     for index, element in enumerate(state.elements):
         if not isinstance(element, PlacedMirror):
@@ -110,6 +113,13 @@ def check_foldable(state: OpticalState) -> None:
         number += 1
         if (not element.is_curved and not element.is_normal_incidence) or element.is_off_axis:
             direction_deg(element, number)
+        if element.shape == MirrorShape.POLYGON:
+            label = f' "{element.label}"' if element.label else ""
+            raise ValueError(
+                f"Mirror {number}{label} has a polygon outline. Zemax takes a polygon aperture "
+                "only from a user-defined aperture (.uda) file, which Save ZMX does not write "
+                "yet: it cannot be written to a ZMX file."
+            )
         if element.offset_mm != 0.0:
             label = f' "{element.label}"' if element.label else ""
             raise ValueError(
@@ -525,7 +535,7 @@ def _mirror_block(mirror: PlacedMirror, axis: str) -> list[str]:
     if mirror.shape == MirrorShape.RECTANGLE:
         outline = f"  SQAP {_number(x_half)} {_number(y_half)} 0"
         radius = math.hypot(across, along)
-    elif mirror.shape == MirrorShape.ELLIPSE:
+    elif mirror.shape in (MirrorShape.ELLIPSE, MirrorShape.ELLIPSE_FREE):
         outline = f"  ELAP {_number(x_half)} {_number(y_half)} 0"
         radius = max(across, along)
     else:

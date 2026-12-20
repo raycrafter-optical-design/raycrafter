@@ -32,9 +32,16 @@ from raycrafter.core.fold_mirrors import (
     off_axis_settings,
 )
 from raycrafter.core.off_axis_parabola import OFF_AXIS_RANGE_DEG, parent_focal_length_mm
-from raycrafter.core.plot_geometry import TURN_DIRECTIONS, mirror_turn_text
+from raycrafter.core.plot_geometry import TURN_DIRECTIONS, mirror_size_text, mirror_turn_text
 from raycrafter.core.state import MirrorShape, PlacedMirror, ScanPattern
-from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, drop_down, group, number_box, page_row
+from raycrafter.gui.bar_controls import (
+    BOX_HEIGHT_PX,
+    RIGHT_ALIGNED,
+    drop_down,
+    group,
+    number_box,
+    page_row,
+)
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.scan_settings import ScanSettings
 
@@ -62,6 +69,8 @@ FACE_LABELS = {
 }
 FOLD_PAGE, CURVED_PAGE, OFF_AXIS_PAGE = 0, 1, 2  # the pages of the face's settings
 FACE_CONICS = {SPHERE: 0.0, PARABOLA: -1.0}
+# Shapes the drop-down does not offer: only parts make them (#451). Shown, not chosen.
+READ_ONLY_SHAPES = (MirrorShape.POLYGON, MirrorShape.ELLIPSE_FREE)
 SHAPE_LABELS = {
     MirrorShape.ROUND: "Round",
     MirrorShape.RECTANGLE: "Rectangular",
@@ -118,7 +127,17 @@ class MirrorSettings(QWidget):
             self.shape_box.addItem(text, face)
         self.shape_box.setToolTip("Flat outline, or curved face")
         self.shape_box.activated.connect(self._shape_chosen)
-        layout.addWidget(group("Mirror", self.shape_box))
+        # A polygon or free-ellipse mirror (a scanner's plate, #451) is not one to choose: its
+        # shape is shown, read-only, in place of the drop-down, which keeps its room.
+        self.outline_label = QLabel()
+        self.outline_label.setFixedSize(SHAPE_BOX_WIDTH_PX, BOX_HEIGHT_PX)
+        self.outline_label.setAlignment(RIGHT_ALIGNED)
+        self.outline_label.setToolTip("Outline of the face (fixed)")
+        self.shape_slot = QStackedWidget()
+        self.shape_slot.setFixedSize(SHAPE_BOX_WIDTH_PX, BOX_HEIGHT_PX)
+        self.shape_slot.addWidget(self.shape_box)
+        self.shape_slot.addWidget(self.outline_label)
+        layout.addWidget(group("Mirror", self.shape_slot))
 
         # Per size: its label and box, in a group; the labels change with the shape (see
         # show_mirror), and a group is hidden while the shape has no such size.
@@ -281,6 +300,10 @@ class MirrorSettings(QWidget):
         self.scan_button.setText("Scanning" if mirror.scan is not None else "Scan")
         self.scan_settings.show_scan(mirror.scan, scan_pattern, scanner_count)
         choice = face_of(mirror) if mirror.is_curved else mirror.shape
+        is_fixed = mirror.shape in READ_ONLY_SHAPES
+        self.shape_slot.setCurrentWidget(self.outline_label if is_fixed else self.shape_box)
+        if is_fixed:
+            self.outline_label.setText(mirror_size_text(mirror))
         self.shape_box.setCurrentIndex(self.shape_box.findData(choice))
         for key, per_shape in SIZE_CONTROLS:
             shown = mirror.shape in per_shape

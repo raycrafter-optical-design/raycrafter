@@ -744,9 +744,15 @@ def mirror_turn_text(turn_deg: float, short: bool = False) -> str:
 
 def mirror_size_text(mirror: PlacedMirror) -> str:
     """A fold mirror's size: "\u00d825.4 mm", the minor diameter of an ellipse "\u00d825.4 mm minor",
-    or a rectangle's "25.4 x 36 mm" (across the tilt by along it)."""
+    a rectangle's "25.4 x 36 mm" (across the tilt by along it), a free ellipse's "25.4 x 36 mm
+    ellipse" or a polygon's "polygon 9.2 x 12.5 mm" (its overall size)."""
     if mirror.shape == MirrorShape.RECTANGLE:
         return f"{mirror.width_mm:g} x {mirror.length_mm:g} mm"
+    if mirror.shape == MirrorShape.ELLIPSE_FREE:
+        return f"{mirror.width_mm:g} x {mirror.length_mm:g} mm ellipse"
+    if mirror.shape == MirrorShape.POLYGON:
+        spans = np.ptp(np.asarray(mirror.outline_mm or ((0.0, 0.0),), dtype=float), axis=0)
+        return f"polygon {spans[0]:.3g} x {spans[1]:.3g} mm"
     minor = " minor" if mirror.shape == MirrorShape.ELLIPSE else ""
     return f"\u00d8{mirror.diameter_mm:g} mm{minor}"
 

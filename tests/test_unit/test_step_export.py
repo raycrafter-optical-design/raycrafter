@@ -847,3 +847,32 @@ def test_a_rod_lens_is_a_round_rod(tmp_path, part_number):
     assert mesh_volume_mm3(shape) == pytest.approx(math.pi * (height / 2) ** 2 * width, rel=1e-3)
     low, high = bounding_box(shape)
     assert high - low == pytest.approx([width, height, height], abs=1e-3)
+
+
+def test_a_polygon_mirror_is_a_prism_of_its_corners(tmp_path):
+    """#451: a scanner's plate (the GVS002's slow mirror, its corners off the axis point) is a
+    prism whose volume is its area times 3 mm and whose box is that of its corners: from the
+    axis point on the face, u along x and v along the way the light turns (up, +y and +z at
+    45 degrees), the plate standing back from the face by 3 mm."""
+    corners = ((1.9, -5.0), (3.4, -2.0), (3.4, 2.0), (1.9, 5.0), (-1.6, 5.0), (-4.6, 2.0))
+    model = folded_model([(200.0, 45.0, 90.0)], 260.0)
+    model.state.elements[1] = fold_mirrors.make_mirror(
+        200.0, turn_deg=90.0, shape="polygon", outline_mm=corners
+    )
+    _, shape = export_and_read(model, tmp_path)
+
+    along = np.array([0.0, 1.0, 1.0]) / math.sqrt(2.0)
+    back = np.array([0.0, -1.0, 1.0]) / math.sqrt(2.0) * 3.0
+    face = [
+        np.array([0.0, 0.0, 200.0]) + u * np.array([1.0, 0.0, 0.0]) + v * along for u, v in corners
+    ]
+    both = np.array(face + [corner + back for corner in face])
+    area = 0.5 * sum(
+        u1 * v2 - u2 * v1
+        for (u1, v1), (u2, v2) in zip(corners, corners[1:] + corners[:1], strict=True)
+    )
+    plates = [item for item in solid_boxes(shape) if item[0] == pytest.approx(area * 3.0, rel=1e-6)]
+    assert len(plates) == 1
+    _, low, high = plates[0]
+    assert low == pytest.approx(both.min(axis=0), abs=2e-3)
+    assert high == pytest.approx(both.max(axis=0), abs=2e-3)

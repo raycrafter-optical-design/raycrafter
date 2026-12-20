@@ -133,7 +133,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Refused edits of its elements reach the status bar (MW's `delete_element`, `set_stop`, `make_assembly`,
   `split_assembly`, `SV.on_element_dragged` catch the guard's `ValueError`).
 - `mirror_settings`: the context bar's page for a mirror (`MirrorSettings`: shape drop-down, which
-  also offers the curved faces Sphere / Parabola / Other conic (#373; `face_of`), the sizes of that
+  never offers POLYGON or ELLIPSE_FREE (`READ_ONLY_SHAPES`, #451): such a mirror shows its size in
+  `outline_label`, in the drop-down's own slot (`shape_slot`), and also offers the curved faces Sphere / Parabola / Other conic (#373; `face_of`), the sizes of that
   shape, then one slot (`face_settings`, a stack) holding either angle of incidence, direction the
   light turns, free angle, or a curved mirror's R (+ concave) and K, or an off-axis parabola's (#376,
   "Off-axis parabola", or "Collimating OAP": a face of its own, as the bar has no room for a toggle)

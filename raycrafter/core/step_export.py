@@ -239,6 +239,10 @@ def _mirror_plate(
     across, along, back = (legs_list[leg].frame @ face_axes(mirror)).T
     centre = np.array(fold_path.to_space(legs_list, 0.0, 0.0, mirror.z, leg=leg))
     centre = centre - mirror.offset_mm * along  # an offset face (``PlacedMirror.offset_mm``)
+    if mirror.shape == MirrorShape.POLYGON:  # its corners are from the axis point (#451)
+        return kernel.polygon_plate(
+            centre, across, along, mirror.outline_mm or (), back, MIRROR_THICKNESS_MM
+        )
     return kernel.plate(
         centre,
         across,

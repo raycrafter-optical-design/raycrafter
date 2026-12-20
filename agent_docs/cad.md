@@ -13,7 +13,7 @@ Tests: unit `test_step_export` (curved mirrors: volume from the face formula, re
   No OCP import. OM wrapper: `save_step`.
 - `c.step_kernel`: the only importer of OCP: `glass_solid` (profile revolved about z; spheres
   and flats exact, conics and aspheres a spline through `ASPHERE_PROFILE_POINTS`; validity
-  checked), `rods` (rays), `plate` (fold mirror), `mirror_solid` (a centred curved mirror, via
+  checked), `rods` (rays), `plate` (fold mirror), `polygon_plate` (a polygon face, #451), `mirror_solid` (a centred curved mirror, via
   `glass_solid`), `off_axis_mirror_solid` (parent solid cut by a cylinder, #385),
   `shaped_glass_solid` (a cylindrical or rectangular lens's element, #475: the region behind
   the front face and in front of the back face, each its exact profile revolved about z, or for a

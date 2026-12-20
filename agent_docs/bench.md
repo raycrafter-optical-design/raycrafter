@@ -1,12 +1,12 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
+`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.instrument_clipping` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.scanner_relay` `c.oap_scanner_relay` `c.galvo_pair` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_fold_mirrors` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
+`test_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_telescope_fields` `test_scanner_relay` (incl. `c.instrument_clipping`) `test_oap_scanner_relay` `test_oap_scanner_relay_paper` `test_galvo_pair`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
@@ -47,6 +47,19 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `off_axis_settings(rfl, theta)`; `set_mirror(reflected_focal_length_mm=...)` keeps theta).
   `focal_length_mm` is RFL (paraxial about the path; Zemax's EFL is the parent f), `parent_focal_length_mm`.
   `rim_points` is the unfolded true rim.
+  Outlines (`MirrorShape`): ROUND, RECTANGLE, ELLIPSE (diameter = width across the tilt, length
+  = that x sqrt 2, for 45 deg), ELLIPSE_FREE (#451: its own `width_mm` x `length_mm`; chosen over an
+  optional length on ELLIPSE because old files and every `ELLIPSE` branch stay as they are) and
+  POLYGON (#451: `PlacedMirror.outline_mm`, a tuple of (u, v) mm, None for the others; only parts
+  make one, the Mirror tool's drop-down shows it read-only). Face axes u (= x, across the tilt, along
+  a scanner's shaft) and v (= y, along the tilt, + towards the side the light turns to), origin
+  where the path's axis meets the face at rest; right-handed with the normal on the side the unfolded
+  light goes on to, so a vendor outline (counter-clockwise from the front) takes v or u negated.
+  Documented in `c.mirror_outline`: `check_polygon` (convex, area > 0, either winding;
+  `fold_mirrors._check_outline`; a polygon is flat, never offset, a changed shape forgets the corners),
+  `ConvexOutline.contains` (numpy, the clip test: `optic_builder._InclusivePolygon`, at rest and, via
+  `scanner_optiland`'s outline, on the turned face), `rim_uv_mm` (`rim_points` draws exactly the
+  corners). `half_width_mm` / `half_length_mm` of a polygon = its reach from the axis point.
   A flat mirror may scan (`PlacedMirror.scan`, #375; rules in `c.scanners`, optics.md):
   `set_mirror(scan=...)` hands to `scanners.set_scan`; a scanning mirror cannot be made curved.
   `placement.append_element` / `insert_elements` / `delete_element` make the scan's flds again.

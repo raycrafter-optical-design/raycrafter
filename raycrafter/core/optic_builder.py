@@ -38,7 +38,7 @@ import contextlib
 import functools
 import math
 import warnings
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
 
 import numpy as np
@@ -56,7 +56,13 @@ from optiland.physical_apertures import (
 from optiland.rays import RealRays
 from optiland.surfaces import Surface
 
-from raycrafter.core import cage_cubes, glass_catalogues, materials, obstructions
+from raycrafter.core import (
+    cage_cubes,
+    glass_catalogues,
+    materials,
+    mirror_outline,
+    obstructions,
+)
 from raycrafter.core.aberrated_lens import give_aberrations, set_arriving_vergences
 from raycrafter.core.black_box import (
     BlackBoxInteraction,
@@ -147,6 +153,37 @@ class _InclusiveEllipse(_InclusiveRim, EllipticalAperture):
         self._widened = EllipticalAperture(
             a=a + RIM_TOLERANCE_MM, b=b + RIM_TOLERANCE_MM, offset_y=offset_y
         )
+
+
+class _InclusivePolygon(BaseAperture):
+    """Optiland's aperture for a convex polygon face (#451), inclusive to ``RIM_TOLERANCE_MM``.
+
+    The vertices are in the face's own axes (``mirror_outline``). Like the other inclusive rims
+    it does not support Optiland's ``scale``, ``to_dict`` or ``from_dict``.
+    """
+
+    def __init__(self, vertices: Sequence[Sequence[float]]) -> None:
+        self.vertices = tuple(tuple(point) for point in vertices)
+        self._outline = mirror_outline.ConvexOutline(self.vertices, RIM_TOLERANCE_MM)
+
+    @property
+    def extent(self) -> tuple[float, float, float, float]:
+        """The box (mm) that holds the polygon: x_min, x_max, y_min, y_max."""
+        points = np.asarray(self.vertices, dtype=float)
+        return (
+            float(points[:, 0].min()),
+            float(points[:, 0].max()),
+            float(points[:, 1].min()),
+            float(points[:, 1].max()),
+        )
+
+    def contains(self, x, y):
+        """True for each point inside the polygon, to ``RIM_TOLERANCE_MM``."""
+        return self._outline.contains(x, y)
+
+    def scale(self, scale_factor: float) -> None:
+        """Not used: RayCrafter rebuilds the system rather than scaling it."""
+        raise NotImplementedError("A polygon outline is not scaled")
 
 
 def _radial_aperture(r_max_mm: float) -> RadialAperture:
@@ -888,13 +925,16 @@ def _face_outline(mirror: PlacedMirror) -> BaseAperture:
     """Optiland's aperture for a fold mirror, in the face's own axes: x across the tilt and y
     along it (+y towards the side the light turns to, so an offset face's centre is at
     -``offset_mm``, as in ``fold_mirrors.rim_points``)."""
+    if mirror.shape == MirrorShape.POLYGON:
+        return _InclusivePolygon(mirror.outline_mm or ())
     half_width, half_length = mirror.half_width_mm, mirror.half_length_mm
     centre_y = -mirror.offset_mm
     if mirror.shape == MirrorShape.RECTANGLE:
         return _InclusiveRectangle(
             -half_width, half_width, centre_y - half_length, centre_y + half_length
         )
-    if mirror.shape == MirrorShape.ELLIPSE or centre_y != 0.0:  # a round face off centre too
+    free = mirror.shape in (MirrorShape.ELLIPSE, MirrorShape.ELLIPSE_FREE)
+    if free or centre_y != 0.0:  # a round face off centre too
         return _InclusiveEllipse(a=half_width, b=half_length, offset_y=centre_y)
     return _radial_aperture(half_width)
 

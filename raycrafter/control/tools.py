@@ -332,6 +332,10 @@ def _element_properties(element: AnyElement) -> dict:
             "off_axis_deg": element.off_axis_deg,  # an off-axis parabola, #376
             "parent_focal_length_mm": json_number(element.parent_focal_length_mm),
             "collimates": element.collimates,
+            # The corners (u, v) of a polygon face, a scanner's plate (#451); null otherwise
+            "outline_mm": None
+            if element.outline_mm is None
+            else [list(pair) for pair in element.outline_mm],
         }
     return {
         "type": "lens",

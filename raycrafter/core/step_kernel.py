@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 import os
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -143,13 +144,7 @@ def plate(
             centre + sign_across * half_across_mm * across + sign_along * half_along_mm * along
             for sign_across, sign_along in ((-1, -1), (1, -1), (1, 1), (-1, 1))
         ]
-        if np.dot(np.cross(across, along), back) < 0.0:
-            corners.reverse()  # the face must face the way the plate stands out
-        polygon = BRepBuilderAPI_MakePolygon()
-        for corner in corners:
-            polygon.Add(gp_Pnt(*(float(value) for value in corner)))
-        polygon.Close()
-        wire = polygon.Wire()
+        wire = _polygon_wire(corners, across, along, back)
     else:
         major_first = half_across_mm >= half_along_mm
         x_direction = across if major_first else along
@@ -161,6 +156,41 @@ def plate(
             min(half_across_mm, half_along_mm),
         )
         wire = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(ellipse).Edge()).Wire()
+    face = BRepBuilderAPI_MakeFace(wire, True).Face()
+    step = gp_Vec(*(float(value) for value in back * thickness_mm))
+    return BRepPrimAPI_MakePrism(face, step).Shape()
+
+
+def _polygon_wire(
+    corners: list[np.ndarray], across: np.ndarray, along: np.ndarray, back: np.ndarray
+):
+    """The closed wire through the corners (points in space, in order), turned round if need be
+    so that the face it bounds faces the way the plate stands out (``back``)."""
+    if np.dot(np.cross(across, along), back) < 0.0:
+        corners = corners[::-1]
+    polygon = BRepBuilderAPI_MakePolygon()
+    for corner in corners:
+        polygon.Add(gp_Pnt(*(float(value) for value in corner)))
+    polygon.Close()
+    return polygon.Wire()
+
+
+def polygon_plate(
+    centre: np.ndarray,
+    across: np.ndarray,
+    along: np.ndarray,
+    vertices_mm: Sequence[Sequence[float]],
+    back: np.ndarray,
+    thickness_mm: float,
+) -> TopoDS_Shape:
+    """A flat plate (a fold mirror or a scanner's) whose face is a polygon, as one solid.
+
+    The corners are ``(u, v)`` pairs in mm from ``centre`` along the unit vectors ``across``
+    (u) and ``along`` (v); the plate stands out from the face by ``thickness_mm`` along the unit
+    vector ``back``, as ``plate``.
+    """
+    corners = [centre + u * across + v * along for u, v in vertices_mm]
+    wire = _polygon_wire(corners, across, along, back)
     face = BRepBuilderAPI_MakeFace(wire, True).Face()
     step = gp_Vec(*(float(value) for value in back * thickness_mm))
     return BRepPrimAPI_MakePrism(face, step).Shape()
