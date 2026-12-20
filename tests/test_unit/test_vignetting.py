@@ -209,3 +209,22 @@ def test_an_evaluation_plane_in_front_of_an_unchosen_stop_is_not_reported_as_cho
     result = bench.vignetting(0, max_angle_deg=5.0, points=3)
 
     assert not result.stop_chosen and not result.illumination_note
+
+
+@pytest.mark.parametrize("angle_x_deg, angle_deg", [(5.0, 0.0), (-5.0, 0.0), (3.0, 4.0)])
+def test_relative_illumination_is_the_same_whichever_way_the_field_leans(angle_x_deg, angle_deg):
+    """#473: a field leaning in x gave NaN at every angle (at 0 the beam turned "to the side"
+    was turned along the sweep, so the image area there was 0). For a lens of revolution the
+    way the field leans does not matter."""
+
+    def relative_illumination(angle_x: float, angle_y: float) -> np.ndarray:
+        bench = Bench(empty=True)
+        bench.add_lens("LA1509-A", front_z_mm=20.0)
+        bench.set_field(0, diameter_mm=10.0, angle_deg=angle_y, angle_x_deg=angle_x)
+        bench.set_image_z(120.0)
+        return np.asarray(bench.vignetting().relative_illumination)
+
+    leaning = relative_illumination(angle_x_deg, angle_deg)
+    assert np.all(np.isfinite(leaning))
+    # Alike to 2e-5 (the finite steps of the image area); NaN before the fix.
+    assert leaning == pytest.approx(relative_illumination(0.0, 5.0), abs=1e-4)

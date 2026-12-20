@@ -328,20 +328,29 @@ def _turned(factors: VignettingFactors, turn_deg: float) -> VignettingFactors:
     )
 
 
-def tilted_across(beam: BeamField, step_deg: float) -> BeamField:
+def tilted_across(
+    beam: BeamField, step_deg: float, leaning_as: BeamField | None = None
+) -> BeamField:
     """A copy of a beam with a further slope, tan(``step_deg``), at right angles to the way it
-    leans: in x for a beam that leans in y alone (or not at all), as an analysis's "turned to
-    the side"."""
+    leans (or the way ``leaning_as`` leans, if given): in x for a beam that leans in y alone (or
+    not at all), as an analysis's "turned to the side". Give ``leaning_as`` for a beam swung
+    through 0 along another's lean (``swung_to_angle``): at 0 it leans no way, and x would be
+    along the swing for a beam leaning in x (#473)."""
     slope_x, slope_y = (
         float(np.tan(np.radians(beam.angle_x_deg))),
         float(np.tan(np.radians(beam.angle_deg))),
     )
     step = float(np.tan(np.radians(step_deg)))
-    lean = float(np.hypot(slope_x, slope_y))
-    if beam.angle_x_deg == 0.0 or lean == 0.0:
+    leaning = beam if leaning_as is None else leaning_as
+    lean_x, lean_y = (
+        float(np.tan(np.radians(leaning.angle_x_deg))),
+        float(np.tan(np.radians(leaning.angle_deg))),
+    )
+    lean = float(np.hypot(lean_x, lean_y))
+    if leaning.angle_x_deg == 0.0 or lean == 0.0:
         across_x, across_y = 1.0, 0.0
     else:
-        across_x, across_y = slope_y / lean, -slope_x / lean
+        across_x, across_y = lean_y / lean, -lean_x / lean
     return replace(
         beam,
         angle_x_deg=float(np.degrees(np.arctan(slope_x + step * across_x))),

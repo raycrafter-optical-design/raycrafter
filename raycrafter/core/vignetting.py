@@ -330,7 +330,7 @@ def _image_area_per_patch(state: OpticalState, optic: Optic, angles_deg: np.ndar
             steps_up.append(up.height_y_mm - down.height_y_mm)
             steps_side.append(across_mm)
         else:  # measured by the slopes (dx/dz, dy/dz) of the beam
-            side = _turned_to_the_side(state, here)
+            side = _turned_to_the_side(state, here, light)
             slopes = np.tan(np.radians([angle - FIELD_STEP_DEG, angle + FIELD_STEP_DEG]))
             steps_up.append(slopes[1] - slopes[0])
             steps_side.append(np.tan(np.radians(FIELD_STEP_DEG)))
@@ -354,17 +354,19 @@ def _image_area_per_patch(state: OpticalState, optic: Optic, angles_deg: np.ndar
     return area
 
 
-def _turned_to_the_side(state: OpticalState, beam: BeamField) -> BeamField:
-    """The beam turned FIELD_STEP_DEG to the side: across the way it leans
-    (``fields.tilted_across``), or for a scanned beam across the scan, pivoting on the first
-    scanner (#375) as the scan does.
+def _turned_to_the_side(state: OpticalState, beam: BeamField, swept: AnyField) -> BeamField:
+    """The beam (``swept`` swung to some angle) turned FIELD_STEP_DEG to the side: across the
+    way ``swept`` leans, the way it is swung (``fields.tilted_across``; at 0 the beam itself
+    leans no way, #473), or for a scanned beam across the scan, pivoting on the first scanner
+    (#375) as the scan does.
 
     A scanner at angle a turns a beam that meets it along the axis about the line across the
     scan, which stretches a slope s across it to s / cos(a); the beam is tilted by
     tan(step) cos(a) so that it leaves the scanner tilted by tan(step), as a beam at that angle
     is. (For a beam meeting the scanner at an angle of its own this is not exact.)"""
     if not scanners.is_scanned(state, beam):
-        return tilted_across(beam, FIELD_STEP_DEG)
+        leaning_as = swept if isinstance(swept, BeamField) else None
+        return tilted_across(beam, FIELD_STEP_DEG, leaning_as)
     scan_x, scan_y = scanners.sweep_direction(state, beam)
     scan_angle = np.radians(scanners.swept_angle_deg(beam))
     step = float(np.tan(np.radians(FIELD_STEP_DEG)) * np.cos(scan_angle))
