@@ -332,8 +332,8 @@ def immersion_icon(with_menu_mark: bool = False) -> QIcon:
     return _tool_icon(draw, axis=True, menu=with_menu_mark)
 
 
-def user_part_icon() -> QIcon:
-    """Two lenses held together in a brass tube."""
+def user_part_icon(with_menu_mark: bool = False) -> QIcon:
+    """Two lenses held together in a brass tube: a custom lens."""
 
     def draw(ink: _Drawing) -> None:
         for x in (35, 65):
@@ -341,7 +341,7 @@ def user_part_icon() -> QIcon:
         for y in (19, 74):
             ink.box(24, y, 76, y + 7, palette.TOOL_BRASS, hatch=True)
 
-    return _tool_icon(draw, axis=True)
+    return _tool_icon(draw, axis=True, menu=with_menu_mark)
 
 
 def aperture_icon(with_menu_mark: bool = False) -> QIcon:

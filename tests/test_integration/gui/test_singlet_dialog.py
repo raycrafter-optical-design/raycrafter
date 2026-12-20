@@ -44,7 +44,7 @@ def test_a_singlet_is_made_from_the_user_parts_page_and_placed(application, monk
     window = MainWindow(act508_model())
     window.model.parts_folder = tmp_path
     window.show()
-    window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()
+    window.tool_palette.tool_actions[Tool.ADD_CUSTOM_LENS].trigger()
     bar = window.context_bar
     assert bar.chosen_user_part() is None and bar.new_part_button.isEnabled()
 

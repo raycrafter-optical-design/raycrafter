@@ -16,7 +16,7 @@ from raycrafter.gui.objective_settings import (
     falloff_text,
     medium_name,
 )
-from raycrafter.gui.tool_palette import LENS_FAMILY, Tool
+from raycrafter.gui.tool_palette import CUSTOM_FAMILY, Tool
 from tests.act508 import act508_model
 
 from .helpers import FakeClick, element_menu_action
@@ -48,16 +48,16 @@ def menu_texts(window: MainWindow, index: int) -> list[str]:
     return [action.text() for action in window.build_element_menu(index).actions()]
 
 
-def test_the_objective_tool_is_in_the_lens_buttons_menu(application):
+def test_the_objective_tool_is_in_the_custom_buttons_menu(application):
     window = new_window(application)
     palette = window.tool_palette
-    assert Tool.ADD_OBJECTIVE in LENS_FAMILY
-    texts = [action.text() for action in palette.lens_family_menu.actions()]
+    assert Tool.ADD_OBJECTIVE in CUSTOM_FAMILY
+    texts = [action.text() for action in palette.custom_family_menu.actions()]
     assert "Add objective (datasheet) (O)" in texts
 
-    palette.lens_family_menu.actions()[texts.index("Add objective (datasheet) (O)")].trigger()
+    palette.custom_family_menu.actions()[texts.index("Add objective (datasheet) (O)")].trigger()
     assert window.tools.tool == Tool.ADD_OBJECTIVE
-    shown = [tool for tool in LENS_FAMILY if palette.tool_actions[tool].isVisible()]
+    shown = [tool for tool in CUSTOM_FAMILY if palette.tool_actions[tool].isVisible()]
     assert shown == [Tool.ADD_OBJECTIVE]
     bar = window.context_bar
     assert bar.pages.currentWidget() is bar.objective_page.parentWidget()

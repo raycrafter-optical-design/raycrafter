@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import QStyle
 from raycrafter.gui.style import style_sheet
 from raycrafter.gui.tool_palette import APERTURE_FAMILY, PALETTE_WIDTH_PX, Tool, ToolPalette
 
-MENU_NAMES = ["lens_family_menu", "aperture_family_menu", "focus_criteria_menu"]
+MENU_NAMES = ["custom_family_menu", "aperture_family_menu", "focus_criteria_menu"]
 
 
 @pytest.fixture
@@ -31,7 +31,7 @@ def _click(palette, action, in_corner):
 @pytest.mark.parametrize("menu_name", MENU_NAMES[:2])
 def test_the_corner_triangle_opens_the_menu_and_nothing_else(palette, menu_name):
     action = {
-        "lens_family_menu": palette.tool_actions[Tool.ADD_CATALOGUE_LENS],
+        "custom_family_menu": palette.tool_actions[Tool.ADD_CUSTOM_LENS],
         "aperture_family_menu": palette.tool_actions[Tool.ADD_APERTURE],
     }[menu_name]
     used = []
@@ -43,9 +43,9 @@ def test_the_corner_triangle_opens_the_menu_and_nothing_else(palette, menu_name)
 
 
 def test_a_click_elsewhere_on_the_button_chooses_the_tool(palette):
-    _click(palette, palette.tool_actions[Tool.ADD_CATALOGUE_LENS], in_corner=False)
-    assert palette.current_tool() == Tool.ADD_CATALOGUE_LENS
-    assert not palette.lens_family_menu.isVisible()
+    _click(palette, palette.tool_actions[Tool.ADD_CUSTOM_LENS], in_corner=False)
+    assert palette.current_tool() == Tool.ADD_CUSTOM_LENS
+    assert not palette.custom_family_menu.isVisible()
 
 
 def test_every_button_fits_the_narrow_palette(palette):
@@ -104,3 +104,21 @@ def test_the_aperture_button_holds_the_obstruction(palette):
     )
     assert menu.isVisible()  # the triangle opens the same menu from either tool
     menu.close()
+
+
+def test_window_and_immersion_have_their_own_buttons_in_front_of_the_aperture(palette):
+    """#368: the lens, window and immersion tools are buttons of their own, each shown, and
+    the custom parts' button (with the objective) comes before them."""
+    visible = [
+        tool
+        for tool, action in palette.tool_actions.items()
+        if palette.widgetForAction(action) is not None and action.isVisible()
+    ]
+    order = [
+        Tool.ADD_CATALOGUE_LENS,
+        Tool.ADD_CUSTOM_LENS,
+        Tool.ADD_WINDOW,
+        Tool.ADD_MEDIUM,
+        Tool.ADD_APERTURE,
+    ]
+    assert [tool for tool in visible if tool in order] == order

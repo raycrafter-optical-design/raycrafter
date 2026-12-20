@@ -8,8 +8,8 @@ A corner triangle marks a button with a menu: clicking the triangle (or right-cl
 button) opens it beside the palette.
 
 Some buttons hold a family of tools (``TOOL_FAMILIES``) and show one of them at a time. The
-Lens button holds a catalogue lens, a window, a datasheet objective and an immersion medium
-(``LENS_FAMILY``, #187); the Aperture button holds an aperture and an obstruction
+Custom button holds a custom lens (designed, or saved by the user) and a datasheet objective
+(``CUSTOM_FAMILY``, #368); the Aperture button holds an aperture and an obstruction
 (``APERTURE_FAMILY``). The button's menu chooses which tool it shows and starts it; each tool
 keeps its own shortcut and icon.
 
@@ -56,10 +56,10 @@ class Tool(Enum):
     MOVE = "move"
     ADD_PARAXIAL_LENS = "add paraxial lens"
     ADD_CATALOGUE_LENS = "add catalogue lens"
-    ADD_WINDOW = "add window"
+    ADD_CUSTOM_LENS = "add custom lens"
     ADD_OBJECTIVE = "add objective"
+    ADD_WINDOW = "add window"
     ADD_MEDIUM = "immersion medium"
-    ADD_USER_PART = "add user part"
     ADD_APERTURE = "add aperture"
     ADD_OBSTRUCTION = "add obstruction"
     ADD_MIRROR = "add fold mirror"
@@ -72,26 +72,21 @@ class Tool(Enum):
 TOOL_DETAILS: dict[Tool, tuple] = {
     Tool.MOVE: (move_icon, "Move", "Move", "V"),
     Tool.ADD_PARAXIAL_LENS: (paraxial_lens_icon, "Paraxial", "Add paraxial lens", "P"),
-    Tool.ADD_CATALOGUE_LENS: (
-        lambda: catalogue_lens_icon(with_menu_mark=True),
-        "Lens",
-        "Add catalogue lens",
-        "L",
+    Tool.ADD_CATALOGUE_LENS: (catalogue_lens_icon, "Lens", "Add catalogue lens", "L"),
+    Tool.ADD_CUSTOM_LENS: (
+        lambda: user_part_icon(with_menu_mark=True),
+        "Custom",
+        "Add custom lens",
+        "U",
     ),
-    Tool.ADD_WINDOW: (lambda: window_icon(with_menu_mark=True), "Window", "Add window", "W"),
     Tool.ADD_OBJECTIVE: (
         lambda: objective_icon(with_menu_mark=True),
         "Objective",
         "Add objective (datasheet)",
         "O",
     ),
-    Tool.ADD_MEDIUM: (
-        lambda: immersion_icon(with_menu_mark=True),
-        "Immersion",
-        "Immersion medium",
-        "I",
-    ),
-    Tool.ADD_USER_PART: (user_part_icon, "My parts", "Add user part", "U"),
+    Tool.ADD_WINDOW: (window_icon, "Window", "Add window", "W"),
+    Tool.ADD_MEDIUM: (immersion_icon, "Immersion", "Immersion medium", "I"),
     Tool.ADD_APERTURE: (
         lambda: aperture_icon(with_menu_mark=True),
         "Aperture",
@@ -110,15 +105,13 @@ TOOL_DETAILS: dict[Tool, tuple] = {
 }
 
 # Tools that share one button, which shows one of them at a time; the first is shown at start.
-LENS_FAMILY = (Tool.ADD_CATALOGUE_LENS, Tool.ADD_WINDOW, Tool.ADD_OBJECTIVE, Tool.ADD_MEDIUM)
+CUSTOM_FAMILY = (Tool.ADD_CUSTOM_LENS, Tool.ADD_OBJECTIVE)
 APERTURE_FAMILY = (Tool.ADD_APERTURE, Tool.ADD_OBSTRUCTION)
-TOOL_FAMILIES = (LENS_FAMILY, APERTURE_FAMILY)
+TOOL_FAMILIES = (CUSTOM_FAMILY, APERTURE_FAMILY)
 # The family menus' icons: the tools' own, without the corner triangle.
 FAMILY_MENU_ICONS = {
-    Tool.ADD_CATALOGUE_LENS: catalogue_lens_icon,
-    Tool.ADD_WINDOW: window_icon,
+    Tool.ADD_CUSTOM_LENS: user_part_icon,
     Tool.ADD_OBJECTIVE: objective_icon,
-    Tool.ADD_MEDIUM: immersion_icon,
     Tool.ADD_APERTURE: aperture_icon,
     Tool.ADD_OBSTRUCTION: obstruction_icon,
 }
@@ -202,7 +195,7 @@ class ToolPalette(QToolBar):
         for family in TOOL_FAMILIES:
             self._add_family_menu(family)
             self.show_in_button(family[0])
-        self.lens_family_menu = self.family_menus[LENS_FAMILY]
+        self.custom_family_menu = self.family_menus[CUSTOM_FAMILY]
         self.aperture_family_menu = self.family_menus[APERTURE_FAMILY]
 
         # Preview actions never enter the exclusive group of placement tools.

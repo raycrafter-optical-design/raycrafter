@@ -9,7 +9,7 @@ Choosing a tool shows its settings in the context bar and starts it:
 - Add paraxial lens: a ghost of a paraxial lens (default focal length and diameter) follows
   the pointer and the context bar stays empty; a click places it and goes back to Move with
   the new lens selected, when the bar shows its settings. Another needs the tool chosen again.
-- Add user part: a ghost of the part chosen in the context bar's drop-down follows the
+- Add custom lens (the Custom button, #368): a ghost of the part chosen in the context bar's drop-down follows the
   pointer; a click places it. Rename and Delete beside the drop-down act on the saved part
   it shows (``rename_chosen_user_part``, ``delete_chosen_user_part``); Delete asks first.
   New designs a glass singlet and saves it as a part (``make_singlet_part``, #368).
@@ -26,12 +26,12 @@ Choosing a tool shows its settings in the context bar and starts it:
   a detector on the bench already, the tool starts from that one, and moves it.
 - Add catalogue lens: choose a lens from the left drawer. A click places the ghost
   and leaves the catalogue open for another choice. Escape or V returns to Move.
-- Add window (from the Lens button's menu): the same as a mirror, for a window of the
+- Add window: the same as a mirror, for a window of the
   diameter, thickness, material and coating in the context bar (``window_settings``).
-- Add objective (from the Lens button's menu): a datasheet objective (#355) of the values in
+- Add objective (from the Custom button's menu): a datasheet objective (#355) of the values in
   the context bar (``objective_settings``): the same as a window. Its principal plane is
   where the click is; the body is drawn out in front of it to the object's working distance.
-- Immersion (from the Lens button's menu): the gap under the pointer is outlined in the
+- Immersion: the gap under the pointer is outlined in the
   colour of the medium chosen in the context bar, and a click fills it with that medium
   (``raycrafter.gui.medium_graphics``). The tool stays active, so several gaps can be filled
   in a row, until Escape, V or another tool ends it. With Move, a click in a filled gap
@@ -205,7 +205,7 @@ class ToolActions:
             self.select_element(just_placed[0])
         if tool == Tool.ADD_PARAXIAL_LENS:
             self.start_paraxial_lens_placement()
-        elif tool == Tool.ADD_USER_PART:
+        elif tool == Tool.ADD_CUSTOM_LENS:
             problems = self.read_user_parts()
             self.bar.set_user_parts(self.user_part_labels())
             self.start_user_part_placement()

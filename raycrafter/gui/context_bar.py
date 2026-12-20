@@ -277,7 +277,7 @@ class ContextBar(QToolBar):
             Tool.ADD_OBJECTIVE: self.objective_page.parentWidget(),
             Tool.ADD_MEDIUM: self.medium_page.parentWidget(),
             Tool.ADD_PARAXIAL_LENS: self.paraxial_page.parentWidget(),
-            Tool.ADD_USER_PART: self.user_part_page.parentWidget(),
+            Tool.ADD_CUSTOM_LENS: self.user_part_page.parentWidget(),
         }
         self.addWidget(self.pages)
         self.pages.currentChanged.connect(lambda _row: self._fit_to_current_page())

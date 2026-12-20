@@ -55,7 +55,7 @@ def test_locked_lenses_become_an_assembly_that_flips_saves_and_is_placed_again(
     window.save_as_user_part(0)
     assert [part.name for part in window.model.user_parts()] == ["Pair"]
 
-    window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()  # starts placing the part
+    window.tool_palette.tool_actions[Tool.ADD_CUSTOM_LENS].trigger()  # starts placing the part
     placement = window.side_view.placement
     assert placement is not None and placement.name == "Pair" and len(placement.ghosts) == 2
     window.side_view.on_scene_clicked(FakeClick(scene_point_on_axis(window.side_view, 40.0)))
@@ -78,7 +78,7 @@ def test_user_parts_are_renamed_and_deleted_from_the_context_bar(
     window.model.save_user_part(0, "first")
     window.model.save_user_part(0, "second")
     window.show()
-    window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()
+    window.tool_palette.tool_actions[Tool.ADD_CUSTOM_LENS].trigger()
     bar = window.context_bar
     assert bar.chosen_user_part() == "first"
 
@@ -88,7 +88,7 @@ def test_user_parts_are_renamed_and_deleted_from_the_context_bar(
     bar.rename_part_button.click()
     assert bar.chosen_user_part() == "third"
     assert window.side_view.placement.name == "third"  # the ghost is of the renamed part
-    assert window.tool_palette.current_tool() == Tool.ADD_USER_PART
+    assert window.tool_palette.current_tool() == Tool.ADD_CUSTOM_LENS
 
     answers = [QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]
     monkeypatch.setattr(
@@ -104,7 +104,7 @@ def test_user_parts_are_renamed_and_deleted_from_the_context_bar(
     bar.delete_part_button.click()
     assert window.model.user_parts() == [] and window.side_view.placement is None
     assert not bar.rename_part_button.isEnabled() and not bar.delete_part_button.isEnabled()
-    assert window.tool_palette.current_tool() == Tool.ADD_USER_PART
+    assert window.tool_palette.current_tool() == Tool.ADD_CUSTOM_LENS
     assert len(window.model.state.elements) == 2
     window.close()
 
@@ -174,7 +174,7 @@ def test_a_single_lens_is_saved_as_a_user_part_from_its_menu(application, monkey
     (part,) = window.model.user_parts()
     assert part.name == "My lens" and len(part.elements) == 1
 
-    window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()
+    window.tool_palette.tool_actions[Tool.ADD_CUSTOM_LENS].trigger()
     window.side_view.on_scene_clicked(FakeClick(scene_point_on_axis(window.side_view, 40.0)))
     assert len(window.model.state.elements) == 2
     assert all(element.assembly_id is None for element in window.model.state.elements)

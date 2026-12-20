@@ -621,7 +621,7 @@ def test_a_relay_saved_as_a_user_part_is_placed_as_a_live_relay(
     window.model.parts_folder = tmp_path
     window.show()
     application.processEvents()
-    window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()
+    window.tool_palette.tool_actions[Tool.ADD_CUSTOM_LENS].trigger()
     assert window.tools.user_part_labels() == [("Relay  (4f relay, 250.0 mm)", "Relay")]
     window.side_view.on_scene_clicked(FakeClick(scene_point_on_axis(window.side_view, 60.0)))
     model = window.model
@@ -654,7 +654,7 @@ def test_unreadable_parts_are_counted_after_the_placing_hint_and_read_once(
     monkeypatch.setattr(
         user_parts, "load_parts", lambda folder: readings.append(folder) or load_parts(folder)
     )
-    window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()
+    window.tool_palette.tool_actions[Tool.ADD_CUSTOM_LENS].trigger()
     assert len(readings) == 1  # one reading for the drop-down, the ghost and the problems
     message = window.statusBar().currentMessage()
     assert message.startswith("Click on the axis to place Relay.")

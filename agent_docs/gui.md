@@ -182,7 +182,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `ObjectiveSettings`: f, NA, medium drop-down with its index box, working distance, back
   aperture diameter, and a "Limits…" button for `ObjectiveLimitsDialog`: back aperture
   distance and the field limit). A size of 0 is "not given" (None). Tool `ADD_OBJECTIVE`
-  (key O, Lens button's menu); `ToolActions.on_objective_changed` applies it with
+  (key O, Custom button's menu); `ToolActions.on_objective_changed` applies it with
   `dataclasses.replace` on the objective (refusal to the status bar). The objective's body is
   drawn out in front of its z, so picking, the drag region, the hover tag and the ghost's tag use
   `lens_shapes.drawn_extent_z`, not `z..back_z` (`ElementGraphics.front_offset_mm` keeps a drag
@@ -432,9 +432,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `_lens_items` only the rows built). The last column holds the count on group rows. A slider's free end never limits the other's
   span (`ChosenRange.chosen_limits_mm`).
 - `tool_palette` (`Tool`, `TOOL_DETAILS`; a button may hold a family of tools (`TOOL_FAMILIES`,
-  `FAMILY_OF`): the Lens button `LENS_FAMILY` (catalogue lens, window, objective, immersion), the
-  Aperture button `APERTURE_FAMILY` (aperture, obstruction); chosen by corner click or right-click,
-  one tool shown at a time (`show_in_button`), shortcuts (L W O I, A B) as `QShortcut`s since a
+  `FAMILY_OF`): the Custom button `CUSTOM_FAMILY` (custom lens, objective; #368), the
+  Aperture button `APERTURE_FAMILY` (aperture, obstruction); Lens, Window and Immersion have
+  buttons of their own (Rob 261220); chosen by corner click or right-click,
+  one tool shown at a time (`show_in_button`), family shortcuts (U O, A B) as `QShortcut`s since a
   hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
   icons (38 px ink drawings on the 44 px palette and in menus, medallions in the context bar); settings of a selected paraxial lens or aperture (`aperture_slider`). The paraxial page's
