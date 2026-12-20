@@ -8,7 +8,8 @@ and, as its largest angle, the part's own maximum (``scanners.check_part_limit``
 fields and files are those of any scanning mirror. Each mirror is named at placement (its
 ``label``): a single by the part number, a pair's mirrors "<part> fast" and "<part> slow" (the
 first, smaller mirror is the fast one of a close-coupled pair, the second the slow; the words
-mean nothing for separate scanners). Fields, legends and reports name a scanner by that name.
+mean nothing for separate scanners), a mirror of a pair placed alone "<part> mirror 1" or
+"<part> mirror 2". Fields, legends and reports name a scanner by that name.
 
 **The outline in the bench mirror's axes.** The catalogue's axes ``(u, v)`` run along the
 shaft (from the motor to the mirror) and across it, counter-clockwise seen from the front
@@ -44,6 +45,13 @@ the user's: to turn a unit, turn its first mirror) and the number of mirrors in 
 the fields are made again (``scanners.sync_fields``), so after every edit, undo, file load and
 part insert. Editing a pair's second ``turn_deg`` is refused (``fold_mirrors``). A single's turn
 is free.
+
+**A pair is a pair only while its two mirrors are in one assembly** (a non-None ``assembly_id``).
+Once the assembly is split (``assemblies.split_assembly``), or for one mirror of a pair placed
+alone (``make_scanner(..., mirror_index=...)``, #487), each mirror is a single scanner: its turn is
+its own and free, and its outline stays the part's, per mirror (``face_settings``). The pair
+rules (the second's derived turn, the midpoint plane, the fast axis rule b) stop with the
+assembly.
 
 **The gap of a pair** is the distance along the beam between where its axis meets the two faces,
 as for any two mirrors. The catalogue's ``pivot_spacing_mm`` is that between the two shafts,
@@ -89,10 +97,13 @@ DEFAULT_MAX_ANGLE_DEG = 5.0  # a new scanner scans this far, or its part's maxim
 DEFAULT_ANGLE_COUNT = 3
 
 
-def default_rotation_deg(entry: ScannerEntry) -> float:
+def default_rotation_deg(entry: ScannerEntry, mirror_index: int | None = None) -> float:
     """The rotation a new scanner of this part gets unless one is chosen: a single scanner
-    turns the light up and scans in the side view's plane, a pair is not turned."""
-    return PAIR_DEFAULT_ROTATION_DEG if entry.is_pair else SINGLE_DEFAULT_ROTATION_DEG
+    (or one mirror of a pair placed alone, ``mirror_index`` given) turns the light up and scans
+    in the side view's plane, a pair is not turned."""
+    if entry.is_pair and mirror_index is None:
+        return PAIR_DEFAULT_ROTATION_DEG
+    return SINGLE_DEFAULT_ROTATION_DEG
 
 
 def _check_choices(rotation_deg: float) -> None:
@@ -101,11 +112,14 @@ def _check_choices(rotation_deg: float) -> None:
         raise ValueError(f"A scanner is turned by 0, 90, 180 or 270 degrees, not {rotation_deg!r}")
 
 
-def mirror_label(entry: ScannerEntry, mirror_index: int) -> str:
+def mirror_label(entry: ScannerEntry, mirror_index: int, alone: bool = False) -> str:
     """What a catalogue scanner's mirror is called at placement: the part number, and for a pair
-    the part number and "fast" or "slow" (module docstring)."""
+    the part number and "fast" or "slow"; for one mirror of a pair placed ``alone``, the part
+    number and "mirror 1" or "mirror 2" (module docstring)."""
     if not entry.is_pair:
         return entry.part_number
+    if alone:
+        return f"{entry.part_number} mirror {mirror_index + 1}"
     return f"{entry.part_number} {PAIR_WORDS[mirror_index]}"
 
 
@@ -162,6 +176,7 @@ def make_scanner(
     rotation_deg: float | None = None,
     mirrors_before: int = 0,
     state: OpticalState | None = None,
+    mirror_index: int | None = None,
 ) -> list[PlacedMirror]:
     """The mirrors of a catalogue scanner, not yet on the bench: one, or two in beam order.
 
@@ -180,21 +195,32 @@ def make_scanner(
     state : OpticalState, optional
         The bench it is for: the mirrors' names then differ from those already on it
         (``_unique_labels``).
+    mirror_index : int, optional
+        For a pair: make only this mirror (0 or 1), a single scanner with the part's face,
+        angle limit and rated beam for that mirror (#487). By default a pair is made whole.
 
     Raises
     ------
     ValueError
-        For a rotation the part does not have.
+        For a rotation the part does not have, or a mirror the part has not.
     """
+    if mirror_index is not None and not 0 <= mirror_index < len(entry.mirrors):
+        raise ValueError(f"The {entry.part_number} has no mirror {mirror_index}")
+    alone = mirror_index is not None
     if rotation_deg is None:
-        rotation_deg = default_rotation_deg(entry)
+        rotation_deg = default_rotation_deg(entry, mirror_index)
     _check_choices(rotation_deg)
-    labels = _unique_labels(
-        state, [mirror_label(entry, number) for number in range(len(entry.mirrors))]
-    )
-    turns = unit_turns_deg(entry, rotation_deg, mirrors_before)
+    wanted = [] if mirror_index is None else [mirror_index]
+    wanted = wanted or list(range(len(entry.mirrors)))
+    labels = _unique_labels(state, [mirror_label(entry, number, alone) for number in wanted])
+    if mirror_index is not None:
+        turns = {mirror_index: rotation_deg % 360.0}  # a lone mirror's turn is its own
+    else:
+        turns = dict(enumerate(unit_turns_deg(entry, rotation_deg, mirrors_before)))
     placed = []
     for number, mirror in enumerate(entry.mirrors):
+        if number not in wanted:
+            continue
         scan = MirrorScan(
             max_angle_deg=min(DEFAULT_MAX_ANGLE_DEG, mirror.max_optical_angle_deg),
             angle_count=DEFAULT_ANGLE_COUNT,
@@ -202,13 +228,13 @@ def make_scanner(
             part=ScannerPart(entry.maker, entry.part_number, number),
         )
         new_mirror = fold_mirrors.make_mirror(
-            z + (internal_gap_mm(entry) if number else 0.0),
+            z + (internal_gap_mm(entry) if number and not alone else 0.0),
             incidence_deg=INCIDENCE_DEG,
             turn_deg=turns[number],
             scan=scan,
             **face_settings(mirror, mirrors_before + number),
         )
-        new_mirror.label = labels[number]
+        new_mirror.label = labels[wanted.index(number)]
         placed.append(new_mirror)
     return placed
 
@@ -224,7 +250,7 @@ def resync_parts(state: OpticalState) -> None:
     """
     catalogue = scanner_catalogue.load_scanners()  # cached
     mirrors_before = 0
-    first_of_pair: dict[tuple[str, int | None], tuple[PlacedMirror, int]] = {}
+    first_of_pair: dict[tuple[str, int], tuple[PlacedMirror, int]] = {}
     for element in state.elements:
         if not isinstance(element, PlacedMirror):
             continue
@@ -235,14 +261,16 @@ def resync_parts(state: OpticalState) -> None:
             for name, value in wanted.items():
                 if getattr(element, name) != value:
                     setattr(element, name, value)
-            key = (part.part_number, element.assembly_id)
-            if part.mirror_index == 0:
-                first_of_pair[key] = (element, mirrors_before)
-            elif key in first_of_pair:
-                first, before_first = first_of_pair[key]
-                turn = unit_turns_deg(entry, first.turn_deg, before_first)[1]
-                if element.turn_deg != turn:
-                    element.turn_deg = turn
+            # A pair only while its mirrors share an assembly: a split or lone mirror is single.
+            if element.assembly_id is not None:
+                key = (part.part_number, element.assembly_id)
+                if part.mirror_index == 0:
+                    first_of_pair[key] = (element, mirrors_before)
+                elif key in first_of_pair:
+                    first, before_first = first_of_pair[key]
+                    turn = unit_turns_deg(entry, first.turn_deg, before_first)[1]
+                    if element.turn_deg != turn:
+                        element.turn_deg = turn
         mirrors_before += 1
 
 
@@ -259,6 +287,7 @@ def place_scanner(
     state: OpticalState,
     entry: ScannerEntry,
     rotation_deg: float | None = None,
+    mirror_index: int | None = None,
 ) -> list[int]:
     """Put a scanner just behind the last element (as ``placement.append_element`` does one
     element), and make the fields (``insert_scanner``). Returns the new elements' indices.
@@ -269,7 +298,9 @@ def place_scanner(
         As ``make_scanner`` and ``insert_scanner``, or if there is no room: the gap to the image
         plane is locked.
     """
-    trial: list[AnyElement] = list(make_scanner(entry, 0.0, rotation_deg, state=state))  # length
+    trial: list[AnyElement] = list(
+        make_scanner(entry, 0.0, rotation_deg, state=state, mirror_index=mirror_index)
+    )  # for its length
     wanted_z = (
         placement.INITIAL_LENS_Z
         if not state.elements
@@ -278,7 +309,7 @@ def place_scanner(
     front_z = placement.free_front_z(state, trial, wanted_z, into_locked_gaps=False)
     if front_z is None:
         raise ValueError("There is no room for the scanner: the gap to the image plane is locked")
-    return insert_scanner(state, entry, front_z, rotation_deg)
+    return insert_scanner(state, entry, front_z, rotation_deg, mirror_index=mirror_index)
 
 
 def insert_scanner(
@@ -287,10 +318,12 @@ def insert_scanner(
     z: float,
     rotation_deg: float | None = None,
     max_image_z: float = np.inf,
+    mirror_index: int | None = None,
 ) -> list[int]:
     """Put a scanner on the bench with its first mirror's face at ``z`` (mm), as
     ``placement.insert_elements`` does a run of elements, then make the fields
-    (``scanners.sync_fields``). A pair becomes a locked assembly named after the part.
+    (``scanners.sync_fields``). A pair becomes a locked assembly named after the part; with
+    ``mirror_index`` only that mirror of a pair is placed, a single scanner (``make_scanner``).
 
     Returns
     -------
@@ -305,10 +338,18 @@ def insert_scanner(
         ``placement.insert_elements`` (overlap, a locked gap). Nothing is changed then.
     """
     new_mirrors: list[AnyElement] = list(
-        make_scanner(entry, z, rotation_deg, mirrors_before=mirrors_in_front(state, z), state=state)
+        make_scanner(
+            entry,
+            z,
+            rotation_deg,
+            mirrors_before=mirrors_in_front(state, z),
+            state=state,
+            mirror_index=mirror_index,
+        )
     )
+    whole_pair = entry.is_pair and mirror_index is None
     return placement.insert_elements(
-        state, new_mirrors, max_image_z, assembly_name=entry.part_number if entry.is_pair else None
+        state, new_mirrors, max_image_z, assembly_name=entry.part_number if whole_pair else None
     )
 
 
@@ -336,8 +377,10 @@ def beam_warnings(state: OpticalState) -> list[str]:
     warnings = []
     for mirror in scanners.scanning_mirrors(state):
         part = None if mirror.scan is None else mirror.scan.part
-        if part is None or part.mirror_index != 0 or part.part_number not in catalogue:
+        if part is None or part.part_number not in catalogue:
             continue
+        if mirror.assembly_id is not None and part.mirror_index != 0:
+            continue  # the second mirror of a pair sees the beam the first does
         rated_mm = catalogue[part.part_number].max_beam_diameter_mm
         if rated_mm is not None and mirror.z < first_power_z and widest_mm > rated_mm:
             warnings.append(

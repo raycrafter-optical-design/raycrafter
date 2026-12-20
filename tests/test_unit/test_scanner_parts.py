@@ -21,6 +21,7 @@ from raycrafter.core import (
     assemblies,
     fold_mirrors,
     fold_path,
+    key_planes,
     mirror_outline,
     placement,
     scanner_parts,
@@ -849,3 +850,63 @@ def test_a_pair_is_not_turned_unless_asked_and_a_chosen_rotation_is_kept():
     assert scanner_mirrors(state)[0].turn_deg == scanner_parts.PAIR_DEFAULT_ROTATION_DEG
     state = scanner_bench("QS7X-AG", rotation_deg=0.0)
     assert scanner_mirrors(state)[0].turn_deg == 0.0
+
+
+# ---------------------------------------------------------------- a split pair is two scanners (#487)
+
+
+def test_the_second_mirror_of_a_split_pair_turns_freely_and_stays():
+    model = OpticalModel(empty=True)
+    model.add_scanner("GVS002")
+    with pytest.raises(ValueError, match="first mirror"):
+        model.set_mirror(1, turn_deg=123.0)  # while a pair, its turn follows the first's
+    model.split_assembly(0)
+    model.set_mirror(1, turn_deg=123.0)
+    assert model.state.elements[1].turn_deg == 123.0
+    scanners.sync_fields(model.state)  # the resync that runs after every edit
+    model.set_mirror(0, turn_deg=180.0)  # turning the first no longer drags the second
+    assert model.state.elements[1].turn_deg == 123.0
+    # Each outline is still the part's, per mirror.
+    entry = find_scanner("GVS002")
+    for number, mirror in enumerate(model.state.elements):
+        wanted = scanner_parts.face_settings(entry.mirrors[number], number)
+        assert mirror.outline_mm == wanted["outline_mm"]
+
+
+def test_one_mirror_of_a_pair_is_placed_alone_as_a_single_scanner():
+    entry = find_scanner("Saturn 5B-5mm")
+    model = OpticalModel(empty=True)
+    (index,) = model.add_scanner("Saturn 5B-5mm", mirror_index=1)
+    (mirror,) = model.state.elements
+    assert (index, mirror.name) == (0, "Saturn 5B-5mm mirror 2")
+    assert mirror.assembly_id is None and not model.state.assembly_names
+    assert mirror.scan.part == ScannerPart(entry.maker, entry.part_number, 1)
+    assert mirror.turn_deg == scanner_parts.SINGLE_DEFAULT_ROTATION_DEG
+    assert mirror.scan.max_angle_deg <= entry.mirrors[1].max_optical_angle_deg
+    wanted = scanner_parts.face_settings(entry.mirrors[1], 0)
+    assert mirror.outline_mm == wanted["outline_mm"]
+    model.set_mirror(0, turn_deg=0.0)  # free
+    assert model.state.elements[0].turn_deg == 0.0
+    model.add_scanner("Saturn 5B-5mm", mirror_index=0)
+    assert [element.name for element in model.state.elements] == [
+        "Saturn 5B-5mm mirror 2",
+        "Saturn 5B-5mm mirror 1",
+    ]
+    assert model.state.elements[1].turn_deg == scanner_parts.SINGLE_DEFAULT_ROTATION_DEG
+    with pytest.raises(ValueError, match="no mirror"):
+        model.add_scanner("Saturn 5B-5mm", mirror_index=2)
+
+
+def test_the_pair_rules_apply_only_while_both_mirrors_share_an_assembly():
+    model = OpticalModel(empty=True)
+    model.add_scanner("GVS002")
+    model.add_scanner("QG4X-AG")  # a single galvo with a much smaller face (31.5 mm2 against 66.5)
+    assert scanners.fast_mirror(model.state).name == "GVS002 fast"  # rule b beats rule c
+    midpoints = [
+        plane for plane in key_planes.scanner_planes(model.state) if "midpoint" in plane.label
+    ]
+    assert len(midpoints) == 1
+    model.split_assembly(0)
+    assert scanners.fast_mirror(model.state).name == "QG4X-AG"  # rule b is gone: rule c decides
+    assert not [p for p in key_planes.scanner_planes(model.state) if "midpoint" in p.label]
+    assert [anchor.name for anchor in key_planes.anchors(model.state, 0)] == ["itself"]

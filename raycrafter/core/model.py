@@ -504,11 +504,12 @@ class OpticalModel:
         self,
         part_number: str,
         rotation_deg: float | None = None,
+        mirror_index: int | None = None,
     ) -> list[int]:
-        """Put a catalogue scanner just behind the last element; the new mirrors' indices (see
-        ``scanner_parts.place_scanner``)."""
+        """Put a catalogue scanner just behind the last element (one mirror of a pair if
+        ``mirror_index``); the new mirrors' indices (see ``scanner_parts.place_scanner``)."""
         entry = scanner_catalogue.find_scanner(part_number)
-        return scanner_parts.place_scanner(self.state, entry, rotation_deg)
+        return scanner_parts.place_scanner(self.state, entry, rotation_deg, mirror_index)
 
     @_edits_fields
     @_keeps_instruments
@@ -518,11 +519,14 @@ class OpticalModel:
         z: float,
         rotation_deg: float | None = None,
         max_image_z: float = np.inf,
+        mirror_index: int | None = None,
     ) -> list[int]:
-        """Put a catalogue scanner on the bench with its face at ``z`` (see
-        ``scanner_parts.insert_scanner``)."""
+        """Put a catalogue scanner (or one mirror of a pair) on the bench with its face at ``z``
+        (see ``scanner_parts.insert_scanner``)."""
         entry = scanner_catalogue.find_scanner(part_number)
-        return scanner_parts.insert_scanner(self.state, entry, z, rotation_deg, max_image_z)
+        return scanner_parts.insert_scanner(
+            self.state, entry, z, rotation_deg, max_image_z, mirror_index
+        )
 
     def set_fast_scanner(self, element_index: int | None) -> None:
         """Choose the scanner the sweeps turn, None for the automatic choice (see

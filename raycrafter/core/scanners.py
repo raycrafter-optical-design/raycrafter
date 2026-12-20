@@ -483,8 +483,9 @@ def automatic_fast_number(state: OpticalState) -> int:
     that applies decides:
 
     a. A resonant scanner (catalogue kind "resonant"); the first on the path if several.
-    b. The first mirror of a close-coupled catalogue pair (the smaller by hardware, the second
-       being larger); the first such pair on the path.
+    b. The first mirror of a close-coupled catalogue pair still in its assembly (the smaller by
+       hardware, the second being larger); the first such pair on the path. Mirrors of a split
+       pair, or placed alone, are separate scanners and left to c and d.
     c. Among the others, a galvo whose face is much smaller than every other's (its area at most
        ``MUCH_SMALLER_AREA_RATIO`` of the next smallest's).
     d. The first scanning mirror on the path (also the only one).
@@ -495,9 +496,10 @@ def automatic_fast_number(state: OpticalState) -> int:
         if entry is not None and entry.kind == "resonant":
             return number
     for number, (mirror, entry) in enumerate(zip(mirrors, entries, strict=True)):
-        if entry is not None and entry.is_pair and mirror.scan is not None:
-            if mirror.scan.part is not None and mirror.scan.part.mirror_index == 0:
-                return number
+        if entry is not None and entry.is_pair and mirror.assembly_id is not None:
+            if mirror.scan is not None and mirror.scan.part is not None:
+                if mirror.scan.part.mirror_index == 0:
+                    return number
     if len(mirrors) >= 2:
         areas = [face_area_mm2(mirror) for mirror in mirrors]
         smallest = min(range(len(mirrors)), key=lambda number: areas[number])

@@ -435,6 +435,7 @@ def _refuse_changes_to_a_scanner_part(mirror: PlacedMirror, settings: dict[str, 
         )
     if (
         part.mirror_index == 1
+        and mirror.assembly_id is not None  # only a pair's second follows; a lone mirror is single
         and "turn_deg" in settings
         and float(settings["turn_deg"]) % 360.0 != mirror.turn_deg
     ):

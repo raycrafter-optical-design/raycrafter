@@ -48,7 +48,7 @@ from raycrafter.core.phantom_settings import (
     phantom_from_file,
     phantom_to_file,
 )
-from raycrafter.core.placement import source_plane_problem
+from raycrafter.core.placement import put_source_in_front, source_plane_problem
 from raycrafter.core.project_elements import element_from_dict, element_to_dict
 from raycrafter.core.project_fields import (
     field_from_dict,
@@ -563,6 +563,12 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
     _drop_fold_mirror_stop(state, prefix, notes)
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
+    if put_source_in_front(state, state.source_z, mirrors_only=True) and notes is not None:
+        notes.append(
+            f"The {prefix}design had its source plane behind a mirror or scanner (#486): the "
+            "gap from the source plane is no longer locked, and the plane is at the start of "
+            "the axis."
+        )
     problem = source_plane_problem(state)
     if problem is not None:
         raise ProjectFileError(f"{prefix}source_z_mm is {source_z} mm. {problem}.")

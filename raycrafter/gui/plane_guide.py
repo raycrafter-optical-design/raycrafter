@@ -103,7 +103,9 @@ class PlaneGuide:
         state = self.view.model.state
         self.moving = _Moving(
             key="placement",
-            anchors=key_planes.new_element_anchors(state, new_elements[0]),
+            anchors=key_planes.new_element_anchors(
+                state, new_elements[0], paired=len(new_elements) > 1
+            ),
             planes=key_planes.targets(state),
             changes_foci=any(isinstance(element, PlacedLens) for element in new_elements),
             leader=new_elements[0],

@@ -76,7 +76,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   black-box and immersion warnings in `get_summary`, the status bar and the report), `internal_gap_mm`.
   A pair is a locked assembly named after the part. Orientation and gap: the module docstring (read it
   before touching signs; `test_scanner_parts` fits the plates to the CAD's by a rigid motion, for every
-  pair, with 0-2 mirrors in front). OM `add_scanner`, `insert_scanner`, `set_fast_scanner`.
+  pair, with 0-2 mirrors in front). OM `add_scanner`, `insert_scanner` (both take `mirror_index`),
+  `set_fast_scanner`.
   Rules elsewhere: `scanners.check_part_limit` / `part_limit_deg` (the cap, in `make_scan` and
   `set_scan`; a tagged mirror's range is the part's), `scanners.fast_number` / `automatic_fast_number` / `set_fast_scanner` (the design's fast axis,
   below), `fold_mirrors._refuse_changes_to_a_scanner_part` (no curving,
@@ -478,7 +479,12 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   tagged mirror, `moving.move_element` when the order changed, file load) recomputes them from the part,
   the first mirror's `turn_deg` (the unit's rotation; user-free) and the number of mirrors in front
   (`fold_path`'s axes after a mirror are mirror images), leaving right values alone (2 us per call).
-  Editing a pair's second `turn_deg` is refused; a single's turn is free. New edit paths that reorder
+  Editing a pair's second `turn_deg` is refused; a single's turn is free. A pair is a pair only while
+  its mirrors share an assembly (`assembly_id` not None): a split pair's mirrors, and one mirror placed
+  alone (`make_scanner/place_scanner/insert_scanner(mirror_index=)`, #487; label "<part> mirror 1/2",
+  default rotation 90), are single scanners with free turns (outline still per mirror from the part).
+  Rule (b) of `automatic_fast_number`, `scanner_planes`' midpoint, `_pair_anchors` and the rated-beam
+  warning's "first mirror stands for the pair" all check the assembly. New edit paths that reorder
   or add mirrors must reach `sync_fields`.
   A pair's gap is `pivot_spacing - (depth1 + depth2) cos 45` (not `face_spacing_mm`: the straight
   distance between the face points). Splitting a pair's assembly keeps the tags and names.
@@ -567,9 +573,18 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - Several elements may share a z (an aperture touching a lens): z alone gives no order
   (`placement._insertion_index`). A drag never brings the first element or the image gap
   inside their limits (`moving._end_limits`).
-- SP never behind the first lens. SP gap locked at 0 mm by default, so SP follows the first lens.
-  Edits that can move the first lens go through `c.placement` (e.g. `placement.set_gap`, not
-  `gaps.set_gap`). `project_file.save_project` refuses a design that would not load.
+- SP never behind the first lens, mirror or scanner (`placement.first_path_element`: the first
+  element that is not an aperture/obstruction; with object points any element; #486).
+  SP gap locked at 0 mm by default, so SP follows the first lens. The lock ties SP to a first lens with
+  nothing but apertures in front: a lens appended or inserted behind a mirror does not hold it
+  (`_append_element`, `front_limits`), and a mirror/scanner inserted in front of a locked SP that would
+  then be behind it releases the lock and puts SP back where it was, else at the start of the axis
+  (`release_source_behind_front`). An unlocked SP behind a new mirror is refused
+  (`source_plane_problem`). File load repairs a design with SP behind a mirror the same way, with a
+  note (`put_source_in_front`). Autofocus's "SP on the first lens" skips a bench with a mirror in
+  front (`focusing.source_may_go_to_first_lens`). Edits that can move the first lens go through
+  `c.placement` (e.g. `placement.set_gap`, not `gaps.set_gap`). `project_file.save_project` refuses a
+  design that would not load.
 - The IP is moved only to a real focus, or for a collimated output to where `c.focusing` puts
   it (one beam angle: just behind the last element; else the image of the SP). With neither
   (diverging light; several angles with the SP at the first lens) autofocus raises and "Lock

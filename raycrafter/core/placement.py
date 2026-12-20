@@ -9,15 +9,19 @@ At the front of the bench:
 - Nothing comes closer than FIRST_ELEMENT_MIN_Z to the start of the axis, so that it can
   still be dragged.
 - The source plane, where the fields are defined (``OpticalState.source_z``), is never
-  behind the first *lens*. While the gap from the source plane is locked, the source plane
-  keeps its distance in front of whichever lens is first (``keep_source_gap``).
+  behind the first lens, mirror or scanner (``first_path_element``). While the gap from the
+  source plane is locked, the source plane keeps its distance in front of whichever lens is
+  first (``keep_source_gap``). If a mirror or scanner then lands in front of a source plane
+  held that way, the lock cannot hold: it is released and the source plane goes back to where
+  it was, or to the start of the axis if that is behind the new element
+  (``release_source_behind_front``; #486).
 - The lock on the gap from the source plane holds on an empty bench only where the source
   plane has no place of its own (collimated beams at one angle). A scan mirror, the pivot of
   beams at several angles, a point source or an object plane stand where they are, so there is
   no gap to keep (``source_gap_holds``): the first lens leaves the source plane where it is,
   and the gap is then unlocked (#265, #286, #300).
-- With beams, apertures may stand in front of the source plane. With object points the
-  source plane is the object plane, and nothing may stand in front of it.
+- With beams, apertures and obstructions may stand in front of the source plane. With object
+  points the source plane is the object plane, and nothing may stand in front of it.
 
 ``source_plane_problem`` checks these; every edit that could break them calls it.
 
@@ -55,8 +59,10 @@ from raycrafter.core.state import (
     LensAberrations,
     LensSurface,
     OpticalState,
+    PlacedAperture,
     PlacedLens,
     PlacedMirror,
+    PlacedObstruction,
     is_focusing,
     is_thin_insert,
     new_element_id,
@@ -268,6 +274,55 @@ def keep_source_gap(state: OpticalState, gap_mm: float) -> None:
         state.source_z = lenses[0].z - gap_mm
 
 
+def first_path_element(state: OpticalState) -> AnyElement | None:
+    """The first element the source plane must stay in front of: the first lens, mirror or
+    scanner; with object points the first element of any kind. None if there is none.
+
+    Beams may start behind an aperture or an obstruction (they have no effect on a ray there
+    that the source plane could miss), so those do not count.
+    """
+    return _first_path_element(state.elements, state.has_finite_object)
+
+
+def _first_path_element(elements: list[AnyElement], any_kind: bool) -> AnyElement | None:
+    """See ``first_path_element``; ``any_kind``: apertures count too (object points)."""
+    for element in elements:
+        if any_kind or not isinstance(element, (PlacedAperture, PlacedObstruction)):
+            return element
+    return None
+
+
+def release_source_behind_front(state: OpticalState, source_z_before: float) -> bool:
+    """After an element may have landed in front of a source plane that a lock tied to the
+    first lens (#486): if the source plane is now behind the first element on the path, release
+    the lock and put the source plane back at ``source_z_before``, or at the start of the axis
+    if that too is behind it. Returns True if it did. Nothing changes if the source plane is
+    where it may be or the gap is not locked (an unlocked source plane behind a new element is
+    refused by ``source_plane_problem`` instead)."""
+    if not state.source_gap_locked:
+        return False
+    return put_source_in_front(state, source_z_before)
+
+
+def put_source_in_front(
+    state: OpticalState, preferred_z: float, mirrors_only: bool = False
+) -> bool:
+    """If the source plane is behind the first element on the path, unlock its gap and move it
+    to ``preferred_z`` (mm), or to the start of the axis if that is behind the element too.
+    Returns True if it moved it. Object points are not touched (the plane is theirs). With
+    ``mirrors_only`` it acts only where that element is a flat mirror or scanner (a source plane
+    behind a lens is a mistake the caller reports)."""
+    front = first_path_element(state)
+    if front is None or state.has_finite_object or state.source_z <= front.z + Z_TOLERANCE_MM:
+        return False
+    if mirrors_only and not (isinstance(front, PlacedMirror) and not front.is_curved):
+        return False
+    state.source_gap_locked = False
+    fits = preferred_z <= front.z + Z_TOLERANCE_MM
+    state.source_z = preferred_z if fits else AXIS_START_Z
+    return True
+
+
 def source_gap_holds(state: OpticalState) -> bool:
     """True if the source gap's lock ties the source plane to the first lens, also to one
     yet to be placed.
@@ -286,15 +341,13 @@ def source_plane_problem(state: OpticalState) -> str | None:
     """Why the source plane cannot be where it is, in words for the user; None if it can."""
     if state.source_z < AXIS_START_Z - Z_TOLERANCE_MM:
         return "The source plane cannot be in front of the start of the axis"
-    lenses = state.focusing_elements
-    if lenses and state.source_z > lenses[0].z + Z_TOLERANCE_MM:
+    front = first_path_element(state)
+    if front is not None and state.source_z > front.z + Z_TOLERANCE_MM:
+        if state.has_finite_object:
+            return "Nothing can go in front of the object plane"
+        if isinstance(front, PlacedMirror) and not front.is_curved:
+            return "A mirror cannot go in front of the source plane"
         return "A lens cannot go in front of the source plane"
-    if (
-        state.has_finite_object
-        and state.elements
-        and state.source_z > state.elements[0].z + Z_TOLERANCE_MM
-    ):
-        return "Nothing can go in front of the object plane"
     return None
 
 
@@ -335,7 +388,8 @@ def front_limits(
     lens_in_front = any(isinstance(element, PlacedLens) for element in state.elements[:gap_index])
     source_moves = False
     if first_lens_offset_mm is not None and not lens_in_front:  # it becomes the first lens
-        source_moves = source_gap_holds(state)
+        in_front = _first_path_element(state.elements[:gap_index], state.has_finite_object)
+        source_moves = source_gap_holds(state) and in_front is None  # no mirror in front
         if source_moves:
             # The source plane goes its gap in front of this lens, and not past the axis start.
             gap_mm = source_gap_mm(state)
@@ -354,11 +408,8 @@ def front_limits(
 
 def highest_source_z(state: OpticalState) -> float:
     """The largest z (mm) the source plane can be moved to (infinite on an empty bench)."""
-    lenses = state.focusing_elements
-    highest_z = lenses[0].z if lenses else np.inf
-    if state.has_finite_object and state.elements:
-        highest_z = min(highest_z, state.elements[0].z)
-    return highest_z
+    front = first_path_element(state)
+    return np.inf if front is None else front.z
 
 
 def refuse_if_image_gap_locked(state: OpticalState, action: str) -> None:
@@ -377,9 +428,7 @@ def shortest_source_gap_mm(state: OpticalState) -> float:
     if gap is None:
         return 0.0
     front_z = state.elements[0].z
-    lowest_front_z = FIRST_ELEMENT_MIN_Z
-    if state.has_finite_object:
-        lowest_front_z = max(lowest_front_z, state.source_z)
+    lowest_front_z = max(FIRST_ELEMENT_MIN_Z, state.source_z)  # nothing stands in front of it
     return max(0.0, gap.width_mm + lowest_front_z - front_z)
 
 
@@ -417,7 +466,7 @@ def set_source_z(state: OpticalState, source_z: float) -> None:
         raise ValueError("The gap from the source plane is locked: unlock it to move it")
     highest_z = highest_source_z(state)
     if not AXIS_START_Z <= source_z <= highest_z + Z_TOLERANCE_MM:
-        first = "element" if state.has_finite_object else "lens"
+        first = "element" if state.has_finite_object else "lens or mirror"
         raise ValueError(
             f"The source plane must be between the start of the axis ({AXIS_START_Z:g} mm) "
             f"and the first {first} ({highest_z:g} mm)"
@@ -537,7 +586,8 @@ def _append_element(state: OpticalState, new_element: AnyElement) -> None:
         _split_locked_gap(state, len(elements) - 1)
         return
     first_lens = is_focusing(new_element) and not state.focusing_elements
-    holds = source_gap_holds(state)
+    # A lock ties the source plane to a first lens with no mirror in front of it (#486).
+    holds = source_gap_holds(state) and first_path_element(state) is None
     if elements:
         new_element.z = elements[-1].back_z + spacing_mm
     else:
@@ -736,6 +786,7 @@ def _insert_elements(
     if lens_offset_mm(new_elements) is not None:  # a lone scanner is not tied to its first lens
         widened.source_gap_locked = source_gap_holds(state)
     keep_source_gap(widened, source_gap_mm(state))
+    release_source_behind_front(widened, state.source_z)  # a mirror in front of a locked source
     problem = source_plane_problem(widened)
     if problem is not None:
         raise ValueError(problem)

@@ -89,7 +89,7 @@ class ScannerActions:
         assert isinstance(mirror, PlacedMirror) and mirror.scan is not None
         part = mirror.scan.part
         assert part is not None
-        if part.mirror_index == 0:
+        if part.mirror_index == 0 or mirror.assembly_id is None:  # a split pair's mirror is single
             return index
         for other_index, other in enumerate(elements):
             other_part = other.scan.part if isinstance(other, PlacedMirror) and other.scan else None

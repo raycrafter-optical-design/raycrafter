@@ -442,9 +442,12 @@ def anchors(state: OpticalState, element_index: int) -> list[Anchor]:
     )
 
 
-def new_element_anchors(state: OpticalState, new_element: AnyElement) -> list[Anchor]:
-    """The anchors of an element not yet on the bench."""
-    return _anchors_of(new_element, new_element_focal_planes(state, new_element))
+def new_element_anchors(
+    state: OpticalState, new_element: AnyElement, paired: bool = True
+) -> list[Anchor]:
+    """The anchors of an element not yet on the bench. ``paired`` is False for one mirror of a
+    scanner pair placed alone: it has no partner or midpoint to snap by."""
+    return _anchors_of(new_element, new_element_focal_planes(state, new_element), paired)
 
 
 def new_element_focal_planes(state: OpticalState, new_element: AnyElement) -> list[KeyPlane]:
@@ -457,15 +460,21 @@ def new_element_focal_planes(state: OpticalState, new_element: AnyElement) -> li
     return focal_planes(trial, (0,))
 
 
-def _anchors_of(element: AnyElement, own_planes: list[KeyPlane]) -> list[Anchor]:
+def _anchors_of(
+    element: AnyElement, own_planes: list[KeyPlane], paired: bool | None = None
+) -> list[Anchor]:
     """Itself, for an aperture, a thin lens or a mirror; then a lens's (or its assembly's) F
-    and F′, or a close-coupled scanner pair's partner and midpoint."""
+    and F′, or a close-coupled scanner pair's partner and midpoint. ``paired``: whether a
+    scanner's mirror is part of a pair; by default, whether it is in an assembly (a mirror of a
+    split pair is a single scanner)."""
     found = []
     if element.thickness == 0.0:
         found.append(Anchor(0.0, ITSELF))
     if isinstance(element, PlacedLens):
         found += [Anchor(plane.z_mm - element.z, f"its {plane.symbol}") for plane in own_planes]
-    if isinstance(element, PlacedMirror):
+    if paired is None:
+        paired = element.assembly_id is not None
+    if isinstance(element, PlacedMirror) and paired:
         found += _pair_anchors(element)
     return found
 
