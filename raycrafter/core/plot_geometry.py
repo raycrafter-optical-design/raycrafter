@@ -781,28 +781,33 @@ def mirror_tag_text(mirror: PlacedMirror) -> str:
     return f"fold, turns {mirror_turn_text(mirror.turn_deg, short=True)}"
 
 
-def ray_polylines(paths: RayPaths) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Each traced side-view ray as a (z, y) pair of arrays, from the start of the axis.
+def ray_polylines(paths: RayPaths, along: str = "y") -> list[tuple[np.ndarray, np.ndarray]]:
+    """Each traced side-view ray as a (z, y) pair of arrays, from the start of the axis; (z, x)
+    with ``along`` "x" (the side view from above, #449).
 
     Points after a ray is blocked are NaN; drawing code should leave gaps there.
     """
-    return [(paths.z[:, ray_index], paths.y[:, ray_index]) for ray_index in range(paths.z.shape[1])]
+    across = paths.x if along == "x" else paths.y
+    return [(paths.z[:, ray_index], across[:, ray_index]) for ray_index in range(paths.z.shape[1])]
 
 
-def ray_extensions(paths: RayPaths, end_z: float) -> list[tuple[np.ndarray, np.ndarray]]:
+def ray_extensions(
+    paths: RayPaths, end_z: float, along: str = "y"
+) -> list[tuple[np.ndarray, np.ndarray]]:
     """Where side-view rays would go beyond their last point (on the image plane) with nothing
-    there: a straight (z, y) segment per ray, on to ``end_z`` (mm).
+    there: a straight (z, y) segment per ray, on to ``end_z`` (mm); (z, x) with ``along`` "x".
 
     A ray blocked on the way, or already as far as ``end_z``, has none.
     """
     if paths.z.shape[0] < 2:
         return []
-    last_z, last_y = paths.z[-1], paths.y[-1]
+    across = paths.x if along == "x" else paths.y
+    last_z, last_y = paths.z[-1], across[-1]
     run_z = last_z - paths.z[-2]
     reaching = np.isfinite(last_z) & np.isfinite(last_y) & np.isfinite(run_z) & (run_z > 0)
     segments = []
     for ray_index in np.flatnonzero(reaching & (last_z < end_z)):
-        slope = (last_y[ray_index] - paths.y[-2, ray_index]) / run_z[ray_index]
+        slope = (last_y[ray_index] - across[-2, ray_index]) / run_z[ray_index]
         end_y = last_y[ray_index] + slope * (end_z - last_z[ray_index])
         segments.append(
             (np.array([last_z[ray_index], end_z]), np.array([last_y[ray_index], end_y]))

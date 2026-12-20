@@ -510,6 +510,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `page_row` (groups `GROUP_GAP_PX` apart). Every page is built from them (tested).
 - Widgets: `range_slider` `scaled_slider` (`ScaledSlider`, `CentredSlider`) `aperture_slider`
   `hue_strip` `axis_glyph` `undo_keys`.
+- `section_switch` (#449): `SectionSwitch`, the pill in the side view's bottom-right corner
+  ("Show x-z"/"Show y-z"); `SideView.section`, `SideView.drawn_state` (`c.section_view`) is what
+  the side view, its image surface, detector and media draw. Greyed with the reason as tooltip
+  where `x_section_refusal` says so (checked before every fast-path trace, then back to y-z).
+  The teaching overlays are y-z only: hidden while x-z is shown. Not saved, not in undo.
 - `current_first_combo`: `CurrentFirstComboBox`, the drop-down (styled list; entries never
   reorder, the name is historical). Every drop-down is one
   (CLAUDE.md "GUI conventions"; `test_gui_conventions`).

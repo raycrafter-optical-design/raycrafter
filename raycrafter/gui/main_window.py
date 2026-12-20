@@ -137,6 +137,7 @@ from raycrafter.core.plot_geometry import (
     distortion_current_value,
     field_position_text,
 )
+from raycrafter.core.section_view import Y_SECTION
 from raycrafter.core.state import AnyElement, Instrument, OpticalState, PlacedLens
 from raycrafter.gui.aberration_actions import AberrationActions
 from raycrafter.gui.about_dialog import (
@@ -353,6 +354,7 @@ class MainWindow(QMainWindow):
     def _build_widgets(self) -> None:
         """Create the side view, the analysis plots and the control panel, and lay them out."""
         self.side_view = SideView(self.model)
+        self.side_view.section_switch.changed.connect(self.recompute_and_redraw)
         self.folded = FoldedViewSwitch(self)  # View > Folded side view, in the side view's place
         self.ipython = IPythonMode(self, self.folded.stack)  # Analyse > iPython console, beside it
         self.spot_panel = SpotPanel()
@@ -1527,8 +1529,12 @@ class MainWindow(QMainWindow):
         # While dragged, the spots of cut beams are measured the quicker way, to about 1 %; the
         # redraw on release measures them exactly (#412).
         exact = not self.is_dragging()
+        self.side_view.section_switch.refresh(state)  # back to y-z where x-z is not drawn
         fast_trace = self.model.trace_fast(
-            self.detector_ray_count(), self.aberrations.drawn_ray_count(), exact_lit_pupil=exact
+            self.detector_ray_count(),
+            self.aberrations.drawn_ray_count(),
+            exact_lit_pupil=exact,
+            fan_along=self.side_view.section,  # the side view's rays, in its section (#449)
         )
         # The spot and through-focus are those of the evaluation plane (#245), the side view's
         # rays the whole design's: the same trace while the plane is the image plane.
@@ -1907,7 +1913,8 @@ class MainWindow(QMainWindow):
     def update_teaching_overlays(self) -> None:
         """Recompute and redraw the teaching overlays; nothing at all while none is shown."""
         overlays = self.side_view.teaching
-        if overlays.active:
+        # They are of the y-z section: not drawn on the bench seen from above (#449)
+        if overlays.active and self.side_view.section == Y_SECTION:
             overlays.show(self.model.state, self.model.compute_annotations())
         else:
             overlays.clear()

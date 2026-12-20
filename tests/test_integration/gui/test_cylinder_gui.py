@@ -116,3 +116,64 @@ def test_the_mtf_panel_says_in_its_legend_which_curve_stops(application):
     panel.show_result(model.compute_mtf(), "0 deg")
     assert legend.getLabel(panel.tangential_curve).text == "tangential (stops short)"
     assert legend.getLabel(panel.sagittal_curve).text == "sagittal"
+
+
+# ------------------------------------------------------------ the bench seen from above (#449)
+
+
+def test_the_bench_turns_to_its_x_z_section_and_back(application):
+    import numpy as np
+
+    from raycrafter.core.plot_geometry import ray_polylines
+    from raycrafter.core.section_view import X_SECTION, Y_SECTION
+
+    model = cylinder_model()  # 30 mm wide along x, 20 mm high along y, power in y
+    window = MainWindow(model)
+    window.show()
+    application.processEvents()
+    window.side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
+    view = window.side_view
+    switch = view.section_switch
+    assert switch.button.isEnabled() and switch.button.text() == "Show x-z"
+    assert view.drawn_half_height_mm(0) == 10.0  # half its height
+    pills = [widget.geometry() for widget in (view, window.field_editor)]
+
+    switch.button.click()
+    application.processEvents()
+
+    assert view.section == X_SECTION and switch.button.text() == "Show y-z"
+    assert view.axis_glyph.upward_letter == "x"
+    assert view.drawn_half_height_mm(0) == 15.0  # half its width
+    fast = window.drawn_traces[0]
+    rays = ray_polylines(fast.paths[0], "x")
+    across = np.concatenate([x for _, x in rays])
+    assert np.nanmax(np.abs(across)) > 1.0  # a fan along x, spread across the beam
+    # the cylinder has no power in x: the fan runs straight on, as wide as it came in
+    last = np.array([x[np.isfinite(x)][-1] for _, x in rays])
+    first = np.array([x[np.isfinite(x)][0] for _, x in rays])
+    assert np.allclose(last, first, atol=1e-9)
+    assert [widget.geometry() for widget in (view, window.field_editor)] == pills
+
+    switch.button.click()
+    assert view.section == Y_SECTION and view.axis_glyph.upward_letter == "y"
+    window.close()
+
+
+def test_the_x_z_section_is_not_drawn_with_a_mirror(application):
+    from raycrafter.core.section_view import Y_SECTION
+
+    model = cylinder_model()
+    window = MainWindow(model)
+    window.show()
+    application.processEvents()
+    window.recompute_and_redraw()
+    window.side_view.section_switch.button.click()
+    model.add_mirror()
+    window.side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
+
+    switch = window.side_view.section_switch
+    assert window.side_view.section == Y_SECTION
+    assert not switch.button.isEnabled() and switch.button.toolTip() == "Not with mirrors"
+    window.close()

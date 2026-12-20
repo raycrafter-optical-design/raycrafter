@@ -75,10 +75,12 @@ from raycrafter.core.plot_geometry import (
     ray_polylines,
     source_caption,
 )
+from raycrafter.core.section_view import Y_SECTION, drawn_state
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
     Instrument,
+    OpticalState,
     PlacedAperture,
     PlacedLens,
     PlacedMirror,
@@ -110,6 +112,7 @@ from raycrafter.gui.mirror_graphics import MirrorGraphics
 from raycrafter.gui.plane_guide import PlaneGuide
 from raycrafter.gui.ray_curves import style_ray_curves
 from raycrafter.gui.role_markers import RoleMarkers
+from raycrafter.gui.section_switch import SectionSwitch
 from raycrafter.gui.side_readouts import (
     LEAST_GRID_CELL_PX,
     InstrumentCaption,
@@ -231,6 +234,7 @@ class SideView(pg.PlotWidget):
         side.vb.sigResized.connect(self.update_grid)
         side.vb.sigResized.connect(self.on_view_resized)
         side.vb.sigResized.connect(self.axis_glyph.place)
+        side.vb.sigResized.connect(self.section_switch.place)
         self.image_line.sigPositionChanged.connect(self.on_image_dragged)
         # The signal passes the line itself; drag_finished takes no arguments.
         self.image_line.sigPositionChangeFinished.connect(lambda _line: self.drag_finished.emit())
@@ -249,6 +253,7 @@ class SideView(pg.PlotWidget):
         """Create the grid, rays, image line, captions and lens name tag."""
 
         self.axis_glyph = AxisGlyph(side)
+        self.section_switch = SectionSwitch(self)  # y-z or x-z (#449)
 
         self.ray_curves: list[pg.PlotCurveItem] = []  # one per field, made in update_view
         # "Colour by height" (#360, set by the main window): the one field's rays are
@@ -304,11 +309,22 @@ class SideView(pg.PlotWidget):
         self.role_markers = RoleMarkers(self)
         self.guide = PlaneGuide(self)
 
+    @property
+    def section(self) -> str:
+        """The section shown: "y" (y-z) or "x" (x-z, the bench from above, #449)."""
+        return self.section_switch.section
+
+    @property
+    def drawn_state(self) -> OpticalState:
+        """The design as drawn: the model's, or its x-z section (``section_view``). For
+        drawing only; edits go to the model."""
+        return drawn_state(self.model.state, self.section)
+
     def _image_line_pen(self):
         """The image line's normal look: dashed green (solid when hovered); thin where the
         image is curved, as the surface is then drawn beside it; solid in the colour of a
         selection while the image is selected."""
-        curved = math.isfinite(self.model.state.image_tangential_radius_mm)
+        curved = math.isfinite(self.drawn_state.image_tangential_radius_mm)
         selected = self.image_surface.selected
         return pg.mkPen(
             palette.ACCENT if selected else palette.IMAGE,
@@ -328,7 +344,7 @@ class SideView(pg.PlotWidget):
         Nothing is redrawn if the ranges are unchanged, which is the usual case.
         """
         z_range, y_range = axis_ranges(
-            self.model.state,
+            self.drawn_state,
             close_z=self.fit_closely,
             reach_z=self.model.evaluation_z(),
             incoming=self.placement.elements if self.placement is not None else (),
@@ -412,14 +428,14 @@ class SideView(pg.PlotWidget):
             self.highlighted_field_index = None
         self.curves_by_height = self.colour_by_height and len(field_paths) == 1
         if self.curves_by_height:
-            field_rays = ray_polylines(field_paths[0])
+            field_rays = ray_polylines(field_paths[0], self.section)
             classes = fan_ray_classes(len(field_rays))
             ray_groups = [
                 [ray for ray, ray_class in zip(field_rays, classes) if ray_class == height_class]
                 for height_class in range(HEIGHT_CLASS_COUNT)
             ]
         else:
-            ray_groups = [ray_polylines(paths) for paths in field_paths]
+            ray_groups = [ray_polylines(paths, self.section) for paths in field_paths]
         self._match_ray_curve_count(len(ray_groups))
         for rays, curve in zip(ray_groups, self.ray_curves):
             ray_z, ray_y = join_with_gaps([z for z, _ in rays], [y for _, y in rays])
@@ -463,7 +479,7 @@ class SideView(pg.PlotWidget):
             highlighted_indices=highlighted,
             ray_total=ray_total,
             settled=self.rays_settled and self.placement is None,
-            faded=self.teaching.active,
+            faded=self.teaching.active and self.section == Y_SECTION,  # drawn in y-z only
         )
 
     def set_rays_settled(self, settled: bool) -> None:
@@ -679,7 +695,7 @@ class SideView(pg.PlotWidget):
 
     def drawn_half_height_mm(self, index: int) -> float:
         """How far above the axis the element at ``index`` is drawn (mm)."""
-        element = self.model.state.elements[index]
+        element = self.drawn_state.elements[index]
         if isinstance(element, PlacedObstruction):
             reach_mm = obstructions.drawn_reach_mm(self.model.state, element)
             body, vanes = obstructions.side_profile_mm(element, reach_mm)
@@ -716,7 +732,7 @@ class SideView(pg.PlotWidget):
         """Redraw the elements in their current colours (no re-trace needed), and the name
         tag."""
         for index, (element, graphics) in enumerate(
-            zip(self.model.state.elements, self.element_graphics)
+            zip(self.drawn_state.elements, self.element_graphics)
         ):
             if isinstance(graphics.shape, ApertureShape):
                 graphics.shape.open_diameter_mm = self.open_diameter_mm(index)

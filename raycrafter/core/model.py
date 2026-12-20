@@ -1029,6 +1029,7 @@ class OpticalModel:
         detector_ray_count: int = 0,
         ray_count: int | None = None,
         exact_lit_pupil: bool = True,
+        fan_along: str = "y",
     ) -> analysis.FastTrace:
         """Every field's spot and rays, and the first-order summary (``analysis.trace_fast``)."""
         return analysis.trace_fast(
@@ -1037,6 +1038,7 @@ class OpticalModel:
             self.aim_memory,
             ray_count=ray_count,
             exact_lit_pupil=exact_lit_pupil,
+            fan_along=fan_along,
         )
 
     def trace_at_evaluation_plane(

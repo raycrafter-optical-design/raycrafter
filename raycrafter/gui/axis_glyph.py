@@ -1,4 +1,5 @@
-"""A small pair of axes in a corner of the side view, showing that y is up and z is right.
+"""A small pair of axes in a corner of the side view, showing that y (or x, seen from above) is
+up and z is right.
 
 It replaces the side view's axis titles ("z (mm)", "y (mm)"), which took a lot of room to
 say little: every length on the bench is in mm, so the unit is left out.
@@ -41,6 +42,7 @@ class AxisGlyph(QGraphicsItem):
         # The glyph is decoration: clicks and hovers pass through to the bench beneath it.
         self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
         self.setAcceptHoverEvents(False)
+        self.upward_letter = "y"  # "x" while the side view shows the x-z section (#449)
         self.letter_font = QFont()
         self.letter_font.setPixelSize(LETTER_SIZE_PX)
         self.letter_font.setItalic(True)
@@ -85,8 +87,13 @@ class AxisGlyph(QGraphicsItem):
         painter.drawText(
             letter_box.translated(-LETTER_SIZE_PX / 2, -GLYPH_SIZE_PX - LETTER_SIZE_PX - 1),
             Qt.AlignmentFlag.AlignCenter,
-            "y",
+            self.upward_letter,
         )
+
+    def set_upward_letter(self, letter: str) -> None:
+        """Label the upward arrow "y" or "x" (the side view from above, #449)."""
+        self.upward_letter = letter
+        self.update()
 
     def place(self, *_args) -> None:
         """Move the glyph's origin to just inside the bottom-left corner of the data area."""

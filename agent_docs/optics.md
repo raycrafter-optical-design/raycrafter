@@ -6,7 +6,7 @@
 `c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
 `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design` `c.hubble_design`
 `c.objective_optiland` `c.mirror_optiland` `c.off_axis_parabola` `c.scanners` `c.scanner_optiland` `c.cylinders`
-`c.cylinder_focus` `c.cylinder_optiland`.
+`c.cylinder_focus` `c.cylinder_optiland` `c.section_view`.
 Tests (#365, #403): unit `test_cylinders` (a plano-convex cylinder's power section against the
 sphere's, BFL 46.70 mm; no bend in the other; crossed pair = each section's sphere with the other as
 a plate, 43.407 mm; 90 deg swaps x and y; turns other than 0/90 refused; each section's EFL and BFL
@@ -280,6 +280,11 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   tolerance (#402, tolerancing.md). The wavefront analyses and autofocus on the wavefront
   work (#400: `c.cylinder_wavefront`, analyses.md). With a cylinder, autofocus on the spot also
   takes a line focus (`focusing._narrows_to_a_line`).
+- `c.section_view` (#449): the side view from above. `x_section_view` (drawing only: shaped lenses
+  quarter-turned, image radii and detector sides swapped), `drawn_state(state, section)`,
+  `x_section_refusal` (mirrors, scanning, obstructions, cubes, tilted plates: all drawn in y-z only).
+  The rays are a fan along x from `c.analysis.trace_fast(fan_along="x")`, drawn by their x
+  (`ray_polylines(paths, along)`); the fields are not turned. GUI side: `g.section_switch`.
 - `c.cylinder_focus` (#365, #404): both sections' first order, exact as every turn is 0/90. OL's
   paraxial trace is y-only and reads only `geometry.radius`, so `c.optic_builder` has
   `c.cylinder_optiland.give_cylinder_face` set each cylinder's to its y section (OL workaround):

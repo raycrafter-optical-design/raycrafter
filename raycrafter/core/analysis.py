@@ -987,11 +987,13 @@ def trace_fast(
     spot_rings: int = SPOT_RINGS,
     ray_count: int | None = None,
     exact_lit_pupil: bool = True,
+    fan_along: str = "y",
 ) -> FastTrace:
     """Trace what the GUI redraws on every change: one system build and one trace.
 
     Each field gets a spot (``spot_pupil``) and a fan of ``state.rays_per_field`` rays for the
-    side view, or of ``ray_count`` if given (an odd number; "Colour by height", #360). All of
+    side view, or of ``ray_count`` if given (an odd number; "Colour by height", #360), across
+    the pupil along y, or along x with ``fan_along`` "x" (the side view from above, #449). All of
     them are traced together (see ``ray_launch.join_rays``), then shared out again by field.
     With obstructions, each field also launches the grid of ``grid_trace``, traced with
     them and the rims seen through, which measures its spot (``refit_sparse_spots``, #410).
@@ -1011,7 +1013,7 @@ def trace_fast(
     pattern = spot_pupil(spot_rings)
     spot_x, spot_y = pattern.x, pattern.y
     fan_ray_count = state.rays_per_field if ray_count is None else ray_count
-    fan_x, fan_y = pupil_points("line_y", fan_ray_count)
+    fan_x, fan_y = pupil_points(f"line_{fan_along}", fan_ray_count)
     if state.detector is None:
         detector_ray_count = 0
     detector_x, detector_y = detector.pupil_points(detector_ray_count)

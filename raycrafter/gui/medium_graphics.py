@@ -86,7 +86,8 @@ class MediumGraphics(QObject):
 
     @property
     def state(self) -> OpticalState:
-        return self.side_view.model.state
+        """The design as the side view draws it (its x-z section seen from above, #449)."""
+        return self.side_view.drawn_state
 
     # ------------------------------------------------------------------ drawing
 
