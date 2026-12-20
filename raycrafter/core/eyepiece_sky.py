@@ -21,8 +21,11 @@ It has no Qt code.
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
+
+import numpy as np
 
 from raycrafter.core.double_stars import DOUBLE_STARS, double_star
 from raycrafter.core.eyepiece_view import (
@@ -31,7 +34,7 @@ from raycrafter.core.eyepiece_view import (
     eyepiece_view_reason,
     telescope_pupil,
 )
-from raycrafter.core.jupiter import jupiter_now
+from raycrafter.core.jupiter import jupiter_now, red_spot_track
 from raycrafter.core.jupiter_view import (
     JUPITER_STRETCH,
     jupiter_object,
@@ -135,6 +138,7 @@ class EyepieceViewCache:
         self._lock = threading.Lock()
         self._pupil: tuple[str, TelescopePupil] | None = None
         self._seeing: tuple[tuple[int, float], Seeing] | None = None
+        self._bodies: tuple[tuple, np.ndarray] | None = None
 
     def pupil(self, state: OpticalState) -> TelescopePupil:
         """The design's pupil, traced only if the design differs from the last one's."""
@@ -157,6 +161,18 @@ class EyepieceViewCache:
         made = Seeing(pickering, aperture_mm)
         with self._lock:
             self._seeing = (key, made)
+        return made
+
+    def bodies(self, key: tuple, make: Callable[[], np.ndarray]) -> np.ndarray:
+        """A planet's light before the blur (``jupiter_object``), made only if ``key`` (the
+        moment, the pixels and the colours) differs from the last: an animation's frames all
+        blur the same picture, which takes up to a second to make when zoomed in."""
+        with self._lock:
+            if self._bodies is not None and self._bodies[0] == key:
+                return self._bodies[1]
+        made = make()
+        with self._lock:
+            self._bodies = (key, made)
         return made
 
 
@@ -210,7 +226,7 @@ def compute_eyepiece_view(
     cache : EyepieceViewCache, optional
         Keeps the pupil and seeing for the next call.
     when : datetime, optional
-        For Jupiter, the moment shown (UTC); now if not given.
+        For Jupiter, the moment shown (UTC); now, to the minute, if not given.
 
     Raises
     ------
@@ -247,10 +263,15 @@ def compute_eyepiece_view(
     result.setup = pupil.setup
     jupiter = None
     if target is None:
-        jupiter = jupiter_now(when)
+        # Now, to the minute (the time shown): every frame of a minute shows the same sky.
+        jupiter = jupiter_now(when or datetime.now(UTC).replace(second=0, microsecond=0))
         span_arcsec = view_span_arcsec(pupil, 0.0, zoom, view_extent_arcsec(jupiter))
         pixel_arcsec = span_arcsec / pixels
-        bodies = jupiter_object(jupiter, pupil.wavelengths_nm, pixel_arcsec, columns, rows)
+        wavelengths = tuple(pupil.wavelengths_nm)
+        bodies = cache.bodies(
+            (jupiter.when, red_spot_track(), wavelengths, pixel_arcsec, columns, rows),
+            lambda: jupiter_object(jupiter, wavelengths, pixel_arcsec, columns, rows),
+        )
         result.picture = render_object(
             pupil, bodies, pixel_arcsec, seeing, frame, stretch=JUPITER_STRETCH
         )

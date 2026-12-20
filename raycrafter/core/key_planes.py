@@ -32,6 +32,7 @@ import numpy as np
 from raycrafter.core import evaluation_plane, eyepieces, gaps, moving, placement
 from raycrafter.core.beam_profile import weighted_mean
 from raycrafter.core.best_focus import best_focus_offset
+from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import diverging_point_distance_mm, has_angled_beams
 from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic, is_afocal
@@ -226,7 +227,9 @@ def all_focal_planes(state: OpticalState) -> list[KeyPlane]:
 
 
 def foci(state: OpticalState) -> list[KeyPlane]:
-    """Where the selected field's rays come to a focus, in each space after an element."""
+    """Where the selected field's rays come to a focus, in each space after an element. With a
+    cylinder (#365), where they come to none, a line focus in either section counts: one for a
+    lone cylinder, one in each section for two crossed ones (``_line_foci``)."""
     # A fold mirror or an obstruction bends nothing: a focus is found in the whole space after
     # a lens, aperture or curved mirror, up to the next of them, with those looked through.
     surfaced = [
@@ -248,6 +251,7 @@ def foci(state: OpticalState) -> list[KeyPlane]:
     bench_offset = state.first_surface_z() - first_vertex_local_z(state, optic)
     field_number = state.selected_field_index
     weights = pattern.weights(state, state.selected_field)
+    cylinders = has_cylinders(state)
 
     found = []
     for position, element_index in enumerate(surfaced):
@@ -258,14 +262,54 @@ def foci(state: OpticalState) -> list[KeyPlane]:
         space_end = (
             element.back_z + FOCUS_REACH_MM if is_last else state.elements[surfaced[position + 1]].z
         )
-        z_mm = _smallest_spot_z(
-            {name: values[last_surface] for name, values in records.items()},
-            bench_offset,
-            element.back_z,
+        leaving = {name: values[last_surface] for name, values in records.items()}
+        z_mm = _smallest_spot_z(leaving, bench_offset, element.back_z, weights)
+        if z_mm is not None:
+            candidates = [(z_mm, f"Field {field_number}")]
+        elif cylinders:  # perhaps a line focus in either section, or one in each
+            candidates = [
+                (line_z_mm, f"Field {field_number}, {section} line")
+                for section, line_z_mm in _line_foci(leaving, bench_offset, element.back_z, weights)
+            ]
+        else:
+            candidates = []
+        for focus_z_mm, label in candidates:
+            if element.back_z < focus_z_mm < space_end:
+                found.append(KeyPlane(focus_z_mm, FOCUS, (element_index,), label))
+    return found
+
+
+def _line_foci(
+    rays: dict[str, np.ndarray], bench_offset_mm: float, start_z: float, weights: np.ndarray
+) -> list[tuple[str, float]]:
+    """Where straight rays, given as they leave a surface, come to a line focus in the x-z or
+    y-z section (#365): each section whose spread (along x, or along y) shrinks to
+    ``FOCUS_SHRINK`` of what it is at ``start_z``, as ("x" or "y", z). With every cylinder
+    turned by 0 or 90 degrees the two sections are independent, so a cylinder's line focus is
+    where the spread across it is least."""
+    alive = (rays["intensity"] > 0) & np.isfinite(rays["x"]) & np.isfinite(rays["y"])
+    alive &= np.isfinite(rays["N"]) & (rays["N"] != 0)
+    if alive.sum() < 3:
+        return []
+    z = rays["z"][alive] + bench_offset_mm
+    weights = weights[alive]
+    found = []
+    for section, position, direction in (("x", "x", "L"), ("y", "y", "M")):
+        slope = rays[direction][alive] / rays["N"][alive]
+        at_zero = rays[position][alive] - slope * z
+        slope_variance = _variance(slope, weights)
+        if slope_variance < 1e-14:
+            continue  # parallel in this section
+        # The spread var(at_zero + slope z) is least where its derivative in z is zero.
+        covariance = weighted_mean(
+            (at_zero - weighted_mean(at_zero, weights)) * (slope - weighted_mean(slope, weights)),
             weights,
         )
-        if z_mm is not None and element.back_z < z_mm < space_end:
-            found.append(KeyPlane(z_mm, FOCUS, (element_index,), f"Field {field_number}"))
+        line_z = -covariance / slope_variance
+        if _variance(at_zero + slope * line_z, weights) <= FOCUS_SHRINK**2 * _variance(
+            at_zero + slope * start_z, weights
+        ):
+            found.append((section, float(line_z)))
     return found
 
 

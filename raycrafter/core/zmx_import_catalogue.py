@@ -234,11 +234,14 @@ def _catalogue_curvature_key(zmx_text: str) -> tuple[float, ...]:
 
 
 def _same_prescription(expected: list[LensSurface], found: list[LensSurface]) -> bool:
-    """True if two prescriptions have the same shapes, glass thicknesses and glasses."""
+    """True if two prescriptions have the same shapes (cylinders or of revolution), glass
+    thicknesses and glasses."""
     if len(expected) != len(found):
         return False
     for index, (one, other) in enumerate(zip(expected, found)):
         if np.isinf(one.radius) != np.isinf(other.radius):
+            return False
+        if one.is_cylinder != other.is_cylinder:  # a catalogue cylinder is no round lens
             return False
         if np.isfinite(one.radius) and not np.isclose(
             one.radius, other.radius, rtol=RADIUS_TOLERANCE

@@ -173,7 +173,9 @@ class AnalysisTools:
         """The selected field near the image plane, at every wavelength of the design: each
         wavelength's best focus (mm from the image plane, positive beyond it) and the heights
         (um) its fan of rays spans there and at the image plane. get_plot("focal_rays") draws
-        them."""
+        them. The fan is in the y-z section; with a cylindrical lens each best focus is still
+        that of the whole beam, as autofocus finds it, which need not be where the y fan
+        crosses (#365)."""
         result = self.model.compute_focal_rays()
         start, end = result.z_range_mm
         wavelengths = []

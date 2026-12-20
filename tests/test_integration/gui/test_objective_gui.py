@@ -16,7 +16,7 @@ from raycrafter.gui.objective_settings import (
     falloff_text,
     medium_name,
 )
-from raycrafter.gui.tool_palette import LENS_FAMILY, Tool
+from raycrafter.gui.tool_palette import CUSTOM_FAMILY, Tool
 from tests.act508 import act508_model
 
 from .helpers import FakeClick, element_menu_action
@@ -48,19 +48,24 @@ def menu_texts(window: MainWindow, index: int) -> list[str]:
     return [action.text() for action in window.build_element_menu(index).actions()]
 
 
-def test_the_objective_tool_is_in_the_lens_buttons_menu(application):
+def test_the_objective_tool_is_in_the_custom_buttons_menu(application):
     window = new_window(application)
     palette = window.tool_palette
-    assert Tool.ADD_OBJECTIVE in LENS_FAMILY
-    texts = [action.text() for action in palette.lens_family_menu.actions()]
+    assert Tool.ADD_OBJECTIVE in CUSTOM_FAMILY
+    texts = [action.text() for action in palette.custom_family_menu.actions()]
     assert "Add objective (datasheet) (O)" in texts
 
-    palette.lens_family_menu.actions()[texts.index("Add objective (datasheet) (O)")].trigger()
+    palette.custom_family_menu.actions()[texts.index("Add objective (datasheet) (O)")].trigger()
     assert window.tools.tool == Tool.ADD_OBJECTIVE
-    shown = [tool for tool in LENS_FAMILY if palette.tool_actions[tool].isVisible()]
+    shown = [tool for tool in CUSTOM_FAMILY if palette.tool_actions[tool].isVisible()]
     assert shown == [Tool.ADD_OBJECTIVE]
-    bar = window.context_bar
-    assert bar.pages.currentWidget() is bar.objective_page.parentWidget()
+    # Its settings are in the custom parts drawer, with no list of parts (#368).
+    panel = window.custom_parts_panel
+    assert not window.custom_drawer.isHidden() and not panel.list_section.isVisible()
+    assert panel.shown_form() is window.drawer_objective_settings
+    assert window.context_bar.pages.currentWidget() is not (
+        window.context_bar.objective_page.parentWidget()
+    )
     placement = window.side_view.placement
     point = window.side_view.getPlotItem().vb.mapViewToScene(QPointF(200.0, 0.0))
     window.side_view.move_ghost(placement, point)  # drawn once the pointer is over the plot
@@ -68,11 +73,11 @@ def test_the_objective_tool_is_in_the_lens_buttons_menu(application):
     window.close()
 
 
-def test_the_tool_places_an_objective_with_the_bars_values_and_selects_it(application):
+def test_the_tool_places_an_objective_with_the_drawers_values_and_selects_it(application):
     window = new_window(application)
     window.tool_palette.tool_actions[Tool.ADD_OBJECTIVE].trigger()
+    window.drawer_objective_settings.na_box.setValue(0.5)  # the next objective's
     settings = window.context_bar.objective_settings
-    settings.na_box.setValue(0.5)  # the next objective's
     index = place_objective_after_values(window)
 
     placed = window.model.state.elements[index]
@@ -82,7 +87,8 @@ def test_the_tool_places_an_objective_with_the_bars_values_and_selects_it(applic
     assert window.context_bar.pages.currentWidget() is (
         window.context_bar.objective_page.parentWidget()
     )
-    assert settings.na_box.value() == 0.5
+    assert settings.na_box.value() == 0.5  # the bar shows the one placed
+    assert window.custom_drawer.isHidden()
     window.close()
 
 
@@ -162,6 +168,7 @@ def test_a_refused_value_is_explained_and_the_bar_shows_the_objective_as_it_is(a
 
     # The same in the ghost: the tool's next values stay as they were.
     window.tool_palette.tool_actions[Tool.ADD_OBJECTIVE].trigger()
+    settings = window.drawer_objective_settings
     settings.na_box.setValue(1.2)
     assert window.tools.next_objective.numerical_aperture == before.numerical_aperture
     assert settings.na_box.value() == before.numerical_aperture
@@ -281,7 +288,7 @@ def test_a_narrow_window_keeps_the_objective_settings_and_focus_lock(application
     window.show()
     bar = window.context_bar
     window.resize(width, 800)
-    window.tool_palette.tool_actions[Tool.ADD_OBJECTIVE].trigger()
+    place_objective(window, 150.0)  # selected: the bar shows its settings
     bar.set_document_title("a_rather_long_design_file_name.raycrafter", True)
     for _ in range(3):
         application.processEvents()

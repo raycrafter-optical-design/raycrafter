@@ -54,5 +54,6 @@ def test_every_kind_of_scene_object_has_a_line_width():
         scene.RAYS,
         scene.PLANE,
         scene.AXIS,
+        scene.MOUNT,  # a cage cube's body (#450)
     }
     assert set(LINE_WIDTH_PX) == kinds

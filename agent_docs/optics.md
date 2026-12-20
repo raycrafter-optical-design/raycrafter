@@ -6,7 +6,7 @@
 `c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`
 `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design` `c.hubble_design`
 `c.objective_optiland` `c.mirror_optiland` `c.off_axis_parabola` `c.scanners` `c.scanner_optiland` `c.cylinders`
-`c.cylinder_focus`.
+`c.cylinder_focus` `c.cylinder_optiland`.
 Tests (#365, #403): unit `test_cylinders` (a plano-convex cylinder's power section against the
 sphere's, BFL 46.70 mm; no bend in the other; crossed pair = each section's sphere with the other as
 a plate, 43.407 mm; 90 deg swaps x and y; turns other than 0/90 refused; each section's EFL and BFL
@@ -280,9 +280,11 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   work (#400: `c.cylinder_wavefront`, analyses.md). With a cylinder, autofocus on the spot also
   takes a line focus (`focusing._narrows_to_a_line`).
 - `c.cylinder_focus` (#365, #404): both sections' first order, exact as every turn is 0/90. OL's
-  paraxial trace is y-only and reads only `geometry.radius`, so `c.optic_builder` sets each
-  cylinder's to its y section (`_paraxial_section`, OL workaround): every single paraxial number
-  is the y-z section's. `x_section_state` (every shaped lens turned a quarter turn more, so the
+  paraxial trace is y-only and reads only `geometry.radius`, so `c.optic_builder` has
+  `c.cylinder_optiland.give_cylinder_face` set each cylinder's to its y section (OL workaround):
+  every single paraxial number is the y-z section's. The same function gives the face
+  `_SeededToroid` (OL workaround): a ray that misses the sphere OL's toroid iteration starts on
+  (corners of a steep rectangle, hypot(x, y) > |R|) is started again from the vertex plane. `x_section_state` (every shaped lens turned a quarter turn more, so the
   rectangles turn too), `section_summaries` -> `SectionSummaries` (`y`, `x`: EFL, BFL,
   magnification; `y_f_number`, `x_f_number`: `compute_f_number` of each, the beam width along
   each section; `differ`). Slow path only (four builds): status bar, report chips,

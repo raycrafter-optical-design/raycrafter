@@ -30,7 +30,12 @@ from typing import Sequence
 
 import numpy as np
 
-from raycrafter.core.back_aperture import back_aperture_index, clear_radius_mm
+from raycrafter.core.back_aperture import (
+    back_aperture_index,
+    clear_radius_mm,
+    clear_rectangle_half_sides_mm,
+    inside_opening,
+)
 from raycrafter.core.field_sweep import BACK_APERTURE_RAYS, PlaneFootprint, trace_to_surface
 from raycrafter.core.light_guide import point_place
 from raycrafter.core.plot_geometry import detector_fraction_text, field_name, field_position_text
@@ -116,6 +121,9 @@ class FootprintDiagramResult:
     footprints: list[FieldFootprint]  # one for each field (and wavelength) chosen
     unaimable_fields: list[int] = field(default_factory=list)  # that could not fill the stop
     unavailable_reason: str = ""
+    # A rectangular lens's opening (#365), half its sides along x and y: the clear opening in
+    # place of ``radius_mm`` (``back_aperture.clear_rectangle_half_sides_mm``).
+    rectangle_half_sides_mm: tuple[float, float] | None = None
 
     @property
     def label(self) -> str:
@@ -362,8 +370,13 @@ def compute_footprint_diagram(
         area_rays=FOOTPRINT_RAYS,
     )
     radius_mm = _radius_mm(state, target)
+    rectangle_half_sides_mm = (
+        None
+        if target.element_index is None
+        else clear_rectangle_half_sides_mm(state.elements[target.element_index])
+    )
     footprints = [
-        _field_footprint(number, light.wavelength_nm, plane, radius_mm)
+        _field_footprint(number, light.wavelength_nm, plane, radius_mm, rectangle_half_sides_mm)
         for (number, light), plane in zip(traced, planes)
     ]
     footprints = [each for each in footprints if each.ray_count]
@@ -371,6 +384,7 @@ def compute_footprint_diagram(
         surface=target,
         z_mm=_vertex_z_mm(state, target),
         radius_mm=radius_mm,
+        rectangle_half_sides_mm=rectangle_half_sides_mm,
         footprints=footprints,
         unaimable_fields=sorted({traced[position][0] for position in unaimable}),
     )
@@ -400,13 +414,17 @@ def _vertex_z_mm(state: OpticalState, target: FootprintSurface) -> float:
 
 
 def _field_footprint(
-    field_index: int, wavelength_nm: float, plane: PlaneFootprint, radius_mm: float | None
+    field_index: int,
+    wavelength_nm: float,
+    plane: PlaneFootprint,
+    radius_mm: float | None,
+    rectangle_half_sides_mm: tuple[float, float] | None = None,
 ) -> FieldFootprint:
     """The record of one light's rays: those over the area and those round the rim."""
     rim_arrived = np.isfinite(plane.rim_x)
     x = np.concatenate([plane.x, plane.rim_x[rim_arrived]])
     y = np.concatenate([plane.y, plane.rim_y[rim_arrived]])
-    inside = np.ones(x.size, dtype=bool) if radius_mm is None else np.hypot(x, y) <= radius_mm
+    inside = inside_opening(x, y, radius_mm, rectangle_half_sides_mm)
     return FieldFootprint(
         field_index=field_index,
         wavelength_nm=wavelength_nm,
@@ -425,7 +443,10 @@ def _field_footprint(
 def view_half_width_mm(result: FootprintDiagramResult) -> float:
     """How far (mm) a plot of the diagram reaches from the axis, in x and y: far enough for
     every ray and the clear aperture, with a margin."""
-    reach = max(result.max_radius_mm if result.footprints else 0.0, result.radius_mm or 0.0)
+    opening = result.radius_mm or 0.0
+    if result.rectangle_half_sides_mm is not None:  # out to its corners
+        opening = float(np.hypot(*result.rectangle_half_sides_mm))
+    reach = max(result.max_radius_mm if result.footprints else 0.0, opening)
     return VIEW_MARGIN * (reach or 1.0)
 
 
@@ -452,7 +473,11 @@ def summary_lines(result: FootprintDiagramResult) -> list[str]:
     if diameter is None:
         lines.append("No clear aperture: every ray counts")
     else:
-        lines.append(f"Aperture Diameter = {diameter:.4f} mm")
+        if result.rectangle_half_sides_mm is not None:
+            width, height = (2.0 * half for half in result.rectangle_half_sides_mm)
+            lines.append(f"Aperture = {width:.4f} x {height:.4f} mm (x by y)")
+        else:
+            lines.append(f"Aperture Diameter = {diameter:.4f} mm")
         lines.append(f"Inside the aperture: {detector_fraction_text(result.fraction_inside)}")
     return lines
 
@@ -465,8 +490,12 @@ def headline_text(result: FootprintDiagramResult) -> str:
     radius = f"max radius {result.max_radius_mm:.4g} mm"
     if result.aperture_diameter_mm is None:
         return f"{result.label}: {radius}, no clear aperture"
+    size = f"{result.aperture_diameter_mm:.4g} mm"
+    if result.rectangle_half_sides_mm is not None:
+        width, height = (2.0 * half for half in result.rectangle_half_sides_mm)
+        size = f"{width:.4g} x {height:.4g} mm"
     return (
-        f"{result.label}: {radius} in a {result.aperture_diameter_mm:.4g} mm aperture, "
+        f"{result.label}: {radius} in a {size} aperture, "
         f"{detector_fraction_text(result.fraction_inside)} inside"
     )
 

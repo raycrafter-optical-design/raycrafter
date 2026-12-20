@@ -66,7 +66,7 @@ from raycrafter.core.state import (
 from raycrafter.core.windows import is_window
 from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.lenscatalog import whitebox
-from raycrafter.lenscatalog.catalog import CatalogEntry
+from raycrafter.lenscatalog.catalog import CYLINDRICAL_LENSES, CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.palette import is_hex_colour
 from raycrafter.report import figures
@@ -176,6 +176,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "rename_user_part",
     "delete_user_part",
     "make_singlet_part",
+    "make_mirror_part",
     "set_field",
     "set_finite_object",
     "add_field",
@@ -1467,9 +1468,10 @@ class DesignTools(
         ``numerical_aperture``, ``working_distance_mm``, ``immersion`` (the medium for the gap
         on its front), ``apertures_derived`` and ``notes`` (only their first sentence
         unless ``full_notes``); other lenses do not. A design with a ``provenance`` (patent
-        objectives, black boxes) says it.
+        objectives, black boxes) says it. A rectangular lens has ``rectangle_mm`` (width,
+        height), and a cylindrical one ``cylindrical`` (#365).
         """
-        summary = {
+        summary: dict = {
             "part_number": entry.part_number,
             "vendor": entry.vendor,
             "description": entry.description,
@@ -1489,6 +1491,13 @@ class DesignTools(
             "notes": entry.notes if full_notes else first_sentence(entry.notes),
         }
         summary.update({key: value for key, value in stated.items() if value})
+        if entry.rectangle_mm is not None:
+            # A rectangular lens: its clear diameter above is its height (#365).
+            summary["rectangle_mm"] = [json_number(size) for size in entry.rectangle_mm]
+        if entry.category == CYLINDRICAL_LENSES:
+            # Its focal length is that of its power section, along y until it is turned
+            # (set_lens_rotation); it has no power in the other.
+            summary["cylindrical"] = True
         return summary
 
     def _element_index(self, element: int | str) -> int:

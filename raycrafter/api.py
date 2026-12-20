@@ -604,8 +604,10 @@ class Bench(
             Smallest acceptable clear diameter.
         category : str, optional
             One of ``"Spherical lenses"``, ``"Achromats"``, ``"Air-spaced doublets"``,
-            ``"Achromatic triplets"``, ``"Matched achromatic pairs"``, ``"Aspheres"``, or for
-            complete designs ``"Microscope objectives"``, ``"Eyepieces"``, ``"Coma correctors"``,
+            ``"Achromatic triplets"``, ``"Matched achromatic pairs"``, ``"Aspheres"``,
+            ``"Cylindrical lenses"`` (power in y only, until turned with
+            ``set_lens_rotation``; a rectangular one has ``rectangle_mm``), or for complete
+            designs ``"Microscope objectives"``, ``"Eyepieces"``, ``"Coma correctors"``,
             ``"Camera lenses"``.
 
         Returns

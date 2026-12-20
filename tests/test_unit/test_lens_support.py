@@ -42,7 +42,10 @@ def with_line_after_first_surface(zmx_text: str, line: str) -> str:
 @pytest.mark.parametrize(
     "line, feature",
     [
-        ("TYPE TOROIDAL", "TOROIDAL surface"),
+        # A cylinder (flat in x-z) is held (#365); a toroid curved in both sections is not.
+        ("TYPE TOROIDAL", None),
+        ("TYPE TOROIDAL\n  PARM 1 20", "a toroid curved in both sections"),
+        ("TYPE BICONICX", "BICONICX surface"),
         ("TYPE EVENASPH\n  PARM 1 0.001", "an aspheric surface with an r^2 term"),
         ("TYPE EVENASPH\n  PARM 1 0\n  PARM 2 1e-6", None),
         ("CONI -0.6", None),
@@ -190,7 +193,10 @@ def test_the_packaged_catalogue_keeps_good_lenses_and_few_source_facts(entry):
         "max_clear_diameter_mm": entry.clear_diameter_mm,
         "category": "Achromats",  # a vendor category RayCrafter lists
     }
-    toroid = {**record, "zmx": with_line_after_first_surface(entry.zmx_text, "TYPE TOROIDAL")}
+    toroid = {
+        **record,
+        "zmx": with_line_after_first_surface(entry.zmx_text, "TYPE TOROIDAL\n  PARM 1 20"),
+    }
     source = {"vendor": "Acme", "built_on": "2026-11-30", "optiland_version": "0.6.3"}
     full = {"source": {**source, "note": "not wanted"}, "lenses": {PART: record, "X": toroid}}
 
@@ -198,7 +204,7 @@ def test_the_packaged_catalogue_keeps_good_lenses_and_few_source_facts(entry):
 
     kept = {**record, "mechanical_diameter_mm": 50.8}
     assert packaged == {"source": {**source, "n_lenses": 1}, "lenses": {PART: kept}}
-    assert left_out == {"TOROIDAL surface": 1}
+    assert left_out == {"a toroid curved in both sections": 1}
 
 
 def test_full_catalogues_are_merged_with_their_sources_named_once():

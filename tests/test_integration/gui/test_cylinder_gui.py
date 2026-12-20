@@ -1,4 +1,4 @@
-"""GUI tests for cylindrical and rectangular lenses (#365): the singlet dialog makes one, the
+"""GUI tests for cylindrical and rectangular lenses (#365): the singlet form makes one, the
 context bar turns a selected one, the status line gives both sections' focal lengths, and the
 MTF panel says where a curve stops short (#400)."""
 
@@ -10,7 +10,7 @@ from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.state import BeamField, PlacedLens
 from raycrafter.gui.analysis_panels import MtfPanel
 from raycrafter.gui.main_window import MainWindow
-from raycrafter.gui.singlet_dialog import SingletDialog
+from raycrafter.gui.singlet_form import SingletForm
 from raycrafter.gui.status_readouts import StatusReadouts
 
 WAVELENGTH_NM = 587.6
@@ -31,17 +31,17 @@ def cylinder_model() -> OpticalModel:
     return model
 
 
-def test_the_dialog_makes_a_rectangular_cylinder(application):
-    dialog = SingletDialog(None, WAVELENGTH_NM, lambda spec, name: None)
-    assert dialog.width_box.text() == "Round" and not dialog.spec().cylinder
-    dialog.focal_length_box.setValue(50.0)
-    dialog.diameter_box.setValue(20.0)
-    dialog.width_box.setValue(30.0)
-    dialog.cylinder_box.setChecked(True)
-    spec = dialog.spec()
+def test_the_form_makes_a_rectangular_cylinder(application):
+    form = SingletForm(WAVELENGTH_NM, lambda spec, name: None)
+    assert form.width_box.text() == "Round" and not form.spec().cylinder
+    form.focal_length_box.setValue(50.0)
+    form.diameter_box.setValue(20.0)
+    form.width_box.setValue(30.0)
+    form.cylinder_box.setChecked(True)
+    spec = form.spec()
     assert spec.cylinder and spec.width_mm == 30.0
-    assert dialog.name_box.placeholderText().endswith("30x20 best form cylinder")
-    assert "no power in x" in dialog.result_label.text()
+    assert form.name_box.placeholderText().endswith("30x20 best form cylinder")
+    assert "no power in x" in form.result_label.text()
 
 
 def test_the_status_line_gives_both_sections(application):

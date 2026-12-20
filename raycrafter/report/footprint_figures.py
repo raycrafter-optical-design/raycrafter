@@ -19,7 +19,7 @@ from raycrafter.core.footprint_diagram import (
     summary_lines,
     view_half_width_mm,
 )
-from raycrafter.core.plot_geometry import circle_outline
+from raycrafter.core.plot_geometry import opening_outline
 from raycrafter.core.state import OpticalState
 from raycrafter.report.figures import WIDE_FIGURE_SIZE, new_axes
 
@@ -59,7 +59,8 @@ def draw_footprint_diagram(
         return figure
 
     if result.radius_mm is not None:
-        axes.plot(*circle_outline(result.radius_mm), color=palette.APERTURE, linewidth=1.8)
+        outline = opening_outline(result.radius_mm, result.rectangle_half_sides_mm)
+        axes.plot(*outline, color=palette.APERTURE, linewidth=1.8)
     colours = field_colours(state)
     several_wavelengths = len(result.wavelengths_nm) > 1
     for position, footprint in enumerate(result.footprints):

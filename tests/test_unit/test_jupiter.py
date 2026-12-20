@@ -90,6 +90,35 @@ def test_a_moon_behind_in_front_or_in_the_shadow():
     assert abs(eclipsed.x) > 1.0 and eclipsed.hidden_by == "in Jupiter's shadow"
 
 
+def test_jupiters_disc_keeps_its_light_with_coarse_or_fine_pixels():
+    jupiter = jupiter_at(MEEUS_JDE)
+    whole = 10 ** (-0.4 * jupiter.magnitude)
+    for pixel, count in ((2.0, 60), (0.1, 600)):  # summed over points in a pixel, or not
+        assert 2.2 * jupiter.semi_diameter_arcsec < pixel * count  # the whole disc is shown
+        light = jupiter_object(jupiter, (656.3, 587.6, 486.1), pixel, count, count)
+        places = (np.arange(count) - 0.5 * (count - 1)) * pixel
+        x, y = jupiter.jovian_xy(*np.meshgrid(places, -places))
+        on_disc = np.hypot(x, y) < 1.1
+        assert light.mean(axis=2)[on_disc].sum() == pytest.approx(whole, rel=0.02)
+
+
+def test_an_animations_frames_reuse_jupiters_picture(monkeypatch):
+    from raycrafter.core import eyepiece_sky
+
+    model = OpticalModel(empty=True)
+    model.add_instrument("newtonian", {"eyepiece": "plossl", "eyepiece_focal_length_mm": 10.0})
+    made = []
+    real = eyepiece_sky.jupiter_object
+    monkeypatch.setattr(eyepiece_sky, "jupiter_object", lambda *a: made.append(1) or real(*a))
+    cache = eyepiece_sky.EyepieceViewCache()
+    when = datetime(2026, 12, 20, 0, 5, tzinfo=UTC)
+    for frame in range(3):
+        compute_eyepiece_view(model.state, JUPITER, 6, 16.0, frame=frame, cache=cache, when=when)
+    assert made == [1]
+    compute_eyepiece_view(model.state, JUPITER, 6, 8.0, cache=cache, when=when)
+    assert made == [1, 1]  # a new zoom, a new picture
+
+
 def test_jupiters_light_is_its_magnitudes_and_a_moon_is_as_bright_as_its_surface():
     jupiter = jupiter_at(MEEUS_JDE)
     pixel = 0.25

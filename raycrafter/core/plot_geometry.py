@@ -921,8 +921,10 @@ def collimation_text(result: CollimationResult) -> str:
     text = (
         f"{state}: {result.divergence_urad:.0f} µrad RMS "
         f"(diffraction {result.diffraction_angle_urad:.0f}), "
-        f"Ø{result.output_diameter_mm:.2f} mm"
     )
+    if result.x_section is not None and result.y_section is not None:
+        return text + ", ".join(_section_beam_texts(result, 2))
+    text += f"Ø{result.output_diameter_mm:.2f} mm"
     if np.isfinite(result.diameter_ratio):
         text += f" ({result.diameter_ratio:.2f}x)"
     if np.isfinite(result.angular_magnification):
@@ -937,12 +939,36 @@ def collimation_status_texts(result: CollimationResult) -> list[str]:
     texts = [
         f"Collimated: {result.divergence_urad:.0f} µrad (limit {result.diffraction_angle_urad:.0f})"
     ]
+    if result.x_section is not None and result.y_section is not None:
+        return texts + _section_beam_texts(result, 1)
     diameter = f"Ø{result.output_diameter_mm:.1f} mm"
     if np.isfinite(result.diameter_ratio):
         diameter += f" ({result.diameter_ratio:.2f}x)"
     texts.append(diameter)
     if np.isfinite(result.angular_magnification):
         texts.append(f"angle {result.angular_magnification:.2f}x")
+    return texts
+
+
+def _section_beam_texts(result: CollimationResult, decimals: int) -> list[str]:
+    """A cylindrical design's output beam in each section (#365): its width along x and along
+    y, each with its ratio to the input, and each's angular magnification, e.g. "x 8.0 mm
+    (2.00x), y 4.0 mm (1.00x)" and "angle x -0.50x, y 1.00x". Only for a result that has
+    both sections."""
+    assert result.x_section is not None and result.y_section is not None
+    widths = []
+    for name, section in (("x", result.x_section), ("y", result.y_section)):
+        width = f"{name} {section.output_width_mm:.{decimals}f} mm"
+        if np.isfinite(section.width_ratio):
+            width += f" ({section.width_ratio:.2f}x)"
+        widths.append(width)
+    texts = [", ".join(widths)]
+    magnifications = (
+        result.x_section.angular_magnification,
+        result.y_section.angular_magnification,
+    )
+    if all(np.isfinite(each) for each in magnifications):
+        texts.append(f"angle x {magnifications[0]:.2f}x, y {magnifications[1]:.2f}x")
     return texts
 
 
@@ -1114,6 +1140,20 @@ def circle_outline(radius_mm: float, points: int = 120) -> tuple[np.ndarray, np.
     """The (x, y) of a closed circle about the axis."""
     angle = np.linspace(0.0, 2.0 * np.pi, points)
     return radius_mm * np.cos(angle), radius_mm * np.sin(angle)
+
+
+def opening_outline(
+    radius_mm: float, rectangle_half_sides_mm: tuple[float, float] | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """The (x, y) of a clear opening's closed outline: a rectangular lens's rectangle (#365)
+    if it has one, else a circle of this radius."""
+    if rectangle_half_sides_mm is None:
+        return circle_outline(radius_mm)
+    half_width, half_height = rectangle_half_sides_mm
+    return (
+        np.array([-half_width, half_width, half_width, -half_width, -half_width]),
+        np.array([-half_height, -half_height, half_height, half_height, -half_height]),
+    )
 
 
 def unaimable_sweep_text(angles_deg: list[float]) -> str:

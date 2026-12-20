@@ -6,11 +6,12 @@ the width of the third diffraction ring, at 3 about as wide as that ring, at 5 t
 always seen and arcs of the rings often, at 8 the rings are long arcs or whole circles, in
 motion, and at 10 the whole pattern stands still. ``PICKERING_SEEING_ARCSEC`` gives each grade
 the seeing (the long-exposure FWHM of a star in a large telescope, at ``SEEING_WAVELENGTH_NM``)
-that makes a 127 mm aperture look as Pickering described: at 3 the blur (3.5") matches the
-third ring's width (6.6" across its outer edge at 550 nm, the FWHM a little over half of it);
-from 7 up the Fried parameter r0 is about the aperture or more, so the Airy pattern holds
-together and only moves. This is a reading of descriptions, not a measured calibration: the
-grade is a guide to what a night is like, not a number to two places.
+that makes a 127 mm aperture look as Pickering described. It began as a reading of his
+descriptions (at 3 a blur of 3.5", the third ring's width), which Rob, from the eyepiece, found
+a grade too harsh: at 10 the view should stand all but still. So each grade took the seeing of
+the one below, the worst was dropped, and 10 is half of 9's (0.175"). From 6 up the Fried
+parameter r0 is about the aperture or more, so the Airy pattern holds together and only moves.
+The grade is a guide to what a night is like, not a number to two places.
 
 **Fried's parameter** r0 is the width of a patch of the atmosphere across which the wavefront
 error is about one radian RMS; it grows as lambda^(6/5). With Kolmogorov's turbulence, long
@@ -59,16 +60,16 @@ SEEING_WAVELENGTH_NM = 550.0
 # The seeing (FWHM, arcsec at SEEING_WAVELENGTH_NM) for Pickering grades 1 to 10 (see the module
 # docstring for how they were chosen).
 PICKERING_SEEING_ARCSEC = {
-    1: 6.5,
-    2: 5.0,
-    3: 3.5,
-    4: 2.5,
-    5: 1.8,
-    6: 1.3,
-    7: 0.95,
-    8: 0.7,
-    9: 0.5,
-    10: 0.35,
+    1: 5.0,
+    2: 3.5,
+    3: 2.5,
+    4: 1.8,
+    5: 1.3,
+    6: 0.95,
+    7: 0.7,
+    8: 0.5,
+    9: 0.35,
+    10: 0.175,
 }
 DEFAULT_PICKERING = 6
 FWHM_PER_LAMBDA_OVER_R0 = 0.98  # the long-exposure FWHM of a star, in lambda / r0

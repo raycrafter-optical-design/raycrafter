@@ -38,7 +38,10 @@ class CollimationMethods:
         ``is_collimated`` (divergence below 1 mrad), ``output_diameter_mm``,
         ``input_diameter_mm`` and ``diameter_ratio`` (beams only) and
         ``angular_magnification`` (a beam with a collimated output). Values that do not
-        apply are NaN, and ``unavailable_reason`` says why there is no output at all.
+        apply are NaN, and ``unavailable_reason`` says why there is no output at all. With a
+        cylindrical lens, ``x_section`` and ``y_section`` give each section's output and
+        input widths, ``width_ratio`` and ``angular_magnification``, in place of the one
+        diameter and magnification (NaN then).
 
         Raises
         ------

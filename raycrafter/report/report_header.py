@@ -525,7 +525,7 @@ def focal_length_chips(
                 (f"EFL ({name} section)", focal_length_text(values.effective_focal_length)),
                 (f"BFL ({name} section)", focal_length_text(values.back_focal_length)),
             ]
-            if values.magnification is not None:
+            if values.magnification is not None and math.isfinite(values.magnification):
                 magnification = magnification_text(values.magnification)
                 chips.append((f"Magnification ({name} section)", magnification))
             if f_number is not None:

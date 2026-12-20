@@ -19,7 +19,7 @@ tracing is done by [Optiland](https://github.com/optiland/optiland).
   scan lenses are offered as black boxes, traced from a surrogate fitted to the vendor's data
   (they are not exported to ZMX or STEP).
   You can also design a glass singlet of your own from its focal length and diameter (plano,
-  biconvex, best form or meniscus; spherical or with an aspheric front face): My parts > New….
+  biconvex, best form or meniscus; spherical or with an aspheric front face): Custom > Add custom lens.
 - **Layout:** type the gaps between lenses and lock them; group lenses into assemblies (such
   as Plossl pairs) and save them as your own parts.
 - **Beams:** any number, each with its own width, angle, vergence, offset and wavelength; or

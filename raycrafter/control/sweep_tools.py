@@ -24,6 +24,14 @@ def _rounded(values, digits: int = 5) -> list[float | None]:
     return [round(float(value), digits) if np.isfinite(value) else None for value in values]
 
 
+def _rectangle(half_sides_mm: tuple[float, float] | None) -> dict:
+    """A rectangular lens's clear opening (#365), its full width along x and height along y,
+    as the bench has it; nothing for a round one (``clear_radius_mm`` is then the opening)."""
+    if half_sides_mm is None:
+        return {}
+    return {"clear_rectangle_mm": _rounded([2.0 * half for half in half_sides_mm])}
+
+
 def _landing(spot: SpotResult, chief_ray_point: np.ndarray) -> dict:
     """Where one field lands on the image plane: its chief ray and the extent of its spot."""
     extent = {}
@@ -88,6 +96,7 @@ class SweepTools:
         return {
             "element_index": result.element_index,
             "clear_radius_mm": _rounded([radius])[0],
+            **_rectangle(result.rectangle_half_sides_mm),
             "field_index": result.field_index,
             "fields": [
                 {"field_index": index, **beam(footprint)}
@@ -128,7 +137,9 @@ class SweepTools:
         first lens). For a lens, surface counts from 0 at its front. ``surfaces`` lists every
         choice, with the label the window's drop-down gives it. ``summary`` is what Zemax
         prints: the least and greatest x and y of any ray, the largest radius, the clear
-        aperture's diameter (null if it has none) and the share of the light inside it. ``fields``
+        aperture's diameter (null if it has none) and the share of the light inside it; a
+        rectangular lens's opening is ``clear_rectangle_mm`` (width along x, height along y).
+        ``fields``
         has, for each field (and wavelength), the ray extent, beam centre
         (the chief ray) and the share of its light inside the clear aperture. Rays the surface
         cuts off count in the extent. fields and wavelengths_nm choose which fields to show
@@ -142,6 +153,7 @@ class SweepTools:
             "clear_radius_mm": None
             if result.radius_mm is None
             else _rounded([result.radius_mm])[0],
+            **_rectangle(result.rectangle_half_sides_mm),
             "summary": {
                 "ray_x_range_mm": _rounded(result.ray_x_range_mm),
                 "ray_y_range_mm": _rounded(result.ray_y_range_mm),

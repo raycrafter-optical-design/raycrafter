@@ -26,6 +26,7 @@ AIR_SPACED_DOUBLETS = "Air-spaced doublets"
 ACHROMATIC_TRIPLETS = "Achromatic triplets"
 MATCHED_ACHROMATIC_PAIRS = "Matched achromatic pairs"
 ASPHERES = "Aspheres"
+CYLINDRICAL_LENSES = "Cylindrical lenses"  # power in one section only (#365)
 BALL_LENSES = "Ball lenses"  # balls and half-balls
 ROD_LENSES = "Rod and drum lenses"
 MICROSCOPE_OBJECTIVES = "Microscope objectives"
@@ -40,6 +41,7 @@ CATEGORY_ORDER = [
     ACHROMATIC_TRIPLETS,
     MATCHED_ACHROMATIC_PAIRS,
     ASPHERES,
+    CYLINDRICAL_LENSES,
     BALL_LENSES,
     ROD_LENSES,
     MICROSCOPE_OBJECTIVES,
@@ -109,9 +111,11 @@ class CatalogEntry:
     zmx_text : str
         The lens prescription as the text of a Zemax .zmx file.
     semi_aperture : float
-        Half the clear diameter, in mm.
+        Half the clear diameter, in mm; of a rectangular lens (``rectangle_mm``), half its
+        height.
     focal_length : float
-        Effective focal length in mm; negative for a diverging lens.
+        Effective focal length in mm; negative for a diverging lens. Of a cylindrical lens,
+        that of its power section.
     category : str
         One of CATEGORY_ORDER.
     family : str
@@ -161,6 +165,11 @@ class CatalogEntry:
     provenance : str
         How far the design can be trusted: a key of ``PROVENANCE_MEANINGS``, e.g.
         "patent-pre-2010"; empty for a part with no tier (a vendor's lens file).
+    rectangle_mm : tuple of float or None
+        The clear width and height (mm) of a rectangular lens, along its own x and y (of a
+        cylinder: along its axis, and across it in its power section), as its file's ``SQAP``
+        gives them; None for a round lens. Worked out when the catalogue is built
+        (``scripts/make_catalogs.py``).
     """
 
     part_number: str
@@ -185,6 +194,7 @@ class CatalogEntry:
     apertures_derived: bool = False
     notes: str = ""
     provenance: str = ""
+    rectangle_mm: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
         if self.provenance and self.provenance not in PROVENANCE_MEANINGS:
@@ -209,7 +219,10 @@ class CatalogEntry:
     @property
     def outer_diameter_mm(self) -> float:
         """The size the lens is listed and filtered by, in mm: its mechanical diameter, or
-        the clear diameter if that is unknown (or larger, as in a few lens files)."""
+        the clear diameter if that is unknown (or larger, as in a few lens files). For a
+        rectangular lens, its longer side (a lens file's mechanical size is a radius)."""
+        if self.rectangle_mm is not None:
+            return max(self.rectangle_mm)
         return max(self.mechanical_diameter_mm or 0.0, self.clear_diameter_mm)
 
     @property
