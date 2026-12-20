@@ -43,6 +43,13 @@ What is measured, for each mirror
   part's ``beam_order`` in the data file names the rule (``smaller_first`` or the mirror's
   axis index) and the script reports whether the order agrees with the second mirror being the
   larger (the physical reason for it).
+* **travel_sign** (+1 or -1): which way the light runs along the face, in the face's axes: the
+  sign of the light's direction's component along ``v``, projected on the face (for a pair, the
+  beam between the mirrors, seen from each mirror; the same before and after a reflection). It
+  says on which side of the beam the plate's shaft and motor lie, which ``core.scanner_parts``
+  needs to put the outline in a bench mirror's axes (that module's docstring). Every pair
+  measured has -1 for its first mirror and +1 for its second. A single mirror's cannot be told
+  (the light may arrive from either side): -1, as the first mirror of every pair.
 * **turn_deg**: the first mirror's is 0; the second's is the direction its light turns towards,
   in the axes carried through the first fold (the way ``PlacedMirror.turn_deg`` is defined:
   the first fold turns the beam about the axis across its plane, which carries x and y with
@@ -351,6 +358,7 @@ def measure_part(part: dict, folder: Path) -> list[str]:
             )
         mirror = mirror_record(cluster, plate, flip, None, notes, part["part_number"])
         mirror["turn_deg"] = 0.0
+        mirror["travel_sign"] = -1
         part["mirrors"] = [_public(mirror)]
         part.pop("pivot_spacing_mm", None)
         return notes
@@ -400,6 +408,11 @@ def measure_part(part: dict, folder: Path) -> list[str]:
     turn_second = math.degrees(math.atan2(ideal_out @ w, ideal_out @ -ideal_in)) % 360.0
     mirror_a["turn_deg"] = 0.0
     mirror_b["turn_deg"] = round(turn_second, 1)
+    for mirror in (mirror_a, mirror_b):
+        # The beam between the mirrors, along the face (the tangent is the same for the light
+        # before and after the mirror); positive along v = n x u.
+        tangent = along_beam - (along_beam @ mirror["_normal"]) * mirror["_normal"]
+        mirror["travel_sign"] = 1 if tangent @ np.cross(mirror["_normal"], mirror["_u"]) > 0 else -1
     part["pivot_spacing_mm"] = round(float(np.linalg.norm(foot_b - foot_a)), 3)
     part["face_spacing_mm"] = round(
         float(np.linalg.norm(mirror_b["_origin"] - mirror_a["_origin"])), 3

@@ -356,6 +356,7 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     element = state.elements[element_index]
     if not isinstance(element, PlacedMirror):
         raise ValueError(f"Element {element_index} ({element.name}) is not a mirror")
+    _refuse_changes_to_a_scanner_part(element, settings)
     if "radius_mm" in settings:
         if settings["radius_mm"] is not None and not element.is_curved:
             settings = {
@@ -397,6 +398,63 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
             element.__dict__.update(before.__dict__)
             raise
     _drop_refused_roles(state, element)
+    if element.scan is not None and element.scan.part is not None:
+        from raycrafter.core import scanner_parts  # here: scanner_parts imports this module
+
+        scanner_parts.resync_parts(state)  # turning the first mirror turns its pair's second
+
+
+# What a mirror of a catalogue scanner (``MirrorScan.part``) keeps as the part has it: its face,
+# which is measured, and that it is flat and scans.
+SCANNER_PART_FIXED = (
+    "shape",
+    "diameter_mm",
+    "width_mm",
+    "length_mm",
+    "outline_mm",
+    "radius_mm",
+    "conic",
+    "offset_mm",
+    "off_axis_deg",
+    "collimates",
+)
+
+
+def _refuse_changes_to_a_scanner_part(mirror: PlacedMirror, settings: dict[str, Any]) -> None:
+    """ValueError, with the reason, if the settings would make a mirror of a catalogue scanner
+    (``scanner_parts``) curved, resize or reshape it, or stop it scanning. Settings that are
+    what the mirror has already are allowed (a window sends them all back). Its angles, its
+    scan and its place are the user's."""
+    if mirror.scan is None or mirror.scan.part is None:
+        return
+    part = mirror.scan.part
+    if "scan" in settings and settings["scan"] is None:
+        raise ValueError(
+            f"{mirror.name} is a mirror of the {part.part_number}: it scans whatever its "
+            "settings; delete the scanner to take it away"
+        )
+    if (
+        part.mirror_index == 1
+        and "turn_deg" in settings
+        and float(settings["turn_deg"]) % 360.0 != mirror.turn_deg
+    ):
+        raise ValueError(
+            f"Turn the {part.part_number} by its first mirror: this one's turn follows it"
+        )
+    for name in SCANNER_PART_FIXED:
+        if name not in settings:
+            continue
+        given, has = settings[name], getattr(mirror, name)
+        if name == "shape":
+            given = str(given)
+            has = str(has)
+        elif name == "outline_mm":
+            given = None if given is None else tuple(tuple(pair) for pair in given)
+        if given != has:
+            raise ValueError(
+                f"{mirror.name} is a mirror of the {part.part_number}: its {name.replace('_', ' ')}"
+                " is the part's, measured from its drawing, and cannot be changed"
+            )
 
 
 def _drop_refused_roles(state: OpticalState, mirror: PlacedMirror) -> None:

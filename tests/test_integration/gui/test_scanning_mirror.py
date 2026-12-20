@@ -23,7 +23,7 @@ def test_the_scan_popup_makes_the_mirror_scan_and_the_fields_follow(application)
     assert mirror_of(window).scan is not None
     assert len(window.model.state.fields) == 3 * beams
     names = [window.field_editor.field_list.item(i).text() for i in range(3 * beams)]
-    assert names[0].endswith("scan -5°") and names[-1].endswith("scan 5°")
+    assert names[0].endswith("scan fast -5°") and names[-1].endswith("scan fast 5°")
     assert settings.scan_button.text() == "Scanning"
     assert settings.scan_button.geometry() == button_geometry  # nothing moves
     assert not window.field_editor.add_button.isEnabled()

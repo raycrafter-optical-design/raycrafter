@@ -112,6 +112,12 @@ class ScannerMirror:
         The direction the light turns towards, relative to the unit: 0 for the first (or only)
         mirror; for the second of a pair 90 or 270 (the unit's handedness), in the axes
         carried through the first fold (see ``measure_scanners.py``).
+    travel_sign : int
+        +1 or -1: whether the light runs along +v or -v of the mirror's axes as it crosses the
+        face (the component of its direction in the face). Measured for a pair (-1 for its
+        first mirror, +1 for its second: the mirrors' shafts and motors lie on opposite sides
+        of the beam); a single mirror takes -1, as a pair's first. ``core.scanner_parts`` needs
+        it to turn the outline into a bench mirror's axes.
     """
 
     outline: MirrorOutline
@@ -120,6 +126,7 @@ class ScannerMirror:
     max_optical_angle_deg: float
     default_role: str
     turn_deg: float
+    travel_sign: int
 
 
 @dataclass(frozen=True)
@@ -144,6 +151,10 @@ class ScannerEntry:
         A resonant scanner's frequency (information only: its sinusoidal motion is not modelled).
     datasheet_angle : dict
         The datasheet's own angle: ``value``, ``convention``, ``status`` and ``text``.
+    max_beam_diameter_mm : float or None
+        The beam the vendor rates the part for (mm); None where none is stated (the CRS
+        scanners: their clear aperture is in ``notes``). ``beam_rating`` keeps where it came
+        from: ``value_mm``, ``status`` (how sure) and ``text``.
     sources : dict
         ``step_file``, ``drawing`` (names in the vendors' folder) and ``datasheet_urls``.
     notes : tuple of str
@@ -159,6 +170,8 @@ class ScannerEntry:
     face_spacing_mm: float | None
     resonant_frequency_hz: float | None
     datasheet_angle: dict
+    max_beam_diameter_mm: float | None
+    beam_rating: dict
     sources: dict
     notes: tuple[str, ...]
 
@@ -184,6 +197,7 @@ def _mirror_from_record(record: dict) -> ScannerMirror:
         max_optical_angle_deg=float(record["max_optical_angle_deg"]),
         default_role=record["default_role"],
         turn_deg=float(record["turn_deg"]),
+        travel_sign=int(record["travel_sign"]),
     )
 
 
@@ -206,6 +220,8 @@ def load_scanners() -> dict[str, ScannerEntry]:
             face_spacing_mm=record.get("face_spacing_mm"),
             resonant_frequency_hz=record.get("resonant_frequency_hz"),
             datasheet_angle=record["datasheet_angle"],
+            max_beam_diameter_mm=record["beam_rating"]["value_mm"],
+            beam_rating=record["beam_rating"],
             sources=record["sources"],
             notes=tuple(record["notes"]),
         )

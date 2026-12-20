@@ -30,6 +30,7 @@ from raycrafter.core.plot_geometry import (
     rms_radius_text,
     stop_warnings,
 )
+from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.state import AnyField
 
 EP_MARK = " at EP"  # after the readouts worked out at a separate evaluation plane
@@ -155,6 +156,7 @@ class StatusReadouts(QLabel):
         self._stop_clipped_by: int | None = None
         self._black_box_warnings: list[str] = []
         self._immersion_warnings: list[str] = []  # objectives whose water is missing (#318)
+        self._scanner_warnings: list[str] = []  # two fast scanners (#451)
         self._measured = False  # whether the f-number and output have been computed
         # Afocal but for a little (#130, #459): its focal lengths are shown as infinite
         self._nearly_afocal = False
@@ -189,6 +191,7 @@ class StatusReadouts(QLabel):
             self._stop_clipped_by = model.stop_clipped_by()
             self._black_box_warnings = black_box_warnings(model.state)
             self._immersion_warnings = immersion_warnings(model.state)
+            self._scanner_warnings = scanner_warnings(model.state)
         elif not fast_trace.stop_values:
             self._stop_clipped_by = None
         self._fast_trace = fast_trace
@@ -238,7 +241,7 @@ class StatusReadouts(QLabel):
         else:
             readouts += self._image_readouts(model, fast_trace)
         readouts += stop_warnings(state, fast_trace.stop_values, self._stop_clipped_by)
-        readouts += self._black_box_warnings + self._immersion_warnings
+        readouts += self._black_box_warnings + self._immersion_warnings + self._scanner_warnings
         self.setText(READOUT_SEPARATOR.join(readouts))
         if collimated:
             self.setToolTip(COLLIMATED_TOOLTIP)

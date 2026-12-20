@@ -76,6 +76,7 @@ from raycrafter.core.plot_geometry import (
     vignetting_notes,
     vignetting_text,
 )
+from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.state import (
     AnyElement,
     AnyField,
@@ -597,6 +598,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         stop_warnings(state, fast_trace.stop_values, model.stop_clipped_by())
         + black_box_warnings(state)
         + immersion_warnings(state)
+        + scanner_warnings(state)
     )
     ray_subtitle = " &middot; ".join(
         [element_names]

@@ -9,6 +9,12 @@ in the order the light meets them; the optical angle, twice the mirror's turn, a
 mirror on the source plane, #79).
 So an analysis "against field" is one against scan angle.
 
+Every scanner has a **role**, ``fast`` or ``slow`` (``MirrorScan.role``, #451), by which the
+lists and legends name it (``scan_label``): never x and y, which depend on the view. A plain
+scanning mirror's follows its place on the path (``assign_roles``); a mirror of a catalogue
+scanner (``MirrorScan.part``, ``scanner_parts``) has the role it was given, and is bound by its
+part: it cannot scan beyond the part's maximum angle (``check_part_limit``) nor stop scanning.
+
 While there is a scanner the fields are made here (``make_scan_fields``):
 
 - A **position** is the light the user describes: the fields that differ only in wavelength,
@@ -55,12 +61,15 @@ from typing import Any
 import numpy as np
 
 from raycrafter.core.state import (
+    SCAN_ROLES,
     AnyField,
     MirrorScan,
     OpticalState,
     PlacedMirror,
+    ScannerPart,
     ScanPattern,
 )
+from raycrafter.lenscatalog import scanners as scanner_catalogue
 
 MAX_ANGLE_COUNT = 11
 MAX_FIELD_COUNT = 100
@@ -197,6 +206,10 @@ def sync_fields(state: OpticalState) -> None:
 
     The selected field stays at its position and wavelength, at the nearest scan point.
     """
+    assign_roles(state)
+    from raycrafter.core import scanner_parts  # here: scanner_parts imports this module
+
+    scanner_parts.resync_parts(state)
     has_angles = any(light.scan_angles_deg for light in state.fields)
     if not has_scanners(state) and not has_angles:
         return
@@ -206,6 +219,21 @@ def sync_fields(state: OpticalState) -> None:
         return
     state.fields = made
     state.selected_field_index = _nearest(made, selected)
+
+
+def assign_roles(state: OpticalState) -> None:
+    """Give each plain scanning mirror (not a catalogue scanner's) its role by its place on the
+    path: the first scanner is fast, any later one slow. Catalogue scanners keep theirs.
+
+    Done whenever the fields are made again (``sync_fields``), so also when mirrors are added,
+    removed or moved past each other.
+    """
+    for number, mirror in enumerate(scanning_mirrors(state)):
+        scan = mirror.scan
+        if scan is not None and scan.part is None:
+            role = SCAN_ROLES[0] if number == 0 else SCAN_ROLES[1]
+            if scan.role != role:
+                mirror.scan = replace(scan, role=role)
 
 
 def _nearest(fields: list[AnyField], selected: AnyField) -> int:
@@ -228,13 +256,34 @@ def _nearest(fields: list[AnyField], selected: AnyField) -> int:
     return min(range(len(fields)), key=lambda number: distance(fields[number]))
 
 
+def part_limit_deg(part: ScannerPart) -> float:
+    """The largest optical angle (degrees, each way) the catalogue allows this mirror."""
+    entry = scanner_catalogue.find_scanner(part.part_number)
+    return entry.mirrors[part.mirror_index].max_optical_angle_deg
+
+
+def check_part_limit(scan: MirrorScan) -> None:
+    """ValueError, naming the part and its limit, if the scan of a catalogue scanner's mirror
+    goes beyond what the part can do."""
+    if scan.part is None:
+        return
+    limit_deg = part_limit_deg(scan.part)
+    if scan.max_angle_deg > limit_deg + 1e-9:
+        raise ValueError(
+            f"The {scan.part.maker} {scan.part.part_number} scans at most {limit_deg:g} degrees "
+            f"(optical, to each side), not {scan.max_angle_deg:g}"
+        )
+
+
 def make_scan(settings: dict[str, Any], scan: MirrorScan | None = None) -> MirrorScan:
-    """A ``MirrorScan`` from ``scan`` (or the default) with some settings changed.
+    """A ``MirrorScan`` from ``scan`` (or the default) with some settings changed. The role and
+    the catalogue part of ``scan`` are kept.
 
     Raises
     ------
     ValueError
-        For a setting that does not exist or is out of range.
+        For a setting that does not exist or is out of range (for a catalogue scanner's mirror,
+        beyond the part's maximum angle).
     """
     values = {
         "max_angle_deg": (scan or DEFAULT_SCAN).max_angle_deg,
@@ -253,6 +302,9 @@ def make_scan(settings: dict[str, Any], scan: MirrorScan | None = None) -> Mirro
         if name == "angle_count" and value != values[name]:
             raise ValueError(f"A scan's number of angles must be a whole number, not {value!r}")
     lowest, highest = SCAN_ANGLE_RANGE_DEG
+    if scan is not None and scan.part is not None:
+        check_part_limit(replace(scan, max_angle_deg=values["max_angle_deg"]))
+        highest = max(highest, part_limit_deg(scan.part))  # the part's own limit follows
     if not lowest <= values["max_angle_deg"] <= highest:
         raise ValueError(
             f"A scan's largest angle must be from {lowest:g} to {highest:g} degrees "
@@ -263,7 +315,13 @@ def make_scan(settings: dict[str, Any], scan: MirrorScan | None = None) -> Mirro
     lowest, highest = PIVOT_DEPTH_RANGE_MM
     if not lowest <= values["pivot_depth_mm"] <= highest:
         raise ValueError(f"A scan's pivot depth must be from {lowest:g} to {highest:g} mm")
-    return MirrorScan(**values)  # type: ignore[arg-type]
+    made = MirrorScan(
+        **values,  # type: ignore[arg-type]
+        role=scan.role if scan is not None else DEFAULT_SCAN.role,
+        part=scan.part if scan is not None else None,
+    )
+    check_part_limit(made)
+    return made
 
 
 def check_may_scan(state: OpticalState, element_index: int) -> None:
@@ -306,6 +364,17 @@ def set_scan(state: OpticalState, element_index: int, scan: MirrorScan | None) -
         raise ValueError(f"Element {element_index} ({mirror.name}) is not a mirror")
     if scan is not None:
         check_may_scan(state, element_index)
+        check_part_limit(scan)
+        if scan.role not in SCAN_ROLES:
+            raise ValueError(f"A scanner's role is fast or slow, not {scan.role!r}")
+    if mirror.scan is not None and mirror.scan.part is not None:
+        if scan is None:
+            raise ValueError(
+                f"{mirror.name} is a mirror of the {mirror.scan.part.part_number}: it scans "
+                "whatever its settings; delete the scanner to take it away"
+            )
+        if scan.part != mirror.scan.part:
+            raise ValueError(f"{mirror.name}'s catalogue part cannot be changed")
     old_scan = mirror.scan
     mirror.scan = scan
     try:
@@ -378,11 +447,16 @@ def fields_sharing(state: OpticalState, field_index: int, attribute: str) -> lis
 
 
 def scan_label(state: OpticalState, light: AnyField) -> str:
-    """The field's scan angles for lists and legends, e.g. "scan 2.5°, -5°" (one angle per
-    scanner, in the order the light meets them); "" without scanners."""
-    if not has_scanners(state):
+    """The field's scan angles for lists and legends, named by role, e.g. "scan fast 2.5°,
+    slow -5°" (one angle per scanner, in the order the light meets them); "" without scanners."""
+    mirrors = scanning_mirrors(state)
+    if not mirrors:
         return ""
-    return "scan " + ", ".join(f"{angle:g}\N{DEGREE SIGN}" for angle in light.scan_angles_deg)
+    roles = [mirror.scan.role if mirror.scan is not None else "" for mirror in mirrors]
+    return "scan " + ", ".join(
+        f"{roles[number] + ' ' if number < len(roles) else ''}{angle:g}\N{DEGREE SIGN}"
+        for number, angle in enumerate(light.scan_angles_deg)
+    )
 
 
 def is_scanned(state: OpticalState, light: AnyField) -> bool:

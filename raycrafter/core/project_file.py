@@ -32,7 +32,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from raycrafter.core import media, scanners
+from raycrafter.core import media, scanner_parts, scanners
 from raycrafter.core.back_aperture import back_aperture_problem
 from raycrafter.core.beam_profile import set_beam_profile, set_fill_factor
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
@@ -677,6 +677,8 @@ def _read_scanners(state: OpticalState, pattern: object, prefix: str) -> None:
         if any(light.scan_angles_deg for light in state.fields):
             raise ProjectFileError(f"The {prefix}fields have scan angles, but nothing scans.")
         return
+    scanners.assign_roles(state)  # a file from before the roles has none (plain scanners)
+    scanner_parts.resync_parts(state)
     try:
         scanners.check_design_may_scan(state)
     except ValueError as error:

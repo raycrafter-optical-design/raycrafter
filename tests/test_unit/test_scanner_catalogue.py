@@ -101,6 +101,14 @@ def test_roles_and_pairs():
             assert entry.pivot_spacing_mm is None
 
 
+def test_which_way_the_light_runs_over_each_face():
+    """Every pair measured has -1 for its first mirror and +1 for its second (the shafts and
+    motors lie on opposite sides of the beam, ``measure_scanners.py``); a single takes -1."""
+    for entry in scanners.load_scanners().values():
+        expected = [-1, 1] if entry.is_pair else [-1]
+        assert [mirror.travel_sign for mirror in entry.mirrors] == expected, entry.part_number
+
+
 def test_gvs002_spacing_is_the_drawings():
     # Thorlabs' drawing of the GVS002 gives the mirror spacing as 10.5 mm.
     assert find_scanner("GVS002").pivot_spacing_mm == pytest.approx(10.5, abs=0.05)

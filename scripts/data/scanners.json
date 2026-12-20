@@ -73,12 +73,18 @@
      "pivot_depth_mm": 0.475,
      "back_face_area_mm2": 66.5,
      "front_face_area_mm2": 66.5,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     }
    ],
    "measurement_notes": [
     "reflecting face arbitrary (two equal faces); the depth is the same"
-   ]
+   ],
+   "beam_rating": {
+    "value_mm": 5.0,
+    "status": "Thorlabs catalogue sheet (Max Beam Diameter 5 mm), checked 261220 via search: https://www.thorlabs.com/catalogpages/Obsolete/2022/GVSM002-US.pdf",
+    "text": "Rated beam diameter 5 mm"
+   }
   },
   {
    "maker": "Thorlabs",
@@ -164,7 +170,8 @@
      "back_face_area_mm2": 66.5,
      "front_face_area_mm2": 66.5,
      "cad_incidence_deg": 45.0,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     },
     {
      "outline_vertices_mm": [
@@ -212,10 +219,16 @@
      "back_face_area_mm2": 115.0,
      "front_face_area_mm2": 115.0,
      "cad_incidence_deg": 45.0,
-     "turn_deg": 270.0
+     "turn_deg": 270.0,
+     "travel_sign": 1
     }
    ],
-   "measurement_notes": []
+   "measurement_notes": [],
+   "beam_rating": {
+    "value_mm": 5.0,
+    "status": "Thorlabs catalogue sheet (Max Beam Diameter 5 mm), checked 261220 via search: https://www.thorlabs.com/catalogpages/Obsolete/2022/GVSM002-US.pdf",
+    "text": "Rated beam diameter 5 mm"
+   }
   },
   {
    "maker": "Thorlabs",
@@ -289,12 +302,18 @@
      "pivot_depth_mm": 0.75,
      "back_face_area_mm2": 241.55,
      "front_face_area_mm2": 241.55,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     }
    ],
    "measurement_notes": [
     "reflecting face arbitrary (two equal faces); the depth is the same"
-   ]
+   ],
+   "beam_rating": {
+    "value_mm": 10.0,
+    "status": "Thorlabs (GVS012 maximum beam diameter 10 mm), checked 261220 via search",
+    "text": "Rated beam diameter 10 mm"
+   }
   },
   {
    "maker": "Thorlabs",
@@ -379,7 +398,8 @@
      "back_face_area_mm2": 230.12,
      "front_face_area_mm2": 230.12,
      "cad_incidence_deg": 45.0,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     },
     {
      "outline_vertices_mm": [
@@ -427,10 +447,16 @@
      "back_face_area_mm2": 200.0,
      "front_face_area_mm2": 371.0,
      "cad_incidence_deg": 30.0,
-     "turn_deg": 270.0
+     "turn_deg": 270.0,
+     "travel_sign": 1
     }
    ],
-   "measurement_notes": []
+   "measurement_notes": [],
+   "beam_rating": {
+    "value_mm": 10.0,
+    "status": "Thorlabs (GVS012 maximum beam diameter 10 mm), checked 261220 via search",
+    "text": "Rated beam diameter 10 mm"
+   }
   },
   {
    "maker": "Thorlabs",
@@ -505,12 +531,18 @@
      "pivot_depth_mm": 0.495,
      "back_face_area_mm2": 28.92,
      "front_face_area_mm2": 31.52,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     }
    ],
    "measurement_notes": [
     "reflecting face not told by the file: the larger of the two taken (the other is partly under the clamp or a little smaller)"
-   ]
+   ],
+   "beam_rating": {
+    "value_mm": 4.0,
+    "status": "Thorlabs QG4/QG5 user guide and product table (the mirror covers a Ø4 / Ø5 mm beam over the full rated excursion), checked 261220 via search",
+    "text": "The mirror covers a 4 mm beam over the full excursion"
+   }
   },
   {
    "maker": "Thorlabs",
@@ -585,12 +617,18 @@
      "pivot_depth_mm": 0.495,
      "back_face_area_mm2": 37.21,
      "front_face_area_mm2": 40.19,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     }
    ],
    "measurement_notes": [
     "reflecting face not told by the file: the larger of the two taken (the other is partly under the clamp or a little smaller)"
-   ]
+   ],
+   "beam_rating": {
+    "value_mm": 4.0,
+    "status": "Thorlabs QG4/QG5 user guide and product table (the mirror covers a Ø4 / Ø5 mm beam over the full rated excursion), checked 261220 via search",
+    "text": "The mirror covers a 4 mm beam over the full excursion"
+   }
   },
   {
    "maker": "Thorlabs",
@@ -665,12 +703,18 @@
      "pivot_depth_mm": 0.5,
      "back_face_area_mm2": 48.44,
      "front_face_area_mm2": 53.81,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     }
    ],
    "measurement_notes": [
     "reflecting face not told by the file: the larger of the two taken (the other is partly under the clamp or a little smaller)"
-   ]
+   ],
+   "beam_rating": {
+    "value_mm": 5.0,
+    "status": "Thorlabs QG4/QG5 user guide and product table (the mirror covers a Ø4 / Ø5 mm beam over the full rated excursion), checked 261220 via search",
+    "text": "The mirror covers a 5 mm beam over the full excursion"
+   }
   },
   {
    "maker": "Thorlabs",
@@ -745,12 +789,18 @@
      "pivot_depth_mm": 0.5,
      "back_face_area_mm2": 92.94,
      "front_face_area_mm2": 100.43,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     }
    ],
    "measurement_notes": [
     "reflecting face not told by the file: the larger of the two taken (the other is partly under the clamp or a little smaller)"
-   ]
+   ],
+   "beam_rating": {
+    "value_mm": 5.0,
+    "status": "Thorlabs QG4/QG5 user guide and product table (the mirror covers a Ø4 / Ø5 mm beam over the full rated excursion), checked 261220 via search",
+    "text": "The mirror covers a 5 mm beam over the full excursion"
+   }
   },
   {
    "maker": "Thorlabs",
@@ -822,12 +872,18 @@
      "pivot_depth_mm": 0.5,
      "back_face_area_mm2": 80.02,
      "front_face_area_mm2": 86.87,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     }
    ],
    "measurement_notes": [
     "reflecting face not told by the file: the larger of the two taken (the other is partly under the clamp or a little smaller)"
-   ]
+   ],
+   "beam_rating": {
+    "value_mm": 7.0,
+    "status": "from the series name (QS7 = 7 mm aperture); the user guide wording was not found",
+    "text": "Series name gives the aperture in mm"
+   }
   },
   {
    "maker": "Thorlabs",
@@ -899,12 +955,18 @@
      "pivot_depth_mm": 0.5,
      "back_face_area_mm2": 75.28,
      "front_face_area_mm2": 163.86,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     }
    ],
    "measurement_notes": [
     "reflecting face not told by the file: the larger of the two taken (the other is partly under the clamp or a little smaller)"
-   ]
+   ],
+   "beam_rating": {
+    "value_mm": 7.0,
+    "status": "from the series name (QS7 = 7 mm aperture); the user guide wording was not found",
+    "text": "Series name gives the aperture in mm"
+   }
   },
   {
    "maker": "Thorlabs",
@@ -976,12 +1038,18 @@
      "pivot_depth_mm": 1.016,
      "back_face_area_mm2": 223.08,
      "front_face_area_mm2": 237.45,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     }
    ],
    "measurement_notes": [
     "reflecting face not told by the file: the larger of the two taken (the other is partly under the clamp or a little smaller)"
-   ]
+   ],
+   "beam_rating": {
+    "value_mm": 10.0,
+    "status": "from the series name (QS7 = 7 mm aperture); the user guide wording was not found",
+    "text": "Series name gives the aperture in mm"
+   }
   },
   {
    "maker": "Thorlabs",
@@ -1053,12 +1121,18 @@
      "pivot_depth_mm": 1.016,
      "back_face_area_mm2": 363.99,
      "front_face_area_mm2": 382.32,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     }
    ],
    "measurement_notes": [
     "reflecting face not told by the file: the larger of the two taken (the other is partly under the clamp or a little smaller)"
-   ]
+   ],
+   "beam_rating": {
+    "value_mm": 10.0,
+    "status": "from the series name (QS7 = 7 mm aperture); the user guide wording was not found",
+    "text": "Series name gives the aperture in mm"
+   }
   },
   {
    "maker": "Thorlabs",
@@ -1133,12 +1207,18 @@
      "pivot_depth_mm": 1.425,
      "back_face_area_mm2": 462.1,
      "front_face_area_mm2": 483.0,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     }
    ],
    "measurement_notes": [
     "reflecting face not told by the file: the larger of the two taken (the other is partly under the clamp or a little smaller)"
-   ]
+   ],
+   "beam_rating": {
+    "value_mm": 15.0,
+    "status": "from the series name (QS7 = 7 mm aperture); the user guide wording was not found",
+    "text": "Series name gives the aperture in mm"
+   }
   },
   {
    "maker": "Thorlabs",
@@ -1213,12 +1293,18 @@
      "pivot_depth_mm": 1.971,
      "back_face_area_mm2": 703.31,
      "front_face_area_mm2": 729.0,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     }
    ],
    "measurement_notes": [
     "reflecting face not told by the file: the larger of the two taken (the other is partly under the clamp or a little smaller)"
-   ]
+   ],
+   "beam_rating": {
+    "value_mm": 20.0,
+    "status": "from the series name (QS7 = 7 mm aperture); the user guide wording was not found",
+    "text": "Series name gives the aperture in mm"
+   }
   },
   {
    "maker": "Thorlabs",
@@ -1293,12 +1379,18 @@
      "pivot_depth_mm": 2.0,
      "back_face_area_mm2": 1531.0,
      "front_face_area_mm2": 1568.91,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     }
    ],
    "measurement_notes": [
     "reflecting face not told by the file: the larger of the two taken (the other is partly under the clamp or a little smaller)"
-   ]
+   ],
+   "beam_rating": {
+    "value_mm": 30.0,
+    "status": "from the series name (QS7 = 7 mm aperture); the user guide wording was not found",
+    "text": "Series name gives the aperture in mm"
+   }
   },
   {
    "maker": "Thorlabs",
@@ -1578,14 +1670,20 @@
      "pivot_depth_mm": 2.27,
      "back_face_area_mm2": 1884.37,
      "front_face_area_mm2": 2451.78,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     }
    ],
    "measurement_notes": [
     "reflecting face not told by the file: the larger of the two taken (the other is partly under the clamp or a little smaller)",
     "QS45X-AG: 3 of 6 edges curved, sampled to 0.05 mm",
     "QS45X-AG: outline has 59 vertices"
-   ]
+   ],
+   "beam_rating": {
+    "value_mm": 45.0,
+    "status": "from the series name (QS7 = 7 mm aperture); the user guide wording was not found",
+    "text": "Series name gives the aperture in mm"
+   }
   },
   {
    "maker": "Thorlabs",
@@ -1670,7 +1768,8 @@
      "back_face_area_mm2": 91.29,
      "front_face_area_mm2": 84.32,
      "cad_incidence_deg": 45.0,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     },
     {
      "outline_vertices_mm": [
@@ -1718,10 +1817,16 @@
      "back_face_area_mm2": 173.84,
      "front_face_area_mm2": 163.91,
      "cad_incidence_deg": 37.5,
-     "turn_deg": 270.0
+     "turn_deg": 270.0,
+     "travel_sign": 1
     }
    ],
-   "measurement_notes": []
+   "measurement_notes": [],
+   "beam_rating": {
+    "value_mm": 7.0,
+    "status": "from the series name (QS7 = 7 mm aperture); the user guide wording was not found",
+    "text": "Series name gives the aperture in mm"
+   }
   },
   {
    "maker": "ScannerMAX",
@@ -1799,7 +1904,8 @@
      "back_face_area_mm2": 34.27,
      "front_face_area_mm2": 34.27,
      "cad_incidence_deg": 45.0,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     },
     {
      "outline_vertices_mm": [
@@ -1847,10 +1953,16 @@
      "back_face_area_mm2": 58.61,
      "front_face_area_mm2": 58.61,
      "cad_incidence_deg": 37.5,
-     "turn_deg": 270.0
+     "turn_deg": 270.0,
+     "travel_sign": 1
     }
    ],
-   "measurement_notes": []
+   "measurement_notes": [],
+   "beam_rating": {
+    "value_mm": 3.0,
+    "status": "from the name of the mirror set (3, 5, 10 mm); the datasheet's beam-size table is not used",
+    "text": "Mirror set name"
+   }
   },
   {
    "maker": "ScannerMAX",
@@ -1936,7 +2048,8 @@
      "back_face_area_mm2": 65.86,
      "front_face_area_mm2": 65.86,
      "cad_incidence_deg": 45.0,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     },
     {
      "outline_vertices_mm": [
@@ -1984,10 +2097,16 @@
      "back_face_area_mm2": 130.87,
      "front_face_area_mm2": 130.87,
      "cad_incidence_deg": 37.5,
-     "turn_deg": 270.0
+     "turn_deg": 270.0,
+     "travel_sign": 1
     }
    ],
-   "measurement_notes": []
+   "measurement_notes": [],
+   "beam_rating": {
+    "value_mm": 5.0,
+    "status": "from the name of the mirror set (3, 5, 10 mm); the datasheet's beam-size table is not used",
+    "text": "Mirror set name"
+   }
   },
   {
    "maker": "ScannerMAX",
@@ -2057,7 +2176,8 @@
      "back_face_area_mm2": 233.1,
      "front_face_area_mm2": 233.1,
      "cad_incidence_deg": 45.0,
-     "turn_deg": 0.0
+     "turn_deg": 0.0,
+     "travel_sign": -1
     },
     {
      "outline_vertices_mm": [
@@ -2105,13 +2225,19 @@
      "back_face_area_mm2": 359.17,
      "front_face_area_mm2": 359.17,
      "cad_incidence_deg": 37.5,
-     "turn_deg": 270.0
+     "turn_deg": 270.0,
+     "travel_sign": 1
     }
    ],
    "measurement_notes": [
     "Saturn 9B-10mm mirror 1: 4 of 4 edges curved, sampled to 0.05 mm",
     "Saturn 9B-10mm mirror 2: 8 of 8 edges curved, sampled to 0.05 mm"
-   ]
+   ],
+   "beam_rating": {
+    "value_mm": 10.0,
+    "status": "from the name of the mirror set (3, 5, 10 mm); the datasheet's beam-size table is not used",
+    "text": "Mirror set name"
+   }
   },
   {
    "maker": "Novanta (Cambridge Technology)",
@@ -2134,7 +2260,8 @@
    },
    "notes": [
     "No STEP file: the mirror is the datasheet's ellipse (across the tilt x along it), thickness is an assumption (1 mm), pivot depth is 0 (not measured).",
-    "Beam direction relative to the housing is not known."
+    "Beam direction relative to the housing is not known.",
+    "Clear aperture 12 x 9.25 mm (CRS datasheet via search)."
    ],
    "mirrors": [
     {
@@ -2146,7 +2273,12 @@
      "pivot_depth_mm": 0.0,
      "turn_deg": 0.0
     }
-   ]
+   ],
+   "beam_rating": {
+    "value_mm": null,
+    "status": "not stated: the clear aperture is in the notes",
+    "text": "No rated beam diameter given"
+   }
   },
   {
    "maker": "Novanta (Cambridge Technology)",
@@ -2169,7 +2301,8 @@
    },
    "notes": [
     "No STEP file: the mirror is the datasheet's ellipse (across the tilt x along it), thickness is an assumption (1 mm), pivot depth is 0 (not measured).",
-    "Beam direction relative to the housing is not known."
+    "Beam direction relative to the housing is not known.",
+    "Clear aperture 7.2 x 5.0 mm ellipse (CRS datasheet via search)."
    ],
    "mirrors": [
     {
@@ -2181,7 +2314,12 @@
      "pivot_depth_mm": 0.0,
      "turn_deg": 0.0
     }
-   ]
+   ],
+   "beam_rating": {
+    "value_mm": null,
+    "status": "not stated: the clear aperture is in the notes",
+    "text": "No rated beam diameter given"
+   }
   },
   {
    "maker": "Novanta (Cambridge Technology)",
@@ -2204,7 +2342,8 @@
    },
    "notes": [
     "No STEP file: the mirror is the datasheet's ellipse (across the tilt x along it), thickness is an assumption (1 mm), pivot depth is 0 (not measured).",
-    "Beam direction relative to the housing is not known."
+    "Beam direction relative to the housing is not known.",
+    "Clear aperture 7.2 x 5.0 mm ellipse (CRS datasheet via search)."
    ],
    "mirrors": [
     {
@@ -2216,7 +2355,12 @@
      "pivot_depth_mm": 0.0,
      "turn_deg": 0.0
     }
-   ]
+   ],
+   "beam_rating": {
+    "value_mm": null,
+    "status": "not stated: the clear aperture is in the notes",
+    "text": "No rated beam diameter given"
+   }
   }
  ]
 }

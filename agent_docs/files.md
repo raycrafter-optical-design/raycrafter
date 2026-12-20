@@ -47,7 +47,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   format 35, #27, so older files load with null). A `fold_mirror` element has `radius_mm` (null = flat; a
   curved mirror, #373), `conic` and `offset_mm` (a face off centre, #369) and `outline_mm` (null, or a list of [u, v]: a polygon face, #451),
   in `ADDED_FOLD_MIRROR_KEYS` (older files: flat, centred, no outline), and `scan`
-  (null, or `MIRROR_SCAN_KEYS`, #375). Fields have `scan_angles_deg` (a list, one per scanning mirror in
+  (null, or `MIRROR_SCAN_KEYS`, #375; `role` and `part` {maker, part_number, mirror_index} are in `ADDED_MIRROR_SCAN_KEYS` (#451): older files have null, so plain scanners get roles by path order, `scanners.assign_roles` in `_read_scanners`; a part not in the catalogue or a role other than fast/slow is refused). Fields have `scan_angles_deg` (a list, one per scanning mirror in
   path order; `ADDED_FIELD_KEYS`), the design `scan_pattern` (`ADDED_DESIGN_KEYS`); `instruments` (#377, `ADDED_DESIGN_KEYS`: []; a list of
   {assembly, kind, inputs}, `c.instruments.instruments_from_file` checks them (with `_checked_recipe`, as for a user part's recipe); an input marked `InputSpec.may_be_absent` (added later, e.g. the Newtonian's `coma_corrector`, #411) may be missing and takes `value_when_absent` (its default, or `when_absent`: the OAP relay's `layout` opens "on_axes" in old files and parts, #367), any other missing one is refused; the elements are kept, not rebuilt); `_read_scanners`
   refuses fields that are not the scan (`scanners.make_scan_fields`). ZMX: `c.zmx_scanner` (#387). Element types include `black_box` (by part number, rebuilt from `l.whitebox`, #266;

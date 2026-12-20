@@ -8,6 +8,7 @@ from ``raycrafter.core.project_file`` (#389).
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from raycrafter.core import (
     cage_cubes,
@@ -39,14 +40,18 @@ from raycrafter.core.project_values import (
     read_text,
 )
 from raycrafter.core.state import (
+    SCAN_ROLES,
     AnyElement,
     LensAberrations,
+    MirrorScan,
     PlacedAperture,
     PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
+    ScannerPart,
 )
+from raycrafter.lenscatalog import scanners as scanner_catalogue
 from raycrafter.lenscatalog import whitebox
 
 PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
@@ -159,7 +164,12 @@ FOLD_MIRROR_KEYS = [
     "outline_mm",
 ]
 # A scanning mirror's "scan" (#375): null for a mirror that stands still, else these keys.
-MIRROR_SCAN_KEYS = ["max_angle_deg", "angle_count", "pivot_depth_mm"]
+MIRROR_SCAN_KEYS = ["max_angle_deg", "angle_count", "pivot_depth_mm", "role", "part"]
+# A scan's keys added without a new format version (#451, as ``ADDED_DESIGN_KEYS``): key -> its
+# value in a file that lacks it. A null role is given by the mirror's place on the path
+# (``scanners.assign_roles``), a null part is a plain scanning mirror (``MirrorScan.part``).
+ADDED_MIRROR_SCAN_KEYS: dict[str, object] = {"role": None, "part": None}
+SCANNER_PART_KEYS = ["maker", "part_number", "mirror_index"]
 # Mirror keys added without a new format version (#373, a curved mirror: as
 # ``ADDED_DESIGN_KEYS``): key -> its value in a file that lacks it, a flat mirror. Never change a
 # value here. A curved mirror is still of type "fold_mirror", with ``radius_mm`` set (+ concave,
@@ -250,11 +260,7 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "outline_mm": (
                 None if element.outline_mm is None else [list(pair) for pair in element.outline_mm]
             ),
-            "scan": (
-                None
-                if element.scan is None
-                else {key: getattr(element.scan, key) for key in MIRROR_SCAN_KEYS}
-            ),
+            "scan": None if element.scan is None else _scan_to_dict(element.scan),
         }
     elif element.objective is not None:
         data = {
@@ -405,6 +411,50 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
     return element
 
 
+def _scan_to_dict(scan: MirrorScan) -> dict:
+    """A scanning mirror's ``scan`` as a dictionary ready for JSON."""
+    data = {key: getattr(scan, key) for key in MIRROR_SCAN_KEYS if key != "part"}
+    data["part"] = (
+        None if scan.part is None else {key: getattr(scan.part, key) for key in SCANNER_PART_KEYS}
+    )
+    return data
+
+
+def _scan_from_dict(scan_data: object, where: str) -> MirrorScan:
+    """The ``MirrorScan`` of a file's ``scan`` object; ValueError or ProjectFileError says
+    what is wrong with it."""
+    if not isinstance(scan_data, dict):
+        raise ValueError("its scan is not a JSON object")
+    scan_data = {**ADDED_MIRROR_SCAN_KEYS, **scan_data}
+    check_keys(scan_data, MIRROR_SCAN_KEYS, f"{where} scan")
+    numbers = ("max_angle_deg", "angle_count", "pivot_depth_mm")
+    part = None
+    if scan_data["part"] is not None:
+        part_data = scan_data["part"]
+        if not isinstance(part_data, dict):
+            raise ValueError("its scan part is not a JSON object")
+        check_keys(part_data, SCANNER_PART_KEYS, f"{where} scan part")
+        part = ScannerPart(
+            read_text(part_data["maker"], f"{where} scan part maker"),
+            read_text(part_data["part_number"], f"{where} scan part part_number"),
+            int(read_number(part_data["mirror_index"], f"{where} scan part mirror_index")),
+        )
+        try:
+            entry = scanner_catalogue.find_scanner(part.part_number)
+        except KeyError as error:
+            raise ValueError(f"the scanner {part.part_number!r} is not in the catalogue") from error
+        if not 0 <= part.mirror_index < len(entry.mirrors):
+            raise ValueError(f"the {part.part_number} has no mirror {part.mirror_index}")
+    role = scan_data["role"]
+    if role is not None and role not in SCAN_ROLES:
+        raise ValueError(f"a scan's role is fast or slow, not {role!r}")
+    scan = scanners.make_scan(
+        {key: read_number(scan_data[key], f"{where} scan {key}") for key in numbers},
+        replace(scanners.DEFAULT_SCAN, role=role or scanners.DEFAULT_SCAN.role, part=part),
+    )
+    return scan
+
+
 def _aperture_from_dict(data: dict, where: str) -> PlacedAperture:
     diameter = data["diameter_mm"]
     diameter_mm = None if diameter is None else read_number(diameter, f"{where} diameter_mm")
@@ -540,17 +590,7 @@ def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
                 [read_number(value, f"{where} outline_mm") for value in pair]
                 for pair in outline_data
             ]
-        scan = None
-        if scan_data is not None:
-            if not isinstance(scan_data, dict):
-                raise ValueError("its scan is not a JSON object")
-            check_keys(scan_data, MIRROR_SCAN_KEYS, f"{where} scan")
-            scan = scanners.make_scan(
-                {
-                    key: read_number(scan_data[key], f"{where} scan {key}")
-                    for key in MIRROR_SCAN_KEYS
-                }
-            )
+        scan = None if scan_data is None else _scan_from_dict(scan_data, where)
         return fold_mirrors.make_mirror(
             read_number(data["front_z_mm"], f"{where} front_z_mm"),
             shape=read_text(data["shape"], f"{where} shape"),

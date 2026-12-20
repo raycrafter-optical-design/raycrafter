@@ -174,6 +174,8 @@ def package_scanners(data: dict) -> dict:
                     "max_optical_angle_deg": max_angle,
                     "default_role": "fast" if index == 0 else "slow",
                     "turn_deg": mirror["turn_deg"],
+                    # An ellipse is its own mirror image: which way the light runs does not matter.
+                    "travel_sign": mirror.get("travel_sign", -1),
                 }
             )
         sources = dict(part["sources"])
@@ -191,6 +193,7 @@ def package_scanners(data: dict) -> dict:
                 "face_spacing_mm": part.get("face_spacing_mm"),
                 "resonant_frequency_hz": part.get("resonant_frequency_hz"),
                 "datasheet_angle": angle,
+                "beam_rating": part["beam_rating"],
                 "sources": sources,
                 "notes": part["notes"] + part.get("measurement_notes", []),
             }

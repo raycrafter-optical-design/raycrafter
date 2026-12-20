@@ -52,6 +52,7 @@ from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
 from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.project_file import ProjectFileError
+from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.state import (
     AnyElement,
     AnyField,
@@ -730,7 +731,8 @@ class DesignTools(
             **self._core_image_summary(),
             **self._section_summary(),
             "warnings": black_box_warnings(self.model.evaluated_state())
-            + immersion_warnings(state),
+            + immersion_warnings(state)
+            + scanner_warnings(state),
         }
 
     def _core_image_summary(self) -> dict:

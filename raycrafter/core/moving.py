@@ -68,7 +68,12 @@ def move_element(
     placement.check_position(requested_front_z)
     if box_move_refusal(state, element_index, requested_front_z) is not None:
         return None
-    return _move_unchecked(state, element_index, requested_front_z)
+    order = _move_unchecked(state, element_index, requested_front_z)
+    if order is not None:  # a mirror carried past a scanner turns its plates over (#451)
+        from raycrafter.core import scanner_parts  # here: scanner_parts needs this package
+
+        scanner_parts.resync_parts(state)
+    return order
 
 
 def _move_unchecked(

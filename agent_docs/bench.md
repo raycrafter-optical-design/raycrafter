@@ -1,12 +1,12 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
+`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.obstructions` `c.windows` `c.media` `c.immersion` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.instrument_clipping` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.scanner_relay` `c.oap_scanner_relay` `c.galvo_pair` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
+`test_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_telescope_fields` `test_scanner_relay` (incl. `c.instrument_clipping`) `test_oap_scanner_relay` `test_oap_scanner_relay_paper` `test_galvo_pair`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
@@ -63,6 +63,21 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   A flat mirror may scan (`PlacedMirror.scan`, #375; rules in `c.scanners`, optics.md):
   `set_mirror(scan=...)` hands to `scanners.set_scan`; a scanning mirror cannot be made curved.
   `placement.append_element` / `insert_elements` / `delete_element` make the scan's flds again.
+- `c.scanner_parts` (#451, Stage 3): catalogue scanners on the bench, no new element type: one or two
+  scanning `PlacedMirror`s whose face is the measured outline (`face_settings`: polygon, or
+  `ELLIPSE_FREE` for CRS) and whose `MirrorScan` has `part` (`ScannerPart`: maker, part number,
+  mirror index), `role`, the measured pivot depth and max = min(5, part max). `make_scanner(entry, z,
+  rotation_deg, order, role, mirrors_before)`, `place_scanner` (behind the last element) /
+  `insert_scanner` (at z; `placement.insert_elements`, so the front-of-bench and overlap rules and
+  `sync_fields` apply), `set_scanner_role`, `scanner_warnings` (two fast scanners, and `beam_warnings`: the fields' beam diameter wider than the part's rated beam, judged only while no lens or curved mirror is in front, no trace; surfaced with the
+  black-box and immersion warnings in `get_summary`, the status bar and the report), `internal_gap_mm`.
+  A pair is a locked assembly named after the part. Orientation and gap: the module docstring (read it
+  before touching signs; `test_scanner_parts` fits the plates to the CAD's by a rigid motion, for every
+  pair, with 0-2 mirrors in front). OM `add_scanner`, `insert_scanner`, `set_scanner_role`.
+  Rules elsewhere: `scanners.check_part_limit` / `part_limit_deg` (the cap, in `make_scan` and
+  `set_scan`; a tagged mirror's range is the part's), `scanners.assign_roles` (plain scanners by path
+  order, run by `sync_fields`), `fold_mirrors._refuse_changes_to_a_scanner_part` (no curving,
+  resizing, reshaping or stopping a tagged mirror; values sent back unchanged are fine), `scan_label`.
 - `c.obstructions`: opaque obstructions with spider vanes (`PlacedObstruction`, #374): a body
   (`ObstructionShape` round / ellipse / rectangle, optionally off centre) and N vanes (default 4 of
   1 mm at 45 degrees, `DEFAULT_VANE_*` in `c.state`; 0 allowed) running outwards from the body's
@@ -430,6 +445,15 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 6. New OS field or component: README "Checklist: adding something to a design" (project file,
    `state_from_dict`, window, scripts, report). Undo needs nothing (snapshots).
 
+## How to add a scanner part (#451)
+1. The part goes in the scanner catalogue (catalog.md "How to add a scanner"): `scripts/measure_scanners.py`
+   writes its outlines, pivot depths, `turn_deg` and `travel_sign`; `make_catalogs.py --scanners`.
+2. Nothing else: `scanner_parts` reads the entry. Add the part to `CAD_MIRRORS` in `test_scanner_parts`
+   if it is a pair (its origin, shaft `u` and normal `n` per mirror, which `measure_scanners.py` has in
+   `mirror["_origin"]`, `["_u"]`, `["_normal"]`) so that its plates are fitted to the CAD's.
+3. A part whose geometry the rules do not hold (not 45 degrees at rest, shafts not at 90 degrees) needs
+   `scanner_parts` changed, not worked round.
+
 ## How to add an instrument kind (#377)
 1. A Qt-free module `c.<kind>` with `KIND = InstrumentKind(...)`: inputs (`InputSpec`), `build`
    (elements in axis order, front at z = 0; raise `ValueError` for inputs that make no instrument),
@@ -446,6 +470,17 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
    then warn of any that clips the bench's beams: only for a kind none of whose elements should block light).
 
 ## Rules and pitfalls
+- Scanner parts (#451): rigid hardware. A tagged mirror's outline and a pair's second `turn_deg` are
+  derived, not free: `scanner_parts.resync_parts` (run by `scanners.sync_fields`, `set_mirror` of a
+  tagged mirror, `moving.move_element` when the order changed, file load) recomputes them from the part,
+  the first mirror's `turn_deg` (the unit's rotation; user-free) and the number of mirrors in front
+  (`fold_path`'s axes after a mirror are mirror images), leaving right values alone (2 us per call).
+  Editing a pair's second `turn_deg` is refused; a single's turn is free. New edit paths that reorder
+  or add mirrors must reach `sync_fields`.
+  A pair's gap is `pivot_spacing - (depth1 + depth2) cos 45` (not `face_spacing_mm`: the straight
+  distance between the face points). Splitting a pair's assembly keeps the tags and roles. A pair
+  keeps one fast and one slow (`set_scanner_role` swaps); a single's role is free; a plain scanner's
+  follows its place on the path and cannot be set. Two fast scanners warn, never refuse.
 - Instruments (#377, Rob 261215): their elements change only through their inputs. OM methods that
   can change elements carry `_keeps_instruments` (model.py): with an instrument on the bench they
   deep-copy OS (~0.3 ms), run, and put it back in place (the same OS object) with a `ValueError`

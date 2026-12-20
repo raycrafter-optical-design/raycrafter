@@ -8,6 +8,8 @@ combinations of their angles are fields. The limits are those of ``raycrafter.co
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QCheckBox, QDoubleSpinBox, QFrame, QGridLayout, QLabel, QWidget
 
@@ -104,13 +106,9 @@ class ScanSettings(QFrame):
 
     def _value_changed(self, key: str, value: float) -> None:
         """A box changed: the mirror scans with the new value."""
-        values = {
-            "max_angle_deg": self.scan.max_angle_deg,
-            "angle_count": self.scan.angle_count,
-            "pivot_depth_mm": self.scan.pivot_depth_mm,
-            key: int(round(value)) if key == "angle_count" else float(value),
-        }
-        self.scan_changed.emit(MirrorScan(**values))  # type: ignore[arg-type]
+        new_value = int(round(value)) if key == "angle_count" else float(value)
+        # replace keeps the scan's role and catalogue part (#451)
+        self.scan_changed.emit(replace(self.scan, **{key: new_value}))  # type: ignore[arg-type]
 
     def _scanning_toggled(self, scanning: bool) -> None:
         """The "Scans" box: scan with the values shown, or stand still."""

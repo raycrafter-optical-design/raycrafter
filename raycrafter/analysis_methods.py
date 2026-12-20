@@ -22,6 +22,7 @@ from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.mtf import MtfResult, compute_mtf
 from raycrafter.core.overlays import Annotations, compute_annotations
+from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.spot_pupil import SPOT_RINGS
 from raycrafter.report import figures
 
@@ -163,7 +164,9 @@ class AnalysisMethods:
             chief_ray_image_mm=[
                 (float(x), float(y)) for x, y in evaluated_trace.chief_ray_image_points
             ],
-            warnings=black_box_warnings(evaluated) + immersion_warnings(state),
+            warnings=black_box_warnings(evaluated)
+            + immersion_warnings(state)
+            + scanner_warnings(state),
             evaluation_plane_z_mm=evaluation_z(state),
             airy_half_widths_um=[
                 None if ring is None else (ring.x_mm * 1000.0, ring.y_mm * 1000.0)

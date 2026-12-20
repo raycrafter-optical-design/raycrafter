@@ -107,6 +107,7 @@ from raycrafter.core import (
     ray_export,
     replacement,
     scan_mirror,
+    scanner_parts,
     scanners,
     scattered_collection,
     scattered_rays_at,
@@ -159,6 +160,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.tissue_scattering import Emitter
 from raycrafter.core.user_parts import UserPart
+from raycrafter.lenscatalog import scanners as scanner_catalogue
 from raycrafter.lenscatalog import thorlabs, vendors
 from raycrafter.lenscatalog.catalog import UNCOATED, CatalogEntry, LensCatalog
 
@@ -495,6 +497,44 @@ class OpticalModel:
     def set_mirror_scan(self, element_index: int, scanning: bool = True, **settings: Any) -> None:
         """Make a flat mirror scan, change its scan or stop it (see ``scanners.change_scan``)."""
         scanners.change_scan(self.state, element_index, scanning, settings)
+
+    @_edits_fields
+    @_keeps_instruments
+    def add_scanner(
+        self,
+        part_number: str,
+        rotation_deg: float = 0.0,
+        order: str = scanner_parts.ORDERS[0],
+        role: str | None = None,
+    ) -> list[int]:
+        """Put a catalogue scanner just behind the last element; the new mirrors' indices (see
+        ``scanner_parts.place_scanner``)."""
+        entry = scanner_catalogue.find_scanner(part_number)
+        return scanner_parts.place_scanner(self.state, entry, rotation_deg, order, role)
+
+    @_edits_fields
+    @_keeps_instruments
+    def insert_scanner(
+        self,
+        part_number: str,
+        z: float,
+        rotation_deg: float = 0.0,
+        order: str = scanner_parts.ORDERS[0],
+        role: str | None = None,
+        max_image_z: float = np.inf,
+    ) -> list[int]:
+        """Put a catalogue scanner on the bench with its face at ``z`` (see
+        ``scanner_parts.insert_scanner``)."""
+        entry = scanner_catalogue.find_scanner(part_number)
+        return scanner_parts.insert_scanner(
+            self.state, entry, z, rotation_deg, order, role, max_image_z
+        )
+
+    @_edits_fields
+    @_keeps_instruments
+    def set_scanner_role(self, element_index: int, role: str) -> None:
+        """Make a catalogue scanner's mirror fast or slow (see ``scanner_parts.set_scanner_role``)."""
+        scanner_parts.set_scanner_role(self.state, element_index, role)
 
     @_edits_fields
     def set_scan_pattern(self, pattern: str) -> None:

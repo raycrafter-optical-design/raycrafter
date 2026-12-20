@@ -414,6 +414,26 @@ class MirrorShape(StrEnum):
 
 
 @dataclass(frozen=True)
+class ScannerPart:
+    """Which mirror of which catalogue scanner a scanning mirror is (#451).
+
+    Attributes
+    ----------
+    maker, part_number : str
+        The part, as ``lenscatalog.scanners.find_scanner`` finds it.
+    mirror_index : int
+        0 for the part's only or first mirror (in beam order), 1 for the second of a pair.
+    """
+
+    maker: str
+    part_number: str
+    mirror_index: int = 0
+
+
+SCAN_ROLES = ("fast", "slow")
+
+
+@dataclass(frozen=True)
 class MirrorScan:
     """How a flat fold mirror scans: a galvo or resonant scanner part way along the path (#375).
 
@@ -430,11 +450,20 @@ class MirrorScan:
         How many angles the scan has, from -``max_angle_deg`` to +``max_angle_deg``.
     pivot_depth_mm : float
         How far behind the face the mirror turns (mm); 0 puts the pivot on the face.
+    role : str
+        ``"fast"`` or ``"slow"``: what the scanner is for (#451). The fields and legends name a
+        scanner by it. A plain scanning mirror's follows its place on the path (the first is
+        fast, later ones slow: ``scanner_parts.assign_roles``); a catalogue scanner's is chosen.
+    part : ScannerPart or None
+        The catalogue part this mirror is, or None for a plain scanning mirror (made with the
+        Mirror tool). A mirror of a part is bound by the part's limits (``scanner_parts``).
     """
 
     max_angle_deg: float = 5.0
     angle_count: int = 3
     pivot_depth_mm: float = 0.0
+    role: str = "fast"
+    part: ScannerPart | None = None
 
 
 class ScanPattern(StrEnum):
@@ -1768,6 +1797,8 @@ def _element_from_dict(data: dict) -> AnyElement:
     if "incidence_deg" in data:
         scan = data.get("scan")
         outline = data.get("outline_mm")
+        if scan is not None and scan.get("part") is not None:
+            scan = {**scan, "part": ScannerPart(**scan["part"])}
         return PlacedMirror(
             **{
                 **data,
