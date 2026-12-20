@@ -68,7 +68,18 @@ SEARCH_STEPS = 33  # planes along the light at which the waist and the length ar
 Z_STEPS = 81  # planes along the light at which the widths shown are worked out
 SHOWN_LENGTHS = 3.0  # the widths given span this many times the sheet's length
 PROFILE_POINTS = 401  # points across the sheet in each plane
-REFINED_POINTS = 17  # about the peak and each width's ends, over two of those points' steps
+REFINED_POINTS = 17  # about the peak, and between the points either side of each width's ends
+# The points across the sheet are never further apart than this many wavelength / NA. The
+# intensity has no detail finer than a quarter of that (its Nyquist step); at half, a peak shows
+# at 0.4 of its height or more on the nearest point, and the highest few are looked at closely.
+LARGEST_POINT_STEP = 0.5
+PEAKS_LOOKED_AT = 3  # the highest points (local maxima) about which the peak is looked for
+# Neighbouring rays' whole phase step (tilt and all) is kept under this, so that the sum cannot
+# add up a ghost of the sheet (a whole wave's step from ray to ray adds up as the middle does).
+LARGEST_WHOLE_STEP = np.pi / 2
+DARK_SHARE = 1e-6  # rays at the fan's ends dimmer than this share of the brightest are left out
+# The points are summed this many (points x rays) at a time, to keep the arrays small.
+CHUNK_SIZE = 2_000_000
 # Neighbouring rays' waves may differ in phase by at most this at the window's edge (radians);
 # the fan is interpolated more finely where they would differ more (``_fine_enough``).
 LARGEST_PHASE_STEP = np.pi / 4
@@ -203,18 +214,44 @@ class _Fan:
         weight = np.sqrt(self.weights * density / cosine) * trapezoid_weights(self.pupil)
         return across_mm, path_mm, weight, float(np.median(in_plane))
 
+    def lit(self) -> _Fan:
+        """The fan without the rays at its ends that are dark (a Gaussian beam's, under
+        ``DARK_SHARE`` of the brightest): they add nothing to the sum, but widen the window and
+        make the rays needed many more near the lens (an underfilled beam, 10x slower)."""
+        bright = np.flatnonzero(self.weights >= DARK_SHARE * self.weights.max())
+        keep = slice(int(bright[0]), int(bright[-1]) + 1)
+        return replace(
+            self,
+            pupil=self.pupil[keep],
+            sine=self.sine[keep],
+            axial=self.axial[keep],
+            other_sine=self.other_sine[keep],
+            eikonal=self.eikonal[keep],
+            heights=self.heights[keep],
+            slopes=self.slopes[keep],
+            weights=self.weights[keep],
+        )
+
     def finer(self, factor: int) -> _Fan:
         """The fan with ``factor`` times as many rays, interpolated between those traced (its
         waves are smooth: only the sum over them needs the finer steps)."""
-        pupil = np.linspace(self.pupil[0], self.pupil[-1], (self.pupil.size - 1) * factor + 1)
+        # Each traced interval split in ``factor``: the traced rays stay where they are.
+        parts = np.arange(factor) / factor
+        starts, steps = self.pupil[:-1], np.diff(self.pupil)
+        pupil = np.append(
+            (starts[:, None] + steps[:, None] * parts[None, :]).ravel(), self.pupil[-1]
+        )
 
         def between(values: np.ndarray) -> np.ndarray:
             return np.interp(pupil, self.pupil, values)
 
-        # Where rays were stopped (a gap between those that got through), the new rays are dark.
-        traced_step = float(np.median(np.diff(self.pupil)))
-        interval = np.clip(np.searchsorted(self.pupil, pupil) - 1, 0, self.pupil.size - 2)
-        in_gap = np.diff(self.pupil)[interval] > 1.5 * traced_step
+        # Where rays were stopped (a gap between those that got through), the new rays inside
+        # it are dark; the traced rays at its ends stay lit.
+        traced_step = float(np.median(steps))
+        interval = np.repeat(np.arange(steps.size), factor)
+        in_gap = np.append(
+            (steps[interval] > 1.5 * traced_step) & (np.tile(parts, steps.size) > 0), False
+        )
 
         return replace(
             self,
@@ -278,14 +315,14 @@ def prepare_light_sheet(state: OpticalState) -> LightSheetPlan:
         result.numerical_aperture = 0.5 * float(np.ptp(fan.sine))
         if not result.numerical_aperture > 0.0:
             reason, fan = NO_LINE_FOCUS_REASON, None
-    if reason:
+    if reason or fan is None:
         result.unavailable_reason = reason
         return LightSheetPlan(result)
     wavelength_mm = light.wavelength_nm * 1e-6
     # The depth of focus is n wavelength / NA^2 (the NA has the image space's index in it).
     index = image_index(state, light.wavelength_nm)
     depth_mm = index * wavelength_mm / result.numerical_aperture**2
-    return LightSheetPlan(result, fan, wavelength_mm, depth_mm)
+    return LightSheetPlan(result, fan.lit(), wavelength_mm, depth_mm)
 
 
 def finish_light_sheet(
@@ -408,14 +445,33 @@ def _profile(
 ) -> tuple[np.ndarray, np.ndarray]:
     """The intensity across the sheet (any scale) at ``z_mm`` from the image plane, at
     ``PROFILE_POINTS`` offsets (mm) from the chief ray's point, ``half_window_mm`` each way."""
-    offsets_mm = np.linspace(-half_window_mm, half_window_mm, PROFILE_POINTS)
+    offsets_mm = _offsets(fan, wavenumber_per_mm, half_window_mm)
     fan = _fine_enough(fan, wavenumber_per_mm, z_mm, half_window_mm)
     return offsets_mm, _intensity(fan, wavenumber_per_mm, z_mm, offsets_mm)
 
 
+def _offsets(fan: _Fan, wavenumber_per_mm: float, half_window_mm: float) -> np.ndarray:
+    """The points across the window (mm from the chief ray's point): ``PROFILE_POINTS``, or more
+    where a wide window (a strongly aberrated focus) would put them further apart than
+    ``LARGEST_POINT_STEP`` wavelength / NA."""
+    numerical_aperture = 0.5 * float(np.ptp(fan.sine))
+    largest_step_mm = LARGEST_POINT_STEP * 2.0 * np.pi / wavenumber_per_mm / numerical_aperture
+    count = max(PROFILE_POINTS, int(np.ceil(2.0 * half_window_mm / largest_step_mm)) + 1)
+    return np.linspace(-half_window_mm, half_window_mm, count)
+
+
 def _intensity(fan: _Fan, wavenumber_per_mm: float, z_mm: float, offsets_mm: np.ndarray):
     """The intensity (any scale, the same as ``_profile``'s) at ``offsets_mm`` from the chief
-    ray's point, ``z_mm`` from the image plane; ``fan`` already fine enough for them."""
+    ray's point, ``z_mm`` from the image plane; ``fan`` already fine enough for them. Worked
+    out ``CHUNK_SIZE`` (points x rays) at a time."""
+    chunk = max(1, CHUNK_SIZE // fan.pupil.size)
+    if offsets_mm.size > chunk:
+        return np.concatenate(
+            [
+                _intensity(fan, wavenumber_per_mm, z_mm, offsets_mm[start : start + chunk])
+                for start in range(0, offsets_mm.size, chunk)
+            ]
+        )
     points_mm = fan.centre[fan.across] + offsets_mm
     path_mm, distance_mm, start_distance_mm, weight = _paths(fan, z_mm, points_mm)
     # The phase is taken relative to that of the first ray, so that its size (P is the whole
@@ -438,39 +494,45 @@ def _intensity(fan: _Fan, wavenumber_per_mm: float, z_mm: float, offsets_mm: np.
 def _widths(
     fan: _Fan, wavenumber_per_mm: float, z_mm: float, half_window_mm: float
 ) -> tuple[float, float]:
-    """The FWHM and the 1/e^2 width (mm) at ``z_mm``, as ``full_width`` gives them, with the
-    peak and the outermost crossings found closely: the profile's ``PROFILE_POINTS`` are
-    spread over the window, which a strongly aberrated focus makes wide (its rays' spread), and
-    there they could be a few to the waist's FWHM (1.2% narrow at NA 0.19)."""
+    """The FWHM and the 1/e^2 width (mm) at ``z_mm``, between the outermost crossings of each
+    level (as ``full_width``), found closely: the peak from ``REFINED_POINTS`` about the highest
+    point, and each crossing from as many between the points either side of it. (A strongly
+    aberrated focus has a wide window, so few points to the waist: 1.2% narrow at NA 0.19.)
+    NaN if the light at that level reaches the window's edge."""
     fine_fan = _fine_enough(fan, wavenumber_per_mm, z_mm, half_window_mm)
-    offsets_mm = np.linspace(-half_window_mm, half_window_mm, PROFILE_POINTS)
+    offsets_mm = _offsets(fan, wavenumber_per_mm, half_window_mm)
     profile = _intensity(fine_fan, wavenumber_per_mm, z_mm, offsets_mm)
     step_mm = offsets_mm[1] - offsets_mm[0]
-
-    def closely(centre_mm: float) -> tuple[np.ndarray, np.ndarray]:
-        near_mm = centre_mm + np.linspace(-step_mm, step_mm, REFINED_POINTS)
-        return near_mm, _intensity(fine_fan, wavenumber_per_mm, z_mm, near_mm)
-
-    peak = max(float(profile.max()), float(closely(offsets_mm[np.argmax(profile)])[1].max()))
+    # The highest local maxima: the true peak may lie between points, under a lesser one's.
+    is_maximum = np.r_[True, profile[1:] >= profile[:-1]] & np.r_[profile[:-1] >= profile[1:], True]
+    maxima = np.flatnonzero(is_maximum)
+    highest = maxima[np.argsort(profile[maxima])[::-1][:PEAKS_LOOKED_AT]]
+    near_mm = np.concatenate(
+        [offsets_mm[i] + np.linspace(-step_mm, step_mm, REFINED_POINTS) for i in highest]
+    )
+    near = _intensity(fine_fan, wavenumber_per_mm, z_mm, near_mm)
+    # The points about the peak join the others, so that the crossings are found on all of them.
+    order = np.argsort(np.concatenate([offsets_mm, near_mm]), kind="stable")
+    offsets_mm = np.concatenate([offsets_mm, near_mm])[order]
+    profile = np.concatenate([profile, near])[order]
+    peak = float(profile.max())
     widths = []
     for level in (0.5, np.exp(-2.0)):
-        above = np.flatnonzero(profile >= level * peak)
-        if above.size == 0 or above[0] == 0 or above[-1] == profile.size - 1:
+        threshold = level * peak
+        above = np.flatnonzero(profile >= threshold)
+        if above[0] == 0 or above[-1] == profile.size - 1:
             widths.append(float("nan"))
             continue
+        # Each crossing lies between a point below the level and the next one in, above it.
         edges = []
-        for index, outward in ((int(above[0]), -1), (int(above[-1]), 1)):
-            # The crossing is between this point and the next one out: look closely about both.
-            near_mm, near = closely(offsets_mm[index] + 0.5 * outward * step_mm)
-            inside = near >= level * peak
-            if outward < 0:
-                last = int(np.argmax(inside))  # the first point above, from the outside
-                pair = [last - 1, last] if last > 0 else [0, 1]
-            else:
-                last = inside.size - 1 - int(np.argmax(inside[::-1]))
-                pair = [last + 1, last] if last < inside.size - 1 else [-1, -2]
-            edges.append(float(np.interp(level * peak, near[pair], near_mm[pair])))
-        widths.append(edges[1] - edges[0])
+        for outside, inside in ((above[0] - 1, above[0]), (above[-1] + 1, above[-1])):
+            between_mm = np.linspace(offsets_mm[outside], offsets_mm[inside], REFINED_POINTS)
+            values = _intensity(fine_fan, wavenumber_per_mm, z_mm, between_mm[1:-1])
+            values = np.concatenate([[profile[outside]], values, [profile[inside]]])
+            first_above = int(np.argmax(values >= threshold))  # from the outside: at least 1
+            pair = [first_above - 1, first_above]
+            edges.append(float(np.interp(threshold, values[pair], between_mm[pair])))
+        widths.append(abs(edges[1] - edges[0]))
     return widths[0], widths[1]
 
 
@@ -498,9 +560,14 @@ def _fine_enough(fan: _Fan, wavenumber_per_mm: float, z_mm: float, half_window_m
     edges_mm = fan.centre[fan.across] + np.array([-half_window_mm, 0.0, half_window_mm])
     path_mm = _paths(fan, z_mm, edges_mm)[0]
     step = np.diff(path_mm, axis=1)
-    # Relative to the step of the middle ray, as the sum is (a common tilt moves nothing).
-    steepest = float(np.max(np.abs(step - np.median(step, axis=1, keepdims=True))))
-    factor = int(np.ceil(wavenumber_per_mm * steepest / LARGEST_PHASE_STEP))
+    # How the step changes along the fan sets the sum's accuracy: relative to the middle ray's
+    # (a tilt common to all moves no light). The whole step must stay under
+    # ``LARGEST_WHOLE_STEP`` too, or the sum aliases.
+    changing = float(np.max(np.abs(step - np.median(step, axis=1, keepdims=True))))
+    whole = float(np.max(np.abs(step)))
+    factor = int(
+        np.ceil(wavenumber_per_mm * max(changing / LARGEST_PHASE_STEP, whole / LARGEST_WHOLE_STEP))
+    )
     return fan.finer(factor) if factor > 1 else fan
 
 
@@ -529,6 +596,9 @@ def _fill_widths(
     def widths_at(z: float) -> tuple[float, float]:
         if should_stop is not None and should_stop():
             raise LightSheetStopped
+        if z < -fan.last_gap_mm:
+            # Before the last element there is no sheet: the rays there are virtual.
+            return float("nan"), float("nan")
         return _widths(fan, wavenumber_per_mm, z, _window_mm(fan, z, wavelength_mm))
 
     while True:

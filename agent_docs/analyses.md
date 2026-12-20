@@ -90,18 +90,23 @@ choose, as Zemax's plot, else -1 to 1) and
   exact 2D Rayleigh-Sommerfeld kernel (z/r) exp(iknr)/sqrt(r) (`_intensity`, in place: the slow
   step). Not Debye's plane-wave sum: it misses the beam edges' diffraction, 0.035 of the peak out
   away from the waist on `cylinder_pcx`, and puts the waist at the paraxial focus (no focal
-  shift). `_Fan.finer` interpolates more rays where neighbouring phases differ > pi/4. FWHM and
-  1/e^2 between the outermost crossings (`full_width`: out of focus the fringes dip below half);
-  in the search `_widths` looks closely (`REFINED_POINTS`) about the peak and each crossing (a wide
-  aberrated window has few points to the waist: 1.2% narrow at NA 0.19). Waist (`minimize_scalar`),
+  shift). `_Fan.lit` drops dark end rays (a Gaussian's, < `DARK_SHARE`); `_Fan.finer` splits each traced
+  interval where neighbouring phases change by > pi/4 or step by > pi/2 whole (else aliasing: a
+  ghost sheet); new rays in a gap of stopped rays are dark. Points across: 401, or more so that
+  they are <= 0.5 lambda/NA apart (`_offsets`); summed in chunks (`CHUNK_SIZE`). FWHM and 1/e^2
+  between the outermost crossings (`full_width`: out of focus the fringes dip below half); in the
+  search `_widths` looks closely about the 3 highest maxima and between the points either side of
+  each crossing (a wide aberrated window: 1.2% narrow at NA 0.19, NaN where the peak fell between
+  points). No plane before the last element is searched (NaN: a sheet thin back to the lens is
+  "longer than shown"). Waist (`minimize_scalar`),
   length = FWHM within sqrt(2) (`brentq` on fresh profiles); widths given over 3 lengths. Tests:
   sinc^2 0.443 lambda/NA and the paraxial integral's length 1.756 lambda/NA^2 (0.2%, 0.3%), the
   waist's focal shift (a perfect converging slit wave's), underfilled Gaussian with its focal shift
   (w0 = w/sqrt(1+N^2)), and a hand trace + exact integral of the PCX at NA 0.1 and 0.19 (profile
   0.005, waist 0.3%). Zemax: POP in evaluation (`light_sheet` step of `cylinder_pcx`). Shown in the PSF tab at a line focus (`g.light_sheet_plot`), the report's
   PSF card, `get_light_sheet`, `Bench.light_sheet`. `prepare_light_sheet` traces (~3 ms, Optiland);
-  `finish_light_sheet(plan, should_stop)` sums (plain numpy: ~0.4 s, ~2.7 s at NA 0.19 with
-  spherical aberration), so the GUI runs it on a `QThread`.
+  `finish_light_sheet(plan, should_stop)` sums (plain numpy: ~0.4 s, ~3 s at NA 0.19 with
+  spherical aberration; ~1 min for a flat-first PCX at NA 0.2), so the GUI runs it on a `QThread`.
 - `c.cylinder_wavefront` (#400): the wavefront analyses with a cylindrical lens. Reference as
   always (sphere on the chief ray's image, radius = the y-z section's exit pupil distance, as
   Zemax's paraxial data). `_trace_lights` lays the pupil on the reference sphere

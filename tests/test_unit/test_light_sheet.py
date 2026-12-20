@@ -262,3 +262,67 @@ def test_a_strongly_aberrated_waists_width_is_found_closely():
     offsets_um = np.linspace(-15.0, 15.0, 3001)
     exact = exact_profile_past_a_plano_convex_cylinder(model.state, result.waist_z_mm, offsets_um)
     assert result.waist_fwhm_um == pytest.approx(full_width(offsets_um, exact, 0.5), rel=0.003)
+
+
+def test_a_wide_window_has_no_ghost_of_the_sheet():
+    # Across a window of +-6 mm the waves' whole phase step from ray to ray reached a wave: the
+    # sum added up a ghost as bright as the sheet (0.63 of the peak out) while the step less
+    # the middle ray's looked small. The whole step is now kept under a quarter of a wave.
+    from raycrafter.core import light_sheet
+
+    plan = light_sheet.prepare_light_sheet(narrow_beam_model().state)
+    wavenumber = 2.0 * np.pi / plan.wavelength_mm
+    offsets_mm = np.linspace(-6.0, 6.0, 401)
+    chosen = light_sheet._fine_enough(plan.fan, wavenumber, -0.11, 6.0)
+    profile = light_sheet._intensity(chosen, wavenumber, -0.11, offsets_mm)
+    reference = light_sheet._intensity(chosen.finer(4), wavenumber, -0.11, offsets_mm)
+    assert np.max(np.abs(profile - reference)) < 0.01 * reference.max()
+
+
+def test_a_peak_between_the_points_still_gives_a_width():
+    # A flat-first lens at NA 0.2 (strong spherical aberration): at this plane two caustic
+    # spikes are narrower than the points' step, and the width came out NaN.
+    from raycrafter.core import light_sheet
+
+    model = cylinder_model()
+    model.flip_lens(0)
+    model.state.fields = [BeamField(diameter_mm=18.0, wavelength_nm=587.6)]
+    plan = light_sheet.prepare_light_sheet(model.state)
+    wavenumber = 2.0 * np.pi / plan.wavelength_mm
+    z_mm = 2.6142
+    window_mm = light_sheet._window_mm(plan.fan, z_mm, plan.wavelength_mm)
+    fwhm_mm, _ = light_sheet._widths(plan.fan, wavenumber, z_mm, window_mm)
+    chosen = light_sheet._fine_enough(plan.fan, wavenumber, z_mm, window_mm)
+    offsets_mm = np.linspace(-window_mm, window_mm, 8001)
+    finely = light_sheet._intensity(chosen, wavenumber, z_mm, offsets_mm)
+    assert fwhm_mm == pytest.approx(full_width(offsets_mm, finely, 0.5), rel=0.005)
+
+
+def test_a_sheet_still_thin_at_the_lens_has_no_length_before_it():
+    # A weak, underfilled Gaussian: the sheet is as long as the gap. Planes before the last
+    # element are not searched (the length started 11 mm inside and before the lens), and the
+    # dark rays at the fan's ends are left out (the search took 41 s).
+    model = narrow_beam_model(diameter_mm=2.0)
+    set_beam_profile(model.state, "gaussian")
+    set_fill_factor(model.state, 0.1)
+    result = compute_light_sheet(model.state)
+    gap_mm = model.state.image_z - model.state.last_back_z_ignoring_mirrors()
+    assert not result.length_start_mm < -gap_mm  # NaN, or after the lens
+    assert np.all(np.isnan(result.fwhm_um[result.z_mm < -gap_mm]))
+
+
+def test_a_traced_ray_beside_a_gap_stays_lit():
+    from dataclasses import replace
+
+    from raycrafter.core import light_sheet
+
+    fan = light_sheet.prepare_light_sheet(narrow_beam_model().state).fan
+    keep = np.abs(fan.pupil) >= 0.3
+    names = ["pupil", "sine", "axial", "other_sine", "eikonal", "heights", "slopes", "weights"]
+    with_gap = replace(fan, **{name: getattr(fan, name)[keep] for name in names})
+    finer = with_gap.finer(2)
+    for edge in (with_gap.pupil[with_gap.pupil < 0][-1], with_gap.pupil[with_gap.pupil > 0][0]):
+        assert edge in finer.pupil  # the traced rays stay
+        assert finer.weights[finer.pupil == edge][0] > 0.0
+    inside = np.abs(finer.pupil) < 0.29
+    assert np.all(finer.weights[inside] == 0.0)
