@@ -110,3 +110,26 @@ def test_full_width_takes_the_outermost_crossings():
     profile = np.where(np.abs(offsets) < 2.0, 1.0, 0.0)
     profile[np.abs(offsets) < 0.5] = 0.3
     assert full_width(offsets, profile, 0.5) == pytest.approx(4.0, abs=0.02)
+
+
+def test_the_profile_at_a_plane_is_the_sinc_squared_at_the_waist():
+    from raycrafter.core.light_sheet import profile_at
+
+    state = narrow_beam_model().state
+    result = compute_light_sheet(state)
+    offsets_um, profile = profile_at(state, result.waist_z_mm, half_window_um=60.0)
+    assert profile.max() == 1.0 and offsets_um[0] == pytest.approx(-60.0)
+    zero_um = WAVELENGTH_MM / (2.0 * result.numerical_aperture) * 1000.0
+    expected = np.sinc(offsets_um / zero_um) ** 2
+    assert np.max(np.abs(profile - expected)) < 0.005
+
+
+def test_a_beam_at_an_angle_across_the_sheet_makes_the_same_sheet():
+    # Its rays start on a plane across the axis, not on the beam's wavefront: without their
+    # paths there (wavefront.path_at_start) the sum tilted and the profile ran off its window.
+    on_axis = compute_light_sheet(narrow_beam_model().state)
+    model = narrow_beam_model()
+    model.state.fields = [BeamField(diameter_mm=2.0, wavelength_nm=587.6, angle_deg=1.0)]
+    tilted = compute_light_sheet(model.state)
+    assert tilted.waist_fwhm_um == pytest.approx(on_axis.waist_fwhm_um, rel=0.01)
+    assert tilted.length_mm == pytest.approx(on_axis.length_mm, rel=0.02)

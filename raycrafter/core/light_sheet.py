@@ -15,7 +15,9 @@ across the thin direction (a 1D pupil), each ray a plane wave (Debye's integral 
 dimension). A ray of the fan, at point r on the image surface with direction s, in a medium of
 index n, after optical path P, carries the phase k (T + n s . r'), T = P - n s . r, at any point
 r' near the focus: T is the point eikonal, the phase of the plane wave of direction s, so its
-sum holds for any aberration that leaves the wave smooth. The rays are weighed by the beam
+sum holds for any aberration that leaves the wave smooth. P starts on the field's wavefront, as
+the wavefront's phases do (``wavefront.path_at_start``: a beam at an angle starts on a plane
+across the axis). The rays are weighed by the beam
 profile (``beam_profile.ray_weights``, uniform or Gaussian) and by how densely they fill the
 directions (the square root of d(direction sine) / d(pupil), so that the light along the pupil
 is that across the directions). The sheet's own section (along the line) is left out: across a
@@ -48,11 +50,11 @@ from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.field_launch import transmitted
 from raycrafter.core.ideal_lens_path import path_correction
-from raycrafter.core.media import image_index
+from raycrafter.core.media import image_index, medium_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.state import AnyField, OpticalState
-from raycrafter.core.wavefront import FOCUS_SHRINK
+from raycrafter.core.wavefront import FOCUS_SHRINK, path_at_start
 
 FAN_RAYS = 401  # traced across the thin direction; more are interpolated where needed
 Z_STEPS = 81  # planes along the light at which the profile is worked out
@@ -237,6 +239,33 @@ def compute_light_sheet(state: OpticalState) -> LightSheetResult:
     return result
 
 
+def profile_at(
+    state: OpticalState, z_mm: float, half_window_um: float | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """The selected field's light-sheet profile at ``z_mm`` from the image plane: offsets across
+    the sheet from the chief ray's point (um) and the intensity there, its peak 1. The window is
+    ``half_window_um`` each way, or as wide as the light there with its tails.
+
+    Raises
+    ------
+    ValueError
+        If there is no light sheet (``compute_light_sheet``'s ``unavailable_reason`` says why).
+    """
+    light = state.selected_field
+    reason = light_sheet_unavailable_reason(state)
+    across = None if reason else thin_direction(state, light)
+    fan = None if across is None else _trace_fan(state, light, across)
+    if fan is None:
+        raise ValueError(reason or NO_LINE_FOCUS_REASON)
+    wavelength_mm = light.wavelength_nm * 1e-6
+    if half_window_um is None:
+        half_window_mm = _window_mm(fan, z_mm, wavelength_mm)
+    else:
+        half_window_mm = half_window_um / 1000.0
+    offsets_mm, profile = _profile(fan, 2.0 * np.pi / wavelength_mm, z_mm, half_window_mm)
+    return offsets_mm * 1000.0, profile / profile.max()
+
+
 def thin_direction(state: OpticalState, light: AnyField) -> int | None:
     """The section in which the light comes to a line focus behind the last element: 0 (x) or
     1 (y), or None if it focuses in both or in neither."""
@@ -270,11 +299,17 @@ def _trace_fan(
     if unaimable:
         return None
     rays = join_rays(launched)
+    # Where each ray starts, on one wavefront: a beam at an angle starts on a plane across the
+    # axis, so its rays' paths there differ (``wavefront.path_at_start``). Read before the trace.
+    start = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "xyz"])
+    heading = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "LMN"])
+    source_index = medium_index(state.medium_at_source(), light.wavelength_nm)
+    at_start = source_index * path_at_start(light, start, heading)
     trace_rays(optic, rays)
     through = transmitted(rays) & np.isfinite(np.asarray(rays.opd, dtype=float))
     end = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "xyz"])
     direction = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "LMN"])
-    path = np.asarray(rays.opd, dtype=float).copy()
+    path = at_start + np.asarray(rays.opd, dtype=float)
     # Optiland's optical path, put right for ideal lenses (WORKAROUND: ideal_lens_path). It
     # traces rays of its own, so it comes after everything above has been read.
     path = path + path_correction(state, optic, [light], [slice(0, pupil_x.size)])

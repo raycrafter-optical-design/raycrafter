@@ -1017,7 +1017,7 @@ def _trace_lights(
         )
         # Lengths at the start and behind the last surface are in the media there (#188).
         index = image_index(state, light.wavelength_nm)
-        at_start = medium_index(source_medium, light.wavelength_nm) * _path_at_start(
+        at_start = medium_index(source_medium, light.wavelength_nm) * path_at_start(
             light, start[own], heading[own]
         )
         chief_cosine = (
@@ -1227,7 +1227,7 @@ def _rms_spread(points: np.ndarray) -> float:
     return float(np.sqrt(np.mean(np.sum((points - points.mean(axis=0)) ** 2, axis=1))))
 
 
-def _path_at_start(light: AnyField, start: np.ndarray, heading: np.ndarray) -> np.ndarray:
+def path_at_start(light: AnyField, start: np.ndarray, heading: np.ndarray) -> np.ndarray:
     """Each ray's optical path (mm) where it is launched, which puts the rays of a field on
     one wavefront; only differences matter."""
     if not isinstance(light, BeamField):  # they leave one point
