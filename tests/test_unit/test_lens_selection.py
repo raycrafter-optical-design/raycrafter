@@ -15,10 +15,10 @@ from raycrafter.lenscatalog.catalog import (
 from raycrafter.lenscatalog.selection import (
     LensFilter,
     available_coatings,
-    diameter_label,
     diameter_span_mm,
     focal_length_span_mm,
     group_for_tree,
+    size_label,
 )
 
 
@@ -89,7 +89,10 @@ def test_tree_is_ordered_by_category_diameter_sign_and_focal_length(entries):
     tree = group_for_tree(LensFilter(coating=None).apply(entries))
     assert list(tree)[:2] == [SPHERICAL_LENSES, ACHROMATS]
     for by_diameter in tree.values():
-        assert list(by_diameter) == sorted(by_diameter)
+        # By the diameter, or a rectangle's larger side (cylinders, #365).
+        assert list(by_diameter) == sorted(
+            by_diameter, key=lambda size: max(size) if isinstance(size, tuple) else size
+        )
         for lenses in by_diameter.values():
             order = [(entry.focal_length < 0, abs(entry.focal_length)) for entry in lenses]
             assert order == sorted(order)
@@ -105,6 +108,6 @@ def test_designs_are_listed_by_category_alone(entries):
 
 
 def test_diameter_labels_show_inches_for_inch_sizes():
-    assert diameter_label(25.4) == 'Ø 25.4 mm (1")'
-    assert diameter_label(12.7) == 'Ø 12.7 mm (1/2")'
-    assert diameter_label(6.0) == "Ø 6 mm"
+    assert size_label(25.4) == 'Ø 25.4 mm (1")'
+    assert size_label(12.7) == 'Ø 12.7 mm (1/2")'
+    assert size_label(6.0) == "Ø 6 mm"

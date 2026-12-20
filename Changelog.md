@@ -6,6 +6,8 @@ Each release also has a release message on
 
 ## Unreleased
 
+- Cylindrical lenses in the lens catalogue (#365): Thorlabs' 713 (plano-convex, plano-concave and the cylindrical achromats) and Edmund's 555, under "Cylindrical lenses". Rectangular ones are clipped to their rectangle and listed by its size ("22 x 20 mm"). A cylinder goes on the bench with its power in y; turn it by 90 degrees to put it in x. A cylinder that replaces a turned one keeps the turn.
+- Cylindrical lenses, fixed (#365): light at the corners of a steep rectangular cylinder was lost (a 30 mm beam on LJ1075L1-A got 60 % through, not 62 %); the side view failed when a rectangle cut a ray; the footprint diagram and the back aperture measured and drew a rectangular lens as a circle; the spot of a cone a cylinder cuts could read up to 17 % small; turning a cylinder left its old focal points in place. A beam expander of cylinders now gives its output's width and angular magnification in each section, a cylinder's line focus counts as a focus (the evaluation plane moves to it), a section afocal but for a little is shown as afocal, the rays through focus say their heights are in y, and the eyepiece view says it is not yet for cylindrical lenses.
 - Narrower tool palette. A button with a corner triangle (Lens) now opens its menu with a click on the triangle; right-click still works.
 - New RayCrafter logo as the app icon (window, Dock, About box, Windows shortcut) and as the HTML report's tab icon.
 - New start-up splash screen: the RayCrafter picture, unobstructed, with the loading step and the version on a narrow strip below it.

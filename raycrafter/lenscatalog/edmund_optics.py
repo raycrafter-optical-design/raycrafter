@@ -29,6 +29,7 @@ from raycrafter.lenscatalog.catalog import (
     ASPHERES,
     BALL_LENSES,
     COATING_NOT_STATED,
+    CYLINDRICAL_LENSES,
     EYEPIECES,
     MATCHED_ACHROMATIC_PAIRS,
     ROD_LENSES,
@@ -45,12 +46,13 @@ VENDOR_CODE = "EO"  # the short name shown on the bench, e.g. "EO, Ø75, f=120"
 PER_SURFACE_APERTURES = False  # singlets and doublets: one clear aperture each
 BUILD_INPUT_PATH = "edmund_optics/edmund_optics_zmx.json"  # within the full catalogues
 
-# The Edmund categories RayCrafter lists. The rest (cylindrical lenses, mirrors, ..., and the
-# parts lens-vault could not classify, "Other") are left out.
+# The Edmund categories RayCrafter lists. The rest (mirrors, ..., and the parts lens-vault
+# could not classify, "Other") are left out.
 VENDOR_CATEGORY_TO_CATEGORY = {
     "Spherical singlets": SPHERICAL_LENSES,
     "Achromats": ACHROMATS,
     "Aspheres": ASPHERES,
+    "Cylindrical lenses": CYLINDRICAL_LENSES,
     "Ball, rod and drum lenses": BALL_LENSES,
     "Eyepieces and relay lenses": EYEPIECES,
 }
@@ -217,7 +219,15 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
         reflectance_bands=reflectance_bands,
         description=lens_record["description"],
         mechanical_diameter_mm=lens_record["mechanical_diameter_mm"],
+        rectangle_mm=_rectangle(lens_record),
     )
+
+
+def _rectangle(lens_record: dict) -> tuple[float, float] | None:
+    """The width and height (mm) of a rectangular lens, from its packaged record; None if
+    round."""
+    rectangle = lens_record.get("rectangle_mm")
+    return None if rectangle is None else (float(rectangle[0]), float(rectangle[1]))
 
 
 def load_lenses() -> dict[str, CatalogEntry]:

@@ -4,9 +4,10 @@ Each vendor's full catalogue is a JSON file with a ``source`` block and a ``lens
 dictionary keyed by part number. RayCrafter ships the lenses it offers (see
 ``exclusion_reason`` in each vendor's module) and can model faithfully
 (``raycrafter.core.lens_support``) as one gzipped JSON file per vendor, adding each lens's
-mechanical diameter. Coating variants of a lens share a prescription, so the files compress
-very well. Run this again whenever a full
-catalogue changes, or RayCrafter learns to model more kinds of lens:
+mechanical diameter, and a rectangular lens's width and height (``rectangle_mm``, from its
+file's ``SQAP``; its clear diameter is then its height). Coating variants of a lens share a
+prescription, so the files compress very well. Run this again whenever a full catalogue
+changes, or RayCrafter learns to model more kinds of lens:
 
     uv run python scripts/make_catalogs.py path/to/folder/of/full/catalogues
 
@@ -32,7 +33,11 @@ from pathlib import Path
 from types import ModuleType
 
 from raycrafter.core.immersion import object_medium
-from raycrafter.core.lens_support import mechanical_diameter_mm, unsupported_reason
+from raycrafter.core.lens_support import (
+    file_rectangle_mm,
+    mechanical_diameter_mm,
+    unsupported_reason,
+)
 from raycrafter.core.materials import AIR
 from raycrafter.core.prescription import prescription_from_zmx_text
 from raycrafter.lenscatalog.vendors import VENDORS
@@ -54,6 +59,12 @@ def make_packaged_catalog(full_catalog: dict, vendor: ModuleType) -> tuple[dict,
         needs_own_stop = (
             vendor.needs_own_stop(record) if hasattr(vendor, "needs_own_stop") else True
         )
+        # A rectangular singlet or doublet (a cylinder, #365) is clipped to its rectangle, and
+        # its clear diameter is its height: the bench's semi-aperture (``PlacedLens``).
+        rectangle_mm = None if vendor.PER_SURFACE_APERTURES else file_rectangle_mm(record["zmx"])
+        if rectangle_mm is not None:
+            record = {**record, "rectangle_mm": list(rectangle_mm)}
+            record["max_clear_diameter_mm"] = rectangle_mm[1]
         reason = vendor.exclusion_reason(part_number, record) or unsupported_reason(
             record["zmx"],
             record["efl_mm"],

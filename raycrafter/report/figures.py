@@ -60,7 +60,6 @@ from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
     back_aperture_view_half_width_mm,
-    circle_outline,
     detector_outline,
     detector_view_half_width_mm,
     distortion_current_value,
@@ -71,6 +70,7 @@ from raycrafter.core.plot_geometry import (
     footprint_view_half_width_mm,
     grid_polylines,
     largest_magnitude,
+    opening_outline,
     power_angles_deg,
     power_axis_label,
     power_curves,
@@ -611,7 +611,8 @@ def draw_back_aperture(state: OpticalState, result: BackApertureResult) -> Figur
         return figure
     axes.set_title(result.element_name, fontsize=10, color=palette.TEXT)
     if result.radius_mm is not None:
-        axes.plot(*circle_outline(result.radius_mm), color=palette.APERTURE, linewidth=1.8)
+        outline = opening_outline(result.radius_mm, result.rectangle_half_sides_mm)
+        axes.plot(*outline, color=palette.APERTURE, linewidth=1.8)
 
     colours = field_colours(state)
     for footprint, colour in zip(result.field_footprints, colours):
@@ -728,7 +729,7 @@ def draw_focal_rays(
     the result's, draws the rays out to fill it (``extended_rays``), so that plots of several
     designs sharing an axis are all filled (comparison). ``size`` (inches) and ``margins`` are by
     default those of the report's card, shaped as the ray fan's."""
-    figure, axes = new_axes(size, margins, "distance from image plane (mm)", "height (µm)")
+    figure, axes = new_axes(size, margins, "distance from image plane (mm)", "height in y (µm)")
     if result.unavailable_reason:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
         return figure

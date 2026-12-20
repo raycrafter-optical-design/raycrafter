@@ -36,10 +36,11 @@ class DesignSummary:
     A value is NaN when it cannot be computed because no light gets through, and the
     first-order values are None when there are no lenses.
 
-    The first-order properties and the f-number are those of the whole design. The spot sizes
-    and the chief ray are those of the evaluation plane while it is separate from the image
-    plane (``evaluation_plane_z_mm``), as for the spots and every other image-plane analysis
-    (#282); otherwise of the image plane.
+    The first-order properties and the f-number are those of the whole design; with a
+    cylindrical lens, those of its y-z section alone (``OpticalModel.compute_section_summaries``
+    gives both sections, #365). The spot sizes and the chief ray are those of the evaluation
+    plane while it is separate from the image plane (``evaluation_plane_z_mm``), as for the
+    spots and every other image-plane analysis (#282); otherwise of the image plane.
 
     Attributes
     ----------

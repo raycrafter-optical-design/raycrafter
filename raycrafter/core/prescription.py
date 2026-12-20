@@ -240,6 +240,10 @@ def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -
     by glass if Optiland gives its following material a name, or if the file gives it a model
     glass (``model_glasses_in_zmx_text``); otherwise it is air.
 
+    A cylinder (Zemax's ``TOROIDAL`` flat in its x-z section, as the vendors' cylindrical
+    lenses are, #365) is read as the ZMX import reads it (``zmx_toroid.take_out_lens_toroids``):
+    a ``LensSurface`` with ``is_cylinder`` set, its power in its own y.
+
     Parameters
     ----------
     zmx_text : str
@@ -259,11 +263,20 @@ def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -
     Raises
     ------
     ValueError
-        For a surface a ``LensSurface`` cannot hold, or a model glass that is no glass.
+        For a surface a ``LensSurface`` cannot hold (a toroid curved in both sections, or a
+        cylinder with its power in x), or a model glass that is no glass.
     """
+    # Imported here: zmx_toroid needs core.state, which needs this module.
+    from raycrafter.core.zmx_toroid import take_out_lens_toroids
+
+    optiland_text, toroids = take_out_lens_toroids(zmx_text)
+    if any(toroid.power_along_x for toroid in toroids.values()):
+        # A lens file's lens has no turn: it would be one of 90 degrees (``PlacedLens``).
+        raise ValueError("a cylinder with its power in x")
+
     with tempfile.TemporaryDirectory() as temp_dir:
         temp_path = Path(temp_dir) / "lens.zmx"
-        temp_path.write_text(zmx_text, encoding="utf-8")
+        temp_path.write_text(optiland_text, encoding="utf-8")
         with warnings.catch_warnings():
             # Optiland warns about catalogue details it cannot use; none matter for a single lens.
             warnings.simplefilter("ignore")
@@ -285,13 +298,14 @@ def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -
             # file's index and Abbe number, with no name; RayCrafter looks the file's name up
             # in its own glass data (glass_catalogues), so keep the name.
             material_name = file_glass_names[number - 1]
-        lens_surfaces.append(
-            lens_surface_from_geometry(
-                surface.geometry,
-                thickness_after=float(surface.thickness),
-                material_after=material_name if isinstance(material_name, str) else "air",
-            )
+        lens_surface = lens_surface_from_geometry(
+            surface.geometry,
+            thickness_after=float(surface.thickness),
+            material_after=material_name if isinstance(material_name, str) else "air",
         )
+        if number in toroids:
+            lens_surface = replace(lens_surface, is_cylinder=True)
+        lens_surfaces.append(lens_surface)
 
     if surface_apertures:
         _read_design_surfaces(zmx_text, lens_surfaces)
